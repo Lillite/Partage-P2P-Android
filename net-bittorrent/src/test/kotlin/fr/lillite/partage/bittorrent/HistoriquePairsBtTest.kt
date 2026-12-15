@@ -81,7 +81,7 @@ class HistoriquePairsBtTest {
 
     @Test fun fastPeerOfLastTimeComesFirst() {
         val without = timeToFirstData(remembered = false)
-        val after = (1..3).map { timeToFirstData(remembered = true)!! }.sorted()
+        val after = (1..3).map { timeToFirstData(remembered = true) ?: error("graine retenue jamais atteinte en 120 s") }.sorted()
         println("Mesure CX-23 : $DEAD pairs morts, premières données après $after ms par le pair retenu (sans historique : ${without ?: "rien en $CONTROL_MS ms"})")
         assertEquals("sans historique, la graine n'est connue de personne", null, without)
         assertTrue("premières données en ${after.last()} ms au pire ($after)", after.last() < 2_500)
@@ -99,6 +99,7 @@ class HistoriquePairsBtTest {
         val seeder = TorrentEngine(File(root, "seed/data"), seedDir, opts(seedPort))
         // slow enough that both downloads last past the 30 s note
         val leecher = TorrentEngine(File(root, "leech/data"), File(root, "leech/dl"), opts(TestPorts.free(), limit = 150_000))
+        var closed = false
         try {
             seeder.start(); leecher.start()
             val pubId = seeder.addTorrentBytes(pub)
@@ -109,11 +110,14 @@ class HistoriquePairsBtTest {
             leecher.connectPeer(privId, "127.0.0.1", seedPort)
             waitFor(90, "vitesse notée") { leecher.peerSpeeds.speed(pubId, "127.0.0.1:$seedPort") > 0 }
             assertEquals("rien de noté pour le torrent privé", 0, leecher.peerSpeeds.fastest(privId, 10).size)
-            // the memory reaches the disk (atomic write), for the next start
-            waitFor(10, "fichier écrit") { File(root, "leech/data/vitesses-pairs.tsv").readText().contains(pubId) }
-            assertTrue(!File(root, "leech/data/vitesses-pairs.tsv").readText().contains(privId))
+            // the memory reaches the disk when the engine stops (atomic write), for the next start
+            leecher.close(); closed = true
+            val saved = File(root, "leech/data/vitesses-pairs.tsv").readText()
+            assertTrue("vitesse du torrent public enregistrée", saved.contains(pubId))
+            assertTrue("rien du torrent privé sur le disque", !saved.contains(privId))
         } finally {
-            leecher.close(); seeder.close(); root.deleteRecursively()
+            if (!closed) leecher.close()
+            seeder.close(); root.deleteRecursively()
         }
     }
 
