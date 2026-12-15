@@ -134,7 +134,7 @@ class EmuleHealthTest {
     @Test fun portStatusFromTheEngine() {
         val on = base.copy(portActions = true)
         fun port(st: PortStatus, methods: List<fr.lillite.partage.core.net.MapMethod> = emptyList()) =
-            points(on.copy(state = running.copy(portStatus = st, portMethods = methods, portMapping = null))).getValue("ports")
+            points(on.copy(state = running.copy(portStatus = st, portMethods = methods, portMapping = null, portsConfirmed = true))).getValue("ports")
         val open = port(PortStatus.OPEN, listOf(fr.lillite.partage.core.net.MapMethod.UPNP))
         assertEquals(HealthLevel.GOOD, open.level)
         assertTrue(open.simple, open.simple.contains("UPnP"))
@@ -156,10 +156,39 @@ class EmuleHealthTest {
         assertEquals(HealthAction.RECONNECT, points(on.copy(state = running.copy(kad = KadInfo(50, false)))).getValue("server").action)
     }
 
+    /** CX-37: the box opened the ports but the Internet test says closed: never « Bon », and the cause is said. */
+    @Test fun boxOpenButClosedFromOutside() {
+        val box = running.copy(portStatus = PortStatus.OPEN, portMethods = listOf(fr.lillite.partage.core.net.MapMethod.NAT_PMP), portMapping = null, externalAddress = "100.72.1.2", externalTcpPort = 4662)
+        fun closed(block: PortBlock?) = PortTestResult("198.51.100.4", false, "refused", false, false, null, block == PortBlock.CGNAT, emptyList(), block)
+        val p = points(base.copy(state = box, lastPortTest = closed(PortBlock.CGNAT)))
+        val ports = p.getValue("ports")
+        assertEquals(HealthLevel.INFO, ports.level)
+        assertTrue(ports.title, ports.title.contains("fermés depuis Internet") && ports.title.contains("CGNAT"))
+        assertTrue(ports.simple, ports.simple.contains("IPv4 publique") && ports.simple.contains("NAT-PMP"))
+        assertTrue(ports.technical, ports.technical.contains("100.72.1.2") && ports.technical.contains("198.51.100.4"))
+        assertEquals(HealthAction.TEST_PORTS, ports.action)
+        assertTrue(p.getValue("portTest").title.contains("CGNAT"))
+        assertFalse("pas le texte des données mobiles sur le Wi-Fi", p.getValue("portTest").simple.contains("4G/5G"))
+        // cause unknown: still not « Bon », with a general explanation
+        val unknown = points(base.copy(state = box.copy(externalAddress = null), lastPortTest = closed(null))).getValue("ports")
+        assertEquals(HealthLevel.INFO, unknown.level)
+        assertEquals("Ports ouverts sur la box, mais fermés depuis Internet", unknown.title)
+        // the old text note is read the same way
+        assertEquals(HealthLevel.INFO, points(base.copy(lastPortTest = closed(null))).getValue("ports").level)
+        // test open: « Bon »; not run: « Bon » only if the box showed the rule (UPnP read back)
+        val ok = PortTestResult("198.51.100.4", true, "ouvert", true, true, null, false, emptyList())
+        assertEquals(HealthLevel.GOOD, points(base.copy(state = box, lastPortTest = ok)).getValue("ports").level)
+        assertEquals(HealthLevel.GOOD, points(base.copy(state = box.copy(portsConfirmed = true))).getValue("ports").level)
+        val unconfirmed = points(base.copy(state = box)).getValue("ports")
+        assertEquals(HealthLevel.INFO, unconfirmed.level)
+        assertEquals("Ports demandés à la box, sans confirmation", unconfirmed.title)
+        assertEquals(HealthAction.TEST_PORTS, unconfirmed.action)
+    }
+
     @Test fun portRepairsOnlyWhereTheyCanWork() {
         val on = base.copy(portActions = true)
         // OPEN: the methods are said once (text), not repeated by the engine's note in the detail
-        val open = points(on.copy(state = running.copy(portStatus = PortStatus.OPEN, portMethods = listOf(fr.lillite.partage.core.net.MapMethod.UPNP))))
+        val open = points(on.copy(state = running.copy(portStatus = PortStatus.OPEN, portMethods = listOf(fr.lillite.partage.core.net.MapMethod.UPNP), portsConfirmed = true)))
             .getValue("ports")
         assertFalse(open.technical, open.technical.contains("UPnP"))
         // mobile data through a VPN: the engine does not ask (no box), so no « setting off » and no button

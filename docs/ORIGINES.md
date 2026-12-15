@@ -61,7 +61,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [LB](#lb) | Cahier du lot 1b, le détail du torrent et la fenêtre d'ajout, LB-1 à LB-36 (accepté d'avance le 14 déc. 2026) |
 | [AF](#af) | Personnaliser l'affichage, AF-1 à AF-30 (accepté d'avance le 10 déc. 2026) |
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) |
-| [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-30 (accepté d'avance le 10 déc. 2026) |
+| [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-44 (accepté d'avance le 10 déc. 2026, famille G ajoutée le 14 déc.) |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) |
 | [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) |
@@ -1177,7 +1177,7 @@ Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée
 
 ## CX
 
-Cahier « Connexion et démarrage plus rapides », CX-1 à CX-30 (accepté d'avance le 10 déc. 2026).
+Cahier « Connexion et démarrage plus rapides », CX-1 à CX-44 (accepté d'avance le 10 déc. 2026 ; famille G, CX-31 à CX-44, ajoutée le 14 déc. et codée au lot 6, sauf CX-37 fait en avance).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -1211,6 +1211,7 @@ Cahier « Connexion et démarrage plus rapides », CX-1 à CX-30 (accepté d'ava
 | CX-28 |Box où rien ne s'ouvre : pas d'attente avant la 1re connexion | Partage P2P | eMule | — | — | — | core/net/PortMapper | — | Réimplémentation | Fait, PR 55 |
 | CX-29 |Filtre IP eMule chargé depuis un cache binaire | eMule (ipfilter.dat) | eMule | — | — | — | net-ed2k | — | Réimplémentation | Fait, lot 2 (IpFilterCacheTest) : 248 → 17 ms |
 | CX-30 |Test « premier octet malgré des pairs morts » fiabilisé, pire cas mesuré | OPT-6 | — | libtorrent | — | — | net-bittorrent (StartTest) | — | Réimplémentation | Fait, PR 52 : 1 006 ms sur 5 essais sur 5 (avant : 3,8 s en moyenne) |
+| CX-37 |Double NAT, CGNAT et « oui » de la box non suivi d'effet détectés et expliqués ; un « oui » NAT-PMP ou PCP vérifié par UPnP (règle relue), repli dans l'autre sens | miniupnpc, libnatpmp | — | — | — | NAT-PMP (RFC 6886), PCP (RFC 6887), UPnP IGD | core (PortMapper), net-ed2k (PortTest, état d'eMule) | — | Réimplémentation | Fait, correctif du 15 déc. en avance sur le lot 6 (PortMapperTest, PortTestTest, EmuleHealthTest) : plus de « Bon » si le test depuis Internet dit fermé ou si la box n'a rien confirmé |
 
 ## DG
 
