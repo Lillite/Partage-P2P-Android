@@ -67,6 +67,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) |
 | [SV](#sv) | Cahier « serveurs eMule moins sûrs et affichage en tableau », SV-1 à SV-29 (accepté d'avance le 14 déc. 2026) |
 | [RX](#rx) | Page « Tous les réseaux », RX-1 à RX-22 (accepté d'avance le 14 déc. 2026) |
+| [VF](#vf) | Cahier « Voir les fichiers d'un utilisateur et annuaire Partage P2P », VF-1 à VF-27 (accepté d'avance le 14 déc. 2026) |
 
 Plus les fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées) (leur nombre est calculé par le contrôle, avec les comptes ci-dessus).
 
@@ -1183,19 +1184,19 @@ Cahier « Connexion et démarrage plus rapides », CX-1 à CX-30 (accepté d'ava
 | CX-2 |Ports rouverts sur la nouvelle box (ou nouvelle adresse locale) après un changement de réseau | eMule (UPnP), qBittorrent | eMule | qBittorrent | — | PCP, NAT-PMP, UPnP IGD | core/net/PortMapper + net-ed2k | Combine : eMule + qBittorrent | Réimplémentation | Fait, PR 55 |
 | CX-3 |Sources et téléchargements gardés pendant la bascule réseau (aucune erreur, aucune source oubliée) | eMule | eMule | — | — | eD2k | net-ed2k + jed2k | — | Réimplémentation | Fait, PR 55 |
 | CX-4 |Reprise réseau dès qu'Android valide le nouveau réseau (2 s au plus) | Android (NET_CAPABILITY_VALIDATED) | — | — | Android | — | core/net/NetworkChangeDebouncer + app | — | Réimplémentation | Fait, PR 55 : 2 000 → 300 ms |
-| CX-5 |Vérification que libtorrent rouvre UPnP / NAT-PMP sur la nouvelle box | libtorrent (reopen_network_sockets) | — | libtorrent | — | UPnP, NAT-PMP | net-bittorrent | — | Réimplémentation | Prévu (lot 2) |
+| CX-5 |Vérification que libtorrent rouvre UPnP / NAT-PMP sur la nouvelle box | libtorrent (reopen_network_sockets) | — | libtorrent | — | UPnP, NAT-PMP | net-bittorrent | — | Réimplémentation | Fait, lot 2 (DemarrageAChaudBtTest) : reopen_map_ports demandé explicitement |
 | CX-6 |Une seule reprise par rafale d'événements réseau, aucune perdue | Partage P2P | — | — | Android | — | core/net/NetworkChangeDebouncer | — | Réimplémentation | Fait, PR 55 |
 | CX-7 |1re connexion serveur après l'ouverture des ports (8 s au plus) : ID haute d'emblée | eMule (attente UPnP avant connexion) | eMule | — | — | eD2k, UPnP | net-ed2k | — | Réimplémentation | Fait, PR 55 |
 | CX-8 |Une seule reconnexion pour l'ID haute si les ports s'ouvrent pendant la connexion | Partage P2P | eMule | — | — | eD2k | net-ed2k (Ed2kServers) | — | Réimplémentation | Fait, PR 55 |
 | CX-9 |Méthode d'ouverture de ports mémorisée par box | miniupnpc / libnatpmp (comportement), qBittorrent | — | qBittorrent | — | PCP, NAT-PMP, UPnP IGD | core/net/PortMapper (MethodMemory) | — | Réimplémentation | Fait, PR 55 : 7,9 → 2,6 s |
 | CX-10 |Ports demandés ensemble, contrôle UPnP propre à chaque box | Partage P2P | — | — | — | UPnP IGD | core/net/PortMapper (mapAll) | — | Réimplémentation | Fait, PR 55 : 18,5 → 7,9 s |
-| CX-11 |Port BitTorrent tiré une fois puis gardé quand il vaut 0 | qBittorrent | — | qBittorrent | — | — | net-bittorrent | — | Réimplémentation | Prévu (lot 2) |
-| CX-12 |État Kad écrit de façon atomique | Transmission (dht.dat), OPT-9 | eMule | Transmission | — | Kad | net-ed2k | — | Réimplémentation | Prévu (lot 2) |
-| CX-13 |Kad : nodes.dat et amorçage par les pairs si les contacts enregistrés ne répondent pas | eMule, aMule | eMule, aMule | — | — | Kad | net-ed2k | — | Réimplémentation | Prévu (lot 2) |
-| CX-14 |Dernier serveur à ID haute essayé en premier | eMule (serveur favori) | eMule | — | — | eD2k | net-ed2k | — | Réimplémentation | Prévu (lot 2) |
-| CX-15 |BitTorrent et eMule démarrés en parallèle | Partage P2P | — | — | — | — | app | — | Réimplémentation | Prévu (lot 2) |
-| CX-16 |Téléchargements actifs repris avant les partages | qBittorrent | — | qBittorrent | — | — | net-bittorrent | — | Réimplémentation | Prévu (lot 2) |
-| CX-17 |État DHT enregistré dès 50 nœuds la 1re fois | Transmission (dht.dat) | — | Transmission | — | DHT | net-bittorrent | — | Réimplémentation | Prévu (lot 2) |
+| CX-11 |Port BitTorrent tiré une fois puis gardé quand il vaut 0 | qBittorrent | — | qBittorrent | — | — | net-bittorrent | — | Réimplémentation | Fait, lot 2 (DemarrageAChaudBtTest) : même port sur 3 démarrages |
+| CX-12 |État Kad écrit de façon atomique | Transmission (dht.dat), OPT-9 | eMule | Transmission | — | Kad | net-ed2k | — | Réimplémentation | Fait, lot 2 (AtomicWriteTest, DemarrageAChaudTest) : identifiant Kad gardé après un arrêt brutal |
+| CX-13 |Kad : nodes.dat et amorçage par les pairs si les contacts enregistrés ne répondent pas | eMule, aMule | eMule, aMule | — | — | Kad | net-ed2k | — | Réimplémentation | Fait, lot 2 (DemarrageAChaudTest) : repli à 20 s |
+| CX-14 |Dernier serveur à ID haute essayé en premier | eMule (serveur favori) | eMule | — | — | eD2k | net-ed2k | — | Réimplémentation | Fait, lot 2 (DemarrageAChaudTest) : 1re connexion 21,1 → 1,1 s |
+| CX-15 |BitTorrent et eMule démarrés en parallèle | Partage P2P | — | — | — | — | app | — | Réimplémentation | Fait, lot 2 (ParallelStartTest) : 1 000 → 601 ms |
+| CX-16 |Téléchargements actifs repris avant les partages | qBittorrent | — | qBittorrent | — | — | net-bittorrent | — | Réimplémentation | Fait, lot 2 (DemarrageAChaudBtTest) |
+| CX-17 |État DHT enregistré dès 50 nœuds la 1re fois | Transmission (dht.dat) | — | Transmission | — | DHT | net-bittorrent | — | Réimplémentation | Fait, lot 2 (DemarrageAChaudBtTest) |
 | CX-18 |Happy Eyeballs (RFC 8305) vérifié partout, ajouté aux serveurs eD2k à double adresse | OkHttp (fastFallback) | — | — | OkHttp | RFC 8305 | core, search, net-ed2k | — | Réimplémentation | Prévu (lot 3) |
 | CX-19 |Cache DNS partagé et borné | OkHttp, Android | — | — | OkHttp | DNS, DoH | core | — | Réimplémentation | Prévu (lot 3) |
 | CX-20 |resolver_cache_timeout de libtorrent examiné par mesure | libtorrent | — | libtorrent | — | DNS | net-bittorrent | — | Réimplémentation | Prévu (lot 3) |
@@ -1207,7 +1208,7 @@ Cahier « Connexion et démarrage plus rapides », CX-1 à CX-30 (accepté d'ava
 | CX-26 |Mesures de connexion publiées dans le tableau de performances | Partage P2P | — | — | GitHub Actions | — | CI | — | Réimplémentation | Prévu (lot 5) |
 | CX-27 |eMule démarre avec les options du réseau réel ; ouverture des ports changée sans redémarrer | rapport de diagnostic du mainteneur (build 514) | eMule | — | — | — | net-ed2k + app | — | Réimplémentation | Fait, PR 55 |
 | CX-28 |Box où rien ne s'ouvre : pas d'attente avant la 1re connexion | Partage P2P | eMule | — | — | — | core/net/PortMapper | — | Réimplémentation | Fait, PR 55 |
-| CX-29 |Filtre IP eMule chargé depuis un cache binaire | eMule (ipfilter.dat) | eMule | — | — | — | net-ed2k | — | Réimplémentation | Prévu (lot 2) |
+| CX-29 |Filtre IP eMule chargé depuis un cache binaire | eMule (ipfilter.dat) | eMule | — | — | — | net-ed2k | — | Réimplémentation | Fait, lot 2 (IpFilterCacheTest) : 248 → 17 ms |
 | CX-30 |Test « premier octet malgré des pairs morts » fiabilisé, pire cas mesuré | OPT-6 | — | libtorrent | — | — | net-bittorrent (StartTest) | — | Réimplémentation | Fait, PR 52 : 1 006 ms sur 5 essais sur 5 (avant : 3,8 s en moyenne) |
 
 ## DG
@@ -1343,6 +1344,39 @@ Cahier « serveurs eMule moins sûrs et affichage en tableau », SV-1 à SV-29 (
 | SV-27 |Fiche du serveur : niveau, raison, source, signaux et nouveaux boutons | Cahier SV | — | — | — | — | app (ui/EmuleServersTab.kt) | — | Réimplémentation | Fait (PR 94) |
 | SV-28 |Tests par comportement et captures clair et sombre | Règles du projet | — | — | — | — | net-ed2k (ServerSafetyTest, RiskyServerOfferTest), app (ServerTableModelTest, ServeursCapturesTest) | — | Réimplémentation | Fait (PR 94) |
 | SV-29 |Documentation : ORIGINES, REGLAGES, SECURITE, contrôle verifier-origines étendu à SV | Règles du projet | — | — | — | — | docs, .github/scripts/verifier-origines.py | — | Réimplémentation | Fait (PR 94) |
+
+## VF
+
+Cahier « Voir les fichiers d'un utilisateur et annuaire Partage P2P », VF-1 à VF-27 (accepté d'avance le 14 déc. 2026). Numéro VF-19 non attribué.
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| VF-1 |Liste de fichiers demandée à un client reçue jusqu'à 2 000 000 octets (au-delà de 190 Ko la connexion était coupée) ; un paquet non demandé garde la limite de 190 Ko | Cahier VF ; aMule (EMSocket.cpp, MAX_PACKET_SIZE) | eMule, aMule | — | — | eD2k OP_ASKSHAREDFILESANSWER 0x4B, demandée sur cette connexion après le Hello | jed2k (Connection, PeerConnection) | — | Réimplémentation | Fait, PR 97 |
+| VF-2 |Mémoire de réception et d'envoi rendue après une grande liste | Cahier VF | — | — | — | — | jed2k (Connection) | — | Réimplémentation | Fait, PR 97 |
+| VF-3 |Notre liste envoyée tient dans 2 000 000 octets, la limite d'eMule et d'aMule | Cahier VF ; aMule | eMule, aMule | — | — | eD2k OP_ASKSHAREDFILESANSWER | net-ed2k (Community.fitList) | — | Réimplémentation | Fait, PR 97 |
+| VF-4 |Délai de connexion : 30 s sans connexion donnent « client injoignable » | Cahier VF | — | — | — | — | net-ed2k (Community.browseTick) | — | Réimplémentation | Fait, PR 97 |
+| VF-5 |Délai de réponse : 90 s après la connexion sans liste donnent « pas de réponse » | Cahier VF | — | — | — | — | net-ed2k (Community.browseTick) | — | Réimplémentation | Fait, PR 97 |
+| VF-6 |Connexion coupée avant la réponse : échec immédiat | Cahier VF | — | — | — | — | net-ed2k (Community.onDisconnect) | — | Réimplémentation | Fait, PR 97 |
+| VF-7 |eMule arrêté, port ou adresse invalide, ID basse sans empreinte : échec immédiat expliqué | Cahier VF | — | — | — | eD2k (ID basse) | net-ed2k (Community.askShared) | — | Réimplémentation | Fait, PR 97 |
+| VF-8 |Lecture entrée par entrée : une entrée illisible garde les autres, liste partielle signalée | Cahier VF | — | — | — | — | net-ed2k (Community.parseSharedList) | — | Réimplémentation | Fait, PR 97 |
+| VF-9 |Une liste reçue d'un autre client ne remplace plus celle demandée | Cahier VF | — | — | — | — | net-ed2k (Community.onSharedList) | — | Réimplémentation | Fait, PR 97 |
+| VF-10 |La demande passe par la connexion déjà ouverte avec le client, même entrante | Cahier VF | — | — | — | — | jed2k (Session.findLivePeer), net-ed2k | — | Réimplémentation | Fait, PR 97 |
+| VF-11 |Demande en attente rattachée à l'empreinte du client, envoyée dès qu'il se connecte | Cahier VF | — | — | — | — | net-ed2k (Community) | — | Réimplémentation | Fait, PR 97 |
+| VF-12 |Nouvel essai chiffré quand la connexion simple est refusée et l'empreinte connue | Cahier VF ; eMule (obfuscation) | eMule | — | — | eD2k obfuscation | net-ed2k (Community.onDisconnect) | — | Réimplémentation | Fait, PR 97 |
+| VF-13 |Liste gardée 30 min (20 au plus) : réouverture instantanée, mise à jour en fond | Cahier VF | — | — | — | — | net-ed2k (Community) | — | Réimplémentation | Fait, PR 97 |
+| VF-14 |Étapes visibles de la demande avec le temps écoulé | Cahier VF | — | — | — | — | app (RemoteFilesDialog) | — | Réimplémentation | Fait, PR 97 |
+| VF-15 |Boutons Réessayer et Actualiser | Cahier VF | — | — | — | — | app (RemoteFilesDialog), net-ed2k (retryBrowse) | — | Réimplémentation | Fait, PR 97 |
+| VF-16 |Liste paresseuse pour des milliers de fichiers | Cahier VF | — | — | Jetpack Compose (LazyColumn) | — | app (RemoteFilesDialog) | — | Réimplémentation | Fait, PR 97 |
+| VF-17 |Filtre par nom et tri par nom ou taille, calculés hors du dessin | Cahier VF | — | — | — | — | app (RemoteFilesDialog) | — | Réimplémentation | Fait, PR 97 |
+| VF-18 |Chaque étape de la demande écrite dans le Journal | Cahier VF | — | — | — | — | net-ed2k (Community) | — | Réimplémentation | Fait, PR 97 |
+| VF-20 |Membres de l'annuaire affichés au fil des réponses Kad | Cahier VF | — | — | — | Kad KADEMLIA2_SEARCH_KEY_REQ | jed2k (PartialListener, Direct), net-ed2k (Directory.refreshLive) | — | Réimplémentation | Fait, PR 97 |
+| VF-21 |Annuaire gardé sur le téléphone (5 000 membres, 7 jours) et affiché dès l'ouverture | Cahier VF | — | — | — | — | net-ed2k (Directory, annuaire.tsv) | — | Réimplémentation | Fait, PR 97 |
+| VF-22 |La recherche de l'annuaire ne fait plus la queue derrière les recherches Kad de fond | Cahier VF | — | — | — | — | net-ed2k (Ed2kEngine.directorySlot) | — | Réimplémentation | Fait, PR 97 |
+| VF-23 |Actualisation de fond : à l'ouverture si plus de 10 min, et une fois quand Kad est prêt | Cahier VF | — | — | — | — | net-ed2k (Directory.autoRefreshDue), app | — | Réimplémentation | Fait, PR 97 |
+| VF-24 |Compteur « Recherche… N trouvé(s) » | Cahier VF | — | — | — | — | app (DirectoryCard) | — | Réimplémentation | Fait, PR 97 |
+| VF-25 |« Vu il y a » sur chaque fiche et tri « vus récemment » | Cahier VF | — | — | — | — | app (DirectoryCard), net-ed2k | — | Réimplémentation | Fait, PR 97 |
+| VF-26 |Filtre et tri de l'annuaire calculés une fois par changement | Cahier VF | — | — | — | — | app (DirectoryCard) | — | Réimplémentation | Fait, PR 97 |
+| VF-27 |Fusion par empreinte en gardant l'adresse la plus récente | Cahier VF | — | — | — | — | net-ed2k (Directory) | — | Réimplémentation | Fait, PR 97 |
 
 ## Fonctions écartées
 
