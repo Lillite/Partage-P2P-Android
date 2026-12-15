@@ -1,6 +1,7 @@
 package fr.lillite.partage.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
@@ -24,7 +25,7 @@ class AllNetworksModel(val probe: EnginesProbe) : ViewModel() {
     var context by mutableStateOf(probe.quick())
     var results by mutableStateOf<Map<String, CheckResult>>(emptyMap())
     var running by mutableStateOf<Set<String>>(emptySet())
-    var allWait by mutableStateOf(0L)
+    var allWait by mutableLongStateOf(0L)
 
     fun check(items: List<NetItem>, key: String, s: () -> UserSettings) {
         Journal.action("tous les réseaux : vérifier $key")
