@@ -110,6 +110,21 @@ Les robots de qualité en cours d'ajout (tests sur émulateur Android, performan
 couverture, contrôle d'architecture, sécurité des workflows, captures d'écran des PR, garde-fou
 « rien retiré ») seront décrits ici à leur arrivée dans `main`.
 
+### Test figé : piles et blocage connu de libtorrent
+
+Les tests unitaires de `build.yml` et `qualite.yml` passent par `.github/scripts/veille-tests.sh`.
+Passé 60 min (45 min pour la couverture), puis toutes les 10 min, il écrit dans le journal les
+piles Java (`jstack`) et natives (`gdb`) de chaque processus de test. Les piles natives sont
+lisibles (fonctions et lignes de libtorrent) grâce aux symboles de l'artefact
+`symboles-linux-x86_64` du moteur natif, retrouvés par leur identifiant de construction.
+
+Un seul cas est arrêté plus tôt : un fil de test bloqué depuis 10 min dans la fermeture d'une
+session libtorrent (`delete_session`), blocage connu dont la cause est recherchée dans le
+[ticket #112](https://github.com/Lillite/Partage-P2P-Android/issues/112). Ses piles sont écrites,
+l'erreur est annoncée (journal, annotation, résumé du job), puis le processus de test est arrêté :
+le job échoue tout de suite au lieu de rester figé jusqu'à son délai de 90 min. Rien n'est masqué
+ni relancé en silence ; une fermeture normale prend moins d'une seconde.
+
 ### Contrôles de documentation (à lancer avant une PR)
 
 ```sh

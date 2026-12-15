@@ -3,11 +3,34 @@
 #   .github/scripts/veille-tests.sh <minutes> <commande…>
 # Passé <minutes>, puis toutes les 10 minutes tant que la commande tourne, écrit dans le journal
 # les piles de chaque processus de test : fils Java (jstack) et fils natifs (gdb : libtorrent,
-# i2pd…). Rien n'est arrêté ni sauté : la commande garde son propre résultat ; seul le délai du
-# job l'interrompt. Sert à comprendre un test figé au lieu d'attendre en silence.
+# i2pd…), avec les noms de fonctions et les lignes du code natif quand les symboles de
+# native/out (fichiers .debug) sont là (artefact « symboles-* » du moteur natif).
+# Rien n'est sauté ni masqué : la commande garde son propre résultat. Une seule exception, un
+# blocage connu et reconnu sans ambiguïté : un fil de test arrêté depuis BLOCAGE_MIN minutes
+# dans la fermeture d'une session libtorrent (delete_session, qui attend un fil réseau qui ne
+# s'arrête pas). Ses piles sont écrites, l'erreur est annoncée (journal, annotation, résumé),
+# puis le processus de test est arrêté : les tests échouent tout de suite, au lieu de figer le
+# job jusqu'à son délai sans rien dire. Voir docs/ROBOTS.md (« Blocage à la fermeture de libtorrent »).
 set -uo pipefail
 minutes=${1:?minutes avant le premier relevé}
 shift
+BLOCAGE_MIN=${BLOCAGE_MIN:-10}
+RACINE=$(pwd)
+
+# Symboles natifs rangés par identifiant de construction : gdb les trouve tout seul.
+symboles=$(mktemp -d)
+while IFS= read -r dbg; do
+  id=$(readelf -n "$dbg" 2>/dev/null | sed -n 's/.*Build ID: \([0-9a-f]*\).*/\1/p' | head -1)
+  [ -n "$id" ] || continue
+  mkdir -p "$symboles/.build-id/${id:0:2}"
+  ln -sf "$dbg" "$symboles/.build-id/${id:0:2}/${id:2}.debug"
+done < <(find "$RACINE/native/out" -name '*.debug' -type f 2>/dev/null)
+
+piles_natives() {
+  sudo gdb -p "$1" -batch -nx -ex 'set pagination off' \
+    -iex "set debug-file-directory $symboles:/usr/lib/debug" -ex 'thread apply all bt 30' 2>/dev/null \
+    | grep -vE '^\[New LWP|^\[Thread debugging' | head -1500
+}
 
 releve() {
   local pids
@@ -17,10 +40,30 @@ releve() {
     echo "===== Processus de test $pid : fils Java ====="
     "${JAVA_HOME:-/usr}/bin/jstack" "$pid" 2>/dev/null | head -600
     echo "===== Processus de test $pid : fils natifs ====="
-    sudo gdb -p "$pid" -batch -nx -ex 'set pagination off' -ex 'thread apply all bt 30' 2>/dev/null \
-      | grep -vE '^\[New LWP|^\[Thread debugging' | head -1500
+    piles_natives "$pid"
   done
   echo "::endgroup::"
+}
+
+# Vrai si un fil « Test worker » du processus est dans delete_session (3 premières lignes de sa pile).
+dans_fermeture() {
+  "${JAVA_HOME:-/usr}/bin/jstack" "$1" 2>/dev/null | awk '
+    /^"Test worker/ { fil = 1; n = 0; next }
+    /^"/ { fil = 0 }
+    fil && /^\tat / { n++; if (n <= 3 && /libtorrent_jni\.delete_session/) trouve = 1 }
+    END { exit trouve ? 0 : 1 }'
+}
+
+blocage() {
+  local pid=$1
+  echo "::group::Blocage à la fermeture de libtorrent (processus $pid) : piles Java et natives"
+  "${JAVA_HOME:-/usr}/bin/jstack" "$pid" 2>/dev/null | head -600
+  piles_natives "$pid"
+  echo "::endgroup::"
+  local msg="Un test est bloqué depuis ${BLOCAGE_MIN} min dans la fermeture d'une session libtorrent (delete_session). Blocage connu, cause recherchée dans le ticket #112 (voir docs/ROBOTS.md). Piles Java et natives ci-dessus ; le processus de test est arrêté pour que l'échec soit visible tout de suite."
+  echo "::error title=Blocage à la fermeture de libtorrent::$msg"
+  [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "**Blocage à la fermeture de libtorrent** : $msg" >> "$GITHUB_STEP_SUMMARY"
+  kill -9 "$pid" 2>/dev/null || true
 }
 
 command -v gdb >/dev/null || sudo apt-get install -y -qq --no-install-recommends gdb >/dev/null 2>&1 || true
@@ -34,7 +77,28 @@ command -v gdb >/dev/null || sudo apt-get install -y -qq --no-install-recommends
 ) &
 veille=$!
 
+# Chaque minute : nombre de minutes d'affilée passées dans delete_session, par processus.
+(
+  declare -A minutes_bloque
+  while true; do
+    sleep 60
+    for pid in $(pgrep -f 'Gradle Test Executor' || true); do
+      if dans_fermeture "$pid"; then
+        minutes_bloque[$pid]=$(( ${minutes_bloque[$pid]:-0} + 1 ))
+        if [ "${minutes_bloque[$pid]}" -ge "$BLOCAGE_MIN" ]; then
+          blocage "$pid"
+          unset "minutes_bloque[$pid]"
+        fi
+      else
+        unset "minutes_bloque[$pid]"
+      fi
+    done
+  done
+) &
+garde=$!
+
 status=0
 "$@" || status=$?
-kill "$veille" 2>/dev/null || true
+kill "$veille" "$garde" 2>/dev/null || true
+rm -rf "$symboles"
 exit "$status"
