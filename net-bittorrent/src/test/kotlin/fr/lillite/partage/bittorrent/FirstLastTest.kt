@@ -50,7 +50,7 @@ class FirstLastTest {
             seeder.start(); leecher.start()
             val id = seeder.addTorrentBytes(torrent)
             waitFor(60) { seeder.transfers.value.any { it.id == id && it.progress >= 1f } }
-            leecher.add(Links.parse("magnet:?xt=urn:btih:$id&x.pe=127.0.0.1:$seedPort")!!)
+            leecher.add(Links.parse("magnet:?xt=urn:btih:$id&x.pe=127.0.0.1:${TestPorts.listening(seeder)}")!!)
             waitFor(60) { leecher.transfers.value.any { it.id == id && it.progress >= 0.05f } }
             val have = leecher.havePieces(id)!!
             assertEquals(512, have.size)
