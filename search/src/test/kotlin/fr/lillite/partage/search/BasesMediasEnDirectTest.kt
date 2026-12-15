@@ -31,7 +31,7 @@ import java.io.File
  */
 class BasesMediasEnDirectTest {
     /** Failures of the runner's network, not of our reading: a shared address limited or refused, no route. */
-    private fun ci(why: String) = listOf("unreachable", "HTTP 429", "HTTP 403", "Cloudflare", "timed out", "UnknownHost").any { why.contains(it, ignoreCase = true) }
+    private fun ci(why: String) = listOf("unreachable", "HTTP 429", "HTTP 403", "HTTP 503", "Cloudflare", "timeout", "timed out", "UnknownHost").any { why.contains(it, ignoreCase = true) }
 
     private fun c(name: String, block: suspend () -> Int): Pair<String, suspend () -> Int> = name to block
 
