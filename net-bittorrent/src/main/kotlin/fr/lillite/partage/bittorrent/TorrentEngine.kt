@@ -1652,7 +1652,11 @@ class TorrentEngine(
                 h.torrentFile()?.files()?.let { fs -> (0 until fs.numFiles()).any { fs.filePath(it).endsWith(PartSuffix.SUFFIX) && done.getOrElse(it) { 0 } >= fs.fileSize(it) } }
             } ?: false
             // a rename still under way may add or drop a suffix: its answer is awaited too
-            if (!left && pendingRenames[id].isNullOrEmpty()) return
+            val pending = !pendingRenames[id].isNullOrEmpty()
+            if (!left && !pending) return
+            // nothing under way but a complete file kept its suffix (its completion was seen before
+            // the « .!pp » rename was applied): the removal is asked again
+            if (left && !pending) withHandle(id) { h -> dropSuffixes(h) }
             Thread.sleep(500)
         }
     }
