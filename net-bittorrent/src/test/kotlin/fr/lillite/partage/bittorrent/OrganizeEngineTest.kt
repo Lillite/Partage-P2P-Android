@@ -52,11 +52,20 @@ class OrganizeEngineTest {
             val id = seeder.addTorrentBytes(pack.bytes)
             waitFor(60) { seeder.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
             // added paused: on localhost the pack would finish and move before the first status refresh
-            val r = leecher.addMagnet("magnet:?xt=urn:btih:$id&dn=pack&x.pe=127.0.0.1:$seedPort", AddOptions(startPaused = true))
+            // the port the seeder really listens on (its planned one may have been taken meanwhile)
+            waitFor(10) { seeder.listenPort() > 0 }
+            val port = seeder.listenPort()
+            val r = leecher.addMagnet("magnet:?xt=urn:btih:$id&dn=pack&x.pe=127.0.0.1:$port", AddOptions(startPaused = true))
             waitFor(30) { leecher.torrents.value.any { it.id == r.id && it.savePath.isNotBlank() } }
             assertEquals(inc.absolutePath, File(leecher.torrents.value.first { it.id == r.id }.savePath).absolutePath)
             leecher.resume(r.id)
-            waitFor(120) { File(dl, "pack/a.bin").isFile && File(dl, "pack/b.bin").isFile }
+            leecher.connectPeer(r.id, "127.0.0.1", port)
+            val state = {
+                leecher.transfers.value.filter { it.id == id }.toString() + " savePath=" + leecher.torrents.value.filter { it.id == id }.map { it.savePath } +
+                    " incomplets=" + inc.walk().filter { it.isFile }.map { it.relativeTo(root).path }.toList() +
+                    " final=" + dl.walk().filter { it.isFile }.map { it.relativeTo(root).path }.toList()
+            }
+            waitFor(120, state) { File(dl, "pack/a.bin").isFile && File(dl, "pack/b.bin").isFile }
             waitFor(30) { leecher.transfers.value.any { it.id == id && (it.state == TransferState.PAUSED || it.state == TransferState.FINISHED) } }
             assertArrayEquals(pack.a, File(dl, "pack/a.bin").readBytes())
             assertArrayEquals(pack.b, File(dl, "pack/b.bin").readBytes())
@@ -101,12 +110,15 @@ class OrganizeEngineTest {
         }
     }
 
-    private fun waitFor(seconds: Int, condition: () -> Boolean) {
+    private fun waitFor(seconds: Int, condition: () -> Boolean) = waitFor(seconds, { "" }, condition)
+
+    /** Waits for [condition]; on timeout the message carries [state], to see where it stopped. */
+    private fun waitFor(seconds: Int, state: () -> String, condition: () -> Boolean) {
         val end = System.currentTimeMillis() + seconds * 1000L
         while (System.currentTimeMillis() < end) {
             if (runCatching(condition).getOrDefault(false)) return
             Thread.sleep(250)
         }
-        throw AssertionError("Délai dépassé")
+        throw AssertionError("Délai dépassé " + runCatching(state).getOrDefault(""))
     }
 }
