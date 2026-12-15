@@ -70,7 +70,7 @@ class ServerSourcesTest {
             val list = ServerList(File(dir, "server.met"), { emptyList() })
             assertEquals(2, list.import(gzip(ServerMet.write(sample))))
             assertEquals(1, list.import("ed2k://|server|85.17.116.222|6082|/".toByteArray()))
-            assertEquals(3, list.servers.value.size)
+            assertEquals(3, list.servers.value.count { it.origin != ServerOrigin.RISKY })
         } finally { dir.deleteRecursively() }
     }
 

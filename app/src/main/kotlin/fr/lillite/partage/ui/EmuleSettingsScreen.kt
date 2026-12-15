@@ -151,6 +151,15 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         ) { v -> vm.updateEmule { it.copy(maxServerFails = v) } }
         Clickable("Serveurs bloqués", e.blockedServers.joinToString(", ").ifEmpty { "Aucun (nom ou adresse, * pour n'importe quoi)" }) { editing = "blocked" }
         Switch2("Afficher les messages des serveurs", "Message de bienvenue et avertissements, dans l'onglet Serveurs", e.showServerMessages) { v -> vm.updateEmule { it.copy(showServerMessages = v) } }
+        // SV-15, SV-16, SV-18, SV-24: the less safe servers and the table.
+        Switch2("Afficher les serveurs en tableau", "Toutes les colonnes (utilisateurs, fichiers, ping, version…), triables ; désactivé : liste de fiches", e.serversTable) { v -> vm.updateEmule { it.copy(serversTable = v) } }
+        Switch2("Montrer les serveurs moins sûrs", "Usurpateurs, adresses saisies ou mortes, faux serveurs du filtre IP : visibles, jamais utilisés seuls", e.showRiskyServers) { v -> vm.updateEmule { it.copy(showRiskyServers = v) } }
+        Switch2(
+            "Ne pas publier mes fichiers sur un serveur moins sûr",
+            "Même connecté à l'un d'eux, la liste de tes fichiers partagés ne lui est jamais envoyée (sauf à ceux que tu as ajoutés)",
+            e.protectSharesOnRisky,
+        ) { v -> vm.updateEmule { it.copy(protectSharesOnRisky = v) } }
+        Switch2("Interroger aussi les serveurs moins sûrs", "Leur demande leur nombre d'utilisateurs et de fichiers ; chaque demande leur donne ton adresse IP", e.statusOfRiskyServers) { v -> vm.updateEmule { it.copy(statusOfRiskyServers = v) } }
 
         Heading("Partage")
         Text(

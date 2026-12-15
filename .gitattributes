@@ -1,6 +1,8 @@
 # Fins de ligne : LF partout dans le dépôt, sauf les scripts Windows.
 * text=auto eol=lf
-*.bat text eol=crlf
+# Scripts Windows : gardés tels quels, en CRLF (« text eol=crlf » faisait voir gradlew.bat modifié
+# dans chaque copie de travail, car il est rangé en CRLF dans le dépôt).
+*.bat -text
 gradlew text eol=lf
 *.sh text eol=lf
 

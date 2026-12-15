@@ -42,7 +42,7 @@ class TransferTest {
             // The name, not the info-hash (the cheap status call leaves it empty).
             assertEquals("donnees.bin", seeder.transfers.value.first { it.id == id }.name)
 
-            val magnet = "magnet:?xt=urn:btih:$id&dn=donnees.bin&x.pe=127.0.0.1:$seedPort"
+            val magnet = "magnet:?xt=urn:btih:$id&dn=donnees.bin&x.pe=127.0.0.1:${TestPorts.listening(seeder)}"
             assertEquals(id, leecher.add(Links.parse(magnet)!!))
             waitFor(120) { leecher.transfers.value.any { it.id == id && it.progress >= 1f } }
             assertArrayEquals(payload, File(leecherDl, "donnees.bin").readBytes())
@@ -87,7 +87,7 @@ class TransferTest {
                     if (hashes.has_v1()) add("xt=urn:btih:" + hashes.getV1().to_hex())
                     if (hashes.has_v2()) add("xt=urn:btmh:1220" + hashes.getV2().to_hex())
                 }.joinToString("&")
-                val magnet = "magnet:?$xt&dn=$name.bin&x.pe=127.0.0.1:$seedPort"
+                val magnet = "magnet:?$xt&dn=$name.bin&x.pe=127.0.0.1:${TestPorts.listening(seeder)}"
                 assertEquals(name, id, leecher.add(Links.parse(magnet)!!))
                 waitFor(120) { leecher.transfers.value.any { it.id == id && it.progress >= 1f } }
                 assertArrayEquals(name, payload, File(leecherDl, "$name.bin").readBytes())

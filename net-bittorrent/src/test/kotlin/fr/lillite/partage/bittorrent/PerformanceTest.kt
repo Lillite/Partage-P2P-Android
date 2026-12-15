@@ -39,8 +39,9 @@ class PerformanceTest {
             val id = seeder.addTorrentBytes(torrent, AddOptions(skipHashCheck = false))
             waitFor(300) { seeder.transfers.value.any { it.id == id && it.progress >= 1f } }
             val checkSeconds = (System.nanoTime() - t0) / 1e9
+            val seedAt = TestPorts.listening(seeder)
             val t1 = System.nanoTime()
-            leecher.add(Links.parse("magnet:?xt=urn:btih:$id&x.pe=127.0.0.1:$seedPort")!!)
+            leecher.add(Links.parse("magnet:?xt=urn:btih:$id&x.pe=127.0.0.1:$seedAt")!!)
             waitFor(600) { leecher.transfers.value.any { it.id == id && it.progress >= 1f } }
             val seconds = (System.nanoTime() - t1) / 1e9
             val mbits = total * 8 / 1e6 / seconds
@@ -80,8 +81,9 @@ class PerformanceTest {
             seeder.start(); leecher.start()
             val id = seeder.addTorrentBytes(torrent)
             waitFor(120) { seeder.transfers.value.any { it.id == id && it.progress >= 1f } }
+            val seedAt = TestPorts.listening(seeder)
             val t = System.nanoTime()
-            leecher.add(Links.parse("magnet:?xt=urn:btih:$id&x.pe=127.0.0.1:$seedPort")!!)
+            leecher.add(Links.parse("magnet:?xt=urn:btih:$id&x.pe=127.0.0.1:$seedAt")!!)
             waitFor(600) { leecher.transfers.value.any { it.id == id && it.progress >= 1f } }
             total * 8 / 1e6 / ((System.nanoTime() - t) / 1e9)
         } finally {
