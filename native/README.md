@@ -54,6 +54,11 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   en cours d'établissement est fermée net, et sa fermeture polie est bornée à 2 s ; sans cela un
   tracker wss muet bloquait la fermeture de la session sans fin (ticket #112). Test :
   `FermetureWebSocketTest`.
+  `0009-websocket-tracker-no-restart-after-close.patch` : une connexion à un tracker WebTorrent
+  fermée ne se reconnecte plus jamais. Une réponse WebRTC prête après sa fermeture la relançait
+  hors de la liste du tracker_manager, et cette connexion orpheline bloquait la fermeture de la
+  session (ticket #112, second chemin). La réponse passe par la connexion suivie du même tracker
+  s'il y en a une démarrée. Test : `FermetureWebRtcTest`.
   Note : `announce_entry::verified` n'est jamais mis à vrai par libtorrent 2.1 ; « a répondu »
   = un point d'annonce sans échec qui a reçu une réponse. Tests : PublicTrackersEngineTest.
   Proposer un correctif à libtorrent : seulement avec l'accord du mainteneur, un par un.

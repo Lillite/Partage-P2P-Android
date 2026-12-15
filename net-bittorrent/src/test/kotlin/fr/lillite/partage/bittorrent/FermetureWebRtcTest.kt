@@ -59,6 +59,74 @@ class FermetureWebRtcTest {
         }
     }
 
+    /** Le tracker coupe la connexion du seeder juste après lui avoir relayé une offre : la
+     *  réponse WebRTC du seeder est prête après la coupure. libtorrent relançait alors une
+     *  connexion WebSocket orpheline (hors de la liste du tracker_manager, jamais fermée à
+     *  l'arrêt), dont le ping de maintien et la lecture en attente gardaient le fil réseau
+     *  vivant : delete_session ne rendait jamais la main (#112, capture CI du 15 déc. 20:26).
+     *
+     *  La course n'est pas atteinte à chaque essai : si le seeder répond avant de voir la
+     *  coupure, sa réponse part encore par la connexion coupée (dont seule l'émission du tracker
+     *  est fermée). Le test enchaîne donc les essais jusqu'à deux essais où la fenêtre est
+     *  atteinte (aucune réponse par la connexion coupée), 12 au plus, et échoue s'il n'en voit
+     *  aucun. Avec le correctif, la fenêtre est déduite de cette absence (rien d'observable ne
+     *  distingue une réponse abandonnée d'une réponse jamais produite) ; sans lui, elle se voit
+     *  directement : réponse par une connexion orpheline, et fermeture bloquée. */
+    @Test fun uneReponseWebRtcPreteApresLaCoupureDuTrackerNeBloquePasLaFermeture() {
+        var fenetres = 0
+        var essais = 0
+        while (fenetres < 2 && essais < 12) {
+            if (essaiCoupure(essais++)) fenetres++
+        }
+        println("Coupure : fenêtre atteinte $fenetres fois en $essais essais")
+        assertTrue("fenêtre de course jamais atteinte en $essais essais : cas #112 non exercé", fenetres > 0)
+    }
+
+    /** Un essai ; rend vrai si la fenêtre de course a été atteinte. */
+    private fun essaiCoupure(graine: Int): Boolean {
+        val tracker = TrackerWebTorrent(couperApresOffre = true)
+        val root = Files.createTempDirectory("fermeture-coupure").toFile()
+        val seedDir = File(root, "seed/dl").apply { mkdirs() }
+        val file = File(seedDir, "f.bin").apply { writeBytes(Random(graine).nextBytes(1024 * 1024)) }
+        val torrent = TorrentBuilder().path(file).addTracker(tracker.url, 0).generate().entry().bencode()
+        fun reglages() = BtSettings(
+            listenPort = TestPorts.free(), dht = false, lsd = false, upnp = false, natpmp = false,
+            addFallbackTrackers = false, addWebTorrentTrackers = false, harvestTrackers = false,
+            webtorrent = true, webtorrentStunServer = "", utpOutgoing = false, utpIncoming = false,
+            rawOverrides = mapOf("enable_outgoing_tcp" to "false", "enable_incoming_tcp" to "false"),
+        )
+        val seeder = TorrentEngine(File(root, "seed/data"), seedDir, reglages())
+        val leecher = TorrentEngine(File(root, "leech/data"), File(root, "leech/dl"), reglages())
+        return try {
+            seeder.start(); leecher.start()
+            val id = runBlocking { seeder.addTorrentBytes(torrent) }
+            waitFor(120) { seeder.transfers.value.any { t -> t.id == id && t.progress >= 1f } }
+            assertTrue("le seeder ne s'est pas annoncé", waitFor(60) { tracker.annonces > 0 })
+            runBlocking { leecher.add(Links.parse("magnet:?xt=urn:btih:$id&tr=${tracker.url}")!!) }
+            assertTrue("aucune offre relayée puis coupée (offres ${tracker.offres})", waitFor(60) { tracker.coupures > 0 })
+            // La réponse du seeder est prête moins d'une seconde après l'offre. Sans le correctif
+            // 0009, elle partait par une connexion orpheline ouverte après la coupure (vue ici :
+            // « réponses après coupure 1 ») et la fermeture restait bloquée plus de 60 s. Avec
+            // lui, aucune réponse ne doit arriver : elle n'est transmise que par une connexion
+            // déjà suivie et démarrée pour ce tracker, et le seeder n'en rouvre pas avant 120 s
+            // (délai de nouvel essai après une erreur), bien au-delà de cette attente de 10 s.
+            waitFor(10) { tracker.reponsesApresCoupure > 0 }
+            val fenetre = tracker.reponsesConnexionCoupee == 0
+            println("Coupure : connexions ${tracker.connexions}, réponses par la connexion coupée " +
+                "${tracker.reponsesConnexionCoupee}, réponses après coupure ${tracker.reponsesApresCoupure}")
+            assertTrue(
+                "réponse WebRTC envoyée par une connexion relancée après sa fermeture (orpheline, #112)",
+                tracker.reponsesApresCoupure == 0,
+            )
+            fermer("seeder dont la connexion a été coupée", seeder)
+            fermer("leecher", leecher)
+            fenetre
+        } finally {
+            tracker.close()
+            root.deleteRecursively()
+        }
+    }
+
     private fun scenario(pendantLeTransfert: Boolean) {
         val tracker = TrackerWebTorrent()
         val root = Files.createTempDirectory("fermeture-rtc").toFile()
@@ -112,7 +180,7 @@ class FermetureWebRtcTest {
 
     /** Tracker WebTorrent minimal : annonces, relais des offres vers les autres pairs du même
      *  torrent, relais des réponses vers le pair visé (to_peer_id). */
-    private class TrackerWebTorrent : AutoCloseable {
+    private class TrackerWebTorrent(private val couperApresOffre: Boolean = false) : AutoCloseable {
         private val serveur = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
         val url = "ws://127.0.0.1:${serveur.localPort}/announce"
         private val pairs = CopyOnWriteArrayList<Pair>()
@@ -123,7 +191,19 @@ class FermetureWebRtcTest {
 
         @Volatile var offresRecues = 0
 
-        private class Pair(val s: Socket) {
+        @Volatile var annonces = 0
+
+        @Volatile var connexions = 0
+
+        @Volatile var coupures = 0
+
+        @Volatile var reponsesApresCoupure = 0
+
+        @Volatile var reponsesConnexionCoupee = 0
+
+        @Volatile private var coupee: Pair? = null
+
+        private class Pair(val s: Socket, val apresCoupure: Boolean) {
             @Volatile var infoHash: JsonElement? = null
 
             @Volatile var peerId: JsonElement? = null
@@ -135,7 +215,8 @@ class FermetureWebRtcTest {
             Thread {
                 runCatching {
                     while (true) {
-                        val p = Pair(serveur.accept())
+                        val p = Pair(serveur.accept(), coupures > 0)
+                        connexions++
                         pairs += p
                         Thread { runCatching { servir(p) }; pairs -= p; runCatching { p.s.close() } }.apply { isDaemon = true; start() }
                     }
@@ -174,12 +255,15 @@ class FermetureWebRtcTest {
             if (reponse != null) {
                 val cible = pairs.firstOrNull { it.peerId == m["to_peer_id"] } ?: return
                 reponses++
+                if (p.apresCoupure) reponsesApresCoupure++
+                if (p === coupee) reponsesConnexionCoupee++
                 cible.envoyer(buildJsonObject {
                     put("action", JsonPrimitive("announce")); put("answer", reponse)
                     put("offer_id", m["offer_id"]!!); put("peer_id", p.peerId!!); put("info_hash", ih)
                 })
                 return
             }
+            annonces++
             val autres = pairs.filter { it !== p && it.infoHash == ih && it.peerId != null }
             p.envoyer(buildJsonObject {
                 put("action", JsonPrimitive("announce")); put("interval", JsonPrimitive(120)); put("info_hash", ih)
@@ -189,10 +273,22 @@ class FermetureWebRtcTest {
             offresRecues += lesOffres.size
             autres.zip(lesOffres).forEach { (autre, o) ->
                 offres++
+                // marquée avant l'envoi : une réponse arrivée juste après compte bien pour elle
+                val couper = couperApresOffre && coupures == 0
+                if (couper) {
+                    coupee = autre
+                    coupures++
+                }
                 autre.envoyer(buildJsonObject {
                     put("action", JsonPrimitive("announce")); put("offer", o.jsonObject["offer"]!!)
                     put("offer_id", o.jsonObject["offer_id"]!!); put("peer_id", p.peerId!!); put("info_hash", ih)
                 })
+                if (couper) {
+                    // fin d'émission (FIN) plutôt que close() : un close() avec des données
+                    // reçues non lues enverrait RST et pourrait faire perdre l'offre au seeder.
+                    // Le seeder lit l'offre, puis la fin de connexion, et ferme de son côté.
+                    synchronized(autre) { runCatching { autre.s.shutdownOutput() } }
+                }
             }
         }
 

@@ -33,6 +33,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | libtorrent 0006-remove-one-tracker | +94 / −0 | `remove_tracker.hpp`, `aux_/torrent.hpp`, `aux_/tracker_list.hpp`, `tracker_list.cpp`, `torrent.cpp`, `test_tracker_list.cpp` | function: C++ test `test_remove`, `ActionsTest` |
 | libtorrent 0007-bep28-tracker-exchange | +298 / −0 | `extensions/lt_tex.*`, `session_params.cpp`, CMake, Jamfile | function: `PublicTrackersEngineTest` |
 | libtorrent 0008-websocket-close-on-shutdown | +36 / −1 | `websocket_stream.cpp` | function: `FermetureWebSocketTest` |
+| libtorrent 0009-websocket-tracker-no-restart-after-close | +47 / −1 | `aux_/websocket_tracker_connection.hpp`, `aux_/tracker_manager.hpp`, `websocket_tracker_connection.cpp`, `tracker_manager.cpp`, `websocket_stream.cpp` | function: `FermetureWebRtcTest` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
 
 The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/` (and
@@ -145,7 +146,48 @@ The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittor
   connected, the closing handshake stays, limited to 2 seconds.
 - **Check.** `FermetureWebSocketTest`, two local ws:// trackers (one silent from the connection on,
   the other silent after the handshake): shutdown blocked for more than 60 s without the patch;
-  0.8 s and 2 s with it.
+  0.8 s and 2 s with it. Three cases added later, green with the patch (2 to 2.6 s): a wss://
+  tracker (TLS, self-signed test certificate) silent after the handshake, a wss:// tracker that
+  sends back its close frame but never closes TLS, and a ws:// tracker that sends back its close
+  frame but never closes TCP.
+- **Upstream.** Not proposed (to be proposed with the maintainer's agreement).
+
+### 0009-websocket-tracker-no-restart-after-close
+
+- **Problem** (issue #112, second path, seen in CI in `PerformanceTest` on 15 Dec.). When a
+  WebTorrent tracker relays a WebRTC offer, libtorrent prepares the answer in the background, then
+  calls `start()` on the tracker connection to send it. If that connection had been closed in the
+  meantime (tracker dropping it, a read or write error), `start()` opened a new WebSocket
+  connection that the `tracker_manager` no longer knew about (it had left its list when closed).
+  Nothing ever closed it, not even the session shutdown: its keepalive ping every 10 s and its
+  pending read kept the network thread alive, and `delete_session` never returned. The Asio
+  readout from CI showed exactly that: a pending TLS read and a `websocket_stream` keepalive timer,
+  with `m_websocket_conns` empty.
+- **Patch.**
+  - `websocket_tracker_connection::close()` marks the connection closed for good (`m_closed`);
+    after that `start()` and `queue_answer()` do nothing (a closed connection never reconnects).
+    `queue_request()` checks, in debug builds, that nothing is queued on it after the close.
+  - An answer ready after the close is not lost when that can be avoided: it is handed to the
+    `tracker_manager` (`forward_rtc_answer`), which sends it on the connection it tracks for the
+    same tracker URL if that one is started. It never opens a connection for this and does nothing
+    during shutdown. With no tracked connection, the answer is dropped: the remote peer's offer
+    expires on its side and the next announce brings new offers. Before, that answer went out
+    through the orphan connection, which leaked and blocked the shutdown.
+  - `websocket_stream::arm_keepalive()` no longer re-arms the keepalive timer after the close (a
+    write or ping completing after `close()` re-armed it: up to 10 s more waiting at shutdown).
+- **Check.**
+  `FermetureWebRtcTest.uneReponseWebRtcPreteApresLaCoupureDuTrackerNeBloquePasLaFermeture`: a local
+  WebTorrent tracker relays the leecher's offer to the seeder, then shuts down its sending side
+  towards it. The seeder sometimes answers before it sees the drop (its answer then goes through
+  the dropped connection): the test runs rounds until two of them reach the window (no answer
+  through the dropped connection, which is an inference: a dropped answer and an answer never
+  produced look the same from outside), and fails if it sees none. Without the patch, the answer arrives
+  through a connection opened after the drop from the first round on and the seeder's shutdown
+  stays blocked for more than 60 s; with it, no orphan answer and shutdown in 0.8 s. The other
+  three tests of the class and the five of `FermetureWebSocketTest` stay green. The hand-over
+  through `forward_rtc_answer` has no dedicated test (a new connection to the same tracker would
+  have to be already started within the fraction of a second the answer takes): it is covered by
+  the review.
 - **Upstream.** Not proposed (to be proposed with the maintainer's agreement).
 
 ## i2pd
