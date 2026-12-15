@@ -18,6 +18,13 @@ on:
       - Sécurité de la CI
       - Dépendances
       - Scorecard
+      - Origines et confidentialité de la doc
+      - Données personnelles
+      - Interopérabilité eMuleAI
+      - Relais des rapports
+      - Veille nœuds DHT
+      - Notes et ordre des releases
+      - Mesures des sources (banc RS)
     types: [completed]
 permissions:
   contents: read
@@ -54,6 +61,10 @@ jobs:
           branche=$(jq -rn --arg b "$BRANCHE" '$b|@uri')
           if [ "$EVENEMENT" = pull_request ]; then
             tete=$(gh api "repos/$REPO/pulls?state=open&head=${PROPRIO%%/*}:$branche&per_page=1" --jq '.[0].head.sha // empty' || true)
+          elif [ "$EVENEMENT" = merge_group ]; then
+            # Branche temporaire de la file (gh-readonly-queue/main/pr-…) : elle disparaît quand la
+            # PR sort de la file ; tant qu'elle existe, elle porte ce commit.
+            tete=$(gh api "repos/$REPO/branches/$branche" --jq .commit.sha 2>/dev/null || true)
           else
             tete=$(gh api "repos/$REPO/commits/$BRANCHE" --jq .sha 2>/dev/null || true)
           fi
@@ -96,6 +107,8 @@ jobs:
             # Nouveau commit arrivé pendant l'analyse ? La relance l'annulerait.
             if [ "$EVENEMENT" = pull_request ]; then
               tete=$(gh api "repos/$REPO/pulls?state=open&head=${PROPRIO%%/*}:$branche&per_page=1" --jq '.[0].head.sha // empty' || true)
+            elif [ "$EVENEMENT" = merge_group ]; then
+              tete=$(gh api "repos/$REPO/branches/$branche" --jq .commit.sha 2>/dev/null || true)
             else
               tete=$(gh api "repos/$REPO/commits/$BRANCHE" --jq .sha 2>/dev/null || true)
             fi

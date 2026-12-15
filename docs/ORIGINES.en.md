@@ -76,16 +76,19 @@ Other recurring words: "réimplémentation" (reimplementation), "code repris" (c
 | FX | Feeds tab, FX-1 to FX-26 |
 | BB | Configurable bottom bar and More button, BB-1 to BB-7 |
 | CT | "Create a torrent from the Torrents tab", CT-1 to CT-23 |
+| SV | Less safe eMule servers and the server table, SV-1 to SV-29 |
 | OUT | Tools of the GitHub repository |
 | PR | Features shipped by a pull request without a numbered requirements document |
 
-The current counts per family (done, in progress, planned, other) are in the "Résumé" table at the top of [ORIGINES.md](ORIGINES.md). The `verifier-origines` check recounts them from the rows with the same categories as the app's "Origines" page: done = a status starting with Fait, Mesuré or Couvert; in progress = En cours, Partiel, Dans le moteur, Compilé, Caché or À afficher; planned = Prévu, À faire, Validé or Proposé; other = rejected, postponed, not done.
+The counts per family (done, in progress, planned, other) and the total are never written by hand: the `verifier-origines` check computes them from the Status column on every pull request and every merge, and shows them in the summary of its run ([latest runs on main](https://github.com/Lillite/Partage-P2P-Android/actions/workflows/origines.yml?query=branch%3Amain)). Locally: `python3 .github/scripts/verifier-origines.py --resume`. A hand-written total caused a conflict between every pull request that added a feature.
+
+Categories, the same as on the app's "Origines" page, which also counts from the rows: done = a status starting with Fait, Mesuré or Couvert; in progress = En cours, Partiel, Dans le moteur, Compilé, Caché or À afficher; planned = Prévu, À faire, Validé or Proposé; other = Écarté, Reporté, Non fait or Abandonné. A status starting with none of these words is refused by the check.
 
 ## Sections of ORIGINES.md
 
 | French heading | English |
 |---|---|
-| Résumé | Summary per family |
+| Résumé | List of the families and their source (counts computed by the check) |
 | Mods et clients eMule recensés | eMule mods and clients listed (base, last version, alive or dead, what sets each apart) |
 | Moteurs BitTorrent étudiés | BitTorrent engines studied |
 | ED, MOD, SE, … CT, OUT, PR | One table per family |
