@@ -34,6 +34,9 @@ object Http {
         .followSslRedirects(false)
         // Sites blocked by the operator's DNS stay reachable (encrypted DNS as a fallback).
         .dns(dns)
+        // CX-18: the addresses of a name are raced (Happy Eyeballs): a dead IPv6 route costs 250 ms, not the timeout.
+        // OkHttp 5 does it by default; said here so that no later change turns it off unnoticed.
+        .fastFallback(true)
         .build()
 
     /**

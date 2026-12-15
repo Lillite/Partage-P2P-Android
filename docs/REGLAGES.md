@@ -79,6 +79,9 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `favoriteFolders` | `List<String>` | `emptyList()` | Folders the browser shows first (absolute paths). |
 | `recentFolders` | `List<String>` | `emptyList()` | — |
 | `detailedLog` | `Boolean` | `false` | Detailed log: every libtorrent alert and HTTP request too (bigger files). |
+| `diagnosticParts` | `Set<String>` | `fr.lillite.partage.core.DiagnosticFile.DEFAULT_IDS` | Parts ticked in the diagnostic file, by id (JD-9); every part by default. |
+| `diagnosticClean` | `Boolean` | `true` | The diagnostic file goes through the report cleaner: IP, names, hashes, nicknames, messages, folders (JD-10). |
+| `diagnosticGzip` | `Boolean` | `false` | The diagnostic file is saved and shared compressed, .txt.gz (JD-12). |
 | **Search** | | | |
 | `searchEmule` | `Boolean` | `true` | Network selector of the search screen (Tout = both), remembered between searches. |
 | `searchBittorrent` | `Boolean` | `true` | — |
@@ -90,6 +93,10 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `searchHistoryOff` | `Boolean` | `false` | The searches typed are not kept (history off); what was kept stays until cleared. |
 | `mediaDbsOff` | `Set<String>` | `emptySet()` | Media databases (works search) the user switched off; the others are asked when they have their key. |
 | `imdbFiles` | `Boolean` | `false` | IMDb's own files, kept on the phone: an option, off by default, fetched on Wi-Fi only. |
+| `workTitles` | `Int` | `12` | Titles of a work searched together by « Chercher les fichiers », the chosen one included (OE-7, OE-42): each source is asked them one after the other; private trackers 3 at most. |
+| `carefulTitles` | `Int` | `3` | Titles of a work sent to each site with an account (private trackers, OE-45), the main one included: 1 to 6. The next title only when the ones before found nothing, 5 s apart at least. |
+| `imdbAkas` | `Boolean` | `false` | IMDb's titles in every language (OE-25): an option, off by default, needs IMDb's files, Wi-Fi only. |
+| `animeOffline` | `Boolean` | `false` | The anime offline database (OE-36): an option, off by default, fetched on Wi-Fi only. |
 | `savedSearchHours` | `Int` | `6` | Saved searches with an alert are checked this often, in hours. |
 | `searchSort` | `String` | `"RELEVANCE"` | Order of the result list (CF-37): a [fr.lillite.partage.core.search.ResultSort] name. |
 | `hideOwned` | `Boolean` | `false` | Results already here (shared, downloading, downloaded, deleted since) are hidden (CF-38). |
@@ -390,8 +397,11 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `dhtIndexer` | `Boolean` | `false` | Index DHT local | Explore la DHT en continu et retient le nom et le contenu des torrents rencontrés, pour les retrouver dans la recherche sans aucun site. Utilise du réseau et un peu de batterie. |
 | `dhtIndexerOnMobile` | `Boolean` | `false` | Index DHT aussi en données mobiles | Activé par défaut : l'index DHT continue en 4G/5G, donc plus de torrents trouvés. Il consomme du forfait (souvent plusieurs centaines de Mo par jour) et de la batterie ; désactivé, il ne se remplit que sur Wi-Fi. |
 | `dhtPassiveHarvest` | `Boolean` | `true` | Index DHT : retenir les torrents demandés par les autres | Les torrents que d'autres utilisateurs cherchent ou annoncent en passant par ton téléphone entrent aussi dans l'index. Aucune requête en plus. |
-| `dhtCrawlBoost` | `Boolean` | `true` | Index DHT plus rapide sur secteur | En Wi-Fi et branché au chargeur, l'index interroge plus de nœuds par seconde (10 au lieu de 4) et lit plus de torrents à la fois (8 au lieu de 2). |
+| `dhtCrawlBoost` | `Boolean` | `true` | Index DHT plus rapide sur secteur | En Wi-Fi et branché au chargeur, l'index va le plus vite possible : jusqu'à 50 nœuds par seconde au lieu de 4, et jusqu'à 64 torrents lus à la fois au lieu de 2. Il ralentit si le téléphone chauffe. |
 | `dhtScrape` | `Boolean` | `true` | Index DHT : nombre de sources | Demande à la DHT combien de sources ont les torrents de l'index (BEP 33) et les affiche dans les résultats. Au plus une demande toutes les 2 s pour les résultats affichés, toutes les 10 s pour les nouveaux torrents. |
+| `dhtFullPowerForeground` | `Boolean` | `true` | Index DHT à pleine puissance quand l'appli est ouverte | Tant que l'appli est à l'écran, l'index va le plus vite possible (jusqu'à 50 nœuds par seconde, 64 torrents lus à la fois), même sans chargeur. Il ralentit si le téléphone chauffe. En arrière-plan, rythme normal. |
+| `dhtFullPowerMobile` | `Boolean` | `true` | Pleine puissance aussi en données mobiles | La pleine puissance appli ouverte vaut aussi en 4G/5G. Elle peut consommer beaucoup de forfait : désactive-la si ton forfait est petit. |
+| `dhtFastMetadata` | `Boolean` | `true` | Index DHT : lecture rapide des torrents | L'index lit lui-même la liste des fichiers auprès des pairs trouvés dans la DHT, sans passer par un torrent temporaire. Jamais avec un proxy, une interface imposée ou le chiffrement obligatoire. |
 | `dhtUploadRateLimitKiB` | `Int` | `64` | Débit maximal de la DHT | Plafond d'envoi de la DHT (recherches de pairs, index). libtorrent met 8 Kio/s par défaut ; en données mobiles ou sur une connexion faible, 8 Kio/s au plus. |
 | `dhtBootstrapNodes` | `List<String>` | `DHT_ROUTERS` | Nœuds d'amorçage DHT | hôte:port séparés par des virgules. |
 | `dhtExtendedRoutingTable` | `Boolean` | `true` | Table DHT étendue | Garde plus de nœuds : recherches plus rapides. |

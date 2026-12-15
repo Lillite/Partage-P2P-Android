@@ -20,6 +20,8 @@ dependencies {
     // Archives finished downloads are unpacked from (CF-34): zip, 7z, tar, gz, bz2, xz; xz brings LZMA for 7z.
     implementation(libs.commons.compress)
     implementation(libs.xz)
+    // RS-64: the local torrent index on disk, with full-text search (SQLite FTS5 built in, JVM and Android).
+    implementation(libs.sqlite.bundled)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
 }
