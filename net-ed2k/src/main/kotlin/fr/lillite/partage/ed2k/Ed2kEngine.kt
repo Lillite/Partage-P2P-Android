@@ -1023,6 +1023,9 @@ class Ed2kEngine(
         srv.connect(server)
     }
 
+    /** SV-16: asks [id] for its status now (users, files), even a less safe server. */
+    fun askServerStatus(id: String) = srv.askStatus(id)
+
     /** Leaves every server (Kad keeps running); [connect] or a restart reconnects. */
     fun disconnectServers() = srv.disconnect()
 
@@ -1850,8 +1853,22 @@ class Ed2kEngine(
         }.getOrDefault(emptyList())
         // Most requested first when the list is too long for the server.
         val ordered = complete.sortedByDescending { shared.get(it.hash.toString().lowercase())?.requests?.get() ?: 0 } + partial
-        s.offerFiles(ordered.take(max))
-        Journal.i(TAG, "${minOf(ordered.size, max)} fichier(s) publié(s) sur les serveurs")
+        publishOffer(s, ordered.take(max), minOf(ordered.size, max))
+    }
+
+    /** SV-15: a less safe server the user did not choose never gets the list of our shared files. */
+    private fun publishOffer(s: Session, files: List<org.dkf.jed2k.OfferedFile>, n: Int) {
+        val linked = (listOfNotNull(srv.primary) + srv.secondaries).filter { it.loggedIn }.map { it.entry.id }
+        val skip = if (!serverList.rules.protectSharesOnRisky) emptySet() else linked.filter { serverList.isRiskyForAuto(it) }.toSet()
+        s.offerFiles(files, skip)
+        Journal.i(
+            TAG,
+            when {
+                skip.isEmpty() -> "$n fichier(s) publié(s) sur les serveurs"
+                skip.size >= linked.size -> "Fichiers partagés non publiés : serveur(s) connecté(s) moins sûr(s)"
+                else -> "$n fichier(s) publié(s) sur les serveurs, pas sur ${skip.size} serveur(s) moins sûr(s)"
+            },
+        )
     }
 
     fun setSharePriority(md4Hex: String, p: SharePriority) = shared.setPriority(md4Hex, p)

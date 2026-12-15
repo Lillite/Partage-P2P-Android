@@ -733,12 +733,20 @@ public class Session extends Thread {
 
     /** Publishes [files] on every server we are logged on to. */
     public void offerFiles(final List<OfferedFile> files) {
+        offerFiles(files, java.util.Collections.<String>emptySet());
+    }
+
+    /**
+     * Publishes [files] on every server we are logged on to, except those whose identifier is in
+     * [skip] (Partage P2P: never on a less safe server).
+     */
+    public void offerFiles(final List<OfferedFile> files, final java.util.Set<String> skip) {
         commands.add(new Runnable() {
             @Override
             public void run() {
-                if (serverReady()) serverConection.offerFiles(files);
+                if (serverReady() && !skip.contains(serverConection.getIdentifier())) serverConection.offerFiles(files);
                 for (final ServerConnection sc: secondaryServers) {
-                    if (sc.isHandshakeCompleted()) sc.offerFiles(files);
+                    if (sc.isHandshakeCompleted() && !skip.contains(sc.getIdentifier())) sc.offerFiles(files);
                 }
             }
         });
