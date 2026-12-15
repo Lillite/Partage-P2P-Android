@@ -143,7 +143,7 @@ internal object PortPoints {
      * « Bon » then. The cause (CGNAT, second router, box firewall…) is said when it is known.
      */
     private fun closedFromOutside(i: HealthInput, s: Ed2kState): HealthPoint? {
-        val t = i.lastPortTest?.takeIf { it.tcpOpen == false } ?: return null
+        val t = i.lastPortTest?.takeIf { it.tcpOpen == false && it.appliesTo(s) } ?: return null
         if (!boxSaysOpen(s)) return null
         val why = t.block?.explain ?: "Quelque chose entre la box et Internet bloque les connexions entrantes (opérateur, second routeur ou pare-feu de la box)."
         return HealthPoint(
@@ -166,7 +166,7 @@ internal object PortPoints {
      * CX-37: open on the box's word. A NAT-PMP or PCP « yes » that UPnP could not confirm is not
      * « Bon » until the test from the Internet says open: some boxes say yes and open nothing.
      */
-    private fun openPorts(i: HealthInput, s: Ed2kState): HealthPoint = if (s.portsConfirmed || i.lastPortTest?.tcpOpen == true) {
+    private fun openPorts(i: HealthInput, s: Ed2kState): HealthPoint = if (s.portsConfirmed || i.lastPortTest?.takeIf { it.appliesTo(s) }?.tcpOpen == true) {
         HealthPoint("ports", HealthLevel.GOOD, "Ports ouverts sur la box", "Ta box laisse entrer les autres clients" + methods(s) + ".", ConnectionPoints.ports(s))
     } else {
         HealthPoint(

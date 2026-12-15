@@ -20,7 +20,14 @@ data class PortTestResult(
     val advice: List<String>,
     /** CX-37: why the port stays closed although the router may have opened it, null when open or unknown. */
     val block: PortBlock? = null,
-)
+    /** CX-37: the box's outside address and eMule's TCP port at the time of the test: another one later = an old test. */
+    val testedBox: String? = null,
+    val testedPort: Int? = null,
+) {
+    /** CX-37: this test still speaks of the current box and port, and of IPv4 (a test seen over IPv6 says nothing of the box). */
+    fun appliesTo(s: Ed2kState): Boolean = testedBox == s.externalAddress && (testedPort == null || testedPort == s.ports.tcp) &&
+        !(publicIp?.contains(':') == true && s.externalAddress?.contains(':') != true)
+}
 
 /**
  * CX-37: what keeps a port closed from the Internet, from the router's own answer (its outside
@@ -125,9 +132,9 @@ object PortTest {
     ): PortTestResult {
         val (ip, open, detail) = tcp
         // both IPv4: a test seen over IPv6 (the phone's own address) is not a shared address
-        val cgnat = isCgnat(state.externalAddress) ||
-            (isV4(state.externalAddress) && isV4(ip) && state.externalAddress != ip && !vpn)
         val block = block(ip, open, state, vpn)
+        // CX-37: a second router or another device is not the operator's CGNAT
+        val cgnat = isCgnat(state.externalAddress) || block == PortBlock.CGNAT
         val advice = ArrayList<String>()
         val highId = state.server?.highId
         val kadOpen = state.kad?.let { !it.firewalled }
@@ -139,7 +146,7 @@ object PortTest {
         }
         if (kadOpen == false) advice += "Kad indique un pare-feu sur l'UDP ${state.ports.kad ?: state.ports.udp} : ouvrez aussi ce port pour la recherche Kad."
         if (open == null) advice += "Le service de test n'a pas répondu : réessayez plus tard ; l'ID haute ou basse donnée par le serveur reste une indication fiable."
-        return PortTestResult(ip, open, detail, highId, kadOpen, state.portMapping, cgnat, advice, block)
+        return PortTestResult(ip, open, detail, highId, kadOpen, state.portMapping, cgnat, advice, block, state.externalAddress, state.ports.tcp)
     }
 
     /** What to do when the port is closed: the VPN, then the cause found (CX-37), then the general advice. */

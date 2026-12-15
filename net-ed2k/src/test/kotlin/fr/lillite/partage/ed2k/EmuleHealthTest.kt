@@ -159,7 +159,8 @@ class EmuleHealthTest {
     /** CX-37: the box opened the ports but the Internet test says closed: never « Bon », and the cause is said. */
     @Test fun boxOpenButClosedFromOutside() {
         val box = running.copy(portStatus = PortStatus.OPEN, portMethods = listOf(fr.lillite.partage.core.net.MapMethod.NAT_PMP), portMapping = null, externalAddress = "100.72.1.2", externalTcpPort = 4662)
-        fun closed(block: PortBlock?) = PortTestResult("198.51.100.4", false, "refused", false, false, null, block == PortBlock.CGNAT, emptyList(), block)
+        fun closed(block: PortBlock?, ext: String? = "100.72.1.2", seen: String = "198.51.100.4") =
+            PortTestResult(seen, false, "refused", false, false, null, block == PortBlock.CGNAT, emptyList(), block, testedBox = ext, testedPort = 4662)
         val p = points(base.copy(state = box, lastPortTest = closed(PortBlock.CGNAT)))
         val ports = p.getValue("ports")
         assertEquals(HealthLevel.INFO, ports.level)
@@ -170,14 +171,21 @@ class EmuleHealthTest {
         assertTrue(p.getValue("portTest").title.contains("CGNAT"))
         assertFalse("pas le texte des données mobiles sur le Wi-Fi", p.getValue("portTest").simple.contains("4G/5G"))
         // cause unknown: still not « Bon », with a general explanation
-        val unknown = points(base.copy(state = box.copy(externalAddress = null), lastPortTest = closed(null))).getValue("ports")
+        val unknown = points(base.copy(state = box.copy(externalAddress = null), lastPortTest = closed(null, ext = null))).getValue("ports")
         assertEquals(HealthLevel.INFO, unknown.level)
         assertEquals("Ports ouverts sur la box, mais fermés depuis Internet", unknown.title)
         // the old text note is read the same way
-        assertEquals(HealthLevel.INFO, points(base.copy(lastPortTest = closed(null))).getValue("ports").level)
+        assertEquals(HealthLevel.INFO, points(base.copy(lastPortTest = closed(null, ext = null))).getValue("ports").level)
+        // a test made on another box (or before the ports moved) says nothing of this one
+        val confirmed = box.copy(portsConfirmed = true)
+        assertEquals(HealthLevel.GOOD, points(base.copy(state = confirmed, lastPortTest = closed(null, ext = "203.0.113.50"))).getValue("ports").level)
+        // a test seen over IPv6 says nothing of the IPv4 forwarding
+        assertEquals(HealthLevel.GOOD, points(base.copy(state = confirmed, lastPortTest = closed(null, seen = "2001:db8::4"))).getValue("ports").level)
         // test open: « Bon »; not run: « Bon » only if the box showed the rule (UPnP read back)
-        val ok = PortTestResult("198.51.100.4", true, "ouvert", true, true, null, false, emptyList())
+        val ok = PortTestResult("198.51.100.4", true, "ouvert", true, true, null, false, emptyList(), testedBox = "100.72.1.2", testedPort = 4662)
         assertEquals(HealthLevel.GOOD, points(base.copy(state = box, lastPortTest = ok)).getValue("ports").level)
+        // an old « open » from another box does not vouch for an unconfirmed « yes »
+        assertEquals(HealthLevel.INFO, points(base.copy(state = box, lastPortTest = ok.copy(testedBox = "203.0.113.50"))).getValue("ports").level)
         assertEquals(HealthLevel.GOOD, points(base.copy(state = box.copy(portsConfirmed = true))).getValue("ports").level)
         val unconfirmed = points(base.copy(state = box)).getValue("ports")
         assertEquals(HealthLevel.INFO, unconfirmed.level)

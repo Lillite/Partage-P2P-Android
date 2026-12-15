@@ -353,7 +353,7 @@ class PortMapperTest {
     }
 
     /** CX-37: a fake UPnP box; [keepsRules] = false says yes to AddPortMapping but shows nothing after. Returns its SSDP port. */
-    private fun fakeIgd(calls: MutableList<String>, keepsRules: Boolean): Int {
+    private fun fakeIgd(calls: MutableList<String>, keepsRules: Boolean, readable: Boolean = true): Int {
         val http = HttpServer.create(InetSocketAddress(loopback, 0), 0)
         closers += AutoCloseable { http.stop(0) }
         val base = "http://127.0.0.1:${http.address.port}"
@@ -372,6 +372,9 @@ class PortMapperTest {
             val env = """<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>"""
             val (code, xml) = when {
                 body.contains("AddPortMapping") -> { rules.takeIf { keepsRules }?.put(key, arg("NewInternalClient") + "|" + arg("NewInternalPort")); 200 to "$env</s:Body></s:Envelope>" }
+
+                !readable && body.contains("GetSpecificPortMappingEntry") ->
+                    500 to "$env<s:Fault><detail><UPnPError xmlns=\"urn:schemas-upnp-org:control-1-0\"><errorCode>401</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>"
 
                 body.contains("GetSpecificPortMappingEntry") -> rules[key]?.let { r ->
                     200 to "$env<u:R xmlns:u=\"urn:schemas-upnp-org:service:WANIPConnection:1\"><NewInternalPort>${r.substringAfter('|')}</NewInternalPort>" +
@@ -447,5 +450,36 @@ class PortMapperTest {
         assertEquals(MapMethod.UPNP, r.mapping.alsoBy)
         assertFalse(r.mapping.confirmed)
         assertEquals(1, asked.size)
+    }
+
+    /** CX-37: a box that cannot read its rules back (401): both are asked, NAT-PMP stays the one remembered. */
+    @Test fun unreadableBoxKeepsTheFirstYes() {
+        val calls = CopyOnWriteArrayList<String>()
+        val memory = MethodMemory.InMemory()
+        val mapper = PortMapper(gateway = { loopback }, natPort = natPmpSaysYes(), ssdpTarget = InetSocketAddress(loopback, fakeIgd(calls, keepsRules = true, readable = false)), memory = memory)
+        val r = mapper.map(MapProtocol.TCP, 4662) as MapResult.Mapped
+        assertEquals(MapMethod.NAT_PMP, r.mapping.method)
+        assertEquals(MapMethod.UPNP, r.mapping.alsoBy)
+        assertFalse(r.mapping.confirmed)
+        assertTrue(calls.any { it.contains("AddPortMapping") })
+        assertEquals(MapMethod.NAT_PMP, memory.get(mapper.boxKey(loopback)))
+        // closing removes both
+        mapper.unmap(r.mapping)
+        assertTrue(calls.any { it.contains("DeletePortMapping") })
+    }
+
+    /** CX-37: a NAT-PMP box without UPnP is not searched again at each renewal (the search waits 2.5 s). */
+    @Test fun noUpnpIsNotSearchedAgain() {
+        val searches = java.util.concurrent.atomic.AtomicInteger()
+        val ssdp = udpServer { searches.incrementAndGet(); null }
+        val mapper = PortMapper(gateway = { loopback }, natPort = natPmpSaysYes(), ssdpTarget = InetSocketAddress(loopback, ssdp))
+        assertTrue(mapper.map(MapProtocol.TCP, 4662) is MapResult.Mapped)
+        val after = searches.get()
+        assertTrue(after > 0)
+        Thread.sleep(31_000) // past the 30 s of the discovery's own memory
+        val t = System.currentTimeMillis()
+        assertTrue(mapper.map(MapProtocol.TCP, 4662) is MapResult.Mapped)
+        assertEquals(after, searches.get())
+        assertTrue(System.currentTimeMillis() - t < 1_500)
     }
 }

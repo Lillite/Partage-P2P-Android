@@ -170,6 +170,9 @@ class PortMapper(
     /** [igd] with the box it belongs to (CX-10), read and written together: another network never reuses the old box's control URL. */
     @Volatile private var igdOf: Pair<String, Igd>? = null
 
+    /** CX-37: boxes where the check of a NAT-PMP or PCP « yes » found no UPnP, until when it is not searched again. */
+    private val noUpnpUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     /** Box where the last discovery found nothing, and when: the other ports of the same series do not search again. */
     @Volatile private var discoveryFailed: Triple<String, Long, Throwable>? = null
 
@@ -252,12 +255,18 @@ class PortMapper(
      * Without UPnP the NAT answer stands, marked as not confirmed.
      */
     private fun confirm(gw: InetAddress, m: PortMapping, lifetime: Long): PortMapping {
-        val u = runCatching { upnpAdd(gw, m.protocol, m.internalPort, lifetime) }.getOrNull() ?: return m
+        val key = boxKey(gw)
+        // a box without UPnP is not searched again for half an hour (the search waits 2.5 s)
+        if ((noUpnpUntil[key] ?: 0L) > System.currentTimeMillis()) return m
+        val u = runCatching { upnpAdd(gw, m.protocol, m.internalPort, lifetime) }
+            .onFailure { e -> if (e !is MappingException || e.upnpCode == null) noUpnpUntil[key] = System.currentTimeMillis() + NO_UPNP_MS }
+            .getOrNull() ?: return m
         return when (upnpHas(u)) {
             true -> u.copy(confirmed = true, alsoBy = m.method, externalAddress = u.externalAddress ?: m.externalAddress)
 
-            // the box cannot be read back: both were asked, the UPnP rule is the one kept and renewed
-            null -> u.copy(alsoBy = m.method, externalAddress = u.externalAddress ?: m.externalAddress)
+            // the box cannot be read back: both were asked (and are again at each renewal, which
+            // goes through here); the first answer stays the one remembered
+            null -> m.copy(alsoBy = MapMethod.UPNP)
 
             false -> m
         }
@@ -420,6 +429,8 @@ class PortMapper(
             }
             log("${m.method.label} : port ${m.internalPort} ${m.protocol.name} refermé")
         }
+        // CX-37: the other method that also said yes is closed too
+        m.alsoBy?.takeIf { it != m.method }?.let { unmap(m.copy(method = it, alsoBy = null, externalPort = m.internalPort)) }
     }
 
     // ---------------- PCP (RFC 6887) ----------------
@@ -660,6 +671,9 @@ class PortMapper(
     companion object {
         /** UPnP NoSuchEntryInArray: the box has no rule for this port. */
         private const val NO_SUCH_ENTRY = 714
+
+        /** How long a box found without UPnP is not searched again when checking a NAT-PMP or PCP « yes ». */
+        private const val NO_UPNP_MS = 30 * 60_000L
 
         /** PCP server anycast address (RFC 7723), for when the IPv6 router is not known. */
         val PCP_ANYCAST6: InetAddress = InetAddress.getByName("2001:1::1")
