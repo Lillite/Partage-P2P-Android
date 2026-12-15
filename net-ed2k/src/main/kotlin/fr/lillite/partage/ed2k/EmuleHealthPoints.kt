@@ -85,13 +85,20 @@ internal object ConnectionPoints {
             true -> HealthPoint("portTest", HealthLevel.GOOD, "Test du port : ouvert", "Ton port est joignable depuis Internet.", t.tcpDetail, HealthAction.TEST_PORTS)
 
             false -> HealthPoint(
-                "portTest", HealthLevel.INFO, "Test du port : fermé",
-                "Ton port n'est pas joignable depuis Internet. " + if (i.onMobileData || t.cgnat) EmuleHealth.CGNAT else "Active UPnP sur la box, ou redirige le port à la main.",
-                t.tcpDetail, HealthAction.TEST_PORTS,
+                "portTest", HealthLevel.INFO, "Test du port : fermé" + (t.block?.let { " (${it.cause})" } ?: ""),
+                "Ton port n'est pas joignable depuis Internet. " + closedWhy(i, t), t.tcpDetail, HealthAction.TEST_PORTS,
             )
 
             null -> HealthPoint("portTest", HealthLevel.INFO, "Test du port impossible", "Le service de test n'a pas répondu ; réessaie plus tard.", t.tcpDetail, HealthAction.TEST_PORTS)
         }
+    }
+
+    // CX-37: the cause found from the router's own answer, else the old sentences
+    private fun closedWhy(i: HealthInput, t: PortTestResult): String = when {
+        i.onMobileData && !i.viaVpn -> EmuleHealth.CGNAT
+        t.block != null -> t.block.explain
+        t.cgnat -> EmuleHealth.CGNAT
+        else -> "Active UPnP sur la box, ou redirige le port à la main."
     }
 
     /** Ports off: no box to ask on mobile data; on Wi-Fi the setting is off, so a retry would fail. */
@@ -110,9 +117,10 @@ internal object PortPoints {
     fun portsPoint(i: HealthInput, s: Ed2kState): HealthPoint {
         if (i.onMobileData && !i.viaVpn) return HealthPoint("ports", HealthLevel.INFO, "Ports en données mobiles", EmuleHealth.CGNAT, ConnectionPoints.ports(s), HealthAction.VPN_HELP)
         val detail = ConnectionPoints.ports(s) + (s.portMapping?.let { " · $it" } ?: "")
+        closedFromOutside(i, s)?.let { return it }
         return when (s.portStatus) {
             // the methods are in the text: the engine's note would repeat them
-            PortStatus.OPEN -> HealthPoint("ports", HealthLevel.GOOD, "Ports ouverts sur la box", "Ta box laisse entrer les autres clients" + methods(s) + ".", ConnectionPoints.ports(s))
+            PortStatus.OPEN -> openPorts(i, s)
 
             PortStatus.PARTIAL -> HealthPoint(
                 "ports", HealthLevel.INFO, "Ports ouverts en partie", "Ta box a ouvert une partie des ports seulement : eMule marche, avec un peu moins de sources.",
@@ -128,6 +136,44 @@ internal object PortPoints {
             // no structured status yet: the engine's note, as before
             PortStatus.UNKNOWN -> fromNote(i, s, detail)
         }
+    }
+
+    /**
+     * CX-37: the box says the ports are open but the test from the Internet says closed: never
+     * « Bon » then. The cause (CGNAT, second router, box firewall…) is said when it is known.
+     */
+    private fun closedFromOutside(i: HealthInput, s: Ed2kState): HealthPoint? {
+        val t = i.lastPortTest?.takeIf { it.tcpOpen == false && it.appliesTo(s) } ?: return null
+        if (!boxSaysOpen(s)) return null
+        val why = t.block?.explain ?: "Quelque chose entre la box et Internet bloque les connexions entrantes (opérateur, second routeur ou pare-feu de la box)."
+        return HealthPoint(
+            "ports", HealthLevel.INFO, "Ports ouverts sur la box, mais fermés depuis Internet" + (t.block?.let { " (${it.cause})" } ?: ""),
+            "La box a accepté d'ouvrir les ports" + methods(s) + ", mais le test depuis Internet dit fermé. " + why,
+            addresses(s, t), HealthAction.TEST_PORTS,
+        )
+    }
+
+    private fun boxSaysOpen(s: Ed2kState) = s.portStatus == PortStatus.OPEN || s.portStatus == PortStatus.PARTIAL ||
+        (s.portStatus == PortStatus.UNKNOWN && s.portMapping?.startsWith("Ports ouverts") == true)
+
+    /** Ports, the box's outside address and port, and the address the test saw, for the expert view. */
+    private fun addresses(s: Ed2kState, t: PortTestResult) = ConnectionPoints.ports(s) +
+        (s.externalAddress?.let { " · adresse donnée par la box : $it" } ?: "") +
+        (t.publicIp?.let { " · adresse vue depuis Internet : $it" } ?: "") +
+        (s.externalTcpPort?.takeIf { it != s.ports.tcp }?.let { " · port extérieur TCP $it" } ?: "")
+
+    /**
+     * CX-37: open on the box's word. A NAT-PMP or PCP « yes » that UPnP could not confirm is not
+     * « Bon » until the test from the Internet says open: some boxes say yes and open nothing.
+     */
+    private fun openPorts(i: HealthInput, s: Ed2kState): HealthPoint = if (s.portsConfirmed || i.lastPortTest?.takeIf { it.appliesTo(s) }?.tcpOpen == true) {
+        HealthPoint("ports", HealthLevel.GOOD, "Ports ouverts sur la box", "Ta box laisse entrer les autres clients" + methods(s) + ".", ConnectionPoints.ports(s))
+    } else {
+        HealthPoint(
+            "ports", HealthLevel.INFO, "Ports demandés à la box, sans confirmation",
+            "La box a répondu oui" + methods(s) + ", mais n'a pas montré la règle : certaines box disent oui sans rien ouvrir. « Tester mon port » dit si les autres te joignent vraiment.",
+            ConnectionPoints.ports(s), HealthAction.TEST_PORTS,
+        )
     }
 
     // on mobile data the engine does not ask: there is no box (Engines.ed2kOptions)

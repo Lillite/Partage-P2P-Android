@@ -1768,6 +1768,8 @@ class Ed2kEngine(
             portStatus = portStatus(),
             portMethods = mappings.values.map { it.method }.distinct(),
             externalAddress = mappings.values.firstNotNullOfOrNull { it.externalAddress }?.hostAddress,
+            externalTcpPort = mappings["${MapProtocol.TCP.name}:${options.tcpPort}"]?.externalPort,
+            portsConfirmed = mappings.isNotEmpty() && mappings.values.all { it.confirmed },
             transfers = _transfers.value.size,
         )
         _state.value = st

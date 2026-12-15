@@ -35,6 +35,10 @@ data class Ed2kState(
     val portMethods: List<fr.lillite.partage.core.net.MapMethod> = emptyList(),
     /** Public address reported by the router, when it gave one. */
     val externalAddress: String? = null,
+    /** CX-37: outside TCP port the router gave (it may differ from [Ed2kPorts.tcp]), null when none. */
+    val externalTcpPort: Int? = null,
+    /** CX-37: every open port was read back on the box (UPnP); false when some rest on a NAT-PMP or PCP « yes » alone. */
+    val portsConfirmed: Boolean = false,
     val transfers: Int = 0,
     /** Secondary servers logged on to: they give sources and callbacks too. */
     val secondary: List<ServerLink> = emptyList(),
