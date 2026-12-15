@@ -956,6 +956,32 @@ class Ed2kEngine(
         proxyApplied = null
         applyProxy(s, now = true)
         if (bind != null) Journal.i(TAG, "Toutes les connexions passent par ${bind.hostAddress} (VPN)")
+        // The user's protections (filters, captcha, anti-leech) hold from the first connection:
+        // the session listens as soon as it starts, before the rest of start() (#109).
+        applySecurity()
+        // Same for the IP filter, the bans and the upload gates: set before the session listens,
+        // never a moment where a filtered or banned peer gets through (no extra work: the same loads as
+        // before, the IP list usually from its binary cache).
+        if (ipFilter.size == 0) ipFilter.load()
+        bans.load()
+        credits.load() // credits decide the slots and the anti-leech exemptions
+        serverList.ipBlocked = { a -> filterServers && ipFilter.match(a) != null }
+        uploads.creditGate = identity::creditsAllowed
+        uploads.leechCheck = antiLeech::onSlotRequest
+        uploads.uploadBanned = { u -> bans.find(u, null, forUpload = true) != null }
+        uploads.onGranted = antiLeech::served
+        uploads.friendSlot = community::hasFriendSlot
+        uploads.mayGet = { u, md4 -> community.privateFiles.mayGet(md4, u, community::isFriend) }
+        uploads.onSxAbuse = antiLeech::sxAbuse
+        uploads.country = geoIp::country
+        antiLeech.myNick = { options.nickname }
+        antiLeech.exempt = { u -> community.friends.value.any { it.userHash == u } || credits.get(u).downloaded >= 1_048_576L }
+        community.members = { directory.members.value }
+        s.peerFilter = peerFilter
+        uploads.config = uploadConfig() // before loadQueue: the saved queue is capped at the user's maxQueue
+        uploads.loadQueue(queueFile)
+        uploads.sessionRef = s
+        s.uploadHandler = uploads
         s.start()
         // The home router's ports are useless through a VPN (its own forwarding goes by NAT-PMP on its gateway).
         startPortMapping()
@@ -964,23 +990,9 @@ class Ed2kEngine(
         loadDownloadsState()
         restoreTransfers(s)
         serverList.ensureLoaded()
-        credits.load()
         applySecurity()
-        if (ipFilter.size == 0) ipFilter.load()
         if (geoIp.size == 0) geoIp.load()
-        bans.load()
-        serverList.ipBlocked = { a -> filterServers && ipFilter.match(a) != null }
-        uploads.creditGate = identity::creditsAllowed
-        uploads.leechCheck = antiLeech::onSlotRequest
-        uploads.uploadBanned = { u -> bans.find(u, null, forUpload = true) != null }
-        uploads.onGranted = antiLeech::served
-        uploads.friendSlot = community::hasFriendSlot
-        uploads.mayGet = { u, md4 -> community.privateFiles.mayGet(md4, u, community::isFriend) }
-        community.members = { directory.members.value }
         community.onAttachment = { c, a, auto -> if (auto) scope.launch(Dispatchers.IO) { runCatching { downloadAttachment(c.host, c.port, a) }.onFailure { Journal.w(TAG, "Pièce jointe ${a.name} : ${it.message}") } } }
-        uploads.onSxAbuse = antiLeech::sxAbuse
-        antiLeech.myNick = { options.nickname }
-        antiLeech.exempt = { u -> community.friends.value.any { it.userHash == u } || credits.get(u).downloaded >= 1_048_576L }
         uploads.reachLowId = links::reachForUpload
         buddy.onCallback = links::onBuddyCallback
         buddy.onRendezvous = emuleAiNatT::onRendezvous
@@ -989,12 +1001,6 @@ class Ed2kEngine(
         links.config = linksConfig()
         applyEmuleAiNatT()
         scope.launch(Dispatchers.IO) { runCatching { links.tick() } }
-        uploads.country = geoIp::country
-        s.peerFilter = peerFilter
-        uploads.loadQueue(queueFile)
-        uploads.sessionRef = s
-        uploads.config = uploadConfig()
-        s.uploadHandler = uploads
         activePaths = runCatching { s.transfers.filter { it.isValid && !it.isFinished }.mapNotNull { it.file?.absolutePath }.toSet() }.getOrDefault(emptySet())
         shared.onChange = { offerWanted = true }
         srv.onLogin = { offerWanted = true; lastOffer = 0; markLogin() }

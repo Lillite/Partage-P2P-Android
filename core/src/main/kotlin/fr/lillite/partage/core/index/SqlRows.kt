@@ -76,7 +76,13 @@ internal object SqlRows {
         if (q.minComplete > 0) append(" AND coalesce(${p}seeds, 0) >= ?")
         if (q.seenSince > 0) append(" AND ${p}seen >= ?")
         if (q.kinds.isNotEmpty()) append(" AND ${p}kind IN (${q.kinds.joinToString(", ") { "?" }})")
+        if (q.withFiles) append(" AND ${p}files > 0")
+        // Only checked hexadecimal hashes are written into the SQL: nothing else can get in.
+        val out = q.excluded.map { it.lowercase() }.filter { HEX.matches(it) }
+        if (out.isNotEmpty()) append(" AND ${p}hash NOT IN (${out.joinToString(", ") { "'$it'" }})")
     }
+
+    private val HEX = Regex("[0-9a-f]{40}")
 
     /** Binds the values of [filters] from index [from]; the next free index. */
     fun bindFilters(st: SQLiteStatement, q: IndexQuery, from: Int): Int {

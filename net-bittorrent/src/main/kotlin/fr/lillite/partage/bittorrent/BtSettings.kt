@@ -164,6 +164,19 @@ data class BtSettings(
      */
     val dhtFastMetadata: Boolean = true,
     /**
+     * RS-56: every public torrent the app sees elsewhere (public sites' results, public feeds, the
+     * user's own public torrents, other users' shared indexes) joins the DHT index. Never a private one.
+     */
+    val indexEverything: Boolean = true,
+    /**
+     * RS-57: once a day at most per tracker, on Wi-Fi only, the full scrape of the public HTTP
+     * trackers that offer one (opentracker) feeds the index with live torrents. A tracker that
+     * refuses is never asked again.
+     */
+    val trackerFullScrape: Boolean = true,
+    /** RS-58: a torrent whose metadata cannot be read is kept by the name a DHT node gives (« n »). */
+    val dhtNames: Boolean = true,
+    /**
      * RS-12: most bytes per second the DHT may send (libtorrent's dht_upload_rate_limit, 8 000 by
      * default). Mobile data keeps 8 Kio/s (Engines.torrentSettings).
      */

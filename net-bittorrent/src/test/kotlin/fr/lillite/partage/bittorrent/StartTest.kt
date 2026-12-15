@@ -70,6 +70,7 @@ class StartTest {
         val before = (1..5).map { timeToFirstData(mapOf("torrent_connect_boost" to "30"), dead) }.sorted()
         val now = (1..5).map { timeToFirstData(emptyMap(), dead) }.sorted()
         println("OPT-6 : premières données après ${before.average().toLong()} ms en moyenne avant ($before), ${now.average().toLong()} ms maintenant ($now)")
+        fr.lillite.partage.core.MeasureLog.note("cx_premier_octet_bt_ms" to now.average())
         // Every known peer is tried at once: the seed answers within the first second, every time.
         assertTrue("premières données en ${now.last()} ms au pire ($now)", now.last() < 2500)
         assertTrue("pas plus lent qu'avant", now.average() <= before.average())

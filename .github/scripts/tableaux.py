@@ -297,6 +297,21 @@ DEBITS = {
     "verification_1fil_mo_s": ("Vérification, 1 fil", "Piece check, 1 thread", "Mo/s"),
     "verification_auto_mo_s": ("Vérification, fils automatiques", "Piece check, automatic threads", "Mo/s"),
 }
+# Cahier CX, ligne CX-26 : connexion et démarrage des réseaux, mesurés par les tests du cahier
+# (core, search, net-ed2k, net-bittorrent) dans le même fichier que les débits. Plus petit = meilleur.
+CONNEXION = {
+    "cx_ports_memoire_ms": ("Port ouvert sur une box UPnP connue (CX-9)", "Port opened on a known UPnP box (CX-9)", "ms"),
+    "cx_ports_ensemble_ms": ("3 ports ouverts ensemble (CX-10)", "3 ports opened together (CX-10)", "ms"),
+    "cx_id_haute_ms": ("ID haute eMule dès la 1re connexion (CX-7)", "eMule high ID from the first login (CX-7)", "ms"),
+    "cx_box_redemarree_ms": ("Ports rouverts après un redémarrage de la box (CX-32)", "Ports reopened after a router restart (CX-32)", "ms"),
+    "cx_happy_eyeballs_ms": ("Réponse malgré une adresse muette (CX-18)", "Answer despite a silent address (CX-18)", "ms"),
+    "cx_filtre_ip_ms": ("Filtre IP eMule chargé (CX-29)", "eMule IP filter loaded (CX-29)", "ms"),
+    "cx_kad_contacts_morts_ms": ("Kad rejoint avec des contacts morts (CX-13)", "Kad joined with dead contacts (CX-13)", "ms"),
+    "cx_serveur_premier_ms": ("1re connexion serveur eMule (CX-14)", "First eMule server login (CX-14)", "ms"),
+    "cx_rang_source_rapide": ("Place de la source rapide dans les demandes (CX-24)", "Place of the fast source among requests (CX-24)", "e"),
+    "cx_premier_octet_bt_ms": ("1res données BitTorrent malgré des pairs morts (CX-30)", "First BitTorrent data despite dead peers (CX-30)", "ms"),
+    "cx_pairs_retenus_ms": ("1res données par un pair retenu (CX-23)", "First data from a remembered peer (CX-23)", "ms"),
+}
 SEUIL = 0.25
 
 
@@ -352,6 +367,8 @@ def tailles_releases(releases: list[dict]) -> dict[int, dict]:
 def libelle_mesure(cle: str) -> tuple[str, str, str]:
     if cle in DEBITS:
         return DEBITS[cle]
+    if cle in CONNEXION:
+        return CONNEXION[cle]
     if cle.startswith("apk_"):
         quoi = cle[4:].replace("_octets", "")
         noms = {"arm64-v8a": "arm64-v8a (téléphones récents)", "armeabi-v7a": "armeabi-v7a", "x86_64": "x86_64",
@@ -374,7 +391,7 @@ def performances(args) -> int:
     if args.debits and pathlib.Path(args.debits).is_file():
         try:
             for k, v in json.loads(pathlib.Path(args.debits).read_text(encoding="utf-8")).items():
-                if k in DEBITS and isinstance(v, (int, float)):
+                if (k in DEBITS or k in CONNEXION) and isinstance(v, (int, float)):
                     valeurs[k] = float(v)
         except ValueError:
             pass
@@ -444,6 +461,8 @@ def afficher(cle: str, v: float | None) -> str:
     if cle.endswith("Kb"):
         return f"{v / 1024:.1f} Mo"
     unite = libelle_mesure(cle)[2]
+    if unite == "e":  # une place : 1re, 2e, 13e
+        return "1re" if round(v) == 1 else f"{v:.0f}e"
     return f"{v:.0f} {unite}" if v >= 100 else f"{v:.1f} {unite}"
 
 
@@ -666,6 +685,7 @@ def site_performances(donnees: pathlib.Path, sortie: pathlib.Path) -> str:
     groupes = [("Démarrage et fluidité", "Startup and smoothness", lambda k: "Ms" in k and not k.startswith("apk_")),
                ("Mémoire", "Memory", lambda k: k.endswith("Kb")),
                ("Débit BitTorrent", "BitTorrent throughput", lambda k: k in DEBITS),
+               ("Connexion et démarrage des réseaux", "Network connection and startup", lambda k: k in CONNEXION),
                ("Taille de l'APK", "APK size", lambda k: k.startswith("apk_"))]
     corps = ["<p class=\"note\">Mesures de la CI : démarrage, fluidité et mémoire sur un émulateur Android (API 36), débits entre "
              "deux moteurs sur la machine de la CI. Ce ne sont pas les chiffres d'un vrai téléphone : seules les tendances "

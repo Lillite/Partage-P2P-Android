@@ -65,6 +65,9 @@ class SpecExamplesTest {
                 "chat-lu" to hex(ChatCodec.receipt(ChatCodec.KIND_READ, listOf(1L, 2L))),
                 "index-requete" to hex(index.packet(IndexExchange.KIND_REQUEST, 7, SharedIndex.encodeRequest(SharedIndex.Request("ubuntu", 0, 50)))),
                 "index-reponse" to hex(index.packet(IndexExchange.KIND_ANSWER, 7, SharedIndex.encodeAnswer(SharedIndex.Answer(listOf(entry), false)))),
+                "index-reponse-v2" to hex(index.packet(IndexExchange.KIND_ANSWER, 7, SharedIndex.encodeAnswer(
+                    SharedIndex.Answer(listOf(entry.copy(seeds = 12, seen = 1_765_000_000_000L)), false), SharedIndex.VERSION_POPULARITY,
+                ))),
                 "index-refus" to hex(index.packet(IndexExchange.KIND_REFUSED, 7, ByteArray(0))),
                 "natt-punch" to hex(nat.packet(NatTraversal.PUNCH, 0x01020304) { put(user).put(NatTraversal.ROLE_INIT) }),
                 "natt-data" to hex(nat.packet(NatTraversal.DATA, 0x01020304) { putInt(0).put("AB".toByteArray()) }),

@@ -569,6 +569,32 @@ fun StatsScreen(vm: MainViewModel) {
         Stat("Messages DHT envoyés / reçus / ignorés", "${f.dhtOut} / ${f.dhtIn} / ${f.dhtInDropped}")
         if (f.alertsDropped > 0) Stat("Pertes d'alertes signalées par libtorrent", f.alertsDropped.toString())
         if (f.failures.isNotEmpty()) Stat("Échecs de lecture", f.failures.entries.sortedByDescending { it.value }.joinToString(" · ") { "${failureLabel(it.key)} ${it.value}" })
+        // RS-56 to RS-58: what else feeds the index.
+        Stat("Vus ailleurs dans l'appli (sites, flux, index partagés)", f.seenElsewhere.toString())
+        Stat("Tes propres torrents publics", f.ownTorrents.toString())
+        Stat("Donnés par le scrape complet des trackers", f.fromFullScrape.toString())
+        Stat("Gardés par leur nom seulement / complétés depuis", "${f.nameOnly} / ${f.nameCompleted}")
+        HorizontalDivider()
+        DataSetImport(vm)
+    }
+}
+
+/** RS-30: public data sets imported into the index, only when the user asks. */
+@Composable
+private fun DataSetImport(vm: MainViewModel) {
+    val running by vm.indexImport.collectAsState()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importIndex(it) } }
+    Text("Jeux de données publics", style = MaterialTheme.typography.titleSmall)
+    Text(
+        "Ajoute d'un coup des millions de torrents à l'index, pour chercher hors ligne dès maintenant. " +
+            "Formats lus : fichier torrents-csv, CSV avec en-tête (par exemple un export bitmagnet), base SQLite de magnetico, compressés en .gz ou non. " +
+            "Les noms interdits sont écartés comme toujours. Le téléchargement de torrents-csv est lourd (plusieurs centaines de Mo) : en Wi-Fi de préférence.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    running?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, enabled = running == null) { Text("Choisir un fichier") }
+        OutlinedButton(onClick = { vm.importTorrentsCsv() }, enabled = running == null) { Text("Télécharger torrents-csv") }
     }
 }
 

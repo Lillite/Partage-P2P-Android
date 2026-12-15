@@ -98,6 +98,19 @@ class IndexFunnel {
 
     /** Times libtorrent reported lost alerts (each report may stand for many). */
     val alertsDropped = AtomicLong()
+
+    /** RS-56: torrents seen elsewhere in the app (public sites, Flux, other users' indexes) and queued. */
+    val seenElsewhere = AtomicLong()
+
+    /** RS-57: torrents given by the full scrape of public trackers and queued. */
+    val fromFullScrape = AtomicLong()
+
+    /** RS-58: torrents kept by their name only (metadata unread), and those completed later. */
+    val nameOnly = AtomicLong()
+    val nameCompleted = AtomicLong()
+
+    /** RS-56: the user's own public torrents, added with their metadata (no request at all). */
+    val ownTorrents = AtomicLong()
     private val failures = ConcurrentHashMap<Bep9Fetcher.Failure, AtomicLong>()
 
     fun fail(why: Bep9Fetcher.Failure) {
@@ -123,6 +136,11 @@ class IndexFunnel {
         val dhtIn: Long = 0,
         val dhtInDropped: Long = 0,
         val alertsDropped: Long = 0,
+        val seenElsewhere: Long = 0,
+        val fromFullScrape: Long = 0,
+        val nameOnly: Long = 0,
+        val nameCompleted: Long = 0,
+        val ownTorrents: Long = 0,
     )
 
     fun snapshot() = Snapshot(
@@ -130,6 +148,7 @@ class IndexFunnel {
         slowTried.get(), slowOk.get(), parked.get(), retried.get(),
         failures.entries.associate { it.key.name to it.value.get() },
         fromSource.get(), fromAnnouncer.get(), fullSearches.get(), dhtOut.get(), dhtIn.get(), dhtInDropped.get(), alertsDropped.get(),
+        seenElsewhere.get(), fromFullScrape.get(), nameOnly.get(), nameCompleted.get(), ownTorrents.get(),
     )
 }
 
@@ -151,6 +170,31 @@ class PeerHints(private val max: Int = 20_000) {
     @Synchronized fun take(hash: String): Pair<String, Int>? = map.remove(hash.lowercase())
 
     @get:Synchronized val size get() = map.size
+}
+
+/**
+ * RS-58: the name (and size, 0 when unknown) of a torrent as given before its metadata: by a
+ * public site, a feed, or a DHT node (« n »). Used when the metadata cannot be read, so the
+ * torrent is still found by its name. Bounded; the oldest are forgotten; each used once.
+ */
+class NameHints(private val max: Int = 20_000) {
+    private val map = object : java.util.LinkedHashMap<String, Pair<String, Long>>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<String, Long>>?) = size > max
+    }
+
+    /** Keeps the first name given (a later one, from a DHT node, does not replace a site's). */
+    @Synchronized fun put(hash: String, name: String, size: Long = 0) {
+        val n = name.trim().take(MAX_NAME)
+        if (n.isNotEmpty()) map.putIfAbsent(hash.lowercase(), n to size.coerceAtLeast(0))
+    }
+
+    @Synchronized fun take(hash: String): Pair<String, Long>? = map.remove(hash.lowercase())
+
+    @get:Synchronized val size get() = map.size
+
+    private companion object {
+        const val MAX_NAME = 300
+    }
 }
 
 /**

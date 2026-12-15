@@ -23,7 +23,24 @@ internal class MemoryTorrentStore(private val file: File, private val maxEntries
     /** Lines written since the file was last rewritten (each swarm update appends one). */
     private var updates = 0
 
-    init { load() }
+    init {
+        if (file.isFile) {
+            var lines = 0
+            file.forEachLine { l ->
+                lines++
+                runCatching { json.decodeFromString(DhtEntry.serializer(), l) }.getOrNull()?.let { e ->
+                    entries[e.hash] = e to IndexText.textOf(e.toIndexed())
+                }
+            }
+            // Lines left by swarm updates of earlier runs count too, so the file stays bounded across restarts.
+            updates = lines - entries.size
+            if (entries.size > maxEntries) {
+                trimTo(maxEntries * 9 / 10)
+            } else if (updates > entries.size) {
+                synchronized(this) { rewrite(entries.values.map { it.first }) }
+            }
+        }
+    }
 
     override val size: Int get() = entries.size
     override val diskBytes: Long get() = if (file.isFile) file.length() else 0L
@@ -41,6 +58,22 @@ internal class MemoryTorrentStore(private val file: File, private val maxEntries
             if (entries.size > maxEntries) trimTo(maxEntries * 9 / 10)
         }
         return true
+    }
+
+    override fun remove(hash: String): Boolean = synchronized(this) {
+        if (entries.remove(hash.lowercase()) == null) return@synchronized false
+        rewrite(entries.values.map { it.first })
+        true
+    }
+
+    /** The new line wins when the file is read again (the last line of a torrent wins). */
+    override fun replace(t: IndexedTorrent): Boolean = synchronized(this) {
+        val entry = DhtEntry.of(t)
+        val was = entries.put(entry.hash, entry to IndexText.textOf(t))
+        file.parentFile?.mkdirs()
+        file.appendText(json.encodeToString(DhtEntry.serializer(), entry) + "\n")
+        if (was != null && ++updates > entries.size) rewrite(entries.values.map { it.first })
+        true
     }
 
     override fun setSwarm(hash: String, seeds: Int, peers: Int, at: Long): Boolean = synchronized(this) {
@@ -81,24 +114,6 @@ internal class MemoryTorrentStore(private val file: File, private val maxEntries
     }
 
     override fun close() = Unit
-
-    private fun load() {
-        if (!file.isFile) return
-        var lines = 0
-        file.forEachLine { l ->
-            lines++
-            runCatching { json.decodeFromString(DhtEntry.serializer(), l) }.getOrNull()?.let { e ->
-                entries[e.hash] = e to IndexText.textOf(e.toIndexed())
-            }
-        }
-        // Lines left by swarm updates of earlier runs count too, so the file stays bounded across restarts.
-        updates = lines - entries.size
-        if (entries.size > maxEntries) {
-            trimTo(maxEntries * 9 / 10)
-        } else if (updates > entries.size) {
-            synchronized(this) { rewrite(entries.values.map { it.first }) }
-        }
-    }
 
     private fun rewrite(keep: List<DhtEntry>) {
         updates = 0
