@@ -55,10 +55,11 @@ fun main(args: Array<String>) {
             if (f.isFile) { text = f.readText(); from = f.name } else error = "absent"
         } else {
             for (m in s.mirrors) {
-                val r = runCatching { CatalogLoader.httpsGet(m) }
-                val b = r.getOrNull()
+                val r = runCatching { CatalogLoader.fetch(m) }
+                val b = r.getOrNull()?.body
                 if (b != null) { text = b.toString(Charsets.UTF_8); from = m; break }
-                error = r.exceptionOrNull()?.message ?: "réponse refusée"
+                error = r.exceptionOrNull()?.let { "${it.javaClass.simpleName} : ${it.message}" }
+                    ?: r.getOrNull()?.reason ?: "réponse refusée"
             }
         }
         if (s.mirrors.isEmpty()) continue
