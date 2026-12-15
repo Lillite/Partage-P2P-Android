@@ -58,7 +58,7 @@ et chaque étiquette git par son commit (`native/versions.properties`).
 
 | Projet | Lien | Version | Licence | Rôle | Ce que nous en faisons |
 |---|---|---|---|---|---|
-| UnRAR (RARLAB) | [rarlab.com/rar_add.htm](https://www.rarlab.com/rar_add.htm) | 7.3.2, deux SHA-256 acceptées (`extension-rar/src/main/cpp/unrar-source.cmake`) | licence UnRAR (non libre, incompatible GPL) | compilé dans l'extension seulement | Ouverture des RAR chiffrés. L'extension est un APK à part sous Apache-2.0 pour notre code, jamais liée au code GPL de l'appli ; la source d'UnRAR n'est pas copiée dans le dépôt. |
+| UnRAR (RARLAB) | [rarlab.com/rar_add.htm](https://www.rarlab.com/rar_add.htm) | 7.3.3, SHA-256 recoupée (Termux, MSYS2) (`extension-rar/src/main/cpp/unrar-source.cmake`) | licence UnRAR (non libre, incompatible GPL) | compilé dans l'extension seulement | Ouverture des RAR chiffrés. L'extension est un APK à part sous Apache-2.0 pour notre code, jamais liée au code GPL de l'appli ; la source d'UnRAR n'est pas copiée dans le dépôt. |
 
 ## 4. Bibliothèques (Gradle)
 
