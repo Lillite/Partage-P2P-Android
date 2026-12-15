@@ -574,7 +574,7 @@ data class BtSettings(
         i(int_types.max_out_request_queue, maxOutRequestQueue)
         b(bool_types.auto_sequential, autoSequential)
         i(int_types.max_peerlist_size, maxPeerlistSize)
-        i(int_types.max_paused_peerlist_size, if (pausedPeerlistSize > 0) pausedPeerlistSize else maxPeerlistSize / 4)
+        i(int_types.max_paused_peerlist_size, if (pausedPeerlistSize > 0) pausedPeerlistSize.coerceAtMost(maxPeerlistSize.coerceAtLeast(1)) else maxPeerlistSize / 4)
         i(int_types.peer_turnover, peerTurnover.coerceIn(0, 100))
         i(int_types.peer_turnover_cutoff, peerTurnoverCutoff.coerceIn(0, 100))
         i(int_types.peer_turnover_interval, peerTurnoverIntervalSeconds.coerceIn(10, 86_400))

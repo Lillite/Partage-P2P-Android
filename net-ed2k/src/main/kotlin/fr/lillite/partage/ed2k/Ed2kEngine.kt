@@ -297,20 +297,31 @@ class Ed2kEngine(
      * kept (the app saves them). Off with the setting, or when a VPN forwards these very ports.
      */
     private fun movePortsIfTaken() {
-        if (!options.portBusyNext) return
         val o = options
-        fun keptFree() = PortProbe.allFree(o.tcpPort, o.udpPort, o.kadPort.takeIf { o.kad })
-        // our own previous run may be letting go of them (restart): a moment before moving
-        var waits = 0
-        while (!keptFree() && waits++ < KEPT_PORT_WAITS) Thread.sleep(KEPT_PORT_WAIT_MS)
+        if (!o.portBusyNext) return
+        // the address eMule will listen on (a VPN's), or every address
+        val at = runCatching { bindAddress() }.getOrNull()
+        fun keptFree() = PortProbe.allFree(o.tcpPort, o.udpPort, o.kadPort.takeIf { o.kad }, at)
+        // our own previous run may still be letting go of them: a moment before moving, longer
+        // right after a stop of ours (its threads are given up to 5 s to end)
+        val waits = if (System.currentTimeMillis() - lastStopAt < RECENT_STOP_MS) KEPT_PORT_WAITS_AFTER_STOP else KEPT_PORT_WAITS
+        var n = 0
+        while (!keptFree() && n++ < waits) Thread.sleep(KEPT_PORT_WAIT_MS)
         if (keptFree()) return
-        val tcp = PortProbe.next(o.tcpPort, avoid = emptySet()) { PortProbe.tcpFree(it) && PortProbe.udpFree(it + 4) } ?: o.tcpPort
-        val kad = if (!o.kad) o.kadPort else PortProbe.next(o.kadPort, avoid = setOf(tcp + 4)) { PortProbe.udpFree(it) } ?: o.kadPort
+        val tcp = PortProbe.next(o.tcpPort, avoid = emptySet(), max = 65_531) { PortProbe.tcpFree(it, at) && PortProbe.udpFree(it + 4, at) } ?: o.tcpPort
+        val kad = if (!o.kad) o.kadPort else PortProbe.next(o.kadPort, avoid = setOf(tcp + 4)) { PortProbe.udpFree(it, at) } ?: o.kadPort
         if (tcp == o.tcpPort && kad == o.kadPort) return
-        Journal.w(TAG, "Port déjà pris sur le téléphone : TCP ${o.tcpPort} → $tcp, UDP ${o.kadPort} → $kad (gardés)")
-        options = o.copy(tcpPort = tcp, kadPort = kad)
-        runCatching { onPortsMoved(tcp, kad) }
+        synchronized(this) {
+            // the options changed meanwhile (a VPN's ports, the settings): they win, nothing is moved
+            if (options !== o) return
+            Journal.w(TAG, "Port déjà pris sur le téléphone : TCP ${o.tcpPort} → $tcp, UDP ${o.kadPort} → $kad (gardés)")
+            options = o.copy(tcpPort = tcp, kadPort = kad)
+            runCatching { onPortsMoved(tcp, kad) }
+        }
     }
+
+    /** When this engine last stopped (CX-41: its sockets may still be closing). */
+    @Volatile private var lastStopAt = 0L
 
     @Synchronized
     fun restartOnPorts(tcpPort: Int, kadPort: Int) {
@@ -318,7 +329,8 @@ class Ed2kEngine(
         val running = session != null
         Journal.i(TAG, "Nouveaux ports : TCP $tcpPort, UDP $kadPort" + if (running) " (redémarrage)" else "")
         if (running) stop()
-        options = options.copy(tcpPort = tcpPort, kadPort = kadPort)
+        // CX-41: the ports a VPN forwards are never moved
+        options = options.copy(tcpPort = tcpPort, kadPort = kadPort, portBusyNext = false)
         if (running) start()
     }
 
@@ -1106,6 +1118,7 @@ class Ed2kEngine(
         credits.save()
         s.abort()
         runCatching { s.join(5_000) }
+        lastStopAt = System.currentTimeMillis()
         session = null
         sessionDeadLogged = false
         _status.value = EngineStatus(false, "eMule arrêté")
@@ -3005,6 +3018,8 @@ class Ed2kEngine(
 
         /** CX-41: waits for kept ports our previous run may still hold, before moving them. */
         private const val KEPT_PORT_WAITS = 3
+        private const val KEPT_PORT_WAITS_AFTER_STOP = 10
+        private const val RECENT_STOP_MS = 10_000L
         private const val KEPT_PORT_WAIT_MS = 500L
 
         /** CX-32: shortest time between two re-openings after a box restart. */

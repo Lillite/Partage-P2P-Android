@@ -136,7 +136,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             Switch2("Changer de port en cas de conflit", "Port déjà pris sur la box par un autre appareil : le suivant est pris et annoncé", e.portConflictMove) { v -> vm.updateEmule { it.copy(portConflictMove = v) } }
         }
         Switch2("Changer de port s'il est pris sur le téléphone", "Une autre appli écoute déjà sur ce port : le suivant libre est pris et gardé", e.portBusyNext) { v -> vm.updateEmule { it.copy(portBusyNext = v) } }
-        Switch2("Maintien en vie du lien serveur", "Lien serveur coupé vu en 90 s au plus", e.serverKeepAlive) { v -> vm.updateEmule { it.copy(serverKeepAlive = v) } }
+        Switch2("Maintien en vie du lien serveur", "Garde le lien actif auprès de la box ; un lien coupé est vu en 90 s par le contrôle du serveur", e.serverKeepAlive) { v -> vm.updateEmule { it.copy(serverKeepAlive = v) } }
         Clickable("Tampons des connexions", bufferLabel(e.socketBufferKb) + "\nAppuie pour changer") {
             vm.updateEmule { it.copy(socketBufferKb = BUFFER_CHOICES_KB.firstOrNull { k -> k > it.socketBufferKb } ?: BUFFER_CHOICES_KB.first()) }
         }

@@ -89,7 +89,7 @@ object EmuleSettingsCatalog {
         )
         s(
             "serverKeepAlive", T, "Maintien en vie du lien serveur",
-            "Le téléphone garde le lien avec le serveur actif. Avec le contrôle du serveur chaque minute, un lien coupé est vu en 90 s au plus et eMule passe au serveur suivant.",
+            "Le système vérifie de lui-même que le lien avec le serveur est vivant (au bout de longues minutes de silence). Le contrôle du serveur chaque minute, toujours actif, voit un lien coupé en 90 s au plus et eMule passe au serveur suivant.",
         )
         s(
             "socketBufferKb", T, "Tampons des connexions",
