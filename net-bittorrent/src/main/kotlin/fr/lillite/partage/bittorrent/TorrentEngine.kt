@@ -735,7 +735,7 @@ class TorrentEngine(
             val fs = ti.files()
             if (index !in 0 until fs.numFiles() || fs.padFileAt(index)) return null
             if (h.filePriority(index) == org.libtorrent4j.Priority.IGNORE) h.filePriority(index, org.libtorrent4j.Priority.DEFAULT)
-            StreamFile(File(fs.filePath(index, h.savePath())), fs.fileSize(index), fs.fileOffset(index), fs.pieceLength(), fs.filePath(index))
+            namesOf(h, fs).let { n -> StreamFile(File(n.path(index, h.savePath())), fs.fileSize(index), fs.fileOffset(index), fs.pieceLength(), n.path(index)) }
         }
 
         /**
@@ -1646,7 +1646,7 @@ class TorrentEngine(
     /** LC-5: a file is complete: it gets its own name back. */
     private fun onFileCompleted(h: TorrentHandle, index: Int) {
         if (!meta[idOf(h)].partSuffix) return
-        val path = h.torrentFile()?.files()?.filePath(index) ?: return
+        val path = h.torrentFile()?.files()?.let { namesOf(h, it).path(index) } ?: return
         if (path.endsWith(PartSuffix.SUFFIX)) suffixRename(h, index, PartSuffix.remove(path))
     }
 
@@ -1659,6 +1659,18 @@ class TorrentEngine(
             else -> Unit
         }
     }
+
+    /**
+     * The names of the files as they are on disk. libtorrent 2.1 keeps the renames (« .!pp », LB-2,
+     * LB-16, LC-15) apart from the torrent's own file list: torrentFile().files() still gives the
+     * names of the .torrent. Built from both, as torrent_handle::get_renamed_files() advises.
+     */
+    private class Names(private val fs: org.libtorrent4j.FileStorage, private val renamed: org.libtorrent4j.swig.renamed_files) {
+        fun path(i: Int): String = renamed.file_path(fs.swig(), i)
+        fun path(i: Int, savePath: String): String = renamed.file_path(fs.swig(), i, savePath)
+    }
+
+    private fun namesOf(h: TorrentHandle, fs: org.libtorrent4j.FileStorage) = Names(fs, h.swig().get_renamed_files())
 
     /** LC-5: suffix renames sent to libtorrent and not answered yet, per torrent: file index to the name asked. */
     private val pendingRenames = ConcurrentHashMap<String, MutableMap<Int, String>>()
@@ -1702,8 +1714,9 @@ class TorrentEngine(
     private fun dropSuffixes(h: TorrentHandle) {
         val fs = h.torrentFile()?.files() ?: return
         val done = h.fileProgress()
+        val names = namesOf(h, fs)
         for (i in 0 until fs.numFiles()) {
-            val p = fs.filePath(i)
+            val p = names.path(i)
             if (p.endsWith(PartSuffix.SUFFIX) && i < done.size && done[i] >= fs.fileSize(i)) suffixRename(h, i, PartSuffix.remove(p))
         }
     }
@@ -1755,7 +1768,8 @@ class TorrentEngine(
     private fun collides(h: TorrentHandle, folder: String): Boolean {
         val fs = h.torrentFile()?.files() ?: return false
         // the « .!pp » renames may still be pending: the plain name is the one that would collide
-        return (0 until fs.numFiles()).any { i -> !fs.padFileAt(i) && fs.filePath(i).let { File(folder, it).exists() || File(folder, PartSuffix.remove(it)).exists() } }
+        val names = namesOf(h, fs)
+        return (0 until fs.numFiles()).any { i -> !fs.padFileAt(i) && names.path(i).let { File(folder, it).exists() || File(folder, PartSuffix.remove(it)).exists() } }
     }
 
     /** LC-2: the move failed (storage full, no right): the files stay, the end goes on from there. */
@@ -1804,7 +1818,7 @@ class TorrentEngine(
         repeat(60) {
             val left = withHandle(id) { h ->
                 val done = h.fileProgress()
-                h.torrentFile()?.files()?.let { fs -> (0 until fs.numFiles()).any { fs.filePath(it).endsWith(PartSuffix.SUFFIX) && done.getOrElse(it) { 0 } >= fs.fileSize(it) } }
+                h.torrentFile()?.files()?.let { fs -> val names = namesOf(h, fs); (0 until fs.numFiles()).any { names.path(it).endsWith(PartSuffix.SUFFIX) && done.getOrElse(it) { 0 } >= fs.fileSize(it) } }
             } ?: false
             // a rename still under way may add or drop a suffix: its answer is awaited too
             val pending = !pendingRenames[id].isNullOrEmpty()
@@ -1862,7 +1876,7 @@ class TorrentEngine(
         val fs = h.torrentFile()?.files() ?: return@withHandle false
         if (index !in 0 until fs.numFiles()) return@withHandle false
         File(folder).mkdirs()
-        h.renameFile(index, File(folder, File(fs.filePath(index)).name).absolutePath)
+        h.renameFile(index, File(folder, File(namesOf(h, fs).path(index)).name).absolutePath)
         torrentLog.add(id, "Fichier ${index + 1} déplacé vers $folder")
         true
     } ?: false
@@ -1873,7 +1887,8 @@ class TorrentEngine(
             // data found elsewhere has its plain names (LC-5)
             if (meta[id].partSuffix) {
                 h.torrentFile()?.files()?.let { fs ->
-                    for (i in 0 until fs.numFiles()) fs.filePath(i).takeIf { it.endsWith(PartSuffix.SUFFIX) }?.let { suffixRename(h, i, PartSuffix.remove(it)) }
+                    val names = namesOf(h, fs)
+                    for (i in 0 until fs.numFiles()) names.path(i).takeIf { it.endsWith(PartSuffix.SUFFIX) }?.let { suffixRename(h, i, PartSuffix.remove(it)) }
                 }
                 meta.update(id) { it.copy(partSuffix = false) }
             }
@@ -1924,6 +1939,8 @@ class TorrentEngine(
         }
         val files = if (ti != null) {
             val fs = ti.files()
+            // the names as renamed (LB-2, LB-16, LC-5), not those of the torrent
+            val names = namesOf(h, fs)
             val progress = runCatching { h.fileProgress(TorrentHandle.PIECE_GRANULARITY) }.getOrDefault(LongArray(0))
             val prios = runCatching { h.filePriorities() }.getOrDefault(emptyArray())
             // LB-28: copies of each file, the lowest over its pieces
@@ -1934,7 +1951,8 @@ class TorrentEngine(
             }.getOrDefault(FloatArray(0))
             (0 until fs.numFiles()).filter { !fs.padFileAt(it) }.map { i ->
                 FileRow(
-                    i, fs.filePath(i), fs.fileSize(i), progress.getOrElse(i) { 0L },
+                    // a file moved elsewhere (LC-15, absolute path) keeps its place in the tree
+                    i, names.path(i).takeUnless { File(it).isAbsolute } ?: fs.filePath(i), fs.fileSize(i), progress.getOrElse(i) { 0L },
                     prios.getOrNull(i)?.let { FilePriority.of(it.swig().toInt()) } ?: FilePriority.NORMAL,
                     fileAvail.getOrElse(i) { -1f },
                 )
@@ -2325,7 +2343,8 @@ class TorrentEngine(
     /** Renames a folder of the torrent (LB-16): every file below it. */
     fun renameFolder(id: String, folder: String, newName: String): Int = withHandle(id) { h ->
         val fs = h.torrentFile()?.files() ?: return@withHandle 0
-        val paths = (0 until fs.numFiles()).associateWith { fs.filePath(it) }
+        val names = namesOf(h, fs)
+        val paths = (0 until fs.numFiles()).associateWith { names.path(it) }
         val changes = BtRename.folder(paths, folder, newName)
         changes.forEach { (i, p) -> h.renameFile(i, p) }
         changes.size
