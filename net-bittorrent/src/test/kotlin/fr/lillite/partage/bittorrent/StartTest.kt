@@ -48,7 +48,7 @@ class StartTest {
             val id = seeder.addTorrentBytes(torrent)
             waitFor(60) { seeder.transfers.value.any { it.id == id && it.progress >= 1f } }
             // The real seed comes last, behind every dead address.
-            val peers = (1..dead).map { "127.0.${1 + it / 250}.${1 + it % 250}:${hole.localPort}" } + "127.0.0.1:$seedPort"
+            val peers = (1..dead).map { "127.0.${1 + it / 250}.${1 + it % 250}:${hole.localPort}" } + "127.0.0.1:${TestPorts.listening(seeder)}"
             val t0 = System.nanoTime()
             leecher.add(Links.parse("magnet:?xt=urn:btih:$id" + peers.joinToString("") { "&x.pe=$it" })!!)
             waitFor(120) { leecher.transfers.value.any { it.id == id && it.progress > 0f } }
