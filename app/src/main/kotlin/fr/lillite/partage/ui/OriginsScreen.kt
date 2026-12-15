@@ -94,12 +94,17 @@ fun OriginsScreen(modifier: Modifier = Modifier) {
     var docs by remember { mutableStateOf<OriginsDocs?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
-        runCatching { withContext(Dispatchers.Default) { OriginsDocs.load(ctx.applicationContext) } }
-            .onSuccess { docs = it }
-            .onFailure { e ->
-                if (e is CancellationException) throw e
-                failed = e.message ?: e.javaClass.simpleName
-            }
+        val result = runCatching { withContext(Dispatchers.Default) { OriginsDocs.load(ctx.applicationContext) } }
+        // The screen's state is written on the main thread only: under a test dispatcher the
+        // coroutine could otherwise resume on the reading thread and lay out from there.
+        withContext(Dispatchers.Main.immediate) {
+            result
+                .onSuccess { docs = it }
+                .onFailure { e ->
+                    if (e is CancellationException) throw e
+                    failed = e.message ?: e.javaClass.simpleName
+                }
+        }
     }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // Each tab keeps its search, filters and scroll when another tab is shown or the screen turns.
