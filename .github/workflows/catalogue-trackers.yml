@@ -92,9 +92,27 @@ jobs:
         run: |
           f="$RUNNER_TEMP/catalogue/problems.txt"
           [ -s "$f" ] || { echo "Aucun problème."; exit 0; }
+          # Le détail est toujours écrit dans le journal et le résumé de l'exécution : avec un ticket
+          # déjà ouvert, il n'apparaissait nulle part (vu pour le ticket 82).
+          echo "Listes qui posent problème :"; cat "$f"
+          { echo "## Listes qui posent problème"; echo; sed 's/^/- /' "$f"; } >> "$GITHUB_STEP_SUMMARY"
           title="Catalogue des trackers : une liste pose problème"
-          n=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq 'length')
-          [ "$n" = 0 ] || { echo "Ticket déjà ouvert."; exit 0; }
+          n=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$n" ]; then
+            # Ticket déjà ouvert : on y ajoute le nouveau constat s'il a changé depuis le dernier.
+            dernier=$(gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments?per_page=100" --jq '[.[] | select(.user.login == "github-actions[bot]")] | last | .body // empty')
+            [ -n "$dernier" ] || dernier=$(gh issue view "$n" --json body --jq .body)
+            if grep -qxF -- "$(head -1 "$f")" <<<"$dernier" && [ "$(grep -cxFf "$f" <<<"$dernier")" = "$(wc -l < "$f")" ]; then
+              echo "Ticket $n déjà ouvert, constat inchangé."
+            else
+              gh issue comment "$n" --body "Constat du $(date -u +%Y-%m-%d) :
+
+          $(cat "$f")
+
+          _Robot « Catalogue des trackers publics »._"
+            fi
+            exit 0
+          fi
           gh issue create --title "$title" --body "$(cat "$f")
 
           Les adresses des listes sont dans \`core/src/main/kotlin/fr/lillite/partage/core/trackers/TrackerSources.kt\`. Une liste qui a déménagé : corriger son adresse ; une liste fermée : la garder (ses trackers restent en mémoire) et le noter.
