@@ -135,7 +135,7 @@ class SqliteTorrentStoreTest {
         assertEquals(listOf(h(2)), hashes("tom & jerry"))
         assertEquals(emptyList<String>(), hashes("zzz !!"))
         assertEquals(listOf(h(1)), hashes("near -"))
-        assertEquals(emptyList<String>(), hashes("\"\"\"((("))
+        assertEquals(emptyList<String>(), hashes("\"".repeat(3) + "((("))
         // Only an exclusion: the newest torrents without that word (eMule's meaning of a leading NOT).
         assertEquals(listOf(h(2)), hashes("NOT near"))
     }

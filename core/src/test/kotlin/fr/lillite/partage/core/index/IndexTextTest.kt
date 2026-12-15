@@ -26,16 +26,16 @@ class IndexTextTest {
 
     @Test fun rs64TheExpressionBecomesAnFts5Query() {
         // The typed word as a prefix, its equivalents as whole words (« hd » never finds « hdcam »).
-        assertEquals("(\"sintel\"*) AND (\"2160p\"* OR \"4k\" OR \"uhd\")", IndexText.ftsQuery(SearchExpr.parse("Sintel 2160p")))
+        assertEquals("""("sintel"*) AND ("2160p"* OR "4k" OR "uhd")""", IndexText.ftsQuery(SearchExpr.parse("Sintel 2160p")))
         // Punctuation alone is not a word: « tom & jerry » is « tom jerry ».
-        assertEquals("(\"tom\"*) AND (\"jerry\"*)", IndexText.ftsQuery(SearchExpr.parse("tom & jerry")))
+        assertEquals("""("tom"*) AND ("jerry"*)""", IndexText.ftsQuery(SearchExpr.parse("tom & jerry")))
         assertEquals("\"linux\"*", IndexText.ftsQuery(SearchExpr.parse("linux NOT -")))
         // One letter is a whole word, never a prefix (it would read most of the index).
-        assertEquals("(\"a\") AND (\"team\"*)", IndexText.ftsQuery(SearchExpr.parse("a team"), withEquivalents = false))
-        assertEquals("(\"big\"*) OR (\"bunny\"*)", IndexText.ftsQuery(SearchExpr.parse("big OR bunny"), withEquivalents = false))
+        assertEquals("""("a") AND ("team"*)""", IndexText.ftsQuery(SearchExpr.parse("a team"), withEquivalents = false))
+        assertEquals("""("big"*) OR ("bunny"*)""", IndexText.ftsQuery(SearchExpr.parse("big OR bunny"), withEquivalents = false))
         // A quoted phrase keeps its words in order; an excluded word gets no equivalents.
         assertEquals("\"big buck bunny\"*", IndexText.ftsQuery(SearchExpr.parse("\"Big Buck Bunny\"")))
-        assertEquals("(\"linux\"*) NOT (\"vf\"*)", IndexText.ftsQuery(SearchExpr.parse("linux NOT vf")))
+        assertEquals("""("linux"*) NOT ("vf"*)""", IndexText.ftsQuery(SearchExpr.parse("linux NOT vf")))
         // Only an exclusion, or nothing: not for FTS5 (the store reads the newest and filters).
         assertNull(IndexText.ftsQuery(SearchExpr.parse("NOT linux")))
         assertNull(IndexText.ftsQuery(SearchExpr.parse("   ")))
