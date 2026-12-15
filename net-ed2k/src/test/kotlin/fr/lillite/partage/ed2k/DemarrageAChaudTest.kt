@@ -153,6 +153,7 @@ class DemarrageAChaudTest {
         waitFor(ms = 60_000, what = "Kad rejoint malgré des contacts morts") { (b.kadDetails()?.contacts ?: 0) > 0 }
         val ms = System.currentTimeMillis() - t0
         println("Mesure CX-13 : Kad rejoint en $ms ms avec 40 contacts enregistrés morts")
+        fr.lillite.partage.core.MeasureLog.note("cx_kad_contacts_morts_ms" to ms)
         assertTrue("Kad rejoint en moins de 30 s ($ms ms)", ms < 30_000)
     }
 
@@ -216,6 +217,7 @@ class DemarrageAChaudTest {
         val (before, _) = run("avant", remember = false)
         val (after, name) = run("apres", remember = true)
         println("Mesure CX-14 : 1re connexion serveur avant $before ms (serveur muet essayé d'abord), après $after ms")
+        fr.lillite.partage.core.MeasureLog.note("cx_serveur_premier_ms" to after)
         assertEquals("Serveur B", name)
         assertTrue("après : tout de suite ($after ms)", after < 5_000)
         assertTrue("avant : le serveur muet coûtait son délai ($before ms)", before > after + 5_000)
