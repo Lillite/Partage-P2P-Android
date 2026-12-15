@@ -65,6 +65,9 @@ class OrganisationTest {
         compose.waitUntil(10_000) { vm.btSettings().organize == o }
     }
 
+    /** Waits for [condition]; a timeout names what was awaited. */
+    private fun attendre(quoi: String, ms: Long = 10_000, condition: () -> Boolean) = compose.waitUntil(quoi, ms, condition)
+
     @After fun remettre() { avant?.let { a -> vm.updateBt { it.copy(organize = a) } } }
 
     private fun capturer(nom: String) {
@@ -91,7 +94,7 @@ class OrganisationTest {
         )
         listOf(false to "clair", true to "sombre").forEach { (sombre, nom) ->
             theme(sombre) { OrganizeScreen(vm, vm.btSettings()) }
-            compose.waitUntil(10_000) { compose.onAllNodesWithText("Dossiers").fetchSemanticsNodes().isNotEmpty() }
+            attendre("titre Dossiers affiché") { compose.onAllNodesWithText("Dossiers").fetchSemanticsNodes().isNotEmpty() }
             capturer("organisation-1-dossiers-$nom")
             listOf("Fin des téléchargements", "Règles d'ajout (LC-9)", "Préréglages d'ajout (LC-13)").forEachIndexed { i, titre ->
                 compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(titre))
@@ -104,7 +107,7 @@ class OrganisationTest {
         theme(false) { OrganizeScreen(vm, vm.btSettings()) }
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Suffixe « .!pp » pendant le téléchargement (LC-5)"))
         compose.onNodeWithText("Suffixe « .!pp » pendant le téléchargement (LC-5)").performClick()
-        compose.waitUntil(10_000) { vm.btSettings().organize.partSuffix }
+        attendre("suffixe activé par un appui sur la ligne") { vm.btSettings().organize.partSuffix }
     }
 
     @Test
@@ -132,20 +135,20 @@ class OrganisationTest {
         val nfo = File(racine, "infos.nfo").apply { writeText("Version de test\nLot 3a") }
         val octets = runBlocking { vm.bt.createTorrent(CreateRequest(racine, addPublicTrackers = false), seed = true) }
         val id = vm.bt.preview(octets).id
-        compose.waitUntil(30_000) { vm.bt.detail(id)?.files?.size == 3 }
+        attendre("torrent créé avec ses 3 fichiers", 30_000) { vm.bt.detail(id)?.files?.size == 3 }
         val d = vm.bt.detail(id)!!
         listOf(false to "clair", true to "sombre").forEach { (sombre, nom) ->
             theme(sombre) { FileToolDialog(vm, id, d, racine.parent!!, FileTool.Text(nfo)) {} }
-            compose.waitUntil(10_000) { compose.onAllNodesWithText("Lot 3a", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            attendre("texte du .nfo affiché ($nom)") { compose.onAllNodesWithText("Lot 3a", substring = true).fetchSemanticsNodes().isNotEmpty() }
             capturer("fichier-nfo-$nom")
             theme(sombre) { FileToolDialog(vm, id, d, racine.parent!!, FileTool.Order) {} }
-            compose.waitUntil(10_000) { compose.onAllNodesWithText("1. a.bin").fetchSemanticsNodes().isNotEmpty() }
+            attendre("ordre des fichiers affiché ($nom)") { compose.onAllNodesWithText("1. a.bin").fetchSemanticsNodes().isNotEmpty() }
             capturer("fichiers-ordre-$nom")
         }
         // b.bin first: it gets the highest priority
         compose.onNodeWithContentDescription("Descendre a.bin").performClick()
         compose.onNodeWithText("Appliquer").performClick()
-        compose.waitUntil(10_000) { vm.bt.filePriorities(id).let { p -> p.size == 3 && p[1].value > p[0].value } }
+        attendre("priorités appliquées : ${vm.bt.filePriorities(id)}") { vm.bt.filePriorities(id).let { p -> p.size == 3 && p[1].value > p[0].value } }
         assertEquals(3, vm.bt.filePriorities(id).size)
     }
 }
