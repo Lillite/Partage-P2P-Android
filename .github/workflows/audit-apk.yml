@@ -72,6 +72,10 @@ jobs:
           CONTENEUR: ${{ job.services.mobsf.id }}
         run: |
           set -euo pipefail
+          # Les démons Gradle et Kotlin de l'étape APK gardent plusieurs Go : on les arrête pour que
+          # MobSF (borné à 12 Go) et l'agent du runner tiennent dans les 16 Go de la machine.
+          ./gradlew --stop >/dev/null 2>&1 || true
+          pkill -f KotlinCompileDaemon 2>/dev/null || true
           # MobSF s'est figé 3 fois sur une centaine (aucune réponse pendant 40 min, analyse normale :
           # 8 min). Chaque appel a donc une limite (au moins 3 fois la durée normale) et, si elle
           # est atteinte, le journal du serveur MobSF est affiché pour trouver la cause.
@@ -84,7 +88,8 @@ jobs:
           }
           # Mémoire et processeur de MobSF toutes les minutes, pour voir une montée avant un blocage.
           ( while sleep 60; do docker stats --no-stream --format 'MobSF : {{.CPUPerc}} processeur, {{.MemUsage}}' "$CONTENEUR" 2>&1 || true; done ) &
-          trap 'kill $! 2>/dev/null || true' EXIT
+          suivi=$!
+          trap 'pkill -P "$suivi" 2>/dev/null || true; kill "$suivi" 2>/dev/null || true' EXIT
           apk=$(ls app/build/outputs/apk/debug/*universal*.apk 2>/dev/null | head -1 || true)
           [ -n "$apk" ] || apk=$(ls app/build/outputs/apk/debug/*.apk | head -1)
           echo "APK analysé : $apk"

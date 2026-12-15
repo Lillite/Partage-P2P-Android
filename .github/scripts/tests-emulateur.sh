@@ -136,7 +136,7 @@ singe() { # graine, nombre de gestes
       # puis on ne garde que la DERNIÈRE entrée (la dropbox garde aussi les gels précédents).
       sleep 10
       timeout 60 adb shell dumpsys dropbox --print data_app_anr < /dev/null > "emulateur/anr-${graine}-tout.txt" 2>/dev/null || true
-      awk -v pkg="$pkg" '/^====================/{if (bloc ~ ("Process: " pkg)) garde=bloc; bloc=""} {bloc=bloc $0 "\n"} END{if (bloc ~ ("Process: " pkg)) garde=bloc; printf "%s", garde}' "emulateur/anr-${graine}-tout.txt" > "emulateur/anr-${graine}.txt" || true
+      awk -v pkg="$pkg" '/^====================/{if (index(bloc, "Process: " pkg "\n")) garde=bloc; bloc=""} {bloc=bloc $0 "\n"} END{if (index(bloc, "Process: " pkg "\n")) garde=bloc; printf "%s", garde}' "emulateur/anr-${graine}-tout.txt" > "emulateur/anr-${graine}.txt" || true
       [ -s "emulateur/anr-${graine}.txt" ] || echo "::warning::Aucune pile de gel de $pkg dans la dropbox (voir anr-${graine}-tout.txt)."
       echo "--- Piles au moment du gel (dropbox data_app_anr, dernière entrée de l'appli) ---"
       grep -A80 -E '^"main"|^"(DefaultDispatcher|Partage|arch_disk|kotlinx)' "emulateur/anr-${graine}.txt" | head -400 || true
