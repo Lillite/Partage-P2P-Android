@@ -264,15 +264,7 @@ class TorrentEngine(
                 }
                 else -> {
                     val h = (alert as? org.libtorrent4j.alerts.TorrentAlert<*>)?.handle()
-                    if (h != null && h.isValid && alert.type() == AlertType.METADATA_RECEIVED) {
-                        followNewId(h)
-                        keepPrivateTrackersOnly(h)
-                        if (idOf(h) !in fetching) {
-                            applyFirstLast(h)
-                            rememberMetadata(h)
-                            organizeMetadata(h)
-                        }
-                    }
+                    if (h != null && h.isValid && alert.type() == AlertType.METADATA_RECEIVED) onMetadata(h)
                     if (h != null && h.isValid && alert.type() != AlertType.TORRENT_REMOVED) {
                         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
                     }
@@ -1247,6 +1239,8 @@ class TorrentEngine(
                 firstLast = opts.firstLast, ratioTarget = opts.ratioTarget, seedMinutes = opts.seedMinutes,
                 finalPath = finalPath, stopCondition = opts.stopCondition ?: settings.organize.stopCondition,
                 endAction = opts.endAction, partSuffix = suffix,
+                heldForPatterns = atp.flags.and_(TorrentFlags.DEFAULT_DONT_DOWNLOAD).non_zero(),
+                heldGiven = opts.filePriorities?.size ?: 0,
             )
         }
         val result = runCatching { addParamsRaw(atp, opts) }
@@ -1401,6 +1395,10 @@ class TorrentEngine(
             val current = o.filePriorities ?: List(paths.size) { FilePriority.NORMAL }
             o = o.copy(filePriorities = ExcludePatterns.apply(paths, current, cfg.excludePatterns))
         }
+        // LC-4: a magnet downloads nothing until its file list has been checked against the
+        // patterns (on a fast link the excluded files were fetched before the metadata alert)
+        // (the flag is only read at the add: TorrentMeta.heldForPatterns remembers it, restart included)
+        if (ti == null && cfg.excludePatterns.any { it.isNotBlank() }) atp.flags = atp.flags.or_(TorrentFlags.DEFAULT_DONT_DOWNLOAD)
         val suffix = cfg.partSuffix && !onDisk
         if (ti != null && suffix) {
             val pad = ti.layout().let { fs -> (0 until fs.num_files()).filter { fs.pad_file_at(it) }.toSet() }
@@ -1415,20 +1413,77 @@ class TorrentEngine(
         val m = meta[id]
         val fs = h.torrentFile()?.files() ?: return
         val paths = (0 until fs.numFiles()).map { fs.filePath(it) }
-        val patterns = settings.organize.excludePatterns
-        if (patterns.isNotEmpty()) {
-            val current = h.filePriorities().map { FilePriority.of(it.swig().toInt()) }
-            val next = ExcludePatterns.apply(paths, current, patterns)
-            if (next != current) {
-                h.prioritizeFiles(next.map { org.libtorrent4j.Priority.fromSwig(it.value) }.toTypedArray())
-                torrentLog.add(id, "Fichiers exclus par motif : ${next.count { it == FilePriority.SKIP } - current.count { it == FilePriority.SKIP }}")
-            }
-        }
+        organizeExclusions(h, id, fs, paths)
         if (m.partSuffix) paths.forEachIndexed { i, p -> if (!fs.padFileAt(i) && !p.endsWith(PartSuffix.SUFFIX)) suffixRename(h, i, PartSuffix.add(p)) }
         if (m.stopCondition == StopCondition.METADATA) stopNow(h, id, "Arrêt demandé à la réception des métadonnées")
         // LC-6: a magnet's .torrent exists now (from its info dictionary)
         val dir = settings.organize.copyTorrentOnAdd
         if (dir.isNotBlank()) Thread({ Thread.sleep(3_000); copyTorrentTo(dir, id, null) }, "copie-torrent").start()
+    }
+
+    /** LC-4: the exclusion patterns on a magnet's files, and the end of its « download nothing » hold. */
+    private fun organizeExclusions(h: TorrentHandle, id: String, fs: org.libtorrent4j.FileStorage, paths: List<String>) {
+        val patterns = settings.organize.excludePatterns
+        // held at the add: also looked for under its id before the metadata (hybrid renamed to v2)
+        val ids = heldIds(h, id)
+        val held = ids.any { meta[it].heldForPatterns }
+        if (patterns.isEmpty() && !held) return
+        val before = h.filePriorities().map { FilePriority.of(it.swig().toInt()) }
+        val current = if (held) heldBase(fs, before, ids.maxOf { meta[it].heldGiven }) else before
+        val next = ExcludePatterns.apply(paths, current, patterns)
+        if (next != before) {
+            h.prioritizeFiles(next.map { org.libtorrent4j.Priority.fromSwig(it.value) }.toTypedArray())
+            // the file priorities reset the piece priorities: first and last pieces again (LB-4)
+            applyFirstLast(h)
+        }
+        if (held) clearHeld(ids)
+        val excluded = next.count { it == FilePriority.SKIP } - current.count { it == FilePriority.SKIP }
+        if (excluded > 0) torrentLog.add(id, "Fichiers exclus par motif : $excluded")
+    }
+
+    private fun heldIds(h: TorrentHandle, id: String): List<String> =
+        (listOf(id) + runCatching { idsBeforeMetadata(h) }.getOrDefault(emptySet())).distinct()
+
+    /** What a held magnet's files would have had: the add window's choice for the first [given], normal for the others. */
+    private fun heldBase(fs: org.libtorrent4j.FileStorage, before: List<FilePriority>, given: Int): List<FilePriority> =
+        (0 until fs.numFiles()).map { i ->
+            when {
+                fs.padFileAt(i) -> FilePriority.SKIP
+                i < given -> before.getOrElse(i) { FilePriority.NORMAL }
+                else -> FilePriority.NORMAL
+            }
+        }
+
+    private fun clearHeld(ids: List<String>) =
+        ids.forEach { k -> if (meta[k].heldForPatterns) meta.update(k) { it.copy(heldForPatterns = false, heldGiven = 0) } }
+
+    /** A magnet's info dictionary arrived. */
+    private fun onMetadata(h: TorrentHandle) {
+        // LC-4 first and on its own: a magnet held for its exclusions must never stay held
+        runCatching { followNewId(h) }.onFailure { Journal.w(TAG, "Nouvel identifiant non suivi : ${it.message}") }
+        if (idOf(h) !in fetching) {
+            runCatching { organizeMetadata(h) }.onFailure { e ->
+                Journal.w(TAG, "Organisation à la réception des métadonnées : ${e.message}")
+                releaseHeld(h)
+            }
+        }
+        keepPrivateTrackersOnly(h)
+        if (idOf(h) !in fetching) {
+            applyFirstLast(h)
+            rememberMetadata(h)
+        }
+    }
+
+    /** LC-4, last resort: a held magnet whose organizing failed downloads all its files rather than none. */
+    private fun releaseHeld(h: TorrentHandle) {
+        val ids = heldIds(h, idOf(h))
+        if (ids.none { meta[it].heldForPatterns }) return
+        runCatching {
+            val fs = h.torrentFile()?.files() ?: return@runCatching
+            val before = h.filePriorities().map { FilePriority.of(it.swig().toInt()) }
+            h.prioritizeFiles(heldBase(fs, before, ids.maxOf { meta[it].heldGiven }).map { org.libtorrent4j.Priority.fromSwig(it.value) }.toTypedArray())
+        }
+        clearHeld(ids)
     }
 
     /** LC-11: the torrent stops by itself, once. */
@@ -3095,6 +3150,10 @@ class TorrentEngine(
                 if (atp.save_path.isNullOrEmpty()) atp.save_path = downloadDir.absolutePath
                 if (isPrivate(atp)) resumePrivate(atp) else restoring += atp.info_hashes.get_best().to_hex()
                 backfillHistory(atp)
+                // LC-4: the « download nothing » hold of a magnet is not in its resume data
+                if (atp.ti_ptr() == null && meta[atp.info_hashes.get_best().to_hex()].heldForPatterns) {
+                    atp.flags = atp.flags.or_(TorrentFlags.DEFAULT_DONT_DOWNLOAD)
+                }
                 if (safe && !atp.flags.and_(TorrentFlags.PAUSED).non_zero()) {
                     atp.flags = atp.flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())
                     held++
