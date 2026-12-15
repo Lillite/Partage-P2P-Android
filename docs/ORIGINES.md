@@ -41,7 +41,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [SE](#se) | Cahier des sources eMule / eD2k / Kad (serveurs, nodes.dat, filtres) (accepté d'avance le 9 déc. 2026) | 20 | 19 | 1 | 0 | 0 |
 | [P](#p) | Cahier des protocoles manquants (BitTorrent et eMule) (validé le 9 déc. 2026) | 8 | 8 | 0 | 0 | 0 |
 | [BT](#bt) | Cahier BitTorrent d'origine, 37 exigences numérotées par sections de BT-01 à BT-56, et 12 exigences non fonctionnelles BT-NF (validé le 8 déc. 2026) | 49 | 49 | 0 | 0 | 0 |
-| [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc. 2026) | 176 | 81 | 2 | 92 | 1 |
+| [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc. 2026) | 176 | 82 | 2 | 91 | 1 |
 | [BEP](#bep) | Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n créée ici) (9 déc. 2026) | 19 | 4 | 7 | 7 | 1 |
 | [OPT](#opt) | Étude des moteurs BitTorrent : optimisations OPT-1 à OPT-11, mesurées (9 déc. 2026) | 11 | 10 | 0 | 0 | 1 |
 | [T](#t) | Cahier des trackers publics, lots T1 à T7 (accepté d'avance le 9 déc. 2026) | 7 | 6 | 0 | 1 | 0 |
@@ -61,7 +61,7 @@ Les projets externes (dépôts GitHub et autres), avec leur lien, leur version e
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) | 25 | 25 | 0 | 0 | 0 |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) | 33 | 33 | 0 | 0 | 0 |
 | [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-21 (accepté d'avance le 10 déc. 2026) | 22 | 0 | 8 | 14 | 0 |
-| **Total** | | **960** | **713** | **39** | **200** | **8** |
+| **Total** | | **996** | **773** | **40** | **175** | **8** |
 
 Les colonnes sont recomptées sur les lignes par le contrôle `verifier-origines`, avec les catégories de la page « Origines » de l'appli : « Faites » = statut commençant par Fait, Mesuré ou Couvert ; « En cours ou partielles » = En cours, Partiel, Dans le moteur, Compilé, Caché ou À afficher ; « Prévues » = Prévu, À faire, Validé ou Proposé ; « Autres » = écartées, reportées, non faites.
 
@@ -480,7 +480,7 @@ Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc.
 | BU-78 |Carte SD et clé USB | Flud, LibreTorrent | — | Flud, LibreTorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : Flud + LibreTorrent | Réimplémentation | Prévu, lot non fixé dans l'inventaire (Partiel (accès à tous les fichiers)) |
 | BU-79 |Moteurs publics, Torznab (Jackett, Prowlarr), flux RSS de recherche, pages, index DHT local | qBittorrent, BiglyBT | — | qBittorrent, BiglyBT | — | DHT | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : qBittorrent + BiglyBT | Réimplémentation | Fait avant l'inventaire (PR 2 à 14) |
 | BU-80 |Liste des fichiers d'un résultat avant l'ajout | BiglyBT | — | BiglyBT | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Fait avant l'inventaire (PR 2 à 14) |
-| BU-81 |Nombre de complets et d'incomplets d'un résultat trouvé par la DHT (BEP 33) | BiglyBT | — | BiglyBT | — | DHT, BEP 33 | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Prévu, lot 5 de l'inventaire BitTorrent (À faire) |
+| BU-81 |Nombre de complets et d'incomplets d'un résultat trouvé par la DHT (BEP 33) | BiglyBT | — | BiglyBT | — | DHT, BEP 33 | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Fait (PR 76, RS-10) |
 | BU-82 |Torrents semblables à celui-ci (même nom, mêmes fichiers) | BiglyBT Swarm Discoveries | — | BiglyBT | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Prévu, lot 5 de l'inventaire BitTorrent (À faire) |
 | BU-83 |Créateur v1, v2 ou hybride, taille des pièces, trackers par niveaux, web seeds, commentaire, privé, partage immédiat | qBittorrent | — | qBittorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Fait avant l'inventaire (PR 2 à 14) |
 | BU-84 |Champ « source » (trackers privés), exclusions par motif | qBittorrent | — | qBittorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Prévu, lot 5 de l'inventaire BitTorrent (À faire) |
