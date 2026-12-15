@@ -10,6 +10,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isSelectable
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.services.storage.TestStorage
@@ -161,8 +163,12 @@ class DetailTorrentTest {
         compose.waitUntil(20_000) { compose.onAllNodesWithText("Tout ouvrir").fetchSemanticsNodes().isNotEmpty() }
         val debut = System.nanoTime()
         compose.onNodeWithText("Tout ouvrir").performScrollTo().performClick()
-        // the tree is built on a background thread: wait for its first file
-        compose.waitUntil(20_000) { compose.onAllNodesWithText("Fichier 0000.bin", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        // the tree is built on a background thread, below the form: scroll the lazy list to its first file
+        compose.waitUntil(20_000) {
+            runCatching {
+                compose.onAllNodes(hasScrollToIndexAction()).onFirst().performScrollToNode(hasText("Fichier 0000.bin", substring = true))
+            }.isSuccess
+        }
         val ms = (System.nanoTime() - debut) / 1_000_000
         // large margin for an emulator without graphics acceleration; a freeze counts in tens of seconds
         assertTrue("ouverture de 10 000 fichiers : $ms ms", ms < 20_000)
