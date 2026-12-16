@@ -1,12 +1,37 @@
-# Met en ligne les tableaux publics (interopérabilité, performances, compilations reproductibles)
-# sur GitHub Pages, à partir de la branche de données « tableaux » (écrite par publier-tableaux.sh).
-# Appelé par interop.yml, performances.yml et reproductibilite.yml après chaque mise à jour, et
-# à la main. Tant que GitHub Pages n'est pas activé (Settings › Pages › Source « GitHub Actions »),
+# Met en ligne le site public sur GitHub Pages (seul robot qui publie sur Pages) :
+# - les tableaux publics (interopérabilité, performances, compilations reproductibles), à partir de
+#   la branche de données « tableaux » (écrite par publier-tableaux.sh) ;
+# - le site du projet (cahier SI, docs/SITE.md) : accueil FR/EN, téléchargement vérifié, toute la
+#   documentation de docs/ en HTML, flux Atom des versions, communauté, feuille de route, FAQ.
+# Appelé par interop.yml, performances.yml et reproductibilite.yml après chaque mise à jour, à
+# chaque fusion dans main qui touche la documentation ou le site, chaque heure (nouvelles releases),
+# et à la main. Si un contrôle du site échoue (liens, CSP,
+# confidentialité, données personnelles), rien n'est publié : l'ancien site reste en ligne. Tant que GitHub Pages n'est pas activé (Settings › Pages › Source « GitHub Actions »),
 # le robot le signale dans le journal et réussit : les données restent lisibles dans la branche.
 name: Tableaux publics
 on:
   workflow_call:
+    secrets:
+      PARTAGE_NOMS_PRIVES:
+        required: false
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - 'site/**'
+      - '.github/scripts/site.py'
+      - '.github/scripts/markdown_site.py'
+      - '.github/scripts/tableaux.py'
+      - '.github/scripts/verifier-confidentialite.py'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/FUNDING.yml'
+      - '.github/workflows/publier-tableaux.yml'
+  # Chaque compilation réussie de main publie une release (build.yml) : la publication de chaque
+  # heure la montre sur le site (environ une minute de robot). workflow_run n'est pas utilisé :
+  # déclencheur jugé dangereux par zizmor (securite-ci.yml).
+  schedule:
+    - cron: '23 * * * *'
 permissions:
   contents: read
 concurrency:
@@ -45,6 +70,8 @@ jobs:
       contents: read
       pages: write
       id-token: write
+      # Travaux en cours de la feuille de route (SI-44) : liste des PR ouvertes, en lecture.
+      pull-requests: read
     environment:
       name: github-pages
       url: ${{ steps.deploiement.outputs.page_url }}
@@ -77,6 +104,30 @@ jobs:
           fi
       - name: Pages HTML
         run: python3 -I code/.github/scripts/tableaux.py site --donnees donnees --sortie _site --depot "$GITHUB_REPOSITORY"
+      - name: Versions et travaux en cours (API GitHub)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Une API injoignable ne bloque pas le site : les pages renvoient alors vers GitHub (SI-24).
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > releases.json || echo '[]' > releases.json
+          gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" > pulls.json || echo 'null' > pulls.json
+      - name: Site du projet (cahier SI) et contrôles
+        env:
+          SITE_GISCUS_REPO_ID: ${{ vars.SITE_GISCUS_REPO_ID }}
+          SITE_GISCUS_CATEGORIE: ${{ vars.SITE_GISCUS_CATEGORIE }}
+          SITE_GISCUS_CATEGORIE_ID: ${{ vars.SITE_GISCUS_CATEGORIE_ID }}
+          SITE_DISCORD_INVITATION: ${{ vars.SITE_DISCORD_INVITATION }}
+          SITE_DISCORD_ID: ${{ vars.SITE_DISCORD_ID }}
+        run: |
+          python3 -I code/.github/scripts/site.py --racine code --sortie _site --donnees donnees \
+            --releases releases.json --pulls pulls.json --depot "$GITHUB_REPOSITORY" --verifier
+      - name: Rien de privé sur le site produit
+        env:
+          # Noms de personnes à ne jamais publier (secret facultatif, jamais écrit dans le dépôt).
+          PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
+        run: |
+          python3 -I code/.github/scripts/verifier-confidentialite.py --dossier _site
+          python3 -I code/.github/scripts/verifier-donnees-personnelles.py --arbre _site
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: _site

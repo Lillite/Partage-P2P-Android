@@ -38,7 +38,9 @@ import sys
 LISTE = os.path.join("core", "src", "main", "resources", "fr", "lillite", "partage", "core", "trackers-prives.txt")
 
 # Fichiers et dossiers de documentation publique (chemins relatifs à la racine).
-DOSSIERS_DOC = ["docs", os.path.join(".github", "ISSUE_TEMPLATE"), os.path.join(".github", "DISCUSSION_TEMPLATE")]
+DOSSIERS_DOC = ["docs", os.path.join(".github", "ISSUE_TEMPLATE"), os.path.join(".github", "DISCUSSION_TEMPLATE"),
+                # textes du site public (cahier SI)
+                "site"]
 FICHIERS_DOC = [
     "README.md", "README.en.md", "CONTRIBUTING.md", "CONTRIBUTING.en.md", "CODE_OF_CONDUCT.md",
     "SECURITY.md", "SUPPORT.md", "GOVERNANCE.md", "CHANGELOG.md",
@@ -270,19 +272,41 @@ def examiner(texte, chemin, domaines, noms, composants=frozenset()):
     return trouves
 
 
-def verifier(racine, sortie=sys.stdout):
+def fichiers_dossier(dossier):
+    """Tous les fichiers texte d'un dossier produit (site public, cahier SI-49)."""
+    vus = []
+    for d, _, fichiers in os.walk(dossier):
+        for f in fichiers:
+            if f.endswith(EXTENSIONS_DOC + (".js", ".css", ".txt")):
+                vus.append(os.path.relpath(os.path.join(d, f), dossier))
+    return sorted(vus)
+
+
+def chemin_source(chemin):
+    """Page du site -> document d'origine, pour les exceptions (annuaire public des serveurs eMule)."""
+    c = chemin.replace(os.sep, "/")
+    if c.startswith("en/"):
+        c = c[3:]
+    if c.endswith(".html"):
+        c = c[:-5] + ".md"
+    return os.path.join(*c.split("/"))
+
+
+def verifier(racine, sortie=sys.stdout, dossier=None):
     domaines = charger_domaines(racine)
     noms = noms_de_sites(domaines)
     composants = versions_declarees(racine)
     trouves = []
-    fichiers = fichiers_doc(racine)
+    base = dossier or racine
+    fichiers = fichiers_dossier(dossier) if dossier else fichiers_doc(racine)
     for chemin in fichiers:
         try:
-            with open(os.path.join(racine, chemin), encoding="utf-8", errors="ignore") as fh:
+            with open(os.path.join(base, chemin), encoding="utf-8", errors="ignore") as fh:
                 texte = fh.read()
         except OSError:
             continue
-        trouves += examiner(texte, chemin, domaines, noms, composants)
+        nom = chemin_source(chemin) if dossier else chemin
+        trouves += [(chemin, n, motif) for _, n, motif in examiner(texte, nom, domaines, noms, composants)]
     for chemin, n, motif in trouves:
         # Le motif seul est affiché, jamais le texte trouvé : le journal de la CI est public.
         msg = "%s:%d : %s" % (chemin, n, motif)
@@ -291,10 +315,15 @@ def verifier(racine, sortie=sys.stdout):
         else:
             print(msg, file=sortie)
     if not trouves:
-        print("Documentation sans information privée : %d fichiers relus, %d domaines, %d noms et %d sigles surveillés." % (len(fichiers), len(domaines), len(noms[0]) + len(noms[1]), len(SIGLES)), file=sortie)
+        quoi = "Site produit" if dossier else "Documentation"
+        print("%s sans information privée : %d fichiers relus, %d domaines, %d noms et %d sigles surveillés." % (quoi, len(fichiers), len(domaines), len(noms[0]) + len(noms[1]), len(SIGLES)), file=sortie)
     return 1 if trouves else 0
 
 
 if __name__ == "__main__":
     racine = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-    sys.exit(verifier(racine))
+    # --dossier DIR : relit tous les fichiers texte d'un dossier produit (le site, avant sa mise en ligne).
+    dossier = None
+    if "--dossier" in sys.argv:
+        dossier = os.path.abspath(sys.argv[sys.argv.index("--dossier") + 1])
+    sys.exit(verifier(racine, dossier=dossier))

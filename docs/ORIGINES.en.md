@@ -78,6 +78,7 @@ Other recurring words: "réimplémentation" (reimplementation), "code repris" (c
 | CT | "Create a torrent from the Torrents tab", CT-1 to CT-23 |
 | SV | Less safe eMule servers and the server table, SV-1 to SV-29 |
 | JD | One tab for logs, crashes and reports, JD-1 to JD-30 |
+| SI | Project website, SI-1 to SI-65 |
 | OUT | Tools of the GitHub repository |
 | PR | Features shipped by a pull request without a numbered requirements document |
 | VF | "View a user's files and the Partage P2P directory", VF-1 to VF-27 |

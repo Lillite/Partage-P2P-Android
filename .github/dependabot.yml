@@ -37,3 +37,16 @@ updates:
     groups:
       actions:
         update-types: [minor, patch]
+  # Playwright des captures du site (cahier SI-50, .github/workflows/site.yml) : outil de CI seulement,
+  # jamais dans l'APK ni sur le site publié.
+  - package-ecosystem: npm
+    directory: /.github/scripts/captures-site
+    schedule:
+      interval: daily
+      time: "05:00"
+      timezone: Europe/Paris
+    cooldown:
+      default-days: 3
+    groups:
+      playwright:
+        patterns: ["playwright*"]

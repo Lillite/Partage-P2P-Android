@@ -72,6 +72,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [RX](#rx) | Page « Tous les réseaux », RX-1 à RX-22 (accepté d'avance le 14 déc. 2026) |
 | [VF](#vf) | Cahier « Voir les fichiers d'un utilisateur et annuaire Partage P2P », VF-1 à VF-27 (accepté d'avance le 14 déc. 2026) |
 | [JD](#jd) | Cahier « un seul onglet pour journaux, plantages et rapports », JD-1 à JD-30 (accepté d'avance le 14 déc. 2026) |
+| [SI](#si) | Cahier « Site du projet », SI-1 à SI-65 (accepté d'avance le 16 déc. 2026) |
 
 Plus les fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées) (leur nombre est calculé par le contrôle, avec les comptes ci-dessus).
 
@@ -1682,6 +1683,78 @@ Cahier « un seul onglet pour journaux, plantages et rapports », JD-1 à JD-30 
 | JD-28 |Moteur du fichier sans Android dans core, avec ses tests | Règle du mainteneur (9 déc. 2026) | — | — | — | — | core (DiagnosticFile, DiagnosticFileTest) | — | Réimplémentation | Fait, PR 93 |
 | JD-29 |Captures automatiques de la page en clair et en sombre | Règle du mainteneur (10 déc. 2026) | — | — | — | — | app (androidTest DiagnosticCapturesTest) | — | Réimplémentation | Fait, PR 93 |
 | JD-30 |Documentation : ORIGINES, REGLAGES, FONCTIONS | Règle du mainteneur (10 déc. 2026) | — | — | — | — | docs | — | Réimplémentation | Fait, PR 93 |
+
+## SI
+
+Cahier « Site du projet », SI-1 à SI-65 (accepté d'avance le 16 déc. 2026). Lot 1 : le site ; lot 2 : captures et vidéo ; lot 3 : Discord.
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| SI-1 |Générateur du site `site.py` (Python standard), lancé après `tableaux.py site` | Cahier SI | — | — | — | — | site.py | — | Réimplémentation | En cours, lot 1 du site |
+| SI-2 |Gabarit commun : en-tête, navigation complète, pied de page, lien d'évitement | Cahier SI | — | — | — | — | site.py (Site.page) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-3 |Pages en français à la racine et en anglais sous `en/`, `hreflang`, lien de langue | Cahier SI | — | — | — | — | site.py (Site.deux) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-4 |Clair et sombre automatiques, bouton de bascule mémorisé localement, sans cookie | Cahier SI | — | — | — | — | site/site.css, site/site.js | — | Réimplémentation | En cours, lot 1 du site |
+| SI-5 |Politique de sécurité du contenu identique dans chaque page | Cahier SI | — | — | W3C CSP | — | site.py (CSP) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-6 |Aucun traceur, cookie, police ni image externe par défaut | Cahier SI | — | — | — | — | site.py (verifier) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-7 |Accessibilité : repères, titres, focus visible, textes alternatifs, contrastes AA, mouvement réduit | Cahier SI | — | — | WCAG 2.2 | — | site/site.css, site.py (verifier) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-8 |Titre, description, Open Graph, `sitemap.xml`, `robots.txt`, adresse canonique, icône SVG | Cahier SI | — | — | Open Graph, sitemaps.org | — | site.py (Site.page, Site.plan) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-9 |Page 404 bilingue | Cahier SI | — | — | GitHub Pages | — | site.py (Site.page_404) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-10 |Moins de 100 Ko par page de la vitrine | Cahier SI | — | — | — | — | site.py (verifier) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-11 |Accroche et sous-titre de l'accueil | Cahier SI | — | — | — | — | site/contenu.json | — | Réimplémentation | En cours, lot 1 du site |
+| SI-12 |Bouton Télécharger vers l'APK recommandé, mention pré-version | Cahier SI | — | — | — | — | site.py (bouton_telecharger) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-13 |Chiffres vivants : fonctions, réglages, interopérabilité, reproductible, dernière version | Cahier SI | — | — | — | — | site.py (Site.chiffres) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-14 |Une carte par réseau | Cahier SI | — | — | — | — | site/contenu.json | — | Réimplémentation | En cours, lot 1 du site |
+| SI-15 |Galerie des captures de l'appli, clair et sombre | Cahier SI | — | — | — | — | site.py (Site.galerie) | — | Réimplémentation | Prévu, lot 2 du site |
+| SI-16 |Vidéo de démonstration avec sous-titres FR et EN | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 2 du site |
+| SI-17 |Bloc « Pourquoi lui faire confiance » avec liens vers les preuves | Cahier SI | — | — | — | — | site/contenu.json | — | Réimplémentation | En cours, lot 1 du site |
+| SI-18 |Appel à contribuer | Cahier SI | — | — | — | — | site.py (Site.accueil) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-19 |Fichiers de la dernière version avec taille et empreinte SHA-256 | Cahier SI | — | — | API GitHub Releases (digest) | — | site.py (Site.telecharger) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-20 |Aide au choix de l'APK et configuration requise | Cahier SI | — | — | — | — | site.py (Site.telecharger) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-21 |Vérification pas à pas : SHA-256, certificat de signature, attestation GitHub, recompilation | Cahier SI | — | — | apksigner, gh attestation, AppVerifier | — | site.py (Site.telecharger) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-22 |Historique de toutes les versions | Cahier SI | — | — | — | — | site.py (Site.versions) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-23 |Flux Atom des versions, FR et EN | Cahier SI | — | — | RFC 4287 | — | site.py (Site.flux_atom) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-24 |Repli sur la page des releases si l'API ne répond pas | Cahier SI | — | — | — | — | site.py (bouton_telecharger) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-25 |Page Fonctions rendue depuis FONCTIONS.md | Cahier SI | — | — | — | — | site.py (Site.fonctions) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-26 |Filtre instantané des grands tableaux (origines), marche sans JavaScript | Cahier SI | — | — | — | — | site/site.js | — | Réimplémentation | En cours, lot 1 du site |
+| SI-27 |PROJETS et REGLAGES rendus | Cahier SI | — | — | — | — | site.py (Site.documentation) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-28 |Page Preuves : tableaux, analyse de sécurité, score OpenSSF | Cahier SI | — | — | OpenSSF Scorecard | — | site.py (Site.preuves) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-29 |Tableaux existants gardés, avec la navigation commune et la CSP | Cahier SI | — | — | — | — | site.py (ajouter_navigation_tableaux) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-30 |Courbe d'interopérabilité nuit par nuit, avec son tableau | Cahier SI | — | — | — | — | tableaux.py (svg_reussite) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-31 |Toute la documentation de docs/ en HTML, liens réécrits, ancres compatibles GitHub | Cahier SI | — | — | GitHub Flavored Markdown | — | markdown_site.py, site.py | — | Réimplémentation | En cours, lot 1 du site |
+| SI-32 |Index de la documentation par public | Cahier SI | — | — | — | — | site.py (documentation_index) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-33 |« Voir la source » et « Proposer une modification » sur chaque document | Cahier SI | — | — | — | — | site.py (Site.documentation) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-34 |Recherche locale dans toute la documentation | Cahier SI | — | — | — | — | site.py (indexer), site/site.js | — | Réimplémentation | En cours, lot 1 du site |
+| SI-35 |Guide de démarrage DEMARRER.md et DEMARRER.en.md | Cahier SI | — | — | — | — | docs/DEMARRER.md | — | Réimplémentation | En cours, lot 1 du site |
+| SI-36 |Illustrations du guide par les captures de la CI | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 2 du site |
+| SI-37 |Page Communauté | Cahier SI | — | — | — | — | site.py (Site.communaute) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-38 |Commentaires Giscus chargés au clic, absents sans configuration | Cahier SI | — | — | Giscus | — | site.py (bloc_commentaires), site/site.js | — | Réimplémentation | En cours, lot 1 du site |
+| SI-39 |Boutons vers chaque formulaire de ticket et le signalement privé | Cahier SI | — | — | GitHub issue forms | — | site.py (Site.communaute) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-40 |Invitation et widget Discord chargé au clic | Cahier SI | — | — | Discord | — | site.py (Site.communaute), site/site.js | — | Réimplémentation | En cours, lot 1 du site |
+| SI-41 |Soutien lu dans FUNDING.yml | Cahier SI | — | — | GitHub Sponsors | — | site.py (Site.financement) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-42 |Page Vie privée | Cahier SI | — | — | — | — | site.py (Site.vie_privee) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-43 |Feuille de route en frise dessinée | Cahier SI | — | — | — | — | site.py (Site.feuille_de_route) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-44 |Travaux en cours : PR ouvertes hors Dependabot | Cahier SI | — | — | API GitHub | — | site.py (Site.feuille_de_route) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-45 |Comparatif sourcé et daté avec d'autres clients libres | Cahier SI | — | — | — | — | site/contenu.json | — | Réimplémentation | En cours, lot 1 du site |
+| SI-46 |FAQ bilingue | Cahier SI | — | — | — | — | site/contenu.json | — | Réimplémentation | En cours, lot 1 du site |
+| SI-47 |Page Nouveautés | Cahier SI | — | — | — | — | site.py (Site.versions) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-48 |Vérification des liens internes du site produit | Cahier SI | — | — | — | — | site.py (verifier) | — | Réimplémentation | En cours, lot 1 du site |
+| SI-49 |Confidentialité et données personnelles vérifiées sur le site produit | Cahier SI | — | — | — | — | verifier-confidentialite.py --dossier | — | Réimplémentation | En cours, lot 1 du site |
+| SI-50 |Aperçu du site sur chaque PR, avec captures clair et sombre | Cahier SI | — | — | Playwright | — | site.yml | — | Réimplémentation | En cours, lot 1 du site |
+| SI-51 |Publication à chaque fusion qui touche le site et à chaque release | Cahier SI | — | — | — | — | publier-tableaux.yml | — | Réimplémentation | En cours, lot 1 du site |
+| SI-52 |Échec d'un contrôle : rien n'est publié | Cahier SI | — | — | — | — | publier-tableaux.yml | — | Réimplémentation | En cours, lot 1 du site |
+| SI-53 |Documentation SITE.md et SITE.en.md | Cahier SI | — | — | — | — | docs/SITE.md | — | Réimplémentation | En cours, lot 1 du site |
+| SI-54 |Captures de la vitrine par un test sur émulateur | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 2 du site |
+| SI-55 |Vidéo enregistrée sur l'émulateur | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 2 du site |
+| SI-56 |Guide pas à pas du serveur Discord pour le mainteneur | Cahier SI | — | — | Discord | — | — | — | Réimplémentation | Prévu, lot 3 du site |
+| SI-57 |Salons proposés | Cahier SI | — | — | Discord | — | — | — | Réimplémentation | Prévu, lot 3 du site |
+| SI-58 |Rôles du serveur | Cahier SI | — | — | Discord | — | — | — | Réimplémentation | Prévu, lot 3 du site |
+| SI-59 |Règles du serveur FR et EN | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 3 du site |
+| SI-60 |AutoMod : liens magnet et ed2k, passkeys, invitations, noms de trackers privés | Cahier SI | — | — | Discord AutoMod | — | — | — | Réimplémentation | Prévu, lot 3 du site |
+| SI-61 |Robot de notifications GitHub vers Discord | Cahier SI | — | — | Discord webhooks | — | — | — | Réimplémentation | Prévu, lot 3 du site |
+| SI-62 |Messages du robot sans mention, contrôlés avant l'envoi | Cahier SI | — | — | Discord webhooks | — | — | — | Réimplémentation | Prévu, lot 3 du site |
+| SI-63 |Sans secrets, le robot ne fait rien et le dit | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 3 du site |
+| SI-64 |Lien Communauté dans l'appli | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 3 du site |
+| SI-65 |Invitation et widget sur le site dès que les variables sont réglées | Cahier SI | — | — | Discord | — | site.py (Site.communaute) | — | Réimplémentation | En cours, lot 1 du site |
 
 ## Fonctions écartées
 
