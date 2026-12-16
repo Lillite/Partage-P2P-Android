@@ -2,6 +2,7 @@ package fr.lillite.partage.search.trackers
 
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -11,14 +12,14 @@ import kotlinx.serialization.json.put
 object PassThePopcorn : NativeTracker() {
     override val id = "passthepopcorn"
     override val name = "PassThePopcorn"
-    override val description = "PassThePopcorn (PTP) : films"
+    override val description = Texts.get("search.tracker.desc.passthepopcorn_ptp_films")
     override val links = listOf("https://passthepopcorn.me/")
     override val needsSession = false
     override val delayMs = 4_000L
     override val settings = listOf(
         key("apiuser", "API User", "Profil › Sécurité › API"), key("apikey", "API Key"),
-        check("freeleech", "Seulement les torrents freeleech"), check("golden", "Seulement les Golden Popcorn"),
-        info("Règle du site : ratio 1 et 96 h de partage au moins par torrent."),
+        check("freeleech", Texts.get("search.tracker.label.seulement_les_torrents_freeleech")), check("golden", Texts.get("search.tracker.label.seulement_les_golden_popcorn")),
+        info(Texts.get("search.tracker.label.rgle_du_site_ratio_1_et_96_h_de_partage")),
     )
 
     private fun headers(ctx: Ctx) = mapOf("ApiUser" to ctx.cfg("apiuser"), "ApiKey" to ctx.cfg("apikey"))
@@ -44,12 +45,12 @@ object PassThePopcorn : NativeTracker() {
 object BroadcasTheNet : NativeTracker() {
     override val id = "broadcasthenet"
     override val name = "BroadcasTheNet"
-    override val description = "BroadcasTheNet (BTN) : séries"
+    override val description = Texts.get("search.tracker.desc.broadcasthenet_btn_sries")
     override val links = listOf("https://api.broadcasthe.net/")
     override val needsSession = false
     override val delayMs = 5_000L
     private const val PAGE = 100
-    override val settings = listOf(key("apikey", "Clé API", "Profil › Sécurité › API sur broadcasthe.net"))
+    override val settings = listOf(key("apikey", Texts.get("search.tracker.label.cl_api"), Texts.get("search.tracker.label.profil_scurit_api_sur_broadcasthe_net")))
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
         val body = buildJsonObject {
@@ -75,11 +76,11 @@ object BroadcasTheNet : NativeTracker() {
 object HDBits : NativeTracker() {
     override val id = "hdbits"
     override val name = "HDBits"
-    override val description = "HDBits : films et séries HD"
+    override val description = Texts.get("search.tracker.desc.hdbits_films_et_sries_hd")
     override val links = listOf("https://hdbits.org/")
     override val needsSession = false
     override val delayMs = 2_000L
-    override val settings = listOf(need("username", "Nom d'utilisateur"), key("passkey", "Passkey (profil)"), check("filenames", "Titre = nom du fichier", true))
+    override val settings = listOf(need("username", Texts.get("search.tracker.label.nom_d_utilisateur")), key("passkey", Texts.get("search.tracker.label.passkey_profil")), check("filenames", Texts.get("search.tracker.label.titre_nom_du_fichier"), true))
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
         val body = buildJsonObject {
@@ -102,11 +103,11 @@ object HDBits : NativeTracker() {
 object BeyondHD : NativeTracker() {
     override val id = "beyondhd"
     override val name = "BeyondHD"
-    override val description = "BeyondHD : films et séries HD"
+    override val description = Texts.get("search.tracker.desc.beyondhd_films_et_sries_hd")
     override val links = listOf("https://beyond-hd.me/")
     override val needsSession = false
-    override val settings = listOf(key("apikey", "Clé API (profil › Sécurité)"), key("rsskey", "Clé RSS (profil)"),
-        check("freeleech", "Seulement les torrents freeleech"))
+    override val settings = listOf(key("apikey", Texts.get("search.tracker.label.cl_api_profil_scurit")), key("rsskey", Texts.get("search.tracker.label.cl_rss_profil")),
+        check("freeleech", Texts.get("search.tracker.label.seulement_les_torrents_freeleech")))
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
         val body = buildJsonObject {
@@ -114,7 +115,7 @@ object BeyondHD : NativeTracker() {
             if (ctx.flag("freeleech")) put("freeleech", 1)
         }
         val text = ctx.postJson(ctx.site + "api/torrents/" + enc(ctx.cfg("apikey")), body.toString(), mapOf("Accept" to "application/json"))
-        if (text.contains("Invalid API Key", true)) throw java.io.IOException("$name : clé API refusée")
+        if (text.contains("Invalid API Key", true)) throw java.io.IOException(Texts.get("search.tracker.error.cl_api_refuse", name))
         val root = json.parseToJsonElement(text)
         return root.arr("results").orEmpty().mapNotNull { r ->
             ctx.hit(r.str("name") ?: return@mapNotNull null, r.long("size"), r.str("download_url") ?: return@mapNotNull null, r.str("url"),
@@ -127,11 +128,11 @@ object BeyondHD : NativeTracker() {
 object MTeamTp : NativeTracker() {
     override val id = "m-team---tp"
     override val name = "M-Team - TP"
-    override val description = "M-Team TP : films, séries, musique (chinois)"
+    override val description = Texts.get("search.tracker.desc.m_team_tp_films_sries_musique_chinois")
     override val links = listOf("https://kp.m-team.cc/", "https://tp.m-team.cc/", "https://pt.m-team.cc/")
     override val language = "zh-TW"
     override val needsSession = false
-    override val settings = listOf(key("apikey", "Clé d'accès (Laboratoire › Clé d'accès sur le site)"), check("freeleech", "Seulement les torrents gratuits"))
+    override val settings = listOf(key("apikey", Texts.get("search.tracker.label.cl_d_accs_laboratoire_cl_d_accs_sur_le_s")), check("freeleech", Texts.get("search.tracker.label.seulement_les_torrents_gratuits")))
 
     private fun api(ctx: Ctx) = "https://api." + host(ctx.site).substringAfter('.') + "/"
     private fun headers(ctx: Ctx) = mapOf("x-api-key" to ctx.cfg("apikey"), "Accept" to "application/json")
@@ -155,7 +156,7 @@ object MTeamTp : NativeTracker() {
     /** The search gives an API address; the API answers with the real, short-lived .torrent link. */
     override suspend fun resolveDownload(ctx: Ctx, url: String): String {
         val root = json.parseToJsonElement(ctx.post(url, emptyList(), headers(ctx)))
-        return root.str("data")?.takeIf { it.startsWith("http") } ?: throw java.io.IOException("$name : lien refusé (${root.str("message")})")
+        return root.str("data")?.takeIf { it.startsWith("http") } ?: throw java.io.IOException(Texts.get("search.tracker.error.linkRefused", name, root.str("message")))
     }
 }
 
@@ -163,10 +164,10 @@ object MTeamTp : NativeTracker() {
 object Nebulance : NativeTracker() {
     override val id = "nebulance"
     override val name = "Nebulance"
-    override val description = "Nebulance : séries"
+    override val description = Texts.get("search.tracker.desc.nebulance_sries")
     override val links = listOf("https://nebulance.io/")
     override val needsSession = false
-    override val settings = listOf(key("apikey", "Clé API (profil › Accès API, droit « list »)"))
+    override val settings = listOf(key("apikey", Texts.get("search.tracker.label.cl_api_profil_accs_api_droit_list")))
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
         val term = query.plainText.trim()
@@ -187,12 +188,12 @@ object Nebulance : NativeTracker() {
 object GazelleGames : NativeTracker() {
     override val id = "gazellegames"
     override val name = "GazelleGames"
-    override val description = "GazelleGames (GGn) : jeux"
+    override val description = Texts.get("search.tracker.desc.gazellegames_ggn_jeux")
     override val links = listOf("https://gazellegames.net/")
     override val needsSession = false
     override val pageable = false
-    override val settings = listOf(key("apikey", "Clé API (profil › Réglages › Accès, droits Items et Torrents)"), key("passkey", "Passkey (profil)"),
-        check("freeleech", "Seulement les torrents freeleech"), check("groupnames", "Chercher dans les noms de jeux plutôt que les fichiers"))
+    override val settings = listOf(key("apikey", Texts.get("search.tracker.label.cl_api_profil_rglages_accs_droits_items")), key("passkey", Texts.get("search.tracker.label.passkey_profil")),
+        check("freeleech", Texts.get("search.tracker.label.seulement_les_torrents_freeleech")), check("groupnames", Texts.get("search.tracker.label.chercher_dans_les_noms_de_jeux_plutt_que")))
 
     override fun downloadHeaders(ctx: Ctx, url: String) = mapOf("X-API-Key" to ctx.cfg("apikey"))
 
@@ -223,15 +224,15 @@ object GazelleGames : NativeTracker() {
 object AnimeBytes : NativeTracker() {
     override val id = "animebytes"
     override val name = "AnimeBytes"
-    override val description = "AnimeBytes : anime, musique japonaise"
+    override val description = Texts.get("search.tracker.desc.animebytes_anime_musique_japonaise")
     override val links = listOf("https://animebytes.tv/")
     override val needsSession = false
     override val pageable = false
     override val delayMs = 4_000L
-    override val settings = listOf(need("username", "Nom d'utilisateur"), key("passkey", "Passkey (profil)"),
-        select("type", "Chercher dans", linkedMapOf("anime" to "Anime", "music" to "Musique"), "anime"),
-        check("freeleech", "Seulement les torrents freeleech"), check("nohentai", "Exclure le hentai", true),
-        info("Règle du site : 72 h de partage au moins, +5 h par Go."))
+    override val settings = listOf(need("username", Texts.get("search.tracker.label.nom_d_utilisateur")), key("passkey", Texts.get("search.tracker.label.passkey_profil")),
+        select("type", Texts.get("search.tracker.label.chercher_dans"), linkedMapOf("anime" to "Anime", "music" to Texts.get("search.tracker.label.musique")), "anime"),
+        check("freeleech", Texts.get("search.tracker.label.seulement_les_torrents_freeleech")), check("nohentai", Texts.get("search.tracker.label.exclure_le_hentai"), true),
+        info(Texts.get("search.tracker.label.rgle_du_site_72_h_de_partage_au_moins_5")))
     private val groups = listOf("softsubs", "hardsubs", "raw", "translated")
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
@@ -263,19 +264,19 @@ object AnimeBytes : NativeTracker() {
 object MyAnonamouse : NativeTracker() {
     override val id = "myanonamouse"
     override val name = "MyAnonamouse"
-    override val description = "MyAnonamouse (MAM) : livres, livres audio"
+    override val description = Texts.get("search.tracker.desc.myanonamouse_mam_livres_livres_audio")
     override val links = listOf("https://www.myanonamouse.net/")
     override val needsSession = false
     override val settings = listOf(
-        mapOf("name" to "mamid", "type" to "password", "label" to "mam_id (Préférences › Sécurité ; vide = connexion dans la page de l'appli)"),
-        select("searchtype", "Torrents", linkedMapOf("all" to "Tous", "active" to "Actifs", "fl" to "Freeleech", "fl-VIP" to "Freeleech ou VIP", "VIP" to "VIP", "nVIP" to "Sauf VIP"), "all"),
-        check("wedge", "Utiliser mes jetons freeleech (FL wedges)"),
+        mapOf("name" to "mamid", "type" to "password", "label" to Texts.get("search.tracker.label.mam_id_prfrences_scurit_vide_connexion_d")),
+        select("searchtype", "Torrents", linkedMapOf("all" to Texts.get("search.tracker.label.tous"), "active" to Texts.get("search.tracker.label.actifs"), "fl" to "Freeleech", "fl-VIP" to Texts.get("search.tracker.label.freeleech_ou_vip"), "VIP" to "VIP", "nVIP" to Texts.get("search.tracker.label.sauf_vip")), "all"),
+        check("wedge", Texts.get("search.tracker.label.utiliser_mes_jetons_freeleech_fl_wedges")),
     )
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
         val mam = ctx.cfg("mamid").trim()
         if (mam.isEmpty() && fr.lillite.partage.search.SiteAccess.pass(host(ctx.site)) == null)
-            throw fr.lillite.partage.core.NeedsVerification(ctx.site + "login.php", "$name demande un compte : ouvrez le site et connectez-vous (ou entrez un mam_id)")
+            throw fr.lillite.partage.core.NeedsVerification(ctx.site + "login.php", Texts.get("search.tracker.error.demande_un_compte_ouvrez_le_site_et_con", name))
         val url = ctx.site + "tor/js/loadSearchJSONbasic.php?tor%5Btext%5D=" + enc(query.plainText) + "&tor%5BsearchType%5D=" + enc(ctx.cfg("searchtype").ifBlank { "all" }) +
             "&tor%5BsrchIn%5D%5Btitle%5D=true&tor%5BsrchIn%5D%5Bauthor%5D=true&tor%5BsrchIn%5D%5Bnarrator%5D=true&tor%5BsearchIn%5D=torrents" +
             "&tor%5BsortType%5D=default&tor%5BstartNumber%5D=${page * 100}&perpage=100"
@@ -299,17 +300,17 @@ object MyAnonamouse : NativeTracker() {
 object RetroFlix : NativeTracker() {
     override val id = "retroflix"
     override val name = "RetroFlix"
-    override val description = "RetroFlix : films, séries et jeux anciens"
+    override val description = Texts.get("search.tracker.desc.retroflix_films_sries_et_jeux_anciens")
     override val links = listOf("https://retroflix.club/")
     override val needsSession = false
     override val delayMs = 2_100L
-    override val settings = listOf(need("email", "E-mail du compte"), key("password", "Mot de passe (gardé chiffré ; seule méthode de l'API du site)"))
+    override val settings = listOf(need("email", Texts.get("search.tracker.label.e_mail_du_compte")), key("password", Texts.get("search.tracker.label.mot_de_passe_gard_chiffr_seule_mthode_de")))
     private val tokens = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     private suspend fun token(ctx: Ctx, renew: Boolean = false): String {
         if (!renew) tokens[ctx.cfg("email")]?.let { return it }
         val body = buildJsonObject { put("username", ctx.cfg("email")); put("password", ctx.cfg("password")) }
-        val t = json.parseToJsonElement(ctx.postJson(ctx.site + "api/login", body.toString())).str("token") ?: throw java.io.IOException("$name : identifiants refusés")
+        val t = json.parseToJsonElement(ctx.postJson(ctx.site + "api/login", body.toString())).str("token") ?: throw java.io.IOException(Texts.get("search.tracker.error.identifiants_refuss", name))
         tokens[ctx.cfg("email")] = t
         return t
     }
@@ -340,7 +341,7 @@ object RetroFlix : NativeTracker() {
 class Unit3d(override val id: String, override val name: String, override val description: String, link: String, override val language: String) : NativeTracker() {
     override val links = listOf(link)
     override val needsSession = false
-    override val settings = listOf(key("apikey", "Clé API (profil › Réglages › API)"))
+    override val settings = listOf(key("apikey", Texts.get("search.tracker.label.cl_api_profil_rglages_api")))
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
         val url = ctx.site + "api/torrents/filter?api_token=" + enc(ctx.cfg("apikey")) + "&name=" + enc(query.plainText) + "&perPage=100&page=${page + 1}"
