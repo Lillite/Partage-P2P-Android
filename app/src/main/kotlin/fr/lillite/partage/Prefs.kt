@@ -57,6 +57,8 @@ data class EmuleSettings(
     val portLeaseMinutes: Int = 120,
     /** CX-33: check every 10 min that the box still forwards the ports, and open again what it lost. */
     val portCheck: Boolean = true,
+    /** CX-34: a public port already forwarded to another device on the box: the next free one is taken. */
+    val portConflictMove: Boolean = true,
     /** Networks eMule runs on: 0 Wi-Fi and (if allowed) mobile data, 1 Wi-Fi only, 2 mobile data only. */
     val networkMode: Int = 0,
     val maxConnections: Int = 2_000,
