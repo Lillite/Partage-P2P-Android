@@ -84,14 +84,25 @@ class Mesures {
         parcourirLesOnglets()
     }
 
+    /**
+     * Images du changement d'onglet (PF-C12). Les trois mesures du parcours sont dans trois tests :
+     * une mesure qui échoue est ainsi nommée seule par le résumé des échecs, sans faire perdre
+     * les deux autres (un échec sans pile, « Index -1 out of bounds for length 10 », sur 13ed7e1).
+     */
     @Test
-    fun changementOnglet() = rule.measureRepeated(
+    fun changementOnglet() = mesurerOnglet(FrameTimingMetric())
+
+    /** Le changement d'onglet le plus lent, du toucher à la page dessinée (section [SECTION_ONGLET]). */
+    @Test
+    fun ongletLePlusLent() = mesurerOnglet(TraceSectionMetric(SECTION_ONGLET, TraceSectionMetric.Mode.Max))
+
+    /** Le changement d'onglet moyen (section [SECTION_ONGLET]). */
+    @Test
+    fun ongletMoyen() = mesurerOnglet(TraceSectionMetric(SECTION_ONGLET, TraceSectionMetric.Mode.Average))
+
+    private fun mesurerOnglet(metrique: Metric) = rule.measureRepeated(
         packageName = PAQUET,
-        metrics = listOf(
-            FrameTimingMetric(),
-            TraceSectionMetric(SECTION_ONGLET, TraceSectionMetric.Mode.Max),
-            TraceSectionMetric(SECTION_ONGLET, TraceSectionMetric.Mode.Average),
-        ),
+        metrics = listOf(metrique),
         compilationMode = avecProfil,
         startupMode = StartupMode.WARM,
         iterations = ITERATIONS,
