@@ -114,6 +114,7 @@ object PageRegistry {
 
         // pages that belong to a network or another tab (cahier OA, table de correspondance)
         add(route("networks", "Réseaux et sources", Place(S), Place(S, "Tous les réseaux"), keywords = listOf("wi-fi uniquement", "connexion instable", "sources de recherche", "ipv6")))
+        // titled « Réglages eMule », not « eMule » as its header: « eMule » is already the title of the eMule tab
         add(route("emule", "Réglages eMule", Place(S), Place(EM, "Réglages"), keywords = listOf("serveurs", "kad", "ports", "crédits", "id basse")))
         add(route("privatetrackers", "Trackers privés", Place(S), Place(Host.SEARCH, "Sites › Comptes"), keywords = listOf("compte", "passkey", "clé api")))
         add(route("wishes", "Liste de souhaits et séries", Place(S), Place(Host.SEARCH, "Liste de souhaits"), keywords = listOf("souhait", "série", "épisode")))

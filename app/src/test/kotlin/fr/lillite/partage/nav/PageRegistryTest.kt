@@ -83,6 +83,19 @@ class PageRegistryTest {
         // routes reached through a list: the BitTorrent tools and the pages of the universal search
         BT_TOOLS.forEach { assertNotNull(it.page, PageRegistry.resolve(it.page)) }
         PAGES.forEach { (title, route) -> assertNotNull("$title → $route", PageRegistry.resolve(route)) }
+        // the « Tous les réseaux » families (RX-12) and the pages of the generated settings index
+        fr.lillite.partage.networks.Family.entries.mapNotNull { it.page }.forEach { assertNotNull(it, PageRegistry.resolve(it)) }
+        val index = File("build.gradle.kts").readText().substringAfter("val pages = mapOf(").substringBefore(")\n")
+        val indexPages = Regex(""""[A-Za-z]+\.kt" to "([^"]+)"""").findAll(index).map { it.groupValues[1] }.toList()
+        assertTrue("pages de l'index lues : $indexPages", indexPages.size >= 5)
+        indexPages.forEach { assertNotNull(it, PageRegistry.resolve(it)) }
+    }
+
+    @Test fun oa30TheUniversalSearchUsesTheWordsOfEveryPage() {
+        val search = File(main, "ui/UniversalSearch.kt").readText()
+        // no page of the register is left out because it is also in PAGES: duplicates are removed by route
+        assertTrue(search.contains("registry.searchable().filter { registry.matches(it, s, ::normalize) }"))
+        assertTrue(search.contains("if (shownPages.add(route))"))
     }
 
     @Test fun oa90AnUnknownRouteNeverOpensAnEmptyPage() {
@@ -98,7 +111,7 @@ class PageRegistryTest {
     }
 
     @Test fun oa90TheTitlesAreTheOnesShownToday() {
-        PageRegistry.pages.filter { it.kind == Kind.SETTINGS_ROUTE && it.aliases.isEmpty() && it.id !in setOf("emule", "diagnostic") }.forEach { p ->
+        PageRegistry.pages.filter { it.kind == Kind.SETTINGS_ROUTE && it.aliases.isEmpty() && it.id != "emule" }.forEach { p ->
             assertEquals(p.id, pageTitle(p.id), p.title)
         }
         // the two pages whose list title differs from their page header
