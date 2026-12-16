@@ -76,11 +76,18 @@ data class I2pStatus(
     val samReady: Boolean,
     val received: Long,
     val sent: Long,
+    /** CX-56: i2pd's RouterStatus in IPv4 (the box's forwarding) and in IPv6: [OK], [FIREWALLED] or [UNKNOWN]. */
+    val statusV4: Int = UNKNOWN,
+    val statusV6: Int = UNKNOWN,
 ) {
     /** Ready for torrents: the SAM bridge answers and tunnels exist both ways. */
     val ready: Boolean get() = samReady && inboundTunnels > 0 && outboundTunnels > 0
 
     companion object {
+        const val OK = 0
+        const val FIREWALLED = 1
+        const val UNKNOWN = 2
+
         /** RouterStatus of i2pd: 0 OK, 1 firewalled, 2 unknown, 3 proxy, 4 mesh. */
         fun from(v: LongArray) = I2pStatus(
             networkOk = v[0] == 0L || v[1] == 0L,
@@ -88,6 +95,7 @@ data class I2pStatus(
             inboundTunnels = v[6].toInt(), outboundTunnels = v[7].toInt(), transitTunnels = v[8].toInt(),
             tunnelSuccessPercent = v[9].toInt(), knownRouters = v[10].toInt(), samReady = v[11] != 0L,
             received = v[12], sent = v[13],
+            statusV4 = v[0].toInt(), statusV6 = v[1].toInt(),
         )
     }
 }

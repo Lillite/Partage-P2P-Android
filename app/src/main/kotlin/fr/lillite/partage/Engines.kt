@@ -871,11 +871,85 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val onBox = link == Link.WIFI
         runCatching { declarePorts(s) }.onFailure { Journal.w("Réseaux", "Registre des ports", it) }
         runCatching { portRegistry.tick(onBox) }.onFailure { Journal.w("Réseaux", "Ouverture des ports", it) }
+        runCatching { recordInbound() }
         val ports = if (s.ipv6Firewall && started && onBox) portRegistry.ipv6Ports() else emptySet()
         runCatching { if (ports.isEmpty()) ipv6Firewall.closeAll() else ipv6Firewall.sync(ports) }
             .onFailure { Journal.w("Réseaux", "Pare-feu IPv6", it) }
         Unit
     }
+
+    /** CX-56: the traffic that came in from the Internet on each port, forgotten at each network change. */
+    val inbound = fr.lillite.partage.core.net.InboundLog()
+
+    /** CX-56: one recording or one network change at a time; [inboundGen] tells a reading of the previous network apart. */
+    private val inboundLock = Any()
+    @Volatile private var inboundGen = 0
+
+    /** CX-56: when the network last changed (elapsed realtime): I2P's peer test is trusted again after [I2P_RETEST_MS]. */
+    @Volatile private var networkChangedAt = android.os.SystemClock.elapsedRealtime()
+
+    /** CX-44: one port test at a time (a second press would undo the openings of the first). */
+    private val portCheck = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * CX-56: whether peers reached BitTorrent's port by themselves (a peer gone since proved it all
+     * the same). libtorrent reads its peers only after a new incoming connection, unless [force].
+     */
+    private fun recordInbound(force: Boolean = false) {
+        val port = torrent.listenPort.takeIf { started && it > 0 } ?: return
+        val gen = inboundGen
+        val seen = torrent.inbound(defaultNetworkAddresses(), force)
+        // read on the previous network: written nowhere, and the peers are read again next time
+        synchronized(inboundLock) {
+            if (gen == inboundGen) fr.lillite.partage.networks.PortSignals.recordBittorrent(inbound, port, seen) else torrent.forgetInbound()
+        }
+    }
+
+    /**
+     * CX-44: « Tester mes ports maintenant ». Opens every port again (eMule, libtorrent, the registry
+     * and the IPv6 firewall), waits for the box's answers (at least [settleMs], at most [settleMs] +
+     * 15 s), then checks each declared port: the outside test service for TCP (on the public port,
+     * IPv4 only for the box), and for UDP the real incoming traffic and each network's own check
+     * (Kad, I2P's peer test), CX-56. Off the main thread; a second call waits for the first.
+     */
+    suspend fun checkPortsNow(settleMs: Long = 5_000): List<fr.lillite.partage.core.net.PortCheck> = portCheck.withLock {
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            if (!started) return@withContext emptyList()
+            runCatching { ed2k.retryPortMapping() }
+            runCatching { torrent.remapPorts() }
+            syncIpv6Firewall()
+            kotlinx.coroutines.delay(settleMs)
+            awaitPublicPorts()
+            recordInbound(force = true)
+            val emule = ed2k.state.value
+            val kad = if (emule.kad == null) null else fr.lillite.partage.networks.PortSignals.Kad(ed2k.kadTcpFirewalled, ed2k.kadUdpOpen)
+            val i2p = i2pRouterState()?.status
+            val i2pFresh = android.os.SystemClock.elapsedRealtime() - networkChangedAt >= I2P_RETEST_MS
+            fr.lillite.partage.core.net.PortChecks.check(checkedPorts(), inbound, { d ->
+                when (d.owner) {
+                    "eMule" -> fr.lillite.partage.networks.PortSignals.emule(d, emule, kad)
+                    "I2P" -> fr.lillite.partage.networks.PortSignals.i2p(d, i2p, i2pFresh)
+                    else -> fr.lillite.partage.core.net.PortChecks.Signals()
+                }
+            }) { port ->
+                val (ip, open, detail) = fr.lillite.partage.ed2k.PortTest.tcp(port)
+                fr.lillite.partage.core.net.PortChecks.TcpAnswer(open, detail, ipv6 = ip?.contains(':') == true)
+            }.also { r -> r.forEach { Journal.i("Réseaux", "Test des ports : " + it.line().text()) } }
+        }
+    }
+
+    /** CX-44: the box's answers after the ports were opened again, read every 500 ms for 15 s at most (a box without opening never answers). */
+    private suspend fun awaitPublicPorts() {
+        val until = android.os.SystemClock.elapsedRealtime() + 15_000
+        while (android.os.SystemClock.elapsedRealtime() < until) {
+            if (checkedPorts().filter { it.decl.ipv4 }.all { it.publicPort != null }) return
+            kotlinx.coroutines.delay(500)
+        }
+    }
+
+    /** CX-44: the declared ports to test; a port never opened on the box (CX-51/52) is left out (shown apart). */
+    private fun checkedPorts(): List<fr.lillite.partage.core.net.PortState> =
+        portRegistry.states().filter { portRegistry.localOnly.why(it.decl.protocol, it.decl.port) == null }
 
     /** One port sync at a time (minute tick, network change, settings change): each one declares from the settings it read last. */
     private val portSync = Any()
@@ -1172,6 +1246,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // CX-45: the registry's rules stay on the old box (out of reach); the next tick asks the new
         // box afresh (returns at once, never waits for a tick in progress)
         portRegistry.networkChanged()
+        // CX-56: a port reached on the old network says nothing of the new one
+        synchronized(inboundLock) {
+            inboundGen++
+            inbound.networkChanged()
+            torrent.forgetInbound()
+        }
+        networkChangedAt = android.os.SystemClock.elapsedRealtime()
     }
 
     /**
@@ -2549,3 +2630,6 @@ private val LSD_STATES = setOf(
 
 /** libtorrent's local service discovery (BEP 14), multicast on the Wi-Fi only (CX-51). */
 private const val LSD_PORT = 6771
+
+/** CX-56: how long after a network change I2P's peer test still speaks of the previous network. */
+private const val I2P_RETEST_MS = 10 * 60_000L
