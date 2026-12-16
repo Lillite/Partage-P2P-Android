@@ -42,11 +42,19 @@ class PartageApp : Application() {
         super.onCreate()
         // The I2P router's own process (I2pService) needs none of the app: no engines, no journal.
         if (processName().endsWith(":i2p")) return
-        // UsableSpace: the log only needs the space really free now, not clearable caches.
-        @android.annotation.SuppressLint("UsableSpace") val free = { filesDir.usableSpace }
-        Journal.open(java.io.File(filesDir, "journal"), freeSpace = free)
-        crashes = CrashReports(this).also { it.install() }
-        prefs = Prefs(this)
+        fr.lillite.partage.diag.Sections.trace(fr.lillite.partage.diag.Sections.LANCEMENT) { start() }
+    }
+
+    /** Everything the app's own process needs, in named steps measured by the CI (cahier PF-H4). */
+    private fun start() {
+        val sections = fr.lillite.partage.diag.Sections
+        sections.trace(sections.JOURNAL) {
+            // UsableSpace: the log only needs the space really free now, not clearable caches.
+            @android.annotation.SuppressLint("UsableSpace") val free = { filesDir.usableSpace }
+            Journal.open(java.io.File(filesDir, "journal"), freeSpace = free)
+            crashes = CrashReports(this).also { it.install() }
+        }
+        prefs = sections.trace(sections.REGLAGES) { Prefs(this) }
         // CF-80: private data sealed with a key of the Android Keystore, before any store reads its file.
         runCatching {
             val k = KeystoreSealer("partage-donnees-privees")
@@ -66,7 +74,7 @@ class PartageApp : Application() {
                 Journal.level = if (it) Journal.Level.DEBUG else Journal.Level.INFO
             }.launchIn(scope)
         }
-        engines = Engines(this, prefs)
+        engines = sections.trace(sections.MOTEURS) { Engines(this, prefs) }
         engines.torrent.startPaused = crashes.abnormalExit
         engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }
         // Graphs, volumes and notifications of the BitTorrent tab (lot 1a).
@@ -102,6 +110,8 @@ class PartageApp : Application() {
         // EM-18: start time of eMule for « État d'eMule », and the gentle self-repair
         EmuleHealthWatch.install(this)
         watchNetwork()
+        // Lot A: settings history, network profiles, rules, stop when done, traffic, scheduled backups.
+        io.launch { runCatching { engines.automation.start() }.onFailure { Journal.w("Automatisation", "Démarrage impossible", it) } }
     }
 
     private fun processName(): String =
@@ -130,6 +140,16 @@ class PartageApp : Application() {
                     Journal.anomaly("VPN coupé", "vpn", "Le VPN s'est coupé pendant un téléchargement : le trafic passe maintenant sans lui")
                 }
                 lastVpn = vpn
+                // CF-66: the profile of this network (known Wi-Fi, public Wi-Fi, mobile data).
+                val kind = when {
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> fr.lillite.partage.core.automation.NetContext.Kind.WIFI
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> fr.lillite.partage.core.automation.NetContext.Kind.MOBILE
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> fr.lillite.partage.core.automation.NetContext.Kind.ETHERNET
+                    vpn -> engines.automation.netContext.kind
+                    else -> fr.lillite.partage.core.automation.NetContext.Kind.NONE
+                }
+                val ssid = if (kind == fr.lillite.partage.core.automation.NetContext.Kind.WIFI) engines.automation.currentSsid(caps) else null
+                runCatching { engines.automation.onNetwork(fr.lillite.partage.core.automation.NetContext(kind, ssid, vpn)) }
                 if (_link.value != l) {
                     Journal.i("Connexion", "Réseau par défaut : $l (VPN ${caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)})")
                     _link.value = l
@@ -152,6 +172,7 @@ class PartageApp : Application() {
             override fun onLost(network: Network) {
                 Journal.w("Connexion", "Plus de réseau")
                 _link.value = Link.NONE
+                runCatching { engines.automation.onNetwork(fr.lillite.partage.core.automation.NetContext(fr.lillite.partage.core.automation.NetContext.Kind.NONE)) }
             }
         })
     }

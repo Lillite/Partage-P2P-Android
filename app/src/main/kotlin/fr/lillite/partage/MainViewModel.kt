@@ -28,6 +28,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as PartageApp
     val engines get() = app.engines
     val settings get() = app.prefs.settings
+    /** The settings store itself (lot A: backups, handover). */
+    val settingsStore get() = app.prefs
     val link get() = app.link
     val transfers: StateFlow<List<TransferInfo>> get() = app.engines.transfers
     val torrentStatus get() = app.engines.torrentStatus
@@ -1456,7 +1458,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             "Partage P2P" in from -> fr.lillite.partage.bittorrent.TorrentOrigin.DIRECTORY
             else -> fr.lillite.partage.bittorrent.TorrentOrigin.SEARCH
         }
-        openAddLink(hit.best.link, hit.title, origin, from)
+        // RS-88: the trackers, peers, web seeds and eD2k sources of the result's other copies come along.
+        val link = runCatching { fr.lillite.partage.core.search.CopyLinks.merge(hit.best, hit.links, engines::isPublicCopy) }.getOrDefault(hit.best.link)
+        openAddLink(link, hit.title, origin, from)
     }
 
     private fun siteOrigin(o: fr.lillite.partage.bittorrent.TorrentOrigin) =

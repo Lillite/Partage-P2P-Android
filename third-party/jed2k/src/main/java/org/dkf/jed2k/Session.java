@@ -1208,6 +1208,15 @@ public class Session extends Thread {
         }
     }
 
+    /** RS-86: eMule's pace for the Kad source searches of files that already have sources. */
+    final KadFileSearchPace kadFilePace = new KadFileSearchPace();
+
+    /** RS-86: Kad is up (a tracker that is not closed and needs no bootstrap): searching makes sense. */
+    boolean kadReady() {
+        DhtTracker dht = dhtTracker != null ? dhtTracker.get() : null;
+        return dht != null && !dht.isAborted() && !dht.needBootstrap();
+    }
+
     void sendDhtSourcesRequest(final Hash h, final long size, final Transfer t) {
         if (dhtTracker != null) {
             try {

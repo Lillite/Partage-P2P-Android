@@ -174,6 +174,7 @@ class ConnexionRapideTest {
         val after = firstLogin(waitMs = Ed2kEngine.PORTS_WAIT_MS)
         println("Mesure CX-7 : 1re connexion en ID ${if (before.first) "haute" else "basse"} sans attente, ${if (after.first) "haute" else "basse"} avec attente des ports")
         println("Mesure CX-7/8 : ID haute obtenue en ${before.second} ms (${before.third} connexion(s)) sans attente, ${after.second} ms (${after.third}) avec")
+        fr.lillite.partage.core.MeasureLog.note("cx_id_haute_ms" to after.second)
         // Without waiting: a low ID first, then exactly one reconnection gives the high ID (CX-8).
         assertFalse(before.first)
         assertEquals(2, before.third)
@@ -434,7 +435,10 @@ class ConnexionRapideTest {
         val t0 = System.currentTimeMillis()
         DatagramSocket(0, InetAddress.getLoopbackAddress()).use { it.send(DatagramPacket(announce, announce.size, InetSocketAddress(InetAddress.getLoopbackAddress(), e.announcePort))) }
         waitFor(ms = 2_000, what = "ports rouverts après le redémarrage de la box") { box.requests.get() >= before + 2 }
-        assertTrue(System.currentTimeMillis() - t0 < 2_000)
+        val reopened = System.currentTimeMillis() - t0
+        println("Mesure CX-32 : ports rouverts $reopened ms après l'annonce du redémarrage de la box")
+        fr.lillite.partage.core.MeasureLog.note("cx_box_redemarree_ms" to reopened)
+        assertTrue(reopened < 2_000)
         waitFor(what = "ports ouverts de nouveau") { e.state.value.portStatus == PortStatus.OPEN }
     }
 

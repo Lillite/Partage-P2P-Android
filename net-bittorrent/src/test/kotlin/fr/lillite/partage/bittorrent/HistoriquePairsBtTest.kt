@@ -84,6 +84,7 @@ class HistoriquePairsBtTest {
         val after = (1..3).map { timeToFirstData(remembered = true) ?: error("graine retenue jamais atteinte en 120 s") }.sorted()
         println("Mesure CX-23 : $DEAD pairs morts, premières données après $after ms par le pair retenu (sans historique : ${without ?: "rien en $CONTROL_MS ms"})")
         assertEquals("sans historique, la graine n'est connue de personne", null, without)
+        fr.lillite.partage.core.MeasureLog.note("cx_pairs_retenus_ms" to after.average())
         assertTrue("premières données en ${after.last()} ms au pire ($after)", after.last() < 2_500)
     }
 
