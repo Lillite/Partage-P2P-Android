@@ -40,7 +40,8 @@ class VpnBindTest {
         try {
             e.start()
             assertEquals(vpn!!.hostAddress, e.boundTo)
-            // Listening: on the VPN address only.
+            // Listening: on the VPN address only (start() returns before the session listens, #156).
+            awaitListening(vpn.hostAddress, port)
             Socket().use { s -> s.connect(InetSocketAddress(vpn, port), 2_000) }
             val viaLoopback = runCatching { Socket().use { s -> s.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port), 2_000) } }
             assertTrue("le port ne doit pas répondre hors du VPN", viaLoopback.isFailure)

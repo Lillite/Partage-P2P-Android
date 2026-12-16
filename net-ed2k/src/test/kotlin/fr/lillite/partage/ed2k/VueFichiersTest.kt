@@ -197,7 +197,7 @@ class VueFichiersTest {
     @Test fun anUnaskedLargeListIsRefused() {
         val (b, portB) = engine("b", B)
         b.start()
-        waitFor("B démarre", 30_000) { runCatching { session(b) }.isSuccess }
+        awaitListening(B, portB) // the session exists before it listens (#156)
         fun client(): Socket = Socket().apply {
             bind(InetSocketAddress(C, 0)); connect(InetSocketAddress(B, portB), 5_000); soTimeout = 10_000
             val hello = ByteBuffer.allocate(1 + 1 + 16 + 6 + 4 + 6).order(ByteOrder.LITTLE_ENDIAN)
