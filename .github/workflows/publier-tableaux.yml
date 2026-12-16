@@ -24,6 +24,12 @@ on:
       - '.github/scripts/markdown_site.py'
       - '.github/scripts/tableaux.py'
       - '.github/scripts/verifier-confidentialite.py'
+      - '.github/scripts/verifier-donnees-personnelles.py'
+      - '.github/scripts/verifier-origines.py'
+      - '.github/scripts/reglages.py'
+      # Chiffres de l'accueil (SI-13) : nombre de réglages lu dans le code (reglages.py).
+      - '**/*Settings*.kt'
+      - '**/Prefs.kt'
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/FUNDING.yml'
       - '.github/workflows/publier-tableaux.yml'
@@ -34,26 +40,43 @@ on:
     - cron: '23 * * * *'
 permissions:
   contents: read
-concurrency:
-  group: pages-tableaux
-  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
 jobs:
   verifier:
     name: GitHub Pages activé ?
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
+      contents: read
       pages: read
+      pull-requests: read
     outputs:
       actif: ${{ steps.pages.outputs.actif }}
+      etat: ${{ steps.pages.outputs.etat }}
     steps:
       - id: pages
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENEMENT: ${{ github.event_name }}
         run: |
-          if gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type > pages.txt 2>/dev/null; then
-            echo "GitHub Pages actif (source : $(cat pages.txt))."
-            echo "actif=oui" >> "$GITHUB_OUTPUT"
+          # État publié (etat.txt du site) : dernière release, PR ouvertes, commit de main. La
+          # publication de chaque heure ne refait rien s'il est inchangé, pour ne pas occuper la
+          # file de Pages devant les publications des tableaux (interop, performances, reproductible).
+          etat=$( { gh api "repos/$GITHUB_REPOSITORY/releases?per_page=1" --jq '.[0].tag_name // ""' || echo "?$RANDOM"
+                    gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '[.[] | [.number, .title, .draft, .head.repo.full_name]]' || echo "?$RANDOM"
+                    echo "$GITHUB_SHA"; } | sha256sum | cut -c1-64)
+          echo "etat=$etat" >> "$GITHUB_OUTPUT"
+          if gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.build_type + " " + .html_url' > pages.txt 2>/dev/null; then
+            read -r source adresse < pages.txt
+            echo "GitHub Pages actif (source : $source, adresse $adresse)."
+            if [ "$EVENEMENT" = schedule ] && [ "$(curl -fsS --max-time 20 "${adresse%/}/etat.txt" 2>/dev/null)" = "$etat" ]; then
+              echo "Rien de nouveau depuis la dernière mise en ligne : rien à publier."
+              echo "actif=inchange" >> "$GITHUB_OUTPUT"
+            else
+              echo "actif=oui" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "::notice::GitHub Pages n'est pas encore activé : les tableaux restent lisibles dans la branche « tableaux ». Activation (une fois) : Settings › Pages › Source « GitHub Actions »."
             echo "actif=non" >> "$GITHUB_OUTPUT"
@@ -64,6 +87,10 @@ jobs:
     needs: verifier
     # Seul main publie, y compris en lancement manuel depuis une autre branche.
     if: needs.verifier.outputs.actif == 'oui' && github.ref == 'refs/heads/main'
+    # Une seule mise en ligne à la fois (au niveau du job : une heure sans nouveauté n'entre pas dans la file).
+    concurrency:
+      group: pages-tableaux
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -118,9 +145,11 @@ jobs:
           SITE_GISCUS_CATEGORIE_ID: ${{ vars.SITE_GISCUS_CATEGORIE_ID }}
           SITE_DISCORD_INVITATION: ${{ vars.SITE_DISCORD_INVITATION }}
           SITE_DISCORD_ID: ${{ vars.SITE_DISCORD_ID }}
+          ETAT: ${{ needs.verifier.outputs.etat }}
         run: |
           python3 -I code/.github/scripts/site.py --racine code --sortie _site --donnees donnees \
             --releases releases.json --pulls pulls.json --depot "$GITHUB_REPOSITORY" --verifier
+          printf '%s\n' "$ETAT" > _site/etat.txt
       - name: Rien de privé sur le site produit
         env:
           # Noms de personnes à ne jamais publier (secret facultatif, jamais écrit dans le dépôt).

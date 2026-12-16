@@ -52,6 +52,7 @@ PREFIXE = {"fr": "", "en": "en/"}
 DEPOT_DEFAUT = "Lillite/Partage-P2P-Android"
 ADRESSE_DEFAUT = "https://lillite.github.io/Partage-P2P-Android/"
 POIDS_MAX = 100_000  # SI-10 : octets par page de la vitrine (HTML + CSS + JS), hors images
+NOTES_MAX = 25_000  # octets de HTML par release dans nouveautes.html : 3 releases tiennent sous POIDS_MAX
 GISCUS = "https://giscus.app"
 DISCORD = "https://discord.com"
 
@@ -316,8 +317,9 @@ class Site:
             base = base[:-6] + "index"
         return ("en/" if anglais else "") + base + ".html"
 
-    def lien_doc(self, chemin_md: str | None, sortie: str, url: str) -> str:
-        """Réécrit un lien d'un document du dépôt pour le site."""
+    def lien_doc(self, chemin_md: str | None, sortie: str, url: str, vers_en: bool = False) -> str:
+        """Réécrit un lien d'un document du dépôt pour le site. vers_en : page anglaise produite
+        depuis un document qui n'existe qu'en français ; ses liens visent alors les pages anglaises."""
         if re.match(r"^[a-z][a-z0-9+.-]*:", url, re.I) or url.startswith("//"):
             return url
         if url.startswith("#") or chemin_md is None:
@@ -333,13 +335,15 @@ class Site:
             else:
                 return f"{self.gh}/tree/main/{chemin}" + ("#" + ancre if ancre else "")
         if chemin.startswith("docs/") and chemin.endswith(".md"):
+            if vers_en and not chemin.endswith(".en.md"):
+                chemin = chemin[:-3] + ".en.md"
             return relatif(sortie, self.sortie_doc(chemin)) + ("#" + ancre if ancre else "")
         if chemin.startswith("docs/") and re.search(r"\.(png|jpe?g|svg|webp|gif)$", chemin, re.I):
             return relatif(sortie, chemin)
         return f"{self.gh}/blob/main/{chemin}" + ("#" + ancre if ancre else "")
 
-    def convertir(self, md: str, chemin_md: str | None, sortie: str) -> tuple[str, Convertisseur]:
-        c = Convertisseur(lien=lambda u: self.lien_doc(chemin_md, sortie, u))
+    def convertir(self, md: str, chemin_md: str | None, sortie: str, vers_en: bool = False) -> tuple[str, Convertisseur]:
+        c = Convertisseur(lien=lambda u: self.lien_doc(chemin_md, sortie, u, vers_en))
         return c.convertir(md), c
 
     def documentation(self) -> None:
@@ -362,7 +366,7 @@ class Site:
                 source = versions.get(lang) or source_fr
                 sortie = sorties[lang]
                 meta, md = entete_yaml((self.racine / source).read_text(encoding="utf-8"))
-                corps, conv = self.convertir(md, source, sortie)
+                corps, conv = self.convertir(md, source, sortie, vers_en=lang == "en" and "en" not in versions)
                 titre = meta.get("titre") or next((txt for niv, txt, _ in conv.titres if niv == 1), None) or cle.split("/")[-1]
                 if cle.startswith("docs/versions/v") and meta.get("titre"):
                     titre = cle.split("/")[-1].lstrip("v").replace("-build.", " build ") + " : " + meta["titre"]
@@ -575,9 +579,32 @@ class Site:
                     "".join(corps))
         self.deux("telecharger.html", fab, "telecharger")
 
-    def notes_html(self, corps_md: str, chemin: str) -> str:
-        c = Convertisseur(lien=lambda u: u)
-        return c.convertir(corps_md or "")
+    def lien_note(self, url: str) -> str:
+        """Liens des notes de release : relatifs -> fichier du dépôt sur GitHub (jamais cassés)."""
+        if re.match(r"^[a-z][a-z0-9+.-]*:", url, re.I) or url.startswith(("//", "#")):
+            return url
+        return f"{self.gh}/blob/main/" + url.lstrip("./")
+
+    def notes_html(self, corps_md: str, chemin: str, budget: int = NOTES_MAX, url: str = "", lang: str = "fr") -> str:
+        """SI-47 : notes d'une release. Images remplacées par des liens (aucune ressource externe),
+        notes trop longues coupées à une ligne entière avec un lien vers la suite (poids SI-10)."""
+        def rendre(md):
+            c = Convertisseur(lien=self.lien_note, image=self.lien_note)
+            h = c.convertir(md)
+            return re.sub(r"<img src=\"([^\"]*)\" alt=\"([^\"]*)\" loading=\"lazy\">",
+                          lambda m: f"<a href=\"{m.group(1)}\">{m.group(2) or 'image'}</a>", h)
+        md = corps_md or ""
+        h = rendre(md)
+        coupe = False
+        while len(h.encode("utf-8")) > budget and len(md) > 200:
+            md = md[:max(100, len(md) * budget // len(h.encode("utf-8")) - 200)]
+            md = md[:md.rfind("\n")] if "\n" in md else md
+            h = rendre(md)
+            coupe = True
+        if coupe:
+            h += (f"<p><a href=\"{E(url or self.gh + '/releases')}\">"
+                  + ("Suite des notes sur GitHub" if lang == "fr" else "Rest of the notes on GitHub") + "</a></p>")
+        return h
 
     def versions(self) -> None:
         """SI-22 (toutes les versions) et SI-47 (nouveautés)."""
@@ -605,7 +632,7 @@ class Site:
             corps = [f"<h1>{'Nouveautés' if fr else 'What is new'}</h1>"]
             for r in self.releases[:3]:
                 corps.append(f"<article class=\"carte\"><h2><a href=\"{E(r.get('html_url') or '')}\">{E(r.get('name') or r.get('tag_name', ''))}</a> "
-                             f"<span class=\"note\">{E((r.get('published_at') or '')[:10])}</span></h2>{self.notes_html(r.get('body') or '', p + 'nouveautes.html')}</article>")
+                             f"<span class=\"note\">{E((r.get('published_at') or '')[:10])}</span></h2>{self.notes_html(r.get('body') or '', p + 'nouveautes.html', url=r.get('html_url') or '', lang=lang)}</article>")
             if not self.releases:
                 corps.append(f"<p><a href=\"{self.gh}/releases\">GitHub Releases</a></p>")
             corps.append(f"<p><a href=\"{relatif(p + 'nouveautes.html', p + 'versions.html')}\">{'Toutes les versions' if fr else 'All versions'}</a></p>")
@@ -853,7 +880,11 @@ class Site:
                 corps.append(f"<h2>{E(tfr if fr else ten)}</h2><ul>" + "".join(f"<li>{E(self.c(i, lang))}</li>" for i in fdr[cle]) + "</ul>")
             corps.append("</details>")
             if self.pulls is not None:
-                ouvertes = [p for p in self.pulls if isinstance(p, dict) and not str((p.get("user") or {}).get("login", "")).startswith("dependabot")]
+                # Seulement les branches du dépôt lui-même (jamais un fork : un inconnu ne doit ni
+                # afficher son texte sur le site, ni bloquer la publication par un titre refusé).
+                ouvertes = [p for p in self.pulls if isinstance(p, dict)
+                            and not str((p.get("user") or {}).get("login", "")).startswith("dependabot")
+                            and ((p.get("head") or {}).get("repo") or {}).get("full_name") == self.depot]
                 corps.append(f"<h2>{'Travaux en cours sur GitHub' if fr else 'Work in progress on GitHub'} ({len(ouvertes)})</h2>")
                 if ouvertes:
                     corps.append("<ul class=\"pr\">" + "".join(
@@ -938,10 +969,15 @@ class Site:
         def fab(lang):
             fr = lang == "fr"
             liens = "".join(f"<li><a href=\"{E(base + PREFIXE[lang] + h)}\">{E(f if fr else e)}</a></li>" for _, f, e, h in NAV)
-            return ("Page introuvable" if fr else "Page not found", "Page introuvable." if fr else "Page not found.",
-                    f"<h1>{'Page introuvable' if fr else 'Page not found'}</h1><p>"
-                    + ("Cette adresse n'existe pas ou plus. Voici les pages principales :" if fr else "This address does not exist (any more). Main pages:")
-                    + f"</p><ul>{liens}</ul>")
+            corps = (f"<h1>{'Page introuvable' if fr else 'Page not found'}</h1><p>"
+                     + ("Cette adresse n'existe pas ou plus. Voici les pages principales :" if fr else "This address does not exist (any more). Main pages:")
+                     + f"</p><ul>{liens}</ul>")
+            if fr:
+                # GitHub Pages ne sert que /404.html : la version racine porte aussi l'anglais.
+                liens_en = "".join(f"<li><a href=\"{E(base + 'en/' + h)}\">{E(e)}</a></li>" for _, _, e, h in NAV)
+                corps += (f"<section lang=\"en\"><h2>Page not found</h2><p>This address does not exist (any more). "
+                          f"Main pages:</p><ul>{liens_en}</ul></section>")
+            return ("Page introuvable" if fr else "Page not found", "Page introuvable." if fr else "Page not found.", corps)
         self.deux("404.html", fab)
         # 404.html est servie à n'importe quelle profondeur : liens et ressources en chemins absolus.
         for chemin in ("404.html", "en/404.html"):
@@ -1029,14 +1065,21 @@ def verifier(sortie: pathlib.Path, pages: list[str] | None = None) -> list[str]:
     for chemin in tous:
         texte = (sortie / chemin).read_text(encoding="utf-8")
         est_vitrine = chemin in vitrine
+        # Toute page qui porte la CSP (vitrine et tableaux) : aucun style en ligne, sinon il est bloqué.
+        if "Content-Security-Policy" in texte and re.search(r"<style\b|\sstyle=\"", texte):
+            erreurs.append(f"{chemin} : style en ligne bloqué par la CSP (SI-5)")
         if est_vitrine:
             if f"content=\"{CSP}\"" not in texte:
                 erreurs.append(f"{chemin} : politique de sécurité du contenu absente (SI-5)")
-            for m in re.finditer(r"<(?:script|img|link|iframe|source|video|audio)\b[^>]*?\s(?:src|href)=\"(https?:)?//", texte):
-                bout = texte[m.start():m.start() + 200]
-                if "rel=\"canonical\"" in bout or "rel=\"alternate\"" in bout:
+            for balise in re.findall(r"<(?:script|img|link|iframe|source|video|audio|object|embed|track|input)\b[^>]*>", texte):
+                if not re.search(r"\s(?:src|href|srcset|data|poster)=\"[^\"]*?(?:https?:)?//", balise):
+                    continue
+                rel = re.search(r"\srel=\"([^\"]*)\"", balise)
+                if balise.startswith("<link") and rel and set(rel.group(1).split()) <= {"canonical", "alternate"}:
                     continue
                 erreurs.append(f"{chemin} : ressource externe chargée sans clic (SI-6)")
+            if re.search(r"url\(\s*['\"]?(?:https?:)?//", texte):
+                erreurs.append(f"{chemin} : ressource CSS externe (SI-6)")
             if "<h1" not in texte:
                 erreurs.append(f"{chemin} : aucun titre de niveau 1 (SI-7)")
             for img in re.findall(r"<img\b[^>]*>", texte):
@@ -1086,6 +1129,12 @@ def ajouter_navigation_tableaux(sortie: pathlib.Path) -> None:
                  f"<meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\">"
                  "<link rel=\"icon\" href=\"../assets/icone.svg\" type=\"image/svg+xml\">")
         texte = texte.replace("<meta charset=\"utf-8\">", "<meta charset=\"utf-8\">" + ajout, 1)
+        # La CSP interdit les styles en ligne : le <style> des tableaux part dans assets/tableaux.css.
+        m = re.search(r"<style>(.*?)</style>", texte, re.S)
+        if m:
+            (sortie / "assets").mkdir(parents=True, exist_ok=True)
+            (sortie / "assets" / "tableaux.css").write_text(m.group(1), encoding="utf-8")
+            texte = texte[:m.start()] + "<link rel=\"stylesheet\" href=\"../assets/tableaux.css\">" + texte[m.end():]
         liens = ("<a href=\"../preuves.html\">Preuves / Evidence</a><a href=\"../telecharger.html\">Télécharger / Download</a>"
                  "<a href=\"../documentation.html\">Documentation</a><a href=\"../communaute.html\">Communauté / Community</a>")
         texte = texte.replace("</nav>", liens + "</nav>", 1)

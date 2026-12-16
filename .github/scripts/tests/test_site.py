@@ -49,8 +49,13 @@ RELEASES = [
     {"tag_name": "brouillon", "draft": True, "assets": []},
 ]
 PULLS = [
-    {"number": 160, "title": "Connexion lot 6f", "draft": True, "html_url": "https://github.com/Lillite/Partage-P2P-Android/pull/160", "user": {"login": "un-fil"}},
-    {"number": 149, "title": "Bump wire", "draft": False, "html_url": "https://github.com/Lillite/Partage-P2P-Android/pull/149", "user": {"login": "dependabot[bot]"}},
+    {"number": 160, "title": "Connexion lot 6f", "draft": True, "html_url": "https://github.com/Lillite/Partage-P2P-Android/pull/160", "user": {"login": "un-fil"},
+     "head": {"repo": {"full_name": "Lillite/Partage-P2P-Android"}}},
+    {"number": 149, "title": "Bump wire", "draft": False, "html_url": "https://github.com/Lillite/Partage-P2P-Android/pull/149", "user": {"login": "dependabot[bot]"},
+     "head": {"repo": {"full_name": "Lillite/Partage-P2P-Android"}}},
+    # PR d'un fork : jamais publiée (titre libre d'un inconnu, qui bloquerait la publication).
+    {"number": 150, "title": "Titre externe libre", "draft": False, "html_url": "https://github.com/Lillite/Partage-P2P-Android/pull/150",
+     "user": {"login": "inconnu"}, "head": {"repo": {"full_name": "inconnu/Partage-P2P-Android"}}},
 ]
 
 
@@ -253,6 +258,9 @@ class SiteTest(unittest.TestCase):
             self.assertIn("/Partage-P2P-Android/assets/site.css", t)
             self.assertNotRegex(t, r'href="(?!https?:|/|#)')
         self.assertIn("Page introuvable", self.lire("404.html"))
+        # Pages ne sert que /404.html : la racine porte aussi l'anglais, liens vers en/.
+        self.assertIn("<section lang=\"en\"><h2>Page not found</h2>", self.lire("404.html"))
+        self.assertIn("href=\"/Partage-P2P-Android/en/index.html\"", self.lire("404.html"))
         self.assertIn("Page not found", self.lire("en/404.html"))
 
     def test_si10_poids_des_pages(self):
@@ -401,6 +409,11 @@ class SiteTest(unittest.TestCase):
         self.assertIn("href=\"../index.html\">Accueil / Home", t)  # navigation d'origine gardée
         for f in ("performances/index.html", "reproductible/index.html"):
             self.assertTrue((self.sortie / f).is_file())
+        # La CSP interdit les styles en ligne : le style des tableaux est un fichier lié.
+        for f in ("interop/index.html", "performances/index.html", "reproductible/index.html"):
+            self.assertNotIn("<style", self.lire(f), f)
+            self.assertIn("href=\"../assets/tableaux.css\"", self.lire(f), f)
+        self.assertIn("--s1", self.lire("assets/tableaux.css"))
         # deux passages n'ajoutent pas deux fois la navigation
         S.ajouter_navigation_tableaux(self.sortie)
         self.assertEqual(self.lire("interop/index.html").count("../preuves.html"), 1)
@@ -541,6 +554,8 @@ class SiteTest(unittest.TestCase):
         t = self.lire("feuille-de-route.html")
         self.assertIn("#160 Connexion lot 6f", t)
         self.assertNotIn("Bump wire", t)
+        self.assertNotIn("Titre externe", t)
+        self.assertNotIn("#150", t)
         self.assertIn("brouillon", t)
         self.assertIn("(1)", t)
 
@@ -624,6 +639,84 @@ class SiteTest(unittest.TestCase):
                                 "s=u.spec_from_file_location('s', %r); m=u.module_from_spec(s); s.loader.exec_module(m); "
                                 "sys.exit(1 if m.verifier(__import__('pathlib').Path(%r), []) else 0)" % (str(SCRIPTS), str(SCRIPTS / "site.py"), t)])
             self.assertEqual(r.returncode, 1)
+
+    # ------------------------------------------------------------------ données hostiles (relecture)
+    def test_si5_style_en_ligne_refuse_par_le_controle(self):
+        with tempfile.TemporaryDirectory() as t:
+            f = pathlib.Path(t) / "x.html"
+            f.write_text(f"<meta http-equiv=\"Content-Security-Policy\" content=\"{S.CSP}\"><h1>x</h1><style>p{{}}</style>", encoding="utf-8")
+            self.assertTrue(any("style en ligne" in e for e in S.verifier(pathlib.Path(t), [])))
+
+    def test_si6_rel_lu_sur_la_balise_elle_meme(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = pathlib.Path(t)
+            (d / "x.html").write_text(f"<meta http-equiv=\"Content-Security-Policy\" content=\"{S.CSP}\"><h1>x</h1>"
+                                      "<script src=\"https://pirate.example/a.js\"></script><link rel=\"canonical\" href=\"https://x/\">"
+                                      "<img alt=\"\" srcset=\"https://pirate.example/b.png 2x\">", encoding="utf-8")
+            e = [x for x in S.verifier(d, ["x.html"]) if "SI-6" in x]
+            self.assertEqual(len(e), 2, e)
+
+    def test_si31_schemas_dangereux_neutralises(self):
+        c = MD.Convertisseur()
+        h = c.convertir("[a](javascript:alert(1)) [b](JaVaScRiPt:x) [f](https://fr.wikipedia.org/wiki/A_(lettre)) ![i](data:image/png;base64,AAAA) [c](https://ok.example) [d](mailto:a@b.c) [e](#ancre)")
+        self.assertNotIn("javascript", h.lower())
+        self.assertNotIn("data:", h)
+        self.assertNotIn(")", h.replace("A_(lettre)", ""))  # parenthèses équilibrées gardées dans l'URL
+        self.assertIn("href=\"https://fr.wikipedia.org/wiki/A_(lettre)\"", h)
+        for ok in ("https://ok.example", "mailto:a@b.c", "#ancre"):
+            self.assertIn(f"href=\"{ok}\"", h)
+        rel = [dict(RELEASES[0], body="[piege](javascript:alert(document.domain))")]
+        _, sortie = produire(releases=rel)
+        for f in ("nouveautes.html", "versions.xml", "en/versions.xml"):
+            self.assertNotIn("javascript:", (sortie / f).read_text(encoding="utf-8").lower(), f)
+
+    def test_si31_page_anglaise_d_un_document_francais_seul(self):
+        racine = self.site.racine
+        (racine / "docs" / "SEUL.md").write_text("# Seul\n\n[Règles](SECURITE.md)\n", encoding="utf-8")
+        try:
+            sortie = pathlib.Path(tempfile.mkdtemp())
+            S.Site(racine, sortie, "Lillite/Partage-P2P-Android", S.ADRESSE_DEFAUT, None, RELEASES, PULLS, {}).documentation()
+            self.assertIn("href=\"SECURITE.html\"", (sortie / "en/docs/SEUL.html").read_text(encoding="utf-8"))
+            self.assertIn("href=\"SECURITE.html\"", (sortie / "docs/SEUL.html").read_text(encoding="utf-8"))
+        finally:
+            (racine / "docs" / "SEUL.md").unlink()
+
+    def test_si47_notes_lourdes_coupees_et_liens_surs(self):
+        lourd = "## Nouveautés\n" + "".join(f"- Ligne {i} avec du texte pour remplir la note de version\n" for i in range(6000))
+        corps = "[doc](docs/SITE.md) ![badge](https://img.example/b.svg)\n" + lourd
+        rel = [dict(RELEASES[0], body=corps, tag_name=f"v{i}", name=f"V{i}") for i in range(3)]
+        self.assertGreater(len(corps), 120_000)
+        site, sortie = produire(releases=rel)
+        t = (sortie / "nouveautes.html").read_text(encoding="utf-8")
+        self.assertLess(len(t.encode()), S.POIDS_MAX)
+        self.assertIn("Suite des notes sur GitHub", t)
+        self.assertIn("href=\"https://github.com/Lillite/Partage-P2P-Android/blob/main/docs/SITE.md\"", t)
+        self.assertNotIn("<img src=\"https://img.example", t)
+        self.assertEqual(S.verifier(sortie, site.pages), [])
+
+    def test_si49_historiques_jsonl_relus(self):
+        with tempfile.TemporaryDirectory() as t:
+            (pathlib.Path(t) / "historique.jsonl").write_text("{}\n", encoding="utf-8")
+            self.assertIn("historique.jsonl", CONF.fichiers_dossier(t))
+
+    def test_si50_erreur_avant_tee_fait_echouer(self):
+        for nom in ("site.yml", "publier-tableaux.yml"):
+            wf = (DEPOT / ".github" / "workflows" / nom).read_text(encoding="utf-8")
+            self.assertRegex(wf, r"(?m)^defaults:\n  run:\n    shell: bash$", nom)
+        wf = (DEPOT / ".github" / "workflows" / "site.yml").read_text(encoding="utf-8")
+        bloc = wf[wf.index("name: Joindre le site produit"):]
+        self.assertIn("if: success()", bloc.split("uses:")[0])
+        # Ce que fait réellement « shell: bash » de GitHub (bash -eo pipefail) : l'échec passe le tee.
+        r = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", "false | tee /dev/null"])
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_si51_heure_sans_nouveaute_ne_publie_pas(self):
+        wf = (DEPOT / ".github" / "workflows" / "publier-tableaux.yml").read_text(encoding="utf-8")
+        self.assertIn("actif=inchange", wf)
+        self.assertIn("etat.txt", wf)
+        pages = wf[wf.index("\n  pages:\n"):]
+        self.assertIn("group: pages-tableaux", pages.split("steps:")[0])
+        self.assertNotRegex(wf.split("jobs:")[0], r"(?m)^concurrency:")
 
     def test_si53_documentation_du_site(self):
         for f in ("SITE.md", "SITE.en.md"):

@@ -277,7 +277,7 @@ def fichiers_dossier(dossier):
     vus = []
     for d, _, fichiers in os.walk(dossier):
         for f in fichiers:
-            if f.endswith(EXTENSIONS_DOC + (".js", ".css", ".txt")):
+            if f.endswith(EXTENSIONS_DOC + (".js", ".css", ".txt", ".jsonl", ".webmanifest")):
                 vus.append(os.path.relpath(os.path.join(d, f), dossier))
     return sorted(vus)
 

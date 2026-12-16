@@ -15,7 +15,7 @@ Le site public <https://lillite.github.io/Partage-P2P-Android/> est entièrement
 | Preuves | interopérabilité, performances, compilations reproductibles, sécurité, OpenSSF | branche `tableaux` |
 | Documentation | index par public, recherche locale, tous les documents de `docs/` en HTML | docs/ |
 | Communauté | Discussions, Discord, contribuer, soutien, boutons vers chaque formulaire de ticket | `.github/ISSUE_TEMPLATE/`, `.github/FUNDING.yml`, variables |
-| Feuille de route | frise des chantiers, PR ouvertes (hors Dependabot) | `site/contenu.json`, API GitHub |
+| Feuille de route | frise des chantiers, PR ouvertes des branches du dépôt (ni Dependabot, ni forks) | `site/contenu.json`, API GitHub |
 | Comparatif, FAQ, Vie privée | critères vérifiables et sourcés ; questions fréquentes ; ce que le site ne collecte pas | `site/contenu.json` |
 
 Le guide de démarrage est [DEMARRER.md](DEMARRER.md).
@@ -31,7 +31,7 @@ Le guide de démarrage est [DEMARRER.md](DEMARRER.md).
 
 ## Publication
 
-Le site est publié à chaque mise à jour des tableaux, à chaque fusion dans `main` qui touche `docs/`, `site/` ou le générateur, chaque heure (pour montrer une nouvelle release) et à la main (Actions › Tableaux publics › Run workflow). Avant la mise en ligne, `site.py --verifier` contrôle les liens internes, la politique de sécurité du contenu, la présence de chaque page en français et en anglais, le poids des pages, l'absence de ressource externe chargée sans clic, les titres et les textes alternatifs ; puis `verifier-confidentialite.py --dossier _site` et `verifier-donnees-personnelles.py --arbre _site` relisent tout le site. Un échec bloque la publication : l'ancien site reste en ligne.
+Le site est publié à chaque mise à jour des tableaux, à chaque fusion dans `main` qui touche `docs/`, `site/` ou le générateur, chaque heure (pour montrer une nouvelle release ; rien n'est refait si la dernière release, les PR ouvertes et le commit de `main` sont ceux du fichier `etat.txt` déjà en ligne) et à la main (Actions › Tableaux publics › Run workflow). Avant la mise en ligne, `site.py --verifier` contrôle les liens internes, la politique de sécurité du contenu, la présence de chaque page en français et en anglais, le poids des pages, l'absence de ressource externe chargée sans clic, les titres et les textes alternatifs ; puis `verifier-confidentialite.py --dossier _site` et `verifier-donnees-personnelles.py --arbre _site` relisent tout le site. Un échec bloque la publication : l'ancien site reste en ligne. Les liens des documents et des notes de release ne gardent que http, https, mailto, les liens relatifs et les ancres ; les notes trop longues sont coupées avec un lien vers la suite sur GitHub ; aucune page ne contient de style en ligne (refusé par la CSP), le style des tableaux est dans `assets/tableaux.css`.
 
 Sur une PR, le robot « Site du projet » produit le même site, fait les mêmes contrôles, joint le site complet (artefact `site-apercu`) et des captures clair, sombre et mobile (artefact `site-captures`).
 

@@ -16,6 +16,12 @@ on:
       - '.github/scripts/captures-site/**'
       - '.github/scripts/tableaux.py'
       - '.github/scripts/verifier-confidentialite.py'
+      - '.github/scripts/verifier-donnees-personnelles.py'
+      - '.github/scripts/verifier-origines.py'
+      - '.github/scripts/reglages.py'
+      # Chiffres de l'accueil (SI-13) : nombre de réglages lu dans le code (reglages.py).
+      - '**/*Settings*.kt'
+      - '**/Prefs.kt'
       - '.github/scripts/tests/test_site.py'
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/FUNDING.yml'
@@ -24,6 +30,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# bash -eo pipefail : une erreur avant un « | tee » fait bien échouer l'étape.
+defaults:
+  run:
+    shell: bash
 concurrency:
   group: site-${{ github.ref }}
   cancel-in-progress: true
@@ -91,7 +101,8 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
       - name: Joindre le site produit
-        if: always()
+        # Seulement s'il a passé tous les contrôles (jamais un site refusé pour donnée privée).
+        if: success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: site-apercu

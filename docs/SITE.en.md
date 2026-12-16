@@ -15,7 +15,7 @@ The public site <https://lillite.github.io/Partage-P2P-Android/> is produced ent
 | Evidence | interoperability, performance, reproducible builds, security, OpenSSF | `tableaux` branch |
 | Documentation | index by audience, local search, every `docs/` document as HTML | docs/ |
 | Community | Discussions, Discord, contributing, support, buttons to every issue form | `.github/ISSUE_TEMPLATE/`, `.github/FUNDING.yml`, variables |
-| Roadmap | timeline of the work, open PRs (Dependabot excluded) | `site/contenu.json`, GitHub API |
+| Roadmap | timeline of the work, open PRs from the repository's own branches (no Dependabot, no forks) | `site/contenu.json`, GitHub API |
 | Comparison, FAQ, Privacy | verifiable, sourced criteria; frequent questions; what the site does not collect | `site/contenu.json` |
 
 The getting-started guide is [DEMARRER.en.md](DEMARRER.en.md).
@@ -31,7 +31,7 @@ The getting-started guide is [DEMARRER.en.md](DEMARRER.en.md).
 
 ## Publishing
 
-The site is published on every dashboard update, on every merge into `main` touching `docs/`, `site/` or the generator, every hour (to show a new release) and by hand (Actions › Tableaux publics › Run workflow). Before going online, `site.py --verifier` checks internal links, the content security policy, that every page exists in French and English, page weight, that no external resource loads without a click, headings and alternative texts; then `verifier-confidentialite.py --dossier _site` and `verifier-donnees-personnelles.py --arbre _site` read the whole site. A failure blocks publishing: the previous site stays online.
+The site is published on every dashboard update, on every merge into `main` touching `docs/`, `site/` or the generator, every hour (to show a new release; nothing is redone when the latest release, open PRs and `main` commit match the `etat.txt` file already online) and by hand (Actions › Tableaux publics › Run workflow). Before going online, `site.py --verifier` checks internal links, the content security policy, that every page exists in French and English, page weight, that no external resource loads without a click, headings and alternative texts; then `verifier-confidentialite.py --dossier _site` and `verifier-donnees-personnelles.py --arbre _site` read the whole site. A failure blocks publishing: the previous site stays online. Links in documents and release notes keep only http, https, mailto, relative links and anchors; overly long notes are cut with a link to the rest on GitHub; no page contains inline style (refused by the CSP), the dashboards' style lives in `assets/tableaux.css`.
 
 On a PR, the "Site du projet" robot builds the same site, runs the same checks, attaches the full site (`site-apercu` artifact) and light, dark and mobile screenshots (`site-captures` artifact).
 

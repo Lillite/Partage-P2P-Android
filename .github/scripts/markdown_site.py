@@ -6,7 +6,8 @@ Python standard seulement. Couvre tout le Markdown utilisé dans docs/ : titres 
 blocs de code, citations, lignes horizontales, gras, italique, barré, code, liens, images,
 liens automatiques, retours à la ligne, en-tête YAML (retiré) et quelques balises HTML sûres
 (<br>, <sub>, <sup>, <kbd>, <a id>, <details>, <summary>). Tout autre HTML est échappé : le
-site ne publie jamais de script venu d'un document.
+site ne publie jamais de script venu d'un document, et seuls les liens http, https, mailto,
+relatifs et les ancres sont gardés (javascript:, data:… deviennent « # »).
 
 Les liens passent par une fonction `lien(url) -> url` fournie par l'appelant (réécriture des
 .md en .html, liens vers GitHub).
@@ -59,6 +60,19 @@ def entete_yaml(md: str) -> tuple[dict, str]:
             meta[cle.strip()] = val.strip().strip("\"'")
     reste = md[fin + 4:]
     return meta, reste[1:] if reste.startswith("\n") else reste
+
+
+SCHEMAS_SURS = ("http", "https", "mailto")
+
+
+def sur(url: str) -> str:
+    """Seuls http, https, mailto, les liens relatifs et les ancres passent : javascript:, data:,
+    vbscript:… deviennent « # » (sur le site comme dans le flux Atom, qui n'a pas de CSP)."""
+    brut = re.sub(r"[\x00-\x20\x7f]", "", url or "")
+    m = re.match(r"^([a-zA-Z][a-zA-Z0-9+.-]*):", brut)
+    if m and m.group(1).lower() not in SCHEMAS_SURS:
+        return "#"
+    return url
 
 
 class Convertisseur:
@@ -303,13 +317,13 @@ class Convertisseur:
         # Images puis liens (le texte d'un lien est lui-même interprété).
         def image(m):
             alt, url = m.group(1), m.group(2).strip().split(" ")[0].strip("<>")
-            return garder(f"<img src=\"{html.escape(self.image(url))}\" alt=\"{html.escape(alt)}\" loading=\"lazy\">")
-        t = re.sub(r"!\[([^\]]*)\]\(([^)\s]+(?:\s+\"[^\"]*\")?)\)", image, t)
+            return garder(f"<img src=\"{html.escape(sur(self.image(url)))}\" alt=\"{html.escape(alt)}\" loading=\"lazy\">")
+        t = re.sub(r"!\[([^\]]*)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*(?:\s+\"[^\"]*\")?)\)", image, t)
 
         def lien(m):
             texte, url = m.group(1), m.group(2).strip().split(" ")[0].strip("<>")
             return garder(self._a(url, self._en_ligne_simple(texte, garder)))
-        t = re.sub(r"\[((?:[^\[\]]|\[[^\]]*\])*)\]\(([^)\s]*(?:\([^)]*\)[^)\s]*)*(?:\s+\"[^\"]*\")?)\)", lien, t)
+        t = re.sub(r"\[((?:[^\[\]]|\[[^\]]*\])*)\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*(?:\s+\"[^\"]*\")?)\)", lien, t)
         # Adresses nues.
         t = re.sub(r"(?<![\"'=\w/])(https?://[^\s<>()\x00]+[^\s<>().,;:!?\x00\"'])", lambda m: garder(self._a(m.group(1), html.escape(m.group(1)))), t)
         t = self._en_ligne_simple(t, garder)
@@ -332,7 +346,7 @@ class Convertisseur:
         return t
 
     def _a(self, url: str, texte: str) -> str:
-        cible = self.lien(url)
+        cible = sur(self.lien(url))
         externe = re.match(r"^[a-z][a-z0-9+.-]*:", cible) and not cible.startswith(("mailto:",))
         rel = " rel=\"noopener\"" if externe else ""
         return f"<a href=\"{html.escape(cible)}\"{rel}>{texte}</a>"
