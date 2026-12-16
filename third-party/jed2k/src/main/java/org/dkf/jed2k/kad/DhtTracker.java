@@ -298,7 +298,7 @@ public class DhtTracker extends Thread {
                     log.debug("[tracker] request over the limit from {}, dropped", address);
                     return;
                 }
-                node.getFirewall().request(Endpoint.fromInet(address).getIP());
+                if (FirewallCheck.fromInternet(address.getAddress())) node.getFirewall().request(Endpoint.fromInet(address).getIP());
                 ((KadDispatchable)s).dispatch(node, address);
             } else {
                 node.response(s, address);

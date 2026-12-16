@@ -39,7 +39,7 @@ class PeerFlagsTest {
         listOf(BtInbound.LOCAL_CONNECTION, BtInbound.LOCAL_CONNECTION or PeerFlags.UTP, PeerFlags.UTP or PeerFlags.HOLEPUNCHED, PeerFlags.I2P, PeerFlags.RTC)
             .forEach { assertEquals(Integer.toBinaryString(it), null, kind(it, v4)) }
         // the local network: the box forwarded nothing
-        listOf("192.168.1.30", "10.0.0.4", "172.20.1.1", "127.0.0.1", "fe80::1", "fd12::1").forEach { assertEquals(it, null, kind(0, ip(it))) }
+        listOf("192.168.1.30", "10.0.0.4", "172.20.1.1", "100.64.3.4", "100.127.255.1", "127.0.0.1", "fe80::1", "fd12::1").forEach { assertEquals(it, null, kind(0, ip(it))) }
         assertEquals("trouvé par LSD", null, kind(0, v4, source = BtInbound.SOURCE_LSD))
         // still connected on the previous network's address, or addresses unreadable
         assertEquals(null, kind(0, v4, ip("100.70.1.2")))

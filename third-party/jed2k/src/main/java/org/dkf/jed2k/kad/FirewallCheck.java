@@ -23,6 +23,8 @@ public class FirewallCheck {
     public static final long WINDOW_MS = 60_000;
     public static final long RECHECK_MS = 3600_000;
     public static final long RECHECK_SMALL_MS = 300_000;
+    /** No node could be asked (network just changed, table empty): try again soon. */
+    public static final long RECHECK_EMPTY_MS = 30_000;
     public static final int NODES = 4;
 
     private final Map<Integer, Long> asked = new HashMap<>();
@@ -52,8 +54,7 @@ public class FirewallCheck {
 
     public boolean due() {
         long now = Time.currentTime();
-        // few nodes asked last time (small table at start): check again sooner
-        long wait = asked.size() >= 3 ? RECHECK_MS : RECHECK_SMALL_MS;
+        long wait = waitAfter(asked.size());
         return forced == null && !running() && (finished == 0 || now - finished > wait);
     }
 
@@ -69,6 +70,22 @@ public class FirewallCheck {
     }
 
     public int askedCount() { return asked.size(); }
+
+    /** Few nodes asked last time (small table at start): check again sooner; none at all: soon. */
+    public static long waitAfter(int askedCount) {
+        if (askedCount == 0) return RECHECK_EMPTY_MS;
+        return askedCount >= 3 ? RECHECK_MS : RECHECK_SMALL_MS;
+    }
+
+    /**
+     * CX-56: only a request from the Internet says the box lets Kad in; a node on the same network
+     * (an aMule on the home PC) or behind the same carrier's CGNAT (100.64.0.0/10) reaches us without it.
+     */
+    public static boolean fromInternet(java.net.InetAddress a) {
+        if (a == null || a.isLoopbackAddress() || a.isLinkLocalAddress() || a.isSiteLocalAddress() || a.isAnyLocalAddress()) return false;
+        byte[] b = a.getAddress();
+        return !(b.length == 4 && (b[0] & 0xff) == 100 && (b[1] & 0xc0) == 64);
+    }
 
     /** KADEMLIA_FIREWALLED_RES; false when we did not ask that node. */
     public boolean response(Endpoint from, int ourIp) {

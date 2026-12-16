@@ -2927,7 +2927,7 @@ class TorrentEngine(
             if (found.all) return@forEachHandle
             val v = org.libtorrent4j.swig.peer_info_vector()
             h.swig().get_peer_info(v)
-            for (i in 0 until v.size()) {
+            for (i in 0 until v.size) {
                 val p = v.get(i)
                 val remote = runCatching { java.net.InetAddress.getByName(p.remote_endpoint().address().to_string()) }.getOrNull()
                 val local = runCatching { java.net.InetAddress.getByName(p.local_endpoint().address().to_string()) }.getOrNull()
@@ -2943,6 +2943,11 @@ class TorrentEngine(
 
     // a session started again counts from 0: any other value than the last look reads the peers
     @Volatile private var incomingRead = -1L
+
+    /** CX-56: the last reading was thrown away (network changed): the next [inbound] reads the peers again. */
+    fun forgetInbound() {
+        incomingRead = -1L
+    }
 
     /**
      * Per tracker host: torrents that use it, how many announce fine and how many fail (LA-9).

@@ -156,9 +156,12 @@ object PortChecks {
         /** Asks the test service about a public TCP port; null when it could not be asked. */
         tcpTest: (Int) -> TcpAnswer?,
     ): List<PortCheck> {
-        // one question per public port, and its answer for the first network on it only: behind a
-        // port two networks claim (CX-57), one of them at most listens
-        val asked = HashMap<Int, Pair<String, TcpAnswer?>>()
+        // a public TCP port two networks claim (CX-57): the box forwards it to one of them at most and
+        // nothing says which, so the service is not asked and neither gets its answer
+        val owners = states.filter { it.decl.protocol == MapProtocol.TCP }
+            .groupBy({ it.publicPort ?: it.decl.port }, { it.decl.owner })
+            .mapValues { (_, o) -> o.distinct() }
+        val asked = HashMap<Int, TcpAnswer?>()
         return states.map { st ->
             val d = st.decl
             val s = signals(d)
@@ -169,9 +172,10 @@ object PortChecks {
             // asked even without an automatic opening: a forwarding made by hand in the box is tested too
             if (d.protocol == MapProtocol.TCP) {
                 val public = st.publicPort ?: d.port
-                val (first, r) = asked.getOrPut(public) { d.owner to tcpTest(public) }
+                val others = owners[public].orEmpty() - d.owner
+                val r = if (others.isEmpty()) asked.getOrPut(public) { tcpTest(public) } else null
                 when {
-                    first != d.owner -> detail = Msg("ports.test.sharedPort", first)
+                    others.isNotEmpty() -> detail = Msg("ports.test.sharedPort", others.joinToString())
 
                     r == null -> Unit
 

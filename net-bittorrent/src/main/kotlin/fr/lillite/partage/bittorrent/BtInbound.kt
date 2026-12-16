@@ -53,6 +53,8 @@ data class BtInbound(
 
         /** Loopback, link-local, private IPv4 (10/8, 172.16/12, 192.168/16) and unique-local IPv6 (fc00::/7). */
         fun isLocal(a: InetAddress): Boolean = a.isLoopbackAddress || a.isLinkLocalAddress || a.isSiteLocalAddress ||
-            a.isAnyLocalAddress || (a is Inet6Address && (a.address[0].toInt() and 0xfe) == 0xfc)
+            a.isAnyLocalAddress || (a is Inet6Address && (a.address[0].toInt() and 0xfe) == 0xfc) ||
+            // 100.64.0.0/10: a peer of the same carrier behind CGNAT reaches the phone without the box
+            (a !is Inet6Address && a.address[0].toInt() == 100 && (a.address[1].toInt() and 0xc0) == 64)
     }
 }

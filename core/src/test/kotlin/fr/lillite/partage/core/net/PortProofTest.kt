@@ -112,17 +112,18 @@ class PortProofTest {
         val asked = ArrayList<Int>()
         val states = listOf(
             st("BitTorrent", tcp, 6881, public = 40000), st("BitTorrent", udp, 6881),
-            // a clash on one public port (CX-57): asked once, and the answer counts for the first network only
+            // a clash on one public port (CX-57): never asked, the answer could belong to either
             st("I2P", tcp, 7000, public = 40000),
             // without an automatic opening: a forwarding made by hand is tested on the port itself
             st("eMule", tcp, 4662, public = null, ipv4 = false),
         )
         val r = PortChecks.check(states, InboundLog(), ::none) { asked += it; answer(true) }
-        assertEquals(listOf(40000, 4662), asked)
-        assertEquals("BitTorrent TCP 6881 (box : 40000) : ouvert (le service de test a pu se connecter)", r[0].line().text())
+        assertEquals(listOf(4662), asked)
+        assertEquals(PortVerdict.UNKNOWN, r[0].verdict)
+        assertEquals("BitTorrent TCP 6881 (box : 40000) : pas encore de preuve (même port public que I2P : la box ne l'envoie qu'à un seul, test impossible à attribuer)", r[0].line().text())
         assertNull(r[1].testDetail)
         assertEquals(PortVerdict.UNKNOWN, r[2].verdict)
-        assertEquals("I2P TCP 7000 (box : 40000) : pas encore de preuve (même port public que BitTorrent, testé pour lui seul)", r[2].line().text())
+        assertEquals("I2P TCP 7000 (box : 40000) : pas encore de preuve (même port public que BitTorrent : la box ne l'envoie qu'à un seul, test impossible à attribuer)", r[2].line().text())
         assertEquals(PortVerdict.OPEN, r[3].verdict)
     }
 

@@ -85,6 +85,19 @@ class KadRulesTest {
         assertFalse(f.isUdpOpen)
     }
 
+    @Test fun onlyTheInternetProvesKadOpen() {
+        fun ip(s: String) = java.net.InetAddress.getByName(s)
+        listOf("192.168.1.30", "10.0.0.4", "172.20.1.1", "100.64.3.4", "100.127.255.1", "127.0.0.1", "169.254.1.1")
+            .forEach { assertFalse(it, org.dkf.jed2k.kad.FirewallCheck.fromInternet(ip(it))) }
+        listOf("82.64.1.2", "100.128.0.1", "100.63.255.1").forEach { assertTrue(it, org.dkf.jed2k.kad.FirewallCheck.fromInternet(ip(it))) }
+    }
+
+    @Test fun firewallCheckRetriesSoonWhenNoNodeCouldBeAsked() {
+        assertEquals(org.dkf.jed2k.kad.FirewallCheck.RECHECK_EMPTY_MS, org.dkf.jed2k.kad.FirewallCheck.waitAfter(0))
+        assertEquals(org.dkf.jed2k.kad.FirewallCheck.RECHECK_SMALL_MS, org.dkf.jed2k.kad.FirewallCheck.waitAfter(2))
+        assertEquals(org.dkf.jed2k.kad.FirewallCheck.RECHECK_MS, org.dkf.jed2k.kad.FirewallCheck.waitAfter(3))
+    }
+
     @Test fun repairsDoubleEncodedText() {
         assertEquals("Très bonne copie", KadNote.fixUtf8("TrÃ¨s bonne copie"))
         assertEquals("Très bonne copie", KadNote.fixUtf8("Très bonne copie"))

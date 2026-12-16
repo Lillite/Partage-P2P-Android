@@ -899,8 +899,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val port = torrent.listenPort.takeIf { started && it > 0 } ?: return
         val gen = inboundGen
         val seen = torrent.inbound(defaultNetworkAddresses(), force)
-        // read on the previous network: written nowhere
-        synchronized(inboundLock) { if (gen == inboundGen) fr.lillite.partage.networks.PortSignals.recordBittorrent(inbound, port, seen) }
+        // read on the previous network: written nowhere, and the peers are read again next time
+        synchronized(inboundLock) {
+            if (gen == inboundGen) fr.lillite.partage.networks.PortSignals.recordBittorrent(inbound, port, seen) else torrent.forgetInbound()
+        }
     }
 
     /**
@@ -1248,6 +1250,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         synchronized(inboundLock) {
             inboundGen++
             inbound.networkChanged()
+            torrent.forgetInbound()
         }
         networkChangedAt = android.os.SystemClock.elapsedRealtime()
     }
