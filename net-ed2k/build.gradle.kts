@@ -39,6 +39,13 @@ tasks.withType<Test>().configureEach {
         failOnPassedAfterRetry.set(true)
         filter { excludeClasses.add("fr.lillite.partage.ed2k.Amule*") }
     }
+    // Le message complet d'un échec (assertion, journal d'aMule joint au message) dans le journal
+    // du job : sans lui, un échec seulement vu en CI se résume à « AssertionError at Test.kt:31 »
+    // (cas de AmulePortTest, PR 138, 16 déc. 2026), et les artefacts ne sont pas toujours lisibles.
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }
 
 // aMule 2.3.3 stops answering under heavy CPU load (see AmuleStallWatch): run alongside the app

@@ -733,18 +733,76 @@ class Engines(private val context: Context, val prefs: Prefs) {
     )
 
     /**
-     * Opens, renews or closes the holes in the box's IPv6 firewall for BitTorrent (TCP and UDP)
-     * and eMule's IPv6 links (TCP). Called every minute by the service and when the network
-     * changes; on mobile data there is no box to ask (the operator's firewall is out of reach).
+     * CX-45: the ports of every network, declared in one place. The registry opens on the box (with
+     * the verified opening of CX-37) what a network has not opened itself, checks the box every 10
+     * minutes and after a restart asks each network to open its ports again (CX-39), and gives the
+     * IPv6 firewall its list (CX-53). A future network only adds its declaration below.
+     */
+    val portRegistry = fr.lillite.partage.core.net.PortRegistry(
+        fr.lillite.partage.core.net.PortMapper(
+            gateway = { gateway() }, log = { Journal.i("Réseaux", it) }, networkKey = ::networkKey,
+            // CX-31: only the methods left on for BitTorrent (the registry opens BitTorrent's ports)
+            methods = {
+                val bt = btSettings()
+                buildSet {
+                    if (bt.upnp) add(fr.lillite.partage.core.net.MapMethod.UPNP)
+                    if (bt.natpmp) { add(fr.lillite.partage.core.net.MapMethod.NAT_PMP); add(fr.lillite.partage.core.net.MapMethod.PCP) }
+                }
+            },
+        ),
+        log = { Journal.i("Réseaux", it) },
+    )
+
+    /** The ports each running network listens on now (CX-45). */
+    private fun declarePorts(s: UserSettings) {
+        val tcp = fr.lillite.partage.core.net.MapProtocol.TCP
+        val udp = fr.lillite.partage.core.net.MapProtocol.UDP
+        val bt = torrent.listenPort.takeIf { started && it > 0 }
+        val btSettings = btSettings()
+        // CX-47: libtorrent opens its own ports first; the registry steps in after a minute without
+        // an answer. With both openings turned off in the settings, nobody opens them (the choice is kept).
+        val btOpener = fr.lillite.partage.core.net.Opener.OWNER_THEN_REGISTRY
+        val btIpv4 = btSettings.upnp || btSettings.natpmp
+        portRegistry.declare(
+            "BitTorrent",
+            if (bt == null) emptyList() else listOf(
+                fr.lillite.partage.core.net.PortDecl("BitTorrent", tcp, bt, "pairs (TCP)", ipv4 = btIpv4, opener = btOpener),
+                fr.lillite.partage.core.net.PortDecl("BitTorrent", udp, bt, "µTP, DHT et trackers UDP", ipv4 = btIpv4, opener = btOpener),
+            ),
+            // libtorrent's answers on this box (forgotten at each network change and box restart)
+            opened = { d -> torrent.insights.mappings.value.values.firstOrNull { it.ok && it.protocol.equals(d.protocol.name, ignoreCase = true) }?.externalPort },
+            onBoxRestart = { torrent.remapPorts() },
+        )
+        val e = ed2k.runningTcpPort.takeIf { started && it > 0 }
+        val o = ed2kOptions()
+        portRegistry.declare(
+            "eMule",
+            if (e == null) emptyList() else buildList {
+                // eMule opens its own ports (CX-31 to CX-37) and watches the box itself: listed here
+                // for the IPv6 firewall and the screens.
+                val owner = fr.lillite.partage.core.net.Opener.OWNER
+                add(fr.lillite.partage.core.net.PortDecl("eMule", tcp, e, "connexions eD2k", ipv6 = s.emule.linkIpv6, opener = owner))
+                add(fr.lillite.partage.core.net.PortDecl("eMule", udp, o.udpPort, "file d'attente et sources UDP", ipv6 = false, opener = owner))
+                if (o.kad && o.kadPort != o.udpPort) add(fr.lillite.partage.core.net.PortDecl("eMule", udp, o.kadPort, "Kad", ipv6 = false, opener = owner))
+            },
+            opened = { d -> if (d.protocol == tcp) ed2k.state.value.externalTcpPort else null },
+        )
+    }
+
+    /**
+     * Declares the ports (CX-45), lets the registry open, renew and check them on the box, and opens,
+     * renews or closes the holes in the box's IPv6 firewall for the declared IPv6 ports (BitTorrent
+     * TCP and UDP, eMule's IPv6 links in TCP). Called every minute by the service and when the
+     * network changes; on mobile data there is no box to ask (the operator's firewall is out of reach).
      */
     fun syncIpv6Firewall() {
         val s = prefs.settings.value
-        val ports = buildSet {
-            if (s.ipv6Firewall && started && link == Link.WIFI) {
-                torrent.listenPort.takeIf { it > 0 }?.let { add(fr.lillite.partage.core.net.MapProtocol.TCP to it); add(fr.lillite.partage.core.net.MapProtocol.UDP to it) }
-                if (s.emule.linkIpv6) ed2k.runningTcpPort.takeIf { it > 0 }?.let { add(fr.lillite.partage.core.net.MapProtocol.TCP to it) }
-            }
-        }
+        // the box is asked even once the networks are stopped: nothing is declared any more, so a
+        // tick still under way closes what it had opened instead of forgetting it
+        val onBox = link == Link.WIFI
+        runCatching { declarePorts(s) }.onFailure { Journal.w("Réseaux", "Registre des ports", it) }
+        runCatching { portRegistry.tick(onBox) }.onFailure { Journal.w("Réseaux", "Ouverture des ports", it) }
+        val ports = if (s.ipv6Firewall && started && onBox) portRegistry.ipv6Ports() else emptySet()
         runCatching { if (ports.isEmpty()) ipv6Firewall.closeAll() else ipv6Firewall.sync(ports) }
             .onFailure { Journal.w("Réseaux", "Pare-feu IPv6", it) }
     }
@@ -802,7 +860,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         runCatching { webUi?.close() }; webUi = null
         runCatching { torrent.stop() }
         runCatching { ed2k.stop() }
-        scope.launch(Dispatchers.IO) { runCatching { ipv6Firewall.closeAll() } }
+        scope.launch(Dispatchers.IO) { runCatching { ipv6Firewall.closeAll() }; runCatching { portRegistry.closeAll() } }
         applyI2p()
         runCatching { irc.disconnect() }; ircApplied = null
     }
@@ -999,6 +1057,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (torrent.status.value.running) runCatching { torrent.networkChanged() }
         // eMule follows the change too (CX-1 to CX-3), not only a VPN's.
         if (ed2k.status.value.running) runCatching { ed2k.networkChanged() }.onFailure { Journal.w("Réseaux", "eMule : reprise après changement de réseau", it) }
+        // CX-45: the registry's rules stay on the old box (out of reach); the next tick asks the new
+        // box afresh (returns at once, never waits for a tick in progress)
+        portRegistry.networkChanged()
     }
 
     /**
