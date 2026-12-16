@@ -80,7 +80,11 @@ object HDBits : NativeTracker() {
     override val links = listOf("https://hdbits.org/")
     override val needsSession = false
     override val delayMs = 2_000L
-    override val settings = listOf(need("username", Texts.get("search.tracker.label.nom_d_utilisateur")), key("passkey", Texts.get("search.tracker.label.passkey_profil")), check("filenames", Texts.get("search.tracker.label.titre_nom_du_fichier"), true))
+    override val settings = listOf(
+        need("username", Texts.get("search.tracker.label.nom_d_utilisateur")),
+        key("passkey", Texts.get("search.tracker.label.passkey_profil")),
+        check("filenames", Texts.get("search.tracker.label.titre_nom_du_fichier"), true),
+    )
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
         val body = buildJsonObject {
@@ -269,7 +273,14 @@ object MyAnonamouse : NativeTracker() {
     override val needsSession = false
     override val settings = listOf(
         mapOf("name" to "mamid", "type" to "password", "label" to Texts.get("search.tracker.label.mam_id_prfrences_scurit_vide_connexion_d")),
-        select("searchtype", "Torrents", linkedMapOf("all" to Texts.get("search.tracker.label.tous"), "active" to Texts.get("search.tracker.label.actifs"), "fl" to "Freeleech", "fl-VIP" to Texts.get("search.tracker.label.freeleech_ou_vip"), "VIP" to "VIP", "nVIP" to Texts.get("search.tracker.label.sauf_vip")), "all"),
+        select(
+            "searchtype", "Torrents",
+            linkedMapOf(
+                "all" to Texts.get("search.tracker.label.tous"), "active" to Texts.get("search.tracker.label.actifs"), "fl" to "Freeleech",
+                "fl-VIP" to Texts.get("search.tracker.label.freeleech_ou_vip"), "VIP" to "VIP", "nVIP" to Texts.get("search.tracker.label.sauf_vip"),
+            ),
+            "all",
+        ),
         check("wedge", Texts.get("search.tracker.label.utiliser_mes_jetons_freeleech_fl_wedges")),
     )
 

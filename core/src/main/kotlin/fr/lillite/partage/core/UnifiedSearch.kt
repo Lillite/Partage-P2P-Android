@@ -185,9 +185,9 @@ class UnifiedSearch(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: NeedsVerification) {
-                SourceState.Failed(e.message ?: Texts.get("search.checkNeeded"), e.url)
+                SourceState.Failed(e.message ?: Texts.get("unified.checkNeeded"), e.url)
             } catch (e: NeedsSettings) {
-                SourceState.Failed(e.message ?: Texts.get("search.settingsNeeded"), settingsFor = e.site)
+                SourceState.Failed(e.message ?: Texts.get("unified.settingsNeeded"), settingsFor = e.site)
             } catch (e: Exception) {
                 SourceState.Failed(e.message ?: e.javaClass.simpleName)
             }
@@ -285,7 +285,7 @@ class UnifiedSearch(
                     if (withTimeout(pageTimeoutMillis) { current.first.next(current.second) }) pagers.addLast(current)
                     note = null
                 } catch (_: TimeoutCancellationException) {
-                    note = Texts.get("search.pageTimeout", page)
+                    note = Texts.get("unified.pageTimeout", page)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

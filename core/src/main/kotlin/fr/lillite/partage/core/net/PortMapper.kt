@@ -911,6 +911,7 @@ class PortMapper(
             9 to "net.portmap.error.network", 10 to "net.portmap.error.resources", 11 to "net.portmap.error.protocol",
             12 to "net.portmap.error.quota", 13 to "net.portmap.error.inUse", 14 to "net.portmap.error.address",
         )
+
         /** NAT-PMP result codes (RFC 6886) and the key of their words in [Texts]. */
         private val NATPMP_ERRORS = mapOf(
             1 to "net.portmap.error.version", 2 to "net.portmap.error.refused", 3 to "net.portmap.error.natNetwork",

@@ -49,6 +49,8 @@ object MediaCatalog {
     /** Every database, its words in the user's language (CF-62): built once per language. */
     val ALL: List<MediaDbInfo> get() = byLanguage.getOrPut(Texts.language) { build() }
 
+    // a plain list of data, one entry per database: long by nature
+    @Suppress("LongMethod")
     private fun build(): List<MediaDbInfo> = listOf(
         MediaDbInfo("tvmaze", "TVmaze", Texts.get("search.media.tvmaze.1"), setOf(WorkKind.SERIES, WorkKind.ANIME), home = "https://www.tvmaze.com/",
             credit = Texts.get("search.media.tvmaze.2")),

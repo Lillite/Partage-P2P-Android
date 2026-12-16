@@ -10,12 +10,12 @@ import java.util.Locale
  * then sources): the list as it always was. The others are stable: equal rows keep that order.
  */
 enum class ResultSort(private val labelKey: String) {
-    RELEVANCE("search.sort.relevance"),
-    SOURCES("search.sort.sources"),
-    SIZE_DESC("search.sort.size_desc"),
-    SIZE_ASC("search.sort.size_asc"),
-    DATE("search.sort.date"),
-    NAME("search.sort.name"),
+    RELEVANCE("unified.sort.relevance"),
+    SOURCES("unified.sort.sources"),
+    SIZE_DESC("unified.sort.size_desc"),
+    SIZE_ASC("unified.sort.size_asc"),
+    DATE("unified.sort.date"),
+    NAME("unified.sort.name"),
     ;
 
     /** In the user's language (CF-62). */

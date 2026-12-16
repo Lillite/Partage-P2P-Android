@@ -135,7 +135,14 @@ abstract class NativeTracker : SiteInfo {
         fun info(text: String) = mapOf("name" to "info", "type" to "info", "label" to "", "default" to text)
 
         /** Gazelle's freeleech tokens: spent only when the user says so. */
-        val TOKENS = select("usetoken", Texts.get("search.tracker.label.jetons_freeleech"), linkedMapOf("0" to Texts.get("search.tracker.label.jamais"), "1" to Texts.get("search.tracker.label.si_possible"), "2" to Texts.get("search.tracker.label.obligatoire")), "0")
+        val TOKENS = select(
+            "usetoken", Texts.get("search.tracker.label.jetons_freeleech"),
+            linkedMapOf(
+                "0" to Texts.get("search.tracker.label.jamais"), "1" to Texts.get("search.tracker.label.si_possible"),
+                "2" to Texts.get("search.tracker.label.obligatoire"),
+            ),
+            "0",
+        )
 
         // ---- JSON helpers: APIs mix strings and numbers ----
         /** A field by name; APIs differ in case (PTP « Movies », Gazelle « groupName »). */
