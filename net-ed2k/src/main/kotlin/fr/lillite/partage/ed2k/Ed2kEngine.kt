@@ -497,7 +497,21 @@ class Ed2kEngine(
         kadAsk { l -> k.searchSources(Hash.fromString(md4.uppercase()), size, l) }.count { it.kid != me }
     })
 
-    val kadPublisher = KadPublisher(dataDir, { kad }, { shared.files.value.map { it.known }.filterNot { community.privateFiles.isPrivate(it.md4Hex) } }, ::kadMe, media = mediaInfo::get)
+    val kadPublisher = KadPublisher(dataDir, { kad }, ::kadFiles, ::kadMe, media = mediaInfo::get)
+
+    /**
+     * What Kad publishes: the shared files and, RS-91, the files being downloaded that already
+     * have a complete part (eMule publishes its part files too; the servers get them already),
+     * when « share incomplete files » is on. Files for some people only are never published.
+     */
+    private fun kadFiles(): List<KnownFile> {
+        val partial = if (!uploads.config.shareIncomplete) emptyList() else runCatching {
+            session?.transfers.orEmpty().filter { it.isValid && !it.isFinished && it.status.numPieces > 0 }
+                .map { t -> partialKnown(t.hash.value, t.size, t.file?.name ?: t.hash.toString(), t.file?.absolutePath.orEmpty()) }
+        }.getOrDefault(emptyList())
+        return kadPublishList(shared.files.value.map { it.known }, partial) { community.privateFiles.isPrivate(it) }
+    }
+
 
     /** Kad buddies: ours when firewalled, and the client we relay for when open. */
     val buddy = Ed2kBuddy(

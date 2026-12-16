@@ -6,7 +6,7 @@ import androidx.core.content.edit
 import fr.lillite.partage.KeystoreSealer
 import fr.lillite.partage.core.Journal
 
-/** The user's VirusTotal key (CF-52), sealed by the phone's keystore: never in the settings file, never in backups. */
+/** The user's VirusTotal key (CF-52), sealed by the phone's keystore: never in the settings file; only inside the password-encrypted full backup (CF-63). */
 class FileKeys(context: Context) {
     private val prefs = context.getSharedPreferences("cles-fichiers", Context.MODE_PRIVATE)
     private val sealer = runCatching { KeystoreSealer("partage-cle-virustotal") }.getOrNull()

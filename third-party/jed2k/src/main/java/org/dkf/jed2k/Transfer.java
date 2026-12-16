@@ -71,6 +71,10 @@ public class Transfer {
      */
     private long nextTimeForDhtSourcesRequest = 0;
 
+    /** RS-86: Kad searches made while the file had connections (eMule's 1 h, 2 h... spacing), and when the next may start. */
+    private int kadSearchesWithSources = 0;
+    private long nextKadSearchWithSources = 0;
+
     /**
      * disk io
      */
@@ -264,6 +268,14 @@ public class Transfer {
         if (!isPaused() && !isAborted() && !isFinished()) sc.sendFileSourcesRequest(hash, size);
     }
 
+    /** RS-86: a file with connections but fewer sources than its limit, due at [now], with room in the session's pace. */
+    boolean wantsKadSourcesWithConnections(long now) {
+        boolean active = !isPaused() && !isAborted() && !isFinished() && session != null;
+        // the cheap checks first: Kad's state is read only when the file is due
+        if (!active || !KadFileSearchPace.due(true, now, nextKadSearchWithSources, numSources(), KadFileSearchPace.udpLimit(sourceLimit()))) return false;
+        return session.kadReady() && session.kadFilePace.tryStart(now);
+    }
+
     final boolean wantMorePeers() {
         return !isPaused() && !isFinished() && policy.numConnectCandidates() > 0;
     }
@@ -441,7 +453,20 @@ public class Transfer {
                 log.debug("[transfer] request peers on KAD {}", hash);
                 session.sendDhtSourcesRequest(hash, size, this);
                 nextTimeForDhtSourcesRequest = Time.currentTime() + Time.minutes(10);
+                // RS-86: counted among the file searches alive (eMule counts every one), timing unchanged.
+                session.kadFilePace.note(Time.currentTime());
+                // RS-86: the next search with sources waits as long as after one of its own (eMule).
+                nextKadSearchWithSources = Math.max(nextKadSearchWithSources,
+                        Time.currentTime() + KadFileSearchPace.nextDelay(kadSearchesWithSources));
             }
+        } else if (!connections.isEmpty() && wantsKadSourcesWithConnections(Time.currentTime())) {
+            // RS-86: eMule asks Kad for more sources while the file has fewer than its limit, even
+            // with connections open (PartFile.cpp); before, only a file with no connection did.
+            log.debug("[transfer] request more peers on KAD {}", hash);
+            session.sendDhtSourcesRequest(hash, size, this);
+            if (kadSearchesWithSources < KadFileSearchPace.MAX_FACTOR) kadSearchesWithSources++;
+            long now = Time.currentTime();
+            nextKadSearchWithSources = now + KadFileSearchPace.nextDelay(kadSearchesWithSources);
         }
 
         Iterator<PeerConnection> itr = connections.iterator();
