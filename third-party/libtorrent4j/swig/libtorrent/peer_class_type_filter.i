@@ -25,4 +25,17 @@ struct peer_class_type_filter
 
 };
 
+// Partage P2P lot 3b (LD-11): the peer class of a socket type, by number.
+%extend peer_class_type_filter {
+    void add_ex(socket_type_t const st, int peer_class)
+    {
+        $self->add(st, libtorrent::peer_class_t{static_cast<std::uint32_t>(peer_class)});
+    }
+
+    void remove_ex(socket_type_t const st, int peer_class)
+    {
+        $self->remove(st, libtorrent::peer_class_t{static_cast<std::uint32_t>(peer_class)});
+    }
+}
+
 }

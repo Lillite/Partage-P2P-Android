@@ -3290,6 +3290,8 @@ public class libtorrent_jni {
   public final static native long new_peer_class_type_filter();
   public final static native int peer_class_type_filter_tcp_socket_get();
   public final static native long peer_class_type_filter_apply(long jarg1, peer_class_type_filter jarg1_, int jarg2, long jarg3);
+  public final static native void peer_class_type_filter_add_ex(long jarg1, peer_class_type_filter jarg1_, int jarg2, int jarg3);
+  public final static native void peer_class_type_filter_remove_ex(long jarg1, peer_class_type_filter jarg1_, int jarg2, int jarg3);
   public final static native void delete_peer_class_type_filter(long jarg1);
   public final static native long new_ip_filter__SWIG_0();
   public final static native long new_ip_filter__SWIG_1(long jarg1, ip_filter jarg1_);
@@ -3442,6 +3444,9 @@ public class libtorrent_jni {
   public final static native void session_handle_dht_announce_ex__SWIG_2(long jarg1, session_handle jarg1_, long jarg2, sha1_hash jarg2_);
   public final static native long session_handle_add_port_mapping_ex(long jarg1, session_handle jarg1_, int jarg2, int jarg3, int jarg4);
   public final static native void session_handle_delete_port_mapping_ex(long jarg1, session_handle jarg1_, int jarg2);
+  public final static native int session_handle_create_peer_class_ex(long jarg1, session_handle jarg1_, String jarg2);
+  public final static native void session_handle_set_peer_class_ex(long jarg1, session_handle jarg1_, int jarg2, long jarg3, peer_class_info jarg3_);
+  public final static native long session_handle_get_peer_class_ex(long jarg1, session_handle jarg1_, int jarg2);
   public final static native void delete_session_handle(long jarg1);
   public final static native long min_memory_usage();
   public final static native long high_performance_seed();

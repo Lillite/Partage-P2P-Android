@@ -27,6 +27,18 @@ class GeoIpTest {
         appendLine("garbage line")
     }
 
+    /** LD-28: the codes of the base and the ranges of chosen countries, for the BitTorrent IP filter. */
+    @Test fun ld28CodesAndRangesOfCountries() {
+        val g = GeoIp(tmp.newFile("geo.bin"))
+        g.import(ByteArrayInputStream(csv().toByteArray()))
+        assertEquals(setOf("AU", "FR", "DE", "US", "CA", "NL", "ZA"), g.codes())
+        val fr = g.ranges(setOf("fr"))
+        org.junit.Assert.assertTrue(fr.contains("2.0.0.0 - 2.1.255.255"))
+        org.junit.Assert.assertTrue(fr.any { it.startsWith("2a01:e00:0:0:0:0:0:0 - ") || it.startsWith("2a01:e00::") })
+        assertEquals(emptyList<String>(), g.ranges(emptySet()))
+        assertEquals(1, g.ranges(setOf("AU")).size)
+    }
+
     @Test fun importsLooksUpAndReloads() {
         val f = tmp.newFile("geoip.bin")
         val g = GeoIp(f)
