@@ -1,5 +1,7 @@
 package fr.lillite.partage.search
 
+import fr.lillite.partage.core.i18n.Texts
+
 /**
  * FX-13: what kind of feed an address gives, read from its first bytes: plain RSS or Atom, a
  * Torznab feed (Jackett, Prowlarr, trackers with an API) or a Newznab one (Usenet indexers).
@@ -10,7 +12,7 @@ object FeedProbe {
         ATOM("Atom"),
         TORZNAB("Torznab (Jackett, Prowlarr…)"),
         NEWZNAB("Newznab (Usenet, NZB)"),
-        NOT_A_FEED("pas un flux"),
+        NOT_A_FEED(Texts.get("search.feed.notFeed")),
     }
 
     fun kind(xml: String): Kind {

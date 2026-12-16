@@ -1,5 +1,6 @@
 package fr.lillite.partage.search
 
+import fr.lillite.partage.core.i18n.Texts
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** How to get a key a site asks for: plain steps, and the pages of the site that give it. */
@@ -17,18 +18,18 @@ object KeyGuides {
 
     fun forField(site: SiteInfo, field: String, label: String): KeyGuide {
         val kind = field.lowercase()
-        val steps = mutableListOf("Connecte-toi sur ${site.name} dans ton navigateur.")
+        val steps = mutableListOf(Texts.get("search.guide.signIn", site.name))
         when {
             kind.contains("passkey") || kind == "pid" || kind.contains("torrent_pass") || kind.contains("authkey") -> {
-                steps += "Ouvre ton profil (« Mon compte », « Paramètres » ou « Profil ») : ${label.lowercase()} y est affiché."
-                steps += "Autre moyen : télécharge un .torrent sur le site ; dans l'adresse du tracker, c'est la longue suite de lettres et de chiffres."
+                steps += Texts.get("search.guide.passkey", label.lowercase())
+                steps += Texts.get("search.guide.passkeyAlt")
             }
-            kind.contains("rss") -> steps += "Ouvre ton profil ou la page RSS du site : la clé RSS y est affichée."
+            kind.contains("rss") -> steps += Texts.get("search.guide.rss")
             kind.contains("api") || kind.contains("token") || kind == "key" ->
-                steps += "Ouvre ton profil, rubrique « Sécurité », « API », « Accès » ou « Intégrations », puis crée ou copie la clé API."
-            else -> steps += "Ouvre ton profil sur le site : « $label » y est indiqué."
+                steps += Texts.get("search.guide.api")
+            else -> steps += Texts.get("search.guide.other", label)
         }
-        steps += "Copie-la et colle-la ici. Elle reste chiffrée sur ton téléphone et ne sert qu'à ce site."
+        steps += Texts.get("search.guide.paste")
         return KeyGuide(steps, links(site))
     }
 
@@ -48,6 +49,6 @@ object KeyGuides {
                 found += https.toString()
             }
         return found.take(4).map { url -> "Ouvrir " + (url.toHttpUrlOrNull()?.let { it.encodedPath + (it.query?.let { q -> "?$q" } ?: "") } ?: url) to url } +
-            ("Ouvrir le site" to base.newBuilder().encodedPath("/").query(null).build().toString())
+            (Texts.get("search.guide.openSite") to base.newBuilder().encodedPath("/").query(null).build().toString())
     }
 }

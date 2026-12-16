@@ -1,5 +1,6 @@
 package fr.lillite.partage.search.seedbox
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -41,14 +42,14 @@ internal class Aria2Client(
         val err = o?.get("error")
         if (err != null && err !is JsonNull) {
             val msg = (err as? JsonObject)?.get("message")?.jsonPrimitive?.contentOrNull.orEmpty()
-            throw SeedboxException(if (msg.contains("Unauthorized", true)) "aria2 refuse le jeton secret (rpc-secret)" else "aria2 a refusé : $msg")
+            throw SeedboxException(if (msg.contains("Unauthorized", true)) Texts.get("search.seedbox.aria.secret") else "aria2 a refusé : $msg")
         }
-        if (!resp.isSuccessful || o == null) throw SeedboxException("aria2 a répondu HTTP ${resp.code} : est-ce bien l'adresse JSON-RPC ?")
+        if (!resp.isSuccessful || o == null) throw SeedboxException(Texts.get("search.seedbox.aria.http", resp.code))
         return o["result"] ?: JsonNull
     }
 
     override suspend fun test(): SeedboxInfo {
-        val v = ((call("aria2.getVersion", emptyList()) as? JsonObject) ?: throw SeedboxException("Réponse d'aria2 illisible : est-ce bien l'adresse JSON-RPC ?"))
+        val v = ((call("aria2.getVersion", emptyList()) as? JsonObject) ?: throw SeedboxException(Texts.get("search.seedbox.aria.unreadable")))
             .get("version")?.jsonPrimitive?.contentOrNull ?: "?"
         val dir = runCatching { (call("aria2.getGlobalOption", emptyList()) as? JsonObject)?.get("dir")?.jsonPrimitive?.contentOrNull }.getOrNull().orEmpty()
         return SeedboxInfo("aria2 $v", dir, listOf(dir).filter { it.isNotBlank() })

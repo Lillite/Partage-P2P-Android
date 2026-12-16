@@ -1,5 +1,6 @@
 package fr.lillite.partage.search
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -32,11 +33,11 @@ class VirusTotal(private val key: () -> String?, private val client: OkHttpClien
 
     suspend fun check(sha256: String): Verdict {
         val k = key()?.trim().orEmpty()
-        if (k.isEmpty()) return Verdict.Failed("aucune clé VirusTotal : ajoute la tienne dans les réglages")
+        if (k.isEmpty()) return Verdict.Failed(Texts.get("search.vt.noKey"))
         val wait = synchronized(lock) {
             val now = System.currentTimeMillis()
             if (now / 86_400_000 != day) { day = now / 86_400_000; today = 0 }
-            if (today >= DAILY) return Verdict.Failed("limite gratuite de VirusTotal atteinte pour aujourd'hui ($DAILY contrôles)")
+            if (today >= DAILY) return Verdict.Failed(Texts.get("search.vt.daily", DAILY))
             today++
             val at = maxOf(now, last + SPACING)
             last = at
@@ -50,9 +51,9 @@ class VirusTotal(private val key: () -> String?, private val client: OkHttpClien
             val m = e.message.orEmpty()
             when {
                 m.startsWith("HTTP 404") -> Verdict.Unknown
-                m.startsWith("HTTP 401") || m.startsWith("HTTP 403") -> Verdict.Failed("clé VirusTotal refusée : vérifie-la dans les réglages")
-                m.startsWith("HTTP 429") -> Verdict.Failed("VirusTotal demande d'attendre (limite de la clé gratuite)")
-                else -> Verdict.Failed("VirusTotal injoignable : $m")
+                m.startsWith("HTTP 401") || m.startsWith("HTTP 403") -> Verdict.Failed(Texts.get("search.vt.refused"))
+                m.startsWith("HTTP 429") -> Verdict.Failed(Texts.get("search.vt.wait"))
+                else -> Verdict.Failed(Texts.get("search.vt.unreachable", m))
             }
         }
     }
@@ -68,6 +69,6 @@ class VirusTotal(private val key: () -> String?, private val client: OkHttpClien
             fun n(k: String) = s[k]?.jsonPrimitive?.intOrNull ?: 0
             val total = s.values.sumOf { it.jsonPrimitive.intOrNull ?: 0 }
             Verdict.Known(n("malicious"), n("suspicious"), total, attrs["meaningful_name"]?.jsonPrimitive?.content)
-        }.getOrElse { Verdict.Failed("réponse de VirusTotal illisible") }
+        }.getOrElse { Verdict.Failed(Texts.get("search.vt.unreadable")) }
     }
 }

@@ -12,6 +12,7 @@ import fr.lillite.partage.core.ParsedLink
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchPager
 import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.search.Http
 import fr.lillite.partage.search.SitePolicy
 import fr.lillite.partage.search.PublicSources
@@ -57,7 +58,7 @@ class CardigannSource(
     override val network = NetworkId.BITTORRENT
 
     /** The app allows HTTPS only on the Internet: a site listed in HTTP is reached in HTTPS. */
-    val site: String = (siteLink ?: def.links.firstOrNull { it.startsWith("https://") } ?: def.links.firstOrNull() ?: error("Définition sans adresse"))
+    val site: String = (siteLink ?: def.links.firstOrNull { it.startsWith("https://") } ?: def.links.firstOrNull() ?: error(Texts.get("search.cardigann.noAddress")))
         .let { if (it.startsWith("http://") && !LOCAL.containsMatchIn(it)) "https://" + it.removePrefix("http://") else it }
         .let { if (it.endsWith("/")) it else "$it/" }
     private val config: Map<String, Any?> = def.defaultConfig() + config + ("sitelink" to site)
@@ -202,10 +203,10 @@ class CardigannSource(
     private suspend fun fetch(query: SearchQuery, page: Int): List<SearchHit> {
         val missing = def.requiredFields.filter { str(config[it]).isNullOrBlank() }
         if (missing.isNotEmpty())
-            throw NeedsSettings(def.id, "${def.name} : entrez ${missing.joinToString(", ")} (donnés par le site, dans votre profil) dans les réglages du site")
+            throw NeedsSettings(def.id, Texts.get("search.cardigann.enter", def.name, missing.joinToString(", ")))
         if (def.needsSession && SiteAccess.pass(host(site)) == null) {
             val login = map(def.login)?.let { str(it["path"]) }?.let { resolve(site, Template.render(it, baseScope(query, 0))) } ?: site
-            throw NeedsVerification(login, "${def.name} demande un compte : ouvrez le site et connectez-vous")
+            throw NeedsVerification(login, Texts.get("search.cardigann.needsAccount", def.name))
         }
         val out = ArrayList<SearchHit>()
         for (r in requests(query, page)) {
@@ -226,7 +227,7 @@ class CardigannSource(
             val (body, finalUrl) = fetched
             if (def.login != null && looksLikeLogin(finalUrl)) {
                 SiteAccess.forget(host(site))
-                throw NeedsVerification(finalUrl, "${def.name} : la session a expiré, reconnectez-vous")
+                throw NeedsVerification(finalUrl, Texts.get("search.cardigann.expired", def.name))
             }
             val hits = parse(body, finalUrl, r.type, r.noResults, query)
             SitePolicy.remember(key, hits)
@@ -249,12 +250,12 @@ class CardigannSource(
         val scope0 = baseScope(query, 0)
         val body = Filters.apply(body0, filters(def.search["preprocessingfilters"], scope0)) ?: body0
         if (noResults != null && body.trim() == noResults.trim()) return emptyList()
-        val rowsSpec = map(def.search["rows"]) ?: error("Définition sans lignes")
+        val rowsSpec = map(def.search["rows"]) ?: error(Texts.get("search.cardigann.noRows"))
         val fields = map(def.search["fields"]).orEmpty()
         val results = ArrayList<Map<String, String?>>()
         when (type) {
             "json" -> {
-                val root = runCatching { json.parseToJsonElement(body) }.getOrElse { throw IllegalStateException("${def.name} : réponse illisible") }
+                val root = runCatching { json.parseToJsonElement(body) }.getOrElse { throw IllegalStateException(Texts.get("search.cardigann.unreadable", def.name)) }
                 for (row in jsonRows(root, rowsSpec)) results += fields(fields, scope0) { spec -> jsonValue(row, spec) }
             }
             else -> {
@@ -361,7 +362,7 @@ class CardigannSource(
             val title = map(ih["title"])?.let { htmlValue(doc, renderSpec(it, scope)) } ?: def.name
             if (hash != null) return PublicSources.magnet(hash.hex, title)
         }
-        throw IllegalStateException("${def.name} : lien de téléchargement introuvable sur la page")
+        throw IllegalStateException(Texts.get("search.cardigann.noLink", def.name))
     }
 
     // ---- HTML ----
