@@ -100,9 +100,13 @@ class FeedRulesTest {
         val out = b.run(listOf(item("pause.S01E01"), item("fav.S01E01"), item("pause.S01E02", source = "prive")), { emptyList() }, mayDownload = { i -> i.sourceIds.none { it == "prive" } })
         assertEquals(listOf(RuleAction.DOWNLOAD_PAUSED, RuleAction.FAVORITE, RuleAction.NOTIFY), out.map { it.action })
         assertTrue(out[2].reasons.last().startsWith("flux privé"))
+        // the notification reads a flag, not the text of the reason (which follows the language)
+        assertEquals(listOf(false, false, true), out.map { it.manualOnly })
         assertTrue("une simple notification ne compte pas comme prise", b.evaluate(b.settings.rules.first(), item("pause S01E02 1080p"), now = now).take)
         val all = b.save(FluxRule(0, "Tout", action = RuleAction.DOWNLOAD))
-        assertEquals("sans condition : jamais de téléchargement", RuleAction.NOTIFY, b.run(listOf(item("Quoi.Que.Ce.Soit")), { emptyList() }).single { it.rule.id == all.id }.action)
+        val unbounded = b.run(listOf(item("Quoi.Que.Ce.Soit")), { emptyList() }).single { it.rule.id == all.id }
+        assertEquals("sans condition : jamais de téléchargement", RuleAction.NOTIFY, unbounded.action)
+        assertFalse("une règle sans condition n'est pas un flux privé", unbounded.manualOnly)
     }
 
     @Test fun fx23DecisionLogIsKeptAndReloaded() {

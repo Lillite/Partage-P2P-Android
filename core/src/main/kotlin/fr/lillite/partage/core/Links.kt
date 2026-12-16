@@ -1,5 +1,6 @@
 package fr.lillite.partage.core
 
+import fr.lillite.partage.core.i18n.Texts
 import java.net.URLDecoder
 
 /** A link the user pasted or a search result carries, parsed and validated. */
@@ -207,7 +208,12 @@ object Links {
         "ed2k://|search|" + java.net.URLEncoder.encode(query.replace("|", " "), "UTF-8").replace("+", "%20") + "|/"
 
     /** How a copied link is written (ED-64): plain, an HTML anchor, or a forum BBCode tag. */
-    enum class LinkStyle(val label: String) { PLAIN("Lien seul"), HTML("HTML"), BBCODE("BBCode") }
+    enum class LinkStyle(private val labelKey: String) { PLAIN("link.style.plain"), HTML("link.style.html"), BBCODE("link.style.bbcode"),
+        ;
+
+        /** In the user's language (CF-62). */
+        val label: String get() = Texts.get(labelKey)
+    }
 
     /** [link] in [style], with [name] and [size] as the text of HTML and BBCode. */
     fun styled(link: String, name: String, size: Long, style: LinkStyle): String {

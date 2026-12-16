@@ -1,5 +1,6 @@
 package fr.lillite.partage.search.seedbox
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -46,12 +47,12 @@ internal class TransmissionClient(
             session?.let { b.header(SESSION, it) }
             val (resp, text) = Seedboxes.call(http, b.build())
             when (resp.code) {
-                409 -> session = resp.header(SESSION) ?: throw SeedboxException("Transmission n'a pas donné de jeton de session")
-                401 -> throw SeedboxException("Transmission refuse l'identifiant ou le mot de passe")
-                403 -> throw SeedboxException("Transmission refuse cet appareil (liste blanche d'adresses ou nom d'hôte non autorisé)")
+                409 -> session = resp.header(SESSION) ?: throw SeedboxException(Texts.get("search.seedbox.tr.noToken"))
+                401 -> throw SeedboxException(Texts.get("search.seedbox.tr.login"))
+                403 -> throw SeedboxException(Texts.get("search.seedbox.tr.whitelist"))
                 in 200..299 -> {
                     val o = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
-                        ?: throw SeedboxException("Réponse de Transmission illisible : est-ce bien son adresse ?")
+                        ?: throw SeedboxException(Texts.get("search.seedbox.tr.unreadable"))
                     val result = o["result"]?.jsonPrimitive?.contentOrNull
                     if (result != "success") throw SeedboxException("Transmission a refusé : ${result ?: "erreur"}")
                     return o["arguments"] as? JsonObject ?: JsonObject(emptyMap())
@@ -59,7 +60,7 @@ internal class TransmissionClient(
                 else -> throw SeedboxException("Transmission a répondu HTTP ${resp.code}")
             }
         }
-        throw SeedboxException("Transmission n'accepte pas le jeton de session")
+        throw SeedboxException(Texts.get("search.seedbox.tr.badToken"))
     }
 
     override suspend fun test(): SeedboxInfo {
@@ -84,7 +85,7 @@ internal class TransmissionClient(
         return when {
             a.containsKey("torrent-duplicate") -> SendResult.Duplicate
             a.containsKey("torrent-added") -> SendResult.Added
-            else -> throw SeedboxException("Transmission n'a pas confirmé l'ajout")
+            else -> throw SeedboxException(Texts.get("search.seedbox.tr.notAdded"))
         }
     }
 

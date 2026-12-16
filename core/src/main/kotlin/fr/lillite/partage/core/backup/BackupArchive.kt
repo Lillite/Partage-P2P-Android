@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.backup
 
+import fr.lillite.partage.core.i18n.Texts
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -31,8 +32,8 @@ object BackupArchive {
     /** Magic, salt, rounds, nonce and tag: a file not longer than this holds nothing. */
     const val HEADER_BYTES = 7 + 16 + 4 + 12 + 16
 
-    class WrongPassword(cause: Throwable? = null) : Exception("Mot de passe incorrect ou fichier abîmé", cause)
-    class NotABackup : Exception("Ce fichier n'est pas une sauvegarde de Partage P2P")
+    class WrongPassword(cause: Throwable? = null) : Exception(Texts.get("backup.wrongPassword"), cause)
+    class NotABackup : Exception(Texts.get("backup.notBackup"))
 
     fun zip(parts: Map<String, ByteArray>): ByteArray = ByteArrayOutputStream().also { bo ->
         ZipOutputStream(bo).use { z -> parts.forEach { (n, b) -> z.putNextEntry(ZipEntry(n)); z.write(b); z.closeEntry() } }
@@ -52,7 +53,7 @@ object BackupArchive {
                 while (true) {
                     val r = z.read(buf); if (r < 0) break
                     total += r
-                    require(total <= MAX_BYTES) { "Sauvegarde trop grande" }
+                    require(total <= MAX_BYTES) { Texts.get("backup.tooBig") }
                     bo.write(buf, 0, r)
                 }
                 out[e.name] = bo.toByteArray()

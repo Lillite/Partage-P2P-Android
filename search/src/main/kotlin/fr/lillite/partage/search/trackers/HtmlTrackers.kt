@@ -2,6 +2,7 @@ package fr.lillite.partage.search.trackers
 
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.i18n.Texts
 
 /*
  * Private trackers read from their pages with the user's session, ported from Prowlarr's own code
@@ -12,11 +13,11 @@ import fr.lillite.partage.core.SearchQuery
 object IPTorrents : NativeTracker() {
     override val id = "iptorrents"
     override val name = "IPTorrents"
-    override val description = "IPTorrents : général"
+    override val description = Texts.get("search.tracker.desc.iptorrents_gnral")
     override val links = listOf("https://iptorrents.com/", "https://iptorrents.me/", "https://nemo.iptorrents.com/", "https://ipt.getcrazy.me/",
         "https://ipt.findnemo.net/", "https://ipt.beelyrics.net/", "https://ipt.venom.global/", "https://ipt.workisboring.net/", "https://ipt.lol/",
         "https://ipt.cool/", "https://ipt.world/", "https://ipt.octopus.town/")
-    override val settings = listOf(check("freeleech", "Seulement les torrents freeleech"))
+    override val settings = listOf(check("freeleech", Texts.get("search.tracker.label.seulement_les_torrents_freeleech")))
 
     private val bad = Regex("[\\u0000-\\u0008\\u000A-\\u001F\\u0100-\\uFFFF]")
     private val req = Regex("[(\\[{]REQ(UEST(ED)?)?[)\\]}]", RegexOption.IGNORE_CASE)
@@ -41,13 +42,13 @@ object IPTorrents : NativeTracker() {
 object TorrentDay : NativeTracker() {
     override val id = "torrentday"
     override val name = "TorrentDay"
-    override val description = "TorrentDay : général"
+    override val description = Texts.get("search.tracker.desc.torrentday_gnral")
     override val links = listOf("https://tday.love/", "https://torrentday.cool/", "https://secure.torrentday.com/", "https://classic.torrentday.com/",
         "https://www.torrentday.com/", "https://www.torrentday.me/", "https://torrentday.it/", "https://td.findnemo.net/", "https://td.getcrazy.me/",
         "https://td.venom.global/", "https://td.workisboring.net/", "https://tday.findnemo.net/", "https://tday.getcrazy.me/", "https://tday.venom.global/",
         "https://tday.workisboring.net/")
     override val pageable = false
-    override val settings = listOf(check("freeleech", "Seulement les torrents freeleech"))
+    override val settings = listOf(check("freeleech", Texts.get("search.tracker.label.seulement_les_torrents_freeleech")))
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
         if (page > 0) return emptyList()
@@ -65,10 +66,10 @@ object TorrentDay : NativeTracker() {
 object SpeedCD : NativeTracker() {
     override val id = "speedcd"
     override val name = "Speed.cd"
-    override val description = "Speed.cd : général"
+    override val description = Texts.get("search.tracker.desc.speed_cd_gnral")
     override val links = listOf("https://speed.cd/", "https://speed.click/", "https://speeders.me/")
     override val loginPath = "checkpoint/"
-    override val settings = listOf(check("freeleech", "Seulement les torrents freeleech"), check("norar", "Sans archives RAR"))
+    override val settings = listOf(check("freeleech", Texts.get("search.tracker.label.seulement_les_torrents_freeleech")), check("norar", Texts.get("search.tracker.label.sans_archives_rar")))
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
         val parts = buildList {
@@ -91,10 +92,10 @@ object SpeedCD : NativeTracker() {
 object BakaBT : NativeTracker() {
     override val id = "bakabt"
     override val name = "BakaBT"
-    override val description = "BakaBT : anime"
+    override val description = Texts.get("search.tracker.desc.bakabt_anime")
     override val links = listOf("https://bakabt.me/")
     override val pageable = false
-    override val settings = listOf(check("adult", "Inclure le contenu adulte"), check("romaji", "Ajouter aussi le titre romaji"))
+    override val settings = listOf(check("adult", Texts.get("search.tracker.label.inclure_le_contenu_adulte")), check("romaji", Texts.get("search.tracker.label.ajouter_aussi_le_titre_romaji")))
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
         if (page > 0) return emptyList()
@@ -122,7 +123,7 @@ object BakaBT : NativeTracker() {
 object PreToMe : NativeTracker() {
     override val id = "pretome"
     override val name = "PreToMe"
-    override val description = "PreToMe : général"
+    override val description = Texts.get("search.tracker.desc.pretome_gnral")
     override val links = listOf("https://pretome.info/")
     override val pageable = false
 
@@ -142,7 +143,7 @@ object PreToMe : NativeTracker() {
 object XSpeeds : NativeTracker() {
     override val id = "xspeeds"
     override val name = "XSpeeds"
-    override val description = "XSpeeds : général (Royaume-Uni)"
+    override val description = Texts.get("search.tracker.desc.xspeeds_gnral_royaume_uni")
     override val links = listOf("https://www.xspeeds.eu/")
     override val pageable = false
 
@@ -163,7 +164,7 @@ object XSpeeds : NativeTracker() {
 object Libble : NativeTracker() {
     override val id = "libble"
     override val name = "Libble"
-    override val description = "Libble : musique"
+    override val description = Texts.get("search.tracker.desc.libble_musique")
     override val links = listOf("https://libble.me/")
     private val year = Regex("\\[(\\d{4})]$")
 
@@ -191,12 +192,12 @@ object Libble : NativeTracker() {
 object TorrentSyndikat : NativeTracker() {
     override val id = "torrentsyndikat"
     override val name = "Torrent-Syndikat"
-    override val description = "Torrent-Syndikat : général (allemand)"
+    override val description = Texts.get("search.tracker.desc.torrent_syndikat_gnral_allemand")
     override val links = listOf("https://torrent-syndikat.org/")
     override val language = "de-DE"
     override val needsSession = false
     override val pageable = false
-    override val settings = listOf(key("apikey", "Clé API (profil)"), check("ponly", "Seulement les produits (pas de packs)"))
+    override val settings = listOf(key("apikey", Texts.get("search.tracker.label.cl_api_profil")), check("ponly", Texts.get("search.tracker.label.seulement_les_produits_pas_de_packs")))
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
         if (page > 0) return emptyList()
@@ -214,10 +215,10 @@ object TorrentSyndikat : NativeTracker() {
 object Uniotaku : NativeTracker() {
     override val id = "uniotaku"
     override val name = "UniOtaku"
-    override val description = "UniOtaku : anime (brésilien)"
+    override val description = Texts.get("search.tracker.desc.uniotaku_anime_brsilien")
     override val links = listOf("https://tracker.uniotaku.com/")
     override val language = "pt-BR"
-    override val settings = listOf(check("freeleech", "Seulement les torrents freeleech"))
+    override val settings = listOf(check("freeleech", Texts.get("search.tracker.label.seulement_les_torrents_freeleech")))
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
         val term = "%" + query.plainText.replace(Regex("[ -._]+"), "%").trim() + "%"
@@ -234,18 +235,18 @@ object Uniotaku : NativeTracker() {
     }
 
     override suspend fun resolveDownload(ctx: Ctx, url: String): String =
-        ctx.doc(url).selectFirst("a[href^=\"download.php?id=\"]")?.attr("href")?.let(ctx::abs) ?: throw java.io.IOException("$name : lien de téléchargement introuvable")
+        ctx.doc(url).selectFirst("a[href^=\"download.php?id=\"]")?.attr("href")?.let(ctx::abs) ?: throw java.io.IOException(Texts.get("search.tracker.error.lien_de_tlchargement_introuvable", name))
 }
 
 /** NorBits: Norway (Prowlarr's NorBits). */
 object NorBits : NativeTracker() {
     override val id = "norbits"
     override val name = "NorBits"
-    override val description = "NorBits : général (norvégien)"
+    override val description = Texts.get("search.tracker.desc.norbits_gnral_norvgien")
     override val links = listOf("https://norbits.net/")
     override val language = "nb-NO"
     override val pageable = false
-    override val settings = listOf(check("freeleech", "Seulement les torrents freeleech"), check("fullsearch", "Chercher aussi dans les descriptions"))
+    override val settings = listOf(check("freeleech", Texts.get("search.tracker.label.seulement_les_torrents_freeleech")), check("fullsearch", Texts.get("search.tracker.label.chercher_aussi_dans_les_descriptions")))
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
         if (page > 0) return emptyList()
@@ -264,7 +265,7 @@ object NorBits : NativeTracker() {
 object ImmortalSeed : NativeTracker() {
     override val id = "immortalseed"
     override val name = "ImmortalSeed"
-    override val description = "ImmortalSeed : général"
+    override val description = Texts.get("search.tracker.desc.immortalseed_gnral")
     override val links = listOf("https://immortalseed.me/")
     override val pageable = false
     override val delayMs = 5_000L
@@ -287,10 +288,10 @@ object ImmortalSeed : NativeTracker() {
 object RevolutionTT : NativeTracker() {
     override val id = "revolutiontt"
     override val name = "RevolutionTT"
-    override val description = "RevolutionTT : général"
+    override val description = Texts.get("search.tracker.desc.revolutiontt_gnral")
     override val links = listOf("https://revott.me/")
     override val pageable = false
-    override val settings = listOf(info("Règle du site : 48 h de partage au moins par torrent."))
+    override val settings = listOf(info(Texts.get("search.tracker.label.rgle_du_site_48_h_de_partage_au_moins_pa")))
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
         if (page > 0) return emptyList()
@@ -310,7 +311,7 @@ object RevolutionTT : NativeTracker() {
 object TorrentBytes : NativeTracker() {
     override val id = "torrentbytes"
     override val name = "TorrentBytes"
-    override val description = "TorrentBytes : général"
+    override val description = Texts.get("search.tracker.desc.torrentbytes_gnral")
     override val links = listOf("https://www.torrentbytes.net/")
     override val pageable = false
 
@@ -334,7 +335,7 @@ object TorrentBytes : NativeTracker() {
 object BitHDTV : NativeTracker() {
     override val id = "bithdtv"
     override val name = "BIT-HDTV"
-    override val description = "BIT-HDTV : séries et films HD"
+    override val description = Texts.get("search.tracker.desc.bit_hdtv_sries_et_films_hd")
     override val links = listOf("https://www.bit-hdtv.com/")
     override val pageable = false
 
@@ -355,16 +356,16 @@ object BitHDTV : NativeTracker() {
 object SceneHD : NativeTracker() {
     override val id = "scenehd"
     override val name = "SceneHD"
-    override val description = "SceneHD : releases scène HD"
+    override val description = Texts.get("search.tracker.desc.scenehd_releases_scne_hd")
     override val links = listOf("https://scenehd.org/")
     override val needsSession = false
     override val pageable = false
-    override val settings = listOf(key("passkey", "Passkey (profil)"))
+    override val settings = listOf(key("passkey", Texts.get("search.tracker.label.passkey_profil")))
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
         if (page > 0) return emptyList()
         val body = ctx.get(ctx.site + "browse.php?api=&passkey=" + enc(ctx.cfg("passkey")) + "&search=" + enc(query.plainText))
-        if (body.contains("User not found or passkey not set")) throw java.io.IOException("$name : passkey refusée")
+        if (body.contains("User not found or passkey not set")) throw java.io.IOException(Texts.get("search.tracker.error.passkey_refuse", name))
         val rows = json.parseToJsonElement(body) as? kotlinx.serialization.json.JsonArray ?: return emptyList()
         return rows.mapNotNull { r ->
             val id = r.str("id") ?: return@mapNotNull null
@@ -378,12 +379,12 @@ object SceneHD : NativeTracker() {
 object Shazbat : NativeTracker() {
     override val id = "shazbat"
     override val name = "Shazbat"
-    override val description = "Shazbat : séries"
+    override val description = Texts.get("search.tracker.desc.shazbat_sries")
     override val links = listOf("https://www.shazbat.tube/")
     override val loginPath = "login"
     override val pageable = false
     override val delayMs = 5_100L
-    override val settings = listOf(select("shows", "Pages de séries lues par recherche", linkedMapOf("1" to "1", "2" to "2", "3" to "3", "4" to "4", "5" to "5"), "2"))
+    override val settings = listOf(select("shows", Texts.get("search.tracker.label.pages_de_sries_lues_par_recherche"), linkedMapOf("1" to "1", "2" to "2", "3" to "3", "4" to "4", "5" to "5"), "2"))
     private val info = Regex("\\((?<size>\\d+)\\)\\s*:(?<s>\\d+) / :(?<l>\\d+)$")
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
@@ -417,7 +418,7 @@ object Shazbat : NativeTracker() {
 object PixelHD : NativeTracker() {
     override val id = "pixelhd"
     override val name = "PiXELHD"
-    override val description = "PiXELHD : films HD"
+    override val description = Texts.get("search.tracker.desc.pixelhd_films_hd")
     override val links = listOf("https://pixelhd.me/")
     override val pageable = false
 
@@ -442,7 +443,7 @@ object PixelHD : NativeTracker() {
 object Anidub : NativeTracker() {
     override val id = "anidub"
     override val name = "AniDUB"
-    override val description = "AniDUB : anime doublés (russe)"
+    override val description = Texts.get("search.tracker.desc.anidub_anime_doubls_russe")
     override val links = listOf("https://tr.anidub.com/")
     override val language = "ru-RU"
     override val loginPath = "index.php"
@@ -479,7 +480,7 @@ object Anidub : NativeTracker() {
 object Anidex : NativeTracker() {
     override val id = "anidex"
     override val name = "AniDex"
-    override val description = "AniDex : anime (public)"
+    override val description = Texts.get("search.tracker.desc.anidex_anime_public")
     override val links = listOf("https://anidex.info/")
     override val type = "public"
     override val needsSession = false

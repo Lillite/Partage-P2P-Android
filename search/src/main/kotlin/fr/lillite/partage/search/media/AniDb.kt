@@ -6,6 +6,7 @@ import fr.lillite.partage.core.TitleSource
 import fr.lillite.partage.core.Work
 import fr.lillite.partage.core.WorkIds
 import fr.lillite.partage.core.WorkKind
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.normalize
 import fr.lillite.partage.search.Http
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +60,7 @@ class AniDbTitles(
             withContext(Dispatchers.IO) { dir.mkdirs(); attempt.writeText(now().toString()) }
             runCatching { Http.download(client, url, f, mapOf("User-Agent" to APP_UA), maxBytes = 64L shl 20) }
                 .onSuccess { f.setLastModified(now()) }
-                .onFailure { if (!f.exists()) throw IOException("AniDB : liste des titres indisponible (${it.message}), nouvel essai demain") }
+                .onFailure { if (!f.exists()) throw IOException(Texts.get("search.anidb.listDown", it.message)) }
         }
         loaded?.let { (stamp, list) -> if (stamp == f.lastModified()) return@withLock list }
         val list = withContext(Dispatchers.IO) { GZIPInputStream(f.inputStream()).bufferedReader().use { parseTitles(it.readText()) } }
@@ -218,12 +219,12 @@ class AniDbUdp(
     suspend fun identify(ed2k: String, size: Long): Result = lock.withLock {
         val key = ed2k.lowercase() + "|" + size
         cached(key)?.let { return@withLock it }
-        if (now() < pausedUntil) throw IOException("AniDB a demandé une pause : nouvel essai dans ${(pausedUntil - now() + 59_999) / 60_000} min")
+        if (now() < pausedUntil) throw IOException(Texts.get("search.anidb.pause", (pausedUntil - now() + 59_999) / 60_000))
         if (session == null) login()
         var reply = command("FILE size=$size&ed2k=${ed2k.lowercase()}&fmask=$FMASK&amask=$AMASK&s=$session")
         if (reply.code == 501 || reply.code == 506) { session = null; login(); reply = command("FILE size=$size&ed2k=${ed2k.lowercase()}&fmask=$FMASK&amask=$AMASK&s=$session") }
         val result = when (reply.code) {
-            220 -> Result.Found(parseFile(reply.data ?: throw IOException("AniDB : réponse incomplète")))
+            220 -> Result.Found(parseFile(reply.data ?: throw IOException(Texts.get("search.anidb.incomplete"))))
             320 -> Result.Unknown
             322 -> Result.Several(reply.data.orEmpty().split('|').mapNotNull { it.trim().toIntOrNull() })
             else -> throw IOException("AniDB : ${reply.code} ${reply.message}")
@@ -245,17 +246,17 @@ class AniDbUdp(
         cipher = null
         if (!apiKey.isNullOrBlank()) {
             val r = command("ENCRYPT user=${enc(user)}&type=1")
-            if (r.code != 209) throw IOException("AniDB : chiffrement refusé (${r.code} ${r.message}). Vérifie ta clé API UDP.")
+            if (r.code != 209) throw IOException(Texts.get("search.anidb.encrypt", r.code, r.message))
             val salt = r.message.substringBefore(' ')
             cipher = SecretKeySpec(MessageDigest.getInstance("MD5").digest((apiKey + salt).toByteArray()), "AES")
         }
         val r = command("AUTH user=${enc(user)}&pass=${enc(password)}&protover=3&client=$clientName&clientver=$clientVersion&enc=UTF8")
         when (r.code) {
             200, 201 -> session = r.message.substringBefore(' ')
-            500 -> throw IOException("AniDB : identifiant ou mot de passe refusé")
-            503 -> throw IOException("AniDB : le client « $clientName » n'est pas (ou plus) accepté. Il doit être enregistré sur AniDB.")
-            504 -> throw IOException("AniDB : client « $clientName » banni par AniDB")
-            else -> throw IOException("AniDB : connexion refusée (${r.code} ${r.message})")
+            500 -> throw IOException(Texts.get("search.anidb.login"))
+            503 -> throw IOException(Texts.get("search.anidb.client", clientName))
+            504 -> throw IOException(Texts.get("search.anidb.banned", clientName))
+            else -> throw IOException(Texts.get("search.anidb.refused", r.code, r.message))
         }
     }
 
@@ -284,16 +285,16 @@ class AniDbUdp(
                 if (text.startsWith("$tag ")) got = text.removePrefix("$tag ")
             }
             got
-        } ?: throw IOException("AniDB ne répond pas (le serveur est peut-être occupé)")
+        } ?: throw IOException(Texts.get("search.anidb.noAnswer"))
         val first = raw.substringBefore('\n').trim()
-        val code = first.substringBefore(' ').toIntOrNull() ?: throw IOException("AniDB : réponse illisible")
+        val code = first.substringBefore(' ').toIntOrNull() ?: throw IOException(Texts.get("search.anidb.unreadable"))
         val r = Reply(code, first.substringAfter(' ', ""), raw.substringAfter('\n', "").trim().ifEmpty { null })
         if (code in BACK_OFF) {
             pauses++
             pausedUntil = now() + PAUSE_MS * (1L shl minOf(pauses - 1, 4))
             savePause()
             session = null; cipher = null
-            throw IOException("AniDB : ${r.message.ifBlank { code.toString() }}. On arrête de lui écrire pendant ${(pausedUntil - now()) / 60_000} min.")
+            throw IOException(Texts.get("search.anidb.stop", r.message.ifBlank { code.toString() }, (pausedUntil - now()) / 60_000))
         }
         if (code in 200..399 && pauses != 0) { pauses = 0; savePause() }
         return r
@@ -347,7 +348,7 @@ class AniDbUdp(
 
         fun parseFile(line: String): AniDbFile {
             val f = line.split('|').map { it.replace('`', '\'').replace("<br />", " ").trim() }
-            if (f.size < 9) throw IOException("AniDB : réponse incomplète")
+            if (f.size < 9) throw IOException(Texts.get("search.anidb.incomplete"))
             return AniDbFile(
                 fid = f[0].toIntOrNull() ?: 0, aid = f[1].toIntOrNull() ?: 0, eid = f[2].toIntOrNull() ?: 0, gid = f[3].toIntOrNull() ?: 0,
                 animeTitle = f[4], englishTitle = f[5].ifBlank { null }, episode = f[6], episodeTitle = f[7].ifBlank { null }, group = f[8].ifBlank { null },

@@ -1,5 +1,7 @@
 package fr.lillite.partage.core
 
+import fr.lillite.partage.core.i18n.Texts
+
 /** A network a result or a transfer comes from. */
 enum class NetworkId(val label: String) {
     BITTORRENT("BitTorrent"),
@@ -16,7 +18,7 @@ sealed interface ContentId {
 
     /** BitTorrent v1 info-hash, 40 lowercase hex characters. */
     data class BtInfoHash(val hex: String) : ContentId {
-        init { require(HEX40.matches(hex)) { "Empreinte BitTorrent invalide" } }
+        init { require(HEX40.matches(hex)) { Texts.get("model.badHash") } }
         override val key get() = "btih:$hex"
     }
 
@@ -89,7 +91,7 @@ data class SearchQuery(
     /** The text without operators, for catalogues that only take words (BitTorrent sites…). */
     val plainText: String = if (advanced) terms.joinToString(" ") else text
 
-    init { require(text.isNotBlank() || recent) { "Recherche vide" } }
+    init { require(text.isNotBlank() || recent) { Texts.get("model.emptySearch") } }
 
     companion object {
         /** A site's latest uploads, without words. */
@@ -141,14 +143,18 @@ data class FileMeta(
 )
 
 /** What the app already knows about a result: shown in colour, as eMule does. */
-enum class HitMark(val label: String) {
-    SHARED("En partage"),
-    DOWNLOADING("En téléchargement"),
-    DOWNLOADED("Déjà téléchargé"),
-    FAKE("Faux connu"),
-    SUSPECT("Suspect"),
+enum class HitMark(private val labelKey: String) {
+    SHARED("hit.mark.shared"),
+    DOWNLOADING("hit.mark.downloading"),
+    DOWNLOADED("hit.mark.downloaded"),
+    FAKE("hit.mark.fake"),
+    SUSPECT("hit.mark.suspect"),
     /** Downloaded here before, then deleted (CF-38). */
-    DELETED("Supprimé depuis"),
+    DELETED("hit.mark.deleted"),
+    ;
+
+    /** In the user's language (CF-62). */
+    val label: String get() = Texts.get(labelKey)
 }
 
 /** Marks of one merged result and why (shown in the result's detail). */
