@@ -1,9 +1,13 @@
 name: Interopérabilité eMuleAI
 # Le vrai eMuleAI 1.6 (image Docker officielle, sous Wine) contre notre moteur eMule :
 # buddy Kad, rendez-vous relayé, uTP et téléchargement complet (EmuleAiInteropTest, ~30 min).
-# Trop long pour chaque envoi : chaque semaine, à la main, et sur une PR qui touche à la
-# traversée NAT d'eMuleAI, à uTP ou au Kad de jed2k.
+# Trop long pour chaque envoi : chaque semaine, à la main, sur une PR qui touche à la
+# traversée NAT d'eMuleAI, à uTP ou au Kad de jed2k, et dans la file de fusion (toute PR y est
+# retestée en entier avant d'entrer dans main).
 on:
+  # File de fusion : chaque PR est retestée en entier sur main à jour juste avant d'y entrer.
+  merge_group:
+    types: [checks_requested]
   schedule:
     - cron: '13 2 * * 2'
   workflow_dispatch:

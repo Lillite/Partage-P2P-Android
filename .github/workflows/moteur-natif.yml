@@ -30,10 +30,26 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: native/out
-          key: natif-${{ matrix.cible }}-${{ hashFiles('native/versions.properties', 'native/build-native.sh', 'native/patches/**', 'native/i2pd/**', 'third-party/libtorrent4j/swig/**') }}
+          key: natif-${{ matrix.cible }}-${{ hashFiles('native/versions.properties', 'native/build-native.sh', 'native/patches/**', 'native/i2pd/**', 'third-party/libtorrent4j/swig/**', 'reproductible/Dockerfile', 'reproductible/compiler.sh') }}
+      # Cibles Android (dans l'APK) : compilées dans l'environnement figé (reproductible/, cahier RP-2),
+      # pour que n'importe qui obtienne les mêmes octets. Linux (tests JVM seulement) : sur la machine.
+      # Image de l'environnement figé gardée d'une exécution à l'autre (reproductible/compiler.sh) :
+      # snapshot.ubuntu.com n'est sollicité que si le Dockerfile change.
+      - name: Environnement figé en cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/repro-images
+          key: repro-image-${{ hashFiles('reproductible/Dockerfile') }}
       - name: Compiler libtorrent et les liaisons
         if: steps.cache.outputs.cache-hit != 'true'
-        run: native/build-native.sh ${{ matrix.cible }}
+        env:
+          CIBLE: ${{ matrix.cible }}
+          PARTAGE_REPRO_IMAGES: ${{ runner.temp }}/repro-images
+        run: |
+          case "$CIBLE" in
+            android-*) reproductible/compiler.sh native/build-native.sh "$CIBLE" ;;
+            *) native/build-native.sh "$CIBLE" ;;
+          esac
       # Le hachage des pièces (SHA-1, SHA-256) doit passer par les instructions ARMv8 :
       # OpenSSL les choisit à l'exécution, encore faut-il qu'elles soient compilées.
       - name: Hachage matériel ARMv8 présent

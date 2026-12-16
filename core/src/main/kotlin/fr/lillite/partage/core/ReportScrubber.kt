@@ -39,6 +39,22 @@ class ReportScrubber(
 
     /** Adds private values met while building the report (fields marked « ! »). */
     private val extra = HashSet<String>()
+    private var extraPattern: Regex? = null
+    private var extraCount = -1
+
+    /**
+     * The private values met so far as one pattern, longest first, rebuilt only when one is added:
+     * a journal of several days goes through one scrubber (JD-13), and a replace per value on
+     * every line would cost lines × values.
+     */
+    private fun extraRegex(): Regex? {
+        if (extraCount != extra.size) {
+            extraCount = extra.size
+            val values = extra.filter { it.length >= 3 }.sortedByDescending { it.length }
+            extraPattern = if (values.isEmpty()) null else Regex(values.joinToString("|") { Regex.escape(it) }, RegexOption.IGNORE_CASE)
+        }
+        return extraPattern
+    }
 
     fun scrub(text: String): String {
         var s = Journal.redact(text)
@@ -46,7 +62,7 @@ class ReportScrubber(
         // hashes of torrents being looked up, out of reach of every rule below (DG-6).
         s = PACKET_DUMP.replace(s) { "[paquet masqué]" }
         for (r in dictionary) s = r.replace(s) { token("privé", it.value) }
-        for (v in extra) if (v.length >= 3) s = s.replace(v, token("privé", v), ignoreCase = true)
+        extraRegex()?.let { r -> s = r.replace(s) { token("privé", it.value) } }
         s = MAGNET.replace(s) { "magnet:?…" }
         s = ED2K.replace(s) { "ed2k://…" }
         s = CONTENT.replace(s) { m -> m.groupValues[1] + "://…" }

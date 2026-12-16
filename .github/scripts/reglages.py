@@ -31,6 +31,9 @@ CLASSES = [
     ("FilesSettings", PREFS, "Fichiers terminés", "Réglages › Fichiers ; champ `files` de UserSettings"),
     ("BtTabSettings", PREFS, "Onglet BitTorrent (affichage, notifications, graphiques)", "Onglet Torrents › Outils › Affichage de la liste ; champ `btTab` de UserSettings"),
     ("DisplaySettings", "app/src/main/kotlin/fr/lillite/partage/Display.kt", "Apparence et affichage", "Réglages › Apparence et affichage ; champ `display` de UserSettings"),
+    ("BtOrganizeSettings", "net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtOrganizeSettings.kt", "Organisation des torrents (dossiers, règles, actions de fin)", "Réglages › BitTorrent › Organisation ; champ `organize` de BtSettings"),
+    ("BtAddPreset", "net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtOrganizeSettings.kt", "Préréglages d'ajout de torrents", "Réglages › BitTorrent › Organisation › Préréglages"),
+    ("BtRule", "net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtOrganize.kt", "Règles d'ajout de torrents", "Réglages › BitTorrent › Organisation › Règles"),
     ("AddPreset", PREFS, "Préréglages d'ajout de liens ed2k", "Réglages › eMule › Préréglages d'ajout"),
     ("NameRule", PREFS, "Règles de nettoyage des noms", "Réglages › Fichiers › Noms"),
     ("Indexer", PREFS, "Indexeurs Torznab ou flux de recherche ajoutés", "Réglages › Recherche › Indexeurs"),
@@ -205,12 +208,15 @@ def catalogue_bt():
     """Libellé et aide affichés dans l'appli pour chaque réglage BitTorrent."""
     texte = lire(CATALOGUE)
     res = {}
-    rx = re.compile(r'(?:bool|num|choice|text)\("(\w+)",\s*S\.(\w+),\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)"(.*)')
+    # l'aide peut être coupée en plusieurs chaînes « "…" + "…" » pour les lignes longues
+    chaine = r'"(?:[^"\\]|\\.)*"'
+    rx = re.compile(r'(?:bool|num|choice|text)\("(\w+)",\s*S\.(\w+),\s*"((?:[^"\\]|\\.)*)",\s*((?:' + chaine + r'\s*\+\s*)*' + chaine + ')(.*)')
     for m in rx.finditer(texte):
         # le champ est celui que lit l'accesseur « { it.champ } » (la clé peut différer du nom du champ)
         g = re.search(r"\{\s*\(?\s*it\.(\w+)", m.group(5))
         champ = g.group(1) if g else m.group(1)
-        res[champ] = (m.group(3), m.group(4).replace('\\"', '"'), m.group(2))
+        aide = "".join(p[1:-1] for p in re.findall(chaine, m.group(4)))
+        res[champ] = (m.group(3), aide.replace('\\"', '"'), m.group(2))
     sections = dict(re.findall(r'^\s*(\w+)\("([^"]+)",\s*"[^"]*"\)', texte, re.M))
     return res, sections
 
@@ -316,6 +322,9 @@ def generer():
     o.append("  (`rawOverrides`).")
     o.append("- La colonne « Description » reprend le commentaire du code (en anglais) quand l'appli n'affiche pas")
     o.append("  d'aide pour ce réglage ; « — » : pas de commentaire, le nom suffit.")
+    o.append("- Le nombre de réglages de chaque classe et le total sont affichés par le contrôle (journal et résumé du")
+    o.append("  robot « Origines et confidentialité de la doc »), jamais écrits ici : deux pull requests qui ajoutaient")
+    o.append("  chacune un réglage se heurtaient sur ces nombres.")
     o.append("")
     cat, sections = catalogue_bt()
     cat_emule = catalogue_emule()
@@ -325,7 +334,10 @@ def generer():
     for nom, chemin, titre, ou in CLASSES + autres:
         liste = champs(nom, chemin)
         total += len(liste)
-        o.append("## %s (`%s`, %d réglages)" % (titre, nom, len(liste)))
+        # Pas de nombre dans le titre ni de total en bas : deux PR qui ajoutent chacune un réglage
+        # se heurtaient sur ces lignes. Les comptes sont affichés par le contrôle (journal et résumé).
+        COMPTES.append((titre, nom, len(liste)))
+        o.append("## %s (`%s`)" % (titre, nom))
         o.append("")
         o.append("Où : %s. Code : `%s`." % (ou, chemin))
         o.append("")
@@ -383,13 +395,27 @@ def generer():
             return "`%s` (= %s)" % (v, consts[v]) if v in consts else "`%s`" % v
         o.append("| `%s` | " % k + " | ".join(cellule(valeur(profils[n][k])) if k in profils[n] else "—" for n in noms) + " |")
     o.append("")
-    o.append("Total : %d réglages documentés." % total)
-    o.append("")
+    COMPTES.append(("Total", None, total))
     return "\n".join(o)
 
 
+COMPTES = []
+
+
+def afficher_comptes():
+    lignes = ["| Classe | Réglages |", "|---|---|"]
+    lignes += ["| %s | %d |" % ("**Total**" if nom is None else "%s (`%s`)" % (titre, nom), n) for titre, nom, n in COMPTES]
+    texte = "\n".join(lignes) + "\n"
+    print("Réglages documentés (calculés depuis le code) :\n" + texte)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+            fh.write("## Réglages documentés\n\n" + texte)
+
+
 def main():
+    del COMPTES[:]
     attendu = generer()
+    afficher_comptes()
     chemin = os.path.join(RACINE, DOC)
     if "--ecrire" in sys.argv:
         with open(chemin, "w", encoding="utf-8") as fh:

@@ -94,6 +94,9 @@ public class PeerConnection extends Connection {
 
     private class PendingBlock {
         public PieceBlock block;
+        // the picker's piece this block was requested from: a part restored for AICH repair
+        // gets a new one, and a request made before must not touch it (#152)
+        DownloadingPiece piece;
         long dataSize;
         long createTime;
         Region dataLeft;
@@ -241,6 +244,28 @@ public class PeerConnection extends Connection {
 
     @Override
     protected void onBytesRead(int n) { session.consumeDownload(n); }
+
+    /**
+     * Largest list of shared files a client may send us: eMule and aMule accept up to 2,000,000
+     * bytes (aMule EMSocket.cpp, MAX_PACKET_SIZE). Without it, a list of more than about 1,500
+     * files went past one block (190 KB) and the connection was cut (VF-1).
+     */
+    public static final int MAX_LIST_PACKET = 2_000_000;
+
+    /**
+     * We asked this client for its list of shared files and wait for it: only then may a list
+     * packet go past one block (VF-1). Anything else, or a list nobody asked for, keeps the
+     * 190 KB limit, so a peer cannot make us hold 2 MB buffers at will.
+     */
+    public volatile boolean expectingList = false;
+
+    @Override
+    protected int maxPacketSize(org.dkf.jed2k.protocol.PacketHeader h) {
+        org.dkf.jed2k.protocol.PacketKey k = h.key();
+        if (expectingList && remotePeerInfo.handshake
+                && k.protocol == org.dkf.jed2k.protocol.PacketHeader.OP_EDONKEYPROT && k.packet == 0x4B) return MAX_LIST_PACKET;
+        return super.maxPacketSize(h);
+    }
 
     @Override
     public void onReadable() {
@@ -453,7 +478,11 @@ public class PeerConnection extends Connection {
         hello.hash.assign(session.getUserAgent());
         //Utils.fingerprint(hello.getHash, (byte)'M', (byte)'L');
         hello.point.setIP(session.getClientId());
-        hello.point.setPort(session.getListenPort());
+        // CX-36: the public port to the Internet; a peer of the local network reaches the listening port
+        // itself. The loopback is not the local network: bridged peers (IPv6 links, NAT traversal) come
+        // from the Internet through it.
+        final boolean lan = hasEndpoint() && Utils.isLocalAddress(endpoint) && (Utils.ntohl(endpoint.getIP()) >>> 24) != 127;
+        hello.point.setPort(lan ? session.getListenPort() : session.getAdvertisedPort());
 
         hello.properties.add(Tag.tag(Tag.CT_NAME, null, session.getClientName()));
         hello.properties.add(Tag.tag(Tag.CT_MOD_VERSION, null, session.getModName()));
@@ -927,6 +956,14 @@ public class PeerConnection extends Connection {
             close(ErrorCode.CONNECTION_TIMEOUT);
         } else if (closeAt != 0 && Time.currentTime() >= closeAt) {
             close(ErrorCode.NO_NEEDED_PARTS);
+        } else if (lingerUntil != 0 && Time.currentTime() >= lingerUntil) {
+            lingerUntil = 0;
+            if (uploadTag != null) {
+                // we upload to it on this connection meanwhile: the upload handler's timers rule
+                keepAlive = false;
+            } else {
+                close(ErrorCode.QUEUE_RANKING);
+            }
         } else if (!keepAlive && closeAt == 0 && Time.currentTime() - lastActivity > session.settings.peerConnectionTimeout*1000) {
             close(ErrorCode.CONNECTION_TIMEOUT);
         }
@@ -1101,6 +1138,7 @@ public class PeerConnection extends Connection {
         log.debug("{} << accept upload", endpoint);
         queueRank = 0;
         keepAlive = false;
+        lingerUntil = 0;
         Hash uh = userHash();
         if (uh != null) session.queued.served(uh);
         // a source that gives us a slot right after connecting: wait for its file status first
@@ -1170,6 +1208,19 @@ public class PeerConnection extends Connection {
     /** OP_ACCEPTUPLOADREQ came before the file status: start once the handshake is done. */
     private boolean acceptPending = false;
 
+    /**
+     * How long a queued source's connection stays open after OP_QUEUERANKING when we do not
+     * keep it (we are reachable, the source will connect back). aMule and eMule queue a client
+     * even with a slot free when another slot started less than a second ago, then give it at
+     * their next queue pass on the connection they believe open (AddUpNextClient sends
+     * OP_ACCEPTUPLOADREQ on it): closed at once, that slot was lost, the source counted us as
+     * uploading and stayed silent to our UDP reasks (#127). eMule itself keeps the connection
+     * until its own timeout.
+     */
+    public static final long QUEUE_LINGER = Time.seconds(10);
+    /** End of that wait (0: none). */
+    private long lingerUntil = 0;
+
     /** End of the file handshake: ask for a slot, or start at once if the source already gave one. */
     private void startUploadOrRequest() {
         if (acceptPending) {
@@ -1186,8 +1237,16 @@ public class PeerConnection extends Connection {
         log.debug("{} << queue ranking {} ", endpoint, rank);
         queueRank = rank;
         // eMule waits in the queue (DS_ONQUEUE) instead of dropping the source
-        if (session.queued.onRanking(this, transfer, rank)) {
+        int queued = session.queued.onRanking(this, transfer, rank);
+        if (queued == QueuedSources.KEPT) {
             keepAlive = true;
+            return;
+        }
+        if (queued == QueuedSources.QUEUED) {
+            // queued and not kept (we are reachable, or MAX_KEPT links are already kept):
+            // closed a little later, not at once (see QUEUE_LINGER)
+            keepAlive = true;
+            lingerUntil = Time.currentTime() + QUEUE_LINGER;
             return;
         }
         close(ErrorCode.QUEUE_RANKING);
@@ -1551,7 +1610,9 @@ public class PeerConnection extends Connection {
 
         while(!blocks.isEmpty() && downloadQueue.size() < Constants.REQUEST_QUEUE_SIZE) {
             PieceBlock b = blocks.poll();
-            downloadQueue.add(new PendingBlock(b, transfer.size()));
+            PendingBlock pending = new PendingBlock(b, transfer.size());
+            pending.piece = picker.getDownloadingPiece(b.pieceIndex);
+            downloadQueue.add(pending);
             assert !reqp.isFool();
             reqp.append(b.range(transfer.size()));
             // do not flush (write) structure to remote here like in libed2k since order always contain no more than 3 blocks
@@ -1580,7 +1641,7 @@ public class PeerConnection extends Connection {
             PiecePicker picker = transfer.getPicker();
             while(!downloadQueue.isEmpty()) {
                 PendingBlock pb = downloadQueue.poll();
-                picker.abortDownload(pb.block, getPeer());
+                picker.abortDownload(pb.block, getPeer(), pb.piece);
                 if (pb.buffer != null) {
                     pb.buffer.clear();
                     session.getBufferPool().deallocate(pb.buffer, Time.currentTime());

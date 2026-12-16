@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeTextAtomically
 import org.dkf.jed2k.PeerInfo
 import org.dkf.jed2k.Session
 import org.dkf.jed2k.alert.Alert
@@ -58,7 +59,66 @@ internal class Ed2kServers(
     val list: ServerList,
     private val policy: () -> ServerPolicy,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Where the last server that gave us a high ID is kept (CX-14); null keeps it in memory only. */
+    private val lastHighFile: java.io.File? = null,
 ) {
+    /** Last server that gave a high ID, and when (ms): tried first at the next start (CX-14). */
+    @Volatile private var lastHighRead = false
+    @Volatile private var lastHighValue: Pair<String, Long>? = null
+    /** Read on first use (the engine thread), not when the engine is built. */
+    private var lastHigh: Pair<String, Long>?
+        get() {
+            if (!lastHighRead) {
+                lastHighValue = runCatching {
+                    lastHighFile?.takeIf { it.isFile }?.readText()?.trim()?.split('\t')?.takeIf { it.size == 2 }
+                        ?.let { (id, at) -> at.toLongOrNull()?.let { id to it } }
+                }.getOrNull()
+                lastHighRead = true
+            }
+            return lastHighValue
+        }
+        set(v) { lastHighValue = v; lastHighRead = true }
+
+    /** The memory is used for the first connection of a start only; reconnections keep the usual order. */
+    @Volatile private var firstConnectionDone = false
+
+    internal val lastHighId: String? get() = lastHigh?.first
+
+    private fun rememberHigh(id: String) {
+        val t = now()
+        if (lastHigh?.first == id && t - (lastHigh?.second ?: 0) < 3_600_000L) return
+        lastHigh = id to t
+        lastHighFile?.let { f -> runCatching { f.writeTextAtomically("$id\t$t") }.onFailure { Journal.w(TAG, "Dernier serveur non mémorisé : ${it.message}") } }
+    }
+
+    /**
+     * The last server that gave a high ID, when it may go before the usual order: still in the
+     * list and allowed, not busy, not just failed, seen within [LAST_HIGH_MAX_AGE], and of the
+     * same priority (and favourite rank) as the one the usual order would pick, so the user's
+     * priorities always win.
+     */
+    private fun lastHighCandidate(c: List<ServerEntry>, usual: ServerEntry?, busy: Set<String>): ServerEntry? {
+        val (id, at) = lastHigh?.takeUnless { firstConnectionDone } ?: return null
+        val age = now() - at
+        // too old, or dated in the future (clock moved back): not trusted
+        val fresh = age <= LAST_HIGH_MAX_AGE && age >= -24 * 3_600_000L
+        val e = c.firstOrNull { it.id == id }?.takeIf { fresh && usable(it, busy) } ?: return null
+        return e.takeIf { usual == null || !outranks(usual, e) }
+    }
+
+    /** Free to dial now: not busy, not just failed, not resting after repeated failures. */
+    private fun usable(e: ServerEntry, busy: Set<String>): Boolean =
+        e.id !in busy && !recentlyFailed(e.id) && e.fails < BACKOFF_FAILS
+
+    /** [usual] must go before [e]: higher priority, static against non-static, or a favourite of the user. */
+    private fun outranks(usual: ServerEntry, e: ServerEntry): Boolean {
+        val higher = ServerList.prioRank(e.priority) > ServerList.prioRank(usual.priority)
+        val staticFirst = usual.static && !e.static
+        val pref = policy().preferred
+        val favourite = pref.isNotEmpty() && usual.id in pref && e.id !in pref
+        return higher || staticFirst || favourite
+    }
+
     private var session: Session? = null
     private var udp: ServerUdp? = null
     private val slots = ConcurrentHashMap<String, ServerSlot>()
@@ -67,6 +127,8 @@ internal class Ed2kServers(
     private val lastPing = HashMap<String, Long>()
     private val described = HashSet<String>()
     private var pingQueue = ArrayDeque<ServerEntry>()
+    /** SV-16: servers whose status the user asked for, asked at the next tick. */
+    private val pingAsked = java.util.concurrent.ConcurrentLinkedQueue<String>()
     private var udpSourcesQueue = ArrayDeque<String>()
     private var lastUdpSources = 0L
     @Volatile private var lastAnswer = 0L
@@ -80,6 +142,9 @@ internal class Ed2kServers(
     @Volatile var onLogin: () -> Unit = {}
     /** Off after the user disconnects by hand, until they pick a server again. */
     @Volatile private var userStopped = false
+
+    /** EM-14: the user left the servers by hand; automatic repairs must not reconnect them. */
+    val stoppedByUser: Boolean get() = userStopped
 
     /**
      * True while the first login should wait for the router's ports (CX-7): eMule does the same
@@ -115,7 +180,7 @@ internal class Ed2kServers(
         session = s
         slots.clear(); lastPing.clear(); described.clear(); messages.clear(); closing.clear()
         portsOpenedAt = 0L; relogsForHighId = 0
-        networkDropped.clear(); resumeEntry = null
+        networkDropped.clear(); resumeEntry = null; firstConnectionDone = false
         pingQueue = ArrayDeque(); udpSourcesQueue = ArrayDeque()
         udp = runCatching { ServerUdp(udpPort, listener, bind = s.bindAddress) }
             .onFailure { Journal.w(TAG, "Canal UDP des serveurs indisponible : ${it.message}") }
@@ -144,6 +209,10 @@ internal class Ed2kServers(
     fun disconnect() {
         userStopped = true
         val s = session ?: return
+        // Their close alerts come later: without this mark, the one of the old primary link
+        // would be taken for a failure of the next link to the same server (the « Reconnecter »
+        // button right after « Déconnecter »), which then stays unused for 2 minutes.
+        closing += slots.keys
         s.disconnectFrom()
         slots.values.filter { !it.primary }.forEach { s.disconnectSecondary(it.entry.id) }
         slots.clear()
@@ -154,6 +223,9 @@ internal class Ed2kServers(
         slots.values.filter { it.primary }.forEach { slots.remove(it.entry.id) }
         slots[e.id] = ServerSlot(e, primary = true, since = now())
         Journal.i(TAG, "Connexion au serveur ${e.name} (${e.id})")
+        // SV-17: a less safe server is always written down, with its reason.
+        list.get(e.id)?.let { list.safety(it) }?.takeIf { it.level == ServerSafety.RISKY }
+            ?.let { Journal.w(TAG, "Serveur ${e.name} (${e.id}) moins sûr, connexion choisie par l'utilisateur : ${it.reason}") }
         Journal.reconnect("serveur eD2k", e.id)
         s.connectoTo(e.id, e.host, e.port)
     }
@@ -177,12 +249,21 @@ internal class Ed2kServers(
             resumeEntry = null
             if (r.id !in busy) { openPrimary(r); return }
         }
-        val c = tcpCandidates()
-        val next = preferred?.takeIf { it.id !in busy && (list.get(it.id)?.fails ?: 0) < 2 }
-            ?: c.firstOrNull { it.id !in busy && it.fails < BACKOFF_FAILS && !recentlyFailed(it.id) }
-            ?: c.firstOrNull { it.id !in busy && !recentlyFailed(it.id) }
-            ?: return
+        val next = nextServer(busy) ?: return
+        firstConnectionDone = true
         openPrimary(next)
+    }
+
+    /** The server [connectNext] dials: the preferred one, else the first candidate free of recent failures. */
+    private fun nextServer(busy: Set<String>): ServerEntry? {
+        val c = tcpCandidates()
+        // SV-13: a less safe server the user picked served for that link only (drop, restart).
+        if (preferred?.let { list.isRiskyForAuto(it.id) } == true) preferred = null
+        val usual = c.firstOrNull { usable(it, busy) }
+        return preferred?.takeIf { it.id !in busy && (list.get(it.id)?.fails ?: 0) < 2 }
+            ?: lastHighCandidate(c, usual, busy) // CX-14
+            ?: usual
+            ?: c.firstOrNull { it.id !in busy && !recentlyFailed(it.id) }
     }
 
     /** "Smart reconnect": a server that just dropped us is not tried again for 2 minutes. */
@@ -233,6 +314,7 @@ internal class Ed2kServers(
         runCatching { onLogin() }
         // the ports may have opened while this login was on its way (CX-8)
         if (slot.primary && !Ed2kState.isHighId(a.userId)) relogIfLowId()
+        if (slot.primary && Ed2kState.isHighId(a.userId)) rememberHigh(slot.entry.id)
         val kind = if (slot.primary) "principal" else "secondaire"
         Journal.i(TAG, "Serveur $kind ${slot.entry.name} · ID ${a.userId.toLong() and 0xFFFFFFFFL} (" +
             (if (Ed2kState.isHighId(a.userId)) "ID haute" else "ID basse") + ")")
@@ -318,6 +400,29 @@ internal class Ed2kServers(
         connectNext()
     }
 
+    /**
+     * The user asks to reconnect (a « Reconnecter » button): the same server is logged in to again,
+     * never twice in [RETRY_DELAY] (anti-ban, same rule as every automatic reconnection). Returns 0
+     * when the reconnection started, else the ms left before it is allowed; with no server open, the
+     * usual choice of server runs.
+     */
+    fun reconnectPrimary(): Long {
+        val s = session ?: return 0
+        val p = primary
+        if (p == null) { userStopped = false; connectNext(); return 0 }
+        val t = now()
+        val last = maxOf(lastRelog, p.since)
+        if (t - last < RETRY_DELAY) return RETRY_DELAY - (t - last)
+        lastRelog = t
+        Journal.i(TAG, "Reconnexion demandée à ${p.entry.name}")
+        closing += p.entry.id
+        slots.remove(p.entry.id)
+        s.disconnectFrom()
+        resumeEntry = p.entry
+        connectNext()
+        return 0
+    }
+
     /** Logs in now when no primary link is open or being opened (the ports just opened). */
     fun connectIfIdle() { if (primary == null) connectNext() }
 
@@ -337,6 +442,9 @@ internal class Ed2kServers(
             connectNext()
         }
     }
+
+    /** SV-16: asks [id] for its status (users, files) at the next tick, whatever its level. */
+    fun askStatus(id: String) { pingAsked.add(id) }
 
     // ---- periodic work, about once a second ----
 
@@ -412,11 +520,14 @@ internal class Ed2kServers(
                     val last = lastPing[it.id] ?: 0
                     val why = if (it.origin in ServerTrust.QUARANTINED && !it.forced) list.quarantine(it) else null
                     val every = if (why != null && it.answers < ServerTrust.ANSWERS_NEEDED) QUARANTINE_PING_EVERY else PING_EVERY
-                    ServerTrust.excluded(it).let { x -> x == null || it.origin == ServerOrigin.USER || it.static || it.forced } &&
+                    // SV-16: less safe ones (excluded, IP filter) only when the user wants their figures.
+                    ((ServerTrust.excluded(it) == null && !list.ipFiltered(it)) || it.origin == ServerOrigin.USER || it.static || it.forced || list.rules.statusOfRisky) &&
                         kotlin.math.abs(last) < t - every
                 },
             )
         }
+        // SV-16: the servers the user asked about go first (asked from the interface thread).
+        while (true) { val id = pingAsked.poll() ?: break; list.get(id)?.let { pingQueue.addFirst(it) } }
         repeat(PINGS_PER_TICK) {
             val e = pingQueue.removeFirstOrNull() ?: return
             lastPing[e.id] = t
@@ -506,6 +617,8 @@ internal class Ed2kServers(
         const val RETRY_DELAY = 2 * 60_000L
         /** A server is logged in to again after a network change at most once in this time. */
         const val NETWORK_RESUME_GAP = 60_000L
+        /** The last high-ID server goes first only if it gave that ID within this time (CX-14). */
+        const val LAST_HIGH_MAX_AGE = 7 * 24 * 3_600_000L
 
         fun hashBytes(h: Hash): ByteArray {
             val hex = h.toString()

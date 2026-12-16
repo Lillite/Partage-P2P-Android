@@ -542,12 +542,72 @@ fun StatsScreen(vm: MainViewModel) {
         Text("Index DHT local", style = MaterialTheme.typography.titleMedium)
         Stat("Exploration", if (crawl.running) "en cours" else "arrêtée (Réglages › Découverte)")
         Stat("Torrents indexés", crawl.indexed.toString())
+        // RS-64/RS-70: the index's storage and room.
+        if (crawl.store.isNotEmpty()) Stat("Stockage de l'index", "${crawl.store} · ${crawl.storeBytes / 1_048_576} Mio · jusqu'à ${crawl.capacity} torrents")
         Stat("Empreintes vues", crawl.sampled.toString())
         Stat("Nouveaux torrents entendus (demandes des autres)", crawl.passive.toString())
-        Stat("Rythme", if (crawl.boosted) "rapide (sur secteur)" else "normal")
+        Stat("Rythme", when {
+            crawl.fullPower && crawl.boosted -> "pleine puissance (sur secteur)"
+            crawl.fullPower -> "pleine puissance (appli ouverte)"
+            else -> "normal"
+        })
+        Stat("Nœuds interrogés par seconde", crawl.rate.toString())
+        Stat("Torrents lus à la fois", crawl.workers.toString())
         Stat("Métadonnées reçues", crawl.fetched.toString())
         Stat("Nœuds en attente", crawl.nodes.toString())
+        Stat("Torrents en attente de lecture", crawl.waiting.toString())
+        // RS-49: where the torrents heard are lost, step by step.
+        val f = crawl.funnel
+        Text("Entonnoir de l'index", style = MaterialTheme.typography.titleSmall)
+        Stat("Nouveaux torrents mis en file", f.queued.toString())
+        Stat("Lectures essayées", f.tried.toString())
+        Stat("Recherches de pairs (avec / sans pairs)", "${f.peerSearches} (${f.withPeers} / ${f.noPeers})")
+        Stat("Lus par l'appli / par libtorrent", "${f.fastOk} / ${f.slowOk} sur ${f.slowTried}")
+        Stat("Pairs trouvés par le nœud source / lus chez l'annonceur", "${f.fromSource} / ${f.fromAnnouncer}")
+        Stat("Recherches complètes dans la DHT", f.fullSearches.toString())
+        Stat("Sans pairs, remis à plus tard / revenus", "${f.parked} / ${f.retried}")
+        Stat("Messages DHT envoyés / reçus / ignorés", "${f.dhtOut} / ${f.dhtIn} / ${f.dhtInDropped}")
+        if (f.alertsDropped > 0) Stat("Pertes d'alertes signalées par libtorrent", f.alertsDropped.toString())
+        if (f.failures.isNotEmpty()) Stat("Échecs de lecture", f.failures.entries.sortedByDescending { it.value }.joinToString(" · ") { "${failureLabel(it.key)} ${it.value}" })
+        // RS-56 to RS-58: what else feeds the index.
+        Stat("Vus ailleurs dans l'appli (sites, flux, index partagés)", f.seenElsewhere.toString())
+        Stat("Tes propres torrents publics", f.ownTorrents.toString())
+        Stat("Donnés par le scrape complet des trackers", f.fromFullScrape.toString())
+        Stat("Gardés par leur nom seulement / complétés depuis", "${f.nameOnly} / ${f.nameCompleted}")
+        HorizontalDivider()
+        DataSetImport(vm)
     }
+}
+
+/** RS-30: public data sets imported into the index, only when the user asks. */
+@Composable
+private fun DataSetImport(vm: MainViewModel) {
+    val running by vm.indexImport.collectAsState()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importIndex(it) } }
+    Text("Jeux de données publics", style = MaterialTheme.typography.titleSmall)
+    Text(
+        "Ajoute d'un coup des millions de torrents à l'index, pour chercher hors ligne dès maintenant. " +
+            "Formats lus : fichier torrents-csv, CSV avec en-tête (par exemple un export bitmagnet), base SQLite de magnetico, compressés en .gz ou non. " +
+            "Les noms interdits sont écartés comme toujours. Le téléchargement de torrents-csv est lourd (plusieurs centaines de Mo) : en Wi-Fi de préférence.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    running?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, enabled = running == null) { Text("Choisir un fichier") }
+        OutlinedButton(onClick = { vm.importTorrentsCsv() }, enabled = running == null) { Text("Télécharger torrents-csv") }
+    }
+}
+
+/** RS-49: the causes of a failed metadata read, in words. */
+private fun failureLabel(name: String) = when (name) {
+    "CONNECT" -> "injoignable"
+    "HANDSHAKE" -> "poignée refusée"
+    "NO_EXTENSION", "NO_METADATA" -> "sans partage des métadonnées"
+    "REJECTED" -> "refus"
+    "TOO_BIG" -> "trop gros"
+    "BAD_HASH" -> "faux contenu"
+    "TIMEOUT" -> "trop lent"
+    else -> "protocole"
 }
 
 @Composable

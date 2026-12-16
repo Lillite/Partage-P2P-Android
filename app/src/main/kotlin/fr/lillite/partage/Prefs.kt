@@ -20,6 +20,10 @@ data class Indexer(
     val kind: String = "torznab",
 )
 
+/** Another Partage P2P whose web interface this one opens (CF-89). */
+@Serializable
+data class RemoteDevice(val name: String, val url: String)
+
 /** Upload limit value meaning « 80 % de la capacité de la ligne » (cahier : débits). */
 const val AUTO_LIMIT = -1
 
@@ -45,6 +49,22 @@ data class EmuleSettings(
     val udpPort: Int = 0,
     /** Open the ports on the home router (UPnP, NAT-PMP, PCP). */
     val portMapping: Boolean = true,
+    /** CX-31: each method of opening, on its own (all on). */
+    val mapPcp: Boolean = true,
+    val mapNatPmp: Boolean = true,
+    val mapUpnp: Boolean = true,
+    /** CX-31: lease asked of the box, minutes (renewed at half). */
+    val portLeaseMinutes: Int = 120,
+    /** CX-33: check every 10 min that the box still forwards the ports, and open again what it lost. */
+    val portCheck: Boolean = true,
+    /** CX-34: a public port already forwarded to another device on the box: the next free one is taken. */
+    val portConflictMove: Boolean = true,
+    /** CX-41: a listening port already taken on the phone by another app: the next free one is used and kept. */
+    val portBusyNext: Boolean = true,
+    /** CX-41: TCP keep-alive on the server link (with the server ping every minute, a dead link is seen in 90 s). */
+    val serverKeepAlive: Boolean = true,
+    /** CX-41: buffers of eMule's TCP links, KiB; 0 = the system's (Android tunes them by itself: the best measured). */
+    val socketBufferKb: Int = 0,
     /** Networks eMule runs on: 0 Wi-Fi and (if allowed) mobile data, 1 Wi-Fi only, 2 mobile data only. */
     val networkMode: Int = 0,
     val maxConnections: Int = 2_000,
@@ -76,6 +96,14 @@ data class EmuleSettings(
     /** Servers tried first on Wi-Fi and on mobile data (by host:port). */
     val wifiFavorites: Set<String> = emptySet(),
     val mobileFavorites: Set<String> = emptySet(),
+    /** SV-24: less safe servers (excluded, IP filter, catalogue) are shown on the Servers screen. */
+    val showRiskyServers: Boolean = true,
+    /** SV-15: our shared files are never published on a less safe server, even when connected to it. */
+    val protectSharesOnRisky: Boolean = true,
+    /** SV-16: less safe servers are asked for their status too (off: a status request gives them our address). */
+    val statusOfRiskyServers: Boolean = false,
+    /** SV-18: the Servers screen shows a table (off: the list of cards). */
+    val serversTable: Boolean = true,
     // ---- Sharing and upload (step 3) ----
     /** Folders shared besides finished downloads: Storage Access Framework tree URIs. */
     val shareFolders: List<String> = emptyList(),
@@ -424,6 +452,25 @@ data class UserSettings(
     val encryptPrivate: Boolean = true,
     /** One kill switch (CF-83): VPN down, BitTorrent, eMule and the sites' search stop together. Off: only for VPN users. */
     val vpnKillSwitch: Boolean = false,
+    // ---- Lot A: automation, backup (CF-63 to CF-68, CF-86 to CF-90) ----
+    /** Profiles: named parts of the settings applied by the network rules and the « si… alors… » rules (CF-66, CF-86). */
+    val profiles: List<fr.lillite.partage.core.automation.SettingsProfile> = emptyList(),
+    /** A profile per known Wi-Fi, public Wi-Fi, mobile data (CF-66). Empty: nothing changes by itself. */
+    val networkRules: List<fr.lillite.partage.core.automation.NetworkRule> = emptyList(),
+    /** « Si… alors… » rules (CF-86). */
+    val autoRules: List<fr.lillite.partage.core.automation.AutoRule> = emptyList(),
+    /** Stop the app when everything is done (CF-88): 0 never, 1 every download finished, 2 finished and ratio reached. */
+    val stopWhenDone: Int = 0,
+    val stopRatio: Float = 2f,
+    /** Scheduled backup (CF-64): every 1 (daily) or 7 (weekly) days, 0 off; into [backupFolder] (a folder chosen in Android's picker), keeping the [backupKeep] newest. */
+    val backupEveryDays: Int = 0,
+    val backupFolder: String = "",
+    val backupKeep: Int = 5,
+    val lastBackupAt: Long = 0,
+    /** Tasker / Automate commands (CF-87), off by default; each command must carry the code shown in the settings. */
+    val externalCommands: Boolean = false,
+    /** Other Partage P2P driven from this one (CF-89): name and address of their web interface. */
+    val remoteDevices: List<RemoteDevice> = emptyList(),
     /** Pause every transfer while the phone is not charging. */
     val chargingOnly: Boolean = false,
     /** Pause every transfer below this battery level when not charging; 0 (« Jamais », the default) turns the rule off. */
@@ -474,6 +521,12 @@ data class UserSettings(
     val recentFolders: List<String> = emptyList(),
     /** Detailed log: every libtorrent alert and HTTP request too (bigger files). */
     val detailedLog: Boolean = false,
+    /** Parts ticked in the diagnostic file, by id (JD-9); every part by default. */
+    val diagnosticParts: Set<String> = fr.lillite.partage.core.DiagnosticFile.DEFAULT_IDS,
+    /** The diagnostic file goes through the report cleaner: IP, names, hashes, nicknames, messages, folders (JD-10). */
+    val diagnosticClean: Boolean = true,
+    /** The diagnostic file is saved and shared compressed, .txt.gz (JD-12). */
+    val diagnosticGzip: Boolean = false,
     // ---- Search (eMule step 7) ----
     /** Network selector of the search screen (Tout = both), remembered between searches. */
     val searchEmule: Boolean = true,
@@ -494,6 +547,20 @@ data class UserSettings(
     val mediaDbsOff: Set<String> = emptySet(),
     /** IMDb's own files, kept on the phone: an option, off by default, fetched on Wi-Fi only. */
     val imdbFiles: Boolean = false,
+    /**
+     * Titles of a work searched together by « Chercher les fichiers », the chosen one included (OE-7,
+     * OE-42): each source is asked them one after the other; private trackers 3 at most.
+     */
+    val workTitles: Int = 12,
+    /**
+     * Titles of a work sent to each site with an account (private trackers, OE-45), the main one
+     * included: 1 to 6. The next title only when the ones before found nothing, 5 s apart at least.
+     */
+    val carefulTitles: Int = 3,
+    /** IMDb's titles in every language (OE-25): an option, off by default, needs IMDb's files, Wi-Fi only. */
+    val imdbAkas: Boolean = false,
+    /** The anime offline database (OE-36): an option, off by default, fetched on Wi-Fi only. */
+    val animeOffline: Boolean = false,
     /** Saved searches with an alert are checked this often, in hours. */
     val savedSearchHours: Int = 6,
     /** Order of the result list (CF-37): a [fr.lillite.partage.core.search.ResultSort] name. */
@@ -510,6 +577,11 @@ data class UserSettings(
      * « démarrage en cours… » until the user did something.
      */
     val startOnOpen: Boolean = true,
+    /**
+     * BitTorrent and eMule start at the same time instead of one after the other (CX-15). On by
+     * default; off brings back the old order, kept as a fallback.
+     */
+    val parallelStart: Boolean = true,
     // ---- Lot S (socle) ----
     /** A magnet or ed2k link copied elsewhere is offered when the app comes back (CF-31). */
     val clipboardLinks: Boolean = true,
@@ -698,7 +770,7 @@ class Prefs(context: Context) {
         // A secret that did not open this time (Keystore not ready at boot) keeps its sealed value
         // on disk instead of being overwritten by the empty one in memory: never lost for a hiccup.
         if (unopened.isNotEmpty() && old != null) out = fr.lillite.partage.core.SealedFields.keepSealed(out, old, unopened)
-        prefs.edit { putString("v1", out) }
+        prefs.edit(commit = commitWrites) { putString("v1", out) }
         // Only the secrets written now stay known: an old value is forgotten once replaced.
         sealedOf.keys.retainAll(written.keys)
         sealedOf.putAll(written)
@@ -736,10 +808,14 @@ class Prefs(context: Context) {
         "Un secret des réglages ($field) ne s'ouvre pas : gardé scellé ; s'il ne revient pas au prochain lancement, le saisir de nouveau", keyPrivate = false)
     }
 
+    /** Set before the process ends on purpose (restore, CF-63/65): writes are finished on disk at once. */
+    @Volatile var commitWrites = false
+
     /**
      * Reads, changes and writes the settings as one step: two threads updating at once (the app
-     * on its IO threads, the screen on the main one) each keep the other's change instead of
-     * writing back a copy read before it.
+     * on its IO threads, the screen on the main one, rules, network changes, backups) each keep
+     * the other's change instead of writing back a copy read before it.
+     * BitTorrent and eMule also start on two threads (CX-15).
      */
     @Synchronized
     fun update(change: (UserSettings) -> UserSettings) {
@@ -747,8 +823,21 @@ class Prefs(context: Context) {
         val next = change(before)
         store(next)
         _settings.value = next
-        if (next != before) runCatching { logChanges(before, next) }
+        if (next != before) {
+            runCatching { logChanges(before, next) }
+            runCatching { onChange?.invoke(before, next) }
+        }
     }
+
+    /** Called after each change (CF-68: the history of the settings). */
+    @Volatile var onChange: ((UserSettings, UserSettings) -> Unit)? = null
+
+    /** The settings as a JSON document (CF-67, CF-68, profiles, backup). */
+    fun toJson(s: UserSettings): kotlinx.serialization.json.JsonObject =
+        json.encodeToJsonElement(UserSettings.serializer(), s) as kotlinx.serialization.json.JsonObject
+
+    /** A JSON document back to settings; what is missing takes its default value. */
+    fun fromJson(o: kotlinx.serialization.json.JsonElement): UserSettings = json.decodeFromJsonElement(UserSettings.serializer(), o)
 
     /** Writes which settings changed to the log (secrets are masked by the log itself). */
     private fun logChanges(a: UserSettings, b: UserSettings) {

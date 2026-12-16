@@ -32,6 +32,10 @@ android {
                 // La source d'UnRAR est téléchargée une seule fois pour toutes les ABI.
                 arguments += "-DUNRAR_CACHE_DIR=" + layout.buildDirectory.dir("unrar").get().asFile.absolutePath
                 arguments += "-DANDROID_STL=c++_static"
+                // Compilation reproductible (cahier RP-3) : aucun chemin de la machine dans la bibliothèque.
+                val carte = "-ffile-prefix-map=" + rootDir.absolutePath + "=/partage"
+                cFlags += carte
+                cppFlags += carte
             }
         }
     }

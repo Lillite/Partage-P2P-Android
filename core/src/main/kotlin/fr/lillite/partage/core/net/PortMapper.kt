@@ -1,21 +1,17 @@
 package fr.lillite.partage.core.net
 
-import fr.lillite.partage.core.readUpTo
-import java.io.ByteArrayInputStream
+import fr.lillite.partage.core.net.UpnpSoap.portArgs
+import fr.lillite.partage.core.net.UpnpSoap.services
+import fr.lillite.partage.core.net.UpnpSoap.soap
 import java.net.DatagramPacket
 import java.net.DatagramSocket
-import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.Proxy
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.nio.ByteBuffer
 import java.security.SecureRandom
-import javax.xml.XMLConstants
-import javax.xml.parsers.DocumentBuilderFactory
-import org.w3c.dom.Element
 
 enum class MapProtocol(internal val natPmpOp: Int, internal val iana: Int) { TCP(2, 6), UDP(1, 17) }
 
@@ -32,6 +28,13 @@ data class PortMapping(
     /** Lease in seconds; 0 means permanent (some UPnP routers only accept that). */
     val lifetimeSeconds: Long,
     val obtainedAtMillis: Long = System.currentTimeMillis(),
+    /**
+     * CX-37: the box showed the rule exists (UPnP GetSpecificPortMappingEntry). A NAT-PMP or PCP
+     * « yes » alone is not proof: some boxes answer yes and forward nothing.
+     */
+    val confirmed: Boolean = false,
+    /** CX-37: the other method that also opened this port (NAT-PMP or PCP before UPnP), whose lease is left to expire. */
+    val alsoBy: MapMethod? = null,
 ) {
     /** When to ask again: half the lease, as RFC 6886 and 6887 recommend. */
     fun renewAtMillis(): Long =
@@ -72,6 +75,13 @@ interface MethodMemory {
     fun putNone(key: String) {}
     fun isNone(key: String): Boolean = false
 
+    /**
+     * CX-34: the addresses this phone had on this box, the most recent last: a UPnP rule named
+     * after the app that points to one of them is ours (left by an old address) and may be replaced.
+     */
+    fun clients(key: String): List<String> = emptyList()
+    fun addClient(key: String, address: String) {}
+
     /** Kept while the process lives. */
     class InMemory : MethodMemory {
         private val map = java.util.concurrent.ConcurrentHashMap<String, MapMethod>()
@@ -80,6 +90,11 @@ interface MethodMemory {
         override fun put(key: String, method: MapMethod) { map[key] = method; none.remove(key) }
         override fun putNone(key: String) { if (map[key] == null) none += key }
         override fun isNone(key: String) = key in none
+        private val addresses = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+        override fun clients(key: String) = addresses[key].orEmpty()
+        override fun addClient(key: String, address: String) {
+            addresses.compute(key) { _, old -> withClient(old.orEmpty(), address) }
+        }
     }
 
     /**
@@ -94,7 +109,8 @@ interface MethodMemory {
                 if (file.isFile) file.readLines().forEach { line ->
                     val k = line.substringBeforeLast('\t', "")
                     val v = line.substringAfterLast('\t')
-                    if (k.isNotEmpty() && (v == NONE || runCatching { MapMethod.valueOf(v) }.isSuccess)) m[k] = v
+                    val known = v == NONE || k.startsWith(CLIENTS) || runCatching { MapMethod.valueOf(v) }.isSuccess
+                    if (k.isNotEmpty() && known) m[k] = v
                 }
             }
             m
@@ -108,10 +124,19 @@ interface MethodMemory {
 
         @Synchronized override fun isNone(key: String) = map[key] == NONE
 
+        @Synchronized override fun clients(key: String): List<String> =
+            map[CLIENTS + key]?.split(',')?.filter { it.isNotBlank() }.orEmpty()
+
+        @Synchronized override fun addClient(key: String, address: String) {
+            store(CLIENTS + key, withClient(clients(key), address).joinToString(","))
+        }
+
         private fun store(key: String, value: String) {
             if (map[key] == value) return
             map.remove(key); map[key] = value
-            while (map.size > max) map.remove(map.keys.first())
+            // methods and phone addresses are bounded apart: the addresses never push a box out
+            val client = key.startsWith(CLIENTS)
+            while (map.keys.count { it.startsWith(CLIENTS) == client } > max) map.remove(map.keys.first { it.startsWith(CLIENTS) == client })
             runCatching {
                 file.parentFile?.mkdirs()
                 val tmp = java.io.File(file.path + ".tmp")
@@ -121,7 +146,19 @@ interface MethodMemory {
             }
         }
 
-        private companion object { const val NONE = "AUCUNE" }
+        private companion object {
+            const val NONE = "AUCUNE"
+            const val CLIENTS = "adresses|"
+        }
+    }
+
+    companion object {
+        /** At most this many past addresses of the phone are kept per box. */
+        const val MAX_CLIENTS = 8
+
+        /** [old] with [address] moved or added last, cut to [MAX_CLIENTS]. */
+        fun withClient(old: List<String>, address: String): List<String> =
+            (old.filter { it != address } + address).takeLast(MAX_CLIENTS)
     }
 }
 
@@ -154,6 +191,10 @@ class PortMapper(
     val memory: MethodMemory = MethodMemory.InMemory(),
     /** Tells two networks with the same gateway address apart (another Wi-Fi at 192.168.1.1); null = gateway only. */
     private val networkKey: () -> String? = { null },
+    /** CX-31: the methods the user left on; the others are never asked (not even to check a « yes »). */
+    private val methods: () -> Set<MapMethod> = { MapMethod.entries.toSet() },
+    /** CX-34: a UPnP port already forwarded to another device: the next free public port is taken. */
+    private val moveOnConflict: () -> Boolean = { true },
 ) {
     private val random = SecureRandom()
 
@@ -163,6 +204,25 @@ class PortMapper(
     /** [igd] with the box it belongs to (CX-10), read and written together: another network never reuses the old box's control URL. */
     @Volatile private var igdOf: Pair<String, Igd>? = null
 
+    /** CX-37: boxes where the check of a NAT-PMP or PCP « yes » found no UPnP, until when it is not searched again. */
+    private val noUpnpUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * CX-32: the box restarted (its NAT-PMP or PCP epoch went back): what it forwarded is gone.
+     * Called with the box key, from the thread that saw it; keep it short (set a flag).
+     */
+    @Volatile var onBoxRestart: ((String) -> Unit)? = null
+
+    /** CX-32: last epoch each box gave (seconds since its start) and when, to see it go back. */
+    private val epochs = java.util.concurrent.ConcurrentHashMap<String, LongArray>()
+    private val frozenEpoch = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * PCP nonce per mapping (RFC 6887, 11.2): a renewal or a removal must carry the nonce of the
+     * request that created the mapping, or the box answers « not authorised ».
+     */
+    private val pcpNonces = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+
     /** Box where the last discovery found nothing, and when: the other ports of the same series do not search again. */
     @Volatile private var discoveryFailed: Triple<String, Long, Throwable>? = null
 
@@ -171,8 +231,10 @@ class PortMapper(
 
     /** Methods in the order to try on this box: the one that worked last time first (CX-9). */
     fun order(gw: InetAddress): List<MapMethod> {
-        val known = memory.get(boxKey(gw)) ?: return MapMethod.entries
-        return listOf(known) + MapMethod.entries.filter { it != known }
+        val on = methods()
+        val all = MapMethod.entries.filter { it in on }
+        val known = memory.get(boxKey(gw))?.takeIf { it in on } ?: return all
+        return listOf(known) + all.filter { it != known }
     }
 
     /** Nothing opened a port on the current box last time (CX-7): no reason to wait for it. */
@@ -181,39 +243,48 @@ class PortMapper(
     /** The phone changed network (CX-2): the old box's UPnP control point is forgotten. */
     fun forgetBox() { igd = null; igdOf = null; discoveryFailed = null }
 
+    /** CX-35: a new try on a box that did not answer: the cached « nothing found » is dropped, the rest kept. */
+    fun forgetFailures() { discoveryFailed = null; noUpnpUntil.clear() }
+
     /**
      * Several ports at once (CX-10): each request runs on its own thread, so the box's answers
      * overlap instead of adding up. Results come back in the order of [requests].
      */
-    fun mapAll(requests: List<Pair<MapProtocol, Int>>, lifetimeSeconds: Long = 7200): List<MapResult> {
-        if (requests.size <= 1) return requests.map { (p, port) -> map(p, port, lifetimeSeconds) }
+    fun mapAll(requests: List<Pair<MapProtocol, Int>>, lifetimeSeconds: Long = 7200, externals: Map<Pair<MapProtocol, Int>, Int> = emptyMap()): List<MapResult> {
+        // CX-34: a public port moved last time is asked first (our own rule there is renewed, not left behind)
+        fun one(p: MapProtocol, port: Int) = map(p, port, lifetimeSeconds, externals[p to port] ?: port)
+        if (requests.size <= 1) return requests.map { (p, port) -> one(p, port) }
         // The first discovery is shared: without it each thread would search the box on its own.
         val results = arrayOfNulls<MapResult>(requests.size)
         val threads = requests.mapIndexed { i, (p, port) ->
-            Thread({ results[i] = runCatching { map(p, port, lifetimeSeconds) }.getOrElse { MapResult.Failed(listOf(it.toString())) } }, "carte-port-$port").apply { isDaemon = true; start() }
+            Thread({ results[i] = runCatching { one(p, port) }.getOrElse { MapResult.Failed(listOf(it.toString())) } }, "carte-port-$port").apply { isDaemon = true; start() }
         }
         threads.forEach { it.join() }
         return results.map { it ?: MapResult.Failed(listOf("interrompu")) }
     }
 
-    fun map(protocol: MapProtocol, internalPort: Int, lifetimeSeconds: Long = 7200): MapResult {
-        require(internalPort in 1..65535)
+    /**
+     * Opens [internalPort] on the box. [externalPort] is the public port asked: the same by
+     * default, or the one the box gave last time (a renewal keeps a port moved by CX-34 or CX-36).
+     */
+    fun map(protocol: MapProtocol, internalPort: Int, lifetimeSeconds: Long = 7200, externalPort: Int = internalPort): MapResult {
+        require(internalPort in 1..65535 && externalPort in 1..65535)
         val gw = gateway() ?: return MapResult.Failed(listOf("Aucune box détectée (pas de passerelle sur ce réseau)"))
         val reasons = mutableListOf<String>()
         val key = boxKey(gw)
-        for (method in order(gw)) {
+        val tried = mutableSetOf<MapMethod>()
+        val order = order(gw)
+        if (order.isEmpty()) return MapResult.Failed(listOf("Toutes les méthodes d'ouverture sont coupées dans les réglages"))
+        for (method in order) {
+            tried += method
             val r = runCatching {
                 when (method) {
-                    MapMethod.PCP -> pcp(gw, protocol, internalPort, internalPort, lifetimeSeconds)
-                    MapMethod.NAT_PMP -> natPmp(gw, protocol, internalPort, internalPort, lifetimeSeconds)
-                    MapMethod.UPNP -> upnpAdd(gw, protocol, internalPort, lifetimeSeconds)
+                    MapMethod.PCP -> sameExternal(externalPort) { pcp(gw, protocol, internalPort, it, lifetimeSeconds) }
+                    MapMethod.NAT_PMP -> sameExternal(externalPort) { natPmp(gw, protocol, internalPort, it, lifetimeSeconds) }
+                    MapMethod.UPNP -> upnpAdd(gw, protocol, internalPort, lifetimeSeconds, externalPort, moveOnConflict())
                 }
             }
-            r.onSuccess {
-                memory.put(key, method)
-                log("${method.label} : port $internalPort ${protocol.name} ouvert (externe ${it.externalPort})")
-                return MapResult.Mapped(it)
-            }
+            r.onSuccess { return checked(gw, key, method, it, lifetimeSeconds, reasons, tried) }
             val why = r.exceptionOrNull()?.let { (it as? MappingException)?.message ?: it.javaClass.simpleName + (it.message?.let { m -> " : $m" } ?: "") }
             reasons += "${method.label} : $why"
         }
@@ -221,6 +292,186 @@ class PortMapper(
         log("Ouverture du port $internalPort ${protocol.name} impossible · " + reasons.joinToString(" · "))
         return MapResult.Failed(reasons)
     }
+
+    /** CX-37: a « yes » from the box, checked before it counts (see [confirm] and [natFallback]). */
+    private fun checked(gw: InetAddress, key: String, method: MapMethod, m: PortMapping, lifetime: Long, reasons: MutableList<String>, tried: Set<MapMethod>): MapResult.Mapped {
+        if (method != MapMethod.UPNP) return mapped(key, confirm(gw, m, lifetime))
+        val has = upnpHas(m)
+        // UPnP said yes but shows no such rule: NAT-PMP or PCP may still really forward (the other way round)
+        val nat = if (has == false) natFallback(gw, m, lifetime, reasons, tried) else null
+        return mapped(key, nat ?: m.copy(confirmed = has == true))
+    }
+
+    private fun mapped(key: String, m: PortMapping): MapResult.Mapped {
+        memory.put(key, m.method)
+        log(
+            "${m.method.label} : port ${m.internalPort} ${m.protocol.name} ouvert (externe ${m.externalPort})" +
+                (m.alsoBy?.let { " ; ${it.label} avait aussi dit oui" } ?: "") +
+                if (m.confirmed) ", règle vue sur la box" else ", sans confirmation par la box",
+        )
+        return MapResult.Mapped(m)
+    }
+
+    /**
+     * CX-37: a NAT-PMP or PCP « yes » is checked with UPnP when the box has it: the port is asked
+     * there too, then read back (GetSpecificPortMappingEntry). A UPnP rule is read back as well.
+     * Without UPnP the NAT answer stands, marked as not confirmed.
+     */
+    private fun confirm(gw: InetAddress, m: PortMapping, lifetime: Long): PortMapping {
+        val key = boxKey(gw)
+        // a box without UPnP is not searched again for half an hour (the search waits 2.5 s)
+        if (MapMethod.UPNP !in methods() || (noUpnpUntil[key] ?: 0L) > System.currentTimeMillis()) return m
+        // the same public port as the NAT answer, never moved: one rule, the one the box forwards
+        val u = runCatching { upnpAdd(gw, m.protocol, m.internalPort, lifetime, m.externalPort, move = false) }
+            .onFailure { e -> if (e !is MappingException || e.upnpCode == null) noUpnpUntil[key] = System.currentTimeMillis() + NO_UPNP_MS }
+            .getOrNull() ?: return m
+        return when (upnpHas(u)) {
+            true -> u.copy(confirmed = true, alsoBy = m.method, externalAddress = u.externalAddress ?: m.externalAddress)
+
+            // the box cannot be read back: both were asked (and are again at each renewal, which
+            // goes through here); the first answer stays the one remembered
+            null -> m.copy(alsoBy = MapMethod.UPNP)
+
+            false -> m
+        }
+    }
+
+    /**
+     * The UPnP rule for [m] read back from the box: true when it points to this device, false
+     * when the box says it has no such rule (714) or another one, null when it cannot be read.
+     */
+    private fun upnpHas(m: PortMapping): Boolean? {
+        val dev = igd ?: return null
+        val answer = runCatching { soap(dev, "GetSpecificPortMappingEntry", portArgs(m.externalPort, m.protocol)) }
+        answer.exceptionOrNull()?.let { return if ((it as? MappingException)?.upnpCode == NO_SUCH_ENTRY) false else null }
+        val r = answer.getOrThrow()
+        val port = r["NewInternalPort"]?.toIntOrNull() ?: return null
+        val client = r["NewInternalClient"]
+        val enabled = r["NewEnabled"]
+        return port == m.internalPort && (client == null || client == dev.localAddress.hostAddress) &&
+            (enabled == null || enabled == "1" || enabled.equals("true", true))
+    }
+
+    /** NAT-PMP then PCP, after a UPnP « yes » the box does not show: the first that answers, not confirmed. */
+    private fun natFallback(gw: InetAddress, u: PortMapping, lifetime: Long, reasons: MutableList<String>, tried: Set<MapMethod>): PortMapping? {
+        val (p, port, ext) = Triple(u.protocol, u.internalPort, u.externalPort)
+        // the ones already tried before UPnP said no: not asked twice
+        for (method in listOf(MapMethod.NAT_PMP, MapMethod.PCP).filter { it in methods() } - tried) {
+            val r = runCatching {
+                sameExternal(ext) { if (method == MapMethod.NAT_PMP) natPmp(gw, p, port, it, lifetime) else pcp(gw, p, port, it, lifetime) }
+            }
+            // the UPnP rule (asked at [ext]) is closed with this one only when both are on the same public port
+            r.getOrNull()?.let { return if (it.externalPort == ext) it.copy(alsoBy = MapMethod.UPNP) else it }
+            reasons += "${method.label} : " + (r.exceptionOrNull()?.message ?: "échec")
+        }
+        return null
+    }
+
+    /**
+     * CX-33: is [m] still on the box? UPnP rules are read back (GetSpecificPortMappingEntry, one
+     * local request): false when the box lost it. NAT-PMP and PCP have no read-back (their
+     * restart shows in the epoch, see [checkEpoch]): null, like a box that cannot be read.
+     */
+    fun stillMapped(m: PortMapping): Boolean? {
+        if (MapMethod.UPNP !in methods()) return null
+        val upnp = when {
+            m.method == MapMethod.UPNP -> m
+            m.alsoBy == MapMethod.UPNP -> m.copy(method = MapMethod.UPNP)
+            else -> return null
+        }
+        if (igd == null) runCatching { gateway()?.let { gw -> igdOf?.takeIf { it.first == boxKey(gw) }?.let { igd = it.second } } }
+        return upnpHas(upnp)
+    }
+
+    /**
+     * CX-32: asks the box its epoch (NAT-PMP external address request, else PCP ANNOUNCE): one
+     * small local packet. True when the box restarted since the last answer ([onBoxRestart]
+     * is called), false when not, null when it did not answer.
+     */
+    fun checkEpoch(): Boolean? {
+        val gw = gateway() ?: return null
+        val key = boxKey(gw)
+        val on = methods()
+        // CX-31: a method turned off is not asked, not even for its epoch
+        if (MapMethod.NAT_PMP !in on && MapMethod.PCP !in on) return null
+        val (epoch, method) = runCatching {
+            DatagramSocket().use { s ->
+                s.connect(InetSocketAddress(gw, natPort))
+                val nat = if (MapMethod.NAT_PMP !in on) null else exchange(s, byteArrayOf(0, 0), minLength = 12) { it[0].toInt() == 0 && it[1].toInt() and 0xFF == 128 }
+                nat?.let { (ByteBuffer.wrap(it).getInt(4).toLong() and 0xFFFFFFFFL) to MapMethod.NAT_PMP }
+                    ?: if (MapMethod.PCP !in on) null else exchange(s, pcpAnnounce(s.localAddress), minLength = 24) { it[0].toInt() == 2 && it[1].toInt() and 0xFF == 0x80 }
+                        ?.let { (ByteBuffer.wrap(it).getInt(8).toLong() and 0xFFFFFFFFL) to MapMethod.PCP }
+            }
+        }.getOrNull() ?: return null
+        return sawEpoch(key, epoch, method)
+    }
+
+    /**
+     * CX-32: an unsolicited announcement (RFC 6886 3.2.1, RFC 6887 14.1.3) sent by the box to
+     * 224.0.0.1:5350 when it starts or its address changes. Only the current gateway is believed.
+     */
+    fun announced(from: InetAddress, data: ByteArray) {
+        val gw = gateway() ?: return
+        if (from != gw) return
+        val (epoch, method) = when {
+            data.size >= 12 && data[0].toInt() == 0 && data[1].toInt() and 0xFF == 128 ->
+                (ByteBuffer.wrap(data).getInt(4).toLong() and 0xFFFFFFFFL) to MapMethod.NAT_PMP
+
+            data.size >= 24 && data[0].toInt() == 2 && data[1].toInt() and 0xFF == 0x80 ->
+                (ByteBuffer.wrap(data).getInt(8).toLong() and 0xFFFFFFFFL) to MapMethod.PCP
+
+            else -> return
+        }
+        // the source address is no proof (any device of the network can forge it): a counter far
+        // ahead of the box's is not recorded, so a forged high value cannot prepare a false restart
+        val prev = epochs[boxKey(gw) + "|" + method.name]
+        if (prev != null && epoch > prev[0] + (System.nanoTime() / 1_000_000 - prev[1]) / 1000 + EPOCH_AHEAD_S) return
+        sawEpoch(boxKey(gw), epoch, method)
+    }
+
+    /**
+     * CX-32: listens for the box's announcements on [port] (5350, the all-hosts group 224.0.0.1)
+     * on a daemon thread until closed. Where the port is taken or the system drops multicast,
+     * the restart is still seen by [checkEpoch] and at each renewal.
+     */
+    fun listenAnnouncements(port: Int = 5350): AutoCloseable? = runCatching {
+        val s = java.net.MulticastSocket(null).apply {
+            reuseAddress = true
+            bind(InetSocketAddress(port))
+        }
+        runCatching { s.joinGroup(InetSocketAddress(InetAddress.getByName("224.0.0.1"), 0), null) }
+        Thread({
+            val buf = ByteArray(1100)
+            while (!s.isClosed) {
+                val pkt = DatagramPacket(buf, buf.size)
+                try { s.receive(pkt) } catch (_: java.io.IOException) { break }
+                runCatching { announced(pkt.address, buf.copyOf(pkt.length)) }
+            }
+        }, "annonces-box").apply { isDaemon = true; start() }
+        AutoCloseable { s.close() }
+    }.onFailure { log("Annonces de la box non écoutées (port $port) : ${it.message}") }.getOrNull()
+
+    /**
+     * Records the [epoch] a box gave (RFC 6886 3.6, RFC 6887 8.5): when it is lower than the last
+     * one plus 7/8 of the time since, minus 2 s, the box lost its state. True then.
+     */
+    internal fun sawEpoch(key: String, epoch: Long, method: MapMethod, now: Long = System.nanoTime() / 1_000_000): Boolean {
+        // NAT-PMP and PCP may be two programs on the box, each with its own counter
+        val k = key + "|" + method.name
+        val prev = if (k in frozenEpoch) null else epochs.put(k, longArrayOf(epoch, now))
+        val elapsed = prev?.let { (now - it[1]).coerceAtLeast(0) / 1000 } ?: 0
+        // a box whose counter never moves (some answer 0 forever) says nothing about restarts
+        if (prev != null && epoch == prev[0] && elapsed >= FROZEN_AFTER_S) frozenEpoch += k
+        val restarted = prev != null && epoch != prev[0] && epoch + 2 < prev[0] + elapsed * 7 / 8
+        if (restarted) {
+            log("Box redémarrée (compteur ${method.label} revenu de ${prev!![0]} à $epoch s) : ports à rouvrir")
+            runCatching { onBoxRestart?.invoke(key) }
+        }
+        return restarted
+    }
+
+    private fun pcpAnnounce(client: InetAddress): ByteArray =
+        ByteBuffer.allocate(24).put(2).put(0).putShort(0).putInt(0).put(mapped(client)).array()
 
     /**
      * NAT-PMP on a given gateway, the way VPN providers forward a port (Proton VPN: gateway
@@ -274,7 +525,7 @@ class PortMapper(
     private fun pcp6(gw: InetAddress, p: MapProtocol, client: java.net.Inet6Address, port: Int, lifetime: Long): Pinhole {
         DatagramSocket(InetSocketAddress(client, 0)).use { s ->
             s.connect(InetSocketAddress(gw, natPort))
-            val nonce = ByteArray(12).also(random::nextBytes)
+            val nonce = pcpNonces.getOrPut("${client.hostAddress}|6${p.name}:$port") { ByteArray(12).also(random::nextBytes) }
             val req = ByteBuffer.allocate(60)
             req.put(2).put(1).putShort(0).putInt(lifetime.toInt())
             req.put(client.address)
@@ -342,6 +593,8 @@ class PortMapper(
     /** Removes a mapping; failures are ignored (the lease expires anyway). */
     fun unmap(m: PortMapping) {
         val gw = gateway() ?: return
+        // a fresh mapper (or one that forgot the box) finds this box's control point again
+        if (igd == null) runCatching { igdOf?.takeIf { it.first == boxKey(gw) }?.let { igd = it.second } }
         runCatching {
             when (m.method) {
                 MapMethod.PCP -> pcp(gw, m.protocol, m.internalPort, m.externalPort, 0)
@@ -350,6 +603,23 @@ class PortMapper(
             }
             log("${m.method.label} : port ${m.internalPort} ${m.protocol.name} refermé")
         }
+        // CX-37: the other method that also said yes is closed too
+        // (asked at the same public port, see [confirm] and [natFallback])
+        m.alsoBy?.takeIf { it != m.method }?.let { unmap(m.copy(method = it, alsoBy = null)) }
+    }
+
+    /**
+     * CX-36: NAT-PMP and PCP may give another public port than the one suggested. The same is
+     * asked once more (the box often frees it on a second request); otherwise its answer stands
+     * and eMule announces that public port (see Ed2kEngine.advertisedTcpPort).
+     */
+    private fun sameExternal(wanted: Int, ask: (Int) -> PortMapping): PortMapping {
+        val first = ask(wanted)
+        if (first.externalPort == wanted || first.externalPort == 0) return first
+        log("${first.method.label} : la box a donné le port public ${first.externalPort} au lieu de $wanted, nouvelle demande")
+        val again = runCatching { ask(wanted) }.getOrNull() ?: return first
+        if (again.externalPort != wanted) log("${again.method.label} : port public ${again.externalPort} gardé pour le port ${again.internalPort} ${again.protocol.name}")
+        return again
     }
 
     // ---------------- PCP (RFC 6887) ----------------
@@ -358,7 +628,7 @@ class PortMapper(
         DatagramSocket().use { s ->
             s.connect(InetSocketAddress(gw, natPort))
             val client = s.localAddress
-            val nonce = ByteArray(12).also(random::nextBytes)
+            val nonce = pcpNonces.getOrPut("${client.hostAddress}|${p.name}:$internal") { ByteArray(12).also(random::nextBytes) }
             val req = ByteBuffer.allocate(60)
             req.put(2).put(1).putShort(0).putInt(lifetime.toInt())
             req.put(mapped(client))
@@ -368,6 +638,7 @@ class PortMapper(
             val res = exchange(s, req.array(), minLength = 60) { r -> r[0].toInt() == 2 && r[1].toInt() and 0xFF == 0x81 && r.copyOfRange(24, 36).contentEquals(nonce) }
                 ?: throw MappingException("pas de réponse")
             val b = ByteBuffer.wrap(res)
+            sawEpoch(boxKey(gw), b.getInt(8).toLong() and 0xFFFFFFFFL, MapMethod.PCP)
             val result = res[3].toInt() and 0xFF
             if (result != 0) throw MappingException(PCP_ERRORS[result] ?: "erreur $result")
             val life = b.getInt(4).toLong() and 0xFFFFFFFFL
@@ -389,6 +660,7 @@ class PortMapper(
             val res = exchange(s, req, minLength = 16) { it[0].toInt() == 0 && it[1].toInt() and 0xFF == 128 + p.natPmpOp }
                 ?: throw MappingException("pas de réponse")
             val b = ByteBuffer.wrap(res)
+            sawEpoch(boxKey(gw), b.getInt(4).toLong() and 0xFFFFFFFFL, MapMethod.NAT_PMP)
             val result = b.getShort(2).toInt() and 0xFFFF
             if (result != 0) throw MappingException(NATPMP_ERRORS[result] ?: "erreur $result")
             return PortMapping(p, internal, b.getShort(10).toInt() and 0xFFFF, external, MapMethod.NAT_PMP, b.getInt(12).toLong() and 0xFFFFFFFFL)
@@ -418,14 +690,12 @@ class PortMapper(
 
     // ---------------- UPnP IGD ----------------
 
-    private class Igd(val controlUrl: String, val serviceType: String, val localAddress: InetAddress)
-
-    private fun upnpAdd(gw: InetAddress, p: MapProtocol, port: Int, lifetime: Long): PortMapping {
+    private fun upnpAdd(gw: InetAddress, p: MapProtocol, port: Int, lifetime: Long, external: Int = port, move: Boolean = false): PortMapping {
         val key = boxKey(gw)
         val cached = igdOf?.takeIf { it.first == key }?.second
         if (cached != null) {
             // A box that restarted may have moved its control URL: one fresh discovery, then give up.
-            runCatching { return upnpAddOn(cached, p, port, lifetime) }
+            runCatching { return upnpAddOn(cached, key, p, port, lifetime, external, move) }
                 .onFailure { if (it is MappingException && it.upnpCode != null) throw it }
         }
         val dev = synchronized(this) {
@@ -438,33 +708,110 @@ class PortMapper(
                     .also { igd = it; igdOf = key to it; discoveryFailed = null }
             }
         }
-        return upnpAddOn(dev, p, port, lifetime)
+        return upnpAddOn(dev, key, p, port, lifetime, external, move)
     }
 
-    private fun upnpAddOn(dev: Igd, p: MapProtocol, port: Int, lifetime: Long): PortMapping {
-        fun add(lease: Long) = soap(dev, "AddPortMapping", portArgs(port, p) + listOf(
+    private fun upnpAddOn(dev: Igd, key: String, p: MapProtocol, port: Int, lifetime: Long, external: Int, move: Boolean): PortMapping {
+        var ext = external
+        var moved = 0
+        var lease: Long? = null
+        while (lease == null) {
+            try {
+                lease = upnpAddAt(dev, p, port, ext, lifetime)
+            } catch (e: MappingException) {
+                if (e.upnpCode != CONFLICT) throw sameOnly(e, port)
+                if (ownStaleRule(dev, key, p, ext)) {
+                    // CX-34: our own rule, left by an old address of the phone: replaced
+                    log("UPnP : port public $ext ${p.name} encore redirigé vers une ancienne adresse du téléphone, règle remplacée")
+                    runCatching { soap(dev, "DeletePortMapping", portArgs(ext, p)) }
+                    lease = replaced(dev, p, port, ext, lifetime)
+                    if (lease == null) ext = nextAfterConflict(p, ext, moved++, move)
+                } else {
+                    ext = nextAfterConflict(p, ext, moved++, move)
+                }
+            }
+        }
+        memory.addClient(key, dev.localAddress.hostAddress)
+        val addr = runCatching { soap(dev, "GetExternalIPAddress", emptyList())["NewExternalIPAddress"] }.getOrNull()
+            ?.takeIf { it.isNotBlank() }?.let { runCatching { InetAddress.getByName(it) }.getOrNull() }
+        return PortMapping(p, port, ext, addr, MapMethod.UPNP, lease)
+    }
+
+    /** CX-34: our rule made again after its removal; null when the box still says 718 (it refused the removal). */
+    private fun replaced(dev: Igd, p: MapProtocol, port: Int, ext: Int, lifetime: Long): Long? = try {
+        upnpAddAt(dev, p, port, ext, lifetime)
+    } catch (e: MappingException) {
+        if (e.upnpCode != CONFLICT) throw e
+        null
+    }
+
+    /** CX-34: a box that wants the same public and local port (724) cannot move it: said plainly. */
+    private fun sameOnly(e: MappingException, port: Int): MappingException =
+        if (e.upnpCode != SAME_PORT_REQUIRED) e
+        else MappingException("la box exige le même port public et local, et le port $port est pris par un autre appareil", SAME_PORT_REQUIRED)
+
+    /** CX-34: public port [ext] is another device's: the next one, unless moving is off or [moved] reached the limit. */
+    private fun nextAfterConflict(p: MapProtocol, ext: Int, moved: Int, move: Boolean): Int {
+        // only the TCP port is announced (CX-36): a moved UDP port would hold a public port for nothing
+        val why = when {
+            p != MapProtocol.TCP -> " (seul le port TCP peut changer : celui que les autres reçoivent)"
+            !move -> " (changement de port coupé dans les réglages)"
+            moved >= MOVE_TRIES -> " (et les $MOVE_TRIES suivants)"
+            else -> null
+        }
+        if (why != null) throw MappingException("port public $ext déjà redirigé vers un autre appareil$why", CONFLICT)
+        val next = nextPort(ext)
+        log("UPnP : port public $ext ${p.name} déjà redirigé vers un autre appareil, essai du port $next")
+        return next
+    }
+
+    /** One AddPortMapping of public [ext] to local [port]; the lease the box took (0 when it takes only permanent ones). */
+    private fun upnpAddAt(dev: Igd, p: MapProtocol, port: Int, ext: Int, lifetime: Long): Long {
+        fun add(lease: Long) = soap(dev, "AddPortMapping", portArgs(ext, p) + listOf(
             "NewInternalPort" to port.toString(),
             "NewInternalClient" to dev.localAddress.hostAddress,
             "NewEnabled" to "1",
             "NewPortMappingDescription" to description,
             "NewLeaseDuration" to lease.toString(),
         ))
-        var lease = lifetime
         try {
-            add(lease)
+            add(lifetime)
+            return lifetime
         } catch (e: MappingException) {
             // 725 OnlyPermanentLeasesSupported: older routers want lease 0.
             if (e.upnpCode != 725) throw e
-            lease = 0
-            add(lease)
+            add(0)
+            return 0
         }
-        val ext = runCatching { soap(dev, "GetExternalIPAddress", emptyList())["NewExternalIPAddress"] }.getOrNull()
-            ?.takeIf { it.isNotBlank() }?.let { runCatching { InetAddress.getByName(it) }.getOrNull() }
-        return PortMapping(p, port, port, ext, MapMethod.UPNP, lease)
     }
 
-    private fun portArgs(port: Int, p: MapProtocol) =
-        listOf("NewRemoteHost" to "", "NewExternalPort" to port.toString(), "NewProtocol" to p.name)
+    /**
+     * CX-34: the rule already on public [ext] is ours: named after the app and pointing to an
+     * address this phone has or had on this box. Another device's rule is never touched.
+     */
+    private fun ownStaleRule(dev: Igd, key: String, p: MapProtocol, ext: Int): Boolean {
+        val r = runCatching { soap(dev, "GetSpecificPortMappingEntry", portArgs(ext, p)) }.getOrNull() ?: return false
+        val client = r["NewInternalClient"]
+        val ours = r["NewPortMappingDescription"]?.startsWith(description) == true
+        val port = r["NewInternalPort"]?.toIntOrNull()
+        return when {
+            client == null || !ours -> false
+
+            client == dev.localAddress.hostAddress -> true
+
+            client !in memory.clients(key) -> false
+
+            // an old address of ours the box may have given to another phone with the app: a live TCP
+            // listener there means its rule is in use, and it is left alone
+            else -> p != MapProtocol.TCP || port == null || !listening(client, port)
+        }
+    }
+
+    /** A TCP listener answers at [host]:[port] within [PROBE_MS] (CX-34). */
+    private fun listening(host: String, port: Int): Boolean = runCatching {
+        java.net.Socket().use { it.connect(InetSocketAddress(InetAddress.getByName(host), port), PROBE_MS) }
+        true
+    }.getOrDefault(false)
 
     private fun discover(gw: InetAddress): Igd {
         val locations = ssdpSearch(listOf("urn:schemas-upnp-org:device:InternetGatewayDevice:2", "urn:schemas-upnp-org:device:InternetGatewayDevice:1"))
@@ -505,19 +852,6 @@ class PortMapper(
         return locations
     }
 
-    /** Base URL and (serviceType, controlURL) of every service a device description lists. */
-    private fun services(location: String): Pair<String, List<Pair<String, String>>> {
-        val doc = secureXml(http(location, null, null))
-        val base = doc.getElementsByTagName("URLBase").item(0)?.textContent?.trim()?.takeIf { it.isNotEmpty() } ?: location
-        val services = doc.getElementsByTagName("service")
-        return base to (0 until services.length).mapNotNull { i ->
-            val e = services.item(i) as Element
-            val type = e.getElementsByTagName("serviceType").item(0)?.textContent?.trim() ?: return@mapNotNull null
-            val ctl = e.getElementsByTagName("controlURL").item(0)?.textContent?.trim() ?: return@mapNotNull null
-            type to ctl
-        }
-    }
-
     private fun describe(location: String, host: InetAddress): Igd {
         val (base, all) = services(location)
         val found = all.mapNotNull { (type, ctl) ->
@@ -536,58 +870,36 @@ class PortMapper(
         return Igd(control, found.second, local)
     }
 
-    private fun soap(dev: Igd, action: String, args: List<Pair<String, String>>): Map<String, String> {
-        val body = buildString {
-            append("<?xml version=\"1.0\"?>\r\n<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body>")
-            append("<u:$action xmlns:u=\"${dev.serviceType}\">")
-            args.forEach { (k, v) -> append("<$k>").append(escape(v)).append("</$k>") }
-            append("</u:$action></s:Body></s:Envelope>")
-        }
-        val reply = http(dev.controlUrl, body, "\"${dev.serviceType}#$action\"")
-        val doc = secureXml(reply)
-        val all = doc.getElementsByTagName("*")
-        return (0 until all.length).associate { i -> all.item(i).let { (it.localName ?: it.nodeName).substringAfter(':') to it.textContent.trim() } }
-    }
-
-    private fun http(url: String, body: String?, soapAction: String?): ByteArray {
-        fr.lillite.partage.core.LocalHosts.requireSecure(URI(url))
-        val c = URI(url).toURL().openConnection(Proxy.NO_PROXY) as HttpURLConnection
-        c.connectTimeout = 3_000
-        c.readTimeout = 5_000
-        c.instanceFollowRedirects = false
-        try {
-            if (body != null) {
-                c.requestMethod = "POST"
-                c.doOutput = true
-                c.setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\"")
-                c.setRequestProperty("SOAPAction", soapAction)
-                c.outputStream.use { it.write(body.toByteArray()) }
-            }
-            val code = c.responseCode
-            val stream = if (code in 200..299) c.inputStream else c.errorStream
-            val bytes = stream?.use { it.readUpTo(256 * 1024) } ?: ByteArray(0)
-            if (code !in 200..299) {
-                val err = runCatching { secureXml(bytes).getElementsByTagName("errorCode").item(0)?.textContent?.trim()?.toInt() }.getOrNull()
-                throw MappingException(UPNP_ERRORS[err] ?: "réponse HTTP $code" + (err?.let { " (erreur UPnP $it)" } ?: ""), err)
-            }
-            return bytes
-        } finally {
-            c.disconnect()
-        }
-    }
-
-    private fun secureXml(bytes: ByteArray) = DocumentBuilderFactory.newInstance().apply {
-        isNamespaceAware = true
-        runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-        runCatching { setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
-        isExpandEntityReferences = false
-    }.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
-
-    private fun escape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
     class MappingException(message: String, val upnpCode: Int? = null) : Exception(message)
 
     companion object {
+        /** UPnP NoSuchEntryInArray: the box has no rule for this port. */
+        private const val NO_SUCH_ENTRY = 714
+
+        /** UPnP ConflictInMappingEntry: the public port is already forwarded (CX-34). */
+        private const val CONFLICT = 718
+
+        /** UPnP SamePortValuesRequired: the box takes only the same public and local port (CX-34). */
+        private const val SAME_PORT_REQUIRED = 724
+
+        /** CX-34: how long a local address is given to answer before its rule is taken as ours. */
+        private const val PROBE_MS = 300
+
+        /** CX-34: public ports tried after a conflict, at most. */
+        const val MOVE_TRIES = 10
+
+        /** The next public port after [port], above the reserved ones. */
+        internal fun nextPort(port: Int): Int = if (port >= 65535) 1024 else port + 1
+
+        /** Seconds after which an epoch that did not move marks a box whose counter is frozen (CX-32). */
+        private const val FROZEN_AFTER_S = 10L
+
+        /** An announced counter more than this ahead of the box's own is not believed (CX-32). */
+        private const val EPOCH_AHEAD_S = 60L
+
+        /** How long a box found without UPnP is not searched again when checking a NAT-PMP or PCP « yes ». */
+        private const val NO_UPNP_MS = 30 * 60_000L
+
         /** PCP server anycast address (RFC 7723), for when the IPv6 router is not known. */
         val PCP_ANYCAST6: InetAddress = InetAddress.getByName("2001:1::1")
 
@@ -601,16 +913,6 @@ class PortMapper(
             1 to "version non prise en charge", 2 to "refusé par la box", 3 to "panne réseau de la box",
             4 to "plus de ressources sur la box", 5 to "opération non prise en charge",
         )
-        private val UPNP_ERRORS = mapOf(
-            606 to "action non autorisée", 714 to "aucune redirection de ce port", 715 to "adresse distante non prise en charge",
-            716 to "port externe non pris en charge", 718 to "port déjà redirigé vers un autre appareil",
-            724 to "port interne et externe doivent être égaux", 725 to "baux permanents seulement",
-            // WANIPv6FirewallControl
-            701 to "plus de place pour d'autres ouvertures", 702 to "pare-feu IPv6 coupé (rien à faire)",
-            703 to "la box interdit l'ouverture du pare-feu IPv6 (réglage de la box)", 704 to "ouverture inconnue",
-            705 to "protocole non pris en charge", 706 to "port interne obligatoire", 709 to "aucun trafic reçu",
-        )
-
         private fun mapped(a: InetAddress): ByteArray = when (a) {
             is Inet4Address -> ByteArray(10) + byteArrayOf(-1, -1) + a.address
             else -> a.address

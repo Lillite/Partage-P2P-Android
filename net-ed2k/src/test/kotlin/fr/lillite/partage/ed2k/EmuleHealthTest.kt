@@ -129,4 +129,85 @@ class EmuleHealthTest {
         // stopped: nothing
         assertTrue(r.due(2_000_000, noServer.copy(running = false), true, true).isEmpty())
     }
+
+    /** EM-14: the engine's structured port status decides the point, with one-tap fixes once they exist. */
+    @Test fun portStatusFromTheEngine() {
+        val on = base.copy(portActions = true)
+        fun port(st: PortStatus, methods: List<fr.lillite.partage.core.net.MapMethod> = emptyList()) =
+            points(on.copy(state = running.copy(portStatus = st, portMethods = methods, portMapping = null, portsConfirmed = true))).getValue("ports")
+        val open = port(PortStatus.OPEN, listOf(fr.lillite.partage.core.net.MapMethod.UPNP))
+        assertEquals(HealthLevel.GOOD, open.level)
+        assertTrue(open.simple, open.simple.contains("UPnP"))
+        assertNull(open.action)
+        assertEquals(HealthAction.RETRY_PORTS, port(PortStatus.PARTIAL).action)
+        assertEquals(HealthAction.RETRY_PORTS, port(PortStatus.CLOSED).action)
+        assertEquals("Ports pas ouverts sur la box", port(PortStatus.CLOSED).title)
+        assertEquals(HealthAction.RECOMMENDED, port(PortStatus.OFF).action)
+        assertEquals("Ouverture des ports en cours", port(PortStatus.PENDING).title)
+        // the structured status wins over the engine's text note
+        val note = points(on.copy(state = running.copy(portStatus = PortStatus.CLOSED))).getValue("ports")
+        assertEquals("Ports pas ouverts sur la box", note.title)
+        // no status yet: the note is read as before
+        assertEquals(HealthLevel.GOOD, points(on).getValue("ports").level)
+        // mobile data without VPN: the operator's CGNAT, whatever the box said
+        assertEquals(HealthAction.VPN_HELP, points(on.copy(onMobileData = true, state = running.copy(portStatus = PortStatus.CLOSED))).getValue("ports").action)
+        // low ID on a box: « Réessayer l'ouverture du port »; no server: « Reconnecter »
+        assertEquals(HealthAction.RETRY_PORTS, points(on.copy(state = running.copy(server = low))).getValue("id").action)
+        assertEquals(HealthAction.RECONNECT, points(on.copy(state = running.copy(kad = KadInfo(50, false)))).getValue("server").action)
+    }
+
+    /** CX-37: the box opened the ports but the Internet test says closed: never « Bon », and the cause is said. */
+    @Test fun boxOpenButClosedFromOutside() {
+        val box = running.copy(portStatus = PortStatus.OPEN, portMethods = listOf(fr.lillite.partage.core.net.MapMethod.NAT_PMP), portMapping = null, externalAddress = "100.72.1.2", externalTcpPort = 4662)
+        fun closed(block: PortBlock?, ext: String? = "100.72.1.2", seen: String = "198.51.100.4") =
+            PortTestResult(seen, false, "refused", false, false, null, block == PortBlock.CGNAT, emptyList(), block, testedBox = ext, testedPort = 4662)
+        val p = points(base.copy(state = box, lastPortTest = closed(PortBlock.CGNAT)))
+        val ports = p.getValue("ports")
+        assertEquals(HealthLevel.INFO, ports.level)
+        assertTrue(ports.title, ports.title.contains("fermés depuis Internet") && ports.title.contains("CGNAT"))
+        assertTrue(ports.simple, ports.simple.contains("IPv4 publique") && ports.simple.contains("NAT-PMP"))
+        assertTrue(ports.technical, ports.technical.contains("100.72.1.2") && ports.technical.contains("198.51.100.4"))
+        assertEquals(HealthAction.TEST_PORTS, ports.action)
+        assertTrue(p.getValue("portTest").title.contains("CGNAT"))
+        assertFalse("pas le texte des données mobiles sur le Wi-Fi", p.getValue("portTest").simple.contains("4G/5G"))
+        // cause unknown: still not « Bon », with a general explanation
+        val unknown = points(base.copy(state = box.copy(externalAddress = null), lastPortTest = closed(null, ext = null))).getValue("ports")
+        assertEquals(HealthLevel.INFO, unknown.level)
+        assertEquals("Ports ouverts sur la box, mais fermés depuis Internet", unknown.title)
+        // the old text note is read the same way
+        assertEquals(HealthLevel.INFO, points(base.copy(lastPortTest = closed(null, ext = null))).getValue("ports").level)
+        // a test made on another box (or before the ports moved) says nothing of this one
+        val confirmed = box.copy(portsConfirmed = true)
+        assertEquals(HealthLevel.GOOD, points(base.copy(state = confirmed, lastPortTest = closed(null, ext = "203.0.113.50"))).getValue("ports").level)
+        // a test seen over IPv6 says nothing of the IPv4 forwarding
+        assertEquals(HealthLevel.GOOD, points(base.copy(state = confirmed, lastPortTest = closed(null, seen = "2001:db8::4"))).getValue("ports").level)
+        // test open: « Bon »; not run: « Bon » only if the box showed the rule (UPnP read back)
+        val ok = PortTestResult("198.51.100.4", true, "ouvert", true, true, null, false, emptyList(), testedBox = "100.72.1.2", testedPort = 4662)
+        assertEquals(HealthLevel.GOOD, points(base.copy(state = box, lastPortTest = ok)).getValue("ports").level)
+        // an old « open » from another box does not vouch for an unconfirmed « yes »
+        assertEquals(HealthLevel.INFO, points(base.copy(state = box, lastPortTest = ok.copy(testedBox = "203.0.113.50"))).getValue("ports").level)
+        assertEquals(HealthLevel.GOOD, points(base.copy(state = box.copy(portsConfirmed = true))).getValue("ports").level)
+        val unconfirmed = points(base.copy(state = box)).getValue("ports")
+        assertEquals(HealthLevel.INFO, unconfirmed.level)
+        assertEquals("Ports demandés à la box, sans confirmation", unconfirmed.title)
+        assertEquals(HealthAction.TEST_PORTS, unconfirmed.action)
+    }
+
+    @Test fun portRepairsOnlyWhereTheyCanWork() {
+        val on = base.copy(portActions = true)
+        // OPEN: the methods are said once (text), not repeated by the engine's note in the detail
+        val open = points(on.copy(state = running.copy(portStatus = PortStatus.OPEN, portMethods = listOf(fr.lillite.partage.core.net.MapMethod.UPNP), portsConfirmed = true)))
+            .getValue("ports")
+        assertFalse(open.technical, open.technical.contains("UPnP"))
+        // mobile data through a VPN: the engine does not ask (no box), so no « setting off » and no button
+        val vpn = points(on.copy(onMobileData = true, viaVpn = true, state = running.copy(portStatus = PortStatus.OFF, server = low)))
+        assertEquals("Pas de box en données mobiles", vpn.getValue("ports").title)
+        assertNull(vpn.getValue("ports").action)
+        assertNull(vpn.getValue("id").action)
+        // Wi-Fi with the setting off: low ID offers to turn it back on, not a retry bound to fail
+        val off = points(on.copy(state = running.copy(portStatus = PortStatus.OFF, server = low)))
+        assertEquals(HealthAction.RECOMMENDED, off.getValue("id").action)
+        // empty server list: updating it comes before « Reconnecter »
+        assertEquals(HealthAction.UPDATE_SERVER_LIST, points(on.copy(state = running.copy(knownServers = 0))).getValue("server").action)
+    }
 }

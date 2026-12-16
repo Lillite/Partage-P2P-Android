@@ -203,7 +203,7 @@ public final class SourceExchange {
         int a = host >>> 24;
         if (host == 0 || a == 0 || a == 127 || a >= 224) return false;
         if (!session.settings.lanSources && Utils.isLocalAddress(ep)) return false;
-        if (ep.getIP() == session.getClientId() && ep.getPort() == session.getListenPort()) return false;
+        if (ep.getIP() == session.getClientId() && (ep.getPort() == session.getListenPort() || ep.getPort() == session.getAdvertisedPort())) return false;
         return !session.blocked(ep);
     }
 

@@ -7,6 +7,7 @@ import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Chrono
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeAtomically
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.ParsedLink
@@ -40,6 +41,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import fr.lillite.partage.core.net.MapMethod
 import fr.lillite.partage.core.net.MapProtocol
 import fr.lillite.partage.core.net.MapResult
 import fr.lillite.partage.core.net.MethodMemory
@@ -101,6 +103,14 @@ data class Ed2kOptions(
     val portMapping: Boolean = true,
     /** Why the ports are not opened, shown instead of an error (mobile data: no box to ask). */
     val noMappingReason: String? = null,
+    /** CX-31: the methods allowed to open the ports; the others are never asked. */
+    val mapMethods: Set<MapMethod> = MapMethod.entries.toSet(),
+    /** CX-31: lease asked of the box, in seconds (renewed at half, RFC 6886 and 6887). */
+    val portLeaseSeconds: Long = 7200,
+    /** CX-33: every 10 min, the box is asked whether it still forwards our ports; lost ones are opened again. */
+    val portCheck: Boolean = true,
+    /** CX-34: a UPnP public port already forwarded to another device: the next free one is taken (up to 10). */
+    val portConflictMove: Boolean = true,
     /** Kad contacts with private (LAN) addresses: off on the Internet, as eMule's "filter LAN IPs". */
     val kadLan: Boolean = false,
     /** Connections being opened at once (eMule's half-open limit). */
@@ -116,6 +126,15 @@ data class Ed2kOptions(
     /** Minutes between source requests to servers (never under 14) and exchanges with a client (never under 40). */
     val serverSourcesMinutes: Int = 20,
     val sxClientMinutes: Int = 40,
+    /** CX-41: a listening port already taken on the phone: the next free one (up to 10) is used and kept. */
+    val portBusyNext: Boolean = true,
+    /** CX-41: buffers of the TCP links in KiB, 0 = the system's (it tunes them by itself, the best in most cases). */
+    val socketSendKb: Int = 0,
+    val socketReceiveKb: Int = 0,
+    /** CX-41: TCP keep-alive on the server link. */
+    val serverKeepAlive: Boolean = true,
+    /** Seconds between pings of the server: a link silent for 1.5 times as long is dropped (dead link seen). */
+    val serverPingSeconds: Int = 60,
 ) {
     /** Server UDP port: eMule's convention is the TCP port + 4 (also used by jed2k). */
     val udpPort: Int get() = tcpPort + 4
@@ -182,6 +201,10 @@ class Ed2kEngine(
     private val networkKey: () -> String? = { null },
     /** Every address the phone has now (CX-1); the JVM's interface list by default. */
     private val liveAddresses: () -> Set<InetAddress> = { interfaceAddresses() },
+    /** Clock of the server links (anti-ban waits); moved forward only by tests. */
+    private val serverClock: () -> Long = System::currentTimeMillis,
+    /** CX-41: the ports were moved because the kept ones were taken on the phone (TCP, UDP): kept from now on. */
+    private val onPortsMoved: (Int, Int) -> Unit = { _, _ -> },
 ) : TransferEngine {
     /**
      * Folder of new downloads (the user can change it). Downloads in progress stay where they are
@@ -224,6 +247,11 @@ class Ed2kEngine(
     val runningTcpPort: Int get() = if (session != null) options.tcpPort else 0
     val currentOptions: Ed2kOptions get() = options
 
+    /** CX-41: the server link's keep-alive and buffers (diagnostic and tests), null without a link. */
+    internal fun serverLinkSocket(): Triple<Boolean?, Int?, Int?>? = session?.serverConnection?.let { c ->
+        Triple(c.socketOption(java.net.StandardSocketOptions.SO_KEEPALIVE), c.socketOption(java.net.StandardSocketOptions.SO_SNDBUF), c.socketOption(java.net.StandardSocketOptions.SO_RCVBUF))
+    }
+
     /**
      * Listens on other ports (the ones a VPN forwards): eMule restarts, its downloads go
      * on. TCP gives the high ID; [kadPort] is the UDP port (Kad, reasks, callbacks).
@@ -245,7 +273,55 @@ class Ed2kEngine(
         // Port mapping on or off (Wi-Fi ↔ mobile data, or the setting): applied live, without
         // cutting the server and every source as a restart would.
         else if (session != null && o.portMapping != cur.portMapping) applyPortMapping()
+        // CX-31: another set of methods or another lease: asked again at once, the rules of a
+        // method now off are closed first (same job, so the close never removes a new rule)
+        else if (session != null) mappingSettingsChanged(o, cur)
     }
+
+    /** CX-31: another set of methods or another lease, port mapping still on (part of [reconfigure]). */
+    private fun mappingSettingsChanged(o: Ed2kOptions, cur: Ed2kOptions) {
+        val same = o.mapMethods == cur.mapMethods && o.portLeaseSeconds == cur.portLeaseSeconds && o.portConflictMove == cur.portConflictMove
+        if (!o.portMapping || same) return
+        Journal.i(TAG, "Méthodes d'ouverture ou bail changés : ports demandés à nouveau")
+        // our own rules made by a method now off are closed (the only call it still gets: to undo
+        // what it opened); the one made with it alongside another method too
+        val close = mappings.values.filter { it.method !in o.mapMethods || (it.alsoBy != null && it.alsoBy !in o.mapMethods) }
+            .map { if (it.method in o.mapMethods) it.copy(method = it.alsoBy!!, alsoBy = null) else it.copy(alsoBy = it.alsoBy?.takeIf { a -> a !in o.mapMethods }) }
+        mapper.forgetFailures() // a method just turned on is not skipped by an old failure
+        mappingJob?.cancel(); mappings.clear(); mappedFor = null; pendingTarget = mappingTarget(); mapPorts(close = close)
+    }
+
+    /**
+     * CX-41: the kept ports are taken on the phone (another app, a crashed run): the next free TCP
+     * port (with its UDP port + 4) and the next free UDP port are used, up to 10 tries each, and
+     * kept (the app saves them). Off with the setting, or when a VPN forwards these very ports.
+     */
+    private fun movePortsIfTaken() {
+        val o = options
+        if (!o.portBusyNext) return
+        // the address eMule will listen on (a VPN's), or every address
+        val at = runCatching { bindAddress() }.getOrNull()
+        fun keptFree() = PortProbe.allFree(o.tcpPort, o.udpPort, o.kadPort.takeIf { o.kad }, at)
+        // our own previous run may still be letting go of them: a moment before moving, longer
+        // right after a stop of ours (its threads are given up to 5 s to end)
+        val waits = if (System.currentTimeMillis() - lastStopAt < RECENT_STOP_MS) KEPT_PORT_WAITS_AFTER_STOP else KEPT_PORT_WAITS
+        var n = 0
+        while (!keptFree() && n++ < waits) Thread.sleep(KEPT_PORT_WAIT_MS)
+        if (keptFree()) return
+        val tcp = PortProbe.next(o.tcpPort, avoid = emptySet(), max = 65_531) { PortProbe.tcpFree(it, at) && PortProbe.udpFree(it + 4, at) } ?: o.tcpPort
+        val kad = if (!o.kad) o.kadPort else PortProbe.next(o.kadPort, avoid = setOf(tcp + 4)) { PortProbe.udpFree(it, at) } ?: o.kadPort
+        if (tcp == o.tcpPort && kad == o.kadPort) return
+        synchronized(this) {
+            // the options changed meanwhile (a VPN's ports, the settings): they win, nothing is moved
+            if (options !== o) return
+            Journal.w(TAG, "Port déjà pris sur le téléphone : TCP ${o.tcpPort} → $tcp, UDP ${o.kadPort} → $kad (gardés)")
+            options = o.copy(tcpPort = tcp, kadPort = kad)
+            runCatching { onPortsMoved(tcp, kad) }
+        }
+    }
+
+    /** When this engine last stopped (CX-41: its sockets may still be closing). */
+    @Volatile private var lastStopAt = 0L
 
     @Synchronized
     fun restartOnPorts(tcpPort: Int, kadPort: Int) {
@@ -253,7 +329,8 @@ class Ed2kEngine(
         val running = session != null
         Journal.i(TAG, "Nouveaux ports : TCP $tcpPort, UDP $kadPort" + if (running) " (redémarrage)" else "")
         if (running) stop()
-        options = options.copy(tcpPort = tcpPort, kadPort = kadPort)
+        // CX-41: the ports a VPN forwards are never moved
+        options = options.copy(tcpPort = tcpPort, kadPort = kadPort, portBusyNext = false)
         if (running) start()
     }
 
@@ -282,14 +359,14 @@ class Ed2kEngine(
     private val results = MutableSharedFlow<SearchResultAlert>(extraBufferCapacity = 32)
     private val serverSearchLock = Mutex()
     /** Kad searches at the same time: each has its own answer listener, so they can overlap. */
-    private val kadSearchSlots = kotlinx.coroutines.sync.Semaphore(kadConfig().parallelSearches.coerceIn(1, 10))
+    internal val kadSearchSlots = kotlinx.coroutines.sync.Semaphore(kadConfig().parallelSearches.coerceIn(1, 10))
     /** Our recent keyword and notes searches, for the Kad screen. */
     private val kadSearches = java.util.ArrayDeque<KadSearchInfo>()
     /** Contacts once a minute over 24 h. */
     private val kadHistory = java.util.ArrayDeque<Int>()
     private val errors = ConcurrentHashMap<String, String>()
 
-    private val srv = Ed2kServers(serverList, serverPolicy)
+    private val srv = Ed2kServers(serverList, serverPolicy, lastHighFile = File(dataDir, "dernier-serveur-id-haute"), now = serverClock)
     private val credits = Credits(File(dataDir, "clients.met"))
     /** Files we share, hashed once and kept in known.met. */
     val shared = SharedFiles(dataDir, ::shareSources, hashAllowed)
@@ -442,7 +519,7 @@ class Ed2kEngine(
 
     /** What we sent to and received from [userHash], all sessions (clients.met). */
     fun creditOf(userHash: String): Credit = credits.get(userHash)
-    val community = Community(dataDir, { shared.files.value }, { session }, { session?.clientId ?: 0 }, { options.tcpPort })
+    val community = Community(dataDir, { shared.files.value }, { session }, { session?.clientId ?: 0 }, { advertisedTcpPort() })
     /** Attachments we send: copied here by the app, shared with their recipient only. */
     val attachmentDir = File(dataDir, "pieces-jointes")
     /** Address the sockets are bound to (VPN), null when not bound. */
@@ -451,7 +528,7 @@ class Ed2kEngine(
 
     /** Publishes our shared files on Kad (keywords, sources, notes). */
     /** The Partage P2P directory (voluntary profiles on Kad). */
-    val directory = Directory({ kad }, ::directoryMe)
+    val directory = Directory({ kad }, ::directoryMe, file = File(dataDir, "annuaire.tsv"))
 
     /** Searches between users of the app in their shared DHT indexes (core SharedIndex). */
     val indexExchange = IndexExchange({ session })
@@ -474,7 +551,21 @@ class Ed2kEngine(
         kadAsk { l -> k.searchSources(Hash.fromString(md4.uppercase()), size, l) }.count { it.kid != me }
     })
 
-    val kadPublisher = KadPublisher(dataDir, { kad }, { shared.files.value.map { it.known }.filterNot { community.privateFiles.isPrivate(it.md4Hex) } }, ::kadMe, media = mediaInfo::get)
+    val kadPublisher = KadPublisher(dataDir, { kad }, ::kadFiles, ::kadMe, media = mediaInfo::get)
+
+    /**
+     * What Kad publishes: the shared files and, RS-91, the files being downloaded that already
+     * have a complete part (eMule publishes its part files too; the servers get them already),
+     * when « share incomplete files » is on. Files for some people only are never published.
+     */
+    private fun kadFiles(): List<KnownFile> {
+        val partial = if (!uploads.config.shareIncomplete) emptyList() else runCatching {
+            session?.transfers.orEmpty().filter { it.isValid && !it.isFinished && it.status.numPieces > 0 }
+                .map { t -> partialKnown(t.hash.value, t.size, t.file?.name ?: t.hash.toString(), t.file?.absolutePath.orEmpty()) }
+        }.getOrDefault(emptyList())
+        return kadPublishList(shared.files.value.map { it.known }, partial) { community.privateFiles.isPrivate(it) }
+    }
+
 
     /** Kad buddies: ours when firewalled, and the client we relay for when open. */
     val buddy = Ed2kBuddy(
@@ -587,7 +678,24 @@ class Ed2kEngine(
     internal var mapper = PortMapper(
         gateway = { gateway() }, description = "Partage P2P eMule", log = { Journal.i(TAG, it) },
         memory = MethodMemory.InFile(File(dataDir, "box-methodes.tsv")), networkKey = networkKey,
-    )
+        methods = { options.mapMethods }, moveOnConflict = { options.portConflictMove },
+    ).also { it.onBoxRestart = { boxRestarted = true } }
+        set(v) { field = v; v.onBoxRestart = { boxRestarted = true } }
+
+    /** CX-32: set by the mapper when the box's epoch went back; the engine loop opens every port again. */
+    @Volatile private var boxRestarted = false
+
+    /** CX-32: when the ports were last asked again after a restart (monotonic ms). */
+    @Volatile private var lastRestartRemap = Long.MIN_VALUE / 2
+
+    /** CX-32: listener of the box's announcements (224.0.0.1:5350) while eMule runs with port mapping. */
+    @Volatile private var announcements: AutoCloseable? = null
+
+    /** CX-32: port the announcements are listened on; tests use a free one. */
+    internal var announcePort = 5350
+
+    /** CX-35: waits between two tries when the box did not open every port (5 s, 30 s, 2 min, 10 min, then every 30 min). */
+    internal var portRetryDelaysMs = PORT_RETRY_DELAYS_MS
     /** The first server login waits for the ports until then at most (CX-7); 0 = no wait. */
     @Volatile private var portsWaitUntil = 0L
     /** How long the first login waits for the ports (CX-7); tests set 0 to measure the old behaviour. */
@@ -634,6 +742,12 @@ class Ed2kEngine(
     val serverSearch: SearchSource = object : fr.lillite.partage.core.PagedSearchSource {
         override val name = "Serveur eD2k"
         override val network = NetworkId.ED2K
+
+        // The server keeps the « more results » of one search only: the other titles of a work
+        // get their first page, never further pages (they would replay the main one's), and few
+        // of them (server flood limits).
+        override val maxTitles = SearchSource.CAREFUL_TITLES
+        override val variantPages = false
         /** Alone (saved searches): every page the server has, as eMule's « Plus » until the end. */
         override fun search(query: SearchQuery): Flow<SearchHit> = flow {
             val p = pager(query)
@@ -815,11 +929,20 @@ class Ed2kEngine(
     }
 
     /** Runs one Kad search and waits for its answers (40 s at most). */
-    private suspend fun kadAsk(start: (org.dkf.jed2k.kad.Listener) -> Unit): List<KadSearchEntry> {
+    private suspend fun kadAsk(
+        onPartial: ((List<KadSearchEntry>) -> Unit)? = null,
+        start: (org.dkf.jed2k.kad.Listener) -> Unit,
+    ): List<KadSearchEntry> {
         val done = kotlinx.coroutines.CompletableDeferred<List<KadSearchEntry>>()
         val started = System.currentTimeMillis()
+        // VF-20: each node's answer can be shown as it comes, the full list still ends the search
+        val listener: org.dkf.jed2k.kad.Listener = if (onPartial == null) org.dkf.jed2k.kad.Listener { data -> done.complete(data?.toList() ?: emptyList()) }
+        else object : org.dkf.jed2k.kad.PartialListener {
+            override fun process(data: List<KadSearchEntry>?) { done.complete(data?.toList() ?: emptyList()) }
+            override fun partial(data: List<KadSearchEntry>?) { if (!done.isCompleted && data != null) runCatching { onPartial(data) } }
+        }
         // DG-23: the same search still running waits for its end (within the search's own delay) instead of 0 result
-        KadAsk.launch(KAD_SEARCH_WAIT / 2) { start { data -> done.complete(data?.toList() ?: emptyList()) } }
+        KadAsk.launch(KAD_SEARCH_WAIT / 2) { start(listener) }
             ?.let { Journal.w(TAG, "Recherche Kad impossible : ${KadAsk.describe(it)}"); return emptyList() }
         // 40 s in all: at most half waiting for the same search to end, the rest (20 s at least) for the answers
         val left = (KAD_SEARCH_WAIT - (System.currentTimeMillis() - started)).coerceAtLeast(KAD_SEARCH_WAIT / 2)
@@ -863,9 +986,11 @@ class Ed2kEngine(
         val t0 = System.currentTimeMillis()
         Chrono.begin(CHRONO_START)
         chronoRun = CHRONO_START
-        portsJustOpened = false; portsSettled = false; mappedFor = null; pendingTarget = null
+        portsJustOpened = false; portsSettled = false; mappedFor = null; pendingTarget = null; kadFallbackDone = false
+        advertisedTcp = 0; advertisedChangedAt = 0L
         Journal.i(TAG, "Démarrage : port ${options.tcpPort}, Kad ${options.kad}, UPnP ${options.portMapping}")
         dataDir.mkdirs(); downloadDir.mkdirs()
+        movePortsIfTaken()
         val st = Settings().apply {
             userAgent = userHash()
             clientName = options.nickname.ifBlank { "Partage P2P" }
@@ -882,7 +1007,10 @@ class Ed2kEngine(
             maxPeerListSize = 300
             peerConnectionTimeout = options.idleTimeout.coerceIn(10, 600)
             reconnectoToServer = false // we pick the next server ourselves
-            serverPingTimeout = 60
+            serverPingTimeout = options.serverPingSeconds.coerceIn(1, 600).toLong()
+            socketSendBuffer = options.socketSendKb.coerceIn(0, 16 * 1024) * 1024
+            socketReceiveBuffer = options.socketReceiveKb.coerceIn(0, 16 * 1024) * 1024
+            serverKeepAlive = options.serverKeepAlive
             serverSearchTimeout = 25
             compressionVersion = 1
             sourceConfig().applyTo(this)
@@ -901,19 +1029,15 @@ class Ed2kEngine(
         proxyApplied = null
         applyProxy(s, now = true)
         if (bind != null) Journal.i(TAG, "Toutes les connexions passent par ${bind.hostAddress} (VPN)")
-        s.start()
-        // The home router's ports are useless through a VPN (its own forwarding goes by NAT-PMP on its gateway).
-        if (options.portMapping) { pendingTarget = mappingTarget(); mapPorts() } else mappingNote = options.noMappingReason
-        if (options.kad) startKad(s)
-        if (lanWanted) scope.launch(Dispatchers.IO) { lanCast.start() }
-        loadDownloadsState()
-        restoreTransfers(s)
-        serverList.ensureLoaded()
-        credits.load()
+        // The user's protections (filters, captcha, anti-leech) hold from the first connection:
+        // the session listens as soon as it starts, before the rest of start() (#109).
         applySecurity()
+        // Same for the IP filter, the bans and the upload gates: set before the session listens,
+        // never a moment where a filtered or banned peer gets through (no extra work: the same loads as
+        // before, the IP list usually from its binary cache).
         if (ipFilter.size == 0) ipFilter.load()
-        if (geoIp.size == 0) geoIp.load()
         bans.load()
+        credits.load() // credits decide the slots and the anti-leech exemptions
         serverList.ipBlocked = { a -> filterServers && ipFilter.match(a) != null }
         uploads.creditGate = identity::creditsAllowed
         uploads.leechCheck = antiLeech::onSlotRequest
@@ -921,11 +1045,27 @@ class Ed2kEngine(
         uploads.onGranted = antiLeech::served
         uploads.friendSlot = community::hasFriendSlot
         uploads.mayGet = { u, md4 -> community.privateFiles.mayGet(md4, u, community::isFriend) }
-        community.members = { directory.members.value }
-        community.onAttachment = { c, a, auto -> if (auto) scope.launch(Dispatchers.IO) { runCatching { downloadAttachment(c.host, c.port, a) }.onFailure { Journal.w(TAG, "Pièce jointe ${a.name} : ${it.message}") } } }
         uploads.onSxAbuse = antiLeech::sxAbuse
+        uploads.country = geoIp::country
         antiLeech.myNick = { options.nickname }
         antiLeech.exempt = { u -> community.friends.value.any { it.userHash == u } || credits.get(u).downloaded >= 1_048_576L }
+        community.members = { directory.members.value }
+        s.peerFilter = peerFilter
+        uploads.config = uploadConfig() // before loadQueue: the saved queue is capped at the user's maxQueue
+        uploads.loadQueue(queueFile)
+        uploads.sessionRef = s
+        s.uploadHandler = uploads
+        s.start()
+        // The home router's ports are useless through a VPN (its own forwarding goes by NAT-PMP on its gateway).
+        startPortMapping()
+        if (options.kad) startKad(s)
+        if (lanWanted) scope.launch(Dispatchers.IO) { lanCast.start() }
+        loadDownloadsState()
+        restoreTransfers(s)
+        serverList.ensureLoaded()
+        applySecurity()
+        if (geoIp.size == 0) geoIp.load()
+        community.onAttachment = { c, a, auto -> if (auto) scope.launch(Dispatchers.IO) { runCatching { downloadAttachment(c.host, c.port, a) }.onFailure { Journal.w(TAG, "Pièce jointe ${a.name} : ${it.message}") } } }
         uploads.reachLowId = links::reachForUpload
         buddy.onCallback = links::onBuddyCallback
         buddy.onRendezvous = emuleAiNatT::onRendezvous
@@ -934,12 +1074,6 @@ class Ed2kEngine(
         links.config = linksConfig()
         applyEmuleAiNatT()
         scope.launch(Dispatchers.IO) { runCatching { links.tick() } }
-        uploads.country = geoIp::country
-        s.peerFilter = peerFilter
-        uploads.loadQueue(queueFile)
-        uploads.sessionRef = s
-        uploads.config = uploadConfig()
-        s.uploadHandler = uploads
         activePaths = runCatching { s.transfers.filter { it.isValid && !it.isFinished }.mapNotNull { it.file?.absolutePath }.toSet() }.getOrDefault(emptySet())
         shared.onChange = { offerWanted = true }
         srv.onLogin = { offerWanted = true; lastOffer = 0; markLogin() }
@@ -960,6 +1094,7 @@ class Ed2kEngine(
         s.saveResumeData()
         saveSources(s)
         stats.save()
+        runCatching { community.stopBrowse() } // VF-4: a list request ends with « eMule arrêté »
         runCatching { community.save() }
         val deadline = System.currentTimeMillis() + 3_000
         while (pendingResume.isNotEmpty() && s.isAlive && System.currentTimeMillis() < deadline) {
@@ -979,6 +1114,7 @@ class Ed2kEngine(
         mappingJob?.cancel()
         mappingGen.incrementAndGet() // a mapping still running must not store its results
         unmapPorts()
+        announcements?.close(); announcements = null
         srv.stop()
         links.stop()
         emuleAiNatT.reset()
@@ -999,6 +1135,7 @@ class Ed2kEngine(
         credits.save()
         s.abort()
         runCatching { s.join(5_000) }
+        lastStopAt = System.currentTimeMillis()
         session = null
         sessionDeadLogged = false
         _status.value = EngineStatus(false, "eMule arrêté")
@@ -1012,6 +1149,32 @@ class Ed2kEngine(
         if (session == null) return
         srv.connect(server)
     }
+
+    /**
+     * « Reconnecter »: logs in to the current server again, at most once in 2 minutes per server
+     * (anti-ban). Returns 0 when it started, else the ms to wait before it is allowed.
+     */
+    fun reconnectServer(): Long = if (session == null) 0 else srv.reconnectPrimary()
+
+    /** EM-14: true after « Déconnecter » until the user connects again (no automatic reconnection). */
+    val serversStoppedByUser: Boolean get() = srv.stoppedByUser
+
+    /**
+     * « Réessayer l'ouverture du port »: forgets what is known of the box and opens the ports again,
+     * without restarting eMule; once they are open, a low-ID login gets its one reconnection for a
+     * high ID (same rules as at start). False when eMule is stopped or the setting is off.
+     */
+    @Synchronized
+    fun retryPortMapping(): Boolean {
+        if (session == null || !options.portMapping) return false
+        Journal.i(TAG, "Nouvel essai d'ouverture des ports demandé")
+        mappingJob?.cancel()
+        mappings.clear(); mappedFor = null; mapper.forgetBox(); pendingTarget = mappingTarget(); mapPorts()
+        return true
+    }
+
+    /** SV-16: asks [id] for its status now (users, files), even a less safe server. */
+    fun askServerStatus(id: String) = srv.askStatus(id)
 
     /** Leaves every server (Kad keeps running); [connect] or a restart reconnects. */
     fun disconnectServers() = srv.disconnect()
@@ -1333,7 +1496,7 @@ class Ed2kEngine(
         val size = h?.size ?: m?.size ?: 0
         val parts = h?.with { t -> t.partHashes().map { it.toString().lowercase() } }.orEmpty()
         val aichRoot = aich.trusted(id)?.let { Base32.encode(it) }
-        val me = session?.let { s -> if (!org.dkf.jed2k.Utils.isLowId(s.clientId)) Utils.int2Address(s.clientId).hostAddress + ":" + options.tcpPort else null }
+        val me = session?.let { s -> if (!org.dkf.jed2k.Utils.isLowId(s.clientId)) Utils.int2Address(s.clientId).hostAddress + ":" + advertisedTcpPort() else null }
         return Ed2kFileInfo(
             id = id, name = name, size = size, md4 = id, aich = aichRoot, partHashes = parts,
             added = m?.added ?: 0, category = _categories.value.firstOrNull { it.id == (m?.category ?: 0) }?.name ?: "Tous",
@@ -1569,6 +1732,8 @@ class Ed2kEngine(
 
     private suspend fun loop(s: Session) {
         var tick = 0
+        // VF-21: the members kept on the phone are read here, off the main thread
+        runCatching { directory.loadSaved() }
         while (scope.isActive) {
             // One failing step must not end the loop: the status would freeze on "stopped".
             try {
@@ -1583,6 +1748,8 @@ class Ed2kEngine(
                 if (tick % 5 == 0) srv.tick()
                 if (tick % 5 == 2) aich.tick()
                 if (tick % 5 == 4) { buddy.tick(); kadPublisher.tick(); directory.tick() }
+                // VF-23: the directory is searched once in the background as soon as Kad is ready
+                if (tick % 5 == 4 && directory.autoRefreshDue()) scope.launch(Dispatchers.IO) { runCatching { directoryRefresh(auto = true) } }
                 if (tick % 30 == 8) { links.config = linksConfig(); applyEmuleAiNatT(); scope.launch(Dispatchers.IO) { runCatching { links.tick() } } }
                 if (tick % 1500 == 13) { kadPublisher.save(); kad?.let { runCatching { saveKad(it) } } }
                 if (tick % 5 == 3) runCatching { applyRates(s) }.onFailure { Journal.w(TAG, "Débits", it) }
@@ -1594,11 +1761,17 @@ class Ed2kEngine(
                 if (tick % 3000 == 60) mediaExtractor?.let { ex -> scope.launch(Dispatchers.IO) { runCatching { mediaInfo.fill(shared.files.value.map { it.known }, ex) } } }
                 if (tick % 1500 == 11) scope.launch(Dispatchers.IO) { shared.save(); credits.save() }
                 if (tick % 300 == 0) kad?.let { maintainKad(it) }
+                // CX-13: 20 s after the start, no contact answered (all the saved ones are gone):
+                // nodes.dat (user's, then the app's) joins in, whatever the bootstrap timer says.
+                if (!kadFallbackDone && tick >= KAD_FALLBACK_TICK) kad?.let { kadFallbackDone = true; kadFallback(it) }
                 if (tick % 300 == 299) sampleKad()
                 if (tick % 300 == 150 && options.portMapping) renewPorts()
+                if (tick % 3000 == 1500 && options.portMapping && options.portCheck) checkPorts()
+                if (boxRestarted) { boxRestarted = false; if (options.portMapping) remapAfterRestart() }
                 if (tick % (downloadConfig().resumeEveryMinutes.coerceIn(1, 60) * 300) == 299) s.saveResumeData()
                 if (tick % 25 == 13) checkFreeSpace()
                 if (tick % 5 == 2) metClients.tick()
+                if (tick % 5 == 0) community.browseTick() // VF-4, VF-5: a list request always ends
                 if (tick % 25 == 6) {
                     community.rooms = directory.config.rooms.map { Directory.word(it) }.toSet()
                     community.reportedByMembers = Directory.reported(directory.members.value)
@@ -1647,6 +1820,7 @@ class Ed2kEngine(
     }
 
     private fun refresh(s: Session) {
+        applyAdvertisedPort(s)
         // The jed2k thread can die on an unexpected error: report it instead of showing a frozen state.
         if (!s.isAlive) {
             if (!sessionDeadLogged) {
@@ -1714,7 +1888,11 @@ class Ed2kEngine(
             upRate = rates.right,
             ports = ports(),
             portMapping = mappingNote,
+            portStatus = portStatus(),
+            portMethods = mappings.values.map { it.method }.distinct(),
             externalAddress = mappings.values.firstNotNullOfOrNull { it.externalAddress }?.hostAddress,
+            externalTcpPort = mappings["${MapProtocol.TCP.name}:${options.tcpPort}"]?.externalPort,
+            portsConfirmed = mappings.isNotEmpty() && mappings.values.all { it.confirmed },
             transfers = _transfers.value.size,
         )
         _state.value = st
@@ -1835,8 +2013,22 @@ class Ed2kEngine(
         }.getOrDefault(emptyList())
         // Most requested first when the list is too long for the server.
         val ordered = complete.sortedByDescending { shared.get(it.hash.toString().lowercase())?.requests?.get() ?: 0 } + partial
-        s.offerFiles(ordered.take(max))
-        Journal.i(TAG, "${minOf(ordered.size, max)} fichier(s) publié(s) sur les serveurs")
+        publishOffer(s, ordered.take(max), minOf(ordered.size, max))
+    }
+
+    /** SV-15: a less safe server the user did not choose never gets the list of our shared files. */
+    private fun publishOffer(s: Session, files: List<org.dkf.jed2k.OfferedFile>, n: Int) {
+        val linked = (listOfNotNull(srv.primary) + srv.secondaries).filter { it.loggedIn }.map { it.entry.id }
+        val skip = if (!serverList.rules.protectSharesOnRisky) emptySet() else linked.filter { serverList.isRiskyForAuto(it) }.toSet()
+        s.offerFiles(files, skip)
+        Journal.i(
+            TAG,
+            when {
+                skip.isEmpty() -> "$n fichier(s) publié(s) sur les serveurs"
+                skip.size >= linked.size -> "Fichiers partagés non publiés : serveur(s) connecté(s) moins sûr(s)"
+                else -> "$n fichier(s) publié(s) sur les serveurs, pas sur ${skip.size} serveur(s) moins sûr(s)"
+            },
+        )
     }
 
     fun setSharePriority(md4Hex: String, p: SharePriority) = shared.setPriority(md4Hex, p)
@@ -1856,7 +2048,7 @@ class Ed2kEngine(
         directory.config = c.directory
         directory.minContacts = kadPublisher.minContacts
         session?.obfuscationMode = c.obfuscation.coerceIn(0, 3)
-        kad?.setClientInfo(userHash(), (connectOptions() and 0x07).toByte(), options.tcpPort)
+        kad?.setClientInfo(userHash(), (connectOptions() and 0x07).toByte(), advertisedTcpPort())
         val k = kadConfig()
         kadPublisher.enabled = k.publish
         buddy.serve = k.serveBuddy
@@ -2006,7 +2198,9 @@ class Ed2kEngine(
 
     /** Tests the TCP port from the Internet and explains the result (blocking work off the caller's thread). */
     suspend fun testPorts(url: String = PortTest.DEFAULT_URL): PortTestResult = kotlinx.coroutines.withContext(Dispatchers.IO) {
-        PortTest.diagnose(PortTest.tcp(options.tcpPort, url), state.value, boundTo != null)
+        // CX-36: the public port, the one servers and peers are told
+        val port = advertisedTcpPort()
+        PortTest.diagnose(PortTest.tcp(port, url), state.value, boundTo != null, port)
     }
 
     /** Downloads the IP filter from [url]; returns the number of ranges. */
@@ -2092,11 +2286,11 @@ class Ed2kEngine(
      * method that worked on this box last time tried first (CX-9). The first server login waits
      * for it, [PORTS_WAIT_MS] at most (CX-7), so the server sees the port open.
      */
-    private fun mapPorts() {
+    private fun mapPorts(attempt: Int = 0, close: List<PortMapping> = emptyList()) {
         val gen = mappingGen.incrementAndGet()
-        // No wait where no box answers (mobile data) or where nothing worked last time.
-        val skipWait = portsWaitMs <= 0 || runCatching { mapper.boxWithoutMapping() }.getOrDefault(true)
-        portsWaitUntil = if (skipWait) 0L else System.currentTimeMillis() + portsWaitMs
+        // No wait where no box answers (mobile data) or where nothing worked last time; nor for a new try (CX-35).
+        val skipWait = attempt > 0 || portsWaitMs <= 0 || runCatching { mapper.boxWithoutMapping() }.getOrDefault(true)
+        if (attempt == 0) portsWaitUntil = if (skipWait) 0L else System.currentTimeMillis() + portsWaitMs
         mappingJob = scope.launch(Dispatchers.IO) {
             fun current() = isActive && mappingGen.get() == gen
             try {
@@ -2105,13 +2299,18 @@ class Ed2kEngine(
                     Journal.w(TAG, mappingNote!!)
                     return@launch
                 }
-                val wanted = wantedMappings()
+                close.forEach { mapper.unmap(it) }
+                // a new try (CX-35) asks only for what is still closed
+                val wanted = wantedMappings().filter { (p, port) -> !mappings.containsKey("${p.name}:$port") }
                 val forWhat = mappingTarget()
-                val results = mapper.mapAll(wanted)
+                val results = mapper.mapAll(wanted, options.portLeaseSeconds, lastExternal)
                 // eMule stopped or another network came meanwhile: nothing to keep.
                 if (!current()) return@launch
                 mappedFor = forWhat
                 recordMappings(wanted, results)
+                // the port goes to jed2k before the loop logs in; a new login, if needed, is the loop's
+                session?.let { applyAdvertisedPort(it, relog = false) }
+                if (results.any { it is MapResult.Failed }) retryLater(gen, attempt)
                 // the wait ends before the loop is told, so the login it triggers is not held again
                 portsWaitUntil = 0L
                 if (mappings.isNotEmpty()) {
@@ -2127,13 +2326,136 @@ class Ed2kEngine(
         }
     }
 
+    /**
+     * CX-35: the box did not open every port (Wi-Fi just up, box busy or silent): a new try after
+     * 5 s, 30 s, 2 min, 10 min, then every 30 min, local traffic only. Stops when every port is
+     * open, at a network change or a new mapping (both change [mappingGen]) and at the stop.
+     */
+    private fun retryLater(gen: Int, attempt: Int) {
+        // every method off (a restored backup): nothing a new try could change
+        if (options.mapMethods.isEmpty()) return
+        val delays = portRetryDelaysMs
+        val wait = delays[attempt.coerceAtMost(delays.size - 1)]
+        mappingNote = (mappingNote ?: "Ports non ouverts") + " ; nouvel essai dans " + shortDelay(wait)
+        scope.launch {
+            delay(wait)
+            synchronized(this@Ed2kEngine) {
+                if (mappingGen.get() != gen || session == null || !options.portMapping) return@launch
+                Journal.i(TAG, "Ouverture des ports : nouvel essai n° ${attempt + 1}")
+                mapper.forgetFailures()
+                mapPorts(attempt + 1)
+            }
+        }
+    }
+
+    /** At the start: the ports are asked of the box, and its announcements listened to (CX-32). */
+    private fun startPortMapping() {
+        if (!options.portMapping) { mappingNote = options.noMappingReason; return }
+        pendingTarget = mappingTarget(); mapPorts()
+        if (announcements == null) announcements = mapper.listenAnnouncements(announcePort)
+    }
+
+    /** CX-32: the box restarted and forgot every rule: all the ports are asked again at once. */
+    @Synchronized
+    private fun remapAfterRestart() {
+        if (session == null) return
+        // at most once every 30 s: a forged announcement repeated cannot keep the box busy
+        val now = System.nanoTime() / 1_000_000
+        if (now - lastRestartRemap < RESTART_REMAP_GAP_MS) return
+        lastRestartRemap = now
+        Journal.i(TAG, "La box a redémarré : tous les ports eMule sont rouverts")
+        mappingJob?.cancel(); mappings.clear(); mappedFor = null; pendingTarget = mappingTarget(); mapPorts()
+    }
+
+    /**
+     * CX-33: every 10 min, the box is asked whether it still forwards our ports (UPnP rules read
+     * back, one local request each; NAT-PMP and PCP by their epoch). A lost rule is opened again.
+     */
+    private fun checkPorts() {
+        if (mappingJob?.isActive == true || mappings.isEmpty()) return
+        val gen = mappingGen.get()
+        mappingJob = scope.launch(Dispatchers.IO) {
+            val nat = mappings.values.any { it.method != MapMethod.UPNP || (it.alsoBy != null && it.alsoBy != MapMethod.UPNP) }
+            // a restart seen here calls remapAfterRestart through the loop: nothing more to check
+            if (nat && mapper.checkEpoch() == true) return@launch
+            val lost = mappings.filterValues { mapper.stillMapped(it) == false }
+            if (!isActive || mappingGen.get() != gen || lost.isEmpty()) return@launch
+            Journal.i(TAG, "Box : ${lost.size} port(s) disparu(s) de la box, rouvert(s) : " + lost.values.joinToString { "${it.internalPort} ${it.protocol.name}" })
+            reopen(lost, gen)
+        }
+    }
+
+    /** CX-33: the rules the box lost, asked again (part of [checkPorts]). */
+    private suspend fun reopen(lost: Map<String, PortMapping>, gen: Int) {
+        for ((key, m) in lost) {
+            val r = mapper.map(m.protocol, m.internalPort, options.portLeaseSeconds, m.externalPort)
+            if (!kotlin.coroutines.coroutineContext.isActive || mappingGen.get() != gen) return
+            when (r) {
+                is MapResult.Mapped -> mappings[key] = r.mapping
+                is MapResult.Failed -> { mappings.remove(key); mappingNote = "Port retiré par la box et non rouvert : ${m.protocol.name} ${m.internalPort}" }
+            }
+        }
+        // CX-35: what could not be opened again is tried later, like at the start
+        if (lost.keys.any { !mappings.containsKey(it) }) retryLater(gen, 0)
+    }
+
+    /**
+     * CX-36: the TCP port others must reach: the public one the box gave (NAT-PMP or PCP may give
+     * another one, CX-34 may move a UPnP one), else the local one. The local port stays for the
+     * local network (LanCast, the links of this phone).
+     */
+    internal fun advertisedTcpPort(): Int {
+        mappings["${MapProtocol.TCP.name}:${options.tcpPort}"]?.externalPort?.takeIf { it in 1..65535 }?.let { return it }
+        // ports being asked again (box restart, retry, new settings): the last public port stays
+        // announced until the box answers, never a passing fall back to the local one
+        val last = advertisedTcp
+        val asking = mappingJob?.isActive == true || mappedFor == null
+        return if (last > 0 && options.portMapping && asking) last else options.tcpPort
+    }
+
+    /** CX-34: public port each moved local port got last time, asked first at the next opening. */
+    private val lastExternal = ConcurrentHashMap<Pair<MapProtocol, Int>, Int>()
+
+    /** Public TCP port last given to jed2k and Kad; 0 before the first. */
+    @Volatile private var advertisedTcp = 0
+
+    /** When it last changed (ms): a server login older than that lists us with the old port. */
+    @Volatile private var advertisedChangedAt = 0L
+
+    /**
+     * CX-36: the public TCP port goes to the server login, the hello to peers, the callbacks, Kad
+     * and the directory. When it changes while logged in, the server is logged in to again (once,
+     * with the anti-ban wait), so the sources it gives point to the right port.
+     */
+    @Synchronized
+    private fun applyAdvertisedPort(s: Session, relog: Boolean = true) {
+        val port = advertisedTcpPort()
+        if (port != advertisedTcp) {
+            val first = advertisedTcp == 0
+            advertisedTcp = port
+            s.setAdvertisedPort(if (port == options.tcpPort) 0 else port)
+            kad?.setClientInfo(userHash(), (connectOptions() and 0x07).toByte(), port)
+            if (!first || port != options.tcpPort) {
+                advertisedChangedAt = serverClock()
+                Journal.i(TAG, "Port public TCP $port" + (if (port != options.tcpPort) " (port local ${options.tcpPort})" else "") + " annoncé aux serveurs, aux pairs et à Kad")
+            }
+        }
+        val p = srv.primary?.takeIf { relog } ?: return
+        if (advertisedChangedAt == 0L || !p.loggedIn || p.since >= advertisedChangedAt) return
+        // a reconnection for a high ID (CX-8) or by the user since: nothing more; else at most one per 2 min
+        if (srv.reconnectPrimary() == 0L) Journal.i(TAG, "Port public changé après la connexion à ${p.entry.name} : nouvelle connexion")
+    }
+
     /** Keeps the ports the box opened and writes the summary shown in the state (part of [mapPorts]). */
     private fun recordMappings(wanted: List<Pair<MapProtocol, Int>>, results: List<MapResult>) {
         val failures = mutableListOf<String>()
         wanted.zip(results).forEach { (w, r) ->
             val (proto, port) = w
             when (r) {
-                is MapResult.Mapped -> mappings["${proto.name}:$port"] = r.mapping
+                is MapResult.Mapped -> {
+                    mappings["${proto.name}:$port"] = r.mapping
+                    if (r.mapping.externalPort != port) lastExternal[proto to port] = r.mapping.externalPort else lastExternal.remove(proto to port)
+                }
                 is MapResult.Failed -> failures += "${proto.name} $port"
             }
         }
@@ -2146,13 +2468,29 @@ class Ed2kEngine(
     }
 
     /** Opens or forgets the router's ports after [Ed2kOptions.portMapping] changed while running. */
+    /** Structured twin of [mappingNote], for the screens. */
+    private fun portStatus(): PortStatus {
+        if (session == null) return PortStatus.UNKNOWN
+        if (!options.portMapping) return PortStatus.OFF
+        val open = mappings.size
+        return when {
+            open == 0 && mappingJob?.isActive == true -> PortStatus.PENDING
+            open == 0 && mappingNote == null -> PortStatus.UNKNOWN
+            open == 0 -> PortStatus.CLOSED
+            open < runCatching { wantedMappings().size }.getOrDefault(open) -> PortStatus.PARTIAL
+            else -> PortStatus.OPEN
+        }
+    }
+
     private fun applyPortMapping() {
         Journal.i(TAG, "Ouverture des ports : ${if (options.portMapping) "activée" else "coupée"}, sans redémarrer eMule")
         mappingJob?.cancel()
         if (options.portMapping) {
             mappings.clear(); mappedFor = null; mapper.forgetBox(); pendingTarget = mappingTarget(); mapPorts()
+            if (announcements == null) announcements = mapper.listenAnnouncements(announcePort)
         } else {
             mappingGen.incrementAndGet()
+            announcements?.close(); announcements = null
             // With the setting off, close what we opened; on mobile data the old box is out of reach.
             if (gateway() != null) unmapPorts() else mappings.clear()
             mappedFor = null
@@ -2171,7 +2509,8 @@ class Ed2kEngine(
         mappingJob = scope.launch(Dispatchers.IO) {
             for ((key, m) in due) {
                 if (!isActive || mappingGen.get() != gen) return@launch
-                val r = mapper.map(m.protocol, m.internalPort)
+                // the same public port as before (one moved by CX-34 or CX-36 stays where it is)
+                val r = mapper.map(m.protocol, m.internalPort, options.portLeaseSeconds, m.externalPort)
                 // a network change meanwhile: this lease belonged to the old box
                 if (!isActive || mappingGen.get() != gen) return@launch
                 when (r) {
@@ -2204,6 +2543,9 @@ class Ed2kEngine(
 
     /** Tests: the ports open again (CX-8 must not reconnect twice). */
     internal fun portsOpenedAgainForTest() { portsJustOpened = true }
+
+    /** Tests: the 10-minute check of the ports (CX-33), now. */
+    internal fun checkPortsNowForTest() = checkPorts()
 
     /** Reconnections made for a high ID (tests, diagnostic). */
     val relogsForHighId: Int get() = srv.relogsForHighId
@@ -2336,15 +2678,31 @@ class Ed2kEngine(
             ?: s.clientId.takeIf { Ed2kState.isHighId(it) }?.let { Utils.int2Address(it).hostAddress }
             ?: _state.value.externalAddress
             ?: return null
-        return DirectoryMe(userHash(), host, options.tcpPort, shared.files.value.size, !kadTcpOpen())
+        return DirectoryMe(userHash(), host, advertisedTcpPort(), shared.files.value.size, !kadTcpOpen())
     }
 
-    /** Lists the Partage P2P directory members on Kad (40 s at most). */
-    suspend fun directoryRefresh(): List<DirectoryEntry> {
+    /**
+     * Lists the Partage P2P directory members on Kad (40 s at most). Members show as each Kad
+     * node answers (VF-20); the search has its own slot instead of queueing behind the
+     * background Kad searches (VF-22), and one directory search runs at a time.
+     */
+    suspend fun directoryRefresh(auto: Boolean = false): List<DirectoryEntry> {
         awaitSession()
         val k = kad ?: error("Kad est désactivé : l'annuaire passe par Kad")
-        return directory.refresh({ key -> kadSearchSlots.withPermit { kadAsk { l -> k.searchKeywords(key, l) } } }, KadId(userHash()).toString().lowercase())
+        // a background refresh never queues behind one in progress nor repeats a fresh one (VF-23)
+        if (auto) {
+            val st = directory.state.value
+            if (st.searching || System.currentTimeMillis() - st.lastSearch < DIRECTORY_FRESH_MS || !directorySlot.tryAcquire()) return directory.members.value
+            try { return directoryRound(k) } finally { directorySlot.release() }
+        }
+        return directorySlot.withPermit { directoryRound(k) }
     }
+
+    private suspend fun directoryRound(k: org.dkf.jed2k.kad.DhtTracker): List<DirectoryEntry> =
+        directory.refreshLive({ key, partial -> kadAsk(partial) { l -> k.searchKeywords(key, l) } }, KadId(userHash()).toString().lowercase())
+
+    /** One directory search at a time, apart from the background Kad searches (VF-22). */
+    private val directorySlot = kotlinx.coroutines.sync.Semaphore(1)
 
     private fun kadReach(): KadReach {
         if (session == null || kad == null) return KadReach.Unreachable
@@ -2361,7 +2719,7 @@ class Ed2kEngine(
 
     private fun kadMe(): KadMe? {
         if (session == null) return null
-        return KadMe(userHash(), options.tcpPort, options.kadPort, emuleAiNatT.options(), kadReach(), links.tags())
+        return KadMe(userHash(), advertisedTcpPort(), options.kadPort, emuleAiNatT.options(), kadReach(), links.tags())
     }
 
     /** Called for each file another client publishes at our Kad node (from Kad's thread: keep it short). */
@@ -2375,7 +2733,7 @@ class Ed2kEngine(
         kadId = id
         val t = DhtTracker(options.kadPort, id, null)
         t.bindAddress = s.bindAddress
-        t.setClientInfo(userHash(), (connectOptions() and 0x07).toByte(), options.tcpPort)
+        t.setClientInfo(userHash(), (connectOptions() and 0x07).toByte(), advertisedTcpPort())
         t.buddyListener = buddy
         // Files other clients publish at our node: the live feed shows them (Kad's only « what's new »).
         t.publishListener = java.util.function.Consumer { e -> onKadPublished?.let { f -> runCatching { f(hit(e, NetworkId.KAD, "Kad (publié chez nous)")) } } }
@@ -2533,6 +2891,22 @@ class Ed2kEngine(
         }
     }
 
+    /** Saved contacts all silent 20 s after the start: the nodes.dat contacts are added too (CX-13). */
+    internal fun kadFallback(t: DhtTracker): Boolean {
+        val live = runCatching { t.routingTableSize.left }.getOrDefault(0)
+        if (live > 0) return false
+        Journal.i(TAG, "Kad : aucun contact enregistré n'a répondu en 20 s, ajout des nodes.dat")
+        runCatching { t.bootstrap(emptyList()) }
+        userNodes()?.let { addNodesDat(t, it) }
+        bundledNodes()?.let { addNodesDat(t, it) }
+        kadFallbacks++
+        return true
+    }
+    @Volatile internal var kadFallbacks = 0
+        private set
+    /** The 20 s check ran for this start (reset by start()). */
+    @Volatile private var kadFallbackDone = false
+
     private fun userNodes(): ByteArray? = runCatching { userNodesFile.takeIf { it.isFile }?.readBytes() }.getOrNull()
 
     private fun addNodesDat(t: DhtTracker, bytes: ByteArray) {
@@ -2559,13 +2933,25 @@ class Ed2kEngine(
         return null
     }
 
+    /** Test hook run halfway through the Kad state write, to stand for a kill there (CX-12). */
+    @Volatile internal var kadWriteCut: (() -> Unit)? = null
+
+    /** Writes the Kad state now (test hook). */
+    internal fun saveKadNow() { kad?.let { saveKad(it) } }
+
     private fun saveKad(t: DhtTracker) {
         val data = DhtInitialData()
         data.target = kadId ?: return
         data.entries = t.trackerState
         val buf = ByteBuffer.allocate(data.bytesCount()).order(ByteOrder.LITTLE_ENDIAN)
         data.put(buf)
-        kadFile.writeBytes(buf.array())
+        // Atomic (CX-12): a kill during the write used to leave a cut file, and the next start lost its Kad id and contacts.
+        val bytes = buf.array()
+        kadFile.writeAtomically { out ->
+            out.write(bytes, 0, bytes.size / 2)
+            kadWriteCut?.invoke() // test hook: a kill in the middle of the write
+            out.write(bytes, bytes.size / 2, bytes.size - bytes.size / 2)
+        }
     }
 
     // ---- persistence ----
@@ -2646,6 +3032,23 @@ class Ed2kEngine(
     companion object {
         /** The first server login waits this long at most for the router's ports (CX-7). */
         const val PORTS_WAIT_MS = 8_000L
+
+        /** CX-41: waits for kept ports our previous run may still hold, before moving them. */
+        private const val KEPT_PORT_WAITS = 3
+        private const val KEPT_PORT_WAITS_AFTER_STOP = 10
+        private const val RECENT_STOP_MS = 10_000L
+        private const val KEPT_PORT_WAIT_MS = 500L
+
+        /** CX-32: shortest time between two re-openings after a box restart. */
+        private const val RESTART_REMAP_GAP_MS = 30_000L
+
+        /** CX-35: waits between the tries of a box that did not open every port; the last one repeats. */
+        val PORT_RETRY_DELAYS_MS = longArrayOf(5_000, 30_000, 120_000, 600_000, 1_800_000)
+
+        /** « 5 s », « 2 min », for the notes. */
+        internal fun shortDelay(ms: Long): String = if (ms < 60_000) "${ms / 1000} s" else "${ms / 60_000} min"
+        /** Engine ticks (200 ms each) after the start at which a silent Kad gets the nodes.dat contacts (20 s, CX-13). */
+        const val KAD_FALLBACK_TICK = 100
         const val CHRONO_START = "eMule · démarrage"
         const val CHRONO_NETWORK = "eMule · changement de réseau"
 
@@ -2682,6 +3085,8 @@ class Ed2kEngine(
         }
         /** Sources taken from one link; eMule caps a link's source list too. */
         const val MAX_LINK_SOURCES = 100
+        /** A background directory search is skipped when the last one is younger (VF-23). */
+        const val DIRECTORY_FRESH_MS = 10 * 60_000L
         private const val KAD_SEARCH_WAIT = 40_000L
         const val GLOBAL_SEARCH_WAIT = 20_000L
         const val SEARCH_WAIT_START = 15_000L

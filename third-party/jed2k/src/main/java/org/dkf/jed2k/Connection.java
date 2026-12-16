@@ -9,6 +9,8 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.SocketOption;
+import java.net.StandardSocketOptions;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.channels.NotYetConnectedException;
@@ -78,9 +80,31 @@ public abstract class Connection implements Dispatcher {
 
     /** True once the stream is obfuscated in both directions. */
     public boolean isObfuscated() { return txCipher != null && rxCipher != null; }
+
+    /** Time since bytes last came from the other side, in ms (a large list still arriving, VF-5). */
+    public long millisSinceReceive() { return Time.currentTime() - lastReceive; }
     private Statistics stat = new Statistics();
     long lastReceive = Time.currentTime();
     private boolean disconnecting = false;
+
+    /** CX-41: the socket buffers chosen in the settings (0 = left to the system). */
+    private void tune(SocketChannel s, Settings st) {
+        try {
+            if (st.socketSendBuffer > 0) s.setOption(StandardSocketOptions.SO_SNDBUF, st.socketSendBuffer);
+            if (st.socketReceiveBuffer > 0) s.setOption(StandardSocketOptions.SO_RCVBUF, st.socketReceiveBuffer);
+        } catch (IOException | UnsupportedOperationException e) {
+            log.debug("socket buffers not set: {}", e.getMessage());
+        }
+    }
+
+    /** A socket option of this link, null when it cannot be read (diagnostic and tests). */
+    public <T> T socketOption(SocketOption<T> option) {
+        try {
+            return socket != null ? socket.getOption(option) : null;
+        } catch (IOException | UnsupportedOperationException e) {
+            return null;
+        }
+    }
 
     protected Connection(ByteBuffer bufferIncoming,
             ByteBuffer bufferOutgoing,
@@ -88,6 +112,8 @@ public abstract class Connection implements Dispatcher {
             Session session) throws IOException {
         this.bufferIncoming = bufferIncoming;
         this.bufferOutgoing = bufferOutgoing;
+        this.incomingCapacity = bufferIncoming.capacity();
+        this.outgoingCapacity = bufferOutgoing.capacity();
         this.bufferIncoming.order(ByteOrder.LITTLE_ENDIAN);
         this.bufferOutgoing.order(ByteOrder.LITTLE_ENDIAN);
         this.headerBuffer.order(ByteOrder.LITTLE_ENDIAN);
@@ -96,6 +122,7 @@ public abstract class Connection implements Dispatcher {
         socket = SocketChannel.open();
         java.net.InetAddress bind = session.bindAddress;
         if (bind != null) socket.bind(new java.net.InetSocketAddress(bind, 0));
+        tune(socket, session.settings);
         socket.configureBlocking(false);
         key = socket.register(session.selector, SelectionKey.OP_CONNECT, this);
     }
@@ -106,6 +133,8 @@ public abstract class Connection implements Dispatcher {
             Session session, SocketChannel socket) throws IOException {
         this.bufferIncoming = bufferIncoming;
         this.bufferOutgoing = bufferOutgoing;
+        this.incomingCapacity = bufferIncoming.capacity();
+        this.outgoingCapacity = bufferOutgoing.capacity();
         this.bufferIncoming.order(ByteOrder.LITTLE_ENDIAN);
         this.bufferOutgoing.order(ByteOrder.LITTLE_ENDIAN);
         this.headerBuffer.order(ByteOrder.LITTLE_ENDIAN);
@@ -113,6 +142,7 @@ public abstract class Connection implements Dispatcher {
         this.session = session;
         if (socket != null) {
             this.socket = socket;
+            tune(socket, session.settings);
             this.socket.configureBlocking(false);
             key = socket.register(session.selector, SelectionKey.OP_READ, this);
             firstByteUndecided = session.obfuscationMode > 0;
@@ -234,7 +264,7 @@ public abstract class Connection implements Dispatcher {
             header.get(headerBuffer);
             headerBuffer.clear();
             int serviceSize = packetCombainer.serviceSize(header);
-            validatePacketSize(serviceSize);
+            validatePacketSize(header, serviceSize);
 
             // re-create buffer temp code
             if (bufferIncoming.capacity() < serviceSize) {
@@ -258,6 +288,22 @@ public abstract class Connection implements Dispatcher {
         if (packetSize > Constants.BLOCK_SIZE_INT) throw new JED2KException(ErrorCode.PACKET_SIZE_OVERFLOW);
     }
 
+    /** Same check, with the limit [maxPacketSize] gives for this packet (VF-1). */
+    void validatePacketSize(PacketHeader h, int packetSize) throws JED2KException {
+        if (packetSize < 0) throw new JED2KException(ErrorCode.PACKET_SIZE_INCORRECT);
+        if (packetSize > Math.max(Constants.BLOCK_SIZE_INT, maxPacketSize(h))) throw new JED2KException(ErrorCode.PACKET_SIZE_OVERFLOW);
+    }
+
+    /**
+     * Largest body accepted for the packet [h] announces: one block of file data by default.
+     * A peer connection accepts more for the lists of shared files (VF-1), as eMule and aMule do.
+     */
+    protected int maxPacketSize(PacketHeader h) { return Constants.BLOCK_SIZE_INT; }
+
+    /** Buffer sizes given at creation: a buffer grown for one large packet goes back to them (VF-2). */
+    private final int incomingCapacity;
+    private final int outgoingCapacity;
+
     protected void processBody() throws JED2KException {
         if(bufferIncoming.remaining() != 0) {
             int bytes;
@@ -280,6 +326,11 @@ public abstract class Connection implements Dispatcher {
             stat.receiveBytes(bufferIncoming.remaining(), 0);
             Serializable packet = packetCombainer.unpack(header, bufferIncoming);
             bufferIncoming.clear();
+            // a large list grew the buffer: give the memory back once it is read (VF-2)
+            if (bufferIncoming.capacity() > Math.max(incomingCapacity, Constants.BLOCK_SIZE_INT) * 2) {
+                bufferIncoming = ByteBuffer.allocate(incomingCapacity);
+                bufferIncoming.order(ByteOrder.LITTLE_ENDIAN);
+            }
             if (packet != null && (packet instanceof Dispatchable)) {
                 if (log.isTraceEnabled()) log.trace("{} << {}", this, packet.getClass().getSimpleName());
                 ((Dispatchable)packet).dispatch(this);
@@ -407,6 +458,11 @@ public abstract class Connection implements Dispatcher {
                 }
             }
             bufferOutgoing.clear();
+            // a large packet (our list of shared files) grew the buffer: back to its size once sent (VF-2)
+            if (bufferOutgoing.capacity() > Math.max(outgoingCapacity, Constants.BLOCK_SIZE_INT) * 2) {
+                bufferOutgoing = ByteBuffer.allocate(outgoingCapacity);
+                bufferOutgoing.order(ByteOrder.LITTLE_ENDIAN);
+            }
             /**
              * previous buffer was completely sent to socket
              * obtain new write in progress status

@@ -1,6 +1,8 @@
 package fr.lillite.partage.search.media
 
+import fr.lillite.partage.core.LangTitle
 import fr.lillite.partage.core.MediaDb
+import fr.lillite.partage.core.TitleSource
 import fr.lillite.partage.core.Work
 import fr.lillite.partage.core.WorkIds
 import fr.lillite.partage.core.WorkKind
@@ -30,7 +32,7 @@ internal fun parse(text: String): JsonElement = Json.parseToJsonElement(text)
 internal const val APP_UA = "PartageP2P/1.0 ( https://github.com/Lillite/Partage-P2P-Android )"
 
 /** TVmaze: series, seasons, IMDb and TVDB identifiers. No key. */
-class TvMazeDb(private val client: OkHttpClient = Http.client, private val base: String = "https://api.tvmaze.com") : MediaDb {
+class TvMazeDb(private val client: OkHttpClient = Http.client, private val base: String = "https://api.tvmaze.com") : MediaDb, TitleSource {
     override val name = "TVmaze"
     override val kinds = setOf(WorkKind.SERIES, WorkKind.ANIME)
 
@@ -58,6 +60,32 @@ class TvMazeDb(private val client: OkHttpClient = Http.client, private val base:
             rating = show.o("rating")?.get("average")?.let { (it as? JsonPrimitive)?.content?.toDoubleOrNull() },
             runtime = show.i("runtime") ?: show.i("averageRuntime"),
         )
+    }
+
+    /**
+     * The show's titles in other countries (OE-17), by its TVmaze number, or found by its IMDb or
+     * TVDB number (TVmaze answers a lookup with the show itself).
+     */
+    override suspend fun titles(work: Work): List<LangTitle> {
+        if (work.kind != WorkKind.SERIES && work.kind != WorkKind.ANIME) return emptyList()
+        val id = work.ids.tvmaze ?: lookUp(work.ids) ?: return emptyList()
+        SitePolicy.pace("api.tvmaze.com", name, careful = false, delayMs = 500)
+        return parseAkas(Http.get(client, "$base/shows/$id/akas", APP_UA))
+    }
+
+    private suspend fun lookUp(ids: WorkIds): Int? {
+        val (k, v) = ids.imdb?.let { "imdb" to it } ?: ids.tvdb?.let { "thetvdb" to it.toString() } ?: return null
+        SitePolicy.pace("api.tvmaze.com", name, careful = false, delayMs = 500)
+        val url = "$base/lookup/shows".toHttpUrl().newBuilder().addQueryParameter(k, v).build().toString()
+        // no show: TVmaze answers 404, which is « not known » here, not a failure
+        return notFoundAsNull { parse(Http.get(client, url, APP_UA)).obj().i("id") }
+    }
+
+    /** TVmaze's AKAs: a name and the country it is used in (none for the show's own country). */
+    fun parseAkas(json: String): List<LangTitle> = parse(json).arr().mapNotNull { e ->
+        val o = e.obj() ?: return@mapNotNull null
+        val n = o.s("name") ?: return@mapNotNull null
+        LangTitle(n, o.o("country").s("code")?.lowercase(), name)
     }
 
     /** Every episode of a show with its broadcast time (series follow-up, CF-44). No key. */
@@ -187,7 +215,7 @@ class OpenLibraryDb(private val client: OkHttpClient = Http.client, private val 
  * certified by TMDB »). A v3 key goes in the address, a v4 read token in the header.
  */
 class TmdbDb(private val key: String, private val language: String = "fr-FR", private val client: OkHttpClient = Http.client,
-             private val base: String = "https://api.themoviedb.org/3") : MediaDb {
+             private val base: String = "https://api.themoviedb.org/3") : MediaDb, TitleSource {
     override val name = "TMDB"
     override val kinds = setOf(WorkKind.MOVIE, WorkKind.SERIES, WorkKind.ANIME)
     private val bearer = key.length > 40
@@ -214,6 +242,37 @@ class TmdbDb(private val key: String, private val language: String = "fr-FR", pr
         }
     }
 
+    /** A film's or series' alternative titles and translations (OE-18), by its TMDB number or found by its IMDb number. */
+    override suspend fun titles(work: Work): List<LangTitle> {
+        if (work.kind !in kinds) return emptyList()
+        val tv = work.kind != WorkKind.MOVIE
+        val id = work.ids.tmdb ?: work.ids.imdb?.let { imdb ->
+            val found = parse(call("/find/$imdb", "external_source" to "imdb_id")).obj()
+            found?.get(if (tv) "tv_results" else "movie_results").arr().firstOrNull()?.obj().i("id")
+        } ?: return emptyList()
+        val kind = if (tv) "tv" else "movie"
+        // a 404 is « none known »; any other failure is passed on, so that it is not kept as « no titles »
+        val alt = notFoundAsNull { parseAlternative(call("/$kind/$id/alternative_titles")) }.orEmpty()
+        val tr = notFoundAsNull { parseTranslations(call("/$kind/$id/translations")) }.orEmpty()
+        return alt + tr
+    }
+
+    /** Films give « titles », series « results »: a title and the country it is used in. */
+    fun parseAlternative(json: String): List<LangTitle> {
+        val o = parse(json).obj()
+        return (o?.get("titles") ?: o?.get("results")).arr().mapNotNull { e ->
+            val t = e.obj() ?: return@mapNotNull null
+            t.s("title")?.let { LangTitle(it, t.s("iso_3166_1")?.lowercase(), name) }
+        }
+    }
+
+    /** The title in each language TMDB has a translation for (« title » for a film, « name » for a series). */
+    fun parseTranslations(json: String): List<LangTitle> = parse(json).obj()?.get("translations").arr().mapNotNull { e ->
+        val t = e.obj() ?: return@mapNotNull null
+        val d = t.o("data")
+        (d.s("title") ?: d.s("name"))?.let { LangTitle(it, t.s("iso_639_1"), name) }
+    }
+
     fun parseSearch(json: String): List<Work> = parse(json).obj()?.get("results").arr().mapNotNull { e ->
         val r = e.obj() ?: return@mapNotNull null
         val type = r.s("media_type")
@@ -236,4 +295,11 @@ class TmdbDb(private val key: String, private val language: String = "fr-FR", pr
             rating = r.s("vote_average")?.toDoubleOrNull()?.takeIf { it > 0 && (r.i("vote_count") ?: 1) > 0 },
         )
     }
+}
+
+/** « HTTP 404 » means the site does not know it: null. Any other failure (network, cancel) is passed on. */
+internal inline fun <T> notFoundAsNull(block: () -> T): T? = try {
+    block()
+} catch (e: java.io.IOException) {
+    if (e.message?.startsWith("HTTP 404") == true) null else throw e
 }

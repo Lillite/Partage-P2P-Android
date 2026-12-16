@@ -7,6 +7,9 @@
 # Ces contrôles ne sont pas obligatoires pour fusionner.
 name: Sécurité de la CI
 on:
+  # File de fusion : chaque PR est retestée en entier sur main à jour juste avant d'y entrer.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   pull_request:

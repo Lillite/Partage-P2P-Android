@@ -80,6 +80,7 @@ Versions fixées dans `gradle/libs.versions.toml`.
 | jsoup | org.jsoup:jsoup | [github.com/jhy/jsoup](https://github.com/jhy/jsoup) | 1.24.1 | MIT | search (pages HTML, sélecteurs Cardigann) |
 | Apache Commons Compress | org.apache.commons:commons-compress | [github.com/apache/commons-compress](https://github.com/apache/commons-compress) | 1.28.0 | Apache-2.0 | core/files (extraction : zip, 7z, tar…) |
 | XZ for Java | org.tukaani:xz | [github.com/tukaani-project/xz-java](https://github.com/tukaani-project/xz-java) | 1.12 | 0BSD | core/files (xz, 7z LZMA) |
+| AndroidX SQLite (bundled) | androidx.sqlite:sqlite-bundled | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 2.7.1 | Apache-2.0 (SQLite : domaine public) | core/index (index local des torrents : FTS5, trigrammes, RS-64) |
 | SnakeYAML | org.yaml:snakeyaml | [bitbucket.org/snakeyaml/snakeyaml](https://bitbucket.org/snakeyaml/snakeyaml) | 2.7 | Apache-2.0 | search (définitions Cardigann en YAML) |
 | Gson | com.google.code.gson:gson | [github.com/google/gson](https://github.com/google/gson) | 2.15.0 | Apache-2.0 | jed2k, libtorrent4j |
 | SLF4J | org.slf4j:slf4j-api, slf4j-nop | [github.com/qos-ch/slf4j](https://github.com/qos-ch/slf4j) | 2.0.20 | MIT | jed2k (journal), nop dans l'appli |
@@ -109,6 +110,8 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 | JDOM | org.jdom:jdom2 | [github.com/hunterhacker/jdom](https://github.com/hunterhacker/jdom) | 2.0.6.1 | licence JDOM (type Apache) |
 | Apache Commons Lang | org.apache.commons:commons-lang3 | [github.com/apache/commons-lang](https://github.com/apache/commons-lang) | 3.22.0 | Apache-2.0 |
 | Apache HttpClient | org.apache.httpcomponents:httpclient | [github.com/apache/httpcomponents-client](https://github.com/apache/httpcomponents-client) | 4.5.14 | Apache-2.0 |
+| Apache FreeMarker | org.freemarker:freemarker | [github.com/apache/freemarker](https://github.com/apache/freemarker) | 2.3.35 | Apache-2.0 |
+| Wire | com.squareup.wire:wire-runtime, wire-runtime-jvm | [github.com/square/wire](https://github.com/square/wire) | 6.4.7 | Apache-2.0 |
 
 ## 5. Outils de compilation
 
@@ -133,6 +136,13 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 | eMuleAI | [image Docker emuleai/emuleai](https://hub.docker.com/r/emuleai/emuleai) | 1.6.0 (`.github/workflows/interop-emuleai.yml`), lancé sous Wine | GPL-2.0 (dérivé d'eMule) | traversée NAT eMuleAI (ID basse vers ID basse), uTP, Kad |
 | i2psnark (projet I2P) | [github.com/i2p/i2p.i2p](https://github.com/i2p/i2p.i2p) | même version qu'I2P Java (2.14.1, `net-bittorrent/interop/i2psnark.sh`) | GPL-2.0 | DHT I2P de nos correctifs libtorrent contre le code d'i2psnark |
 | i2pd (image Docker) | [hub.docker.com/r/purplei2p/i2pd](https://hub.docker.com/r/purplei2p/i2pd) | `latest` | BSD-3-Clause | routeur SAM pour les tests I2P |
+| qBittorrent (qbittorrent-nox, libtorrent-rasterbar) | [image Docker qbittorrentofficial/qbittorrent-nox](https://hub.docker.com/r/qbittorrentofficial/qbittorrent-nox) ; [github.com/qbittorrent/qBittorrent](https://github.com/qbittorrent/qBittorrent) | dernière publiée, relevée chaque nuit (`.github/workflows/interop.yml`) | GPL-2.0 ou ultérieure | tableau d'interopérabilité BitTorrent : .torrent v1, v2, hybride, magnet, MSE/PE obligatoire, uTP seul, plusieurs fichiers, dans les deux sens (`ClientsExternesInteropTest`) |
+| Transmission (libtransmission) | [image Docker linuxserver/transmission](https://hub.docker.com/r/linuxserver/transmission) ; [github.com/transmission/transmission](https://github.com/transmission/transmission) | dernière publiée, relevée chaque nuit | GPL-2.0 ou GPL-3.0 | mêmes scénarios, piloté par son RPC |
+| rTorrent (libtorrent de rakshasa) | [github.com/rakshasa/rtorrent](https://github.com/rakshasa/rtorrent) | paquet de Debian testing (`net-bittorrent/interop/clients/rtorrent.Dockerfile`) | GPL-2.0 ou ultérieure | mêmes scénarios (TCP), dossier surveillé |
+| aria2 | [github.com/aria2/aria2](https://github.com/aria2/aria2) | paquet de Debian testing (`net-bittorrent/interop/clients/aria2.Dockerfile`) | GPL-2.0 ou ultérieure | mêmes scénarios (TCP), chiffrement exigé |
+| WebTorrent (webtorrent-cli) | [github.com/webtorrent/webtorrent-cli](https://github.com/webtorrent/webtorrent-cli) | dernière publiée sur npm, image node:lts-slim (`net-bittorrent/interop/clients/webtorrent.Dockerfile`) | MIT | moteur JavaScript : .torrent et magnet |
+| BiglyBT | [github.com/BiglySoftware/BiglyBT](https://github.com/BiglySoftware/BiglyBT) | dernier installateur officiel, image eclipse-temurin:21-jre (`net-bittorrent/interop/clients/biglybt.Dockerfile`) | GPL-2.0 ou ultérieure | moteur Java (Vuze), console sans fenêtre, à l'essai |
+| BiglyBT uTP Support (azutp) | [plugins.biglybt.com](https://plugins.biglybt.com/) | dernière version publiée (0.7.8 par défaut), posée dans l'image BiglyBT (`net-bittorrent/interop/clients/biglybt.Dockerfile`) | GPL (paquet officiel du projet BiglyBT) | uTP de BiglyBT pour la case « uTP seul » (S5) |
 
 ## 7. Robots et vérifications
 
@@ -149,6 +159,7 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 | github/codeql-action (init, analyze, upload-sarif) | [github.com/github/codeql-action](https://github.com/github/codeql-action) | v4 | MIT | analyse CodeQL, envoi des rapports SARIF |
 | ossf/scorecard-action | [github.com/ossf/scorecard-action](https://github.com/ossf/scorecard-action) | v2.4.4, épinglée par SHA | Apache-2.0 | note OpenSSF Scorecard |
 | dependabot/fetch-metadata | [github.com/dependabot/fetch-metadata](https://github.com/dependabot/fetch-metadata) | v2.5.0, épinglée par SHA | MIT | tri des PR Dependabot |
+| actions/upload-pages-artifact, actions/deploy-pages | [github.com/actions/upload-pages-artifact](https://github.com/actions/upload-pages-artifact), [github.com/actions/deploy-pages](https://github.com/actions/deploy-pages) | v5, v5 (épinglées par SHA) | MIT | publication des tableaux publics sur GitHub Pages (`.github/workflows/publier-tableaux.yml`) |
 | ReactiveCircus/android-emulator-runner | [github.com/ReactiveCircus/android-emulator-runner](https://github.com/ReactiveCircus/android-emulator-runner) | v2.38.0, épinglée par SHA | Apache-2.0 | émulateurs Android 9 et 17 (`tests-android.yml`), mesures (`performances.yml`) |
 | zizmorcore/zizmor-action | [github.com/zizmorcore/zizmor-action](https://github.com/zizmorcore/zizmor-action) | v0.9.2, épinglée par SHA | MIT | audit de sécurité des workflows (`securite-ci.yml`) |
 | actions/labeler | [github.com/actions/labeler](https://github.com/actions/labeler) | v7.0.0, épinglée par SHA | MIT | étiquettes des PR, qui classent les notes de version (`.github/release.yml`) |
@@ -162,6 +173,9 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 | CodeQL | [github.com/github/codeql](https://github.com/github/codeql) | MIT (requêtes) | analyse de sécurité du code |
 | OpenSSF Scorecard | [github.com/ossf/scorecard](https://github.com/ossf/scorecard) | Apache-2.0 | bonnes pratiques du dépôt |
 | Dependabot | [github.com/dependabot/dependabot-core](https://github.com/dependabot/dependabot-core) | MIT (à confirmer) | mises à jour des dépendances |
+| Environnement de compilation figé | image Docker eclipse-temurin (Temurin version 21.0.13.1+2, Ubuntu 24.04, épinglée par empreinte) ; [snapshot.ubuntu.com](https://snapshot.ubuntu.com) | GPL-2.0 avec exception Classpath (JDK) | compilations reproductibles de l'APK et du natif (`reproductible/Dockerfile`, `docs/REPRODUCTIBLE.md`) |
+| apksigcopier | [github.com/obfusk/apksigcopier](https://github.com/obfusk/apksigcopier) | GPL-3.0 ou ultérieure | APK recompilé comparé au publié, signature mise à part (`scripts/verifier-reproductible.sh`) |
+| diffoscope | [diffoscope.org](https://diffoscope.org) | GPL-3.0 ou ultérieure | rapport détaillé si deux compilations diffèrent (`.github/workflows/reproductibilite.yml`) |
 | MobSF (image Docker) | [github.com/MobSF/Mobile-Security-Framework-MobSF](https://github.com/MobSF/Mobile-Security-Framework-MobSF) ; image opensecurity/mobile-security-framework-mobsf | GPL-3.0 | audit statique de l'APK (`.github/workflows/audit-apk.yml`) |
 
 Outils de qualité ajoutés par la PR 24 (en plus des greffons Gradle de la section 5) :
@@ -198,6 +212,8 @@ envoyée à ces sites.
 | Listes nodes.dat | emulemods.altervista.org, nodes-dat.com | conditions des sites | contacts Kad d'amorçage | Kad |
 | DavidMoore/ipfilter | [github.com/DavidMoore/ipfilter](https://github.com/DavidMoore/ipfilter) | à confirmer | liste de filtrage IP | filtre IP |
 | DB-IP Lite | [db-ip.com/db/lite.php](https://db-ip.com/db/lite.php) | CC BY 4.0 | pays par adresse IP | drapeaux des pairs et des sources |
+| IMDb Non-Commercial Datasets | [developer.imdb.com/non-commercial-datasets](https://developer.imdb.com/non-commercial-datasets/) | usage personnel et non commercial | `title.basics` (titres) et `title.akas` (tous les titres par pays et langue), option coupée par défaut, Wi-Fi seulement | recherche par œuvre (RE, OE-25) |
+| anime-offline-database | [github.com/manami-project/anime-offline-database](https://github.com/manami-project/anime-offline-database) | ODbL 1.0 (attribution, base dérivée partagée) | fiches et synonymes d'anime de plusieurs bases, option coupée par défaut, Wi-Fi seulement | recherche par œuvre (OE-36) |
 | I2P : tracker Postman | tracker2.postman.i2p (réseau I2P) | service du réseau I2P | tracker I2P public | torrents I2P |
 
 ### Sites publics interrogés par la recherche
@@ -205,8 +221,30 @@ envoyée à ces sites.
 L'appli interroge des sites publics (méta-moteurs, index DHT publics, sites de sorties libres,
 bases de médias). Ils sont listés avec leur fonction dans les familles RE et SE de
 [ORIGINES.md](ORIGINES.md). Les bases de médias à clé (TMDB, TheTVDB, Trakt, OMDb, MyAnimeList,
-Discogs, Last.fm, IGDB, RAWG, Comic Vine, VirusTotal) ne sont appelées qu'avec la clé personnelle
+Discogs, Last.fm, IGDB, RAWG, Comic Vine, Simkl, VirusTotal) ne sont appelées qu'avec la clé personnelle
 de l'utilisateur, et chaque écran de saisie explique comment l'obtenir.
+
+### Inventaire des bases ajoutées pour la recherche par œuvre (OE-44)
+
+Chaque API a été inventoriée une fois (documentation officielle) ; ce qui est exploité et ce qui
+ne l'est pas est noté ici. Les API non officielles d'IMDb sont écartées (conditions d'IMDb) :
+IMDb est couvert par ses fichiers officiels ci-dessus.
+
+| Base | Documentation | Exploité | Non exploité (raison) |
+|---|---|---|---|
+| Wikidata | [wikidata.org/wiki/Wikidata:Data_access](https://www.wikidata.org/wiki/Wikidata:Data_access) | `wbsearchentities` en plusieurs langues, recherche plein texte, `wbgetentities` (libellés et alias de toutes les langues, identifiants externes : IMDb, TMDB, TVDB, MAL, AniList, Steam, IGDB, Open Library), livres et jeux | SPARQL (trop lourd sur téléphone) |
+| TVmaze | [tvmaze.com/api](https://www.tvmaze.com/api) | recherche, `/lookup/shows`, `/shows/{id}/akas` | horaires, distribution (hors sujet) |
+| TMDB | [developer.themoviedb.org/docs](https://developer.themoviedb.org/docs) | `/find`, `alternative_titles`, `translations` | listes, comptes (hors sujet) |
+| Jikan (MyAnimeList) | [docs.api.jikan.moe](https://docs.api.jikan.moe/) | `/anime/{id}` : titres de chaque type et langue | critiques, forums |
+| Trakt | [trakt.docs.apiary.io](https://trakt.docs.apiary.io/) | `/aliases` des films et séries | historique, listes de l'utilisateur |
+| TheTVDB v4 | [thetvdb.github.io/v4-api](https://thetvdb.github.io/v4-api/) | `/series/{id}/extended` : alias et traductions | artworks, épisodes détaillés |
+| iTunes Search | [performance-partners.apple.com/search-api](https://performance-partners.apple.com/search-api) | films, séries, albums, livres, livres audio, pays de l'appareil | aperçus audio (inutiles ici) |
+| MangaDex | [api.mangadex.org/docs](https://api.mangadex.org/docs/) | `/manga` : titres et titres alternatifs de toutes les langues, couverture, liens AniList/MAL/Kitsu | chapitres (lecture, hors sujet) |
+| AniList (manga) | [docs.anilist.co](https://docs.anilist.co/) | GraphQL `Media(type: MANGA)` : titres romaji/anglais/natif, synonymes | comptes utilisateur |
+| Shikimori | [shikimori.io/api/doc/graphql](https://shikimori.io/api/doc/graphql) | GraphQL `animes` : titres russe, anglais, japonais, synonymes | comptes, forums |
+| Deezer | [developers.deezer.com/api](https://developers.deezer.com/api) | `/search/album` | lecture (extraits seulement, inutile) |
+| Gutendex (Projet Gutenberg) | [gutendex.com](https://gutendex.com/) | `/books?search=` : livres libres, auteurs | téléchargement direct des livres (déjà possible par le lien) |
+| Simkl | [simkl.docs.apiary.io](https://simkl.docs.apiary.io/) | `/search/all` (clé client), tous les titres, identifiants croisés | synchronisation de listes (compte) |
 
 ## 9. Logiciels étudiés (modèles de fonctions)
 

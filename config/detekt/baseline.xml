@@ -181,6 +181,7 @@
     <ID>ComplexCondition:FtpSeeds.kt:FtpSeeds$first - 1 &gt;= 0 &amp;&amp; last - first + 1 &lt; maxPieces &amp;&amp; (first - 1) in free &amp;&amp; taken.add("${l.id} ${first - 1}")</ID>
     <ID>ComplexCondition:GeoIp.kt:GeoIp$last != null &amp;&amp; last.code == r6.code &amp;&amp; nextHi == r6.sHi &amp;&amp; nextLo == r6.sLo</ID>
     <ID>ComplexCondition:GeoIp.kt:GeoIp.Companion$t.count { it == ':' } &lt; 2 || !t.all { it.isLetterOrDigit() || it == ':' || it == '.' }</ID>
+    <ID>ComplexCondition:Handovers.kt:Syncs$mine.none { (hash != null &amp;&amp; it.userHash == hash) || (it.host == p[1] &amp;&amp; it.port == port) }</ID>
     <ID>ComplexCondition:HomeScreen.kt:(settings.bittorrent || settings.ed2k || settings.kad) &amp;&amp; !bt.running &amp;&amp; ed2k.reachability == Reachability.STOPPED &amp;&amp; !vm.networksStarted</ID>
     <ID>ComplexCondition:Http.kt:Http$dnsOf != null &amp;&amp; beforeSending &amp;&amp; request.method == "GET" &amp;&amp; kotlinx.coroutines.withContext(Dispatchers.IO) { dnsOf.distrust(request.url.host) }</ID>
     <ID>ComplexCondition:I2pDht.kt:I2pDht$port &lt; 0 || (fromPort != null &amp;&amp; fromPort &gt; 0 &amp;&amp; fromPort != port)</ID>
@@ -216,6 +217,7 @@
     <ID>ComplexCondition:TrackerRetryTest.kt:TrackerRetryTest$hits.get() &gt;= 1 &amp;&amp; t != null &amp;&amp; t.message.isNotBlank() &amp;&amp; t.fails &gt; 0 &amp;&amp; (t.nextAnnounceIn ?: 0) &gt; 0</ID>
     <ID>ComplexCondition:TrackerUrl.kt:TrackerUrl.Companion$!ascii.all { it.isLetterOrDigit() || it == '-' || it == '.' || it == '_' }</ID>
     <ID>ComplexCondition:TrackerUrl.kt:TrackerUrl.Companion$s.isEmpty() || s.length &gt; MAX_LENGTH || s.any { it.isWhitespace() || it.code &lt; 0x20 }</ID>
+    <ID>ComplexCondition:TrafficHistory.kt:TrafficHistory$before == null || (before.first == 0L &amp;&amp; before.second == 0L) || down &lt; before.first || up &lt; before.second</ID>
     <ID>ComplexCondition:Utp.kt:UtpConnection$closed &amp;&amp; (!finQueued || finAcked || inflight.isEmpty() &amp;&amp; pending.isEmpty())</ID>
     <ID>CyclomaticComplexMethod:ActionsTest.kt:ActionsTest$@Test fun previewSkippedFileQueueDuplicateAndExport</ID>
     <ID>CyclomaticComplexMethod:Aich.kt:Aich$fun recoveryData: ByteArray?</ID>
@@ -233,6 +235,12 @@
     <ID>CyclomaticComplexMethod:AppWatch.kt:AppWatch.Health$private fun check</ID>
     <ID>CyclomaticComplexMethod:ArchiveRecovery.kt:ArchiveRecovery$fun recoverZip: RecoveryResult</ID>
     <ID>CyclomaticComplexMethod:AutoUpload.kt:AutoUpload$fun step: Int</ID>
+    <ID>CyclomaticComplexMethod:Automation.kt:AutoRules$fun matches: Boolean</ID>
+    <ID>CyclomaticComplexMethod:AutomationCenter.kt:AutomationCenter$private suspend fun act</ID>
+    <ID>CyclomaticComplexMethod:AutomationCenter.kt:AutomationCenter$private suspend fun moveAndShare</ID>
+    <ID>CyclomaticComplexMethod:Backups.kt:Backups$fun collect: Map&lt;String, ByteArray&gt;</ID>
+    <ID>CyclomaticComplexMethod:Backups.kt:Backups$fun restore: Int</ID>
+    <ID>CyclomaticComplexMethod:Backups.kt:Backups$private fun restoreSettings</ID>
     <ID>CyclomaticComplexMethod:Bencode.kt:Bencode.Parser$fun value: Any</ID>
     <ID>CyclomaticComplexMethod:BtDetail.kt:PeerFlags$fun of: String</ID>
     <ID>CyclomaticComplexMethod:BtSettings.kt:BtSettings$fun toSettingsPack: SettingsPack</ID>
@@ -309,6 +317,8 @@
     <ID>CyclomaticComplexMethod:Gazelle.kt:Gazelle$protected open fun title: String</ID>
     <ID>CyclomaticComplexMethod:GeoIp.kt:GeoIp$fun import: Int</ID>
     <ID>CyclomaticComplexMethod:GeoIp.kt:GeoIp.Companion$fun ipv6: Pair&lt;Long, Long&gt;?</ID>
+    <ID>CyclomaticComplexMethod:Handover.kt:Handover.Server$private fun serve</ID>
+    <ID>CyclomaticComplexMethod:Handovers.kt:Syncs$fun apply</ID>
     <ID>CyclomaticComplexMethod:HtmlTrackers.kt:Anidub$override suspend fun search: List&lt;SearchHit&gt;</ID>
     <ID>CyclomaticComplexMethod:I2pDht.kt:I2pDht$fun onRaw</ID>
     <ID>CyclomaticComplexMethod:I2pDht.kt:I2pDht$suspend fun getPeers: LookupResult</ID>
@@ -412,6 +422,7 @@
     <ID>CyclomaticComplexMethod:Works.kt:WorkMerger$private fun same: Boolean</ID>
     <ID>DestructuringDeclarationWithTooManyEntries:SecureIdent.kt:Der$val (n, e, d, p, q, dp) = v.toList()</ID>
     <ID>EmptyCatchBlock:FuzzTest.kt:FuzzTest${ }</ID>
+    <ID>EmptyElseBlock:Backups.kt:Backups$if (r &lt; 0) break</ID>
     <ID>EmptyElseBlock:BtTools.kt:CreateRules$if (limit &gt;= totalSize) break</ID>
     <ID>EmptyElseBlock:BtTools.kt:CreateRules.Filter$if (p in excluded) return false</ID>
     <ID>EmptyElseBlock:CardigannSource.kt:CardigannSource$if (isNotEmpty()) append('&amp;')</ID>
@@ -428,6 +439,8 @@
     <ID>EmptyElseBlock:GeoIp.kt:GeoIp$if (b &gt; e[last]) e[last] = b</ID>
     <ID>EmptyElseBlock:GeoIp.kt:GeoIp.Companion$if (g.length !in 1..4) return null</ID>
     <ID>EmptyElseBlock:GeoIp.kt:GeoIp.Companion$if (n !in 0..255) return null</ID>
+    <ID>EmptyElseBlock:Handover.kt:Handover$if (r &lt; 0) break</ID>
+    <ID>EmptyElseBlock:Handover.kt:Handover.Server$if (h.isEmpty()) break</ID>
     <ID>EmptyElseBlock:I2pDhtSamTest.kt:I2pDhtSamTest$if (r &lt; 0) error("fin du flux")</ID>
     <ID>EmptyElseBlock:I2pDhtSamTest.kt:I2pDhtSamTest.FakeSam$if (c &lt; 0 || c == '\n'.code) break</ID>
     <ID>EmptyElseBlock:I2pDhtSamTest.kt:I2pDhtSamTest.FakeSam.&lt;no name provided&gt;$if (toPort == t.dht.queryPort + 1) t.dht.onRaw(payload)</ID>
@@ -582,6 +595,8 @@
     <ID>LoopWithTooManyJumpStatements:ApiTrackers.kt:GazelleGames$for</ID>
     <ID>LoopWithTooManyJumpStatements:ApiTrackers.kt:PassThePopcorn$for</ID>
     <ID>LoopWithTooManyJumpStatements:ArchiveRecovery.kt:ArchiveRecovery$while</ID>
+    <ID>LoopWithTooManyJumpStatements:BackupArchive.kt:BackupArchive$while</ID>
+    <ID>LoopWithTooManyJumpStatements:Backups.kt:Backups$for</ID>
     <ID>LoopWithTooManyJumpStatements:CardigannSource.kt:CardigannSource$for</ID>
     <ID>LoopWithTooManyJumpStatements:CatalogLoader.kt:CatalogLoader$for</ID>
     <ID>LoopWithTooManyJumpStatements:Ed2kUploads.kt:Ed2kUploads$for</ID>
@@ -595,6 +610,7 @@
     <ID>LoopWithTooManyJumpStatements:FtpSeeds.kt:FtpClient$while</ID>
     <ID>LoopWithTooManyJumpStatements:FtpSeedsTest.kt:FtpSeedsTest.FakeFtp$while</ID>
     <ID>LoopWithTooManyJumpStatements:GeoIp.kt:GeoIp$for</ID>
+    <ID>LoopWithTooManyJumpStatements:Handover.kt:Handover.Server$while</ID>
     <ID>LoopWithTooManyJumpStatements:HtmlTrackers.kt:Anidub$for</ID>
     <ID>LoopWithTooManyJumpStatements:HtmlTrackers.kt:Libble$for</ID>
     <ID>LoopWithTooManyJumpStatements:HtmlTrackers.kt:PixelHD$for</ID>
@@ -808,6 +824,7 @@
     <ID>ReturnCount:FallbackDns.kt:FallbackDns$override fun lookup: List&lt;InetAddress&gt;</ID>
     <ID>ReturnCount:FeedRules.kt:FeedRuleBook$fun evaluate: RuleDecision</ID>
     <ID>ReturnCount:GeoIp.kt:GeoIp.Companion$fun ipv6: Pair&lt;Long, Long&gt;?</ID>
+    <ID>ReturnCount:Handover.kt:Handover.Server$private fun serve</ID>
     <ID>ReturnCount:I2pDht.kt:I2pDht$fun onRaw</ID>
     <ID>ReturnCount:I2pDht.kt:I2pDht$fun onRepliable</ID>
     <ID>ReturnCount:I2pDht.kt:I2pDht$private fun onAnnounce</ID>
@@ -1140,6 +1157,7 @@
     <ID>StringShouldBeRawString:AniDb.kt:AniDbUdp$"$key\tok\t${now()}\t${r.file.raw()}"</ID>
     <ID>StringShouldBeRawString:AniDb.kt:AniDbUdp$"$key\tseveral\t${now()}\t${r.fids.joinToString("|")}"</ID>
     <ID>StringShouldBeRawString:AniDb.kt:AniDbUdp$"$key\tunknown\t${now()}\t"</ID>
+    <ID>StringShouldBeRawString:AutomationScreens.kt:"Dans Tasker : action « Envoyer une intention » (Send Intent), cible « Broadcast Receiver ».\n" + "Action : ${ExternalCommands.ACTION}\n" + "Extras : code:&lt;ton code&gt;, commande:&lt;pause | reprise | lien | profil | etat&gt;, valeur:&lt;le lien magnet ou ed2k, ou le nom du profil&gt;\n\n" + "Dans Automate : bloc « Broadcast send », même action et mêmes extras.\n\n" + "Réponse : un broadcast ${ExternalCommands.ACTION_STATE} avec actifs, en_pause, termines, recu_octets_s, envoye_octets_s et resultat " + "(Tasker : évènement « Intention reçue »). Aucun nom de fichier n'en sort.\n\n" + "Pourquoi un code et pas une autorisation Android : Android ne laisse une appli demander une autorisation déclarée par une autre " + "que si elle l'inscrit dans son propre manifeste, ce que Tasker et Automate ne peuvent pas faire. Le code joue ce rôle."</ID>
     <ID>StringShouldBeRawString:CardigannDefinition.kt:CardigannDefinition$"\\.Config\\.${Regex.escape(n)}\\b"</ID>
     <ID>StringShouldBeRawString:CardigannDefinition.kt:CardigannDefinition.Companion.Yaml12Resolver$"^(?:[-+]?(?:\\.[0-9]+|[0-9]+(?:\\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?|[-+]?\\.(?:inf|Inf|INF)|\\.(?:nan|NaN|NAN))$"</ID>
     <ID>StringShouldBeRawString:CardigannSource.kt:CardigannSource.Companion$":(contains|containsOwn|matches|matchesOwn)\\((['\"])(.*?)\\2\\)"</ID>
@@ -1193,6 +1211,11 @@
     <ID>StringShouldBeRawString:Filters.kt:Filters$"[\\\\/:*?\"&lt;&gt;|]"</ID>
     <ID>StringShouldBeRawString:Filters.kt:Filters$"\\\\\\$"</ID>
     <ID>StringShouldBeRawString:GeoIpTest.kt:GeoIpTest$"\"5.5.5.0\",\"5.5.5.255\",\"de\""</ID>
+    <ID>StringShouldBeRawString:Handover.kt:Handover.Client$"$method $route?t=${URLEncoder.encode(offer.token, "UTF-8")}$extra HTTP/1.1\r\nHost: ${offer.host}\r\nConnection: close\r\n\r\n"</ID>
+    <ID>StringShouldBeRawString:Handover.kt:Handover.Server$"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n"</ID>
+    <ID>StringShouldBeRawString:Handover.kt:Handover.Server$"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n"</ID>
+    <ID>StringShouldBeRawString:Handover.kt:Handover.Server$"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"</ID>
+    <ID>StringShouldBeRawString:Handover.kt:Handover.Server$"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"</ID>
     <ID>StringShouldBeRawString:HtmlTrackers.kt:BakaBT$".*(?=\\s(?:[Ee]\\d+|\\d+)$)"</ID>
     <ID>StringShouldBeRawString:HtmlTrackers.kt:IPTorrents$"[\\u0000-\\u0008\\u000A-\\u001F\\u0100-\\uFFFF]"</ID>
     <ID>StringShouldBeRawString:HtmlTrackers.kt:Shazbat$"(.+)\\b\\d{4}(\\.\\d{2}\\.\\d{2})?\\b"</ID>
@@ -1211,6 +1234,7 @@
     <ID>StringShouldBeRawString:Library.kt:Library$"(?i)\\.(7z\\.\\d{3}|r\\d{2}|part\\d+\\.rar)$"</ID>
     <ID>StringShouldBeRawString:LineSpeedTest.kt:LineSpeedTest$"[eMule]\nDownloadCapacity=2048\nUploadCapacityNew=512\nMaxUpload=65535\n"</ID>
     <ID>StringShouldBeRawString:LoginLog.kt:LoginEvent$"$at\t$address\t${outcome.name}\t${if (guest) 1 else 0}"</ID>
+    <ID>StringShouldBeRawString:LotATest.kt:SettingsDiffTest$"a\tb\nc\\"</ID>
     <ID>StringShouldBeRawString:MainActivity.kt:MainActivity$"(magnet:\\?\\S+|ed2k://\\S+)"</ID>
     <ID>StringShouldBeRawString:MainViewModel.kt:MainViewModel.Companion$"(magnet:\\?[^\\s&lt;&gt;\"]+|ed2k://\\|[^\\s&lt;&gt;\"]+)"</ID>
     <ID>StringShouldBeRawString:MediaDbsTest.kt:MediaDbsTest$"tconst\ttitleType\tprimaryTitle\toriginalTitle\tisAdult\tstartYear\tendYear\truntimeMinutes\tgenres\n" + "tt1375666\tmovie\tInception\tInception\t0\t2010\t\\N\t148\tAction\n" + "tt0944947\ttvSeries\tGame of Thrones\tGame of Thrones\t0\t2011\t2019\t57\tDrama\n" + "tt1480055\ttvEpisode\tWinter Is Coming\tWinter Is Coming\t0\t2011\t\\N\t62\tDrama\n" + "tt0211915\tmovie\tAmélie\tLe fabuleux destin d'Amélie Poulain\t0\t2001\t\\N\t122\tComedy\n"</ID>
@@ -1280,6 +1304,7 @@
     <ID>StringShouldBeRawString:ToolsTest.kt:ToolsTest$"a\nb\n\n\nc\n"</ID>
     <ID>StringShouldBeRawString:TrackerListsTest.kt:TrackerListsTest$"# Error / 错误(故障)\nudp://a.example:1/announce\n# Suspicious / 可疑(恶意)\nhttp://b.example:6970/announce\n"</ID>
     <ID>StringShouldBeRawString:TrackerListsTest.kt:TrackerListsTest$"﻿# liste\r\nudp://a.example:1/announce\r\n\r\nhttp://b.example:80/announce # bon\r\n"</ID>
+    <ID>StringShouldBeRawString:TrafficHistory.kt:TrafficHistory$"${k.first}\t${k.second}\t${k.third}\t${v[0]}\t${v[1]}"</ID>
     <ID>StringShouldBeRawString:WebUiServer.kt:WebUiServer$"HTTP/1.1 $code $reason\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nCache-Control: no-store\r\n" + "X-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'\r\nConnection: close\r\n\r\n"</ID>
     <ID>StringShouldBeRawString:WebUiServer.kt:WebUiServer$"HTTP/1.1 303 See Other\r\nLocation: /?erreur\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"</ID>
     <ID>StringShouldBeRawString:WebUiServer.kt:WebUiServer$"HTTP/1.1 303 See Other\r\nLocation: /\r\nSet-Cookie: sid=$sid; HttpOnly; SameSite=Strict; Path=/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"</ID>
@@ -1297,6 +1322,7 @@
     <ID>StringTemplate:PerformanceTest.kt:PerformanceTest$ Mo/s, pas plus rapide qu'un fil (</ID>
     <ID>StringTemplate:PerformanceTest.kt:PerformanceTest$vérification automatique </ID>
     <ID>StringTemplate:TorrentEngine.kt:TorrentEngine$ (délai </ID>
+    <ID>SwallowedException:BackupArchive.kt:BackupArchive$e: javax.crypto.AEADBadTagException</ID>
     <ID>SwallowedException:CardigannSource.kt:CardigannSource$e: Exception</ID>
     <ID>SwallowedException:DelugeClient.kt:DelugeClient$e: RpcError</ID>
     <ID>SwallowedException:Ed2kTags.kt:Ed2kTags$e: BufferUnderflowException</ID>
@@ -1309,6 +1335,7 @@
     <ID>SwallowedException:ServerUdp.kt:ServerUdp$e: SocketException</ID>
     <ID>ThrowsCount:AniDb.kt:AniDbUdp$private suspend fun command: Reply</ID>
     <ID>ThrowsCount:AniDb.kt:AniDbUdp$private suspend fun login</ID>
+    <ID>ThrowsCount:BackupArchive.kt:BackupArchive$fun decrypt: ByteArray</ID>
     <ID>ThrowsCount:Bencode.kt:Bencode.Parser$fun value: Any</ID>
     <ID>ThrowsCount:CardigannSource.kt:CardigannSource$private suspend fun fetch: List&lt;SearchHit&gt;</ID>
     <ID>ThrowsCount:DelugeClient.kt:DelugeClient$private suspend fun raw: JsonElement</ID>
@@ -1355,6 +1382,9 @@
     <ID>TooGenericExceptionCaught:SharedFiles.kt:SharedFiles$e: Exception</ID>
     <ID>TooGenericExceptionCaught:TorrentFilesModel.kt:TorrentFilesModel$e: Exception</ID>
     <ID>TooGenericExceptionCaught:UnifiedSearch.kt:UnifiedSearch$e: Exception</ID>
+    <ID>TooManyFunctions:AutomationCenter.kt:AutomationCenter</ID>
+    <ID>TooManyFunctions:AutomationScreens.kt:fr.lillite.partage.ui.AutomationScreens.kt</ID>
+    <ID>TooManyFunctions:Backups.kt:Backups</ID>
     <ID>TooManyFunctions:BtTools.kt:CreateRules</ID>
     <ID>TooManyFunctions:BugReport.kt:BugReport</ID>
     <ID>TooManyFunctions:CardigannCatalog.kt:CardigannCatalog</ID>

@@ -30,11 +30,12 @@ class TransferService : LifecycleService() {
     private lateinit var wake: PowerManager.WakeLock
     private lateinit var wifi: WifiManager.WifiLock
     /** Transfers paused by a rule (Wi-Fi only, battery), resumed once no rule applies. */
-    private val autoPaused = mutableSetOf<Pair<fr.lillite.partage.core.NetworkId, String>>()
+    private val autoPaused get() = AUTO_PAUSED
     /** Transfers already paused during the current hold (see [update]). */
     private val pausedThisHold = mutableSetOf<Pair<fr.lillite.partage.core.NetworkId, String>>()
 
     override fun onCreate() {
+        running = true
         super.onCreate()
         val app = application as PartageApp
         channel()
@@ -50,8 +51,9 @@ class TransferService : LifecycleService() {
         lifecycleScope.launch {
             delay(45_000)
             val t = app.engines.startingThread ?: return@launch
+            val helpers = fr.lillite.partage.core.ParallelStart.helpers
             val dump = Thread.getAllStackTraces().entries.joinToString("\n\n") { (th, st) ->
-                "Fil « ${th.name} » (${th.state})" + (if (th == t) " ← démarrage" else "") + "\n" + st.joinToString("\n") { "    at $it" }
+                "Fil « ${th.name} » (${th.state})" + (if (th == t) " ← démarrage" else if (th in helpers) " ← démarrage en parallèle" else "") + "\n" + st.joinToString("\n") { "    at $it" }
             }
             fr.lillite.partage.core.Journal.e("Service", "Démarrage des réseaux bloqué depuis 45 s\n$dump")
             app.crashes.record("demarrage-bloque", dump)
@@ -105,6 +107,7 @@ class TransferService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        running = false
         fr.lillite.partage.core.Journal.i("Service", "Service arrêté")
         runCatching { TransferNotifications.cancelAll(this) }
         runCatching { unregisterReceiver(screenReceiver) }
@@ -238,6 +241,12 @@ class TransferService : LifecycleService() {
     }
 
     companion object {
+        /** The service is up (so « Tout arrêter » goes through it). */
+        @Volatile var running = false
+            private set
+
+        /** Transfers paused by a hold (Wi-Fi only, charger, battery): « arrêter quand tout est fini » counts them as unfinished (CF-88). */
+        val AUTO_PAUSED: MutableSet<Pair<fr.lillite.partage.core.NetworkId, String>> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         private const val ID = 1
         private const val CHANNEL = "transferts"
         private const val ACTION_STOP = "arreter"
@@ -246,6 +255,11 @@ class TransferService : LifecycleService() {
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, TransferService::class.java))
+        }
+
+        /** Même effet que « Tout arrêter » dans la notification (règles automatiques, arrêt quand tout est fini, LC-10 « quitter l'appli »). */
+        fun stopAll(context: Context) {
+            ContextCompat.startForegroundService(context, Intent(context, TransferService::class.java).setAction(ACTION_STOP))
         }
     }
 }

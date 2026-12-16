@@ -19,8 +19,11 @@ import kotlin.math.ln
 
 sealed interface SourceState {
     data object Running : SourceState
-    /** Fetching a further page; [hits] were given so far. */
-    data class Fetching(val hits: Int) : SourceState
+    /**
+     * Fetching a further page, or the results for another title of the work; [hits] were given so
+     * far. [title] of [titles]: which title of the work is being asked (OE-8; 0 when not by titles).
+     */
+    data class Fetching(val hits: Int, val title: Int = 0, val titles: Int = 0) : SourceState
     /**
      * [more]: the source can give further pages, fetched when the screen gets near the end of the
      * list. [note]: why it stopped early (a later page timed out or failed).
@@ -94,7 +97,14 @@ class UnifiedSearch(
     private val blockedWords: List<String> = emptyList(),
     /** Results marked fake or suspect are dropped instead of shown in red. */
     private val hideFakes: Boolean = false,
+    /**
+     * Titles of a work sent to a site with an account (OE-45), the main one included: the user's
+     * setting, kept between 1 and [SearchSource.CAREFUL_TITLES_MAX].
+     */
+    carefulTitles: Int = SearchSource.CAREFUL_TITLES,
 ) {
+    private val carefulTitles = carefulTitles.coerceIn(1, SearchSource.CAREFUL_TITLES_MAX)
+
     /**
      * Runs [query]. Without [demand], each source gives its first page and the flow completes. With
      * one, the flow stays open while some source has more pages, and fetches them as [demand] rises.
@@ -128,27 +138,39 @@ class UnifiedSearch(
         val t0 = System.currentTimeMillis()
         for (source in sources) launch {
             var count = 0
+
             // catalogues that only take words get the text without operators
-            val q = if (query.advanced && source.network == NetworkId.BITTORRENT) query.copy(text = query.plainText) else query
+            // (a query of exclusions only has no words left: it is sent as typed, the filters still apply;
+            // emptied, it made SearchQuery refuse it and the app crash, seen by the monkey, seed 420)
+            fun forSource(x: SearchQuery) =
+                if (x.advanced && source.network == NetworkId.BITTORRENT && x.plainText.isNotBlank()) x.copy(text = x.plainText) else x
+            val q = forSource(query)
+            // OE-2, OE-7: the other titles of the work, asked after the main one, within this source's budget
+            val budget = if (source.withAccount) carefulTitles else source.maxTitles
+            val others = query.variantQueries(maxOf(0, budget - 1))
+            val titles = 1 + others.size
             val pager = if (demand != null) (source as? PagedSearchSource)?.pager(q) else null
             var more = false
-            fun keep(hit: SearchHit): Boolean {
-                if (!matchesFilters(hit, query)) return false
+            fun keep(hit: SearchHit, by: SearchQuery): Boolean {
+                if (!matchesFilters(hit, by)) return false
                 if (blocked.isNotEmpty()) {
                     val n = normalize(hit.title)
                     if (blocked.any { n.contains(it) }) return false
                 }
                 return true
             }
-            val accept: suspend (SearchHit) -> Unit = accept@{ hit ->
-                if (!keep(hit)) return@accept
+
+            // OE-5: each result is checked against the search that found it
+            fun acceptFor(by: SearchQuery): suspend (SearchHit) -> Unit = accept@{ hit ->
+                if (!keep(hit, by)) return@accept
                 count++
                 lock.withLock { if (merger.add(hit)) { dirty = true; have.value = merger.size } }
             }
+            val accept = acceptFor(query)
             var fresh = 0
             // Files published since: in their place by relevance, not after the pages already loaded.
             val acceptLive: suspend (SearchHit) -> Unit = accept@{ hit ->
-                if (!keep(hit)) return@accept
+                if (!keep(hit, query)) return@accept
                 lock.withLock { if (merger.add(hit, live = true)) { fresh++; dirty = true; have.value = merger.size } }
             }
             val first: SourceState = try {
@@ -175,7 +197,14 @@ class UnifiedSearch(
                 else -> Journal.i("Recherche", "${source.name} : $count résultats en $ms ms")
             }
             var end = first
-            lock.withLock { states[source.name] = end; publish() }
+            // OE-6: the sources with further pages, main title first, then the other titles in turn
+            val pagers = ArrayDeque<Pair<SearchPager, suspend (SearchHit) -> Unit>>()
+            if (more && pager != null) pagers.addLast(pager to accept)
+            if (first is SourceState.Done && others.isNotEmpty()) {
+                lock.withLock { states[source.name] = SourceState.Fetching(count, 2, titles); publish() }
+            } else {
+                lock.withLock { states[source.name] = end; publish() }
+            }
             val every = source.liveEveryMillis
             if (live != null && every != null && first is SourceState.Done) launch {
                 var last = System.currentTimeMillis()
@@ -199,9 +228,47 @@ class UnifiedSearch(
                     if (fresh > before) Journal.i("Recherche", "${source.name} : ${fresh - before} nouveaux en direct")
                 }
             }
+            // OE-2: the other titles of the work, one after the other on this source (never two at once),
+            // only when it answered the main title (a site down or asking for a check would only fail again).
+            // A title that fails (check asked, settings, error) stops the others: the site would only refuse again.
+            var stop = false
+            if (first is SourceState.Done) for ((i, other) in others.withIndex()) {
+                // OE-45: a site with an account gets the next title only when the ones before found nothing
+                val carefulDone = source.withAccount && count > 0
+                if (stop || carefulDone || lock.withLock { merger.full }) break
+                lock.withLock { states[source.name] = SourceState.Fetching(count, i + 2, titles); publish() }
+                kotlinx.coroutines.delay(if (source.withAccount) SearchSource.CAREFUL_GAP_MS else SearchSource.TITLE_GAP_MS)
+                val vq = forSource(other)
+                val before = count
+                val failed = try {
+                    withTimeout(timeoutMillis) {
+                        val p = if (demand != null) (source as? PagedSearchSource)?.pager(vq) else null
+                        val take = acceptFor(other)
+                        if (p == null) {
+                            source.search(vq).collect { take(it) }
+                        } else if (p.next(take) && source.variantPages) {
+                            pagers.addLast(p to take)
+                        }
+                        Unit
+                    }
+                    Journal.d("Recherche", "${source.name} : titre ${i + 2}/$titles « ${other.text} », ${count - before} résultats")
+                    false
+                } catch (e: CancellationException) {
+                    if (e !is TimeoutCancellationException) throw e
+                    Journal.d("Recherche", "${source.name} : titre ${i + 2}/$titles « ${other.text} », délai dépassé")
+                    false
+                } catch (e: Exception) {
+                    Journal.d("Recherche", "${source.name} : titre ${i + 2}/$titles « ${other.text} », ${e.message ?: e.javaClass.simpleName}")
+                    true
+                }
+                end = SourceState.Done(count, pagers.isNotEmpty())
+                stop = failed
+            }
+            if (first is SourceState.Done && others.isNotEmpty()) lock.withLock { states[source.name] = end; publish() }
             // Further pages, one at a time, whenever the list is shorter than what the screen wants.
             var page = 1
-            while (more && pager != null && demand != null) {
+            var note: String? = null
+            while (pagers.isNotEmpty() && demand != null) {
                 combine(demand, have) { d, h -> d > h || merger.full }.first { it }
                 if (lock.withLock { merger.full }) { end = SourceState.Done(count, more = false); break }
                 lock.withLock {
@@ -212,18 +279,18 @@ class UnifiedSearch(
                     publish()
                 }
                 page++
-                end = try {
-                    more = withTimeout(pageTimeoutMillis) { pager.next(accept) }
-                    SourceState.Done(count, more)
+                val current = pagers.removeFirst()
+                try {
+                    if (withTimeout(pageTimeoutMillis) { current.first.next(current.second) }) pagers.addLast(current)
+                    note = null
                 } catch (_: TimeoutCancellationException) {
-                    more = false
-                    SourceState.Done(count, note = "page $page : délai dépassé")
+                    note = "page $page : délai dépassé"
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    more = false
-                    SourceState.Done(count, note = "page $page : " + (e.message ?: e.javaClass.simpleName))
+                    note = "page $page : " + (e.message ?: e.javaClass.simpleName)
                 }
+                end = SourceState.Done(count, pagers.isNotEmpty(), if (pagers.isEmpty()) note else null)
                 if (end is SourceState.Done && end.note != null) Journal.w("Recherche", "${source.name} : ${end.note}")
                 else Journal.d("Recherche", "${source.name} : page $page, $count résultats")
                 lock.withLock { states[source.name] = end; publish() }
@@ -352,11 +419,20 @@ internal class Merger(
         )
     }
 
-    /** Share of the query terms present in [title], from 0 to 1. */
+    /** The words of each title searched: the main text, then the other titles of the work (OE-4). */
+    private val termSets: List<List<String>> = listOf(query.terms) +
+        query.variants.map { SearchExpr.positiveTerms(SearchExpr.parse(it)).distinct() }.filter { it.isNotEmpty() }
+
+    /**
+     * Share of the query terms present in [title], from 0 to 1. With the other titles of a work, the
+     * title that fits best counts (OE-4): a file named in Japanese is as relevant as one in French.
+     */
     fun relevance(title: String): Double {
         if (query.terms.isEmpty()) return 0.0
         val words = normalize(title).split(' ').toSet()
-        val found = query.terms.count { t -> t in words || words.any { it.startsWith(t) } }
-        return found.toDouble() / query.terms.size
+        return termSets.maxOf { terms ->
+            if (terms.isEmpty()) 0.0
+            else terms.count { t -> t in words || words.any { it.startsWith(t) } }.toDouble() / terms.size
+        }
     }
 }
