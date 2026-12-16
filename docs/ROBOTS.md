@@ -4,7 +4,7 @@
 
 ## Compiler en local
 
-Prérequis : Linux x86-64 (les tests natifs et d'interopérabilité ne tournent que là), JDK 25 (celui de la CI ; 21 convient aussi),
+Prérequis : Linux x86-64 (les tests natifs et d'interopérabilité ne tournent que là), JDK 25 (celui de la CI ; 21, celui de l'environnement figé qui compile l'APK publié, convient aussi),
 SDK Android (plateforme indiquée par `compileSdk` dans les fichiers `build.gradle.kts`), `git`,
 `curl`, `perl`, `make`, un compilateur C++ et Python 3. Le NDK, Boost, OpenSSL et les sources de
 libtorrent et d'i2pd sont téléchargés et vérifiés par le script natif.
@@ -104,8 +104,8 @@ passagère d'infrastructure peut être relancée, jamais un vrai échec.
 | Origines et confidentialité | `origines.yml` | push, PR ; liens chaque lundi | identifiants et dépendances documentés, correctifs, ADR et extensions de protocole documentés, version anglaise de chaque document, liens internes valides, réglages à jour, rien de privé dans la documentation |
 | Relais des rapports | `relais.yml` | PR qui touchent `relais/` | tests du Worker ; déploiement sur `main` quand les secrets existent |
 | Catalogue des trackers publics | `catalogue-trackers.yml` | chaque jour | lit les listes publiques, teste les trackers, publie le catalogue embarqué |
-| Veille moteur natif | `veille-natif.yml` | chaque lundi | ticket si libtorrent, Boost, OpenSSL, SWIG, le NDK, i2pd ou UnRAR ont une nouvelle version |
-| Veille SDK Android | `veille-sdk.yml` | chaque lundi | ticket si une plateforme Android plus récente est publiée |
+| Veille moteur natif | `veille-natif.yml` | chaque jour | ticket si libtorrent, Boost, OpenSSL, SWIG, le NDK, i2pd ou UnRAR ont une nouvelle version, si libtorrent4j a de nouveaux commits, ou si une image Docker des robots et des tests (MobSF, eMuleAI, actionlint, Gitleaks) a une nouvelle version |
+| Veille SDK Android | `veille-sdk.yml` | chaque jour | ticket si une plateforme Android plus récente est publiée, si le NDK ou le CMake de l'extension RAR ont une version plus récente, ou si un JDK LTS plus récent que celui de la CI sort |
 | Veille sources eMule | `veille-sources-emule.yml` | chaque lundi | ticket si une liste de serveurs, un nodes.dat ou le filtre IP ne répond plus |
 | Veille trackers privés | `veille-trackers-prives.yml` | chaque lundi | ticket (nombres seulement) si la liste des trackers privés de Prowlarr a changé |
 | Clé de signature | `cle-signature.yml` | manuel, une fois | crée la clé fixe de l'appli dans les secrets du dépôt |
@@ -181,6 +181,6 @@ dépôt, pas même sous forme d'empreinte, car un nom haché se retrouve par dic
 
 ### Dependabot
 
-`.github/dependabot.yml` : dépendances Gradle chaque jour, actions GitHub chaque semaine. Les
+`.github/dependabot.yml` : dépendances Gradle et actions GitHub chaque jour (délai de prudence de 3 jours, sécurité immédiate). Les
 composants natifs (libtorrent, Boost, OpenSSL, i2pd, NDK, SWIG, UnRAR) ne sont pas visibles par
 Dependabot : la veille du moteur natif les surveille.

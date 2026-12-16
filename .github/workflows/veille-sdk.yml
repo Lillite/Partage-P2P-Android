@@ -51,6 +51,7 @@ jobs:
         run: |
           sdkm="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           liste=$("$sdkm" --list 2>/dev/null || true)
+          [ -n "$liste" ] || echo "::warning::sdkmanager --list n'a rien rendu : NDK et CMake de l'extension RAR non vérifiés ce jour."
           ticket() { # titre, corps
             n=$(gh issue list --state all --search "\"$1\" in:title" --json number --jq 'length')
             [ "$n" = 0 ] || { echo "Ticket déjà ouvert ou traité (fermé : jamais rouvert)."; return; }
@@ -73,8 +74,9 @@ jobs:
             ticket "Extension RAR : CMake $cmake_der disponible (actuel : $cmake)" "Changer la version de CMake dans \`externalNativeBuild\` de \`$f\`, puis laisser la CI tout vérifier."
           fi
           jdk=$(grep -rhoE "java-version: *'?[0-9]+" .github/workflows | grep -oE '[0-9]+$' | sort -n | head -1)
-          lts=$(curl -fsSL --retry 3 https://api.adoptium.net/v3/info/available_releases | jq -r '.most_recent_lts' || true)
+          lts=$(curl -fsSL --retry 3 --max-time 60 https://api.adoptium.net/v3/info/available_releases | jq -r '.most_recent_lts' || true)
           echo "JDK de la CI : $jdk ; dernière LTS Temurin : $lts"
+          case "$lts" in ''|*[!0-9]*) echo "::warning::dernière LTS Temurin illisible ($lts) : JDK non vérifié ce jour."; lts="" ;; esac
           if [ -n "$jdk" ] && [ -n "$lts" ] && [ "$lts" -gt "$jdk" ]; then
             ticket "CI : JDK $lts (LTS) disponible (actuel : $jdk)" "Changer \`java-version\` dans les workflows, lire les notes de version (Gradle, AGP, Kotlin doivent le prendre en charge), puis laisser la CI tout vérifier."
           fi
