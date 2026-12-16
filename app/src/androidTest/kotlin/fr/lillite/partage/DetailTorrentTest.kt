@@ -15,7 +15,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -47,12 +47,16 @@ import java.io.File
  */
 @RunWith(AndroidJUnit4::class)
 class DetailTorrentTest {
+    // v2 rule (#144): the v1 rule ran the screen's coroutines on an UnconfinedTestDispatcher, so a
+    // coroutine could go on in the thread that resumed it, outside the main thread; v2 queues them
+    // on a StandardTestDispatcher, like the app's own main dispatcher does
     private val compose = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
     val rules: RuleChain = RuleChain
         .outerRule(AutorisationsAccordees())
         .around(AssistantDejaVu())
+        .around(FilsAuEchec())
         .around(compose)
 
     private val vm get() = ViewModelProvider(compose.activity)[MainViewModel::class.java]

@@ -1,12 +1,16 @@
 package fr.lillite.partage.core
 
+import fr.lillite.partage.core.i18n.Texts
 import java.util.Locale
 
+/** Sizes, rates, counts and durations in the user's language (CF-62, LG-5); French by default. */
 object Format {
-    private val units = arrayOf("o", "Ko", "Mo", "Go", "To")
-    private val iec = arrayOf("o", "Kio", "Mio", "Gio", "Tio")
-    private val si = arrayOf("o", "ko", "Mo", "Go", "To")
-    private val bitUnits = arrayOf("bit", "kbit", "Mbit", "Gbit", "Tbit")
+    private val unitKeys = arrayOf("format.byte", "format.kilo", "format.mega", "format.giga", "format.tera")
+    private val iecKeys = arrayOf("format.byte", "format.iec.kilo", "format.iec.mega", "format.iec.giga", "format.iec.tera")
+    private val siKeys = arrayOf("format.byte", "format.si.kilo", "format.si.mega", "format.si.giga", "format.si.tera")
+    private val bitKeys = arrayOf("format.bit", "format.bit.kilo", "format.bit.mega", "format.bit.giga", "format.bit.tera")
+
+    private fun numbers(): Locale = Texts.numbers()
 
     /**
      * How sizes are written (LA-21, BU-164): [CLASSIC] is the app's historical writing (steps of
@@ -26,11 +30,11 @@ object Format {
     fun size(bytes: Long, style: Units): String {
         if (bytes < 0) return "?"
         val step = if (style == Units.SI) 1000.0 else 1024.0
-        val names = when (style) { Units.CLASSIC -> units; Units.IEC -> iec; Units.SI -> si }
+        val keys = when (style) { Units.CLASSIC -> unitKeys; Units.IEC -> iecKeys; Units.SI -> siKeys }
         var v = bytes.toDouble()
         var i = 0
-        while (v >= step && i < names.lastIndex) { v /= step; i++ }
-        return if (i == 0) "$bytes o" else String.format(Locale.FRANCE, "%.1f %s", v, names[i])
+        while (v >= step && i < keys.lastIndex) { v /= step; i++ }
+        return if (i == 0) "$bytes ${Texts.raw(keys[0])}" else String.format(numbers(), "%.1f %s", v, Texts.raw(keys[i]))
     }
 
     fun rate(bytesPerSecond: Long): String = if (bitRates) bits(bytesPerSecond) else size(bytesPerSecond) + "/s"
@@ -40,12 +44,15 @@ object Format {
         if (bytesPerSecond < 0) return "?"
         var v = bytesPerSecond.toDouble() * 8
         var i = 0
-        while (v >= 1000 && i < bitUnits.lastIndex) { v /= 1000; i++ }
-        return if (i == 0) "${v.toLong()} bit/s" else String.format(Locale.FRANCE, "%.1f %s/s", v, bitUnits[i])
+        while (v >= 1000 && i < bitKeys.lastIndex) { v /= 1000; i++ }
+        return if (i == 0) "${v.toLong()} ${Texts.raw(bitKeys[0])}/s" else String.format(numbers(), "%.1f %s/s", v, Texts.raw(bitKeys[i]))
     }
 
-    /** A count with French digit grouping (narrow no-break space): 12 345 678. */
-    fun count(n: Long): String = String.format(Locale.FRANCE, "%,d", n).replace('\u00A0', '\u202F').replace(' ', '\u202F')
+    /** A count with the language's digit grouping; in French a narrow no-break space: 12 345 678. */
+    fun count(n: Long): String {
+        val s = String.format(numbers(), "%,d", n)
+        return if (Texts.language == Texts.BASE) s.replace('\u00A0', '\u202F').replace(' ', '\u202F') else s
+    }
 
     fun eta(seconds: Long?): String {
         if (seconds == null || seconds < 0) return "∞"
@@ -53,10 +60,10 @@ object Format {
         val m = (seconds % 3600) / 60
         val s = seconds % 60
         return when {
-            h >= 48 -> "${h / 24} j"
-            h > 0 -> "${h} h ${m} min"
-            m > 0 -> "${m} min ${s} s"
-            else -> "${s} s"
+            h >= 48 -> Texts.raw("format.days").replace("{0}", (h / 24).toString())
+            h > 0 -> Texts.raw("format.hoursMinutes").replace("{0}", h.toString()).replace("{1}", m.toString())
+            m > 0 -> Texts.raw("format.minutesSeconds").replace("{0}", m.toString()).replace("{1}", s.toString())
+            else -> Texts.raw("format.seconds").replace("{0}", s.toString())
         }
     }
 }
