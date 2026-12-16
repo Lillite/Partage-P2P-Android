@@ -14,16 +14,21 @@ class I2pRouterTest {
 
     private fun listens(port: Int) = runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", port), 500) } }.isSuccess
 
-    /** CX-56: i2pd's RouterStatus per family (v[0] IPv4, v[1] IPv6): 0 OK, 1 firewalled, 2 unknown. */
-    @Test fun firewalledOnlyWhenNoFamilyIsReached() {
+    /** CX-56: i2pd's RouterStatus per family (v[0] IPv4, v[1] IPv6) is kept apart: the box speaks of IPv4 only. */
+    @Test fun statusPerFamily() {
         fun status(v4: Long, v6: Long) = I2pStatus.from(longArrayOf(v4, v6, 0, 60, 0, 0, 1, 1, 0, 50, 100, 1, 0, 0))
-        assertTrue(status(1, 2).firewalled)
-        assertTrue(status(1, 1).firewalled)
-        // reached over IPv6: not firewalled, whatever IPv4 says
-        assertFalse(status(1, 0).firewalled)
-        assertFalse(status(0, 2).firewalled)
-        // still testing: no verdict yet
-        assertFalse(status(2, 2).firewalled)
+        status(1, 0).let {
+            assertEquals(I2pStatus.FIREWALLED, it.statusV4)
+            assertEquals(I2pStatus.OK, it.statusV6)
+            assertTrue(it.networkOk)
+        }
+        status(0, 2).let {
+            assertEquals(I2pStatus.OK, it.statusV4)
+            assertEquals(I2pStatus.UNKNOWN, it.statusV6)
+        }
+        assertFalse(status(2, 1).networkOk)
+        // proxy (3) and mesh (4) are neither OK nor firewalled
+        assertEquals(3, status(3, 4).statusV4)
     }
 
     @Test fun optionsKeepEverythingLocal() {

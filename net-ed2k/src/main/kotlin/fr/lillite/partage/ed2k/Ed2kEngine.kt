@@ -2603,7 +2603,8 @@ class Ed2kEngine(
                 mapPorts()
             }
         }
-        kad?.let { t -> runCatching { t.checkFirewall() } }
+        // CX-56: what Kad proved of the old network is forgotten, and checked again now
+        kad?.let { t -> runCatching { t.networkChanged() } }
     }
 
     // ---- Kad ----

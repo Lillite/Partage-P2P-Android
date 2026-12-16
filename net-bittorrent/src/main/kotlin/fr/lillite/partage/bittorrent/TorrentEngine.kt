@@ -1225,14 +1225,12 @@ class TorrentEngine(
             .map { runCatching { libtorrent.find_metric_idx_ex(it) }.getOrDefault(-1) }
     }
 
-    /** CX-56: the counters of the queries other DHT nodes send us (-1 when this build has none). */
-    private val dhtQueryMetrics by lazy { BtInbound.DHT_QUERY_METRICS.map { runCatching { libtorrent.find_metric_idx_ex(it) }.getOrDefault(-1) } }
-
-    /** CX-56: queries other DHT nodes sent us since the session started. */
-    private val dhtQueriesIn = java.util.concurrent.atomic.AtomicLong()
+    /** CX-56: libtorrent's counter of incoming connections (-1 when this build has none). */
+    private val incomingMetric by lazy { runCatching { libtorrent.find_metric_idx_ex("peer.incoming_connections") }.getOrDefault(-1) }
 
     private fun onSessionStats(a: org.libtorrent4j.alerts.SessionStatsAlert) {
-        dhtQueriesIn.set(dhtQueryMetrics.filter { it >= 0 }.sumOf { a.value(it) })
+        // -1 without the counter: every look reads the peers
+        incomingTotal.set(if (incomingMetric >= 0) a.value(incomingMetric) else incomingRead + 1)
         val (out, inc, dropped) = dhtMetrics
         if (out >= 0) funnel.dhtOut.set(a.value(out))
         if (inc >= 0) funnel.dhtIn.set(a.value(inc))
@@ -2913,24 +2911,38 @@ class TorrentEngine(
         out
     }
 
-    /** CX-56: whether peers reach our port by themselves right now, over TCP and µTP (see [BtInbound]). */
-    fun inbound(): BtInbound = synchronized(sessionLock) {
-        var tcp = false
-        var utp = false
-        if (session.isRunning) {
-            forEachHandle { h ->
-                if (tcp && utp) return@forEachHandle
-                runCatching { h.peerInfo() }.getOrDefault(emptyList()).forEach { p ->
-                    when (BtInbound.incomingUtp(p.flags())) {
-                        true -> utp = true
-                        false -> tcp = true
-                        null -> Unit
-                    }
-                }
+    /**
+     * CX-56: the peers connected now that reached our port from the Internet by themselves (see
+     * [BtInbound.kind]); [ours] are the phone's current addresses (a peer still connected on the
+     * previous network's address proves nothing). The peers are read only when libtorrent counted a
+     * new incoming connection since the last look, unless [force]; the reading stops once everything is proved.
+     */
+    fun inbound(ours: Set<java.net.InetAddress>, force: Boolean = false): BtInbound = synchronized(sessionLock) {
+        val total = incomingTotal.get()
+        val nothingNew = !force && total == incomingRead
+        if (!session.isRunning || ours.isEmpty() || nothingNew) return BtInbound()
+        incomingRead = total
+        var found = BtInbound()
+        forEachHandle { h ->
+            if (found.all) return@forEachHandle
+            val v = org.libtorrent4j.swig.peer_info_vector()
+            h.swig().get_peer_info(v)
+            for (i in 0 until v.size()) {
+                val p = v.get(i)
+                val remote = runCatching { java.net.InetAddress.getByName(p.remote_endpoint().address().to_string()) }.getOrNull()
+                val local = runCatching { java.net.InetAddress.getByName(p.local_endpoint().address().to_string()) }.getOrNull()
+                BtInbound.kind(p.get_flags(), p.get_source().toInt() and 0xff, remote, local, ours)?.let { found += it }
+                if (found.all) break
             }
         }
-        BtInbound(tcp, utp, dhtQueriesIn.get())
+        found
     }
+
+    /** CX-56: libtorrent's count of incoming connections (peer.incoming_connections), and the count at the last look. */
+    private val incomingTotal = java.util.concurrent.atomic.AtomicLong()
+
+    // a session started again counts from 0: any other value than the last look reads the peers
+    @Volatile private var incomingRead = -1L
 
     /**
      * Per tracker host: torrents that use it, how many announce fine and how many fail (LA-9).

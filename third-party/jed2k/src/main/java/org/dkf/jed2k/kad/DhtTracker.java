@@ -694,6 +694,14 @@ public class DhtTracker extends Thread {
         commands.add(node::startFirewallCheck);
     }
 
+    /** CX-56: new network: Kad's reachability is unknown again, and checked again now. */
+    public void networkChanged() {
+        commands.add(() -> {
+            node.getFirewall().networkChanged();
+            node.startFirewallCheck();
+        });
+    }
+
     /** Tests and diagnosis: pretend our TCP port is (not) reachable; null for real checks. */
     public synchronized void forceFirewalled(final Boolean firewalled) {
         node.getFirewall().force(firewalled);

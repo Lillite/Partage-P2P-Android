@@ -21,57 +21,67 @@ class PortSignalsTest {
     private val tcp = MapProtocol.TCP
     private val udp = MapProtocol.UDP
     private fun decl(owner: String, p: MapProtocol, port: Int) = PortDecl(owner, p, port, "test")
-    private val ports = Ed2kPorts(4662, 4672, 4673)
+    private val ports = Ed2kPorts(4662, 4672, 4665)
     private val server = Ed2kServer("Serveur", "203.0.113.5", 4661)
 
-    @Test fun emuleServerIdAndKad() {
-        // a high ID is a number above 16 777 216 (our IP), a low ID one below
-        val open = Ed2kState(running = true, server = ServerLink(server, 0x05_71_00_CB, 1, 1), kad = KadInfo(50, firewalled = false), ports = ports)
-        assertEquals(setOf(Proof.SERVER_HIGH_ID), PortSignals.emule(decl("eMule", tcp, 4662), open).proofs)
-        assertEquals(setOf(Proof.KAD_OPEN), PortSignals.emule(decl("eMule", udp, 4673), open).proofs)
+    // a high ID is a number from 16 777 216 up (our IP), a low ID one below
+    private val highId = ServerLink(server, 0x05_71_00_CB, 1, 1)
+    private val lowId = ServerLink(server, 12_345, 1, 1)
+
+    @Test fun emuleOpen() {
+        val st = Ed2kState(running = true, server = highId, kad = KadInfo(50, firewalled = false), ports = ports)
+        val kad = PortSignals.Kad(tcpFirewalled = false, udpOpen = true)
+        assertEquals(setOf(Proof.SERVER_HIGH_ID, Proof.KAD_TCP_OPEN), PortSignals.emule(decl("eMule", tcp, 4662), st, kad).proofs)
+        assertEquals(setOf(Proof.KAD_UDP_OPEN), PortSignals.emule(decl("eMule", udp, 4665), st, kad).proofs)
         // the queue port has no check of its own
-        assertTrue(PortSignals.emule(decl("eMule", udp, 4672), open).let { it.proofs.isEmpty() && it.refusals.isEmpty() })
-        val closed = open.copy(server = ServerLink(server, 12_345, 1, 1), kad = KadInfo(50, firewalled = true))
-        assertEquals(setOf(Refusal.SERVER_LOW_ID), PortSignals.emule(decl("eMule", tcp, 4662), closed).refusals)
-        assertEquals(setOf(Refusal.KAD_FIREWALLED), PortSignals.emule(decl("eMule", udp, 4673), closed).refusals)
-        // not logged on, Kad off: nothing said
-        val none = Ed2kState(running = true, ports = ports)
-        listOf(decl("eMule", tcp, 4662), decl("eMule", udp, 4673)).forEach { d ->
-            val s = PortSignals.emule(d, none)
-            assertTrue(s.proofs.isEmpty() && s.refusals.isEmpty())
+        PortSignals.emule(decl("eMule", udp, 4672), st, kad).let { assertTrue(it.proofs.isEmpty() && it.refusals.isEmpty()) }
+    }
+
+    @Test fun emuleClosed() {
+        val st = Ed2kState(running = true, server = lowId, kad = KadInfo(50, firewalled = true), ports = ports)
+        val kad = PortSignals.Kad(tcpFirewalled = true, udpOpen = false)
+        assertEquals(setOf(Refusal.SERVER_LOW_ID, Refusal.KAD_TCP_FIREWALLED), PortSignals.emule(decl("eMule", tcp, 4662), st, kad).refusals)
+        // Kad's TCP check says nothing of its UDP port, and silence on UDP is no refusal
+        PortSignals.emule(decl("eMule", udp, 4665), st, kad).let { assertTrue(it.proofs.isEmpty() && it.refusals.isEmpty()) }
+    }
+
+    @Test fun emuleNotCheckedYet() {
+        // not logged on, Kad's check not run on this network (null): nothing said, never « closed »
+        val st = Ed2kState(running = true, kad = KadInfo(5, firewalled = true), ports = ports)
+        val kad = PortSignals.Kad(tcpFirewalled = null, udpOpen = false)
+        listOf(decl("eMule", tcp, 4662), decl("eMule", udp, 4665)).forEach { d ->
+            PortSignals.emule(d, st, kad).let { assertTrue(it.proofs.isEmpty() && it.refusals.isEmpty()) }
         }
     }
 
-    @Test fun kadOnTheQueuePortWhenItHasNoPortOfItsOwn() {
-        val st = Ed2kState(running = true, kad = KadInfo(10, firewalled = false), ports = Ed2kPorts(4662, 4672, null))
-        assertEquals(setOf(Proof.KAD_OPEN), PortSignals.emule(decl("eMule", udp, 4672), st).proofs)
+    @Test fun i2pPeerTestPerFamily() {
+        val base = I2pStatus(true, 600, 1, 1, 2, 2, 0, 50, 900, true, 0, 0)
+        val ok = base.copy(statusV4 = I2pStatus.OK, statusV6 = I2pStatus.UNKNOWN)
+        assertEquals(setOf(Proof.I2P_OK), PortSignals.i2p(decl("I2P", udp, 20000), ok, fresh = true).proofs)
+        assertTrue(PortSignals.i2p(decl("I2P", tcp, 20000), ok, fresh = true).proofs.isEmpty())
+        // reached over IPv6 only: the box's IPv4 forwarding is closed
+        val v6 = base.copy(statusV4 = I2pStatus.FIREWALLED, statusV6 = I2pStatus.OK)
+        PortSignals.i2p(decl("I2P", udp, 20000), v6, fresh = true).let {
+            assertEquals(setOf(Refusal.I2P_FIREWALLED), it.refusals)
+            assertTrue(it.proofs.isEmpty())
+            assertEquals(setOf(Proof.I2P_OK), it.ipv6Proofs)
+        }
+        // still testing, the previous network's answer, or no router: nothing
+        val testing = base.copy(statusV4 = I2pStatus.UNKNOWN, statusV6 = I2pStatus.UNKNOWN)
+        listOf(PortSignals.i2p(decl("I2P", udp, 20000), testing, fresh = true), PortSignals.i2p(decl("I2P", udp, 20000), ok, fresh = false), PortSignals.i2p(decl("I2P", udp, 20000), null, fresh = true))
+            .forEach { assertTrue(it.proofs.isEmpty() && it.refusals.isEmpty() && it.ipv6Proofs.isEmpty()) }
     }
 
-    @Test fun i2pPeerTestSpeaksOfUdpOnly() {
-        val ok = I2pStatus(true, 600, 1, 1, 2, 2, 0, 50, 900, true, 0, 0)
-        assertEquals(setOf(Proof.I2P_OK), PortSignals.i2p(decl("I2P", udp, 20000), ok).proofs)
-        assertTrue(PortSignals.i2p(decl("I2P", tcp, 20000), ok).proofs.isEmpty())
-        val walled = ok.copy(networkOk = false, firewalled = true)
-        assertEquals(setOf(Refusal.I2P_FIREWALLED), PortSignals.i2p(decl("I2P", udp, 20000), walled).refusals)
-        // still testing: no verdict
-        val testing = ok.copy(networkOk = false)
-        assertTrue(PortSignals.i2p(decl("I2P", udp, 20000), testing).let { it.proofs.isEmpty() && it.refusals.isEmpty() })
-        assertTrue(PortSignals.i2p(decl("I2P", udp, 20000), null).proofs.isEmpty())
-    }
-
-    @Test fun bittorrentTrafficIsKeptAndDhtCountsOnlyWhenNew() {
+    @Test fun bittorrentTrafficIsKeptPerFamily() {
         val log = InboundLog()
-        // first look: sets the DHT mark only
-        var mark = PortSignals.recordBittorrent(log, 6881, BtInbound(tcp = true, utp = false, dhtQueries = 40), -1)
+        PortSignals.recordBittorrent(log, 6881, BtInbound(tcpV4 = true, utpV6 = true))
+        // the peer left: what it proved stays until the network changes
+        PortSignals.recordBittorrent(log, 6881, BtInbound())
         assertEquals(setOf(Proof.INCOMING_TCP), log.proofs("BitTorrent", tcp, 6881))
         assertTrue(log.proofs("BitTorrent", udp, 6881).isEmpty())
-        // the peer left, a µTP peer came, more DHT queries
-        mark = PortSignals.recordBittorrent(log, 6881, BtInbound(tcp = false, utp = true, dhtQueries = 45), mark)
-        assertEquals(45, mark)
-        assertEquals(setOf(Proof.INCOMING_TCP), log.proofs("BitTorrent", tcp, 6881))
-        assertEquals(setOf(Proof.INCOMING_UTP, Proof.DHT_QUERIES), log.proofs("BitTorrent", udp, 6881))
+        assertEquals(setOf(Proof.INCOMING_UTP), log.proofs("BitTorrent", udp, 6881, ipv6 = true))
         // not listening: nothing recorded
-        PortSignals.recordBittorrent(log, 0, BtInbound(tcp = true, utp = true, dhtQueries = 99), mark)
+        PortSignals.recordBittorrent(log, 0, BtInbound(true, true, true, true))
         assertTrue(log.proofs("BitTorrent", tcp, 0).isEmpty())
     }
 }

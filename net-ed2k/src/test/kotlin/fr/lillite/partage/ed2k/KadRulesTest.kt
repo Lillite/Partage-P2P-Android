@@ -60,6 +60,31 @@ class KadRulesTest {
         assertTrue(org.dkf.jed2k.kad.DhtTracker.PROBE_EVERY_MS < org.dkf.jed2k.kad.FirewallCheck.RECHECK_SMALL_MS)
     }
 
+    /** CX-56: what Kad proved on the old network (TCP reached, UDP from unknown nodes) is forgotten on a new one. */
+    @Test fun firewallCheckForgetsTheOldNetwork() {
+        val f = org.dkf.jed2k.kad.FirewallCheck()
+        val node = Endpoint(0x0A000001, 4672)
+        f.begin()
+        f.asked(node)
+        f.ack(node)
+        f.request(0x0B000001)
+        f.request(0x0C000001)
+        assertEquals(false, f.tcpFirewalled)
+        assertTrue(f.isUdpOpen)
+        assertFalse(f.due())
+        f.networkChanged()
+        assertEquals(null, f.tcpFirewalled)
+        assertFalse(f.isUdpOpen)
+        // checked again at once
+        assertTrue(f.due())
+        // a node we wrote to before still proves nothing
+        f.wrote(0x0D000001)
+        f.networkChanged()
+        f.request(0x0D000001)
+        f.request(0x0E000001)
+        assertFalse(f.isUdpOpen)
+    }
+
     @Test fun repairsDoubleEncodedText() {
         assertEquals("Très bonne copie", KadNote.fixUtf8("TrÃ¨s bonne copie"))
         assertEquals("Très bonne copie", KadNote.fixUtf8("Très bonne copie"))

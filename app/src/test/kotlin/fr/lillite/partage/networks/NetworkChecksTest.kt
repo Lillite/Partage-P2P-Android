@@ -200,8 +200,8 @@ class NetworkChecksTest {
         assertNull(I2pStatusCodec.decode(I2pStatusCodec.encode(null)))
         assertNull(I2pStatusCodec.decode(null))
         // CX-56: the peer test's verdict crosses from the router's process too, and an older router's 12 values still read
-        val walled = st.copy(networkOk = false, firewalled = true)
+        val walled = st.copy(networkOk = true, statusV4 = I2pStatus.FIREWALLED, statusV6 = I2pStatus.OK)
         assertEquals(walled, I2pStatusCodec.decode(I2pStatusCodec.encode(walled)))
-        assertEquals(false, I2pStatusCodec.decode(I2pStatusCodec.encode(walled).copyOf(12))?.firewalled)
+        assertEquals(I2pStatus.UNKNOWN, I2pStatusCodec.decode(I2pStatusCodec.encode(walled).copyOf(12))?.statusV4)
     }
 }

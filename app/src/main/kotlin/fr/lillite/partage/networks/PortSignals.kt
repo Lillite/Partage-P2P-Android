@@ -15,39 +15,56 @@ import fr.lillite.partage.i2p.I2pStatus
  * maintenant ». Plain values only, tested without Android.
  */
 object PortSignals {
-    /** eMule: the server's ID for TCP, Kad's own check for Kad's UDP port (the queue port has no check of its own). */
-    fun emule(d: PortDecl, s: Ed2kState): PortChecks.Signals {
-        val server = s.server
-        val kad = s.kad
-        return when {
-            d.protocol == MapProtocol.TCP && server != null ->
-                if (server.highId) PortChecks.Signals(proofs = setOf(Proof.SERVER_HIGH_ID)) else PortChecks.Signals(refusals = setOf(Refusal.SERVER_LOW_ID))
+    /** What Kad has checked on the current network (forgotten at each network change, CX-56). */
+    data class Kad(
+        /** Kad's TCP check: true firewalled, false reached, null while not checked on this network. */
+        val tcpFirewalled: Boolean?,
+        /** Requests from at least two Kad nodes we never wrote to: our UDP port is reached. */
+        val udpOpen: Boolean,
+    )
 
-            d.protocol == MapProtocol.UDP && kad != null && d.port == (s.ports.kad ?: s.ports.udp) ->
-                if (kad.firewalled) PortChecks.Signals(refusals = setOf(Refusal.KAD_FIREWALLED)) else PortChecks.Signals(proofs = setOf(Proof.KAD_OPEN))
-
-            else -> PortChecks.Signals()
+    /**
+     * eMule: the server's ID and Kad's TCP check for the TCP port, Kad's UDP check for Kad's port.
+     * The queue port has no check of its own; no refusal comes from UDP (no reply proves nothing).
+     */
+    fun emule(d: PortDecl, s: Ed2kState, kad: Kad?): PortChecks.Signals {
+        val proofs = HashSet<Proof>()
+        val refusals = HashSet<Refusal>()
+        if (d.protocol == MapProtocol.TCP) {
+            s.server?.let { if (it.highId) proofs += Proof.SERVER_HIGH_ID else refusals += Refusal.SERVER_LOW_ID }
+            when (kad?.tcpFirewalled) {
+                false -> proofs += Proof.KAD_TCP_OPEN
+                true -> refusals += Refusal.KAD_TCP_FIREWALLED
+                null -> Unit
+            }
+        } else if (kad?.udpOpen == true && d.port == s.ports.kad) {
+            proofs += Proof.KAD_UDP_OPEN
         }
-    }
-
-    /** I2P: the router's peer test runs over SSU2, so it speaks of the UDP port; NTCP2 is left to the test service. */
-    fun i2p(d: PortDecl, st: I2pStatus?): PortChecks.Signals = when {
-        st == null || d.protocol != MapProtocol.UDP -> PortChecks.Signals()
-        st.firewalled -> PortChecks.Signals(refusals = setOf(Refusal.I2P_FIREWALLED))
-        st.networkOk -> PortChecks.Signals(proofs = setOf(Proof.I2P_OK))
-        else -> PortChecks.Signals()
+        return PortChecks.Signals(proofs, refusals)
     }
 
     /**
-     * BitTorrent: what came in is kept in [log] until the network changes (a peer that left proved it
-     * all the same). DHT queries count only when more came since [dhtBefore] (the counter runs since
-     * the session started, so older ones may be from another network). Returns the count to keep.
+     * I2P: the router's peer test runs over SSU2, so it speaks of the UDP port; NTCP2 is left to the
+     * test service. IPv4 is the box's forwarding, IPv6 its firewall. [fresh] false right after a
+     * network change: the router has not tested the new network yet.
      */
-    fun recordBittorrent(log: InboundLog, port: Int, b: BtInbound, dhtBefore: Long): Long {
-        if (port <= 0) return b.dhtQueries
-        if (b.tcp) log.saw("BitTorrent", MapProtocol.TCP, port, Proof.INCOMING_TCP)
-        if (b.utp) log.saw("BitTorrent", MapProtocol.UDP, port, Proof.INCOMING_UTP)
-        if (b.dhtQueries > dhtBefore && dhtBefore >= 0) log.saw("BitTorrent", MapProtocol.UDP, port, Proof.DHT_QUERIES)
-        return b.dhtQueries
+    fun i2p(d: PortDecl, st: I2pStatus?, fresh: Boolean): PortChecks.Signals {
+        if (st == null || !fresh || d.protocol != MapProtocol.UDP) return PortChecks.Signals()
+        return PortChecks.Signals(
+            proofs = if (st.statusV4 == I2pStatus.OK) setOf(Proof.I2P_OK) else emptySet(),
+            refusals = if (st.statusV4 == I2pStatus.FIREWALLED) setOf(Refusal.I2P_FIREWALLED) else emptySet(),
+            ipv6Proofs = if (st.statusV6 == I2pStatus.OK) setOf(Proof.I2P_OK) else emptySet(),
+        )
+    }
+
+    /** BitTorrent: what came in is kept in [log] until the network changes (a peer that left proved it all the same). */
+    fun recordBittorrent(log: InboundLog, port: Int, b: BtInbound) {
+        if (port <= 0) return
+        val tcp = MapProtocol.TCP
+        val udp = MapProtocol.UDP
+        if (b.tcpV4) log.saw("BitTorrent", tcp, port, Proof.INCOMING_TCP)
+        if (b.utpV4) log.saw("BitTorrent", udp, port, Proof.INCOMING_UTP)
+        if (b.tcpV6) log.saw("BitTorrent", tcp, port, Proof.INCOMING_TCP, ipv6 = true)
+        if (b.utpV6) log.saw("BitTorrent", udp, port, Proof.INCOMING_UTP, ipv6 = true)
     }
 }

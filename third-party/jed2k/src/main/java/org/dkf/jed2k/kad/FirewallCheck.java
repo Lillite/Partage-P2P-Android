@@ -103,6 +103,19 @@ public class FirewallCheck {
         if (best != 0) externalIp = best;
     }
 
+    /**
+     * CX-56: the phone changed network: what was proved of the old one (TCP reached, UDP requests
+     * from unknown nodes) says nothing of the new one. Unknown again until the next check; the nodes
+     * we wrote to stay known (a request from them is still no proof).
+     */
+    public void networkChanged() {
+        tcpFirewalled = forced;
+        unsolicited.clear();
+        // a check under way asked the old network's nodes: the next one starts afresh
+        started = 0;
+        finished = 0;
+    }
+
     public void wrote(int ip) { contacted.put(ip, Boolean.TRUE); }
 
     /** A request (not a response) came from this address. */
