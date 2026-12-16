@@ -171,6 +171,51 @@ class PortRegistryTest {
         assertEquals(setOf(MapProtocol.TCP to 40009), reg.ipv6Ports())
     }
 
+    /** CX-51/52: a local service's port is never asked to the box nor holed in IPv6, whoever declares it. */
+    @Test fun localServiceIsNeverOpened() {
+        val box = Pcp()
+        val reg = registry(pcpBox(box))
+        reg.localOnly.add(40020, "pont SAM d'I2P")
+        reg.declare("Essai", listOf(decl(40020), decl(40021)))
+        reg.tick(true)
+        assertEquals("seul le port permis est demandé", listOf(7200), box.lifetimes)
+        assertEquals(setOf(MapProtocol.TCP to 40021), reg.ipv6Ports())
+        val refused = reg.states().single { it.decl.port == 40020 }
+        assertNull(refused.publicPort)
+        assertEquals("jamais ouvert sur la box : pont SAM d'I2P", refused.note)
+        // alone, it still asks nothing
+        reg.declare("Essai", listOf(decl(40020)))
+        reg.tick(true)
+        assertEquals(listOf(7200, 0), box.lifetimes)
+        assertTrue(reg.ipv6Ports().isEmpty())
+    }
+
+    /** CX-57: two networks on one port and protocol are shown as a conflict (the screens say which). */
+    @Test fun twoNetworksOnOnePortAreAConflict() {
+        val reg = registry(pcpBox(Pcp()))
+        reg.declare("Essai", listOf(decl(40022)))
+        reg.declare("Autre", listOf(PortDecl("Autre", MapProtocol.TCP, 40022, "autre"), PortDecl("Autre", MapProtocol.UDP, 40022, "autre UDP")))
+        assertEquals(1, reg.declared().conflicts().size)
+        val notes = reg.states().associate { (it.decl.owner to it.decl.protocol) to it.note }
+        assertEquals("même port que Autre", notes["Essai" to MapProtocol.TCP])
+        assertEquals("même port que Essai", notes["Autre" to MapProtocol.TCP])
+        assertNull("l'UDP sur le même numéro n'est pas un conflit", notes["Autre" to MapProtocol.UDP])
+    }
+
+    /** CX-58: one network withdrawn (turned off, or its opening setting off) closes its ports only. */
+    @Test fun oneNetworkOffClosesOnlyItsPorts() {
+        val box = Pcp()
+        val reg = registry(pcpBox(box))
+        reg.declare("Essai", listOf(decl(40023)))
+        reg.declare("I2P", listOf(PortDecl("I2P", MapProtocol.TCP, 40024, "NTCP2"), PortDecl("I2P", MapProtocol.UDP, 40024, "SSU2")))
+        reg.tick(true)
+        assertEquals(3, reg.ownOpenings.size)
+        reg.declare("I2P", emptyList())
+        reg.tick(true)
+        assertEquals(listOf(40023), reg.ownOpenings.map { it.internalPort })
+        assertEquals("deux fermetures (bail 0), aucune autre demande", listOf(7200, 7200, 7200, 0, 0), box.lifetimes)
+    }
+
     /** CX-33: a UPnP rule of ours the box lost is seen at the 10-minute check and opened again. */
     @Test fun lostUpnpRuleIsOpenedAgain() {
         val rules = java.util.concurrent.ConcurrentHashMap<String, String>()

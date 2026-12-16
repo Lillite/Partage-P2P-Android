@@ -17,6 +17,11 @@ data class I2pConfig(
     val logLevel: String = "warn",
     /** Fetch the first router list from the reseed servers when the local one is too short. */
     val reseed: Boolean = true,
+    /**
+     * CX-49: port of NTCP2 (TCP) and SSU2 (UDP), the only ones I2P opens to the Internet; fixed by
+     * the app so that it can be opened on the box. 0 leaves i2pd's own choice.
+     */
+    val port: Int = 0,
 ) {
     companion object {
         /** Never created: the reseed asked for when reseeding is off, which fails at once. */
@@ -32,6 +37,8 @@ data class I2pConfig(
         "--socksproxy.enabled=false", "--http.enabled=false", "--bob.enabled=false", "--i2cp.enabled=false",
         "--i2pcontrol.enabled=false", "--upnp.enabled=false",
         "--bandwidth=${bandwidthKBps.coerceIn(12, 1_000_000)}", "--share=${sharePercent.coerceIn(0, 100)}",
+        // NTCP2 and SSU2 take this port when theirs is left at 0 (i2pd's defaults)
+        if (port in 1..65535) "--port=$port" else null,
         // On/off switches of i2pd take no value: present means on. A wrong option makes i2pd exit
         // the whole process, hence the fixed list and the test of it.
         if (!transit) "--notransit" else null,
