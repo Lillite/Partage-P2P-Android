@@ -61,8 +61,9 @@ class PortRegistryTest {
         r.array()
     }
 
-    private fun registry(natPort: Int, ssdp: Int? = null, methods: Set<MapMethod> = setOf(MapMethod.PCP)) = PortRegistry(
+    private fun registry(natPort: Int, ssdp: Int? = null, methods: Set<MapMethod> = setOf(MapMethod.PCP), log: (String) -> Unit = {}) = PortRegistry(
         PortMapper(gateway = { loopback }, natPort = natPort, methods = { methods }, ssdpTarget = InetSocketAddress(loopback, ssdp ?: udpServer { null })),
+        log = log,
         clock = { now.get() },
     )
 
@@ -175,19 +176,36 @@ class PortRegistryTest {
     @Test fun localServiceIsNeverOpened() {
         val box = Pcp()
         val reg = registry(pcpBox(box))
-        reg.localOnly.add(40020, "pont SAM d'I2P")
+        val logs = CopyOnWriteArrayList<String>()
+        val box2 = Pcp()
+        val reg2 = registry(pcpBox(box2), log = { logs += it })
+        reg2.localOnly.add(MapProtocol.TCP, 40020, "pont SAM d'I2P")
+        // the same number in UDP is another socket: it stays a network's port
+        reg2.declare("Essai", listOf(decl(40020), decl(40021), decl(40020, MapProtocol.UDP)))
+        reg2.declare("Essai", listOf(decl(40020), decl(40021), decl(40020, MapProtocol.UDP)))
+        assertEquals("refus dit une fois", 1, logs.count { "jamais ouvert" in it })
+        reg2.tick(true)
+        assertEquals(listOf(7200, 7200), box2.lifetimes)
+        assertEquals(setOf(MapProtocol.TCP to 40021, MapProtocol.UDP to 40020), reg2.ipv6Ports())
+        reg.localOnly.add(MapProtocol.TCP, 40020, "pont SAM d'I2P")
         reg.declare("Essai", listOf(decl(40020), decl(40021)))
         reg.tick(true)
         assertEquals("seul le port permis est demandé", listOf(7200), box.lifetimes)
         assertEquals(setOf(MapProtocol.TCP to 40021), reg.ipv6Ports())
         val refused = reg.states().single { it.decl.port == 40020 }
         assertNull(refused.publicPort)
-        assertEquals("jamais ouvert sur la box : pont SAM d'I2P", refused.note)
+        assertEquals("jamais ouvert sur la box : même port que pont SAM d'I2P", refused.note)
         // alone, it still asks nothing
         reg.declare("Essai", listOf(decl(40020)))
         reg.tick(true)
         assertEquals(listOf(7200, 0), box.lifetimes)
         assertTrue(reg.ipv6Ports().isEmpty())
+        // the service turned off frees its number: the network's port is opened at the next declaration
+        reg.localOnly.replaceWith(emptyMap())
+        assertNull(reg.localOnly.why(MapProtocol.TCP, 40020))
+        reg.declare("Essai", listOf(decl(40020)))
+        reg.tick(true)
+        assertEquals(listOf(7200, 0, 7200), box.lifetimes)
     }
 
     /** CX-57: two networks on one port and protocol are shown as a conflict (the screens say which). */

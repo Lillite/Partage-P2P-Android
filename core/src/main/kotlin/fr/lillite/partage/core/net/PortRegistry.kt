@@ -41,17 +41,21 @@ enum class Opener {
  * local peer discovery). A declaration on one of them is dropped by [PortRegistry.declare].
  */
 class LocalOnlyPorts {
-    private val ports = java.util.concurrent.ConcurrentHashMap<Int, String>()
+    private val ports = java.util.concurrent.ConcurrentHashMap<Pair<MapProtocol, Int>, String>()
 
-    /** [port] is never opened: [why] says what listens there (shown on the screens). */
-    fun add(port: Int, why: String) { if (port in 1..65535) ports[port] = why }
+    /** [port] in [protocol] is never opened: [why] says what listens there (shown on the screens). */
+    fun add(protocol: MapProtocol, port: Int, why: String) { if (port in 1..65535) ports[protocol to port] = why }
 
-    fun remove(port: Int) { ports.remove(port) }
+    /** Only what [now] lists stays refused (a service turned off, or moved, frees its number). */
+    fun replaceWith(now: Map<Pair<MapProtocol, Int>, String>) {
+        ports.keys.retainAll(now.keys)
+        for ((k, why) in now) if (k.second in 1..65535) ports[k] = why
+    }
 
-    /** Why [port] is never opened, null when it may be. */
-    fun why(port: Int): String? = ports[port]
+    /** Why [port] in [protocol] is never opened, null when it may be. */
+    fun why(protocol: MapProtocol, port: Int): String? = ports[protocol to port]
 
-    fun all(): Map<Int, String> = ports.toSortedMap()
+    fun all(): Map<Pair<MapProtocol, Int>, String> = ports.toMap()
 }
 
 /** CX-57: the declarations of two networks on the same port and protocol (one of them must move). */
@@ -135,9 +139,9 @@ class PortRegistry(
     fun declare(owner: String, decls: List<PortDecl>, opened: (PortDecl) -> Int? = { null }, onBoxRestart: () -> Unit = {}) {
         require(decls.all { it.owner == owner })
         val old = owners[owner]
-        val (refused, kept) = decls.partition { localOnly.why(it.port) != null }
+        val (refused, kept) = decls.partition { localOnly.why(it.protocol, it.port) != null }
         // told once per refused port, not at every minute's declaration
-        for (d in refused) if (old == null || d !in old.refused) log("Ports : ${d.owner} ${d.port} ${d.protocol.name} jamais ouvert sur la box (${localOnly.why(d.port)})")
+        for (d in refused) if (old == null || d !in old.refused) log("Ports : ${d.owner} ${d.port} ${d.protocol.name} jamais ouvert sur la box, même port que ${localOnly.why(d.protocol, d.port)}")
         if (kept.isEmpty()) {
             if (refused.isEmpty()) owners.remove(owner) else owners[owner] = Owner(emptyList(), opened, onBoxRestart, clock(), refused)
             return
@@ -165,12 +169,12 @@ class PortRegistry(
                 // CX-57: two networks on one port, only one can listen there
                 val clash = all.firstOrNull { it.owner != d.owner && it.protocol == d.protocol && it.port == d.port }
                 when {
-                    clash != null -> PortState(d, own ?: m?.externalPort, if (own != null) d.owner else m?.method?.label, note = "même port que ${clash.owner}")
+                    clash != null -> PortState(d, own ?: m?.externalPort, if (own != null) d.owner else m?.method?.label, m?.confirmed == true, "même port que ${clash.owner}")
                     own != null -> PortState(d, own, d.owner)
                     m != null -> PortState(d, m.externalPort, m.method.label, m.confirmed)
                     else -> PortState(d, null, null, note = notes[d.key])
                 }
-            } + o.refused.map { PortState(it, null, null, note = "jamais ouvert sur la box : ${localOnly.why(it.port)}") }
+            } + o.refused.map { PortState(it, null, null, note = "jamais ouvert sur la box : même port que ${localOnly.why(it.protocol, it.port)}") }
         }
     }
 

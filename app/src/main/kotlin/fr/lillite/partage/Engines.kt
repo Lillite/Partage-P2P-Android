@@ -717,6 +717,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
             started = true
             Journal.i("Réseaux", "Démarrage terminé en ${System.currentTimeMillis() - startingSince} ms")
             runCatching { applyWebUi() }.onFailure { Journal.e("Réseaux", "Interface web", it) }
+            // the call made before the engines started found started = false and did nothing:
+            // the built-in I2P router starts now, not at the next settings change
+            runCatching { applyI2p() }.onFailure { Journal.e("I2P", "Démarrage du routeur", it) }
             runCatching { applyIrc() }
             runCatching { applyLanCast() }
             lsdLockWatch.start()
@@ -772,6 +775,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** The ports each running network listens on now (CX-45). */
     private fun declarePorts(s: UserSettings) {
+        // first: a service's number changed in the settings applies to this very declaration
+        declareLocalOnly(s)
         val tcp = fr.lillite.partage.core.net.MapProtocol.TCP
         val udp = fr.lillite.partage.core.net.MapProtocol.UDP
         // CX-58: a network turned off withdraws its ports at the next tick (closed in seconds), the others stay
@@ -793,7 +798,6 @@ class Engines(private val context: Context, val prefs: Prefs) {
         )
         declareEmulePorts(s)
         declareI2pPorts(s, btIpv4)
-        declareLocalOnly(s)
     }
 
     /** eMule's ports: it opens them itself (CX-31 to CX-37); listed for the IPv6 firewall and the screens. */
@@ -840,16 +844,18 @@ class Engines(private val context: Context, val prefs: Prefs) {
      * 127.0.0.1 only, out of reach of the box anyway.
      */
     private fun declareLocalOnly(s: UserSettings) {
-        val local = mapOf(
-            s.webUiPort to "interface web",
-            fr.lillite.partage.i2p.I2pConfig().samPort to "pont SAM d'I2P",
-            fr.lillite.partage.i2p.I2pConfig().httpProxyPort to "proxy HTTP d'I2P",
-            6771 to "découverte locale BitTorrent (Wi-Fi seulement)",
-            fr.lillite.partage.ed2k.LanCast.PORT to "découverte locale eMule (Wi-Fi seulement)",
+        val tcp = fr.lillite.partage.core.net.MapProtocol.TCP
+        val udp = fr.lillite.partage.core.net.MapProtocol.UDP
+        val i2p = fr.lillite.partage.i2p.I2pConfig()
+        portRegistry.localOnly.replaceWith(
+            buildMap {
+                if (s.webUi) put(tcp to s.webUiPort, "l'interface web")
+                put(tcp to i2p.samPort, "le pont SAM d'I2P")
+                put(tcp to i2p.httpProxyPort, "le proxy HTTP d'I2P")
+                put(udp to LSD_PORT, "la découverte locale BitTorrent (Wi-Fi seulement)")
+                put(udp to fr.lillite.partage.ed2k.LanCast.PORT, "la découverte locale eMule (Wi-Fi seulement)")
+            },
         )
-        val only = portRegistry.localOnly
-        for (p in only.all().keys - local.keys) only.remove(p)
-        for ((p, why) in local) only.add(p, why)
     }
 
     /**
@@ -858,7 +864,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
      * TCP and UDP, eMule's IPv6 links in TCP). Called every minute by the service and when the
      * network changes; on mobile data there is no box to ask (the operator's firewall is out of reach).
      */
-    fun syncIpv6Firewall() {
+    fun syncIpv6Firewall(): Unit = synchronized(portSync) {
         val s = prefs.settings.value
         // the box is asked even once the networks are stopped: nothing is declared any more, so a
         // tick still under way closes what it had opened instead of forgetting it
@@ -868,7 +874,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val ports = if (s.ipv6Firewall && started && onBox) portRegistry.ipv6Ports() else emptySet()
         runCatching { if (ports.isEmpty()) ipv6Firewall.closeAll() else ipv6Firewall.sync(ports) }
             .onFailure { Journal.w("Réseaux", "Pare-feu IPv6", it) }
+        Unit
     }
+
+    /** One port sync at a time (minute tick, network change, settings change): each one declares from the settings it read last. */
+    private val portSync = Any()
 
     /** IPv6 router of the active network (a link-local address, from Android's routing table). */
     private fun gateway6(): java.net.InetAddress? = runCatching {
@@ -934,7 +944,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** Why the router process could not be started (bindService refused), for Tous les réseaux; null otherwise. */
     @Volatile private var i2pBindError: String? = null
-    private var i2pConfig: I2pWanted? = null
+    @Volatile private var i2pConfig: I2pWanted? = null
 
     /** What the built-in router was started with (a change restarts it). */
     private data class I2pWanted(val bandwidthKBps: Int, val sharePercent: Int, val transit: Boolean, val port: Int)
@@ -974,9 +984,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) { i2pBinder = service }
                 override fun onServiceDisconnected(name: android.content.ComponentName?) { i2pBinder = null; Journal.w("I2P", "Processus du routeur I2P arrêté") }
             }
+            i2pConfig = config // before the connection: a declaration that sees it running sees its port
             if (context.bindService(intent, conn, android.content.Context.BIND_AUTO_CREATE or android.content.Context.BIND_IMPORTANT)) {
                 i2pConnection = conn
-                i2pConfig = config
                 i2pBindError = null
             } else {
                 i2pBindError = "Android refuse de lancer le processus du routeur"
@@ -994,13 +1004,30 @@ class Engines(private val context: Context, val prefs: Prefs) {
      * known to the I2P network stay the same from one start to the next.
      */
     private fun i2pPort(): Int {
+        i2pPortKept?.let { return it }
         val file = java.io.File(context.filesDir, "i2p-port.txt")
-        file.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull()?.takeIf { it in fr.lillite.partage.i2p.I2pPorts.RANGE }?.let { return it }
-        val taken = portRegistry.declared().map { it.port }.toSet() + portRegistry.localOnly.all().keys
-        val port = fr.lillite.partage.i2p.I2pPorts.draw(taken)
-        runCatching { file.writeText(port.toString()) }
+        val kept = file.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull()?.takeIf { it in fr.lillite.partage.i2p.I2pPorts.RANGE }
+        if (kept != null) { i2pPortKept = kept; return kept }
+        val port = fr.lillite.partage.i2p.I2pPorts.draw(otherNetworksPorts())
+        runCatching { file.writeText(port.toString()) }.onFailure { Journal.w("I2P", "Port du routeur I2P non enregistré (gardé jusqu'à la fermeture de l'appli)", it) }
+        i2pPortKept = port
         Journal.i("I2P", "Port du routeur I2P tiré une fois pour toutes : $port")
         return port
+    }
+
+    @Volatile private var i2pPortKept: Int? = null
+
+    /** CX-57: every number another network or a local service may take, running or not (from the settings). */
+    private fun otherNetworksPorts(): Set<Int> {
+        val s = prefs.settings.value
+        val o = ed2kOptions()
+        val i2p = fr.lillite.partage.i2p.I2pConfig()
+        return buildSet {
+            add(btSettings().listenPort); add(torrent.listenPort)
+            add(o.tcpPort); add(o.udpPort); add(o.kadPort); add(ed2k.runningTcpPort)
+            add(s.webUiPort); add(i2p.samPort); add(i2p.httpProxyPort); add(LSD_PORT); add(fr.lillite.partage.ed2k.LanCast.PORT)
+            addAll(portRegistry.declared().map { it.port })
+        }
     }
 
     @Volatile private var i2pStoppedAt = 0L
@@ -2518,3 +2545,6 @@ private val LSD_STATES = setOf(
     fr.lillite.partage.core.TransferState.STALLED,
     fr.lillite.partage.core.TransferState.SEEDING,
 )
+
+/** libtorrent's local service discovery (BEP 14), multicast on the Wi-Fi only (CX-51). */
+private const val LSD_PORT = 6771
