@@ -42,9 +42,20 @@ class I2pService : Service() {
         if (!I2pRouter.running) thread(name = "i2pd-start") {
             val dir = File(filesDir, "i2pd")
             copyCertificates(dir)
-            val error = runCatching { I2pRouter.start(dir, config) }.getOrElse { it.message ?: it.toString() }
-            startError = error
-            if (error != null) android.util.Log.e("I2P", "Routeur I2P : $error")
+            // A slow reseed no longer holds this thread nor the stop: the start ends alone.
+            // RX-14: its late result (null = started) is the error shown in Tous les réseaux
+            val error = runCatching {
+                I2pRouter.start(dir, config) { late ->
+                    startError = late
+                    if (late != null) android.util.Log.e("I2P", "Routeur I2P : $late")
+                }
+            }.getOrElse { it.message ?: it.toString() }
+            if (error == I2pRouter.STARTING) {
+                android.util.Log.i("I2P", "Routeur I2P : démarrage en cours (reseed)")
+            } else {
+                startError = error
+                if (error != null) android.util.Log.e("I2P", "Routeur I2P : $error")
+            }
         }
         return binder
     }

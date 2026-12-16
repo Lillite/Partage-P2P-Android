@@ -33,6 +33,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0008-websocket-close-on-shutdown | +36 / −1 | `websocket_stream.cpp` | fonction : `FermetureWebSocketTest` |
 | libtorrent 0009-websocket-tracker-no-restart-after-close | +47 / −1 | `aux_/websocket_tracker_connection.hpp`, `aux_/tracker_manager.hpp`, `websocket_tracker_connection.cpp`, `tracker_manager.cpp`, `websocket_stream.cpp` | fonction : `FermetureWebRtcTest` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
+| i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
 
 Les tests cités sont dans `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/` (et
 `…/bittorrent/i2p/` pour I2P) ; ils tournent à chaque pull request contre la bibliothèque native
@@ -205,16 +206,42 @@ compilée pour `linux-x86_64`.
   relecture du code d'i2pd. Le correctif libtorrent 0004 et ses tests couvrent l'usage côté appli.
 - **Amont.** Non proposé.
 
+### 0002-reseed-answer-timeout
+
+- **Problème.** Au démarrage, i2pd refait un reseed quand il connaît trop peu de routeurs, sur le
+  fil qui le démarre. Un serveur de reseed qui accepte la connexion sans jamais répondre bloquait
+  la poignée de main TLS et les lectures (aucune limite de temps), donc le démarrage du routeur et
+  tout arrêt demandé ensuite.
+- **Correctif.** Un chien de garde par échange avec un serveur de reseed (HTTPS et Yggdrasil) :
+  sans fin de l'échange en 60 secondes, il ferme la connexion, ce qui réveille l'appel bloqué avec
+  une erreur ; i2pd passe alors au serveur suivant ou abandonne comme d'habitude. Côté appli, le
+  démarrage tourne aussi sur son propre fil et un arrêt demandé pendant le démarrage n'attend plus
+  (`I2pRouter.start`, `I2pRouter.stop`).
+- **Vérification.** `I2pReseedTimeoutTest` (module `:net-i2p`) : vrai routeur, serveur local muet,
+  le démarrage rend la main, l'arrêt aussi, et le démarrage finit seul.
+- **Limites connues.** Le délai de 60 secondes couvre tout l'échange, téléchargement du fichier
+  su3 compris (quelques dizaines de Kio) : un serveur très lent derrière un proxy peut être coupé,
+  i2pd essaie alors le suivant. La connexion elle-même reste bornée par `RESEED_CONNECT_TIMEOUT`
+  d'i2pd. La coupure vient d'un autre fil (`shutdown` sur la socket, la méthode la plus simple qui
+  réveille un appel bloquant) ; si le fil du chien de garde ne peut pas être créé, l'échange se fait
+  sans limite, comme avant le correctif.
+- **Amont.** Non proposé.
+
 ## Liaisons maison sans correctif
 
 Certaines fonctions natives ne touchent pas libtorrent : elles sont écrites dans
-`third-party/libtorrent4j/swig/libtorrent.hpp` (suffixe `_ex`) et régénérées comme les autres.
+`third-party/libtorrent4j/swig/libtorrent.hpp` ou dans les fichiers `.i` de ce dossier (suffixe `_ex`) et régénérées comme les autres.
 
 - `bdecode_string_bytes_ex` (lot 2 du cahier RS, RS-10) : rend les octets bruts d'une chaîne
   bencodée. `string_value_ex` passe par une `String` Java et abîme les données binaires (filtres
   BEP 33 `BFsd`/`BFpe`, listes de nœuds compactes). Le scrape BEP 33 lui-même n'a pas besoin de
   correctif : libtorrent répond aux scrapes, et l'appli envoie les siens par `dht_direct_request`
   (recherche Kademlia écrite en Kotlin, `DhtScrape.kt`). Tests : `DhtScrapeAnswerTest`, `DhtScrapeTest`.
+- lot 3b (LD-11) : `session_handle::create_peer_class_ex(char const*)`,
+  `set_peer_class_ex(int, peer_class_info const&)`, `get_peer_class_ex(int)` et, sur
+  `peer_class_type_filter`, `add_ex(socket_type_t, int)` et `remove_ex(socket_type_t, int)`. Ils
+  donnent aux connexions µTP une classe de pairs à elles, avec leurs propres limites. Vérifié par
+  `AutomationEngineTest.ld8Ld11PriorityAndUtpClass`.
 
 ## Ajouter un correctif
 

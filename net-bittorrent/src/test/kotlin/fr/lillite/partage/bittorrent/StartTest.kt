@@ -51,7 +51,13 @@ class StartTest {
             val peers = (1..dead).map { "127.0.${1 + it / 250}.${1 + it % 250}:${hole.localPort}" } + "127.0.0.1:${TestPorts.listening(seeder)}"
             val t0 = System.nanoTime()
             leecher.add(Links.parse("magnet:?xt=urn:btih:$id" + peers.joinToString("") { "&x.pe=$it" })!!)
-            waitFor(120) { leecher.transfers.value.any { it.id == id && it.progress > 0f } }
+            // on timeout, the leecher's own view: transfer, automation (pauses, limits), bans, its log
+            val state = {
+                "transfert=" + leecher.transfers.value.filter { it.id == id } + " automatisation=" + leecher.automation.value +
+                    " semeur bloqué=" + leecher.isBlocked("127.0.0.1") + " bannis=" + leecher.bannedPeers() +
+                    " journal=" + leecher.torrentLog.of(id).map { it.text }
+            }
+            waitFor(120, state) { leecher.transfers.value.any { it.id == id && it.progress > 0f } }
             (System.nanoTime() - t0) / 1_000_000
         } finally {
             seeder.close(); leecher.close(); fillers.forEach { it.close() }; hole.close(); root.deleteRecursively()
@@ -93,9 +99,9 @@ class StartTest {
         assertTrue("premières données en ${runs.last()} ms au pire ($runs)", runs.last() < bound)
     }
 
-    private fun waitFor(seconds: Int, condition: () -> Boolean) {
+    private fun waitFor(seconds: Int, state: () -> String = { "" }, condition: () -> Boolean) {
         val end = System.currentTimeMillis() + seconds * 1000L
         while (System.currentTimeMillis() < end) { if (condition()) return; Thread.sleep(20) }
-        error("Délai dépassé ($seconds s)")
+        error("Délai dépassé ($seconds s) ${runCatching(state).getOrElse { "état illisible : ${it.message}" }}")
     }
 }

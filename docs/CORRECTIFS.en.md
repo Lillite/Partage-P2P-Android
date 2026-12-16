@@ -35,6 +35,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | libtorrent 0008-websocket-close-on-shutdown | +36 / −1 | `websocket_stream.cpp` | function: `FermetureWebSocketTest` |
 | libtorrent 0009-websocket-tracker-no-restart-after-close | +47 / −1 | `aux_/websocket_tracker_connection.hpp`, `aux_/tracker_manager.hpp`, `websocket_tracker_connection.cpp`, `tracker_manager.cpp`, `websocket_stream.cpp` | function: `FermetureWebRtcTest` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
+| i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | start never held: `I2pReseedTimeoutTest` |
 
 The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/` (and
 `…/bittorrent/i2p/` for I2P); they run on every pull request against the native library built for
@@ -203,16 +204,40 @@ The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittor
   reviewing i2pd's code. libtorrent patch 0004 and its tests cover the app-side use.
 - **Upstream.** Not proposed.
 
+### 0002-reseed-answer-timeout
+
+- **Problem.** At start, i2pd reseeds when it knows too few routers, on the thread that starts it.
+  A reseed server that accepts the connection and never answers held the TLS handshake and the
+  reads (no time limit), hence the router start and any stop asked after it.
+- **Fix.** A watchdog per exchange with a reseed server (HTTPS and Yggdrasil): when the exchange
+  has not ended in 60 seconds, it shuts the connection down, which wakes the blocked call with an
+  error; i2pd then tries the next server or gives up as usual. In the app, the start also runs on
+  a thread of its own and a stop asked while starting no longer waits (`I2pRouter.start`,
+  `I2pRouter.stop`).
+- **Check.** `I2pReseedTimeoutTest` (`:net-i2p` module): real router, silent local server, the
+  start returns, so does the stop, and the start ends alone.
+- **Known limits.** The 60 seconds cover the whole exchange, su3 download included (a few tens of
+  KiB): a very slow server behind a proxy may be cut, and i2pd then tries the next one. The
+  connection itself stays bounded by i2pd's `RESEED_CONNECT_TIMEOUT`. The cut comes from another
+  thread (`shutdown` on the socket, the simplest way to wake a blocking call); if the watchdog
+  thread cannot be created, the exchange runs without a limit, as before the patch.
+- **Upstream.** Not proposed.
+
 ## In-house bindings without a patch
 
 Some native functions do not touch libtorrent: they are written in
-`third-party/libtorrent4j/swig/libtorrent.hpp` (`_ex` suffix) and regenerated like the others.
+`third-party/libtorrent4j/swig/libtorrent.hpp` or in the `.i` files of that folder (`_ex` suffix) and regenerated like the others.
 
 - `bdecode_string_bytes_ex` (lot 2 of the RS spec, RS-10): returns the raw bytes of a bencoded
   string. `string_value_ex` goes through a Java `String` and breaks binary data (BEP 33 `BFsd`/`BFpe`
   filters, compact node lists). The BEP 33 scrape itself needs no patch: libtorrent answers scrapes,
   and the app sends its own through `dht_direct_request` (a Kademlia lookup written in Kotlin,
   `DhtScrape.kt`). Tests: `DhtScrapeAnswerTest`, `DhtScrapeTest`.
+- lot 3b (LD-11): `session_handle::create_peer_class_ex(char const*)`,
+  `set_peer_class_ex(int, peer_class_info const&)`, `get_peer_class_ex(int)` and, on
+  `peer_class_type_filter`, `add_ex(socket_type_t, int)` and `remove_ex(socket_type_t, int)`. They
+  give µTP connections a peer class of their own, with their own limits. Checked by
+  `AutomationEngineTest.ld8Ld11PriorityAndUtpClass`.
 
 ## Adding a patch
 

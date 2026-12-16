@@ -555,6 +555,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | **Fin CX-42** | | | | |
 | `rawOverrides` | `Map<String, String>` | `emptyMap()` | — | Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. |
 | `organize` | `BtOrganizeSettings` | `BtOrganizeSettings()` | — | Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). |
+| `automation` | `BtAutomationSettings` | `BtAutomationSettings()` | — | Lot 3b: trackers, rates, planning, automation and security (Réglages › BitTorrent › Automatisation, Débits avancés, Sécurité). |
 
 ## Fichiers terminés (`FilesSettings`)
 
@@ -690,6 +691,39 @@ Où : Réglages › BitTorrent › Organisation › Règles. Code : `net-bittorr
 | `endAction` | `EndAction?` | `null` | Action: what happens once complete (null = the general setting). |
 | `enabled` | `Boolean` | `true` | The rule is applied. |
 
+## Automatisation, débits avancés et sécurité BitTorrent (`BtAutomationSettings`)
+
+Où : Réglages › BitTorrent › Automatisation, Débits avancés, Sécurité ; champ `automation` de BtSettings. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtAutomationSettings.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `userTrackers` | `List<String>` | `emptyList()` | LD-4: trackers of the user's own, added to every public torrent with the catalogue's. |
+| `pruneDeadTrackers` | `Boolean` | `false` | LD-5: trackers the app added that the daily catalogue now refuses are taken off (never a torrent's own). |
+| `trackerRules` | `List<TrackerRule>` | `emptyList()` | LD-6: settings per tracker host, applied at the add. |
+| `supersededWarnings` | `Boolean` | `true` | LD-7: a warning when a tracker or a feed says that a torrent was replaced by a newer one. |
+| `rateGroups` | `List<RateGroup>` | `emptyList()` | LD-9, LD-10: limits shared by a category, a tag or a named group of torrents. |
+| `utpDownloadLimit` | `Int` | `0` | LD-11: limits of the µTP connections only, bytes/s (0 = none). |
+| `utpUploadLimit` | `Int` | `0` | — |
+| `autoUpload` | `AutoUploadBounds` | `AutoUploadBounds()` | LD-12: floor, ceiling and tolerance of the upload limit from latency. |
+| `network` | `NetworkLimits` | `NetworkLimits()` | LD-14, LD-15, LD-17, LD-18: limits by network, roaming, calls, Wi-Fi or charger only. |
+| `quota` | `MobileQuota` | `MobileQuota()` | LD-16: monthly mobile data budget (0 = none). |
+| `grid` | `WeekGrid` | `WeekGrid()` | LD-19: the week hour by hour. |
+| `autoRemove` | `AutoRemove` | `AutoRemove()` | LD-20: torrents removed by themselves (off). |
+| `smartSeeding` | `Boolean` | `true` | LD-21: the seeds with the fewest complete sources go first in the queue. |
+| `stallMinutes` | `Int` | `15` | LD-22: a download with no peer for this many minutes is announced again, then restarted (0 = never). |
+| `recheckDays` | `Int` | `0` | LD-23: complete torrents checked again every this many days, on the charger (0 = never). |
+| `leechBan` | `Boolean` | `false` | LD-26: peers that only take (known clients, faked progress) are banned for 3 hours (off). |
+| `clientBans` | `List<String>` | `emptyList()` | LD-27: clients banned by name, regular expressions. |
+| `countryFilter` | `CountryFilter` | `CountryFilter()` | LD-28: peers kept out by country. |
+| `blocklistUrls` | `List<String>` | `emptyList()` | LD-29: several block list addresses (P2P, DAT, CIDR; gzip accepted), merged. |
+| `blocklistRefreshHours` | `Int` | `24` | LD-29: hours between two downloads of the block lists. |
+| `vpnKillSwitch` | `Boolean` | `true` | LD-30: everything pauses when the chosen network interface (a VPN) goes away, and resumes when it is back. |
+| `vpnNatPmp` | `Boolean` | `false` | LD-31: the listening port is asked of the VPN gateway by NAT-PMP (Proton VPN's way). |
+| `vpnGateway` | `String` | `"10.2.0.1"` | LD-31: the VPN gateway (10.2.0.1 for Proton VPN). |
+| `vpnForwardedPort` | `Int` | `0` | LD-31: the port another VPN forwards, typed from its site (0 = none). |
+| `extract` | `Boolean?` | `null` | LD-25: archives of finished torrents are unpacked; null = the general choice (Réglages › Fichiers). |
+| `extractCategories` | `Set<String>` | `emptySet()` | LD-25: only torrents of these categories are unpacked (a sub-category is covered); empty = all. |
+
 ## Préréglages d'ajout de liens ed2k (`AddPreset`)
 
 Où : Réglages › eMule › Préréglages d'ajout. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
@@ -797,6 +831,106 @@ Où : champ de type `RateSchedule` d'un réglage ci-dessus. Code : `net-bittorre
 | `fromMinute` | `Int` | `8 * 60` | — |
 | `toMinute` | `Int` | `20 * 60` | — |
 | `days` | `Set<Int>` | `(1..7).toSet()` | ISO days, 1 = Monday … 7 = Sunday. |
+
+## Réglages imbriqués : `TrackerRule` (`TrackerRule`)
+
+Où : champ de type `TrackerRule` d'un réglage ci-dessus. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtTrackerTools.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `host` | `String` | `(obligatoire)` | Host of the tracker, « tracker.example.org » (a sub-domain matches too). |
+| `downloadLimit` | `Int` | `0` | — |
+| `uploadLimit` | `Int` | `0` | — |
+| `ratio` | `Float?` | `null` | — |
+| `seedMinutes` | `Int?` | `null` | — |
+| `category` | `String` | `""` | — |
+| `tags` | `Set<String>` | `emptySet()` | — |
+| `endAction` | `EndAction?` | `null` | — |
+
+## Réglages imbriqués : `RateGroup` (`RateGroup`)
+
+Où : champ de type `RateGroup` d'un réglage ci-dessus. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtRates.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `name` | `String` | `(obligatoire)` | — |
+| `category` | `String` | `""` | Torrents of this category (« Films » covers « Films/HD »), empty = not by category. |
+| `tag` | `String` | `""` | Torrents with this tag, empty = not by tag. |
+| `members` | `Set<String>` | `emptySet()` | Torrents put in this group by hand (LD-10). |
+| `downloadLimit` | `Int` | `0` | — |
+| `uploadLimit` | `Int` | `0` | — |
+
+## Réglages imbriqués : `AutoUploadBounds` (`AutoUploadBounds`)
+
+Où : champ de type `AutoUploadBounds` d'un réglage ci-dessus. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtRates.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `floorKiB` | `Int` | `16` | Never below, KiB/s (16 = the value of OPT-3). |
+| `ceilingKiB` | `Int` | `0` | Never above, KiB/s, 0 = no ceiling. |
+| `highDeltaMs` | `Int` | `150` | Extra delay (ms) that means the uplink queue fills (150 = the value of OPT-3). |
+
+## Réglages imbriqués : `NetworkLimits` (`NetworkLimits`)
+
+Où : champ de type `NetworkLimits` d'un réglage ci-dessus. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtRates.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `mobileDownload` | `Int` | `0` | LD-14: limits on mobile data, in bytes/s (0 = the general ones). |
+| `mobileUpload` | `Int` | `0` | — |
+| `uploadOnlyOnWifi` | `Boolean` | `false` | LD-15: sharing only on Wi-Fi, only on the charger. |
+| `uploadOnlyCharging` | `Boolean` | `false` | — |
+| `roaming` | `Roaming` | `Roaming.LIMIT` | LD-17: what roaming does. |
+| `roamingDownload` | `Int` | `64 * 1024` | — |
+| `roamingUpload` | `Int` | `16 * 1024` | — |
+| `duringCall` | `CallMode` | `CallMode.NOTHING` | LD-18: during a call or while another app plays sound. |
+| `callUpload` | `Int` | `16 * 1024` | — |
+| `callDownload` | `Int` | `128 * 1024` | — |
+| `duringMedia` | `Boolean` | `false` | LD-18: sound played by another app (a video, music) counts as a call. |
+
+## Réglages imbriqués : `MobileQuota` (`MobileQuota`)
+
+Où : champ de type `MobileQuota` d'un réglage ci-dessus. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtRates.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `bytes` | `Long` | `0` | Bytes per month, 0 = no quota. |
+| `startDay` | `Int` | `1` | Day of the month the count starts again (1 to 28). |
+| `warnPercent` | `Int` | `80` | Share (percent) at which a warning is shown. |
+
+## Réglages imbriqués : `WeekGrid` (`WeekGrid`)
+
+Où : champ de type `WeekGrid` d'un réglage ci-dessus. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtAutomation.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `enabled` | `Boolean` | `false` | — |
+| `cells` | `String` | `"F".repeat(HOURS)` | 168 letters: F full, R reduced, U upload only, D download only, P pause. |
+| `reducedDownload` | `Int` | `512 * 1024` | Limits of [GridAction.REDUCED], bytes/s (0 = none). |
+| `reducedUpload` | `Int` | `128 * 1024` | — |
+
+## Réglages imbriqués : `AutoRemove` (`AutoRemove`)
+
+Où : champ de type `AutoRemove` d'un réglage ci-dessus. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtAutomation.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `enabled` | `Boolean` | `false` | — |
+| `ratio` | `Float` | `0f` | Removed once this ratio is reached (0 = not by ratio). |
+| `ageDays` | `Int` | `0` | Removed this many days after completion (0 = not by age). |
+| `minFreeMiB` | `Long` | `0` | Removed, oldest complete first, while the free space is under this (MiB, 0 = not by space). |
+| `withFiles` | `Boolean` | `false` | The files go with the torrent. |
+| `keepCategories` | `Set<String>` | `emptySet()` | Never removed: torrents of these categories (a sub-category is covered). |
+| `includePrivate` | `Boolean` | `false` | Private torrents too (their tracker often asks for a seeding time: off by default). |
+
+## Réglages imbriqués : `CountryFilter` (`CountryFilter`)
+
+Où : champ de type `CountryFilter` d'un réglage ci-dessus. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtSecurity.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `mode` | `Mode` | `Mode.OFF` | — |
+| `countries` | `Set<String>` | `emptySet()` | ISO 3166 codes, upper case (« FR », « US »). |
 
 ## Profils BitTorrent (`BtSettings.preset`)
 

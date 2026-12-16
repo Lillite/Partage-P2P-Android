@@ -2043,7 +2043,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
                         is fr.lillite.partage.search.SearchDownloads.Result.Torrent -> torrent.addTorrentBytesEx(r.bytes, opts)
                     }
                 }
-                else torrent.addTorrentBytesEx(kotlinx.coroutines.withContext(Dispatchers.IO) { torrent.fetchTorrent(link) }, opts)
+                // LD-33: the feed's cookies go with its .torrent (same host only)
+                else torrent.addTorrentBytesEx(kotlinx.coroutines.withContext(Dispatchers.IO) { torrent.fetchTorrent(link, rss.headersOf(m.feed)) }, opts)
             }.onSuccess {
                 kotlinx.coroutines.withContext(Dispatchers.IO) { rss.markDone(m) }
                 added += m.item.title

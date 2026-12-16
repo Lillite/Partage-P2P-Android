@@ -29,6 +29,12 @@ data class TrackerRow(
     val nextAnnounceIn: Long?,
     /** A public tracker the app added (the torrent did not bring it). */
     val addedByApp: Boolean = false,
+    /** LD-2: complete sources, peers downloading, and times downloaded the tracker knows (-1 = unknown). */
+    val complete: Int = -1,
+    val incomplete: Int = -1,
+    val downloaded: Int = -1,
+    /** LD-2: last answer of this tracker (ms), 0 = none this session. */
+    val lastReplyAt: Long = 0,
 )
 
 data class FileRow(
