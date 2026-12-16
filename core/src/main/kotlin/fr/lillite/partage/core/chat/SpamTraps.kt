@@ -1,5 +1,7 @@
 package fr.lillite.partage.core.chat
 
+import fr.lillite.partage.core.i18n.Texts
+
 /**
  * Tricks spammers use to get around word lists (CF-13): letters from other alphabets that look
  * Latin, invisible characters, shortened links, raw IP addresses, the same text from several
@@ -32,16 +34,16 @@ object SpamTraps {
 
     /** A word written with look-alike letters of another alphabet, or hidden characters. */
     fun disguised(s: String): String? {
-        if (INVISIBLE.containsMatchIn(s)) return "Caractères invisibles cachés dans le texte"
+        if (INVISIBLE.containsMatchIn(s)) return Texts.get("spam.invisible")
         val w = Regex("\\S+").findAll(s).map { it.value }.firstOrNull { w ->
             w.any { it in 'a'..'z' || it in 'A'..'Z' } && w.any { it in LOOKALIKES && it.code > 127 }
         }
-        return w?.let { "Lettres déguisées (« ${it.take(30)} » mêle deux alphabets)" }
+        return w?.let { Texts.get("spam.mixedScripts", it.take(30)) }
     }
 
-    fun shortLink(s: String): String? = SHORTENERS.firstOrNull { s.lowercase().contains(it) }?.let { "Lien raccourci ($it) qui cache sa vraie adresse" }
+    fun shortLink(s: String): String? = SHORTENERS.firstOrNull { s.lowercase().contains(it) }?.let { Texts.get("spam.shortLink", it) }
 
-    fun rawAddress(s: String): String? = IP.find(s)?.let { "Adresse IP dans le texte (${it.value})" }
+    fun rawAddress(s: String): String? = IP.find(s)?.let { Texts.get("spam.ipInText", it.value) }
 
     /**
      * Remembers who sent what, to see one text sent by several nicknames (a wave of spam) and a
@@ -64,8 +66,8 @@ object SpamTraps {
             since.putIfAbsent(nk, t)
             while (byText.size > 2_000) byText.remove(byText.keys.first())
             while (names.size > 2_000) names.remove(names.keys.first())
-            if (key.length > 12 && senders.size >= 3) return "Même message envoyé par ${senders.size} pseudos différents"
-            if (nicks.size >= 3) return "Pseudo changé ${nicks.size} fois en une heure"
+            if (key.length > 12 && senders.size >= 3) return Texts.get("spam.sameMessage", senders.size)
+            if (nicks.size >= 3) return Texts.get("spam.nickChanges", nicks.size)
             return null
         }
 

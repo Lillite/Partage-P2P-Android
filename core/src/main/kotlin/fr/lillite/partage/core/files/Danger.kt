@@ -1,5 +1,7 @@
 package fr.lillite.partage.core.files
 
+import fr.lillite.partage.core.i18n.Texts
+
 /**
  * Files to think twice about before opening (CF-52): programs and scripts, and the tricks that
  * disguise them (« film.avi.exe », spaces before the real extension, the right-to-left mark that
@@ -26,19 +28,19 @@ object Danger {
     private val BIDI = Regex("[\\u202A-\\u202E\\u2066-\\u2069\\u200E\\u200F]")
 
     fun check(name: String): Verdict {
-        if (BIDI.containsMatchIn(name)) return Verdict(Level.DANGER, "le nom contient un caractère invisible qui retourne le texte : la vraie extension est cachée")
+        if (BIDI.containsMatchIn(name)) return Verdict(Level.DANGER, Texts.get("files.danger.bidi"))
         val parts = name.lowercase().split('.')
         val ext = parts.lastOrNull()?.trim().orEmpty()
         if (parts.size < 2 || ext !in EXECUTABLE) return Verdict(Level.NONE, null)
         val before = parts.getOrNull(parts.size - 2)?.trim().orEmpty()
-        if (before in HARMLESS) return Verdict(Level.DANGER, "double extension : « .$before » cache un programme « .$ext »")
+        if (before in HARMLESS) return Verdict(Level.DANGER, Texts.get("files.danger.doubleExt", before, ext))
         if (Regex("\\s{3,}\\.[^.]+$").containsMatchIn(name)) return Verdict(Level.DANGER, "des espaces cachent la vraie extension « .$ext »")
         val what = when (ext) {
-            "apk", "xapk", "apks", "aab", "dex" -> "une appli Android"
-            "docm", "xlsm", "pptm", "dotm", "xlam" -> "un document Office avec macros"
-            "iso", "img", "vhd", "vhdx" -> "une image disque qui peut contenir des programmes"
-            else -> "un programme ou un script"
+            "apk", "xapk", "apks", "aab", "dex" -> Texts.get("files.danger.apk")
+            "docm", "xlsm", "pptm", "dotm", "xlam" -> Texts.get("files.danger.macro")
+            "iso", "img", "vhd", "vhdx" -> Texts.get("files.danger.disk")
+            else -> Texts.get("files.danger.program")
         }
-        return Verdict(Level.CAUTION, "c'est $what : ne l'ouvre que si tu sais d'où il vient")
+        return Verdict(Level.CAUTION, Texts.get("files.danger.caution", what))
     }
 }

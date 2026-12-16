@@ -4,6 +4,7 @@ import fr.lillite.partage.core.ContentId
 import fr.lillite.partage.core.FeedOrigin
 import fr.lillite.partage.core.LiveFeed
 import fr.lillite.partage.core.NetworkId
+import fr.lillite.partage.core.i18n.Texts
 
 /**
  * FX-26: the live feed (what our DHT and Kad nodes come across, the sites' latest uploads) in
@@ -23,7 +24,7 @@ class LiveFeedConnector(
         val on = origins()
         val counts = live.items.value.groupingBy { it.origin }.eachCount()
         return FeedOrigin.entries.filter { it.name in on }.map { o ->
-            FeedSourceInfo(id = sourceId(o), name = "En direct : ${o.label}", network = networkOf(o), account = o == FeedOrigin.ACCOUNTS, itemCount = counts[o] ?: 0)
+            FeedSourceInfo(id = sourceId(o), name = Texts.get("live.connector", o.label), network = networkOf(o), account = o == FeedOrigin.ACCOUNTS, itemCount = counts[o] ?: 0)
         }
     }
 
@@ -56,7 +57,7 @@ class LiveFeedConnector(
                 infoHash = btih,
                 ed2k = h.link.takeIf { it.startsWith("ed2k://") },
                 seeders = h.sources.takeIf { it > 0 } ?: -1,
-                seen = listOf(FeedSeen(sourceId(i.origin), "En direct : ${i.origin.label}", i.at, h.pageUrl)),
+                seen = listOf(FeedSeen(sourceId(i.origin), Texts.get("live.connector2", i.origin.label), i.at, h.pageUrl)),
             )
         }
     }

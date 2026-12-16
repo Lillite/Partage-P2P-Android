@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.automation
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -71,7 +72,7 @@ object SettingsDiff {
     fun show(path: String, v: JsonElement?): String = when {
         v == null || v is JsonNull -> "—"
         isSecret(path) -> "••••"
-        holdsSecret(v) -> "(contient une clé, masquée)"
+        holdsSecret(v) -> Texts.get("settings.secretMasked")
         v is JsonPrimitive && v.isString -> v.content.ifEmpty { "(vide)" }.take(120)
         v is JsonPrimitive -> when (v.content) { "true" -> "oui"; "false" -> "non"; else -> v.content }
         else -> v.toString().take(120)

@@ -180,7 +180,7 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX) {
             if (n > 0) Journal.d("Direct", "${source.name} : $n nouveaux")
         } catch (e: CancellationException) {
             if (e !is kotlinx.coroutines.TimeoutCancellationException) throw e
-            val pause = pace.failed(source.name, every, "délai dépassé")
+            val pause = pace.failed(source.name, every, Texts.get("live.timeout"))
             Journal.d("Direct", "${source.name} : délai dépassé, prochain essai dans ${pause / 60_000} min")
         } catch (e: Exception) {
             val pause = pace.failed(source.name, every, e.message)
