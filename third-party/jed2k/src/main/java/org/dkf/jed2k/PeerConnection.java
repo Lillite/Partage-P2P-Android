@@ -94,6 +94,9 @@ public class PeerConnection extends Connection {
 
     private class PendingBlock {
         public PieceBlock block;
+        // the picker's piece this block was requested from: a part restored for AICH repair
+        // gets a new one, and a request made before must not touch it (#152)
+        DownloadingPiece piece;
         long dataSize;
         long createTime;
         Region dataLeft;
@@ -1607,7 +1610,9 @@ public class PeerConnection extends Connection {
 
         while(!blocks.isEmpty() && downloadQueue.size() < Constants.REQUEST_QUEUE_SIZE) {
             PieceBlock b = blocks.poll();
-            downloadQueue.add(new PendingBlock(b, transfer.size()));
+            PendingBlock pending = new PendingBlock(b, transfer.size());
+            pending.piece = picker.getDownloadingPiece(b.pieceIndex);
+            downloadQueue.add(pending);
             assert !reqp.isFool();
             reqp.append(b.range(transfer.size()));
             // do not flush (write) structure to remote here like in libed2k since order always contain no more than 3 blocks
@@ -1636,7 +1641,7 @@ public class PeerConnection extends Connection {
             PiecePicker picker = transfer.getPicker();
             while(!downloadQueue.isEmpty()) {
                 PendingBlock pb = downloadQueue.poll();
-                picker.abortDownload(pb.block, getPeer());
+                picker.abortDownload(pb.block, getPeer(), pb.piece);
                 if (pb.buffer != null) {
                     pb.buffer.clear();
                     session.getBufferPool().deallocate(pb.buffer, Time.currentTime());
