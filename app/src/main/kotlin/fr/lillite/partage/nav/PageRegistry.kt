@@ -1,0 +1,163 @@
+package fr.lillite.partage.nav
+
+/**
+ * The register of every page of the app (cahier OA, OA-5): one stable id, one title, the place
+ * where the page lives today, the single place the cahier gives it, the old routes that must keep
+ * leading to it (OA-90) and the words the universal search finds it by.
+ *
+ * Pure Kotlin, no Android type: it is reused as is by the future desktop version and by the JVM
+ * tests that check the OA rules (one page, one place; no old route left without a page).
+ */
+object PageRegistry {
+
+    /** The top-level place a page belongs to: a page of the bar, a network tab, or the app settings. */
+    enum class Host(val label: String) {
+        HOME("Accueil"), SEARCH("Recherche"), FEED("Flux"), BITTORRENT("BitTorrent"), EMULE("eMule"),
+        SETTINGS("Réglages"), HEALTH("Centre de santé"),
+    }
+
+    /** Where a page sits: its [host] and the path inside it (sub-tab, family, section), [path] empty for the host itself. */
+    data class Place(val host: Host, val path: String = "") {
+        override fun toString() = if (path.isEmpty()) host.label else host.label + " › " + path
+    }
+
+    /** How a page is opened today. */
+    enum class Kind {
+        /** A page of the bottom bar or of « Plus » ([AppPage.id] is a `Tabs` id). */
+        TAB,
+
+        /** A page opened by `MainViewModel.openSettings(id)`. */
+        SETTINGS_ROUTE,
+
+        /** A place the cahier reserves for a page still to come (OA-63): no route yet. */
+        PLANNED,
+    }
+
+    /**
+     * One page. [now] is where it is reached today, [target] the single place of the cahier OA
+     * (equal to [now] when the page does not move). [aliases] are old routes that open it too.
+     */
+    data class AppPage(
+        val id: String,
+        val title: String,
+        val kind: Kind,
+        val now: Place,
+        val target: Place = now,
+        val aliases: Set<String> = emptySet(),
+        val keywords: List<String> = emptyList(),
+    )
+
+    private val S = Host.SETTINGS
+    private val BT = Host.BITTORRENT
+    private val EM = Host.EMULE
+    private fun route(
+        id: String, title: String, now: Place, target: Place = now, aliases: Set<String> = emptySet(), keywords: List<String> = emptyList(),
+    ) = AppPage(id, title, Kind.SETTINGS_ROUTE, now, target, aliases, keywords)
+    private fun tab(id: String, title: String, place: Place, target: Place = place) = AppPage(id, title, Kind.TAB, place, target)
+
+    /** The eight sections of the BitTorrent catalogue (`SettingItem.Section`), by name, title and family (OA-60). */
+    private val btSections = listOf(
+        Triple("CONNECTION", "Connexion", "Connexion"),
+        Triple("DISCOVERY", "Découverte de pairs", "Connexion"),
+        Triple("RATES", "Débits", "Débits"),
+        Triple("QUEUE", "Téléchargement et file d'attente", "Débits"),
+        Triple("DISK", "Disque et mémoire", "Débits"),
+        Triple("SEEDING", "Partage", "Débits"),
+        Triple("SECURITY", "Sécurité et confidentialité", "Sécurité"),
+        Triple("ADVANCED", "Avancé", "Avancé"),
+    )
+
+    /** Every page, in the order of the inventory of the cahier. */
+    val pages: List<AppPage> = buildList {
+        // pages of the bar and of « Plus » (Tabs.ALL)
+        add(tab("home", "Accueil", Place(Host.HOME)))
+        add(tab("search", "Recherche", Place(Host.SEARCH)))
+        add(tab("feed", "Flux", Place(Host.FEED)))
+        add(tab("torrents", "BitTorrent", Place(BT)))
+        add(tab("emule", "eMule", Place(EM)))
+        add(tab("settings", "Réglages", Place(S)))
+        add(tab("files", "Mes fichiers", Place(Host.HOME, "Mes fichiers")))
+        add(tab("transfers", "Tous les transferts", Place(Host.HOME, "Tous les transferts")))
+
+        // the app settings themselves
+        add(route("allnetworks", "Tous les réseaux", Place(S), keywords = listOf("réseaux", "i2p", "i2pd", "kad", "dht", "activer", "vérifier")))
+        add(route("app", "Application, batterie et stockage", Place(S), keywords = listOf("batterie", "chargeur", "démarrage", "dossier", "thème")))
+        add(route("display", "Apparence et affichage", Place(S), keywords = listOf("police", "taille", "échelle", "compact", "accent", "thème")))
+        add(route("protection", "Protection", Place(S), keywords = listOf("verrou", "empreinte", "vpn", "traces", "fuite", "chiffré")))
+        add(route("changes", "Ce que j'ai changé", Place(S), keywords = listOf("modifié", "historique", "défaut")))
+        add(route("fullbackup", "Sauvegarde complète", Place(S), keywords = listOf("chiffré", "mot de passe", "automatique")))
+        add(route("passage", "Nouveau téléphone et synchronisation", Place(S), keywords = listOf("qr", "transfert", "synchroniser")))
+        add(route("netprofiles", "Profils et règles réseau", Place(S), keywords = listOf("wi-fi", "profil", "données mobiles", "vpn")))
+        add(route("rules", "Règles automatiques", Place(S), keywords = listOf("si", "alors", "chargeur", "heure")))
+        add(route("traffic", "Trafic des deux réseaux", Place(S), keywords = listOf("données", "consommation", "mois")))
+        add(route("commands", "Commande externe", Place(S), keywords = listOf("tasker", "automate", "intent")))
+        add(route("remote", "Piloter un autre Partage P2P", Place(S), keywords = listOf("tablette", "interface web", "distance")))
+        add(route("files", "Fichiers terminés", Place(S), Place(S, "Fichiers"), keywords = listOf("renommer", "rangement", "extraction", "virustotal")))
+        add(route("fingerprint", "Empreintes d'un fichier", Place(S), Place(S, "Fichiers"), keywords = listOf("ed2k", "sha-1", "sha-256", "hash")))
+        add(route("space", "Place occupée", Place(S), Place(S, "Fichiers"), keywords = listOf("stockage", "restes")))
+        add(route("trash", "Corbeille", Place(S), Place(S, "Fichiers"), keywords = listOf("restaurer", "supprimés")))
+        add(route("keepalive", "Garder l'appli active", Place(S), Place(Host.HEALTH, "Diagnostic"), keywords = listOf("écran éteint", "optimisation", "batterie")))
+        // JD-2: one page, opened by its own key and by the keys of the four pages it gathers
+        add(
+            route(
+                "diagnostic", "Journal, plantages et rapports", Place(S), Place(Host.HEALTH, "Diagnostic"),
+                aliases = setOf("journal", "crashes", "health", "bug"), keywords = listOf("journal", "plantage", "bug", "santé", "rapport", "logs"),
+            ),
+        )
+        add(route("update", "Mises à jour", Place(S), keywords = listOf("version", "installer")))
+        add(route("news", "Nouveautés", Place(S), keywords = listOf("quoi de neuf", "versions")))
+        add(route("backup", "Sauvegarde des réglages", Place(S), keywords = listOf("exporter", "importer", "json")))
+        add(route("help", "Aide et glossaire", Place(S), keywords = listOf("glossaire", "id basse", "ratio", "mot")))
+        add(route("origins", "Origines, projets et licences", Place(S), keywords = listOf("licence", "projets", "sources")))
+        add(route("library", "Mes fichiers", Place(S), Place(Host.HOME, "Mes fichiers")))
+        add(route("transfers", "Tous les transferts", Place(S), Place(Host.HOME, "Tous les transferts")))
+
+        // pages that belong to a network or another tab (cahier OA, table de correspondance)
+        add(route("networks", "Réseaux et sources", Place(S), Place(S, "Tous les réseaux"), keywords = listOf("wi-fi uniquement", "connexion instable", "sources de recherche", "ipv6")))
+        add(route("emule", "Réglages eMule", Place(S), Place(EM, "Réglages"), keywords = listOf("serveurs", "kad", "ports", "crédits", "id basse")))
+        add(route("privatetrackers", "Trackers privés", Place(S), Place(Host.SEARCH, "Sites › Comptes"), keywords = listOf("compte", "passkey", "clé api")))
+        add(route("wishes", "Liste de souhaits et séries", Place(S), Place(Host.SEARCH, "Liste de souhaits"), keywords = listOf("souhait", "série", "épisode")))
+        add(route("rss", "Flux RSS et téléchargement automatique", Place(S), Place(Host.FEED, "Gestion des flux et règles"), keywords = listOf("rss", "règles", "regex", "épisodes")))
+        add(route("create", "Créer un torrent", Place(S), Place(BT, "Outils"), keywords = listOf("créer", "fabriquer", "magnet", "v2", "hybride")))
+        add(route("trackers", "Trackers publics", Place(S), Place(BT, "Outils"), keywords = listOf("trackers", "annonces", "listes publiques")))
+        add(route("seedbox", "Seedbox", Place(S), Place(BT, "Outils"), keywords = listOf("qbittorrent", "transmission", "deluge")))
+        add(route("stats", "Statistiques", Place(S), Place(BT, "Statistiques"), keywords = listOf("totaux", "ratio", "depuis toujours")))
+        add(route("ipfilter", "Filtre IP et pairs bannis", Place(S), Place(BT, "Réglages › Sécurité"), keywords = listOf("peerguardian", "cidr", "blocage", "bannis")))
+        add(route("bt-security", "Sécurité BitTorrent", Place(S), Place(BT, "Réglages › Sécurité"), keywords = listOf("sangsues", "clients bannis", "pays", "coupure vpn")))
+        add(route("schedule", "Vitesse réduite et planificateur", Place(S), Place(BT, "Réglages › Automatisation"), keywords = listOf("tortue", "horaires", "planificateur")))
+        add(route("bt-automation", "Automatisation BitTorrent", Place(S), Place(BT, "Réglages › Automatisation"), keywords = listOf("grille", "suppression automatique", "partage intelligent")))
+        add(route("organize", "Organisation des téléchargements", Place(S), Place(BT, "Réglages › Automatisation"), keywords = listOf("incomplets", "dossiers surveillés", "catégorie")))
+        add(route("bt-rates", "Débits avancés BitTorrent", Place(S), Place(BT, "Réglages › Débits"), keywords = listOf("priorités", "groupes", "µtp", "quota")))
+        add(route("raw", "Éditeur brut libtorrent", Place(S), Place(BT, "Réglages › Avancé"), keywords = listOf("libtorrent", "expert", "brut")))
+        btSections.forEach { (id, title, family) ->
+            add(route(id, title, Place(S), Place(BT, "Réglages › $family"), keywords = listOf("bittorrent")))
+        }
+
+        // OA-63: places reserved for the screens of lot 6f of the cahier CX
+        add(AppPage("bt-connexion-avancee", "Connexion avancée BitTorrent", Kind.PLANNED, Place(BT, "Réglages › Connexion › Connexion avancée")))
+        add(AppPage("emule-connexion-avancee", "Connexion avancée eMule", Kind.PLANNED, Place(EM, "Réglages › Connexion › Connexion avancée")))
+        add(AppPage("ports-tous-les-reseaux", "État des ports de chaque réseau", Kind.PLANNED, Place(S, "Tous les réseaux › État des ports")))
+    }
+
+    private val byRoute: Map<String, AppPage> = buildMap {
+        pages.filter { it.kind == Kind.SETTINGS_ROUTE }.forEach { p -> put(p.id, p); p.aliases.forEach { put(it, p) } }
+    }
+
+    /** The page a settings route (its own id or an old alias) leads to, or null for a route nobody knows (OA-90). */
+    fun resolve(route: String): AppPage? = byRoute[route]
+
+    /** Every route `openSettings` must accept: ids and aliases of the settings pages. */
+    val routes: Set<String> get() = byRoute.keys
+
+    /** The page of the bar or of « Plus » with this `Tabs` id. */
+    fun tab(id: String): AppPage? = pages.firstOrNull { it.kind == Kind.TAB && it.id == id }
+
+    /** The settings pages the universal search can open, by title (OA-30), aliases excluded. */
+    fun searchable(): List<AppPage> = pages.filter { it.kind == Kind.SETTINGS_ROUTE }
+
+    /** True when [query] (already normalized by the caller) names [page] by its title or one of its words. */
+    fun matches(page: AppPage, query: String, normalize: (String) -> String): Boolean {
+        if (query.length < 2) return false
+        return normalize(page.title).contains(query) || page.keywords.any { normalize(it).contains(query) }
+    }
+}

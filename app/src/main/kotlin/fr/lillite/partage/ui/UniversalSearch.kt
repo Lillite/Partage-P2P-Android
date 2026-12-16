@@ -92,6 +92,10 @@ fun UniversalSearch(vm: MainViewModel, openTab: (String) -> Unit, close: () -> U
     val results: List<Found> = if (s.length < 2) emptyList() else buildList {
         fun has(t: String) = normalize(t).contains(s)
         PAGES.filter { has(it.first) }.forEach { (t, p) -> add(Found("Réglages", t, "Page de réglages", { done { vm.openSettings(p) } })) }
+        // OA-30: every other page of the register, by its title or its words, opened where it lives
+        val listed = PAGES.map { it.second }.toSet()
+        fr.lillite.partage.nav.PageRegistry.searchable().filter { it.id !in listed && fr.lillite.partage.nav.PageRegistry.matches(it, s, ::normalize) }
+            .forEach { pg -> add(Found("Réglages", pg.title, "Page de réglages", { done { vm.openSettings(pg.id) } })) }
         // AF-1: « police », « taille », « compact »… lead to the Apparence page
         if (!has("Apparence et affichage") && fr.lillite.partage.Display.matches(q)) {
             add(Found("Réglages", "Apparence et affichage", "Taille du texte, échelle, mode compact, thème, couleur d'accent", { done { vm.openSettings("display") } }))
