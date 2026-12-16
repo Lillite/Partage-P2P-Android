@@ -2,6 +2,7 @@ package fr.lillite.partage.core.feed
 
 import fr.lillite.partage.core.FeedOrigin
 import fr.lillite.partage.core.RecentSource
+import fr.lillite.partage.core.i18n.Texts
 
 /**
  * DG-31: the Flux reads the sites of its « En direct » sources in the background too, so that
@@ -56,25 +57,25 @@ object FeedBackground {
      * names sampled, [dhtIndexed] torrents indexed), the reading mode and rhythm of the sites.
      */
     fun status(origin: FeedOrigin, received: Long, mode: String, minutes: Int, dhtRunning: Boolean = false, dhtSampled: Long = 0, dhtIndexed: Int = 0): String {
-        val got = "$received reçu(s) depuis le lancement"
+        val got = Texts.get("live.status.got", received)
         return when (origin) {
             FeedOrigin.DHT -> when {
-                !dhtRunning -> "$got. Index DHT arrêté : il tourne en Wi-Fi (ou en données mobiles si tu l'as permis)."
-                dhtSampled == 0L -> "$got. Index DHT en route : il cherche des nœuds qui répondent, les premiers noms arrivent en quelques minutes."
-                else -> "$got. Index DHT : $dhtSampled nom(s) aperçu(s), $dhtIndexed torrent(s) indexé(s)."
+                !dhtRunning -> Texts.get("live.status.dhtOff", got)
+                dhtSampled == 0L -> Texts.get("live.status.dhtStarting", got)
+                else -> Texts.get("live.status.dht", got, dhtSampled, dhtIndexed)
             }
 
-            FeedOrigin.KAD -> "$got. Kad n'apporte que ce que d'autres clients eMule publient chez nous : peu quand Kad est derrière un pare-feu."
+            FeedOrigin.KAD -> Texts.get("live.status.kad", got)
 
-            FeedOrigin.ACCOUNTS -> "$got. Seulement les sites où tu es connecté, lus toutes les ${maxOf(minutes, 30)} min au moins. " + modeText(mode)
+            FeedOrigin.ACCOUNTS -> Texts.get("live.status.accounts", got, maxOf(minutes, 30)) + modeText(mode)
 
-            else -> "$got. Lu toutes les ${maxOf(minutes, MINUTES.first())} min au moins. " + modeText(mode)
+            else -> Texts.get("live.status.sites", got, maxOf(minutes, MINUTES.first())) + modeText(mode)
         }
     }
 
     fun modeText(mode: String): String = when (mode(mode)) {
-        CONTINUOUS -> "Lecture continue, même écran fermé (écran « En direct » ouvert : au rythme du site)."
-        SCREEN -> "Lu seulement écran « En direct » ouvert, au rythme du site."
-        else -> "Lecture des sites coupée dans les réglages (Flux et écran « En direct »)."
+        CONTINUOUS -> Texts.get("live.mode.continuous")
+        SCREEN -> Texts.get("live.mode.screen")
+        else -> Texts.get("live.mode.off")
     }
 }
