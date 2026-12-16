@@ -17,7 +17,7 @@ class FilsAuEchec : TestRule {
             val test = Thread.currentThread().let { "${it.id}:${it.name}" }
             runCatching { base.evaluate() }.onFailure { e ->
                 // a skipped test (assumption) stays skipped
-                if (e is org.junit.AssumptionViolatedException) throw e
+                if (e is org.junit.internal.AssumptionViolatedException) throw e
                 throw AssertionError("${e.message} ; fil du test = $test ; fils = ${fils()}", e)
             }
         }
