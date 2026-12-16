@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- CF-62: English texts. Same names as values/strings.xml (French, the original); checked by StringsTest. -->
+<resources>
+    <string name="widget_recherche">Search Partage P2P</string>
+    <string name="widget_transferts_desc">Downloads in progress and how far along they are</string>
+    <string name="widget_messages_desc">Unread messages</string>
+    <string name="widget_flux_desc">Feeds: unread count and latest items</string>
+    <string name="widget_flux_titre">Feeds</string>
+    <string name="widget_recherche_desc">A search bar</string>
+    <string name="permission_rar_label">Extract RAR archives</string>
+    <string name="permission_rar_description">Lets Partage P2P hand a RAR archive to its extension for extraction.</string>
+</resources>

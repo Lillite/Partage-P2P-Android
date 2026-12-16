@@ -44,8 +44,14 @@ class PartageApp : Application() {
     private val _link = MutableStateFlow(Link.NONE)
     val link: StateFlow<Link> = _link.asStateFlow()
 
+    // CF-62: the language chosen for the app alone, before anything reads a text.
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(fr.lillite.partage.i18n.AppLanguage.wrap(base))
+    }
+
     override fun onCreate() {
         super.onCreate()
+        fr.lillite.partage.i18n.AppLanguage.applyToEngines(this)
         // The I2P router's own process (I2pService) needs none of the app: no engines, no journal.
         if (processName().endsWith(":i2p")) return
         fr.lillite.partage.diag.Sections.trace(fr.lillite.partage.diag.Sections.LANCEMENT) { start() }

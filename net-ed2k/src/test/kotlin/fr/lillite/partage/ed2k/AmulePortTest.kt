@@ -29,6 +29,8 @@ class AmulePortTest {
      * through the forwarding, as from a box.
      */
     @Test fun amuleDownloadsThroughAnotherPublicPort() = runBlocking {
+        // the upload side of our engine in the message of a failure (ticket #143)
+        fr.lillite.partage.core.Journal.level = fr.lillite.partage.core.Journal.Level.DEBUG
         val ours = File(base.root, "nos-telechargements").apply { mkdirs() }
         val random = ByteArray(4_000_000).also { java.util.Random(45).nextBytes(it) }
         File(ours, "redirige.bin").writeBytes(random)
@@ -57,7 +59,9 @@ class AmulePortTest {
             val k = e.shared.files.value.single().known
             val incoming = File(base.root, "amule-recus").apply { mkdirs() }
             val target = File(incoming, "redirige.bin")
-            val (ec, restarts) = amuleFetches(target, k.size, port) {
+            // aMule's connection ends at the box's public port (the forwarding), not at ours: that
+            // is where its Asio stall shows (ticket #143: watched on our port, it was never seen)
+            val (ec, restarts) = amuleFetches(target, k.size, public) {
                 val (_, ec) = base.startAmule(incoming, listOf(ServerEntry("faux", lan.hostAddress, fake.port)))
                 Thread.sleep(2_000)
                 val logins = fake.logins.get()
@@ -68,7 +72,7 @@ class AmulePortTest {
                 if (target.length() != k.size) base.amulecmd(ec, "add ed2k://|file|redirige.bin|${k.size}|${k.md4Hex}|/")
                 ec
             }
-            val journal = fr.lillite.partage.core.Journal.recent().takeLast(100).joinToString("\n")
+            val journal = fr.lillite.partage.core.Journal.recent().takeLast(200).joinToString("\n")
             assertArrayEquals(
                 listOf(
                     "redirige.bin reçu par aMule par le port public $public (redémarrages : $restarts)",
@@ -103,7 +107,8 @@ class AmulePortTest {
     }
 
     /**
-     * aMule downloads [target] ([size] bytes) from us; [launch] starts it and returns its EC port.
+     * aMule downloads [target] ([size] bytes) from us through [port] (the one its connections end
+     * at); [launch] starts it and returns its EC port.
      * Restarted on aMule's own Asio stall (see [AmuleStallWatch]); left to finish its « Completing ».
      * Returns the last EC port and the restarts made.
      */

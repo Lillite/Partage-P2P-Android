@@ -15,7 +15,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -53,12 +53,14 @@ import java.io.File
  */
 @RunWith(AndroidJUnit4::class)
 class OrganisationTest {
+    // v2 rule, as DetailTorrentTest (#144): the screen's coroutines stay on the test's main dispatcher
     private val compose = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
     val rules: RuleChain = RuleChain
         .outerRule(AutorisationsAccordees())
         .around(AssistantDejaVu())
+        .around(FilsAuEchec())
         .around(compose)
 
     private val vm get() = ViewModelProvider(compose.activity)[MainViewModel::class.java]

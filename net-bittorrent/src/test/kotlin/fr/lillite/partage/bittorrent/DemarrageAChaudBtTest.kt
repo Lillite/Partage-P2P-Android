@@ -185,4 +185,25 @@ class DemarrageAChaudBtTest {
             assertEquals(port, e.listenPort)
         } finally { e.close(); root.deleteRecursively() }
     }
+
+    // ---- CX-39 ----
+
+    /**
+     * A restart of the box (seen by the registry of the ports) asks libtorrent to map its ports
+     * again at once; the session keeps its sockets and port, and a stopped session is left alone.
+     */
+    @Test fun boxRestartMapsThePortsAgain() {
+        val root = Files.createTempDirectory("redemarrage").toFile()
+        val e = TorrentEngine(File(root, "data"), File(root, "dl"), options().copy(upnp = true, natpmp = true))
+        try {
+            e.remapPorts()
+            assertEquals("session arrêtée : rien", 0, e.remappedAfterRestart)
+            e.start()
+            val port = e.listenPort
+            e.remapPorts()
+            assertEquals(1, e.remappedAfterRestart)
+            assertEquals(port, e.listenPort)
+            assertEquals("pas compté comme un changement de réseau", 0, e.reopenedWithMapping)
+        } finally { e.close(); root.deleteRecursively() }
+    }
 }
