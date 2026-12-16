@@ -608,8 +608,9 @@ class SiteTest(unittest.TestCase):
             code = CONF.verifier(str(DEPOT), sortie=Flux(), dossier=str(d))
             texte = "".join(sortie)
             self.assertEqual(code, 1)
-            self.assertIn("page.html:1 : passkey", texte)
-            self.assertIn("autre.html:1 : adresse IP", texte)
+            # Format local « f:1 : motif » ou annotation GitHub « ::error file=f,line=1::motif » (en CI).
+            self.assertRegex(texte, r"page\.html(?::1 : |,line=1::)passkey")
+            self.assertRegex(texte, r"autre\.html(?::1 : |,line=1::)adresse IP")
             self.assertNotIn("serveurs-emule.html", texte)  # l'annuaire public garde son exception
         self.assertEqual(CONF.chemin_source("en/docs/serveurs-emule.html"), "docs/serveurs-emule.md".replace("/", __import__("os").sep))
         self.assertIn("site", CONF.DOSSIERS_DOC)
