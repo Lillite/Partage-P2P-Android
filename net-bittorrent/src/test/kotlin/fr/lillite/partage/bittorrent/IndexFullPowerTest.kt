@@ -37,9 +37,16 @@ class IndexFullPowerTest {
                     out.writeInt(3); out.writeByte(5); out.write(byteArrayOf(0x7f, 0)); out.writeInt(1); out.writeByte(1)
                     val m = if (mode == Peer.NO_UT_METADATA) emptyMap<String, Any>() else mapOf("ut_metadata" to theirUt)
                     send(0, Bencode.encode(mapOf("m" to m, "metadata_size" to info.size)))
-                    if (mode == Peer.NO_EXTENSION || mode == Peer.NO_UT_METADATA) { runCatching { input.read() }; return@use }
+                    // Read until the reader hangs up before closing: closing with its messages still
+                    // unread makes the kernel send a reset, which the reader may see before our last
+                    // message (« Connection reset », PROTOCOL instead of the expected failure, #145).
+                    fun drain() {
+                        s.soTimeout = 10_000
+                        runCatching { while (input.read() >= 0) Unit }
+                    }
+                    if (mode == Peer.NO_EXTENSION || mode == Peer.NO_UT_METADATA) { drain(); return@use }
                     // Their extension handshake, then one request per piece.
-                    if (!answerPieces(input, info, mode, theirUt, ::send)) return@use
+                    if (!answerPieces(input, info, mode, theirUt, ::send)) { drain(); return@use }
                     runCatching { input.read() }
                 }
             }
