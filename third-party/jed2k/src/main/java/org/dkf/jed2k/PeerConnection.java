@@ -1230,12 +1230,12 @@ public class PeerConnection extends Connection {
         log.debug("{} << queue ranking {} ", endpoint, rank);
         queueRank = rank;
         // eMule waits in the queue (DS_ONQUEUE) instead of dropping the source
-        if (session.queued.onRanking(this, transfer, rank)) {
+        int queued = session.queued.onRanking(this, transfer, rank);
+        if (queued == QueuedSources.KEPT) {
             keepAlive = true;
             return;
         }
-        Hash uh = userHash();
-        if (uh != null && session.queued.transferFor(uh) != null) {
+        if (queued == QueuedSources.QUEUED) {
             // queued and not kept (we are reachable, or MAX_KEPT links are already kept):
             // closed a little later, not at once (see QUEUE_LINGER)
             keepAlive = true;
