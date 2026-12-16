@@ -106,7 +106,7 @@ class CatalogTest {
         val fields = BtSettings.serializer().descriptor.let { d -> (0 until d.elementsCount).map { d.getElementName(it) } }.toSet()
         val internal = setOf("profile", "rawOverrides", "shareRatioLimit", "seedingOutgoingConnections")
         // groups that have their own pages (Réglages › Outils), tested there
-        val ownPages = setOf("organize")
+        val ownPages = setOf("organize", "automation")
         val covered = BtSettingsCatalog.items.map { it.key }.toSet() + setOf("seedingOutgoingConnections") + ownPages
         val missing = fields - internal - covered - setOf("shareRatioPercent")
         org.junit.Assert.assertEquals("Réglages sans écran : $missing", emptySet<String>(), missing)

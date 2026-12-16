@@ -82,6 +82,37 @@ class GeoIp(private val file: File) {
         return "${((c shr 8) and 0xFF).toChar()}${(c and 0xFF).toChar()}".takeIf { it != "ZZ" }
     }
 
+    /** LD-28 (BitTorrent): every country code of the base. */
+    fun codes(): Set<String> {
+        val out = HashSet<String>()
+        fun add(c: Short) { val v = c.toInt(); out += "${((v shr 8) and 0xFF).toChar()}${(v and 0xFF).toChar()}" }
+        v4.codes.forEach(::add)
+        v6.codes.forEach(::add)
+        out -= "ZZ"
+        return out
+    }
+
+    /**
+     * LD-28 (BitTorrent): the address ranges of [countries] (upper-case codes), as « first - last »
+     * lines that the IP filter reads, IPv4 then IPv6.
+     */
+    fun ranges(countries: Set<String>): List<String> {
+        if (countries.isEmpty()) return emptyList()
+        val want = countries.map { it.uppercase() }.filter { it.length == 2 }
+            .map { ((it[0].code shl 8) or it[1].code).toShort() }.toSet()
+        val out = ArrayList<String>()
+        val t = v4
+        fun v4s(x: Long) = "${x shr 24}.${(x shr 16) and 255}.${(x shr 8) and 255}.${x and 255}"
+        for (i in t.codes.indices) if (t.codes[i] in want) out += "${v4s(t.starts[i])} - ${v4s(t.ends[i])}"
+        val u = v6
+        fun v6s(hi: Long, lo: Long): String {
+            val b = java.nio.ByteBuffer.allocate(16).putLong(hi).putLong(lo).array()
+            return java.net.InetAddress.getByAddress(b).hostAddress
+        }
+        for (i in u.codes.indices) if (u.codes[i] in want) out += "${v6s(u.sHi[i], u.sLo[i])} - ${v6s(u.eHi[i], u.eLo[i])}"
+        return out
+    }
+
     /** Reads a DB-IP CSV (gzip or plain); returns the number of ranges kept. */
     fun import(input: InputStream): Int {
         val raw = input.buffered()

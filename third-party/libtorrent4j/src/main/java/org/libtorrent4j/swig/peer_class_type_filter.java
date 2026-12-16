@@ -56,6 +56,14 @@ public class peer_class_type_filter {
     return libtorrent_jni.peer_class_type_filter_apply(swigCPtr, this, st.swigValue(), peer_class_mask);
   }
 
+  public void add_ex(peer_class_type_filter.socket_type_t st, int peer_class) {
+    libtorrent_jni.peer_class_type_filter_add_ex(swigCPtr, this, st.swigValue(), peer_class);
+  }
+
+  public void remove_ex(peer_class_type_filter.socket_type_t st, int peer_class) {
+    libtorrent_jni.peer_class_type_filter_remove_ex(swigCPtr, this, st.swigValue(), peer_class);
+  }
+
   public final static class socket_type_t {
     public final static peer_class_type_filter.socket_type_t tcp_socket = new peer_class_type_filter.socket_type_t("tcp_socket", libtorrent_jni.peer_class_type_filter_tcp_socket_get());
     public final static peer_class_type_filter.socket_type_t utp_socket = new peer_class_type_filter.socket_type_t("utp_socket");

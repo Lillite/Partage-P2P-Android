@@ -571,8 +571,16 @@ public class Transfer {
 
     /** True when a piece waiting for AICH recovery is one this source has. */
     boolean hasAichPendingIn(org.dkf.jed2k.protocol.BitField parts) {
-        if (aichPending.isEmpty() || parts == null) return false;
-        for (int i : aichPending) if (i < parts.size() && parts.getBit(i)) return true;
+        return hasAnyOf(aichPending, parts);
+    }
+
+    /**
+     * True when a source with [parts] has one of [pieces]. An empty part list is a complete
+     * source (OP_FILESTATUS with 0 parts, as the picker reads it): it has them all (#152).
+     */
+    public static boolean hasAnyOf(java.util.Collection<Integer> pieces, org.dkf.jed2k.protocol.BitField parts) {
+        if (pieces.isEmpty() || parts == null) return false;
+        for (int i : pieces) if (PiecePicker.remoteHas(parts, i)) return true;
         return false;
     }
 

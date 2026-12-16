@@ -110,6 +110,8 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     var tag by rememberSaveable { mutableStateOf<String?>(null) }
     var tracker by rememberSaveable { mutableStateOf<String?>(null) }
+    var trackerState by remember { mutableStateOf(fr.lillite.partage.bittorrent.TrackerFilter()) }
+    val health = BtListAutomation.health(vm)
     var sort by rememberSaveable { mutableStateOf(SortKey.QUEUE) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var movingMany by remember { mutableStateOf(setOf<String>()) }
@@ -138,6 +140,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
         .filter { category == null || it.category == category }
         .filter { tag == null || tag in it.tags }
         .filter { tracker == null || tracker in it.trackerHosts }
+        .filter { trackerState.matches(it, health[it.id]) }
         .filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
         .sortedWith(sort.comparator())
     val ids = selected.intersect(torrents.map { it.id }.toSet())
@@ -167,6 +170,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
                             DropdownMenuItem({ Text("Catégorie et étiquettes…") }, { categoryFor = ids; moreMenu = false })
                             DropdownMenuItem({ Text("Enregistrer les fichiers .torrent…") }, { torrentFiles.manyTransfers(ids); moreMenu = false })
                             // LB-9: move the files of every selected torrent at once
+                            BtListAutomation.PriorityItems(vm, ids) { moreMenu = false }
                             DropdownMenuItem({ Text("Déplacer…") }, { movingMany = ids; moreMenu = false })
                         }
                     }
@@ -219,6 +223,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
                         FilterChip(stateFilter == f, { stateFilter = f }, label = { Text("${f.label} ($n)") })
                     }
                 }
+                BtListAutomation.Chips(torrents, health, trackerState) { trackerState = it }
                 val extra = listOfNotNull(category?.let { "Catégorie : $it" }, tag?.let { "Étiquette : $it" }, tracker?.let { "Tracker : $it" })
                 if (extra.isNotEmpty()) {
                     Text(extra.joinToString(" · ") + "  (touchez l'icône de filtre pour changer)", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelSmall)
@@ -374,6 +379,7 @@ private fun TorrentRow(t: BtTorrent, vm: MainViewModel) {
         val labels = listOfNotNull(t.category.ifBlank { null }) + t.tags + listOfNotNull(if (t.isPrivate) "privé" else null, if (t.sequential) "séquentiel" else null)
         if (labels.isNotEmpty()) Text(labels.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         t.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        BtListAutomation.Badges(vm, t)
     }
 }
 

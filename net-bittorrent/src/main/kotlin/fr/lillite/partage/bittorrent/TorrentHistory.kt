@@ -60,7 +60,17 @@ data class BtHistoryEntry(
     val removedAt: Long = 0,
     /** A copy of its .torrent is kept: it can be added again even if nobody has the metadata any more. */
     val hasTorrentFile: Boolean = false,
-)
+    /** LD-24: bytes sent and received when it was removed (-1 = not known), for the final ratio. */
+    val uploadedAtRemoval: Long = -1,
+    val downloadedAtRemoval: Long = -1,
+) {
+    /** LD-24: ratio when it was removed, null when not known. */
+    val finalRatio: Float? get() {
+        if (uploadedAtRemoval < 0 || downloadedAtRemoval < 0) return null
+        val base = if (downloadedAtRemoval > 0) downloadedAtRemoval else size
+        return if (base <= 0) null else uploadedAtRemoval.toFloat() / base
+    }
+}
 
 /**
  * The BitTorrent downloads history: every torrent added, with what is needed to find it again
@@ -135,8 +145,8 @@ class TorrentHistory(private val file: File, private val torrentsDir: File) {
 
     fun recordFinished(id: String) = touch(id) { it.copy(finishedAt = it.finishedAt.takeIf { f -> f > 0 } ?: System.currentTimeMillis()) }
 
-    fun recordRemoved(id: String, torrentBytes: ByteArray?) {
-        touch(id) { it.copy(removedAt = System.currentTimeMillis()) }
+    fun recordRemoved(id: String, torrentBytes: ByteArray?, uploaded: Long = -1, downloaded: Long = -1) {
+        touch(id) { it.copy(removedAt = System.currentTimeMillis(), uploadedAtRemoval = uploaded, downloadedAtRemoval = downloaded) }
         if (torrentBytes != null && get(id) != null) keepTorrentFile(id, torrentBytes)
     }
 

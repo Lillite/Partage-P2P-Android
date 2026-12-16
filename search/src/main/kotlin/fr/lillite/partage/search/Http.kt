@@ -80,9 +80,10 @@ object Http {
     internal fun maskPath(path: String): String = PATH_KEY.replace(path, "***")
     private val PATH_KEY = Regex("[A-Za-z0-9]{24,}")
 
-    suspend fun get(client: OkHttpClient, url: String, userAgent: String = "PartageP2P"): String =
-        execute(client, Request.Builder().url(url).header("User-Agent", userAgent)
-            .header("Accept-Language", "fr,en;q=0.8").build())
+    /** A GET; LD-33: with a feed's own [headers] (cookies, identifiers), never logged. */
+    suspend fun get(client: OkHttpClient, url: String, userAgent: String = "PartageP2P", headers: Map<String, String> = emptyMap()): String =
+        execute(if (headers.isEmpty()) client else FeedAuth.sameHostOnly(client, url, headers.keys), Request.Builder().url(url).header("User-Agent", userAgent)
+            .header("Accept-Language", "fr,en;q=0.8").apply { headers.forEach { (k, v) -> header(k, v) } }.build())
 
     /** A JSON request with the site's [headers] (API keys), for trackers with an API. */
     suspend fun postJsonWith(client: OkHttpClient, url: String, json: String, headers: Map<String, String>): String =

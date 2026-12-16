@@ -33,6 +33,10 @@ Where Google Maven cannot be reached (containers, proxy), the full build does no
 from their `build.gradle.kts` and `gradle/libs.versions.toml`, and runs the Python checks, the
 compilation, the JVM tests and Detekt (ktlint rules, the repository baseline: only new findings
 count). It needs a `gradle` command (8.14 or later) and Python 3.11.
+Limit: AndroidX libraries, even in their JVM build (`androidx.sqlite:sqlite-bundled` in core, since
+PR 80), are only published on Google Maven. Without access to `dl.google.com`, core and every
+module that depends on it do not compile locally; the summary then names the missing dependency,
+and those modules are checked in CI.
 
 ```sh
 python3 scripts/verifier-local.py                  # modules touched compared with origin/main

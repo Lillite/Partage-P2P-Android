@@ -1,0 +1,100 @@
+diff --git a/libi2pd/Reseed.cpp b/libi2pd/Reseed.cpp
+index f775011..27cc657 100644
+--- a/libi2pd/Reseed.cpp
++++ b/libi2pd/Reseed.cpp
+@@ -11,6 +11,11 @@
+ #include <fstream>
+ #include <sstream>
+ #include <utility> // for C++20 with boost < 1.81
++#include <thread>
++#include <mutex>
++#include <condition_variable>
++#include <chrono>
++#include <system_error>
+ #include <boost/asio.hpp>
+ #include <boost/asio/ssl.hpp>
+ #include <boost/algorithm/string.hpp>
+@@ -37,6 +42,55 @@ namespace i2p
+ {
+ namespace data
+ {
++	// A reseed server that accepts the connection but never answers would block the
++	// TLS handshake or the reads forever (they have no time limit), and with them the
++	// router start. This watchdog shuts the socket down after a time limit, which wakes
++	// the blocked call with an error.
++	class ReseedWatchdog
++	{
++		public:
++
++			template<typename Socket>
++			ReseedWatchdog (Socket& sock, int seconds)
++			{
++				// no thread to be had: the exchange goes on without a time limit, as before
++				try
++				{
++					m_Thread = std::thread ([this, &sock, seconds]()
++					{
++						std::unique_lock<std::mutex> l(m_Mutex);
++						if (!m_Cv.wait_for (l, std::chrono::seconds (seconds), [this]{ return m_Done; }))
++						{
++							LogPrint (eLogError, "Reseed: No answer in ", seconds, " seconds, giving up");
++							boost::system::error_code ec;
++							sock.shutdown (boost::asio::ip::tcp::socket::shutdown_both, ec);
++						}
++					});
++				}
++				catch (const std::system_error& e)
++				{
++					LogPrint (eLogWarning, "Reseed: No watchdog thread: ", e.what ());
++				}
++			}
++
++			~ReseedWatchdog ()
++			{
++				{
++					std::lock_guard<std::mutex> l(m_Mutex);
++					m_Done = true;
++				}
++				m_Cv.notify_all ();
++				if (m_Thread.joinable ()) m_Thread.join ();
++			}
++
++		private:
++
++			std::mutex m_Mutex;
++			std::condition_variable m_Cv;
++			bool m_Done = false;
++			std::thread m_Thread; // last: started once the members above exist
++	};
++
+ 	const uint64_t MAX_RESEED_CONTENT_LENGTH = 128*1024*1024; // 128 MB, sanity cap for SU3 content length
+ 	const uint32_t MAX_RESEED_FILE_SIZE = 64*1024*1024; // 64 MB, sanity cap for a single file inside the SU3 zip
+ 
+@@ -629,6 +683,7 @@ namespace data
+ 		boost::asio::ssl::context ctx(boost::asio::ssl::context::sslv23);
+ 		ctx.set_verify_mode(boost::asio::ssl::context::verify_none);
+ 		boost::asio::ssl::stream<boost::asio::ip::tcp::socket> s(service, ctx);
++		ReseedWatchdog watchdog (s.lowest_layer (), RESEED_ANSWER_TIMEOUT);
+ 
+ 		if(proxyUrl.schema.size())
+ 		{
+@@ -847,6 +902,7 @@ namespace data
+ 		boost::system::error_code ecode;
+ 		boost::asio::io_context service;
+ 		boost::asio::ip::tcp::socket s(service, boost::asio::ip::tcp::v6());
++		ReseedWatchdog watchdog (s, RESEED_ANSWER_TIMEOUT);
+ 
+ 		auto endpoints = boost::asio::ip::tcp::resolver(service).resolve (url.host, std::to_string(url.port), ecode);
+ 		if (!ecode)
+diff --git a/libi2pd/Reseed.h b/libi2pd/Reseed.h
+index 0cb876a..61f657f 100644
+--- a/libi2pd/Reseed.h
++++ b/libi2pd/Reseed.h
+@@ -22,6 +22,7 @@ namespace data
+ {
+ 	constexpr int MAX_NUM_RESEED_ATTEMPTS = 10;
+ 	constexpr int RESEED_CONNECT_TIMEOUT = 5; // in seconds
++	constexpr int RESEED_ANSWER_TIMEOUT = 60; // in seconds, whole exchange with one reseed server
+ 	constexpr int RESEED_WAITING_INTERVAL = 30; // in second
+ 	constexpr int RESEED_GIVEUP_TIMEOUT = 180; // in seconds
+ 
