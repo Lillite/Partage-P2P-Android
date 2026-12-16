@@ -91,6 +91,7 @@ jobs:
         if: failure()
         run: |
           find . -name 'hs_err_pid*.log' -not -path './.gradle/*' -exec sh -c 'echo "== $1"; head -120 "$1"' _ {} \;
+          .github/scripts/plantage-natif.sh .
           find . -path '*/test-results/*' -name '*.xml' -newer build.gradle.kts -exec grep -l '<failure' {} + | xargs -r -d '\n' head -60
       # Clé de signature fixe (secrets créés une fois par cle-signature.yml) : sans elle, chaque
       # exécution signerait avec une clé de débogage neuve et Android refuserait la mise à jour.
