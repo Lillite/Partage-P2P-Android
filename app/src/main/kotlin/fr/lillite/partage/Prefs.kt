@@ -20,6 +20,10 @@ data class Indexer(
     val kind: String = "torznab",
 )
 
+/** Another Partage P2P whose web interface this one opens (CF-89). */
+@Serializable
+data class RemoteDevice(val name: String, val url: String)
+
 /** Upload limit value meaning « 80 % de la capacité de la ligne » (cahier : débits). */
 const val AUTO_LIMIT = -1
 
@@ -53,6 +57,8 @@ data class EmuleSettings(
     val portLeaseMinutes: Int = 120,
     /** CX-33: check every 10 min that the box still forwards the ports, and open again what it lost. */
     val portCheck: Boolean = true,
+    /** CX-34: a public port already forwarded to another device on the box: the next free one is taken. */
+    val portConflictMove: Boolean = true,
     /** Networks eMule runs on: 0 Wi-Fi and (if allowed) mobile data, 1 Wi-Fi only, 2 mobile data only. */
     val networkMode: Int = 0,
     val maxConnections: Int = 2_000,
@@ -440,6 +446,25 @@ data class UserSettings(
     val encryptPrivate: Boolean = true,
     /** One kill switch (CF-83): VPN down, BitTorrent, eMule and the sites' search stop together. Off: only for VPN users. */
     val vpnKillSwitch: Boolean = false,
+    // ---- Lot A: automation, backup (CF-63 to CF-68, CF-86 to CF-90) ----
+    /** Profiles: named parts of the settings applied by the network rules and the « si… alors… » rules (CF-66, CF-86). */
+    val profiles: List<fr.lillite.partage.core.automation.SettingsProfile> = emptyList(),
+    /** A profile per known Wi-Fi, public Wi-Fi, mobile data (CF-66). Empty: nothing changes by itself. */
+    val networkRules: List<fr.lillite.partage.core.automation.NetworkRule> = emptyList(),
+    /** « Si… alors… » rules (CF-86). */
+    val autoRules: List<fr.lillite.partage.core.automation.AutoRule> = emptyList(),
+    /** Stop the app when everything is done (CF-88): 0 never, 1 every download finished, 2 finished and ratio reached. */
+    val stopWhenDone: Int = 0,
+    val stopRatio: Float = 2f,
+    /** Scheduled backup (CF-64): every 1 (daily) or 7 (weekly) days, 0 off; into [backupFolder] (a folder chosen in Android's picker), keeping the [backupKeep] newest. */
+    val backupEveryDays: Int = 0,
+    val backupFolder: String = "",
+    val backupKeep: Int = 5,
+    val lastBackupAt: Long = 0,
+    /** Tasker / Automate commands (CF-87), off by default; each command must carry the code shown in the settings. */
+    val externalCommands: Boolean = false,
+    /** Other Partage P2P driven from this one (CF-89): name and address of their web interface. */
+    val remoteDevices: List<RemoteDevice> = emptyList(),
     /** Pause every transfer while the phone is not charging. */
     val chargingOnly: Boolean = false,
     /** Pause every transfer below this battery level when not charging; 0 (« Jamais », the default) turns the rule off. */
@@ -740,8 +765,9 @@ class Prefs(context: Context) {
         // on disk instead of being overwritten by the empty one in memory: never lost for a hiccup.
         if (unopened.isNotEmpty() && old != null) out = fr.lillite.partage.core.SealedFields.keepSealed(out, old, unopened)
         // PF-D6: on the writer thread the file is written at once (nothing waits for it there);
-        // at load, on the main thread, Android writes it in the background as before.
-        prefs.edit(commit = now) { putString("v1", out) }
+        // at load, on the main thread, Android writes it in the background as before. Before a
+        // restore ends the process (CF-63/65), every write is finished on disk at once.
+        prefs.edit(commit = now || commitWrites) { putString("v1", out) }
         // Only the secrets written now stay known: an old value is forgotten once replaced.
         sealedOf.keys.retainAll(written.keys)
         sealedOf.putAll(written)
@@ -779,10 +805,13 @@ class Prefs(context: Context) {
         "Un secret des réglages ($field) ne s'ouvre pas : gardé scellé ; s'il ne revient pas au prochain lancement, le saisir de nouveau", keyPrivate = false)
     }
 
+    /** Set before the process ends on purpose (restore, CF-63/65): writes are finished on disk at once. */
+    @Volatile var commitWrites = false
+
     /**
      * Reads, changes and writes the settings as one step: two threads updating at once (the app
-     * on its IO threads, the screen on the main one) each keep the other's change instead of
-     * writing back a copy read before it.
+     * on its IO threads, the screen on the main one, rules, network changes, backups) each keep
+     * the other's change instead of writing back a copy read before it.
      * BitTorrent and eMule also start on two threads (CX-15).
      */
     @Synchronized
@@ -792,7 +821,7 @@ class Prefs(context: Context) {
         _settings.value = next
         // PF-D6: encoding, Keystore sealing and writing leave the caller's thread (often the
         // screen's): one writer thread keeps them in the order of the changes.
-        writer.execute {
+        val write = {
             runCatching { store(next, now = true) }
                 .onSuccess { lastWriteThread = Thread.currentThread().name }
                 .onFailure {
@@ -800,7 +829,13 @@ class Prefs(context: Context) {
                         "Un changement de réglage n'a pas pu être enregistré (${it.message}) : il vaut jusqu'à la fermeture de l'appli", keyPrivate = false)
                 }
         }
-        if (next != before) runCatching { logChanges(before, next) }
+        // A restore is about to end the process (CF-63/65): the writes already queued, then this
+        // one, are on disk before update returns, as before PF-D6.
+        if (commitWrites) { flush(); write() } else writer.execute { write() }
+        if (next != before) {
+            runCatching { logChanges(before, next) }
+            runCatching { onChange?.invoke(before, next) }
+        }
     }
 
     /** PF-D6: the thread that writes the settings, one for all, in order. */
@@ -814,6 +849,16 @@ class Prefs(context: Context) {
     fun flush(maxMs: Long = 10_000) {
         runCatching { writer.submit { }.get(maxMs, java.util.concurrent.TimeUnit.MILLISECONDS) }
     }
+
+    /** Called after each change (CF-68: the history of the settings). */
+    @Volatile var onChange: ((UserSettings, UserSettings) -> Unit)? = null
+
+    /** The settings as a JSON document (CF-67, CF-68, profiles, backup). */
+    fun toJson(s: UserSettings): kotlinx.serialization.json.JsonObject =
+        json.encodeToJsonElement(UserSettings.serializer(), s) as kotlinx.serialization.json.JsonObject
+
+    /** A JSON document back to settings; what is missing takes its default value. */
+    fun fromJson(o: kotlinx.serialization.json.JsonElement): UserSettings = json.decodeFromJsonElement(UserSettings.serializer(), o)
 
     /** Writes which settings changed to the log (secrets are masked by the log itself). */
     private fun logChanges(a: UserSettings, b: UserSettings) {

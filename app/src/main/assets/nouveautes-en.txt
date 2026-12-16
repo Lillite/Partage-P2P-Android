@@ -70,6 +70,20 @@
 - On a tablet or wide screen, a side rail shows all the pages.
 
 ## 2026-12-10
+# Backup, new phone and automation
+- Full backup in a single file encrypted with your password: settings, eMule identity, torrents and their progress, friends, conversations, saved searches, wishes, sites and their keys.
+- Automatic backup every day or every week to the folder of your choice, keeping the latest ones.
+- New phone: the old one shows a QR code, the new one gets everything over your home Wi-Fi, transfers in progress included.
+- Sync two devices: friends, saved searches, wish list, series and shared settings.
+- "What I changed": the settings no longer at their original value, to reset one by one, and the history of every change with undo.
+- Profiles by network: one per known Wi-Fi, one for public Wi-Fi (with VPN required if you want), one for mobile data.
+- "If… then…" rules: charger plugged in, battery, download finished, time, Wi-Fi or mobile data, VPN off, and the action of your choice.
+- Stop the app when everything is done, or when the chosen ratio is reached, on both networks.
+- Traffic of both networks by day, week, month and year, on Wi-Fi and mobile data, with charts and a monthly summary.
+- Tasker or Automate commands (pause, resume, add a link, profile, status), protected by a secret code.
+- Control another Partage P2P (tablet, second phone) through its web interface.
+- Everything is in Settings › Tools.
+
 # Feeds: everything that arrives, in one place
 - The Feeds tab gathers what all your feeds bring, without duplicates, kept forever (adjustable duration).
 - Search what your feeds have already received, without asking the sites anything: words excluded with a dash, wildcards * and ?.
@@ -139,3 +153,9 @@
 - Every project used, with its link, version and licence, and those really inside the app grouped by licence.
 - The full text of the app's GPL licence, readable offline.
 - "Report a gap" opens a ready-to-fill issue when an origin is missing or looks wrong.
+
+## 2026-12-14
+# App language
+- Settings › Appearance › Language: the language of the app alone, whatever the phone uses (Automatic, Français, English). On Android 13 and later, also in the app's Android settings.
+- Sizes, speeds and durations are written in the chosen language.
+- The English translation is in progress: some texts are still in French for now.

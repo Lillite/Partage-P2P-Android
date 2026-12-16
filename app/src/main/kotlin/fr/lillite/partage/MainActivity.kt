@@ -74,7 +74,13 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         (application as PartageApp).prefs.flush(maxMs = 1_000)
     }
 
+    // CF-62: the screens in the language chosen for the app (Android before 13 does not do it itself).
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(fr.lillite.partage.i18n.AppLanguage.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        fr.lillite.partage.i18n.AppLanguage.applyToEngines(this)
         fr.lillite.partage.diag.AppWatch.activityCreated()
         super.onCreate(savedInstanceState)
         fr.lillite.partage.diag.Sections.trace(fr.lillite.partage.diag.Sections.ACTIVITE) { create(savedInstanceState) }
@@ -161,6 +167,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         val uri = intent.data ?: return
         // Never start a transfer on another app's behalf: always ask first.
         when (uri.scheme) {
+            // Lot A: another device's QR code. The page shows it and nothing happens before a confirmation.
+            "partagep2p" -> when (uri.host) {
+                "passage" -> { fr.lillite.partage.automation.Handovers.pendingLink.value = uri.toString(); vm.openSettings("passage") }
+                "piloter" -> { fr.lillite.partage.automation.Handovers.pendingRemote.value = uri.toString(); vm.openSettings("remote") }
+            }
             // The add screen is itself the confirmation: nothing starts until "Ajouter".
             "magnet" -> vm.openAddLink(uri.toString(), originDetail = "ouvert depuis une autre application")
             "ed2k" -> {

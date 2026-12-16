@@ -108,6 +108,22 @@ class UnifiedSearchTest {
         assertTrue(!SearchQuery("ed2k://|file|a (b).mkv|1|0123456789abcdef0123456789abcdef|/").advanced)
     }
 
+    /** A query of exclusions only (no word left for a BitTorrent site) does not crash: sent as typed, filters applied. */
+    @Test fun exclusionsOnlyQueryDoesNotCrash() = kotlinx.coroutines.runBlocking {
+        val q = SearchQuery("NOT cam")
+        assertTrue(q.advanced)
+        assertTrue(q.plainText.isBlank())
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val bt = object : SearchSource {
+            override val name = "BT"
+            override val network = NetworkId.BITTORRENT
+            override fun search(query: SearchQuery): Flow<SearchHit> = flow { asked += query.text; emit(hit("BT", "Le voyage CAM", 1)); emit(hit("BT", "Le voyage 1080p", 2, ContentId.BtInfoHash("%040x".format(7)))) }
+        }
+        val last = UnifiedSearch(listOf(bt)).run(q).toList().last()
+        assertEquals(listOf("NOT cam"), asked.toList())
+        assertEquals(listOf("Le voyage 1080p"), last.hits.map { it.title })
+    }
+
     /** A site with 5 pages of 10: pages come only as the demand rises, then the source says it is done. */
     @Test fun pagesAreFetchedOnDemandUntilExhausted() = kotlinx.coroutines.runBlocking {
         val asked = java.util.concurrent.atomic.AtomicInteger()

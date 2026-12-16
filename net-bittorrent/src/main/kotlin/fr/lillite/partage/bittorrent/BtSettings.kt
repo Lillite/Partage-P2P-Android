@@ -358,6 +358,8 @@ data class BtSettings(
     val alertQueueSize: Int = 5000,
     /** Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. */
     val rawOverrides: Map<String, String> = emptyMap(),
+    /** Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). */
+    val organize: BtOrganizeSettings = BtOrganizeSettings(),
 ) {
     /** Same settings with the connection and queue values of [p], keeping the user's other choices. */
     fun withProfile(p: BtProfile): BtSettings = preset(p).let { base ->
@@ -499,6 +501,12 @@ data class BtSettings(
         b(bool_types.dht_restrict_routing_ips, true)
         b(bool_types.dht_restrict_search_ips, true)
         b(bool_types.enable_lsd, lsd)
+        // RS-85: every active torrent announces itself (DHT, local network, trackers). libtorrent's
+        // hidden caps (88, 60 and 1 600 auto-managed torrents) left the rest unannounced; -1 is none.
+        // The queue settings above still decide which torrents are active.
+        i(int_types.active_dht_limit, -1)
+        i(int_types.active_lsd_limit, -1)
+        i(int_types.active_tracker_limit, -1)
         b(bool_types.announce_to_all_trackers, announceToAllTrackers)
         b(bool_types.announce_to_all_tiers, announceToAllTiers)
         b(bool_types.prefer_udp_trackers, preferUdpTrackers)
@@ -559,8 +567,10 @@ data class BtSettings(
         i(int_types.close_file_interval, closeFileIntervalSeconds.coerceAtLeast(0))
 
         // Seeding
-        i(int_types.share_ratio_limit, if (shareRatioLimit > 0f) (shareRatioLimit * 100).toInt() else Int.MAX_VALUE)
-        i(int_types.seed_time_limit, if (seedTimeLimitMinutes > 0) seedTimeLimitMinutes * 60 else Int.MAX_VALUE)
+        // LC-20: with another action than a pause, the app checks the general limits itself
+        val ours = organize.customLimitAction
+        i(int_types.share_ratio_limit, if (shareRatioLimit > 0f && !ours) (shareRatioLimit * 100).toInt() else Int.MAX_VALUE)
+        i(int_types.seed_time_limit, if (seedTimeLimitMinutes > 0 && !ours) seedTimeLimitMinutes * 60 else Int.MAX_VALUE)
 
         // Security
         val policy = when (encryption) {

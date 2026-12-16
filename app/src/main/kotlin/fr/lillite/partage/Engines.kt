@@ -29,6 +29,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
@@ -165,6 +166,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             },
             portLeaseSeconds = e.portLeaseMinutes.coerceIn(5, 24 * 60) * 60L,
             portCheck = e.portCheck,
+            portConflictMove = e.portConflictMove,
             noMappingReason = if (link == Link.MOBILE) "En données mobiles, aucun port ne peut s'ouvrir : l'opérateur partage ton adresse entre plusieurs abonnés (CGNAT). " +
                 "eMule marche quand même en ID basse ; le rappel par les serveurs, Kad et les liens entre applis Partage P2P compensent en partie" else null,
             halfOpen = e.halfOpen.coerceIn(5, 1_000),
@@ -233,6 +235,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         },
     )
 
+    /** Lot A: settings history, backups, network profiles, rules, stop when done, statistics. */
+    val automation by lazy { fr.lillite.partage.automation.AutomationCenter(context, this, prefs) }
+
     /** Transfers started later, at a time or on Wi-Fi (CF-48). */
     val schedules by lazy { fr.lillite.partage.files.StartSchedules(context, { engines }, { link == Link.WIFI }) }
 
@@ -247,7 +252,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
             fr.lillite.partage.search.VirusTotal({ if (prefs.settings.value.files.virusTotal) fileKeys.virusTotal else null }),
         ).also { p ->
             torrent.onTorrentFinished = { id ->
-                p.torrentFinished(id)
+                // called on its own thread: waiting here keeps the end action (lot 3a) after the processing
+                p.torrentFinished(id)?.let { job -> kotlinx.coroutines.runBlocking { job.join() } }
                 runCatching {
                     val name = torrent.torrents.value.firstOrNull { it.id == id }?.name ?: id
                     downloadLog.record(fr.lillite.partage.core.ContentId.BtInfoHash(id.lowercase()), name)
@@ -488,8 +494,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
     // ---- CF-83: one kill switch for the whole app ----
 
     /** Why everything is stopped (VPN down with the kill switch on), or null. */
-    fun killSwitchReason(): String? =
-        if (prefs.settings.value.vpnKillSwitch && !vpnUp()) "VPN coupé : BitTorrent, eMule et la recherche sur les sites sont arrêtés jusqu'à son retour" else null
+    fun killSwitchReason(): String? = when {
+        prefs.settings.value.vpnKillSwitch && !vpnUp() -> "VPN coupé : BitTorrent, eMule et la recherche sur les sites sont arrêtés jusqu'à son retour"
+        // CF-66: a network rule that demands a VPN (public Wi-Fi) holds everything until one is up.
+        automationHold && !vpnUp() -> "Wi-Fi public sans VPN : BitTorrent, eMule et la recherche sur les sites attendent un VPN (règle réseau)"
+        else -> null
+    }
+
+    /** Set by the network rules (CF-66); read here without touching the lazy automation center. */
+    @Volatile var automationHold = false
 
     init {
         // CF-83: the sites' requests wait for the VPN too, even before the networks start, and a
@@ -538,7 +551,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // An alert of safety: never silenced by the quiet hours.
         nm.notify(KILL_NOTIFY_ID, androidx.core.app.NotificationCompat.Builder(context, "securite")
             .setSmallIcon(android.R.drawable.stat_sys_warning)
-            .setContentTitle("Coupure générale : VPN coupé")
+            .setContentTitle(if (text.startsWith("Wi-Fi public")) "Wi-Fi public : en attente d'un VPN" else "Coupure générale : VPN coupé")
             .setContentText(text).setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(pi).setOngoing(true).build())
     }
@@ -689,6 +702,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             runCatching { applyWebUi() }.onFailure { Journal.e("Réseaux", "Interface web", it) }
             runCatching { applyIrc() }
             runCatching { applyLanCast() }
+            lsdLockWatch.start()
         } finally {
             startingThread = null
         }
@@ -719,18 +733,76 @@ class Engines(private val context: Context, val prefs: Prefs) {
     )
 
     /**
-     * Opens, renews or closes the holes in the box's IPv6 firewall for BitTorrent (TCP and UDP)
-     * and eMule's IPv6 links (TCP). Called every minute by the service and when the network
-     * changes; on mobile data there is no box to ask (the operator's firewall is out of reach).
+     * CX-45: the ports of every network, declared in one place. The registry opens on the box (with
+     * the verified opening of CX-37) what a network has not opened itself, checks the box every 10
+     * minutes and after a restart asks each network to open its ports again (CX-39), and gives the
+     * IPv6 firewall its list (CX-53). A future network only adds its declaration below.
+     */
+    val portRegistry = fr.lillite.partage.core.net.PortRegistry(
+        fr.lillite.partage.core.net.PortMapper(
+            gateway = { gateway() }, log = { Journal.i("Réseaux", it) }, networkKey = ::networkKey,
+            // CX-31: only the methods left on for BitTorrent (the registry opens BitTorrent's ports)
+            methods = {
+                val bt = btSettings()
+                buildSet {
+                    if (bt.upnp) add(fr.lillite.partage.core.net.MapMethod.UPNP)
+                    if (bt.natpmp) { add(fr.lillite.partage.core.net.MapMethod.NAT_PMP); add(fr.lillite.partage.core.net.MapMethod.PCP) }
+                }
+            },
+        ),
+        log = { Journal.i("Réseaux", it) },
+    )
+
+    /** The ports each running network listens on now (CX-45). */
+    private fun declarePorts(s: UserSettings) {
+        val tcp = fr.lillite.partage.core.net.MapProtocol.TCP
+        val udp = fr.lillite.partage.core.net.MapProtocol.UDP
+        val bt = torrent.listenPort.takeIf { started && it > 0 }
+        val btSettings = btSettings()
+        // CX-47: libtorrent opens its own ports first; the registry steps in after a minute without
+        // an answer. With both openings turned off in the settings, nobody opens them (the choice is kept).
+        val btOpener = fr.lillite.partage.core.net.Opener.OWNER_THEN_REGISTRY
+        val btIpv4 = btSettings.upnp || btSettings.natpmp
+        portRegistry.declare(
+            "BitTorrent",
+            if (bt == null) emptyList() else listOf(
+                fr.lillite.partage.core.net.PortDecl("BitTorrent", tcp, bt, "pairs (TCP)", ipv4 = btIpv4, opener = btOpener),
+                fr.lillite.partage.core.net.PortDecl("BitTorrent", udp, bt, "µTP, DHT et trackers UDP", ipv4 = btIpv4, opener = btOpener),
+            ),
+            // libtorrent's answers on this box (forgotten at each network change and box restart)
+            opened = { d -> torrent.insights.mappings.value.values.firstOrNull { it.ok && it.protocol.equals(d.protocol.name, ignoreCase = true) }?.externalPort },
+            onBoxRestart = { torrent.remapPorts() },
+        )
+        val e = ed2k.runningTcpPort.takeIf { started && it > 0 }
+        val o = ed2kOptions()
+        portRegistry.declare(
+            "eMule",
+            if (e == null) emptyList() else buildList {
+                // eMule opens its own ports (CX-31 to CX-37) and watches the box itself: listed here
+                // for the IPv6 firewall and the screens.
+                val owner = fr.lillite.partage.core.net.Opener.OWNER
+                add(fr.lillite.partage.core.net.PortDecl("eMule", tcp, e, "connexions eD2k", ipv6 = s.emule.linkIpv6, opener = owner))
+                add(fr.lillite.partage.core.net.PortDecl("eMule", udp, o.udpPort, "file d'attente et sources UDP", ipv6 = false, opener = owner))
+                if (o.kad && o.kadPort != o.udpPort) add(fr.lillite.partage.core.net.PortDecl("eMule", udp, o.kadPort, "Kad", ipv6 = false, opener = owner))
+            },
+            opened = { d -> if (d.protocol == tcp) ed2k.state.value.externalTcpPort else null },
+        )
+    }
+
+    /**
+     * Declares the ports (CX-45), lets the registry open, renew and check them on the box, and opens,
+     * renews or closes the holes in the box's IPv6 firewall for the declared IPv6 ports (BitTorrent
+     * TCP and UDP, eMule's IPv6 links in TCP). Called every minute by the service and when the
+     * network changes; on mobile data there is no box to ask (the operator's firewall is out of reach).
      */
     fun syncIpv6Firewall() {
         val s = prefs.settings.value
-        val ports = buildSet {
-            if (s.ipv6Firewall && started && link == Link.WIFI) {
-                torrent.listenPort.takeIf { it > 0 }?.let { add(fr.lillite.partage.core.net.MapProtocol.TCP to it); add(fr.lillite.partage.core.net.MapProtocol.UDP to it) }
-                if (s.emule.linkIpv6) ed2k.runningTcpPort.takeIf { it > 0 }?.let { add(fr.lillite.partage.core.net.MapProtocol.TCP to it) }
-            }
-        }
+        // the box is asked even once the networks are stopped: nothing is declared any more, so a
+        // tick still under way closes what it had opened instead of forgetting it
+        val onBox = link == Link.WIFI
+        runCatching { declarePorts(s) }.onFailure { Journal.w("Réseaux", "Registre des ports", it) }
+        runCatching { portRegistry.tick(onBox) }.onFailure { Journal.w("Réseaux", "Ouverture des ports", it) }
+        val ports = if (s.ipv6Firewall && started && onBox) portRegistry.ipv6Ports() else emptySet()
         runCatching { if (ports.isEmpty()) ipv6Firewall.closeAll() else ipv6Firewall.sync(ports) }
             .onFailure { Journal.w("Réseaux", "Pare-feu IPv6", it) }
     }
@@ -788,7 +860,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         runCatching { webUi?.close() }; webUi = null
         runCatching { torrent.stop() }
         runCatching { ed2k.stop() }
-        scope.launch(Dispatchers.IO) { runCatching { ipv6Firewall.closeAll() } }
+        scope.launch(Dispatchers.IO) { runCatching { ipv6Firewall.closeAll() }; runCatching { portRegistry.closeAll() } }
         applyI2p()
         runCatching { irc.disconnect() }; ircApplied = null
     }
@@ -913,6 +985,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         ed2k.reconfigure(ed2kOptions())
         applyEd2kLink()
         applyLanCast()
+        runCatching { applyLsdLock() }
         applyIrc()
         scope.launch(Dispatchers.IO) { syncIpv6Firewall() }
     }
@@ -934,6 +1007,47 @@ class Engines(private val context: Context, val prefs: Prefs) {
         ed2k.setLanCast(on)
     }
 
+    private var lsdLock: android.net.wifi.WifiManager.MulticastLock? = null
+
+    /**
+     * RS-90: Android drops the multicast packets it receives on Wi-Fi unless an app holds a
+     * multicast lock, so BitTorrent's local peer discovery (LSD) heard nothing but under LanCast.
+     * The lock is held while [lsdLockWanted] says so, and given back as soon as it does not.
+     */
+    @Synchronized
+    private fun applyLsdLock() {
+        val on = lsdLockWanted(
+            lsd = torrent.settings.lsd,
+            wifi = link == Link.WIFI,
+            localNetwork = LocalNetwork.granted(context),
+            running = torrent.status.value.running,
+            publicActive = torrent.torrents.value.any(::lsdAnnouncing),
+        )
+        runCatching {
+            if (on && lsdLock == null) {
+                val wm = context.applicationContext.getSystemService(android.content.Context.WIFI_SERVICE) as android.net.wifi.WifiManager
+                lsdLock = wm.createMulticastLock("partage-lsd").apply { setReferenceCounted(false); acquire() }
+            } else if (!on) {
+                lsdLock?.release(); lsdLock = null
+            }
+        }.onFailure { Journal.w("Réseaux", "Verrou multicast du LSD : ${it.message}") }
+    }
+
+    /** RS-90: follows the torrents, the engine and the link (each change is checked, at most once a second). */
+    private val lsdLockWatch by lazy {
+        scope.launch {
+            kotlinx.coroutines.flow.combine(torrent.status, torrent.torrents) { st, list ->
+                st.running to list.any(::lsdAnnouncing)
+            }.distinctUntilChanged().collect {
+                runCatching { applyLsdLock() }
+                kotlinx.coroutines.delay(1_000)
+            }
+        }.also {
+            // the local network permission can be granted at any time: looked at again every minute
+            scope.launch { while (true) { kotlinx.coroutines.delay(60_000); runCatching { applyLsdLock() } } }
+        }
+    }
+
     /**
      * One recovery per network change (CX-4, CX-6): 2 s after the change at the latest, at once when
      * Android validates the new network; a burst of callbacks gives a single recovery.
@@ -943,6 +1057,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (torrent.status.value.running) runCatching { torrent.networkChanged() }
         // eMule follows the change too (CX-1 to CX-3), not only a VPN's.
         if (ed2k.status.value.running) runCatching { ed2k.networkChanged() }.onFailure { Journal.w("Réseaux", "eMule : reprise après changement de réseau", it) }
+        // CX-45: the registry's rules stay on the old box (out of reach); the next tick asks the new
+        // box afresh (returns at once, never waits for a tick in progress)
+        portRegistry.networkChanged()
     }
 
     /**
@@ -1007,6 +1124,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         torrent.apply(torrentSettings(link))
         ed2k.reconfigure(ed2kOptions())
         applyLanCast()
+        runCatching { applyLsdLock() }
         applyServerRules()
         applyEd2kLink()
         applyWebUi()
@@ -1288,6 +1406,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }.getOrDefault(names)
         publicOriginsCache = System.currentTimeMillis() to fresh
         return fresh
+    }
+
+    /**
+     * RS-88: a copy of a result known to be public (a public site, the DHT index, the directory,
+     * no private tracker in its magnet): only such copies are put together (CopyLinks).
+     */
+    fun isPublicCopy(h: fr.lillite.partage.core.SearchHit): Boolean {
+        val known = h.origin in publicOrigins() || h.origin == fr.lillite.partage.bittorrent.DhtIndexSource.NAME || "Partage P2P" in h.origin
+        return known && !hasPrivateTracker(h.link)
     }
 
     private fun hasPrivateTracker(link: String): Boolean {
@@ -2285,3 +2412,22 @@ private fun String.sentence(): String = if (startsWith("eMule")) this else repla
 
 /** RS-56: search hits passed to the index at once at most. */
 private const val SEEN_BATCH_MAX = 2_000
+
+/**
+ * RS-90: the multicast lock BitTorrent's local peer discovery needs on Android: LSD on, on Wi-Fi,
+ * the local network allowed, the engine running and at least one public torrent not paused (a
+ * private torrent never uses LSD).
+ */
+internal fun lsdLockWanted(lsd: Boolean, wifi: Boolean, localNetwork: Boolean, running: Boolean, publicActive: Boolean): Boolean =
+    lsd && wifi && localNetwork && running && publicActive
+
+/** RS-90: a torrent that announces itself on the local network now: public and running (queued, finished or in error ones do not). */
+internal fun lsdAnnouncing(t: fr.lillite.partage.bittorrent.BtTorrent): Boolean = !t.isPrivate && t.state in LSD_STATES
+
+private val LSD_STATES = setOf(
+    fr.lillite.partage.core.TransferState.METADATA,
+    fr.lillite.partage.core.TransferState.CHECKING,
+    fr.lillite.partage.core.TransferState.DOWNLOADING,
+    fr.lillite.partage.core.TransferState.STALLED,
+    fr.lillite.partage.core.TransferState.SEEDING,
+)

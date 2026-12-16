@@ -46,4 +46,25 @@ class ReglagesEcritureTest {
             app.prefs.flush()
         }
     }
+
+    /** Avant une restauration (CF-63/65) : chaque changement est sur le disque avant le retour de update. */
+    @Test
+    fun avantUneRestaurationLEcritureEstImmediate() {
+        val instr = InstrumentationRegistry.getInstrumentation()
+        val app = instr.targetContext.applicationContext as PartageApp
+        val avant = app.prefs.settings.value
+        try {
+            app.prefs.update { it.copy(theme = "light") }
+            app.prefs.commitWrites = true
+            app.prefs.update { it.copy(theme = "dark") }
+            // Sans flush : déjà écrit, sur le fil de l'appelant, après l'écriture en attente.
+            val brut = app.getSharedPreferences("reglages", Context.MODE_PRIVATE).getString("v1", null).orEmpty()
+            assertTrue(brut, Regex(""""theme"\s*:\s*"dark"""").containsMatchIn(brut))
+            assertEquals(Thread.currentThread().name, app.prefs.lastWriteThread)
+        } finally {
+            app.prefs.commitWrites = false
+            app.prefs.update { avant }
+            app.prefs.flush()
+        }
+    }
 }

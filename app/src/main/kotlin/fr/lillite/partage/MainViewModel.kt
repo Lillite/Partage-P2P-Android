@@ -28,6 +28,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as PartageApp
     val engines get() = app.engines
     val settings get() = app.prefs.settings
+    /** The settings store itself (lot A: backups, handover). */
+    val settingsStore get() = app.prefs
     val link get() = app.link
     val transfers: StateFlow<List<TransferInfo>> get() = app.engines.transfers
     val torrentStatus get() = app.engines.torrentStatus
@@ -1456,7 +1458,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             "Partage P2P" in from -> fr.lillite.partage.bittorrent.TorrentOrigin.DIRECTORY
             else -> fr.lillite.partage.bittorrent.TorrentOrigin.SEARCH
         }
-        openAddLink(hit.best.link, hit.title, origin, from)
+        // RS-88: the trackers, peers, web seeds and eD2k sources of the result's other copies come along.
+        val link = runCatching { fr.lillite.partage.core.search.CopyLinks.merge(hit.best, hit.links, engines::isPublicCopy) }.getOrDefault(hit.best.link)
+        openAddLink(link, hit.title, origin, from)
     }
 
     private fun siteOrigin(o: fr.lillite.partage.bittorrent.TorrentOrigin) =
@@ -1642,6 +1646,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun btSettings(): fr.lillite.partage.bittorrent.BtSettings = engines.btSettings()
+
+    /** The BitTorrent download folder in use (the chosen one, or the default). */
+    fun btFolderPath(): String = engines.btFolder().absolutePath
+
+    /** LC-18: write speed of [dir] and advice compared with the internal memory, measured off the main thread. */
+    suspend fun writeSpeed(dir: java.io.File): Pair<fr.lillite.partage.core.files.WriteSpeed.Result, String?> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val folder = fr.lillite.partage.core.files.WriteSpeed.measure(dir)
+            val internal = fr.lillite.partage.core.files.WriteSpeed.measure(app.filesDir)
+            folder to fr.lillite.partage.core.files.WriteSpeed.advice(folder, internal)
+        }
 
     fun updateBt(change: (fr.lillite.partage.bittorrent.BtSettings) -> fr.lillite.partage.bittorrent.BtSettings) =
         update { it.copy(bt = change(it.bt ?: engines.btSettings())) }

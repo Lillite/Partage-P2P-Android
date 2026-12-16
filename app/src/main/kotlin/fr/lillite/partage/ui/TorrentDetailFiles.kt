@@ -209,9 +209,14 @@ internal fun FilesTreeTab(vm: MainViewModel, id: String, t: BtTorrent, d: BtDeta
     val root = built?.first
     var renamingFolder by remember { mutableStateOf<String?>(null) }
     var batch by remember { mutableStateOf(false) }
+    var tool by remember { mutableStateOf<FileTool?>(null) }
     Column(Modifier.fillMaxSize()) {
         FileTreeTools(tree, root, Modifier.padding(horizontal = 16.dp))
-        TextButton({ batch = true }, Modifier.padding(horizontal = 8.dp)) { Text("Renommer en lot…") }
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            TextButton({ batch = true }, Modifier.padding(horizontal = 8.dp)) { Text("Renommer en lot…") }
+            TextButton({ tool = FileTool.Order }) { Text("Ordre des fichiers…") }
+            TextButton({ tool = FileTool.Relocate }) { Text("Les données sont ailleurs…") }
+        }
         if (!tree.asTree) { flat(); return@Column }
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
             fileTreeRows(
@@ -246,9 +251,10 @@ internal fun FilesTreeTab(vm: MainViewModel, id: String, t: BtTorrent, d: BtDeta
                             DropdownMenuItem({ Text("Ouvrir") }, { fr.lillite.partage.FinishedFiles.open(ctx, path); close() })
                             DropdownMenuItem({ Text("Partager") }, { shareFile(ctx, path); close() })
                         }
-                        if (file.path.substringAfterLast('.', "").lowercase() in StreamServer.playable) {
+                        if (fr.lillite.partage.bittorrent.PartSuffix.remove(file.path).substringAfterLast('.', "").lowercase() in StreamServer.playable) {
                             DropdownMenuItem({ Text("Lire pendant le téléchargement") }, { vm.play(id, file.index, file.path); close() })
                         }
+                        FileToolItems(t.savePath, file, close) { tool = it }
                     },
                     showProgress = true,
                 ),
@@ -272,6 +278,7 @@ internal fun FilesTreeTab(vm: MainViewModel, id: String, t: BtTorrent, d: BtDeta
         )
     }
     if (batch) BatchRenameDialog(vm, id, d) { batch = false }
+    tool?.let { FileToolDialog(vm, id, d, t.savePath, it) { tool = null } }
 }
 
 private fun shareFile(ctx: Context, file: File) = runCatching {

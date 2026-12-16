@@ -34,12 +34,20 @@ class PartageApp : Application() {
     /** What the BitTorrent tab keeps while no screen is open (lot 1a). */
     lateinit var btMonitor: BtMonitor
         private set
+    lateinit var btOrganizer: BtOrganizer
+        private set
 
     private val _link = MutableStateFlow(Link.NONE)
     val link: StateFlow<Link> = _link.asStateFlow()
 
+    // CF-62: the language chosen for the app alone, before anything reads a text.
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(fr.lillite.partage.i18n.AppLanguage.wrap(base))
+    }
+
     override fun onCreate() {
         super.onCreate()
+        fr.lillite.partage.i18n.AppLanguage.applyToEngines(this)
         // The I2P router's own process (I2pService) needs none of the app: no engines, no journal.
         if (processName().endsWith(":i2p")) return
         fr.lillite.partage.diag.Sections.trace(fr.lillite.partage.diag.Sections.LANCEMENT) { start() }
@@ -77,6 +85,9 @@ class PartageApp : Application() {
         engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }
         // Graphs, volumes and notifications of the BitTorrent tab (lot 1a).
         btMonitor = BtMonitor(this, engines) { link.value }.also { it.start() }
+        // Watched folders and « everything is done » (lot 3a).
+        btOrganizer = BtOrganizer(this, engines)
+        btOrganizer.start()
         crashes.appState = { fr.lillite.partage.diag.ReportContext.build(this) }
         fr.lillite.partage.diag.AppWatch.install(this)
         updater = fr.lillite.partage.update.Updater(this)
@@ -110,6 +121,8 @@ class PartageApp : Application() {
         // EM-18: start time of eMule for « État d'eMule », and the gentle self-repair
         EmuleHealthWatch.install(this)
         watchNetwork()
+        // Lot A: settings history, network profiles, rules, stop when done, traffic, scheduled backups.
+        io.launch { runCatching { engines.automation.start() }.onFailure { Journal.w("Automatisation", "Démarrage impossible", it) } }
     }
 
     /** The detailed log setting: the log's level, and StrictMode in the optimised build (PF-D1). */
@@ -153,6 +166,16 @@ class PartageApp : Application() {
                     Journal.anomaly("VPN coupé", "vpn", "Le VPN s'est coupé pendant un téléchargement : le trafic passe maintenant sans lui")
                 }
                 lastVpn = vpn
+                // CF-66: the profile of this network (known Wi-Fi, public Wi-Fi, mobile data).
+                val kind = when {
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> fr.lillite.partage.core.automation.NetContext.Kind.WIFI
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> fr.lillite.partage.core.automation.NetContext.Kind.MOBILE
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> fr.lillite.partage.core.automation.NetContext.Kind.ETHERNET
+                    vpn -> engines.automation.netContext.kind
+                    else -> fr.lillite.partage.core.automation.NetContext.Kind.NONE
+                }
+                val ssid = if (kind == fr.lillite.partage.core.automation.NetContext.Kind.WIFI) engines.automation.currentSsid(caps) else null
+                runCatching { engines.automation.onNetwork(fr.lillite.partage.core.automation.NetContext(kind, ssid, vpn)) }
                 if (_link.value != l) {
                     Journal.i("Connexion", "Réseau par défaut : $l (VPN ${caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)})")
                     _link.value = l
@@ -175,6 +198,7 @@ class PartageApp : Application() {
             override fun onLost(network: Network) {
                 Journal.w("Connexion", "Plus de réseau")
                 _link.value = Link.NONE
+                runCatching { engines.automation.onNetwork(fr.lillite.partage.core.automation.NetContext(fr.lillite.partage.core.automation.NetContext.Kind.NONE)) }
             }
         })
     }

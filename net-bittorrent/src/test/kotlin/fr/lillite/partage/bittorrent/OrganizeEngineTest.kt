@@ -1,0 +1,128 @@
+package fr.lillite.partage.bittorrent
+
+import fr.lillite.partage.core.TransferState
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.libtorrent4j.TorrentBuilder
+import java.io.File
+import java.nio.file.Files
+import kotlin.random.Random
+
+/** Lot 3a in the real engine: two libtorrent sessions on this machine. */
+class OrganizeEngineTest {
+    private val seedPort = TestPorts.free()
+    private val leechPort = TestPorts.free()
+    private fun options(port: Int, organize: BtOrganizeSettings = BtOrganizeSettings()) = BtSettings(
+        listenPort = port, dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false,
+        organize = organize,
+    )
+
+    /** A folder torrent « pack » with two data files and a .txt, seeded. */
+    private class Pack(root: File) {
+        val dir = File(root, "seed/dl").apply { mkdirs() }
+        val a = Random(1).nextBytes(1024 * 1024 + 7)
+        val b = Random(2).nextBytes(512 * 1024 + 3)
+        val bytes: ByteArray
+        init {
+            val pack = File(dir, "pack").apply { mkdirs() }
+            File(pack, "a.bin").writeBytes(a)
+            File(pack, "b.bin").writeBytes(b)
+            File(pack, "notes.txt").writeText("lisez-moi")
+            bytes = TorrentBuilder().path(pack).generate().entry().bencode()
+        }
+    }
+
+    /** LC-2, LC-4, LC-5, LC-6, LC-8: incomplete folder, exclusion, « .!pp » suffix, copy at finish, pause at the end. */
+    @Test fun lc2Lc4Lc5Lc6Lc8MagnetGoesThroughTheIncompleteFolder() = runBlocking {
+        val root = Files.createTempDirectory("bt3a").toFile()
+        val pack = Pack(root)
+        val inc = File(root, "incomplets"); val copies = File(root, "copies"); val dl = File(root, "leech/dl")
+        val cfg = BtOrganizeSettings(
+            incompleteFolder = inc.absolutePath, excludePatterns = listOf("*.txt"), partSuffix = true,
+            copyTorrentOnFinish = copies.absolutePath, finishAction = EndAction.PAUSE,
+        )
+        val seeder = TorrentEngine(File(root, "seed/data"), pack.dir, options(seedPort))
+        val leecher = TorrentEngine(File(root, "leech/data"), dl, options(leechPort, cfg))
+        try {
+            seeder.start(); leecher.start()
+            val id = seeder.addTorrentBytes(pack.bytes)
+            waitFor(60) { seeder.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
+            // added paused: on localhost the pack would finish and move before the first status refresh
+            // the port the seeder really listens on (its planned one may have been taken meanwhile)
+            waitFor(10) { seeder.listenPort() > 0 }
+            val port = seeder.listenPort()
+            val r = leecher.addMagnet("magnet:?xt=urn:btih:$id&dn=pack&x.pe=127.0.0.1:$port", AddOptions(startPaused = true))
+            waitFor(30) { leecher.torrents.value.any { it.id == r.id && it.savePath.isNotBlank() } }
+            assertEquals(inc.absolutePath, File(leecher.torrents.value.first { it.id == r.id }.savePath).absolutePath)
+            leecher.resume(r.id)
+            leecher.connectPeer(r.id, "127.0.0.1", port)
+            val state = {
+                leecher.transfers.value.filter { it.id == id }.toString() + " savePath=" + leecher.torrents.value.filter { it.id == id }.map { it.savePath } +
+                    " incomplets=" + inc.walk().filter { it.isFile }.map { it.relativeTo(root).path }.toList() +
+                    " final=" + dl.walk().filter { it.isFile }.map { it.relativeTo(root).path }.toList() +
+                    // the engine's own view: names, bytes done, priorities, and its log (renames…)
+                    " moteur=" + leecher.detail(id)?.files?.map { "${it.index}:${it.path}:${it.done}/${it.size}:${it.priority}" } +
+                    " journal=" + leecher.torrentLog.of(id).map { it.text }
+            }
+            waitFor(120, state) { File(dl, "pack/a.bin").isFile && File(dl, "pack/b.bin").isFile }
+            waitFor(30) { leecher.transfers.value.any { it.id == id && (it.state == TransferState.PAUSED || it.state == TransferState.FINISHED) } }
+            assertArrayEquals(pack.a, File(dl, "pack/a.bin").readBytes())
+            assertArrayEquals(pack.b, File(dl, "pack/b.bin").readBytes())
+            assertFalse("exclu", File(dl, "pack/notes.txt").let { it.isFile && it.length() == 9L })
+            assertTrue("aucun suffixe", dl.walk().none { it.name.endsWith(PartSuffix.SUFFIX) })
+            waitFor(10) { File(copies, "pack.torrent").isFile }
+            assertEquals(id, org.libtorrent4j.TorrentInfo(File(copies, "pack.torrent").readBytes()).infoHashes().best.toHex())
+            // the list of torrents is refreshed by the status poll: the move to the final folder shows there a moment later
+            waitFor(10, state) { File(leecher.torrents.value.first { it.id == id }.savePath).absolutePath == dl.absolutePath }
+        } finally {
+            seeder.close(); leecher.close()
+            root.deleteRecursively()
+        }
+    }
+
+    /** LC-3, LC-9, LC-11, LC-14: a rule gives the category, its folder is used, « stop at metadata », magnet « as= » web seed. */
+    @Test fun lc3Lc9Lc11Lc14RuleCategoryFolderAndStop() = runBlocking {
+        val root = Files.createTempDirectory("bt3a").toFile()
+        val pack = Pack(root)
+        val films = File(root, "Films")
+        val cfg = BtOrganizeSettings(
+            rules = listOf(BtRule("films", nameContains = "pack", setCategory = "Films", addTags = setOf("auto"))),
+            categoryFolders = mapOf("Films" to films.absolutePath),
+            stopCondition = StopCondition.METADATA,
+        )
+        val engine = TorrentEngine(File(root, "data"), File(root, "dl"), options(leechPort, cfg))
+        try {
+            engine.start()
+            val id = engine.addTorrentBytes(pack.bytes)
+            waitFor(30) { engine.torrents.value.any { it.id == id } }
+            val t = engine.torrents.value.first { it.id == id }
+            assertEquals("Films", t.category)
+            assertEquals(setOf("auto"), t.tags)
+            assertEquals(films.absolutePath, File(t.savePath).absolutePath)
+            waitFor(30) { engine.transfers.value.any { it.id == id && it.state == TransferState.PAUSED } }
+            // LC-14: « as= » becomes a web seed of a public magnet
+            val other = "0123456789abcdef0123456789abcdef01234567"
+            engine.addMagnet("magnet:?xt=urn:btih:$other&dn=x&as=https%3A%2F%2Fmiroir.example%2Fx")
+            waitFor(30) { engine.detail(other)?.webSeeds?.contains("https://miroir.example/x") == true }
+        } finally {
+            engine.close()
+            root.deleteRecursively()
+        }
+    }
+
+    private fun waitFor(seconds: Int, condition: () -> Boolean) = waitFor(seconds, { "" }, condition)
+
+    /** Waits for [condition]; on timeout the message carries [state], to see where it stopped. */
+    private fun waitFor(seconds: Int, state: () -> String, condition: () -> Boolean) {
+        val end = System.currentTimeMillis() + seconds * 1000L
+        while (System.currentTimeMillis() < end) {
+            if (runCatching(condition).getOrDefault(false)) return
+            Thread.sleep(250)
+        }
+        throw AssertionError("Délai dépassé " + runCatching(state).getOrDefault(""))
+    }
+}

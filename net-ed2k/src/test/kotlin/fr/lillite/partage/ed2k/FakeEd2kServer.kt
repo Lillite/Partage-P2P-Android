@@ -26,6 +26,8 @@ class FakeEd2kServer(
     /** Keyword searches: this many pages of [searchPageSize] files, the next one on OP_QUERY_MORE_RESULT. */
     private val searchPages: Int = 0,
     private val searchPageSize: Int = 20,
+    /** OP_GETSOURCES answered from [sources] too (by default it gives 10.1.2.3:4662 only). */
+    private val plainSources: Boolean = false,
 ) : AutoCloseable {
     /** Searches (0x16) and « more » requests (0x21) received. */
     val searches = java.util.concurrent.atomic.AtomicInteger()
@@ -38,6 +40,8 @@ class FakeEd2kServer(
     private val server = ServerSocket(0, 10, bind)
     val port get() = server.localPort
     val logins = java.util.concurrent.atomic.AtomicInteger()
+    /** TCP port each login announced, in order (CX-36: the public one). */
+    val loginPorts = CopyOnWriteArrayList<Int>()
     val sourceRequests = ConcurrentHashMap.newKeySet<String>()
     /** Opcodes received, in order ("zlib:15" for a compressed OP_OFFERFILES). */
     val packets = CopyOnWriteArrayList<String>()
@@ -79,6 +83,14 @@ class FakeEd2kServer(
         put(if (page + 1 < searchPages) 1 else 0)
     }
 
+    /** OP_FOUNDSOURCES for [hash]: 10.1.2.3:4662, or [sources] with [plainSources]. */
+    private fun plainSourcesTo(out: OutputStream, hash: ByteArray) {
+        val hex = hash.joinToString("") { "%02x".format(it) }
+        sourceRequests += hex
+        val list = if (plainSources) sources(hex) else listOf(byteArrayOf(10, 1, 2, 3) to 4662)
+        send(out, 0x42) { put(hash).put(list.size.toByte()); for ((ip, port) in list) put(ip).putShort(port.toShort()) }
+    }
+
     private fun serve(c: Socket) = runCatching {
         val input = DataInputStream(c.getInputStream())
         val out = c.getOutputStream()
@@ -96,6 +108,7 @@ class FakeEd2kServer(
                 0x01 -> { // OP_LOGINREQUEST: hash, ID, port, tags
                     logins.incrementAndGet()
                     val port = ByteBuffer.wrap(data, 21, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
+                    loginPorts += port
                     val low = lowIdFor(c.inetAddress)
                     val id = low ?: 0x0A0A0A0A
                     logged[id] = Login(out, c.inetAddress, port)
@@ -108,9 +121,7 @@ class FakeEd2kServer(
                 0x21 -> { moreRequests.incrementAndGet(); sendSearchPage(out, ++searchPage) } // OP_QUERY_MORE_RESULT
                 0x15 -> offered = ByteBuffer.wrap(data, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int // OP_OFFERFILES
                 0x19 -> { // OP_GETSOURCES
-                    val hash = data.copyOfRange(1, 17)
-                    sourceRequests += hash.joinToString("") { "%02x".format(it) }
-                    send(out, 0x42) { put(hash).put(1).put(byteArrayOf(10, 1, 2, 3)).putShort(4662) }
+                    plainSourcesTo(out, data.copyOfRange(1, 17))
                 }
                 0x23 -> { // OP_GETSOURCES_OBFU: hash + size (u32, or 0 + u64)
                     val hash = data.copyOfRange(1, 17)
