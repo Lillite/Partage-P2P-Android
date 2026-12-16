@@ -14,7 +14,7 @@ buildscript {
             classpath("org.apache.httpcomponents:httpclient:4.5.14")
             classpath("org.freemarker:freemarker:2.3.35")
             classpath("com.squareup.wire:wire-runtime:6.4.7")
-            classpath("com.squareup.wire:wire-runtime-jvm:6.4.7")
+            classpath("com.squareup.wire:wire-runtime-jvm:7.2.2")
         }
     }
 }
@@ -34,7 +34,7 @@ val versionsMinimales = mapOf(
     // Alertes du 10 déc. 2026 : FreeMarker (CVE-2026-84939, critique) et Wire (CVE-2026-63126, haute).
     "org.freemarker:freemarker" to "2.3.35",
     "com.squareup.wire:wire-runtime" to "6.4.7",
-    "com.squareup.wire:wire-runtime-jvm" to "6.4.7",
+    "com.squareup.wire:wire-runtime-jvm" to "7.2.2",
 )
 
 fun plusAncienne(version: String, minimum: String): Boolean {
