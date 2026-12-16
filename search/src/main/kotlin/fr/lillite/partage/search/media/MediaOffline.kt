@@ -34,7 +34,7 @@ class AnimeOfflineDb(
     private val url: String = "https://github.com/manami-project/anime-offline-database/releases/latest/download/anime-offline-database.jsonl",
     private val now: () -> Long = System::currentTimeMillis,
 ) : MediaDb, TitleSource {
-    override val name = Texts.get("search.media.animeoffline.name2")
+    override val name = Texts.get("search.media.animeoffline.name")
     override val kinds = setOf(WorkKind.ANIME)
 
     private val compact get() = File(dir, "animes.tsv.gz")

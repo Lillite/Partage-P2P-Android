@@ -57,7 +57,7 @@ class LiveFeedConnector(
                 infoHash = btih,
                 ed2k = h.link.takeIf { it.startsWith("ed2k://") },
                 seeders = h.sources.takeIf { it > 0 } ?: -1,
-                seen = listOf(FeedSeen(sourceId(i.origin), Texts.get("live.connector2", i.origin.label), i.at, h.pageUrl)),
+                seen = listOf(FeedSeen(sourceId(i.origin), Texts.get("live.connector", i.origin.label), i.at, h.pageUrl)),
             )
         }
     }

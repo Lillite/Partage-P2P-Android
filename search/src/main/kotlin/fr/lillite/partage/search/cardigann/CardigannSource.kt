@@ -227,7 +227,7 @@ class CardigannSource(
             val (body, finalUrl) = fetched
             if (def.login != null && looksLikeLogin(finalUrl)) {
                 SiteAccess.forget(host(site))
-                throw NeedsVerification(finalUrl, Texts.get("search.cardigann.expired", def.name))
+                throw NeedsVerification(finalUrl, Texts.get("search.tracker.error.expired", def.name))
             }
             val hits = parse(body, finalUrl, r.type, r.noResults, query)
             SitePolicy.remember(key, hits)

@@ -152,7 +152,15 @@ data class DecisionEntry(
 )
 
 /** What the app must do: [action] on [item], for [rule]. */
-data class RuleTake(val rule: FluxRule, val item: FeedItem, val action: RuleAction, val upgrade: Boolean, val reasons: List<String>)
+data class RuleTake(
+    val rule: FluxRule,
+    val item: FeedItem,
+    val action: RuleAction,
+    val upgrade: Boolean,
+    val reasons: List<String>,
+    /** Turned into a notification because the feed may not download by itself (private feed, unchecked network). */
+    val manualOnly: Boolean = false,
+)
 
 @Serializable
 data class RuleSettings(
@@ -413,7 +421,7 @@ class FeedRuleBook(private val file: File, private val clock: () -> Long = Syste
             record(DecisionEntry(now, item.key, item.title, rule.id, rule.name, true, reasons, action, workKey(item.title), d.score))
             // a take turned into a mere notification does not count: a copy the rule may download stays welcome
             if (why == null) remember(rule, item, d, now)
-            out += RuleTake(rule, item, action, d.upgrade, reasons)
+            out += RuleTake(rule, item, action, d.upgrade, reasons, manualOnly = downloads && !unbounded(rule) && !mayDownload(item))
         }
         for (item in fresh) for (rule in rules) {
             if (out.any { it.item.key == item.key }) break

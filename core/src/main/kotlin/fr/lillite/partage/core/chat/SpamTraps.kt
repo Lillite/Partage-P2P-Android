@@ -43,6 +43,24 @@ object SpamTraps {
 
     fun shortLink(s: String): String? = SHORTENERS.firstOrNull { s.lowercase().contains(it) }?.let { Texts.get("spam.shortLink", it) }
 
+    /**
+     * The spam-folder statistic of a reason given by these traps, the same in every language
+     * (the reasons are translated, the statistics file is not), or null for another reason.
+     */
+    fun statOf(reason: String): String? = STATS.entries.firstOrNull { (key, _) ->
+        val head = Texts.raw(key).substringBefore('{').trimEnd()
+        head.isNotEmpty() && reason.startsWith(head)
+    }?.value
+
+    private val STATS = linkedMapOf(
+        "spam.invisible" to "Lettres déguisées",
+        "spam.mixedScripts" to "Lettres déguisées",
+        "spam.sameMessage" to "Vague de spam",
+        "spam.nickChanges" to "Pseudo changeant",
+        "spam.ipInText" to "Adresse IP dans le texte",
+        "spam.shortLink" to "Lien raccourci",
+    )
+
     fun rawAddress(s: String): String? = IP.find(s)?.let { Texts.get("spam.ipInText", it.value) }
 
     /**

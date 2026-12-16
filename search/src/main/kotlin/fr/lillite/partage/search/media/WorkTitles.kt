@@ -55,7 +55,7 @@ class WorkTitles(private val now: () -> Long = System::currentTimeMillis) {
                 launch {
                     val key = s.name + "|" + work.kind + "|" + work.ids + "|" + normalize(work.title)
                     val r = cached(key)?.let { Result.success(it) } ?: runCatching {
-                        withTimeoutOrNull(TIMEOUT_MS) { s.titles(work) } ?: throw java.io.IOException(Texts.get("search.titles.timeout", TIMEOUT_MS / 1000))
+                        withTimeoutOrNull(TIMEOUT_MS) { s.titles(work) } ?: throw java.io.IOException(Texts.get("search.media.timeout", TIMEOUT_MS / 1000))
                     }.onSuccess { keep(key, it) }
                     inbox.send(s.name to r)
                 }
