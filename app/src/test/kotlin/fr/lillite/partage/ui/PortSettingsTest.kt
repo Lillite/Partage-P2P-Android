@@ -6,16 +6,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** CX-31 and CX-33: the port settings of Réglages › eMule › Connexion. */
+/** CX-31, CX-33 and CX-34: the port settings of Réglages › eMule › Connexion. */
 class PortSettingsTest {
     /** Factory values: every method on, a 2 h lease, the 10-minute check on (maximum by default). */
     @Test fun factoryValuesAreTheMaximum() {
         val e = EmuleSettings()
-        assertTrue(e.mapPcp && e.mapNatPmp && e.mapUpnp && e.portCheck)
+        assertTrue(e.mapPcp && e.mapNatPmp && e.mapUpnp && e.portCheck && e.portConflictMove)
         assertEquals(120, e.portLeaseMinutes)
         assertEquals("PCP · NAT-PMP · UPnP", mapMethodsLabel(e))
         assertEquals("2 h", leaseLabel(e.portLeaseMinutes))
-        for (k in listOf("mapPcp", "mapNatPmp", "mapUpnp", "portLeaseMinutes", "portCheck")) {
+        for (k in listOf("mapPcp", "mapNatPmp", "mapUpnp", "portLeaseMinutes", "portCheck", "portConflictMove")) {
             assertEquals(k, EmuleSettingsCatalog.Kind.TECHNICAL, EmuleSettingsCatalog.entry(k)?.kind)
         }
         assertEquals(3, EmuleSettingsCatalog.forScreen("Méthodes d'ouverture").size)

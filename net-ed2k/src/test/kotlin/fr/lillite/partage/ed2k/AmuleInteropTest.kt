@@ -22,13 +22,13 @@ import org.junit.Test
  * Each new layer of the engine (upload, credits, obfuscation…) adds its own case here.
  */
 class AmuleInteropTest {
-    private lateinit var root: File
-    private var amule: Process? = null
-    private var engine: Ed2kEngine? = null
-    private val fakes = java.util.concurrent.CopyOnWriteArrayList<FakeEd2kServer>()
+    internal lateinit var root: File
+    internal var amule: Process? = null
+    internal var engine: Ed2kEngine? = null
+    internal val fakes = java.util.concurrent.CopyOnWriteArrayList<FakeEd2kServer>()
     private val fakeEngines = java.util.concurrent.CopyOnWriteArrayList<Ed2kEngine>()
 
-    private fun freePort(): Int = ServerSocket(0).use { it.localPort }
+    internal fun freePort(): Int = ServerSocket(0).use { it.localPort }
 
     private fun have(cmd: String) = System.getenv("PATH").orEmpty().split(File.pathSeparator).any { File(it, cmd).canExecute() }
 
@@ -49,7 +49,7 @@ class AmuleInteropTest {
     }
 
     /** Starts amuled sharing [shared]; returns its TCP port and the EC port used by amulecmd. */
-    private fun startAmule(shared: File, servers: List<ServerEntry> = emptyList(), cryptRequired: Boolean = false, port: Int = 0, seeShare: Int = 2): Pair<Int, Int> {
+    internal fun startAmule(shared: File, servers: List<ServerEntry> = emptyList(), cryptRequired: Boolean = false, port: Int = 0, seeShare: Int = 2): Pair<Int, Int> {
         val cfg = File(root, "amule").apply { mkdirs() }
         if (servers.isNotEmpty()) File(cfg, "server.met").writeBytes(ServerMet.write(servers))
         val tmp = File(root, "amule-tmp").apply { mkdirs() }
@@ -122,7 +122,7 @@ class AmuleInteropTest {
     }
 
     /** aMule's own log (its config folder), the place where it says why it refused a client. */
-    private fun amuleLog(): String = runCatching { File(root, "amule/logfile").readText().takeLast(4_000) }.getOrDefault("(pas de journal aMule)")
+    internal fun amuleLog(): String = runCatching { File(root, "amule/logfile").readText().takeLast(4_000) }.getOrDefault("(pas de journal aMule)")
 
     /**
      * VF-1 : aMule (« tout le monde peut voir mes fichiers ») partage 2 500 fichiers aux noms
@@ -369,7 +369,7 @@ class AmuleInteropTest {
         assertTrue("le menteur n'est pas banni : ${e.bans.list()}", e.bans.list().any { it.address == "127.0.0.1" })
     }
 
-    private fun amulecmd(ec: Int, cmd: String): String {
+    internal fun amulecmd(ec: Int, cmd: String): String {
         val p = ProcessBuilder("amulecmd", "-h", "127.0.0.1", "-p", ec.toString(), "-P", EC_PASSWORD, "-c", cmd)
             .redirectErrorStream(true).start()
         val out = p.inputStream.bufferedReader().readText()
@@ -534,7 +534,7 @@ class AmuleInteropTest {
      * ID below 2^24 is a low ID, so aMule drops such a source as unreachable. The addresses
      * the CI adds on lo (10.77.0.x) come first.
      */
-    private fun lanAddress(): java.net.Inet4Address? =
+    internal fun lanAddress(): java.net.Inet4Address? =
         java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces()).filter { it.isUp }
             .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>()
             .filter { it.isSiteLocalAddress && it.address[3] != 0.toByte() }
