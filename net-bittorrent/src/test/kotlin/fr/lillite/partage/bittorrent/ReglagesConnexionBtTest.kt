@@ -38,11 +38,17 @@ class ReglagesConnexionBtTest {
             assertTrue("$k à l'écran", item != null)
             assertEquals(k, SettingItem.Section.CONNECTION, item!!.section)
         }
-        val chosen = BtSettings(pausedPeerlistSize = 12_345, handshakeTimeout = 20, utpConnectTimeoutMs = 5_000, listenSystemPortFallback = false)
+        val chosen = BtSettings(pausedPeerlistSize = 1_234, handshakeTimeout = 20, utpConnectTimeoutMs = 5_000, listenSystemPortFallback = false)
         val d = dump(chosen)
-        assertEquals("12345", d["max_paused_peerlist_size"])
+        assertEquals("1234", d["max_paused_peerlist_size"])
         assertEquals("20", d["handshake_timeout"])
         assertEquals("5000", d["utp_connect_timeout"])
         assertEquals("false", d["listen_system_port_fallback"])
+    }
+
+    /** A paused list longer than the active one would keep more peers paused than active: capped. */
+    @Test fun pausedListNeverLongerThanTheActiveOne() {
+        val s = BtSettings(pausedPeerlistSize = 1_000_000)
+        assertEquals(s.maxPeerlistSize.toString(), dump(s)["max_paused_peerlist_size"])
     }
 }
