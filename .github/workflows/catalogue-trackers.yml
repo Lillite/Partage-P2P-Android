@@ -90,6 +90,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # pipefail : une lecture des commentaires en échec ne doit pas passer pour « aucun constat »
+          # (sinon faux « changé » et commentaire en double). Aucune commande ne s'arrête avant la fin
+          # de son entrée (awk lit tout) : pas de SIGPIPE pris pour une erreur.
+          set -euo pipefail
           f="$RUNNER_TEMP/catalogue/problems.txt"
           [ -s "$f" ] || { echo "Aucun problème."; exit 0; }
           # Le détail est toujours écrit dans le journal et le résumé de l'exécution : avec un ticket
@@ -109,7 +113,7 @@ jobs:
             if [ -n "$dernier" ]; then
               avant=$(sed -n '/^<!-- constat -->$/,/^<!-- fin -->$/p' <<<"$dernier" | sed '1d;$d')
             else
-              avant=$(gh issue view "$n" --json body --jq .body | sed '/^$/q')
+              avant=$(gh issue view "$n" --json body --jq .body | tr -d '\r' | awk 'fin { next } /^$/ { fin = 1; next } { print }')
             fi
             if [ "$(sort -u <<<"$avant" | sed '/^$/d')" = "$(sort -u "$f" | sed '/^$/d')" ]; then
               echo "Ticket $n déjà ouvert, constat inchangé."
