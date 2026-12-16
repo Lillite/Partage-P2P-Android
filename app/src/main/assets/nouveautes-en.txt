@@ -153,3 +153,9 @@
 - Every project used, with its link, version and licence, and those really inside the app grouped by licence.
 - The full text of the app's GPL licence, readable offline.
 - "Report a gap" opens a ready-to-fill issue when an origin is missing or looks wrong.
+
+## 2026-12-14
+# App language
+- Settings › Appearance › Language: the language of the app alone, whatever the phone uses (Automatic, Français, English). On Android 13 and later, also in the app's Android settings.
+- Sizes, speeds and durations are written in the chosen language.
+- The English translation is in progress: some texts are still in French for now.

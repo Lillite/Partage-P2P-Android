@@ -171,3 +171,9 @@
 - Tous les projets utilisés, avec leur lien, leur version et leur licence, et ceux réellement présents dans l'appli regroupés par licence.
 - Le texte complet de la licence GPL de l'appli, lisible hors connexion.
 - « Signaler un manque » ouvre un ticket prêt à remplir si une origine manque ou semble fausse.
+
+## 2026-12-14
+# Langue de l'appli
+- Réglages › Apparence › Langue : la langue de l'appli seule, quelle que soit celle du téléphone (Automatique, Français, English). Sur Android 13 et plus, aussi dans les réglages d'Android de l'appli.
+- Tailles, débits et durées s'écrivent dans la langue choisie.
+- La traduction anglaise est en cours : certains textes restent en français pour l'instant.
