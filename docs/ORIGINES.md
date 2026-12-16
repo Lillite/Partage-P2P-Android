@@ -73,6 +73,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [RX](#rx) | Page « Tous les réseaux », RX-1 à RX-22 (accepté d'avance le 14 déc. 2026) |
 | [VF](#vf) | Cahier « Voir les fichiers d'un utilisateur et annuaire Partage P2P », VF-1 à VF-27 (accepté d'avance le 14 déc. 2026) |
 | [JD](#jd) | Cahier « un seul onglet pour journaux, plantages et rapports », JD-1 à JD-30 (accepté d'avance le 14 déc. 2026) |
+| [OA](#oa) | Cahier « Organisation de l'appli », OA-1 à OA-92 (accepté d'avance le 15 déc. 2026) |
 
 Plus les fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées) (leur nombre est calculé par le contrôle, avec les comptes ci-dessus).
 
@@ -1735,6 +1736,68 @@ Cahier « un seul onglet pour journaux, plantages et rapports », JD-1 à JD-30 
 | JD-28 |Moteur du fichier sans Android dans core, avec ses tests | Règle du mainteneur (9 déc. 2026) | — | — | — | — | core (DiagnosticFile, DiagnosticFileTest) | — | Réimplémentation | Fait, PR 93 |
 | JD-29 |Captures automatiques de la page en clair et en sombre | Règle du mainteneur (10 déc. 2026) | — | — | — | — | app (androidTest DiagnosticCapturesTest) | — | Réimplémentation | Fait, PR 93 |
 | JD-30 |Documentation : ORIGINES, REGLAGES, FONCTIONS | Règle du mainteneur (10 déc. 2026) | — | — | — | — | docs | — | Réimplémentation | Fait, PR 93 |
+
+## OA
+
+Cahier « Organisation de l'appli », OA-1 à OA-92 (accepté d'avance le 15 déc. 2026, demande du mainteneur).
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| OA-1 |Rien retiré : toute fonction, page, réglage et action restent ; chaque ancienne route mène à sa page | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | En cours (lot 1 : routes contrôlées par PageRegistryTest) |
+| OA-2 |Une seule place par page ou outil, écrite dans le registre des pages | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | En cours (lot 1 : place cible déclarée pour chaque page) |
+| OA-3 |Les actions attachées à un élément (magnet, .torrent, partager…) restent partout où il apparaît | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Fait (règle permanente, aucune action retirée) |
+| OA-4 |Chemins de navigation autorisés : barre, Plus, cartes de l'Accueil, recherche, favoris, plan, liens contextuels, entrées Android | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lots 2 et 3) |
+| OA-5 |Registre des pages : identifiant, titre, place actuelle, place unique, anciennes routes, mots-clés | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Fait, lot 1 (nav/PageRegistry.kt, PageRegistryTest) |
+| OA-6 |Même structure pour chaque réseau : contenu, Outils, Réglages | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 3) |
+| OA-7 |Réglages = l'appli seulement ; Tous les réseaux reste dans Réglages | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | En cours (lot 1 : places cibles des pages de réseau déclarées) |
+| OA-8 |Aucun choix de l'utilisateur écrasé (barre, onglet d'ouverture) | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 2) |
+| OA-9 |Textes dans strings.xml, TalkBack, grands écrans et mode compact respectés | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lots 2 à 7) |
+| OA-10 |Barre de 1 à 5 pages, par défaut Accueil, Flux, BitTorrent, eMule | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 2) |
+| OA-11 |Recherche choisissable dans la barre, migration unique de l'ordre | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 2) |
+| OA-12 |Onglet d'ouverture Accueil si rien n'a été personnalisé | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 2) |
+| OA-13 |Page hors barre ouverte en plein écran, envois vers la Recherche gardés | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 2) |
+| OA-14 |Pastilles des pages hors barre | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 2) |
+| OA-15 |Rail des grands écrans selon la même règle, choix « Tout afficher » | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 2) |
+| OA-16 |Accueil : boutons « Rechercher partout » et « Recherche de fichiers » | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 2) |
+| OA-17 |Bouton « Créer un torrent » rangé dans BitTorrent seulement | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 2) |
+| OA-18 |Carte « Réseaux » de l'Accueil vers le Centre de santé | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 6) |
+| OA-19 |Sous-onglet Réglages de BitTorrent | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 3) |
+| OA-20 |Sous-onglet Réglages d'eMule | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 3) |
+| OA-21 |Réglages I2P dans BitTorrent › Réglages › Sécurité | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 3) |
+| OA-22 |Tout futur réseau naît avec onglet, Outils et Réglages | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 3) |
+| OA-23 |Page Réglages limitée à l'appli | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 3) |
+| OA-24 |Tous les réseaux : bouton Réglages sur chaque réseau | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 3) |
+| OA-25 |Plus sans les pages de l'Accueil, toujours choisissables pour la barre | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 2) |
+| OA-26 |Mes fichiers et Tous les transferts sur l'Accueil ; réglages des fichiers dans Réglages › Fichiers | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 3) |
+| OA-27 |Page sortie de Plus toujours atteignable | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 2) |
+| OA-30 |Recherche universelle sur toutes les pages, réglages, outils, états et contenus | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | En cours (lot 1 : toutes les pages du registre trouvées par titre et mots-clés) |
+| OA-31 |Chemin complet, valeur actuelle, ouverture à la place unique avec mise en évidence | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 4) |
+| OA-32 |Accents, pluriels, une faute par mot, synonymes FR et EN | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 4) |
+| OA-33 |Résultats groupés, filtres, recherches récentes | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 4) |
+| OA-34 |Verrou des messages et confidentialité des communautés privées respectés | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 4) |
+| OA-35 |Moins de 100 ms par frappe pour 10 000 entrées | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 4) |
+| OA-36 |Recherche depuis l'Accueil, Réglages, chaque réseau, raccourci d'icône | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 4) |
+| OA-40 |Niveau Essentiel ou Avancé pour chaque réglage | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 5) |
+| OA-41 |Choix global Essentiels / Tous, « Tous » pour l'existant | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 5) |
+| OA-42 |Réglages avancés dépliables, avancé modifié toujours visible | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 5) |
+| OA-43 |Recherche qui trouve et déplie les réglages avancés | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 5) |
+| OA-50 |Centre de santé : un tableau de l'état de chaque réseau, ports, VPN, espace, batterie | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 6) |
+| OA-51 |« Tout réparer » : réparations sûres seulement, montrées avant | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 6) |
+| OA-52 |Journal, plantages, santé, garder actif, signaler un bug dans le Centre de santé | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 6) |
+| OA-53 |Centre rafraîchi seulement visible, résumé sur l'Accueil | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 6) |
+| OA-60 |Familles Profil, Connexion, Débits, Sécurité, Automatisation, Avancé dans chaque réseau | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | En cours (lot 1 : famille de chaque section BitTorrent déclarée) |
+| OA-61 |Sous-onglet Outils de chaque réseau | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 3) |
+| OA-62 |Sous-onglet Outils d'eMule | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 3) |
+| OA-63 |Places réservées : « Connexion avancée » de chaque réseau, état des ports sur Tous les réseaux (lot 6f du cahier CX) | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Fait, lot 1 (places déclarées dans le registre) |
+| OA-70 |Épingler pages et réglages | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 7) |
+| OA-71 |Pages et réglages récents | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 7) |
+| OA-75 |Fenêtre « Quoi de neuf » avec « Y aller » | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 7) |
+| OA-76 |Visite guidée de la réorganisation | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 7) |
+| OA-80 |Plan de l'appli généré depuis le registre | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 7) |
+| OA-81 |docs/PLAN.md et PLAN.en.md générés et vérifiés | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 7) |
+| OA-90 |Anciennes routes résolues par le registre ; route inconnue = liste des réglages, notée au journal | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Fait, lot 1 (PageRegistry.resolve, MainViewModel.openSettings) |
+| OA-91 |Identifiants des pages, raccourcis, notifications et liens gardés | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | En cours (lot 1 : chaque page de la barre dans le registre) |
+| OA-92 |Sauvegardes d'avant la réorganisation restaurées sans perte | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 2) |
 
 ## Fonctions écartées
 
