@@ -1,0 +1,116 @@
+# Aperçu du site du projet sur chaque PR qui le touche (cahier SI-50, docs/SITE.md) :
+# le site est produit comme pour la mise en ligne, mais rien n'est publié. Contrôles : liens
+# internes, CSP, pages FR/EN, poids, ressources externes, confidentialité, données personnelles,
+# puis captures clair et sombre des pages (Playwright), jointes au robot avec le site complet.
+name: Site du projet
+on:
+  merge_group:
+    types: [checks_requested]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - 'site/**'
+      - '.github/scripts/site.py'
+      - '.github/scripts/markdown_site.py'
+      - '.github/scripts/captures-site/**'
+      - '.github/scripts/tableaux.py'
+      - '.github/scripts/verifier-confidentialite.py'
+      - '.github/scripts/verifier-donnees-personnelles.py'
+      - '.github/scripts/verifier-origines.py'
+      - '.github/scripts/reglages.py'
+      # Chiffres de l'accueil (SI-13) : nombre de réglages lu dans le code (reglages.py).
+      - '**/*Settings*.kt'
+      - '**/Prefs.kt'
+      - '.github/scripts/tests/test_site.py'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/FUNDING.yml'
+      - '.github/workflows/publier-tableaux.yml'
+      - '.github/workflows/site.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# bash -eo pipefail : une erreur avant un « | tee » fait bien échouer l'étape.
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  apercu:
+    name: Aperçu et contrôles du site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tests du générateur
+        run: python3 -m unittest discover -v -s .github/scripts/tests -p test_site.py
+      - name: Données des tableaux (branche tableaux, lecture seule)
+        run: |
+          mkdir donnees
+          git -C donnees init -q
+          if git -C donnees fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" tableaux; then
+            git -C donnees checkout -q FETCH_HEAD
+          else
+            echo "Branche tableaux absente : tableaux vides."
+          fi
+      - name: Versions et travaux en cours (API GitHub)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > releases.json || echo '[]' > releases.json
+          gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" > pulls.json || echo 'null' > pulls.json
+      - name: Site produit et contrôles
+        env:
+          SITE_GISCUS_REPO_ID: ${{ vars.SITE_GISCUS_REPO_ID }}
+          SITE_GISCUS_CATEGORIE: ${{ vars.SITE_GISCUS_CATEGORIE }}
+          SITE_GISCUS_CATEGORIE_ID: ${{ vars.SITE_GISCUS_CATEGORIE_ID }}
+          SITE_DISCORD_INVITATION: ${{ vars.SITE_DISCORD_INVITATION }}
+          SITE_DISCORD_ID: ${{ vars.SITE_DISCORD_ID }}
+        run: |
+          python3 -I .github/scripts/tableaux.py site --donnees donnees --sortie _site --depot "$GITHUB_REPOSITORY"
+          python3 -I .github/scripts/site.py --sortie _site --donnees donnees --releases releases.json \
+            --pulls pulls.json --depot "$GITHUB_REPOSITORY" --verifier | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Rien de privé sur le site produit
+        env:
+          PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
+        run: |
+          python3 -I .github/scripts/verifier-confidentialite.py --dossier _site
+          python3 -I .github/scripts/verifier-donnees-personnelles.py --arbre _site
+      - name: Captures clair et sombre (Playwright)
+        working-directory: .github/scripts/captures-site
+        run: |
+          npm ci --no-audit --no-fund
+          # Sans --with-deps : apt-get update échoue quand un dépôt tiers de l'image est injoignable
+          # (packages.microsoft.com 403, 16 déc.) ; l'image ubuntu-24.04 porte déjà les bibliothèques
+          # de Chrome. Repli sur les dépendances seulement si le navigateur ne démarre pas.
+          npx playwright install chromium
+          node -e "require('playwright').chromium.launch().then(b => b.close())" \
+            || npx playwright install-deps chromium
+          node captures.mjs "$GITHUB_WORKSPACE/_site" "$GITHUB_WORKSPACE/captures-site" \
+            index.html en/index.html telecharger.html fonctions.html preuves.html documentation.html \
+            communaute.html feuille-de-route.html comparatif.html faq.html nouveautes.html vie-privee.html \
+            docs/DEMARRER.html en/docs/DEMARRER.html docs/ORIGINES.html interop/index.html performances/index.html
+      - name: Joindre les captures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site-captures
+          path: captures-site/
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: Joindre le site produit
+        # Seulement s'il a passé tous les contrôles (jamais un site refusé pour donnée privée).
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site-apercu
+          path: _site/
+          retention-days: 14
+          if-no-files-found: ignore
