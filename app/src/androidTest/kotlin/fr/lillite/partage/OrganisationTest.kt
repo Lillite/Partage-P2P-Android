@@ -7,6 +7,10 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
@@ -67,7 +71,27 @@ class OrganisationTest {
     }
 
     /** Waits for [condition]; a timeout names what was awaited. */
-    private fun attendre(quoi: String, ms: Long = 10_000, condition: () -> Boolean) = compose.waitUntil(quoi, ms, condition)
+    private fun attendre(quoi: String, ms: Long = 10_000, condition: () -> Boolean) {
+        try {
+            compose.waitUntil(quoi, ms, condition)
+        } catch (e: ComposeTimeoutException) {
+            // what each window really shows at that moment, to find the cause (LC-16 seen once on Android 9)
+            throw AssertionError("$quoi : rien après $ms ms ; fenêtres = ${fenetres()}", e)
+        }
+    }
+
+    /** The texts of each Compose window (activity, dialogs), in order. */
+    private fun fenetres(): String = runCatching {
+        compose.onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes().map { racine ->
+            buildList {
+                fun lire(n: SemanticsNode) {
+                    n.config.getOrNull(SemanticsProperties.Text)?.forEach { add(it.text) }
+                    n.children.forEach(::lire)
+                }
+                lire(racine)
+            }
+        }.toString()
+    }.getOrElse { "illisible (${it.message})" }
 
     @After fun remettre() { avant?.let { a -> vm.updateBt { it.copy(organize = a) } } }
 
