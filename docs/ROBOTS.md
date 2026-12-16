@@ -31,6 +31,10 @@ JVM (core, search, net-i2p, net-ed2k, net-bittorrent, jed2k, libtorrent4j), avec
 lues dans leurs `build.gradle.kts` et `gradle/libs.versions.toml`, et lance les contrôles Python,
 la compilation, les tests JVM et Detekt (règles ktlint, ligne de base du dépôt : seuls les
 nouveaux défauts comptent). Il lui faut une commande `gradle` (8.14 ou plus) et Python 3.11.
+Limite : les bibliothèques AndroidX, même dans leur version JVM (`androidx.sqlite:sqlite-bundled`
+de core, depuis la PR 80), ne sont publiées que sur Google Maven. Sans accès à `dl.google.com`,
+core et tous les modules qui en dépendent ne compilent pas en local ; le bilan nomme alors la
+dépendance manquante, et la vérification de ces modules se fait en CI.
 
 ```sh
 python3 scripts/verifier-local.py                  # modules touchés par rapport à origin/main
