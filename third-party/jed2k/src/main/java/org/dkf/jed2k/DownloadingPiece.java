@@ -56,14 +56,19 @@ public class DownloadingPiece implements Iterable<DownloadingPiece.Block> {
         }
 
         public void abort(Peer p) {
-            assert state != BlockState.STATE_NONE; // TODO - check this expression due to failed unit test
+            // nothing to abort: a request may outlive the block it was made for (#152)
+            if (state == BlockState.STATE_NONE) return;
             assert state == BlockState.STATE_WRITING || p != null;
             assert downloadersCount >= 0;
 
             if (downloadersCount > 0) downloadersCount--;
             if (lastDownloader != null && lastDownloader.equals(p)) lastDownloader = null;
 
-            if (downloadersCount == 0) {
+            // A source going away frees only a block still waiting for its data: one another
+            // source already wrote (end game: two downloaders) keeps it (#152). A failed disk
+            // write (no peer) frees the block being written.
+            boolean free = state == BlockState.STATE_REQUESTED || (p == null && state == BlockState.STATE_WRITING);
+            if (downloadersCount == 0 && free) {
                 state = BlockState.STATE_NONE;
             }
         }
