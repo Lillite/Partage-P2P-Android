@@ -1181,8 +1181,26 @@ class TorrentEngine(
         val h = a.infoHash().toHex().lowercase()
         // Written before the hash is queued, so the worker that takes it finds the hint. The address
         // is not verified by libtorrent at this point: it only costs one connection to a public peer.
-        announcers.put(h, a.ip().toString(), a.port())
+        val ip = a.ip().toString()
+        val port = a.port()
+        announcers.put(h, ip, port)
         if (!onPassiveHash(h)) announcers.take(h)
+        giveHeardPeer(h, ip, port)
+    }
+
+    /** RS-87: peers heard announcing torrents we have (public ones only), see [HeardPeers]. */
+    private val heardPeers = HeardPeers()
+
+    /** RS-87: a peer heard announcing torrent [h] is given to it, off the alert thread (plain values only). */
+    internal fun giveHeardPeer(h: String, ip: String, port: Int): Boolean {
+        if (!settings.dht) return false
+        val t = _torrents.value.firstOrNull { it.id == h } ?: return false
+        if (!heardPeers.take(h, ip, port, t.isPrivate)) return false
+        scope.launch(Dispatchers.IO) {
+            runCatching { if (!isPrivate(h)) connectPeer(h, ip, port) }
+        }
+        funnel.heardPeersGiven.incrementAndGet()
+        return true
     }
 
     private val dhtMetrics by lazy {
@@ -2907,6 +2925,12 @@ class TorrentEngine(
     private inline fun <T> withHandle(id: String, f: (TorrentHandle) -> T): T? = synchronized(sessionLock) { handle(id)?.let(f) }
 
     private fun handle(id: String): TorrentHandle? = if (!session.isRunning) null else runCatching { session.find(Sha1Hash.parseHex(id)) }.getOrNull()?.takeIf { it.isValid }
+
+    /** RS-85: whether torrent [id] announces itself to the DHT, the local network and its trackers now. */
+    internal fun announcing(id: String): Triple<Boolean, Boolean, Boolean>? = synchronized(sessionLock) {
+        val st = handle(id)?.status() ?: return@synchronized null
+        Triple(st.announcingToDht(), st.announcingToLsd(), st.announcingToTrackers())
+    }
 
     private fun idOf(h: TorrentHandle): String = h.swig().info_hashes().get_best().to_hex()
 

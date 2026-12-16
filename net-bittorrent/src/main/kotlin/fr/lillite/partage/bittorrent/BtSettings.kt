@@ -501,6 +501,12 @@ data class BtSettings(
         b(bool_types.dht_restrict_routing_ips, true)
         b(bool_types.dht_restrict_search_ips, true)
         b(bool_types.enable_lsd, lsd)
+        // RS-85: every active torrent announces itself (DHT, local network, trackers). libtorrent's
+        // hidden caps (88, 60 and 1 600 auto-managed torrents) left the rest unannounced; -1 is none.
+        // The queue settings above still decide which torrents are active.
+        i(int_types.active_dht_limit, -1)
+        i(int_types.active_lsd_limit, -1)
+        i(int_types.active_tracker_limit, -1)
         b(bool_types.announce_to_all_trackers, announceToAllTrackers)
         b(bool_types.announce_to_all_tiers, announceToAllTiers)
         b(bool_types.prefer_udp_trackers, preferUdpTrackers)

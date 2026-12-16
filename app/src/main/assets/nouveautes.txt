@@ -70,6 +70,20 @@
 - Sur tablette ou écran large, un rail sur le côté montre toutes les pages.
 
 ## 2026-12-10
+# Sauvegarde, nouveau téléphone et automatismes
+- Sauvegarde complète en un seul fichier chiffré par ton mot de passe : réglages, identité eMule, torrents et leur avancement, amis, conversations, recherches enregistrées, souhaits, sites et leurs clés.
+- Sauvegarde automatique chaque jour ou chaque semaine dans le dossier de ton choix, en gardant les dernières.
+- Nouveau téléphone : l'ancien montre un code QR, le nouveau récupère tout par le Wi-Fi de la maison, transferts en cours compris.
+- Synchronisation de deux appareils : amis, recherches enregistrées, liste de souhaits, séries et réglages communs.
+- « Ce que j'ai changé » : les réglages qui ne sont plus à leur valeur d'origine, à remettre un par un, et l'historique de chaque modification avec retour en arrière.
+- Profils selon le réseau : un par Wi-Fi connu, un pour les Wi-Fi publics (avec VPN exigé si tu veux), un pour les données mobiles.
+- Règles « si… alors… » : chargeur branché, batterie, téléchargement fini, heure, Wi-Fi ou données mobiles, VPN coupé, et l'action de ton choix.
+- Arrêt de l'appli quand tout est fini, ou quand le ratio voulu est atteint, sur les deux réseaux.
+- Trafic des deux réseaux par jour, semaine, mois et année, en Wi-Fi et en données mobiles, avec graphiques et bilan du mois.
+- Commandes de Tasker ou Automate (pause, reprise, ajout d'un lien, profil, état), protégées par un code secret.
+- Piloter un autre Partage P2P (tablette, second téléphone) par son interface web.
+- Tout est dans Réglages › Outils.
+
 # Le Flux : tout ce qui arrive, au même endroit
 - L'onglet Flux rassemble ce que tous tes flux apportent, sans doublons, gardé pour toujours (durée réglable).
 - Cherche dans ce que tes flux ont déjà reçu, sans rien demander aux sites : mots exclus avec un tiret, jokers * et ?.
