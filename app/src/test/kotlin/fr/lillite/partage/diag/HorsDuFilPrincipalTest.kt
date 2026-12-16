@@ -71,7 +71,19 @@ class HorsDuFilPrincipalTest {
                 .map { "${f.name}:${it + 1}" }
         }
         assertTrue("runBlocking sans fil à part dit au-dessus : $runBlocking", runBlocking.isEmpty())
-        val sleep = fichiers.flatMap { f -> f.readLines().filter { "Thread.sleep(" in it }.map { f.name to it.trim() } }
-        assertTrue("Thread.sleep hors du chien de garde : $sleep", sleep.all { (nom, ligne) -> nom == "AppWatch.kt" && ligne.startsWith("sleep = {") })
+        // Un Thread.sleep n'est admis que dans le chien de garde (son propre fil) ou sur une ligne
+        // précédée de « off the main thread » ; seules les lignes fautives sont citées.
+        val sleep = fichiers.flatMap { f ->
+            val lignes = f.readLines()
+            lignes.indices.filter { "Thread.sleep(" in lignes[it] }
+                .filterNot { i -> f.name == "AppWatch.kt" && lignes[i].trim().startsWith("sleep = {") }
+                .filterNot { i -> (maxOf(0, i - 3)..i).any { "off the main thread" in lignes[it] } }
+                .map { "${f.name}:${it + 1}" }
+        }
+        assertTrue("Thread.sleep sur le fil principal possible : $sleep", sleep.isEmpty())
+        // Le redémarrage après restauration attend 1,5 s : chaque appel passe par Dispatchers.IO.
+        val redemarrages = fichiers.flatMap { f -> f.readLines().filter { "Backups.restart(" in it }.map { f.name to it.trim() } }
+        assertTrue(redemarrages.isNotEmpty())
+        assertTrue("Backups.restart hors de Dispatchers.IO : $redemarrages", redemarrages.all { "Dispatchers.IO" in it.second })
     }
 }

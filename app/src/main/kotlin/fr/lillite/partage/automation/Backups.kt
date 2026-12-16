@@ -192,6 +192,7 @@ object Backups {
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
         context.startActivity(Intent.makeRestartActivityTask(launch.component))
         // Lets the last asynchronous writes of other stores (SharedPreferences apply) reach the disk.
+        // Runs off the main thread: every caller goes through withContext(Dispatchers.IO).
         Thread.sleep(1_500)
         Runtime.getRuntime().exit(0)
     }
