@@ -9,6 +9,8 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.SocketOption;
+import java.net.StandardSocketOptions;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.channels.NotYetConnectedException;
@@ -85,6 +87,25 @@ public abstract class Connection implements Dispatcher {
     long lastReceive = Time.currentTime();
     private boolean disconnecting = false;
 
+    /** CX-41: the socket buffers chosen in the settings (0 = left to the system). */
+    private void tune(SocketChannel s, Settings st) {
+        try {
+            if (st.socketSendBuffer > 0) s.setOption(StandardSocketOptions.SO_SNDBUF, st.socketSendBuffer);
+            if (st.socketReceiveBuffer > 0) s.setOption(StandardSocketOptions.SO_RCVBUF, st.socketReceiveBuffer);
+        } catch (IOException | UnsupportedOperationException e) {
+            log.debug("socket buffers not set: {}", e.getMessage());
+        }
+    }
+
+    /** A socket option of this link, null when it cannot be read (diagnostic and tests). */
+    public <T> T socketOption(SocketOption<T> option) {
+        try {
+            return socket != null ? socket.getOption(option) : null;
+        } catch (IOException | UnsupportedOperationException e) {
+            return null;
+        }
+    }
+
     protected Connection(ByteBuffer bufferIncoming,
             ByteBuffer bufferOutgoing,
             PacketCombiner packetCombiner,
@@ -101,6 +122,7 @@ public abstract class Connection implements Dispatcher {
         socket = SocketChannel.open();
         java.net.InetAddress bind = session.bindAddress;
         if (bind != null) socket.bind(new java.net.InetSocketAddress(bind, 0));
+        tune(socket, session.settings);
         socket.configureBlocking(false);
         key = socket.register(session.selector, SelectionKey.OP_CONNECT, this);
     }
@@ -120,6 +142,7 @@ public abstract class Connection implements Dispatcher {
         this.session = session;
         if (socket != null) {
             this.socket = socket;
+            tune(socket, session.settings);
             this.socket.configureBlocking(false);
             key = socket.register(session.selector, SelectionKey.OP_READ, this);
             firstByteUndecided = session.obfuscationMode > 0;

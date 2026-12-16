@@ -6,7 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** CX-31, CX-33 and CX-34: the port settings of Réglages › eMule › Connexion. */
+/** CX-31, CX-33, CX-34 and CX-41: the port and socket settings of Réglages › eMule › Connexion. */
 class PortSettingsTest {
     /** Factory values: every method on, a 2 h lease, the 10-minute check on (maximum by default). */
     @Test fun factoryValuesAreTheMaximum() {
@@ -36,6 +36,20 @@ class PortSettingsTest {
         // a set the button does not know (all off, from a restored backup) goes back to all
         val none = nextMapMethods(EmuleSettings(mapPcp = false, mapNatPmp = false, mapUpnp = false))
         assertTrue(none.mapPcp && none.mapNatPmp && none.mapUpnp)
+    }
+
+    /** CX-41: a taken port moves, keep-alive on, buffers left to the system by default; the buffer button cycles. */
+    @Test fun socketSettings() {
+        val e = EmuleSettings()
+        assertTrue(e.portBusyNext && e.serverKeepAlive)
+        assertEquals(0, e.socketBufferKb)
+        for (k in listOf("portBusyNext", "serverKeepAlive", "socketBufferKb")) {
+            assertEquals(k, EmuleSettingsCatalog.Kind.TECHNICAL, EmuleSettingsCatalog.entry(k)?.kind)
+        }
+        assertEquals(listOf(0, 256, 512, 1024, 2048, 4096), BUFFER_CHOICES_KB)
+        assertEquals("Système (réglé par Android)", bufferLabel(0))
+        assertEquals("512 Kio", bufferLabel(512))
+        assertEquals("4 Mio", bufferLabel(4096))
     }
 
     /** The lease button goes up through 30 min … 24 h, then back to 30 min. */

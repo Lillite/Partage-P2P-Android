@@ -159,6 +159,9 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `portLeaseMinutes` | `Int` | `120` | technique | Durée du bail des ports | Combien de temps la box garde un port ouvert sans nouvelle demande. L'appli le redemande à mi-parcours, et la box le referme seule si le téléphone s'en va. |
 | `portCheck` | `Boolean` | `true` | technique | Vérifier les ports toutes les 10 min | L'appli demande à la box si elle garde bien les ports ouverts (une petite requête locale par port) et les rouvre si elle les a oubliés, par exemple après un redémarrage. |
 | `portConflictMove` | `Boolean` | `true` | technique | Changer de port en cas de conflit | Si la box redirige déjà le port vers un autre appareil, l'appli prend le port public libre suivant (jusqu'à 10) et l'annonce aux serveurs et à Kad. Une ancienne règle de ce téléphone est simplement remplacée. |
+| `portBusyNext` | `Boolean` | `true` | technique | Changer de port s'il est pris sur le téléphone | Si une autre appli écoute déjà sur le port TCP ou UDP d'eMule, eMule prend le port libre suivant (jusqu'à 10), l'annonce et le garde. Jamais pour les ports d'un VPN. |
+| `serverKeepAlive` | `Boolean` | `true` | technique | Maintien en vie du lien serveur | Le système vérifie de lui-même que le lien avec le serveur est vivant (au bout de longues minutes de silence). Le contrôle du serveur chaque minute, toujours actif, voit un lien coupé en 90 s au plus et eMule passe au serveur suivant. |
+| `socketBufferKb` | `Int` | `0` | technique | Tampons des connexions | Mémoire d'envoi et de réception de chaque connexion. « Système » laisse Android l'ajuster tout seul, ce qui est le plus rapide dans presque tous les cas ; une taille fixe peut aider sur une box très lointaine. |
 | `networkMode` | `Int` | `0` | personnel | Réseau utilisé | Sur quels réseaux eMule tourne : Wi-Fi et données mobiles (si autorisées au-dessus), Wi-Fi seulement, ou données mobiles seulement. |
 | `maxConnections` | `Int` | `2_000` | technique | Connexions max. | Nombre de connexions ouvertes en même temps, vers les sources, les serveurs et Kad. Plus il y en a, plus de sources travaillent à la fois. Seul vrai garde-fou : la mémoire du téléphone et le routeur de l'opérateur. Aucune source n'est perdue au-delà : elle attend son tour. |
 | `newConnectionsPer5s` | `Int` | `100` | technique | Nouvelles connexions par 5 s | Vitesse à laquelle eMule ouvre de nouvelles connexions. Trop d'un coup peut saturer une vieille box ; 100 convient aux box et téléphones récents (eMule : 20). |
@@ -410,6 +413,17 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `natpmpLeaseSeconds` | `Int` | `3600` | NAT-PMP et PCP : durée du bail | Durée de l'ouverture du port, renouvelée automatiquement. |
 | `upnpLeaseSeconds` | `Int` | `3600` | UPnP : durée du bail | 0 = permanent, pour les box qui refusent une durée. Sinon, pas moins de 300 s. |
 | `upnpIgnoreNonRouters` | `Boolean` | `false` | UPnP : ignorer les appareils hors du sous-réseau | Évite d'ouvrir un port sur la box de quelqu'un d'autre (réseau partagé). |
+| `maxFailcount` | `Int` | `3` | Échecs avant d'oublier un pair | Nombre de connexions ratées avant qu'un pair soit retiré de la liste. Plus haut : on garde plus longtemps les pairs difficiles à joindre. |
+| `minReconnectSeconds` | `Int` | `30` | Attente avant de réessayer un pair | Temps avant de recontacter un pair qui n'a pas répondu. |
+| `handshakeTimeout` | `Int` | `10` | Délai de la poignée de main | Temps laissé à un pair connecté pour se présenter (protocole BitTorrent). |
+| `inactivityTimeout` | `Int` | `600` | Délai sans intérêt mutuel | Temps sans rien à échanger avant de libérer la place d'un pair. |
+| `closeRedundantConnections` | `Boolean` | `true` | Fermer les connexions inutiles | Deux sources complètes n'ont rien à s'échanger : la place est rendue à un pair utile. |
+| `smoothConnects` | `Boolean` | `true` | Connexions étalées | Les nouvelles connexions sont réparties dans le temps plutôt qu'en rafale, ce qui ménage la box. |
+| `utpConnectTimeoutMs` | `Int` | `3000` | µTP : délai de réponse du premier paquet | Temps laissé à un pair µTP pour répondre à la première demande. |
+| `utpSynResends` | `Int` | `2` | µTP : renvois du premier paquet | Nombre de nouveaux envois de la première demande µTP avant d'abandonner. |
+| `pausedPeerlistSize` | `Int` | `0` | Pairs gardés pour un torrent en pause | Taille de la liste de pairs d'un torrent en pause, prête à la reprise. 0 = un quart de la liste d'un torrent actif. |
+| `maxRetryPortBind` | `Int` | `10` | Ports essayés si le port est pris | Si une autre appli écoute déjà sur le port choisi, autant de ports suivants sont essayés. |
+| `listenSystemPortFallback` | `Boolean` | `true` | Port du système en dernier recours | Si tous ces ports sont pris, le système en donne un libre plutôt que de ne pas écouter du tout. |
 | **Découverte de pairs** | | | | |
 | `dht` | `Boolean` | `true` | DHT | Trouve des pairs sans tracker. Augmente un peu l'usage de la batterie. |
 | `dhtIndexer` | `Boolean` | `false` | Index DHT local | Explore la DHT en continu et retient le nom et le contenu des torrents rencontrés, pour les retrouver dans la recherche sans aucun site. Utilise du réseau et un peu de batterie. |
@@ -538,6 +552,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `i2pOutboundLength` | `Int` | `3` | I2P : sauts des tunnels sortants | — |
 | **Avancé** | | | | |
 | `alertQueueSize` | `Int` | `5000` | File d'alertes du moteur | — |
+| **Fin CX-42** | | | | |
 | `rawOverrides` | `Map<String, String>` | `emptyMap()` | — | Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. |
 | `organize` | `BtOrganizeSettings` | `BtOrganizeSettings()` | — | Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). |
 
