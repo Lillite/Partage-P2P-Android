@@ -197,7 +197,7 @@ class StreamServer(
             }
         }
 
-        fun mimeOf(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+        fun mimeOf(name: String): String = when (PartSuffix.remove(name).substringAfterLast('.', "").lowercase()) {
             "mp4", "m4v" -> "video/mp4"
             "mkv" -> "video/x-matroska"
             "webm" -> "video/webm"

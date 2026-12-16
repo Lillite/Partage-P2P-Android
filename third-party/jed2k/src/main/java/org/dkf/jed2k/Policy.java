@@ -144,6 +144,14 @@ public class Policy extends AbstractCollection<Peer> {
         if (lhs.getNextConnection() != rhs.getNextConnection())
             return lhs.getNextConnection() < rhs.getNextConnection();
 
+        // CX-24: among sources otherwise equal (at start: none tried yet), the ones that were fast
+        // last time come first, then those that had a better place in their queue. Only the order
+        // changes: every source is still tried, and nothing sent to anyone changes.
+        if (lhs.knownSpeed != rhs.knownSpeed) return lhs.knownSpeed > rhs.knownSpeed;
+        int lhsPlace = lhs.knownRank > 0 ? lhs.knownRank : Integer.MAX_VALUE;
+        int rhsPlace = rhs.knownRank > 0 ? rhs.knownRank : Integer.MAX_VALUE;
+        if (lhsPlace != rhsPlace) return lhsPlace < rhsPlace;
+
         int lhsRank = getSourceRank(lhs.getSourceFlag());
         int rhsRank = getSourceRank(rhs.getSourceFlag());
         if (lhsRank != rhsRank) return lhsRank > rhsRank;

@@ -30,6 +30,8 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0005-no-holepunch-on-private-torrents | +20 / −2 | `aux_/torrent.hpp`, `bt_peer_connection.cpp`, `peer_connection.cpp` | protection des torrents privés : `PrivateTorrentTest` |
 | libtorrent 0006-remove-one-tracker | +94 / −0 | `remove_tracker.hpp`, `aux_/torrent.hpp`, `aux_/tracker_list.hpp`, `tracker_list.cpp`, `torrent.cpp`, `test_tracker_list.cpp` | fonction : test C++ `test_remove`, `ActionsTest` |
 | libtorrent 0007-bep28-tracker-exchange | +298 / −0 | `extensions/lt_tex.*`, `session_params.cpp`, CMake, Jamfile | fonction : `PublicTrackersEngineTest` |
+| libtorrent 0008-websocket-close-on-shutdown | +36 / −1 | `websocket_stream.cpp` | fonction : `FermetureWebSocketTest` |
+| libtorrent 0009-websocket-tracker-no-restart-after-close | +47 / −1 | `aux_/websocket_tracker_connection.hpp`, `aux_/tracker_manager.hpp`, `websocket_tracker_connection.cpp`, `tracker_manager.cpp`, `websocket_stream.cpp` | fonction : `FermetureWebRtcTest` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 
 Les tests cités sont dans `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/` (et
@@ -130,6 +132,66 @@ compilée pour `linux-x86_64`.
 - **Amont.** Non proposé. L'extension avait été retirée en amont pour des abus : la validation des
   adresses reçues et la file de test sont la réponse à ce risque.
 
+### 0008-websocket-close-on-shutdown
+
+- **Problème** (ticket #112). À l'arrêt de la session, `websocket_stream::close()` (connexions aux
+  trackers WebSocket, WebTorrent) laissait en suspens, sans limite de temps, soit la connexion en
+  cours (résolution, TCP, TLS ou poignée de main WebSocket : un tracker qui accepte la connexion et
+  ne répond pas), soit la fermeture polie (un tracker connecté qui ne renvoie jamais la trame de
+  fermeture). Le fil réseau de la session ne s'arrêtait alors jamais : `delete_session` ne rendait
+  pas la main et l'arrêt de l'appli se figeait. En CI, cela dépendait des trackers wss publics
+  ajoutés aux torrents des tests (environ 30 % des exécutions de certains tests).
+- **Correctif.** Pendant la connexion (TCP, TLS ou poignée de main WebSocket), `close()` ferme la
+  socket sous-jacente, ce qui termine l'opération en cours ; une résolution de nom en cours n'est
+  pas annulée ici (la session arrête son résolveur), mais l'étape suivante ne démarre plus après
+  `close()`. Une fois connecté, la fermeture polie reste, bornée à 2 secondes.
+- **Vérification.** `FermetureWebSocketTest`, deux trackers ws:// locaux (l'un muet dès la
+  connexion, l'autre muet après la poignée de main) : fermeture bloquée plus de 60 s sans le
+  correctif ; 0,8 s et 2 s avec. Trois cas ajoutés ensuite, verts avec le correctif (2 à 2,6 s) :
+  tracker wss:// (TLS, certificat de test auto-signé) muet après la poignée de main, tracker
+  wss:// qui renvoie sa trame de fermeture sans jamais fermer TLS, et tracker ws:// qui renvoie sa
+  trame de fermeture sans fermer TCP.
+- **Amont.** Non proposé (à proposer avec l'accord du mainteneur).
+
+### 0009-websocket-tracker-no-restart-after-close
+
+- **Problème** (ticket #112, second chemin, vu en CI dans `PerformanceTest` le 15 déc.). Quand un
+  tracker WebTorrent relaie une offre WebRTC, libtorrent prépare la réponse en arrière-plan puis
+  appelle `start()` sur la connexion au tracker pour l'envoyer. Si cette connexion a été fermée
+  entre-temps (tracker qui coupe, erreur de lecture ou d'écriture), `start()` ouvrait une nouvelle
+  connexion WebSocket que le `tracker_manager` ne connaissait plus (elle avait quitté sa liste à la
+  fermeture). Personne ne la fermait jamais, pas même l'arrêt de la session : son ping de maintien
+  toutes les 10 s et sa lecture en attente gardaient le fil réseau vivant, et `delete_session` ne
+  rendait jamais la main. Le relevé Asio de la CI montrait exactement cela : une lecture TLS et une
+  minuterie de maintien `websocket_stream` en attente, liste `m_websocket_conns` vide.
+- **Correctif.**
+  - `websocket_tracker_connection::close()` marque la connexion fermée pour de bon (`m_closed`) ;
+    ensuite `start()` et `queue_answer()` ne font plus rien (une connexion fermée ne se reconnecte
+    jamais). `queue_request()` vérifie en débogage qu'on ne lui confie rien après fermeture.
+  - Une réponse prête après la fermeture n'est pas perdue quand c'est possible : elle est confiée
+    au `tracker_manager` (`forward_rtc_answer`), qui l'envoie par la connexion qu'il suit pour la
+    même adresse de tracker si elle est démarrée. Il n'ouvre jamais de connexion pour cela et ne
+    fait rien pendant l'arrêt. Sans connexion suivie, la réponse est abandonnée : l'offre du pair
+    distant expire chez lui et la prochaine annonce apporte de nouvelles offres. Avant, cette
+    réponse partait par la connexion orpheline, qui fuyait et bloquait l'arrêt.
+  - `websocket_stream::arm_keepalive()` ne réarme plus la minuterie de maintien après la
+    fermeture (une écriture ou un ping terminés après `close()` la réarmaient : jusqu'à 10 s
+    d'attente en plus à l'arrêt).
+- **Vérification.**
+  `FermetureWebRtcTest.uneReponseWebRtcPreteApresLaCoupureDuTrackerNeBloquePasLaFermeture` : un
+  tracker WebTorrent local relaie au seeder l'offre du leecher puis ferme son émission vers lui. Le
+  seeder répond parfois avant de voir la coupure (sa réponse passe alors par la connexion coupée) :
+  le test enchaîne les essais jusqu'à deux où la fenêtre est atteinte (aucune réponse par la
+  connexion coupée, ce qui est une déduction : une réponse abandonnée et une réponse jamais
+  produite ne se distinguent pas de l'extérieur), et échoue s'il n'en voit aucun. Sans le correctif, la réponse arrive par une
+  connexion ouverte après la coupure dès le premier essai et la fermeture du seeder reste bloquée
+  plus de 60 s ; avec, aucune réponse orpheline et fermeture en 0,8 s. Les trois autres tests de
+  la classe et les cinq de `FermetureWebSocketTest` restent verts. La transmission par
+  `forward_rtc_answer` n'a pas de test dédié (il faudrait qu'une nouvelle connexion au même
+  tracker soit déjà démarrée dans la fraction de seconde où la réponse se prépare) : elle est
+  couverte par la relecture.
+- **Amont.** Non proposé (à proposer avec l'accord du mainteneur).
+
 ## i2pd
 
 ### 0001-sam-subsession-datagram-version
@@ -142,6 +204,17 @@ compilée pour `linux-x86_64`.
 - **Vérification.** Non testable hors du réseau I2P (pas de tunnels sans réseau) : vérifié par
   relecture du code d'i2pd. Le correctif libtorrent 0004 et ses tests couvrent l'usage côté appli.
 - **Amont.** Non proposé.
+
+## Liaisons maison sans correctif
+
+Certaines fonctions natives ne touchent pas libtorrent : elles sont écrites dans
+`third-party/libtorrent4j/swig/libtorrent.hpp` (suffixe `_ex`) et régénérées comme les autres.
+
+- `bdecode_string_bytes_ex` (lot 2 du cahier RS, RS-10) : rend les octets bruts d'une chaîne
+  bencodée. `string_value_ex` passe par une `String` Java et abîme les données binaires (filtres
+  BEP 33 `BFsd`/`BFpe`, listes de nœuds compactes). Le scrape BEP 33 lui-même n'a pas besoin de
+  correctif : libtorrent répond aux scrapes, et l'appli envoie les siens par `dht_direct_request`
+  (recherche Kademlia écrite en Kotlin, `DhtScrape.kt`). Tests : `DhtScrapeAnswerTest`, `DhtScrapeTest`.
 
 ## Ajouter un correctif
 

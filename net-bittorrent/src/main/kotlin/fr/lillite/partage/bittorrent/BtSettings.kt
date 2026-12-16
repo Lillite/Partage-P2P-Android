@@ -133,6 +133,33 @@ data class BtSettings(
     val upnpLeaseSeconds: Int = 3600,
     val upnpIgnoreNonRouters: Boolean = false,
 
+    // ---- CX-42 (connexion) : réglages de libtorrent jusque-là fixés dans le code, proposés à l'écran.
+    // Défauts = valeurs appliquées jusqu'ici (celles de libtorrent, sauf min_reconnect_time déjà à 30 s) :
+    // aucun délai plus court que celui de libtorrent, rien de baissé.
+    /** Failed connections before a peer is dropped from the list (libtorrent: 3). */
+    val maxFailcount: Int = 3,
+    /** Seconds before a peer that failed is tried again. */
+    val minReconnectSeconds: Int = 30,
+    /** Seconds for a peer to finish the BitTorrent handshake (libtorrent: 10). */
+    val handshakeTimeout: Int = 10,
+    /** Seconds without any interest either way before a peer is let go (libtorrent: 600). */
+    val inactivityTimeout: Int = 600,
+    /** Connections that cannot be useful (two seeds) are closed, the slot goes to someone else. */
+    val closeRedundantConnections: Boolean = true,
+    /** New connections spread over time rather than in bursts (gentler on the box). */
+    val smoothConnects: Boolean = true,
+    /** Milliseconds for a µTP peer to answer the first packet (libtorrent: 3000). */
+    val utpConnectTimeoutMs: Int = 3000,
+    /** Times the first µTP packet is sent again before giving up (libtorrent: 2). */
+    val utpSynResends: Int = 2,
+    /** Peers kept for a paused torrent; 0 = a quarter of the active list (as before). Never fewer by default. */
+    val pausedPeerlistSize: Int = 0,
+    /** Ports tried after the chosen one when it is taken on the phone (libtorrent: 10). */
+    val maxRetryPortBind: Int = 10,
+    /** Every chosen port taken: the system picks a free one rather than not listening at all. */
+    val listenSystemPortFallback: Boolean = true,
+    // ---- fin CX-42
+
     // Peer discovery
     val dht: Boolean = true,
     /** Crawl the DHT (BEP 51) and fetch metadata (BEP 9) to build a local search index. */
@@ -143,6 +170,39 @@ data class BtSettings(
     val dhtPassiveHarvest: Boolean = true,
     /** RS-9/RS-13: on the charger, the indexer asks more nodes per second and fetches more metadata at once. */
     val dhtCrawlBoost: Boolean = true,
+    /**
+     * RS-10: reads the swarm of the DHT index's torrents from the DHT (BEP 33 scrape), so their
+     * results show sources like a site's. One scrape every 2 s at most (10 s outside a search), never
+     * for a private torrent.
+     */
+    val dhtScrape: Boolean = true,
+    /**
+     * RS-55: while the app is on screen, the index runs at full power (up to 50 nodes asked per
+     * second, up to 64 metadata fetches at once), even off the charger; it slows down when the phone
+     * warms up. In the background the usual pace stays.
+     */
+    val dhtFullPowerForeground: Boolean = true,
+    /** RS-55: the full power on screen applies on mobile data too (off: Wi-Fi only, for a small plan). */
+    val dhtFullPowerMobile: Boolean = true,
+    /**
+     * RS-50: the index reads metadata itself (BEP 9 over plain TCP, peers from a DHT search) instead
+     * of adding a temporary torrent to libtorrent. Never used with a proxy, a bound interface,
+     * forced encryption or anonymous mode: libtorrent fetches then, as before.
+     */
+    val dhtFastMetadata: Boolean = true,
+    /**
+     * RS-56: every public torrent the app sees elsewhere (public sites' results, public feeds, the
+     * user's own public torrents, other users' shared indexes) joins the DHT index. Never a private one.
+     */
+    val indexEverything: Boolean = true,
+    /**
+     * RS-57: once a day at most per tracker, on Wi-Fi only, the full scrape of the public HTTP
+     * trackers that offer one (opentracker) feeds the index with live torrents. A tracker that
+     * refuses is never asked again.
+     */
+    val trackerFullScrape: Boolean = true,
+    /** RS-58: a torrent whose metadata cannot be read is kept by the name a DHT node gives (« n »). */
+    val dhtNames: Boolean = true,
     /**
      * RS-12: most bytes per second the DHT may send (libtorrent's dht_upload_rate_limit, 8 000 by
      * default). Mobile data keeps 8 Kio/s (Engines.torrentSettings).
@@ -325,6 +385,8 @@ data class BtSettings(
     val alertQueueSize: Int = 5000,
     /** Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. */
     val rawOverrides: Map<String, String> = emptyMap(),
+    /** Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). */
+    val organize: BtOrganizeSettings = BtOrganizeSettings(),
 ) {
     /** Same settings with the connection and queue values of [p], keeping the user's other choices. */
     fun withProfile(p: BtProfile): BtSettings = preset(p).let { base ->
@@ -444,10 +506,17 @@ data class BtSettings(
         i(int_types.natpmp_lease_duration, natpmpLeaseSeconds.coerceAtLeast(60))
         i(int_types.upnp_lease_duration, upnpLeaseSeconds.coerceAtLeast(0))
         b(bool_types.upnp_ignore_nonrouters, upnpIgnoreNonRouters)
-        b(bool_types.close_redundant_connections, true)
-        b(bool_types.smooth_connects, true)
-        i(int_types.max_failcount, 3)
-        i(int_types.min_reconnect_time, 30)
+        // CX-42
+        b(bool_types.close_redundant_connections, closeRedundantConnections)
+        b(bool_types.smooth_connects, smoothConnects)
+        i(int_types.max_failcount, maxFailcount.coerceIn(1, 100))
+        i(int_types.min_reconnect_time, minReconnectSeconds.coerceIn(1, 3600))
+        i(int_types.handshake_timeout, handshakeTimeout.coerceIn(1, 600))
+        i(int_types.inactivity_timeout, inactivityTimeout.coerceIn(10, 86_400))
+        i(int_types.utp_connect_timeout, utpConnectTimeoutMs.coerceIn(100, 60_000))
+        i(int_types.utp_syn_resends, utpSynResends.coerceIn(1, 50))
+        i(int_types.max_retry_port_bind, maxRetryPortBind.coerceIn(0, 1000))
+        b(bool_types.listen_system_port_fallback, listenSystemPortFallback)
 
         // Discovery
         b(bool_types.enable_dht, dht)
@@ -466,6 +535,12 @@ data class BtSettings(
         b(bool_types.dht_restrict_routing_ips, true)
         b(bool_types.dht_restrict_search_ips, true)
         b(bool_types.enable_lsd, lsd)
+        // RS-85: every active torrent announces itself (DHT, local network, trackers). libtorrent's
+        // hidden caps (88, 60 and 1 600 auto-managed torrents) left the rest unannounced; -1 is none.
+        // The queue settings above still decide which torrents are active.
+        i(int_types.active_dht_limit, -1)
+        i(int_types.active_lsd_limit, -1)
+        i(int_types.active_tracker_limit, -1)
         b(bool_types.announce_to_all_trackers, announceToAllTrackers)
         b(bool_types.announce_to_all_tiers, announceToAllTiers)
         b(bool_types.prefer_udp_trackers, preferUdpTrackers)
@@ -507,7 +582,7 @@ data class BtSettings(
         i(int_types.max_out_request_queue, maxOutRequestQueue)
         b(bool_types.auto_sequential, autoSequential)
         i(int_types.max_peerlist_size, maxPeerlistSize)
-        i(int_types.max_paused_peerlist_size, maxPeerlistSize / 4)
+        i(int_types.max_paused_peerlist_size, if (pausedPeerlistSize > 0) pausedPeerlistSize.coerceAtMost(maxPeerlistSize.coerceAtLeast(1)) else maxPeerlistSize / 4)
         i(int_types.peer_turnover, peerTurnover.coerceIn(0, 100))
         i(int_types.peer_turnover_cutoff, peerTurnoverCutoff.coerceIn(0, 100))
         i(int_types.peer_turnover_interval, peerTurnoverIntervalSeconds.coerceIn(10, 86_400))
@@ -526,8 +601,10 @@ data class BtSettings(
         i(int_types.close_file_interval, closeFileIntervalSeconds.coerceAtLeast(0))
 
         // Seeding
-        i(int_types.share_ratio_limit, if (shareRatioLimit > 0f) (shareRatioLimit * 100).toInt() else Int.MAX_VALUE)
-        i(int_types.seed_time_limit, if (seedTimeLimitMinutes > 0) seedTimeLimitMinutes * 60 else Int.MAX_VALUE)
+        // LC-20: with another action than a pause, the app checks the general limits itself
+        val ours = organize.customLimitAction
+        i(int_types.share_ratio_limit, if (shareRatioLimit > 0f && !ours) (shareRatioLimit * 100).toInt() else Int.MAX_VALUE)
+        i(int_types.seed_time_limit, if (seedTimeLimitMinutes > 0 && !ours) seedTimeLimitMinutes * 60 else Int.MAX_VALUE)
 
         // Security
         val policy = when (encryption) {

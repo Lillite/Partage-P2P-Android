@@ -178,6 +178,12 @@ class BtInsights : AlertListener {
     /** The route changed: the listen sockets and port openings will be reported again. */
     fun forgetNetwork() { _listens.value = emptyMap(); _mappings.value = emptyMap() }
 
+    /**
+     * CX-39/47: the box's answers are forgotten when the ports are asked again (another box, or the
+     * box restarted): an old « opened » no longer says the port is open, the next answer will.
+     */
+    fun forgetMappings() { _mappings.value = emptyMap() }
+
     companion object {
         private const val TAG = "BitTorrent"
         const val MAX_LIVE = 500

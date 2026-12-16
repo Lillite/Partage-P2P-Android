@@ -6,9 +6,10 @@ body:
   - type: markdown
     attributes:
       value: |
-        Merci ! Le plus utile est le **fichier de diagnostic** : dans l'appli, **Réglages › Journal et diagnostic**,
-        activer « Journal détaillé », refaire ce qui plante, puis « Envoyer le diagnostic » et joindre le fichier ci-dessous.
-        Les rapports de plantage sont aussi dans **Réglages › Rapports de plantage**.
+        Merci ! Le plus utile est le **fichier de diagnostic** : dans l'appli, **Réglages › Journal, plantages et rapports**,
+        activer « Journal détaillé » (partie Journal en direct), refaire ce qui plante, puis, en haut de la page, choisir « Tout »,
+        « Préparer le fichier » et « Enregistrer dans Téléchargements » (ou « Partager »), et joindre le fichier ci-dessous.
+        Les rapports de plantage sont dans la même page, partie Plantages.
   - type: textarea
     id: quoi
     attributes:

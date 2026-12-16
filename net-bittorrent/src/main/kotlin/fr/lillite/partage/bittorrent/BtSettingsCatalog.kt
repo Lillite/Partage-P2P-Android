@@ -97,6 +97,51 @@ object BtSettingsCatalog {
         num("socketRecvBufferKiB", S.CONNECTION, "Tampon de réception des sockets", "0 = valeur du système.", "Kio", 0, 65536, { it.socketRecvBufferKiB }, { b, v -> b.copy(socketRecvBufferKiB = v) })
         num("listenQueueSize", S.CONNECTION, "File des connexions entrantes", "Connexions en attente d'acceptation.", "", 1, 10000, { it.listenQueueSize }, { b, v -> b.copy(listenQueueSize = v) })
         text("natpmpGateway", S.CONNECTION, "NAT-PMP : adresse de la box", "Vide = passerelle par défaut. Pris en compte en coupant puis rallumant NAT-PMP.", { it.natpmpGateway }, { b, v -> b.copy(natpmpGateway = v.trim()) })
+        // CX-42
+        num("maxFailcount", S.CONNECTION, "Échecs avant d'oublier un pair",
+            "Nombre de connexions ratées avant qu'un pair soit retiré de la liste. Plus haut : on garde plus longtemps les pairs difficiles à joindre.",
+            "", 1, 100, { it.maxFailcount }, { b, v -> b.copy(maxFailcount = v) },
+        )
+        num("minReconnectSeconds", S.CONNECTION, "Attente avant de réessayer un pair",
+            "Temps avant de recontacter un pair qui n'a pas répondu.",
+            "s", 1, 3600, { it.minReconnectSeconds }, { b, v -> b.copy(minReconnectSeconds = v) },
+        )
+        num("handshakeTimeout", S.CONNECTION, "Délai de la poignée de main",
+            "Temps laissé à un pair connecté pour se présenter (protocole BitTorrent).",
+            "s", 1, 600, { it.handshakeTimeout }, { b, v -> b.copy(handshakeTimeout = v) },
+        )
+        num("inactivityTimeout", S.CONNECTION, "Délai sans intérêt mutuel",
+            "Temps sans rien à échanger avant de libérer la place d'un pair.",
+            "s", 10, 86400, { it.inactivityTimeout }, { b, v -> b.copy(inactivityTimeout = v) },
+        )
+        bool("closeRedundantConnections", S.CONNECTION, "Fermer les connexions inutiles",
+            "Deux sources complètes n'ont rien à s'échanger : la place est rendue à un pair utile.",
+            { it.closeRedundantConnections }, { b, v -> b.copy(closeRedundantConnections = v) },
+        )
+        bool("smoothConnects", S.CONNECTION, "Connexions étalées",
+            "Les nouvelles connexions sont réparties dans le temps plutôt qu'en rafale, ce qui ménage la box.",
+            { it.smoothConnects }, { b, v -> b.copy(smoothConnects = v) },
+        )
+        num("utpConnectTimeoutMs", S.CONNECTION, "µTP : délai de réponse du premier paquet",
+            "Temps laissé à un pair µTP pour répondre à la première demande.",
+            "ms", 100, 60000, { it.utpConnectTimeoutMs }, { b, v -> b.copy(utpConnectTimeoutMs = v) },
+        )
+        num("utpSynResends", S.CONNECTION, "µTP : renvois du premier paquet",
+            "Nombre de nouveaux envois de la première demande µTP avant d'abandonner.",
+            "", 1, 50, { it.utpSynResends }, { b, v -> b.copy(utpSynResends = v) },
+        )
+        num("pausedPeerlistSize", S.CONNECTION, "Pairs gardés pour un torrent en pause",
+            "Taille de la liste de pairs d'un torrent en pause, prête à la reprise. 0 = un quart de la liste d'un torrent actif.",
+            "", 0, 100000, { it.pausedPeerlistSize }, { b, v -> b.copy(pausedPeerlistSize = v) },
+        )
+        num("maxRetryPortBind", S.CONNECTION, "Ports essayés si le port est pris",
+            "Si une autre appli écoute déjà sur le port choisi, autant de ports suivants sont essayés.",
+            "", 0, 1000, { it.maxRetryPortBind }, { b, v -> b.copy(maxRetryPortBind = v) },
+        )
+        bool("listenSystemPortFallback", S.CONNECTION, "Port du système en dernier recours",
+            "Si tous ces ports sont pris, le système en donne un libre plutôt que de ne pas écouter du tout.",
+            { it.listenSystemPortFallback }, { b, v -> b.copy(listenSystemPortFallback = v) },
+        )
         num("natpmpLeaseSeconds", S.CONNECTION, "NAT-PMP et PCP : durée du bail", "Durée de l'ouverture du port, renouvelée automatiquement.", "s", 60, 604800, { it.natpmpLeaseSeconds }, { b, v -> b.copy(natpmpLeaseSeconds = v) })
         num("upnpLeaseSeconds", S.CONNECTION, "UPnP : durée du bail", "0 = permanent, pour les box qui refusent une durée. Sinon, pas moins de 300 s.", "s", 0, 604800, { it.upnpLeaseSeconds }, { b, v -> b.copy(upnpLeaseSeconds = v) })
         bool("upnpIgnoreNonRouters", S.CONNECTION, "UPnP : ignorer les appareils hors du sous-réseau", "Évite d'ouvrir un port sur la box de quelqu'un d'autre (réseau partagé).", { it.upnpIgnoreNonRouters }, { b, v -> b.copy(upnpIgnoreNonRouters = v) })
@@ -109,8 +154,38 @@ object BtSettingsCatalog {
             { it.dhtPassiveHarvest }, { b, v -> b.copy(dhtPassiveHarvest = v) },
         )
         bool("dhtCrawlBoost", S.DISCOVERY, "Index DHT plus rapide sur secteur",
-            "En Wi-Fi et branché au chargeur, l'index interroge plus de nœuds par seconde (10 au lieu de 4) et lit plus de torrents à la fois (8 au lieu de 2).",
+            "En Wi-Fi et branché au chargeur, l'index va le plus vite possible : jusqu'à 50 nœuds par seconde au lieu de 4, et jusqu'à 64 torrents lus à la fois au lieu de 2. Il ralentit si le téléphone chauffe.",
             { it.dhtCrawlBoost }, { b, v -> b.copy(dhtCrawlBoost = v) },
+        )
+        bool("dhtScrape", S.DISCOVERY, "Index DHT : nombre de sources",
+            "Demande à la DHT combien de sources ont les torrents de l'index (BEP 33) et les affiche dans les résultats. Au plus une demande toutes les 2 s pour les résultats affichés, toutes les 10 s pour les nouveaux torrents.",
+            { it.dhtScrape }, { b, v -> b.copy(dhtScrape = v) },
+        )
+        bool("dhtFullPowerForeground", S.DISCOVERY, "Index DHT à pleine puissance quand l'appli est ouverte",
+            "Tant que l'appli est à l'écran, l'index va le plus vite possible (jusqu'à 50 nœuds par seconde, 64 torrents lus à la fois), même sans chargeur. Il ralentit si le téléphone chauffe. En arrière-plan, rythme normal.",
+            { it.dhtFullPowerForeground }, { b, v -> b.copy(dhtFullPowerForeground = v) },
+        )
+        bool("dhtFullPowerMobile", S.DISCOVERY, "Pleine puissance aussi en données mobiles",
+            "La pleine puissance appli ouverte vaut aussi en 4G/5G. Elle peut consommer beaucoup de forfait : désactive-la si ton forfait est petit.",
+            { it.dhtFullPowerMobile }, { b, v -> b.copy(dhtFullPowerMobile = v) },
+        )
+        bool("dhtFastMetadata", S.DISCOVERY, "Index DHT : lecture rapide des torrents",
+            "L'index lit lui-même la liste des fichiers auprès des pairs trouvés dans la DHT, sans passer par un torrent temporaire. Jamais avec un proxy, une interface imposée ou le chiffrement obligatoire.",
+            { it.dhtFastMetadata }, { b, v -> b.copy(dhtFastMetadata = v) },
+        )
+        bool("indexEverything", S.DISCOVERY, "Index DHT : tout ce que l'appli voit passer",
+            "Les torrents publics vus ailleurs dans l'appli entrent aussi dans l'index : résultats des sites publics, flux publics, " +
+                "tes propres torrents publics (cherchables ici, jamais donnés aux autres), index partagés par les autres utilisateurs. Jamais un torrent privé ni un site privé.",
+            { it.indexEverything }, { b, v -> b.copy(indexEverything = v) },
+        )
+        bool("trackerFullScrape", S.DISCOVERY, "Index DHT : liste complète des trackers publics",
+            "Une fois par jour au plus, et seulement en Wi-Fi, demande aux trackers publics qui l'acceptent la liste de tous leurs torrents (scrape complet). Un tracker qui refuse n'est plus jamais redemandé.",
+            { it.trackerFullScrape }, { b, v -> b.copy(trackerFullScrape = v) },
+        )
+        bool("dhtNames", S.DISCOVERY, "Index DHT : garder le nom quand la liste des fichiers manque",
+            "Un torrent dont la liste des fichiers ne peut pas être lue reste trouvable par le nom que donne la DHT ou le site (marqué « nom seulement » quand sa taille non plus n'est pas connue), " +
+                "puis complété dès que sa liste arrive. Il n'est jamais donné aux autres utilisateurs.",
+            { it.dhtNames }, { b, v -> b.copy(dhtNames = v) },
         )
         num("dhtUploadRateLimitKiB", S.DISCOVERY, "Débit maximal de la DHT",
             "Plafond d'envoi de la DHT (recherches de pairs, index). libtorrent met 8 Kio/s par défaut ; en données mobiles ou sur une connexion faible, 8 Kio/s au plus.", "Kio/s", 1, 1024,

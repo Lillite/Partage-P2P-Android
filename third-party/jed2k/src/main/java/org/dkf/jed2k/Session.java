@@ -234,7 +234,7 @@ public class Session extends Thread {
                                 // TAG_SERVERIP is the buddy's address in eD2k (network) order, like Endpoint
                                 try {
                                     dht.callback(new Endpoint(serverIp, serverPort).toInetSocketAddress(),
-                                            id, transfer.getHash(), session.getListenPort());
+                                            id, transfer.getHash(), session.getAdvertisedPort());
                                 } catch (JED2KException e) {
                                     log.debug("[session] kad callback to buddy failed {}", e);
                                 }
@@ -247,7 +247,7 @@ public class Session extends Thread {
                                 if (session.hashCallbacks.size() >= 500) session.hashCallbacks.clear();
                                 session.hashCallbacks.put(new Hash(target), transfer.getHash());
                                 java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(19).order(java.nio.ByteOrder.LITTLE_ENDIAN);
-                                b.putShort((short) session.getListenPort());
+                                b.putShort((short) session.getAdvertisedPort());
                                 b.put(session.settings.userAgent.getValue());
                                 b.put((byte) session.connectOptions());
                                 try {
@@ -340,6 +340,11 @@ public class Session extends Thread {
         }
     }
 
+    /** CX-41: the primary server link (diagnostic and tests), null while there is none. */
+    public ServerConnection getServerConnection() {
+        return serverConection;
+    }
+
     /**
      * start listening server socket
      */
@@ -351,6 +356,15 @@ public class Session extends Thread {
                 assert selector != null;
                 log.info("start listening on port {}", settings.listenPort);
                 ssc = ServerSocketChannel.open();
+                // CX-41: the receive buffer of accepted links is set on the listening socket, before
+                // bind, so the window scale offered in the handshake matches it
+                if (settings.socketReceiveBuffer > 0) {
+                    try {
+                        ssc.setOption(java.net.StandardSocketOptions.SO_RCVBUF, settings.socketReceiveBuffer);
+                    } catch (IOException | UnsupportedOperationException e) {
+                        log.debug("listen buffer not set: {}", e.getMessage());
+                    }
+                }
                 java.net.InetAddress bind = bindAddress;
                 ssc.socket().bind(bind != null ? new InetSocketAddress(bind, settings.listenPort) : new InetSocketAddress(settings.listenPort));
                 ssc.configureBlocking(false);
@@ -733,12 +747,20 @@ public class Session extends Thread {
 
     /** Publishes [files] on every server we are logged on to. */
     public void offerFiles(final List<OfferedFile> files) {
+        offerFiles(files, java.util.Collections.<String>emptySet());
+    }
+
+    /**
+     * Publishes [files] on every server we are logged on to, except those whose identifier is in
+     * [skip] (Partage P2P: never on a less safe server).
+     */
+    public void offerFiles(final List<OfferedFile> files, final java.util.Set<String> skip) {
         commands.add(new Runnable() {
             @Override
             public void run() {
-                if (serverReady()) serverConection.offerFiles(files);
+                if (serverReady() && !skip.contains(serverConection.getIdentifier())) serverConection.offerFiles(files);
                 for (final ServerConnection sc: secondaryServers) {
-                    if (sc.isHandshakeCompleted()) sc.offerFiles(files);
+                    if (sc.isHandshakeCompleted() && !skip.contains(sc.getIdentifier())) sc.offerFiles(files);
                 }
             }
         });
@@ -1052,6 +1074,33 @@ public class Session extends Thread {
     }
 
     /**
+     * A connection to this client that finished its Hello, whichever side opened it (VF-10):
+     * by the endpoint we dialled, then by the address and listen port of its Hello (a client
+     * that connected to us, a low ID one included), then by its user hash. Session thread.
+     */
+    public PeerConnection findLivePeer(Endpoint listen, Hash userHash) {
+        if (listen != null) {
+            for (PeerConnection p : connections) {
+                if (!p.isClosed() && p.remote().handshake && p.hasEndpoint() && listen.compareTo(p.getEndpoint()) == 0) return p;
+            }
+            for (PeerConnection p : connections) {
+                if (!p.isClosed() && p.remote().handshake && listen.compareTo(p.remoteListenEndpoint()) == 0) return p;
+            }
+        }
+        if (userHash != null) {
+            for (PeerConnection p : connections) {
+                if (!p.isClosed() && p.remote().handshake && userHash.equals(p.remote().userHash)) return p;
+            }
+        }
+        return null;
+    }
+
+    /** Peer connections open now, both directions (tests, diagnosis). Session thread. */
+    public int peerConnectionCount() {
+        return connections.size();
+    }
+
+    /**
      *
      * @param s contains configuration parameters for session
      */
@@ -1171,6 +1220,15 @@ public class Session extends Thread {
         for(final ServerConnection sc: secondaryServers) {
             if (sc.isHandshakeCompleted()) sc.sendFileSourcesRequest(h, size);
         }
+    }
+
+    /** RS-86: eMule's pace for the Kad source searches of files that already have sources. */
+    final KadFileSearchPace kadFilePace = new KadFileSearchPace();
+
+    /** RS-86: Kad is up (a tracker that is not closed and needs no bootstrap): searching makes sense. */
+    boolean kadReady() {
+        DhtTracker dht = dhtTracker != null ? dhtTracker.get() : null;
+        return dht != null && !dht.isAborted() && !dht.needBootstrap();
     }
 
     void sendDhtSourcesRequest(final Hash h, final long size, final Transfer t) {
@@ -1509,6 +1567,17 @@ public class Session extends Thread {
     /** Applies [f] to the settings under the session lock. */
     public synchronized void configure(java.util.function.Consumer<Settings> f) { f.accept(settings); }
     public int getListenPort() { return settings.listenPort; }
+
+    /**
+     * TCP port given to the server, to Kad callbacks and to other clients (CX-36): the public port the
+     * router forwards to {@link #getListenPort()} when it chose another one (NAT-PMP, PCP, or a UPnP
+     * conflict with another device), else the listening port itself. 0 = the listening port.
+     */
+    private volatile int advertisedPort = 0;
+
+    public int getAdvertisedPort() { final int a = advertisedPort; return a > 0 ? a : settings.listenPort; }
+
+    public void setAdvertisedPort(final int port) { advertisedPort = (port > 0 && port <= 0xFFFF) ? port : 0; }
 
     /** eMule connect options: bit 0 crypt supported, 1 requested, 2 required. */
     public int connectOptions() {

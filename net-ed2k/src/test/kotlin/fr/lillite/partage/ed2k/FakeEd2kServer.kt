@@ -26,6 +26,8 @@ class FakeEd2kServer(
     /** Keyword searches: this many pages of [searchPageSize] files, the next one on OP_QUERY_MORE_RESULT. */
     private val searchPages: Int = 0,
     private val searchPageSize: Int = 20,
+    /** OP_GETSOURCES answered from [sources] too (by default it gives 10.1.2.3:4662 only). */
+    private val plainSources: Boolean = false,
 ) : AutoCloseable {
     /** Searches (0x16) and « more » requests (0x21) received. */
     val searches = java.util.concurrent.atomic.AtomicInteger()
@@ -38,11 +40,16 @@ class FakeEd2kServer(
     private val server = ServerSocket(0, 10, bind)
     val port get() = server.localPort
     val logins = java.util.concurrent.atomic.AtomicInteger()
+    /** TCP port each login announced, in order (CX-36: the public one). */
+    val loginPorts = CopyOnWriteArrayList<Int>()
     val sourceRequests = ConcurrentHashMap.newKeySet<String>()
     /** Opcodes received, in order ("zlib:15" for a compressed OP_OFFERFILES). */
     val packets = CopyOnWriteArrayList<String>()
     /** Number of files in the last OP_OFFERFILES. */
     @Volatile var offered = -1
+
+    /** CX-41: from now on nothing is answered (a link dead somewhere on the way). */
+    @Volatile var silent = false
     private val clients = CopyOnWriteArrayList<Socket>()
     @Volatile private var closed = false
 
@@ -79,6 +86,14 @@ class FakeEd2kServer(
         put(if (page + 1 < searchPages) 1 else 0)
     }
 
+    /** OP_FOUNDSOURCES for [hash]: 10.1.2.3:4662, or [sources] with [plainSources]. */
+    private fun plainSourcesTo(out: OutputStream, hash: ByteArray) {
+        val hex = hash.joinToString("") { "%02x".format(it) }
+        sourceRequests += hex
+        val list = if (plainSources) sources(hex) else listOf(byteArrayOf(10, 1, 2, 3) to 4662)
+        send(out, 0x42) { put(hash).put(list.size.toByte()); for ((ip, port) in list) put(ip).putShort(port.toShort()) }
+    }
+
     private fun serve(c: Socket) = runCatching {
         val input = DataInputStream(c.getInputStream())
         val out = c.getOutputStream()
@@ -90,12 +105,17 @@ class FakeEd2kServer(
             if (len !in 1..2_000_000) return@runCatching
             val data = ByteArray(len).also { input.readFully(it) }
             if (proto == 0xD4) packets += "zlib:" + "%02x".format(data[0].toInt() and 0xFF)
-            if (proto != 0xE3) continue
-            packets += "%02x".format(data[0].toInt() and 0xFF)
+            if (proto == 0xE3) packets += "%02x".format(data[0].toInt() and 0xFF)
+            // not eD2k, or a dead link (silent): the packets go nowhere, nothing comes back
+            if (proto != 0xE3 || silent) continue
             when (data[0].toInt() and 0xFF) {
+                // OP_GETSERVERLIST (the ping): OP_SERVERSTATUS
+                0x14 -> send(out, 0x34) { putInt(1234).putInt(56789) }
+
                 0x01 -> { // OP_LOGINREQUEST: hash, ID, port, tags
                     logins.incrementAndGet()
                     val port = ByteBuffer.wrap(data, 21, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
+                    loginPorts += port
                     val low = lowIdFor(c.inetAddress)
                     val id = low ?: 0x0A0A0A0A
                     logged[id] = Login(out, c.inetAddress, port)
@@ -104,14 +124,17 @@ class FakeEd2kServer(
                     send(out, 0x34) { putInt(1234).putInt(56789) } // OP_SERVERSTATUS
                     announce?.let { a -> send(out, 0x32) { put(1).put(a).putShort(4661) } } // OP_SERVERLIST
                 }
+
                 0x16 -> { searches.incrementAndGet(); searchPage = 0; sendSearchPage(out, 0) } // OP_SEARCHREQUEST
+
                 0x21 -> { moreRequests.incrementAndGet(); sendSearchPage(out, ++searchPage) } // OP_QUERY_MORE_RESULT
+
                 0x15 -> offered = ByteBuffer.wrap(data, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int // OP_OFFERFILES
+
                 0x19 -> { // OP_GETSOURCES
-                    val hash = data.copyOfRange(1, 17)
-                    sourceRequests += hash.joinToString("") { "%02x".format(it) }
-                    send(out, 0x42) { put(hash).put(1).put(byteArrayOf(10, 1, 2, 3)).putShort(4662) }
+                    plainSourcesTo(out, data.copyOfRange(1, 17))
                 }
+
                 0x23 -> { // OP_GETSOURCES_OBFU: hash + size (u32, or 0 + u64)
                     val hash = data.copyOfRange(1, 17)
                     sourceRequests += hash.joinToString("") { "%02x".format(it) }
@@ -126,6 +149,7 @@ class FakeEd2kServer(
                         }
                     }
                 }
+
                 0x1C -> { // OP_CALLBACKREQUEST <ID 4>: tell that low ID to connect to the asker
                     val id = ByteBuffer.wrap(data, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int
                     callbacks += id
@@ -134,6 +158,7 @@ class FakeEd2kServer(
                     if (target == null || asker == null) send(out, 0x36) { putInt(id) } // OP_CALLBACK_FAIL
                     else synchronized(target.out) { send(target.out, 0x35) { put(asker.ip.address).putShort(asker.port.toShort()) } } // OP_CALLBACKREQUESTED
                 }
+
                 else -> Unit
             }
         }

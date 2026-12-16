@@ -72,9 +72,20 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         if (!isChangingConfigurations) fr.lillite.partage.security.LockState.onStop()
     }
 
+    // CF-62: the screens in the language chosen for the app (Android before 13 does not do it itself).
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(fr.lillite.partage.i18n.AppLanguage.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        fr.lillite.partage.i18n.AppLanguage.applyToEngines(this)
         fr.lillite.partage.diag.AppWatch.activityCreated()
         super.onCreate(savedInstanceState)
+        fr.lillite.partage.diag.Sections.trace(fr.lillite.partage.diag.Sections.ACTIVITE) { create(savedInstanceState) }
+    }
+
+    /** The screen itself, measured as one step of the start (cahier PF-H4). */
+    private fun create(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         val wanted = buildList {
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
@@ -154,6 +165,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         val uri = intent.data ?: return
         // Never start a transfer on another app's behalf: always ask first.
         when (uri.scheme) {
+            // Lot A: another device's QR code. The page shows it and nothing happens before a confirmation.
+            "partagep2p" -> when (uri.host) {
+                "passage" -> { fr.lillite.partage.automation.Handovers.pendingLink.value = uri.toString(); vm.openSettings("passage") }
+                "piloter" -> { fr.lillite.partage.automation.Handovers.pendingRemote.value = uri.toString(); vm.openSettings("remote") }
+            }
             // The add screen is itself the confirmation: nothing starts until "Ajouter".
             "magnet" -> vm.openAddLink(uri.toString(), originDetail = "ouvert depuis une autre application")
             "ed2k" -> {
@@ -252,6 +268,9 @@ private fun Root(vm: MainViewModel) {
     LaunchedEffect(goSearch) { if (goSearch > 0) tab = Tabs.SEARCH }
     // The windows below (dialogs) wait until the app has started: see startupDone().
     val started = startupDone()
+    // « Fully drawn » for Android and the CI's measures (timeToFullDisplay, cahier PF-B2): the first
+    // screen is drawn and the main thread has gone idle, so the app answers at once.
+    androidx.activity.compose.ReportDrawnWhen { started }
     if (started) pending?.let { p ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { vm.confirmPending(false) },

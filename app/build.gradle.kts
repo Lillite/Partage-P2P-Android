@@ -43,6 +43,8 @@ android {
         buildConfigField("String", "RELAIS_URL", "\"" + relais.replace("\"", "") + "\"")
         buildConfigField("String", "DEPOT", "\"Lillite/Partage-P2P-Android\"")
         // Mise à jour intégrée : coupée par -PsansMiseAJour (version F-Droid, qui fait ses propres mises à jour).
+        // Version optimisée par R8 (vraie seulement pour release) : indiqué dans les rapports (cahier PF-A7).
+        buildConfigField("boolean", "OPTIMISEE", "false")
         buildConfigField("boolean", "MISE_A_JOUR", (!providers.gradleProperty("sansMiseAJour").isPresent).toString())
     }
 
@@ -71,6 +73,11 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Symboles des bibliothèques natives gardés à part (native-debug-symbols.zip) : les .so de
+            // l'APK restent dépouillées, et un plantage natif reste lisible (cahier PF-A8).
+            ndk { debugSymbolLevel = "FULL" }
+            buildConfigField("boolean", "OPTIMISEE", "true")
+            ciBuild?.let { versionNameSuffix = "+build.$it" }
         }
     }
 
@@ -89,6 +96,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true; buildConfig = true }
+    // CF-62: the language is chosen inside the app, so every language stays in an App Bundle too.
+    bundle { language { enableSplit = false } }
     testOptions {
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
         animationsDisabled = true
@@ -175,6 +184,13 @@ androidComponents {
 
 kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+}
+
+// Profil de démarrage (cahier PF-B10) : le code du lancement est aussi rangé en tête du dex, pour
+// qu'Android le lise d'un bloc au démarrage (startup profile). Le profil est produit par
+// performances.yml et rangé dans src/release/generated/baselineProfiles.
+baselineProfile {
+    dexLayoutOptimization = true
 }
 
 dependencies {

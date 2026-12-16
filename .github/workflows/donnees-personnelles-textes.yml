@@ -1,0 +1,58 @@
+# Données personnelles, textes d'une pull request (règle du mainteneur, cahier DP) : titre,
+# description, branche, messages et auteurs des commits, lus par l'API avec le script de main ;
+# aucun fichier de la PR n'est exécuté. Les fichiers sont relus par donnees-personnelles.yml.
+# Avec pull_request, ce fichier YAML est celui de la PR : comme pour tout robot, une PR peut le
+# modifier ; la relecture obligatoire avant fusion et le passage quotidien sur main le rattrapent.
+#
+# Workflow à part pour deux raisons :
+#  - il doit aussi tourner quand le titre ou la description change (« edited »), sans relancer
+#    la relecture des fichiers ; dans le même workflow, la dernière exécution d'un commit (la
+#    seule que lit le verdict « Tous les robots ») cacherait un échec des fichiers ;
+#  - il tournait sur pull_request_target, que GitHub refuse par défaut sur un dépôt public :
+#    « startup failure » à chaque PR depuis le 10 déc. 2026, il n'avait donc jamais tourné.
+#    Avec pull_request, une PR du dépôt a le secret ; une PR venue d'un fork ne l'a pas (adresses
+#    de messageries grand public seulement), n'est jamais fusionnée sans relecture, et le job
+#    quotidien « publie » de donnees-personnelles.yml relit chaque jour tous les textes publiés.
+name: Données personnelles (textes de la PR)
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+    branches: [main]
+permissions:
+  contents: read
+# La dernière modification du titre, de la description ou des commits est la seule qui compte.
+concurrency:
+  group: donnees-personnelles-textes-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  textes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Script de contrôle (main seulement)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Commits de la PR (API)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMERO: ${{ github.event.pull_request.number }}
+          DEPOT: ${{ github.repository }}
+        run: |
+          page=1; echo '[]' > "$RUNNER_TEMP/commits.json"
+          while :; do
+            gh api "repos/$DEPOT/pulls/$NUMERO/commits?per_page=100&page=$page" > "$RUNNER_TEMP/page.json"
+            n=$(jq length "$RUNNER_TEMP/page.json")
+            jq -s '.[0] + .[1]' "$RUNNER_TEMP/commits.json" "$RUNNER_TEMP/page.json" > "$RUNNER_TEMP/tout.json"
+            mv "$RUNNER_TEMP/tout.json" "$RUNNER_TEMP/commits.json"
+            [ "$n" -lt 100 ] && break
+            page=$((page + 1))
+          done
+      - name: Aucune donnée personnelle dans le titre, la description, la branche et les commits
+        env:
+          PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
+        run: python3 -I .github/scripts/verifier-donnees-personnelles.py --evenement "$GITHUB_EVENT_PATH" --commits "$RUNNER_TEMP/commits.json"

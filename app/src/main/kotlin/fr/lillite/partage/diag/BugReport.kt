@@ -60,12 +60,12 @@ class BugReport(private val app: PartageApp) {
         runCatching {
             val s = app.prefs.settings.value
             add(s.emule.nickname)
-            s.indexers.forEach { add(runCatching { it.url.toUri().host }.getOrNull() ?: it.url) }
+            s.indexers.forEach { add(runCatching { it.url.toUri().host }.getOrNull() ?: it.url); add(it.name) }
         }
         runCatching {
             // Sites with an account: their address says where the user has one.
             val st = e.sites.state.value
-            st.sites.filter { it.id in st.config.keys }.forEach { site -> site.links.forEach { l -> runCatching { l.toUri().host }.getOrNull()?.let(::add) }; add(site.id) }
+            st.sites.filter { it.id in st.config.keys }.forEach { site -> site.links.forEach { l -> runCatching { l.toUri().host }.getOrNull()?.let(::add) }; add(site.id); add(site.name) }
         }
         runCatching { e.savedSearches.list.value.forEach { add(it.text) } }
     }.filter { it.isNotBlank() && it.length >= 3 && it != "Partage P2P" }

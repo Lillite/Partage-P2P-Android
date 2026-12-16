@@ -1,5 +1,5 @@
 // Outils de compilation (jamais dans l'APK) : AGP tire de vieilles versions de ces bibliothèques,
-// signalées par Dependabot (BouncyCastle, Guava, jdom2…). Ces contraintes imposent les versions
+// signalées par Dependabot (BouncyCastle, Guava, jdom2, FreeMarker, Wire…). Ces contraintes imposent les versions
 // corrigées tant qu'AGP ne les embarque pas lui-même ; à retirer quand les alertes disparaissent.
 buildscript {
     dependencies {
@@ -12,6 +12,9 @@ buildscript {
             classpath("org.jdom:jdom2:2.0.6.1")
             classpath("org.apache.commons:commons-lang3:3.22.0")
             classpath("org.apache.httpcomponents:httpclient:4.5.14")
+            classpath("org.freemarker:freemarker:2.3.35")
+            classpath("com.squareup.wire:wire-runtime:6.4.7")
+            classpath("com.squareup.wire:wire-runtime-jvm:6.4.7")
         }
     }
 }
@@ -28,6 +31,10 @@ val versionsMinimales = mapOf(
     "org.apache.httpcomponents:httpclient" to "4.5.14",
     "org.bitbucket.b_c:jose4j" to "0.9.7",
     "org.jdom:jdom2" to "2.0.6.1",
+    // Alertes du 10 déc. 2026 : FreeMarker (CVE-2026-84939, critique) et Wire (CVE-2026-63126, haute).
+    "org.freemarker:freemarker" to "2.3.35",
+    "com.squareup.wire:wire-runtime" to "6.4.7",
+    "com.squareup.wire:wire-runtime-jvm" to "6.4.7",
 )
 
 fun plusAncienne(version: String, minimum: String): Boolean {

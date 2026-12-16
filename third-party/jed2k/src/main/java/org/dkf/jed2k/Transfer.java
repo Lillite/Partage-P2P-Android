@@ -71,6 +71,10 @@ public class Transfer {
      */
     private long nextTimeForDhtSourcesRequest = 0;
 
+    /** RS-86: Kad searches made while the file had connections (eMule's 1 h, 2 h... spacing), and when the next may start. */
+    private int kadSearchesWithSources = 0;
+    private long nextKadSearchWithSources = 0;
+
     /**
      * disk io
      */
@@ -264,6 +268,14 @@ public class Transfer {
         if (!isPaused() && !isAborted() && !isFinished()) sc.sendFileSourcesRequest(hash, size);
     }
 
+    /** RS-86: a file with connections but fewer sources than its limit, due at [now], with room in the session's pace. */
+    boolean wantsKadSourcesWithConnections(long now) {
+        boolean active = !isPaused() && !isAborted() && !isFinished() && session != null;
+        // the cheap checks first: Kad's state is read only when the file is due
+        if (!active || !KadFileSearchPace.due(true, now, nextKadSearchWithSources, numSources(), KadFileSearchPace.udpLimit(sourceLimit()))) return false;
+        return session.kadReady() && session.kadFilePace.tryStart(now);
+    }
+
     final boolean wantMorePeers() {
         return !isPaused() && !isFinished() && policy.numConnectCandidates() > 0;
     }
@@ -441,7 +453,20 @@ public class Transfer {
                 log.debug("[transfer] request peers on KAD {}", hash);
                 session.sendDhtSourcesRequest(hash, size, this);
                 nextTimeForDhtSourcesRequest = Time.currentTime() + Time.minutes(10);
+                // RS-86: counted among the file searches alive (eMule counts every one), timing unchanged.
+                session.kadFilePace.note(Time.currentTime());
+                // RS-86: the next search with sources waits as long as after one of its own (eMule).
+                nextKadSearchWithSources = Math.max(nextKadSearchWithSources,
+                        Time.currentTime() + KadFileSearchPace.nextDelay(kadSearchesWithSources));
             }
+        } else if (!connections.isEmpty() && wantsKadSourcesWithConnections(Time.currentTime())) {
+            // RS-86: eMule asks Kad for more sources while the file has fewer than its limit, even
+            // with connections open (PartFile.cpp); before, only a file with no connection did.
+            log.debug("[transfer] request more peers on KAD {}", hash);
+            session.sendDhtSourcesRequest(hash, size, this);
+            if (kadSearchesWithSources < KadFileSearchPace.MAX_FACTOR) kadSearchesWithSources++;
+            long now = Time.currentTime();
+            nextKadSearchWithSources = now + KadFileSearchPace.nextDelay(kadSearchesWithSources);
         }
 
         Iterator<PeerConnection> itr = connections.iterator();
@@ -449,6 +474,12 @@ public class Transfer {
             PeerConnection c = itr.next();
             stat.add(c.statistics());
             c.secondTick(tickIntervalMS);
+            // CX-24: the best speed of each source in this run, for the next start's order
+            Peer pe = c.getPeer();
+            if (pe != null) {
+                long rate = (long) c.statistics().downloadPayloadRate();
+                if (rate > pe.runPeakSpeed) pe.runPeakSpeed = rate;
+            }
             if (c.isDisconnecting()) itr.remove();
         }
 
@@ -540,8 +571,16 @@ public class Transfer {
 
     /** True when a piece waiting for AICH recovery is one this source has. */
     boolean hasAichPendingIn(org.dkf.jed2k.protocol.BitField parts) {
-        if (aichPending.isEmpty() || parts == null) return false;
-        for (int i : aichPending) if (i < parts.size() && parts.getBit(i)) return true;
+        return hasAnyOf(aichPending, parts);
+    }
+
+    /**
+     * True when a source with [parts] has one of [pieces]. An empty part list is a complete
+     * source (OP_FILESTATUS with 0 parts, as the picker reads it): it has them all (#152).
+     */
+    public static boolean hasAnyOf(java.util.Collection<Integer> pieces, org.dkf.jed2k.protocol.BitField parts) {
+        if (pieces.isEmpty() || parts == null) return false;
+        for (int i : pieces) if (PiecePicker.remoteHas(parts, i)) return true;
         return false;
     }
 
@@ -851,6 +890,9 @@ public class Transfer {
         public boolean obfuscated;
         /** The source is asked for another file now (A4AF). */
         public boolean a4af;
+        /** CX-24: best speed (bytes/s) and queue place known for this source, saved for the next start. */
+        public long knownSpeed;
+        public int knownRank;
     }
 
     /** Every known source with its state (on the session thread or under the session lock). */
@@ -871,6 +913,8 @@ public class Transfer {
             r.clientName = p.clientName;
             r.software = p.software;
             r.parts = p.parts;
+            r.knownSpeed = p.runPeakSpeed > 0 ? p.runPeakSpeed : p.knownSpeed;
+            r.knownRank = p.queueRank > 0 ? p.queueRank : p.knownRank;
             PeerConnection c = p.getConnection();
             if (c != null) {
                 r.connected = true;
@@ -883,7 +927,7 @@ public class Transfer {
                 if (c.remoteName() != null) r.clientName = c.remoteName();
                 if (c.software() != null) r.software = c.software();
                 if (c.remotePiecesOrNull() != null) r.parts = c.remotePiecesOrNull();
-                if (c.queueRank > 0) r.queueRank = c.queueRank;
+                if (c.queueRank > 0) { r.queueRank = c.queueRank; r.knownRank = c.queueRank; }
             }
             if (session != null && !r.connected) {
                 Transfer owner = session.a4afOwner(p.getEndpoint());
@@ -917,6 +961,8 @@ public class Transfer {
                 p.userHash = r.userHash;
                 p.cryptOptions = r.cryptOptions;
                 p.lastSeen = r.lastSeen;
+                p.knownSpeed = r.knownSpeed;
+                p.knownRank = r.knownRank;
                 policy.addPeer(p);
             } catch (JED2KException e) {
                 break;

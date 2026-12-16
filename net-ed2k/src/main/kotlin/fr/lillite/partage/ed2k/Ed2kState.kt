@@ -29,8 +29,16 @@ data class Ed2kState(
     val ports: Ed2kPorts,
     /** Outcome of opening the ports on the router, null before the first attempt. */
     val portMapping: String? = null,
+    /** Same outcome as [portMapping], for screens that explain it: never parse the text. */
+    val portStatus: PortStatus = PortStatus.UNKNOWN,
+    /** Methods that opened the ports (UPnP, NAT-PMP, PCP), when some are open. */
+    val portMethods: List<fr.lillite.partage.core.net.MapMethod> = emptyList(),
     /** Public address reported by the router, when it gave one. */
     val externalAddress: String? = null,
+    /** CX-37: outside TCP port the router gave (it may differ from [Ed2kPorts.tcp]), null when none. */
+    val externalTcpPort: Int? = null,
+    /** CX-37: every open port was read back on the box (UPnP); false when some rest on a NAT-PMP or PCP « yes » alone. */
+    val portsConfirmed: Boolean = false,
     val transfers: Int = 0,
     /** Secondary servers logged on to: they give sources and callbacks too. */
     val secondary: List<ServerLink> = emptyList(),
@@ -72,4 +80,25 @@ enum class Reachability {
     PARTIAL,
     /** Low ID and Kad behind a firewall: only clients we contact ourselves can send. */
     FIREWALLED,
+}
+
+/** Where the opening of eMule's ports on the router stands. */
+enum class PortStatus {
+    /** Not tried yet (eMule stopped or just starting). */
+    UNKNOWN,
+
+    /** The setting is off, or the network has no router to ask (mobile data). */
+    OFF,
+
+    /** Asking the router right now, nothing open yet. */
+    PENDING,
+
+    /** Every port eMule needs is open. */
+    OPEN,
+
+    /** Some ports are open, not all. */
+    PARTIAL,
+
+    /** The router refused or did not answer: nothing open. */
+    CLOSED,
 }

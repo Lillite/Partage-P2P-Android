@@ -1,6 +1,8 @@
 package fr.lillite.partage.search.media
 
+import fr.lillite.partage.core.LangTitle
 import fr.lillite.partage.core.MediaDb
+import fr.lillite.partage.core.TitleSource
 import fr.lillite.partage.core.Work
 import fr.lillite.partage.core.WorkIds
 import fr.lillite.partage.core.WorkKind
@@ -33,7 +35,7 @@ class AniDbTitles(
     private val client: OkHttpClient = Http.client,
     private val url: String = "https://anidb.net/api/anime-titles.xml.gz",
     private val now: () -> Long = System::currentTimeMillis,
-) : MediaDb {
+) : MediaDb, TitleSource {
     override val name = "AniDB"
     override val kinds = setOf(WorkKind.ANIME)
 
@@ -66,6 +68,12 @@ class AniDbTitles(
     }
 
     override suspend fun search(text: String): List<Work> = find(ensure(), text)
+
+    /** Every title of the anime in the list already on the phone (OE-20): no request to AniDB for it. */
+    override suspend fun titles(work: Work): List<LangTitle> {
+        val aid = work.ids.anidb ?: return emptyList()
+        return ensure().firstOrNull { it.aid == aid }?.titles?.map { LangTitle(it.text, it.lang.ifEmpty { null }, name) }.orEmpty()
+    }
 
     fun find(all: List<Anime>, text: String, max: Int = 20): List<Work> {
         val q = normalize(text).split(' ').filter { it.isNotEmpty() }

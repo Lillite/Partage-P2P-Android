@@ -127,6 +127,19 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Clickable("Port TCP", "${e.tcpPort} (reçu par les autres clients et les serveurs)") { editing = "tcpPort" }
         Clickable("Port UDP", (if (e.udpPort == 0) "${e.tcpPort + 10} (TCP + 10)" else e.udpPort.toString()) + " : Kad, sources UDP, recherche globale") { editing = "udpPort" }
         Switch2("Ouvrir les ports sur la box", "UPnP, NAT-PMP et PCP : la box laisse entrer les autres clients (ID haute)", e.portMapping) { v -> vm.updateEmule { it.copy(portMapping = v) } }
+        if (e.portMapping) {
+            Clickable("Méthodes d'ouverture", mapMethodsLabel(e) + "\nAppuie pour changer") { vm.updateEmule { nextMapMethods(it) } }
+            Clickable("Durée du bail des ports", leaseLabel(e.portLeaseMinutes) + ", renouvelé à mi-parcours\nAppuie pour changer") {
+                vm.updateEmule { it.copy(portLeaseMinutes = LEASE_CHOICES.firstOrNull { m -> m > it.portLeaseMinutes } ?: LEASE_CHOICES.first()) }
+            }
+            Switch2("Vérifier les ports toutes les 10 min", "Rouvre les ports que la box a oubliés (redémarrage, nettoyage)", e.portCheck) { v -> vm.updateEmule { it.copy(portCheck = v) } }
+            Switch2("Changer de port en cas de conflit", "Port déjà pris sur la box par un autre appareil : le suivant est pris et annoncé", e.portConflictMove) { v -> vm.updateEmule { it.copy(portConflictMove = v) } }
+        }
+        Switch2("Changer de port s'il est pris sur le téléphone", "Une autre appli écoute déjà sur ce port : le suivant libre est pris et gardé", e.portBusyNext) { v -> vm.updateEmule { it.copy(portBusyNext = v) } }
+        Switch2("Maintien en vie du lien serveur", "Garde le lien actif auprès de la box ; un lien coupé est vu en 90 s par le contrôle du serveur", e.serverKeepAlive) { v -> vm.updateEmule { it.copy(serverKeepAlive = v) } }
+        Clickable("Tampons des connexions", bufferLabel(e.socketBufferKb) + "\nAppuie pour changer") {
+            vm.updateEmule { it.copy(socketBufferKb = BUFFER_CHOICES_KB.firstOrNull { k -> k > it.socketBufferKb } ?: BUFFER_CHOICES_KB.first()) }
+        }
         Clickable("Connexions max.", "${e.maxConnections} ouvertes en tout") { editing = "maxConn" }
         Clickable("Nouvelles connexions par 5 s", "${e.newConnectionsPer5s} (eMule : 20) : montée en charge") { editing = "newConn" }
         Clickable("Connexions semi-ouvertes max.", "${e.halfOpen} en cours d'ouverture à la fois") { editing = "halfOpen" }
@@ -151,6 +164,15 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         ) { v -> vm.updateEmule { it.copy(maxServerFails = v) } }
         Clickable("Serveurs bloqués", e.blockedServers.joinToString(", ").ifEmpty { "Aucun (nom ou adresse, * pour n'importe quoi)" }) { editing = "blocked" }
         Switch2("Afficher les messages des serveurs", "Message de bienvenue et avertissements, dans l'onglet Serveurs", e.showServerMessages) { v -> vm.updateEmule { it.copy(showServerMessages = v) } }
+        // SV-15, SV-16, SV-18, SV-24: the less safe servers and the table.
+        Switch2("Afficher les serveurs en tableau", "Toutes les colonnes (utilisateurs, fichiers, ping, version…), triables ; désactivé : liste de fiches", e.serversTable) { v -> vm.updateEmule { it.copy(serversTable = v) } }
+        Switch2("Montrer les serveurs moins sûrs", "Usurpateurs, adresses saisies ou mortes, faux serveurs du filtre IP : visibles, jamais utilisés seuls", e.showRiskyServers) { v -> vm.updateEmule { it.copy(showRiskyServers = v) } }
+        Switch2(
+            "Ne pas publier mes fichiers sur un serveur moins sûr",
+            "Même connecté à l'un d'eux, la liste de tes fichiers partagés ne lui est jamais envoyée (sauf à ceux que tu as ajoutés)",
+            e.protectSharesOnRisky,
+        ) { v -> vm.updateEmule { it.copy(protectSharesOnRisky = v) } }
+        Switch2("Interroger aussi les serveurs moins sûrs", "Leur demande leur nombre d'utilisateurs et de fichiers ; chaque demande leur donne ton adresse IP", e.statusOfRiskyServers) { v -> vm.updateEmule { it.copy(statusOfRiskyServers = v) } }
 
         Heading("Partage")
         Text(
@@ -1077,4 +1099,38 @@ private fun ServerListDialog(vm: MainViewModel, close: () -> Unit) {
             }
         }
     }
+}
+
+/** CX-31: lease choices, minutes. */
+internal val LEASE_CHOICES = listOf(30, 60, 120, 240, 720, 1440)
+
+internal fun leaseLabel(min: Int): String = if (min < 60) "$min min" else "${min / 60} h"
+
+/** CX-41: buffer sizes of the connection button, KiB (0 = the system's, the default). */
+internal val BUFFER_CHOICES_KB = listOf(0, 256, 512, 1024, 2048, 4096)
+
+internal fun bufferLabel(kb: Int): String = when {
+    kb <= 0 -> "Système (réglé par Android)"
+    kb < 1024 -> "$kb Kio"
+    else -> "${kb / 1024} Mio"
+}
+
+/** CX-31: the methods on, in plain words. */
+internal fun mapMethodsLabel(e: fr.lillite.partage.EmuleSettings): String {
+    val on = listOfNotNull("PCP".takeIf { e.mapPcp }, "NAT-PMP".takeIf { e.mapNatPmp }, "UPnP".takeIf { e.mapUpnp })
+    return if (on.isEmpty()) "Aucune : rien n'est demandé à la box" else on.joinToString(" · ")
+}
+
+/**
+ * CX-31: one touch goes to the next set: all three, then each one alone (to test a box), then
+ * two by two, then all again. Never « none » by this button (the main switch does that).
+ */
+internal fun nextMapMethods(e: fr.lillite.partage.EmuleSettings): fr.lillite.partage.EmuleSettings {
+    val sets = listOf(
+        Triple(true, true, true), Triple(false, false, true), Triple(false, true, false), Triple(true, false, false),
+        Triple(false, true, true), Triple(true, false, true), Triple(true, true, false),
+    )
+    val i = sets.indexOf(Triple(e.mapPcp, e.mapNatPmp, e.mapUpnp))
+    val n = sets[(i + 1) % sets.size]
+    return e.copy(mapPcp = n.first, mapNatPmp = n.second, mapUpnp = n.third)
 }

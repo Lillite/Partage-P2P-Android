@@ -30,6 +30,13 @@ class IndexExchange(
     private val waiting = ConcurrentHashMap<Int, CompletableDeferred<ByteArray>>()
     private val ids = AtomicInteger((Math.random() * 1_000_000).toInt())
     private val pending = ConcurrentHashMap<String, MutableList<Pair<RawPacket, Int>>>()
+
+    /** Requests written on a connection and not answered yet: they fail if it closes (#121). */
+    private val sentOn = ConcurrentHashMap<Int, PeerConnection>()
+
+    /** Our outgoing connection opened for the requests of [pending] (key "ip:port"). */
+    private val opening = ConcurrentHashMap<String, PeerConnection>()
+
     private val limit = SharedIndex.RateLimit(20)
     @Volatile var served = 0L
         private set
@@ -49,16 +56,40 @@ class IndexExchange(
             toClient(host, port, packet(KIND_REQUEST, id, request), id)
             return d.await()
         } finally {
+            // ended (answer, failure or the caller's timeout): nothing of it stays queued (#121).
+            // On the session thread, after the job of toClient, like every use of pending.
             waiting.remove(id)
+            val s = session()
+            if (s == null) { sentOn.remove(id); forget(id) } else s.post { sentOn.remove(id); forget(id) }
         }
     }
 
     override fun onHelloDone(c: PeerConnection) {
         val ip = c.socketAddress()?.address?.hostAddress ?: return
-        val list = pending.remove("$ip:${c.getEndpoint().port}") ?: return
+        val key = "$ip:${c.getEndpoint().port}"
+        opening.remove(key)
+        val list = pending.remove(key) ?: return
         // A plain eMule client would not understand: drop what we meant to send.
         if (!partage(c)) { list.forEach { failFor(it.second) }; return }
-        list.forEach { c.send(it.first) }
+        list.forEach { (p, id) -> sentOn[id] = c; c.send(p) }
+    }
+
+    /**
+     * A connection closes (#121): the requests sent on it get no answer any more, and those
+     * waiting for it to open (connection refused or cut before the Hello) cannot leave.
+     */
+    override fun onDisconnect(c: PeerConnection) {
+        sentOn.filterValues { it === c }.keys.forEach { id ->
+            sentOn.remove(id, c)
+            fail(id, "Connexion coupée avant la réponse")
+        }
+        if (c.remote().handshake || !c.hasEndpoint()) return
+        val point = c.getEndpoint()
+        val ip = runCatching { point.toInetSocketAddress().address.hostAddress }.getOrNull() ?: return
+        val key = "$ip:${point.port}"
+        // only our own connection: an incoming one closed before its Hello says nothing of it
+        if (!opening.remove(key, c)) return
+        pending.remove(key)?.forEach { fail(it.second, "Client injoignable : connexion refusée ou coupée avant d'aboutir") }
     }
 
     override fun onPacket(c: PeerConnection, protocol: Byte, opcode: Byte, payload: ByteArray) {
@@ -83,8 +114,17 @@ class IndexExchange(
 
     private fun partage(c: PeerConnection) = Ed2kLinks.isPartage(c)
 
-    private fun failFor(id: Int) {
-        waiting.remove(id)?.completeExceptionally(IllegalStateException("pas un client Partage P2P"))
+    private fun failFor(id: Int) = fail(id, "pas un client Partage P2P")
+
+    private fun fail(id: Int, reason: String) {
+        waiting.remove(id)?.completeExceptionally(IllegalStateException(reason))
+    }
+
+    /** Takes [id] out of the requests waiting for a connection (session thread). */
+    private fun forget(id: Int) {
+        pending.values.forEach { l -> l.removeAll { it.second == id } }
+        val empty = pending.filterValues { it.isEmpty() }.keys
+        empty.forEach { pending.remove(it); opening.remove(it) }
     }
 
     private fun toClient(host: String, port: Int, packet: RawPacket, id: Int) {
@@ -94,10 +134,24 @@ class IndexExchange(
         s.post {
             val point = Endpoint.fromInet(addr)
             val live = s.findPeerConnection(point)?.takeIf { !it.isClosed && it.remote().handshake }
-            if (live != null) { if (partage(live)) live.send(packet) else failFor(id); return@post }
+            if (live != null) {
+                if (partage(live)) { sentOn[id] = live; live.send(packet) } else failFor(id)
+                return@post
+            }
+            if (!waiting.containsKey(id)) return@post // the caller gave up before this job ran
             pending.getOrPut("$ip:$port") { ArrayList() }.add(packet to id)
-            if (pending.size > 50) pending.keys.firstOrNull()?.let { k -> pending.remove(k)?.forEach { failFor(it.second) } }
-            runCatching { s.connectForUpload(point) }.onFailure { Journal.d(TAG, "Connexion impossible à $ip:$port") }
+            if (pending.size > 50) pending.keys.firstOrNull()?.let { k -> opening.remove(k); pending.remove(k)?.forEach { failFor(it.second) } }
+            // the connection cannot even start: the request fails now, with the reason (#121)
+            val started = runCatching { s.connectForUpload(point) }
+                .onFailure { e -> Journal.d(TAG, "Connexion impossible à $ip:$port : ${e.message}") }
+            val conn = s.findPeerConnection(point)
+            if (conn == null) {
+                // refused at once, blocked address or no connection made: no waiting (#121)
+                val why = if (started.isFailure) "Connexion impossible à $ip:$port" else "Client injoignable ou bloqué : $ip:$port"
+                pending.remove("$ip:$port")?.forEach { fail(it.second, why) }
+            } else if (!conn.remote().handshake) {
+                opening.putIfAbsent("$ip:$port", conn)
+            }
         }
     }
 

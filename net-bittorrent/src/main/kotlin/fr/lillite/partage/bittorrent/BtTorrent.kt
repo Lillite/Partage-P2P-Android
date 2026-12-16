@@ -54,6 +54,26 @@ data class TorrentMeta(
     val tags: Set<String> = emptySet(),
     val addedAt: Long = 0,
     val completedAt: Long = 0,
+    /** First and last pieces first for this torrent (LB-4); null = the general setting. */
+    val firstLast: Boolean? = null,
+    /** Ratio to reach for this torrent (LB-5, LB-22); null = the general setting. */
+    val ratioTarget: Float? = null,
+    /** Minutes to share this torrent once complete (LB-5); null = the general setting. */
+    val seedMinutes: Int? = null,
+    /** LC-2, LC-3: folder the files move to once complete (download in the incomplete folder); empty = they stay. */
+    val finalPath: String = "",
+    /** LC-11: when this torrent stops by itself after the add; NONE once it did. */
+    val stopCondition: StopCondition = StopCondition.NONE,
+    /** LC-8: what happens once complete; null = the general setting. */
+    val endAction: EndAction? = null,
+    /** LC-5: the « .!pp » suffix was given to its files. */
+    val partSuffix: Boolean = false,
+    /** LC-8: the end action of its last completion ran. */
+    val endDone: Boolean = false,
+    /** LC-4: a magnet held at « download nothing » until its file list is checked against the exclusion patterns. */
+    val heldForPatterns: Boolean = false,
+    /** LC-4: how many file priorities the add gave for that held magnet (the files chosen in the add window). */
+    val heldGiven: Int = 0,
 )
 
 /** Keeps [TorrentMeta] in one JSON file, written atomically. */
@@ -73,6 +93,25 @@ class MetaStore(private val file: File) {
     @Synchronized
     fun update(id: String, change: (TorrentMeta) -> TorrentMeta) {
         map = map + (id to change(get(id)))
+        save()
+    }
+
+    /** The saved entry of [id], null when there is none (to put it back as it was). */
+    fun peek(id: String): TorrentMeta? = map[id]
+
+    /** Puts back [old] (null = no entry) for [id]. */
+    @Synchronized
+    fun restore(id: String, old: TorrentMeta?) {
+        map = if (old == null) map - id else map + (id to old)
+        save()
+    }
+
+    /** The entry of [from] goes to [to] (a hybrid torrent known by another id once its file list is in), if [to] has none. */
+    @Synchronized
+    fun rename(from: String, to: String) {
+        val m = map[from] ?: return
+        if (to in map) return
+        map = map - from + (to to m)
         save()
     }
 

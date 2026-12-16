@@ -31,8 +31,11 @@ request si ce document ne correspond plus au code ; pour le mettre à jour :
   (`rawOverrides`).
 - La colonne « Description » reprend le commentaire du code (en anglais) quand l'appli n'affiche pas
   d'aide pour ce réglage ; « — » : pas de commentaire, le nom suffit.
+- Le nombre de réglages de chaque classe et le total sont affichés par le contrôle (journal et résumé du
+  robot « Origines et confidentialité de la doc »), jamais écrits ici : deux pull requests qui ajoutaient
+  chacune un réglage se heurtaient sur ces nombres.
 
-## Réglages généraux (`UserSettings`, 72 réglages)
+## Réglages généraux (`UserSettings`)
 
 Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -50,6 +53,18 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `secureScreen` | `Int` | `0` | Protected screen (CF-79): 0 off, 1 preview hidden in the recent apps, 2 screenshots blocked too. |
 | `encryptPrivate` | `Boolean` | `true` | Private data written encrypted with the Keystore's key (CF-80): conversations, friends, histories, wishes. |
 | `vpnKillSwitch` | `Boolean` | `false` | One kill switch (CF-83): VPN down, BitTorrent, eMule and the sites' search stop together. Off: only for VPN users. |
+| **Automation, backup (CF-63 to CF-68, CF-86 to CF-90)** | | | |
+| `profiles` | `List<fr.lillite.partage.core.automation.SettingsProfile>` | `emptyList()` | Profiles: named parts of the settings applied by the network rules and the « si… alors… » rules (CF-66, CF-86). |
+| `networkRules` | `List<fr.lillite.partage.core.automation.NetworkRule>` | `emptyList()` | A profile per known Wi-Fi, public Wi-Fi, mobile data (CF-66). Empty: nothing changes by itself. |
+| `autoRules` | `List<fr.lillite.partage.core.automation.AutoRule>` | `emptyList()` | « Si… alors… » rules (CF-86). |
+| `stopWhenDone` | `Int` | `0` | Stop the app when everything is done (CF-88): 0 never, 1 every download finished, 2 finished and ratio reached. |
+| `stopRatio` | `Float` | `2f` | — |
+| `backupEveryDays` | `Int` | `0` | Scheduled backup (CF-64): every 1 (daily) or 7 (weekly) days, 0 off; into [backupFolder] (a folder chosen in Android's picker), keeping the [backupKeep] newest. |
+| `backupFolder` | `String` | `""` | — |
+| `backupKeep` | `Int` | `5` | — |
+| `lastBackupAt` | `Long` | `0` | — |
+| `externalCommands` | `Boolean` | `false` | Tasker / Automate commands (CF-87), off by default; each command must carry the code shown in the settings. |
+| `remoteDevices` | `List<RemoteDevice>` | `emptyList()` | Other Partage P2P driven from this one (CF-89): name and address of their web interface. |
 | `chargingOnly` | `Boolean` | `false` | Pause every transfer while the phone is not charging. |
 | `lowBatteryPercent` | `Int` | `0` | Pause every transfer below this battery level when not charging; 0 (« Jamais », the default) turns the rule off. |
 | `ipv6Firewall` | `Boolean` | `true` | Ask the box to let incoming IPv6 connections through to our ports (UPnP IGD 2, PCP). |
@@ -76,6 +91,9 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `favoriteFolders` | `List<String>` | `emptyList()` | Folders the browser shows first (absolute paths). |
 | `recentFolders` | `List<String>` | `emptyList()` | — |
 | `detailedLog` | `Boolean` | `false` | Detailed log: every libtorrent alert and HTTP request too (bigger files). |
+| `diagnosticParts` | `Set<String>` | `fr.lillite.partage.core.DiagnosticFile.DEFAULT_IDS` | Parts ticked in the diagnostic file, by id (JD-9); every part by default. |
+| `diagnosticClean` | `Boolean` | `true` | The diagnostic file goes through the report cleaner: IP, names, hashes, nicknames, messages, folders (JD-10). |
+| `diagnosticGzip` | `Boolean` | `false` | The diagnostic file is saved and shared compressed, .txt.gz (JD-12). |
 | **Search** | | | |
 | `searchEmule` | `Boolean` | `true` | Network selector of the search screen (Tout = both), remembered between searches. |
 | `searchBittorrent` | `Boolean` | `true` | — |
@@ -87,12 +105,17 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `searchHistoryOff` | `Boolean` | `false` | The searches typed are not kept (history off); what was kept stays until cleared. |
 | `mediaDbsOff` | `Set<String>` | `emptySet()` | Media databases (works search) the user switched off; the others are asked when they have their key. |
 | `imdbFiles` | `Boolean` | `false` | IMDb's own files, kept on the phone: an option, off by default, fetched on Wi-Fi only. |
+| `workTitles` | `Int` | `12` | Titles of a work searched together by « Chercher les fichiers », the chosen one included (OE-7, OE-42): each source is asked them one after the other; private trackers 3 at most. |
+| `carefulTitles` | `Int` | `3` | Titles of a work sent to each site with an account (private trackers, OE-45), the main one included: 1 to 6. The next title only when the ones before found nothing, 5 s apart at least. |
+| `imdbAkas` | `Boolean` | `false` | IMDb's titles in every language (OE-25): an option, off by default, needs IMDb's files, Wi-Fi only. |
+| `animeOffline` | `Boolean` | `false` | The anime offline database (OE-36): an option, off by default, fetched on Wi-Fi only. |
 | `savedSearchHours` | `Int` | `6` | Saved searches with an alert are checked this often, in hours. |
 | `searchSort` | `String` | `"RELEVANCE"` | Order of the result list (CF-37): a [fr.lillite.partage.core.search.ResultSort] name. |
 | `hideOwned` | `Boolean` | `false` | Results already here (shared, downloading, downloaded, deleted since) are hidden (CF-38). |
 | `wishHours` | `Int` | `6` | Wishes and followed series are searched this often, in hours (CF-43, CF-44). |
 | `savedFilters` | `List<fr.lillite.partage.wishes.SavedFilter>` | `emptyList()` | Search filters saved under a name (CF-40). |
 | `startOnOpen` | `Boolean` | `true` | Start the networks as soon as the app is opened (screen shown), not only at the first search or download. On by default: without it the Home screen stayed on « démarrage en cours… » until the user did something. |
+| `parallelStart` | `Boolean` | `true` | BitTorrent and eMule start at the same time instead of one after the other (CX-15). On by default; off brings back the old order, kept as a fallback. |
 | **Socle** | | | |
 | `clipboardLinks` | `Boolean` | `true` | A magnet or ed2k link copied elsewhere is offered when the app comes back (CF-31). |
 | `startTab` | `String` | `"search"` | Tab shown when the app opens (CF-57): one of [Tabs.ALL]. |
@@ -114,7 +137,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `btTab` | `BtTabSettings` | `BtTabSettings()` | The BitTorrent tab: list layout, units, notifications (lot 1a, LA-4, LA-14 to LA-21). |
 | `defaultsRev` | `Int` | `0` | 1 once the defaults of 9 Dec. 2026 (« tout à fond ») were applied to settings saved before ([maxed]); 2 once the DHT routers added that day were given to them. |
 
-## eMule (eD2k et Kad) (`EmuleSettings`, 191 réglages)
+## eMule (eD2k et Kad) (`EmuleSettings`)
 
 Où : Réglages › eMule ; champ `emule` de UserSettings. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -130,6 +153,15 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `tcpPort` | `Int` | `0` | personnel | Port TCP | La porte par laquelle les autres clients et les serveurs te contactent. Choisie au hasard au premier démarrage puis gardée, pour qu'une redirection faite sur ta box reste valable. |
 | `udpPort` | `Int` | `0` | personnel | Port UDP | Sert à Kad, aux sources UDP et à la recherche globale. 0 : le port TCP + 10. |
 | `portMapping` | `Boolean` | `true` | technique | Ouvrir les ports sur la box | L'appli demande à ta box (UPnP, NAT-PMP ou PCP) de laisser entrer les autres clients : c'est ce qui donne l'ID haute, donc plus de sources. Sans effet en données mobiles (CGNAT). |
+| `mapPcp` | `Boolean` | `true` | technique | Méthode PCP | Le langage le plus récent pour demander un port à la box (RFC 6887). À couper seulement si ta box se comporte mal avec. |
+| `mapNatPmp` | `Boolean` | `true` | technique | Méthode NAT-PMP | Le langage des box Apple et de nombreux routeurs (RFC 6886). Un « oui » NAT-PMP est vérifié par UPnP quand la box le permet. |
+| `mapUpnp` | `Boolean` | `true` | technique | Méthode UPnP | Le langage le plus répandu (UPnP IGD). Sert aussi à vérifier que la box a vraiment créé la règle. |
+| `portLeaseMinutes` | `Int` | `120` | technique | Durée du bail des ports | Combien de temps la box garde un port ouvert sans nouvelle demande. L'appli le redemande à mi-parcours, et la box le referme seule si le téléphone s'en va. |
+| `portCheck` | `Boolean` | `true` | technique | Vérifier les ports toutes les 10 min | L'appli demande à la box si elle garde bien les ports ouverts (une petite requête locale par port) et les rouvre si elle les a oubliés, par exemple après un redémarrage. |
+| `portConflictMove` | `Boolean` | `true` | technique | Changer de port en cas de conflit | Si la box redirige déjà le port vers un autre appareil, l'appli prend le port public libre suivant (jusqu'à 10) et l'annonce aux serveurs et à Kad. Une ancienne règle de ce téléphone est simplement remplacée. |
+| `portBusyNext` | `Boolean` | `true` | technique | Changer de port s'il est pris sur le téléphone | Si une autre appli écoute déjà sur le port TCP ou UDP d'eMule, eMule prend le port libre suivant (jusqu'à 10), l'annonce et le garde. Jamais pour les ports d'un VPN. |
+| `serverKeepAlive` | `Boolean` | `true` | technique | Maintien en vie du lien serveur | Le système vérifie de lui-même que le lien avec le serveur est vivant (au bout de longues minutes de silence). Le contrôle du serveur chaque minute, toujours actif, voit un lien coupé en 90 s au plus et eMule passe au serveur suivant. |
+| `socketBufferKb` | `Int` | `0` | technique | Tampons des connexions | Mémoire d'envoi et de réception de chaque connexion. « Système » laisse Android l'ajuster tout seul, ce qui est le plus rapide dans presque tous les cas ; une taille fixe peut aider sur une box très lointaine. |
 | `networkMode` | `Int` | `0` | personnel | Réseau utilisé | Sur quels réseaux eMule tourne : Wi-Fi et données mobiles (si autorisées au-dessus), Wi-Fi seulement, ou données mobiles seulement. |
 | `maxConnections` | `Int` | `2_000` | technique | Connexions max. | Nombre de connexions ouvertes en même temps, vers les sources, les serveurs et Kad. Plus il y en a, plus de sources travaillent à la fois. Seul vrai garde-fou : la mémoire du téléphone et le routeur de l'opérateur. Aucune source n'est perdue au-delà : elle attend son tour. |
 | `newConnectionsPer5s` | `Int` | `100` | technique | Nouvelles connexions par 5 s | Vitesse à laquelle eMule ouvre de nouvelles connexions. Trop d'un coup peut saturer une vieille box ; 100 convient aux box et téléphones récents (eMule : 20). |
@@ -153,6 +185,10 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `showServerMessages` | `Boolean` | `true` | technique | Afficher les messages des serveurs | Message de bienvenue et avertissements des serveurs, dans l'onglet Serveurs. |
 | `wifiFavorites` | `Set<String>` | `emptySet()` | personnel | Serveurs préférés en Wi-Fi | Serveurs essayés en premier en Wi-Fi (choisis dans la liste des serveurs). |
 | `mobileFavorites` | `Set<String>` | `emptySet()` | personnel | Serveurs préférés en données mobiles | Serveurs essayés en premier en données mobiles. |
+| `showRiskyServers` | `Boolean` | `true` | personnel | Montrer les serveurs moins sûrs | Les serveurs moins sûrs (faux serveurs connus, adresses saisies ou bloquées par le filtre IP) restent visibles dans l'onglet Serveurs ; l'appli ne s'y connecte jamais seule. |
+| `protectSharesOnRisky` | `Boolean` | `true` | personnel | Ne pas publier mes partages sur les serveurs moins sûrs | Même connecté à un serveur moins sûr que tu n'as pas choisi, la liste de tes fichiers partagés ne lui est jamais envoyée. |
+| `statusOfRiskyServers` | `Boolean` | `false` | personnel | Demander le statut des serveurs moins sûrs | Demande aussi aux serveurs moins sûrs leur nombre d'utilisateurs et de fichiers ; chaque demande leur donne ton adresse IP. |
+| `serversTable` | `Boolean` | `true` | personnel | Serveurs en tableau | L'onglet Serveurs montre un tableau triable (utilisateurs, fichiers, ping…) ; coupé, la liste de fiches. |
 | **Sharing and upload** | | | | | |
 | `shareFolders` | `List<String>` | `emptyList()` | personnel | Dossiers partagés | Dossiers partagés en plus de tes téléchargements terminés (choisis avec le sélecteur d'Android ; l'appli n'y écrit rien). |
 | `shareSubfolders` | `Boolean` | `true` | personnel | Sous-dossiers | Partager aussi le contenu des sous-dossiers des dossiers partagés. |
@@ -335,7 +371,7 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `expert` | `Boolean` | `false` | personnel | Mode expert | Montre tous les réglages ; sinon seulement l'essentiel. |
 | `limitsRev` | `Int` | `0` | interne | Révision des limites | Migrations des valeurs par défaut déjà appliquées. |
 
-## BitTorrent (moteur libtorrent) (`BtSettings`, 150 réglages)
+## BitTorrent (moteur libtorrent) (`BtSettings`)
 
 Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtSettings.kt`.
 
@@ -377,12 +413,30 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `natpmpLeaseSeconds` | `Int` | `3600` | NAT-PMP et PCP : durée du bail | Durée de l'ouverture du port, renouvelée automatiquement. |
 | `upnpLeaseSeconds` | `Int` | `3600` | UPnP : durée du bail | 0 = permanent, pour les box qui refusent une durée. Sinon, pas moins de 300 s. |
 | `upnpIgnoreNonRouters` | `Boolean` | `false` | UPnP : ignorer les appareils hors du sous-réseau | Évite d'ouvrir un port sur la box de quelqu'un d'autre (réseau partagé). |
+| `maxFailcount` | `Int` | `3` | Échecs avant d'oublier un pair | Nombre de connexions ratées avant qu'un pair soit retiré de la liste. Plus haut : on garde plus longtemps les pairs difficiles à joindre. |
+| `minReconnectSeconds` | `Int` | `30` | Attente avant de réessayer un pair | Temps avant de recontacter un pair qui n'a pas répondu. |
+| `handshakeTimeout` | `Int` | `10` | Délai de la poignée de main | Temps laissé à un pair connecté pour se présenter (protocole BitTorrent). |
+| `inactivityTimeout` | `Int` | `600` | Délai sans intérêt mutuel | Temps sans rien à échanger avant de libérer la place d'un pair. |
+| `closeRedundantConnections` | `Boolean` | `true` | Fermer les connexions inutiles | Deux sources complètes n'ont rien à s'échanger : la place est rendue à un pair utile. |
+| `smoothConnects` | `Boolean` | `true` | Connexions étalées | Les nouvelles connexions sont réparties dans le temps plutôt qu'en rafale, ce qui ménage la box. |
+| `utpConnectTimeoutMs` | `Int` | `3000` | µTP : délai de réponse du premier paquet | Temps laissé à un pair µTP pour répondre à la première demande. |
+| `utpSynResends` | `Int` | `2` | µTP : renvois du premier paquet | Nombre de nouveaux envois de la première demande µTP avant d'abandonner. |
+| `pausedPeerlistSize` | `Int` | `0` | Pairs gardés pour un torrent en pause | Taille de la liste de pairs d'un torrent en pause, prête à la reprise. 0 = un quart de la liste d'un torrent actif. |
+| `maxRetryPortBind` | `Int` | `10` | Ports essayés si le port est pris | Si une autre appli écoute déjà sur le port choisi, autant de ports suivants sont essayés. |
+| `listenSystemPortFallback` | `Boolean` | `true` | Port du système en dernier recours | Si tous ces ports sont pris, le système en donne un libre plutôt que de ne pas écouter du tout. |
 | **Découverte de pairs** | | | | |
 | `dht` | `Boolean` | `true` | DHT | Trouve des pairs sans tracker. Augmente un peu l'usage de la batterie. |
 | `dhtIndexer` | `Boolean` | `false` | Index DHT local | Explore la DHT en continu et retient le nom et le contenu des torrents rencontrés, pour les retrouver dans la recherche sans aucun site. Utilise du réseau et un peu de batterie. |
 | `dhtIndexerOnMobile` | `Boolean` | `false` | Index DHT aussi en données mobiles | Activé par défaut : l'index DHT continue en 4G/5G, donc plus de torrents trouvés. Il consomme du forfait (souvent plusieurs centaines de Mo par jour) et de la batterie ; désactivé, il ne se remplit que sur Wi-Fi. |
 | `dhtPassiveHarvest` | `Boolean` | `true` | Index DHT : retenir les torrents demandés par les autres | Les torrents que d'autres utilisateurs cherchent ou annoncent en passant par ton téléphone entrent aussi dans l'index. Aucune requête en plus. |
-| `dhtCrawlBoost` | `Boolean` | `true` | Index DHT plus rapide sur secteur | En Wi-Fi et branché au chargeur, l'index interroge plus de nœuds par seconde (10 au lieu de 4) et lit plus de torrents à la fois (8 au lieu de 2). |
+| `dhtCrawlBoost` | `Boolean` | `true` | Index DHT plus rapide sur secteur | En Wi-Fi et branché au chargeur, l'index va le plus vite possible : jusqu'à 50 nœuds par seconde au lieu de 4, et jusqu'à 64 torrents lus à la fois au lieu de 2. Il ralentit si le téléphone chauffe. |
+| `dhtScrape` | `Boolean` | `true` | Index DHT : nombre de sources | Demande à la DHT combien de sources ont les torrents de l'index (BEP 33) et les affiche dans les résultats. Au plus une demande toutes les 2 s pour les résultats affichés, toutes les 10 s pour les nouveaux torrents. |
+| `dhtFullPowerForeground` | `Boolean` | `true` | Index DHT à pleine puissance quand l'appli est ouverte | Tant que l'appli est à l'écran, l'index va le plus vite possible (jusqu'à 50 nœuds par seconde, 64 torrents lus à la fois), même sans chargeur. Il ralentit si le téléphone chauffe. En arrière-plan, rythme normal. |
+| `dhtFullPowerMobile` | `Boolean` | `true` | Pleine puissance aussi en données mobiles | La pleine puissance appli ouverte vaut aussi en 4G/5G. Elle peut consommer beaucoup de forfait : désactive-la si ton forfait est petit. |
+| `dhtFastMetadata` | `Boolean` | `true` | Index DHT : lecture rapide des torrents | L'index lit lui-même la liste des fichiers auprès des pairs trouvés dans la DHT, sans passer par un torrent temporaire. Jamais avec un proxy, une interface imposée ou le chiffrement obligatoire. |
+| `indexEverything` | `Boolean` | `true` | Index DHT : tout ce que l'appli voit passer | Les torrents publics vus ailleurs dans l'appli entrent aussi dans l'index : résultats des sites publics, flux publics, tes propres torrents publics (cherchables ici, jamais donnés aux autres), index partagés par les autres utilisateurs. Jamais un torrent privé ni un site privé. |
+| `trackerFullScrape` | `Boolean` | `true` | Index DHT : liste complète des trackers publics | Une fois par jour au plus, et seulement en Wi-Fi, demande aux trackers publics qui l'acceptent la liste de tous leurs torrents (scrape complet). Un tracker qui refuse n'est plus jamais redemandé. |
+| `dhtNames` | `Boolean` | `true` | Index DHT : garder le nom quand la liste des fichiers manque | Un torrent dont la liste des fichiers ne peut pas être lue reste trouvable par le nom que donne la DHT ou le site (marqué « nom seulement » quand sa taille non plus n'est pas connue), puis complété dès que sa liste arrive. Il n'est jamais donné aux autres utilisateurs. |
 | `dhtUploadRateLimitKiB` | `Int` | `64` | Débit maximal de la DHT | Plafond d'envoi de la DHT (recherches de pairs, index). libtorrent met 8 Kio/s par défaut ; en données mobiles ou sur une connexion faible, 8 Kio/s au plus. |
 | `dhtBootstrapNodes` | `List<String>` | `DHT_ROUTERS` | Nœuds d'amorçage DHT | hôte:port séparés par des virgules. |
 | `dhtExtendedRoutingTable` | `Boolean` | `true` | Table DHT étendue | Garde plus de nœuds : recherches plus rapides. |
@@ -498,9 +552,11 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `i2pOutboundLength` | `Int` | `3` | I2P : sauts des tunnels sortants | — |
 | **Avancé** | | | | |
 | `alertQueueSize` | `Int` | `5000` | File d'alertes du moteur | — |
+| **Fin CX-42** | | | | |
 | `rawOverrides` | `Map<String, String>` | `emptyMap()` | — | Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. |
+| `organize` | `BtOrganizeSettings` | `BtOrganizeSettings()` | — | Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). |
 
-## Fichiers terminés (`FilesSettings`, 12 réglages)
+## Fichiers terminés (`FilesSettings`)
 
 Où : Réglages › Fichiers ; champ `files` de UserSettings. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -519,7 +575,7 @@ Où : Réglages › Fichiers ; champ `files` de UserSettings. Code : `app/src/ma
 | `virusTotal` | `Boolean` | `false` | CF-52: VirusTotal check by fingerprint (the user's key; off by default: it talks to an outside service). |
 | `virusTotalAuto` | `Boolean` | `true` | Check every finished program or archive automatically (otherwise: on demand). |
 
-## Onglet BitTorrent (affichage, notifications, graphiques) (`BtTabSettings`, 18 réglages)
+## Onglet BitTorrent (affichage, notifications, graphiques) (`BtTabSettings`)
 
 Où : Onglet Torrents › Outils › Affichage de la liste ; champ `btTab` de UserSettings. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -544,7 +600,7 @@ Où : Onglet Torrents › Outils › Affichage de la liste ; champ `btTab` de Us
 | `notifyDiskFull` | `Boolean` | `true` | LA-4: a notification when downloads stop because the storage is full. |
 | `keepGraphs` | `Boolean` | `true` | LA-8: the graphs are saved and survive a restart (30 days); off, they only cover the current run and the saved file is deleted. |
 
-## Apparence et affichage (`DisplaySettings`, 15 réglages)
+## Apparence et affichage (`DisplaySettings`)
 
 Où : Réglages › Apparence et affichage ; champ `display` de UserSettings. Code : `app/src/main/kotlin/fr/lillite/partage/Display.kt`.
 
@@ -566,7 +622,75 @@ Où : Réglages › Apparence et affichage ; champ `display` de UserSettings. Co
 | `font` | `String` | `"system"` | AF-19: font: "system", "sans", "serif" or "mono". |
 | `bold` | `Boolean` | `false` | AF-20: every text style one step bolder. |
 
-## Préréglages d'ajout de liens ed2k (`AddPreset`, 5 réglages)
+## Organisation des torrents (dossiers, règles, actions de fin) (`BtOrganizeSettings`)
+
+Où : Réglages › BitTorrent › Organisation ; champ `organize` de BtSettings. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtOrganizeSettings.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `incompleteFolder` | `String` | `""` | LC-2: downloads in progress go to this folder, and move to their final folder once complete (empty = straight to the final folder). |
+| `excludePatterns` | `List<String>` | `emptyList()` | LC-4: files whose path matches one of these patterns (« *.exe », « sample/ », « *.txt »…) are not downloaded. |
+| `partSuffix` | `Boolean` | `false` | LC-5: files not yet complete carry the « .!pp » suffix, removed as soon as each one is complete. |
+| `copyTorrentOnAdd` | `String` | `""` | LC-6: a copy of each added .torrent is written to this folder (empty = no copy). |
+| `copyTorrentOnFinish` | `String` | `""` | LC-6: a copy of the .torrent of each finished download is written to this folder (empty = no copy). |
+| `mediaScan` | `Boolean` | `true` | LC-7: finished files are announced to the gallery and music players (Android media scanner). |
+| `finishAction` | `EndAction` | `EndAction.NOTHING` | LC-8: what happens to a torrent once its download is complete (a rule or the torrent can choose otherwise). |
+| `allDone` | `AllDone.Mode` | `AllDone.Mode.NOTHING` | LC-10: what happens once every download is done. |
+| `allDoneIncludesSeeding` | `Boolean` | `false` | LC-10: « done » also waits for the end of sharing. |
+| `stopCondition` | `StopCondition` | `StopCondition.NONE` | LC-11: when a newly added torrent stops by itself (the add screen can choose otherwise). |
+| `inactiveSeedMinutes` | `Int` | `0` | LC-20: a complete torrent with no upload for this many minutes reaches its sharing limit (0 = never). |
+| `limitAction` | `EndAction` | `EndAction.PAUSE` | LC-20: what happens when a sharing limit (ratio, time, inactivity) is reached. |
+| `watchFolders` | `List<String>` | `emptyList()` | LC-1: folders watched for new .torrent and .magnet files. |
+| `watchDelete` | `Boolean` | `false` | LC-1: a watched file is deleted once added (otherwise it is renamed « .added »). |
+| `watchSeconds` | `Int` | `30` | LC-1: seconds between two looks at the watched folders (15 to 3 600). |
+| `categoryFolders` | `Map<String, String>` | `emptyMap()` | LC-3: final folder of each category (category name to folder; « Films/HD » is a sub-category). |
+| `moveOnCategoryChange` | `Boolean` | `true` | LC-3: changing the category of a torrent moves its files to that category's folder. |
+| `rules` | `List<BtRule>` | `emptyList()` | LC-9: rules applied at the add, in order. |
+| `presets` | `List<BtAddPreset>` | `emptyList()` | LC-13: named sets of add choices, offered on the add screen. |
+| `fakeWarnings` | `Boolean` | `true` | LC-12: the add screen warns about names and files typical of fakes (executable in a video, password archive…). |
+| `magnetExactSource` | `Boolean` | `true` | LC-14: a magnet's « xs= » link to its .torrent is fetched (HTTPS only, 10 Mo at most, never for a private torrent). |
+| `magnetWebSeeds` | `Boolean` | `true` | LC-14: a magnet's « as= » links are added as web seeds (never for a private torrent). |
+
+## Préréglages d'ajout de torrents (`BtAddPreset`)
+
+Où : Réglages › BitTorrent › Organisation › Préréglages. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtOrganizeSettings.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `name` | `String` | `(obligatoire)` | Name shown on the add screen. |
+| `folder` | `String` | `""` | Download folder (empty = the general one). |
+| `category` | `String` | `""` | Category given to the torrent. |
+| `tags` | `Set<String>` | `emptySet()` | Tags given to the torrent. |
+| `sequential` | `Boolean` | `false` | Download in order. |
+| `startPaused` | `Boolean` | `false` | Added paused. |
+| `firstLast` | `Boolean?` | `null` | First and last pieces first (null = the general setting). |
+| `downloadLimitKib` | `Int` | `0` | Download limit in Kio/s (0 = none of its own). |
+| `uploadLimitKib` | `Int` | `0` | Upload limit in Kio/s (0 = none of its own). |
+| `ratioTarget` | `Float?` | `null` | Ratio to reach (null = the general setting). |
+| `seedMinutes` | `Int?` | `null` | Minutes of sharing once complete (null = the general setting). |
+| `stopCondition` | `StopCondition?` | `null` | When the torrent stops by itself (null = the general setting). |
+| `endAction` | `EndAction?` | `null` | What happens once complete (null = the general setting). |
+
+## Règles d'ajout de torrents (`BtRule`)
+
+Où : Réglages › BitTorrent › Organisation › Règles. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtOrganize.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `name` | `String` | `(obligatoire)` | Name shown in the list of rules. |
+| `trackerContains` | `String` | `""` | Condition: a tracker of the torrent has this text in its host name (empty = any). |
+| `nameContains` | `String` | `""` | Condition: the torrent's name has this text (empty = any). |
+| `tag` | `String` | `""` | Condition: the torrent has this tag (empty = any). |
+| `category` | `String` | `""` | Condition: the torrent is in this category (empty = any). |
+| `setCategory` | `String` | `""` | Action: puts the torrent in this category. |
+| `addTags` | `Set<String>` | `emptySet()` | Action: adds these tags. |
+| `folder` | `String` | `""` | Action: downloads into this folder. |
+| `downloadLimitKib` | `Int` | `0` | Action: download limit of the torrent in Kio/s (0 = none of its own). |
+| `uploadLimitKib` | `Int` | `0` | Action: upload limit of the torrent in Kio/s (0 = none of its own). |
+| `endAction` | `EndAction?` | `null` | Action: what happens once complete (null = the general setting). |
+| `enabled` | `Boolean` | `true` | The rule is applied. |
+
+## Préréglages d'ajout de liens ed2k (`AddPreset`)
 
 Où : Réglages › eMule › Préréglages d'ajout. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -578,7 +702,7 @@ Où : Réglages › eMule › Préréglages d'ajout. Code : `app/src/main/kotlin
 | `paused` | `Boolean` | `false` | — |
 | `sequential` | `Boolean` | `false` | — |
 
-## Règles de nettoyage des noms (`NameRule`, 3 réglages)
+## Règles de nettoyage des noms (`NameRule`)
 
 Où : Réglages › Fichiers › Noms. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -588,7 +712,7 @@ Où : Réglages › Fichiers › Noms. Code : `app/src/main/kotlin/fr/lillite/pa
 | `replace` | `String` | `""` | — |
 | `regex` | `Boolean` | `false` | — |
 
-## Indexeurs Torznab ou flux de recherche ajoutés (`Indexer`, 5 réglages)
+## Indexeurs Torznab ou flux de recherche ajoutés (`Indexer`)
 
 Où : Réglages › Recherche › Indexeurs. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
 
@@ -600,7 +724,51 @@ Où : Réglages › Recherche › Indexeurs. Code : `app/src/main/kotlin/fr/lill
 | `enabled` | `Boolean` | `true` | — |
 | `kind` | `String` | `"torznab"` | "torznab", or "rss" for a search feed whose address contains {q}. |
 
-## Réglages imbriqués : `SavedFilter` (`SavedFilter`, 12 réglages)
+## Réglages imbriqués : `SettingsProfile` (`SettingsProfile`)
+
+Où : champ de type `SettingsProfile` d'un réglage ci-dessus. Code : `core/src/main/kotlin/fr/lillite/partage/core/automation/Automation.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `id` | `String` | `(obligatoire)` | — |
+| `name` | `String` | `(obligatoire)` | — |
+| `settings` | `String` | `"{}"` | — |
+
+## Réglages imbriqués : `NetworkRule` (`NetworkRule`)
+
+Où : champ de type `NetworkRule` d'un réglage ci-dessus. Code : `core/src/main/kotlin/fr/lillite/partage/core/automation/Automation.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `match` | `String` | `(obligatoire)` | « wifi:<ssid> » a known Wi-Fi, « wifi-public » any other Wi-Fi, « mobile » mobile data, « ethernet ». |
+| `profile` | `String` | `""` | The profile applied (id), or empty for none. |
+| `requireVpn` | `Boolean` | `false` | Public Wi-Fi: nothing runs without a VPN. |
+
+## Réglages imbriqués : `AutoRule` (`AutoRule`)
+
+Où : champ de type `AutoRule` d'un réglage ci-dessus. Code : `core/src/main/kotlin/fr/lillite/partage/core/automation/Automation.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `id` | `String` | `(obligatoire)` | — |
+| `name` | `String` | `""` | — |
+| `enabled` | `Boolean` | `true` | — |
+| `trigger` | `String` | `(obligatoire)` | CHARGER_ON, CHARGER_OFF, BATTERY_BELOW, BATTERY_ABOVE, DOWNLOAD_DONE, ALL_DONE, NETWORK_WIFI, NETWORK_MOBILE, VPN_DOWN, TIME. |
+| `value` | `Int` | `0` | Threshold (battery %), minute of the day (TIME), or 0. |
+| `filter` | `String` | `""` | Text filter for DOWNLOAD_DONE (name contains, empty = any). |
+| `action` | `String` | `(obligatoire)` | SPEED_MAX, SPEED_TURTLE, PAUSE_ALL, RESUME_ALL, PROFILE, MOVE_AND_SHARE, NOTIFY, STOP_APP. |
+| `target` | `String` | `""` | Profile id (PROFILE) or folder (MOVE_AND_SHARE, a SAF tree address). |
+
+## Réglages imbriqués : `RemoteDevice` (`RemoteDevice`)
+
+Où : champ de type `RemoteDevice` d'un réglage ci-dessus. Code : `app/src/main/kotlin/fr/lillite/partage/Prefs.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `name` | `String` | `(obligatoire)` | — |
+| `url` | `String` | `(obligatoire)` | — |
+
+## Réglages imbriqués : `SavedFilter` (`SavedFilter`)
 
 Où : champ de type `SavedFilter` d'un réglage ci-dessus. Code : `app/src/main/kotlin/fr/lillite/partage/wishes/SavedFilter.kt`.
 
@@ -619,7 +787,7 @@ Où : champ de type `SavedFilter` d'un réglage ci-dessus. Code : `app/src/main/
 | `minRes` | `Int` | `0` | — |
 | `lang` | `String` | `""` | — |
 
-## Réglages imbriqués : `RateSchedule` (`RateSchedule`, 4 réglages)
+## Réglages imbriqués : `RateSchedule` (`RateSchedule`)
 
 Où : champ de type `RateSchedule` d'un réglage ci-dessus. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtTools.kt`.
 
@@ -666,5 +834,3 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `torrentConnectBoost` | `500` | — | `30` | `MOBILE_CONNECTIONS_PER_TORRENT` (= 200) | `30` |
 | `uploadSlots` | `50` | — | `8` | `50` | `4` |
 | `uploadSlotsPerTorrent` | `16` | — | `4` | `16` | `2` |
-
-Total : 487 réglages documentés.

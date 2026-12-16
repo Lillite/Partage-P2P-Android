@@ -23,6 +23,28 @@ for c in android-arm64 android-arm android-x86_64; do native/build-native.sh "$c
 Sans `native/out/linux-x86_64/libtorrent4j.so`, les tests de `net-bittorrent` s'arrêtent avec le
 message « Moteur natif absent ». La CI ne recompile le moteur que si le script natif, `native/versions.properties`, les correctifs, `native/i2pd/` ou les fichiers SWIG de libtorrent4j changent (clé de cache).
 
+### Vérification rapide sans le SDK Android
+
+Là où Google Maven est inaccessible (conteneurs, proxy), le build complet ne se configure pas.
+`scripts/verifier-local.py` construit à part un miroir JVM des modules qui n'ont besoin que de la
+JVM (core, search, net-i2p, net-ed2k, net-bittorrent, jed2k, libtorrent4j), avec les dépendances
+lues dans leurs `build.gradle.kts` et `gradle/libs.versions.toml`, et lance les contrôles Python,
+la compilation, les tests JVM et Detekt (règles ktlint, ligne de base du dépôt : seuls les
+nouveaux défauts comptent). Il lui faut une commande `gradle` (8.14 ou plus) et Python 3.11.
+Limite : les bibliothèques AndroidX, même dans leur version JVM (`androidx.sqlite:sqlite-bundled`
+de core, depuis la PR 80), ne sont publiées que sur Google Maven. Sans accès à `dl.google.com`,
+core et tous les modules qui en dépendent ne compilent pas en local ; le bilan nomme alors la
+dépendance manquante, et la vérification de ces modules se fait en CI.
+
+```sh
+python3 scripts/verifier-local.py                  # modules touchés par rapport à origin/main
+python3 scripts/verifier-local.py --tout           # tous les modules JVM
+python3 scripts/verifier-local.py core --tests '*CatalogFetchTest*'
+```
+
+La CI reste la référence (émulateurs, Lint, APK, natif Android, aMule) : ce script évite seulement
+un aller-retour pour une erreur visible avant de pousser.
+
 ### Tests d'interopérabilité en local
 
 Les tests contre de vrais clients s'ignorent eux-mêmes (`assumeTrue`) si leur adversaire manque :
@@ -51,6 +73,12 @@ La mesure uTP de `PerformanceTest` dépend du plafond des tampons de socket du s
 - **libtorrent et les signaux** : son gestionnaire `SIGSEGV`/`SIGBUS` ne chaîne pas ; les tests
   JVM préchargent `libjsig.so` (configuré dans `net-bittorrent/build.gradle.kts`). Un plantage
   natif laisse un rapport `hs_err` dans `build/hs_err/`.
+- **Detekt `--auto-correct`** : ne jamais le lancer sur tout le dépôt. Les défauts de forme anciens
+  sont rangés dans la ligne de base, et la correction automatique les réécrit quand même : environ
+  250 fichiers reformatés (imports réordonnés, `Engines.kt`, `EmuleSettingsScreen.kt`…), un diff
+  illisible et des conflits avec tous les fils. Corriger à la main le nouveau défaut signalé.
+- **`gradlew.bat`** est rangé en fins de ligne Windows (CRLF) et marqué `-text` dans
+  `.gitattributes` : sinon Git le voyait modifié dans chaque copie de travail.
 - **Liaisons SWIG** : après une montée de libtorrent ou un correctif qui ajoute une fonction,
   régénérer `third-party/libtorrent4j` (`third-party/libtorrent4j/swig/run-swig.sh`) ; le job « Liaisons SWIG à jour »
   échoue sinon.
@@ -81,10 +109,62 @@ passagère d'infrastructure peut être relancée, jamais un vrai échec.
 | Veille sources eMule | `veille-sources-emule.yml` | chaque lundi | ticket si une liste de serveurs, un nodes.dat ou le filtre IP ne répond plus |
 | Veille trackers privés | `veille-trackers-prives.yml` | chaque lundi | ticket (nombres seulement) si la liste des trackers privés de Prowlarr a changé |
 | Clé de signature | `cle-signature.yml` | manuel, une fois | crée la clé fixe de l'appli dans les secrets du dépôt |
+| Verdict des robots | `verdict.yml` | fin de chaque robot d'une PR ou de la file de fusion | statut unique « Tous les robots » : vert seulement quand tous les robots du commit sont verts, tests lourds compris ; attend la décision de `relance.yml` avant de déclarer un échec |
+
+### File de fusion
+
+Une PR ne fusionne plus directement : elle entre dans la file de fusion de GitHub (auto-fusion
+activée), qui la recombine avec `main` à jour et relance **tous** les robots déclarés pour
+`merge_group` (compilation et tests, émulateurs, qualité, performances, CodeQL, Lint, sécurité de
+la CI, origines, données personnelles, fuzzing, eMuleAI, relais, nœuds DHT, audit de l'APK,
+releases). La file ne fusionne que si le statut « Tous les robots » est vert sur ce commit
+recombiné. Il n'y a donc plus à refusionner `main` dans une PR à la main : un conflit réel reste à
+corriger dans la PR, mais une PR simplement en retard sur `main` est testée à jour par la file.
+Les étapes réservées à `main` (pré-release, listes eMule fraîches, graphe de dépendances,
+déploiement du relais, veille DHT) ne tournent jamais dans la file.
+
+Dans la file, les robots tournent avec les secrets du dépôt (clé de signature comprise), comme sur
+`main`. Une PR venue d'un fork n'y entre donc qu'après relecture complète de son code par le
+mainteneur (jamais d'auto-fusion pour un contributeur extérieur) : sur sa PR, elle n'avait aucun
+secret. Le fuzzing, l'audit de l'APK et l'interopérabilité eMuleAI, qui sur une PR ne tournent que
+si elle touche leur domaine, tournent et bloquent dans la file comme les autres tests.
+
+Réglage du dépôt (une fois, par le mainteneur) : dans la règle « Protection de main », cocher
+« Require merge queue » (méthode Squash, délai des contrôles 360 minutes, les tests lourds
+dépassant les 60 minutes par défaut) et ajouter « Tous les robots » aux contrôles exigés.
 
 Les robots de qualité en cours d'ajout (tests sur émulateur Android, performances, Detekt,
 couverture, contrôle d'architecture, sécurité des workflows, captures d'écran des PR, garde-fou
 « rien retiré ») seront décrits ici à leur arrivée dans `main`.
+
+### Test figé : piles et blocage connu de libtorrent
+
+Les tests unitaires de `build.yml` et `qualite.yml` passent par `.github/scripts/veille-tests.sh`.
+Passé 60 min (45 min pour la couverture), puis toutes les 10 min, il écrit dans le journal les
+piles Java (`jstack`) et natives (`gdb`) de chaque processus de test. Les piles natives sont
+lisibles (fonctions et lignes de libtorrent) grâce aux symboles de l'artefact
+`symboles-linux-x86_64` du moteur natif, retrouvés par leur identifiant de construction.
+
+Un seul cas est arrêté plus tôt : un fil de test bloqué depuis 10 min dans la fermeture d'une
+session libtorrent (`delete_session`), blocage connu dont la cause est recherchée dans le
+[ticket #112](https://github.com/Lillite/Partage-P2P-Android/issues/112). Ses piles sont écrites,
+l'erreur est annoncée (journal, annotation, résumé du job), puis le processus de test est arrêté :
+le job échoue tout de suite au lieu de rester figé jusqu'à son délai de 90 min. Rien n'est masqué
+ni relancé en silence ; une fermeture normale prend moins d'une seconde. Avant l'arrêt, gdb lit
+aussi, sans rien exécuter dans le processus, l'état interne de chaque session
+(`.github/scripts/etat-libtorrent.py`) : sockets uTP restantes (état, bloquées en écriture,
+encore attachées), pairs « morts-vivants », requêtes de tracker et sockets UDP en attente
+d'écriture, c'est-à-dire tout ce que libtorrent attend avant de finir son arrêt. Il liste enfin
+le travail Asio encore en attente sur le contexte de chaque session : chaque opération de socket
+(avec la cible de son descripteur dans `/proc`), chaque minuteur et chaque rappel prêt, désignés
+par le type exact de l'opération, puis le travail sans opération (gardes des fils disque et des
+connexions de pairs encore en vie). Le fil réseau ne s'arrête que lorsque cette liste est vide.
+Cet état est lu à la première attache de gdb, avant les piles : attacher un débogueur interrompt
+les appels système en cours et a déjà suffi, une fois, à débloquer la fermeture (le fil réseau
+n'attendait plus qu'un réveil). Si la fermeture se termine dans les 20 s qui suivent, le
+processus de test n'est pas arrêté et les tests continuent, mais l'étape échoue quand même, avec
+ce constat. De même, une fermeture vue deux relevés de suite (une minute ou plus) puis terminée
+est signalée en erreur : un relevé périodique peut l'avoir débloquée.
 
 ### Contrôles de documentation (à lancer avant une PR)
 

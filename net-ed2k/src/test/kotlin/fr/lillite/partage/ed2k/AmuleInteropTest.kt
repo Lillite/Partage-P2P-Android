@@ -22,13 +22,13 @@ import org.junit.Test
  * Each new layer of the engine (upload, credits, obfuscation…) adds its own case here.
  */
 class AmuleInteropTest {
-    private lateinit var root: File
-    private var amule: Process? = null
-    private var engine: Ed2kEngine? = null
-    private val fakes = java.util.concurrent.CopyOnWriteArrayList<FakeEd2kServer>()
+    internal lateinit var root: File
+    internal var amule: Process? = null
+    internal var engine: Ed2kEngine? = null
+    internal val fakes = java.util.concurrent.CopyOnWriteArrayList<FakeEd2kServer>()
     private val fakeEngines = java.util.concurrent.CopyOnWriteArrayList<Ed2kEngine>()
 
-    private fun freePort(): Int = ServerSocket(0).use { it.localPort }
+    internal fun freePort(): Int = ServerSocket(0).use { it.localPort }
 
     private fun have(cmd: String) = System.getenv("PATH").orEmpty().split(File.pathSeparator).any { File(it, cmd).canExecute() }
 
@@ -49,7 +49,7 @@ class AmuleInteropTest {
     }
 
     /** Starts amuled sharing [shared]; returns its TCP port and the EC port used by amulecmd. */
-    private fun startAmule(shared: File, servers: List<ServerEntry> = emptyList(), cryptRequired: Boolean = false, port: Int = 0): Pair<Int, Int> {
+    internal fun startAmule(shared: File, servers: List<ServerEntry> = emptyList(), cryptRequired: Boolean = false, port: Int = 0, seeShare: Int = 2): Pair<Int, Int> {
         val cfg = File(root, "amule").apply { mkdirs() }
         if (servers.isNotEmpty()) File(cfg, "server.met").writeBytes(ServerMet.write(servers))
         val tmp = File(root, "amule-tmp").apply { mkdirs() }
@@ -64,6 +64,7 @@ class AmuleInteropTest {
             UDPPort=${freePort()}
             UDPEnable=1
             NewVersionCheck=0
+            SeeShare=$seeShare
             GeoIPEnabled=0
             Ed2kServersUrl=
             KadNodesUrl=
@@ -121,7 +122,42 @@ class AmuleInteropTest {
     }
 
     /** aMule's own log (its config folder), the place where it says why it refused a client. */
-    private fun amuleLog(): String = runCatching { File(root, "amule/logfile").readText().takeLast(4_000) }.getOrDefault("(pas de journal aMule)")
+    internal fun amuleLog(): String = runCatching { File(root, "amule/logfile").readText().takeLast(4_000) }.getOrDefault("(pas de journal aMule)")
+
+    /**
+     * VF-1 : aMule (« tout le monde peut voir mes fichiers ») partage 2 500 fichiers aux noms
+     * longs ; sa liste (bien plus de 190 Ko) arrive entière. Avant le cahier VF, la connexion
+     * était coupée et la demande restait « en cours » sans fin.
+     */
+    @Test fun browsesALargeAmuleList() {
+        val shared = File(root, "partage-liste").apply { mkdirs() }
+        val count = 2_500
+        repeat(count) { i -> File(shared, "Fichier numero %04d d une tres longue liste de partage, avec un nom long comme on en voit souvent.txt".format(i)).writeText("contenu $i") }
+        val (amulePort, ec) = startAmule(shared, seeShare = 0)
+        sharedHash(ec, "Fichier numero %04d d une".format(count - 1), 300_000)
+        val e = Ed2kEngine(
+            dataDir = File(root, "ed2k"),
+            downloadDir = File(root, "recus").apply { mkdirs() },
+            serverList = ServerList(File(root, "ed2k/server.met"), { emptyList() }),
+            bundledNodes = { null },
+            options = Ed2kOptions(tcpPort = freePort(), kad = false, portMapping = false),
+        )
+        engine = e
+        e.start()
+        // aMule may still be adding the last ones to its list: ask until all are there (3 tries)
+        var got: RemoteFiles? = null
+        repeat(3) {
+            if (got?.files?.size == count) return@repeat
+            e.community.askShared("127.0.0.1", amulePort, "aMule")
+            val until = System.currentTimeMillis() + 60_000
+            while (System.currentTimeMillis() < until && e.community.browse.value?.state == RemoteFiles.State.ASKING) Thread.sleep(200)
+            got = e.community.browse.value
+            if (got?.files?.size != count) Thread.sleep(5_000)
+        }
+        assertEquals("${got?.reason}\n" + amuleLog(), RemoteFiles.State.DONE, got?.state)
+        assertEquals(count, got!!.files.size)
+        assertEquals(0, got!!.unreadable)
+    }
 
     /** Our MD4 and AICH match aMule's on the sizes where the tree layout matters. */
     @Test fun hashesMatchAmule() {
@@ -333,7 +369,7 @@ class AmuleInteropTest {
         assertTrue("le menteur n'est pas banni : ${e.bans.list()}", e.bans.list().any { it.address == "127.0.0.1" })
     }
 
-    private fun amulecmd(ec: Int, cmd: String): String {
+    internal fun amulecmd(ec: Int, cmd: String): String {
         val p = ProcessBuilder("amulecmd", "-h", "127.0.0.1", "-p", ec.toString(), "-P", EC_PASSWORD, "-c", cmd)
             .redirectErrorStream(true).start()
         val out = p.inputStream.bufferedReader().readText()
@@ -498,7 +534,7 @@ class AmuleInteropTest {
      * ID below 2^24 is a low ID, so aMule drops such a source as unreachable. The addresses
      * the CI adds on lo (10.77.0.x) come first.
      */
-    private fun lanAddress(): java.net.Inet4Address? =
+    internal fun lanAddress(): java.net.Inet4Address? =
         java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces()).filter { it.isUp }
             .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>()
             .filter { it.isSiteLocalAddress && it.address[3] != 0.toByte() }
