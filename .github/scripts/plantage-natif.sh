@@ -7,7 +7,10 @@
 # Usage : .github/scripts/plantage-natif.sh [dossier racine, défaut .]
 set -uo pipefail
 racine=${1:-.}
-symboles=$(find "$racine/native/out" -name 'libtorrent4j.so.debug' -type f 2>/dev/null | head -1)
+# Les tests JVM tournent avec le moteur linux-x86_64 : ses symboles d'abord (jamais ceux d'un ABI
+# Android par hasard de l'ordre de find).
+symboles=$racine/native/out/linux-x86_64/libtorrent4j.so.debug
+[ -f "$symboles" ] || symboles=$(find "$racine/native/out" -path '*linux-x86_64*' -name 'libtorrent4j.so.debug' -type f 2>/dev/null | head -1)
 trouve=0
 while IFS= read -r -d '' rapport; do
   trouve=1
@@ -20,11 +23,12 @@ while IFS= read -r -d '' rapport; do
     echo "Adresses dans libtorrent4j.so (symboles absents, à traduire à la main) : $(echo $adresses)"
     continue
   fi
-  echo "Adresses de libtorrent4j.so traduites avec $(basename "$symboles") (dans l'ordre du rapport) :"
-  for a in $adresses; do
-    echo "  $a :"
-    timeout 60 addr2line -f -C -i -e "$symboles" "$a" 2>/dev/null | sed 's/^/    /' || echo "    (non traduite)"
-  done
+  echo "Adresses de libtorrent4j.so traduites avec $symboles (dans l'ordre du rapport ; hors"
+  echo "premier cadre, ce sont des adresses de retour : la ligne indiquée peut suivre l'appel) :"
+  # Un seul appel : addr2line ne charge qu'une fois les symboles (gros fichier).
+  # shellcheck disable=SC2086
+  timeout 300 addr2line -a -f -C -i -e "$symboles" $adresses 2>/dev/null | sed 's/^/  /' \
+    || echo "  (traduction impossible : $(echo $adresses))"
 done < <(find "$racine" -name 'hs_err_pid*.log' -not -path '*/.gradle/*' -print0 2>/dev/null)
 [ "$trouve" = 1 ] || echo "Aucun rapport de plantage natif (hs_err_pid*.log)."
 exit 0

@@ -19,6 +19,9 @@ import kotlin.random.Random
  * Chaque tour ajoute un torrent annoncé à un tracker WebTorrent local (l'annonce lance la
  * préparation des offres) et le retire aussitôt, à des délais variés. Le tracker accepte la
  * connexion TCP et se tait : seules les offres en préparation comptent ici.
+ *
+ * Le contrôle réel est l'absence de plantage de la JVM. Le test ne reproduit pas #114 avec les
+ * correctifs actuels (il passe aussi sous AddressSanitizer) : il garde ce chemin couvert.
  */
 class SignalisationWebRtcFermeeTest {
     @Test fun desOffresPretesApresLeRetraitDuTorrentNeFontPasPlanterLeMoteur() {
@@ -43,12 +46,27 @@ class SignalisationWebRtcFermeeTest {
             }
             // laisse arriver les offres préparées après les retraits
             Thread.sleep(3_000)
-            assertTrue("le moteur ne répond plus", engine.transfers.value.isEmpty())
+            assertTrue("torrents retirés encore listés", waitFor(30) { engine.transfers.value.isEmpty() })
+            // moteur toujours vivant : un dernier torrent ajouté apparaît
+            val dernier = File(src, "dernier.bin").apply { writeBytes(Random(TOURS).nextBytes(64 * 1024)) }
+            val id = runBlocking {
+                engine.addTorrentBytes(TorrentBuilder().path(dernier).generate().entry().bencode())
+            }
+            assertTrue("le moteur ne répond plus", waitFor(30) { engine.transfers.value.any { it.id == id } })
         } finally {
             engine.close()
             trou.close()
             root.deleteRecursively()
         }
+    }
+
+    private fun waitFor(seconds: Int, condition: () -> Boolean): Boolean {
+        val fin = System.currentTimeMillis() + seconds * 1000L
+        while (System.currentTimeMillis() < fin) {
+            if (condition()) return true
+            Thread.sleep(100)
+        }
+        return condition()
     }
 
     private companion object {
