@@ -82,12 +82,23 @@ object Glossary {
         Term("Ordre (séquentiel)", "Télécharger le fichier du début à la fin, pour le regarder pendant qu'il arrive. Moins bon pour les fichiers rares.", listOf("séquentiel", "dans l'ordre")),
     )
 
-    /** The entries a setting's [text] speaks of. */
-    fun forText(text: String): List<Term> {
-        val t = " " + text.lowercase() + " "
-        return terms.filter { term ->
-            (listOf(term.word.lowercase()) + term.also).any { w -> Regex("(^|[^\\p{L}])" + Regex.escape(w.lowercase()) + "($|[^\\p{L}])").containsMatchIn(t) }
+    /**
+     * One pattern per entry (its word and its other spellings), compiled once: compiling them again for every
+     * « ? » of a long settings page held the main thread long enough for an ANR (seen by the monkey on API 28).
+     */
+    private val patterns: List<Pair<Term, Regex>> by lazy {
+        terms.map { term ->
+            val words = (listOf(term.word) + term.also).joinToString("|") { Regex.escape(it.lowercase()) }
+            term to Regex("(^|[^\\p{L}])(?:$words)($|[^\\p{L}])")
         }
+    }
+
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, List<Term>>()
+
+    /** The entries a setting's [text] speaks of. */
+    fun forText(text: String): List<Term> = cache.getOrPut(text) {
+        val t = " " + text.lowercase() + " "
+        patterns.filter { (_, re) -> re.containsMatchIn(t) }.map { it.first }
     }
 
     fun search(q: String): List<Term> {

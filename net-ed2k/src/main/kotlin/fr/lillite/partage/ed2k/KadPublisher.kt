@@ -347,3 +347,16 @@ class KadPublisher(
         }
     }
 }
+
+/** RS-91: a file being downloaded as Kad sees it (its hash, size and name; no part hashes yet). */
+fun partialKnown(md4: ByteArray, size: Long, name: String, path: String): KnownFile =
+    KnownFile(path = path, name = name, size = size, modified = 0, md4 = md4, parts = emptyList(), aich = null)
+
+/**
+ * RS-91: the files Kad publishes: the shared ones first, then the part files not shared yet
+ * (a file both shared and downloading is published once); never a file for some people only.
+ */
+fun kadPublishList(shared: List<KnownFile>, partial: List<KnownFile>, isPrivate: (String) -> Boolean): List<KnownFile> {
+    val have = shared.mapTo(HashSet()) { it.md4Hex }
+    return (shared + partial.filter { it.md4Hex !in have }.distinctBy { it.md4Hex }).filterNot { isPrivate(it.md4Hex) }
+}

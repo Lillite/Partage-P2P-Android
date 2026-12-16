@@ -52,6 +52,18 @@ class PortTestTest {
         assertTrue(PortTest.diagnose(t, state, false).advice.any { it.contains("réessayez") })
     }
 
+    /** CX-36: the public port the box gave is the one tested and announced: it is not « another port » any more. */
+    @Test fun publicPortIsTheOneTested() {
+        val moved = state.copy(portStatus = PortStatus.OPEN, externalAddress = "198.51.100.20", externalTcpPort = 14662)
+        assertEquals(PortBlock.BOX_FILTERS, PortTest.block("198.51.100.20", false, moved, false, testedPort = 14662))
+        // a test of the local port (an old one) still says the box gave another port
+        assertEquals(PortBlock.PORT_CHANGED, PortTest.block("198.51.100.20", false, moved, false, testedPort = 4662))
+        val r = PortTest.diagnose(Triple("198.51.100.20", true, "ouvert"), moved, vpn = false, testedPort = 14662)
+        assertEquals(14662, r.testedPort)
+        assertTrue(r.advice.first(), r.advice.first().contains("14662") && r.advice.first().contains("port ${state.ports.tcp} du téléphone"))
+        assertTrue("le test vaut pour l'état", r.appliesTo(moved))
+    }
+
     /** CX-37: why a port opened on the box stays closed from the Internet. */
     @Test fun causeOfAClosedPort() {
         val open = state.copy(portStatus = PortStatus.OPEN, portMapping = "Ports ouverts sur la box (NAT-PMP)", externalAddress = "198.51.100.20", externalTcpPort = 4662)

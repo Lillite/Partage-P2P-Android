@@ -84,6 +84,8 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
             check(f)
             if (s.extract) extractQuietly(f)
             FinishedFiles.onFinished(context, f, engines.prefs.settings.value.emule.finishedFolder, folder)
+            // The rules (CF-86) see the file once it is named, filed and unpacked: where it really is.
+            runCatching { engines.automation.downloadDone(f.name, f.absolutePath) }
         }
     }
 
@@ -103,14 +105,16 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
         }
     }
 
-    fun torrentFinished(id: String) {
-        if (id !in seenIncomplete) return
+    @Suppress("CyclomaticComplexMethod") // the lot F steps, each behind its own setting (was in the baseline before it returned its job)
+    fun torrentFinished(id: String): kotlinx.coroutines.Job? {
+        if (id !in seenIncomplete) return null
         synchronized(done) {
             val set = done.getStringSet("torrents", emptySet()).orEmpty()
-            if (id in set) return
+            if (id in set) return null
             done.edit { putStringSet("torrents", (set + id).toList().takeLast(5_000).toSet()) }
         }
-        scope.launch {
+        // returned so that the end action of the lot 3a waits for this processing
+        return scope.launch {
             val s = settings
             val t = engines.torrent.torrents.value.firstOrNull { it.id == id } ?: return@launch
             val d = engines.torrent.detail(id) ?: return@launch
@@ -147,6 +151,12 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                 check(f)
                 if (s.extract) extractQuietly(f)
             }
+            runCatching { OrganizeFinished.run(context, engines.btSettings().organize, t.name, now.map { File(base, it.path) }.filter { it.isFile }) }
+                .onFailure { Journal.w(TAG, "Organisation du torrent ${t.name}", it) }
+                .getOrNull()?.forEach { (title, text) -> notify(title, text, t.name) }
+            // The rules (CF-86): the file of a one-file torrent, the torrent's folder otherwise.
+            val top = if (now.size == 1) File(base, now[0].path) else File(base, t.name)
+            runCatching { engines.automation.downloadDone(t.name, top.absolutePath) }
         }
     }
 

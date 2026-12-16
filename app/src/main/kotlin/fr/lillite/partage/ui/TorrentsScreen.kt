@@ -340,7 +340,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
             confirmButton = {
                 TextButton({
                     val tags = tagText.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-                    val targets = categoryFor; val c = cat; val tg = tags; vm.background { targets.forEach { vm.bt.setCategory(it, c); vm.bt.setTags(it, tg) } }
+                    val targets = categoryFor; val c = cat; val tg = tags; vm.background { targets.forEach { vm.bt.setCategoryAndMove(it, c); vm.bt.setTags(it, tg) } }
                     categoryFor = emptySet()
                 }) { Text("Enregistrer") }
             },

@@ -475,7 +475,11 @@ public class PeerConnection extends Connection {
         hello.hash.assign(session.getUserAgent());
         //Utils.fingerprint(hello.getHash, (byte)'M', (byte)'L');
         hello.point.setIP(session.getClientId());
-        hello.point.setPort(session.getListenPort());
+        // CX-36: the public port to the Internet; a peer of the local network reaches the listening port
+        // itself. The loopback is not the local network: bridged peers (IPv6 links, NAT traversal) come
+        // from the Internet through it.
+        final boolean lan = hasEndpoint() && Utils.isLocalAddress(endpoint) && (Utils.ntohl(endpoint.getIP()) >>> 24) != 127;
+        hello.point.setPort(lan ? session.getListenPort() : session.getAdvertisedPort());
 
         hello.properties.add(Tag.tag(Tag.CT_NAME, null, session.getClientName()));
         hello.properties.add(Tag.tag(Tag.CT_MOD_VERSION, null, session.getModName()));
@@ -949,6 +953,14 @@ public class PeerConnection extends Connection {
             close(ErrorCode.CONNECTION_TIMEOUT);
         } else if (closeAt != 0 && Time.currentTime() >= closeAt) {
             close(ErrorCode.NO_NEEDED_PARTS);
+        } else if (lingerUntil != 0 && Time.currentTime() >= lingerUntil) {
+            lingerUntil = 0;
+            if (uploadTag != null) {
+                // we upload to it on this connection meanwhile: the upload handler's timers rule
+                keepAlive = false;
+            } else {
+                close(ErrorCode.QUEUE_RANKING);
+            }
         } else if (!keepAlive && closeAt == 0 && Time.currentTime() - lastActivity > session.settings.peerConnectionTimeout*1000) {
             close(ErrorCode.CONNECTION_TIMEOUT);
         }
@@ -1123,6 +1135,7 @@ public class PeerConnection extends Connection {
         log.debug("{} << accept upload", endpoint);
         queueRank = 0;
         keepAlive = false;
+        lingerUntil = 0;
         Hash uh = userHash();
         if (uh != null) session.queued.served(uh);
         // a source that gives us a slot right after connecting: wait for its file status first
@@ -1192,6 +1205,19 @@ public class PeerConnection extends Connection {
     /** OP_ACCEPTUPLOADREQ came before the file status: start once the handshake is done. */
     private boolean acceptPending = false;
 
+    /**
+     * How long a queued source's connection stays open after OP_QUEUERANKING when we do not
+     * keep it (we are reachable, the source will connect back). aMule and eMule queue a client
+     * even with a slot free when another slot started less than a second ago, then give it at
+     * their next queue pass on the connection they believe open (AddUpNextClient sends
+     * OP_ACCEPTUPLOADREQ on it): closed at once, that slot was lost, the source counted us as
+     * uploading and stayed silent to our UDP reasks (#127). eMule itself keeps the connection
+     * until its own timeout.
+     */
+    public static final long QUEUE_LINGER = Time.seconds(10);
+    /** End of that wait (0: none). */
+    private long lingerUntil = 0;
+
     /** End of the file handshake: ask for a slot, or start at once if the source already gave one. */
     private void startUploadOrRequest() {
         if (acceptPending) {
@@ -1208,8 +1234,16 @@ public class PeerConnection extends Connection {
         log.debug("{} << queue ranking {} ", endpoint, rank);
         queueRank = rank;
         // eMule waits in the queue (DS_ONQUEUE) instead of dropping the source
-        if (session.queued.onRanking(this, transfer, rank)) {
+        int queued = session.queued.onRanking(this, transfer, rank);
+        if (queued == QueuedSources.KEPT) {
             keepAlive = true;
+            return;
+        }
+        if (queued == QueuedSources.QUEUED) {
+            // queued and not kept (we are reachable, or MAX_KEPT links are already kept):
+            // closed a little later, not at once (see QUEUE_LINGER)
+            keepAlive = true;
+            lingerUntil = Time.currentTime() + QUEUE_LINGER;
             return;
         }
         close(ErrorCode.QUEUE_RANKING);
