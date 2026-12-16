@@ -1225,7 +1225,14 @@ class TorrentEngine(
             .map { runCatching { libtorrent.find_metric_idx_ex(it) }.getOrDefault(-1) }
     }
 
+    /** CX-56: the counters of the queries other DHT nodes send us (-1 when this build has none). */
+    private val dhtQueryMetrics by lazy { BtInbound.DHT_QUERY_METRICS.map { runCatching { libtorrent.find_metric_idx_ex(it) }.getOrDefault(-1) } }
+
+    /** CX-56: queries other DHT nodes sent us since the session started. */
+    private val dhtQueriesIn = java.util.concurrent.atomic.AtomicLong()
+
     private fun onSessionStats(a: org.libtorrent4j.alerts.SessionStatsAlert) {
+        dhtQueriesIn.set(dhtQueryMetrics.filter { it >= 0 }.sumOf { a.value(it) })
         val (out, inc, dropped) = dhtMetrics
         if (out >= 0) funnel.dhtOut.set(a.value(out))
         if (inc >= 0) funnel.dhtIn.set(a.value(inc))
@@ -2904,6 +2911,25 @@ class TorrentEngine(
             }
         }
         out
+    }
+
+    /** CX-56: whether peers reach our port by themselves right now, over TCP and µTP (see [BtInbound]). */
+    fun inbound(): BtInbound = synchronized(sessionLock) {
+        var tcp = false
+        var utp = false
+        if (session.isRunning) {
+            forEachHandle { h ->
+                if (tcp && utp) return@forEachHandle
+                runCatching { h.peerInfo() }.getOrDefault(emptyList()).forEach { p ->
+                    when (BtInbound.incomingUtp(p.flags())) {
+                        true -> utp = true
+                        false -> tcp = true
+                        null -> Unit
+                    }
+                }
+            }
+        }
+        BtInbound(tcp, utp, dhtQueriesIn.get())
     }
 
     /**

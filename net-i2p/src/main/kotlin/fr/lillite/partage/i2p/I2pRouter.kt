@@ -67,6 +67,8 @@ data class I2pStatus(
     val samReady: Boolean,
     val received: Long,
     val sent: Long,
+    /** CX-56: i2pd's peer test says other routers cannot reach us (« firewalled » in IPv4, and IPv6 not OK either). */
+    val firewalled: Boolean = false,
 ) {
     /** Ready for torrents: the SAM bridge answers and tunnels exist both ways. */
     val ready: Boolean get() = samReady && inboundTunnels > 0 && outboundTunnels > 0
@@ -79,6 +81,7 @@ data class I2pStatus(
             inboundTunnels = v[6].toInt(), outboundTunnels = v[7].toInt(), transitTunnels = v[8].toInt(),
             tunnelSuccessPercent = v[9].toInt(), knownRouters = v[10].toInt(), samReady = v[11] != 0L,
             received = v[12], sent = v[13],
+            firewalled = v[0] == 1L && v[1] != 0L,
         )
     }
 }

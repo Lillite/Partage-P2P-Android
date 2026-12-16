@@ -871,10 +871,59 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val onBox = link == Link.WIFI
         runCatching { declarePorts(s) }.onFailure { Journal.w("Réseaux", "Registre des ports", it) }
         runCatching { portRegistry.tick(onBox) }.onFailure { Journal.w("Réseaux", "Ouverture des ports", it) }
+        runCatching { recordInbound() }
         val ports = if (s.ipv6Firewall && started && onBox) portRegistry.ipv6Ports() else emptySet()
         runCatching { if (ports.isEmpty()) ipv6Firewall.closeAll() else ipv6Firewall.sync(ports) }
             .onFailure { Journal.w("Réseaux", "Pare-feu IPv6", it) }
         Unit
+    }
+
+    /** CX-56: the traffic that came in from the Internet on each port, forgotten at each network change. */
+    val inbound = fr.lillite.partage.core.net.InboundLog()
+
+    /**
+     * CX-56: every minute, whether peers reached BitTorrent's port by themselves (a peer gone since
+     * proved it all the same); the peers are no longer read once both TCP and µTP are proved.
+     */
+    private fun recordInbound() {
+        val port = torrent.listenPort.takeIf { started && it > 0 } ?: return
+        val tcpSeen = fr.lillite.partage.core.net.Proof.INCOMING_TCP in inbound.proofs("BitTorrent", fr.lillite.partage.core.net.MapProtocol.TCP, port)
+        val utpSeen = fr.lillite.partage.core.net.Proof.INCOMING_UTP in inbound.proofs("BitTorrent", fr.lillite.partage.core.net.MapProtocol.UDP, port)
+        if (!(tcpSeen && utpSeen)) recordBittorrentInbound(port)
+    }
+
+    /** The DHT queries counted at the last look; -1 = none yet, the first look only sets the mark (CX-56). */
+    @Volatile private var dhtQueriesSeen = -1L
+
+    private fun recordBittorrentInbound(port: Int) {
+        dhtQueriesSeen = fr.lillite.partage.networks.PortSignals.recordBittorrent(inbound, port, torrent.inbound(), dhtQueriesSeen)
+    }
+
+    /**
+     * CX-44: « Tester mes ports maintenant ». Opens every port again (eMule, libtorrent, the registry
+     * and the IPv6 firewall), gives the box [settleMs] to answer, then checks each declared port: the
+     * outside test service for TCP (on the public port), and for UDP the real incoming traffic and each
+     * network's own check (Kad, I2P's peer test), CX-56. Off the main thread.
+     */
+    suspend fun checkPortsNow(settleMs: Long = 5_000): List<fr.lillite.partage.core.net.PortCheck> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        if (!started) return@withContext emptyList()
+        runCatching { ed2k.retryPortMapping() }
+        runCatching { torrent.remapPorts() }
+        syncIpv6Firewall()
+        kotlinx.coroutines.delay(settleMs)
+        syncIpv6Firewall()
+        torrent.listenPort.takeIf { it > 0 }?.let(::recordBittorrentInbound)
+        val emule = ed2k.state.value
+        val i2p = i2pRouterState()?.status
+        fr.lillite.partage.core.net.PortChecks.check(portRegistry.states(), inbound, { d ->
+            when (d.owner) {
+                "eMule" -> fr.lillite.partage.networks.PortSignals.emule(d, emule)
+                "I2P" -> fr.lillite.partage.networks.PortSignals.i2p(d, i2p)
+                else -> fr.lillite.partage.core.net.PortChecks.Signals()
+            }
+        }) { port ->
+            fr.lillite.partage.ed2k.PortTest.tcp(port).let { (_, open, detail) -> open to detail }
+        }.also { r -> r.forEach { Journal.i("Réseaux", "Test des ports : " + it.line().text()) } }
     }
 
     /** One port sync at a time (minute tick, network change, settings change): each one declares from the settings it read last. */
@@ -1172,6 +1221,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // CX-45: the registry's rules stay on the old box (out of reach); the next tick asks the new
         // box afresh (returns at once, never waits for a tick in progress)
         portRegistry.networkChanged()
+        // CX-56: a port reached on the old network says nothing of the new one
+        inbound.networkChanged()
+        dhtQueriesSeen = -1L
     }
 
     /**

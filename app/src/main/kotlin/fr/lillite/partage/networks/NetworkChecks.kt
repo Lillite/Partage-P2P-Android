@@ -185,6 +185,7 @@ object I2pStatusCodec {
         longArrayOf(
             if (it.networkOk) 1 else 0, it.uptimeSeconds, it.inKBps, it.outKBps, it.inboundTunnels.toLong(), it.outboundTunnels.toLong(),
             it.transitTunnels.toLong(), it.tunnelSuccessPercent.toLong(), it.knownRouters.toLong(), if (it.samReady) 1 else 0, it.received, it.sent,
+            if (it.firewalled) 1 else 0,
         )
     } ?: LongArray(0)
 
@@ -192,5 +193,7 @@ object I2pStatusCodec {
     fun decode(v: LongArray?): fr.lillite.partage.i2p.I2pStatus? = if (v == null || v.size < SIZE) null else fr.lillite.partage.i2p.I2pStatus(
         networkOk = v[0] == 1L, uptimeSeconds = v[1], inKBps = v[2], outKBps = v[3], inboundTunnels = v[4].toInt(), outboundTunnels = v[5].toInt(),
         transitTunnels = v[6].toInt(), tunnelSuccessPercent = v[7].toInt(), knownRouters = v[8].toInt(), samReady = v[9] == 1L, received = v[10], sent = v[11],
+        // CX-56: absent from a router of an older build (13th value)
+        firewalled = v.getOrNull(12) == 1L,
     )
 }
