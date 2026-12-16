@@ -358,6 +358,8 @@ data class BtSettings(
     val alertQueueSize: Int = 5000,
     /** Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. */
     val rawOverrides: Map<String, String> = emptyMap(),
+    /** Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). */
+    val organize: BtOrganizeSettings = BtOrganizeSettings(),
 ) {
     /** Same settings with the connection and queue values of [p], keeping the user's other choices. */
     fun withProfile(p: BtProfile): BtSettings = preset(p).let { base ->
@@ -565,8 +567,10 @@ data class BtSettings(
         i(int_types.close_file_interval, closeFileIntervalSeconds.coerceAtLeast(0))
 
         // Seeding
-        i(int_types.share_ratio_limit, if (shareRatioLimit > 0f) (shareRatioLimit * 100).toInt() else Int.MAX_VALUE)
-        i(int_types.seed_time_limit, if (seedTimeLimitMinutes > 0) seedTimeLimitMinutes * 60 else Int.MAX_VALUE)
+        // LC-20: with another action than a pause, the app checks the general limits itself
+        val ours = organize.customLimitAction
+        i(int_types.share_ratio_limit, if (shareRatioLimit > 0f && !ours) (shareRatioLimit * 100).toInt() else Int.MAX_VALUE)
+        i(int_types.seed_time_limit, if (seedTimeLimitMinutes > 0 && !ours) seedTimeLimitMinutes * 60 else Int.MAX_VALUE)
 
         // Security
         val policy = when (encryption) {

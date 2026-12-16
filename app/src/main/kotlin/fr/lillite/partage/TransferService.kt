@@ -257,7 +257,7 @@ class TransferService : LifecycleService() {
             ContextCompat.startForegroundService(context, Intent(context, TransferService::class.java))
         }
 
-        /** Même effet que « Tout arrêter » dans la notification (règles automatiques, arrêt quand tout est fini). */
+        /** Même effet que « Tout arrêter » dans la notification (règles automatiques, arrêt quand tout est fini, LC-10 « quitter l'appli »). */
         fun stopAll(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, TransferService::class.java).setAction(ACTION_STOP))
         }

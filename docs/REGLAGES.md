@@ -539,6 +539,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | **Avancé** | | | | |
 | `alertQueueSize` | `Int` | `5000` | File d'alertes du moteur | — |
 | `rawOverrides` | `Map<String, String>` | `emptyMap()` | — | Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. |
+| `organize` | `BtOrganizeSettings` | `BtOrganizeSettings()` | — | Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). |
 
 ## Fichiers terminés (`FilesSettings`)
 
@@ -605,6 +606,74 @@ Où : Réglages › Apparence et affichage ; champ `display` de UserSettings. Co
 | `corners` | `String` | `"normal"` | AF-18: corners: "square", "normal" or "round". |
 | `font` | `String` | `"system"` | AF-19: font: "system", "sans", "serif" or "mono". |
 | `bold` | `Boolean` | `false` | AF-20: every text style one step bolder. |
+
+## Organisation des torrents (dossiers, règles, actions de fin) (`BtOrganizeSettings`)
+
+Où : Réglages › BitTorrent › Organisation ; champ `organize` de BtSettings. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtOrganizeSettings.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `incompleteFolder` | `String` | `""` | LC-2: downloads in progress go to this folder, and move to their final folder once complete (empty = straight to the final folder). |
+| `excludePatterns` | `List<String>` | `emptyList()` | LC-4: files whose path matches one of these patterns (« *.exe », « sample/ », « *.txt »…) are not downloaded. |
+| `partSuffix` | `Boolean` | `false` | LC-5: files not yet complete carry the « .!pp » suffix, removed as soon as each one is complete. |
+| `copyTorrentOnAdd` | `String` | `""` | LC-6: a copy of each added .torrent is written to this folder (empty = no copy). |
+| `copyTorrentOnFinish` | `String` | `""` | LC-6: a copy of the .torrent of each finished download is written to this folder (empty = no copy). |
+| `mediaScan` | `Boolean` | `true` | LC-7: finished files are announced to the gallery and music players (Android media scanner). |
+| `finishAction` | `EndAction` | `EndAction.NOTHING` | LC-8: what happens to a torrent once its download is complete (a rule or the torrent can choose otherwise). |
+| `allDone` | `AllDone.Mode` | `AllDone.Mode.NOTHING` | LC-10: what happens once every download is done. |
+| `allDoneIncludesSeeding` | `Boolean` | `false` | LC-10: « done » also waits for the end of sharing. |
+| `stopCondition` | `StopCondition` | `StopCondition.NONE` | LC-11: when a newly added torrent stops by itself (the add screen can choose otherwise). |
+| `inactiveSeedMinutes` | `Int` | `0` | LC-20: a complete torrent with no upload for this many minutes reaches its sharing limit (0 = never). |
+| `limitAction` | `EndAction` | `EndAction.PAUSE` | LC-20: what happens when a sharing limit (ratio, time, inactivity) is reached. |
+| `watchFolders` | `List<String>` | `emptyList()` | LC-1: folders watched for new .torrent and .magnet files. |
+| `watchDelete` | `Boolean` | `false` | LC-1: a watched file is deleted once added (otherwise it is renamed « .added »). |
+| `watchSeconds` | `Int` | `30` | LC-1: seconds between two looks at the watched folders (15 to 3 600). |
+| `categoryFolders` | `Map<String, String>` | `emptyMap()` | LC-3: final folder of each category (category name to folder; « Films/HD » is a sub-category). |
+| `moveOnCategoryChange` | `Boolean` | `true` | LC-3: changing the category of a torrent moves its files to that category's folder. |
+| `rules` | `List<BtRule>` | `emptyList()` | LC-9: rules applied at the add, in order. |
+| `presets` | `List<BtAddPreset>` | `emptyList()` | LC-13: named sets of add choices, offered on the add screen. |
+| `fakeWarnings` | `Boolean` | `true` | LC-12: the add screen warns about names and files typical of fakes (executable in a video, password archive…). |
+| `magnetExactSource` | `Boolean` | `true` | LC-14: a magnet's « xs= » link to its .torrent is fetched (HTTPS only, 10 Mo at most, never for a private torrent). |
+| `magnetWebSeeds` | `Boolean` | `true` | LC-14: a magnet's « as= » links are added as web seeds (never for a private torrent). |
+
+## Préréglages d'ajout de torrents (`BtAddPreset`)
+
+Où : Réglages › BitTorrent › Organisation › Préréglages. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtOrganizeSettings.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `name` | `String` | `(obligatoire)` | Name shown on the add screen. |
+| `folder` | `String` | `""` | Download folder (empty = the general one). |
+| `category` | `String` | `""` | Category given to the torrent. |
+| `tags` | `Set<String>` | `emptySet()` | Tags given to the torrent. |
+| `sequential` | `Boolean` | `false` | Download in order. |
+| `startPaused` | `Boolean` | `false` | Added paused. |
+| `firstLast` | `Boolean?` | `null` | First and last pieces first (null = the general setting). |
+| `downloadLimitKib` | `Int` | `0` | Download limit in Kio/s (0 = none of its own). |
+| `uploadLimitKib` | `Int` | `0` | Upload limit in Kio/s (0 = none of its own). |
+| `ratioTarget` | `Float?` | `null` | Ratio to reach (null = the general setting). |
+| `seedMinutes` | `Int?` | `null` | Minutes of sharing once complete (null = the general setting). |
+| `stopCondition` | `StopCondition?` | `null` | When the torrent stops by itself (null = the general setting). |
+| `endAction` | `EndAction?` | `null` | What happens once complete (null = the general setting). |
+
+## Règles d'ajout de torrents (`BtRule`)
+
+Où : Réglages › BitTorrent › Organisation › Règles. Code : `net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtOrganize.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `name` | `String` | `(obligatoire)` | Name shown in the list of rules. |
+| `trackerContains` | `String` | `""` | Condition: a tracker of the torrent has this text in its host name (empty = any). |
+| `nameContains` | `String` | `""` | Condition: the torrent's name has this text (empty = any). |
+| `tag` | `String` | `""` | Condition: the torrent has this tag (empty = any). |
+| `category` | `String` | `""` | Condition: the torrent is in this category (empty = any). |
+| `setCategory` | `String` | `""` | Action: puts the torrent in this category. |
+| `addTags` | `Set<String>` | `emptySet()` | Action: adds these tags. |
+| `folder` | `String` | `""` | Action: downloads into this folder. |
+| `downloadLimitKib` | `Int` | `0` | Action: download limit of the torrent in Kio/s (0 = none of its own). |
+| `uploadLimitKib` | `Int` | `0` | Action: upload limit of the torrent in Kio/s (0 = none of its own). |
+| `endAction` | `EndAction?` | `null` | Action: what happens once complete (null = the general setting). |
+| `enabled` | `Boolean` | `true` | The rule is applied. |
 
 ## Préréglages d'ajout de liens ed2k (`AddPreset`)
 

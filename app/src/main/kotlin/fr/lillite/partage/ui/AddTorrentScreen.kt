@@ -71,6 +71,10 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
     var layout by remember { mutableStateOf(fr.lillite.partage.bittorrent.BtLayout.Mode.ORIGINAL) }
     var firstLast by remember { mutableStateOf(vm.btSettings().firstLastPiecesFirst) }
     var limits by remember { mutableStateOf(AddLimits()) }
+    // Lot 3a: stop and end of this torrent (LC-8, LC-11), presets (LC-13)
+    var stop by remember { mutableStateOf<fr.lillite.partage.bittorrent.StopCondition?>(null) }
+    var end by remember { mutableStateOf<fr.lillite.partage.bittorrent.EndAction?>(null) }
+    val organize = remember { vm.btSettings().organize }
     val tree = remember(preview?.id) { FileTreeState() }
     val treeBuilt = rememberTreeRows(leavesOf(files, priorities), tree)
     val treeRoot = treeBuilt?.first
@@ -86,7 +90,8 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                         onClick = {
                             vm.confirmAdd(
                                 AddOptions(
-                                    savePath = savePath.trim().ifEmpty { null },
+                                    // the default folder untouched: the category's folder (LC-3) and the rules (LC-9) may choose
+                                    savePath = savePath.trim().ifEmpty { null }?.takeIf { it != vm.defaultSavePath() },
                                     filePriorities = if (preview != null) priorities.toList() else null,
                                     startPaused = !start,
                                     sequential = sequential,
@@ -107,6 +112,8 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                                     firstLast = firstLast.takeIf { it != vm.btSettings().firstLastPiecesFirst },
                                     ratioTarget = limits.ratio(),
                                     seedMinutes = limits.seedMinutes(),
+                                    stopCondition = stop,
+                                    endAction = end,
                                 ),
                             )
                         },
@@ -149,6 +156,22 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                         }
                         req.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 
+                        AddFakeWarnings(organize, preview)
+                        AddPresets(organize) { p ->
+                            if (p.folder.isNotBlank()) savePath = p.folder
+                            if (p.category.isNotBlank()) category = p.category
+                            if (p.tags.isNotEmpty()) tags = (tags.split(',').map { it.trim() }.filter { it.isNotEmpty() } + p.tags).distinct().joinToString(", ")
+                            sequential = p.sequential; start = !p.startPaused
+                            p.firstLast?.let { firstLast = it }
+                            limits = limits.copy(
+                                down = p.downloadLimitKib.takeIf { it > 0 }?.toString() ?: limits.down,
+                                up = p.uploadLimitKib.takeIf { it > 0 }?.toString() ?: limits.up,
+                                ratioText = p.ratioTarget?.toString() ?: limits.ratioText,
+                                minutes = p.seedMinutes?.toString() ?: limits.minutes,
+                            )
+                            p.stopCondition?.let { stop = it }
+                            p.endAction?.let { end = it }
+                        }
                         FolderField(vm, "Dossier de destination", savePath, { savePath = it }, Modifier.padding(top = 12.dp))
                         OutlinedTextField(category, { category = it }, label = { Text("Catégorie") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         if (categories.isNotEmpty()) {
@@ -169,6 +192,7 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                             FreeSpaceLine(savePath, preview, priorities)
                         }
                         AddLimitsFields(limits) { limits = it }
+                        AddStopAndEnd(stop, { stop = it }, end, { end = it })
 
                         if (preview != null) {
                             HorizontalDivider(Modifier.padding(vertical = 8.dp))

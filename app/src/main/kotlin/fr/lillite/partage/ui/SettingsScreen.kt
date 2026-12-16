@@ -120,6 +120,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "space" -> SpaceScreen(vm)
             "fingerprint" -> FingerprintScreen(vm)
             "raw" -> RawEditor(vm, bt)
+            "organize" -> OrganizeScreen(vm, bt)
             "backup" -> Backup(vm, bt)
             "help" -> GlossaryScreen()
             "origins" -> OriginsScreen()
@@ -173,6 +174,7 @@ internal fun pageTitle(p: String) = when (p) {
     "stats" -> "Statistiques"
     "rss" -> "Flux RSS et téléchargement automatique"
     "raw" -> "Éditeur brut libtorrent"
+    "organize" -> "Organisation des téléchargements"
     "backup" -> "Sauvegarde des réglages"
     "help" -> "Aide et glossaire"
     "origins" -> "Origines, projets et licences"
@@ -222,6 +224,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
         item {
             Text("Outils", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Entry("Créer un torrent", "v1, v2 ou hybride, privé, trackers, web seeds, partage immédiat") { open("create") }
+            Entry("Organisation des téléchargements", "Dossier des incomplets, dossiers surveillés et de catégorie, motifs d'exclusion, règles, préréglages, actions de fin") { open("organize") }
             Entry("Trackers publics", "Toutes les listes publiques vérifiées chaque jour, ajoutées aux torrents publics, jamais aux privés") { open(SettingsPages.PUBLIC_TRACKERS) }
             Entry("Filtre IP et pairs bannis", "Listes eMule, PeerGuardian, CIDR, téléchargement automatique") { open("ipfilter") }
             Entry("Vitesse réduite et planificateur", "Mode tortue à la main ou par jours et heures") { open("schedule") }
