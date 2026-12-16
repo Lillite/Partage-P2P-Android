@@ -81,6 +81,10 @@ class SavedSearches(private val context: Context, private val file: File) {
     }
 
     fun remove(id: Long) = change { l -> l.filterNot { it.id == id } }
+    /** Synchronisation (CF-90) : ajoute celles de l'autre appareil qui manquent ici, sans rien retirer. */
+    fun merge(theirs: List<SavedSearch>) = change { mine ->
+        mine + theirs.filter { t -> mine.none { it.id == t.id || (it.query() == t.query() && it.emule == t.emule && it.bittorrent == t.bittorrent) } }
+    }
     fun setAlert(id: Long, on: Boolean) = change { l -> l.map { if (it.id == id) it.copy(alert = on) else it } }
     /** The user opened the search: its new results are no longer new. */
     fun opened(id: Long) = change { l -> l.map { if (it.id == id) it.copy(fresh = emptyList()) else it } }

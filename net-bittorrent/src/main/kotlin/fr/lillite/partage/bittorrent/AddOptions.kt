@@ -43,6 +43,10 @@ data class AddOptions(
     /** Ratio and sharing time of this torrent, null = the general setting (LB-5). */
     val ratioTarget: Float? = null,
     val seedMinutes: Int? = null,
+    /** LC-11: when this torrent stops by itself, null = the general setting. */
+    val stopCondition: StopCondition? = null,
+    /** LC-8, LC-9: what happens once complete, null = the general setting. */
+    val endAction: EndAction? = null,
 )
 
 data class TorrentFileEntry(val index: Int, val path: String, val size: Long, val padding: Boolean)

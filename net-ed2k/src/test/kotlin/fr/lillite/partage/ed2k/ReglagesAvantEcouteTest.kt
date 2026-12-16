@@ -59,4 +59,40 @@ class ReglagesAvantEcouteTest {
         assertTrue("captcha par défaut encore actif alors que la session écoute : $seen", seen.none { it })
         assertTrue(!e.community.config.captcha)
     }
+
+    /** True when the engine drops at once a connection from this machine: the peer filter refused it. */
+    private fun refused(port: Int): Boolean = Socket().use { so ->
+        so.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port), 500)
+        so.soTimeout = 5_000 // margin for a slow CI machine; a kept connection lasts 10 s
+        try {
+            so.getInputStream().read() == -1
+        } catch (_: java.net.SocketTimeoutException) {
+            false // still open: the session kept the connection, waiting for a hello
+        } catch (_: java.io.IOException) {
+            true // reset: dropped at once
+        }
+    }
+
+    /** A blocked address never gets in, not even in the moment the engine starts (#109 follow-up). */
+    @Test fun blockedPeerRefusedFromTheFirstConnection() {
+        val port = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
+        val blocked = SecurityConfig(staticBlock = listOf("127.0.0.1"))
+        val seen = mutableListOf<Boolean>()
+        val e = Ed2kEngine(
+            dataDir = File(root, "data"), downloadDir = File(root, "dl"),
+            serverList = ServerList(File(root, "data/server.met"), { emptyList() }),
+            bundledNodes = { null },
+            options = Ed2kOptions(tcpPort = port, kad = false, portMapping = false),
+            bindAddress = { InetAddress.getLoopbackAddress() },
+            security = {
+                if (listensWithin(port, 2_000)) seen.add(refused(port))
+                blocked
+            },
+        )
+        engine = e
+        e.start()
+        assertTrue("réglages lus une fois l'écoute ouverte", seen.isNotEmpty())
+        assertTrue("adresse bloquée acceptée pendant le démarrage : $seen", seen.all { it })
+        assertTrue("adresse bloquée refusée ensuite", refused(port))
+    }
 }

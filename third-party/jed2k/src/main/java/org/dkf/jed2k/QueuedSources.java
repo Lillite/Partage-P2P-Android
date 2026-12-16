@@ -91,14 +91,21 @@ public class QueuedSources {
 
     QueuedSources(Session session) { this.session = session; }
 
-    /** OP_QUEUERANKING on [c]: remember the source; true when the connection must stay open. */
-    synchronized boolean onRanking(PeerConnection c, Transfer t, int rank) {
+    /** {@link #onRanking}: the source is not remembered (no user hash, no transfer, list full). */
+    static final int NOT_QUEUED = 0;
+    /** {@link #onRanking}: remembered; the connection need not stay open (the source connects back). */
+    static final int QUEUED = 1;
+    /** {@link #onRanking}: remembered; the connection must stay open (we are not reachable). */
+    static final int KEPT = 2;
+
+    /** OP_QUEUERANKING on [c]: remember the source; one of NOT_QUEUED, QUEUED, KEPT. */
+    synchronized int onRanking(PeerConnection c, Transfer t, int rank) {
         Hash uh = c.userHash();
-        if (uh == null || t == null) return false;
+        if (uh == null || t == null) return NOT_QUEUED;
         long now = Time.currentTime();
         Entry e = entries.get(uh);
         if (e == null) {
-            if (entries.size() >= MAX) return false;
+            if (entries.size() >= MAX) return NOT_QUEUED;
             e = new Entry(uh);
             e.since = now;
             entries.put(uh, e);
@@ -121,7 +128,7 @@ public class QueuedSources {
         boolean keep = !session.isReachable() && (e.kept == c || keptCount() < MAX_KEPT);
         e.kept = keep ? c : null;
         log.debug("[queue] {} rank {} for {}{}", e.endpoint, rank, t.getHash(), keep ? " (connection kept)" : "");
-        return keep;
+        return keep ? KEPT : QUEUED;
     }
 
     private int keptCount() {
