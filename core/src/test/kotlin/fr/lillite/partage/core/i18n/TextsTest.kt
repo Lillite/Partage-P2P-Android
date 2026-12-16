@@ -22,6 +22,18 @@ class TextsTest {
     }
 
     @Test
+    fun eachModuleKeepsItsOwnKeysInEveryLanguage() {
+        // each module's file stands alone (a module can be left out of a build): same keys in each language
+        for (path in Texts.MODULES) {
+            val base = Texts.moduleTable(path, Texts.BASE)
+            for (lang in Texts.LANGUAGES - Texts.BASE) assertEquals("clés de $path en $lang", base.keys, Texts.moduleTable(path, lang).keys)
+        }
+        // and no key is written in two modules (one would hide the other)
+        val all = Texts.MODULES.flatMap { Texts.moduleTable(it, Texts.BASE).keys }
+        assertEquals("clés en double", all.size, all.toSet().size)
+    }
+
+    @Test
     fun followsTheChosenLanguageAndFallsBackToFrench() {
         assertEquals("1,5 Mo", Format.size(1_572_864))
         assertEquals("3 j", Format.eta(3L * 86_400))
