@@ -20,7 +20,9 @@ import org.junit.runner.RunWith
  * - démarrage à froid, sans profil puis avec le profil de démarrage (le gain doit se voir) ;
  * - démarrage tiède (processus vivant, écran recréé) et chaud (écran gardé, ramené devant) ;
  * - durée de chaque étape du lancement (sections nommées dans PartageApp et MainActivity) ;
- * - fluidité (images trop lentes) et mémoire en passant d'un onglet à l'autre.
+ * - fluidité (images trop lentes) et mémoire en passant d'un onglet à l'autre ;
+ * - changement d'onglet, du toucher à la page affichée (PF-C12) ;
+ * - fluidité de la recherche : saisie, arrivée des résultats, défilement (PF-C14).
  * La CI compare les résultats à ceux de la dernière version de main (performances.yml).
  */
 @OptIn(ExperimentalMetricApi::class)
@@ -82,6 +84,53 @@ class Mesures {
         parcourirLesOnglets()
     }
 
+    /**
+     * Images du changement d'onglet (PF-C12). Les trois mesures du parcours sont dans trois tests :
+     * une mesure qui échoue est ainsi nommée seule par le résumé des échecs, sans faire perdre
+     * les deux autres (un échec sans pile, « Index -1 out of bounds for length 10 », sur 13ed7e1).
+     */
+    @Test
+    fun changementOnglet() = mesurerOnglet(FrameTimingMetric())
+
+    /** Le changement d'onglet le plus lent, du toucher à la page dessinée (section [SECTION_ONGLET]). */
+    @Test
+    fun ongletLePlusLent() = mesurerOnglet(TraceSectionMetric(SECTION_ONGLET, TraceSectionMetric.Mode.Max))
+
+    /** Le changement d'onglet moyen (section [SECTION_ONGLET]). */
+    @Test
+    fun ongletMoyen() = mesurerOnglet(TraceSectionMetric(SECTION_ONGLET, TraceSectionMetric.Mode.Average))
+
+    private fun mesurerOnglet(metrique: Metric) = rule.measureRepeated(
+        packageName = PAQUET,
+        metrics = listOf(metrique),
+        compilationMode = avecProfil,
+        startupMode = StartupMode.WARM,
+        iterations = ITERATIONS,
+        setupBlock = {
+            accorderAutorisations()
+            pressHome()
+            startActivityAndWait()
+        },
+    ) {
+        changerDOnglet()
+    }
+
+    @Test
+    fun fluiditeRecherche() = rule.measureRepeated(
+        packageName = PAQUET,
+        metrics = listOf(FrameTimingMetric()),
+        compilationMode = avecProfil,
+        startupMode = StartupMode.WARM,
+        iterations = ITERATIONS,
+        setupBlock = {
+            accorderAutorisations()
+            pressHome()
+            startActivityAndWait()
+        },
+    ) {
+        chercher()
+    }
+
     companion object {
         /** Médiane de 10 passages : l'émulateur de la CI est bruyant (cahier PF-H2). */
         const val ITERATIONS = 10
@@ -89,5 +138,6 @@ class Mesures {
         /** Mêmes noms que fr.lillite.partage.diag.Sections dans l'appli (vérifié par VersionOptimiseeTest.etapesMesurees). */
         val SECTIONS_PROCESSUS = listOf("Partage.lancement", "Partage.journal", "Partage.reglages", "Partage.moteurs")
         const val SECTION_ACTIVITE = "Partage.activite"
+        const val SECTION_ONGLET = "Partage.onglet"
     }
 }

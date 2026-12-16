@@ -70,6 +70,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         super.onStop()
         // A rotation is not « away »: the lock is not asked again for it.
         if (!isChangingConfigurations) fr.lillite.partage.security.LockState.onStop()
+        // PF-D6: a setting just changed is on disk before the app leaves the screen (Android may end it).
+        (application as PartageApp).prefs.flush(maxMs = 1_000)
     }
 
     // CF-62: the screens in the language chosen for the app (Android before 13 does not do it itself).
@@ -249,6 +251,10 @@ private fun Root(vm: MainViewModel) {
     LaunchedEffect(goTab) { goTab?.let { tab = it; vm.tabShown() } }
     // JR-9: which screen the user is on, for the « last actions » of a report (never what they type).
     LaunchedEffect(tab) { fr.lillite.partage.core.Journal.action("onglet " + Tabs.label(tab)) }
+    // PF-C11: the tab touched shows as chosen at the next frame, and its page is built at the frame
+    // after. Built in the same frame, a heavy page held the bar's change back by a second or two.
+    var page by remember { mutableStateOf(tab) }
+    LaunchedEffect(tab) { if (page != tab) fr.lillite.partage.diag.Sections.tabChange { page = tab } }
     val snackbar = remember { SnackbarHostState() }
     val message by vm.message.collectAsState()
     LaunchedEffect(message) {
@@ -363,7 +369,7 @@ private fun Root(vm: MainViewModel) {
         ) { padding ->
             val m = Modifier.padding(padding)
             // each tab comes back as it was left: list position, sub-page, sub-tab (KeptPages)
-            fr.lillite.partage.ui.KeptPages(tab) { shown ->
+            fr.lillite.partage.ui.KeptPages(page) { shown ->
                 when (shown) {
                     Tabs.HOME -> fr.lillite.partage.ui.HomeScreen(vm, m) { tab = it }
                     Tabs.SEARCH -> SearchScreen(vm, m)

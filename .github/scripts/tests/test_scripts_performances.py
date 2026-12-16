@@ -186,6 +186,10 @@ class ComparerMesures(unittest.TestCase):
     def test_etapes_suivies(self):
         self.assertEqual("Étape : construction des moteurs (ms)", comparer.libelle("Partage.moteursFirstMs"))
         self.assertIsNone(comparer.libelle("inconnueMs"))
+        # PF-C12 : les deux mesures du changement d'onglet ont chacune leur ligne.
+        self.assertEqual("Changement d'onglet, le plus lent (ms)", comparer.libelle("Partage.ongletMaxMs"))
+        self.assertEqual("Changement d'onglet, moyenne (ms)", comparer.libelle("Partage.ongletAverageMs"))
+        self.assertEqual(comparer.SEUIL_TEMPS, comparer.seuil("Partage.ongletMaxMs"))
 
     def test_lecture(self):
         with tempfile.TemporaryDirectory() as d:

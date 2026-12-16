@@ -21,7 +21,11 @@ else
 fi
 
 # 2. Mesures, sur la version optimisée qui contient ce profil.
+# Une mesure en échec est nommée dans la PR (annotation et résumé), avec son message.
 ./gradlew :baselineprofile:connectedBenchmarkReleaseAndroidTest \
-  -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=Macrobenchmark
+  -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=Macrobenchmark || {
+  python3 .github/scripts/resume-tests.py baselineprofile/build/outputs/androidTest-results || true
+  exit 1
+}
 find baselineprofile/build/outputs -name '*benchmarkData.json' -exec cp {} mesures/ \;
 ls -la mesures

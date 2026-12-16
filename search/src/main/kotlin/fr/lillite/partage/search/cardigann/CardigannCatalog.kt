@@ -219,6 +219,13 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
         throw last ?: IllegalStateException("Définition introuvable")
     }
 
+    /**
+     * Reads the definitions shipped in the app once, ahead of time and off the main thread
+     * (PF-C15): read on first use, the list of sites parsed them from the screen, a few hundred
+     * resource reads on the main thread. The same definitions, kept as before.
+     */
+    fun warm() { BUILTIN.forEach { builtin(it) } }
+
     private fun builtin(id: String): CardigannDefinition? {
         if (id !in BUILTIN) return null
         parsed[id]?.let { return it.second }

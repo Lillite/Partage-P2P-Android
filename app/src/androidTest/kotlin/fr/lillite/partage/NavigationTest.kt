@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -64,6 +65,21 @@ class NavigationTest {
                 compose.onRoot().assertIsDisplayed()
             }
         }
+    }
+
+    @Test
+    fun lOngletToucheEstChoisiDesLImageSuivante() {
+        // PF-C11 : la barre change d'abord, seule ; la page est construite à l'image d'après. Une page
+        // lourde ne retient donc plus l'onglet choisi (retour du mainteneur : 1 à 2 s sur Accueil).
+        val accueil = hasText("Chercher un réglage", substring = true)
+        compose.mainClock.autoAdvance = false
+        onglet("Accueil").performClick()
+        compose.mainClock.advanceTimeByFrame()
+        onglet("Accueil").assertIsSelected()
+        assertTrue(compose.onAllNodes(accueil).fetchSemanticsNodes().isEmpty())
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNode(accueil).assertIsDisplayed()
     }
 
     @Test

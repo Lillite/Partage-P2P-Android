@@ -37,7 +37,11 @@ fun MacrobenchmarkScope.passerLAssistant() {
 fun MacrobenchmarkScope.parcourirLesOnglets() {
     passerLAssistant()
     listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Réglages", "Recherche").forEach { nom ->
-        device.wait(Until.findObject(By.text(nom)), ATTENTE_MS)?.click()
+        // Un onglet introuvable ferait une mesure sans changement d'onglet : l'échec le nomme.
+        val onglet = device.wait(Until.findObject(By.text(nom)), ATTENTE_MS)
+            ?: device.findObject(By.desc(nom)) // libellés masqués (réglage d'affichage) : nom lu par TalkBack
+            ?: error("Onglet « $nom » introuvable dans la barre")
+        onglet.click()
         device.waitForIdle()
         faireDefiler()
     }
@@ -54,3 +58,37 @@ fun MacrobenchmarkScope.faireDefiler() {
         device.waitForIdle()
     }
 }
+
+/** Touche chaque page de la barre du bas l'une après l'autre, sans défiler (cahier PF-C12). */
+fun MacrobenchmarkScope.changerDOnglet() {
+    passerLAssistant()
+    listOf("Accueil", "Flux", "Torrents", "eMule", "Recherche", "Accueil").forEach { nom ->
+        // Un onglet introuvable ferait une mesure sans changement d'onglet : l'échec le nomme.
+        val onglet = device.wait(Until.findObject(By.text(nom)), ATTENTE_MS)
+            ?: device.findObject(By.desc(nom)) // libellés masqués (réglage d'affichage) : nom lu par TalkBack
+            ?: error("Onglet « $nom » introuvable dans la barre")
+        onglet.click()
+        device.waitForIdle()
+    }
+}
+
+/**
+ * Une recherche comme un utilisateur (cahier PF-C14) : saisie lettre par lettre (suggestions de
+ * l'historique à chaque lettre), lancement, arrivée des résultats pendant quelques secondes, défilement.
+ */
+fun MacrobenchmarkScope.chercher() {
+    passerLAssistant()
+    device.wait(Until.findObject(By.text("Recherche")), ATTENTE_MS)?.click()
+    device.waitForIdle()
+    val champ = device.wait(Until.findObject(By.clazz("android.widget.EditText")), ATTENTE_MS) ?: return
+    champ.click()
+    "ubuntu iso".forEach { lettre ->
+        device.executeShellCommand(if (lettre == ' ') "input keyevent 62" else "input text $lettre")
+    }
+    device.pressEnter()
+    device.wait(Until.hasObject(By.textContains("résultats")), ATTENTE_MS)
+    Thread.sleep(ARRIVEE_RESULTATS_MS)
+    faireDefiler()
+}
+
+private const val ARRIVEE_RESULTATS_MS = 6_000L
