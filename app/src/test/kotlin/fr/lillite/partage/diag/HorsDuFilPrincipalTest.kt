@@ -58,12 +58,19 @@ class HorsDuFilPrincipalTest {
         assertTrue("AppWatch.strictModeFor(this, it)" in app)
     }
 
-    /** PF-D2 : ni runBlocking ni Thread.sleep dans l'appli, sauf le chien de garde (fil à lui). */
+    /** PF-D2 : ni runBlocking ni Thread.sleep sur le fil principal : seulement sur un fil à part, dit dans le code. */
     @Test fun niRunBlockingNiSleepSurLeFilPrincipal() {
         val fichiers = File("src/main/kotlin").walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
         assertTrue(fichiers.size > 50)
-        val runBlocking = fichiers.filter { "runBlocking" in it.readText() }.map { it.name }
-        assertTrue("runBlocking dans $runBlocking", runBlocking.isEmpty())
+        // Un runBlocking n'est admis que sur un fil à part, dit juste au-dessus (« own thread ») :
+        // celui de libtorrent qui attend le rangement d'un torrent fini (lot 3a), par exemple.
+        val runBlocking = fichiers.flatMap { f ->
+            val lignes = f.readLines()
+            lignes.indices.filter { "runBlocking" in lignes[it] }
+                .filterNot { i -> (maxOf(0, i - 3)..i).any { "own thread" in lignes[it] } }
+                .map { "${f.name}:${it + 1}" }
+        }
+        assertTrue("runBlocking sans fil à part dit au-dessus : $runBlocking", runBlocking.isEmpty())
         val sleep = fichiers.flatMap { f -> f.readLines().filter { "Thread.sleep(" in it }.map { f.name to it.trim() } }
         assertTrue("Thread.sleep hors du chien de garde : $sleep", sleep.all { (nom, ligne) -> nom == "AppWatch.kt" && ligne.startsWith("sleep = {") })
     }
