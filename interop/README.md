@@ -1,0 +1,93 @@
+# Interopérabilité
+
+64/66 cases réussies (2026-12-16T12:23:58+00:00).
+
+
+## BitTorrent
+
+| Client | Version | Scénario | Résultat |
+|---|---|---|---|
+| BiglyBT | 4.2.0.0 | Ils envoient, nous recevons (.torrent v1) | Réussi |
+| BiglyBT | 4.2.0.0 | Nous envoyons, ils reçoivent | Réussi |
+| BiglyBT | 4.2.0.0 | Lien magnet : métadonnées reçues d'eux (BEP 9) | Réussi |
+| BiglyBT | 4.2.0.0 | Lien magnet : ils reçoivent de nous | Réussi |
+| BiglyBT | 4.2.0.0 | Chiffrement MSE/PE obligatoire | Réussi |
+| BiglyBT | 4.2.0.0 | uTP seul (BEP 29) | Réussi |
+| BiglyBT | 4.2.0.0 | Torrent hybride v1+v2 (BEP 52) | Réussi |
+| BiglyBT | 4.2.0.0 | Torrent v2 seul (BEP 52) | Réussi |
+| BiglyBT | 4.2.0.0 | Plusieurs fichiers, dossiers, fichier vide, accents | Réussi |
+| Transmission | 4.1.5 (004527f8d1) · sha256:2e289aa3cfd2 | Ils envoient, nous recevons (.torrent v1) | Réussi |
+| Transmission | 4.1.5 (004527f8d1) · sha256:2e289aa3cfd2 | Nous envoyons, ils reçoivent | Réussi |
+| Transmission | 4.1.5 (004527f8d1) · sha256:2e289aa3cfd2 | Lien magnet : métadonnées reçues d'eux (BEP 9) | Réussi |
+| Transmission | 4.1.5 (004527f8d1) · sha256:2e289aa3cfd2 | Lien magnet : ils reçoivent de nous | Réussi |
+| Transmission | 4.1.5 (004527f8d1) · sha256:2e289aa3cfd2 | Chiffrement MSE/PE obligatoire | Réussi |
+| Transmission | 4.1.5 (004527f8d1) · sha256:2e289aa3cfd2 | uTP seul (BEP 29) | Réussi |
+| Transmission | 4.1.5 (004527f8d1) · sha256:2e289aa3cfd2 | Torrent hybride v1+v2 (BEP 52) | Réussi |
+| Transmission | 4.1.5 (004527f8d1) · sha256:2e289aa3cfd2 | Torrent v2 seul (BEP 52) | Non applicable |
+| Transmission | 4.1.5 (004527f8d1) · sha256:2e289aa3cfd2 | Plusieurs fichiers, dossiers, fichier vide, accents | Réussi |
+| WebTorrent | 6.0.1 (3.0.21) | Ils envoient, nous recevons (.torrent v1) | Réussi |
+| WebTorrent | 6.0.1 (3.0.21) | Nous envoyons, ils reçoivent | Réussi |
+| WebTorrent | 6.0.1 (3.0.21) | Lien magnet : métadonnées reçues d'eux (BEP 9) | Réussi |
+| WebTorrent | 6.0.1 (3.0.21) | Lien magnet : ils reçoivent de nous | Réussi |
+| WebTorrent | 6.0.1 (3.0.21) | Chiffrement MSE/PE obligatoire | Non applicable |
+| WebTorrent | 6.0.1 (3.0.21) | uTP seul (BEP 29) | Réussi |
+| WebTorrent | 6.0.1 (3.0.21) | Torrent hybride v1+v2 (BEP 52) | Réussi |
+| WebTorrent | 6.0.1 (3.0.21) | Torrent v2 seul (BEP 52) | Non applicable |
+| WebTorrent | 6.0.1 (3.0.21) | Plusieurs fichiers, dossiers, fichier vide, accents | Réussi |
+| aria2 | 1.37.0 | Ils envoient, nous recevons (.torrent v1) | Réussi |
+| aria2 | 1.37.0 | Nous envoyons, ils reçoivent | Réussi |
+| aria2 | 1.37.0 | Lien magnet : métadonnées reçues d'eux (BEP 9) | Réussi |
+| aria2 | 1.37.0 | Lien magnet : ils reçoivent de nous | Réussi |
+| aria2 | 1.37.0 | Chiffrement MSE/PE obligatoire | Réussi |
+| aria2 | 1.37.0 | uTP seul (BEP 29) | Non applicable |
+| aria2 | 1.37.0 | Torrent hybride v1+v2 (BEP 52) | Réussi |
+| aria2 | 1.37.0 | Torrent v2 seul (BEP 52) | Non applicable |
+| aria2 | 1.37.0 | Plusieurs fichiers, dossiers, fichier vide, accents | Réussi |
+| qBittorrent | 5.3.1 (libtorrent 2.1.3.0) · sha256:e1f616788e97 | Ils envoient, nous recevons (.torrent v1) | Réussi |
+| qBittorrent | 5.3.1 (libtorrent 2.1.3.0) · sha256:e1f616788e97 | Nous envoyons, ils reçoivent | Réussi |
+| qBittorrent | 5.3.1 (libtorrent 2.1.3.0) · sha256:e1f616788e97 | Lien magnet : métadonnées reçues d'eux (BEP 9) | Réussi |
+| qBittorrent | 5.3.1 (libtorrent 2.1.3.0) · sha256:e1f616788e97 | Lien magnet : ils reçoivent de nous | Réussi |
+| qBittorrent | 5.3.1 (libtorrent 2.1.3.0) · sha256:e1f616788e97 | Chiffrement MSE/PE obligatoire | Réussi |
+| qBittorrent | 5.3.1 (libtorrent 2.1.3.0) · sha256:e1f616788e97 | uTP seul (BEP 29) | Réussi |
+| qBittorrent | 5.3.1 (libtorrent 2.1.3.0) · sha256:e1f616788e97 | Torrent hybride v1+v2 (BEP 52) | Réussi |
+| qBittorrent | 5.3.1 (libtorrent 2.1.3.0) · sha256:e1f616788e97 | Torrent v2 seul (BEP 52) | Réussi |
+| qBittorrent | 5.3.1 (libtorrent 2.1.3.0) · sha256:e1f616788e97 | Plusieurs fichiers, dossiers, fichier vide, accents | Réussi |
+| rTorrent | 0.16.17-1 | Ils envoient, nous recevons (.torrent v1) | Réussi |
+| rTorrent | 0.16.17-1 | Nous envoyons, ils reçoivent | Réussi |
+| rTorrent | 0.16.17-1 | Lien magnet : métadonnées reçues d'eux (BEP 9) | Réussi |
+| rTorrent | 0.16.17-1 | Lien magnet : ils reçoivent de nous | Non applicable |
+| rTorrent | 0.16.17-1 | Chiffrement MSE/PE obligatoire | Réussi |
+| rTorrent | 0.16.17-1 | uTP seul (BEP 29) | Non applicable |
+| rTorrent | 0.16.17-1 | Torrent hybride v1+v2 (BEP 52) | Réussi |
+| rTorrent | 0.16.17-1 | Torrent v2 seul (BEP 52) | Non applicable |
+| rTorrent | 0.16.17-1 | Plusieurs fichiers, dossiers, fichier vide, accents | Réussi |
+
+## I2P
+
+| Client | Version | Scénario | Résultat |
+|---|---|---|---|
+| i2psnark | I2P 2.14.1 | DHT I2P : échanges KRPC signés | Réussi |
+
+## eD2k
+
+| Client | Version | Scénario | Résultat |
+|---|---|---|---|
+| aMule | 2.3.3-3build5 | Nous envoyons, ils reçoivent | Réussi |
+| aMule | 2.3.3-3build5 | Nous envoyons, chiffrement exigé | Réussi |
+| aMule | 2.3.3-3build5 | browsesALargeAmuleList | Réussi |
+| aMule | 2.3.3-3build5 | Ils envoient, nous recevons (plusieurs parties) | Réussi |
+| aMule | 2.3.3-3build5 | Nous recevons, connexion chiffrée | Réussi |
+| aMule | 2.3.3-3build5 | Empreintes MD4 et AICH identiques | Réussi |
+| aMule | 2.3.3-3build5 | Parties abîmées réparées par AICH | Réussi |
+| aMule | 2.3.3-3build5 | Limite de débit respectée | Réussi |
+| aMule | 2.3.3-3build5 | Annuaire Partage P2P via Kad | Réussi |
+| aMule | 2.3.3-3build5 | Source derrière pare-feu via buddy Kad | Réussi |
+| aMule | 2.3.3-3build5 | Publication, recherche et téléchargement Kad | Réussi |
+| aMule | 2.3.3-3build5 | File d'attente puis téléchargement | Réussi |
+| aMule | 2.3.3-3build5 | Rappel d'un ID bas en file d'attente | Réussi |
+| aMule | 2.3.3-3build5 | Échange de sources | Réussi |
+| aMule | 2.3.3-3build5 | Reprise d'un .part d'aMule | Réussi |
+| eMuleAI | 1.6.0 · sha256:2e545a0c831b | ID bas : rendez-vous, uTP et téléchargement | Réussi |
+| eMuleAI | 1.6.0 · sha256:2e545a0c831b | Exécution du test | Échec |
+| eMuleAI (référence) | 1.6.0 · sha256:2e545a0c831b | ID bas : rendez-vous, uTP et téléchargement | Réussi |
+| eMuleAI (référence) | 1.6.0 · sha256:2e545a0c831b | Exécution du test | Échec |
