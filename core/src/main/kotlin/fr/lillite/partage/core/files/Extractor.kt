@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.files
 
+import fr.lillite.partage.core.i18n.Texts
 import org.apache.commons.compress.archivers.ArchiveEntry
 import org.apache.commons.compress.archivers.ArchiveInputStream
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
@@ -190,14 +191,14 @@ object Extractor {
     ): Result {
         if (isLaterVolume(archive)) return Result.LaterVolume
         val volumes = sevenZVolumes(archive)
-        val kind = if (volumes != null) Kind.SEVEN_Z else kindOf(archive) ?: return Result.Unsupported("ce fichier n'est pas une archive reconnue")
+        val kind = if (volumes != null) Kind.SEVEN_Z else kindOf(archive) ?: return Result.Unsupported(Texts.get("files.extract.notArchive"))
         if (kind == Kind.RAR) {
             if (rar == null) return Result.Unsupported(RAR_MISSING)
             return external(rar, rarVolumes(archive), dest, password, limits, cancelled, progress)
         }
         val work = File(dest.parentFile, "." + dest.name + ".extraction")
         work.deleteRecursively()
-        if (!work.mkdirs()) return Result.Failed("impossible de créer le dossier ${dest.name}")
+        if (!work.mkdirs()) return Result.Failed(Texts.get("files.extract.mkdir", dest.name))
         val sizeIn = volumes?.sumOf { it.length() } ?: archive.length()
         val out = Writer(work, limits, sizeIn, cancelled, progress)
         return try {
@@ -213,8 +214,8 @@ object Extractor {
                 Kind.XZ -> single(unxz(archive), archive.name.replace(Regex("(?i)\\.xz$"), ""), out)
                 Kind.RAR -> error("non atteint")
             }
-            if (out.files == 0) { work.deleteRecursively(); return Result.Failed("l'archive est vide") }
-            if (!work.renameTo(dest)) { work.deleteRecursively(); return Result.Failed("impossible de renommer le dossier extrait") }
+            if (out.files == 0) { work.deleteRecursively(); return Result.Failed(Texts.get("files.extract.empty")) }
+            if (!work.renameTo(dest)) { work.deleteRecursively(); return Result.Failed(Texts.get("files.extract.rename")) }
             Result.Done(dest, out.files, out.bytes)
         } catch (e: PasswordRequiredException) {
             work.deleteRecursively(); Result.NeedsPassword
@@ -229,20 +230,20 @@ object Extractor {
     }
 
     /** Shown when a RAR comes and the RAR extension is not there. */
-    const val RAR_MISSING = "les archives RAR s'ouvrent avec l'extension RAR de Partage P2P, pas encore installée"
+    val RAR_MISSING: String get() = Texts.get("files.extract.rarMissing")
 
     private fun external(reader: External, volumes: List<File>, dest: File, password: CharArray?, limits: Limits, cancelled: () -> Boolean, progress: (Long) -> Unit): Result {
         val work = File(dest.parentFile, "." + dest.name + ".extraction")
         work.deleteRecursively()
-        if (!work.mkdirs()) return Result.Failed("impossible de créer le dossier ${dest.name}")
+        if (!work.mkdirs()) return Result.Failed(Texts.get("files.extract.mkdir", dest.name))
         val out = Writer(work, limits, volumes.sumOf { it.length() }, cancelled, progress)
         val sink = ExternalSink(out)
         return try {
             when (val o = reader.extract(volumes, password, sink, cancelled, progress)) {
                 ExternalOutcome.Ok -> {
                     sink.finish()
-                    if (out.files == 0) { work.deleteRecursively(); return Result.Failed("l'archive est vide") }
-                    if (!work.renameTo(dest)) { work.deleteRecursively(); return Result.Failed("impossible de renommer le dossier extrait") }
+                    if (out.files == 0) { work.deleteRecursively(); return Result.Failed(Texts.get("files.extract.empty")) }
+                    if (!work.renameTo(dest)) { work.deleteRecursively(); return Result.Failed(Texts.get("files.extract.rename")) }
                     Result.Done(dest, out.files, out.bytes)
                 }
                 ExternalOutcome.NeedsPassword -> { work.deleteRecursively(); Result.NeedsPassword }
@@ -272,15 +273,15 @@ object Extractor {
 
         /** An empty file for an entry an [External] reader writes, and what it may write there. */
         fun external(name: String): Target? {
-            if (cancelled()) throw Stop("extraction annulée")
-            if (++entries > limits.maxEntries) throw Stop("trop de fichiers dans l'archive")
+            if (cancelled()) throw Stop(Texts.get("files.extract.cancelled"))
+            if (++entries > limits.maxEntries) throw Stop(Texts.get("files.extract.tooMany"))
             val f = target(name) ?: return null
             if (f.isDirectory) return null
             f.parentFile?.mkdirs()
             if (!f.exists() && !runCatching { f.createNewFile() }.getOrDefault(false)) return null
             val ratioCap = maxOf(limits.ratioFloor, if (sizeIn > Long.MAX_VALUE / limits.maxRatio) Long.MAX_VALUE else sizeIn * limits.maxRatio)
             val budget = minOf(limits.maxBytes, ratioCap) - bytes
-            if (budget <= 0) throw Stop("pas assez de place pour tout extraire")
+            if (budget <= 0) throw Stop(Texts.get("files.extract.noSpace"))
             return Target(f, budget)
         }
 
@@ -288,23 +289,23 @@ object Extractor {
         fun externalDone(f: File) {
             bytes += f.length()
             files++
-            if (bytes > limits.maxBytes) throw Stop("pas assez de place pour tout extraire")
-            if (bytes > limits.ratioFloor && bytes > sizeIn * limits.maxRatio) throw Stop("archive piégée (bombe de décompression) : extraction arrêtée")
+            if (bytes > limits.maxBytes) throw Stop(Texts.get("files.extract.noSpace"))
+            if (bytes > limits.ratioFloor && bytes > sizeIn * limits.maxRatio) throw Stop(Texts.get("files.extract.bomb"))
             progress(bytes)
         }
 
         fun file(name: String, input: InputStream) {
-            if (++entries > limits.maxEntries) throw Stop("trop de fichiers dans l'archive")
+            if (++entries > limits.maxEntries) throw Stop(Texts.get("files.extract.tooMany"))
             val f = target(name) ?: return
             f.parentFile?.mkdirs()
             f.outputStream().use { o ->
                 val buf = ByteArray(64 * 1024)
                 while (true) {
-                    if (cancelled()) throw Stop("extraction annulée")
+                    if (cancelled()) throw Stop(Texts.get("files.extract.cancelled"))
                     val n = input.read(buf); if (n < 0) break
                     bytes += n
-                    if (bytes > limits.maxBytes) throw Stop("pas assez de place pour tout extraire")
-                    if (bytes > limits.ratioFloor && bytes > sizeIn * limits.maxRatio) throw Stop("archive piégée (bombe de décompression) : extraction arrêtée")
+                    if (bytes > limits.maxBytes) throw Stop(Texts.get("files.extract.noSpace"))
+                    if (bytes > limits.ratioFloor && bytes > sizeIn * limits.maxRatio) throw Stop(Texts.get("files.extract.bomb"))
                     o.write(buf, 0, n)
                     progress(bytes)
                 }
@@ -318,8 +319,8 @@ object Extractor {
             for (e in z.entries) {
                 if (e.isDirectory) { out.dir(e.name); continue }
                 if (e.isUnixSymlink) continue
-                if (e.generalPurposeBit.usesEncryption()) throw Stop("zip protégé par un mot de passe : ce chiffrement n'est pas pris en charge, ouvre-le avec une autre appli")
-                if (!z.canReadEntryData(e)) throw Stop("méthode de compression zip non prise en charge (${(e as ZipArchiveEntry).method})")
+                if (e.generalPurposeBit.usesEncryption()) throw Stop(Texts.get("files.extract.zipPassword"))
+                if (!z.canReadEntryData(e)) throw Stop(Texts.get("files.extract.zipMethod", (e as ZipArchiveEntry).method))
                 z.getInputStream(e).use { out.file(e.name, it) }
             }
         }

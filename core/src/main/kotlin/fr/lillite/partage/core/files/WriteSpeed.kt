@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.files
 
+import fr.lillite.partage.core.i18n.Texts
 import java.io.File
 import java.io.RandomAccessFile
 
@@ -24,7 +25,7 @@ object WriteSpeed {
             val bytes = megabytes.toLong() shl 20
             Result(bytes * 1_000_000_000L / ns, bytes, ns / 1_000_000)
         } catch (e: java.io.IOException) {
-            Result(0, 0, 0, e.message ?: "écriture impossible")
+            Result(0, 0, 0, e.message ?: Texts.get("files.write.impossible"))
         } finally {
             f.delete()
         }
@@ -32,12 +33,12 @@ object WriteSpeed {
 
     /** The advice shown next to the result, against the internal storage measured the same way. */
     fun advice(folder: Result, internal: Result?): String? = when {
-        folder.error != null -> "Ce dossier refuse l'écriture : ${folder.error}"
+        folder.error != null -> Texts.get("files.write.refused", folder.error)
 
         internal == null || internal.bytesPerSecond <= 0 -> null
 
         folder.bytesPerSecond * 2 < internal.bytesPerSecond ->
-            "Ce dossier écrit plus de deux fois moins vite que la mémoire interne : un dossier de la mémoire interne téléchargera plus vite."
+            Texts.get("files.write.slow")
 
         else -> null
     }

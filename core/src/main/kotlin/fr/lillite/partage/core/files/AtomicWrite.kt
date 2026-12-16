@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.files
 
+import fr.lillite.partage.core.i18n.Texts
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
@@ -29,7 +30,7 @@ fun File.writeAtomically(write: (OutputStream) -> Unit) {
             // On a file system where rename does not replace (rare), the old file goes first.
             if (!tmp.renameTo(target)) {
                 target.delete()
-                if (!tmp.renameTo(target)) throw java.io.IOException("impossible de renommer $tmp en $target")
+                if (!tmp.renameTo(target)) throw java.io.IOException(Texts.get("files.renameFailed", tmp, target))
             }
         } finally {
             tmp.delete() // nothing left behind, whatever happened

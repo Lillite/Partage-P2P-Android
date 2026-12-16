@@ -1,5 +1,7 @@
 package fr.lillite.partage.core
 
+import fr.lillite.partage.core.i18n.Texts
+
 /**
  * Signs that a result is not what its name says (ED-22), from the results alone: an
  * executable dressed as a film, a size that cannot hold what the extension promises, one
@@ -25,11 +27,11 @@ object FakeCheck {
             val ext = lower.substringAfterLast('.', "")
             val inner = lower.substringBeforeLast('.', "").substringAfterLast('.', "")
             if (ext in EXECUTABLE && UnifiedSearch.categoryOf("x.$inner").let { it == Category.VIDEO || it == Category.AUDIO || it == Category.DOCUMENT || it == Category.IMAGE }) {
-                reasons += "double extension « .$inner.$ext » : un programme déguisé"
+                reasons += Texts.get("fake.doubleExt", inner, ext)
                 break
             }
             if (ext in EXECUTABLE && MEDIA_WORDS.containsMatchIn(normalize(name))) {
-                reasons += "un programme (.$ext) qui porte un nom de film ou de musique"
+                reasons += Texts.get("fake.programAsMedia", ext)
                 break
             }
         }
@@ -37,26 +39,26 @@ object FakeCheck {
         val kinds = names.mapNotNull { UnifiedSearch.categoryOf(it) }.toSet()
         for (k in kinds) {
             val min = MIN_SIZE[k] ?: continue
-            if (size in 1 until min) { reasons += "taille trop petite pour un fichier ${label(k)} (${Format.size(size)})"; break }
+            if (size in 1 until min) { reasons += Texts.get("fake.tooSmall", label(k), Format.size(size)); break }
         }
         // the same eD2k file under names of different kinds: someone renamed it to lure
         if (links.any { it.id is ContentId.Ed2kHash } && kinds.size > 1 && (Category.PROGRAM in kinds || kinds.size > 2)) {
-            reasons += "le même fichier circule sous des noms de types différents (" + kinds.joinToString { label(it) } + ")"
+            reasons += Texts.get("fake.mixedKinds", kinds.joinToString { label(it) })
         }
         val aich = links.mapNotNull { it.meta?.aich?.uppercase() }.toSet()
-        if (aich.size > 1) reasons += "deux empreintes AICH différentes pour le même fichier"
+        if (aich.size > 1) reasons += Texts.get("fake.twoAich")
         val rating = links.mapNotNull { it.meta?.rating?.takeIf { r -> r > 0 } }.maxOrNull()
-        if (rating == 1) reasons += "noté « faux » par ceux qui l'ont"
+        if (rating == 1) reasons += Texts.get("fake.ratedFake")
         return if (reasons.isEmpty()) HitCheck() else HitCheck(setOf(HitMark.SUSPECT), reasons)
     }
 
     private fun label(c: Category) = when (c) {
-        Category.VIDEO -> "vidéo"
-        Category.AUDIO -> "audio"
-        Category.DOCUMENT -> "document"
-        Category.ARCHIVE -> "archive"
-        Category.PROGRAM -> "programme"
-        Category.IMAGE -> "image"
+        Category.VIDEO -> Texts.get("fake.kind.video")
+        Category.AUDIO -> Texts.get("fake.kind.audio")
+        Category.DOCUMENT -> Texts.get("fake.kind.document")
+        Category.ARCHIVE -> Texts.get("fake.kind.archive")
+        Category.PROGRAM -> Texts.get("fake.kind.program")
+        Category.IMAGE -> Texts.get("fake.kind.image")
         Category.ALL -> "?"
     }
 }

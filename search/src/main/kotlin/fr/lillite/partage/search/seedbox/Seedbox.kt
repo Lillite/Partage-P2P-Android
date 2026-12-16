@@ -1,5 +1,6 @@
 package fr.lillite.partage.search.seedbox
 
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.search.Http
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -117,9 +118,9 @@ object Seedboxes {
             else if (fr.lillite.partage.core.LocalHosts.isLocalHost(it.substringBefore('/').substringBeforeLast(':').trim('[', ']'))) "http://$it"
             else "https://$it"
         }
-        val u = t.toHttpUrlOrNull() ?: throw SeedboxException("Adresse de la seedbox invalide : $url")
+        val u = t.toHttpUrlOrNull() ?: throw SeedboxException(Texts.get("search.seedbox.badUrl", url))
         if (!fr.lillite.partage.core.LocalHosts.allowedUrl(u.toString())) {
-            throw SeedboxException("Adresse en http:// refusée hors du réseau local : utilisez https://")
+            throw SeedboxException(Texts.get("search.seedbox.plainHttp"))
         }
         return u
     }
@@ -144,15 +145,15 @@ object Seedboxes {
                 })
             }
         } catch (e: IOException) {
-            throw SeedboxException("Seedbox injoignable (${request.url.host}) : ${e.message ?: e.javaClass.simpleName}")
+            throw SeedboxException(Texts.get("search.seedbox.unreachable", request.url.host, e.message ?: e.javaClass.simpleName))
         }
         return withContext(Dispatchers.IO) { r.use { resp ->
             if (resp.isRedirect) {
-                throw SeedboxException("La seedbox redirige vers une autre adresse (${resp.header("Location").orEmpty().take(80)}) : vérifiez l'adresse saisie")
+                throw SeedboxException(Texts.get("search.seedbox.redirect", resp.header("Location").orEmpty().take(80)))
             }
             val body = resp.body.source().let { src ->
                 src.request(Http.MAX_BODY + 1)
-                if (src.buffer.size > Http.MAX_BODY) throw SeedboxException("Réponse de la seedbox trop grosse")
+                if (src.buffer.size > Http.MAX_BODY) throw SeedboxException(Texts.get("search.seedbox.tooBig"))
                 src.buffer.readUtf8()
             }
             resp to body

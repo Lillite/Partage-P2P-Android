@@ -6,6 +6,7 @@ import fr.lillite.partage.core.TitleSource
 import fr.lillite.partage.core.Work
 import fr.lillite.partage.core.WorkIds
 import fr.lillite.partage.core.WorkKind
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.normalize
 import fr.lillite.partage.search.Http
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +34,7 @@ class AnimeOfflineDb(
     private val url: String = "https://github.com/manami-project/anime-offline-database/releases/latest/download/anime-offline-database.jsonl",
     private val now: () -> Long = System::currentTimeMillis,
 ) : MediaDb, TitleSource {
-    override val name = "Base hors ligne des animés"
+    override val name = Texts.get("search.media.animeoffline.name")
     override val kinds = setOf(WorkKind.ANIME)
 
     private val compact get() = File(dir, "animes.tsv.gz")

@@ -115,6 +115,7 @@ class SecurityTest {
         )
         try {
             e.start()
+            awaitListening("127.0.0.1", port) // start() returns before the session listens (#156)
             fun closedAtOnce(): Boolean = java.net.Socket("127.0.0.1", port).use { so ->
                 so.soTimeout = 3_000
                 try { so.getInputStream().read() == -1 } catch (_: java.net.SocketTimeoutException) { false }

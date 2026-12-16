@@ -1,5 +1,6 @@
 package fr.lillite.partage.core
 
+import fr.lillite.partage.core.i18n.Texts
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -39,7 +40,7 @@ object Chrono {
 
     /** Readable summary, one line per run (Journal, plantages et rapports). */
     fun summary(): String = snapshot().entries.sortedBy { it.key }.joinToString("\n") { (run, steps) ->
-        "$run : " + if (steps.isEmpty()) "en cours" else steps.entries.sortedBy { it.value }.joinToString(", ") { "${it.key} ${it.value} ms" }
+        "$run : " + if (steps.isEmpty()) Texts.get("chrono.running") else steps.entries.sortedBy { it.value }.joinToString(", ") { "${it.key} ${it.value} ms" }
     }
 
     /** Tests only. */

@@ -6,6 +6,7 @@ import fr.lillite.partage.core.TitleSource
 import fr.lillite.partage.core.Work
 import fr.lillite.partage.core.WorkIds
 import fr.lillite.partage.core.WorkKind
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.search.Http
 import fr.lillite.partage.search.SitePolicy
 import kotlinx.serialization.json.JsonPrimitive
@@ -213,7 +214,7 @@ class IgdbDb(private val clientId: String, private val secret: String, private v
             .addQueryParameter("grant_type", "client_credentials").build().toString()
         SitePolicy.pace("id.twitch.tv", name, careful = false, delayMs = 2_000)
         val o = parse(Http.postText(client, url, "", "application/x-www-form-urlencoded", mapOf("User-Agent" to APP_UA))).obj()
-        val t = o.s("access_token") ?: throw IOException("IGDB : identifiants Twitch refusés")
+        val t = o.s("access_token") ?: throw IOException(Texts.get("search.igdb.refused"))
         val life = (o.s("expires_in")?.toLongOrNull() ?: 3600L) * 1000L
         token = t to System.currentTimeMillis() + life - 60_000L
         return t
@@ -318,7 +319,7 @@ class TvdbDb(private val key: String, private val pin: String? = null, private v
         val body = buildJsonObject { put("apikey", key); pin?.takeIf { it.isNotBlank() }?.let { put("pin", it) } }.toString()
         SitePolicy.pace("api4.thetvdb.com", name, careful = false, delayMs = 2_000)
         val t = parse(Http.postJsonWith(client, "$base/login", body, mapOf("User-Agent" to APP_UA))).obj().o("data").s("token")
-            ?: throw IOException("TheTVDB : clé refusée")
+            ?: throw IOException(Texts.get("search.tvdb.refused"))
         token = t to System.currentTimeMillis() + 25L * 24 * 3600 * 1000
         return t
     }

@@ -1,15 +1,21 @@
 package fr.lillite.partage.core.security
 
+import fr.lillite.partage.core.i18n.Texts
+
 /**
  * Connections to the web interface (CF-84): who, when, with what outcome. The last [max] are
  * kept, in memory and in a file the app keeps private.
  */
 data class LoginEvent(val at: Long, val address: String, val outcome: Outcome, val guest: Boolean = false) {
-    enum class Outcome(val label: String) {
-        OK("Connexion réussie"),
-        BAD_PASSWORD("Mauvais mot de passe"),
-        BAD_CODE("Mauvais code à usage unique"),
-        LOCKED("Refusée : trop d'essais, attente"),
+    enum class Outcome(private val labelKey: String) {
+        OK("login.outcome.ok"),
+        BAD_PASSWORD("login.outcome.bad_password"),
+        BAD_CODE("login.outcome.bad_code"),
+        LOCKED("login.outcome.locked"),
+        ;
+
+        /** In the user's language (CF-62). */
+        val label: String get() = Texts.get(labelKey)
     }
 
     fun line() = "$at\t$address\t${outcome.name}\t${if (guest) 1 else 0}"
