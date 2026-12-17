@@ -1,6 +1,6 @@
 # Interopérabilité
 
-64/66 cases réussies (2026-12-16T12:23:58+00:00).
+64/66 cases réussies (2026-12-17T06:58:22+00:00).
 
 
 ## BitTorrent
@@ -16,15 +16,15 @@
 | BiglyBT | 4.2.0.0 | Torrent hybride v1+v2 (BEP 52) | Réussi |
 | BiglyBT | 4.2.0.0 | Torrent v2 seul (BEP 52) | Réussi |
 | BiglyBT | 4.2.0.0 | Plusieurs fichiers, dossiers, fichier vide, accents | Réussi |
-| Transmission | 4.1.5 (004527f8d1) · sha256:2e289aa3cfd2 | Ils envoient, nous recevons (.torrent v1) | Réussi |
-| Transmission | 4.1.5 (004527f8d1) · sha256:2e289aa3cfd2 | Nous envoyons, ils reçoivent | Réussi |
-| Transmission | 4.1.5 (004527f8d1) · sha256:2e289aa3cfd2 | Lien magnet : métadonnées reçues d'eux (BEP 9) | Réussi |
-| Transmission | 4.1.5 (004527f8d1) · sha256:2e289aa3cfd2 | Lien magnet : ils reçoivent de nous | Réussi |
-| Transmission | 4.1.5 (004527f8d1) · sha256:2e289aa3cfd2 | Chiffrement MSE/PE obligatoire | Réussi |
-| Transmission | 4.1.5 (004527f8d1) · sha256:2e289aa3cfd2 | uTP seul (BEP 29) | Réussi |
-| Transmission | 4.1.5 (004527f8d1) · sha256:2e289aa3cfd2 | Torrent hybride v1+v2 (BEP 52) | Réussi |
-| Transmission | 4.1.5 (004527f8d1) · sha256:2e289aa3cfd2 | Torrent v2 seul (BEP 52) | Non applicable |
-| Transmission | 4.1.5 (004527f8d1) · sha256:2e289aa3cfd2 | Plusieurs fichiers, dossiers, fichier vide, accents | Réussi |
+| Transmission | 4.1.5 (004527f8d1) · sha256:1e4550fd5a2a | Ils envoient, nous recevons (.torrent v1) | Réussi |
+| Transmission | 4.1.5 (004527f8d1) · sha256:1e4550fd5a2a | Nous envoyons, ils reçoivent | Réussi |
+| Transmission | 4.1.5 (004527f8d1) · sha256:1e4550fd5a2a | Lien magnet : métadonnées reçues d'eux (BEP 9) | Réussi |
+| Transmission | 4.1.5 (004527f8d1) · sha256:1e4550fd5a2a | Lien magnet : ils reçoivent de nous | Réussi |
+| Transmission | 4.1.5 (004527f8d1) · sha256:1e4550fd5a2a | Chiffrement MSE/PE obligatoire | Réussi |
+| Transmission | 4.1.5 (004527f8d1) · sha256:1e4550fd5a2a | uTP seul (BEP 29) | Réussi |
+| Transmission | 4.1.5 (004527f8d1) · sha256:1e4550fd5a2a | Torrent hybride v1+v2 (BEP 52) | Réussi |
+| Transmission | 4.1.5 (004527f8d1) · sha256:1e4550fd5a2a | Torrent v2 seul (BEP 52) | Non applicable |
+| Transmission | 4.1.5 (004527f8d1) · sha256:1e4550fd5a2a | Plusieurs fichiers, dossiers, fichier vide, accents | Réussi |
 | WebTorrent | 6.0.1 (3.0.21) | Ils envoient, nous recevons (.torrent v1) | Réussi |
 | WebTorrent | 6.0.1 (3.0.21) | Nous envoyons, ils reçoivent | Réussi |
 | WebTorrent | 6.0.1 (3.0.21) | Lien magnet : métadonnées reçues d'eux (BEP 9) | Réussi |
