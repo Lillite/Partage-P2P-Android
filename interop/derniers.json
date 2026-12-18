@@ -2,7 +2,7 @@
   "cases": [
     {
       "client": "aMule",
-      "duree_s": 10.0,
+      "duree_s": 25.1,
       "essais": 1,
       "libelle": "Nous envoyons, ils reçoivent",
       "message": "",
@@ -22,7 +22,7 @@
     },
     {
       "client": "aMule",
-      "duree_s": 12.5,
+      "duree_s": 11.5,
       "essais": 1,
       "libelle": "browsesALargeAmuleList",
       "message": "",
@@ -32,7 +32,7 @@
     },
     {
       "client": "aMule",
-      "duree_s": 38.6,
+      "duree_s": 40.3,
       "essais": 1,
       "libelle": "Ils envoient, nous recevons (plusieurs parties)",
       "message": "",
@@ -42,7 +42,7 @@
     },
     {
       "client": "aMule",
-      "duree_s": 16.8,
+      "duree_s": 17.9,
       "essais": 1,
       "libelle": "Nous recevons, connexion chiffrée",
       "message": "",
@@ -62,7 +62,7 @@
     },
     {
       "client": "aMule",
-      "duree_s": 124.7,
+      "duree_s": 125.5,
       "essais": 1,
       "libelle": "Parties abîmées réparées par AICH",
       "message": "",
@@ -72,7 +72,7 @@
     },
     {
       "client": "aMule",
-      "duree_s": 31.5,
+      "duree_s": 32.0,
       "essais": 1,
       "libelle": "Limite de débit respectée",
       "message": "",
@@ -112,7 +112,7 @@
     },
     {
       "client": "aMule",
-      "duree_s": 142.9,
+      "duree_s": 143.5,
       "essais": 1,
       "libelle": "File d'attente puis téléchargement",
       "message": "",
@@ -122,7 +122,7 @@
     },
     {
       "client": "aMule",
-      "duree_s": 74.2,
+      "duree_s": 74.0,
       "essais": 1,
       "libelle": "Rappel d'un ID bas en file d'attente",
       "message": "",
@@ -132,7 +132,7 @@
     },
     {
       "client": "aMule",
-      "duree_s": 24.4,
+      "duree_s": 24.3,
       "essais": 1,
       "libelle": "Échange de sources",
       "message": "",
@@ -142,7 +142,7 @@
     },
     {
       "client": "aMule",
-      "duree_s": 72.8,
+      "duree_s": 72.5,
       "essais": 1,
       "libelle": "Reprise d'un .part d'aMule",
       "message": "",
@@ -152,7 +152,7 @@
     },
     {
       "client": "eMuleAI",
-      "duree_s": 1357.8,
+      "duree_s": 1358.3,
       "essais": 1,
       "libelle": "ID bas : rendez-vous, uTP et téléchargement",
       "message": "",
@@ -162,7 +162,7 @@
     },
     {
       "client": "eMuleAI (référence)",
-      "duree_s": 1363.4,
+      "duree_s": 1362.6,
       "essais": 1,
       "libelle": "ID bas : rendez-vous, uTP et téléchargement",
       "message": "",
@@ -172,7 +172,7 @@
     },
     {
       "client": "i2psnark",
-      "duree_s": 25.3,
+      "duree_s": 25.4,
       "essais": 1,
       "libelle": "DHT I2P : échanges KRPC signés",
       "message": "",
@@ -183,7 +183,7 @@
     {
       "client": "aria2",
       "debit_mo_s": 3.05,
-      "duree_s": 8.7,
+      "duree_s": 8.4,
       "libelle": "Ils envoient, nous recevons (.torrent v1)",
       "message": "",
       "reseau": "BitTorrent",
@@ -193,8 +193,8 @@
     },
     {
       "client": "aria2",
-      "debit_mo_s": 6.12,
-      "duree_s": 5.1,
+      "debit_mo_s": 6.15,
+      "duree_s": 4.9,
       "libelle": "Nous envoyons, ils reçoivent",
       "message": "",
       "reseau": "BitTorrent",
@@ -204,7 +204,7 @@
     },
     {
       "client": "aria2",
-      "duree_s": 8.8,
+      "duree_s": 8.4,
       "libelle": "Lien magnet : métadonnées reçues d'eux (BEP 9)",
       "message": "",
       "reseau": "BitTorrent",
@@ -214,7 +214,7 @@
     },
     {
       "client": "aria2",
-      "duree_s": 7.1,
+      "duree_s": 6.9,
       "libelle": "Lien magnet : ils reçoivent de nous",
       "message": "",
       "reseau": "BitTorrent",
@@ -224,7 +224,7 @@
     },
     {
       "client": "aria2",
-      "duree_s": 8.5,
+      "duree_s": 8.4,
       "libelle": "Chiffrement MSE/PE obligatoire",
       "message": "",
       "reseau": "BitTorrent",
@@ -244,7 +244,7 @@
     },
     {
       "client": "aria2",
-      "duree_s": 8.7,
+      "duree_s": 8.4,
       "libelle": "Torrent hybride v1+v2 (BEP 52)",
       "message": "",
       "reseau": "BitTorrent",
@@ -264,7 +264,7 @@
     },
     {
       "client": "aria2",
-      "duree_s": 8.4,
+      "duree_s": 8.3,
       "libelle": "Plusieurs fichiers, dossiers, fichier vide, accents",
       "message": "",
       "reseau": "BitTorrent",
@@ -274,8 +274,8 @@
     },
     {
       "client": "BiglyBT",
-      "debit_mo_s": 8.35,
-      "duree_s": 14.7,
+      "debit_mo_s": 8.36,
+      "duree_s": 15.1,
       "libelle": "Ils envoient, nous recevons (.torrent v1)",
       "message": "",
       "reseau": "BitTorrent",
@@ -286,7 +286,7 @@
     {
       "client": "BiglyBT",
       "debit_mo_s": 4.17,
-      "duree_s": 13.6,
+      "duree_s": 13.7,
       "libelle": "Nous envoyons, ils reçoivent",
       "message": "",
       "reseau": "BitTorrent",
@@ -296,7 +296,7 @@
     },
     {
       "client": "BiglyBT",
-      "duree_s": 15.2,
+      "duree_s": 14.6,
       "libelle": "Lien magnet : métadonnées reçues d'eux (BEP 9)",
       "message": "",
       "reseau": "BitTorrent",
@@ -306,7 +306,7 @@
     },
     {
       "client": "BiglyBT",
-      "duree_s": 18.8,
+      "duree_s": 17.7,
       "libelle": "Lien magnet : ils reçoivent de nous",
       "message": "",
       "reseau": "BitTorrent",
@@ -316,7 +316,7 @@
     },
     {
       "client": "BiglyBT",
-      "duree_s": 14.1,
+      "duree_s": 14.7,
       "libelle": "Chiffrement MSE/PE obligatoire",
       "message": "",
       "reseau": "BitTorrent",
@@ -326,7 +326,7 @@
     },
     {
       "client": "BiglyBT",
-      "duree_s": 14.4,
+      "duree_s": 14.7,
       "libelle": "uTP seul (BEP 29)",
       "message": "",
       "reseau": "BitTorrent",
@@ -336,7 +336,7 @@
     },
     {
       "client": "BiglyBT",
-      "duree_s": 15.6,
+      "duree_s": 14.8,
       "libelle": "Torrent hybride v1+v2 (BEP 52)",
       "message": "",
       "reseau": "BitTorrent",
@@ -346,7 +346,7 @@
     },
     {
       "client": "BiglyBT",
-      "duree_s": 15.7,
+      "duree_s": 14.7,
       "libelle": "Torrent v2 seul (BEP 52)",
       "message": "",
       "reseau": "BitTorrent",
@@ -366,8 +366,8 @@
     },
     {
       "client": "qBittorrent",
-      "debit_mo_s": 15.59,
-      "duree_s": 6.5,
+      "debit_mo_s": 15.63,
+      "duree_s": 6.6,
       "libelle": "Ils envoient, nous recevons (.torrent v1)",
       "message": "",
       "reseau": "BitTorrent",
@@ -377,7 +377,7 @@
     },
     {
       "client": "qBittorrent",
-      "debit_mo_s": 16.29,
+      "debit_mo_s": 16.32,
       "duree_s": 3.8,
       "libelle": "Nous envoyons, ils reçoivent",
       "message": "",
@@ -388,7 +388,7 @@
     },
     {
       "client": "qBittorrent",
-      "duree_s": 5.8,
+      "duree_s": 4.8,
       "libelle": "Lien magnet : métadonnées reçues d'eux (BEP 9)",
       "message": "",
       "reseau": "BitTorrent",
@@ -408,7 +408,7 @@
     },
     {
       "client": "qBittorrent",
-      "duree_s": 5.8,
+      "duree_s": 4.8,
       "libelle": "Chiffrement MSE/PE obligatoire",
       "message": "",
       "reseau": "BitTorrent",
@@ -448,7 +448,7 @@
     },
     {
       "client": "qBittorrent",
-      "duree_s": 4.7,
+      "duree_s": 5.6,
       "libelle": "Plusieurs fichiers, dossiers, fichier vide, accents",
       "message": "",
       "reseau": "BitTorrent",
@@ -458,8 +458,8 @@
     },
     {
       "client": "rTorrent",
-      "debit_mo_s": 0.49,
-      "duree_s": 40.4,
+      "debit_mo_s": 0.48,
+      "duree_s": 40.3,
       "libelle": "Ils envoient, nous recevons (.torrent v1)",
       "message": "",
       "reseau": "BitTorrent",
@@ -470,7 +470,7 @@
     {
       "client": "rTorrent",
       "debit_mo_s": 10.86,
-      "duree_s": 6.0,
+      "duree_s": 5.9,
       "libelle": "Nous envoyons, ils reçoivent",
       "message": "",
       "reseau": "BitTorrent",
@@ -480,7 +480,7 @@
     },
     {
       "client": "rTorrent",
-      "duree_s": 40.9,
+      "duree_s": 41.8,
       "libelle": "Lien magnet : métadonnées reçues d'eux (BEP 9)",
       "message": "",
       "reseau": "BitTorrent",
@@ -500,7 +500,7 @@
     },
     {
       "client": "rTorrent",
-      "duree_s": 10.4,
+      "duree_s": 11.4,
       "libelle": "Chiffrement MSE/PE obligatoire",
       "message": "",
       "reseau": "BitTorrent",
@@ -520,7 +520,7 @@
     },
     {
       "client": "rTorrent",
-      "duree_s": 40.4,
+      "duree_s": 40.3,
       "libelle": "Torrent hybride v1+v2 (BEP 52)",
       "message": "",
       "reseau": "BitTorrent",
@@ -540,7 +540,7 @@
     },
     {
       "client": "rTorrent",
-      "duree_s": 40.8,
+      "duree_s": 40.7,
       "libelle": "Plusieurs fichiers, dossiers, fichier vide, accents",
       "message": "",
       "reseau": "BitTorrent",
@@ -550,8 +550,8 @@
     },
     {
       "client": "Transmission",
-      "debit_mo_s": 1.46,
-      "duree_s": 14.3,
+      "debit_mo_s": 1.6,
+      "duree_s": 13.0,
       "libelle": "Ils envoient, nous recevons (.torrent v1)",
       "message": "",
       "reseau": "BitTorrent",
@@ -562,7 +562,7 @@
     {
       "client": "Transmission",
       "debit_mo_s": 1.39,
-      "duree_s": 15.0,
+      "duree_s": 14.9,
       "libelle": "Nous envoyons, ils reçoivent",
       "message": "",
       "reseau": "BitTorrent",
@@ -582,7 +582,7 @@
     },
     {
       "client": "Transmission",
-      "duree_s": 16.4,
+      "duree_s": 17.0,
       "libelle": "Lien magnet : ils reçoivent de nous",
       "message": "",
       "reseau": "BitTorrent",
@@ -592,7 +592,7 @@
     },
     {
       "client": "Transmission",
-      "duree_s": 14.2,
+      "duree_s": 14.0,
       "libelle": "Chiffrement MSE/PE obligatoire",
       "message": "",
       "reseau": "BitTorrent",
@@ -602,7 +602,7 @@
     },
     {
       "client": "Transmission",
-      "duree_s": 14.0,
+      "duree_s": 13.0,
       "libelle": "uTP seul (BEP 29)",
       "message": "",
       "reseau": "BitTorrent",
@@ -612,7 +612,7 @@
     },
     {
       "client": "Transmission",
-      "duree_s": 14.4,
+      "duree_s": 14.3,
       "libelle": "Torrent hybride v1+v2 (BEP 52)",
       "message": "",
       "reseau": "BitTorrent",
@@ -632,7 +632,7 @@
     },
     {
       "client": "Transmission",
-      "duree_s": 13.0,
+      "duree_s": 12.8,
       "libelle": "Plusieurs fichiers, dossiers, fichier vide, accents",
       "message": "",
       "reseau": "BitTorrent",
@@ -642,8 +642,8 @@
     },
     {
       "client": "WebTorrent",
-      "debit_mo_s": 11.13,
-      "duree_s": 4.6,
+      "debit_mo_s": 32.95,
+      "duree_s": 4.0,
       "libelle": "Ils envoient, nous recevons (.torrent v1)",
       "message": "",
       "reseau": "BitTorrent",
@@ -653,8 +653,8 @@
     },
     {
       "client": "WebTorrent",
-      "debit_mo_s": 13.85,
-      "duree_s": 5.0,
+      "debit_mo_s": 13.99,
+      "duree_s": 4.9,
       "libelle": "Nous envoyons, ils reçoivent",
       "message": "",
       "reseau": "BitTorrent",
@@ -664,7 +664,7 @@
     },
     {
       "client": "WebTorrent",
-      "duree_s": 4.1,
+      "duree_s": 3.9,
       "libelle": "Lien magnet : métadonnées reçues d'eux (BEP 9)",
       "message": "",
       "reseau": "BitTorrent",
@@ -674,7 +674,7 @@
     },
     {
       "client": "WebTorrent",
-      "duree_s": 5.0,
+      "duree_s": 4.9,
       "libelle": "Lien magnet : ils reçoivent de nous",
       "message": "",
       "reseau": "BitTorrent",
@@ -694,7 +694,7 @@
     },
     {
       "client": "WebTorrent",
-      "duree_s": 4.5,
+      "duree_s": 3.9,
       "libelle": "uTP seul (BEP 29)",
       "message": "",
       "reseau": "BitTorrent",
@@ -704,7 +704,7 @@
     },
     {
       "client": "WebTorrent",
-      "duree_s": 4.6,
+      "duree_s": 4.5,
       "libelle": "Torrent hybride v1+v2 (BEP 52)",
       "message": "",
       "reseau": "BitTorrent",
@@ -749,9 +749,9 @@
       "statut": "echec"
     }
   ],
-  "commit": "3e3628a6c28b5d4631572f66540a3ebfb84b18fd",
-  "date": "2026-12-17T06:58:22+00:00",
-  "execution": "https://github.com/Lillite/Partage-P2P-Android/actions/runs/49992981130",
+  "commit": "02b4aa3064eb84025785318af1b2105d7c4576a9",
+  "date": "2026-12-18T06:19:06+00:00",
+  "execution": "https://github.com/Lillite/Partage-P2P-Android/actions/runs/50235599320",
   "versions": {
     "BiglyBT": "4.2.0.0",
     "Transmission": "4.1.5 (004527f8d1) · sha256:1e4550fd5a2a",
