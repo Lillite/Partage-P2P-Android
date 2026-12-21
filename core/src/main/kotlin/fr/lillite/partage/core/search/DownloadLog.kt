@@ -4,6 +4,7 @@ import fr.lillite.partage.core.ContentId
 import fr.lillite.partage.core.HitCheck
 import fr.lillite.partage.core.HitInspector
 import fr.lillite.partage.core.HitMark
+import fr.lillite.partage.core.i18n.Texts
 import java.io.File
 
 /**
@@ -51,9 +52,9 @@ class DownloadLog(private val file: File, private val max: Int = 20_000) {
         val have = setOf(HitMark.SHARED, HitMark.DOWNLOADING, HitMark.DOWNLOADED)
         if (here.marks.any { it in have }) return@HitInspector here
         val past = links.firstNotNullOfOrNull { l -> l.id?.let(::get) } ?: return@HitInspector here
-        here + HitCheck(setOf(HitMark.DELETED), listOf("Téléchargé ici le ${day(past.at)}, plus dans tes transferts ni tes fichiers partagés"))
+        here + HitCheck(setOf(HitMark.DELETED), listOf(Texts.get("unified.deletedHere", day(past.at))))
     }
 
     private fun day(t: Long) = java.time.Instant.ofEpochMilli(t).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-        .format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.FRENCH))
+        .format(java.time.format.DateTimeFormatter.ofPattern(Texts.get("format.dayMonthYear"), Texts.numbers()))
 }

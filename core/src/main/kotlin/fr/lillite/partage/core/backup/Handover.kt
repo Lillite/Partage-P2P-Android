@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.backup
 
+import fr.lillite.partage.core.i18n.Texts
 import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.io.File
@@ -42,7 +43,7 @@ object Handover {
                 val q = link.substringAfter('?').split('&').associate { val (k, v) = it.split('=', limit = 2); k to URLDecoder.decode(v, "UTF-8") }
                 val host = q["h"]!!
                 // Only a local address: a QR code never sends the phone's data anywhere else.
-                require(isLocal(host)) { "adresse hors du réseau local" }
+                require(isLocal(host)) { Texts.get("handover.notLocal") }
                 Offer(host, q["p"]!!.toInt(), q["t"]!!, unb64(q["k"]!!).also { require(it.size == 32) }, q["m"] ?: "move")
             }.getOrNull()
         }
@@ -109,15 +110,15 @@ object Handover {
         var chunk = 0; var total = 0L
         while (true) {
             val len = din.readInt()
-            require(len in 16..(CHUNK + 16)) { "flux abîmé" }
-            val last = when (din.readUnsignedByte()) { 0 -> false; 1 -> true; else -> error("flux abîmé") }
+            require(len in 16..(CHUNK + 16)) { Texts.get("handover.damaged") }
+            val last = when (din.readUnsignedByte()) { 0 -> false; 1 -> true; else -> error(Texts.get("handover.damaged")) }
             val enc = ByteArray(len); din.readFully(enc)
             val c = Cipher.getInstance("AES/GCM/NoPadding")
             c.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce(prefix, chunk)))
             c.updateAAD(aad(stream, chunk, last))
             val plain = c.doFinal(enc)
             total += plain.size
-            require(total <= max) { "trop de données" }
+            require(total <= max) { Texts.get("handover.tooMuch") }
             out.write(plain)
             if (last) return total
             chunk++
@@ -239,7 +240,7 @@ object Handover {
             val c = inp.read()
             if (c < 0 || c == '\n'.code) break
             if (c != '\r'.code) sb.append(c.toChar())
-            require(sb.length < 8192) { "ligne trop longue" }
+            require(sb.length < 8192) { Texts.get("handover.lineTooLong") }
         }
         return sb.toString()
     }
@@ -256,7 +257,7 @@ object Handover {
             out.flush()
             val inp = BufferedInputStream(s.getInputStream())
             val status = readLine(inp)
-            if (!status.contains(" 200") && !status.contains(" 204")) { s.close(); error("Refusé par l'autre appareil ($status)") }
+            if (!status.contains(" 200") && !status.contains(" 204")) { s.close(); error(Texts.get("handover.refused", status)) }
             while (readLine(inp).isNotEmpty()) { /* headers */ }
             return s to inp
         }

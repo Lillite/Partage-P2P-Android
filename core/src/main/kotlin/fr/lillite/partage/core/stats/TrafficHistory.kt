@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.stats
 
+import fr.lillite.partage.core.i18n.Texts
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
@@ -11,7 +12,12 @@ import java.time.temporal.TemporalAdjusters
  */
 class TrafficHistory(private val keepDays: Int = 3 * 366) {
     enum class Net { BITTORRENT, ED2K }
-    enum class Link(val label: String) { WIFI("Wi-Fi"), MOBILE("Données mobiles"), OTHER("Autre") }
+    enum class Link(private val labelKey: String) { WIFI("traffic.link.wifi"), MOBILE("traffic.link.mobile"), OTHER("traffic.link.other"),
+        ;
+
+        /** In the user's language (CF-62). */
+        val label: String get() = Texts.get(labelKey)
+    }
 
     data class Day(val date: LocalDate, val net: Net, val link: Link, val down: Long, val up: Long)
 
@@ -47,7 +53,12 @@ class TrafficHistory(private val keepDays: Int = 3 * 366) {
         days.entries.filter { (k, _) -> !k.first.isBefore(from) && !k.first.isAfter(to) && (net == null || k.second == net) && (link == null || k.third == link) }
             .fold(Total()) { t, (_, v) -> t + Total(v[0], v[1]) }
 
-    enum class Period(val label: String) { DAY("Jour"), WEEK("Semaine"), MONTH("Mois"), YEAR("Année") }
+    enum class Period(private val labelKey: String) { DAY("traffic.period.day"), WEEK("traffic.period.week"), MONTH("traffic.period.month"), YEAR("traffic.period.year"),
+        ;
+
+        /** In the user's language (CF-62). */
+        val label: String get() = Texts.get(labelKey)
+    }
 
     /** First day of the period that holds [d]. */
     fun start(p: Period, d: LocalDate): LocalDate = when (p) {
@@ -82,8 +93,8 @@ class TrafficHistory(private val keepDays: Int = 3 * 366) {
     /** « Ce mois-ci : 120 Go reçus, 300 Go envoyés, ratio 2,5 » (CF-85). */
     fun monthSummary(today: LocalDate, size: (Long) -> String): String {
         val t = total(start(Period.MONTH, today), today)
-        val ratio = t.ratio?.let { "ratio " + "%.1f".format(java.util.Locale.FRANCE, it) } ?: "ratio —"
-        return "Ce mois-ci : ${size(t.down)} reçus, ${size(t.up)} envoyés, $ratio"
+        val ratio = t.ratio?.let { "ratio " + "%.1f".format(Texts.numbers(), it) } ?: "ratio —"
+        return Texts.get("traffic.month", size(t.down), size(t.up), ratio)
     }
 
     // ---- File: one line per day, network and link ----

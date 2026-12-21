@@ -1,6 +1,7 @@
 package fr.lillite.partage.search
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -48,7 +49,7 @@ class FallbackDns(
             return found.first
         }
         if (!first.isNullOrEmpty()) return first
-        throw UnknownHostException("$hostname introuvable, même en DNS chiffré")
+        throw UnknownHostException(Texts.get("search.dns.notFound", hostname))
     }
 
     /**

@@ -1,22 +1,27 @@
 package fr.lillite.partage.core.chat
 
+import fr.lillite.partage.core.i18n.Texts
+
 /**
  * Where a message we wrote stands, shared by every chat of the app (eMule, the Partage P2P
  * directory, the BitTorrent chat). RECEIVED and READ only come back from another Partage P2P:
  * plain eMule, aMule or BiglyBT clients never send receipts, so their messages stop at SENT.
  */
-enum class MessageState(val label: String) {
+enum class MessageState(private val labelKey: String) {
     /** Waiting in the outbox: the contact is not connected; retried on its own. */
-    QUEUED("en attente"),
+    QUEUED("chat.state.queued"),
     /** Written on a live connection. */
-    SENT("envoyé"),
+    SENT("chat.state.sent"),
     /** The other app confirmed it has the message. */
-    RECEIVED("reçu"),
+    RECEIVED("chat.state.received"),
     /** The other user opened the conversation. */
-    READ("lu"),
+    READ("chat.state.read"),
     /** Given up (a plain client never reachable for a long time); can be sent again. */
-    FAILED("échec"),
+    FAILED("chat.state.failed"),
     ;
+
+    /** In the user's language (CF-62). */
+    val label: String get() = Texts.get(labelKey)
 
     /** True when [other] is a later stage (states only move forward, never back). */
     fun before(other: MessageState): Boolean = other != FAILED && ordinal < other.ordinal
@@ -39,7 +44,7 @@ data class Attachment(
     val mime: String = "",
 ) {
     init {
-        require(size >= 0) { "taille négative" }
+        require(size >= 0) { Texts.get("chat.negativeSize") }
     }
 
     val isImage: Boolean get() = mime.startsWith("image/") || ext in IMAGE

@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.security
 
+import fr.lillite.partage.core.i18n.Texts
 import java.security.SecureRandom
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -34,7 +35,7 @@ object Totp {
         var buf = 0; var bits = 0
         for (c in clean) {
             val v = ALPHABET.indexOf(c)
-            require(v >= 0) { "Caractère invalide dans la clé : $c" }
+            require(v >= 0) { Texts.get("totp.badChar", c) }
             buf = (buf shl 5) or v; bits += 5
             if (bits >= 8) { out.write((buf shr (bits - 8)) and 0xFF); bits -= 8 }
         }

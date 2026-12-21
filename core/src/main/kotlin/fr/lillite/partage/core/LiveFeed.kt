@@ -1,5 +1,6 @@
 package fr.lillite.partage.core
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -11,13 +12,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
 /** Where a file of the live feed was seen. */
-enum class FeedOrigin(val label: String, val detail: String) {
-    DHT("DHT", "torrents que notre nœud DHT découvre (index DHT)"),
-    KAD("Kad", "fichiers que des clients eMule publient chez notre nœud Kad"),
-    SITES("Sites publics", "dernières mises en ligne des sites publics activés"),
-    ACCOUNTS("Sites à compte", "dernières mises en ligne des sites où tu es connecté"),
-    PEERTUBE("PeerTube", "nouvelles vidéos des serveurs PeerTube ajoutés (sinon de Framatube)"),
-    ARCHIVE("Internet Archive", "derniers ajouts d'Internet Archive"),
+enum class FeedOrigin(private val labelKey: String, private val detailKey: String) {
+    DHT("live.origin.dht.label", "live.origin.dht.detail"),
+    KAD("live.origin.kad.label", "live.origin.kad.detail"),
+    SITES("live.origin.sites.label", "live.origin.sites.detail"),
+    ACCOUNTS("live.origin.accounts.label", "live.origin.accounts.detail"),
+    PEERTUBE("live.origin.peertube.label", "live.origin.peertube.detail"),
+    ARCHIVE("live.origin.archive.label", "live.origin.archive.detail"),
+    ;
+
+    /** In the user's language (CF-62). */
+    val label: String get() = Texts.get(labelKey)
+
+    /** In the user's language (CF-62). */
+    val detail: String get() = Texts.get(detailKey)
 }
 
 /** Rhythms of the feed's site requests: those of RSS readers (Prowlarr, Sonarr: 15 min at least). */
@@ -172,7 +180,7 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX) {
             if (n > 0) Journal.d("Direct", "${source.name} : $n nouveaux")
         } catch (e: CancellationException) {
             if (e !is kotlinx.coroutines.TimeoutCancellationException) throw e
-            val pause = pace.failed(source.name, every, "délai dépassé")
+            val pause = pace.failed(source.name, every, Texts.get("live.timeout"))
             Journal.d("Direct", "${source.name} : délai dépassé, prochain essai dans ${pause / 60_000} min")
         } catch (e: Exception) {
             val pause = pace.failed(source.name, every, e.message)

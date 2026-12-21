@@ -1,16 +1,22 @@
 package fr.lillite.partage.search
 
+import fr.lillite.partage.core.i18n.Texts
+
 /**
  * FX-13: what kind of feed an address gives, read from its first bytes: plain RSS or Atom, a
  * Torznab feed (Jackett, Prowlarr, trackers with an API) or a Newznab one (Usenet indexers).
  */
 object FeedProbe {
-    enum class Kind(val label: String) {
+    /** [text] is the label, or the key of a translated one when [translated]. */
+    enum class Kind(private val text: String, private val translated: Boolean = false) {
         RSS("RSS"),
         ATOM("Atom"),
         TORZNAB("Torznab (Jackett, Prowlarr…)"),
         NEWZNAB("Newznab (Usenet, NZB)"),
-        NOT_A_FEED("pas un flux"),
+        NOT_A_FEED("search.feed.notFeed", translated = true),
+        ;
+
+        val label: String get() = if (translated) Texts.get(text) else text
     }
 
     fun kind(xml: String): Kind {

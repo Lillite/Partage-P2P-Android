@@ -419,7 +419,10 @@ private fun TrackersTab(vm: MainViewModel, id: String, d: BtDetail) {
             Row(Modifier.padding(horizontal = 8.dp)) {
                 TextButton({ adding = true }) { Text("Ajouter des trackers") }
                 TextButton({ seedAdding = true }) { Text("Ajouter un web seed") }
+                // LD-2: ask every tracker for its counts now (BEP 48 scrape)
+                TextButton({ vm.background { vm.bt.scrape(id) } }) { Text("Interroger") }
             }
+            BtTrackerCounts.Summary(d.trackers)
             val added = d.trackers.count { it.addedByApp }
             if (added > 0 || d.restingTrackers > 0) {
                 Text(
@@ -445,6 +448,7 @@ private fun TrackersTab(vm: MainViewModel, id: String, d: BtDetail) {
                     style = MaterialTheme.typography.labelSmall,
                     color = if (!tr.working && tr.fails > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                BtTrackerCounts.Line(tr)
             }
             HorizontalDivider()
         }

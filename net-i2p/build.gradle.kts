@@ -26,5 +26,7 @@ tasks.test {
     }
     inputs.files(desktopNative).withPropertyName("desktopNative")
     systemProperty("i2pd4j.jni.path", desktopNative.absolutePath)
+    // i2pd starts once per process: one test class per process (I2pReseedTimeoutTest needs its own).
+    forkEvery = 1
     testLogging { events("started", "passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

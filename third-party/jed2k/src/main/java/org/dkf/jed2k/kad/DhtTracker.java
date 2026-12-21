@@ -298,7 +298,7 @@ public class DhtTracker extends Thread {
                     log.debug("[tracker] request over the limit from {}, dropped", address);
                     return;
                 }
-                node.getFirewall().request(Endpoint.fromInet(address).getIP());
+                if (FirewallCheck.fromInternet(address.getAddress())) node.getFirewall().request(Endpoint.fromInet(address).getIP());
                 ((KadDispatchable)s).dispatch(node, address);
             } else {
                 node.response(s, address);
@@ -692,6 +692,14 @@ public class DhtTracker extends Thread {
     /** Starts a firewall check now (the next one comes an hour later). */
     public void checkFirewall() {
         commands.add(node::startFirewallCheck);
+    }
+
+    /** CX-56: new network: Kad's reachability is unknown again, and checked again now. */
+    public void networkChanged() {
+        commands.add(() -> {
+            node.getFirewall().networkChanged();
+            node.startFirewallCheck();
+        });
     }
 
     /** Tests and diagnosis: pretend our TCP port is (not) reachable; null for real checks. */

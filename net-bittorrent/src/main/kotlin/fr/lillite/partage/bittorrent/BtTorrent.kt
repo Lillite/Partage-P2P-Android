@@ -70,6 +70,17 @@ data class TorrentMeta(
     val partSuffix: Boolean = false,
     /** LC-8: the end action of its last completion ran. */
     val endDone: Boolean = false,
+    /** LD-8: its share of the bandwidth against the other torrents. */
+    val priority: BandwidthPriority = BandwidthPriority.NORMAL,
+    /** LD-7: why it seems replaced by a newer version (tracker message or feed), empty = it is not. */
+    val superseded: String = "",
+    /** LD-23: last time it was checked again (ms), 0 = never. */
+    val lastRecheck: Long = 0,
+    /** LD-21: taken out of the queue by the smart seeding (given back to it after a restart). */
+    val smartForced: Boolean = false,
+    /** LD-8 to LD-10: its own limits while the shares set others (bytes/s, -1 = not saved). */
+    val ownDownload: Int = -1,
+    val ownUpload: Int = -1,
     /** LC-4: a magnet held at « download nothing » until its file list is checked against the exclusion patterns. */
     val heldForPatterns: Boolean = false,
     /** LC-4: how many file priorities the add gave for that held magnet (the files chosen in the add window). */
@@ -86,6 +97,9 @@ class MetaStore(private val file: File) {
         runCatching { json.decodeFromString(serializer, file.readText()) }.getOrDefault(emptyMap())
 
     operator fun get(id: String): TorrentMeta = map[id] ?: TorrentMeta()
+
+    /** Ids whose entry matches [test]. */
+    fun idsWhere(test: (TorrentMeta) -> Boolean): Set<String> = map.filterValues(test).keys
 
     val categories: Set<String> get() = map.values.map { it.category }.filter { it.isNotBlank() }.toSortedSet()
     val tags: Set<String> get() = map.values.flatMap { it.tags }.toSortedSet()

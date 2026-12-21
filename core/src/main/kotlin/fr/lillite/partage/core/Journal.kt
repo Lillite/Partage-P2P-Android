@@ -1,5 +1,6 @@
 package fr.lillite.partage.core
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,11 +36,14 @@ object Journal {
     enum class Level(val letter: Char) { TRACE('T'), DEBUG('D'), INFO('I'), WARN('W'), ERROR('E'), FATAL('F') }
 
     /** Fixed subsystems, found from the free tag of each line (« eMule Kad » → Kad). */
-    enum class Category(val label: String) {
-        APP("Appli"), UI("Interface"), BITTORRENT("BitTorrent"), DHT("DHT"), TRACKERS("Trackers"),
-        ED2K_SERVERS("eMule serveurs"), KAD("Kad"), ED2K("eMule transferts"), CHAT("Messagerie"),
-        I2P("I2P"), SEARCH("Recherche"), SITES("Sites"), NETWORK("Réseau"), DISK("Disque"),
-        BATTERY("Batterie"), SETTINGS("Réglages"), UPDATES("Mises à jour");
+    enum class Category(private val labelKey: String) {
+        APP("journal.category.app"), UI("journal.category.ui"), BITTORRENT("journal.category.bittorrent"), DHT("journal.category.dht"), TRACKERS("journal.category.trackers"),
+        ED2K_SERVERS("journal.category.ed2k_servers"), KAD("journal.category.kad"), ED2K("journal.category.ed2k"), CHAT("journal.category.chat"),
+        I2P("journal.category.i2p"), SEARCH("journal.category.search"), SITES("journal.category.sites"), NETWORK("journal.category.network"), DISK("journal.category.disk"),
+        BATTERY("journal.category.battery"), SETTINGS("journal.category.settings"), UPDATES("journal.category.updates");
+
+        /** In the user's language (CF-62). */
+        val label: String get() = Texts.get(labelKey)
 
         companion object {
             private val cache = ConcurrentHashMap<String, Category>()

@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.security
 
+import fr.lillite.partage.core.i18n.Texts
 import java.io.File
 
 /**
@@ -75,14 +76,14 @@ object PrivateStore {
         val bytes = if (s == null) plain else MAGIC + s.seal(plain)
         synchronized(locks.getOrPut(f.absolutePath) { Any() }) {
             if (f.absolutePath in unreadable) {
-                if (f.exists() && !moveAside(f)) error("Fichier chiffré illisible gardé tel quel : ${f.name}")
+                if (f.exists() && !moveAside(f)) error(Texts.get("store.unreadable", f.name))
                 unreadable.remove(f.absolutePath)
             }
             f.parentFile?.mkdirs()
             val tmp = File.createTempFile(f.name, ".tmp", f.parentFile)
             try {
                 tmp.writeBytes(bytes)
-                if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) error("Enregistrement impossible : ${f.name}") }
+                if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) error(Texts.get("store.saveFailed", f.name)) }
             } finally { if (tmp.exists()) tmp.delete() }
         }
     }

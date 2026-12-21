@@ -121,6 +121,9 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "fingerprint" -> FingerprintScreen(vm)
             "raw" -> RawEditor(vm, bt)
             "organize" -> OrganizeScreen(vm, bt)
+            BtAutomationPages.AUTOMATION -> BtAutomationScreen(vm, bt)
+            BtAutomationPages.RATES -> BtRatesScreen(vm, bt)
+            BtAutomationPages.SECURITY -> BtSecurityScreen(vm, bt)
             "backup" -> Backup(vm, bt)
             "help" -> GlossaryScreen()
             "origins" -> OriginsScreen()
@@ -175,6 +178,7 @@ internal fun pageTitle(p: String) = when (p) {
     "rss" -> "Flux RSS et téléchargement automatique"
     "raw" -> "Éditeur brut libtorrent"
     "organize" -> "Organisation des téléchargements"
+    in BtAutomationPages.titles -> BtAutomationPages.titles.getValue(p)
     "backup" -> "Sauvegarde des réglages"
     "help" -> "Aide et glossaire"
     "origins" -> "Origines, projets et licences"
@@ -202,13 +206,16 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             // AF-1: « police », « taille », « compact »… find the Apparence page
             val display = Display.matches(query)
             if (display) item { Entry("Apparence et affichage", "Taille du texte, échelle, mode compact, thème, couleur d'accent") { open("display") } }
+            // LD-35: the three BitTorrent automation pages are found by their words too
+            val autoPages = BtAutomationPages.matches(query)
+            items(autoPages, key = { "p:$it" }) { Entry(BtAutomationPages.titles.getValue(it), "Page d'outils BitTorrent") { open(it) } }
             // JD-3: journal, logs, plantage, bug, santé… find the single page
             val diagnostic = diagnosticMatches(query)
             if (diagnostic) item { Entry(DIAGNOSTIC_TITLE, diagnosticSummary(0)) { open("diagnostic") } }
             // RX-1: « i2p », « dht », « réseaux »… find the page of every network
             val networks = fr.lillite.partage.networks.NetworkCatalog.pageMatches(query)
             if (networks) item { Entry(ALL_NETWORKS_TITLE, ALL_NETWORKS_SUMMARY) { open("allnetworks") } }
-            val shortcut = display || diagnostic || networks
+            val shortcut = display || diagnostic || networks || autoPages.isNotEmpty()
             if (found.isEmpty() && !shortcut) item { Text("Aucun réglage trouvé.", Modifier.padding(16.dp)) }
             items(found, key = { "s:" + it.key }) { ItemRow(vm, bt, it, showSection = true) }
             return@LazyColumn
@@ -225,6 +232,9 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Text("Outils", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Entry("Créer un torrent", "v1, v2 ou hybride, privé, trackers, web seeds, partage immédiat") { open("create") }
             Entry("Organisation des téléchargements", "Dossier des incomplets, dossiers surveillés et de catégorie, motifs d'exclusion, règles, préréglages, actions de fin") { open("organize") }
+            Entry("Automatisation BitTorrent", "Grille de la semaine, suppression automatique, partage intelligent, torrents bloqués, trackers par site, remplacement de trackers") { open(BtAutomationPages.AUTOMATION) }
+            Entry("Débits avancés BitTorrent", "Priorités et groupes, µTP, latence, test de débit, données mobiles, quota, appels, chargeur") { open(BtAutomationPages.RATES) }
+            Entry("Sécurité BitTorrent", "Sangsues, clients bannis, pays, listes de blocage, coupure VPN, port NAT-PMP, état d'I2P") { open(BtAutomationPages.SECURITY) }
             Entry("Trackers publics", "Toutes les listes publiques vérifiées chaque jour, ajoutées aux torrents publics, jamais aux privés") { open(SettingsPages.PUBLIC_TRACKERS) }
             Entry("Filtre IP et pairs bannis", "Listes eMule, PeerGuardian, CIDR, téléchargement automatique") { open("ipfilter") }
             Entry("Vitesse réduite et planificateur", "Mode tortue à la main ou par jours et heures") { open("schedule") }
