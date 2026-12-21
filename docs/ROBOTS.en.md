@@ -81,6 +81,10 @@ The uTP measurement of `PerformanceTest` depends on the system's socket buffer c
   kept in the baseline, and auto-correction rewrites them anyway: about 250 files reformatted
   (imports reordered, `Engines.kt`, `EmuleSettingsScreen.kt`…), an unreadable diff and conflicts with
   every work stream. Fix the new finding by hand.
+- **New Detekt version**: it can report thousands of old findings at once (alpha.8: the
+  `NoSemicolons` rule also targets a `;` separating two statements on one line, 3,067 cases).
+  Rebuild the baseline with `./gradlew detektBaseline`, then keep the UNION with the old one (no
+  line removed), so new code stays checked without reformatting the repository.
 - **`gradlew.bat`** is stored with Windows line endings (CRLF) and marked `-text` in
   `.gitattributes`: otherwise Git saw it as modified in every working copy.
 - **SWIG bindings**: after a libtorrent upgrade or a patch adding a function, regenerate
