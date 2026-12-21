@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.files
 
+import fr.lillite.partage.core.i18n.Texts
 import java.io.File
 import java.security.MessageDigest
 
@@ -29,7 +30,7 @@ object Fingerprint {
         stream.buffered(1 shl 20).let { input ->
             val buf = ByteArray(BLOCK)
             while (true) {
-                if (cancelled()) throw InterruptedException("calcul annulé")
+                if (cancelled()) throw InterruptedException(Texts.get("files.hashCancelled"))
                 val n = input.readNBytes(buf, 0, BLOCK)
                 if (n <= 0) break
                 sha1.update(buf, 0, n); sha256.update(buf, 0, n)

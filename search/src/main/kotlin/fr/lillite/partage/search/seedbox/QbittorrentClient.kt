@@ -1,5 +1,6 @@
 package fr.lillite.partage.search.seedbox
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -40,16 +41,16 @@ internal class QbittorrentClient(
             .post(FormBody.Builder().add("username", config.username).add("password", config.secret).build()).build()
         val (resp, body) = Seedboxes.call(http, req)
         when {
-            resp.code == 403 -> throw SeedboxException("qBittorrent a bloqué cette adresse après trop d'essais : réessayez plus tard")
-            resp.code == 401 || body.trim() == "Fails." -> throw SeedboxException("qBittorrent refuse l'identifiant ou le mot de passe")
-            !resp.isSuccessful -> throw SeedboxException("qBittorrent a répondu HTTP ${resp.code} à la connexion")
+            resp.code == 403 -> throw SeedboxException(Texts.get("search.seedbox.qb.banned"))
+            resp.code == 401 || body.trim() == "Fails." -> throw SeedboxException(Texts.get("search.seedbox.qb.login"))
+            !resp.isSuccessful -> throw SeedboxException(Texts.get("search.seedbox.qb.http", resp.code))
         }
         // The cookie name changes with the setup (SID, QBT_SID_<port>): the one the server set is kept.
         val pairs = resp.headers("Set-Cookie").mapNotNull { it.substringBefore(';').trim().takeIf { c -> '=' in c } }
         // A proxy in front may set its own cookie too: qBittorrent's (SID, QBT_SID_<port>) is taken first, all are sent.
         cookie = pairs.sortedByDescending { it.substringBefore('=').let { n -> n == "SID" || n.startsWith("QBT_SID") } }
             .joinToString("; ").ifEmpty { null }
-            ?: throw SeedboxException("qBittorrent n'a pas ouvert de session (interface web désactivée ?)")
+            ?: throw SeedboxException(Texts.get("search.seedbox.qb.noSession"))
     }
 
     private suspend fun request(path: String, body: RequestBody? = null): String = lock.withLock {
@@ -64,15 +65,15 @@ internal class QbittorrentClient(
                 // Session expired: one new login, then the same request again.
                 resp.code == 403 && apiKey == null && attempt == 0 -> { cookie = null; login() }
                 resp.code == 401 || resp.code == 403 ->
-                    throw SeedboxException(if (apiKey != null) "qBittorrent refuse la clé d'API" else "qBittorrent refuse la connexion")
+                    throw SeedboxException(if (apiKey != null) Texts.get("search.seedbox.qb.apiKey") else Texts.get("search.seedbox.qb.refused"))
                 resp.code == 409 && path == "torrents/add" ->
                     throw if (text.contains("exist", true) || text.contains("already", true) || text.isBlank()) DuplicateSignal()
-                    else SeedboxException("qBittorrent n'a pas ajouté le torrent : " + text.trim().take(160))
-                resp.code == 415 -> throw SeedboxException("qBittorrent dit que ce fichier .torrent n'est pas valide")
-                else -> throw SeedboxException("qBittorrent a répondu HTTP ${resp.code}" + text.trim().take(120).let { if (it.isEmpty()) "" else " : $it" })
+                    else SeedboxException(Texts.get("search.seedbox.qb.notAdded", text.trim().take(160)))
+                resp.code == 415 -> throw SeedboxException(Texts.get("search.seedbox.qb.invalid"))
+                else -> throw SeedboxException(Texts.get("search.seedbox.qb.answered", resp.code, text.trim().take(120).let { if (it.isEmpty()) "" else Texts.get("search.seedbox.detail", it) }))
             }
         }
-        throw SeedboxException("qBittorrent refuse la connexion")
+        throw SeedboxException(Texts.get("search.seedbox.qb.refused"))
     }
 
     private class DuplicateSignal : RuntimeException()
@@ -109,7 +110,7 @@ internal class QbittorrentClient(
             return SendResult.Duplicate
         }
         // Older versions answer 200 « Fails. » for any refused add, without saying why.
-        if (text.trim() == "Fails.") throw SeedboxException("qBittorrent a refusé ce torrent (déjà présent ou fichier invalide)")
+        if (text.trim() == "Fails.") throw SeedboxException(Texts.get("search.seedbox.qb.rejected"))
         return SendResult.Added
     }
 }

@@ -1,5 +1,6 @@
 package fr.lillite.partage.core
 
+import fr.lillite.partage.core.i18n.Texts
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -47,10 +48,10 @@ object LocalHosts {
      */
     fun requireSecure(uri: java.net.URI) {
         if (!uri.scheme.equals("http", true)) return
-        val host = uri.host ?: throw java.io.IOException("Adresse sans hôte")
+        val host = uri.host ?: throw java.io.IOException(Texts.get("net.noHost"))
         if (isHttpListSite(host)) return
         val ok = isLocalHost(host) && runCatching { InetAddress.getAllByName(host.trim('[', ']')).all(::isLocalAddress) }.getOrDefault(false)
-        if (!ok) throw java.io.IOException("HTTP non chiffré refusé hors du réseau local : $host")
+        if (!ok) throw java.io.IOException(Texts.get("net.plainHttp", host))
     }
 
     /** An address the user may type: HTTPS anywhere, plain HTTP only on the local network. */

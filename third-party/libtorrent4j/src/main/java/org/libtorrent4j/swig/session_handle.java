@@ -272,6 +272,18 @@ public class session_handle {
     libtorrent_jni.session_handle_delete_port_mapping_ex(swigCPtr, this, handle);
   }
 
+  public int create_peer_class_ex(String name) {
+    return libtorrent_jni.session_handle_create_peer_class_ex(swigCPtr, this, name);
+  }
+
+  public void set_peer_class_ex(int cid, peer_class_info pci) {
+    libtorrent_jni.session_handle_set_peer_class_ex(swigCPtr, this, cid, peer_class_info.getCPtr(pci), pci);
+  }
+
+  public peer_class_info get_peer_class_ex(int cid) {
+    return new peer_class_info(libtorrent_jni.session_handle_get_peer_class_ex(swigCPtr, this, cid), true);
+  }
+
   public final static save_state_flags_t save_settings = new save_state_flags_t(libtorrent_jni.session_handle_save_settings_get(), false);
   public final static save_state_flags_t save_dht_state = new save_state_flags_t(libtorrent_jni.session_handle_save_dht_state_get(), false);
   public final static save_state_flags_t save_extension_state = new save_state_flags_t(libtorrent_jni.session_handle_save_extension_state_get(), false);

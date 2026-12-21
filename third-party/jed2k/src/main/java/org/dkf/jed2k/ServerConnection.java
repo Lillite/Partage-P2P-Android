@@ -62,6 +62,12 @@ public class ServerConnection extends Connection {
         this.identifier = identifier;
         this.address = address;
         this.primary = primary;
+        // CX-41: keep-alive on the server link, set before the connection opens
+        try {
+            socket.setOption(java.net.StandardSocketOptions.SO_KEEPALIVE, session.settings.serverKeepAlive);
+        } catch (java.io.IOException | UnsupportedOperationException e) {
+            log.debug("keep-alive not set: {}", e.getMessage());
+        }
     }
 
     public static ServerConnection makeConnection(String identifier

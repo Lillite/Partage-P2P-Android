@@ -38,13 +38,25 @@ class I2pService : Service() {
             bandwidthKBps = intent.getIntExtra(EXTRA_BANDWIDTH, 512),
             sharePercent = intent.getIntExtra(EXTRA_SHARE, 50),
             transit = intent.getBooleanExtra(EXTRA_TRANSIT, true),
+            port = intent.getIntExtra(EXTRA_PORT, 0),
         )
         if (!I2pRouter.running) thread(name = "i2pd-start") {
             val dir = File(filesDir, "i2pd")
             copyCertificates(dir)
-            val error = runCatching { I2pRouter.start(dir, config) }.getOrElse { it.message ?: it.toString() }
-            startError = error
-            if (error != null) android.util.Log.e("I2P", "Routeur I2P : $error")
+            // A slow reseed no longer holds this thread nor the stop: the start ends alone.
+            // RX-14: its late result (null = started) is the error shown in Tous les réseaux
+            val error = runCatching {
+                I2pRouter.start(dir, config) { late ->
+                    startError = late
+                    if (late != null) android.util.Log.e("I2P", "Routeur I2P : $late")
+                }
+            }.getOrElse { it.message ?: it.toString() }
+            if (error == I2pRouter.STARTING) {
+                android.util.Log.i("I2P", "Routeur I2P : démarrage en cours (reseed)")
+            } else {
+                startError = error
+                if (error != null) android.util.Log.e("I2P", "Routeur I2P : $error")
+            }
         }
         return binder
     }
@@ -76,6 +88,7 @@ class I2pService : Service() {
         const val EXTRA_BANDWIDTH = "bandwidth"
         const val EXTRA_SHARE = "share"
         const val EXTRA_TRANSIT = "transit"
+        const val EXTRA_PORT = "port"
 
         /** Binder transaction that reads the router's state (first user code). */
         const val CODE_STATUS = IBinder.FIRST_CALL_TRANSACTION

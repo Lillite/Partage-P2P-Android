@@ -65,7 +65,9 @@ fun BtHistoryScreen(vm: MainViewModel, onClose: () -> Unit) {
     var clearing by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<BtHistoryEntry?>(null) }
     val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
-    val list = remember(all, query) { vm.bt.history.search(query) }
+    // LD-24: finished, removed or still present
+    var kind by rememberSaveable { mutableStateOf(fr.lillite.partage.bittorrent.HistoryFilter.Kind.ALL) }
+    val list = remember(all, query, kind) { fr.lillite.partage.bittorrent.HistoryFilter.apply(vm.bt.history.search(query), kind) }
 
     fun copy(e: BtHistoryEntry) {
         (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("magnet", TorrentHistory.shareMagnet(e)))
@@ -91,6 +93,12 @@ fun BtHistoryScreen(vm: MainViewModel, onClose: () -> Unit) {
                     leadingIcon = { Icon(Icons.Default.Search, null) },
                     trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Default.Close, "Effacer") } },
                 )
+                androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                    fr.lillite.partage.bittorrent.HistoryFilter.Kind.entries.forEach { k ->
+                        val n = fr.lillite.partage.bittorrent.HistoryFilter.apply(all, k).size
+                        androidx.compose.material3.FilterChip(kind == k, { kind = k }, label = { Text("${k.label} ($n)") })
+                    }
+                }
                 LazyColumn(Modifier.fillMaxSize()) {
                     if (list.isEmpty()) {
                         item {
@@ -176,6 +184,9 @@ private fun HistoryDetails(e: BtHistoryEntry, fmt: DateFormat) {
                 if (e.metadataAt > 0) add("Liste des fichiers reçue le " + fmt.format(Date(e.metadataAt)))
                 if (e.finishedAt > 0) add("Terminé le " + fmt.format(Date(e.finishedAt)))
                 if (e.removedAt > 0) add("Supprimé des transferts le " + fmt.format(Date(e.removedAt)))
+                // LD-24: how long it took and the ratio it left with
+                fr.lillite.partage.bittorrent.HistoryFilter.downloadTime(e)?.let { add("Durée du téléchargement : " + fr.lillite.partage.core.Format.eta(it / 1000)) }
+                e.finalRatio?.let { add("Ratio au retrait : " + "%.2f".format(it)) }
                 if (e.savePath.isNotBlank()) add("Dossier : ${e.savePath}")
                 add(if (e.hasTorrentFile) "Copie du .torrent gardée : il peut être rajouté même si plus personne n'a la liste des fichiers" else "Pas encore de copie du .torrent (la liste des fichiers n'est jamais arrivée)")
                 if (e.isPrivate) add("Torrent privé : la clé personnelle du tracker n'est jamais affichée, copiée ni partagée")

@@ -2,6 +2,7 @@ package fr.lillite.partage.search.trackers
 
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.i18n.Texts
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -16,11 +17,11 @@ class Avistaz(override val id: String, override val name: String, override val d
     override val pageable = true
     override val delayMs = 6_100L
     override val settings = listOf(
-        need("username", "Nom d'utilisateur"),
-        key("password", "Mot de passe (gardé chiffré sur le téléphone, seule méthode que ce site permet)"),
-        key("pid", "PID (passkey, dans ton profil sur le site)"),
-        check("freeleech", "Seulement les torrents freeleech"),
-        info("Règle du site : garder chaque torrent en partage 72 h au moins (plus pour les gros fichiers)."),
+        need("username", Texts.get("search.tracker.label.nom_d_utilisateur")),
+        key("password", Texts.get("search.tracker.label.mot_de_passe_gard_chiffr_sur_le_tlphone")),
+        key("pid", Texts.get("search.tracker.label.pid_passkey_dans_ton_profil_sur_le_site")),
+        check("freeleech", Texts.get("search.tracker.label.seulement_les_torrents_freeleech")),
+        info(Texts.get("search.tracker.rule.avistaz")),
     )
 
     private suspend fun token(ctx: Ctx, renew: Boolean = false): String {
@@ -28,7 +29,7 @@ class Avistaz(override val id: String, override val name: String, override val d
         if (!renew) tokens[k]?.let { return it }
         val body = ctx.post(ctx.site + "api/v1/jackett/auth", listOf("username" to ctx.cfg("username"), "password" to ctx.cfg("password"), "pid" to ctx.cfg("pid").trim()),
             mapOf("Accept" to "application/json"))
-        val t = json.parseToJsonElement(body).str("token") ?: throw java.io.IOException("$name : identifiants refusés")
+        val t = json.parseToJsonElement(body).str("token") ?: throw java.io.IOException(Texts.get("search.tracker.error.identifiants_refuss", name))
         tokens[k] = t
         return t
     }
@@ -52,9 +53,9 @@ class Avistaz(override val id: String, override val name: String, override val d
     companion object {
         private val tokens = ConcurrentHashMap<String, String>()
         val ALL = listOf(
-            Avistaz("avistaz", "AvistaZ", "AvistaZ (AsiaTorrents) : films et séries d'Asie", "https://avistaz.to/"),
-            Avistaz("cinemaz", "CinemaZ", "CinemaZ : films étrangers hors Asie", "https://cinemaz.to/"),
-            Avistaz("privatehd", "PrivateHD", "PrivateHD : films et séries HD", "https://privatehd.to/"),
+            Avistaz("avistaz", "AvistaZ", Texts.get("search.tracker.desc.avistaz"), "https://avistaz.to/"),
+            Avistaz("cinemaz", "CinemaZ", Texts.get("search.tracker.desc.cinemaz"), "https://cinemaz.to/"),
+            Avistaz("privatehd", "PrivateHD", Texts.get("search.tracker.desc.privatehd"), "https://privatehd.to/"),
             Avistaz("exoticaz", "ExoticaZ", "ExoticaZ : adulte", "https://exoticaz.to/"),
             Avistaz("animez", "AnimeZ", "AnimeZ (ex-AnimeTorrents) : anime, manga", "https://animez.to/"),
         )

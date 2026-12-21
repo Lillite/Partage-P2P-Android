@@ -1,5 +1,6 @@
 package fr.lillite.partage.search.seedbox
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -56,7 +57,7 @@ internal class SynologyClient(
         val (resp, text) = Seedboxes.call(http, Request.Builder().url(url(cgi)).post(body).build())
         if (!resp.isSuccessful) throw SeedboxException("Le NAS a répondu HTTP ${resp.code}")
         return runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull()
-            ?: throw SeedboxException("Réponse du NAS illisible : est-ce bien l'adresse de DSM ?")
+            ?: throw SeedboxException(Texts.get("search.seedbox.nas.unreadable"))
     }
 
     private fun error(o: JsonObject): Int? =
@@ -69,13 +70,13 @@ internal class SynologyClient(
             .add("account", config.username).add("passwd", config.secret)
             .add("session", "DownloadStation").add("format", "sid").build())
         when (error(o)) {
-            null -> sid = (o["data"] as? JsonObject)?.get("sid")?.jsonPrimitive?.contentOrNull ?: throw SeedboxException("Le NAS n'a pas ouvert de session")
-            400 -> throw SeedboxException("Le NAS refuse le compte ou le mot de passe")
-            401 -> throw SeedboxException("Ce compte du NAS est désactivé")
-            402 -> throw SeedboxException("Ce compte n'a pas le droit d'utiliser Download Station")
-            403, 404 -> throw SeedboxException("Ce compte demande la validation en deux étapes : créez un compte dédié sans elle pour l'appli")
-            407 -> throw SeedboxException("Le NAS a bloqué cette adresse (blocage automatique après trop d'essais)")
-            else -> throw SeedboxException("Le NAS refuse la connexion (code ${error(o)})")
+            null -> sid = (o["data"] as? JsonObject)?.get("sid")?.jsonPrimitive?.contentOrNull ?: throw SeedboxException(Texts.get("search.seedbox.nas.noSession"))
+            400 -> throw SeedboxException(Texts.get("search.seedbox.nas.login"))
+            401 -> throw SeedboxException(Texts.get("search.seedbox.nas.disabled"))
+            402 -> throw SeedboxException(Texts.get("search.seedbox.nas.noRight"))
+            403, 404 -> throw SeedboxException(Texts.get("search.seedbox.nas.twoFactor"))
+            407 -> throw SeedboxException(Texts.get("search.seedbox.nas.blocked"))
+            else -> throw SeedboxException(Texts.get("search.seedbox.nas.refused", error(o)))
         }
     }
 
@@ -85,7 +86,7 @@ internal class SynologyClient(
         if (sid == null) login()
         var o = post(cgi, build(sid!!))
         if (error(o) in setOf(106, 107, 119)) { login(); o = post(cgi, build(sid!!)) }
-        if (error(o) == 105) throw SeedboxException("Ce compte du NAS n'a pas le droit de faire cela dans Download Station")
+        if (error(o) == 105) throw SeedboxException(Texts.get("search.seedbox.nas.notAllowed"))
         return o
     }
 
@@ -110,7 +111,7 @@ internal class SynologyClient(
         val info = withSession(INFO, "DownloadStation/info.cgi") { s ->
             FormBody.Builder().add("api", "SYNO.DownloadStation.Info").add("version", "1").add("method", "getinfo").add("_sid", s).build()
         }
-        error(info)?.let { throw SeedboxException("Download Station ne répond pas (code $it) : est-il installé ?") }
+        error(info)?.let { throw SeedboxException(Texts.get("search.seedbox.nas.ds", it)) }
         val version = (info["data"] as? JsonObject)?.get("version_string")?.jsonPrimitive?.contentOrNull ?: "?"
         val dir = runCatching {
             val c = withSession(INFO, "DownloadStation/info.cgi") { s ->
@@ -123,10 +124,10 @@ internal class SynologyClient(
 
     private fun created(o: JsonObject): SendResult = when (val e = error(o)) {
         null -> SendResult.Added
-        401 -> throw SeedboxException("Download Station a atteint son nombre maximal de tâches")
-        402 -> throw SeedboxException("Download Station n'a pas le droit d'écrire dans ce dossier")
-        403 -> throw SeedboxException("Ce dossier n'existe pas sur le NAS (il doit commencer par un dossier partagé)")
-        406 -> throw SeedboxException("Download Station n'a pas de dossier par défaut : choisissez-en un")
+        401 -> throw SeedboxException(Texts.get("search.seedbox.nas.maxTasks"))
+        402 -> throw SeedboxException(Texts.get("search.seedbox.nas.write"))
+        403 -> throw SeedboxException(Texts.get("search.seedbox.nas.noFolder"))
+        406 -> throw SeedboxException(Texts.get("search.seedbox.nas.noDefault"))
         else -> throw SeedboxException("Download Station a refusé (code $e)")
     }
 

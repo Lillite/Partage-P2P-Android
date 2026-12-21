@@ -340,6 +340,11 @@ public class Session extends Thread {
         }
     }
 
+    /** CX-41: the primary server link (diagnostic and tests), null while there is none. */
+    public ServerConnection getServerConnection() {
+        return serverConection;
+    }
+
     /**
      * start listening server socket
      */
@@ -351,6 +356,15 @@ public class Session extends Thread {
                 assert selector != null;
                 log.info("start listening on port {}", settings.listenPort);
                 ssc = ServerSocketChannel.open();
+                // CX-41: the receive buffer of accepted links is set on the listening socket, before
+                // bind, so the window scale offered in the handshake matches it
+                if (settings.socketReceiveBuffer > 0) {
+                    try {
+                        ssc.setOption(java.net.StandardSocketOptions.SO_RCVBUF, settings.socketReceiveBuffer);
+                    } catch (IOException | UnsupportedOperationException e) {
+                        log.debug("listen buffer not set: {}", e.getMessage());
+                    }
+                }
                 java.net.InetAddress bind = bindAddress;
                 ssc.socket().bind(bind != null ? new InetSocketAddress(bind, settings.listenPort) : new InetSocketAddress(settings.listenPort));
                 ssc.configureBlocking(false);

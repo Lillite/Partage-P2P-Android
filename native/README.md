@@ -70,6 +70,9 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   Datagram3), ce qu'exigent les trackers UDP sur I2P. Non testable hors du réseau I2P (pas de
   tunnels sans réseau) : vérifié par relecture du code d'i2pd ; à proposer à i2pd avec l'accord
   du mainteneur.
+  Correctif `patches/i2pd/0002-reseed-answer-timeout.patch` : un serveur de reseed muet ne bloque
+  plus le démarrage (chien de garde de 60 s par serveur, qui ferme la connexion) ; testé par
+  `I2pReseedTimeoutTest`.
 - `../third-party/libtorrent4j` : liaisons Java (MIT, issues de aldenml/libtorrent4j) et
   fichiers SWIG. Après une montée de libtorrent, régénérer avec `swig/run-swig.sh` ;
   le job « Liaisons » de la CI échoue si elles ne correspondent plus.

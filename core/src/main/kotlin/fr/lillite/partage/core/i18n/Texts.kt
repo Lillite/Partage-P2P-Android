@@ -18,7 +18,17 @@ object Texts {
     /** The languages that have a table, in the order the language picker shows them. */
     val LANGUAGES = listOf("fr", "en")
 
-    private const val PATH = "/fr/lillite/partage/core/i18n/messages"
+    /**
+     * One table per engine module, each in its own package so that the files never collide when the app is
+     * packaged: `core` holds the shared words (formats…), the others the words of their own module. A key starts
+     * with its module's prefix (`search.`, `ed2k.`, `bt.`); the core ones have none of those.
+     */
+    val MODULES: List<String> = listOf(
+        "/fr/lillite/partage/core/i18n/messages",
+        "/fr/lillite/partage/search/i18n/messages",
+        "/fr/lillite/partage/ed2k/i18n/messages",
+        "/fr/lillite/partage/bittorrent/i18n/messages",
+    )
 
     @Volatile private var current: Locale = Locale.FRANCE
 
@@ -35,13 +45,18 @@ object Texts {
     /** The language numbers are written in: French separators unless the app speaks another language with a table. */
     fun numbers(): Locale = if (language == BASE) Locale.FRANCE else current
 
-    /** The table of [language], loaded once (empty when the file does not exist). */
+    /** The table of [language], every module's file merged, loaded once (empty when no file exists). */
     fun table(language: String): Map<String, String> = tables.getOrPut(language) {
-        val name = if (language == BASE) "$PATH.properties" else "${PATH}_$language.properties"
-        val stream = Texts::class.java.getResourceAsStream(name) ?: return@getOrPut emptyMap()
+        MODULES.fold(emptyMap()) { all, path -> all + moduleTable(path, language) }
+    }
+
+    /** The file of one module in [language] (empty when the module has none, e.g. it is not in this build). */
+    fun moduleTable(path: String, language: String): Map<String, String> {
+        val name = if (language == BASE) "$path.properties" else "${path}_$language.properties"
+        val stream = Texts::class.java.getResourceAsStream(name) ?: return emptyMap()
         val p = Properties()
         stream.reader(Charsets.UTF_8).use { p.load(it) }
-        p.stringPropertyNames().associateWith { p.getProperty(it) }
+        return p.stringPropertyNames().associateWith { p.getProperty(it) }
     }
 
     /** The raw text of [key] in the current language, French when it has no translation. */

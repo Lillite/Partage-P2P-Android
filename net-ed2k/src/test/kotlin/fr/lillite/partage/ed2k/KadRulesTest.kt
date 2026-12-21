@@ -60,6 +60,44 @@ class KadRulesTest {
         assertTrue(org.dkf.jed2k.kad.DhtTracker.PROBE_EVERY_MS < org.dkf.jed2k.kad.FirewallCheck.RECHECK_SMALL_MS)
     }
 
+    /** CX-56: what Kad proved on the old network (TCP reached, UDP from unknown nodes) is forgotten on a new one. */
+    @Test fun firewallCheckForgetsTheOldNetwork() {
+        val f = org.dkf.jed2k.kad.FirewallCheck()
+        val node = Endpoint(0x0A000001, 4672)
+        f.begin()
+        f.asked(node)
+        f.ack(node)
+        f.request(0x0B000001)
+        f.request(0x0C000001)
+        assertEquals(false, f.tcpFirewalled)
+        assertTrue(f.isUdpOpen)
+        assertFalse(f.due())
+        f.networkChanged()
+        assertEquals(null, f.tcpFirewalled)
+        assertFalse(f.isUdpOpen)
+        // checked again at once
+        assertTrue(f.due())
+        // a node we wrote to before still proves nothing
+        f.wrote(0x0D000001)
+        f.networkChanged()
+        f.request(0x0D000001)
+        f.request(0x0E000001)
+        assertFalse(f.isUdpOpen)
+    }
+
+    @Test fun onlyTheInternetProvesKadOpen() {
+        fun ip(s: String) = java.net.InetAddress.getByName(s)
+        listOf("192.168.1.30", "10.0.0.4", "172.20.1.1", "100.64.3.4", "100.127.255.1", "127.0.0.1", "169.254.1.1")
+            .forEach { assertFalse(it, org.dkf.jed2k.kad.FirewallCheck.fromInternet(ip(it))) }
+        listOf("82.64.1.2", "100.128.0.1", "100.63.255.1").forEach { assertTrue(it, org.dkf.jed2k.kad.FirewallCheck.fromInternet(ip(it))) }
+    }
+
+    @Test fun firewallCheckRetriesSoonWhenNoNodeCouldBeAsked() {
+        assertEquals(org.dkf.jed2k.kad.FirewallCheck.RECHECK_EMPTY_MS, org.dkf.jed2k.kad.FirewallCheck.waitAfter(0))
+        assertEquals(org.dkf.jed2k.kad.FirewallCheck.RECHECK_SMALL_MS, org.dkf.jed2k.kad.FirewallCheck.waitAfter(2))
+        assertEquals(org.dkf.jed2k.kad.FirewallCheck.RECHECK_MS, org.dkf.jed2k.kad.FirewallCheck.waitAfter(3))
+    }
+
     @Test fun repairsDoubleEncodedText() {
         assertEquals("Très bonne copie", KadNote.fixUtf8("TrÃ¨s bonne copie"))
         assertEquals("Très bonne copie", KadNote.fixUtf8("Très bonne copie"))

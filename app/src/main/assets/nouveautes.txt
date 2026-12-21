@@ -165,6 +165,17 @@
 - Onglet Fichiers : texte d'un .nfo, contenu d'une archive .zip encore en téléchargement, déplacer un seul fichier, données déjà ailleurs, ordre de téléchargement des fichiers.
 - Liens magnet « xs= » et « as= » pris en compte (jamais hors de son tracker pour un torrent privé), vitesse d'écriture des dossiers mesurée (aussi dans Santé de l'appli), cartes mémoire et clés USB dans le sélecteur de dossiers.
 
+# Automatisation, débits et sécurité BitTorrent
+- Trois nouvelles pages dans Réglages › Outils : Automatisation, Débits avancés et Sécurité BitTorrent, trouvées aussi par la recherche des réglages.
+- Grille de la semaine heure par heure (pleine vitesse, vitesse réduite, envoi seul, réception seule, pause), suppression automatique par ratio, âge ou espace libre avec aperçu (coupée par défaut), partage des torrents les plus rares, relance des torrents sans pair, revérification périodique.
+- Priorité de débit haute, normale ou basse par torrent, limites partagées par catégorie, étiquette ou groupe, limites séparées pour µTP, test de débit qui propose des limites.
+- Données mobiles : limites propres, partage seulement en Wi-Fi ou sur chargeur, quota du mois avec alerte et pause, itinérance, appels et vidéos.
+- Trackers : filtres « en erreur », « avertissement », « aucun qui marche » avec leur nombre, chiffres de chaque tracker, remplacement d'un tracker partout, liste personnelle, réglages par tracker, alerte quand un torrent est remplacé par une version plus récente.
+- Sécurité : sangsues et clients bannis (coupé par défaut), filtre par pays, plusieurs listes de blocage, tout en pause si le VPN tombe, port ouvert par le VPN (NAT-PMP).
+- Flux RSS : cookies et en-têtes gardés chiffrés, règles qui trouvent le .torrent depuis la page d'un élément. Historique : filtres, durée de téléchargement et ratio final.
+- I2P ne reste plus bloqué au démarrage quand un serveur de réamorçage ne répond pas.
+- Un torrent privé ne reçoit jamais de tracker ajouté ou remplacé par l'appli.
+
 # Origines, projets et licences
 - Nouvelle page dans Réglages › Application : d'où vient chaque fonction de l'appli (eMule, BitTorrent, outils, protocoles ou création maison), avec son état (faite, en cours, prévue).
 - Recherche sans se soucier des accents ni des majuscules, filtres par état, par origine et par famille, fiche complète d'un appui.

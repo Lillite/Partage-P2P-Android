@@ -1,6 +1,7 @@
 package fr.lillite.partage.core.search
 
 import fr.lillite.partage.core.MergedHit
+import fr.lillite.partage.core.i18n.Texts
 import java.text.Collator
 import java.util.Locale
 
@@ -8,14 +9,17 @@ import java.util.Locale
  * Orders of the result list (CF-37). [RELEVANCE] keeps the order the search gives (relevance,
  * then sources): the list as it always was. The others are stable: equal rows keep that order.
  */
-enum class ResultSort(val label: String) {
-    RELEVANCE("Pertinence"),
-    SOURCES("Sources"),
-    SIZE_DESC("Taille (grands d'abord)"),
-    SIZE_ASC("Taille (petits d'abord)"),
-    DATE("Date de publication"),
-    NAME("Nom"),
+enum class ResultSort(private val labelKey: String) {
+    RELEVANCE("unified.sort.relevance"),
+    SOURCES("unified.sort.sources"),
+    SIZE_DESC("unified.sort.size_desc"),
+    SIZE_ASC("unified.sort.size_asc"),
+    DATE("unified.sort.date"),
+    NAME("unified.sort.name"),
     ;
+
+    /** In the user's language (CF-62). */
+    val label: String get() = Texts.get(labelKey)
 
     fun apply(hits: List<MergedHit>): List<MergedHit> = when (this) {
         RELEVANCE -> hits
@@ -29,7 +33,7 @@ enum class ResultSort(val label: String) {
 
     companion object {
         /** Accents and case ignored: « é » next to « e ». */
-        private fun collator() = Collator.getInstance(Locale.FRENCH).apply { strength = Collator.PRIMARY }
+        private fun collator() = Collator.getInstance(Texts.numbers()).apply { strength = Collator.PRIMARY }
 
         private val CHUNK = Regex("\\d+|\\D+")
 

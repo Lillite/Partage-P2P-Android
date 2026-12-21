@@ -147,9 +147,11 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
             }.onFailure { Journal.w(TAG, "Traitement du torrent ${t.name}", it) }
             delay(3_000)
             val now = engines.torrent.detail(id)?.files ?: d.files
+            // LD-25: BitTorrent's own extraction choice and its categories, else the general one
+            val unpack = engines.btSettings().automation.extractChoice(s.extract, t.category)
             now.map { File(base, it.path) }.filter { it.isFile }.forEach { f ->
                 check(f)
-                if (s.extract) extractQuietly(f)
+                if (unpack) extractQuietly(f)
             }
             runCatching { OrganizeFinished.run(context, engines.btSettings().organize, t.name, now.map { File(base, it.path) }.filter { it.isFile }) }
                 .onFailure { Journal.w(TAG, "Organisation du torrent ${t.name}", it) }

@@ -851,20 +851,23 @@ class Community(
     fun resetLearning() = learner.reset()
 
     private fun count(reason: String) {
-        val k = when {
-            reason == STAT_NOT_SPAM || reason == STAT_MARKED -> reason
-            reason.startsWith("Contient un lien") -> "Lien d'un inconnu"
-            reason.startsWith("Contient «") -> "Mot interdit"
-            reason.startsWith("Lettres déguisées") || reason.startsWith("Caractères invisibles") -> "Lettres déguisées"
-            reason.startsWith("Même message") -> "Vague de spam"
-            reason.startsWith("Pseudo changé") -> "Pseudo changeant"
-            reason.startsWith("Le filtre appris") -> "Filtre appris"
-            reason.startsWith("Adresse IP") -> "Adresse IP dans le texte"
-            reason.startsWith("Lien raccourci") -> "Lien raccourci"
-            else -> reason
-        }
+        val k = statKey(reason)
         _spamStats.update { it + (k to ((it[k] ?: 0) + 1)) }
         runCatching { statsFile.writeText(_spamStats.value.entries.joinToString("") { "${it.key.replace('\t', ' ')}\t${it.value}\n" }) }
+    }
+
+    /** The statistic of a reason; the traps' reasons follow the language, their statistic does not. */
+    private fun statKey(reason: String): String = SpamTraps.statOf(reason) ?: when {
+        reason == STAT_NOT_SPAM || reason == STAT_MARKED -> reason
+        reason.startsWith("Contient un lien") -> "Lien d'un inconnu"
+        reason.startsWith("Contient «") -> "Mot interdit"
+        reason.startsWith("Lettres déguisées") || reason.startsWith("Caractères invisibles") -> "Lettres déguisées"
+        reason.startsWith("Même message") -> "Vague de spam"
+        reason.startsWith("Pseudo changé") -> "Pseudo changeant"
+        reason.startsWith("Le filtre appris") -> "Filtre appris"
+        reason.startsWith("Adresse IP") -> "Adresse IP dans le texte"
+        reason.startsWith("Lien raccourci") -> "Lien raccourci"
+        else -> reason
     }
 
     private fun loadStats(): Map<String, Int> = runCatching {

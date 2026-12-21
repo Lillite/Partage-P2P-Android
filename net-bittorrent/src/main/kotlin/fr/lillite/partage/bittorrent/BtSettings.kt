@@ -133,6 +133,33 @@ data class BtSettings(
     val upnpLeaseSeconds: Int = 3600,
     val upnpIgnoreNonRouters: Boolean = false,
 
+    // ---- CX-42 (connexion) : réglages de libtorrent jusque-là fixés dans le code, proposés à l'écran.
+    // Défauts = valeurs appliquées jusqu'ici (celles de libtorrent, sauf min_reconnect_time déjà à 30 s) :
+    // aucun délai plus court que celui de libtorrent, rien de baissé.
+    /** Failed connections before a peer is dropped from the list (libtorrent: 3). */
+    val maxFailcount: Int = 3,
+    /** Seconds before a peer that failed is tried again. */
+    val minReconnectSeconds: Int = 30,
+    /** Seconds for a peer to finish the BitTorrent handshake (libtorrent: 10). */
+    val handshakeTimeout: Int = 10,
+    /** Seconds without any interest either way before a peer is let go (libtorrent: 600). */
+    val inactivityTimeout: Int = 600,
+    /** Connections that cannot be useful (two seeds) are closed, the slot goes to someone else. */
+    val closeRedundantConnections: Boolean = true,
+    /** New connections spread over time rather than in bursts (gentler on the box). */
+    val smoothConnects: Boolean = true,
+    /** Milliseconds for a µTP peer to answer the first packet (libtorrent: 3000). */
+    val utpConnectTimeoutMs: Int = 3000,
+    /** Times the first µTP packet is sent again before giving up (libtorrent: 2). */
+    val utpSynResends: Int = 2,
+    /** Peers kept for a paused torrent; 0 = a quarter of the active list (as before). Never fewer by default. */
+    val pausedPeerlistSize: Int = 0,
+    /** Ports tried after the chosen one when it is taken on the phone (libtorrent: 10). */
+    val maxRetryPortBind: Int = 10,
+    /** Every chosen port taken: the system picks a free one rather than not listening at all. */
+    val listenSystemPortFallback: Boolean = true,
+    // ---- fin CX-42
+
     // Peer discovery
     val dht: Boolean = true,
     /** Crawl the DHT (BEP 51) and fetch metadata (BEP 9) to build a local search index. */
@@ -360,6 +387,8 @@ data class BtSettings(
     val rawOverrides: Map<String, String> = emptyMap(),
     /** Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). */
     val organize: BtOrganizeSettings = BtOrganizeSettings(),
+    /** Lot 3b: trackers, rates, planning, automation and security (Réglages › BitTorrent › Automatisation, Débits avancés, Sécurité). */
+    val automation: BtAutomationSettings = BtAutomationSettings(),
 ) {
     /** Same settings with the connection and queue values of [p], keeping the user's other choices. */
     fun withProfile(p: BtProfile): BtSettings = preset(p).let { base ->
@@ -479,10 +508,17 @@ data class BtSettings(
         i(int_types.natpmp_lease_duration, natpmpLeaseSeconds.coerceAtLeast(60))
         i(int_types.upnp_lease_duration, upnpLeaseSeconds.coerceAtLeast(0))
         b(bool_types.upnp_ignore_nonrouters, upnpIgnoreNonRouters)
-        b(bool_types.close_redundant_connections, true)
-        b(bool_types.smooth_connects, true)
-        i(int_types.max_failcount, 3)
-        i(int_types.min_reconnect_time, 30)
+        // CX-42
+        b(bool_types.close_redundant_connections, closeRedundantConnections)
+        b(bool_types.smooth_connects, smoothConnects)
+        i(int_types.max_failcount, maxFailcount.coerceIn(1, 100))
+        i(int_types.min_reconnect_time, minReconnectSeconds.coerceIn(1, 3600))
+        i(int_types.handshake_timeout, handshakeTimeout.coerceIn(1, 600))
+        i(int_types.inactivity_timeout, inactivityTimeout.coerceIn(10, 86_400))
+        i(int_types.utp_connect_timeout, utpConnectTimeoutMs.coerceIn(100, 60_000))
+        i(int_types.utp_syn_resends, utpSynResends.coerceIn(1, 50))
+        i(int_types.max_retry_port_bind, maxRetryPortBind.coerceIn(0, 1000))
+        b(bool_types.listen_system_port_fallback, listenSystemPortFallback)
 
         // Discovery
         b(bool_types.enable_dht, dht)
@@ -548,7 +584,7 @@ data class BtSettings(
         i(int_types.max_out_request_queue, maxOutRequestQueue)
         b(bool_types.auto_sequential, autoSequential)
         i(int_types.max_peerlist_size, maxPeerlistSize)
-        i(int_types.max_paused_peerlist_size, maxPeerlistSize / 4)
+        i(int_types.max_paused_peerlist_size, if (pausedPeerlistSize > 0) pausedPeerlistSize.coerceAtMost(maxPeerlistSize.coerceAtLeast(1)) else maxPeerlistSize / 4)
         i(int_types.peer_turnover, peerTurnover.coerceIn(0, 100))
         i(int_types.peer_turnover_cutoff, peerTurnoverCutoff.coerceIn(0, 100))
         i(int_types.peer_turnover_interval, peerTurnoverIntervalSeconds.coerceIn(10, 86_400))

@@ -37,6 +37,10 @@ class PartageApp : Application() {
     lateinit var btOrganizer: BtOrganizer
         private set
 
+    /** Lot 3b: phone state, mobile quota, VPN interfaces and country ranges for BitTorrent. */
+    lateinit var btAutomation: BtAutomationWatch
+        private set
+
     private val _link = MutableStateFlow(Link.NONE)
     val link: StateFlow<Link> = _link.asStateFlow()
 
@@ -51,6 +55,13 @@ class PartageApp : Application() {
         // The I2P router's own process (I2pService) needs none of the app: no engines, no journal.
         if (processName().endsWith(":i2p")) return
         fr.lillite.partage.diag.Sections.trace(fr.lillite.partage.diag.Sections.LANCEMENT) { start() }
+    }
+
+    /** The BitTorrent watchers: graphs and notifications (lot 1a), folders and « everything done » (lot 3a), automation (lot 3b). */
+    private fun startBtWatchers() {
+        btMonitor = BtMonitor(this, engines) { link.value }.also { it.start() }
+        btOrganizer = BtOrganizer(this, engines).also { it.start() }
+        btAutomation = BtAutomationWatch(this, engines).also { it.start() }
     }
 
     /** Everything the app's own process needs, in named steps measured by the CI (cahier PF-H4). */
@@ -83,11 +94,7 @@ class PartageApp : Application() {
         engines = sections.trace(sections.MOTEURS) { Engines(this, prefs) }
         engines.torrent.startPaused = crashes.abnormalExit
         engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }
-        // Graphs, volumes and notifications of the BitTorrent tab (lot 1a).
-        btMonitor = BtMonitor(this, engines) { link.value }.also { it.start() }
-        // Watched folders and « everything is done » (lot 3a).
-        btOrganizer = BtOrganizer(this, engines)
-        btOrganizer.start()
+        startBtWatchers()
         crashes.appState = { fr.lillite.partage.diag.ReportContext.build(this) }
         fr.lillite.partage.diag.AppWatch.install(this)
         updater = fr.lillite.partage.update.Updater(this)

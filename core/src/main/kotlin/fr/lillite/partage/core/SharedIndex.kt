@@ -1,5 +1,6 @@
 package fr.lillite.partage.core
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
@@ -186,7 +187,7 @@ class RemoteIndexSource(
      */
     private val onSeen: (List<SharedIndex.Entry>) -> Unit = {},
 ) : PagedSearchSource {
-    override val name = "Index partagés (Partage P2P)"
+    override val name = Texts.get("index.shared.name")
     override val network = NetworkId.BITTORRENT
 
     override fun pager(query: SearchQuery): SearchPager = object : SearchPager {

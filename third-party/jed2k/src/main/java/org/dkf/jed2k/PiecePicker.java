@@ -118,6 +118,17 @@ public class PiecePicker extends BlocksEnumerator {
         }
     }
 
+    /**
+     * Aborts a source's request only on the piece it was made on: a part restored meanwhile
+     * (AICH repair, hash failure) is a new piece whose blocks belong to other requests (#152).
+     */
+    public void abortDownload(PieceBlock b, Peer peer, DownloadingPiece requestedFrom) {
+        DownloadingPiece dp = getDownloadingPiece(b.pieceIndex);
+        if (dp != null && dp == requestedFrom) {
+            dp.abortDownloading(b.pieceBlock, peer);
+        }
+    }
+
     public boolean isBlockDownloaded(final PieceBlock b) {
         if (isPieceFinished(b.pieceIndex)) return true;
         DownloadingPiece dp = getDownloadingPiece(b.pieceIndex);

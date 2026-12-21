@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.origins
 
+import fr.lillite.partage.core.i18n.Texts
 import java.text.Normalizer
 
 /*
@@ -9,13 +10,16 @@ import java.text.Normalizer
  */
 
 /** Rough category of a status cell (DOC-16.4); the original wording is always kept beside it. */
-enum class StatusKind(val label: String) {
-    DONE("Fait"),
-    IN_PROGRESS("En cours ou partiel"),
-    PLANNED("Prévu"),
-    DROPPED("Écarté ou reporté"),
-    OTHER("Autre"),
+enum class StatusKind(private val labelKey: String) {
+    DONE("origins.status.done"),
+    IN_PROGRESS("origins.status.in_progress"),
+    PLANNED("origins.status.planned"),
+    DROPPED("origins.status.dropped"),
+    OTHER("origins.status.other"),
     ;
+
+    /** In the user's language (CF-62). */
+    val label: String get() = Texts.get(labelKey)
 
     companion object {
         /** Same prefixes, in the same order, as CATEGORIES in .github/scripts/verifier-origines.py (OriginsTest compares them). */
@@ -34,7 +38,12 @@ enum class StatusKind(val label: String) {
 }
 
 /** Where a feature comes from, for the filter (DOC-16.9). */
-enum class OriginKind(val label: String) { EMULE("eMule"), BITTORRENT("BitTorrent"), TOOLS("Outils"), PROTOCOLS("Protocoles"), OWN("Création maison") }
+enum class OriginKind(private val labelKey: String) {
+    EMULE("origins.kind.emule"), BITTORRENT("origins.kind.bittorrent"), TOOLS("origins.kind.tools"), PROTOCOLS("origins.kind.protocols"), OWN("origins.kind.own");
+
+    /** In the user's language (CF-62). */
+    val label: String get() = Texts.get(labelKey)
+}
 
 data class Feature(
     val id: String,

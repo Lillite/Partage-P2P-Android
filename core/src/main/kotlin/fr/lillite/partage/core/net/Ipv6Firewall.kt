@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.net
 
+import fr.lillite.partage.core.i18n.Texts
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.NetworkInterface
@@ -34,7 +35,7 @@ class Ipv6Firewall(
     private val failedUntil = HashMap<Key, Long>()
 
     /** Short state for the screens and the diagnostic file. */
-    @Volatile var status: String = "pas encore essayé"
+    @Volatile var status: String = Texts.get("ipv6.notTried")
         private set
 
     /** Opens, renews or closes holes so that exactly [ports] are open on every global address. */
@@ -59,12 +60,15 @@ class Ipv6Firewall(
             }
         }
         status = when {
-            ports.isEmpty() -> "aucun port à ouvrir"
-            addrs.isEmpty() -> "pas d'adresse IPv6 publique sur ce réseau"
-            holes.isNotEmpty() -> "ouvert (${holes.values.map { it.method.label }.distinct().joinToString()}) : " +
-                holes.keys.map { "${it.port} ${it.protocol.name}" }.distinct().joinToString() +
-                " sur ${holes.keys.map { it.address }.distinct().size} adresse(s)"
-            reasons.isNotEmpty() -> "non ouvert : " + reasons.joinToString(" · ")
+            ports.isEmpty() -> Texts.get("ipv6.noPort")
+            addrs.isEmpty() -> Texts.get("ipv6.noAddress")
+            holes.isNotEmpty() -> Texts.get(
+                "ipv6.open",
+                holes.values.map { it.method.label }.distinct().joinToString(),
+                holes.keys.map { "${it.port} ${it.protocol.name}" }.distinct().joinToString(),
+                holes.keys.map { it.address }.distinct().size,
+            )
+            reasons.isNotEmpty() -> Texts.get("ipv6.notOpen", reasons.joinToString(" · "))
             else -> status
         }
     }
@@ -74,7 +78,7 @@ class Ipv6Firewall(
     fun closeAll() {
         for (h in holes.values) close(h, gateway6())
         holes.clear(); failedUntil.clear()
-        status = "fermé"
+        status = Texts.get("ipv6.closed")
     }
 
     val openCount: Int @Synchronized get() = holes.size

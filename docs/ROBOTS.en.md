@@ -33,6 +33,10 @@ Where Google Maven cannot be reached (containers, proxy), the full build does no
 from their `build.gradle.kts` and `gradle/libs.versions.toml`, and runs the Python checks, the
 compilation, the JVM tests and Detekt (ktlint rules, the repository baseline: only new findings
 count). It needs a `gradle` command (8.14 or later) and Python 3.11.
+Limit: AndroidX libraries, even in their JVM build (`androidx.sqlite:sqlite-bundled` in core, since
+PR 80), are only published on Google Maven. Without access to `dl.google.com`, core and every
+module that depends on it do not compile locally; the summary then names the missing dependency,
+and those modules are checked in CI.
 
 ```sh
 python3 scripts/verifier-local.py                  # modules touched compared with origin/main
@@ -69,7 +73,10 @@ The uTP measurement of `PerformanceTest` depends on the system's socket buffer c
   callback, then retries at 20 s.
 - **libtorrent and signals**: its `SIGSEGV`/`SIGBUS` handler does not chain; JVM tests preload
   `libjsig.so` (configured in `net-bittorrent/build.gradle.kts`). A native crash leaves an
-  `hs_err` report in `build/hs_err/`.
+  `hs_err` report in `build/hs_err/`. In CI ("Compilation et tests" and "Couverture des tests"),
+  `.github/scripts/plantage-natif.sh` writes its beginning to the log and translates each
+  `libtorrent4j.so+0x…` address into a libtorrent function with the engine's symbols (issues #110
+  and #114).
 - **Detekt `--auto-correct`**: never run it on the whole repository. Old formatting findings are
   kept in the baseline, and auto-correction rewrites them anyway: about 250 files reformatted
   (imports reordered, `Engines.kt`, `EmuleSettingsScreen.kt`…), an unreadable diff and conflicts with

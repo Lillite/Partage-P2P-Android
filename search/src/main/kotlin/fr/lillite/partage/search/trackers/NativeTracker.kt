@@ -8,6 +8,7 @@ import fr.lillite.partage.core.PagedSearchSource
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchPager
 import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.search.DownloadSource
 import fr.lillite.partage.search.Http
 import fr.lillite.partage.search.SearchDownloads
@@ -95,7 +96,7 @@ abstract class NativeTracker : SiteInfo {
 
         private fun sessionLost(): Nothing {
             SiteAccess.forget(host(site))
-            throw NeedsVerification(site + tracker.loginPath, "${tracker.name} : la session a expiré, reconnectez-vous")
+            throw NeedsVerification(site + tracker.loginPath, Texts.get("search.tracker.error.expired", tracker.name))
         }
 
         /** A result whose .torrent needs the site again (cookies, key): remembered for the download. */
@@ -134,7 +135,14 @@ abstract class NativeTracker : SiteInfo {
         fun info(text: String) = mapOf("name" to "info", "type" to "info", "label" to "", "default" to text)
 
         /** Gazelle's freeleech tokens: spent only when the user says so. */
-        val TOKENS = select("usetoken", "Jetons freeleech", linkedMapOf("0" to "Jamais", "1" to "Si possible", "2" to "Obligatoire"), "0")
+        val TOKENS = select(
+            "usetoken", Texts.get("search.tracker.label.jetons_freeleech"),
+            linkedMapOf(
+                "0" to Texts.get("search.tracker.label.jamais"), "1" to Texts.get("search.tracker.label.si_possible"),
+                "2" to Texts.get("search.tracker.label.obligatoire"),
+            ),
+            "0",
+        )
 
         // ---- JSON helpers: APIs mix strings and numbers ----
         /** A field by name; APIs differ in case (PTP « Movies », Gazelle « groupName »). */
@@ -186,10 +194,10 @@ class NativeSource(val tracker: NativeTracker, config: Map<String, String>, mirr
         val missing = tracker.requiredFields.filter { config[it].isNullOrBlank() }
         if (missing.isNotEmpty()) {
             val labels = tracker.settings.filter { it["name"] in missing }.map { it["label"].toString() }
-            throw NeedsSettings(tracker.id, "${tracker.name} : entrez ${labels.joinToString(", ")} (donnés par le site, dans votre profil) dans les réglages du site")
+            throw NeedsSettings(tracker.id, Texts.get("search.tracker.error.enter", tracker.name, labels.joinToString(", ")))
         }
         if (tracker.needsSession && SiteAccess.pass(NativeTracker.host(site)) == null)
-            throw NeedsVerification(site + tracker.loginPath, "${tracker.name} demande un compte : ouvrez le site et connectez-vous")
+            throw NeedsVerification(site + tracker.loginPath, Texts.get("search.tracker.error.demande_un_compte_ouvrez_le_site_et_con_84bf", tracker.name))
         if (query.plainText.isBlank() && !recent) return emptyList()
         val key = "${tracker.id}\u0000${query.plainText}\u0000${query.category}\u0000$page\u0000${config.hashCode()}"
         SitePolicy.cached(key)?.let { return it }
