@@ -1,5 +1,6 @@
 package fr.lillite.partage.search
 
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.search.Published
 import fr.lillite.partage.core.Category
 import fr.lillite.partage.core.Links
@@ -181,13 +182,13 @@ class YtsSource(
             val hits = try {
                 val body = Http.get(client, url.toString())
                 // A parked or seized domain answers HTML: not YTS.
-                if (!body.trimStart().startsWith("{")) throw java.io.IOException("$base ne répond plus comme YTS")
+                if (!body.trimStart().startsWith("{")) throw java.io.IOException(Texts.get("search.yts.notYts", base))
                 parse(body)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { last = e; continue }
             working = base
             return hits
         }
-        throw last ?: java.io.IOException("Aucun miroir YTS ne répond")
+        throw last ?: java.io.IOException(Texts.get("search.yts.noMirror"))
     }
 
     companion object {

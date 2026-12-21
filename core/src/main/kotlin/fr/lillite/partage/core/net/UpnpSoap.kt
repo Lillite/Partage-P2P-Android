@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.net
 
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.net.PortMapper.MappingException
 import fr.lillite.partage.core.readUpTo
 import org.w3c.dom.Element
@@ -63,7 +64,7 @@ internal object UpnpSoap {
             val bytes = stream?.use { it.readUpTo(256 * 1024) } ?: ByteArray(0)
             if (code !in 200..299) {
                 val err = runCatching { secureXml(bytes).getElementsByTagName("errorCode").item(0)?.textContent?.trim()?.toInt() }.getOrNull()
-                throw MappingException(UPNP_ERRORS[err] ?: "réponse HTTP $code" + (err?.let { " (erreur UPnP $it)" } ?: ""), err)
+                throw MappingException(UPNP_ERRORS[err]?.let { Texts.get(it) } ?: (Texts.get("net.upnp.http", code) + (err?.let { Texts.get("net.upnp.code", it) } ?: "")), err)
             }
             return bytes
         } finally {
@@ -76,13 +77,14 @@ internal object UpnpSoap {
 
     private fun escape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
+    /** UPnP error codes and the key of their words in [Texts]. */
     private val UPNP_ERRORS = mapOf(
-        606 to "action non autorisée", 714 to "aucune redirection de ce port", 715 to "adresse distante non prise en charge",
-        716 to "port externe non pris en charge", 718 to "port déjà redirigé vers un autre appareil",
-        724 to "port interne et externe doivent être égaux", 725 to "baux permanents seulement",
+        606 to "net.upnp.error.606", 714 to "net.upnp.error.714", 715 to "net.upnp.error.715",
+        716 to "net.upnp.error.716", 718 to "net.upnp.error.718",
+        724 to "net.upnp.error.724", 725 to "net.upnp.error.725",
         // WANIPv6FirewallControl
-        701 to "plus de place pour d'autres ouvertures", 702 to "pare-feu IPv6 coupé (rien à faire)",
-        703 to "la box interdit l'ouverture du pare-feu IPv6 (réglage de la box)", 704 to "ouverture inconnue",
-        705 to "protocole non pris en charge", 706 to "port interne obligatoire", 709 to "aucun trafic reçu",
+        701 to "net.upnp.error.701", 702 to "net.upnp.error.702",
+        703 to "net.upnp.error.703", 704 to "net.upnp.error.704",
+        705 to "net.upnp.error.705", 706 to "net.upnp.error.706", 709 to "net.upnp.error.709",
     )
 }

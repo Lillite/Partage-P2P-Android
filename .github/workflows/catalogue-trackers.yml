@@ -90,11 +90,44 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # pipefail : une lecture des commentaires en échec ne doit pas passer pour « aucun constat »
+          # (sinon faux « changé » et commentaire en double). Aucune commande ne s'arrête avant la fin
+          # de son entrée (awk lit tout) : pas de SIGPIPE pris pour une erreur.
+          set -euo pipefail
           f="$RUNNER_TEMP/catalogue/problems.txt"
           [ -s "$f" ] || { echo "Aucun problème."; exit 0; }
+          # Le détail est toujours écrit dans le journal et le résumé de l'exécution : avec un ticket
+          # déjà ouvert, il n'apparaissait nulle part (vu pour le ticket 82).
+          echo "Listes qui posent problème :"; cat "$f"
+          { echo "## Listes qui posent problème"; echo; sed 's/^/- /' "$f"; } >> "$GITHUB_STEP_SUMMARY"
           title="Catalogue des trackers : une liste pose problème"
-          n=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq 'length')
-          [ "$n" = 0 ] || { echo "Ticket déjà ouvert."; exit 0; }
+          n=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$n" ]; then
+            # Ticket déjà ouvert : on y ajoute le nouveau constat s'il a changé depuis le dernier.
+            # Le constat précédent est le texte du dernier commentaire du robot, entre ses deux
+            # lignes de repère, ou à défaut le premier paragraphe du ticket. Comparaison en
+            # ensembles de lignes : un problème apparu ou disparu compte comme un changement.
+            # Toutes les pages de commentaires (plus de 100 possibles au fil des mois) : une ligne
+            # JSON par page, la dernière non vide est le commentaire du robot le plus récent.
+            dernier=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$n/comments?per_page=100" --jq '[.[] | select(.user.login == "github-actions[bot]")] | last | .body // empty | @json' | tail -n 1 | jq -r '.' | tr -d '\r')
+            if [ -n "$dernier" ]; then
+              avant=$(sed -n '/^<!-- constat -->$/,/^<!-- fin -->$/p' <<<"$dernier" | sed '1d;$d')
+            else
+              avant=$(gh issue view "$n" --json body --jq .body | tr -d '\r' | awk 'fin { next } /^$/ { fin = 1; next } { print }')
+            fi
+            if [ "$(sort -u <<<"$avant" | sed '/^$/d')" = "$(sort -u "$f" | sed '/^$/d')" ]; then
+              echo "Ticket $n déjà ouvert, constat inchangé."
+            else
+              gh issue comment "$n" --body "Constat du $(date -u +%Y-%m-%d) :
+
+          <!-- constat -->
+          $(cat "$f")
+          <!-- fin -->
+
+          _Robot « Catalogue des trackers publics »._"
+            fi
+            exit 0
+          fi
           gh issue create --title "$title" --body "$(cat "$f")
 
           Les adresses des listes sont dans \`core/src/main/kotlin/fr/lillite/partage/core/trackers/TrackerSources.kt\`. Une liste qui a déménagé : corriger son adresse ; une liste fermée : la garder (ses trackers restent en mémoire) et le noter.

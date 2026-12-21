@@ -2248,7 +2248,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _settingsPage = MutableStateFlow<Pair<String?, String>?>(null)
     /** A settings page (null: the list, with [Pair.second] typed in its search field) asked by the universal search. */
     val settingsPage: StateFlow<Pair<String?, String>?> = _settingsPage.asStateFlow()
-    fun openSettings(page: String?, query: String = "") { _settingsPage.value = page to query; goTo(Tabs.SETTINGS) }
+    /**
+     * Opens Réglages on [page], a route of the page register (OA-5, OA-90): its own id or an old
+     * alias. A route nobody knows opens the settings list instead of an empty page, and is logged.
+     */
+    fun openSettings(page: String?, query: String = "") {
+        val known = page == null || fr.lillite.partage.nav.PageRegistry.resolve(page) != null
+        if (!known) fr.lillite.partage.core.Journal.w("Réglages", "page inconnue : $page, liste des réglages ouverte")
+        _settingsPage.value = (if (known) page else null) to query
+        goTo(Tabs.SETTINGS)
+    }
     fun settingsPageShown() { _settingsPage.value = null }
     fun tabShown() { _goTab.value = null }
 

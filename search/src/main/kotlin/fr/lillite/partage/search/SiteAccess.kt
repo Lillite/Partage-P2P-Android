@@ -2,6 +2,7 @@ package fr.lillite.partage.search
 
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.NeedsVerification
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -130,7 +131,7 @@ object SiteAccess {
             val site = req.url.newBuilder().encodedPath("/").query(null).build().toString()
             throw NeedsVerification(
                 req.url.toString().takeIf { req.method == "GET" } ?: site,
-                if (p == null) "$check : à passer une fois dans l'appli" else "$check : le site redemande la vérification",
+                if (p == null) Texts.get("search.access.once", check) else Texts.get("search.access.again", check),
             )
         }
         res

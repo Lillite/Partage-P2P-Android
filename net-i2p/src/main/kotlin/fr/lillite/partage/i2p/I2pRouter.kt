@@ -21,6 +21,11 @@ data class I2pConfig(
     /** Fetch the first router list from the reseed servers when the local one is too short. */
     val reseed: Boolean = true,
     /**
+     * CX-49: port of NTCP2 (TCP) and SSU2 (UDP), the only ones I2P opens to the Internet; fixed by
+     * the app so that it can be opened on the box. 0 leaves i2pd's own choice.
+     */
+    val port: Int = 0,
+    /**
      * Reseed from this .su3 file or https:// address instead of the reseed servers (when [reseed]
      * is on). Null: the reseed servers built into i2pd.
      */
@@ -40,6 +45,8 @@ data class I2pConfig(
         "--socksproxy.enabled=false", "--http.enabled=false", "--bob.enabled=false", "--i2cp.enabled=false",
         "--i2pcontrol.enabled=false", "--upnp.enabled=false",
         "--bandwidth=${bandwidthKBps.coerceIn(12, 1_000_000)}", "--share=${sharePercent.coerceIn(0, 100)}",
+        // NTCP2 and SSU2 take this port when theirs is left at 0 (i2pd's defaults)
+        if (port in 1..65535) "--port=$port" else null,
         // On/off switches of i2pd take no value: present means on. A wrong option makes i2pd exit
         // the whole process, hence the fixed list and the test of it.
         if (!transit) "--notransit" else null,
@@ -69,11 +76,18 @@ data class I2pStatus(
     val samReady: Boolean,
     val received: Long,
     val sent: Long,
+    /** CX-56: i2pd's RouterStatus in IPv4 (the box's forwarding) and in IPv6: [OK], [FIREWALLED] or [UNKNOWN]. */
+    val statusV4: Int = UNKNOWN,
+    val statusV6: Int = UNKNOWN,
 ) {
     /** Ready for torrents: the SAM bridge answers and tunnels exist both ways. */
     val ready: Boolean get() = samReady && inboundTunnels > 0 && outboundTunnels > 0
 
     companion object {
+        const val OK = 0
+        const val FIREWALLED = 1
+        const val UNKNOWN = 2
+
         /** RouterStatus of i2pd: 0 OK, 1 firewalled, 2 unknown, 3 proxy, 4 mesh. */
         fun from(v: LongArray) = I2pStatus(
             networkOk = v[0] == 0L || v[1] == 0L,
@@ -81,6 +95,7 @@ data class I2pStatus(
             inboundTunnels = v[6].toInt(), outboundTunnels = v[7].toInt(), transitTunnels = v[8].toInt(),
             tunnelSuccessPercent = v[9].toInt(), knownRouters = v[10].toInt(), samReady = v[11] != 0L,
             received = v[12], sent = v[13],
+            statusV4 = v[0].toInt(), statusV6 = v[1].toInt(),
         )
     }
 }

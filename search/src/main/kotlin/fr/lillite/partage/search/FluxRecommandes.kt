@@ -1,5 +1,6 @@
 package fr.lillite.partage.search
 
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.search.cardigann.CardigannCatalog
 
 /**
@@ -27,9 +28,13 @@ object FluxRecommandes {
     /** Noms des sites libres, pour les proposer avant même que la liste des sites soit téléchargée (installation neuve). */
     private val FREE_NAMES = mapOf("linuxtracker" to "LinuxTracker", "academictorrents" to "Academic Torrents")
 
-    enum class Theme(val label: String) {
-        FREE("Contenu libre"), ANIME("Anime et culture japonaise"), SERIES("Séries"), BOOKS("Livres et livres audio"),
-        MUSIC("Musique"), GAMES("Jeux et logiciels"), RUSSIAN("Sites russophones"), ASIAN("Sites chinois et coréens"), GENERAL("Généralistes"),
+    enum class Theme(private val labelKey: String) {
+        FREE("search.flux.theme.free"), ANIME("search.flux.theme.anime"), SERIES("search.flux.theme.series"), BOOKS("search.flux.theme.books"),
+        MUSIC("search.flux.theme.music"), GAMES("search.flux.theme.games"), RUSSIAN("search.flux.theme.russian"), ASIAN("search.flux.theme.asian"), GENERAL("search.flux.theme.general"),
+        ;
+
+        /** In the user's language (CF-62). */
+        val label: String get() = Texts.get(labelKey)
     }
 
     /** Le thème de chaque site public activé par défaut dans la Recherche ; un site absent d'ici va dans « Généralistes ». */

@@ -122,6 +122,11 @@ jobs:
       # fermeture de libtorrent : annoncé en erreur après 10 min, piles jointes (docs/ROBOTS.md).
       - name: Tests avec mesure de la couverture
         run: .github/scripts/veille-tests.sh 45 ./gradlew -Pcouverture koverXmlReport koverHtmlReport
+      # Plantage natif de la JVM des tests (#110, vu seulement ici, sous Kover) : rapport hs_err et
+      # adresses du moteur traduites avec ses symboles, au lieu d'un simple « SIGSEGV ».
+      - name: Diagnostic d'un plantage natif (hs_err)
+        if: failure()
+        run: .github/scripts/plantage-natif.sh .
       - name: Résumé
         if: always() && hashFiles('build/reports/kover/report.xml') != ''
         run: python3 .github/scripts/resume-couverture.py build/reports/kover/report.xml | tee -a "$GITHUB_STEP_SUMMARY"

@@ -1,5 +1,6 @@
 package fr.lillite.partage.search
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -47,27 +48,27 @@ object SearchDownloads {
         // A key in the headers only goes to the site that gave it, never to a redirection elsewhere.
         val keyHost = url.toHttpUrlOrNull()?.host
         repeat(6) {
-            val u = target.toHttpUrlOrNull() ?: throw IOException("Adresse non prise en charge")
+            val u = target.toHttpUrlOrNull() ?: throw IOException(Texts.get("search.dl.unsupported"))
             val rb = Request.Builder().url(u).header("User-Agent", Http.BROWSER_UA).header("Referer", u.newBuilder().encodedPath("/").query(null).build().toString())
             if (u.host == keyHost) headers.forEach { (k, v) -> rb.header(k, v) }
             c.newCall(rb.build()).execute().use { r ->
                 when {
                     r.isRedirect -> {
-                        val loc = r.header("Location") ?: throw IOException("Redirection sans adresse")
+                        val loc = r.header("Location") ?: throw IOException(Texts.get("search.dl.noLocation"))
                         if (loc.startsWith("magnet:", true)) return@withContext Result.Magnet(loc)
-                        target = u.resolve(loc)?.toString() ?: throw IOException("Redirection invalide")
+                        target = u.resolve(loc)?.toString() ?: throw IOException(Texts.get("search.dl.badRedirect"))
                     }
                     r.isSuccessful -> {
                         val src = r.body.source()
                         src.request(MAX_TORRENT + 1L)
-                        if (src.buffer.size > MAX_TORRENT) throw IOException("Fichier .torrent trop gros")
+                        if (src.buffer.size > MAX_TORRENT) throw IOException(Texts.get("search.dl.tooBig"))
                         val bytes = src.buffer.readByteArray()
                         if (bytes.isEmpty() || bytes[0] != 'd'.code.toByte()) {
                             val text = String(bytes, Charsets.UTF_8)
                             Regex("magnet:\\?xt=urn:bt[im]h:[^\"'<\\s]+", RegexOption.IGNORE_CASE).find(text)?.let {
                                 return@withContext Result.Magnet(org.jsoup.parser.Parser.unescapeEntities(it.value, false))
                             }
-                            throw IOException("Le site n'a pas renvoyé de fichier .torrent")
+                            throw IOException(Texts.get("search.dl.notTorrent"))
                         }
                         return@withContext Result.Torrent(bytes)
                     }
@@ -75,6 +76,6 @@ object SearchDownloads {
                 }
             }
         }
-        throw IOException("Trop de redirections")
+        throw IOException(Texts.get("search.dl.tooManyRedirects"))
     }
 }

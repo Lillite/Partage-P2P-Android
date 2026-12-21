@@ -1,11 +1,15 @@
 package fr.lillite.partage.core
 
+import fr.lillite.partage.core.i18n.Texts
 import java.text.Normalizer
 
 /** What a release is, read from its name (and its files when known). */
-enum class ContentKind(val label: String) {
-    MOVIE("Film"), TV_SHOW("Série"), MUSIC("Musique"), AUDIOBOOK("Livre audio"), EBOOK("Livre"), COMIC("BD"),
-    SOFTWARE("Logiciel"), GAME("Jeu"), XXX("Adulte"), UNKNOWN("Autre");
+enum class ContentKind(private val labelKey: String) {
+    MOVIE("kind.movie"), TV_SHOW("kind.tv_show"), MUSIC("kind.music"), AUDIOBOOK("kind.audiobook"), EBOOK("kind.ebook"), COMIC("kind.comic"),
+    SOFTWARE("kind.software"), GAME("kind.game"), XXX("kind.xxx"), UNKNOWN("kind.unknown");
+
+    /** In the user's language (CF-62). */
+    val label: String get() = Texts.get(labelKey)
 
     /** The search category it belongs to. */
     val category: Category get() = when (this) {

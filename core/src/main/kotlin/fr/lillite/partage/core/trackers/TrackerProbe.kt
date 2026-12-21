@@ -1,6 +1,7 @@
 package fr.lillite.partage.core.trackers
 
 import fr.lillite.partage.core.LocalHosts
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.readUpTo
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -49,21 +50,21 @@ object TrackerProbe {
     )
 
     fun probe(url: String, o: Options = Options()): ProbeResult {
-        val t = TrackerUrl.parse(url) ?: return ProbeResult(ProbeResult.Verdict.NOT_TESTED, detail = "adresse invalide")
+        val t = TrackerUrl.parse(url) ?: return ProbeResult(ProbeResult.Verdict.NOT_TESTED, detail = Texts.get("tracker.probe.badAddress"))
         if (t.family == TrackerFamily.I2P_HTTP && o.i2pHttpProxy != null) {
             return runCatching { probeHttp(t, o, o.i2pHttpProxy) }.getOrElse { ProbeResult(ProbeResult.Verdict.NO_ANSWER, detail = it.message?.take(120)) }
         }
         if (t.family.isI2p || t.family == TrackerFamily.YGGDRASIL || t.family.isWebTorrent) {
-            return ProbeResult(ProbeResult.Verdict.NOT_TESTED, detail = "réseau ${t.family} testé ailleurs")
+            return ProbeResult(ProbeResult.Verdict.NOT_TESTED, detail = Texts.get("tracker.probe.elsewhere", t.family))
         }
         if (o.proxy != java.net.Proxy.NO_PROXY) {
             // nothing resolved here: the proxy resolves the name
-            if (t.scheme == "udp") return ProbeResult(ProbeResult.Verdict.NOT_TESTED, detail = "UDP non testé à travers le proxy")
+            if (t.scheme == "udp") return ProbeResult(ProbeResult.Verdict.NOT_TESTED, detail = Texts.get("tracker.probe.udpProxy"))
             return runCatching { probeHttp(t, o, o.proxy) }.getOrElse { ProbeResult(ProbeResult.Verdict.NO_ANSWER, detail = it.message?.take(120)) }
         }
         val name = t.host.trim('[', ']')
-        val addrs = runCatching { o.resolve(name) }.getOrElse { return ProbeResult(ProbeResult.Verdict.NO_ANSWER, detail = "nom inconnu") }
-        if (addrs.isEmpty()) return ProbeResult(ProbeResult.Verdict.NO_ANSWER, detail = "nom inconnu")
+        val addrs = runCatching { o.resolve(name) }.getOrElse { return ProbeResult(ProbeResult.Verdict.NO_ANSWER, detail = Texts.get("tracker.probe.unknownName")) }
+        if (addrs.isEmpty()) return ProbeResult(ProbeResult.Verdict.NO_ANSWER, detail = Texts.get("tracker.probe.unknownName"))
         val ips = addrs.map { it.hostAddress }
         if (!o.allowLocal && addrs.any(::isReserved)) return ProbeResult(ProbeResult.Verdict.LOCAL_ADDRESS, ips = ips)
         if (!t.ipv4Literal && !t.ipv6Literal && o.txt != null && bep34Denies(t, runCatching { o.txt.invoke(name) }.getOrDefault(emptyList()))) {
@@ -135,13 +136,13 @@ object TrackerProbe {
             val t0 = System.nanoTime()
             val tx = random.nextInt()
             val connect = ByteBuffer.allocate(16).putLong(UDP_PROTOCOL_ID).putInt(0).putInt(tx).array()
-            val reply = exchange(s, to, connect, o.udpTries) ?: return ProbeResult(ProbeResult.Verdict.NO_ANSWER, detail = "pas de réponse UDP")
+            val reply = exchange(s, to, connect, o.udpTries) ?: return ProbeResult(ProbeResult.Verdict.NO_ANSWER, detail = Texts.get("tracker.probe.noUdpAnswer"))
             val rb = ByteBuffer.wrap(reply)
-            if (reply.size < 8) return ProbeResult(ProbeResult.Verdict.PARKED, detail = "réponse UDP trop courte")
+            if (reply.size < 8) return ProbeResult(ProbeResult.Verdict.PARKED, detail = Texts.get("tracker.probe.udpShort"))
             val action = rb.int; val rtx = rb.int
-            if (rtx != tx) return ProbeResult(ProbeResult.Verdict.PARKED, detail = "réponse UDP étrangère")
+            if (rtx != tx) return ProbeResult(ProbeResult.Verdict.PARKED, detail = Texts.get("tracker.probe.udpForeign"))
             if (action == 3) return refusal(String(reply, 8, reply.size - 8, Charsets.UTF_8))
-            if (action != 0 || reply.size < 16) return ProbeResult(ProbeResult.Verdict.PARKED, detail = "réponse UDP invalide")
+            if (action != 0 || reply.size < 16) return ProbeResult(ProbeResult.Verdict.PARKED, detail = Texts.get("tracker.probe.udpInvalid"))
             val conn = rb.long
             val latency = ((System.nanoTime() - t0) / 1_000_000).toInt()
             val hash = randomBytes(20)
@@ -154,13 +155,13 @@ object TrackerProbe {
             }
             val ann = announce(2, 50)
             val atx = ByteBuffer.wrap(ann, 12, 4).int
-            val ar = exchange(s, to, ann, o.udpTries) ?: return ProbeResult(ProbeResult.Verdict.NO_ANSWER, detail = "connexion acceptée, annonce sans réponse")
+            val ar = exchange(s, to, ann, o.udpTries) ?: return ProbeResult(ProbeResult.Verdict.NO_ANSWER, detail = Texts.get("tracker.probe.announceNoAnswer"))
             val ab = ByteBuffer.wrap(ar)
-            if (ar.size < 8) return ProbeResult(ProbeResult.Verdict.PARKED, detail = "réponse d'annonce trop courte")
+            if (ar.size < 8) return ProbeResult(ProbeResult.Verdict.PARKED, detail = Texts.get("tracker.probe.announceShort"))
             val aAction = ab.int; val aTx = ab.int
-            if (aTx != atx) return ProbeResult(ProbeResult.Verdict.PARKED, detail = "réponse d'annonce étrangère")
+            if (aTx != atx) return ProbeResult(ProbeResult.Verdict.PARKED, detail = Texts.get("tracker.probe.announceForeign"))
             if (aAction == 3) return refusal(String(ar, 8, ar.size - 8, Charsets.UTF_8))
-            if (aAction != 1 || ar.size < 20) return ProbeResult(ProbeResult.Verdict.PARKED, detail = "réponse d'annonce invalide")
+            if (aAction != 1 || ar.size < 20) return ProbeResult(ProbeResult.Verdict.PARKED, detail = Texts.get("tracker.probe.announceInvalid"))
             ab.int // interval
             val leechers = ab.int; val seeders = ab.int
             val peers = (ar.size - 20) / (if (to.address is Inet6Address) 18 else 6)
@@ -193,7 +194,7 @@ object TrackerProbe {
      */
     fun verdictForRandomTorrent(seeders: Int, leechers: Int, peers: Int, latencyMs: Int): ProbeResult =
         if (seeders > 0 || peers > 1 || (peers == 1 && leechers > 1)) {
-            ProbeResult(ProbeResult.Verdict.FAKE_PEERS, latencyMs, detail = "$seeders seeds, $leechers leechers, $peers pairs")
+            ProbeResult(ProbeResult.Verdict.FAKE_PEERS, latencyMs, detail = Texts.get("tracker.probe.fakePeers", seeders, leechers, peers))
         } else {
             ProbeResult(ProbeResult.Verdict.OK, latencyMs)
         }
@@ -201,7 +202,7 @@ object TrackerProbe {
     private fun refusal(message: String): ProbeResult {
         val m = message.trim().take(160)
         return if (REGISTERED.containsMatchIn(m)) ProbeResult(ProbeResult.Verdict.REGISTERED_ONLY, detail = m)
-        else ProbeResult(ProbeResult.Verdict.REGISTERED_ONLY, detail = "refuse les torrents inconnus : $m")
+        else ProbeResult(ProbeResult.Verdict.REGISTERED_ONLY, detail = Texts.get("tracker.probe.registeredOnly", m))
     }
 
     private fun pct(b: ByteArray): String = buildString { b.forEach { append('%').append(String.format("%02X", it.toInt() and 0xFF)) } }
@@ -225,8 +226,8 @@ object TrackerProbe {
             if (proxy == null && pin != null && target.scheme == "http") {
                 val r = PinnedHttp.get(pin, target, o.timeoutMs, USER_AGENT)
                 if (r.code in 300..399) {
-                    val next = r.location?.let { target.resolve(it) } ?: return ProbeResult(ProbeResult.Verdict.PARKED, detail = "redirection vide")
-                    if (!next.host.equals(target.host, true) || ++hops > 2) return ProbeResult(ProbeResult.Verdict.PARKED, detail = "redirige vers ${next.host}")
+                    val next = r.location?.let { target.resolve(it) } ?: return ProbeResult(ProbeResult.Verdict.PARKED, detail = Texts.get("tracker.probe.emptyRedirect"))
+                    if (!next.host.equals(target.host, true) || ++hops > 2) return ProbeResult(ProbeResult.Verdict.PARKED, detail = Texts.get("tracker.probe.redirects", next.host))
                     target = next
                     continue
                 }
@@ -246,8 +247,8 @@ object TrackerProbe {
                 val code = c.responseCode
                 if (code in 300..399) {
                     val next = c.getHeaderField("Location")?.let { target.resolve(it) }
-                        ?: return ProbeResult(ProbeResult.Verdict.PARKED, detail = "redirection vide")
-                    if (!next.host.equals(target.host, true) || ++hops > 2) return ProbeResult(ProbeResult.Verdict.PARKED, detail = "redirige vers ${next.host}")
+                        ?: return ProbeResult(ProbeResult.Verdict.PARKED, detail = Texts.get("tracker.probe.emptyRedirect"))
+                    if (!next.host.equals(target.host, true) || ++hops > 2) return ProbeResult(ProbeResult.Verdict.PARKED, detail = Texts.get("tracker.probe.redirects", next.host))
                     target = next
                     continue
                 }
@@ -268,12 +269,12 @@ object TrackerProbe {
     /** An announce reply: (verdict, null) when it says nothing more, or (_, seeders, leechers, peers). */
     private fun readAnnounce(code: Int, contentType: String?, body: ByteArray): Pair<ProbeResult, Triple<Int, Int, Int>?> {
         val type = contentType.orEmpty().lowercase()
-        if (body.isEmpty()) return ProbeResult(ProbeResult.Verdict.NO_ANSWER, detail = "HTTP $code, réponse vide") to null
+        if (body.isEmpty()) return ProbeResult(ProbeResult.Verdict.NO_ANSWER, detail = Texts.get("tracker.probe.httpEmpty", code)) to null
         if ("html" in type || body.first() == '<'.code.toByte() || body.first() == '{'.code.toByte()) {
-            return ProbeResult(ProbeResult.Verdict.PARKED, detail = "HTTP $code, page web") to null
+            return ProbeResult(ProbeResult.Verdict.PARKED, detail = Texts.get("tracker.probe.httpPage", code)) to null
         }
         val d = runCatching { MiniBencode.decode(body) as? Map<*, *> }.getOrNull()
-            ?: return ProbeResult(if (code >= 400) ProbeResult.Verdict.NO_ANSWER else ProbeResult.Verdict.PARKED, detail = "HTTP $code, réponse non BitTorrent") to null
+            ?: return ProbeResult(if (code >= 400) ProbeResult.Verdict.NO_ANSWER else ProbeResult.Verdict.PARKED, detail = Texts.get("tracker.probe.httpNotBt", code)) to null
         (d["failure reason"] as? ByteArray)?.let { return refusal(String(it, Charsets.UTF_8)) to null }
         val seeders = (d["complete"] as? Long)?.toInt() ?: 0
         val leechers = (d["incomplete"] as? Long)?.toInt() ?: 0

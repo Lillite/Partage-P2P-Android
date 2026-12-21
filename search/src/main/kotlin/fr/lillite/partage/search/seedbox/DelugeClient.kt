@@ -1,5 +1,6 @@
 package fr.lillite.partage.search.seedbox
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -50,7 +51,7 @@ internal class DelugeClient(
         if (!resp.isSuccessful) throw SeedboxException("Deluge a répondu HTTP ${resp.code}")
         resp.headers("Set-Cookie").firstNotNullOfOrNull { it.substringBefore(';').takeIf { c -> c.startsWith("_session_id=") } }?.let { cookie = it }
         val o = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
-            ?: throw SeedboxException("Réponse de Deluge illisible : est-ce bien l'adresse de son interface web ?")
+            ?: throw SeedboxException(Texts.get("search.seedbox.deluge.unreadable"))
         val err = o["error"]
         if (err != null && err !is JsonNull) {
             val msg = (err as? JsonObject)?.get("message")?.jsonPrimitive?.contentOrNull ?: err.toString()
@@ -65,16 +66,16 @@ internal class DelugeClient(
             val ok = try {
                 raw("auth.login", buildJsonArray { add(JsonPrimitive(config.secret)) })
             } catch (e: RpcError) {
-                throw SeedboxException("Deluge refuse la connexion : ${e.message}")
+                throw SeedboxException(Texts.get("search.seedbox.deluge.refused", e.message))
             }
-            if ((ok as? JsonPrimitive)?.booleanOrNull != true) { cookie = null; linked = false; throw SeedboxException("Deluge refuse le mot de passe de l'interface web") }
+            if ((ok as? JsonPrimitive)?.booleanOrNull != true) { cookie = null; linked = false; throw SeedboxException(Texts.get("search.seedbox.deluge.password")) }
         }
         if (linked) return
         val connected = (raw("web.connected", JsonArray(emptyList())) as? JsonPrimitive)?.booleanOrNull == true
         if (connected) { linked = true; return }
         val hosts = raw("web.get_hosts", JsonArray(emptyList())) as? JsonArray
         val host = hosts?.firstOrNull()?.jsonArray?.firstOrNull()?.jsonPrimitive?.contentOrNull
-            ?: throw SeedboxException("L'interface web de Deluge n'a aucun démon configuré (Gestionnaire de connexions)")
+            ?: throw SeedboxException(Texts.get("search.seedbox.deluge.noDaemon"))
         raw("web.connect", buildJsonArray { add(JsonPrimitive(host)) })
         linked = true
     }

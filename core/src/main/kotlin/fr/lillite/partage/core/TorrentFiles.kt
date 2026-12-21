@@ -1,5 +1,6 @@
 package fr.lillite.partage.core
 
+import fr.lillite.partage.core.i18n.Texts
 import java.io.ByteArrayOutputStream
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -59,13 +60,13 @@ object TorrentFiles {
     /** Reads a .torrent. Throws [IllegalArgumentException] when it is not one. */
     fun inspect(bytes: ByteArray): Info {
         val top = decodeTop(bytes)
-        val infoSpan = top.spans["info"] ?: throw IllegalArgumentException("Ce fichier .torrent n'a pas de dictionnaire info")
+        val infoSpan = top.spans["info"] ?: throw IllegalArgumentException(Texts.get("torrent.file.noInfo"))
         val infoRaw = bytes.copyOfRange(infoSpan.first, infoSpan.last + 1)
         @Suppress("UNCHECKED_CAST")
-        val info = top.values["info"] as? Map<String, Any> ?: throw IllegalArgumentException("Dictionnaire info invalide")
+        val info = top.values["info"] as? Map<String, Any> ?: throw IllegalArgumentException(Texts.get("torrent.file.badInfo"))
         val v1 = if (info.containsKey("pieces")) hex(MessageDigest.getInstance("SHA-1").digest(infoRaw)) else null
         val v2 = if ((info["meta version"] as? Long) == 2L) hex(MessageDigest.getInstance("SHA-256").digest(infoRaw)) else null
-        require(v1 != null || v2 != null) { "Ce fichier .torrent ne décrit aucune pièce" }
+        require(v1 != null || v2 != null) { Texts.get("torrent.file.noPieces") }
         val name = text(info["name.utf-8"]) ?: text(info["name"]) ?: ""
         return Info(
             name = name,
@@ -90,7 +91,7 @@ object TorrentFiles {
         creationDate: Long? = System.currentTimeMillis() / 1000,
     ): ByteArray {
         val top = decodeTop(bytes)
-        val infoSpan = top.spans["info"] ?: throw IllegalArgumentException("Ce fichier .torrent n'a pas de dictionnaire info")
+        val infoSpan = top.spans["info"] ?: throw IllegalArgumentException(Texts.get("torrent.file.noInfo"))
         val have = trackersOf(top.values)
         val addTrackers = trackers.map { it.trim() }.filter { it.isNotEmpty() && it !in have }.distinct()
         val haveSeeds = webSeedsOf(top.values)
@@ -128,8 +129,8 @@ object TorrentFiles {
         val tag = source.trim()
         if (tag.isEmpty()) return bytes
         val top = decodeTop(bytes)
-        val infoSpan = top.spans["info"] ?: throw IllegalArgumentException("Ce fichier .torrent n'a pas de dictionnaire info")
-        require(bytes[infoSpan.first] == 'd'.code.toByte()) { "Dictionnaire info invalide" }
+        val infoSpan = top.spans["info"] ?: throw IllegalArgumentException(Texts.get("torrent.file.noInfo"))
+        require(bytes[infoSpan.first] == 'd'.code.toByte()) { Texts.get("torrent.file.badInfo") }
         // The info dictionary's own entries, each kept as raw bytes.
         val info = linkedMapOf<String, Any>()
         val r = Reader(bytes)
@@ -154,9 +155,9 @@ object TorrentFiles {
     fun layout(bytes: ByteArray): Layout {
         val top = decodeTop(bytes)
         @Suppress("UNCHECKED_CAST")
-        val info = top.values["info"] as? Map<String, Any> ?: throw IllegalArgumentException("Dictionnaire info invalide")
-        val pieceLength = info["piece length"] as? Long ?: throw IllegalArgumentException("Taille de pièce absente")
-        require(pieceLength > 0) { "Taille de pièce invalide" }
+        val info = top.values["info"] as? Map<String, Any> ?: throw IllegalArgumentException(Texts.get("torrent.file.badInfo"))
+        val pieceLength = info["piece length"] as? Long ?: throw IllegalArgumentException(Texts.get("torrent.file.noPieceLength"))
+        require(pieceLength > 0) { Texts.get("torrent.file.badPieceLength") }
         val sizes = mutableListOf<Long>()
         val single = info["length"] as? Long
         val v1Files = info["files"] as? List<*>
@@ -176,7 +177,7 @@ object TorrentFiles {
     }
 
     private fun walkTree(node: Map<*, *>, out: MutableList<Long>, depth: Int) {
-        require(depth < 64) { "Arborescence trop profonde" }
+        require(depth < 64) { Texts.get("torrent.file.tooDeep") }
         node.forEach { (k, v) ->
             val child = v as? Map<*, *> ?: return@forEach
             if (k == "") (child["length"] as? Long)?.let(out::add) else walkTree(child, out, depth + 1)
@@ -209,8 +210,8 @@ object TorrentFiles {
     private class Raw(val bytes: ByteArray)
 
     private fun decodeTop(bytes: ByteArray): Top {
-        require(bytes.size <= MAX_SIZE) { "Fichier .torrent trop gros" }
-        require(bytes.isNotEmpty() && bytes[0] == 'd'.code.toByte()) { "Ce n'est pas un fichier .torrent" }
+        require(bytes.size <= MAX_SIZE) { Texts.get("torrent.file.tooBig") }
+        require(bytes.isNotEmpty() && bytes[0] == 'd'.code.toByte()) { Texts.get("torrent.file.notTorrent") }
         val r = Reader(bytes)
         val spans = mutableMapOf<String, IntRange>()
         val values = linkedMapOf<String, Any>()
@@ -226,10 +227,10 @@ object TorrentFiles {
 
     private class Reader(val b: ByteArray) {
         var pos = 0
-        fun peek(): Int = if (pos < b.size) b[pos].toInt() and 0xFF else throw IllegalArgumentException("Fichier .torrent tronqué")
+        fun peek(): Int = if (pos < b.size) b[pos].toInt() and 0xFF else throw IllegalArgumentException(Texts.get("torrent.file.truncated"))
 
         fun value(depth: Int): Any {
-            require(depth < 64) { "Fichier .torrent trop imbriqué" }
+            require(depth < 64) { Texts.get("torrent.file.tooNested") }
             return when (peek().toChar()) {
                 'i' -> { pos++; val end = indexOf('e'); val n = String(b, pos, end - pos, Charsets.US_ASCII).toLong(); pos = end + 1; n }
                 'l' -> { pos++; val l = mutableListOf<Any>(); while (peek() != 'e'.code) l += value(depth + 1); pos++; l }
@@ -240,22 +241,22 @@ object TorrentFiles {
                     pos++; m
                 }
                 in '0'..'9' -> string()
-                else -> throw IllegalArgumentException("Fichier .torrent invalide")
+                else -> throw IllegalArgumentException(Texts.get("torrent.file.invalid"))
             }
         }
 
         fun string(): ByteArray {
             val colon = indexOf(':')
-            val len = String(b, pos, colon - pos, Charsets.US_ASCII).toIntOrNull() ?: throw IllegalArgumentException("Fichier .torrent invalide")
-            require(len >= 0 && colon + 1 + len <= b.size) { "Fichier .torrent tronqué" }
+            val len = String(b, pos, colon - pos, Charsets.US_ASCII).toIntOrNull() ?: throw IllegalArgumentException(Texts.get("torrent.file.invalid"))
+            require(len >= 0 && colon + 1 + len <= b.size) { Texts.get("torrent.file.truncated") }
             pos = colon + 1 + len
             return b.copyOfRange(colon + 1, colon + 1 + len)
         }
 
         private fun indexOf(c: Char): Int {
             var i = pos
-            while (i < b.size && b[i] != c.code.toByte()) { require(i - pos < 32) { "Fichier .torrent invalide" }; i++ }
-            require(i < b.size) { "Fichier .torrent tronqué" }
+            while (i < b.size && b[i] != c.code.toByte()) { require(i - pos < 32) { Texts.get("torrent.file.invalid") }; i++ }
+            require(i < b.size) { Texts.get("torrent.file.truncated") }
             return i
         }
     }
@@ -274,7 +275,7 @@ object TorrentFiles {
                     .forEach { (k, value) -> encode((k as String).toByteArray(Charsets.ISO_8859_1), out); encode(value!!, out) }
                 out.write('e'.code)
             }
-            else -> throw IllegalArgumentException("Valeur non encodable")
+            else -> throw IllegalArgumentException(Texts.get("torrent.file.notEncodable"))
         }
     }
 

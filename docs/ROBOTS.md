@@ -72,7 +72,10 @@ La mesure uTP de `PerformanceTest` dépend du plafond des tampons de socket du s
   fermeture avant tout rappel, puis réessaie à 20 s.
 - **libtorrent et les signaux** : son gestionnaire `SIGSEGV`/`SIGBUS` ne chaîne pas ; les tests
   JVM préchargent `libjsig.so` (configuré dans `net-bittorrent/build.gradle.kts`). Un plantage
-  natif laisse un rapport `hs_err` dans `build/hs_err/`.
+  natif laisse un rapport `hs_err` dans `build/hs_err/`. En CI (« Compilation et tests » et
+  « Couverture des tests »), `.github/scripts/plantage-natif.sh` en écrit le début dans le journal
+  et traduit chaque adresse `libtorrent4j.so+0x…` en fonction de libtorrent grâce aux symboles du
+  moteur (tickets #110 et #114).
 - **Detekt `--auto-correct`** : ne jamais le lancer sur tout le dépôt. Les défauts de forme anciens
   sont rangés dans la ligne de base, et la correction automatique les réécrit quand même : environ
   250 fichiers reformatés (imports réordonnés, `Engines.kt`, `EmuleSettingsScreen.kt`…), un diff

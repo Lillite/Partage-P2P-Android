@@ -1815,6 +1815,11 @@ class Ed2kEngine(
                 errors[a.hash.toString().lowercase()] = "Erreur d'écriture sur le stockage"
                 Journal.e(TAG, "Erreur d'écriture pour ${a.hash} : ${a.ec}")
             }
+            // jed2k reports a failed listen only through this alert (details "" = listening): without
+            // this line a port taken by another app left eMule silently unreachable from outside (#156).
+            is org.dkf.jed2k.alert.ListenAlert -> if (a.details != "") {
+                Journal.w(TAG, "Port TCP ${a.port} : eMule n'écoute pas (${a.details ?: "port refusé ou déjà pris"})")
+            }
             else -> Unit
         }
     }
@@ -2603,7 +2608,8 @@ class Ed2kEngine(
                 mapPorts()
             }
         }
-        kad?.let { t -> runCatching { t.checkFirewall() } }
+        // CX-56: what Kad proved of the old network is forgotten, and checked again now
+        kad?.let { t -> runCatching { t.networkChanged() } }
     }
 
     // ---- Kad ----

@@ -8,6 +8,7 @@ import fr.lillite.partage.core.PagedSearchSource
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchPager
 import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -112,7 +113,7 @@ class PeerTubeSource(
     override suspend fun resolveDownload(url: String): String {
         val u = url.toHttpUrlOrNull()?.takeIf { it.isHttps && DETAILS.matches(it.encodedPath) } ?: return url
         SitePolicy.pace(u.host, u.host, careful = false, delayMs = GAP_MS)
-        return pickTorrent(Http.get(client, u.toString())) ?: throw IOException("Cette vidéo n'a pas de torrent (direct ou réservée à ses abonnés)")
+        return pickTorrent(Http.get(client, u.toString())) ?: throw IOException(Texts.get("search.peertube.noTorrent"))
     }
 
     fun pickTorrent(json: String): String? {

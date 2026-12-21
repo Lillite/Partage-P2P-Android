@@ -1,5 +1,6 @@
 package fr.lillite.partage.core
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.awaitClose
@@ -184,9 +185,9 @@ class UnifiedSearch(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: NeedsVerification) {
-                SourceState.Failed(e.message ?: "Vérification nécessaire", e.url)
+                SourceState.Failed(e.message ?: Texts.get("unified.checkNeeded"), e.url)
             } catch (e: NeedsSettings) {
-                SourceState.Failed(e.message ?: "Réglages nécessaires", settingsFor = e.site)
+                SourceState.Failed(e.message ?: Texts.get("unified.settingsNeeded"), settingsFor = e.site)
             } catch (e: Exception) {
                 SourceState.Failed(e.message ?: e.javaClass.simpleName)
             }
@@ -284,7 +285,7 @@ class UnifiedSearch(
                     if (withTimeout(pageTimeoutMillis) { current.first.next(current.second) }) pagers.addLast(current)
                     note = null
                 } catch (_: TimeoutCancellationException) {
-                    note = "page $page : délai dépassé"
+                    note = Texts.get("unified.pageTimeout", page)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

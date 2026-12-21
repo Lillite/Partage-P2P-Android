@@ -1,5 +1,6 @@
 package fr.lillite.partage.search.seedbox
 
+import fr.lillite.partage.core.i18n.Texts
 import okhttp3.Credentials
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -42,11 +43,11 @@ internal class RtorrentClient(
         if (config.username.isNotEmpty() || config.secret.isNotEmpty()) b.header("Authorization", Credentials.basic(config.username, config.secret, Charsets.UTF_8))
         val (resp, text) = Seedboxes.call(http, b.build())
         when {
-            resp.code == 401 -> throw SeedboxException("rTorrent refuse l'identifiant ou le mot de passe")
-            resp.code == 404 -> throw SeedboxException("Pas de rTorrent à cette adresse : il faut l'adresse XML-RPC (souvent …/RPC2)")
+            resp.code == 401 -> throw SeedboxException(Texts.get("search.seedbox.rt.login"))
+            resp.code == 404 -> throw SeedboxException(Texts.get("search.seedbox.rt.none"))
             !resp.isSuccessful -> throw SeedboxException("rTorrent a répondu HTTP ${resp.code}")
         }
-        if (!text.contains("<methodResponse")) throw SeedboxException("Réponse de rTorrent illisible : est-ce bien l'adresse XML-RPC ?")
+        if (!text.contains("<methodResponse")) throw SeedboxException(Texts.get("search.seedbox.rt.unreadable"))
         if (text.contains("<fault>")) {
             val msg = Regex("<name>faultString</name>\\s*<value>(?:<string>)?([^<]*)").find(text)?.groupValues?.get(1)
             throw SeedboxException("rTorrent a refusé : " + (msg?.let(::unesc) ?: "erreur"))
@@ -81,7 +82,7 @@ internal class RtorrentClient(
      * can never close the quotes and add a command; control characters (newlines…) are refused.
      */
     private fun quote(v: String): String {
-        if (v.any { it < ' ' }) throw SeedboxException("Dossier ou étiquette invalide : caractère de contrôle")
+        if (v.any { it < ' ' }) throw SeedboxException(Texts.get("search.seedbox.rt.control"))
         return "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
     }
 
