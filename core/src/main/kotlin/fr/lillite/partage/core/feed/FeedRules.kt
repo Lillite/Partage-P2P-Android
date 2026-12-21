@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.feed
 
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.normalize
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -15,23 +16,36 @@ import java.io.File
 
 /** What a rule does with an item it takes (FX-22). */
 @Serializable
-enum class RuleAction(val label: String) {
-    DOWNLOAD("Télécharger"),
-    DOWNLOAD_PAUSED("Télécharger en pause"),
-    NOTIFY("Me prévenir seulement"),
-    FAVORITE("Ajouter aux favoris"),
+enum class RuleAction(private val key: String) {
+    DOWNLOAD("feed.action.download"),
+    DOWNLOAD_PAUSED("feed.action.downloadPaused"),
+    NOTIFY("feed.action.notify"),
+    FAVORITE("feed.action.favorite"),
+    ;
+
+    /** The words shown for it, in the user's language (CF-62). */
+    val label: String get() = Texts.get(key)
 }
 
 /** The window of a quota (FX-20). */
 @Serializable
-enum class QuotaPeriod(val label: String, val millis: Long) {
-    DAY("par jour", 24 * 3_600_000L),
-    WEEK("par semaine", 7 * 24 * 3_600_000L),
+enum class QuotaPeriod(private val key: String, val millis: Long) {
+    DAY("feed.quota.day", 24 * 3_600_000L),
+    WEEK("feed.quota.week", 7 * 24 * 3_600_000L),
+    ;
+
+    /** The words shown for it, in the user's language (CF-62). */
+    val label: String get() = Texts.get(key)
 }
 
 /** HDR wanted, refused or either way (FX-18). */
 @Serializable
-enum class HdrWish(val label: String) { ANY("Indifférent"), ONLY("HDR seulement"), NONE("Sans HDR") }
+enum class HdrWish(private val key: String) {
+    ANY("feed.hdr.any"), ONLY("feed.hdr.only"), NONE("feed.hdr.none");
+
+    /** The words shown for it, in the user's language (CF-62). */
+    val label: String get() = Texts.get(key)
+}
 
 /**
  * A reusable quality profile (FX-19, after Sonarr and Flexget): the resolutions and sources
@@ -138,7 +152,15 @@ data class DecisionEntry(
 )
 
 /** What the app must do: [action] on [item], for [rule]. */
-data class RuleTake(val rule: FluxRule, val item: FeedItem, val action: RuleAction, val upgrade: Boolean, val reasons: List<String>)
+data class RuleTake(
+    val rule: FluxRule,
+    val item: FeedItem,
+    val action: RuleAction,
+    val upgrade: Boolean,
+    val reasons: List<String>,
+    /** Turned into a notification because the feed may not download by itself (private feed, unchecked network). */
+    val manualOnly: Boolean = false,
+)
 
 @Serializable
 data class RuleSettings(
@@ -281,36 +303,36 @@ class FeedRuleBook(private val file: File, private val clock: () -> Long = Syste
     ): RuleDecision {
         val title = item.title
         val words = FeedSearch.parse(rule.accept)
-        if (!FeedSearch.matches(words, item)) return RuleDecision(false, listOf("les mots de la règle n'y sont pas"), relevant = false)
+        if (!FeedSearch.matches(words, item)) return RuleDecision(false, listOf(Texts.get("feed.why.noWords")), relevant = false)
         val why = ArrayList<String>()
         val n = normalize(title)
-        if (rule.networks.isNotEmpty() && item.network !in rule.networks) why += "réseau ${item.network.label} non choisi"
-        if (rule.sources.isNotEmpty() && item.sourceIds.none { it in rule.sources }) why += "flux non choisi"
-        if (rule.categories.isNotEmpty() && rule.categories.none { it.equals(item.category, ignoreCase = true) }) why += "catégorie « ${item.category} » non choisie"
-        rule.reject.map { it.trim() }.filter { it.isNotEmpty() }.firstOrNull { normalize(it) in n }?.let { why += "refusé : contient « $it »" }
-        rule.require.map { it.trim() }.filter { it.isNotEmpty() }.filter { normalize(it) !in n }.takeIf { it.isNotEmpty() }?.let { why += "exigé absent : " + it.joinToString { w -> "« $w »" } }
-        if (item.size > 0 && rule.minSize > 0 && item.size < rule.minSize) why += "trop petit"
-        if (item.size > 0 && rule.maxSize > 0 && item.size > rule.maxSize) why += "trop gros"
+        if (rule.networks.isNotEmpty() && item.network !in rule.networks) why += Texts.get("feed.why.network", item.network.label)
+        if (rule.sources.isNotEmpty() && item.sourceIds.none { it in rule.sources }) why += Texts.get("feed.why.feed")
+        if (rule.categories.isNotEmpty() && rule.categories.none { it.equals(item.category, ignoreCase = true) }) why += Texts.get("feed.why.category", item.category)
+        rule.reject.map { it.trim() }.filter { it.isNotEmpty() }.firstOrNull { normalize(it) in n }?.let { why += Texts.get("feed.why.rejected", it) }
+        rule.require.map { it.trim() }.filter { it.isNotEmpty() }.filter { normalize(it) !in n }.takeIf { it.isNotEmpty() }?.let { why += Texts.get("feed.why.required", it.joinToString { w -> Texts.get("feed.quoted", w) }) }
+        if (item.size > 0 && rule.minSize > 0 && item.size < rule.minSize) why += Texts.get("feed.why.tooSmall")
+        if (item.size > 0 && rule.maxSize > 0 && item.size > rule.maxSize) why += Texts.get("feed.why.tooBig")
         val info = ReleaseInfo.parse(title)
-        if (rule.resolutions.isNotEmpty() && info.resolution !in rule.resolutions) why += "résolution ${info.resolution ?: "inconnue"} non choisie"
-        if (rule.releaseSources.isNotEmpty() && info.source !in rule.releaseSources) why += "source ${info.source ?: "inconnue"} non choisie"
-        if (rule.codecs.isNotEmpty() && info.codec !in rule.codecs) why += "codec ${info.codec ?: "inconnu"} non choisi"
+        if (rule.resolutions.isNotEmpty() && info.resolution !in rule.resolutions) why += Texts.get("feed.why.resolution", info.resolution ?: Texts.get("feed.unknownF"))
+        if (rule.releaseSources.isNotEmpty() && info.source !in rule.releaseSources) why += Texts.get("feed.why.source", info.source ?: Texts.get("feed.unknownF"))
+        if (rule.codecs.isNotEmpty() && info.codec !in rule.codecs) why += Texts.get("feed.why.codec", info.codec ?: Texts.get("feed.unknownM"))
         when (rule.hdr) {
-            HdrWish.ONLY -> if (info.hdr == null) why += "sans HDR"
-            HdrWish.NONE -> if (info.hdr != null) why += "HDR (${info.hdr}) refusé"
+            HdrWish.ONLY -> if (info.hdr == null) why += Texts.get("feed.why.noHdr")
+            HdrWish.NONE -> if (info.hdr != null) why += Texts.get("feed.why.hdrRefused", info.hdr)
             HdrWish.ANY -> Unit
         }
-        if (rule.languages.isNotEmpty() && info.languages.none { it in rule.languages }) why += "langue non choisie"
-        if (rule.groups.isNotEmpty() && rule.groups.none { it.equals(info.group, ignoreCase = true) }) why += "équipe ${info.group ?: "inconnue"} non choisie"
-        if (info.group != null && rule.rejectGroups.any { it.equals(info.group, ignoreCase = true) }) why += "équipe ${info.group} refusée"
-        if (rule.minYear > 0 && (info.year ?: 0) < rule.minYear) why += "année ${info.year ?: "inconnue"} trop ancienne"
-        if (rule.maxYear > 0 && info.year != null && info.year > rule.maxYear) why += "année ${info.year} trop récente"
-        if (rule.maxAgeHours > 0 && now - item.published > rule.maxAgeHours * 3_600_000L) why += "publié il y a plus de ${rule.maxAgeHours} h"
+        if (rule.languages.isNotEmpty() && info.languages.none { it in rule.languages }) why += Texts.get("feed.why.language")
+        if (rule.groups.isNotEmpty() && rule.groups.none { it.equals(info.group, ignoreCase = true) }) why += Texts.get("feed.why.group", info.group ?: Texts.get("feed.unknownF"))
+        if (info.group != null && rule.rejectGroups.any { it.equals(info.group, ignoreCase = true) }) why += Texts.get("feed.why.groupRefused", info.group)
+        if (rule.minYear > 0 && (info.year ?: 0) < rule.minYear) why += Texts.get("feed.why.tooOld", info.year ?: Texts.get("feed.unknownF"))
+        if (rule.maxYear > 0 && info.year != null && info.year > rule.maxYear) why += Texts.get("feed.why.tooRecent", info.year)
+        if (rule.maxAgeHours > 0 && now - item.published > rule.maxAgeHours * 3_600_000L) why += Texts.get("feed.why.age", rule.maxAgeHours)
         val profile = rule.profile?.let { p -> settings.profiles.firstOrNull { it.name == p } }
         // a deleted profile never widens the rule to any quality
-        if (rule.profile != null && profile == null) why += "profil « ${rule.profile} » introuvable"
+        if (rule.profile != null && profile == null) why += Texts.get("feed.why.noProfile", rule.profile)
         val score = profile?.score(info)
-        if (profile != null && score == null) why += "qualité hors du profil « ${profile.name} »"
+        if (profile != null && score == null) why += Texts.get("feed.why.outOfProfile", profile.name)
         if (why.isNotEmpty()) return RuleDecision(false, why, score = score)
 
         // FX-20: anti-duplicate and upgrades (FX-19)
@@ -328,24 +350,24 @@ class FeedRuleBook(private val file: File, private val clock: () -> Long = Syste
                     // one PROPER / REPACK replaces a version of the same quality, once
                     val fix = profile.properRepack && (info.proper || info.repack) && score <= previous && same.none { it.score == previous && it.properOrRepack }
                     if (better || fix) upgrade = true
-                    else return RuleDecision(false, listOf(if (cut == null || previous <= cut) "déjà pris dans la qualité voulue" else "déjà pris dans une qualité égale ou meilleure"), score = score)
+                    else return RuleDecision(false, listOf(if (cut == null || previous <= cut) Texts.get("feed.why.wantedQuality") else Texts.get("feed.why.equalOrBetter")), score = score)
                 }
-                before.isNotEmpty() -> return RuleDecision(false, listOf("déjà pris"), score = score)
-                have(work) -> return RuleDecision(false, listOf("déjà téléchargé ou en cours (tous réseaux)"), score = score)
+                before.isNotEmpty() -> return RuleDecision(false, listOf(Texts.get("feed.why.taken")), score = score)
+                have(work) -> return RuleDecision(false, listOf(Texts.get("feed.why.have")), score = score)
             }
         }
         if (rule.quota > 0 && takenCount(rule.id, now - rule.quotaPeriod.millis) >= rule.quota) {
-            return RuleDecision(false, listOf("quota atteint : ${rule.quota} ${rule.quotaPeriod.label}"), score = score)
+            return RuleDecision(false, listOf(Texts.get("feed.why.quota", rule.quota, rule.quotaPeriod.label)), score = score)
         }
         val reasons = listOfNotNull(
-            "les conditions de la règle sont remplies",
-            score?.let { "qualité ${info.resolution ?: "?"}${info.source?.let { s -> " $s" } ?: ""} dans le profil « ${profile?.name} »" },
-            if (upgrade) "meilleure version que celle déjà prise" else null,
+            Texts.get("feed.why.met"),
+            score?.let { Texts.get("feed.why.inProfile", (info.resolution ?: "?") + (info.source?.let { s -> " $s" } ?: ""), profile?.name) },
+            if (upgrade) Texts.get("feed.why.better") else null,
         )
         // FX-19: wait for a better version, only for a work not taken yet
         if (profile != null && profile.waitHours > 0 && !upgrade && !ignoreWait) {
             val until = settings.waiting.firstOrNull { it.ruleId == rule.id && it.work == work }?.until ?: (now + profile.waitHours * 3_600_000L)
-            if (now < until) return RuleDecision(false, reasons + "attente d'une meilleure version", waitUntil = until, score = score)
+            if (now < until) return RuleDecision(false, reasons + Texts.get("feed.why.waiting"), waitUntil = until, score = score)
         }
         return RuleDecision(true, reasons, upgrade = upgrade, score = score)
     }
@@ -390,8 +412,8 @@ class FeedRuleBook(private val file: File, private val clock: () -> Long = Syste
             val downloads = rule.action == RuleAction.DOWNLOAD || rule.action == RuleAction.DOWNLOAD_PAUSED
             val why = when {
                 !downloads -> null
-                unbounded(rule) -> "règle sans aucune condition : simple notification, rien ne se télécharge"
-                !mayDownload(item) -> "flux privé ou réseau sans contrôle : téléchargement automatique coupé (activable flux par flux), simple notification"
+                unbounded(rule) -> Texts.get("feed.why.unbounded")
+                !mayDownload(item) -> Texts.get("feed.why.notAuto")
                 else -> null
             }
             val action = if (why != null) RuleAction.NOTIFY else rule.action
@@ -399,7 +421,7 @@ class FeedRuleBook(private val file: File, private val clock: () -> Long = Syste
             record(DecisionEntry(now, item.key, item.title, rule.id, rule.name, true, reasons, action, workKey(item.title), d.score))
             // a take turned into a mere notification does not count: a copy the rule may download stays welcome
             if (why == null) remember(rule, item, d, now)
-            out += RuleTake(rule, item, action, d.upgrade, reasons)
+            out += RuleTake(rule, item, action, d.upgrade, reasons, manualOnly = downloads && !unbounded(rule) && !mayDownload(item))
         }
         for (item in fresh) for (rule in rules) {
             if (out.any { it.item.key == item.key }) break
@@ -427,7 +449,7 @@ class FeedRuleBook(private val file: File, private val clock: () -> Long = Syste
                     .map { it to evaluate(rule, it, have, now) }
                     .filter { it.second.take }
                     .minByOrNull { it.second.score ?: Int.MAX_VALUE }
-                if (best != null) take(rule, best.first, best.second.copy(reasons = best.second.reasons + "meilleure version reçue pendant l'attente"))
+                if (best != null) take(rule, best.first, best.second.copy(reasons = best.second.reasons + Texts.get("feed.why.betterDuringWait")))
             }
             update { s -> s.copy(waiting = s.waiting.filterNot { it.until <= now }) }
         }

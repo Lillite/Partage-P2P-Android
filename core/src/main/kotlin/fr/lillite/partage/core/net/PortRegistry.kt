@@ -35,6 +35,36 @@ enum class Opener {
     OWNER_THEN_REGISTRY,
 }
 
+/**
+ * CX-51 and CX-52: ports that are never opened on the box, whatever is declared: the services meant
+ * for the phone or the Wi-Fi only (web interface, playback server, I2P's SAM bridge and HTTP proxy,
+ * local peer discovery). A declaration on one of them is dropped by [PortRegistry.declare].
+ */
+class LocalOnlyPorts {
+    private val ports = java.util.concurrent.ConcurrentHashMap<Pair<MapProtocol, Int>, String>()
+
+    /** [port] in [protocol] is never opened: [why] says what listens there (shown on the screens). */
+    fun add(protocol: MapProtocol, port: Int, why: String) { if (port in 1..65535) ports[protocol to port] = why }
+
+    /** Only what [now] lists stays refused (a service turned off, or moved, frees its number). */
+    fun replaceWith(now: Map<Pair<MapProtocol, Int>, String>) {
+        ports.keys.retainAll(now.keys)
+        for ((k, why) in now) if (k.second in 1..65535) ports[k] = why
+    }
+
+    /** Why [port] in [protocol] is never opened, null when it may be. */
+    fun why(protocol: MapProtocol, port: Int): String? = ports[protocol to port]
+
+    fun all(): Map<Pair<MapProtocol, Int>, String> = ports.toMap()
+}
+
+/** CX-57: the declarations of two networks on the same port and protocol (one of them must move). */
+fun List<PortDecl>.conflicts(): List<Pair<PortDecl, PortDecl>> =
+    groupBy { it.protocol to it.port }.values.mapNotNull { g ->
+        val other = g.firstOrNull { it.owner != g[0].owner }
+        if (other == null) null else g[0] to other
+    }
+
 /** Where a declared port stands, for the screens and the diagnostic. */
 data class PortState(
     val decl: PortDecl,
@@ -63,12 +93,15 @@ class PortRegistry(
     private val checkEveryMs: Long = 600_000,
     private val leaseSeconds: Long = 7200,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** CX-51/52: never opened, whoever declares them. */
+    val localOnly: LocalOnlyPorts = LocalOnlyPorts(),
 ) {
     private class Owner(
         val decls: List<PortDecl>,
         val opened: (PortDecl) -> Int?,
         val onBoxRestart: () -> Unit,
         val since: Long,
+        val refused: List<PortDecl> = emptyList(),
     )
 
     private val owners = LinkedHashMap<String, Owner>()
@@ -106,10 +139,16 @@ class PortRegistry(
     fun declare(owner: String, decls: List<PortDecl>, opened: (PortDecl) -> Int? = { null }, onBoxRestart: () -> Unit = {}) {
         require(decls.all { it.owner == owner })
         val old = owners[owner]
-        if (decls.isEmpty()) { owners.remove(owner); return }
+        val (refused, kept) = decls.partition { localOnly.why(it.protocol, it.port) != null }
+        // told once per refused port, not at every minute's declaration
+        for (d in refused) if (old == null || d !in old.refused) log("Ports : ${d.owner} ${d.port} ${d.protocol.name} jamais ouvert sur la box, même port que ${localOnly.why(d.protocol, d.port)}")
+        if (kept.isEmpty()) {
+            if (refused.isEmpty()) owners.remove(owner) else owners[owner] = Owner(emptyList(), opened, onBoxRestart, clock(), refused)
+            return
+        }
         // the same ports again keep their start time: the fallback wait is not restarted every minute
-        val since = if (old != null && old.decls == decls) old.since else clock()
-        owners[owner] = Owner(decls, opened, onBoxRestart, since)
+        val since = if (old != null && old.decls == kept) old.since else clock()
+        owners[owner] = Owner(kept, opened, onBoxRestart, since, refused)
     }
 
     @Synchronized
@@ -121,15 +160,21 @@ class PortRegistry(
 
     /** Every declared port and where it stands (for the screens of lot 6e and the diagnostic). */
     @Synchronized
-    fun states(): List<PortState> = owners.values.flatMap { o ->
-        o.decls.map { d ->
-            val own = runCatching { o.opened(d) }.getOrNull()
-            val m = mine[d.key]
-            when {
-                own != null -> PortState(d, own, d.owner)
-                m != null -> PortState(d, m.externalPort, m.method.label, m.confirmed)
-                else -> PortState(d, null, null, note = notes[d.key])
-            }
+    fun states(): List<PortState> {
+        val all = declared()
+        return owners.values.flatMap { o ->
+            o.decls.map { d ->
+                val own = runCatching { o.opened(d) }.getOrNull()
+                val m = mine[d.key]
+                // CX-57: two networks on one port, only one can listen there
+                val clash = all.firstOrNull { it.owner != d.owner && it.protocol == d.protocol && it.port == d.port }
+                when {
+                    clash != null -> PortState(d, own ?: m?.externalPort, if (own != null) d.owner else m?.method?.label, m?.confirmed == true, "même port que ${clash.owner}")
+                    own != null -> PortState(d, own, d.owner)
+                    m != null -> PortState(d, m.externalPort, m.method.label, m.confirmed)
+                    else -> PortState(d, null, null, note = notes[d.key])
+                }
+            } + o.refused.map { PortState(it, null, null, note = "jamais ouvert sur la box : même port que ${localOnly.why(it.protocol, it.port)}") }
         }
     }
 
@@ -162,7 +207,7 @@ class PortRegistry(
         mapper.forgetBox()
         lastCheck = Long.MIN_VALUE / 2 // the new box's epoch is learnt at once
         // the networks get their fallback wait again on the new box
-        for ((name, o) in owners.entries.toList()) owners[name] = Owner(o.decls, o.opened, o.onBoxRestart, now)
+        for ((name, o) in owners.entries.toList()) owners[name] = Owner(o.decls, o.opened, o.onBoxRestart, now, o.refused)
     }
 
     private fun open(k: String, d: PortDecl, have: PortMapping?, now: Long) {

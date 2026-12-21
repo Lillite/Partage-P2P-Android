@@ -17,7 +17,12 @@ object Format {
      * 1 024 named Ko, Mo…), the default; [IEC] gives the same values their exact names (Kio,
      * Mio…); [SI] counts in steps of 1 000 (ko, Mo…), as disk makers do.
      */
-    enum class Units(val label: String) { CLASSIC("Ko, Mo (1 024, habituel)"), IEC("Kio, Mio (1 024, noms exacts)"), SI("ko, Mo (1 000)") }
+    enum class Units(private val labelKey: String) {
+        CLASSIC("format.units.classic"), IEC("format.units.iec"), SI("format.units.si");
+
+        /** In the user's language (CF-62). */
+        val label: String get() = Texts.get(labelKey)
+    }
 
     /** Chosen in the settings; applies to the whole app. */
     @Volatile var sizeUnits: Units = Units.CLASSIC

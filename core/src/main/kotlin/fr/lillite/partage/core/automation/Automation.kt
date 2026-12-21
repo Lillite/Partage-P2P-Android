@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.automation
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
@@ -89,28 +90,14 @@ sealed interface AutoEvent {
 }
 
 object AutoRules {
-    val TRIGGERS = linkedMapOf(
-        "CHARGER_ON" to "Le chargeur est branché",
-        "CHARGER_OFF" to "Le chargeur est débranché",
-        "BATTERY_BELOW" to "La batterie passe sous un seuil",
-        "BATTERY_ABOVE" to "La batterie passe au-dessus d'un seuil",
-        "DOWNLOAD_DONE" to "Un téléchargement se termine",
-        "ALL_DONE" to "Tous les téléchargements sont finis",
-        "NETWORK_WIFI" to "Le téléphone passe en Wi-Fi",
-        "NETWORK_MOBILE" to "Le téléphone passe en données mobiles",
-        "VPN_DOWN" to "Le VPN se coupe",
-        "TIME" to "À une heure donnée",
-    )
-    val ACTIONS = linkedMapOf(
-        "SPEED_MAX" to "Vitesse maximale",
-        "SPEED_TURTLE" to "Vitesse réduite (mode tortue)",
-        "PAUSE_ALL" to "Tout mettre en pause",
-        "RESUME_ALL" to "Tout reprendre",
-        "PROFILE" to "Appliquer un profil",
-        "MOVE_AND_SHARE" to "Déplacer le fichier et le partager",
-        "NOTIFY" to "Me prévenir",
-        "STOP_APP" to "Arrêter l'appli",
-    )
+    private val TRIGGER_IDS = listOf("CHARGER_ON", "CHARGER_OFF", "BATTERY_BELOW", "BATTERY_ABOVE", "DOWNLOAD_DONE", "ALL_DONE", "NETWORK_WIFI", "NETWORK_MOBILE", "VPN_DOWN", "TIME")
+    private val ACTION_IDS = listOf("SPEED_MAX", "SPEED_TURTLE", "PAUSE_ALL", "RESUME_ALL", "PROFILE", "MOVE_AND_SHARE", "NOTIFY", "STOP_APP")
+
+    /** Each trigger and its words, in the user's language (CF-62), in the order of the picker. */
+    val TRIGGERS: Map<String, String> get() = TRIGGER_IDS.associateWith { Texts.get("auto.trigger.$it") }
+
+    /** Each action and its words, in the user's language (CF-62), in the order of the picker. */
+    val ACTIONS: Map<String, String> get() = ACTION_IDS.associateWith { Texts.get("auto.action.$it") }
 
     /** The rules that fire for [e]. A battery threshold fires when it is crossed, not at each reading. */
     fun fire(rules: List<AutoRule>, e: AutoEvent): List<AutoRule> = rules.filter { r -> r.enabled && matches(r, e) }
@@ -132,17 +119,17 @@ object AutoRules {
     /** A sentence for the list of rules. */
     fun describe(r: AutoRule, profileName: (String) -> String = { it }): String {
         val t = when (r.trigger) {
-            "BATTERY_BELOW" -> "la batterie passe sous ${r.value} %"
-            "BATTERY_ABOVE" -> "la batterie passe au-dessus de ${r.value} %"
-            "DOWNLOAD_DONE" -> "un téléchargement se termine" + if (r.filter.isNotBlank()) " (nom contenant « ${r.filter} »)" else ""
-            "TIME" -> "il est %02d:%02d".format(r.value / 60, r.value % 60)
+            "BATTERY_BELOW" -> Texts.get("auto.describe.below", r.value)
+            "BATTERY_ABOVE" -> Texts.get("auto.describe.above", r.value)
+            "DOWNLOAD_DONE" -> Texts.get("auto.describe.done") + if (r.filter.isNotBlank()) Texts.get("auto.describe.nameContains", r.filter) else ""
+            "TIME" -> Texts.get("auto.describe.time", "%02d:%02d".format(r.value / 60, r.value % 60))
             else -> TRIGGERS[r.trigger]?.replaceFirstChar { it.lowercase() } ?: r.trigger
         }
         val a = when (r.action) {
-            "PROFILE" -> "appliquer le profil « ${profileName(r.target)} »"
+            "PROFILE" -> Texts.get("auto.describe.profile", profileName(r.target))
             else -> ACTIONS[r.action]?.replaceFirstChar { it.lowercase() } ?: r.action
         }
-        return "Si $t, alors $a."
+        return Texts.get("auto.describe.rule", t, a)
     }
 }
 

@@ -38,6 +38,7 @@ class I2pService : Service() {
             bandwidthKBps = intent.getIntExtra(EXTRA_BANDWIDTH, 512),
             sharePercent = intent.getIntExtra(EXTRA_SHARE, 50),
             transit = intent.getBooleanExtra(EXTRA_TRANSIT, true),
+            port = intent.getIntExtra(EXTRA_PORT, 0),
         )
         if (!I2pRouter.running) thread(name = "i2pd-start") {
             val dir = File(filesDir, "i2pd")
@@ -87,6 +88,7 @@ class I2pService : Service() {
         const val EXTRA_BANDWIDTH = "bandwidth"
         const val EXTRA_SHARE = "share"
         const val EXTRA_TRANSIT = "transit"
+        const val EXTRA_PORT = "port"
 
         /** Binder transaction that reads the router's state (first user code). */
         const val CODE_STATUS = IBinder.FIRST_CALL_TRANSACTION

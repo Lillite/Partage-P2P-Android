@@ -1,5 +1,6 @@
 package fr.lillite.partage.search.seedbox
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
@@ -32,11 +33,11 @@ internal class FloodClient(
         val body = buildJsonObject { put("username", config.username); put("password", config.secret) }.toString()
         val (resp, _) = Seedboxes.call(http, Request.Builder().url(Seedboxes.resolve(base, "api/auth/authenticate")).post(body.toRequestBody(JSON)).build())
         when {
-            resp.code == 401 -> throw SeedboxException("Flood refuse l'identifiant ou le mot de passe")
-            !resp.isSuccessful -> throw SeedboxException("Flood a répondu HTTP ${resp.code} à la connexion : est-ce bien son adresse ?")
+            resp.code == 401 -> throw SeedboxException(Texts.get("search.seedbox.flood.login"))
+            !resp.isSuccessful -> throw SeedboxException(Texts.get("search.seedbox.flood.http", resp.code))
         }
         cookie = resp.headers("Set-Cookie").mapNotNull { it.substringBefore(';').trim().takeIf { c -> '=' in c } }.joinToString("; ").ifEmpty { null }
-            ?: throw SeedboxException("Flood n'a pas ouvert de session")
+            ?: throw SeedboxException(Texts.get("search.seedbox.flood.noSession"))
     }
 
     private suspend fun request(path: String, body: JsonObject?): Pair<Int, String> = lock.withLock {
@@ -47,13 +48,13 @@ internal class FloodClient(
             val (resp, text) = Seedboxes.call(http, b.build())
             when {
                 resp.code == 401 && attempt == 0 -> { cookie = null; login() }
-                resp.code == 401 -> throw SeedboxException("Flood refuse la connexion")
-                resp.code == 403 -> throw SeedboxException("Flood refuse ce dossier de destination (hors des dossiers autorisés)")
+                resp.code == 401 -> throw SeedboxException(Texts.get("search.seedbox.flood.refused"))
+                resp.code == 403 -> throw SeedboxException(Texts.get("search.seedbox.flood.folder"))
                 resp.code >= 400 -> throw SeedboxException("Flood a répondu HTTP ${resp.code}")
                 else -> return resp.code to text
             }
         }
-        throw SeedboxException("Flood refuse la connexion")
+        throw SeedboxException(Texts.get("search.seedbox.flood.refused"))
     }
 
     /** Flood's documented call here is the login itself: a session opened means the address and account are right. */
@@ -70,7 +71,7 @@ internal class FloodClient(
     }
 
     private fun result(code: Int): SendResult = when (code) {
-        202 -> throw SeedboxException("Flood n'a rien ajouté (torrent déjà présent ou refusé par le client)")
+        202 -> throw SeedboxException(Texts.get("search.seedbox.flood.nothing"))
         else -> SendResult.Added
     }
 

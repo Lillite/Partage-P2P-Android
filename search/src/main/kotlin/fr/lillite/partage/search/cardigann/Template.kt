@@ -1,5 +1,7 @@
 package fr.lillite.partage.search.cardigann
 
+import fr.lillite.partage.core.i18n.Texts
+
 /**
  * The small part of Go's text/template that Cardigann definitions use: `{{ .Var.Path }}`,
  * `if / else if / else / end` with `and`, `or`, `not`, `eq`, `ne`, `range` (with `$i, $e :=`),
@@ -78,7 +80,7 @@ object Template {
             else if (c == '}' && t[i + 1] == '}') return i
             i++
         }
-        throw IllegalArgumentException("Modèle non fermé : $t")
+        throw IllegalArgumentException(Texts.get("search.cardigann.unclosed", t))
     }
 
     /** Parses until one of [stops] ("else", "end"); returns the nodes and the stop action. */
@@ -114,7 +116,7 @@ object Template {
                 stop!!.startsWith("else if") -> c = stop.removePrefix("else if").trim()
                 else -> {
                     val (other, end) = block(it, setOf("end"))
-                    if (end != "end") throw IllegalArgumentException("« end » manquant après else")
+                    if (end != "end") throw IllegalArgumentException(Texts.get("search.cardigann.noEnd"))
                     return If(branches, other)
                 }
             }

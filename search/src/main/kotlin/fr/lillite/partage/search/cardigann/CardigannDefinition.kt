@@ -1,5 +1,6 @@
 package fr.lillite.partage.search.cardigann
 
+import fr.lillite.partage.core.i18n.Texts
 import org.yaml.snakeyaml.LoaderOptions
 import org.yaml.snakeyaml.Yaml
 import org.yaml.snakeyaml.constructor.SafeConstructor
@@ -9,7 +10,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor
  * result rows. Only what the search needs is read; the definition stays a tree of maps and lists.
  */
 class CardigannDefinition(val raw: Map<String, Any?>) : fr.lillite.partage.search.SiteInfo {
-    override val id: String = str(raw["id"]) ?: error("Définition sans id")
+    override val id: String = str(raw["id"]) ?: error(Texts.get("search.cardigann.noId"))
     override val name: String = str(raw["name"]) ?: id
     override val description: String = str(raw["description"]).orEmpty()
     override val language: String = str(raw["language"]).orEmpty()
@@ -20,7 +21,7 @@ class CardigannDefinition(val raw: Map<String, Any?>) : fr.lillite.partage.searc
     val requestDelay: Double = str(raw["requestDelay"])?.toDoubleOrNull() ?: 0.0
     val settings: List<Map<String, Any?>> = list(raw["settings"]).mapNotNull { map(it) }
     val login: Map<String, Any?>? = map(raw["login"])
-    val search: Map<String, Any?> = map(raw["search"]) ?: error("Définition sans bloc search")
+    val search: Map<String, Any?> = map(raw["search"]) ?: error(Texts.get("search.cardigann.noSearch"))
     val download: Map<String, Any?>? = map(raw["download"])
     val caps: Map<String, Any?> = map(raw["caps"]) ?: emptyMap()
 
@@ -114,7 +115,7 @@ class CardigannDefinition(val raw: Map<String, Any?>) : fr.lillite.partage.searc
             val text = runCatching { loader.load<Any?>(yaml) }.getOrElse {
                 loader().load<Any?>(SLASH.replace(yaml, "$1/"))
             }
-            val root = text as? Map<String, Any?> ?: error("Définition illisible")
+            val root = text as? Map<String, Any?> ?: error(Texts.get("search.cardigann.unreadableDef"))
             return CardigannDefinition(root)
         }
 

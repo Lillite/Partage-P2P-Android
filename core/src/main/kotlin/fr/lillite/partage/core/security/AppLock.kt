@@ -1,14 +1,19 @@
 package fr.lillite.partage.core.security
 
+import fr.lillite.partage.core.i18n.Texts
+
 /**
  * The app lock (CF-78): fingerprint, face or the phone's code, asked when the app comes back
  * after [delayS] seconds away. Off by default.
  */
-enum class LockMode(val label: String) {
-    OFF("Jamais"),
-    APP("À l'ouverture de l'appli"),
-    MESSAGES("Seulement pour les messages"),
+enum class LockMode(private val labelKey: String) {
+    OFF("lock.mode.off"),
+    APP("lock.mode.app"),
+    MESSAGES("lock.mode.messages"),
     ;
+
+    /** In the user's language (CF-62). */
+    val label: String get() = Texts.get(labelKey)
 
     companion object { fun of(name: String?) = entries.firstOrNull { it.name == name } ?: OFF }
 }

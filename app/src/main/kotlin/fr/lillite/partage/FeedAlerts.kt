@@ -65,7 +65,8 @@ object FeedAlerts {
                 t.action == fr.lillite.partage.core.feed.RuleAction.DOWNLOAD -> if (t.upgrade) "meilleure version téléchargée" else "téléchargement lancé"
                 t.action == fr.lillite.partage.core.feed.RuleAction.DOWNLOAD_PAUSED -> "ajouté en pause"
                 t.action == fr.lillite.partage.core.feed.RuleAction.FAVORITE -> "ajouté aux favoris"
-                else -> t.reasons.lastOrNull()?.takeIf { it.startsWith("flux privé") }?.let { "à télécharger toi-même (flux privé)" } ?: "vient d'arriver"
+                t.manualOnly -> "à télécharger toi-même (flux privé)"
+                else -> "vient d'arriver"
             }
             val b = NotificationCompat.Builder(context, RULES_CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_info_details)

@@ -91,19 +91,36 @@ fun UniversalSearch(vm: MainViewModel, openTab: (String) -> Unit, close: () -> U
     val s = normalize(q.trim())
     val results: List<Found> = if (s.length < 2) emptyList() else buildList {
         fun has(t: String) = normalize(t).contains(s)
-        PAGES.filter { has(it.first) }.forEach { (t, p) -> add(Found("Réglages", t, "Page de réglages", { done { vm.openSettings(p) } })) }
+        val registry = fr.lillite.partage.nav.PageRegistry
+        // the same route found twice (by its title and by its words or its line of the index) is shown once;
+        // the old routes of one page (journal, crashes, bug…) open different parts of it and all stay
+        val shownPages = HashSet<String>()
+        fun addPage(title: String, detail: String, route: String) {
+            if (shownPages.add(route)) add(Found("Réglages", title, detail, { done { vm.openSettings(route) } }))
+        }
+        PAGES.filter { has(it.first) }.forEach { (t, p) -> addPage(t, "Page de réglages", p) }
+        // OA-30: every page of the register, by its title or its words, opened where it lives
+        registry.searchable().filter { registry.matches(it, s, ::normalize) }
+            .forEach { pg ->
+                // a page of a network says which one (« Connexion » alone could be BitTorrent's or eMule's)
+                val network = pg.target.host.takeIf { it != fr.lillite.partage.nav.PageRegistry.Host.SETTINGS }?.let { " · " + it.label }.orEmpty()
+                addPage(pg.title, "Page de réglages$network", pg.id)
+            }
         // AF-1: « police », « taille », « compact »… lead to the Apparence page
-        if (!has("Apparence et affichage") && fr.lillite.partage.Display.matches(q)) {
-            add(Found("Réglages", "Apparence et affichage", "Taille du texte, échelle, mode compact, thème, couleur d'accent", { done { vm.openSettings("display") } }))
+        if (fr.lillite.partage.Display.matches(q)) {
+            addPage("Apparence et affichage", "Taille du texte, échelle, mode compact, thème, couleur d'accent", "display")
         }
         // JD-3: « logs », « crash », « diagnostic », « bug », « santé »… lead to the single page
-        if (PAGES.none { (t, p) -> p == "diagnostic" && has(t) } && diagnosticMatches(q)) {
-            add(Found("Réglages", DIAGNOSTIC_TITLE, diagnosticSummary(0), { done { vm.openSettings("diagnostic") } }))
-        }
+        if (diagnosticMatches(q)) addPage(DIAGNOSTIC_TITLE, diagnosticSummary(0), "diagnostic")
         index.filter { has(it.title) || has(it.summary) || has(it.section) }.take(40).forEach { i ->
             val where = (PAGES.firstOrNull { it.second == i.page }?.first ?: "Réglages") + if (i.section.isNotBlank()) " › " + i.section else ""
-            val page = PAGES.firstOrNull { it.first == i.title }?.second ?: i.page
-            add(Found("Réglages", i.title, where + if (i.summary.isNotBlank()) " · " + i.summary else "", { done { vm.openSettings(page) } }))
+            // OA-90: a line of the settings list opens its own page, not the page that lists it
+            // (only the lines of the main list, page « app »: a setting of another page may share a page's name)
+            val own = PAGES.firstOrNull { it.first == i.title }?.second
+                ?: registry.searchable().firstOrNull { it.title == i.title }?.id.takeIf { i.page == "app" }
+            val page = own ?: i.page
+            if (own != null) addPage(i.title, where + if (i.summary.isNotBlank()) " · " + i.summary else "", page)
+            else add(Found("Réglages", i.title, where + if (i.summary.isNotBlank()) " · " + i.summary else "", { done { vm.openSettings(page) } }))
         }
         BtSettingsCatalog.search(q).take(30).forEach { item ->
             add(Found("Réglages", item.label, "BitTorrent › " + item.section.title, { done { vm.openSettings(null, item.label) } }))

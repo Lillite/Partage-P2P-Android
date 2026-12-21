@@ -1,5 +1,6 @@
 package fr.lillite.partage.core
 
+import fr.lillite.partage.core.i18n.Texts
 import java.io.BufferedWriter
 import java.io.File
 import java.io.OutputStream
@@ -21,22 +22,28 @@ import java.util.zip.GZIPOutputStream
  */
 object DiagnosticFile {
     /** The parts, in the order they appear in the file (JD-6). */
-    enum class Part(val id: String, val title: String, val help: String) {
-        DESCRIPTION("description", "Ce que tu as constaté", "Le texte que tu écris ci-dessous, facultatif"),
-        APP("appli", "Appli et téléphone", "Version, modèle du téléphone, Android, mémoire et stockage libres"),
-        NETWORKS("reseaux", "Réseaux", "Connexion, état de BitTorrent et d'eMule, index DHT, pare-feu IPv6"),
-        TRANSFERS("transferts", "Transferts", "Chaque transfert : réseau, état, avancement, débits, pairs, erreur"),
-        FLUX("flux", "Flux", "Le Flux en chiffres seulement : nombre de flux, dernière lecture, erreurs"),
-        SETTINGS("reglages", "Réglages", "Tous les réglages, mots de passe et clés masqués"),
-        CRASHES("plantages", "Rapports de plantage", "Les traces des arrêts de l'appli"),
-        JOURNAL("journal", "Journal complet de l'appli", "Tout le journal gardé sur le téléphone, sur plusieurs jours (le plus gros)"),
-        RECENT("dernieres-lignes", "Dernières lignes du journal", "Les 1 500 dernières lignes, avec leurs détails"),
-        CONTEXT("contexte", "État de l'appli", "Ce qu'il faut pour reproduire : version, réseaux, réglages changés, mémoire"),
-        ANOMALIES("anomalies", "Anomalies détectées", "Ce qui marche mal sans planter"),
-        DURATIONS("durees", "Durées mesurées", "Temps des opérations surveillées et nombre de lentes"),
-        ACTIONS("actions", "Derniers gestes", "Les derniers écrans ouverts et boutons touchés"),
-        ANDROID("android", "Journal Android de l'appli", "Les 5 000 dernières lignes d'Android pour ce processus"),
+    enum class Part(val id: String, private val titleKey: String, private val helpKey: String) {
+        DESCRIPTION("description", "diag.part.description.title", "diag.part.description.help"),
+        APP("appli", "diag.part.app.title", "diag.part.app.help"),
+        NETWORKS("reseaux", "diag.part.networks.title", "diag.part.networks.help"),
+        TRANSFERS("transferts", "diag.part.transfers.title", "diag.part.transfers.help"),
+        FLUX("flux", "diag.part.flux.title", "diag.part.flux.help"),
+        SETTINGS("reglages", "diag.part.settings.title", "diag.part.settings.help"),
+        CRASHES("plantages", "diag.part.crashes.title", "diag.part.crashes.help"),
+        JOURNAL("journal", "diag.part.journal.title", "diag.part.journal.help"),
+        RECENT("dernieres-lignes", "diag.part.recent.title", "diag.part.recent.help"),
+        CONTEXT("contexte", "diag.part.context.title", "diag.part.context.help"),
+        ANOMALIES("anomalies", "diag.part.anomalies.title", "diag.part.anomalies.help"),
+        DURATIONS("durees", "diag.part.durations.title", "diag.part.durations.help"),
+        ACTIONS("actions", "diag.part.actions.title", "diag.part.actions.help"),
+        ANDROID("android", "diag.part.android.title", "diag.part.android.help"),
         ;
+
+        /** In the user's language (CF-62). */
+        val title: String get() = Texts.get(titleKey)
+
+        /** In the user's language (CF-62). */
+        val help: String get() = Texts.get(helpKey)
 
 
         companion object {
@@ -48,14 +55,17 @@ object DiagnosticFile {
     }
 
     /** Ready-made choices (JD-7). */
-    enum class Preset(val label: String, val parts: Set<Part>) {
-        ALL("Tout", Part.entries.toSet()),
+    enum class Preset(private val labelKey: String, val parts: Set<Part>) {
+        ALL("diag.preset.all", Part.entries.toSet()),
 
         /** What « Signaler un bug » put in its report: the short parts. */
-        BUG("Rapport de bug", setOf(Part.DESCRIPTION, Part.CRASHES, Part.CONTEXT, Part.ANOMALIES, Part.ACTIONS, Part.DURATIONS, Part.RECENT)),
-        CRASHES("Plantages seulement", setOf(Part.APP, Part.CRASHES)),
-        NONE("Rien", emptySet()),
+        BUG("diag.preset.bug", setOf(Part.DESCRIPTION, Part.CRASHES, Part.CONTEXT, Part.ANOMALIES, Part.ACTIONS, Part.DURATIONS, Part.RECENT)),
+        CRASHES("diag.preset.crashes", setOf(Part.APP, Part.CRASHES)),
+        NONE("diag.preset.none", emptySet()),
         ;
+
+        /** In the user's language (CF-62). */
+        val label: String get() = Texts.get(labelKey)
 
 
         companion object {

@@ -382,6 +382,16 @@ class AmuleInteropTest {
         return out
     }
 
+    /** What aMule and we each saw, for a file aMule did not get. */
+    private fun bothSides(what: String, amuleDl: String, e: Ed2kEngine): String = buildString {
+        appendLine(what)
+        appendLine(amuleDl + amuleLog())
+        appendLine("--- notre envoi ---")
+        appendLine(e.uploadState.value)
+        appendLine("--- notre journal ---")
+        fr.lillite.partage.core.Journal.recent().takeLast(200).forEach(::appendLine)
+    }
+
     /** aMule downloads from us: our answers, queue, slot and data (plain and zlib) are right. */
     @Test fun amuleDownloadsFromUs() = runBlocking {
         fr.lillite.partage.core.Journal.level = fr.lillite.partage.core.Journal.Level.DEBUG
@@ -467,7 +477,8 @@ class AmuleInteropTest {
         println("Fin : $added, réveils de l'ordonnanceur d'aMule : ${nudge.nudges}, redémarrages : $restarts")
         assertArrayEquals("envoi.bin reçu par aMule (redémarrages pour le bogue d'aMule : $restarts, réveils de son ordonnanceur : ${nudge.nudges})\n" + amulecmd(ec, "show dl") + amuleLog() + "\n--- notre envoi ---\n" + e.uploadState.value +
             "\n--- notre journal ---\n" + fr.lillite.partage.core.Journal.recent().takeLast(150).joinToString("\n"), random, File(incoming, "envoi.bin").takeIf { it.isFile }?.readBytes())
-        assertArrayEquals("notes.txt reçu par aMule (réveils de son ordonnanceur : ${nudge.nudges}, $added)\n" + amulecmd(ec, "show dl") + amuleLog(),
+        // #157: notes.txt once stayed at 0 sources after envoi.bin had arrived: our side is needed to tell why
+        assertArrayEquals(bothSides("notes.txt reçu par aMule (redémarrages : $restarts, réveils de son ordonnanceur : ${nudge.nudges}, $added)", amulecmd(ec, "show dl"), e),
             text, File(incoming, "notes.txt").takeIf { it.isFile }?.readBytes())
         val up = e.uploadState.value
         assertTrue("octets envoyés : ${up.sessionSent}", up.sessionSent >= random.size)

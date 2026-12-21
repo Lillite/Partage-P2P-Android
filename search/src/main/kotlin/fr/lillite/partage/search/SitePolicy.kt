@@ -1,6 +1,7 @@
 package fr.lillite.partage.search
 
 import fr.lillite.partage.core.SearchHit
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.delay
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -101,12 +102,12 @@ object SitePolicy {
         if (careful) {
             val now = System.currentTimeMillis()
             cooldown[site]?.let { until -> if (until > now)
-                throw IOException("$name a demandé de ralentir : pause encore ${(until - now + 59_999) / 60_000} min, par prudence") }
+                throw IOException(Texts.get("search.policy.slowDown", name, (until - now + 59_999) / 60_000)) }
             val recent = budget.getOrPut(site) { java.util.ArrayDeque() }
             synchronized(recent) {
                 while (recent.isNotEmpty() && now - recent.peekFirst() > BUDGET_WINDOW_MS) recent.pollFirst()
                 if (recent.size >= CAREFUL_BUDGET)
-                    throw IOException("$name : $CAREFUL_BUDGET requêtes en 10 min, on s'arrête là par prudence (réessayez dans quelques minutes)")
+                    throw IOException(Texts.get("search.policy.budget", name, CAREFUL_BUDGET))
                 recent.addLast(now)
             }
         }

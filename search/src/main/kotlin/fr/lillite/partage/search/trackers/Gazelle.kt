@@ -2,6 +2,7 @@ package fr.lillite.partage.search.trackers
 
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -23,8 +24,8 @@ open class Gazelle(
 ) : NativeTracker() {
     override val links = listOf(link)
     override val needsSession = apiKey == null
-    override val settings = (if (apiKey != null) listOf(key("apikey", "Clé API", "Profil › Réglages › Accès API sur le site")) else emptyList()) +
-        listOf(TOKENS, check("freeleech", "Seulement les torrents freeleech"))
+    override val settings = (if (apiKey != null) listOf(key("apikey", Texts.get("search.tracker.label.cl_api"), Texts.get("search.tracker.label.gazelleKeyWhere"))) else emptyList()) +
+        listOf(TOKENS, check("freeleech", Texts.get("search.tracker.label.seulement_les_torrents_freeleech")))
 
     private fun headers(ctx: Ctx) = apiKey?.let { mapOf("Authorization" to it(ctx.cfg("apikey"))) } ?: emptyMap()
 
@@ -82,10 +83,10 @@ open class Gazelle(
             Gazelle("orpheus", "Orpheus", "Orpheus : musique", "https://orpheus.network/", apiKey = { "token $it" }),
             Gazelle("alpharatio", "AlphaRatio", "AlphaRatio : 0-day, général", "https://alpharatio.cc/", style = "movie", delayMs = 3_000),
             Gazelle("dicmusic", "DICMusic", "DICMusic : musique (chinois)", "https://dicmusic.com/", language = "zh-CN"),
-            Gazelle("desigaane", "DesiGaane", "DesiGaane : musique indienne", "https://desigaane.rocks/"),
-            Gazelle("brokenstones", "BrokenStones", "Broken Stones : applis et jeux macOS / iOS", "https://brokenstones.is/", style = "movie"),
+            Gazelle("desigaane", "DesiGaane", Texts.get("search.tracker.desc.desigaane"), "https://desigaane.rocks/"),
+            Gazelle("brokenstones", "BrokenStones", Texts.get("search.tracker.desc.brokenstones"), "https://brokenstones.is/", style = "movie"),
             Gazelle("greatposterwall", "GreatPosterWall", "GreatPosterWall : films (chinois)", "https://greatposterwall.com/", language = "zh-CN", style = "movie"),
-            Gazelle("secret-cinema", "Secret Cinema", "Secret Cinema : films rares, sans ratio", "https://secret-cinema.pw/", style = "movie"),
+            Gazelle("secret-cinema", "Secret Cinema", Texts.get("search.tracker.desc.secretcinema"), "https://secret-cinema.pw/", style = "movie"),
         )
     }
 }
