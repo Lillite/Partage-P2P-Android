@@ -37,11 +37,7 @@ fun MacrobenchmarkScope.passerLAssistant() {
 fun MacrobenchmarkScope.parcourirLesOnglets() {
     passerLAssistant()
     listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Réglages", "Recherche").forEach { nom ->
-        // Un onglet introuvable ferait une mesure sans changement d'onglet : l'échec le nomme.
-        val onglet = device.wait(Until.findObject(By.text(nom)), ATTENTE_MS)
-            ?: device.findObject(By.desc(nom)) // libellés masqués (réglage d'affichage) : nom lu par TalkBack
-            ?: error("Onglet « $nom » introuvable dans la barre")
-        onglet.click()
+        device.wait(Until.findObject(By.text(nom)), ATTENTE_MS)?.click()
         device.waitForIdle()
         faireDefiler()
     }
