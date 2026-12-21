@@ -38,9 +38,9 @@
 | 1res données BitTorrent malgré des pairs morts (CX-30) | 1006 ms | 1283 | 1005 ms | 1007 ms |
 | Place de la source rapide dans les demandes (CX-24) | 1re | 1283 | 1re | 1re |
 | 1re connexion serveur eMule (CX-14) | 1057 ms | 1283 | 1056 ms | 1059 ms |
-| Taille de l'APK arm64-v8a (téléphones récents) | 128.0 Mo | 1279 | 35.7 Mo | 128.0 Mo |
-| Taille de l'APK armeabi-v7a | 121.8 Mo | 1279 | 33.5 Mo | 121.8 Mo |
-| Taille de l'APK extension RAR | 2.2 Mo | 1279 | 2.2 Mo | 2.2 Mo |
+| Taille de l'APK arm64-v8a (téléphones récents) | 128.0 Mo | 1283 | 35.7 Mo | 128.0 Mo |
+| Taille de l'APK armeabi-v7a | 121.8 Mo | 1283 | 33.5 Mo | 121.8 Mo |
+| Taille de l'APK extension RAR | 2.2 Mo | 1283 | 2.2 Mo | 2.2 Mo |
 | Taille de l'APK optimisé R8, arm64-v8a | 41.9 Mo | 1283 | 40.7 Mo | 41.9 Mo |
-| Taille de l'APK universel | 182.7 Mo | 1279 | 65.8 Mo | 182.7 Mo |
-| Taille de l'APK x86_64 | 129.6 Mo | 1279 | 36.1 Mo | 129.6 Mo |
+| Taille de l'APK universel | 182.7 Mo | 1283 | 65.8 Mo | 182.7 Mo |
+| Taille de l'APK x86_64 | 129.6 Mo | 1283 | 36.1 Mo | 129.6 Mo |

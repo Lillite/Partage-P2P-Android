@@ -1,20 +1,20 @@
 {
   "apk_arm64-v8a_octets": {
-    "build": 1279,
-    "commit": "3e3628a6c28b5d4631572f66540a3ebfb84b18fd",
-    "date": "2026-12-16T14:15:35Z",
-    "valeur": 127980463
+    "build": 1283,
+    "commit": "3e597795db722fa293bc34d7bd7ed54749bdb191",
+    "date": "2026-12-18T07:02:52Z",
+    "valeur": 127979000
   },
   "apk_armeabi-v7a_octets": {
-    "build": 1279,
-    "commit": "3e3628a6c28b5d4631572f66540a3ebfb84b18fd",
-    "date": "2026-12-16T14:15:35Z",
-    "valeur": 121832019
+    "build": 1283,
+    "commit": "3e597795db722fa293bc34d7bd7ed54749bdb191",
+    "date": "2026-12-18T07:02:52Z",
+    "valeur": 121830556
   },
   "apk_extension_rar_octets": {
-    "build": 1279,
-    "commit": "3e3628a6c28b5d4631572f66540a3ebfb84b18fd",
-    "date": "2026-12-16T14:15:35Z",
+    "build": 1283,
+    "commit": "3e597795db722fa293bc34d7bd7ed54749bdb191",
+    "date": "2026-12-18T07:02:52Z",
     "valeur": 2225219
   },
   "apk_r8_arm64-v8a_octets": {
@@ -24,16 +24,16 @@
     "valeur": 41922114.0
   },
   "apk_universal_octets": {
-    "build": 1279,
-    "commit": "3e3628a6c28b5d4631572f66540a3ebfb84b18fd",
-    "date": "2026-12-16T14:15:35Z",
-    "valeur": 182748143
+    "build": 1283,
+    "commit": "3e597795db722fa293bc34d7bd7ed54749bdb191",
+    "date": "2026-12-18T07:02:52Z",
+    "valeur": 182746680
   },
   "apk_x86_64_octets": {
-    "build": 1279,
-    "commit": "3e3628a6c28b5d4631572f66540a3ebfb84b18fd",
-    "date": "2026-12-16T14:15:35Z",
-    "valeur": 129614203
+    "build": 1283,
+    "commit": "3e597795db722fa293bc34d7bd7ed54749bdb191",
+    "date": "2026-12-18T07:02:52Z",
+    "valeur": 129612740
   },
   "cx_box_redemarree_ms": {
     "build": 1283,
