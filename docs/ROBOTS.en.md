@@ -123,7 +123,7 @@ never a real failure.
 | eMule sources watch | `veille-sources-emule.yml` | every Monday | issue when a server list, a nodes.dat or the IP filter stops answering |
 | Private trackers watch | `veille-trackers-prives.yml` | every Monday | issue (counts only) when Prowlarr's list of private trackers changed |
 | Signing key | `cle-signature.yml` | manual, once | creates the app's fixed key in the repository secrets |
-| Robots verdict | `verdict.yml` | end of every robot of a PR or of the merge queue | single status "Tous les robots": green only when every robot of the commit is green, heavy tests included; waits for `relance.yml` to decide before declaring a failure |
+| Robots verdict | `verdict.yml` | end of every robot of a PR or of the merge queue | single status "Tous les robots": green only when every robot of the commit is green, heavy tests included; waits for `relance.yml` to decide before declaring a failure. On a PR it also keeps a single "Robots en échec" (failing robots) comment up to date (`resume-echecs.py`): every red robot and job, its first error lines and annotations, then "Tous les robots sont verts" (all robots green) once fixed (the last summary stays folded below) |
 
 ### Merge queue
 

@@ -157,6 +157,10 @@ def principal():
         print("%s : nouvelle lecture dans %d s." % (description, attente))
         time.sleep(attente)
     print("Verdict %s : %s" % (etat, description))
+    if os.environ.get("GITHUB_OUTPUT"):
+        # Lu par l'étape suivante de verdict.yml (résumé des échecs sur la PR).
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+            f.write("etat=%s\n" % etat)
     api("POST", "repos/%s/statuses/%s" % (depot, sha), {
         "state": etat, "context": CONTEXTE, "description": description[:139],
         "target_url": "%s/%s/actions/runs/%s" % (os.environ.get("GITHUB_SERVER_URL", "https://github.com"), depot, os.environ.get("GITHUB_RUN_ID", "")),

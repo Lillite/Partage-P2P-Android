@@ -123,7 +123,7 @@ passagère d'infrastructure peut être relancée, jamais un vrai échec.
 | Veille sources eMule | `veille-sources-emule.yml` | chaque lundi | ticket si une liste de serveurs, un nodes.dat ou le filtre IP ne répond plus |
 | Veille trackers privés | `veille-trackers-prives.yml` | chaque lundi | ticket (nombres seulement) si la liste des trackers privés de Prowlarr a changé |
 | Clé de signature | `cle-signature.yml` | manuel, une fois | crée la clé fixe de l'appli dans les secrets du dépôt |
-| Verdict des robots | `verdict.yml` | fin de chaque robot d'une PR ou de la file de fusion | statut unique « Tous les robots » : vert seulement quand tous les robots du commit sont verts, tests lourds compris ; attend la décision de `relance.yml` avant de déclarer un échec |
+| Verdict des robots | `verdict.yml` | fin de chaque robot d'une PR ou de la file de fusion | statut unique « Tous les robots » : vert seulement quand tous les robots du commit sont verts, tests lourds compris ; attend la décision de `relance.yml` avant de déclarer un échec. Sur une PR, il tient aussi à jour un seul commentaire « Robots en échec » (`resume-echecs.py`) : chaque robot et job rouge, ses premières lignes d'erreur et annotations, puis « Tous les robots sont verts » une fois réglé (le dernier résumé reste replié dessous) |
 
 ### File de fusion
 
