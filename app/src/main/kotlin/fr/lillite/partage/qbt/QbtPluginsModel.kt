@@ -61,7 +61,15 @@ class QbtPluginsModel(application: Application) : AndroidViewModel(application) 
     fun askPython() {
         _python.value = PythonCheck.Starting
         viewModelScope.launch {
-            _python.value = runCatching { store.extension.hello() }.fold({ PythonCheck.Ok(it) }, { PythonCheck.Failed(it.message ?: it.javaClass.simpleName) })
+            // bounded as a whole (connection, a process still ending, Python's first start): the page
+            // never waits without end, it says why and offers to try again (#206)
+            _python.value = runCatching { kotlinx.coroutines.withTimeout(HELLO_LIMIT_MS) { store.extension.hello() } }.fold(
+                { PythonCheck.Ok(it) },
+                { e ->
+                    val why = if (e is kotlinx.coroutines.TimeoutCancellationException) app.getString(fr.lillite.partage.R.string.qbt_err_plus) else e.message
+                    PythonCheck.Failed(why ?: e.javaClass.simpleName)
+                },
+            )
         }
     }
 
@@ -83,8 +91,11 @@ class QbtPluginsModel(application: Application) : AndroidViewModel(application) 
 
     fun remove(p: QbtPlugin) = store.remove(p.file)
 
-    private companion object {
+    companion object {
         const val STATE_EVERY_MS = 2_000L
+
+        /** Python's first start (assets unpacked on a slow phone) + the connection + a margin. */
+        const val HELLO_LIMIT_MS = PythonExtension.START_MS + PythonLink.CONNECT_MS + 15_000L
     }
 }
 

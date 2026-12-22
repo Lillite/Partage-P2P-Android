@@ -17,6 +17,7 @@ import androidx.test.services.storage.TestStorage
 import fr.lillite.partage.python.contrat.ResultLine
 import fr.lillite.partage.qbt.PythonExtension
 import fr.lillite.partage.qbt.QbtAddModel
+import fr.lillite.partage.qbt.QbtPluginsModel
 import fr.lillite.partage.search.SearchDownloads
 import fr.lillite.partage.search.qbt.QbtOrigin
 import fr.lillite.partage.search.qbt.QbtPlugin
@@ -176,7 +177,18 @@ class ExtensionsQbtTest {
             app.prefs.update { it.copy(theme = "light") }
             compose.activityRule.scenario.onActivity { ViewModelProvider(it)[MainViewModel::class.java].openSettings("qbt-plugins") }
             attendre("page des extensions") { compose.onAllNodes(hasTestTag("qbt-page")).fetchSemanticsNodes().isNotEmpty() }
-            attendre("version de Python affichée") { compose.onAllNodes(hasText("Python 3.15", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+            // #206: Python's first start on a slow emulator (Android 9) can pass 20 s; the page waits
+            // QbtPluginsModel.HELLO_LIMIT_MS at most, then says why: the test waits as long, and
+            // reports the page's error if there is one instead of a bare timeout
+            fun echec() = compose.onAllNodes(hasTestTag("qbt-python-reessayer")).fetchSemanticsNodes().isNotEmpty()
+            attendre("version de Python affichée", QbtPluginsModel.HELLO_LIMIT_MS + 10_000) {
+                echec() || compose.onAllNodes(hasText("Python 3.15", substring = true)).fetchSemanticsNodes().isNotEmpty()
+            }
+            if (echec()) {
+                val textes = compose.onAllNodes(androidx.compose.ui.test.hasAnyAncestor(hasTestTag("qbt-extension"))).fetchSemanticsNodes()
+                    .flatMap { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty().map { it.text } }
+                throw AssertionError("Python ne démarre pas, la page le dit : $textes")
+            }
             capturer("extensions-qbittorrent-page-clair")
             app.prefs.update { it.copy(theme = "dark") }
             capturer("extensions-qbittorrent-page-sombre")
