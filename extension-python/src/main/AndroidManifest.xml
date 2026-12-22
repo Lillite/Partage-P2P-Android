@@ -29,6 +29,18 @@
             </intent-filter>
         </service>
 
+        <!-- Le même service dans un processus à part, pour les extensions autorisées sur ce
+             téléphone et le réseau local : elles ne partagent jamais leur Python avec les autres. -->
+        <service
+            android:name=".PythonLocalService"
+            android:exported="true"
+            android:process=":reseau_local"
+            android:permission="fr.lillite.partage.permission.EXTENSION_PYTHON">
+            <intent-filter>
+                <action android:name="fr.lillite.partage.python.CHERCHER_LOCAL" />
+            </intent-filter>
+        </service>
+
         <!-- Ce qu'est l'extension et les licences de Python et de Chaquopy ; ouvert depuis l'appli. -->
         <activity
             android:name=".AboutActivity"

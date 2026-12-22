@@ -57,7 +57,15 @@ class PythonExtension(
     /** The extension itself could not be reached (missing, stopped, silent): not a verdict on a plugin. */
     class Unavailable(message: String, cause: Throwable? = null) : IOException(message, cause)
 
-    private val link = PythonLink(context) { ready }
+    private val link = PythonLink(context, PythonContract.ACTION) { ready }
+
+    /**
+     * Plugins the user allowed this phone and the local network run in a process of their own: a
+     * plugin without that permission never shares a Python with one that has it.
+     */
+    private val local = PythonLink(context, PythonContract.ACTION_LOCAL) { ready }
+
+    private fun linkFor(plugin: QbtPlugin) = if (plugin.localNetwork) local else link
 
     /** The extension's own page: what it is, and the licences of Python and Chaquopy. */
     fun aboutIntent(): Intent = Intent().setComponent(ComponentName(PythonContract.PACKAGE, "${PythonContract.PACKAGE}.AboutActivity"))
@@ -99,11 +107,14 @@ class PythonExtension(
     }
 
     /** A plugin was refused after its top level ran in the shared Python: a clean process for the next one. */
-    fun reset() = link.reset()
+    fun reset() {
+        link.reset()
+        local.reset()
+    }
 
     override suspend fun search(plugin: QbtPlugin, code: String, words: String, category: String, hit: (ResultLine) -> Unit) {
         val done = CompletableDeferred<Bundle>()
-        val b = link.exchange(PythonContract.MSG_SEARCH, searchMs + MARGIN_MS, {
+        val b = linkFor(plugin).exchange(PythonContract.MSG_SEARCH, searchMs + MARGIN_MS, {
             putString(PythonContract.KEY_FILE, plugin.file)
             putString(PythonContract.KEY_QUERY, words)
             putString(PythonContract.KEY_CATEGORY, category)
@@ -129,7 +140,7 @@ class PythonExtension(
 
     override suspend fun download(plugin: QbtPlugin, code: String, url: String): SearchDownloads.Result {
         val done = CompletableDeferred<Bundle>()
-        val b = link.exchange(PythonContract.MSG_DOWNLOAD, DOWNLOAD_MS + MARGIN_MS, {
+        val b = linkFor(plugin).exchange(PythonContract.MSG_DOWNLOAD, DOWNLOAD_MS + MARGIN_MS, {
             putString(PythonContract.KEY_FILE, plugin.file)
             putString(PythonContract.KEY_URL, url)
             putLong(PythonContract.KEY_TIMEOUT_MS, DOWNLOAD_MS)

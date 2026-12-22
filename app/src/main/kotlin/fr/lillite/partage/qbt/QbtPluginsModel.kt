@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -154,8 +155,8 @@ class QbtAddModel(application: Application) : AndroidViewModel(application) {
         _pending.value = Pending.Checking
         job = viewModelScope.launch {
             val outcome = runCatching { block() }
-            // closed meanwhile: nothing pops up later
-            if (_pending.value != Pending.Checking) return@launch
+            // closed or replaced meanwhile: nothing pops up later, nothing overwrites the newer one
+            if (!isActive || _pending.value != Pending.Checking) return@launch
             _pending.value = outcome.fold({ Pending.Ask(it) }, { Pending.Refused(it) })
         }
     }

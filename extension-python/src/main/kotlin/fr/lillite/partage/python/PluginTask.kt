@@ -38,9 +38,15 @@ class PluginTask(
     private val app: Messenger,
     /** Where the app answers the requests: the service's own messenger. */
     private val service: Messenger,
-    /** When this task must stop (epoch ms): past it every call says « stop ». */
-    val deadline: Long,
+    /** Time it gets once it really starts ([begin]): waiting for a worker or for Python to start does not count. */
+    private val timeoutMs: Long,
 ) {
+    /** When this task must stop (epoch ms): past it every call says « stop ». */
+    @Volatile var deadline: Long = Long.MAX_VALUE
+        private set
+
+    fun begin() { deadline = System.currentTimeMillis() + timeoutMs }
+
     /** Told to stop: by the app (cancelled, nothing to report) or by the watchdog (out of time). */
     @Volatile private var stopped = false
 
@@ -115,13 +121,16 @@ class PluginTask(
     }
 
     private fun ask(n: Int, url: String, method: String, headers: Array<String>?, body: ByteArray?, reply: CompletableFuture<Bundle>): Bundle {
+        val bodyPipe = body?.let { pipeOf(it) }
         val sent = send(PythonContract.MSG_HTTP, replyTo = service) {
             putInt(PythonContract.KEY_REQUEST, n)
             putString(PythonContract.KEY_URL, url)
             putString(PythonContract.KEY_METHOD, method)
             putStringArray(PythonContract.KEY_HEADERS, headers ?: emptyArray())
-            body?.let { putByteArray(PythonContract.KEY_BODY, it) }
+            bodyPipe?.let { putParcelable(PythonContract.KEY_BODY_PIPE, it) }
         }
+        // our copy of the read end: the app has its own once sent
+        bodyPipe?.let { runCatching { it.close() } }
         if (!sent) return failure("l'appli ne répond plus")
         val left = (deadline - System.currentTimeMillis()).coerceAtLeast(1)
         return try { reply.get(left, TimeUnit.MILLISECONDS) } catch (_: TimeoutException) { failure("délai dépassé") }

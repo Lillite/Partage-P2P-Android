@@ -46,7 +46,7 @@ import java.util.concurrent.TimeUnit
  * plugin that runs past its time is stopped, and if Python cannot stop it (a loop that never asks
  * anything), the whole process is: the next request starts a new one.
  */
-class PythonService : Service() {
+open class PythonService : Service() {
     private val workers = Executors.newFixedThreadPool(PARALLEL) { r -> Thread(r, "extension-python").apply { isDaemon = true } }
 
     /** Hello has its own thread: a full pool of searches never keeps the app from knowing Python is there. */
@@ -76,11 +76,13 @@ class PythonService : Service() {
 
     override fun onDestroy() {
         tasks.values.forEach { it.cancel(app = true) }
-        // Python cannot stop a plugin that never asks anything: only the end of the process does
-        if (tasks.isNotEmpty() || resetWhenIdle) Process.killProcess(Process.myPid())
         hellos.shutdownNow()
         workers.shutdownNow()
         super.onDestroy()
+        // The process exists for this service only: it ends with it. Python cannot stop a plugin that
+        // never asks anything, nor unload one (a refused plugin, a module a plugin changed): the next
+        // request gets a fresh process.
+        Process.killProcess(Process.myPid())
     }
 
     private fun receive(msg: Message) {
@@ -123,20 +125,25 @@ class PythonService : Service() {
             putInt(PythonContract.KEY_PROTOCOL, PythonContract.PROTOCOL)
             putString(PythonContract.KEY_PYTHON, version.getOrNull())
             putBoolean(PythonContract.KEY_READY, version.isSuccess)
-            version.exceptionOrNull()?.let { putString(PythonContract.KEY_ERROR, "Python ne démarre pas : ${it.message}") }
+            version.exceptionOrNull()?.let { putString(PythonContract.KEY_ERROR, it.message ?: it.javaClass.simpleName) }
         }
     }
 
     private fun start(what: Int, to: Messenger, data: Bundle) {
         val id = data.getLong(PythonContract.KEY_ID)
         val timeout = data.getLong(PythonContract.KEY_TIMEOUT_MS, DEFAULT_TIMEOUT_MS).coerceIn(1_000L, MAX_TIMEOUT_MS)
-        val task = PluginTask(id, to, incoming, System.currentTimeMillis() + timeout)
+        val task = PluginTask(id, to, incoming, timeout)
         if (tasks.putIfAbsent(id, task) != null) {
             closeCode(data)
             return
         }
         workers.execute {
-            val outcome = runCatching { runTask(what, task, data, codeOf(data)) }
+            val outcome = runCatching {
+                val code = codeOf(data)
+                python()
+                task.begin()
+                runTask(what, task, data, code)
+            }
             tasks.remove(id)
             finish(what, task, outcome)
             resetIfIdle()
@@ -172,17 +179,15 @@ class PythonService : Service() {
             else -> describe(failure)
         }
         val answer = if (what == PythonContract.MSG_SEARCH) PythonContract.MSG_DONE else what
+        var sentPipe: ParcelFileDescriptor? = null
         task.send(answer) {
             error?.let { putString(PythonContract.KEY_ERROR, it) }
             val log = (task.logTail + (failure as? PyException)?.message.orEmpty()).takeLast(PythonContract.MAX_LOG)
             if (log.isNotBlank()) putString(PythonContract.KEY_LOG, log)
-            if (error != null) return@send
-            if (what == PythonContract.MSG_CHECK) outcome.getOrNull()?.let { checked(JSONObject(it)) }
-            if (what == PythonContract.MSG_DOWNLOAD) {
-                task.torrent?.let { putParcelable(PythonContract.KEY_PIPE, pipeOf(it)) }
-                task.magnet?.let { putString(PythonContract.KEY_LINK, it) }
-            }
+            if (error == null) sentPipe = gotten(what, task, outcome)
         }
+        // our copy of the read end: the app has its own once the message is sent (or none if it failed)
+        sentPipe?.let { runCatching { it.close() } }
     }
 
     /** After a refused plugin: a new process for the next request, as soon as nothing runs. */
@@ -225,6 +230,15 @@ class PythonService : Service() {
     }
 }
 
+/** What a check or a download got, into its last message; returns the pipe of a .torrent sent. */
+private fun Bundle.gotten(what: Int, task: PluginTask, outcome: Result<String?>): ParcelFileDescriptor? {
+    if (what == PythonContract.MSG_CHECK) outcome.getOrNull()?.let { checked(JSONObject(it)) }
+    if (what != PythonContract.MSG_DOWNLOAD) return null
+    // a magnet wins: no pipe left unread
+    task.magnet?.let { putString(PythonContract.KEY_LINK, it); return null }
+    return task.torrent?.let { pipeOf(it) }?.also { putParcelable(PythonContract.KEY_PIPE, it) }
+}
+
 /** What partage_runner.check said of a plugin, in the answer. */
 private fun Bundle.checked(j: JSONObject) {
     putString(PythonContract.KEY_NAME, j.optString("name"))
@@ -252,7 +266,7 @@ private fun closeCode(data: Bundle) {
 }
 
 /** The read end of a pipe [bytes] are written to, on a thread of their own (the app reads while we write). */
-private fun pipeOf(bytes: ByteArray): ParcelFileDescriptor {
+internal fun pipeOf(bytes: ByteArray): ParcelFileDescriptor {
     val (read, write) = ParcelFileDescriptor.createPipe()
     Thread({ runCatching { ParcelFileDescriptor.AutoCloseOutputStream(write).use { it.write(bytes) } } }, "extension-python-tube").apply { isDaemon = true }.start()
     return read
@@ -273,3 +287,6 @@ private const val MAX_ERROR = 300
 private fun send(to: Messenger, what: Int, fill: Bundle.() -> Unit): Boolean = runCatching {
     to.send(Message.obtain(null, what).apply { data = Bundle().apply(fill) })
 }.isSuccess
+
+/** [PythonService] in its own process (« :reseau_local »), for the plugins allowed the local network. */
+class PythonLocalService : PythonService()

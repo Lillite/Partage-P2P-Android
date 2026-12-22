@@ -35,7 +35,8 @@ import java.net.URLDecoder
  *    written to, at most [MAX_BODY] bytes), [KEY_LINK] (a magnet) or [KEY_ERROR].
  * 5. extension → app [MSG_HTTP] with [KEY_ID] (of the search or download), [KEY_REQUEST] (number
  *    of this request in it), [KEY_URL], [KEY_METHOD],
- *    [KEY_HEADERS] (names and values, one after the other) and [KEY_BODY] (bytes, POST only);
+ *    [KEY_HEADERS] (names and values, one after the other) and [KEY_BODY_PIPE] (the read end of a
+ *    pipe with the bytes sent, POST only, at most [MAX_POST]);
  *    answer [MSG_HTTP] with [KEY_REQUEST], [KEY_STATUS], [KEY_REASON], [KEY_HEADERS], [KEY_URL] (final address), [KEY_PIPE] (a
  *    read end the body is written to, so that a big page does not go through the binder) or
  *    [KEY_ERROR].
@@ -50,6 +51,12 @@ import java.net.URLDecoder
 object PythonContract {
     const val PACKAGE = "fr.lillite.partage.python"
     const val ACTION = "fr.lillite.partage.python.CHERCHER"
+
+    /**
+     * The same service in a process of its own, for the plugins the user allowed this phone and the
+     * local network: they never share a Python with the others.
+     */
+    const val ACTION_LOCAL = "fr.lillite.partage.python.CHERCHER_LOCAL"
     const val PERMISSION = "fr.lillite.partage.permission.EXTENSION_PYTHON"
 
     /** Raised only when a message changes in a way an older side cannot read. */
@@ -91,6 +98,7 @@ object PythonContract {
     const val KEY_REQUEST = "requete"
     const val KEY_LOG = "journal"
     const val KEY_CODE_PIPE = "code-tube"
+    const val KEY_BODY_PIPE = "corps-tube"
     const val KEY_RESTART = "redemarrage"
 
     /** Longest [KEY_LOG] sent back (the end of a Python traceback). */

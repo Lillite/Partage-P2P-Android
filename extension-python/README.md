@@ -22,7 +22,8 @@ Petite appli Android séparée qui fait tourner les **extensions de recherche de
 
 - **Appelants acceptés.** Le service ne répond qu'à une appli signée par la même clé : permission `signature` déclarée par les deux applis, puis vérification à chaque message.
 - **Consentement.** L'appli n'installe une extension qu'après l'avoir fait charger ici (nom, site, catégories, avec un délai comme une recherche) et l'avoir montrée à l'utilisateur avec son empreinte SHA-256, son origine et sa taille (512 Ko au plus). Si l'utilisateur refuse, ou si le chargement échoue, le processus repart à zéro dès que rien ne tourne.
-- **Limite connue.** Toutes les extensions partagent un même Python : une extension installée peut agir sur les recherches des autres pendant qu'elles tournent. La fenêtre d'accord le dit ; n'installer que des extensions dont on connaît la source.
+- **Réseau local à part.** Une extension autorisée sur le réseau local tourne dans un processus séparé (`:reseau_local`), avec son propre Python : elle ne partage rien avec les autres. Une adresse locale est refusée avant l'ouverture de la connexion, puis revérifiée sur la connexion réelle.
+- **Limite connue.** Les extensions sans accès local partagent un même Python : l'une d'elles peut agir sur les recherches des autres pendant qu'elles tournent. La fenêtre d'accord le dit ; n'installer que des extensions dont on connaît la source.
 - **Noms réservés.** Un fichier ne peut pas porter le nom d'un module de l'extension ou de Python (`helpers`, `novaprinter`, `sys`, `os`…).
 
 ## Téléphones pris en charge

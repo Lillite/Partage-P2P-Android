@@ -32,11 +32,12 @@ import java.util.concurrent.atomic.AtomicLong
  * minute after; every message of a request goes to that request only, and a notice about an old
  * process never touches the current one. [PythonExtension] says what to ask.
  */
-internal class PythonLink(private val context: Context, private val ready: () -> Boolean) {
+internal class PythonLink(private val context: Context, private val action: String, private val ready: () -> Boolean) {
 
     class Link(val to: Messenger, val connection: ServiceConnection) {
-        /** Set when this process is known to be going away (killed for a stuck plugin, disconnected). */
+        /** Set when this process is known to be going away (killed for a stuck plugin, reset, disconnected). */
         @Volatile var dead = false
+        val unbound = java.util.concurrent.atomic.AtomicBoolean()
     }
 
     /** One request in flight: the connection it went through, what to do with each message of it. */
@@ -79,21 +80,33 @@ internal class PythonLink(private val context: Context, private val ready: () ->
 
     /** A plugin's request, made by the bridge of its own search only (a number we gave and still wait on). */
     private fun answerRequest(id: Long, call: Call?, msg: Message, request: Bundle) {
-        val back = msg.replyTo ?: return
+        val back = msg.replyTo ?: return QbtHttpBridge.closeBody(request)
         val bridge = bridges[id]?.takeIf { call != null }
         scope.launch {
-            val answer = bridge?.answer(request) ?: Bundle().apply { putString(PythonContract.KEY_ERROR, "recherche terminée") }
+            val answer = bridge?.answer(request) ?: Bundle().apply {
+                QbtHttpBridge.closeBody(request)
+                putString(PythonContract.KEY_ERROR, "recherche terminée")
+            }
             answer.putLong(PythonContract.KEY_ID, id)
             answer.putInt(PythonContract.KEY_REQUEST, request.getInt(PythonContract.KEY_REQUEST))
-            runCatching { back.send(Message.obtain(null, PythonContract.MSG_HTTP).apply { this.data = answer }) }
+            val sent = runCatching { back.send(Message.obtain(null, PythonContract.MSG_HTTP).apply { this.data = answer }) }
             QbtHttpBridge.closeSent(answer)
+            // an answer the binder could not carry: a short one, so that the plugin does not wait for its deadline
+            if (sent.isFailure) {
+                val short = Bundle().apply {
+                    putLong(PythonContract.KEY_ID, id)
+                    putInt(PythonContract.KEY_REQUEST, request.getInt(PythonContract.KEY_REQUEST))
+                    putString(PythonContract.KEY_ERROR, "réponse trop grosse pour être transmise")
+                }
+                runCatching { back.send(Message.obtain(null, PythonContract.MSG_HTTP).apply { this.data = short }) }
+            }
         }
     }
 
     private suspend fun connect(): Link = lock.withLock {
         idle?.cancel()
         link?.takeIf { !it.dead }?.let { return it }
-        link?.let { drop(it) }
+        link?.let { retire(it) }
         if (!ready()) throw PythonExtension.Unavailable(context.getString(R.string.qbt_err_absente))
         val connected = CompletableDeferred<Messenger?>()
         var made: Link? = null
@@ -103,7 +116,7 @@ internal class PythonLink(private val context: Context, private val ready: () ->
             override fun onBindingDied(name: ComponentName?) { made?.let { lost(it) } }
             override fun onNullBinding(name: ComponentName?) { connected.complete(null) }
         }
-        val intent = Intent(PythonContract.ACTION).setPackage(PythonContract.PACKAGE)
+        val intent = Intent(action).setPackage(PythonContract.PACKAGE)
         if (!context.bindService(intent, connection, Context.BIND_AUTO_CREATE)) throw PythonExtension.Unavailable(context.getString(R.string.qbt_err_muette))
         val to = runCatching { withTimeout(CONNECT_MS) { connected.await() } }.getOrNull()
         if (to == null) {
@@ -117,7 +130,21 @@ internal class PythonLink(private val context: Context, private val ready: () ->
     private fun drop(l: Link) {
         l.dead = true
         if (link === l) link = null
-        runCatching { context.unbindService(l.connection) }
+        unbind(l)
+    }
+
+    private fun unbind(l: Link) {
+        if (l.unbound.compareAndSet(false, true)) runCatching { context.unbindService(l.connection) }
+    }
+
+    /**
+     * No new request goes to [l] (its process is about to stop); it stays bound while requests sent
+     * through it run, so that they finish, and is unbound with the last one.
+     */
+    private fun retire(l: Link) {
+        l.dead = true
+        if (link === l) link = null
+        if (calls.values.none { it.link === l }) unbind(l)
     }
 
     /**
@@ -136,7 +163,8 @@ internal class PythonLink(private val context: Context, private val ready: () ->
         idle = scope.launch {
             delay(IDLE_MS)
             lock.withLock {
-                if (calls.isEmpty()) link?.let { l -> link = null; runCatching { context.unbindService(l.connection) } }
+                // the extension's process ends with its last binding: the next request gets a fresh Python
+                if (calls.isEmpty()) link?.let { l -> link = null; unbind(l) }
             }
         }
     }
@@ -157,18 +185,23 @@ internal class PythonLink(private val context: Context, private val ready: () ->
     ): T {
         val id = ids.incrementAndGet()
         bridge?.let { bridges[id] = it }
+        var through: Link? = null
         try {
             val l = send(id, what, fill, code, done, onMessage)
+            through = l
+            var answered = false
             return try {
-                withTimeout(timeoutMs) { done.await() }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                // out of time, or the search was closed: tell the extension, so that it stops the plugin
-                runCatching { l.to.send(Message.obtain(null, PythonContract.MSG_CANCEL).apply { data = Bundle().apply { putLong(PythonContract.KEY_ID, id) } }) }
-                throw if (e is kotlinx.coroutines.TimeoutCancellationException) PythonExtension.Unavailable(context.getString(R.string.qbt_err_plus), e) else e
+                withTimeout(timeoutMs) { done.await() }.also { answered = true }
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                throw PythonExtension.Unavailable(context.getString(R.string.qbt_err_plus), e)
+            } finally {
+                // out of time, closed, failed, or ended by the app (too many results): the extension stops the plugin
+                if (!answered) runCatching { l.to.send(Message.obtain(null, PythonContract.MSG_CANCEL).apply { data = Bundle().apply { putLong(PythonContract.KEY_ID, id) } }) }
             }
         } finally {
             calls.remove(id)
             bridges.remove(id)?.close()
+            through?.takeIf { it.dead && calls.values.none { c -> c.link === it } }?.let(::unbind)
             release()
         }
     }
@@ -196,7 +229,7 @@ internal class PythonLink(private val context: Context, private val ready: () ->
                 replyTo = replies
                 data = Bundle().apply {
                     putLong(PythonContract.KEY_ID, id)
-                    code?.let { putParcelable(PythonContract.KEY_CODE_PIPE, pipeOf(it.toByteArray())) }
+                    code?.let { putParcelable(PythonContract.KEY_CODE_PIPE, scope.pipeOf(it.toByteArray())) }
                     fill()
                 }
             }
@@ -204,6 +237,8 @@ internal class PythonLink(private val context: Context, private val ready: () ->
             closeCode(message.data)
             val e = sent.exceptionOrNull() ?: return l
             calls.remove(id)
+            // too big for the binder: this request's own error, the extension is fine
+            if (e is android.os.TransactionTooLargeException) throw java.io.IOException(context.getString(R.string.qbt_err_trop_gros_binder), e)
             if (e !is android.os.DeadObjectException || attempt == 1) {
                 if (e is android.os.DeadObjectException) lost(l)
                 throw PythonExtension.Unavailable(context.getString(R.string.qbt_err_muette), e)
@@ -211,13 +246,6 @@ internal class PythonLink(private val context: Context, private val ready: () ->
             lost(l)
         }
         error("unreachable")
-    }
-
-    /** The read end of a pipe [bytes] are written to while the extension reads. */
-    fun pipeOf(bytes: ByteArray): ParcelFileDescriptor {
-        val (read, write) = ParcelFileDescriptor.createPipe()
-        scope.launch { runCatching { ParcelFileDescriptor.AutoCloseOutputStream(write).use { it.write(bytes) } } }
-        return read
     }
 
     /** A plugin was refused after its top level ran in the shared Python: a clean process for the next one. */
@@ -240,4 +268,11 @@ internal class PythonLink(private val context: Context, private val ready: () ->
 @Suppress("DEPRECATION")
 private fun closeCode(b: Bundle) {
     runCatching { b.getParcelable<ParcelFileDescriptor>(PythonContract.KEY_CODE_PIPE)?.close() }
+}
+
+/** The read end of a pipe [bytes] are written to (on this scope) while the extension reads. */
+internal fun CoroutineScope.pipeOf(bytes: ByteArray): ParcelFileDescriptor {
+    val (read, write) = ParcelFileDescriptor.createPipe()
+    launch { runCatching { ParcelFileDescriptor.AutoCloseOutputStream(write).use { it.write(bytes) } } }
+    return read
 }

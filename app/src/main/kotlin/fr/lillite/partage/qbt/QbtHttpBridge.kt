@@ -8,6 +8,7 @@ import fr.lillite.partage.search.Http
 import fr.lillite.partage.search.I2pSites
 import fr.lillite.partage.search.qbt.QbtNetGuard
 import fr.lillite.partage.search.qbt.QbtPlugin
+import fr.lillite.partage.search.qbt.QbtSockets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -56,6 +57,8 @@ class QbtHttpBridge(private val plugin: QbtPlugin, base: OkHttpClient = Http.cli
         .apply {
             if (!plugin.localNetwork) {
                 dns(NoLocal(base.dns))
+                // refused before connecting: a service of the local network never sees the plugin
+                socketFactory(QbtSockets { appProxies() })
                 // the address really reached, on every hop: the last word (see QbtNetGuard)
                 addNetworkInterceptor(QbtNetGuard())
             }
@@ -78,13 +81,20 @@ class QbtHttpBridge(private val plugin: QbtPlugin, base: OkHttpClient = Http.cli
             val router = runCatching { I2pSites.proxy?.invoke() }.getOrNull()
             val found = inner.lookup(hostname)
             if (router != null && router.isUnresolved && hostname == router.hostString) return found
-            if (found.any { LocalHosts.isLocalAddress(it) }) throw UnknownHostException(LOCAL_REFUSED)
+            if (found.any { LocalHosts.reachesLocal(it) }) throw UnknownHostException(LOCAL_REFUSED)
             return found
         }
     }
 
     /** Makes the request in [request] (a [PythonContract.MSG_HTTP]) and gives the answer to send back. */
-    fun answer(request: Bundle): Bundle {
+    fun answer(request: Bundle): Bundle = try {
+        answerOnce(request)
+    } finally {
+        // read or not (refused, too many), the form's pipe is closed: the extension's writer never waits
+        closeBody(request)
+    }
+
+    private fun answerOnce(request: Bundle): Bundle {
         if (made.incrementAndGet() > PythonContract.MAX_REQUESTS) return failed("trop de requêtes pour une seule recherche (${PythonContract.MAX_REQUESTS})")
         if (running.incrementAndGet() > PythonContract.MAX_PARALLEL_REQUESTS) {
             running.decrementAndGet()
@@ -110,8 +120,8 @@ class QbtHttpBridge(private val plugin: QbtPlugin, base: OkHttpClient = Http.cli
         }
         if (!plugin.localNetwork && LocalHosts.isLocalHost(url.host)) refuse(LOCAL_REFUSED)
         val method = request.getString(PythonContract.KEY_METHOD)?.uppercase()?.takeIf { it in METHODS } ?: refuse("méthode refusée")
-        val body = request.getByteArray(PythonContract.KEY_BODY)
-        if (body != null && body.size > PythonContract.MAX_POST) refuse("données envoyées trop grosses")
+        // the form a plugin sends comes through a pipe, like pages (never through the binder)
+        val body = bodyOf(request)
         val builder = Request.Builder().url(url)
         val type = headersInto(builder, request.getStringArray(PythonContract.KEY_HEADERS).orEmpty())?.toMediaTypeOrNull()
         val payload = if (method == "GET" || method == "HEAD") null else (body ?: ByteArray(0)).toRequestBody(type)
@@ -119,12 +129,17 @@ class QbtHttpBridge(private val plugin: QbtPlugin, base: OkHttpClient = Http.cli
     }
 
     /** Copies the plugin's headers (OkHttp sets some itself); returns its Content-Type. */
-    private fun headersInto(builder: Request.Builder, flat: Array<String>): String? {
+    private fun headersInto(builder: Request.Builder, flat: Array<out String?>): String? {
         var type: String? = null
         for (i in 0 until flat.size - 1 step 2) {
-            val name = flat[i].trim()
+            val name = flat[i]?.trim()
+            val value = flat[i + 1]
             // OkHttp unzips a page only when it asked for gzip itself: its own Accept-Encoding is kept
-            if (name.equals("Content-Type", true)) type = flat[i + 1] else if (name.lowercase() !in DROPPED) runCatching { builder.addHeader(name, flat[i + 1]) }
+            when {
+                name == null || value == null -> Unit
+                name.equals("Content-Type", true) -> type = value
+                name.lowercase() !in DROPPED -> runCatching { builder.addHeader(name, value) }
+            }
         }
         return type
     }
@@ -188,6 +203,40 @@ class QbtHttpBridge(private val plugin: QbtPlugin, base: OkHttpClient = Http.cli
         }
 
         private fun refuse(why: String): Nothing = throw IOException(why)
+
+        /** The form of a request nobody makes (search over): its pipe closed, so that the extension's writer stops. */
+        @Suppress("DEPRECATION")
+        fun closeBody(request: Bundle) {
+            runCatching {
+                request.classLoader = ParcelFileDescriptor::class.java.classLoader
+                request.getParcelable<ParcelFileDescriptor>(PythonContract.KEY_BODY_PIPE)?.close()
+            }
+        }
+
+        @Suppress("DEPRECATION")
+        private fun bodyOf(request: Bundle): ByteArray? {
+            request.classLoader = ParcelFileDescriptor::class.java.classLoader
+            val pipe = request.getParcelable<ParcelFileDescriptor>(PythonContract.KEY_BODY_PIPE) ?: return null
+            val out = java.io.ByteArrayOutputStream()
+            ParcelFileDescriptor.AutoCloseInputStream(pipe).use { input ->
+                val buf = ByteArray(16 * 1024)
+                var n = input.read(buf)
+                while (n >= 0) {
+                    out.write(buf, 0, n)
+                    if (out.size() > PythonContract.MAX_POST) refuse("données envoyées trop grosses")
+                    n = input.read(buf)
+                }
+            }
+            return out.toByteArray()
+        }
+
+        /** The proxies the app connects through: the I2P router, and a proxy set on the phone. */
+        private fun appProxies(): List<java.net.InetSocketAddress> {
+            val router = runCatching { I2pSites.proxy?.invoke() }.getOrNull()
+            val system = runCatching { java.net.ProxySelector.getDefault()?.select(java.net.URI("https://example.com/")) }.getOrNull().orEmpty()
+                .mapNotNull { it.address() as? java.net.InetSocketAddress }
+            return listOfNotNull(router) + system
+        }
 
         /** A page bigger than the extension's limit stops just past it (the extension then says « too big »). */
         private fun copyAtMost(input: java.io.InputStream, out: java.io.OutputStream) {

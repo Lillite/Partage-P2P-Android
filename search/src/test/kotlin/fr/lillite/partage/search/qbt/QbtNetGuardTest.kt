@@ -10,6 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 import java.net.InetAddress
+import java.net.InetSocketAddress
 
 /** LD-39: a plugin without the local network permission never reaches this phone, however it spells it. */
 class QbtNetGuardTest {
@@ -45,6 +46,22 @@ class QbtNetGuardTest {
             srv.start()
             srv.enqueue(MockResponse.Builder().body("ok").build())
             OkHttpClient().newCall(Request.Builder().url("http://127.1:${srv.port}/").build()).execute().use { assertEquals(200, it.code) }
+        }
+    }
+
+    // relecture de contrôle : refusé AVANT la connexion (aucune connexion reçue, pas d'indice de port ouvert)
+    @Test
+    fun theSocketIsRefusedBeforeConnecting() {
+        java.net.ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")).use { server ->
+            server.soTimeout = 1_500
+            val client = OkHttpClient.Builder().socketFactory(QbtSockets { emptyList() }).addNetworkInterceptor(QbtNetGuard()).build()
+            refused(client, "http://127.1:${server.localPort}/")
+            assertTrue(runCatching { server.accept().close() }.exceptionOrNull() is java.net.SocketTimeoutException)
+            // the app's own proxy (the I2P router on this phone) stays reachable
+            val proxy = InetSocketAddress(InetAddress.getByName("127.0.0.1"), server.localPort)
+            assertEquals(false, QbtSockets { listOf(proxy) }.refused(proxy))
+            assertEquals(true, QbtSockets { emptyList() }.refused(proxy))
+            assertEquals(false, QbtSockets { emptyList() }.refused(InetSocketAddress(InetAddress.getByName("8.8.8.8"), 443)))
         }
     }
 }

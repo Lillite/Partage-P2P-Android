@@ -22,7 +22,7 @@ class QbtNetGuard : Interceptor {
         val route = chain.connection()?.route()
         if (route != null && route.proxy.type() == Proxy.Type.DIRECT) {
             val reached = route.socketAddress.address
-            if (reached == null || LocalHosts.isLocalAddress(reached)) throw IOException(LOCAL_REFUSED)
+            if (reached == null || LocalHosts.reachesLocal(reached)) throw IOException(LOCAL_REFUSED)
         }
         return chain.proceed(request)
     }

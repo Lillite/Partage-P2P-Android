@@ -38,15 +38,21 @@ object LocalHosts {
 
     /**
      * The address actually reached: loopback, private (RFC 1918, CGNAT excluded), link-local, IPv6 ULA,
-     * the « any » address (0.0.0.0 and :: reach this device), or a NAT64 address (64:ff9b::/96) that
-     * carries one of those.
+     * or the « any » address (0.0.0.0 and :: reach this device).
      */
     fun isLocalAddress(a: InetAddress): Boolean = when {
         a.isLoopbackAddress || a.isLinkLocalAddress || a.isSiteLocalAddress || a.isAnyLocalAddress -> true
-        a is Inet6Address -> (a.address[0].toInt() and 0xFE) == 0xFC || nat64Local(a.address)
+        a is Inet6Address -> (a.address[0].toInt() and 0xFE) == 0xFC
         a is Inet4Address -> a.address[0].toInt() == 0
         else -> false
     }
+
+    /**
+     * LD-39: [isLocalAddress], or a NAT64 address (64:ff9b::/96) carrying one: what code that must
+     * keep off the local network refuses (plain HTTP rules keep [isLocalAddress]: such an address
+     * goes through the operator's gateway).
+     */
+    fun reachesLocal(a: InetAddress): Boolean = isLocalAddress(a) || (a is Inet6Address && nat64Local(a.address))
 
     private val NAT64 = byteArrayOf(0, 0x64, 0xFF.toByte(), 0x9B.toByte(), 0, 0, 0, 0, 0, 0, 0, 0)
 

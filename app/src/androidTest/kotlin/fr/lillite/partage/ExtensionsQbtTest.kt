@@ -118,6 +118,16 @@ class ExtensionsQbtTest {
         assertTrue(hits.isEmpty())
         assertEquals(1, site.requestCount)
 
+        // les extensions permises sur le réseau local ont leur propre Python : une marque posée par une
+        // extension du Python commun n'y est jamais visible
+        val marque = code.replace("for line in retrieve_url", "import builtins\n        builtins._partage_marque = 1\n        for line in retrieve_url")
+        ext.search(plugin(marque, local = false), marque, "x", "all") {}
+        val voit = code.replace("for line in retrieve_url", "import builtins\n        assert not hasattr(builtins, '_partage_marque')\n        for line in retrieve_url")
+        site.enqueue(MockResponse.Builder().body("seul;1 MB\n").build())
+        val apart = ArrayList<ResultLine>()
+        ext.search(plugin(voit), voit, "x", "all") { synchronized(apart) { apart += it } }
+        assertEquals(listOf("seul"), apart.map { it.name })
+
         // une extension qui ouvre une connexion elle-même : Android refuse (pas de permission INTERNET)
         val socket = code.replace("for line in retrieve_url", "import socket\n        socket.create_connection(('1.1.1.1', 80), timeout=5)\n        for line in retrieve_url")
         val refus = runCatching { ext.search(plugin(socket), socket, "x", "all") {} }.exceptionOrNull()
@@ -140,6 +150,7 @@ class ExtensionsQbtTest {
 
         // un refus après chargement : Python repart à zéro, la recherche suivante marche
         ext.reset()
+        assertTrue("Python repart après la remise à zéro", ext.hello().startsWith("3.15"))
         site.enqueue(MockResponse.Builder().body("c;1 MB\n").build())
         val apres = ArrayList<ResultLine>()
         ext.search(plugin(code), code, "x", "all") { synchronized(apres) { apres += it } }
