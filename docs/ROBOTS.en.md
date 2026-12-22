@@ -204,6 +204,25 @@ it stays strict. A line is removed from the
 list as soon as the cause is fixed: the test becomes strict again. Listing a test requires an open
 ticket that looks for the cause, never a reason such as "flaky".
 
+### Heavy robots only on ready PRs
+
+Maintainer's choice (22 Dec 2026): on a **draft** PR only the light robots run (origins,
+confidentiality, Android Lint, Python scripts, CI security, site…). The heavy robots skip all their
+jobs: Compilation et tests, Tests sur Android, Qualité du code, Performances, CodeQL, Parité
+optimisée, Interopérabilité, Interop eMuleAI, Compilations reproductibles, Mesures des sources,
+Audit de l'APK, Fuzzing. They start when the PR becomes **ready** (`ready_for_review`), then on
+every new commit, as before. The exact list is read from the workflows: a robot is heavy when its
+jobs carry the guard `github.event_name != 'pull_request' || !github.event.pull_request.draft` (a
+test checks that every job has one and that the robot listens to `ready_for_review`).
+
+Nothing is lost before a merge: "Tous les robots" stays **pending** ("PR en brouillon : robots
+lourds lancés au passage en prête") while the PR is a draft, even when everything else is green.
+Once the PR is ready, a "skipped" run of a heavy robot from the draft era does not count as green:
+the verdict waits for its new full run. An unreadable draft state also leaves the verdict pending,
+never green. The merge queue, pushes to main and scheduled runs are not affected. For a thread:
+check locally while drafting (`python3 scripts/verifier-local.py`), then mark the PR ready for the
+full suite.
+
 ### Verdict "pending" after the last robot has finished
 
 "Tous les robots" is recomputed at the end of each robot, but that computation is itself a job that

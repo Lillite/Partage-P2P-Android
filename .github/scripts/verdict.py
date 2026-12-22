@@ -61,6 +61,24 @@ def attendus_file(dossier):
     return noms - IGNORES
 
 
+GARDE_BROUILLON = "github.event.pull_request.draft"
+
+
+def lourds(dossier):
+    """Robots lourds : ceux qui sautent leurs jobs sur une PR en brouillon (choix du mainteneur,
+    22 déc.) ; ils tournent au passage en prête (ready_for_review)."""
+    noms = set()
+    for f in sorted(os.listdir(dossier)):
+        if not f.endswith((".yml", ".yaml")):
+            continue
+        with open(os.path.join(dossier, f), encoding="utf-8") as fh:
+            texte = fh.read()
+        m = re.search(r"^name:\s*(.+?)\s*$", texte, flags=re.M)
+        if m and GARDE_BROUILLON in texte:
+            noms.add(m.group(1).strip("'\""))
+    return noms - IGNORES
+
+
 def derniers(runs):
     """La dernière exécution de chaque robot (une PR rouverte peut en avoir deux pour un commit)."""
     par = {}
@@ -87,8 +105,10 @@ def regles_perimees(par, regles):
             "reprendre main dans la PR" % (regles[1][:7], regles[0][:10], QUALITE))
 
 
-def decider(runs, attendus, maintenant, regles=None):
-    """(état, description, secondes à attendre avant de relire ; 0 = verdict final)."""
+def decider(runs, attendus, maintenant, regles=None, brouillon=False, noms_lourds=frozenset()):
+    """(état, description, secondes à attendre avant de relire ; 0 = verdict final).
+    brouillon : le commit est la tête d'une PR ouverte en brouillon. noms_lourds : robots sautés en
+    brouillon ; une exécution « skipped » de l'un d'eux date du brouillon et ne compte pas comme verte."""
     par = derniers(runs)
     manquants = sorted(attendus - set(par))
     en_cours = sorted(n for n, r in par.items() if r["status"] != "completed")
@@ -101,6 +121,12 @@ def decider(runs, attendus, maintenant, regles=None):
             max(1, int(DELAI - min(age(r, maintenant) for r in recents)) + 5)
     if rouges:
         return "failure", "en échec : %s" % ", ".join("%s (%s)" % (r["name"], r["conclusion"]) for r in rouges), 0
+    if brouillon:
+        return "pending", "PR en brouillon : robots lourds lancés au passage en prête", 0
+    sautes = sorted(n for n, r in par.items() if n in noms_lourds and r["conclusion"] == "skipped"
+                    and r.get("event") == "pull_request")
+    if sautes:
+        return "pending", "robots lourds pas encore lancés (brouillon) : %s" % ", ".join(sautes), 0
     if manquants:
         return "failure", "robot(s) absent(s) de la file : %s" % ", ".join(manquants), 0
     if not par:
@@ -265,6 +291,18 @@ def revoir_ouvertes(depot, dossier):
     return 0
 
 
+def est_brouillon(depot, sha):
+    """Vrai si une PR ouverte de ce commit (sa tête) est en brouillon. Une erreur de lecture compte
+    comme brouillon : le verdict reste « en attente », jamais vert par défaut."""
+    try:
+        prs = api("GET", "repos/%s/commits/%s/pulls" % (depot, sha))
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        print("::warning::état brouillon illisible (%s) : verdict laissé en attente" % e)
+        return True
+    return any(pr.get("state") == "open" and pr.get("head", {}).get("sha") == sha and pr.get("draft")
+               for pr in prs)
+
+
 def principal():
     depot, sha, evenement = os.environ["DEPOT"], os.environ.get("SHA", ""), os.environ["EVENEMENT"]
     dossier = os.path.join(os.path.dirname(__file__), "..", "workflows")
@@ -278,9 +316,12 @@ def principal():
     attendus = attendus_file(dossier) if evenement == "merge_group" else set()
     cible = declare_pull_request_target(dossier)
     regles = None
+    noms_lourds = lourds(dossier) if evenement == "pull_request" else frozenset()
+    brouillon = evenement == "pull_request" and est_brouillon(depot, sha)
     for _ in range(6):
         runs = executions(depot, sha, evenement, cible)
-        etat, description, attente = decider(runs, attendus, datetime.datetime.now(datetime.timezone.utc))
+        etat, description, attente = decider(runs, attendus, datetime.datetime.now(datetime.timezone.utc),
+                                             brouillon=brouillon, noms_lourds=noms_lourds)
         if not attente:
             break
         print("%s : nouvelle lecture dans %d s." % (description, attente))
@@ -289,7 +330,8 @@ def principal():
         # Dans la file de fusion, le commit testé contient déjà main à jour. Lu une seule fois, quand
         # tout est vert : seul ce cas peut encore changer.
         regles = regles_pour(depot, runs)
-        etat, description, _ = decider(runs, attendus, datetime.datetime.now(datetime.timezone.utc), regles)
+        etat, description, _ = decider(runs, attendus, datetime.datetime.now(datetime.timezone.utc), regles,
+                                       brouillon=brouillon, noms_lourds=noms_lourds)
     print("Verdict %s : %s" % (etat, description))
     if os.environ.get("GITHUB_OUTPUT"):
         # Lu par l'étape suivante de verdict.yml (résumé des échecs sur la PR).

@@ -204,6 +204,26 @@ Kotlin entre accents graves) ne peut pas être inscrit : il reste strict. Une
 ligne de la liste se retire dès que la cause est corrigée : le test redevient strict. Inscrire un
 test demande un ticket ouvert qui cherche la cause, jamais une raison du type « instable ».
 
+### Robots lourds seulement sur les PR prêtes
+
+Choix du mainteneur (22 déc. 2026) : sur une PR en **brouillon**, seuls les robots légers tournent
+(origines, confidentialité, Android Lint, scripts Python, sécurité CI, site…). Les robots lourds
+sautent tous leurs jobs : Compilation et tests, Tests sur Android, Qualité du code, Performances,
+CodeQL, Parité optimisée, Interopérabilité, Interop eMuleAI, Compilations reproductibles, Mesures
+des sources, Audit de l'APK, Fuzzing. Ils se lancent quand la PR passe en **prête**
+(`ready_for_review`), puis à chaque nouveau commit, comme avant. La liste exacte est lue dans les
+workflows : est lourd tout robot dont les jobs portent la garde
+`github.event_name != 'pull_request' || !github.event.pull_request.draft` (un test vérifie que
+chaque job en a une et que le robot écoute `ready_for_review`).
+
+Rien n'est perdu avant une fusion : « Tous les robots » reste **en attente** (« PR en brouillon :
+robots lourds lancés au passage en prête ») tant que la PR est en brouillon, même si tout le reste
+est vert. Une fois la PR prête, une exécution « skipped » d'un robot lourd datant du brouillon ne
+compte pas comme verte : le verdict attend sa nouvelle exécution complète. Un état brouillon
+illisible laisse aussi le verdict en attente, jamais vert. La file de fusion, les pushes sur main
+et les exécutions planifiées ne sont pas concernés. Pour un fil : vérifier en local pendant le
+brouillon (`python3 scripts/verifier-local.py`), puis passer la PR en prête pour la suite complète.
+
 ### Verdict « en attente » après la fin du dernier robot
 
 « Tous les robots » se recalcule à la fin de chaque robot, mais ce calcul est lui-même un job qui

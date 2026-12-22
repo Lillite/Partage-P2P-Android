@@ -18,6 +18,9 @@ on:
     - cron: '7 6 * * 1'
   workflow_dispatch:
   pull_request:
+    # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
+    # en prête (ready_for_review), et le verdict reste « en attente » tant que la PR est en brouillon.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: ['.github/workflows/audit-apk.yml']
 permissions:
   contents: read
@@ -27,9 +30,11 @@ concurrency:
 jobs:
   # libtorrent compilé par nos soins (native/), en cache : le même que build.yml.
   moteur:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     uses: ./.github/workflows/moteur-natif.yml
 
   mobsf:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     needs: moteur
     name: MobSF
     runs-on: ubuntu-24.04
