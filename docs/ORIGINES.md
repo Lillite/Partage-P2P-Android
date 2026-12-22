@@ -74,6 +74,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [VF](#vf) | Cahier « Voir les fichiers d'un utilisateur et annuaire Partage P2P », VF-1 à VF-27 (accepté d'avance le 14 déc. 2026) |
 | [JD](#jd) | Cahier « un seul onglet pour journaux, plantages et rapports », JD-1 à JD-30 (accepté d'avance le 14 déc. 2026) |
 | [OA](#oa) | Cahier « Organisation de l'appli », OA-1 à OA-92 (accepté d'avance le 15 déc. 2026) |
+| [SI](#si) | Cahier « Site du projet », SI-1 à SI-65 (accepté d'avance le 16 déc. 2026) |
 
 Plus les fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées) (leur nombre est calculé par le contrôle, avec les comptes ci-dessus).
 
@@ -583,7 +584,7 @@ Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc.
 | BU-171 |Fusion d'essaims | Fusion d'essaims Quand le même fichier est dans deux torrents différents, il est téléchargé depuis les deux essaims à la fois, comme le fait BiglyBT avec Swarm Merging. Pour un fichier rare, cela additionne les sources. | — | BiglyBT | — | — | net-bittorrent + libtorrent 2.1.3 | — | Réimplémentation | Prévu, lot 5 |
 | BU-172 |Routeur I2P intégré | Routeur I2P intégré i2pd (C++, licence BSD) est compilé dans l'appli comme libtorrent. Il est coupé par défaut et s'allume d'un bouton, sans appli à installer. Une appli I2P externe reste possible par SAM. | — | libtorrent | i2pd | I2P, SAM | net-bittorrent + libtorrent 2.1.3 + i2pd 3.0.0.1 (BSD-3) | Combine : libtorrent + i2pd | Réimplémentation | Fait, PR 20 (lot 2) |
 | BU-173 |Badge réseau | Badge réseau chaque transfert et chaque résultat porte un badge « I2P », « I2P + public » ou « Public ». Un torrent est sur I2P quand ses trackers finissent en .i2p ou quand ses pairs ont une adresse .b32.i2p. Un torrent mixte prend des sources des deux côtés. | — | — | — | I2P | net-bittorrent + libtorrent 2.1.3 | — | Réimplémentation | Fait, PR 71 (lot 1a, LA-17) |
-| BU-174 |Recherche sur I2P | Recherche sur I2P nouvelle entrée « I2P » dans le sélecteur de réseaux de la recherche. Elle interroge les trackers et index I2P, Postman en tête, et passe par le routeur. Les pages .i2p ne sont pas joignables depuis Internet, donc tout passe par le routeur. | — | — | — | I2P | net-bittorrent + libtorrent 2.1.3 | — | Réimplémentation | Prévu, lot 3 |
+| BU-174 |Recherche sur I2P | Recherche sur I2P nouvelle entrée « I2P » dans le sélecteur de réseaux de la recherche. Elle interroge les trackers et index I2P, Postman en tête, et passe par le routeur. Fait par LD-41 : tout site .i2p ajouté (Torznab, RSS, page, définition Prowlarr) passe par le routeur ; Postman n'est pas fourni d'office, ses pages de recherche demandant une connexion. Les pages .i2p ne sont pas joignables depuis Internet, donc tout passe par le routeur. | — | — | — | I2P | net-bittorrent + libtorrent 2.1.3 | — | Réimplémentation | Fait (PR 176, LD-41) |
 | BU-175 |Annuaire Partage P2P étendu aux torrents | Conception Partage P2P (annuaire maison eMule) | Partage P2P (annuaire eMule) | — | — | DHT | net-bittorrent | — | Réimplémentation | Prévu, lot 5 |
 | BU-176 |Test de débit d'écriture du dossier de téléchargement, avec proposition d'un dossier plus rapide | Conception Partage P2P (seconde passe d'optimisation du moteur) | — | — | — | — | app | — | Réimplémentation | Fait (PR 99) |
 ## BEP
@@ -1179,7 +1180,7 @@ Cahier du lot 3a de l'inventaire BitTorrent : l'organisation des téléchargemen
 
 ## LD
 
-Cahier du lot 3b de l'inventaire BitTorrent : automatisation, débits, trackers et sécurité, LD-1 à LD-38 (accepté d'avance le 14 déc. 2026). LD-39 à LD-44 viennent au lot 3c.
+Cahier du lot 3b de l'inventaire BitTorrent : automatisation, débits, trackers et sécurité, LD-1 à LD-38 (accepté d'avance le 14 déc. 2026). LD-39 à LD-44 viennent au lot 3c, en trois PR : recherche sur I2P (LD-41), extensions qBittorrent (LD-39), DHT Vuze (LD-40).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -1221,6 +1222,12 @@ Cahier du lot 3b de l'inventaire BitTorrent : automatisation, débits, trackers 
 | LD-36 | Torrent privé : aucun tracker ajouté ni remplacé par l'appli ; limites et sécurité s'appliquent | Règles du projet | — | — | — | — | net-bittorrent (TrackerReplace.mayTouch, TorrentEngine), test AutomationEngineTest | — | Réimplémentation | Fait (PR 103) |
 | LD-37 | Captures clair et sombre des trois pages | Règles du projet | — | — | — | — | app (androidTest AutomatisationBtTest) et CI | — | Réimplémentation | Fait (PR 103) |
 | LD-38 | Documentation (ORIGINES, REGLAGES, nouveautés) et relecture indépendante | Règles du projet | — | — | — | — | docs, PR | — | Réimplémentation | Fait (PR 103) |
+| LD-39 | Extensions de recherche qBittorrent (BU-158) dans une extension Python séparée (Chaquopy, Python 3.15), sans accès Internet propre, avec accord pour chaque extension | qBittorrent (moteur de recherche nova3) | — | qBittorrent | Chaquopy | — | extension-python (à venir) | — | Réimplémentation | Prévu, lot 3c (deuxième PR) |
+| LD-40 | DHT Vuze/BiglyBT (BU-169) : inventaire de BiglyBT, protocole, test contre un vrai BiglyBT | BiglyBT, Vuze | — | BiglyBT, Vuze | — | DHT Vuze | net-bittorrent (à venir) | Combine : BiglyBT + Vuze | Réimplémentation | Prévu, lot 3c (troisième PR) |
+| LD-41 | Recherche sur I2P (BU-174) : tout site « .i2p » (Torznab, RSS, page, définition Prowlarr, flux) passe uniquement par le proxy HTTP du routeur I2P, sans requête DNS ni connexion directe ; refus clair sans routeur ; erreurs du routeur en mots ; délais propres à I2P ; puce « I2P » du sélecteur de réseaux et avis sans routeur ; réglage du routeur (intégré, appli I2P, ou hôte:port). Aucun site I2P n'est fourni d'office : l'annonce du tracker Postman est publique, mais ses pages de recherche demandent une connexion (ticket Jackett 12541), et leur format n'a pas pu être vérifié. Redirections entre I2P et Internet refusées, aucun nom I2P donné à un serveur DNS (DNS chiffré compris), liens .torrent I2P par le routeur, page de vérification de l'appli fermée aux sites I2P | Conception Partage P2P, i2pd (proxy HTTP) | — | — | i2pd | I2P | search (I2pSites.kt, Http.kt, FallbackDns.kt, SearchDownloads.kt), core (LocalHosts.isI2pHost), net-bittorrent (TorrentEngine.fetchTorrent), app (Engines.i2pHttpProxy, ui/SearchScreen.kt), tests I2pSitesTest, RechercheI2pTest | — | Réimplémentation | Fait (PR 176) |
+| LD-42 | Torrent privé : rien du lot 3c ne s'applique à un torrent privé (la recherche I2P ne touche aucun torrent ; la DHT Vuze n'annoncera jamais un torrent privé) | Règles du projet | — | — | — | — | net-bittorrent, search | — | Réimplémentation | En cours (lot 3c) |
+| LD-43 | Captures clair et sombre des écrans du lot 3c | Règles du projet | — | — | — | — | app (androidTest RechercheI2pTest) et CI | — | Réimplémentation | En cours (lot 3c) |
+| LD-44 | Documentation (ORIGINES, PROJETS, REGLAGES) et relecture indépendante du lot 3c | Règles du projet | — | — | — | — | docs, PR | — | Réimplémentation | En cours (lot 3c) |
 
 ## AF
 
@@ -1800,6 +1807,78 @@ Cahier « Organisation de l'appli », OA-1 à OA-92 (accepté d'avance le 15 dé
 | OA-90 |Anciennes routes résolues par le registre ; route inconnue = liste des réglages, notée au journal | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Fait, lot 1 (PageRegistry.resolve, MainViewModel.openSettings) |
 | OA-91 |Identifiants des pages, raccourcis, notifications et liens gardés | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | En cours (lot 1 : chaque page de la barre dans le registre) |
 | OA-92 |Sauvegardes d'avant la réorganisation restaurées sans perte | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 2) |
+
+## SI
+
+Cahier « Site du projet », SI-1 à SI-65 (accepté d'avance le 16 déc. 2026). Lot 1 : le site ; lot 2 : captures et vidéo ; lot 3 : Discord.
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| SI-1 |Générateur du site `site.py` (Python standard), lancé après `tableaux.py site` | Cahier SI | — | — | — | — | site.py | — | Réimplémentation | Fait, PR 161 |
+| SI-2 |Gabarit commun : en-tête, navigation complète, pied de page, lien d'évitement | Cahier SI | — | — | — | — | site.py (Site.page) | — | Réimplémentation | Fait, PR 161 |
+| SI-3 |Pages en français à la racine et en anglais sous `en/`, `hreflang`, lien de langue | Cahier SI | — | — | — | — | site.py (Site.deux) | — | Réimplémentation | Fait, PR 161 |
+| SI-4 |Clair et sombre automatiques, bouton de bascule mémorisé localement, sans cookie | Cahier SI | — | — | — | — | site/site.css, site/site.js | — | Réimplémentation | Fait, PR 161 |
+| SI-5 |Politique de sécurité du contenu identique dans chaque page | Cahier SI | — | — | W3C CSP | — | site.py (CSP) | — | Réimplémentation | Fait, PR 161 |
+| SI-6 |Aucun traceur, cookie, police ni image externe par défaut | Cahier SI | — | — | — | — | site.py (verifier) | — | Réimplémentation | Fait, PR 161 |
+| SI-7 |Accessibilité : repères, titres, focus visible, textes alternatifs, contrastes AA, mouvement réduit | Cahier SI | — | — | WCAG 2.2 | — | site/site.css, site.py (verifier) | — | Réimplémentation | Fait, PR 161 |
+| SI-8 |Titre, description, Open Graph, `sitemap.xml`, `robots.txt`, adresse canonique, icône SVG | Cahier SI | — | — | Open Graph, sitemaps.org | — | site.py (Site.page, Site.plan) | — | Réimplémentation | Fait, PR 161 |
+| SI-9 |Page 404 bilingue | Cahier SI | — | — | GitHub Pages | — | site.py (Site.page_404) | — | Réimplémentation | Fait, PR 161 |
+| SI-10 |Moins de 100 Ko par page de la vitrine | Cahier SI | — | — | — | — | site.py (verifier) | — | Réimplémentation | Fait, PR 161 |
+| SI-11 |Accroche et sous-titre de l'accueil | Cahier SI | — | — | — | — | site/contenu.json | — | Réimplémentation | Fait, PR 161 |
+| SI-12 |Bouton Télécharger vers l'APK recommandé, mention pré-version | Cahier SI | — | — | — | — | site.py (bouton_telecharger) | — | Réimplémentation | Fait, PR 161 |
+| SI-13 |Chiffres vivants : fonctions, réglages, interopérabilité, reproductible, dernière version | Cahier SI | — | — | — | — | site.py (Site.chiffres) | — | Réimplémentation | Fait, PR 161 |
+| SI-14 |Une carte par réseau | Cahier SI | — | — | — | — | site/contenu.json | — | Réimplémentation | Fait, PR 161 |
+| SI-15 |Galerie des captures de l'appli, clair et sombre | Cahier SI | — | — | — | — | site.py (Site.galerie) | — | Réimplémentation | Prévu, lot 2 du site |
+| SI-16 |Vidéo de démonstration avec sous-titres FR et EN | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 2 du site |
+| SI-17 |Bloc « Pourquoi lui faire confiance » avec liens vers les preuves | Cahier SI | — | — | — | — | site/contenu.json | — | Réimplémentation | Fait, PR 161 |
+| SI-18 |Appel à contribuer | Cahier SI | — | — | — | — | site.py (Site.accueil) | — | Réimplémentation | Fait, PR 161 |
+| SI-19 |Fichiers de la dernière version avec taille et empreinte SHA-256 | Cahier SI | — | — | API GitHub Releases (digest) | — | site.py (Site.telecharger) | — | Réimplémentation | Fait, PR 161 |
+| SI-20 |Aide au choix de l'APK et configuration requise | Cahier SI | — | — | — | — | site.py (Site.telecharger) | — | Réimplémentation | Fait, PR 161 |
+| SI-21 |Vérification pas à pas : SHA-256, certificat de signature, attestation GitHub, recompilation | Cahier SI | — | — | apksigner, gh attestation, AppVerifier | — | site.py (Site.telecharger) | — | Réimplémentation | Fait, PR 161 |
+| SI-22 |Historique de toutes les versions | Cahier SI | — | — | — | — | site.py (Site.versions) | — | Réimplémentation | Fait, PR 161 |
+| SI-23 |Flux Atom des versions, FR et EN | Cahier SI | — | — | RFC 4287 | — | site.py (Site.flux_atom) | — | Réimplémentation | Fait, PR 161 |
+| SI-24 |Repli sur la page des releases si l'API ne répond pas | Cahier SI | — | — | — | — | site.py (bouton_telecharger) | — | Réimplémentation | Fait, PR 161 |
+| SI-25 |Page Fonctions rendue depuis FONCTIONS.md | Cahier SI | — | — | — | — | site.py (Site.fonctions) | — | Réimplémentation | Fait, PR 161 |
+| SI-26 |Filtre instantané des grands tableaux (origines), marche sans JavaScript | Cahier SI | — | — | — | — | site/site.js | — | Réimplémentation | Fait, PR 161 |
+| SI-27 |PROJETS et REGLAGES rendus | Cahier SI | — | — | — | — | site.py (Site.documentation) | — | Réimplémentation | Fait, PR 161 |
+| SI-28 |Page Preuves : tableaux, analyse de sécurité, score OpenSSF | Cahier SI | — | — | OpenSSF Scorecard | — | site.py (Site.preuves) | — | Réimplémentation | Fait, PR 161 |
+| SI-29 |Tableaux existants gardés, avec la navigation commune et la CSP | Cahier SI | — | — | — | — | site.py (ajouter_navigation_tableaux) | — | Réimplémentation | Fait, PR 161 |
+| SI-30 |Courbe d'interopérabilité nuit par nuit, avec son tableau | Cahier SI | — | — | — | — | tableaux.py (svg_reussite) | — | Réimplémentation | Fait, PR 161 |
+| SI-31 |Toute la documentation de docs/ en HTML, liens réécrits, ancres compatibles GitHub | Cahier SI | — | — | GitHub Flavored Markdown | — | markdown_site.py, site.py | — | Réimplémentation | Fait, PR 161 |
+| SI-32 |Index de la documentation par public | Cahier SI | — | — | — | — | site.py (documentation_index) | — | Réimplémentation | Fait, PR 161 |
+| SI-33 |« Voir la source » et « Proposer une modification » sur chaque document | Cahier SI | — | — | — | — | site.py (Site.documentation) | — | Réimplémentation | Fait, PR 161 |
+| SI-34 |Recherche locale dans toute la documentation | Cahier SI | — | — | — | — | site.py (indexer), site/site.js | — | Réimplémentation | Fait, PR 161 |
+| SI-35 |Guide de démarrage DEMARRER.md et DEMARRER.en.md | Cahier SI | — | — | — | — | docs/DEMARRER.md | — | Réimplémentation | Fait, PR 161 |
+| SI-36 |Illustrations du guide par les captures de la CI | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 2 du site |
+| SI-37 |Page Communauté | Cahier SI | — | — | — | — | site.py (Site.communaute) | — | Réimplémentation | Fait, PR 161 |
+| SI-38 |Commentaires Giscus chargés au clic, absents sans configuration | Cahier SI | — | — | Giscus | — | site.py (bloc_commentaires), site/site.js | — | Réimplémentation | Fait, PR 161 |
+| SI-39 |Boutons vers chaque formulaire de ticket et le signalement privé | Cahier SI | — | — | GitHub issue forms | — | site.py (Site.communaute) | — | Réimplémentation | Fait, PR 161 |
+| SI-40 |Invitation et widget Discord chargé au clic | Cahier SI | — | — | Discord | — | site.py (Site.communaute), site/site.js | — | Réimplémentation | Fait, PR 161 |
+| SI-41 |Soutien lu dans FUNDING.yml | Cahier SI | — | — | GitHub Sponsors | — | site.py (Site.financement) | — | Réimplémentation | Fait, PR 161 |
+| SI-42 |Page Vie privée | Cahier SI | — | — | — | — | site.py (Site.vie_privee) | — | Réimplémentation | Fait, PR 161 |
+| SI-43 |Feuille de route en frise dessinée | Cahier SI | — | — | — | — | site.py (Site.feuille_de_route) | — | Réimplémentation | Fait, PR 161 |
+| SI-44 |Travaux en cours : PR ouvertes hors Dependabot | Cahier SI | — | — | API GitHub | — | site.py (Site.feuille_de_route) | — | Réimplémentation | Fait, PR 161 |
+| SI-45 |Comparatif sourcé et daté avec d'autres clients libres | Cahier SI | — | — | — | — | site/contenu.json | — | Réimplémentation | Fait, PR 161 |
+| SI-46 |FAQ bilingue | Cahier SI | — | — | — | — | site/contenu.json | — | Réimplémentation | Fait, PR 161 |
+| SI-47 |Page Nouveautés | Cahier SI | — | — | — | — | site.py (Site.versions) | — | Réimplémentation | Fait, PR 161 |
+| SI-48 |Vérification des liens internes du site produit | Cahier SI | — | — | — | — | site.py (verifier) | — | Réimplémentation | Fait, PR 161 |
+| SI-49 |Confidentialité et données personnelles vérifiées sur le site produit | Cahier SI | — | — | — | — | verifier-confidentialite.py --dossier | — | Réimplémentation | Fait, PR 161 |
+| SI-50 |Aperçu du site sur chaque PR, avec captures clair et sombre | Cahier SI | — | — | Playwright | — | site.yml | — | Réimplémentation | Fait, PR 161 |
+| SI-51 |Publication à chaque fusion qui touche le site et à chaque release | Cahier SI | — | — | — | — | publier-tableaux.yml | — | Réimplémentation | Fait, PR 161 |
+| SI-52 |Échec d'un contrôle : rien n'est publié | Cahier SI | — | — | — | — | publier-tableaux.yml | — | Réimplémentation | Fait, PR 161 |
+| SI-53 |Documentation SITE.md et SITE.en.md | Cahier SI | — | — | — | — | docs/SITE.md | — | Réimplémentation | Fait, PR 161 |
+| SI-54 |Captures de la vitrine par un test sur émulateur | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 2 du site |
+| SI-55 |Vidéo enregistrée sur l'émulateur | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 2 du site |
+| SI-56 |Guide pas à pas du serveur Discord pour le mainteneur | Cahier SI | — | — | Discord | — | — | — | Réimplémentation | Prévu, lot 3 du site |
+| SI-57 |Salons proposés | Cahier SI | — | — | Discord | — | — | — | Réimplémentation | Prévu, lot 3 du site |
+| SI-58 |Rôles du serveur | Cahier SI | — | — | Discord | — | — | — | Réimplémentation | Prévu, lot 3 du site |
+| SI-59 |Règles du serveur FR et EN | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 3 du site |
+| SI-60 |AutoMod : liens magnet et ed2k, passkeys, invitations, noms de trackers privés | Cahier SI | — | — | Discord AutoMod | — | — | — | Réimplémentation | Prévu, lot 3 du site |
+| SI-61 |Robot de notifications GitHub vers Discord | Cahier SI | — | — | Discord webhooks | — | — | — | Réimplémentation | Prévu, lot 3 du site |
+| SI-62 |Messages du robot sans mention, contrôlés avant l'envoi | Cahier SI | — | — | Discord webhooks | — | — | — | Réimplémentation | Prévu, lot 3 du site |
+| SI-63 |Sans secrets, le robot ne fait rien et le dit | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 3 du site |
+| SI-64 |Lien Communauté dans l'appli | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 3 du site |
+| SI-65 |Invitation et widget sur le site dès que les variables sont réglées | Cahier SI | — | — | Discord | — | site.py (Site.communaute) | — | Réimplémentation | Fait, PR 161 |
 
 ## Fonctions écartées
 

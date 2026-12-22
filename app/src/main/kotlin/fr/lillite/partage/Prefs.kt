@@ -531,6 +531,13 @@ data class UserSettings(
     /** Network selector of the search screen (Tout = both), remembered between searches. */
     val searchEmule: Boolean = true,
     val searchBittorrent: Boolean = true,
+    /** LD-41: the search sites on I2P (« .i2p » addresses) are asked, through the I2P router. */
+    val searchI2p: Boolean = true,
+    /**
+     * LD-41: HTTP proxy of the I2P router for the « .i2p » sites, « hôte:port »; empty = automatic
+     * (the built-in router, or port 4444 of the I2P app given as BitTorrent's I2P proxy).
+     */
+    val i2pHttpProxy: String = "",
     /** eMule search: "all" (server, global, Kad), "server", "global" or "kad". */
     val emuleSearchMode: String = "all",
     /** Results whose name holds one of these words are never shown (ED-25). */

@@ -31,6 +31,8 @@ object SearchDownloads {
     fun handles(url: String): Boolean {
         if (!url.startsWith("http", true)) return false
         if (synchronized(pending) { pending.containsKey(url) }) return true
+        // LD-41: a .torrent on I2P goes through the app's client (the I2P router), never the engine's own fetch
+        if (I2pSites.isI2pUrl(url)) return true
         return url.toHttpUrlOrNull()?.host?.let { SiteAccess.pass(it) } != null
     }
 
@@ -51,7 +53,7 @@ object SearchDownloads {
             val u = target.toHttpUrlOrNull() ?: throw IOException(Texts.get("search.dl.unsupported"))
             val rb = Request.Builder().url(u).header("User-Agent", Http.BROWSER_UA).header("Referer", u.newBuilder().encodedPath("/").query(null).build().toString())
             if (u.host == keyHost) headers.forEach { (k, v) -> rb.header(k, v) }
-            c.newCall(rb.build()).execute().use { r ->
+            I2pSites.newCall(c, rb.build()).execute().use { r ->
                 when {
                     r.isRedirect -> {
                         val loc = r.header("Location") ?: throw IOException(Texts.get("search.dl.noLocation"))

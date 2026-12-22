@@ -35,7 +35,17 @@ class FallbackDns(
     private val distrusted = ConcurrentHashMap<String, Long>()
     private val json = Json { ignoreUnknownKeys = true }
 
+    private fun refused(hostname: String): Nothing = throw UnknownHostException(Texts.get("search.i2p.noDns", hostname))
+
+    /** LD-41: names no DNS server may hear of: I2P names, and « .invalid » (RFC 6761). */
+    private fun neverAsked(hostname: String): Boolean {
+        val h = hostname.trim().trimEnd('.').lowercase()
+        return fr.lillite.partage.core.LocalHosts.isI2pHost(h) || h == "invalid" || h.endsWith(".invalid")
+    }
+
     override fun lookup(hostname: String): List<InetAddress> {
+        // LD-41: an I2P name (and the placeholder of a missing I2P router) is never asked of a DNS server
+        if (neverAsked(hostname)) return refused(hostname)
         if ((distrusted[hostname] ?: 0L) > clock()) cache[hostname]?.let { (a, until) -> if (clock() < until) return a }
         val first = try { system.lookup(hostname) } catch (e: UnknownHostException) { null }
         if (!first.isNullOrEmpty() && first.none(::sinkhole)) return first
@@ -60,7 +70,7 @@ class FallbackDns(
      * address changes, and only a server that proves it is the site is accepted.
      */
     fun distrust(hostname: String): Boolean {
-        if (isIpLiteral(hostname) || (distrusted[hostname] ?: 0L) > clock()) return false
+        if (neverAsked(hostname) || isIpLiteral(hostname) || (distrusted[hostname] ?: 0L) > clock()) return false
         val phone = runCatching { system.lookup(hostname) }.getOrNull().orEmpty().map { it.hostAddress }.toSet()
         for (ep in endpoints) {
             val found = runCatching { resolve(ep, hostname) }.getOrNull() ?: continue

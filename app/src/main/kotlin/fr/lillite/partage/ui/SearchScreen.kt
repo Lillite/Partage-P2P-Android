@@ -73,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -257,8 +258,8 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             FilterChip(worksMode, { worksMode = true; if (text.isNotBlank()) vm.searchWorks(text) }, label = { Text("Œuvres") })
             androidx.compose.material3.VerticalDivider(Modifier.height(24.dp))
             // ED-18: which networks to ask, remembered
-            val both = settings.searchEmule && settings.searchBittorrent
-            FilterChip(both, { vm.setSearchNetworks(true, true, settings.emuleSearchMode) }, label = { Text("Tout") })
+            val both = settings.searchEmule && settings.searchBittorrent && settings.searchI2p
+            FilterChip(both, { vm.setSearchNetworks(true, true, settings.emuleSearchMode); vm.setSearchI2p(true) }, label = { Text("Tout") }, modifier = Modifier.testTag("puce-tout"))
             FilterChip(settings.searchEmule, {
                 // at least one network stays ticked
                 val e = !settings.searchEmule
@@ -268,6 +269,8 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                 val b = !settings.searchBittorrent
                 vm.setSearchNetworks(if (!b) true else settings.searchEmule, b, settings.emuleSearchMode)
             }, label = { Text("BitTorrent") })
+            // LD-41: the search sites on I2P (« .i2p » addresses), through the I2P router only
+            FilterChip(settings.searchI2p, { vm.setSearchI2p(!settings.searchI2p) }, modifier = Modifier.testTag("puce-i2p"), label = { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_i2p)) })
             IconButton({ showFilters = !showFilters }) {
                 Icon(Icons.Default.FilterList, "Filtres", tint = if (filters.active > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -290,6 +293,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                 }
             }
         }
+        I2pSearchNotice(vm, settings.searchI2p, listOf(settings.indexers, settings.disabledSources, settings.i2pHttpProxy, settings.bt, settings.bittorrent))
         val link by vm.link.collectAsState()
         if (settings.searchEmule && settings.ed2k && link == fr.lillite.partage.Link.MOBILE && !settings.emule.runsOnMobile()) {
             // Said up front, instead of three eMule sources failing in silence.
@@ -697,6 +701,7 @@ private fun SearchOptionsDialog(vm: MainViewModel, close: () -> Unit) {
     val settings by vm.settings.collectAsState()
     var words by rememberSaveable { mutableStateOf(settings.blockedWords.joinToString(", ")) }
     var hours by rememberSaveable { mutableStateOf(settings.savedSearchHours.toString()) }
+    var i2pProxy by rememberSaveable { mutableStateOf(settings.i2pHttpProxy) }
     var fakes by remember { mutableStateOf(vm.fakeList()) }
     var showFakes by rememberSaveable { mutableStateOf(false) }
     var showSites by rememberSaveable { mutableStateOf(false) }
@@ -750,6 +755,13 @@ private fun SearchOptionsDialog(vm: MainViewModel, close: () -> Unit) {
                     label = { Text("Vérifier les recherches enregistrées toutes les (heures)") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
+                // LD-41: the sites on I2P, and the router that reaches them
+                OutlinedTextField(
+                    i2pProxy, { i2pProxy = it.trim().take(MAX_PROXY_TEXT) }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                    label = { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_i2p_proxy)) }, singleLine = true,
+                    isError = i2pProxy.isNotEmpty() && !validProxy(i2pProxy),
+                )
+                Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_i2p_proxy_aide), style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                     Text("Liste des faux : ${fakes.size} fichier(s)", Modifier.weight(1f))
                     TextButton({ importer.launch(arrayOf("*/*")) }) { Text("Importer") }
@@ -768,6 +780,7 @@ private fun SearchOptionsDialog(vm: MainViewModel, close: () -> Unit) {
             TextButton({
                 vm.setBlockedWords(words.split(','))
                 hours.toIntOrNull()?.let { vm.setSavedSearchHours(it) }
+                if (i2pProxy.isEmpty() || validProxy(i2pProxy)) vm.setI2pHttpProxy(i2pProxy)
                 close()
             }) { Text("Enregistrer") }
         },
@@ -959,3 +972,36 @@ private fun SearchHistoryDialog(vm: MainViewModel, onPick: (fr.lillite.partage.c
         dismissButton = { TextButton({ clearing = false }) { Text("Annuler") } },
     )
 }
+
+/**
+ * LD-41: said up front when search sites on I2P are ticked but no I2P router can reach them,
+ * instead of each of them failing in silence.
+ */
+@Composable
+private fun I2pSearchNotice(vm: MainViewModel, on: Boolean, keys: List<Any?>) {
+    if (!on) return
+    // Read again every 5 s: the router may start (or stop) while the screen is open.
+    val state by androidx.compose.runtime.produceState<Pair<Boolean, Int>?>(null, keys) {
+        while (true) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { vm.i2pSearchState() }.getOrNull() }
+            kotlinx.coroutines.delay(I2P_NOTICE_MS)
+        }
+    }
+    val (reachable, count) = state ?: return
+    if (count == 0 || reachable) return
+    androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), shape = MaterialTheme.shapes.small) {
+        Text(
+            androidx.compose.ui.res.pluralStringResource(fr.lillite.partage.R.plurals.recherche_i2p_sans_routeur, count, count),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+    }
+}
+
+private const val MAX_PROXY_TEXT = 260
+
+/** LD-41: how often the I2P notice of the search reads the router's state again. */
+private const val I2P_NOTICE_MS = 5_000L
+
+/** LD-41: « hôte:port » the I2P router's proxy can be (the « http://hôte:port » form of the guides too). */
+internal fun validProxy(text: String): Boolean = fr.lillite.partage.search.I2pSites.parseProxy(text) != null
