@@ -67,7 +67,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-44 (accepté d'avance le 10 déc. 2026, famille G ajoutée le 14 déc.) |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) |
-| [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-91 (accepté d'avance le 10 déc. 2026, étendu les 11, 14 et 15 déc.) |
+| [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accepté d'avance le 10 déc. 2026, étendu les 11, 14, 15 et 16 déc.) |
 | [SV](#sv) | Cahier « serveurs eMule moins sûrs et affichage en tableau », SV-1 à SV-29 (accepté d'avance le 14 déc. 2026) |
 | [OE](#oe) | Cahier « trouver plus d'œuvres et chercher sous tous les titres », OE-1 à OE-45 (accepté d'avance le 14 déc. 2026) |
 | [RX](#rx) | Page « Tous les réseaux », RX-1 à RX-22 (accepté d'avance le 14 déc. 2026) |
@@ -1455,7 +1455,7 @@ Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des build
 
 ## RS
 
-Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-91 (accepté d'avance le 10 déc. 2026, étendu les 11, 14 et 15 déc.). Chaque ligne n'est gardée que si le banc RS-0 prouve un gain d'au moins 10 %.
+Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accepté d'avance le 10 déc. 2026, étendu les 11, 14, 15 et 16 déc.). Chaque ligne n'est gardée que si le banc RS-0 prouve un gain d'au moins 10 %.
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -1519,19 +1519,19 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-91 (accept
 | RS-57 |Scrape complet des trackers publics qui l'acceptent (opentracker), une fois par jour au plus | opentracker | — | — | opentracker | HTTP scrape | net-bittorrent | — | Réimplémentation | Fait, PR 84 (FullScrapeTest, IndexCoverageTest.rs57) |
 | RS-58 |Nom annoncé dans la DHT (« n ») pour les torrents sans métadonnées | libtorrent dht_storage.cpp | — | libtorrent | — | BEP 5 | net-bittorrent | — | Réimplémentation | Fait, PR 84 (IndexCoverageTest.rs58, DhtIndexTest.rs58, SqliteTorrentStoreTest.rs58) |
 | RS-59 |Index par IPv6 et, si i2psnark le permet, par la DHT I2P | Cahier RS | — | libtorrent | i2psnark | BEP 32, BEP 51 | net-bittorrent | — | Réimplémentation | Partiel : IPv6 fait (RS-14, PR 48) ; DHT I2P écartée, i2psnark ne connaît que ping, find_node, get_peers et announce_peer (KRPC.java, commit a704187, lignes 1155 à 1169) |
-| RS-60 |Anti-empoisonnement de l'index (quota par nœud et par bloc d'adresses, noms absurdes refusés) | Études sur la DHT | — | — | — | BEP 5, BEP 51 | net-bittorrent | — | Réimplémentation | Prévu, lot 14 |
-| RS-61 |Détection des faux dans l'index (marqués, jamais cachés sans raison) | bitmagnet (classeur) | — | — | bitmagnet | — | core + net-bittorrent | — | Réimplémentation | Prévu, lot 14 |
-| RS-62 |Dédoublonnage de l'index (même contenu, v1 et v2) | Cahier RS | — | — | — | BEP 52 | net-bittorrent | — | Réimplémentation | Prévu, lot 14 |
-| RS-63 |Torrents morts signalés et gardés | Cahier RS | — | — | — | BEP 33 | net-bittorrent | — | Réimplémentation | Prévu, lot 14 |
+| RS-60 |Anti-empoisonnement de l'index (quota par nœud et par bloc d'adresses, noms absurdes refusés) | Études sur la DHT | — | — | — | BEP 5, BEP 51 | net-bittorrent | — | Réimplémentation | Fait, PR à venir (IndexQualityLot14Test.rs60) |
+| RS-61 |Détection des faux dans l'index (marqués, jamais cachés sans raison) | bitmagnet (classeur) | — | — | bitmagnet | — | core + net-bittorrent | — | Réimplémentation | Fait, PR à venir (IndexQualityTest, IndexHitsMergeTest) |
+| RS-62 |Dédoublonnage de l'index (même contenu, v1 et v2) | Cahier RS | — | — | — | BEP 52 | net-bittorrent | — | Réimplémentation | Fait, PR à venir (IndexQualityTest.rs62, IndexQualityLot14Test, IndexHitsMergeTest) |
+| RS-63 |Torrents morts signalés et gardés | Cahier RS | — | — | — | BEP 33 | net-bittorrent | — | Réimplémentation | Fait, PR à venir (IndexFreshnessTest.rs63, IndexQualityLot14Test) |
 | RS-64 |Moteur plein texte de l'index (SQLite FTS5, Android et PC), migration des lignes JSON | SQLite FTS5 ; magnetico | — | — | magnetico | — | net-bittorrent | — | Réimplémentation | Fait, PR 80 (SqliteTorrentStoreTest, DhtIndexStoreTest) |
 | RS-65 |Recherche tolérante (trigrammes, fautes de frappe, langues sans espaces) | SQLite FTS5 trigram | — | — | — | — | net-bittorrent | — | Réimplémentation | Fait, PR 80 (SqliteTorrentStoreTest.rs65 : trigrammes, fautes, écriture sans espaces) |
 | RS-66 |Équivalences de recherche (S01E02 = 1x02, & = et…) | Cahier RS | — | — | — | — | core | — | Réimplémentation | Fait, PR 80 (IndexTextTest.rs66, SqliteTorrentStoreTest.rs66) |
 | RS-67 |Classement BM25 + titre exact + sources + fraîcheur + popularité | SQLite FTS5 bm25 | — | — | — | — | net-bittorrent | — | Réimplémentation | Fait, PR 80 (IndexTextTest.rs67 ; popularité = sources) |
 | RS-68 |Filtres et tris de l'index (type, taille, date, sources, extension, langue) | Cahier RS | — | — | — | — | net-bittorrent + app | — | Réimplémentation | Fait, PR 80 (IndexTextTest.rs68, SqliteTorrentStoreTest.rs68 ; langue par les mots VF, MULTI… des équivalences) |
-| RS-69 |Fraîcheur : rescrape des entrées recherchées et tournée lente, dates vues | Cahier RS | — | — | — | BEP 33 | net-bittorrent | — | Réimplémentation | Prévu, lot 14 |
+| RS-69 |Fraîcheur : rescrape des entrées recherchées et tournée lente, dates vues | Cahier RS | — | — | — | BEP 33 | net-bittorrent | — | Réimplémentation | Fait, PR à venir (IndexFreshnessTest.rs69, IndexQualityLot14Test) |
 | RS-70 |Capacité de l'index par espace disque (plusieurs millions par défaut) | Cahier RS | — | — | — | — | net-bittorrent + app | — | Réimplémentation | Fait, PR 80 (IndexTextTest.rs70, DhtIndexStoreTest.rs70) |
-| RS-71 |Sauvegarde, export et import du fichier d'index | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 14 |
-| RS-72 |Écran Index : statistiques, entonnoir, nouveautés, parcours par catégorie | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 14 |
+| RS-71 |Sauvegarde, export et import du fichier d'index | Cahier RS | — | — | — | — | app | — | Réimplémentation | Fait, PR à venir (IndexFreshnessTest.rs71, IndexQualityLot14Test, IndexPageTest) |
+| RS-72 |Écran Index : statistiques, entonnoir, nouveautés, parcours par catégorie | Cahier RS | — | — | — | — | app | — | Réimplémentation | Fait, PR à venir (IndexFreshnessTest.rs72, IndexPageTest) |
 | RS-73 |Flux Kad nourri aussi par les réponses des recherches Kad (« vu en cherchant ») | Cahier RS | — | — | — | eD2k/Kad | net-ed2k + core | — | Réimplémentation | Prévu, lot 15 |
 | RS-74 |Moisson Kad par mots fréquents, au plus 1 recherche toutes les 10 s, sous les limites anti-inondation d'eMule | Cahier RS | — | — | — | KADEMLIA2_SEARCH_KEY_REQ | net-ed2k | — | Réimplémentation | Prévu, lot 15 |
 | RS-75 |Origine « eD2k (serveurs) » au Flux, nourrie par les réponses des serveurs | Cahier RS | — | — | — | eD2k | core + net-ed2k + app | — | Réimplémentation | Prévu, lot 15 |
@@ -1551,6 +1551,7 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-91 (accept
 | RS-89 |Trackers vus au scrape complet ajoutés en premier au téléchargement de l'empreinte | Cahier RS lot 16 | — | — | opentracker | HTTP scrape | net-bittorrent | — | Réimplémentation | Écarté : ces trackers viennent du catalogue public déjà ajouté à chaque torrent public, aucun gain possible |
 | RS-90 |Verrou multicast d'Android tenu pour le LSD de BitTorrent (Wi-Fi, réseau local accordé, un torrent public actif) | Android WifiManager.MulticastLock | — | libtorrent | Android | BEP 14 | app | — | Réimplémentation | Fait, PR 139 |
 | RS-91 |Fichiers en cours (une partie complète au moins) publiés sur Kad, sources et mots-clés, comme eMule | eMule 0.72a SharedFileList.cpp, PartFile.cpp | eMule | — | — | Kad KADEMLIA2_PUBLISH_SOURCE_REQ, KADEMLIA2_PUBLISH_KEY_REQ | net-ed2k | — | Réimplémentation | Fait, PR 139 |
+| RS-92 |Torrents actifs en même temps : valeur sûre mesurée par téléphone par défaut, réglable jusqu'à 100 000, avertissement au-delà (réglages et diagnostic) | libtorrent settings_pack (active_downloads, active_seeds, active_limit) | — | libtorrent | — | — | net-bittorrent + app | — | Réimplémentation | Fait, PR à venir (ActiveLimitsTest, banc MesuresActifsTest) |
 
 ## OE
 

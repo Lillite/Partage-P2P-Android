@@ -1276,9 +1276,15 @@ class TorrentEngine(
     /** Already indexed or tried, or the queue refuses it; queued otherwise. */
     private fun isKnownOrQueuedFull(h: String) = dhtIndex.known(h) || triedHashes.testAndAdd(h) || !metaQueue.offer(h)
 
+    /** RS-60: new hashes per sampling node and per network block (anti-poisoning). */
+    private val sampleQuota = SampleQuota()
+
+    /** RS-69: indexed torrents sampled again, their « last seen » written once a minute (one transaction). */
+    private val seenAgain: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     /** One sampled torrent: queued if new (seen again while waiting is one more point, RS-11). */
     private fun queueSampled(h: String, from: org.libtorrent4j.UdpEndpoint?): Boolean {
-        if (metaQueue.bump(h) || dhtIndex.known(h)) return false
+        if (metaQueue.bump(h) || seenAgainIfKnown(h) || overQuota(h, from)) return false
         // RS-50: that node keeps the torrent's peers: asked first, with one question. Written before
         // the hash is queued, so the worker that takes it finds the hint.
         from?.let { sampleSources.put(h, it.address().toString(), it.port()) }
@@ -1287,6 +1293,21 @@ class TorrentEngine(
             return false
         }
         funnel.queued.incrementAndGet()
+        return true
+    }
+
+    /** RS-69: an indexed torrent sampled again is noted (its « last seen » is written once a minute); true when known. */
+    private fun seenAgainIfKnown(h: String): Boolean {
+        if (!dhtIndex.known(h)) return false
+        if (seenAgain.size < SEEN_AGAIN_MAX) seenAgain += h
+        return true
+    }
+
+    /** RS-60: a node (or its block) flooding new hashes is cut once over its quota; true when refused. */
+    private fun overQuota(h: String, from: org.libtorrent4j.UdpEndpoint?): Boolean {
+        val ip = from?.let { runCatching { it.address().toString() }.getOrNull() } ?: return false
+        if (triedHashes.mightContain(h) || sampleQuota.take(ip)) return false
+        funnel.poisonRefused.incrementAndGet()
         return true
     }
 
@@ -1335,6 +1356,7 @@ class TorrentEngine(
                         }
                     }
                 }
+                if (on) flushSeenAgain()
                 if (on) {
                     // RS-53: torrents without peers an hour ago get their second chance.
                     parked.due(crawlRate()).forEach { h -> if (metaQueue.offer(h)) funnel.retried.incrementAndGet() }
@@ -1769,7 +1791,39 @@ class TorrentEngine(
         }
     }
 
+    /** RS-69: the « last seen » of the torrents sampled again, at most once a minute. */
+    private fun flushSeenAgain(now: Long = System.currentTimeMillis()) {
+        if (now - seenAgainFlushed < SEEN_AGAIN_EVERY_MS || seenAgain.isEmpty()) return
+        seenAgainFlushed = now
+        val batch = seenAgain.toList().also { seenAgain.removeAll(it.toSet()) }
+        funnel.seenAgain.addAndGet(dhtIndex.touch(batch, now).toLong())
+    }
+
+    @Volatile private var seenAgainFlushed = 0L
+
+    /**
+     * RS-69: the slow round. While the scrape queue is nearly empty, the swarms of the index are read
+     * again: the popular torrents (10 sources or more) once their reading is 6 h old, then every
+     * entry once its reading is a week old. Wi-Fi only (never on mobile data), one scrape every 10 s
+     * at most (the background pace of [startScraper]).
+     */
+    internal fun rescrapeRound(now: Long = System.currentTimeMillis()): Int {
+        if (!settings.dhtScrape || !settings.dht || runCatching { onMetered() }.getOrDefault(true)) return 0
+        if (scrapeQueue.size >= RESCRAPE_LOW_WATER) return 0
+        val popular = dhtIndex.stalest(RESCRAPE_BATCH, now - SCRAPE_FRESH_MS, RESCRAPE_POPULAR_SOURCES)
+        val old = if (popular.size < RESCRAPE_BATCH) dhtIndex.stalest(RESCRAPE_BATCH - popular.size, now - RESCRAPE_ALL_MS) else emptyList()
+        val n = (popular + old).distinct().count { scrapeQueue.offer(it, 0) }
+        funnel.rescraped.addAndGet(n.toLong())
+        return n
+    }
+
     private fun startScraper() {
+        scope.launch(Dispatchers.IO) {
+            while (isActive) {
+                delay(RESCRAPE_EVERY_MS)
+                if (session.isRunning) runCatching { rescrapeRound() }
+            }
+        }
         scope.launch(Dispatchers.IO) {
             while (isActive) {
                 val h = scrapeQueue.receive() ?: return@launch
@@ -3476,7 +3530,9 @@ class TorrentEngine(
             fr.lillite.partage.core.index.IndexImport.Format.MAGNETICO -> try {
                 scratch.parentFile?.mkdirs()
                 scratch.outputStream().use { buf.copyTo(it) }
-                fr.lillite.partage.core.index.IndexImport.magnetico(scratch) { dhtIndex.importAll(it, onProgress = onProgress) }
+                // RS-71: an index exported by the app keeps everything it knew; any other SQLite base is magnetico's.
+                if (fr.lillite.partage.core.index.IndexImport.isOurs(scratch)) dhtIndex.importFile(scratch, onProgress)
+                else fr.lillite.partage.core.index.IndexImport.magnetico(scratch) { dhtIndex.importAll(it, onProgress = onProgress) }
             } finally {
                 scratch.delete()
             }
@@ -4944,6 +5000,17 @@ private const val SCRAPE_START_NODES = 16
 
 /** RS-10: a swarm read less than 6 h ago is kept; scrapes at least 2 s apart; search results first. */
 internal const val SCRAPE_FRESH_MS = 6 * 3_600_000L
+
+/** RS-69: the slow round of rescrapes (see [TorrentEngine.rescrapeRound]). */
+private const val RESCRAPE_EVERY_MS = 60_000L
+private const val RESCRAPE_BATCH = 6
+private const val RESCRAPE_LOW_WATER = 6
+private const val RESCRAPE_POPULAR_SOURCES = 10
+private const val RESCRAPE_ALL_MS = 7 * 86_400_000L
+
+/** RS-69: torrents sampled again, waiting for their « last seen » to be written (bounded). */
+private const val SEEN_AGAIN_MAX = 50_000
+private const val SEEN_AGAIN_EVERY_MS = 60_000L
 private const val SCRAPE_SPACING_MS = 2_000L
 private const val SCRAPE_BACKGROUND_SPACING_MS = 10_000L
 private const val SEARCH_PRIORITY = 1000

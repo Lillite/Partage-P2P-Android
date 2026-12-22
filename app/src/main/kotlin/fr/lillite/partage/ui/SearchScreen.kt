@@ -542,6 +542,7 @@ private fun markColor(m: HitMark): Color = when (m) {
     HitMark.DOWNLOADING -> MaterialTheme.colorScheme.tertiary
     HitMark.SHARED -> MaterialTheme.colorScheme.secondary
     HitMark.DELETED -> MaterialTheme.colorScheme.outline
+    HitMark.DEAD -> MaterialTheme.colorScheme.outline
 }
 
 @Composable

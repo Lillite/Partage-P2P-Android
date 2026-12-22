@@ -149,6 +149,10 @@ enum class HitMark(private val labelKey: String) {
     DOWNLOADED("hit.mark.downloaded"),
     FAKE("hit.mark.fake"),
     SUSPECT("hit.mark.suspect"),
+
+    /** RS-63: no source at several readings of its swarm in a row (kept, ranked lower). */
+    DEAD("hit.mark.dead"),
+
     /** Downloaded here before, then deleted (CF-38). */
     DELETED("hit.mark.deleted"),
     ;
@@ -158,8 +162,13 @@ enum class HitMark(private val labelKey: String) {
 }
 
 /** Marks of one merged result and why (shown in the result's detail). */
-data class HitCheck(val marks: Set<HitMark> = emptySet(), val reasons: List<String> = emptyList()) {
-    operator fun plus(o: HitCheck) = HitCheck(marks + o.marks, reasons + o.reasons)
+data class HitCheck(
+    val marks: Set<HitMark> = emptySet(),
+    val reasons: List<String> = emptyList(),
+    /** RS-62, RS-69: plain facts shown in the detail without a warning (versions grouped, first and last seen). */
+    val notes: List<String> = emptyList(),
+) {
+    operator fun plus(o: HitCheck) = HitCheck(marks + o.marks, (reasons + o.reasons).distinct(), (notes + o.notes).distinct())
 }
 
 /** Looks at every report of one file (all networks) and says what is known about it. */
@@ -184,6 +193,16 @@ data class SearchHit(
     val meta: FileMeta? = null,
     /** When the source says the file was published (epoch milliseconds); null when it does not say (CF-37). */
     val published: Long? = null,
+    /**
+     * What the source itself knows about the file (RS-61 signs of a fake, RS-63 dead, RS-62 other
+     * versions, from the local index's file lists), added to what the merged result shows.
+     */
+    val check: HitCheck = HitCheck(),
+    /**
+     * RS-62: results of different hashes that are one content (the versions grouped by the local
+     * index) carry the same key and are shown as one result; null: grouped by their hash, as before.
+     */
+    val groupKey: String? = null,
 )
 
 enum class TransferState { QUEUED, METADATA, CHECKING, DOWNLOADING, STALLED, SEEDING, PAUSED, FINISHED, ERROR }

@@ -17,8 +17,12 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
 
-/** The entry as a search result (magnet with its name). */
-fun DhtEntry.toHit(origin: String): SearchHit? {
+/**
+ * The entry as a search result (magnet with its name). RS-61 to RS-63, RS-69: with what the index
+ * knows of it (signs of a fake, dead, first and last seen). [group]: the key of the versions it
+ * is shown with (RS-62), null alone.
+ */
+fun DhtEntry.toHit(origin: String, group: String? = null): SearchHit? {
     val id = Links.btih(hash) ?: return null
     return SearchHit(
         // RS-58: a torrent known by its name alone (no file list yet, even with a size given) says so.
@@ -26,7 +30,20 @@ fun DhtEntry.toHit(origin: String): SearchHit? {
         link = "magnet:?xt=urn:btih:$hash&dn=" + java.net.URLEncoder.encode(name, "UTF-8"),
         // RS-10: the swarm read from the DHT (BEP 33), 0 until the first scrape
         sources = (seeds ?: 0) + (peers ?: 0), completeSources = seeds ?: 0,
+        check = fr.lillite.partage.core.index.IndexQuality.hitCheck(toIndexed()),
+        groupKey = group,
     )
+}
+
+/**
+ * RS-62: the entry and its other versions as results shown together: all of them carry the key of
+ * the first (its hash's key), so a site's result of that hash joins them too.
+ */
+fun DhtEntry.toHits(origin: String): List<SearchHit> {
+    val head = toHit(origin) ?: return emptyList()
+    if (versions.isEmpty()) return listOf(head)
+    val key = head.id?.key
+    return listOf(head.copy(groupKey = key)) + versions.mapNotNull { it.toHit(origin, key) }
 }
 
 /** RS-58: added to the title of a torrent known by its name only. */
@@ -48,11 +65,22 @@ data class DhtEntry(
     val seeds: Int? = null,
     val peers: Int? = null,
     val scraped: Long? = null,
+    /** RS-69: first seen (null for entries older than RS-69: then [seen]). */
+    val first: Long? = null,
+    /** RS-63: scrapes in a row without any source, and since when. */
+    val deadScrapes: Int = 0,
+    val deadSince: Long? = null,
+    /** RS-62: the other versions of the same content, gathered by a search; never stored. */
+    @kotlinx.serialization.Transient val versions: List<DhtEntry> = emptyList(),
 ) {
-    fun toIndexed() = IndexedTorrent(hash, name, size, files, paths, seen, kind, seeds, peers, scraped)
+    fun toIndexed(): IndexedTorrent = IndexedTorrent(
+        hash, name, size, files, paths, seen, kind, seeds, peers, scraped, first, deadScrapes, deadSince, versions.map { it.toIndexed() },
+    )
 
     companion object {
-        fun of(t: IndexedTorrent) = DhtEntry(t.hash, t.name, t.size, t.files, t.paths, t.seen, t.kind, t.seeds, t.peers, t.scraped)
+        fun of(t: IndexedTorrent): DhtEntry = DhtEntry(
+            t.hash, t.name, t.size, t.files, t.paths, t.seen, t.kind, t.seeds, t.peers, t.scraped, t.first, t.deadScrapes, t.deadSince, t.versions.map(::of),
+        )
     }
 }
 
@@ -65,6 +93,8 @@ data class DhtEntry(
  * before: in memory, stored as JSON lines, the oldest going first once [maxEntries] is reached.
  * The JSON lines of an earlier version are imported once, then kept aside as « .importe ».
  */
+// Implements the whole TorrentStore contract (one function per operation of the cahier RS).
+@Suppress("TooManyFunctions")
 class DhtIndex(
     private val file: File,
     private val maxEntries: Int = 200_000,
@@ -105,7 +135,11 @@ class DhtIndex(
      */
     fun add(e: DhtEntry): Boolean {
         val h = e.hash.lowercase()
-        if (e.name.isBlank() || banned(e.name, e.paths)) return false
+        // RS-60: a name no real torrent carries (too long, control characters, no letter or digit) is refused.
+        if (fr.lillite.partage.core.index.IndexQuality.absurdName(e.name) || banned(e.name, e.paths)) {
+            if (e.name.isNotBlank()) refused.incrementAndGet()
+            return false
+        }
         val entry = e.copy(hash = h, name = e.name.take(300), paths = e.paths.take(20).map { it.take(300) })
         val added = runCatching { store.put(entry.toIndexed()) }.getOrDefault(false)
         if (added) {
@@ -130,14 +164,20 @@ class DhtIndex(
      * far. Imported torrents count as seen now, so the capacity check keeps them like the others.
      * Returns the number added.
      */
-    fun importAll(torrents: Sequence<IndexedTorrent>, now: Long = System.currentTimeMillis(), onProgress: (Int) -> Unit = {}): Int {
+    fun importAll(
+        torrents: Sequence<IndexedTorrent>,
+        now: Long = System.currentTimeMillis(),
+        /** RS-71: an index exported by the app keeps its dates (first and last seen); a data set is seen now. */
+        keepDates: Boolean = false,
+        onProgress: (Int) -> Unit = {},
+    ): Int {
         var read = 0
         val room = capacity
         val clean = torrents.mapNotNull { t ->
             if (++read % PROGRESS_EVERY == 0) runCatching { onProgress(read) }
             val h = t.hash.lowercase()
-            if (h.length != 40 || t.name.isBlank() || banned(t.name, t.paths)) null
-            else t.copy(hash = h, name = t.name.take(300), paths = t.paths.take(20).map { it.take(300) }, seen = now)
+            if (h.length != 40 || fr.lillite.partage.core.index.IndexQuality.absurdName(t.name) || banned(t.name, t.paths)) null
+            else t.copy(hash = h, name = t.name.take(300), paths = t.paths.take(20).map { it.take(300) }, seen = if (keepDates) t.seen else now)
         }.takeWhile { store.size < room }
         val added = runCatching { store.putAll(clean) }.getOrDefault(0)
         runCatching { onProgress(read) }
@@ -169,6 +209,31 @@ class DhtIndex(
         }
 
     fun get(hash: String): DhtEntry? = runCatching { store.get(hash)?.let(DhtEntry::of) }.getOrNull()
+
+    /** RS-60: names refused since the start (absurd, see [fr.lillite.partage.core.index.IndexQuality.absurdName]). */
+    val refused = java.util.concurrent.atomic.AtomicLong()
+
+    /** RS-69: torrents seen again (sampled or announced once more): their « last seen » moves to now. */
+    fun touch(hashes: Collection<String>, at: Long = System.currentTimeMillis()): Int = runCatching { store.touch(hashes, at) }.getOrDefault(0)
+
+    /** RS-69: the torrents whose swarm was read longest ago (the popular ones when [minSources] > 0). */
+    fun stalest(limit: Int, before: Long, minSources: Int = 0): List<String> = runCatching { store.stalest(limit, before, minSources) }.getOrDefault(emptyList())
+
+    /** RS-72: counts of the Index page. */
+    fun counts(): fr.lillite.partage.core.index.IndexCounts = runCatching { store.counts() }.getOrDefault(fr.lillite.partage.core.index.IndexCounts())
+
+    /** RS-72: the newest torrents, of some kinds of content (all when empty). */
+    fun newest(limit: Int, kinds: Set<String> = emptySet()): List<DhtEntry> = runCatching { store.newest(limit, kinds).map(DhtEntry::of) }.getOrDefault(emptyList())
+
+    /**
+     * RS-71: a copy of the whole index in [file] (SQLite, read back by [importFile] on any phone; a
+     * CSV with a header where the index lives in memory). The number of torrents written.
+     */
+    fun exportTo(file: File): Int = store.exportTo(file)
+
+    /** RS-71: an index exported by the app, merged into this one with its dates; the number added. */
+    fun importFile(file: File, onProgress: (Int) -> Unit = {}): Int =
+        fr.lillite.partage.core.index.IndexImport.ours(file) { importAll(it, keepDates = true, onProgress = onProgress) }
 
     /** RS-10: records the swarm of an entry. */
     fun setSwarm(hash: String, seeds: Int, peers: Int, at: Long = System.currentTimeMillis()): Boolean =
@@ -258,7 +323,7 @@ class DhtIndexSource(
         // RS-68: the search's filters (size, kind, sources, extension) applied by the index itself.
         val found = index.search(IndexQuery.of(query), PAGE, page * PAGE)
         runCatching { onShown(found.take(SCRAPED_PER_PAGE).map { it.hash }) }
-        found.mapNotNull { e -> e.toHit(name) }
+        found.flatMap { e -> e.toHits(name) }
     }
 
     companion object {

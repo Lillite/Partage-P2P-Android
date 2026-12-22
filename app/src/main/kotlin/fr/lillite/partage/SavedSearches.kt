@@ -101,7 +101,7 @@ class SavedSearches(private val context: Context, private val file: File) {
                 last
             } ?: continue
             // « Supprimé depuis » (CF-38) is new information, not a reason to stop alerting as before
-            val newHits = snap.hits.filter { it.key !in s.seen && (it.check.marks - fr.lillite.partage.core.HitMark.DELETED).isEmpty() }
+            val newHits = snap.hits.filter { it.key !in s.seen && (it.check.marks - fr.lillite.partage.core.HitMark.DELETED - fr.lillite.partage.core.HitMark.DEAD).isEmpty() }
             val firstRun = s.seen.isEmpty()
             change { l ->
                 l.map {

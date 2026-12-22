@@ -45,6 +45,8 @@ sealed class SqliteTorrentReads(protected val db: SQLiteConnection) : TorrentSto
  * Tables: `torrents` (one row per torrent), `fts` (words of the name and the paths, BM25),
  * `tri` (trigrams of the name: part of a word, RS-65) and `vocab` (the words known, for spelling).
  */
+// Implements the whole TorrentStore contract (one function per operation of the cahier RS).
+@Suppress("TooManyFunctions")
 class SqliteTorrentStore private constructor(private val file: File, db: SQLiteConnection) : SqliteTorrentReads(db) {
     /** Number of torrents, kept here (count(*) reads the whole table, and the size is asked every second). */
     private var count = 0
@@ -115,14 +117,98 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
     }
 
     override fun setSwarm(hash: String, seeds: Int, peers: Int, at: Long): Boolean = synchronized(lock) {
-        db.prepare("UPDATE torrents SET seeds = ?, peers = ?, scraped = ? WHERE hash = ?").use { st ->
-            st.bindLong(1, seeds.coerceAtLeast(0).toLong())
-            st.bindLong(2, peers.coerceAtLeast(0).toLong())
+        val s = seeds.coerceAtLeast(0).toLong()
+        val p = peers.coerceAtLeast(0).toLong()
+        val alive = if (s + p > 0) 1L else 0L
+        // RS-63: one more empty scrape in a row (dead since the first of them), or alive again;
+        // RS-69: a torrent found with sources is seen now.
+        db.prepare(
+            "UPDATE torrents SET seeds = ?, peers = ?, scraped = ?, " +
+                // ?4 (alive) is read three times; the plain « ? » after it are 5, 6 and 7.
+                "dead = CASE WHEN ?4 THEN 0 ELSE dead + 1 END, dead_since = CASE WHEN ?4 THEN NULL ELSE coalesce(dead_since, ?) END, " +
+                "seen = CASE WHEN ?4 THEN max(seen, ?) ELSE seen END WHERE hash = ?",
+        ).use { st ->
+            st.bindLong(1, s)
+            st.bindLong(2, p)
             st.bindLong(3, at)
-            st.bindText(4, hash.lowercase())
+            st.bindLong(4, alive)
+            st.bindLong(5, at)
+            st.bindLong(6, at)
+            st.bindText(7, hash.lowercase())
             st.step()
         }
         SqlRows.long(db, "SELECT changes()") > 0
+    }
+
+    override fun touch(hashes: Collection<String>, at: Long): Int = synchronized(lock) {
+        if (hashes.isEmpty()) return@synchronized 0
+        transaction {
+            db.prepare("UPDATE torrents SET seen = max(seen, ?) WHERE hash = ?").use { st ->
+                hashes.sumOf { h ->
+                    st.reset()
+                    st.bindLong(1, at)
+                    st.bindText(2, h.lowercase())
+                    st.step()
+                    SqlRows.long(db, "SELECT changes()").toInt()
+                }
+            }
+        }
+    }
+
+    override fun stalest(limit: Int, before: Long, minSources: Int): List<String> = synchronized(lock) {
+        val popular = if (minSources > 0) " AND coalesce(seeds, 0) + coalesce(peers, 0) >= ?" else ""
+        db.prepare("SELECT hash FROM torrents WHERE files > 0 AND coalesce(scraped, 0) < ?$popular ORDER BY scraped LIMIT ?").use { st ->
+            var i = 1
+            st.bindLong(i++, before)
+            if (minSources > 0) st.bindLong(i++, minSources.toLong())
+            st.bindLong(i, limit.toLong())
+            val out = ArrayList<String>()
+            while (st.step()) out += st.getText(0)
+            out
+        }
+    }
+
+    override fun counts(now: Long): IndexCounts = synchronized(lock) {
+        val row = db.prepare(
+            "SELECT count(*), sum(files > 0), sum(files = 0), sum(dead >= ${IndexQuality.DEAD_AFTER}), " +
+                "sum(coalesce(seeds, 0) + coalesce(peers, 0) > 0), sum(scraped IS NOT NULL), sum(coalesce(first, seen) >= ?), sum(suspect != 0) FROM torrents",
+        ).use { st ->
+            st.bindLong(1, now - DAY_MS)
+            st.step()
+            (0 until 8).map { if (st.isNull(it)) 0 else st.getLong(it).toInt() }
+        }
+        val byKind = LinkedHashMap<String, Int>()
+        db.prepare("SELECT coalesce(kind, '$UNKNOWN_KIND'), count(*) FROM torrents WHERE files > 0 GROUP BY 1 ORDER BY 2 DESC").use { st ->
+            while (st.step()) byKind[st.getText(0)] = st.getLong(1).toInt()
+        }
+        IndexCounts(row[0], row[1], row[2], row[3], row[4], row[5], row[6], byKind, suspect = row[7])
+    }
+
+    override fun newest(limit: Int, kinds: Set<String>): List<IndexedTorrent> = synchronized(lock) {
+        // « UNKNOWN » (the key [counts] gives torrents without a kind) also takes those without one
+        val named = kinds.filter { it != UNKNOWN_KIND }.sorted()
+        val parts = listOfNotNull(
+            named.takeIf { it.isNotEmpty() }?.let { "kind IN (${it.joinToString(", ") { "?" }})" },
+            "kind IS NULL".takeIf { UNKNOWN_KIND in kinds },
+        )
+        val kind = if (kinds.isEmpty()) "" else " AND (${parts.joinToString(" OR ")})"
+        db.prepare("SELECT ${SqlRows.COLUMNS} FROM torrents WHERE files > 0$kind ORDER BY seen DESC LIMIT ?").use { st ->
+            var i = 1
+            named.forEach { st.bindText(i++, it) }
+            st.bindLong(i, limit.toLong())
+            SqlRows.rows(st)
+        }
+    }
+
+    /** RS-71: a consistent copy (VACUUM INTO), readable by [IndexImport.ours] on any phone. */
+    override fun exportTo(file: File): Int = synchronized(lock) {
+        file.parentFile?.mkdirs()
+        file.delete()
+        db.prepare("VACUUM INTO ?").use { st ->
+            st.bindText(1, file.path)
+            st.step()
+        }
+        count
     }
 
     /** The oldest go, at most [TRIM_BATCH] per call (a sudden lack of space never freezes the index). */
@@ -132,7 +218,11 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
         val gone = transaction {
             db.execSQL("CREATE TEMP TABLE IF NOT EXISTS gone(id INTEGER PRIMARY KEY)")
             db.execSQL("DELETE FROM gone")
-            db.prepare("INSERT INTO gone SELECT id FROM torrents ORDER BY seen LIMIT ?").use { st ->
+            // RS-63/RS-70: the dead first, then those never found with a source, then the oldest.
+            db.prepare(
+                "INSERT INTO gone SELECT id FROM torrents ORDER BY CASE WHEN dead >= ${IndexQuality.DEAD_AFTER} THEN 0 " +
+                    "WHEN coalesce(seeds, 0) + coalesce(peers, 0) = 0 THEN 1 ELSE 2 END, seen LIMIT ?",
+            ).use { st ->
                 st.bindLong(1, extra.toLong())
                 st.step()
             }
@@ -169,6 +259,7 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
 
     companion object {
         private const val IMPORT_CHUNK = 2_000
+        private const val DAY_MS = 86_400_000L
         private const val TRIM_BATCH = 50_000
 
         /**
@@ -182,6 +273,14 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
             runCatching { SqliteTorrentStore(file, db) }.onFailure { runCatching { db.close() } }.getOrThrow()
         }.getOrNull()
 
+        /** RS-61, RS-63, RS-69: columns of the `torrents` table added after RS-64, with their type. */
+        private val ADDED_COLUMNS = listOf(
+            "first" to "INTEGER",
+            "dead" to "INTEGER NOT NULL DEFAULT 0",
+            "dead_since" to "INTEGER",
+            "suspect" to "INTEGER NOT NULL DEFAULT 0",
+        )
+
         private fun schema(db: SQLiteConnection) {
             // journal_mode answers a row: read through a statement.
             db.prepare("PRAGMA journal_mode=WAL").use { it.step() }
@@ -191,7 +290,11 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
                     "size INTEGER NOT NULL, files INTEGER NOT NULL, paths TEXT NOT NULL, seen INTEGER NOT NULL, kind TEXT, " +
                     "seeds INTEGER, peers INTEGER, scraped INTEGER, ntext TEXT NOT NULL DEFAULT '')",
             )
+            // Columns added later (RS-61, RS-63, RS-69): added to an index made by an earlier version.
+            val have = SqlRows.columns(db, "torrents")
+            ADDED_COLUMNS.forEach { (name, type) -> if (name !in have) db.execSQL("ALTER TABLE torrents ADD COLUMN $name $type") }
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_seen ON torrents(seen)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS torrents_scraped ON torrents(scraped)")
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_size ON torrents(size)")
             db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(name, paths, content='', contentless_delete=1, prefix='2 3')")
             db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS tri USING fts5(name, content='', contentless_delete=1, tokenize='trigram')")

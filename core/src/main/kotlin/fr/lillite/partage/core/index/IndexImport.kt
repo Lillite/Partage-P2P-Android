@@ -72,6 +72,40 @@ object IndexImport {
         }
     }
 
+    /**
+     * RS-71: whether [file] is an index exported by the app ([TorrentStore.exportTo]): a SQLite base
+     * whose `torrents` table has the app's own column `ntext` (a magnetico base has none).
+     */
+    fun isOurs(file: File): Boolean = runCatching {
+        val db = BundledSQLiteDriver().open(file.path)
+        try {
+            "ntext" in SqlRows.columns(db, "torrents")
+        } finally {
+            db.close()
+        }
+    }.getOrDefault(false)
+
+    /**
+     * RS-71: the torrents of an index exported by the app, with everything it knew (files, swarm,
+     * dates, dead scrapes), in the order they were added. Columns a later version added and an
+     * older export lacks are read as their default.
+     */
+    fun <R> ours(file: File, block: (Sequence<IndexedTorrent>) -> R): R {
+        val db = BundledSQLiteDriver().open(file.path)
+        return try {
+            val have = SqlRows.columns(db, "torrents")
+            val select = SqlRows.COLUMNS.split(", ").joinToString(", ") { c -> if (c in have) c else DEFAULTS[c] ?: "NULL" }
+            db.prepare("SELECT $select FROM torrents ORDER BY id").use { st ->
+                block(generateSequence { if (st.step()) st else null }.map { SqlRows.row(it) })
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    /** RS-71: what a column missing from an older export reads as. */
+    private val DEFAULTS = mapOf("dead" to "0", "first" to "NULL", "dead_since" to "NULL")
+
     private fun magneticoRow(t: SQLiteStatement, withSwarm: Boolean, files: Int, paths: List<String>, now: Long): IndexedTorrent? {
         val hash = if (t.isNull(1)) null else hashOf(t.getBlob(1))
         val name = if (t.isNull(2)) "" else t.getText(2).trim()

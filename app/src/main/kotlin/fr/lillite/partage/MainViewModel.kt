@@ -1571,14 +1571,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** RS-30: downloads and imports the torrents-csv data set, only when the user asks. */
     fun importTorrentsCsv() = runIndexImport { progress -> engines.torrent.importTorrentsCsv(java.io.File(app.cacheDir, "import-index.db"), progress) }
 
-    private fun runIndexImport(block: ((Int) -> Unit) -> Int) {
+    /** RS-72: the index in numbers, read on the IO threads (a large SQLite index takes a moment). */
+    suspend fun indexCounts(): fr.lillite.partage.core.index.IndexCounts =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.torrent.dhtIndex.counts() }
+
+    /** RS-72: the torrents of the index last seen, of the kinds in [kinds] (all kinds when empty). */
+    suspend fun indexNewest(limit: Int, kinds: Set<String> = emptySet()): List<fr.lillite.partage.bittorrent.DhtEntry> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.torrent.dhtIndex.newest(limit, kinds) }
+
+    /** RS-72: names refused as absurd (RS-60) since the start. */
+    fun indexRefused(): Long = engines.torrent.dhtIndex.refused.get()
+
+    /** RS-72: searches a torrent of the index by its name, in a new BitTorrent tab. */
+    fun searchIndexed(name: String) {
+        if (name.isBlank()) return
+        _goSearch.value++
+        search(SearchQuery(name.trim()), newTab = true, emule = false, bittorrent = true, mode = "all")
+    }
+
+    /**
+     * RS-71: writes the whole index to the file the user picked: a consistent SQLite copy that
+     * this app (and any SQLite tool) reads back, or a CSV when the index is kept in memory.
+     */
+    fun exportIndex(uri: android.net.Uri) = runIndexImport(
+        running = app.getString(R.string.index_export_en_cours),
+        done = { app.getString(R.string.index_export_fini, it) },
+        failed = { app.getString(R.string.index_export_impossible, it) },
+    ) { _ ->
+        val tmp = java.io.File(app.cacheDir, "export-index.tmp")
+        try {
+            tmp.delete()
+            val n = engines.torrent.dhtIndex.exportTo(tmp)
+            app.contentResolver.openOutputStream(uri, "wt")!!.use { out -> tmp.inputStream().use { it.copyTo(out) } }
+            n
+        } finally { tmp.delete() }
+    }
+
+    /** RS-92: memory of the phone, for the active-torrents warning. */
+    fun phoneRam(): Long = engines.totalRam()
+
+    /** RS-92: torrents in the BitTorrent session (all active when the queue is off). */
+    fun torrentCount(): Int = engines.torrent.transfers.value.size
+
+    private fun runIndexImport(
+        running: String = "Import en cours…",
+        done: (Int) -> String = { "Import terminé : $it torrents ajoutés à l'index" },
+        failed: (String) -> String = { "Import impossible : $it" },
+        block: ((Int) -> Unit) -> Int,
+    ) {
         if (_indexImport.value != null) return
-        _indexImport.value = "Import en cours…"
+        _indexImport.value = running
         app.io.launch {
             _message.value = runCatching {
-                val added = block { read -> _indexImport.value = "Import en cours : $read torrents lus" }
-                "Import terminé : $added torrents ajoutés à l'index"
-            }.getOrElse { "Import impossible : " + (it.message ?: "erreur") }
+                done(block { read -> _indexImport.value = "Import en cours : $read torrents lus" })
+            }.getOrElse { failed(it.message ?: "erreur") }
             _indexImport.value = null
         }
     }

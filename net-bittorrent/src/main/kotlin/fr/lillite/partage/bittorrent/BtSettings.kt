@@ -383,6 +383,8 @@ data class BtSettings(
 
     // Expert
     val alertQueueSize: Int = 5000,
+    /** 1 once the active limits were moved to this phone's measured safe value (RS-92, [withMeasuredActive]). */
+    val activeRev: Int = 0,
     /** Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. */
     val rawOverrides: Map<String, String> = emptyMap(),
     /** Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). */
@@ -717,7 +719,11 @@ data class BtSettings(
             dhtSearchBranching = 16, dhtAggressiveLookups = true, multipleConnectionsPerIp = false, boostBelowPeers = 15,
         )
 
-        fun preset(p: BtProfile): BtSettings = when (p) {
+        /** The preset of [p], its active limits raised to the phone's measured safe value (RS-92, [ActiveLimits.raised]). */
+        fun preset(p: BtProfile): BtSettings = ActiveLimits.raised(presetBeforeRs92(p))
+
+        /** The preset of [p] as shipped before RS-92: fixed active limits, for [withMeasuredActive]. */
+        fun presetBeforeRs92(p: BtProfile): BtSettings = when (p) {
             // Everything at its useful maximum (maintainer's rule, 9 Dec. 2026: nothing to touch). Values past
             // these gain nothing measured or exhaust the router (see BtSettingsCatalog).
             BtProfile.MAX_SPEED -> BtSettings(
@@ -739,7 +745,7 @@ data class BtSettings(
             // behind a carrier's shared address (CGNAT) every peer takes one of the few hundred
             // ports the carrier gives the phone, shared with eMule and every other app; past it,
             // new connections (and the phone's other apps) fail.
-            BtProfile.MOBILE_DATA -> preset(BtProfile.MAX_SPEED).copy(
+            BtProfile.MOBILE_DATA -> presetBeforeRs92(BtProfile.MAX_SPEED).copy(
                 profile = p, connectionsLimit = MOBILE_CONNECTIONS, connectionsPerTorrent = MOBILE_CONNECTIONS_PER_TORRENT,
                 torrentConnectBoost = MOBILE_CONNECTIONS_PER_TORRENT,
             )

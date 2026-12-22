@@ -5,6 +5,7 @@ import androidx.core.net.toUri
 import android.content.Context
 import android.os.Environment
 import android.app.ActivityManager
+import fr.lillite.partage.bittorrent.ActiveLimits
 import fr.lillite.partage.bittorrent.BtProfile
 import fr.lillite.partage.bittorrent.BtSettings
 import fr.lillite.partage.bittorrent.TorrentEngine
@@ -18,6 +19,7 @@ import fr.lillite.partage.ed2k.Ed2kEngine
 import fr.lillite.partage.search.ApiBaySource
 import fr.lillite.partage.search.InternetArchiveSource
 import fr.lillite.partage.bittorrent.toHit
+import fr.lillite.partage.bittorrent.withMeasuredActive
 import fr.lillite.partage.search.KnabenSource
 import fr.lillite.partage.search.RssSearchSource
 import fr.lillite.partage.search.TorrentsCsvSource
@@ -1459,11 +1461,21 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }.getOrDefault(emptyList())
 
     /** The user's BitTorrent settings; on first launch, the profile that suits this phone. */
-    fun btSettings(): BtSettings = prefs.settings.value.bt ?: BtSettings.preset(BtProfile.recommended(totalRam())).also { bt ->
-        prefs.update { it.copy(bt = bt) }
+    fun btSettings(): BtSettings {
+        // RS-92: the presets follow this phone's measured safe number of active torrents
+        if (ActiveLimits.phone == null) {
+            ActiveLimits.phone = ActiveLimits.Phone(totalRam(), ActiveLimits.fdLimit())
+        }
+        val saved = prefs.settings.value.bt ?: return BtSettings.preset(BtProfile.recommended(totalRam())).copy(activeRev = 1).also { bt ->
+            prefs.update { it.copy(bt = bt) }
+        }
+        return saved.withMeasuredActive().also { moved ->
+            if (moved != saved) prefs.update { it.copy(bt = it.bt?.withMeasuredActive()) }
+        }
     }
 
-    private fun totalRam(): Long = runCatching {
+    /** Memory of the phone in bytes (0 when Android does not say), for the presets and the RS-92 warning. */
+    fun totalRam(): Long = runCatching {
         ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem
     }.getOrDefault(0L)
 

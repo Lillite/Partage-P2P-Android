@@ -17,9 +17,26 @@ data class IndexedTorrent(
     val seeds: Int? = null,
     val peers: Int? = null,
     val scraped: Long? = null,
+    /** RS-69: when the torrent was first seen ([seen] is the last time); null for entries older than RS-69 (then [seen]). */
+    val first: Long? = null,
+    /** RS-63: scrapes in a row that found no source at all (0 once one is found again). */
+    val deadScrapes: Int = 0,
+    /** RS-63: since when no scrape found a source (the first of those scrapes); null while alive. */
+    val deadSince: Long? = null,
+    /**
+     * RS-62: the other versions of the same content (same files and sizes, or the v1 and v2 of a
+     * hybrid), grouped under this one by a search; never stored.
+     */
+    val versions: List<IndexedTorrent> = emptyList(),
 ) {
     /** Sources known from the last swarm reading (0 before). */
     val sources: Int get() = (seeds ?: 0) + (peers ?: 0)
+
+    /** RS-69: first seen (the time it entered the index when older than RS-69). */
+    val firstSeen: Long get() = first ?: seen
+
+    /** RS-63: no source at [IndexQuality.DEAD_AFTER] scrapes in a row; it comes back to life with the first source found. */
+    val dead: Boolean get() = deadScrapes >= IndexQuality.DEAD_AFTER
 
     /**
      * RS-58: known by its name only (announced in the DHT or given by a site), its metadata not
@@ -86,6 +103,9 @@ data class IndexQuery(
 }
 
 /** RS-64: where an index keeps its torrents (SQLite FTS5 on disk, or memory when SQLite cannot load). */
+// One function per operation of the cahier RS on the index (search, upkeep, freshness, export):
+// the contract stays in one place, the two stores and the facade implement it whole.
+@Suppress("TooManyFunctions")
 interface TorrentStore : AutoCloseable {
     /** Short name of the engine, shown in Outils (« SQLite FTS5 » or « mémoire »). */
     val engine: String
@@ -110,13 +130,60 @@ interface TorrentStore : AutoCloseable {
 
     /** Many at once, in one transaction (import); the number really added. */
     fun putAll(ts: Sequence<IndexedTorrent>): Int = ts.count { put(it) }
+
+    /**
+     * RS-10, RS-63, RS-69: records a swarm reading. No source: one more empty scrape in a row (dead
+     * after [IndexQuality.DEAD_AFTER]); a source: alive again, and seen now.
+     */
     fun setSwarm(hash: String, seeds: Int, peers: Int, at: Long): Boolean
+
+    /** RS-69: torrents seen again (sampled or announced once more): their « last seen » moves to [at]; the number moved. */
+    fun touch(hashes: Collection<String>, at: Long): Int = 0
+
+    /**
+     * RS-69: hashes whose swarm was read longest ago (never read first), at most [limit], among the
+     * torrents with their metadata, scraped before [before]; with [minSources] above 0, only those
+     * that had that many sources (the popular ones, read again more often).
+     */
+    fun stalest(limit: Int, before: Long, minSources: Int = 0): List<String> = emptyList()
+
+    /** RS-72: counts shown on the Index page. */
+    fun counts(now: Long = System.currentTimeMillis()): IndexCounts = IndexCounts(total = size)
+
+    /** RS-72: the newest torrents (with their metadata) of the given kinds (all kinds when empty). */
+    fun newest(limit: Int, kinds: Set<String> = emptySet()): List<IndexedTorrent> = emptyList()
+
+    /** RS-71: writes a copy of the whole index into [file] (an index the app can read back); the number of torrents written. */
+    fun exportTo(file: java.io.File): Int = error("export impossible : $engine")
     fun search(q: IndexQuery, limit: Int, offset: Int): List<IndexedTorrent>
 
-    /** Keeps the [max] most recently seen torrents. */
+    /** Keeps the [max] torrents most worth keeping: the dead go first, then those never found with a source, the oldest first (RS-63, RS-70). */
     fun trimTo(max: Int)
     fun clear()
 
     /** Bytes the store takes on disk (0 for memory). */
     val diskBytes: Long
 }
+
+/** RS-72: the key of [IndexCounts.byKind] (and of [TorrentStore.newest]) for torrents without a kind. */
+const val UNKNOWN_KIND = "UNKNOWN"
+
+/** RS-72: what the Index page shows about the index as a whole. */
+data class IndexCounts(
+    val total: Int = 0,
+    /** With their metadata read (the others are « name only », RS-58). */
+    val withFiles: Int = 0,
+    val nameOnly: Int = 0,
+    /** RS-63: dead (no source at several scrapes in a row). */
+    val dead: Int = 0,
+    /** With at least one source at the last reading. */
+    val alive: Int = 0,
+    /** Swarm read at least once (RS-10). */
+    val scraped: Int = 0,
+    /** First seen in the last 24 hours (RS-69). */
+    val newToday: Int = 0,
+    /** Torrents with their files by kind of content ([fr.lillite.partage.core.ContentKind] names; no kind under [UNKNOWN_KIND]), what the Index page browses. */
+    val byKind: Map<String, Int> = emptyMap(),
+    /** RS-61: marked suspect when they entered the index (those of earlier versions are not counted). */
+    val suspect: Int = 0,
+)

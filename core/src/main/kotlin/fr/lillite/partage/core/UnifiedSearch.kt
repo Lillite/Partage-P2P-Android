@@ -370,7 +370,7 @@ internal class Merger(
 
     /** True when the results changed. */
     fun add(hit: SearchHit, live: Boolean = false): Boolean {
-        val key = hit.id?.key ?: ("link:" + hit.link)
+        val key = hit.groupKey ?: hit.id?.key ?: ("link:" + hit.link)
         val list = groups[key]
         if (list == null) {
             if (groups.size >= maxHits) return false
@@ -394,7 +394,8 @@ internal class Merger(
         val sources = list.maxOf { it.sources }
         val complete = list.maxOf { it.completeSources }
         val title = list.maxBy { rel(it.title) }.title
-        val check = FakeCheck.inspect(list) + (runCatching { inspector?.inspect(list) }.getOrNull() ?: HitCheck())
+        val check = FakeCheck.inspect(list) + (runCatching { inspector?.inspect(list) }.getOrNull() ?: HitCheck()) +
+            list.fold(HitCheck()) { all, h -> all + h.check }
         val metas = list.mapNotNull { it.meta }
         val meta = if (metas.isEmpty()) null else FileMeta(
             codec = metas.firstNotNullOfOrNull { it.codec?.takeIf { c -> c.isNotBlank() } },
@@ -414,7 +415,9 @@ internal class Merger(
             sources = sources,
             completeSources = complete,
             // fakes sink to the bottom, as eMule's « faux connu » colour warns
-            score = rel(title) * 10 + ln(1.0 + sources) + 0.5 * ln(1.0 + complete) + 0.3 * list.size - (if (fake) 100 else 0),
+            score = rel(title) * 10 + ln(1.0 + sources) + 0.5 * ln(1.0 + complete) + 0.3 * list.size - (if (fake) 100 else 0) -
+                // RS-63: a torrent dead at several readings sinks below the living ones, but stays
+                (if (HitMark.DEAD in check.marks && sources == 0) DEAD_PENALTY else 0.0),
             check = check,
             meta = meta,
         )
@@ -437,3 +440,6 @@ internal class Merger(
         }
     }
 }
+
+/** RS-63: how far a dead result sinks in the merged list (below the living, above the fakes). */
+private const val DEAD_PENALTY = 20.0
