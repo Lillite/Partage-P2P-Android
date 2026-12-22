@@ -50,7 +50,7 @@ def decouper(diff):
     """Un diff unifié en fichiers : [(chemin, en_tete, [(ancien_debut, ancien_nb, nouveau_debut,
     nouveau_nb, lignes_du_bloc)])]. Chemin = côté nouveau (b/…)."""
     fichiers, courant, bloc = [], None, None
-    for ligne in diff.splitlines(True):
+    for ligne in lignes_de(diff):
         if ligne.startswith("diff --git "):
             courant = {"chemin": None, "entete": [ligne], "blocs": []}
             fichiers.append(courant)
@@ -74,6 +74,14 @@ def decouper(diff):
         elif bloc is not None:
             bloc[4].append(ligne)
     return [(f["chemin"], f["entete"], [tuple(b) for b in f["blocs"]]) for f in fichiers if f["chemin"]]
+
+
+def lignes_de(texte):
+    """Lignes avec leur fin, coupées sur « \\n » seulement, comme git (str.splitlines coupe aussi
+    sur \\x0c, \\x85, U+2028…, ce qui décalerait les numéros de ligne)."""
+    morceaux = texte.split("\n")
+    lignes = [m + "\n" for m in morceaux[:-1]]
+    return lignes + ([morceaux[-1]] if morceaux[-1] else [])
 
 
 def lignes_changees(diff_pr):
@@ -137,10 +145,25 @@ def appliquer(lignes, blocs):
 
 def meme_code(avant, apres):
     """Vrai si seule la forme change : mêmes caractères (sans compter blancs, « ; » et « , »),
-    dans n'importe quel ordre (imports remis en ordre). Sinon le fichier n'est pas proposé."""
+    dans n'importe quel ordre (imports remis en ordre)."""
     def compte(t):
         return collections.Counter(c for c in t if not c.isspace() and c not in ";,")
     return compte(avant) == compte(apres)
+
+
+def cote(bloc, signe):
+    return "".join(l[1:] for l in bloc[4][1:] if l.startswith(signe))
+
+
+def forme_seulement(blocs):
+    """Les blocs qui ne changent que la forme, jugés un par un (un bloc qui réécrit du code, comme
+    « { return x } » en « = x », est écarté seul, le reste du fichier reste proposé). Les blocs
+    d'imports sont jugés ensemble : un import déplacé est retiré dans l'un, ajouté dans l'autre."""
+    imports = [b for b in blocs if que_des_imports(b)]
+    garde = [b for b in blocs if b not in imports and meme_code(cote(b, "-"), cote(b, "+"))]
+    if imports and meme_code("".join(cote(b, "-") for b in imports), "".join(cote(b, "+") for b in imports)):
+        garde += imports
+    return garde
 
 
 def filtrer(diff_correction, changees, lire_tete):
@@ -150,11 +173,15 @@ def filtrer(diff_correction, changees, lire_tete):
         garde = blocs_gardes(chemin, blocs, changees)
         if not garde:
             continue
-        avant = lire_tete(chemin)
-        apres = "".join(appliquer(avant.splitlines(True), garde))
-        if chemin not in DOCS_GENERES and not meme_code(avant, apres):
-            print("::warning::%s écarté : la correction ne change pas que la forme" % chemin)
+        if chemin not in DOCS_GENERES:
+            nb = len(garde)
+            garde = forme_seulement(garde)
+            if len(garde) < nb:
+                print("::warning::%s : %d bloc(s) écarté(s), ils ne changent pas que la forme" % (chemin, nb - len(garde)))
+        if not garde:
             continue
+        avant = lire_tete(chemin)
+        apres = "".join(appliquer(lignes_de(avant), garde))
         if apres != avant:
             proposes[chemin] = apres
     return proposes
@@ -195,7 +222,7 @@ def bloc_code(texte):
 def nom_sur(chemin):
     """Nom de fichier affiché hors du bloc de code : il vient de la PR, rien ne doit en sortir
     (accent grave, balise, mention)."""
-    return re.sub(r"[^A-Za-z0-9._/+-]", "?", chemin)[:200]
+    return "".join(c if c.isalnum() or c in "._/+-" else "?" for c in chemin)[:200]
 
 
 def corps(patch, sha):

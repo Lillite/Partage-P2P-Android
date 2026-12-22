@@ -117,6 +117,17 @@ class Filtrage(unittest.TestCase):
         d = self.diff("x.kt", ["@@ -1 +1,2 @@\n-val x = 1; val y = 2\n+val x = 1\n+val y = 3\n"])
         self.assertEqual(forme.filtrer(d, {"x.kt": {1}}, lambda c: tete), {})
 
+    def test_un_bloc_qui_reecrit_le_code_est_ecarte_seul(self):
+        tete = "fun f(): Int { return 1 }\nval b = 1; val c = 2\n"
+        d = self.diff("x.kt", ["@@ -1 +1 @@\n-fun f(): Int { return 1 }\n+fun f(): Int = 1\n",
+                               "@@ -2 +2,2 @@\n-val b = 1; val c = 2\n+val b = 1\n+val c = 2\n"])
+        self.assertEqual(forme.filtrer(d, {"x.kt": {1, 2}}, lambda c: tete)["x.kt"],
+                         "fun f(): Int { return 1 }\nval b = 1\nval c = 2\n")
+
+    def test_les_lignes_sont_coupees_comme_git(self):
+        self.assertEqual(forme.lignes_de("a\x0cb\nc"), ["a\x0cb\n", "c"])
+        self.assertEqual(forme.lignes_de("a\n"), ["a\n"])
+
     def test_le_saut_de_ligne_final_ajoute_par_ktlint(self):
         tete = "val a = 1\nval b = 1; val c = 2"
         d = self.diff("x.kt", ["@@ -2 +2,2 @@\n-val b = 1; val c = 2\n\\ No newline at end of file\n+val b = 1\n+val c = 2\n"])
@@ -172,6 +183,9 @@ class Commentaire(unittest.TestCase):
         ligne = [l for l in t.splitlines() if l.startswith("Forme seulement")][0]
         for c in "`<>@":
             self.assertEqual(ligne.split("Fichiers : ")[1].count(c), 2 if c == "`" else 0)
+
+    def test_un_nom_accentue_reste_lisible(self):
+        self.assertEqual(forme.nom_sur("app/Réglages_écran.kt"), "app/Réglages_écran.kt")
 
     def test_la_marque_ne_compte_qu_au_debut_du_commentaire(self):
         cite = {"id": 1, "body": "### Robots en échec\n" + forme.MARQUE, "user": {"login": forme.AUTEUR}}

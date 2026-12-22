@@ -42,8 +42,9 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          # renommés compris (R) ; un chemin qui contient « : » (séparateur de Detekt) est laissé de côté
-          fichiers=$(git -c core.quotePath=false diff --name-only --diff-filter=AMR "$BASE...HEAD" -- '*.kt' '*.kts' | grep -v ':' | paste -sd: - || true)
+          # renommés compris (R) ; un chemin qui contient « : » (séparateur de Detekt) ou que git cite
+          # entre guillemets (saut de ligne, « " ») est laissé de côté
+          fichiers=$(git -c core.quotePath=false diff --name-only --diff-filter=AMR "$BASE...HEAD" -- '*.kt' '*.kts' | grep -v -e ':' -e '^"' | paste -sd: - || true)
           echo "fichiers=$fichiers" >> "$GITHUB_OUTPUT"
           echo "Fichiers Kotlin ajoutés ou modifiés : ${fichiers:-aucun}"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -80,7 +81,7 @@ jobs:
           # que le commentaire ne dise jamais « à jour » sans que Detekt ait vraiment tourné.
           for _ in 1 2; do
             code=0
-            java -jar "$outils/detekt-cli-$version-all.jar" --input "$FICHIERS" --config config/detekt/detekt.yml \
+            java -jar "$outils/detekt-cli-$version-all.jar" --input "$FICHIERS" --config config/detekt/detekt.yml:.github/forme-detekt.yml \
               --build-upon-default-config --plugins "$outils/detekt-rules-ktlint-wrapper-$version.jar" \
               --auto-correct > "$outils/journal.txt" 2>&1 || code=$?
             if [ "$code" != 0 ] && [ "$code" != 2 ]; then
