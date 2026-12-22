@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
 // Implements the whole TorrentStore contract (one function per operation of the cahier RS).
 @Suppress("TooManyFunctions")
 internal class MemoryTorrentStore(private val file: File, private val maxEntries: Int) : TorrentStore {
-    override val engine = Texts.get("bt.memoryTorrentStore.memoire")
+    override val engine: String get() = Texts.get("bt.memoryTorrentStore.memoire")
     private val json = Json { ignoreUnknownKeys = true }
     private val entries = ConcurrentHashMap<String, Pair<DhtEntry, String>>() // hash -> entry, normalised text
 

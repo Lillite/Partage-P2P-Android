@@ -43,7 +43,7 @@ class PublicTrackers(
         fetch = { url -> route()?.let { CatalogLoader.httpsGet(url, it) } },
         log = { Journal.i(TAG, it) },
     )
-    @Volatile var catalog: TrackerCatalog = CatalogLoader.bundled() ?: TrackerCatalog(origin = Texts.get("bt.publicTrackers.vide"))
+    @Volatile var catalog: TrackerCatalog = CatalogLoader.bundled() ?: TrackerCatalog(origin = "vide")
         private set
     val health = TrackerHealth()
     val rest = TrackerRest()

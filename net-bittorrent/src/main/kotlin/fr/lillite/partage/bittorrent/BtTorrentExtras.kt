@@ -94,11 +94,19 @@ class TorrentRates {
 
 /** Sorting and filtering of a torrent's peers (LB-18). */
 object PeerSort {
-    enum class By(private val labelKey: String) { ORIGINAL("bt.by.original.label"), RATE("bt.btTorrentExtras.debit"), DOWN("bt.btTorrentExtras.reception"), UP("bt.btTorrentExtras.envoi"), CLIENT("bt.by.client.label"), PROGRESS("bt.by.progress.label"), TRANSPORT("bt.by.transport.label"), ADDRESS("bt.by.address.label")
-    ;
+    enum class By(private val labelKey: String) {
+        ORIGINAL("bt.by.original.label"),
+        RATE("bt.btTorrentExtras.debit"),
+        DOWN("bt.btTorrentExtras.reception"),
+        UP("bt.btTorrentExtras.envoi"),
+        CLIENT("bt.by.client.label"),
+        PROGRESS("bt.by.progress.label"),
+        TRANSPORT("bt.by.transport.label"),
+        ADDRESS("bt.by.address.label"),
+        ;
 
-    val label: String get() = Texts.get(labelKey)
-}
+        val label: String get() = Texts.get(labelKey)
+    }
 
     fun apply(peers: List<PeerRow>, by: By, query: String = "", country: (PeerRow) -> String = { "" }): List<PeerRow> {
         val q = query.trim()
@@ -240,7 +248,10 @@ object TorrentReport {
         appendLine()
         appendLine("Trackers (${d.trackers.size}) :")
         // a tracker address may carry a passkey: only its host, and nothing of a private one
-        d.trackers.forEach { appendLine(Texts.get("bt.btTorrentExtras.text", trackerShown(it.url, t.isPrivate, withAddresses), if (it.working) "fonctionne" else if (it.updating) "en cours" else "ne répond pas", if (it.message.isNotBlank()) " · " + it.message else "")) }
+        d.trackers.forEach {
+            val state = Texts.get(if (it.working) "bt.torrentReport.fonctionne" else if (it.updating) "bt.torrentReport.enCours" else "bt.torrentReport.repondPas")
+            appendLine(Texts.get("bt.btTorrentExtras.text", trackerShown(it.url, t.isPrivate, withAddresses), state, if (it.message.isNotBlank()) " · " + it.message else ""))
+        }
         appendLine()
         appendLine(Texts.get("bt.btTorrentExtras.pairs", d.peers.size))
         d.peers.forEach { p ->

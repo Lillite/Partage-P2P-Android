@@ -19,10 +19,10 @@ object FileCheck {
         DRM("ed2k.fileCheck.protegeDrmLira"),
         TRUNCATED_ARCHIVE("ed2k.fileCheck.archiveIncompleteAbimee"),
         WRONG_TYPE("ed2k.fileCheck.contenuCorrespondExtension"),
-    ;
+        ;
 
-    val label: String get() = Texts.get(labelKey)
-}
+        val label: String get() = Texts.get(labelKey)
+    }
 
     private val MEDIA = setOf("avi", "mkv", "mp4", "m4v", "mov", "wmv", "asf", "mpg", "mpeg", "vob", "ts", "flv", "webm", "ogm",
         "mp3", "m4a", "wma", "flac", "ogg", "opus", "wav", "aac", "ape")

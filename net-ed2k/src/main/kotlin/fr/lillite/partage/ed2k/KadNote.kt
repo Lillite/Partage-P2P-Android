@@ -11,7 +11,7 @@ import org.dkf.jed2k.protocol.tag.Tag
 data class KadNote(val author: String, val fileName: String, val rating: Int, val comment: String) {
     companion object {
         /** eMule's rating names (CFileDetailDialog), index = rating. */
-        val RATINGS = listOf(Texts.get("ed2k.kadNote.sansNote"), "Faux", "Mauvais", "Correct", "Bon", "Excellent")
+        val RATINGS: List<String> get() = listOf("sansNote", "faux", "mauvais", "correct", "bon", "excellent").map { Texts.get("ed2k.kadNote.$it") }
 
         /**
          * aMule 2.3.3 reads Kad string tags as Latin-1 and sends them back as UTF-8, so any

@@ -50,11 +50,16 @@ object BtFileTree {
 
     enum class Check { ALL, SOME, NONE }
 
-    enum class Sort(private val labelKey: String) { NAME("bt.btFileTree.nom"), SIZE("bt.btFileTree.taille"), PROGRESS("bt.sort.progress.label"), PRIORITY("bt.btFileTree.priorite"), TORRENT("bt.btFileTree.ordreTorrent")
-    ;
+    enum class Sort(private val labelKey: String) {
+        NAME("bt.btFileTree.nom"),
+        SIZE("bt.btFileTree.taille"),
+        PROGRESS("bt.sort.progress.label"),
+        PRIORITY("bt.btFileTree.priorite"),
+        TORRENT("bt.btFileTree.ordreTorrent"),
+        ;
 
-    val label: String get() = Texts.get(labelKey)
-}
+        val label: String get() = Texts.get(labelKey)
+    }
 
     /** File kinds for the add window's filter. */
     enum class Kind(private val labelKey: String, val extensions: Set<String>) {
@@ -65,8 +70,7 @@ object BtFileTree {
         ARCHIVE("bt.kind.archive.label", setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "zst", "iso", "img", "dmg", "cab", "lha", "lzh")),
         OTHER("bt.kind.other.label", emptySet()),
         ;
-    val label: String get() = Texts.get(labelKey)
-
+        val label: String get() = Texts.get(labelKey)
 
         companion object {
             fun of(path: String): Kind {
@@ -203,10 +207,10 @@ object BtLayout {
         ORIGINAL("bt.mode.original.label"),
         SUBFOLDER("bt.btFileTree.creerSousDossier"),
         NO_SUBFOLDER("bt.btFileTree.sousDossier"),
-    ;
+        ;
 
-    val label: String get() = Texts.get(labelKey)
-}
+        val label: String get() = Texts.get(labelKey)
+    }
 
     /** The torrent's single top folder, or null when the files are not all under one folder. */
     fun rootFolder(paths: List<String>): String? {

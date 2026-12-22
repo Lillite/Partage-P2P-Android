@@ -112,7 +112,7 @@ class VpnForward(private val mapperFor: (InetAddress) -> PortMapper = { gw -> Po
     }
 
     companion object {
-        private val TAG: String get() = "eMule serveur"
+        private const val TAG = "eMule serveur"
         /** Proton's documented lease; renewed every [RENEW_MS]. */
         const val LEASE = 60L
         const val RENEW_MS = 45_000L

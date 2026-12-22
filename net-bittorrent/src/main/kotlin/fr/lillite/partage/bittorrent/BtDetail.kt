@@ -81,7 +81,8 @@ data class BtDetail(
 }
 
 object PeerFlags {
-    val legend = listOf(
+    /** Read each time: it follows the engine language (CF-62). */
+    val legend: List<Pair<String, String>> get() = listOf(
         "D" to Texts.get("bt.btDetail.receptionCoursPair"),
         "d" to Texts.get("bt.btDetail.veutRecevoirPair"),
         "U" to Texts.get("bt.btDetail.envoiCoursEnvoie"),

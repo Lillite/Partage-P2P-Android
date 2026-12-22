@@ -1,6 +1,8 @@
 package fr.lillite.partage.bittorrent.i18n
 
+import fr.lillite.partage.bittorrent.BtCounters
 import fr.lillite.partage.bittorrent.BtSettingsCatalog
+import fr.lillite.partage.bittorrent.PeerFlags
 import fr.lillite.partage.bittorrent.SettingItem
 import fr.lillite.partage.core.i18n.Texts
 import org.junit.After
@@ -14,7 +16,7 @@ class BtTextsTest {
     private val path = Texts.MODULES.first { "/bittorrent/" in it }
 
     /** The settings catalogue keeps its French in the code (read by reglages.py): only the other languages list it. */
-    private fun catalogue(k: String) = k.startsWith("bt.setting.") && k.count { it == '.' } >= 3 || k.startsWith("bt.section.") || k.startsWith("bt.unit.")
+    private fun catalogue(k: String) = (k.startsWith("bt.setting.") && k.count { it == '.' } >= 3) || k.startsWith("bt.section.") || k.startsWith("bt.unit.")
 
     @After fun french() { Texts.locale = Locale.FRANCE }
 
@@ -27,6 +29,9 @@ class BtTextsTest {
             val t = Texts.moduleTable(path, lang)
             assertEquals("clés de $lang", base.keys, t.keys.filterNot { catalogue(it) }.toSet())
             for ((k, v) in base) assertEquals("valeurs de $k en $lang", Texts.placeholders(v), Texts.placeholders(t.getValue(k)))
+            // the printf-style gaps (%d, %.3f, %%) that some texts keep for String.format match too
+            val printf = Regex("""%[-+0#,(]*\d*(\.\d+)?[a-zA-Z%]""")
+            for ((k, v) in base) assertEquals("gabarit % de $k en $lang", printf.findAll(v).map { it.value }.toList(), printf.findAll(t.getValue(k)).map { it.value }.toList())
         }
         assertEquals(emptyList<String>(), base.keys.filterNot { it.startsWith("bt.") })
         val core = Texts.moduleTable(Texts.MODULES.first { "/core/" in it }, Texts.BASE).keys
@@ -70,5 +75,16 @@ class BtTextsTest {
         assertEquals("Connection", SettingItem.Section.CONNECTION.title)
         assertEquals("KiB/s", (BtSettingsCatalog.items.first { it.key == "downloadLimit" } as SettingItem.Number).unit)
         assertEquals(listOf(port), BtSettingsCatalog.search("listening port"))
+    }
+
+    /** Lists kept in objects are read again each time: they never stay in the language of their first use. */
+    @Test
+    fun listsInObjectsFollowTheLanguage() {
+        assertEquals("Pairs", BtCounters.groups.first().title)
+        assertEquals("réception en cours (le pair nous envoie)", PeerFlags.legend.first { it.first == "D" }.second)
+        Texts.locale = Locale.ENGLISH
+        assertEquals("Peers", BtCounters.groups.first().title)
+        assertEquals("Connected peers", BtCounters.groups.first().counters.first().label)
+        assertEquals("receiving (the peer is sending to us)", PeerFlags.legend.first { it.first == "D" }.second)
     }
 }

@@ -817,7 +817,7 @@ object RawSettings {
             Kind.INT -> value.trim().toIntOrNull()?.let { p.setInteger(e.key, it); true } ?: false
             Kind.BOOL -> when (value.trim().lowercase()) {
                 "true", "1", "oui", "on" -> { p.setBoolean(e.key, true); true }
-                "false", "0", Texts.get("bt.btSettings.non"), "off" -> { p.setBoolean(e.key, false); true }
+                "false", "0", "non", "off" -> { p.setBoolean(e.key, false); true }
                 else -> false
             }
         }

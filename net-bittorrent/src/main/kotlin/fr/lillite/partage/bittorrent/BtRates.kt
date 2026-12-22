@@ -143,16 +143,22 @@ data class NetworkLimits(
     /** LD-18: sound played by another app (a video, music) counts as a call. */
     val duringMedia: Boolean = false,
 ) {
-    enum class Roaming(private val labelKey: String) { NOTHING("bt.roaming.nothing.label"), LIMIT("bt.btAutomation.limitesReduites"), PAUSE("bt.btRates.toutPause")
-    ;
+    enum class Roaming(private val labelKey: String) {
+        NOTHING("bt.roaming.nothing.label"),
+        LIMIT("bt.btAutomation.limitesReduites"),
+        PAUSE("bt.btRates.toutPause"),
+        ;
 
-    val label: String get() = Texts.get(labelKey)
-}
-    enum class CallMode(private val labelKey: String) { NOTHING("bt.callMode.nothing.label"), LIMIT("bt.btRates.debitsReduits"), PAUSE("bt.btRates.toutPause")
-    ;
+        val label: String get() = Texts.get(labelKey)
+    }
+    enum class CallMode(private val labelKey: String) {
+        NOTHING("bt.callMode.nothing.label"),
+        LIMIT("bt.btRates.debitsReduits"),
+        PAUSE("bt.btRates.toutPause"),
+        ;
 
-    val label: String get() = Texts.get(labelKey)
-}
+        val label: String get() = Texts.get(labelKey)
+    }
 
     /** The state of the phone that the decision depends on. */
     data class Now(

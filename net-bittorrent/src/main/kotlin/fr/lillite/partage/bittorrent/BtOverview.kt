@@ -34,8 +34,7 @@ data class GlobalPeer(
 object PeerView {
     enum class Filter(private val labelKey: String) {
         ALL("bt.btOverview.tous"), UPLOADS("bt.filter.uploads.label"), DOWNLOADS("bt.btOverview.receptions"), I2P("bt.filter.i2p.label"), WEBTORRENT("bt.filter.webtorrent.label");
-    val label: String get() = Texts.get(labelKey)
-
+        val label: String get() = Texts.get(labelKey)
 
         fun accepts(p: GlobalPeer): Boolean = when (this) {
             ALL -> true
@@ -48,8 +47,7 @@ object PeerView {
 
     enum class Sort(private val labelKey: String) {
         UP("bt.btOverview.debitEnvoi"), DOWN("bt.btOverview.debitReception"), CLIENT("bt.sort.client.label"), COUNTRY("bt.sort.country.label"), PROGRESS("bt.sort.progress.label"), TORRENT("bt.sort.torrent.label");
-    val label: String get() = Texts.get(labelKey)
-
+        val label: String get() = Texts.get(labelKey)
 
         fun comparator(country: (String) -> String): Comparator<GlobalPeer> = when (this) {
             UP -> compareByDescending<GlobalPeer> { it.upRate }.thenByDescending { it.uploaded }
@@ -181,7 +179,11 @@ object BtCounters {
     data class Counter(val name: String, val label: String, val help: String, val kind: Kind = Kind.GAUGE)
     data class Group(val title: String, val counters: List<Counter>)
 
-    val groups: List<Group> = listOf(
+    /** Read each time: the labels follow the engine language (CF-62). */
+    val groups: List<Group> get() = groupsNow()
+
+    @Suppress("LongMethod") // one table of counters, read in one place
+    private fun groupsNow(): List<Group> = listOf(
         Group(Texts.get("bt.btOverview.pairs"), listOf(
             Counter("peer.num_peers_connected", Texts.get("bt.btOverview.pairsConnectes"), Texts.get("bt.btOverview.connexionsBittorrentOuvertes")),
             Counter("peer.num_peers_half_open", "Connexions en cours d'ouverture", Texts.get("bt.btOverview.tentativesAttendentReponse")),
@@ -286,8 +288,7 @@ object BtCounters {
 object BtLog {
     enum class Part(private val labelKey: String) {
         ALL("bt.btAutomation.tout"), TRACKERS("bt.part.trackers.label"), DHT("bt.part.dht.label"), DISK("bt.part.disk.label"), NETWORK("bt.btOverview.reseau"), PEERS("bt.btOverview.pairs"), I2P("bt.part.i2p.label"), GENERAL("bt.btOverview.general");
-    val label: String get() = Texts.get(labelKey)
-
+        val label: String get() = Texts.get(labelKey)
 
         fun accepts(e: Journal.Event): Boolean {
             val t = e.tag.lowercase()
@@ -337,10 +338,10 @@ object BtReach {
         OPEN("bt.btOverview.joignablePairsConnectent"),
         UNKNOWN("bt.btOverview.portOuvertEncore"),
         CLOSED("bt.btOverview.portFermeMoins"),
-    ;
+        ;
 
-    val label: String get() = Texts.get(labelKey)
-}
+        val label: String get() = Texts.get(labelKey)
+    }
 
     data class Input(
         val running: Boolean,

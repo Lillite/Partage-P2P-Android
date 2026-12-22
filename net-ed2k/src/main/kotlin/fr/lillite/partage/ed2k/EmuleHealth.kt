@@ -3,7 +3,10 @@ package fr.lillite.partage.ed2k
 import fr.lillite.partage.core.i18n.Texts
 
 /** EM-10: how a point of the eMule health check stands. */
-enum class HealthLevel(private val labelKey: String) { GOOD("ed2k.healthLevel.good.label"), INFO("ed2k.emuleHealth.savoir"), FIX("ed2k.emuleHealth.corriger")
+enum class HealthLevel(private val labelKey: String) {
+    GOOD("ed2k.healthLevel.good.label"),
+    INFO("ed2k.emuleHealth.savoir"),
+    FIX("ed2k.emuleHealth.corriger"),
     ;
 
     val label: String get() = Texts.get(labelKey)

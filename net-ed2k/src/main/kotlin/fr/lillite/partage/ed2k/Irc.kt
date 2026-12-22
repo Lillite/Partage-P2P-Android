@@ -228,7 +228,7 @@ class IrcClient(private val now: () -> Long = System::currentTimeMillis) {
 
     companion object {
         private const val TAG = "IRC"
-        val SERVER: String get() = "(serveur)"
+        const val SERVER = "(serveur)"
         const val MAX_LINES = 500
 
         /** Nick rules: letters, digits and []\`_^{|}-, not starting with a digit or '-', 30 at most. */

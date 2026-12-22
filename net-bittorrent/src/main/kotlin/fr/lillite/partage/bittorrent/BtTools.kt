@@ -127,7 +127,10 @@ object IpFilterParser {
     }
 }
 
-enum class TorrentVersion(private val labelKey: String) { HYBRID("bt.torrentVersion.hybrid.label"), V1("bt.btTools.compatibiliteMaximale"), V2("bt.torrentVersion.v2.label")
+enum class TorrentVersion(private val labelKey: String) {
+    HYBRID("bt.torrentVersion.hybrid.label"),
+    V1("bt.btTools.compatibiliteMaximale"),
+    V2("bt.torrentVersion.v2.label"),
     ;
 
     val label: String get() = Texts.get(labelKey)

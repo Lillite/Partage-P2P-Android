@@ -2,7 +2,10 @@ package fr.lillite.partage.ed2k.i18n
 
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.ed2k.HealthAction
+import fr.lillite.partage.ed2k.KadNote
 import fr.lillite.partage.ed2k.PortBlock
+import fr.lillite.partage.ed2k.ServerEntry
+import fr.lillite.partage.ed2k.ServerTrust
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -29,8 +32,28 @@ class Ed2kTextsTest {
         val core = Texts.moduleTable(Texts.MODULES.first { "/core/" in it }, Texts.BASE).keys
         assertEquals(emptySet<String>(), base.keys intersect core)
         // a space at the end of a text is written \u0020 (editors strip trailing spaces)
-        val file = javaClass.getResource("$path.properties")!!.readText()
-        assertEquals(emptyList<String>(), file.lines().filter { it.endsWith(" ") })
+        for (name in listOf("$path.properties", "${path}_en.properties")) {
+            val file = javaClass.getResource(name)!!.readText()
+            assertEquals("espace finale non protégée dans $name", emptyList<String>(), file.lines().filter { it.endsWith(" ") })
+        }
+        // the printf-style gaps (%d, %.1f, %%) that some texts keep for String.format match too
+        val printf = Regex("""%[-+0#,(]*\d*(\.\d+)?[a-zA-Z%]""")
+        for (lang in Texts.LANGUAGES - Texts.BASE) {
+            val t = Texts.moduleTable(path, lang)
+            for ((k, v) in base) assertEquals("gabarit % de $k en $lang", printf.findAll(v).map { it.value }.toList(), printf.findAll(t.getValue(k)).map { it.value }.toList())
+        }
+    }
+
+    /** Lists kept in objects are read again each time: they never stay in the language of their first use. */
+    @Test
+    fun listsInObjectsFollowTheLanguage() {
+        val razorback = ServerEntry("Serveur", "195.245.244.243", 4661)
+        assertEquals("Faux", KadNote.RATINGS[1])
+        assertEquals("Razorback 2 d'origine, saisi le 21 février 2006", ServerTrust.excluded(razorback))
+        Texts.locale = Locale.ENGLISH
+        assertEquals("Fake", KadNote.RATINGS[1])
+        assertEquals(6, KadNote.RATINGS.size)
+        assertEquals("original Razorback 2, seized on 21 February 2006", ServerTrust.excluded(razorback))
     }
 
     @Test

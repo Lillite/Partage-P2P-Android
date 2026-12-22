@@ -16,7 +16,6 @@ enum class TrackerHealth(private val labelKey: String) {
     ;
     val label: String get() = Texts.get(labelKey)
 
-
     companion object {
         /**
          * ERROR: at least one tracker failed its last announce. NONE_WORKING: none answered yet
@@ -46,10 +45,10 @@ data class TrackerFilter(
         WARNING("bt.kind.warning.label"),
         NONE_WORKING("bt.btTrackerTools.aucunTrackerMarche"),
         HOST("bt.btTrackerTools.trackerPrecis"),
-    ;
+        ;
 
-    val label: String get() = Texts.get(labelKey)
-}
+        val label: String get() = Texts.get(labelKey)
+    }
 
     fun matches(t: BtTorrent, health: TrackerHealth?): Boolean = when (kind) {
         Kind.ALL -> true

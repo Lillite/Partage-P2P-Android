@@ -39,31 +39,31 @@ object ServerTrust {
      */
     private val EXCLUDED_NAMES = listOf(
         Regex("""^\W*razorback\s*[23](\b|[.\s])""", RegexOption.IGNORE_CASE) to
-            Texts.get("ed2k.serverTrust.nomServeursRazorback"),
+            "ed2k.serverTrust.nomServeursRazorback",
     )
 
     /** Addresses: the original Razorback servers, a usurper, and dead addresses that blogs keep copying. */
     private val EXCLUDED_HOSTS: Map<String, String> = buildMap {
-        put("195.245.244.243", Texts.get("ed2k.serverTrust.razorbackOrigineSaisi"))
-        put("195.245.244.244", Texts.get("ed2k.serverTrust.razorbackOrigineSaisi2"))
-        put("77.120.115.66", Texts.get("ed2k.riskyServers.memeAdressePubliee"))
-        val dead = Texts.get("ed2k.serverTrust.adresseMorteAbsente")
+        put("195.245.244.243", "ed2k.serverTrust.razorbackOrigineSaisi")
+        put("195.245.244.244", "ed2k.serverTrust.razorbackOrigineSaisi2")
+        put("77.120.115.66", "ed2k.riskyServers.memeAdressePubliee")
+        val dead = "ed2k.serverTrust.adresseMorteAbsente"
         listOf(
             "91.200.42.46", "91.200.42.47", "91.200.42.119", "45.82.80.155", "95.211.73.65", "213.155.20.16",
             "145.239.2.134", "92.38.184.138", "95.217.134.86", "92.38.163.210", "45.67.231.239",
             "212.83.184.152", "62.210.28.77", "88.190.202.44", "176.103.48.36", "193.169.87.52",
             "5.188.6.125", "45.142.215.35", "185.105.3.69", "37.15.60.69",
         ).forEach { put(it, dead) }
-        val dead2010 = Texts.get("ed2k.serverTrust.famillesMasterServer")
+        val dead2010 = "ed2k.serverTrust.famillesMasterServer"
         for (prefix in listOf("83.233.30.", "83.233.165.", "195.242.152.", "195.242.153.", "194.126.175.", "83.140.191.")) put(prefix, dead2010)
     }
 
     /** Why [e] is never used on its own (shown as less safe, SV-2); null when it may be. */
     fun excluded(e: ServerEntry): String? {
-        EXCLUDED_NAMES.firstOrNull { (re, _) -> re.containsMatchIn(e.name) }?.let { return it.second }
-        EXCLUDED_HOSTS[e.host]?.let { return it }
+        EXCLUDED_NAMES.firstOrNull { (re, _) -> re.containsMatchIn(e.name) }?.let { return Texts.get(it.second) }
+        EXCLUDED_HOSTS[e.host]?.let { return Texts.get(it) }
         // Whole /24 families end with a dot; only their port-4500 servers are concerned.
-        if (e.port == 4500) EXCLUDED_HOSTS.entries.firstOrNull { (k, _) -> k.endsWith('.') && e.host.startsWith(k) }?.let { return it.value }
+        if (e.port == 4500) EXCLUDED_HOSTS.entries.firstOrNull { (k, _) -> k.endsWith('.') && e.host.startsWith(k) }?.let { return Texts.get(it.value) }
         return null
     }
 

@@ -26,10 +26,10 @@ object LeechRule {
         KNOWN_CLIENT("bt.btSecurity.clientConnuJamais"),
         PROGRESS_BACKWARDS("bt.btSecurity.progressionAnnonceeRecule"),
         IMPOSSIBLE_PROGRESS("bt.btSecurity.progressionImpossibleAnnonce"),
-    ;
+        ;
 
-    val label: String get() = Texts.get(labelKey)
-}
+        val label: String get() = Texts.get(labelKey)
+    }
 
     /** What we know of one peer at two moments. */
     data class Seen(
@@ -87,11 +87,14 @@ data class CountryFilter(
     /** ISO 3166 codes, upper case (« FR », « US »). */
     val countries: Set<String> = emptySet(),
 ) {
-    enum class Mode(private val labelKey: String) { OFF("bt.btSecurity.aucun"), BLOCK("bt.btSecurity.bloquerCesPays"), ONLY("bt.btSecurity.autoriserCesPays")
-    ;
+    enum class Mode(private val labelKey: String) {
+        OFF("bt.btSecurity.aucun"),
+        BLOCK("bt.btSecurity.bloquerCesPays"),
+        ONLY("bt.btSecurity.autoriserCesPays"),
+        ;
 
-    val label: String get() = Texts.get(labelKey)
-}
+        val label: String get() = Texts.get(labelKey)
+    }
 
     /**
      * Countries whose address ranges go to the IP filter, among [known] (every code of the base).

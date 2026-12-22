@@ -187,11 +187,15 @@ object RecheckPlan {
 
 /** LD-24: filters of the history (finished, removed), with download time and final ratio. */
 object HistoryFilter {
-    enum class Kind(private val labelKey: String) { ALL("bt.btAutomation.tout"), FINISHED("bt.btAutomation.termines"), REMOVED("bt.btAutomation.supprimes"), PRESENT("bt.btAutomation.encore")
-    ;
+    enum class Kind(private val labelKey: String) {
+        ALL("bt.btAutomation.tout"),
+        FINISHED("bt.btAutomation.termines"),
+        REMOVED("bt.btAutomation.supprimes"),
+        PRESENT("bt.btAutomation.encore"),
+        ;
 
-    val label: String get() = Texts.get(labelKey)
-}
+        val label: String get() = Texts.get(labelKey)
+    }
 
     fun apply(entries: List<BtHistoryEntry>, kind: Kind): List<BtHistoryEntry> = when (kind) {
         Kind.ALL -> entries

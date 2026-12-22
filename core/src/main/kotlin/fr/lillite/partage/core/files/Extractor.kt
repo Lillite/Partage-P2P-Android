@@ -33,6 +33,7 @@ object Extractor {
         data class Done(val dir: File, val files: Int, val bytes: Long) : Result
         /** Protected by a password: ask the user, then call again with it (wrong one: same answer). */
         data object NeedsPassword : Result
+
         /** Not openable here. [rarExtensionMissing] says it is a RAR waiting for the RAR extension: test it, never [reason] (translated). */
         data class Unsupported(val reason: String, val rarExtensionMissing: Boolean = false) : Result
         data class Failed(val reason: String) : Result

@@ -186,7 +186,7 @@ class Ed2kIdentity(
     private companion object {
         const val SIGN_DELAY_MS = 700L
         val signer: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "emule-signature").apply { isDaemon = true } }
-        val TAG: String get() = "eMule sécurité"
+        const val TAG = "eMule sécurité"
         const val EMULE = 0xC5.toByte()
         const val OP_PUBLICKEY = 0x85.toByte()
         const val OP_SIGNATURE = 0x86.toByte()

@@ -284,11 +284,14 @@ object ShareLimits {
 
 /** LC-10: whether « everything is done » for the app. */
 object AllDone {
-    enum class Mode(private val labelKey: String) { NOTHING("bt.mode.nothing.label"), PAUSE_ALL("bt.btOrganize.toutMettrePause"), QUIT("bt.mode.quit.label")
-    ;
+    enum class Mode(private val labelKey: String) {
+        NOTHING("bt.mode.nothing.label"),
+        PAUSE_ALL("bt.btOrganize.toutMettrePause"),
+        QUIT("bt.mode.quit.label"),
+        ;
 
-    val label: String get() = Texts.get(labelKey)
-}
+        val label: String get() = Texts.get(labelKey)
+    }
 
     /** Done when nothing downloads (and, if [includeSeeding], nothing shares); never on an empty list. */
     fun done(states: List<fr.lillite.partage.core.TransferState>, includeSeeding: Boolean): Boolean {
