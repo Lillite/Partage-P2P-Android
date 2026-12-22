@@ -87,6 +87,55 @@ class Depot(unittest.TestCase):
         self.assertEqual(self.calculer(), "")
 
 
+class Filtrage(unittest.TestCase):
+    """Les blocs gardés, appliqués sur la tête (relecture du 22 déc.)."""
+
+    @staticmethod
+    def diff(chemin, blocs):
+        t = "diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n" % (chemin, chemin, chemin, chemin)
+        return t + "".join(blocs)
+
+    def test_un_bloc_ecarte_plus_haut_ne_decale_pas_un_bloc_garde(self):
+        tete = "".join("l%d\n" % i for i in range(1, 21))
+        # bloc écarté : 5 lignes vides ajoutées après la ligne 1 ; bloc gardé : une ligne vide
+        # insérée après la ligne 15 (git apply --unidiff-zero la posait après la ligne 20)
+        d = self.diff("x.kt", ["@@ -1,0 +2,5 @@\n" + "+\n" * 5, "@@ -15,0 +21 @@\n+\n"])
+        proposes = forme.filtrer(d, {"x.kt": {15}}, lambda c: tete)
+        lignes = proposes["x.kt"].splitlines()
+        self.assertEqual(lignes[14:17], ["l15", "", "l16"])
+        self.assertEqual(lignes[:2], ["l1", "l2"])
+        self.assertEqual(len(lignes), 21)
+
+    def test_un_import_deplace_garde_ses_deux_moities(self):
+        tete = "package p\n\nimport a.B\nimport c.D\nimport a.A\n\nval x = 1\n"
+        d = self.diff("x.kt", ["@@ -2,0 +3 @@\n+import a.A\n", "@@ -5 +5,0 @@\n-import a.A\n"])
+        proposes = forme.filtrer(d, {"x.kt": {5}}, lambda c: tete)
+        self.assertEqual(proposes["x.kt"], "package p\n\nimport a.A\nimport a.B\nimport c.D\n\nval x = 1\n")
+
+    def test_une_correction_qui_change_le_code_est_ecartee(self):
+        tete = "val x = 1; val y = 2\n"
+        d = self.diff("x.kt", ["@@ -1 +1,2 @@\n-val x = 1; val y = 2\n+val x = 1\n+val y = 3\n"])
+        self.assertEqual(forme.filtrer(d, {"x.kt": {1}}, lambda c: tete), {})
+
+    def test_le_saut_de_ligne_final_ajoute_par_ktlint(self):
+        tete = "val a = 1\nval b = 1; val c = 2"
+        d = self.diff("x.kt", ["@@ -2 +2,2 @@\n-val b = 1; val c = 2\n\\ No newline at end of file\n+val b = 1\n+val c = 2\n"])
+        self.assertEqual(forme.filtrer(d, {"x.kt": {2}}, lambda c: tete)["x.kt"], "val a = 1\nval b = 1\nval c = 2\n")
+
+    def test_une_ligne_ajoutee_sans_saut_de_ligne_final_le_reste(self):
+        tete = "val a = 1\nval b = 1; val c = 2\n"
+        d = self.diff("x.kt", ["@@ -2 +2,2 @@\n-val b = 1; val c = 2\n+val b = 1\n+val c = 2\n\\ No newline at end of file\n"])
+        self.assertEqual(forme.filtrer(d, {"x.kt": {2}}, lambda c: tete)["x.kt"], "val a = 1\nval b = 1\nval c = 2")
+
+    def test_le_chemin_avec_une_espace_est_lu_sans_sa_tabulation(self):
+        d = "diff --git a/a b.kt b/a b.kt\n--- a/a b.kt\t\n+++ b/a b.kt\t\n@@ -1 +1 @@\n-x\n+y\n"
+        self.assertEqual(forme.decouper(d)[0][0], "a b.kt")
+
+    def test_un_en_tete_illisible_ecarte_le_fichier(self):
+        d = "diff --git a/x.kt b/x.kt\n--- a/x.kt\n+++ b/x.kt\n@@ illisible @@\n-x\n+y\n"
+        self.assertEqual(forme.decouper(d), [])
+
+
 class Decoupage(unittest.TestCase):
     DIFF = ("diff --git a/x.kt b/x.kt\nindex 1..2 100644\n--- a/x.kt\n+++ b/x.kt\n"
             "@@ -3 +3,2 @@\n-a; b\n+a\n+b\n@@ -10,0 +12 @@\n+c\n")
@@ -116,6 +165,20 @@ class Commentaire(unittest.TestCase):
     def test_le_texte_de_la_pr_ne_referme_pas_le_bloc(self):
         t = forme.corps(self.PATCH.replace("+b", "+```\n+@quelquun"), "0123456789")
         self.assertIn("````diff", t)
+
+    def test_un_nom_de_fichier_ne_sort_pas_du_code_en_ligne(self):
+        patch = self.PATCH.replace("x.kt", "x`<b>@quelquun.kt")
+        t = forme.corps(patch, "0123456789")
+        ligne = [l for l in t.splitlines() if l.startswith("Forme seulement")][0]
+        for c in "`<>@":
+            self.assertEqual(ligne.split("Fichiers : ")[1].count(c), 2 if c == "`" else 0)
+
+    def test_la_marque_ne_compte_qu_au_debut_du_commentaire(self):
+        cite = {"id": 1, "body": "### Robots en échec\n" + forme.MARQUE, "user": {"login": forme.AUTEUR}}
+        vrai = {"id": 2, "body": forme.MARQUE + "\n### Corrections", "user": {"login": forme.AUTEUR}}
+        appels = []
+        forme.verdict.api = lambda m, c, corps=None: appels.append(c) or [cite, vrai]
+        self.assertEqual(forme.commentaire_existant("o/r", 3)["id"], 2)
 
     def test_un_correctif_trop_long_n_est_pas_colle(self):
         long = self.PATCH + "+x\n" * 40000

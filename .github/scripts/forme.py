@@ -21,6 +21,7 @@ tourné sur la tête de la PR (docs/REGLAGES.md régénéré par reglages.py --e
 Le correctif vient du code de la PR : il est mis dans un bloc de code (aucune mention ni lien actif)
 et tronqué au-delà de MAX_COMMENTAIRE caractères.
 """
+import collections
 import importlib.util
 import os
 import re
@@ -40,7 +41,9 @@ ENTETE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
 def git(*args, entree=None):
-    return subprocess.run(["git", *args], input=entree, capture_output=True, text=True, check=True).stdout
+    # core.quotePath=false : un chemin non ASCII reste lisible (pas de « "b/\\303\\251.kt" »)
+    return subprocess.run(["git", "-c", "core.quotePath=false", *args], input=entree, capture_output=True,
+                          text=True, check=True).stdout
 
 
 def decouper(diff):
@@ -57,14 +60,18 @@ def decouper(diff):
         elif bloc is None and not ligne.startswith("@@"):
             courant["entete"].append(ligne)
             if ligne.startswith("+++ "):
-                chemin = ligne[4:].rstrip("\n")
+                # git termine par une tabulation le chemin qui contient une espace
+                chemin = ligne[4:].rstrip("\n").rstrip("\t")
                 courant["chemin"] = chemin[2:] if chemin.startswith("b/") else chemin
         elif ligne.startswith("@@"):
             m = ENTETE.match(ligne)
+            if m is None:  # en-tête illisible : le fichier entier est écarté
+                courant["chemin"], bloc = None, None
+                continue
             a, na, n, nn = int(m.group(1)), int(m.group(2) or 1), int(m.group(3)), int(m.group(4) or 1)
             bloc = [a, na, n, nn, [ligne]]
             courant["blocs"].append(bloc)
-        else:
+        elif bloc is not None:
             bloc[4].append(ligne)
     return [(f["chemin"], f["entete"], [tuple(b) for b in f["blocs"]]) for f in fichiers if f["chemin"]]
 
@@ -88,32 +95,86 @@ def touche(bloc, changees):
     return any(n in changees for n in lignes)
 
 
-def filtrer(diff_correction, changees):
-    """Le correctif -U0 réduit aux blocs gardés (voir calculer). Texte vide si rien ne reste."""
-    sortie = []
-    for chemin, entete, blocs in decouper(diff_correction):
-        if chemin in DOCS_GENERES:
-            garde = blocs
-        elif chemin.endswith((".kt", ".kts")):
-            garde = [b for b in blocs if touche(b, changees.get(chemin, set()))]
-        else:
-            garde = []  # aucun autre fichier n'est corrigé par ce robot
-        if garde:
-            sortie += entete
-            for b in garde:
-                sortie += b[4]
-    return "".join(sortie)
+def que_des_imports(bloc):
+    """Bloc qui ne retire ou n'ajoute que des lignes d'import (ou vides)."""
+    lignes = [l[1:].strip() for l in bloc[4][1:] if l[:1] in "+-"]
+    return any(l.startswith("import ") for l in lignes) and all(l == "" or l.startswith("import ") for l in lignes)
+
+
+def blocs_gardes(chemin, blocs, changees):
+    """Les blocs d'un fichier que le robot propose (voir calculer)."""
+    if chemin in DOCS_GENERES:
+        return list(blocs)
+    if not chemin.endswith((".kt", ".kts")):
+        return []  # aucun autre fichier n'est corrigé par ce robot
+    garde = [b for b in blocs if touche(b, changees.get(chemin, set()))]
+    if any(que_des_imports(b) for b in garde):
+        # imports remis en ordre : un import déplacé est un retrait ici et un ajout là, en deux
+        # blocs ; les garder tous les deux, sinon l'import disparaît et le code ne compile plus
+        garde = [b for b in blocs if b in garde or que_des_imports(b)]
+    return garde
+
+
+def appliquer(lignes, blocs):
+    """Les blocs -U0 appliqués sur les lignes de la tête, d'après leurs numéros côté ancien, du bas
+    vers le haut : un bloc écarté plus haut ne décale jamais un bloc gardé (git apply --unidiff-zero
+    place une insertion d'après le côté nouveau, qui compte aussi les blocs écartés)."""
+    lignes = list(lignes)
+    for debut, nb, _, _, texte in sorted(blocs, key=lambda b: b[0], reverse=True):
+        nouvelles, precedent = [], None
+        for l in texte[1:]:
+            if l.startswith("\\"):
+                # « \ No newline at end of file » : la ligne qui précède n'a pas de saut de ligne
+                if precedent == "+":
+                    nouvelles[-1] = nouvelles[-1].rstrip("\n")
+            elif l.startswith("+"):
+                nouvelles.append(l[1:])
+            precedent = l[:1]
+        i = debut - 1 if nb else debut  # une insertion pure va APRÈS la ligne « debut »
+        lignes[i:i + nb] = nouvelles
+    return lignes
+
+
+def meme_code(avant, apres):
+    """Vrai si seule la forme change : mêmes caractères (sans compter blancs, « ; » et « , »),
+    dans n'importe quel ordre (imports remis en ordre). Sinon le fichier n'est pas proposé."""
+    def compte(t):
+        return collections.Counter(c for c in t if not c.isspace() and c not in ";,")
+    return compte(avant) == compte(apres)
+
+
+def filtrer(diff_correction, changees, lire_tete):
+    """{chemin: contenu proposé} : pour chaque fichier, les blocs gardés appliqués sur la tête."""
+    proposes = {}
+    for chemin, _, blocs in decouper(diff_correction):
+        garde = blocs_gardes(chemin, blocs, changees)
+        if not garde:
+            continue
+        avant = lire_tete(chemin)
+        apres = "".join(appliquer(avant.splitlines(True), garde))
+        if chemin not in DOCS_GENERES and not meme_code(avant, apres):
+            print("::warning::%s écarté : la correction ne change pas que la forme" % chemin)
+            continue
+        if apres != avant:
+            proposes[chemin] = apres
+    return proposes
 
 
 def calculer(base, chemin_sortie):
     changees = lignes_changees(git("diff", "-U0", "--no-color", "--no-ext-diff", base + "...HEAD"))
     correction = git("diff", "-U0", "--no-color", "--no-ext-diff")
-    garde = filtrer(correction, changees)
-    git("checkout", "--", ".")  # retour à la tête de la PR : le correctif y est vérifié tel quel
+    git("checkout", "--", ".")  # retour à la tête de la PR
+
+    def lire_tete(chemin):
+        with open(chemin, encoding="utf-8", newline="") as fh:
+            return fh.read()
+
+    proposes = filtrer(correction, changees, lire_tete)
     texte = ""
-    if garde:
-        git("apply", "--check", "--unidiff-zero", "-", entree=garde)
-        git("apply", "--unidiff-zero", "-", entree=garde)
+    if proposes:
+        for chemin, contenu in proposes.items():
+            with open(chemin, "w", encoding="utf-8", newline="") as fh:
+                fh.write(contenu)
         texte = git("diff", "--no-color", "--no-ext-diff")
         git("checkout", "--", ".")
         git("apply", "--check", "-", entree=texte)
@@ -131,11 +192,17 @@ def bloc_code(texte):
     return "%sdiff\n%s%s%s" % (barrieres, texte, "" if texte.endswith("\n") else "\n", barrieres)
 
 
+def nom_sur(chemin):
+    """Nom de fichier affiché hors du bloc de code : il vient de la PR, rien ne doit en sortir
+    (accent grave, balise, mention)."""
+    return re.sub(r"[^A-Za-z0-9._/+-]", "?", chemin)[:200]
+
+
 def corps(patch, sha):
     if not patch:
         return "\n".join([MARQUE, "### Forme : plus rien à corriger sur `%s`" % sha[:10], "",
                           "Les réglages documentés et le style ktlint des lignes de cette PR sont à jour."])
-    fichiers = [c for c, _, _ in decouper(patch)]
+    fichiers = [nom_sur(c) for c, _, _ in decouper(patch)]
     t = [MARQUE, "### Corrections de forme pour `%s`" % sha[:10], "",
          "Forme seulement (réglages documentés, style ktlint des lignes que la PR change) : aucun comportement "
          "ne change. Fichiers : %s." % ", ".join("`%s`" % f for f in fichiers), "",
@@ -156,7 +223,8 @@ def commentaire_existant(depot, pr):
     while True:
         lot = verdict.api("GET", "repos/%s/issues/%s/comments?per_page=100&page=%d" % (depot, pr, page))
         for c in lot:
-            if MARQUE in (c.get("body") or "") and c.get("user", {}).get("login") == AUTEUR:
+            # au début seulement : le texte de la PR, dans le corps, pourrait contenir la marque
+            if (c.get("body") or "").startswith(MARQUE) and c.get("user", {}).get("login") == AUTEUR:
                 return c
         if len(lot) < 100:
             return None

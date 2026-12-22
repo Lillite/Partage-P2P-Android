@@ -42,7 +42,8 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          fichiers=$(git diff --name-only --diff-filter=AM "$BASE...HEAD" -- '*.kt' '*.kts' | paste -sd: -)
+          # renommés compris (R) ; un chemin qui contient « : » (séparateur de Detekt) est laissé de côté
+          fichiers=$(git -c core.quotePath=false diff --name-only --diff-filter=AMR "$BASE...HEAD" -- '*.kt' '*.kts' | grep -v ':' | paste -sd: - || true)
           echo "fichiers=$fichiers" >> "$GITHUB_OUTPUT"
           echo "Fichiers Kotlin ajoutés ou modifiés : ${fichiers:-aucun}"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -74,10 +75,19 @@ jobs:
             telecharger "dev/detekt/$a.sha1" "$f.sha1"
             echo "$(cat "$f.sha1")  $f" | sha1sum -c -
           done
+          # Code de sortie de Detekt : 0 rien trouvé, 2 défauts trouvés (normal ici) ; tout autre code
+          # (erreur imprévue, configuration invalide) fait échouer l'étape, journal à l'appui, pour
+          # que le commentaire ne dise jamais « à jour » sans que Detekt ait vraiment tourné.
           for _ in 1 2; do
+            code=0
             java -jar "$outils/detekt-cli-$version-all.jar" --input "$FICHIERS" --config config/detekt/detekt.yml \
               --build-upon-default-config --plugins "$outils/detekt-rules-ktlint-wrapper-$version.jar" \
-              --auto-correct > /dev/null 2>&1 || true
+              --auto-correct > "$outils/journal.txt" 2>&1 || code=$?
+            if [ "$code" != 0 ] && [ "$code" != 2 ]; then
+              tail -n 40 "$outils/journal.txt"
+              echo "::error::Detekt s'est arrêté (code $code) : aucun correctif de style proposé."
+              exit 1
+            fi
           done
       - name: Correctif limité aux lignes de la PR
         env:

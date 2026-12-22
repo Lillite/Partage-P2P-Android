@@ -201,7 +201,8 @@ def commentaire_existant(depot, pr):
     while True:
         lot = verdict.api("GET", f"repos/{depot}/issues/{pr}/comments?per_page=100&page={page}")
         for c in lot:
-            if MARQUE in (c.get("body") or "") and c.get("user", {}).get("login") == AUTEUR:
+            # au début seulement : un autre commentaire des robots peut citer la marque dans son texte
+            if (c.get("body") or "").startswith(MARQUE) and c.get("user", {}).get("login") == AUTEUR:
                 return c
         if len(lot) < 100:
             return None
