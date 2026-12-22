@@ -1,0 +1,385 @@
+package fr.lillite.partage.ed2k
+
+import fr.lillite.partage.core.ContentId
+import fr.lillite.partage.core.HourCounter
+import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.NetworkId
+import fr.lillite.partage.core.SearchHit
+import kotlinx.coroutines.delay
+
+/** RS-74, RS-76: what the harvest may do now, read before each step (settings, mobile data, app on screen). */
+data class HarvestConfig(
+    /** RS-74: rotating keyword searches on Kad. */
+    val kad: Boolean = true,
+    /** RS-76: gentle searches on the connected server (TCP) and the server list (UDP). */
+    val servers: Boolean = true,
+    /**
+     * Nothing runs now: the user wants no harvest on mobile data and the phone is on it, or the app
+     * is not on screen and the phone is not on Wi-Fi with its charger.
+     */
+    val held: Boolean = false,
+)
+
+/**
+ * RS-74: the words the harvest asks for, in turn: the most frequent words of the local index (what
+ * eMule users really name their files) and fixed words every file list uses (extensions, years,
+ * video qualities, languages). Kad indexes words of 3 bytes at least: shorter ones are left out.
+ */
+class HarvestWords(
+    private val frequent: () -> List<String> = { emptyList() },
+    private val year: Int = java.time.Year.now().value,
+) {
+    private val queue = ArrayDeque<String>()
+
+    @Synchronized
+    fun next(): String {
+        if (queue.isEmpty()) refill()
+        return queue.removeFirst()
+    }
+
+    private fun refill() {
+        val fixed = FIXED + (year downTo year - YEARS).map { it.toString() }
+        // the index's words first (they change with what the user meets), then the fixed ones
+        val all = (frequent() + fixed).map { it.lowercase().trim() }.filter { it.toByteArray(Charsets.UTF_8).size >= MIN_BYTES }.distinct()
+        queue.addAll(all.ifEmpty { fixed })
+    }
+
+    companion object {
+        /** Kad's shortest keyword (eMule: 3 bytes). */
+        const val MIN_BYTES = 3
+
+        /** Years asked, back from this one. */
+        const val YEARS = 30
+
+        val FIXED = listOf(
+            "mp3", "flac", "avi", "mkv", "mp4", "pdf", "epub", "iso", "zip", "rar", "jpg", "exe",
+            "1080p", "720p", "2160p", "x264", "x265", "hevc", "bluray", "webrip", "dvdrip", "hdtv",
+            "french", "english", "vostfr", "multi", "german", "spanish", "italian", "truefrench",
+        )
+    }
+}
+
+/**
+ * RS-74, RS-76: the spacing of the harvest. Kad: one search every [KAD_GAP_MS] at most, so that no
+ * Kad node ever gets more than 3 keyword requests a minute from us (eMule's own limit,
+ * PacketTracking.cpp: KADEMLIA2_SEARCH_KEY_REQ 3 a minute and per IP), and none for
+ * [USER_PAUSE_MS] after a search of the user (theirs first, and the same nodes may be asked).
+ * Servers: one search a minute at most on the connected server (TCP), the UDP search to the server
+ * list every [UDP_GAP_MS] (each server gets it, as a global search of the user).
+ */
+class HarvestPace(private val clock: () -> Long = System::currentTimeMillis) {
+    private var kadAt = Long.MIN_VALUE / 2
+    private var namesAt = Long.MIN_VALUE / 2
+    private var tcpAt = Long.MIN_VALUE / 2
+    private var udpAt = Long.MIN_VALUE / 2
+    private var userAt = Long.MIN_VALUE / 2
+
+    @Synchronized fun userSearched() { userAt = clock() }
+
+    @Synchronized fun kadReady(): Boolean = clock().let { it - kadAt >= KAD_GAP_MS && it - userAt >= USER_PAUSE_MS }
+
+    @Synchronized fun kadRan() { kadAt = clock() }
+
+    @Synchronized fun namesReady(): Boolean = clock() - namesAt >= NAMES_GAP_MS
+
+    @Synchronized fun namesRan() { namesAt = clock() }
+
+    @Synchronized fun tcpReady(): Boolean = clock().let { it - tcpAt >= TCP_GAP_MS && it - userAt >= USER_PAUSE_MS }
+
+    @Synchronized fun tcpRan() { tcpAt = clock() }
+
+    @Synchronized fun udpReady(): Boolean = clock().let { it - udpAt >= UDP_GAP_MS && it - userAt >= USER_PAUSE_MS }
+
+    @Synchronized fun udpRan() { udpAt = clock() }
+
+    companion object {
+        const val KAD_GAP_MS = 20_000L
+        const val NAMES_GAP_MS = 30_000L
+        const val TCP_GAP_MS = 60_000L
+        const val UDP_GAP_MS = 180_000L
+        const val USER_PAUSE_MS = 60_000L
+    }
+}
+
+/**
+ * RS-76: a server that complains is left alone: a message of it that speaks of flood, spam, limits
+ * or bans after a harvest search stops the harvest of every server until the next launch.
+ */
+object ServerRefusal {
+    private val WORDS = Regex(
+        "flood|spam|too many|too fast|trop de|trop vite|limit|slow down|ralenti|ban|refus|abus|abuse|blacklist|kick",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun isRefusal(message: String): Boolean = WORDS.containsMatchIn(message)
+
+    /**
+     * The messages of [now] that were not in [before]: the list keeps only the last 50, so the
+     * longest end of [before] that starts [now] is what was already there.
+     */
+    fun newMessages(before: List<String>, now: List<String>): List<String> {
+        for (k in minOf(before.size, now.size) downTo 1) {
+            if (before.subList(before.size - k, before.size) == now.subList(0, k)) return now.drop(k)
+        }
+        return now
+    }
+}
+
+/**
+ * RS-78: files other clients publish as sources at our Kad node come with their MD4 and size but no
+ * name: kept here (the oldest dropped past [max]) until a Kad notes search of the hash names them.
+ */
+class UnnamedHashes(private val max: Int = 5_000) {
+    private val waiting = LinkedHashMap<String, Long>()
+    private val seen = HashSet<String>()
+
+    @Volatile var received: Long = 0
+        private set
+
+    @Volatile var named: Long = 0
+        private set
+
+    /** A hash published at our node; false when already known (waiting or named). */
+    @Synchronized
+    fun add(md4: String, size: Long): Boolean {
+        val key = md4.lowercase()
+        if (size <= 0 || !seen.add(key)) return false
+        received++
+        waiting[key] = size
+        while (waiting.size > max) waiting.remove(waiting.keys.first())
+        if (seen.size > max * 4) seen.retainAll(waiting.keys)
+        return true
+    }
+
+    /** The oldest hash still to name, taken out (one notes search each). */
+    @Synchronized
+    fun next(): Pair<String, Long>? {
+        val k = waiting.keys.firstOrNull() ?: return null
+        return k to waiting.remove(k)!!
+    }
+
+    /** A name came for [md4], by a search or a note published at our node. */
+    @Synchronized
+    fun named(md4: String) {
+        waiting.remove(md4.lowercase())
+        seen += md4.lowercase()
+        named++
+    }
+
+    /** Size of [md4] while it waits for a name (a note may come without one). */
+    @Synchronized fun sizeOf(md4: String): Long? = waiting[md4.lowercase()]
+
+    val size: Int @Synchronized get() = waiting.size
+}
+
+/**
+ * RS-77, RS-78: what other clients publish at our Kad node: counted within the hour, sources kept
+ * « to name » ([unnamed]), notes naming their file at once.
+ */
+class NodePublishes(
+    private val onKad: (SearchHit) -> Unit,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    val unnamed = UnnamedHashes()
+
+    /** RS-77: files published at our node within the hour (keywords, sources and notes). */
+    val published = HourCounter()
+
+    /** RS-78: a source published at our node (hash and size, no name). */
+    fun sourcePublished(md4: String, size: Long) {
+        published.add(1, clock())
+        unnamed.add(md4, size)
+    }
+
+    /** RS-78: a note published at our node names its file at once. */
+    fun notePublished(md4: String, size: Long, name: String) {
+        published.add(1, clock())
+        val known = size.takeIf { it > 0 } ?: unnamed.sizeOf(md4) ?: return
+        if (name.isBlank()) return
+        unnamed.named(md4)
+        onKad(Ed2kHarvest.named(md4, known, name, Ed2kHarvest.KAD_NOTE))
+    }
+
+    /** RS-77: a keyword publication at our node (already in the feed by its own path). */
+    fun keywordPublished() = published.add(1, clock())
+}
+
+/** RS-77, RS-78, RS-81: what the harvest did, for the Flux and the diagnostic. */
+data class HarvestStatus(
+    val kadSearches: Long,
+    val kadFiles: Long,
+    val serverSearches: Long,
+    val serverFiles: Long,
+    val serverRefused: String?,
+    val unnamedWaiting: Int,
+    val unnamedReceived: Long,
+    val unnamedNamed: Long,
+    val publishedLastHour: Long,
+)
+
+/**
+ * RS-73 to RS-78: the eMule side of the live feed. Kad answers (the user's searches and the rotating
+ * keyword harvest) and the servers' answers go to the feed; files published at our node without a
+ * name get one from their Kad notes. One action per step, each with its own pace ([HarvestPace]).
+ */
+class Ed2kHarvest(
+    private val config: () -> HarvestConfig,
+    private val words: HarvestWords,
+    /** One Kad keyword search; null when Kad is off or busy (the user's searches go first). */
+    private val kadSearch: suspend (String) -> List<SearchHit>?,
+    /** The name most Kad notes give the file, null when none. */
+    private val notesName: suspend (String, Long) -> String?,
+    /** One search on the connected server (TCP); null without a logged-in server or while the user searches. */
+    private val serverSearch: suspend (String) -> List<SearchHit>?,
+    /** One UDP search to the server list; null when the global search is off. */
+    private val globalSearch: suspend (String) -> List<SearchHit>?,
+    /** Messages of the servers so far (newest last), and the connected server, to see a refusal. */
+    private val serverMessages: () -> List<String>,
+    private val connectedServer: () -> String?,
+    private val onKad: (SearchHit) -> Unit,
+    private val onServer: (SearchHit) -> Unit,
+    val pace: HarvestPace = HarvestPace(),
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    /** RS-77, RS-78: what other clients publish at our node. */
+    val node = NodePublishes(onKad, clock)
+    val unnamed: UnnamedHashes get() = node.unnamed
+    val published: HourCounter get() = node.published
+
+    @Volatile private var refused: String? = null
+    private var kadSearches = 0L
+    private var kadFiles = 0L
+    private var serverSearches = 0L
+    private var serverFiles = 0L
+
+    /** The last harvest search on a server: a disconnection soon after it counts as a refusal. */
+    private var tcpServer: String? = null
+    private var tcpAt = 0L
+    private var messagesBefore: List<String> = emptyList()
+
+    fun status(): HarvestStatus = HarvestStatus(
+        kadSearches, kadFiles, serverSearches, serverFiles, refused,
+        unnamed.size, unnamed.received, unnamed.named, published.count(clock()),
+    )
+
+    /** Tests and the app: the reason the server harvest stopped, null while it may run. */
+    val serverRefused: String? get() = refused
+
+    /** Runs until cancelled, one step every [TICK_MS]. */
+    suspend fun run() {
+        while (true) {
+            runCatching { step() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else Journal.d(TAG, "Moisson : ${it.message}") }
+            delay(TICK_MS)
+        }
+    }
+
+    /** One step: watches the servers, then at most one search of each kind whose turn came. */
+    suspend fun step() {
+        watchServers()
+        val c = config()
+        if (c.held) return
+        if (c.kad) {
+            kadStep()
+            namesStep()
+        }
+        if (c.servers && refused == null) serverStep()
+    }
+
+    private suspend fun kadStep() {
+        if (!pace.kadReady()) return
+        val word = words.next()
+        val hits = kadSearch(word) ?: return
+        pace.kadRan()
+        kadSearches++
+        kadFiles += hits.size
+        hits.forEach { onKad(it.copy(origin = KAD_HARVEST)) }
+    }
+
+    private suspend fun namesStep() {
+        if (!pace.namesReady()) return
+        val (md4, size) = unnamed.next() ?: return
+        pace.namesRan()
+        val name = notesName(md4, size) ?: return
+        unnamed.named(md4)
+        onKad(named(md4, size, name, KAD_NAMED))
+    }
+
+    private suspend fun serverStep() {
+        if (pace.tcpReady()) {
+            val server = connectedServer()
+            if (server != null) {
+                messagesBefore = serverMessages()
+                val hits = serverSearch(words.next())
+                if (hits != null) {
+                    pace.tcpRan()
+                    tcpServer = server
+                    tcpAt = clock()
+                    serverSearches++
+                    serverFiles += hits.size
+                    hits.forEach { onServer(it.copy(origin = SERVER_HARVEST)) }
+                }
+            }
+        }
+        if (refused == null && pace.udpReady()) {
+            val hits = globalSearch(words.next()) ?: return
+            pace.udpRan()
+            serverSearches++
+            serverFiles += hits.size
+            hits.forEach { onServer(it.copy(origin = SERVER_HARVEST)) }
+        }
+    }
+
+    /** A complaint of a server, or the server gone within a minute of a harvest search: stopped. */
+    private fun watchServers() {
+        if (refused != null || tcpServer == null) return
+        val all = serverMessages()
+        val complaint = ServerRefusal.newMessages(messagesBefore, all).firstOrNull { ServerRefusal.isRefusal(it) }
+        messagesBefore = all
+        val now = clock()
+        val why = when {
+            complaint != null -> "message du serveur : ${complaint.take(MESSAGE_CHARS)}"
+            now - tcpAt <= WATCH_MS && connectedServer() != tcpServer -> "serveur $tcpServer perdu juste après une recherche de moisson"
+            else -> null
+        }
+        if (why != null) {
+            refused = why
+            Journal.w(TAG, "Moisson des serveurs arrêtée jusqu'au prochain lancement : $why")
+        }
+        if (now - tcpAt > WATCH_MS) tcpServer = null
+    }
+
+    /** RS-73: a search of the user on Kad was answered: shown in the feed too. */
+    fun userKadAnswers(hits: List<SearchHit>) {
+        pace.userSearched()
+        hits.forEach { onKad(it.copy(origin = KAD_SEARCHED)) }
+    }
+
+    /** RS-75: the servers answered a search of the user. */
+    fun userServerAnswers(hits: List<SearchHit>) {
+        pace.userSearched()
+        hits.forEach { onServer(it.copy(origin = SERVER_SEARCHED)) }
+    }
+
+    companion object {
+        private const val TAG = "eMule moisson"
+        const val TICK_MS = 2_000L
+
+        /** A server lost within this time after a harvest search is taken as a refusal. */
+        const val WATCH_MS = 60_000L
+        private const val MESSAGE_CHARS = 120
+
+        const val KAD_HARVEST = "Kad (moisson)"
+        const val KAD_SEARCHED = "Kad (vu en cherchant)"
+        const val KAD_NAMED = "Kad (nommé par les notes)"
+        const val KAD_NOTE = "Kad (note publiée chez nous)"
+        const val SERVER_HARVEST = "eD2k (moisson des serveurs)"
+        const val SERVER_SEARCHED = "eD2k (vu en cherchant)"
+
+        fun named(md4: String, size: Long, name: String, origin: String): SearchHit {
+            val safe = Links.safeName(KadNote.fixUtf8(name))
+            val hex = md4.lowercase()
+            return SearchHit(safe, size, Links.ed2kLink(safe, size, hex), NetworkId.KAD, origin, ContentId.Ed2kHash(hex))
+        }
+    }
+}

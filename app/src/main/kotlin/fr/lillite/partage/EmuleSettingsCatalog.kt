@@ -272,6 +272,13 @@ object EmuleSettingsCatalog {
         s("kadParallel", T, "Recherches Kad simultanées", "Recherches Kad menées en même temps.")
         s("kadPerSubnet", T, "Contacts max. par sous-réseau /24", "Protège la table Kad contre l'empoisonnement (eMule : 2).")
         s("kadNodesUrls", P, "Amorçage : nodes.dat", "Adresses d'où l'appli prend des contacts Kad pour démarrer. La liste livrée avec l'appli sert en attendant.")
+        s("kadHarvest", P, "Moisson Kad du Flux", "Une recherche Kad de mot fréquent toutes les 20 s au plus, pour remplir le Flux en direct (jamais plus de 3 par minute vers un même nœud, la limite d'eMule).")
+        s(
+            "serverHarvest", P, "Moisson des serveurs du Flux",
+            "Une recherche de mot fréquent par minute au plus sur le serveur connecté, et une recherche UDP aux serveurs toutes les 3 min ; " +
+                "arrêtée jusqu'au prochain lancement au premier refus d'un serveur.",
+        )
+        s("harvestMobile", P, "Moisson aussi en données mobiles", "Coupé : la moisson Kad et serveurs attend le Wi-Fi.")
         s("offeredNodesUrls", I, "Adresses nodes.dat déjà proposées", "Adresses par défaut déjà ajoutées à cette installation.")
         s("localIndex", T, "Index Kad local", "Garde les réponses des recherches eMule sur le téléphone : une recherche les retrouve ensuite, même hors ligne.")
         // ---- Downloads and sources ----

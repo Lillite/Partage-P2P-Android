@@ -20,6 +20,7 @@ import fr.lillite.partage.search.ApiBaySource
 import fr.lillite.partage.search.InternetArchiveSource
 import fr.lillite.partage.bittorrent.toHit
 import fr.lillite.partage.bittorrent.withMeasuredActive
+import fr.lillite.partage.core.receivedLastHour
 import fr.lillite.partage.search.KnabenSource
 import fr.lillite.partage.search.RssSearchSource
 import fr.lillite.partage.search.TorrentsCsvSource
@@ -402,6 +403,47 @@ class Engines(private val context: Context, val prefs: Prefs) {
         fr.lillite.partage.ed2k.KadConfig(
             publish = e.kadPublish, serveBuddy = e.kadServeBuddy, maxResults = e.kadMaxResults,
             parallelSearches = e.kadParallel, perSubnet = e.kadPerSubnet, nodesUrls = e.kadNodesUrls,
+            harvest = harvestConfig(e),
+        )
+    }
+
+    /**
+     * RS-74, RS-76: the harvest runs with the app open, or on Wi-Fi with the charger; on mobile data
+     * only if the user allows it.
+     */
+    private fun harvestConfig(e: EmuleSettings): fr.lillite.partage.ed2k.HarvestConfig = fr.lillite.partage.ed2k.HarvestConfig(
+        kad = e.kadHarvest,
+        servers = e.serverHarvest,
+        // read once while the engines are built too ([link] comes later in this class): held then
+        held = runCatching { harvestLow(e) != null }.getOrDefault(true),
+    )
+
+    /** RS-81: why the harvest is held now (null while it may run). */
+    fun harvestLow(e: EmuleSettings = prefs.settings.value.emule): fr.lillite.partage.core.feed.FeedBackground.Low? = when {
+        link == Link.MOBILE && !e.harvestMobile -> fr.lillite.partage.core.feed.FeedBackground.Low.MOBILE
+        !appVisible && !(link == Link.WIFI && charging()) -> fr.lillite.partage.core.feed.FeedBackground.Low.BACKGROUND
+        else -> null
+    }
+
+    /** RS-77, RS-81: the « En direct » line of Kad and of the servers (null for the other origins). */
+    fun feedNetworkView(origin: fr.lillite.partage.core.FeedOrigin): fr.lillite.partage.core.feed.FeedBackground.NetworkView? {
+        val kad = origin == fr.lillite.partage.core.FeedOrigin.KAD
+        if (!kad && origin != fr.lillite.partage.core.FeedOrigin.ED2K) return null
+        val e = prefs.settings.value.emule
+        val state = ed2k.state.value
+        val low = fr.lillite.partage.core.feed.FeedBackground.lowReason(
+            networkOn = if (kad) e.kad && state.kad != null else true,
+            harvestOn = if (kad) e.kadHarvest else e.serverHarvest,
+            held = harvestLow(e),
+            kad = kad,
+            kadOpen = ed2k.kadOpenForPublishes,
+            serverConnected = state.server != null,
+            serverRefused = ed2k.harvest.serverRefused != null,
+        )
+        return fr.lillite.partage.core.feed.FeedBackground.NetworkView(
+            perHour = feed.receivedLastHour(origin),
+            published = if (kad) ed2k.harvest.published.count() else 0L,
+            low = low,
         )
     }
 
@@ -1550,6 +1592,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
             scope.launch(Dispatchers.IO) { runCatching { flux.store.remove(fr.lillite.partage.core.feed.FeedItem.keyOf("", 0, infoHash = h)) } }
         }
         ed2k.onKadPublished = { feed.offer(fr.lillite.partage.core.FeedOrigin.KAD, it) }
+        // RS-73, RS-75: what Kad and the servers answer (searches, harvest, names found by notes)
+        ed2k.onKadSeen = { feed.offer(fr.lillite.partage.core.FeedOrigin.KAD, it) }
+        ed2k.onServerSeen = { feed.offer(fr.lillite.partage.core.FeedOrigin.ED2K, it) }
     }
 
     /** What the feed asks for its latest files while on screen: the sources enabled for searching. */
@@ -2168,7 +2213,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
             id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.ACCOUNTS) -> false
             // what our DHT and Kad nodes come across is anyone's upload: never downloaded by itself
             id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.DHT) ||
-                id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.KAD) -> false
+                id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.KAD) ||
+                id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.ED2K) -> false
             id.startsWith("direct:") -> true
             else -> rss.feeds.firstOrNull { it.url == id }?.let { rss.autoDownloads(it) } ?: false
         }

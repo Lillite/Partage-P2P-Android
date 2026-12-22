@@ -785,10 +785,17 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                         Column(Modifier.weight(1f)) {
                             Text(o.label)
                             Text(o.detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            // RS-77, RS-81: Kad and the servers also say their hourly count and what holds them
+                            val net = remember(live, app) { vm.engines.feedNetworkView(o) }
                             if (o.name in settings.liveOrigins) Text(
-                                fr.lillite.partage.core.feed.FeedBackground.status(o, received[o] ?: 0L, app.fluxLiveMode, app.fluxLiveMinutes, crawl.running, crawl.sampled, crawl.indexed),
+                                fr.lillite.partage.core.feed.FeedBackground.status(o, received[o] ?: 0L, app.fluxLiveMode, app.fluxLiveMinutes, crawl.running, crawl.sampled, crawl.indexed, net),
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
                             )
+                            if (o.name in settings.liveOrigins && net?.low == fr.lillite.partage.core.feed.FeedBackground.Low.FIREWALLED) {
+                                TextButton({ vm.openSettings("emule") }) {
+                                    Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.flux_kad_pare_feu))
+                                }
+                            }
                         }
                         Switch(o.name in settings.liveOrigins, { model.setLive(o.name, it) })
                     }
