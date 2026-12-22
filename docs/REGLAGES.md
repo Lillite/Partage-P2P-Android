@@ -120,9 +120,11 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `parallelStart` | `Boolean` | `true` | BitTorrent and eMule start at the same time instead of one after the other (CX-15). On by default; off brings back the old order, kept as a fallback. |
 | **Socle** | | | |
 | `clipboardLinks` | `Boolean` | `true` | A magnet or ed2k link copied elsewhere is offered when the app comes back (CF-31). |
-| `startTab` | `String` | `"search"` | Tab shown when the app opens (CF-57): one of [Tabs.ALL]. |
+| `startTab` | `String` | `"home"` | Tab shown when the app opens (CF-57): one of [Tabs.ALL]. The Accueil since the cahier OA (OA-12). |
 | `tabOrder` | `List<String>` | `Tabs.ALL` | Order of the bottom tabs (CF-57); missing ones are added at the end. |
-| `barVersion` | `Int` | `0` | 1 once [tabOrder] went through [Tabs.migrate] (the « Flux » page and « Plus »), done once only. |
+| `barVersion` | `Int` | `0` | 1 once [tabOrder] went through [Tabs.migrate] (the « Flux » page and « Plus »), 2 once through [Tabs.organize] (cahier OA), each done once only. |
+| `barSize` | `Int` | `Tabs.DEFAULT_BAR` | OA-10: how many pages of [tabOrder] the bottom bar shows (1 to [Tabs.BAR]) before « Plus ». |
+| `railAll` | `Boolean` | `false` | OA-15: on a wide screen, the side rail shows every page instead of the bar's pages and « Plus ». |
 | `onboardingDone` | `Boolean` | `false` | The first-launch assistant was completed or skipped (CF-55). |
 | `emuleFirstDownloadTip` | `Boolean` | `false` | EM-25: the « eMule files sometimes start slowly » bubble was shown (once, at the first eMule download). |
 | `newsSeen` | `List<String>` | `emptyList()` | Titles of the « Nouveautés » sections already shown (CF-60). |

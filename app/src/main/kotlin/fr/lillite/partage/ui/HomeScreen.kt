@@ -28,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,12 +74,19 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
         return
     }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // OA-16: two search doors on the Accueil; the Recherche page is no longer in the bar by default
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedCard(Modifier.weight(1f).clickable { searching = true }) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Search, null)
-                    Text("  Chercher un réglage, un transfert, un ami, un fichier…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SearchDoor(
+                    androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_accueil_partout),
+                    androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_accueil_partout_aide),
+                    "accueil-partout",
+                ) { searching = true }
+                SearchDoor(
+                    androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_accueil_fichiers),
+                    androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_accueil_fichiers_aide),
+                    "accueil-fichiers",
+                ) { openTab(Tabs.SEARCH) }
             }
             // the Réglages page may sit behind « Plus » (barre du bas configurable): always one tap from here
             androidx.compose.material3.IconButton({ openTab(Tabs.SETTINGS) }) { Icon(Icons.Default.Settings, "Réglages") }
@@ -107,7 +115,6 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
             Row {
                 TextButton({ openTab(Tabs.TORRENTS) }) { Text("Torrents") }
                 TextButton({ openTab(Tabs.EMULE) }) { Text("eMule") }
-                TextButton({ vm.openCreateTorrent() }) { Text(fr.lillite.partage.CreateTorrentWindow.Entry.HOME.label) }
             }
         }
 
@@ -170,6 +177,20 @@ private fun HomeCard(title: String, onClick: (() -> Unit)?, content: @Composable
         Column(Modifier.padding(14.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             content()
+        }
+    }
+}
+
+/** OA-16: one search door of the Accueil (title, what it searches, test tag). */
+@Composable
+private fun SearchDoor(title: String, help: String, tag: String, open: () -> Unit) {
+    OutlinedCard(Modifier.fillMaxWidth().testTag(tag).clickable(onClick = open)) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Search, null)
+            Column(Modifier.padding(start = 12.dp)) {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

@@ -164,7 +164,7 @@ object Syncs {
     val COMMON = listOf(
         "theme", "dynamicColor", "blockedWords", "hideFakes", "liveSearch", "showOrigins", "searchHistoryOff", "searchSort", "hideOwned",
         "searchEmule", "searchBittorrent", "searchI2p", "emuleSearchMode", "disabledSources", "mediaDbsOff", "savedSearchHours", "wishHours", "savedFilters",
-        "startTab", "tabOrder", "quietHours", "quietFrom", "quietTo", "transferNotifications", "privateLockScreen",
+        "startTab", "tabOrder", "barSize", "quietHours", "quietFrom", "quietTo", "transferNotifications", "privateLockScreen",
     )
 
     /** Lists that are added together (nothing removed on either side), whatever their dates. */
@@ -233,7 +233,17 @@ object Syncs {
                 val theirs = common[k] as kotlinx.serialization.json.JsonArray
                 doc = kotlinx.serialization.json.JsonObject(doc + (k to kotlinx.serialization.json.JsonArray(mine + theirs.filter { it !in mine })))
             }
-            runCatching { prefs.fromJson(doc) }.getOrDefault(cur)
+            runCatching { prefs.fromJson(doc) }.getOrDefault(cur).let { s ->
+                // OA-92: an order sent by a version without the bar size (before the cahier OA) is
+                // read as such a version saved it: old default -> new default, own choice kept whole
+                if ("tabOrder" in newer && common["barSize"] == null) {
+                    val o = fr.lillite.partage.Tabs.organize(s.copy(tabOrder = fr.lillite.partage.Tabs.migrate(s.tabOrder)))
+                    // the opening page chosen here stays, unless the other device's choice is newer
+                    if ("startTab" in newer) o else o.copy(startTab = cur.startTab)
+                } else {
+                    s
+                }
+            }
         }
         if (newer.isEmpty()) return
         Journal.i("Synchronisation", "Réglages communs repris de l'autre appareil : " + newer.joinToString())

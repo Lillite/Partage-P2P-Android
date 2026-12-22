@@ -42,7 +42,7 @@ fun MacrobenchmarkScope.passerLAssistant() {
 /**
  * Parcours habituel : chaque page de la barre du bas, les Réglages par le bouton « Plus »,
  * en faisant défiler chaque page vers le bas puis vers le haut,
- * puis retour à la recherche (cahier PF-B11).
+ * puis la recherche, ouverte depuis l'Accueil (cahier PF-B11, OA-16).
  */
 fun MacrobenchmarkScope.parcourirLesOnglets() {
     passerLAssistant()
@@ -51,8 +51,9 @@ fun MacrobenchmarkScope.parcourirLesOnglets() {
         device.waitForIdle()
         faireDefiler()
     }
-    // La recherche : son onglet, ou le bouton de l'Accueil (barre par défaut du lot 2 OA) ; depuis
-    // l'Accueil, pour ne pas toucher la catégorie « Recherche » des Réglages.
+    // OA-16 : la Recherche s'ouvre par le bouton « Recherche de fichiers » de l'Accueil, ou par son
+    // onglet si on l'a mis dans la barre ; depuis l'Accueil, pour ne pas toucher la catégorie
+    // « Recherche » des Réglages. Absente : échec nommé, jamais une mesure vide.
     if (!toucher(By.text(RECHERCHE))) error("Recherche introuvable ; à l'écran : ${texteALEcran()}")
     device.waitForIdle()
     faireDefiler()

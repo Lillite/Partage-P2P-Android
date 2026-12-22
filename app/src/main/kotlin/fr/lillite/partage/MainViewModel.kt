@@ -1599,6 +1599,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private val _portTestRunning = MutableStateFlow(false)
+    /** CX-44: a « Tester mes ports maintenant » is under way (one at a time, it outlives the page). */
+    val portTestRunning: StateFlow<Boolean> = _portTestRunning.asStateFlow()
+
+    /** CX-44: opens every port again, waits for the box, then checks each one; the result is in `engines.portReport`. */
+    fun testPortsNow() {
+        if (_portTestRunning.value) return
+        _portTestRunning.value = true
+        fr.lillite.partage.core.Journal.action("tester mes ports maintenant")
+        app.io.launch {
+            try {
+                runCatching { engines.checkPortsNow() }
+                    // CX-44: nothing to test (the networks are not started): said, never a silent button
+                    .onSuccess { if (it.isEmpty()) _message.value = app.getString(fr.lillite.partage.R.string.cx_test_nothing) }
+                    .onFailure { _message.value = app.getString(fr.lillite.partage.R.string.cx_test_failed, it.message ?: it.javaClass.simpleName) }
+            } finally {
+                _portTestRunning.value = false
+            }
+        }
+    }
+
+    /** CX-43: « Remettre au maximum » of the « Connexion avancée » page of [network]. */
+    fun connectionToMax(network: fr.lillite.partage.ui.AdvancedNetwork) {
+        fr.lillite.partage.core.Journal.action("connexion avancée : remettre au maximum (${network.name})")
+        when (network) {
+            fr.lillite.partage.ui.AdvancedNetwork.EMULE -> updateEmule(fr.lillite.partage.networks.ConnectionMax::emule)
+            fr.lillite.partage.ui.AdvancedNetwork.BITTORRENT -> updateBt(fr.lillite.partage.networks.ConnectionMax::bittorrent)
+        }
+    }
+
     fun recheckKadFirewall() {
         background { if (!engines.ed2k.kadRecheckFirewall()) error("Kad n'est pas démarré") }
         _message.value = "Test de pare-feu Kad lancé"

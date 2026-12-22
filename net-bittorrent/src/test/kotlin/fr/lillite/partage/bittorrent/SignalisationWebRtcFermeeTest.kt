@@ -60,6 +60,44 @@ class SignalisationWebRtcFermeeTest {
         }
     }
 
+    /**
+     * Même chemin à la fermeture du moteur : la session détruit ses torrents alors que des offres
+     * WebRTC sont encore en préparation (cas de PeerFlagsTest suivi de PerformanceTest, #114).
+     */
+    @Test fun unMoteurFermePendantLaPreparationDesOffresNePlantePas() {
+        val trou = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+        Thread { runCatching { while (true) trou.accept() } }.apply { isDaemon = true; start() }
+        val root = Files.createTempDirectory("signalisation-rtc-fermeture").toFile()
+        val src = File(root, "src").apply { mkdirs() }
+        try {
+            repeat(MOTEURS) { tour ->
+                val engine = TorrentEngine(File(root, "data$tour"), File(root, "dl$tour"), BtSettings(
+                    listenPort = TestPorts.free(), dht = false, lsd = false, upnp = false, natpmp = false,
+                    addFallbackTrackers = false, addWebTorrentTrackers = false, harvestTrackers = false,
+                    webtorrent = true, webtorrentStunServer = "",
+                ))
+                try {
+                    engine.start()
+                    repeat(TORRENTS_PAR_MOTEUR) { k ->
+                        val file = File(src, "m$tour-$k.bin").apply { writeBytes(Random(tour * 100 + k).nextBytes(32 * 1024)) }
+                        val torrent = TorrentBuilder().path(file).addTracker("ws://127.0.0.1:${trou.localPort}/announce", 0)
+                            .generate().entry().bencode()
+                        runBlocking { engine.addTorrentBytes(torrent) }
+                    }
+                    Thread.sleep((tour % 10) * 20L)
+                } finally {
+                    // fermeture bornée : un blocage échoue ici au lieu d'attendre la limite de la CI
+                    val arret = Thread { engine.close() }.apply { isDaemon = true; start() }
+                    arret.join(60_000)
+                    assertTrue("fermeture du moteur $tour bloquée depuis 60 s", !arret.isAlive)
+                }
+            }
+        } finally {
+            trou.close()
+            root.deleteRecursively()
+        }
+    }
+
     private fun waitFor(seconds: Int, condition: () -> Boolean): Boolean {
         val fin = System.currentTimeMillis() + seconds * 1000L
         while (System.currentTimeMillis() < fin) {
@@ -71,5 +109,7 @@ class SignalisationWebRtcFermeeTest {
 
     private companion object {
         const val TOURS = 60
+        const val MOTEURS = 20
+        const val TORRENTS_PAR_MOTEUR = 5
     }
 }

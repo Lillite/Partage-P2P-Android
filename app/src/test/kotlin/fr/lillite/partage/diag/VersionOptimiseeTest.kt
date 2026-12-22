@@ -80,7 +80,7 @@ class VersionOptimiseeTest {
     /** PF-B11 : le parcours du profil fait défiler chaque onglet. */
     @Test fun parcoursComplet() {
         val parcours = File("../baselineprofile/src/main/kotlin/fr/lillite/partage/baselineprofile/Parcours.kt").readText()
-        listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Réglages", "Recherche", "faireDefiler()").forEach { assertTrue(it in parcours) }
+        listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Réglages", "Recherche de fichiers", "File search", "faireDefiler()").forEach { assertTrue(it in parcours) }
     }
 
     /** PF-C11, PF-C12 : la barre change d'abord, la page à l'image d'après ; le tout est mesuré. */

@@ -93,9 +93,22 @@ The uTP measurement of `PerformanceTest` depends on the system's socket buffer c
   is unreadable, the job fails as before. Otherwise a warning is shown and the same seed is
   replayed once. If that second run stops on another process again, the job passes with a
   « partial run » warning. A single incident line naming the app is enough for the job to fail.
+- **Out of memory during the monkey** (#192): the app is dead and its heap with it. The job then
+  replays the same seed while sampling the Java heap every 3 s (`dumpsys meminfo`, "Dalvik Heap"
+  row). It dumps it (`am dumpheap`) as soon as it exceeds 75% of the limit, then prints the
+  classes and the largest objects of the app heap in the log (`.github/scripts/releve-tas.py`),
+  then what keeps them alive, field by field up to a static field or a GC root
+  (`.github/scripts/resume-tas-gardiens.py`).
+  The compressed dump stays in the artifact. This second run is for diagnosis only: the failure
+  of the first one still counts.
 - **SWIG bindings**: after a libtorrent upgrade or a patch adding a function, regenerate
   `third-party/libtorrent4j` (`third-party/libtorrent4j/swig/run-swig.sh`); the "Liaisons SWIG à
   jour" (SWIG bindings up to date) job fails otherwise.
+- **No IPv6 on GitHub machines**: a node with only an IPv6 address (`router.silotis.us`) cannot be
+  pinged there. The "Veille nœuds DHT" (DHT nodes watch) shows it as "NON TESTABLE" instead of "SILENCE".
+  A node silent for several Mondays in a row is added to `MUETS_CONNUS` (`.github/scripts/dht_amorcage.py`)
+  with its finding: it stays in the app, shows every Monday as "MUET CONNU" (known silent), and only a
+  newly silent node opens a ticket (#104).
 - **Artifact with several paths**: `upload-artifact` stores files under the common ancestor of its
   paths (`resultats/junit/…` with `eai-logs/…` for eMuleAI, or with `journaux/…` for BitTorrent), not
   at the root. A script reading the
@@ -128,7 +141,10 @@ never a real failure.
 | eMule sources watch | `veille-sources-emule.yml` | every Monday | issue when a server list, a nodes.dat or the IP filter stops answering |
 | Private trackers watch | `veille-trackers-prives.yml` | every Monday | issue (counts only) when Prowlarr's list of private trackers changed |
 | Signing key | `cle-signature.yml` | manual, once | creates the app's fixed key in the repository secrets |
-| Robots verdict | `verdict.yml` | end of every robot of a PR or of the merge queue | single status "Tous les robots": green only when every robot of the commit is green, heavy tests included; waits for `relance.yml` to decide before declaring a failure |
+| Robots verdict | `verdict.yml` | end of every robot of a PR or of the merge queue | single status "Tous les robots": green only when every robot of the commit is green, heavy tests included; waits for `relance.yml` to decide before declaring a failure. On a PR it also keeps a single "Robots en échec" (failing robots) comment up to date (`resume-echecs.py`): every red robot and job, its first error lines and annotations, then "Tous les robots sont verts" (all robots green) once fixed (the last summary stays folded below) |
+| Project website | `site.yml` | PRs touching `docs/`, `site/`, the generator or its checks | site built as online, checks (links, CSP, languages, weight, privacy, personal data), light, dark and mobile screenshots; nothing is published (see [SITE.en.md](SITE.en.md)) |
+| Public dashboards and website | `publier-tableaux.yml` | called by interoperability, performance and reproducible build; push to `main` (docs, site); every hour when something changed; by hand | only robot publishing to GitHub Pages: dashboards then project website, publishing blocked if a check fails |
+| Discord | `discord.yml` | end of "Compilation et tests" on `main` or a `v*` tag (release published), release published by hand, push to `main`, issue opened, every day at 08:15 UTC | release announcements (FR and EN, checksums) and, in the robots channel, merged PRs, new issues, dashboard regressions; no mentions; nothing without the secrets (see [DISCORD.en.md](DISCORD.en.md)) |
 
 ### Merge queue
 

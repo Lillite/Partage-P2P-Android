@@ -361,6 +361,8 @@ def tailles_releases(releases: list[dict]) -> dict[int, dict]:
                 tailles[f"apk_{abi.group(1)}_octets"] = int(a.get("size") or 0)
             elif nom.startswith("ExtensionRAR-") and nom.endswith(".apk"):
                 tailles["apk_extension_rar_octets"] = int(a.get("size") or 0)
+            elif nom.startswith("ExtensionPython-") and nom.endswith(".apk"):
+                tailles["apk_extension_python_octets"] = int(a.get("size") or 0)
         if tailles:
             out[build] = {"build": build, "date": r.get("published_at") or "", "tag": r.get("tag_name"),
                           "commit": r.get("target_commitish") or "", "valeurs": tailles}
@@ -375,7 +377,7 @@ def libelle_mesure(cle: str) -> tuple[str, str, str]:
     if cle.startswith("apk_"):
         quoi = cle[4:].replace("_octets", "")
         noms = {"arm64-v8a": "arm64-v8a (téléphones récents)", "armeabi-v7a": "armeabi-v7a", "x86_64": "x86_64",
-                "universal": "universel", "extension_rar": "extension RAR", "r8_arm64-v8a": "optimisé R8, arm64-v8a"}
+                "universal": "universel", "extension_rar": "extension RAR", "extension_python": "extension Python", "r8_arm64-v8a": "optimisé R8, arm64-v8a"}
         n = noms.get(quoi, quoi)
         return (f"Taille de l'APK {n}", f"APK size {n.replace('universel', 'universal').replace('optimisé', 'optimized')}", "Mo")
     nom, _, m = cle.partition(".")

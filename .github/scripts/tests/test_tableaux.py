@@ -218,6 +218,7 @@ RELEASES = [
         {"name": "PartageP2P-v1.0.0-alpha1-build.00094-universal.apk", "size": 70321784}]},
     {"tag_name": "v1.0.0-alpha1-build.452", "published_at": "2026-12-09T23:28:38Z", "assets": [
         {"name": "ExtensionRAR-v1.0.0-alpha1-build.452.apk", "size": 2223823},
+        {"name": "ExtensionPython-v1.0.0-alpha1-build.452.apk", "size": 21000000},
         {"name": "PartageP2P-v1.0.0-alpha1-build.452-arm64-v8a.apk", "size": 43529988},
         {"name": "PartageP2P-v1.0.0-alpha1-build.452-reproduction.zip", "size": 100}]},
     {"tag_name": "v0.3.3", "assets": [{"name": "app.apk", "size": 1}]}]
@@ -261,6 +262,7 @@ class Performances(unittest.TestCase):
         self.assertEqual(sorted(t), [94, 452])
         self.assertEqual(t[94]["valeurs"]["apk_arm64-v8a_octets"], 40174380)
         self.assertEqual(t[452]["valeurs"]["apk_extension_rar_octets"], 2223823)
+        self.assertEqual(t[452]["valeurs"]["apk_extension_python_octets"], 21000000)
         self.assertNotIn("apk_universal_octets", t[452]["valeurs"])
 
     # TP-2, TP-3, TP-4, TP-6, TP-7 : ajout, rattrapage unique, dégradation, CSV, badges
