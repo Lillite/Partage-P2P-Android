@@ -54,8 +54,8 @@ class InterfaceWebTest {
         compose.waitForIdle()
     }
 
-    private fun jusqua(etape: String, ms: Long, ok: () -> Boolean) {
-        runCatching { compose.waitUntil(ms) { ok() } }.onFailure { throw AssertionError("$etape : pas après ${ms / 1000} s", it) }
+    private fun jusqua(etape: String, ms: Long, detail: () -> String = { "" }, ok: () -> Boolean) {
+        runCatching { compose.waitUntil(ms) { ok() } }.onFailure { throw AssertionError("$etape : pas après ${ms / 1000} s${detail()}", it) }
     }
 
     private fun capturer(nom: String) {
@@ -121,7 +121,10 @@ class InterfaceWebTest {
         try {
             // LE-8: an older settings file with the passwords in clear
             app.prefs.update { it.copy(bittorrent = true, webUi = true, webUiPassword = "motdepasse", webUiGuestPassword = "invite123", webUiPort = port, webUiHttps = true) }
-            jusqua("moteurs démarrés et interface en marche", 90_000) { e.webUiRunning }
+            // the settings are applied as the screens do (vm.update): a direct prefs.update is only read by
+            // engines that start after it, and an earlier test may have started them already
+            Thread { e.applyWebUi() }.apply { start() }.join()
+            jusqua("moteurs démarrés et interface en marche", 90_000, { " (démarrés : ${e.started}, erreur : ${e.webUiError})" }) { e.webUiRunning }
             jusqua("mots de passe retirés des réglages", 10_000) { app.prefs.settings.value.webUiPassword.isEmpty() }
             assertEquals("", app.prefs.settings.value.webUiGuestPassword)
             assertEquals("motdepasse", e.webUiSecrets.state.value.password)
@@ -163,6 +166,7 @@ class InterfaceWebTest {
         } finally {
             e.webUiSecrets.state.value.keys.filter { it.secret !in clesAvant }.forEach { e.webUiSecrets.removeKey(it.secret) }
             app.prefs.update { avant }
+            Thread { e.applyWebUi() }.apply { start() }.join()
         }
     }
 }
