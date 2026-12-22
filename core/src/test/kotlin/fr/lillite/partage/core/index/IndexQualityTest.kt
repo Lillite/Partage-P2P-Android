@@ -31,8 +31,11 @@ class IndexQualityTest {
         val app = t(2, "Blender 4.2", 300 * mb, listOf("Blender/setup.exe"), kind = "SOFTWARE")
         assertTrue(IndexQuality.suspicions(app).isEmpty())
         // a program named after what it handles is no disguised film either
-        val converter = t(12, "MP3 Converter 1080p x264", 30 * mb, listOf("conv/setup.exe"), kind = "SOFTWARE")
+        val converter = t(12, "MP3 Converter Pro", 30 * mb, listOf("conv/setup.exe"), kind = "SOFTWARE")
         assertTrue(IndexQuality.suspicions(converter).isEmpty())
+        // the classic fake: a film's release name, the classifier sees mostly a program in it
+        val disguised = t(14, "Movie.2024.1080p.WEBRip.x264", 900 * mb, listOf("Movie.2024.1080p.WEBRip.x264.exe"), kind = "SOFTWARE")
+        assertEquals(listOf(IndexQuality.Suspicion.EXECUTABLE), IndexQuality.suspicions(disguised))
     }
 
     @Test fun rs61ArchiveLockedByAPassword() {

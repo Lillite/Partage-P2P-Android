@@ -118,7 +118,8 @@ object Backups {
         }
         val tmp = File(context.cacheDir, "sauvegarde-index.db")
         try {
-            index.exportTo(tmp)
+            // the user's own backup: their own torrents too (the list of them is restored with it)
+            index.exportTo(tmp, withOwn = true)
             return gzipAtMost(tmp, MAX_INDEX_MIB * 1024L * 1024).also {
                 if (it == null) Journal.i(TAG, "Index des torrents trop gros pour la sauvegarde (plus de $MAX_INDEX_MIB Mio compressé) : à exporter depuis sa page")
             }

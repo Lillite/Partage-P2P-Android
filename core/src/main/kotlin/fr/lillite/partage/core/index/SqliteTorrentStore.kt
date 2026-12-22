@@ -240,6 +240,8 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
 
     /** [block] on a second connection to the same file (WAL lets it read while the store writes), closed after. */
     private fun <T> reading(block: (SQLiteConnection) -> T): T {
+        // never makes an empty file where the index was removed (cleared, restored)
+        check(file.isFile) { "index absent : ${file.path}" }
         val c = BundledSQLiteDriver().open(file.path)
         try {
             c.execSQL("PRAGMA busy_timeout=$BUSY_MS")
@@ -257,7 +259,7 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
             // RS-63/RS-70: the dead first, then those read without a source, then the oldest; each pass
             // walks an index (no sort of the whole table), and a torrent not read yet is only judged by its age.
             var left = extra.toLong()
-            for (where in listOf(DEAD_ROWS, EMPTY_ROWS, "1")) {
+            for (where in listOf(DEAD_ROWS, EMPTY_ROWS, "id NOT IN (SELECT id FROM gone)")) {
                 if (left <= 0) break
                 val before = SqlRows.long(db, "SELECT total_changes()")
                 db.prepare("INSERT OR IGNORE INTO gone SELECT id FROM torrents WHERE $where ORDER BY seen LIMIT ?").use { st ->

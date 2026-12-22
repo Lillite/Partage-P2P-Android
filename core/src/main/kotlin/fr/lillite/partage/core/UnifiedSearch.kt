@@ -395,7 +395,8 @@ internal class Merger(
      */
     private fun noteVersion(own: String?, group: String?): Boolean {
         if (group == null || own == null || own == group) return false
-        return alias.put(own, group) == null && joinGroup(own, group)
+        // the first group named for a version keeps it: a version never ends up in two groups
+        return alias.putIfAbsent(own, group) == null && joinGroup(own, group)
     }
 
     /** RS-62: the reports already listed under [own] move into [group]; true when some did. */

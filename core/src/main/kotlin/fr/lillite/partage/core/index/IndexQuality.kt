@@ -54,9 +54,12 @@ object IndexQuality {
         if (t.nameOnly) return emptyList()
         val out = ArrayList<Suspicion>()
         val names = (t.paths.ifEmpty { listOf(t.name) }).map { it.substringAfterLast('/').lowercase() }
-        // a program or a game named after what it handles (« MP3 Converter ») is not a disguised film
+        // a program named after the sound it handles (« MP3 Converter ») is no disguised album; a release
+        // name of a film (1080p, WEBRip, x264…) is a disguised film whatever the classifier saw in its files
         val cat = categoryOf(t)
-        val media = cat != Category.PROGRAM && (cat == Category.VIDEO || cat == Category.AUDIO || MEDIA_WORDS.containsMatchIn(t.name.lowercase()))
+        val name = t.name.lowercase()
+        val media = cat == Category.VIDEO || cat == Category.AUDIO || VIDEO_WORDS.containsMatchIn(name) ||
+            (cat != Category.PROGRAM && AUDIO_WORDS.containsMatchIn(name))
         if (media && names.any { it.substringAfterLast('.', "") in EXECUTABLE }) out += Suspicion.EXECUTABLE
         if (names.any { PASSWORD_FILE.matches(it) } && names.any { it.substringAfterLast('.', "") in ARCHIVES }) out += Suspicion.PASSWORD
         when {
@@ -143,7 +146,8 @@ object IndexQuality {
     private val EXECUTABLE = setOf("exe", "scr", "com", "bat", "cmd", "pif", "vbs", "vbe", "js", "jse", "wsf", "lnk", "msi", "hta", "jar")
     private val ARCHIVES = setOf("rar", "zip", "7z")
     private val PASSWORD_FILE = Regex("""(.*[^a-z])?(passwords?|passwort|mot.?de.?passe|contrase.a|pass)([^a-z].*)?\.(txt|url|html?|nfo)""")
-    private val MEDIA_WORDS = Regex("""\b(dvdrip|bdrip|brrip|webrip|web.?dl|hdtv|bluray|1080p|720p|2160p|x264|x265|h264|hevc|xvid|divx|vostfr|truefrench|flac|mp3)\b""")
+    private val VIDEO_WORDS = Regex("""\b(dvdrip|bdrip|brrip|webrip|web.?dl|hdtv|bluray|1080p|720p|2160p|x264|x265|h264|hevc|xvid|divx|vostfr|truefrench)\b""")
+    private val AUDIO_WORDS = Regex("""\b(flac|mp3)\b""")
     private const val TINY_BYTES = 4_096L
     private const val MIN_VIDEO = 5L * 1024 * 1024
 }
