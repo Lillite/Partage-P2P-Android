@@ -1,6 +1,7 @@
 package fr.lillite.partage.baselineprofile
 
 import androidx.benchmark.macro.CompilationMode
+import androidx.benchmark.macro.ExperimentalMacrobenchmarkApi
 import androidx.benchmark.macro.StartupMode
 import androidx.benchmark.macro.StartupTimingMetric
 import androidx.benchmark.macro.junit4.MacrobenchmarkRule
@@ -12,6 +13,7 @@ import org.junit.runner.RunWith
 /** Appli système de l'étalon (PF-H7) : présente sur toutes les images d'émulateur. */
 const val ETALON = "com.android.settings"
 
+@OptIn(ExperimentalMacrobenchmarkApi::class)
 @RunWith(AndroidJUnit4::class)
 class EtalonMachine {
     @get:Rule
