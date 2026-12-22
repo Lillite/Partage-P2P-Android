@@ -49,6 +49,11 @@ private const val WEB_LOGIN_NOTIFY_ID = 7951
 class Engines(private val context: Context, val prefs: Prefs) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    /** When this process started (app/processInfo of the qBittorrent API, LE-15). */
+    private val appStartedAt = System.currentTimeMillis()
+
+    private fun appVersionName(): String = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+
     /**
      * The app's own folder on shared storage (Android/data/…): where downloads went before
      * December 2026, and the fallback when the chosen folder cannot be written to.
@@ -1656,38 +1661,141 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** The web interface's server listens now (RX: read from the server itself, not from the settings). */
     val webUiRunning: Boolean get() = webUi != null
 
-    /** Passwords the running web interface was started with (a change restarts it). */
+    /** LE-3: SHA-256 of the certificate served, empty in HTTP or when stopped. */
+    val webUiFingerprint: String get() = webUi?.fingerprint.orEmpty()
+
+    /** What the running web interface was started with (any change restarts it). */
     private var webUiKeys = ""
+
+    /** LE-5, LE-8: the web interface's passwords and API keys, sealed by the Keystore. */
+    val webUiSecrets by lazy {
+        val sealer = KeystoreSealer("partage-webui-secrets")
+        fr.lillite.partage.webui.WebUiSecrets(context.filesDir, sealer::seal, sealer::open)
+    }
+
+    /** LE-3: the HTTPS certificate (key in the Keystore, or a PKCS#12 file imported). */
+    val webUiCert by lazy {
+        val sealer = KeystoreSealer("partage-webui-cert")
+        fr.lillite.partage.webui.WebUiCert(context.filesDir, sealer::seal, sealer::open)
+    }
+
+    /** LE-12: the announce on the local network. */
+    val webUiMdns by lazy { fr.lillite.partage.webui.WebUiMdns(context, appVersionName()) }
+
+    private val qbtHooks by lazy {
+        fr.lillite.partage.qbt.QbtAppHooks(context, this, webUiSecrets, File(context.filesDir, "qbt-api"), scope, appStartedAt)
+    }
+
+    /** The web interface has a password (sealed, LE-8): it can be turned on. */
+    val webUiPasswordSet: Boolean get() = webUiSecrets.state.value.password.length >= fr.lillite.partage.bittorrent.web.WebAccess.MIN_PASSWORD
+
+    /** LE-8: saves the passwords sealed, then restarts the interface with them. */
+    fun setWebUiPasswords(password: String, guest: String) {
+        webUiSecrets.setPasswords(password, guest)
+        applyWebUi()
+    }
+
+    /** LE-8: an older settings file still holding the passwords in clear: sealed once, then its fields emptied. */
+    private fun migrateWebUiPasswords(s: UserSettings) {
+        if (s.webUiPassword.isEmpty() && s.webUiGuestPassword.isEmpty()) return
+        if (webUiSecrets.migrate(s.webUiPassword, s.webUiGuestPassword)) {
+            prefs.update { it.copy(webUiPassword = "", webUiGuestPassword = "") }
+            Journal.i("Interface web", "Mots de passe de l'interface web scellés par le Keystore")
+        } else {
+            Journal.w("Interface web", "Mots de passe gardés tels quels : le Keystore n'a pas relu ce qu'il a scellé")
+        }
+    }
 
     /** Starts, restarts or stops the web interface to match the settings. */
     @Synchronized fun applyWebUi() {
         val s = prefs.settings.value
-        val want = s.webUi && started && s.webUiPassword.length >= 8
+        migrateWebUiPasswords(s)
+        val secrets = webUiSecrets.state.value
+        val password = secrets.password.ifEmpty { s.webUiPassword }
+        val guest = secrets.guest.ifEmpty { s.webUiGuestPassword }
+        val want = s.webUi && started && password.length >= 8
         val cur = webUi
         val totp = if (s.webUiTotp) webUiTotpSecret() else null
         // Code asked but its key unreadable: the interface stays closed rather than open with the password only.
         val totpMissing = s.webUiTotp && totp == null
-        val keys = s.webUiPassword + "\u0000" + s.webUiGuestPassword + "\u0000" + totp.orEmpty()
-        if (cur != null && (!want || cur.port != s.webUiPort || webUiKeys != keys)) { cur.close(); webUi = null }
+        val keys = listOf(
+            password, guest, totp.orEmpty(), s.webUiPort, s.webUiHttps, s.webUiHttpsRedirect, s.webUiAllowed, s.webUiTrusted, s.webUiQbtApi,
+            secrets.keys.joinToString { it.secret + it.full }, webUiCert.imported, webUiCertVersion,
+        ).joinToString("\u0000")
+        if (cur != null && (!want || cur.port != s.webUiPort || webUiKeys != keys)) {
+            cur.close()
+            webUi = null
+        }
         webUiKeys = keys
+        if (!want) webUiMdns.stop()
         if (want && totpMissing) {
-            cur?.close(); webUi = null
+            webUi?.close()
+            webUi = null
             webUiError = "clé du code à usage unique introuvable : crée une nouvelle clé (Réglages › Outils › Protection)"
             Journal.w("Interface web", "Code à usage unique activé sans clé lisible : interface web fermée")
             return
         }
-        if (want && webUi == null) {
-            webUiError = null
-            webUi = runCatching {
-                fr.lillite.partage.bittorrent.WebUiServer(
-                    torrent, s.webUiPort, s.webUiPassword, others = listOf(ed2k),
-                    guestPassword = s.webUiGuestPassword.takeIf { it.length >= 8 && it != s.webUiPassword },
-                    totpSecret = totp, onLogin = ::onWebLogin,
-                )
-            }
-                .onFailure { webUiError = it.message; Journal.e("Interface web", "Démarrage impossible sur le port ${s.webUiPort}", it) }.getOrNull()
-        }
+        if (want && webUi == null) startWebUi(s, password, guest, totp)
     }
+
+    /** Changes when the certificate is renewed or imported: the server restarts on it. */
+    @Volatile private var webUiCertVersion = 0
+
+    /** LE-3: a new certificate (the browsers will ask again to trust it). */
+    fun renewWebUiCert() {
+        webUiCert.renew()
+        webUiCertVersion++
+        applyWebUi()
+    }
+
+    /** LE-3: a PKCS#12 file picked by the user; throws with a clear message when it cannot serve. */
+    fun importWebUiCert(p12: ByteArray, password: String) {
+        webUiCert.import(p12, password)
+        webUiCertVersion++
+        applyWebUi()
+    }
+
+    fun forgetWebUiCertImport() {
+        webUiCert.forgetImport()
+        webUiCertVersion++
+        applyWebUi()
+    }
+
+    private fun startWebUi(s: UserSettings, password: String, guest: String, totp: String?) {
+        webUiError = null
+        // HTTPS asked but its certificate unusable: closed rather than open in plain HTTP
+        val tls = if (!s.webUiHttps) {
+            null
+        } else {
+            runCatching { webUiCert.tls(s.webUiHttpsRedirect, ::webUiInetAddresses) }.getOrElse {
+                webUiError = "certificat HTTPS illisible : ${it.message ?: it.javaClass.simpleName} (Réglages › Interface web › Renouveler)"
+                Journal.e("Interface web", "Certificat HTTPS illisible", it)
+                return
+            }
+        }
+        val allowed = fr.lillite.partage.bittorrent.web.Cidr.parseList(s.webUiAllowed).ifEmpty { fr.lillite.partage.bittorrent.web.Cidr.LOCAL }
+        webUi = runCatching {
+            fr.lillite.partage.bittorrent.WebUiServer(
+                torrent, s.webUiPort, password, others = listOf(ed2k),
+                guestPassword = guest.takeIf { it.length >= 8 && it != password },
+                totpSecret = totp, onLogin = ::onWebLogin,
+                tls = tls, apiKeys = webUiSecrets.apiKeys(), allowed = allowed,
+                trusted = fr.lillite.partage.bittorrent.web.Cidr.parseList(s.webUiTrusted),
+                qbt = if (s.webUiQbtApi) fr.lillite.partage.bittorrent.QbtSetup(qbtHooks, File(context.filesDir, "qbt-api")) else null,
+                onError = { what, e -> Journal.e("Interface web", what, e) },
+            )
+        }.onFailure {
+            webUiError = if (it is java.net.BindException) "le port ${s.webUiPort} est déjà pris par une autre appli : choisis-en un autre" else it.message
+            Journal.e("Interface web", "Démarrage impossible sur le port ${s.webUiPort}", it)
+        }.getOrNull()
+        webUi?.let { if (s.webUiMdns) webUiMdns.announce(it.port, it.secure) else webUiMdns.stop() }
+    }
+
+    /** The phone's addresses, for the certificate's names (LE-3). */
+    private fun webUiInetAddresses(): List<java.net.InetAddress> = runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp }
+            .flatMap { it.inetAddresses.toList() }.filter { !it.isMulticastAddress }
+    }.getOrDefault(emptyList())
 
     // --- CF-84 : code à usage unique et journal des connexions de l'interface web ---
 
@@ -1757,7 +1865,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     fun webUiAddresses(): List<String> = runCatching {
         java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
             .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>()
-            .map { "http://${it.hostAddress}:${prefs.settings.value.webUiPort}" }
+            .map { (if (prefs.settings.value.webUiHttps) "https://" else "http://") + it.hostAddress + ":" + prefs.settings.value.webUiPort }
     }.getOrDefault(emptyList())
 
     /** The user's BitTorrent settings; on first launch, the profile that suits this phone. */
@@ -1874,6 +1982,26 @@ class Engines(private val context: Context, val prefs: Prefs) {
             else -> null
         }
     }
+
+    /**
+     * LE-23: the app's search as the qBittorrent API runs it: the sources of the Recherche tab, or
+     * only those [names] (a source switched off in the app included, when a client names it).
+     */
+    fun qbtSearch(q: fr.lillite.partage.core.SearchQuery, names: Set<String>?): kotlinx.coroutines.flow.Flow<fr.lillite.partage.core.SearchSnapshot> {
+        val s = prefs.settings.value
+        val on = searchSources(q, emule = s.searchEmule, bittorrent = true)
+        val list = if (names == null) on else (on + namedSearchSources()).distinctBy { it.name }.filter { it.name in names }
+        return UnifiedSearch(list, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes, carefulTitles = s.carefulTitles).run(q)
+    }
+
+    /** LE-23: every search source a client may name, with whether it is on in the app. */
+    fun qbtSearchSources(): List<Pair<SearchSource, Boolean>> {
+        val s = prefs.settings.value
+        val on = searchSources(null, emule = true, bittorrent = true, mode = "all", i2p = true)
+        return on.map { it to true } + namedSearchSources().filter { n -> on.none { it.name == n.name } }.map { it to (it.name !in s.disabledSources) }
+    }
+
+    private fun namedSearchSources(): List<SearchSource> = sites.sources() + publicSources() + qbt.sources()
 
     /**
      * The search sites (not the eMule ones) of one search, each with whether it is on I2P (LD-41,

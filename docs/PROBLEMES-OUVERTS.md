@@ -9,7 +9,7 @@ bienvenue ; ouvrez d'abord une discussion pour convenir de l'approche.
 
 | Problème | Détail | Piste |
 |---|---|---|
-| Secrets en clair dans les réglages | `Indexer.apiKey`, mots de passe de proxy et de l'interface web sont dans le JSON des réglages | les sceller par `KeystoreSealer` comme les autres clés, avec migration des valeurs existantes |
+| Secrets en clair dans les réglages | `Indexer.apiKey` et mots de passe de proxy sont dans le JSON des réglages (ceux de l'interface web sont scellés depuis le lot 4a, LE-8) | les sceller par `KeystoreSealer` comme les autres clés, avec migration des valeurs existantes |
 
 ## Interface
 

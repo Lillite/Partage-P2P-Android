@@ -1,0 +1,164 @@
+package fr.lillite.partage
+
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.services.storage.TestStorage
+import fr.lillite.partage.core.security.SelfSignedCert
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+import java.io.File
+import java.net.URI
+import java.security.cert.X509Certificate
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.X509TrustManager
+
+/**
+ * Lot 4a on the phone itself: the passwords of an older settings file sealed by the Keystore and
+ * taken out of the settings (LE-8), HTTPS on a key made in the Android Keystore that the handshake
+ * really signs with (LE-3), the qBittorrent API over it with the password and with an API key
+ * (LE-5, LE-14), the mDNS announce (LE-12), and the « Interface web » page light and dark (LE-13).
+ */
+@RunWith(AndroidJUnit4::class)
+class InterfaceWebTest {
+    private val compose = createAndroidComposeRule<MainActivity>()
+
+    @get:Rule
+    val rules: RuleChain = RuleChain
+        .outerRule(AutorisationsAccordees())
+        .around(AssistantDejaVu())
+        .around(compose)
+
+    private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as PartageApp
+    private val vm get() = ViewModelProvider(compose.activity)[MainViewModel::class.java]
+
+    private fun attendre(etape: String, attendu: SemanticsMatcher, ms: Long = 15_000) {
+        runCatching { compose.waitUntil(ms) { compose.onAllNodes(attendu, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
+            .onFailure { throw AssertionError("$etape : ${attendu.description} absent après ${ms / 1000} s", it) }
+        compose.waitForIdle()
+    }
+
+    private fun jusqua(etape: String, ms: Long, ok: () -> Boolean) {
+        runCatching { compose.waitUntil(ms) { ok() } }.onFailure { throw AssertionError("$etape : pas après ${ms / 1000} s", it) }
+    }
+
+    private fun capturer(nom: String) {
+        compose.waitForIdle()
+        val image = compose.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap()
+        assertTrue("capture vide : $nom", image.width > 0 && image.height > 0)
+        TestStorage().openOutputFile("captures/$nom.png").use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun deuxThemes(nom: String) {
+        app.prefs.update { it.copy(theme = "light") }
+        capturer("$nom-clair")
+        app.prefs.update { it.copy(theme = "dark") }
+        capturer("$nom-sombre")
+    }
+
+    /** The served certificate is read, then trusted alone: what a browser does once its user accepted it. */
+    private fun servedCertificate(port: Int): X509Certificate {
+        var seen: X509Certificate? = null
+        val record = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<out X509Certificate>, authType: String) = Unit
+            override fun checkServerTrusted(chain: Array<out X509Certificate>, authType: String) {
+                seen = chain[0]
+            }
+
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        val ctx = SSLContext.getInstance("TLS").apply { init(null, arrayOf(record), null) }
+        (ctx.socketFactory.createSocket("127.0.0.1", port) as javax.net.ssl.SSLSocket).use { it.startHandshake() }
+        return seen!!
+    }
+
+    private fun https(port: Int, cert: X509Certificate, path: String, body: String? = null, headers: Map<String, String> = emptyMap()): Pair<Int, String> {
+        val trust = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType()).apply {
+            load(null)
+            setCertificateEntry("web", cert)
+        }
+        val tmf = javax.net.ssl.TrustManagerFactory.getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm()).apply { init(trust) }
+        val ctx = SSLContext.getInstance("TLS").apply { init(null, tmf.trustManagers, null) }
+        val c = URI("https://127.0.0.1:$port$path").toURL().openConnection() as HttpsURLConnection
+        c.sslSocketFactory = ctx.socketFactory
+        headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+        if (body != null) {
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            c.outputStream.use { it.write(body.toByteArray()) }
+        }
+        val code = c.responseCode
+        val text = (if (code < 400) c.inputStream else c.errorStream)?.use { it.readBytes().decodeToString() }.orEmpty()
+        return code to text
+    }
+
+    @Test
+    fun scellesHttpsKeystoreApiEtPage() {
+        val avant = app.prefs.settings.value
+        var engines: Engines? = null
+        compose.runOnUiThread { engines = vm.engines }
+        val e = engines!!
+        val clesAvant = e.webUiSecrets.state.value.keys.map { it.secret }.toSet()
+        try {
+            // LE-8: an older settings file with the passwords in clear
+            app.prefs.update { it.copy(bittorrent = true, webUi = true, webUiPassword = "motdepasse", webUiGuestPassword = "invite123", webUiPort = 18_443, webUiHttps = true) }
+            jusqua("moteurs démarrés et interface en marche", 90_000) { e.webUiRunning }
+            jusqua("mots de passe retirés des réglages", 10_000) { app.prefs.settings.value.webUiPassword.isEmpty() }
+            assertEquals("", app.prefs.settings.value.webUiGuestPassword)
+            assertEquals("motdepasse", e.webUiSecrets.state.value.password)
+            val sealed = File(app.filesDir, "webui-secrets.bin").readBytes().decodeToString(throwOnInvalidSequence = false)
+            assertFalse("mot de passe en clair sur le disque", sealed.contains("motdepasse"))
+
+            // LE-3: the handshake is signed by the Keystore key; the certificate names partage.local
+            val cert = servedCertificate(18_443)
+            assertEquals(e.webUiFingerprint, SelfSignedCert.fingerprint(cert))
+            assertTrue(cert.subjectAlternativeNames.orEmpty().any { it[1] == "partage.local" })
+            // LE-14 over HTTPS: the password, then an API key (LE-5)
+            val login = https(18_443, cert, "/api/v2/auth/login", "username=admin&password=motdepasse")
+            assertEquals(login.second, 200, login.first)
+            val key = e.webUiSecrets.newKey(full = false, label = "test")
+            e.applyWebUi()
+            jusqua("redémarrage avec la clé", 15_000) { e.webUiRunning }
+            val version = https(18_443, cert, "/api/v2/app/webapiVersion", headers = mapOf("X-Api-Key" to key))
+            assertEquals(version.second, 200, version.first)
+            assertEquals("2.16.2", version.second.trim())
+            // a read-only key cannot change anything
+            assertEquals(403, https(18_443, cert, "/api/v2/torrents/stop", "hashes=all", mapOf("X-Api-Key" to key)).first)
+
+            // LE-12: announced on the local network
+            jusqua("annonce mDNS", 30_000) { e.webUiMdns.name.value != null }
+
+            // LE-13: the page, light and dark
+            compose.runOnUiThread { vm.openSettings("webui") }
+            attendre("page Interface web", hasTestTag("webui"))
+            attendre("état", hasTestTag("webui-etat"))
+            attendre("empreinte", hasTestTag("webui-empreinte"))
+            deuxThemes("interface-web")
+            compose.onNode(hasTestTag("webui-cle-complete")).performScrollTo()
+            deuxThemes("interface-web-cles")
+            compose.onNode(hasTestTag("webui-cle-complete")).performClick()
+            attendre("clé montrée une fois", hasTestTag("webui-cle-montree"))
+            deuxThemes("interface-web-cle-montree")
+        } finally {
+            e.webUiSecrets.state.value.keys.filter { it.secret !in clesAvant }.forEach { e.webUiSecrets.removeKey(it.secret) }
+            app.prefs.update { avant }
+        }
+    }
+}

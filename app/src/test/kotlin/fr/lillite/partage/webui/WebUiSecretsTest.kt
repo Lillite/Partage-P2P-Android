@@ -1,0 +1,66 @@
+package fr.lillite.partage.webui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+/** LE-5, LE-8: passwords and API keys sealed, never in clear on disk; the old clear fields migrated once. */
+class WebUiSecretsTest {
+    private val dir = Files.createTempDirectory("webui").toFile()
+
+    // a stand-in for the Keystore: what is written must not be the clear text
+    private val seal: (ByteArray) -> ByteArray = { b -> b.map { (it.toInt() xor 0x5A).toByte() }.toByteArray() }
+    private val open = seal
+
+    private fun disk() = File(dir, "webui-secrets.bin").readBytes().decodeToString()
+
+    @Test fun passwordsAndKeysAreSealedAndReadBack() {
+        val s = WebUiSecrets(dir, seal, open)
+        s.setPasswords("motdepasse", "invite123")
+        val full = s.newKey(full = true, label = "Sonarr")
+        val read = s.newKey(full = false, label = "tableau")
+        assertEquals(64, full.length)
+        assertFalse(disk().contains("motdepasse") || disk().contains(full))
+        val again = WebUiSecrets(dir, seal, open)
+        assertEquals("motdepasse", again.state.value.password)
+        assertEquals("invite123", again.state.value.guest)
+        assertEquals(listOf(true, false), again.apiKeys().map { it.full })
+        again.removeKey(read)
+        assertEquals(listOf(full), WebUiSecrets(dir, seal, open).apiKeys().map { it.secret })
+    }
+
+    @Test fun rotateReplacesOnlyItsOwnKey() {
+        val s = WebUiSecrets(dir, seal, open)
+        val mine = s.newKey(full = true, label = "à la main")
+        val a = s.rotateApiKey()
+        val b = s.rotateApiKey()
+        assertEquals(listOf(mine, b), s.apiKeys().map { it.secret })
+        assertTrue(a != b)
+        s.deleteApiKey()
+        assertEquals(listOf(mine), s.apiKeys().map { it.secret })
+    }
+
+    @Test fun rulesOfTheServer() {
+        val s = WebUiSecrets(dir, seal, open)
+        assertTrue(runCatching { s.setPasswords("court", "") }.isFailure)
+        assertTrue(runCatching { s.setPasswords("motdepasse", "motdepasse") }.isFailure)
+        s.setPasswords("motdepasse", "")
+        assertEquals("", s.state.value.guest)
+    }
+
+    @Test fun migrationEmptiesTheClearFieldsOnlyWhenReadBack() {
+        val s = WebUiSecrets(dir, seal, open)
+        assertTrue(s.migrate("motdepasse", "invite123"))
+        assertEquals("motdepasse", WebUiSecrets(dir, seal, open).state.value.password)
+        // a Keystore that cannot open what it sealed: the clear fields are kept
+        val broken = WebUiSecrets(File(dir, "b"), seal) { error("Keystore effacé") }
+        assertFalse(broken.migrate("motdepasse", ""))
+        // an unreadable file never opens the interface with an empty password
+        val later = WebUiSecrets(File(dir, "b"), seal) { error("Keystore effacé") }
+        assertTrue(later.unreadable)
+        assertEquals("", later.state.value.password)
+    }
+}

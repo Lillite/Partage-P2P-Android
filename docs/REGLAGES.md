@@ -76,6 +76,12 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `webUiGuestPassword` | `String` | `""` | Guest account of the web interface: read only (empty: none). |
 | `webUiTotp` | `Boolean` | `false` | Web interface (CF-84): one-time code of an authenticator app asked after the password (secret kept sealed). |
 | `webUiLoginAlert` | `Boolean` | `true` | Web interface (CF-84): a notification on the phone at each sign-in, and after failed attempts. |
+| `webUiHttps` | `Boolean` | `false` | LE-3: HTTPS on the web interface's port (certificate made in the Keystore, or imported); off: HTTP as before. |
+| `webUiHttpsRedirect` | `Boolean` | `true` | LE-4: with HTTPS, a browser that comes in plain HTTP is sent to HTTPS on the same port. |
+| `webUiAllowed` | `String` | `WEB_UI_LOCAL_NETWORKS` | LE-6: the networks allowed to reach the web interface (CIDR, one per line); others get 403 before anything is read. |
+| `webUiTrusted` | `String` | `""` | LE-7: networks signed in without a password, read and write but never the administration (empty: none). |
+| `webUiMdns` | `Boolean` | `true` | LE-12: the web interface announced on the local network (mDNS « Partage P2P »). |
+| `webUiQbtApi` | `Boolean` | `true` | LE-14: the qBittorrent-compatible API under /api/v2 (Sonarr, Radarr, nzb360, LunaSea…). |
 | `bt` | `BtSettings?` | `null` | Every BitTorrent engine setting; null until first launch picks the profile that suits the phone. |
 | `bittorrent` | `Boolean` | `true` | — |
 | `ed2k` | `Boolean` | `true` | — |
