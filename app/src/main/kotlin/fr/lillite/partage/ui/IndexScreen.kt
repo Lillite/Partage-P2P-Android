@@ -44,7 +44,7 @@ import fr.lillite.partage.core.index.IndexCounts
 import fr.lillite.partage.core.index.UNKNOWN_KIND
 import kotlinx.coroutines.delay
 
-/** RS-72: route of the Index page (Réglages and BitTorrent › Outils). */
+/** RS-72: route of the Index page (Réglages and BitTorrent › Outils); written out in SettingsScreen, whose tests read the routes there. */
 const val INDEX_PAGE = "index"
 
 /**
