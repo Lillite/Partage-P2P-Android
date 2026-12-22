@@ -26,7 +26,8 @@ fun MacrobenchmarkScope.accorderAutorisations() {
  * soit accessible : celle d'un arrêt de l'extérieur (« Plus tard », CF-76), celle d'un plantage
  * (« Non merci », JR-34), puis l'assistant de premier lancement (« Passer »). Macrobenchmark
  * arrête l'appli de force entre deux passages, d'où ces fenêtres à chaque lancement ; elles
- * peuvent s'empiler. Sans effet quand aucune n'est affichée.
+ * peuvent s'empiler. Sans effet quand aucune n'est affichée. Appelée au lancement, sur l'Accueil :
+ * la puce « Plus tard » du Flux n'est pas à l'écran.
  */
 fun MacrobenchmarkScope.passerLAssistant() {
     val boutons = java.util.regex.Pattern.compile("Plus tard|Non merci|Passer")
@@ -45,12 +46,20 @@ fun MacrobenchmarkScope.passerLAssistant() {
  */
 fun MacrobenchmarkScope.parcourirLesOnglets() {
     passerLAssistant()
-    listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Réglages", "Recherche").forEach { nom ->
+    listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Réglages", "Accueil").forEach { nom ->
         toucher(By.text(nom))
         device.waitForIdle()
         faireDefiler()
     }
+    // La recherche : son onglet, ou le bouton de l'Accueil (barre par défaut du lot 2 OA) ; depuis
+    // l'Accueil, pour ne pas toucher la catégorie « Recherche » des Réglages.
+    if (!toucher(By.text(RECHERCHE))) error("Recherche introuvable ; à l'écran : ${texteALEcran()}")
+    device.waitForIdle()
+    faireDefiler()
 }
+
+/** L'onglet « Recherche », ou le bouton « Recherche de fichiers » de l'Accueil (« File search » en anglais). */
+private val RECHERCHE = java.util.regex.Pattern.compile("Recherche|Recherche de fichiers|File search|Search")
 
 /**
  * Touche l'élément dès qu'il apparaît (au plus [attente] ms) ; faux s'il n'apparaît pas. Un élément
@@ -112,9 +121,11 @@ fun MacrobenchmarkScope.chercher() {
     passerLAssistant()
     // L'onglet « Recherche » de la barre, ou, quand il n'y est pas (barre par défaut du lot 2 OA),
     // le bouton de l'Accueil.
-    toucher(By.text(java.util.regex.Pattern.compile("Recherche|Recherche de fichiers|File search")))
+    // Une mesure sans recherche aurait l'air valable : l'absence de la page est un échec nommé.
+    if (!toucher(By.text(RECHERCHE))) error("Recherche introuvable ; à l'écran : ${texteALEcran()}")
     device.waitForIdle()
-    val champ = device.wait(Until.findObject(By.clazz("android.widget.EditText")), ATTENTE_MS) ?: return
+    val champ = device.wait(Until.findObject(By.clazz("android.widget.EditText")), ATTENTE_MS)
+        ?: error("Champ de recherche introuvable ; à l'écran : ${texteALEcran()}")
     champ.click()
     "ubuntu iso".forEach { lettre ->
         device.executeShellCommand(if (lettre == ' ') "input keyevent 62" else "input text $lettre")

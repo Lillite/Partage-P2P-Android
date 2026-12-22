@@ -205,6 +205,11 @@ class ComparerMesures(unittest.TestCase):
         self.assertAlmostEqual(1.0, comparer.facteur_machine({comparer.ETALON: 400.0}, ref))
         self.assertIsNone(comparer.facteur_machine({}, ref))
         self.assertEqual(180.0, comparer.corrigee("timeToInitialDisplayMs", 180.0, None))
+        # Hors bornes : l'étalon lui-même a changé, pas de correction (rien de masqué).
+        self.assertIsNone(comparer.facteur_machine({comparer.ETALON: 900.0}, ref))
+        self.assertIsNone(comparer.facteur_machine({comparer.ETALON: 200.0}, ref))
+        # Le retard des images (souvent négatif) n'est pas corrigé.
+        self.assertEqual(-8.0, comparer.corrigee("frameOverrunMs", -8.0, f))
 
     def test_tableau_corrige(self):
         with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
@@ -220,6 +225,7 @@ class ComparerMesures(unittest.TestCase):
             self.assertNotIn("(dégradé)", sortie.stdout)
             self.assertIn("×1.50", sortie.stdout)
             self.assertIn("+50%", sortie.stdout)  # écart brut toujours montré
+            self.assertIn("::notice::", sortie.stderr)  # et signalé, même expliqué par la machine
             ecrire(a, 400.0, 180.0)
             sortie = subprocess.run([sys.executable, str(ICI / "comparer-mesures.py"), a, b],
                                     capture_output=True, text=True, check=True)

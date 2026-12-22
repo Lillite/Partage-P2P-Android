@@ -63,19 +63,25 @@ def seuil(metrique: str) -> float:
 # indépendant du code de l'appli. Les machines de la CI n'ont pas la même vitesse d'un passage à
 # l'autre (ticket #172) : les temps sont ramenés à la vitesse de la machine de référence.
 ETALON = ("etalonMachine", "timeToInitialDisplayMs")
+FACTEUR_MIN, FACTEUR_MAX = 0.67, 1.5
+# Retard des images : souvent négatif (marge avant l'échéance), il ne se divise pas par la vitesse.
+NON_CORRIGEES = {"frameOverrunMs"}
 
 
 def facteur_machine(actuelles: dict, reference: dict) -> float | None:
     """Vitesse de cette machine par rapport à celle de la référence (2,0 = deux fois plus lente)."""
     v, ref = actuelles.get(ETALON), reference.get(ETALON)
-    if not v or not ref:
+    if not v or not ref or v <= 0 or ref <= 0:
         return None
-    return v / ref
+    f = v / ref
+    # Au-delà, ce n'est plus la machine mais l'étalon lui-même qui a changé (autre image
+    # d'émulateur, Réglages d'Android mis à jour) : pas de correction, pour ne rien masquer.
+    return f if FACTEUR_MIN <= f <= FACTEUR_MAX else None
 
 
 def corrigee(metrique: str, v: float, facteur: float | None) -> float:
     """Temps ramené à la vitesse de la machine de référence ; la mémoire ne dépend pas de la vitesse."""
-    if facteur is None or metrique.startswith("memory") or not metrique.endswith("Ms"):
+    if facteur is None or metrique.startswith("memory") or not metrique.endswith("Ms") or metrique in NON_CORRIGEES:
         return v
     return v / facteur
 
@@ -122,6 +128,10 @@ def main() -> None:
                 print(f"::warning::{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%} après correction)", file=sys.stderr)
             elif r < -seuil(metrique):
                 ecart += " (mieux)"
+            if r <= seuil(metrique) and (v - ref) / ref > seuil(metrique):
+                # Rien n'est caché : l'écart brut dépasse le seuil, la correction l'explique.
+                print(f"::notice::{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({(v - ref) / ref:+.0%} brut, "
+                      f"{r:+.0%} après correction de la vitesse de la machine)", file=sys.stderr)
         elif ref:
             brut = f"{(v - ref) / ref:+.0%}"
             ecart = "étalon"
