@@ -82,6 +82,9 @@ class WebUiServer(
     val port: Int get() = server.port
     val secure: Boolean get() = server.secure
 
+    /** LE-3: SHA-256 of the certificate served, empty in plain HTTP. */
+    val fingerprint: String get() = server.fingerprint
+
     override fun close() = server.close()
 
     @Serializable data class Row(val id: String, val net: String, val name: String, val state: String, val progress: Float, val size: Long, val down: Long, val up: Long, val peers: Int, val seeds: Int, val eta: Long?, val ratio: Double)

@@ -14,7 +14,36 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 
 /** LE-3/LE-4: HTTPS on the same port; plain HTTP is sent to HTTPS ([redirect]) or refused. */
-class WebTls(val context: SSLContext, val redirect: Boolean = true)
+class WebTls(val context: SSLContext, val redirect: Boolean = true, val fingerprint: String = "") {
+    companion object {
+        /**
+         * A server context on one key and its chain, the key kept where it is (the Android Keystore
+         * gives a key that cannot be exported: no key store file is ever written).
+         */
+        fun of(key: java.security.PrivateKey, chain: List<java.security.cert.X509Certificate>, redirect: Boolean = true, fingerprint: String = ""): WebTls {
+            val km = OneKey(key, chain.toTypedArray())
+            return WebTls(SSLContext.getInstance("TLS").apply { init(arrayOf(km), null, null) }, redirect, fingerprint)
+        }
+
+        private const val ALIAS = "partage-web"
+    }
+
+    /** The server side only: one alias, whatever the client asks. */
+    private class OneKey(private val key: java.security.PrivateKey, private val chain: Array<java.security.cert.X509Certificate>) :
+        javax.net.ssl.X509ExtendedKeyManager() {
+        override fun getClientAliases(keyType: String?, issuers: Array<out java.security.Principal>?): Array<String>? = null
+        override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out java.security.Principal>?, socket: java.net.Socket?): String? = null
+
+        // « EC », « RSA » or « RSASSA-PSS »: only the alias of a key of that kind, or the handshake picks a suite it cannot sign
+        private fun fits(keyType: String?) = keyType == null || keyType.startsWith(key.algorithm) || (key.algorithm == "RSA" && keyType.startsWith("RSASSA"))
+
+        override fun getServerAliases(keyType: String?, issuers: Array<out java.security.Principal>?): Array<String>? = if (fits(keyType)) arrayOf(ALIAS) else null
+        override fun chooseServerAlias(keyType: String?, issuers: Array<out java.security.Principal>?, socket: java.net.Socket?): String? = ALIAS.takeIf { fits(keyType) }
+        override fun chooseEngineServerAlias(keyType: String?, issuers: Array<out java.security.Principal>?, engine: javax.net.ssl.SSLEngine?): String? = ALIAS.takeIf { fits(keyType) }
+        override fun getCertificateChain(alias: String?): Array<java.security.cert.X509Certificate> = chain
+        override fun getPrivateKey(alias: String?): java.security.PrivateKey = key
+    }
+}
 
 /**
  * The phone's only web server (LE-1..LE-11): reads requests, checks the address, the host,
@@ -38,6 +67,9 @@ class WebServer(
 
     val port: Int get() = server.localPort
     val secure: Boolean get() = tls != null
+
+    /** LE-3: SHA-256 of the served certificate, shown in the app to check it in the browser (empty: plain HTTP). */
+    val fingerprint: String get() = tls?.fingerprint.orEmpty()
 
     init { Thread({ loop() }, "web-ui-accept").apply { isDaemon = true }.start() }
 

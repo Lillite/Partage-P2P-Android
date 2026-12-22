@@ -210,6 +210,37 @@ class WebServerTest {
         }
     }
 
+    /** LE-3: a key that stays where it is (as in the Keystore) and its own certificate, checked by name and pinned. */
+    @Test fun le3HttpsOnAKeptKeyTrustedByItsCertificate() {
+        val kp = java.security.KeyPairGenerator.getInstance("EC").apply { initialize(java.security.spec.ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        val now = System.currentTimeMillis()
+        val cert = fr.lillite.partage.core.security.SelfSignedCert.build(
+            kp.public, fr.lillite.partage.core.security.SelfSignedCert.Alg.ECDSA_SHA256, "partage.local", listOf("partage.local"),
+            listOf(java.net.InetAddress.getByName("127.0.0.1")), now - 60_000, now + 86_400_000, java.math.BigInteger.TEN,
+        ) { tbs ->
+            val s = java.security.Signature.getInstance("SHA256withECDSA")
+            s.initSign(kp.private)
+            s.update(tbs)
+            s.sign()
+        }
+        val fp = fr.lillite.partage.core.security.SelfSignedCert.fingerprint(cert)
+        server(tls = WebTls.of(kp.private, listOf(cert), fingerprint = fp)).use { srv ->
+            assertEquals(fp, srv.fingerprint)
+            // the client trusts this one certificate only, and checks that it names 127.0.0.1
+            val trust = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType()).apply {
+                load(null)
+                setCertificateEntry("web", cert)
+            }
+            val tmf = javax.net.ssl.TrustManagerFactory.getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm()).apply { init(trust) }
+            val client = javax.net.ssl.SSLContext.getInstance("TLS").apply { init(null, tmf.trustManagers, null) }
+            val c = java.net.URI("https://127.0.0.1:${srv.port}/public").toURL().openConnection() as javax.net.ssl.HttpsURLConnection
+            c.sslSocketFactory = client.socketFactory
+            assertEquals(200, c.responseCode)
+            assertEquals(fp, fr.lillite.partage.core.security.SelfSignedCert.fingerprint(c.serverCertificates[0]))
+            assertEquals("ok", c.inputStream.readBytes().decodeToString())
+        }
+    }
+
     private companion object {
         fun routes(auth: WebAuth) = listOf(
             Route(Router.GET_POST, "/echo", Right.PUBLIC) { r, _ ->
