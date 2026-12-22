@@ -31,6 +31,29 @@ data class VpnForwardConfig(
     val fixedUdp: Int = 0,
 )
 
+/**
+ * CX-60: the network that listens on the port the VPN forwards. A VPN such as Proton gives one
+ * port per connection: it goes to one network, eMule by default (as before CX-60); the others keep
+ * their own ports (and stay unreachable from outside through the VPN).
+ */
+enum class VpnPortFor { EMULE, BITTORRENT, I2P }
+
+/** CX-60: the forwarded port of each network now, null for « its own port ». */
+data class VpnPorts(val emule: Pair<Int, Int>? = null, val bittorrent: Int? = null, val i2p: Int? = null) {
+    companion object {
+        /**
+         * [ports] (TCP, UDP) given by the VPN, null when none: they all go to [target]. BitTorrent and
+         * I2P listen on one number for TCP and UDP: two different ports stay with eMule.
+         */
+        fun of(target: VpnPortFor, ports: Pair<Int, Int>?): VpnPorts = when {
+            ports == null -> VpnPorts()
+            target == VpnPortFor.EMULE || ports.first != ports.second -> VpnPorts(emule = ports)
+            target == VpnPortFor.BITTORRENT -> VpnPorts(bittorrent = ports.first)
+            else -> VpnPorts(i2p = ports.first)
+        }
+    }
+}
+
 data class VpnForwardStatus(
     val tcp: Int = 0,
     val udp: Int = 0,
