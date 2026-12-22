@@ -33,6 +33,7 @@ class WebServer(
     private val server = ServerSocket(port, BACKLOG, if (bindAll) null else InetAddress.getLoopbackAddress())
     private val active = AtomicInteger()
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "web-ui").apply { isDaemon = true } }
+
     @Volatile private var open = true
 
     val port: Int get() = server.localPort
@@ -50,11 +51,22 @@ class WebServer(
         while (open) {
             val s = try { server.accept() } catch (_: SocketException) { break }
             // LE-6: an address outside the allowed networks is dropped before anything is read
-            if (!auth.reachable(s.inetAddress)) { runCatching { s.close() }; continue }
-            if (active.incrementAndGet() > MAX_CONNECTIONS) { active.decrementAndGet(); runCatching { s.close() }; continue }
-            pool.execute {
-                try { s.use { connection(it) } } catch (_: Exception) { /* the client went away */ } finally { active.decrementAndGet() }
+            if (auth.reachable(s.inetAddress) && active.incrementAndGet() <= MAX_CONNECTIONS) {
+                pool.execute { serve(s) }
+            } else {
+                if (auth.reachable(s.inetAddress)) active.decrementAndGet()
+                runCatching { s.close() }
             }
+        }
+    }
+
+    private fun serve(s: Socket) {
+        try {
+            s.use { connection(it) }
+        } catch (_: java.io.IOException) {
+            // the client went away
+        } finally {
+            active.decrementAndGet()
         }
     }
 
@@ -104,38 +116,67 @@ class WebServer(
 
     /** Every check, in order, then the route (LE-2, LE-6, LE-10). */
     fun answer(req: HttpRequest): HttpResponse {
-        // a name that reaches us only by DNS rebinding is refused: the page is reached by its address
-        if (!WebHosts.ok(req.headers["host"])) return HttpResponse.text(421, "Adresse refusée : utilisez l'adresse IP de l'appareil")
-        val route = when (val m = router.match(req.method, req.path)) {
-            is Router.Match.Found -> m.route
-            is Router.Match.WrongMethod -> return HttpResponse.text(405, "Méthode refusée").with("Allow", m.allowed.sorted().joinToString(", "))
-            Router.Match.Missing -> return HttpResponse.text(404, "Introuvable")
+        val (route, caller) = when (val g = gate(req)) {
+            is Gate.Refused -> return g.answer
+            is Gate.Open -> g.route to g.caller
+        }
+        return runCatching { route.handler(req, caller) }.getOrElse { e ->
+            when (e) {
+                is HttpError -> HttpResponse.text(e.code, e.message ?: "requête refusée")
+
+                is IllegalArgumentException -> HttpResponse.text(400, e.message ?: "requête refusée")
+
+                else -> {
+                    onError(req.path, e)
+                    HttpResponse.text(500, "Erreur interne")
+                }
+            }
+        }
+    }
+
+    internal sealed interface Gate {
+        data class Open(val route: Route, val caller: Caller?) : Gate
+        data class Refused(val answer: HttpResponse) : Gate
+    }
+
+    private fun gate(req: HttpRequest): Gate {
+        val route = when (val r = routeOf(req)) {
+            is Gate.Refused -> return r
+            is Gate.Open -> r.route
         }
         val caller = when (val id = auth.identify(req)) {
             is WebAuth.Identity.Signed -> id.caller
             WebAuth.Identity.Anonymous -> null
-            WebAuth.Identity.BadKey -> return HttpResponse.text(if (auth.locked(req.remote.hostAddress)) 403 else 401, "Clé d'API refusée")
+            WebAuth.Identity.BadKey -> return refuse(lockedOr401(req), "Clé d'API refusée")
         }
-        if (route.right != Right.PUBLIC) {
-            if (caller == null) return HttpResponse.text(if (auth.locked(req.remote.hostAddress)) 403 else 401, "Connexion requise")
-            if (!caller.allows(route.right)) return HttpResponse.text(403, if (caller.full) "Réservé à l'administration" else "Compte en lecture seule")
-        }
-        // LE-10: a change made by a browser (its cookie, or its trusted address) must come from the
-        // page itself; only an API key, which a web page cannot send for another site, is exempt
-        if (req.method != "GET" && req.method != "HEAD" && caller?.method != AuthMethod.API_KEY && !WebHosts.sameOrigin(req.headers)) {
-            return HttpResponse.text(403, "Origine refusée")
-        }
-        return try {
-            route.handler(req, caller)
-        } catch (e: HttpError) {
-            HttpResponse.text(e.code, e.message ?: "requête refusée")
-        } catch (e: IllegalArgumentException) {
-            HttpResponse.text(400, e.message ?: "requête refusée")
-        } catch (e: Exception) {
-            onError(req.path, e)
-            HttpResponse.text(500, "Erreur interne")
+        return rights(req, route, caller) ?: Gate.Open(route, caller)
+    }
+
+    /** The host first (a name that reaches us only by DNS rebinding is refused), then the route. */
+    private fun routeOf(req: HttpRequest): Gate = if (!WebHosts.ok(req.headers["host"])) {
+        refuse(421, "Adresse refusée : utilisez l'adresse IP de l'appareil")
+    } else {
+        when (val m = router.match(req.method, req.path)) {
+            is Router.Match.Found -> Gate.Open(m.route, null)
+            is Router.Match.WrongMethod -> Gate.Refused(HttpResponse.text(405, "Méthode refusée").with("Allow", m.allowed.sorted().joinToString(", ")))
+            Router.Match.Missing -> refuse(404, "Introuvable")
         }
     }
+
+    /** The route's right, then LE-10: a change made by a browser must come from the page itself. */
+    private fun rights(req: HttpRequest, route: Route, caller: Caller?): Gate.Refused? = when {
+        route.right != Right.PUBLIC && caller == null -> refuse(lockedOr401(req), "Connexion requise")
+
+        caller != null && !caller.allows(route.right) -> refuse(403, if (caller.full) "Réservé à l'administration" else "Compte en lecture seule")
+
+        // a browser's cookie or trusted address must come from the page; only an API key, which a
+        // web page cannot send for another site, is exempt
+        changes(req) && caller?.method != AuthMethod.API_KEY && !WebHosts.sameOrigin(req.headers) -> refuse(403, "Origine refusée")
+
+        else -> null
+    }
+
+    private fun lockedOr401(req: HttpRequest) = if (auth.locked(req.remote.hostAddress)) 403 else 401
 
     private companion object {
         const val BACKLOG = 50
@@ -146,15 +187,22 @@ class WebServer(
     }
 }
 
+private fun refuse(code: Int, why: String) = WebServer.Gate.Refused(HttpResponse.text(code, why))
+
+private fun changes(req: HttpRequest) = req.method != "GET" && req.method != "HEAD"
+
 /** The Host and Origin rules (LE-10, LE-12). */
 object WebHosts {
+    private val IPV6 = Regex("""[0-9a-fA-F:.]+(%[\w.-]+)?""")
+    private val IPV4 = Regex("""\d{1,3}(\.\d{1,3}){3}""")
+    private val MDNS = Regex("""[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.local""", RegexOption.IGNORE_CASE)
+
     /** An IP address, localhost, or a « .local » name (mDNS, LE-12), with an optional port. */
     fun ok(raw: String?): Boolean {
         val h = raw?.trim() ?: return false
-        if (h.startsWith("[")) return h.substringAfter('[').substringBefore(']').matches(Regex("[0-9a-fA-F:.]+(%[\\w.-]+)?"))
+        if (h.startsWith("[")) return h.substringAfter('[').substringBefore(']').matches(IPV6)
         val host = h.substringBefore(':')
-        return host.equals("localhost", ignoreCase = true) || host.matches(Regex("\\d{1,3}(\\.\\d{1,3}){3}")) ||
-            host.matches(Regex("[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.local", RegexOption.IGNORE_CASE))
+        return host.equals("localhost", ignoreCase = true) || host.matches(IPV4) || host.matches(MDNS)
     }
 
     /** Origin, else Referer, must name the same host as Host; a client that sends neither is not a browser. */

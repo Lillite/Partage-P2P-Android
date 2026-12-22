@@ -15,7 +15,9 @@ enum class AuthMethod { PASSWORD, PASSWORD_AND_CODE, API_KEY, TRUSTED_NETWORK, S
 data class Caller(val full: Boolean, val method: AuthMethod, val byCookie: Boolean) {
     fun allows(r: Right): Boolean = when (r) {
         Right.PUBLIC, Right.READ -> true
+
         Right.WRITE -> full
+
         // LE-7: a trusted network never reaches the administration (settings, keys)
         Right.ADMIN -> full && method != AuthMethod.TRUSTED_NETWORK
     }
@@ -167,6 +169,7 @@ class WebAuth(@Volatile var access: WebAccess, private val onLogin: ((WebLogin) 
 
     companion object {
         const val COOKIE_PAGE = "sid"
+
         /** qBittorrent 5 names its cookie SID (LE-14). */
         const val COOKIE_API = "SID"
         const val SESSION_MS = 7L * 24 * 3600_000

@@ -25,30 +25,34 @@ class Cidr private constructor(private val net: ByteArray, private val bits: Int
         /** Null for a text that is not a network; a bare address is a network of one address. Never a DNS lookup. */
         fun parse(raw: String): Cidr? {
             val s = raw.trim()
-            if (s.isEmpty()) return null
             val addr = s.substringBefore('/')
-            if (!addr.all { it.isDigit() || it == '.' || it == ':' || it in 'a'..'f' || it in 'A'..'F' }) return null
-            if (':' !in addr && addr.count { it == '.' } != 3) return null
-            val ip = runCatching { InetAddress.getByName(addr) }.getOrNull() ?: return null
+            val ip = literal(addr) ?: return null
             val b = bytesOf(ip)
             val max = b.size * 8
-            val bits = if ('/' in s) s.substringAfter('/').toIntOrNull()?.takeIf { it in 0..max } ?: return null else max
-            return Cidr(b, bits, if ('/' in s) s else "$s/$max")
+            val bits = if ('/' in s) s.substringAfter('/').toIntOrNull() else max
+            return bits?.takeIf { it in 0..max }?.let { Cidr(b, it, if ('/' in s) s else "$s/$max") }
+        }
+
+        /** Only an address written as numbers: InetAddress would look a name up in the DNS. */
+        private fun literal(addr: String): InetAddress? {
+            val v4 = addr.count { it == '.' } == 3 && addr.all { it.isDigit() || it == '.' }
+            val v6 = ':' in addr && addr.all { it.isDigit() || it == '.' || it == ':' || it.lowercaseChar() in 'a'..'f' }
+            return if (v4 || v6) runCatching { InetAddress.getByName(addr) }.getOrNull() else null
         }
 
         /** LE-6: the local networks, the default list of allowed addresses. */
         val LOCAL: List<Cidr> = listOf("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10")
             .map { parse(it)!! }
 
+        private const val FF = 0xFF.toByte()
+
         fun parseList(lines: String): List<Cidr> = lines.split(',', ';', '\n', ' ').mapNotNull { parse(it) }
 
         /** IPv4 mapped in IPv6 (::ffff:a.b.c.d) is compared as IPv4. */
         private fun bytesOf(a: InetAddress): ByteArray {
             val b = a.address
-            if (a is Inet6Address && b.size == 16 && (0 until 10).all { b[it] == 0.toByte() } && b[10] == 0xFF.toByte() && b[11] == 0xFF.toByte()) {
-                return b.copyOfRange(12, 16)
-            }
-            return b
+            val mapped = a is Inet6Address && b.size == 16 && b.take(10).all { it == 0.toByte() } && b[10] == FF && b[11] == FF
+            return if (mapped) b.copyOfRange(12, 16) else b
         }
     }
 }

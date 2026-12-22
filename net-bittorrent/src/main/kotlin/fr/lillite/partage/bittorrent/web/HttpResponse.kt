@@ -19,15 +19,16 @@ class HttpResponse(
         fun empty(code: Int) = HttpResponse(code)
         fun redirect(to: String, code: Int = 303) = HttpResponse(code, headers = listOf("Location" to to))
 
-        fun reason(code: Int): String = when (code) {
-            200 -> "OK"; 204 -> "No Content"; 206 -> "Partial Content"; 301 -> "Moved Permanently"; 303 -> "See Other"
-            304 -> "Not Modified"; 307 -> "Temporary Redirect"; 308 -> "Permanent Redirect"
-            400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 404 -> "Not Found"; 405 -> "Method Not Allowed"
-            409 -> "Conflict"; 410 -> "Gone"; 413 -> "Content Too Large"; 415 -> "Unsupported Media Type"; 416 -> "Range Not Satisfiable"
-            421 -> "Misdirected Request"; 429 -> "Too Many Requests"; 431 -> "Request Header Fields Too Large"
-            500 -> "Internal Server Error"; 501 -> "Not Implemented"; 503 -> "Service Unavailable"
-            else -> "Status"
-        }
+        fun reason(code: Int): String = REASONS[code] ?: "Status"
+
+        private val REASONS = mapOf(
+            200 to "OK", 204 to "No Content", 206 to "Partial Content", 301 to "Moved Permanently", 303 to "See Other",
+            304 to "Not Modified", 307 to "Temporary Redirect", 308 to "Permanent Redirect",
+            400 to "Bad Request", 401 to "Unauthorized", 403 to "Forbidden", 404 to "Not Found", 405 to "Method Not Allowed",
+            409 to "Conflict", 410 to "Gone", 413 to "Content Too Large", 415 to "Unsupported Media Type", 416 to "Range Not Satisfiable",
+            421 to "Misdirected Request", 429 to "Too Many Requests", 431 to "Request Header Fields Too Large",
+            500 to "Internal Server Error", 501 to "Not Implemented", 503 to "Service Unavailable",
+        )
     }
 
     /** Writes responses on one connection, with the headers every answer carries. */

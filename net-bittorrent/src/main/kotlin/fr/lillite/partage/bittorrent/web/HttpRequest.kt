@@ -34,9 +34,12 @@ class HttpRequest(
     val form: Map<String, List<String>> by lazy {
         when {
             contentType.startsWith("application/x-www-form-urlencoded", ignoreCase = true) -> parseUrlEncoded(body.decodeToString())
+
             parts.isNotEmpty() -> parts.filter { it.fileName == null }.groupBy({ it.name }, { it.text })
+
             // the old page sent forms without a content type: read it as a form all the same
             contentType.isEmpty() && body.isNotEmpty() -> parseUrlEncoded(body.decodeToString())
+
             else -> emptyMap()
         }
     }

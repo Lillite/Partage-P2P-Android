@@ -38,7 +38,12 @@ data class BtTorrent(
     val activeSeconds: Long,
     val seedingSeconds: Long,
     val error: String?,
+    /** LE-18: the v1 info-hash (SHA-1, 40 hex), what qBittorrent clients call « hash »; null for a v2-only torrent. */
+    val v1Hash: String? = null,
 ) {
+    /** LE-18: the hash a qBittorrent client knows this torrent by: v1, else the v2 hash cut to 40 characters, like qBittorrent. */
+    val qbtHash: String get() = v1Hash ?: id.take(40)
+
     /** Uploaded divided by downloaded; for a torrent added complete, divided by its size. */
     val ratio: Float get() {
         val base = if (downloadedTotal > 0) downloadedTotal else totalSize

@@ -3283,6 +3283,7 @@ class TorrentEngine(
                 activeSeconds = s.activeDuration(),
                 seedingSeconds = s.seedingDuration(),
                 error = errors[id],
+                v1Hash = runCatching { h.swig().info_hashes().let { if (it.has_v1()) it.getV1().to_hex() else null } }.getOrNull(),
             )
             return TransferInfo(
                 id = id,
