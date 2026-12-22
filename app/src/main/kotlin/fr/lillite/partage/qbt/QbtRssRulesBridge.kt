@@ -23,7 +23,11 @@ import kotlinx.serialization.json.putJsonObject
  * out keeps its value, as in qBittorrent; the fields the app has no use for are answered with
  * qBittorrent's defaults.
  */
-class QbtRssRulesBridge(private val rss: RssAutomation) : QbtRssRules {
+class QbtRssRulesBridge(
+    private val rss: RssAutomation,
+    /** Checks a rule's save folder as every other folder of the API ([fr.lillite.partage.bittorrent.qbtapi.QbtPaths]). */
+    private val checkFolder: (String) -> String = { it },
+) : QbtRssRules {
     override fun rules(): JsonObject = JsonObject(rss.rules.associate { it.name to ruleJson(it) })
 
     private fun ruleJson(r: RssRule): JsonObject = buildJsonObject {
@@ -52,6 +56,7 @@ class QbtRssRulesBridge(private val rss: RssAutomation) : QbtRssRules {
         val old = rss.rules.firstOrNull { it.name == name } ?: RssRule(name)
         val feeds = (def["affectedFeeds"] as? JsonArray)?.mapNotNull(::resolveFeed)?.toSet()
         val next = withPlaces(withWords(old, RuleDef(def)), RuleDef(def)).let { if (feeds != null) it.copy(feeds = feeds) else it }
+        if (next.savePath.isNotBlank() && next.savePath != old.savePath) checkFolder(next.savePath)
         if (next.regex) runCatching { Regex(next.mustContain) }.onFailure { throw HttpError(400, "Expression régulière invalide : ${it.message}") }
         rss.setRules(rss.rules.filter { it.name != name } + next)
     }

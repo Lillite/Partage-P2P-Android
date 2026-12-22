@@ -10,13 +10,13 @@ import fr.lillite.partage.bittorrent.web.Router
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * torrents/fetchMetadata, parseMetadata, saveMetadata (Web API 2.11.9) and cancelFetchMetadata
@@ -31,7 +31,12 @@ class QbtMetadata(private val ctx: QbtContext) {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val lookups = ConcurrentHashMap<String, Lookup>()
+
+    // in the order they came, so that the oldest finished ones go first
+    private val lookups = java.util.Collections.synchronizedMap(LinkedHashMap<String, Lookup>())
+
+    /** Stops every lookup still running (the server closes). */
+    fun close() = scope.cancel()
 
     private fun bad(code: Int, msg: String): Nothing = throw HttpError(code, msg)
 
@@ -88,6 +93,7 @@ class QbtMetadata(private val ctx: QbtContext) {
     }
 
     private fun start(s: String, magnet: Boolean) {
+        if (synchronized(lookups) { lookups.values.count { it == Lookup.Pending } } >= MAX_PENDING) bad(429, "Trop de recherches de métadonnées en cours")
         keep(s, Lookup.Pending)
         scope.launch {
             val found = runCatching {
@@ -95,11 +101,14 @@ class QbtMetadata(private val ctx: QbtContext) {
                 else ctx.engine.preview(ctx.engine.fetchTorrent(s))
             }
             // cancelled meanwhile: the result is dropped
-            if (lookups[s] == Lookup.Pending) lookups[s] = found.fold({ Lookup.Ready(it) }, { Lookup.Failed(it.message ?: "Téléchargement impossible") })
+            synchronized(lookups) {
+                if (lookups[s] == Lookup.Pending) lookups[s] = found.fold({ Lookup.Ready(it) }, { Lookup.Failed(it.message ?: "Téléchargement impossible") })
+            }
         }
     }
 
-    private fun keep(s: String, l: Lookup) {
+    private fun keep(s: String, l: Lookup) = synchronized(lookups) {
+        lookups.remove(s)
         lookups[s] = l
         // the oldest finished lookups go first, so that the table stays small
         if (lookups.size > MAX) lookups.entries.firstOrNull { it.value != Lookup.Pending }?.let { lookups.remove(it.key) }
@@ -145,5 +154,6 @@ class QbtMetadata(private val ctx: QbtContext) {
         val HEX = Regex("[0-9a-fA-F]{40}")
         const val TIMEOUT_S = 120
         const val MAX = 200
+        const val MAX_PENDING = 16
     }
 }

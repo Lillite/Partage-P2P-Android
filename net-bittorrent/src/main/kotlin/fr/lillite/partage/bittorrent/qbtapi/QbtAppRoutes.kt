@@ -88,7 +88,11 @@ object QbtAppRoutes {
         val values = runCatching { ctx.json.parseToJsonElement(raw).jsonObject }.getOrElse { throw HttpError(400, "json invalide") }
         val ignored = QbtPrefs.ignored(values.keys)
         if (ignored.isNotEmpty()) Journal.i(TAG, "Préférences sans équivalent dans l'appli, ignorées : ${ignored.sorted().joinToString(", ")}")
-        values["save_path"]?.let { (it as? JsonPrimitive)?.content?.takeIf { p -> p.isNotBlank() }?.let { p -> ctx.engine.downloadDir = File(p) } }
+        (values["save_path"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }?.let { p ->
+            val folder = ctx.folder(p)
+            ctx.engine.downloadDir = File(folder)
+            ctx.hooks.saveFolderChanged(folder)
+        }
         ctx.changeSettings { QbtPrefs.apply(it, values) }
     }
 
@@ -117,7 +121,7 @@ object QbtAppRoutes {
         },
         Route(Router.POST, "$API/transfer/banPeers", Right.WRITE) { r, _ ->
             r.param("peers").orEmpty().split('|').map { it.trim() }.filter { it.isNotEmpty() }
-                .forEach { ctx.engine.banPeer(it.substringBeforeLast(':').trim('[', ']')) }
+                .forEach { ctx.engine.banPeer(QbtPaths.peerAddress(it)) }
             HttpResponse.empty(200)
         },
     )

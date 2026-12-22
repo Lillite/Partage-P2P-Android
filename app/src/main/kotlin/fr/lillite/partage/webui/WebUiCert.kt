@@ -134,7 +134,9 @@ class WebUiCert(
         private const val ALIAS = "partage-webui-tls"
         private const val KEYSTORE = "AndroidKeyStore"
         private const val DAY_MS = 86_400_000L
-        private const val VALID_MS = 3650L * DAY_MS
+
+        // Apple's systems refuse a TLS server certificate valid for more than 825 days, even one trusted by hand
+        private const val VALID_MS = 825L * DAY_MS
 
         // remade a month before it ends, with the same key
         private const val RENEW_BEFORE_MS = 30L * DAY_MS

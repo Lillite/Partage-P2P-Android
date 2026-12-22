@@ -41,7 +41,7 @@ class Cidr private constructor(private val net: ByteArray, private val bits: Int
         }
 
         /** LE-6: the local networks, the default list of allowed addresses. */
-        val LOCAL: List<Cidr> = listOf("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10")
+        val LOCAL: List<Cidr> = listOf("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10", "::1/128", "fc00::/7", "fe80::/10")
             .map { parse(it)!! }
 
         private const val FF = 0xFF.toByte()

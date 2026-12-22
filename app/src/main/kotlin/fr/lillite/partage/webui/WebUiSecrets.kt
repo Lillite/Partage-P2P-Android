@@ -23,14 +23,16 @@ class WebUiSecrets(dir: File, private val seal: (ByteArray) -> ByteArray, privat
 
     private val file = File(dir, "webui-secrets.bin")
     private val json = Json { ignoreUnknownKeys = true }
-    private val _state = MutableStateFlow(read())
-
-    /** Changes at each save: the screen and the server follow it. */
-    val state: StateFlow<State> = _state
 
     /** Read failed (Keystore reset, file damaged): the interface stays closed rather than open without its password. */
     @Volatile var unreadable: Boolean = false
         private set
+
+    // after unreadable, which read() sets
+    private val _state = MutableStateFlow(read())
+
+    /** Changes at each save: the screen and the server follow it. */
+    val state: StateFlow<State> = _state
 
     private fun read(): State = if (!file.isFile) {
         State()
@@ -85,12 +87,13 @@ class WebUiSecrets(dir: File, private val seal: (ByteArray) -> ByteArray, privat
      */
     @Synchronized fun migrate(password: String, guest: String): Boolean {
         if (password.isEmpty() && guest.isEmpty()) return true
-        if (_state.value.password.isNotEmpty() && _state.value.password != password) return true // already sealed, the clear copy is older
+        // the clear fields are emptied once sealed: a clear value seen again was written after, so it wins
         val validGuest = guest.takeIf { it.length >= WebAccess.MIN_PASSWORD && it != password }.orEmpty()
+        val validPassword = password.takeIf { it.length >= WebAccess.MIN_PASSWORD } ?: _state.value.password
         return runCatching {
-            save(_state.value.copy(password = password, guest = validGuest))
+            save(_state.value.copy(password = validPassword, guest = validGuest))
             val back = json.decodeFromString(State.serializer(), open(file.readBytes()).decodeToString())
-            back.password == password && back.guest == validGuest
+            back.password == validPassword && back.guest == validGuest
         }.getOrDefault(false)
     }
 }

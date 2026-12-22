@@ -45,7 +45,18 @@ peuvent pas garantir le comportement de chaque site.
 ## Interface web et API compatible qBittorrent
 
 - Coupée par défaut. Ouverte, elle n'accepte que les réseaux autorisés (par défaut : réseaux locaux,
-  boucle locale, `100.64.0.0/10`) ; toute autre adresse reçoit 403 avant toute lecture (LE-6).
+  boucle locale, `100.64.0.0/10`) ; toute autre adresse voit sa connexion coupée avant toute lecture (LE-6).
+- Le nom d'hôte demandé doit être une adresse IP, `localhost`, un nom `.local` ou un nom de la liste
+  réglable (par défaut `*.lan`, `*.home.arpa`, `*.internal`, `*.ts.net`) : une page d'un autre site qui
+  joindrait le téléphone par DNS rebinding arrive sous son propre nom et reçoit 421.
+- 64 connexions au plus, 16 par adresse ; une tête de requête doit arriver en 10 s ; le corps n'est lu
+  qu'une fois l'appelant identifié et ses droits vérifiés (64 Kio au plus sans session, 16 Mio sinon).
+- Tout chemin donné par l'API (dossier d'enregistrement, catégorie, règle RSS, renommage, fichier servi,
+  source d'une création) reste hors des données privées de l'appli ; un nom dans un torrent ne peut pas
+  en sortir (`..` refusé).
+- Un compte en lecture seule (invité, clé en lecture seule) ne voit jamais un passkey : les adresses de
+  trackers, de flux et de liens ne gardent que leur schéma et leur hôte, un aimant son empreinte et son
+  nom ; le .torrent d'un torrent privé lui est refusé.
 - Comptes administrateur et invité (lecture seule), code à usage unique facultatif, blocage progressif
   après 5 échecs (1 min doublée jusqu'à 60 min), journal des connexions (LE-11).
 - Clés d'API de 32 octets aléatoires, montrées une seule fois, complètes ou en lecture seule (LE-5).

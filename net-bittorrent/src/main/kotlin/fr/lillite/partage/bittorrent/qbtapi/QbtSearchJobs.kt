@@ -76,6 +76,8 @@ class QbtSearchJobs(
         val j = Job1(pattern)
         val id = synchronized(jobs) {
             if (jobs.values.count { it.running } >= MAX_RUNNING) throw HttpError(409, "Unable to create more than $MAX_RUNNING concurrent searches.")
+            // a client that never calls search/delete: the oldest finished searches and their results go
+            while (jobs.size >= MAX_KEPT) jobs.entries.firstOrNull { !it.value.running }?.let { jobs.remove(it.key) } ?: break
             next++.also { jobs[it] = j }
         }
         j.job = scope.launch {
@@ -162,6 +164,7 @@ class QbtSearchJobs(
 
     companion object {
         const val MAX_RUNNING = 5
+        const val MAX_KEPT = 50
 
         /** qBittorrent's categories (searchpluginmanager.cpp) and their English names. */
         val CATEGORY_NAMES = linkedMapOf(

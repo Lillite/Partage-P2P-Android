@@ -297,7 +297,7 @@
     <string name="webui_https_redirection_resume">A browser coming in with http:// is sent to https:// on the same port</string>
     <string name="webui_empreinte">Certificate SHA-256 fingerprint: %1$s</string>
     <string name="webui_empreinte_aide">In the browser, the padlock then “Certificate” shows the same fingerprint: if it differs, do not type your password.</string>
-    <string name="webui_cert_appli">Certificate made on the phone (key kept in the key store, valid 10 years)</string>
+    <string name="webui_cert_appli">Certificate made on the phone (key kept in the key store, valid 825 days, made again by itself 30 days before it ends)</string>
     <string name="webui_cert_importe">Imported certificate</string>
     <string name="webui_cert_renouveler">Renew the certificate</string>
     <string name="webui_cert_importer">Import a certificate (.p12, .pfx)</string>
@@ -327,6 +327,16 @@
     <string name="webui_reseaux">Networks that may reach the interface (one per line, for example 192.168.1.0/24)</string>
     <string name="webui_reseaux_aide">Any other address is refused before its request is even read. By default: the local networks and 100.64.0.0/10 (mesh VPNs such as Tailscale).</string>
     <string name="webui_reseaux_defaut">Back to the local networks</string>
+    <string name="webui_err_totp">the one-time code key cannot be found: make a new key in Settings › Tools › Protection.</string>
+    <string name="webui_err_cert">the HTTPS certificate cannot serve: tap « Renew the certificate » below, or import another certificate.</string>
+    <string name="webui_err_port">port %1$d is already taken by another app: choose another one.</string>
+    <string name="webui_err_autre">cannot start, the cause is in the Log.</string>
+    <string name="webui_err_mdp">Cannot save: password of 8 characters at least, the guest\'s a different one.</string>
+    <string name="webui_err_p12">This file cannot serve: unreadable PKCS#12 file, wrong password, or neither private key nor certificate in it.</string>
+    <string name="webui_cle_presse_papiers">API key</string>
+    <string name="webui_chargement">Opening the sealed settings…</string>
+    <string name="webui_noms">Names accepted besides IP addresses (one per line, *.lan for a whole suffix)</string>
+    <string name="webui_noms_aide">For Sonarr, Radarr or a browser that reaches the phone by a name (nas.lan, Tailscale name). Any other name is refused: a page of another site cannot pass for the app.</string>
     <string name="webui_confiance">Networks without a password (optional)</string>
     <string name="webui_confiance_aide">Devices on these networks come in without a password, but never into the administration (settings, keys). Keep it for a network that is yours alone.</string>
     <string name="webui_lignes_invalides">Lines ignored, unreadable: %1$s</string>

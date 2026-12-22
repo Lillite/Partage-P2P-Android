@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent.web
 
+import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.io.PushbackInputStream
@@ -8,6 +9,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLContext
@@ -60,7 +62,8 @@ class WebServer(
     private val onError: (String, Throwable) -> Unit = { _, _ -> },
 ) : AutoCloseable {
     private val server = ServerSocket(port, BACKLOG, if (bindAll) null else InetAddress.getLoopbackAddress())
-    private val active = AtomicInteger()
+    private val slots = Slots(MAX_CONNECTIONS, MAX_PER_ADDRESS)
+    private val sockets: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "web-ui").apply { isDaemon = true } }
 
     @Volatile private var open = true
@@ -73,9 +76,11 @@ class WebServer(
 
     init { Thread({ loop() }, "web-ui-accept").apply { isDaemon = true }.start() }
 
+    /** Stops listening and cuts every open connection: none is answered afterwards with old passwords or keys. */
     override fun close() {
         open = false
         runCatching { server.close() }
+        sockets.forEach { runCatching { it.close() } }
         pool.shutdownNow()
     }
 
@@ -83,10 +88,14 @@ class WebServer(
         while (open) {
             val s = try { server.accept() } catch (_: SocketException) { break }
             // LE-6: an address outside the allowed networks is dropped before anything is read
-            if (auth.reachable(s.inetAddress) && active.incrementAndGet() <= MAX_CONNECTIONS) {
-                pool.execute { serve(s) }
+            if (auth.reachable(s.inetAddress) && slots.take(s.inetAddress)) {
+                sockets += s
+                runCatching { pool.execute { serve(s) } }.onFailure {
+                    sockets -= s
+                    slots.give(s.inetAddress)
+                    runCatching { s.close() }
+                }
             } else {
-                if (auth.reachable(s.inetAddress)) active.decrementAndGet()
                 runCatching { s.close() }
             }
         }
@@ -97,8 +106,12 @@ class WebServer(
             s.use { connection(it) }
         } catch (_: java.io.IOException) {
             // the client went away
+        } catch (@Suppress("TooGenericExceptionCaught") e: Throwable) {
+            // never let a connection's error reach the thread's handler: on Android it kills the app
+            if (open) onError("connexion", e)
         } finally {
-            active.decrementAndGet()
+            sockets -= s
+            slots.give(s.inetAddress)
         }
     }
 
@@ -111,7 +124,7 @@ class WebServer(
         val first = peek.read()
         if (first < 0) return
         if (first == TLS_HANDSHAKE) {
-            val ssl = t.context.socketFactory.createSocket(raw, ByteArrayInputStream(byteArrayOf(first.toByte())), true) as SSLSocket
+            val ssl = tlsOver(t, raw, first)
             ssl.useClientMode = false
             ssl.enabledProtocols = ssl.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
             ssl.soTimeout = READ_TIMEOUT_MS
@@ -119,20 +132,30 @@ class WebServer(
             return serveAll(ssl, ssl.inputStream, secure = true)
         }
         peek.unread(first)
-        val req = runCatching { HttpParser(peek, raw.inetAddress, false, limits).next() }.getOrNull() ?: return
+        plainOnTls(raw, peek, t)
+    }
+
+    /** LE-4: plain HTTP on the HTTPS port: sent to HTTPS, or refused, after one request. */
+    private fun plainOnTls(raw: Socket, peek: InputStream, t: WebTls) {
         val w = HttpResponse.Writer(raw.getOutputStream(), secure = false)
+        val req = try {
+            HttpParser(peek, raw.inetAddress, false, limits).head()
+        } catch (e: HttpError) {
+            w.write(HttpResponse.text(e.code, e.message ?: "requête refusée"), keepAlive = false)
+            return
+        } ?: return
         val host = req.headers["host"]
-        if (t.redirect && host != null && WebHosts.ok(host)) w.write(HttpResponse.redirect("https://$host${req.target}", 308), keepAlive = false)
+        if (t.redirect && host != null && WebHosts.ok(host, auth.access.hosts)) w.write(HttpResponse.redirect("https://$host${req.target}", 308), keepAlive = false)
         else w.write(HttpResponse.text(400, "Cette adresse demande HTTPS : https://${host ?: "adresse-du-téléphone"}/"), keepAlive = false)
     }
 
     private fun serveAll(s: Socket, input: InputStream, secure: Boolean) {
-        val parser = HttpParser(input, s.inetAddress, secure, limits)
+        val parser = HttpParser(BufferedInputStream(input), s.inetAddress, secure, limits)
         val w = HttpResponse.Writer(s.getOutputStream(), secure)
         var served = 0
         while (open && served < MAX_PER_CONNECTION) {
-            val req = try {
-                parser.next() ?: return
+            val head = try {
+                parser.head() ?: return
             } catch (e: HttpError) {
                 w.write(HttpResponse.text(e.code, e.message ?: "requête refusée"), keepAlive = false)
                 return
@@ -140,19 +163,45 @@ class WebServer(
                 return
             }
             served++
-            val keep = req.keepAlive && served < MAX_PER_CONNECTION
-            w.write(answer(req), keep, head = req.method == "HEAD")
-            if (!keep) return
+            if (!one(parser, head, w, head.keepAlive && served < MAX_PER_CONNECTION)) return
+        }
+    }
+
+    /**
+     * LE-1: who asks and for what is checked on the head; only then is the body read (up to 16 MiB
+     * for a signed-in caller, 64 KiB without). False when the connection must close.
+     */
+    private fun one(parser: HttpParser, head: HttpRequest, w: HttpResponse.Writer, keepAlive: Boolean): Boolean {
+        val asHead = head.method == "HEAD"
+        return when (val g = gate(head)) {
+            is Gate.Refused -> {
+                // the body was not read: the connection cannot carry another request
+                val keep = keepAlive && !head.hasBody()
+                w.write(g.answer, keep, head = asHead)
+                keep
+            }
+
+            is Gate.Open -> {
+                val req = try {
+                    parser.withBody(head, if (g.caller == null) PUBLIC_BODY else limits.bodyBytes)
+                } catch (e: HttpError) {
+                    w.write(HttpResponse.text(e.code, e.message ?: "requête refusée"), keepAlive = false)
+                    return false
+                }
+                w.write(handle(req, g.route, g.caller), keepAlive, head = asHead)
+                keepAlive
+            }
         }
     }
 
     /** Every check, in order, then the route (LE-2, LE-6, LE-10). */
-    fun answer(req: HttpRequest): HttpResponse {
-        val (route, caller) = when (val g = gate(req)) {
-            is Gate.Refused -> return g.answer
-            is Gate.Open -> g.route to g.caller
-        }
-        return runCatching { route.handler(req, caller) }.getOrElse { e ->
+    fun answer(req: HttpRequest): HttpResponse = when (val g = gate(req)) {
+        is Gate.Refused -> g.answer
+        is Gate.Open -> handle(req, g.route, g.caller)
+    }
+
+    private fun handle(req: HttpRequest, route: Route, caller: Caller?): HttpResponse =
+        runCatching { route.handler(req, caller) }.getOrElse { e ->
             when (e) {
                 is HttpError -> HttpResponse.text(e.code, e.message ?: "requête refusée")
 
@@ -164,7 +213,6 @@ class WebServer(
                 }
             }
         }
-    }
 
     internal sealed interface Gate {
         data class Open(val route: Route, val caller: Caller?) : Gate
@@ -179,14 +227,14 @@ class WebServer(
         val caller = when (val id = auth.identify(req)) {
             is WebAuth.Identity.Signed -> id.caller
             WebAuth.Identity.Anonymous -> null
-            WebAuth.Identity.BadKey -> return refuse(lockedOr401(req), "Clé d'API refusée")
+            WebAuth.Identity.BadKey -> return refuse(lockedOr401(auth, req), "Clé d'API refusée")
         }
-        return rights(req, route, caller) ?: Gate.Open(route, caller)
+        return rights(auth, req, route, caller) ?: Gate.Open(route, caller)
     }
 
     /** The host first (a name that reaches us only by DNS rebinding is refused), then the route. */
-    private fun routeOf(req: HttpRequest): Gate = if (!WebHosts.ok(req.headers["host"])) {
-        refuse(421, "Adresse refusée : utilisez l'adresse IP de l'appareil")
+    private fun routeOf(req: HttpRequest): Gate = if (!WebHosts.ok(req.headers["host"], auth.access.hosts)) {
+        refuse(421, "Nom refusé : utilisez l'adresse IP de l'appareil, ou ajoutez ce nom dans Réglages › Interface web")
     } else {
         when (val m = router.match(req.method, req.path)) {
             is Router.Match.Found -> Gate.Open(m.route, null)
@@ -195,30 +243,32 @@ class WebServer(
         }
     }
 
-    /** The route's right, then LE-10: a change made by a browser must come from the page itself. */
-    private fun rights(req: HttpRequest, route: Route, caller: Caller?): Gate.Refused? = when {
-        route.right != Right.PUBLIC && caller == null -> refuse(lockedOr401(req), "Connexion requise")
-
-        caller != null && !caller.allows(route.right) -> refuse(403, if (caller.full) "Réservé à l'administration" else "Compte en lecture seule")
-
-        // a browser's cookie or trusted address must come from the page; only an API key, which a
-        // web page cannot send for another site, is exempt
-        changes(req) && caller?.method != AuthMethod.API_KEY && !WebHosts.sameOrigin(req.headers) -> refuse(403, "Origine refusée")
-
-        else -> null
-    }
-
-    // qBittorrent answers 403 to an API call without a session, and its clients sign in again on a 403 (LE-14)
-    private fun lockedOr401(req: HttpRequest) = if (auth.locked(req.remote.hostAddress) || req.path.startsWith("/api/v2/")) 403 else 401
-
-    private companion object {
+    internal companion object {
         const val BACKLOG = 50
         const val MAX_CONNECTIONS = 64
+        const val MAX_PER_ADDRESS = 16
+        const val PUBLIC_BODY = 64 * 1024
         const val MAX_PER_CONNECTION = 1_000
         const val READ_TIMEOUT_MS = 30_000
         const val TLS_HANDSHAKE = 0x16
     }
 }
+
+/** The route's right, then LE-10: a change made by a browser must come from the page itself. */
+private fun rights(auth: WebAuth, req: HttpRequest, route: Route, caller: Caller?): WebServer.Gate.Refused? = when {
+    route.right != Right.PUBLIC && caller == null -> refuse(lockedOr401(auth, req), "Connexion requise")
+
+    caller != null && !caller.allows(route.right) -> refuse(403, if (caller.full) "Réservé à l'administration" else "Compte en lecture seule")
+
+    // a browser's cookie or trusted address must come from the page; only an API key, which a
+    // web page cannot send for another site, is exempt
+    changes(req) && caller?.method != AuthMethod.API_KEY && !WebHosts.sameOrigin(req.headers) -> refuse(403, "Origine refusée")
+
+    else -> null
+}
+
+// qBittorrent answers 403 to an API call without a session, and its clients sign in again on a 403 (LE-14)
+private fun lockedOr401(auth: WebAuth, req: HttpRequest) = if (auth.locked(req.remote.hostAddress) || req.path.startsWith("/api/v2/")) 403 else 401
 
 private fun refuse(code: Int, why: String) = WebServer.Gate.Refused(HttpResponse.text(code, why))
 
@@ -230,12 +280,22 @@ object WebHosts {
     private val IPV4 = Regex("""\d{1,3}(\.\d{1,3}){3}""")
     private val MDNS = Regex("""[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.local""", RegexOption.IGNORE_CASE)
 
-    /** An IP address, localhost, or a « .local » name (mDNS, LE-12), with an optional port. */
-    fun ok(raw: String?): Boolean {
+    /**
+     * An IP address, localhost, a « .local » name (mDNS, LE-12), or one of [names] (« nas.lan », or
+     * « *.lan » for every name under it), with an optional port. Any other name is refused: a page of
+     * another site that reaches the phone by DNS rebinding comes under its own name.
+     */
+    fun ok(raw: String?, names: List<String> = emptyList()): Boolean {
         val h = raw?.trim() ?: return false
         if (h.startsWith("[")) return h.substringAfter('[').substringBefore(']').matches(IPV6)
-        val host = h.substringBefore(':')
-        return host.equals("localhost", ignoreCase = true) || host.matches(IPV4) || host.matches(MDNS)
+        val host = h.substringBefore(':').lowercase()
+        return host == "localhost" || host.matches(IPV4) || host.matches(MDNS) || names.any { named(host, it.trim().lowercase()) }
+    }
+
+    private fun named(host: String, name: String): Boolean = when {
+        name.isEmpty() -> false
+        name.startsWith("*.") -> host.endsWith(name.substring(1)) && host.length > name.length - 1
+        else -> host == name
     }
 
     /** Origin, else Referer, must name the same host as Host; a client that sends neither is not a browser. */
@@ -244,5 +304,62 @@ object WebHosts {
         h["origin"]?.let { return it != "null" && it.substringAfter("://").substringBefore('/') == host }
         h["referer"]?.let { return it.substringAfter("://").substringBefore('/') == host }
         return true
+    }
+}
+
+/**
+ * The TLS socket over [raw], whose first byte [first] was already read. Java and recent Conscrypt
+ * take that byte back by createSocket(Socket, InputStream, Boolean); a provider without it gets a
+ * socket that gives the byte back itself.
+ */
+private fun tlsOver(t: WebTls, raw: Socket, first: Int): SSLSocket = try {
+    t.context.socketFactory.createSocket(raw, ByteArrayInputStream(byteArrayOf(first.toByte())), true) as SSLSocket
+} catch (_: UnsupportedOperationException) {
+    t.context.socketFactory.createSocket(Replay(raw, first), raw.inetAddress.hostAddress, raw.port, true) as SSLSocket
+}
+
+/** [raw] with [first] read again before the rest; a socket overrides each of these, nothing else. */
+@Suppress("TooManyFunctions")
+private class Replay(private val raw: Socket, first: Int) : Socket() {
+    private val input = java.io.SequenceInputStream(ByteArrayInputStream(byteArrayOf(first.toByte())), raw.getInputStream())
+
+    override fun getInputStream(): InputStream = input
+    override fun getOutputStream(): java.io.OutputStream = raw.getOutputStream()
+    override fun close() = raw.close()
+    override fun isConnected(): Boolean = raw.isConnected
+    override fun isClosed(): Boolean = raw.isClosed
+    override fun isInputShutdown(): Boolean = raw.isInputShutdown
+    override fun isOutputShutdown(): Boolean = raw.isOutputShutdown
+    override fun shutdownInput() = raw.shutdownInput()
+    override fun shutdownOutput() = raw.shutdownOutput()
+    override fun getInetAddress(): InetAddress? = raw.inetAddress
+    override fun getPort(): Int = raw.port
+    override fun getLocalAddress(): InetAddress? = raw.localAddress
+    override fun getLocalPort(): Int = raw.localPort
+    override fun getRemoteSocketAddress(): java.net.SocketAddress? = raw.remoteSocketAddress
+    override fun getLocalSocketAddress(): java.net.SocketAddress? = raw.localSocketAddress
+    override fun getSoTimeout(): Int = raw.soTimeout
+    override fun setSoTimeout(timeout: Int) {
+        raw.soTimeout = timeout
+    }
+}
+
+/** LE-1: connections at most, in all and from one address, so that one client cannot hold them all. */
+private class Slots(private val max: Int, private val perAddress: Int) {
+    private val active = AtomicInteger()
+    private val byAddress = ConcurrentHashMap<InetAddress, AtomicInteger>()
+
+    fun take(a: InetAddress): Boolean {
+        val mine = byAddress.computeIfAbsent(a) { AtomicInteger() }
+        val inAll = active.incrementAndGet()
+        val fromIt = mine.incrementAndGet()
+        if (inAll <= max && fromIt <= perAddress) return true
+        give(a)
+        return false
+    }
+
+    fun give(a: InetAddress) {
+        active.decrementAndGet()
+        byAddress.computeIfPresent(a) { _, n -> if (n.decrementAndGet() <= 0) null else n }
     }
 }

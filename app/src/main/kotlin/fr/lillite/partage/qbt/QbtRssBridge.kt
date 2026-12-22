@@ -26,7 +26,8 @@ class QbtRssBridge(
     stateDir: File,
     /** Reads the feeds now, as « Actualiser » does in the app. */
     private val refreshNow: (List<RssFeed>) -> Unit,
-) : QbtRss, QbtRssRules by QbtRssRulesBridge(rss) {
+    checkFolder: (String) -> String = { it },
+) : QbtRss, QbtRssRules by QbtRssRulesBridge(rss, checkFolder) {
     private val folders = LineSet(File(stateDir, "qbt-rss-dossiers.txt"))
     private val read = LineSet(File(stateDir, "qbt-rss-lus.txt"))
 
@@ -45,7 +46,8 @@ class QbtRssBridge(
 
     override fun addFeed(url: String, path: String) {
         if (rss.feeds.any { shownUrl(rss, it) == url || rss.realUrl(it) == url }) conflict("Ce flux existe déjà")
-        val name = normPath(path).ifEmpty { url }
+        // qBittorrent names a feed by its address: here by its site only, a private address holds a key
+        val name = normPath(path).ifEmpty { freeName(RssAutomation.displayHost(url).ifEmpty { "Flux" }) }
         if (rss.feeds.any { it.name == name }) conflict("Ce nom est déjà pris : $name")
         rss.addFeed(url, name)
     }
@@ -88,7 +90,27 @@ class QbtRssBridge(
         read.put(read.get() + ids)
     }
 
-    override fun setFeedUrl(path: String, url: String) = rss.setAddress(feedAt(path), url)
+    override fun setFeedUrl(path: String, url: String) {
+        val f = feedAt(path)
+        val u = url.trim().ifEmpty { throw HttpError(400, "url vide") }
+        when {
+            // a private feed keeps its sealed reference, only the address behind it changes
+            f.url.startsWith(RssAutomation.SEALED) -> rss.setAddress(f, u)
+
+            f.url.startsWith(RssAutomation.SITE) -> conflict("Flux d'un site connecté : son adresse se règle dans l'appli")
+
+            // a public feed given an address with a key: added again, so that the address is sealed
+            RssAutomation.looksPrivate(u) -> {
+                rss.setFeeds(rss.feeds - f)
+                rss.addFeed(u, f.name)
+            }
+
+            else -> rss.setFeeds(rss.feeds.map { if (it == f) it.copy(url = u) else it })
+        }
+    }
+
+    private fun freeName(base: String): String =
+        generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base ($it)" }.first { n -> rss.feeds.none { it.name == n } }
 
     private companion object {
         const val SEP = "\\"

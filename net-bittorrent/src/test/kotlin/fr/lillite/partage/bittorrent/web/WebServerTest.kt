@@ -193,7 +193,7 @@ class WebServerTest {
                 s.getOutputStream().write(get("/public").toByteArray())
                 val a = WebTestKit.read(s.inputStream)
                 assertEquals(200, a.code)
-                assertEquals("max-age=31536000", a.headers["strict-transport-security"])
+                assertEquals("max-age=86400", a.headers["strict-transport-security"])
                 assertEquals("TLSv1.3", s.session.protocol)
             }
             // TLS 1.1 is refused

@@ -5,6 +5,7 @@ import fr.lillite.partage.Engines
 import fr.lillite.partage.TransferService
 import fr.lillite.partage.bittorrent.BtSettings
 import fr.lillite.partage.bittorrent.qbtapi.QbtHooks
+import fr.lillite.partage.bittorrent.qbtapi.QbtPaths
 import fr.lillite.partage.bittorrent.qbtapi.QbtPluginInfo
 import fr.lillite.partage.bittorrent.qbtapi.QbtPluginOps
 import fr.lillite.partage.bittorrent.qbtapi.QbtRss
@@ -43,7 +44,21 @@ class QbtAppHooks(
         engines.prefs.update { it.copy(bt = s) }
     }
 
-    override val rss: QbtRss = QbtRssBridge(engines.rss, stateDir) { scope.launch { runCatching { engines.checkRss(force = true) } } }
+    override val privateDirs: List<File> = listOf(context.dataDir)
+
+    override val openDirs: List<File> get() = listOf(engines.downloadRoot)
+
+    override fun saveFolderChanged(path: String) {
+        engines.prefs.update { it.copy(btFolder = path) }
+        engines.refreshFolders()
+    }
+
+    override val rss: QbtRss = QbtRssBridge(
+        engines.rss,
+        stateDir,
+        { scope.launch { runCatching { engines.checkRss(force = true) } } },
+        { QbtPaths.folder(it, privateDirs, engines.btDownloadDir, openDirs) },
+    )
 
     override val search: QbtSearch = QbtSearchJobs(engines::qbtSearch, PluginOps(engines), scope)
 

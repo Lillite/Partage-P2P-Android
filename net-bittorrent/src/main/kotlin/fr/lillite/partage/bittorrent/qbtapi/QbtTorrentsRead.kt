@@ -37,8 +37,10 @@ object QbtTorrentsRead {
             val p = ctx.engine.pieceHashes(ctx.one(r).id).orEmpty()
             HttpResponse.json(JsonArray(p.map { JsonPrimitive(it) }).toString())
         },
-        Route(Router.GET_POST, "$API/torrents/export", Right.READ) { r, _ ->
+        Route(Router.GET_POST, "$API/torrents/export", Right.READ) { r, c ->
             val t = ctx.one(r)
+            // a private torrent's file holds the passkey of its tracker: read-only callers never get it
+            if (t.isPrivate && c?.full != true) throw HttpError(403, "Torrent privé : réservé au compte complet")
             val bytes = ctx.engine.exportTorrent(t.id) ?: throw HttpError(409, "Métadonnées pas encore reçues")
             HttpResponse.bytes("application/x-bittorrent", bytes)
         },

@@ -99,7 +99,7 @@ object QbtAdd {
         val folder = ctx.engine.settings.organize.categoryFolders[category]?.takeIf { auto && it.isNotBlank() }
         val stopped = (r.param("stopped") ?: r.param("paused"))?.toBooleanStrictOrNull() ?: false
         return AddOptions(
-            savePath = folder ?: r.param("savepath")?.takeIf { it.isNotBlank() },
+            savePath = folder ?: r.param("savepath")?.takeIf { it.isNotBlank() }?.let { ctx.folder(it) },
             startPaused = stopped,
             sequential = r.param("sequentialDownload")?.toBooleanStrictOrNull() ?: false,
             // « seedMode » since Web API 2.16.0, « skip_checking » before

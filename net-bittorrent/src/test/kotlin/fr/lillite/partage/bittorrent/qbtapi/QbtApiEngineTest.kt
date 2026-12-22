@@ -168,6 +168,9 @@ class QbtApiEngineTest {
         assertEquals(hash, props["infohash_v1"]!!.jsonPrimitive.content)
         val files = json("/api/v2/torrents/files?hash=$hash").jsonArray
         assertEquals(2, files.size)
+        // a new name never leaves the torrent's folder, a folder never goes into the app's data
+        assertEquals(400, post("/api/v2/torrents/renameFile", "hash=$hash&oldPath=pack/a.bin&newPath=../../x.bin").code)
+        assertEquals(400, post("/api/v2/torrents/setLocation", "hashes=$hash&location=" + "a%0Ab").code)
         val trackers = json("/api/v2/torrents/trackers?hash=$hash").jsonArray
         assertEquals("** [DHT] **", trackers[0].jsonObject["url"]!!.jsonPrimitive.content)
         assertTrue(json("/api/v2/torrents/pieceHashes?hash=$hash").jsonArray.isNotEmpty())

@@ -12,27 +12,58 @@ data class HttpLimits(
     val headBytes: Int = 64 * 1024,
     val headers: Int = 100,
     val bodyBytes: Int = 16 * 1024 * 1024,
+    /** A request head must arrive whole within this time once its first byte came (slow clients). */
+    val headMs: Long = 10_000,
+    /** A body must arrive whole within this time. */
+    val bodyMs: Long = 300_000,
 )
 
 /**
  * Reads HTTP/1.1 requests from one connection (LE-1): keep-alive, bodies by Content-Length or
  * chunked, bounded head and body.
  */
-class HttpParser(private val input: InputStream, private val remote: InetAddress, private val secure: Boolean, private val limits: HttpLimits = HttpLimits()) {
+class HttpParser(
+    private val input: InputStream,
+    private val remote: InetAddress,
+    private val secure: Boolean,
+    private val limits: HttpLimits = HttpLimits(),
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private var started = -1L
+    private var allowedMs = limits.headMs
 
     /** The next request, or null when the client closed the connection between two requests. */
-    fun next(): HttpRequest? {
+    fun next(): HttpRequest? = head()?.let { withBody(it) }
+
+    /**
+     * The next request without its body (empty), so that the server checks who asks before reading
+     * a body of up to 16 MiB; [withBody] then reads it. Null when the client closed between two requests.
+     */
+    fun head(): HttpRequest? {
+        started = -1L
+        allowedMs = limits.headMs
         val line = requestLine() ?: return null
         val parts = line.split(' ')
         if (parts.size != 3 || !parts[2].startsWith("HTTP/1.")) bad(400, "ligne de requête invalide")
+        // a control character in the target (a lone CR…) would end up in a Location header
+        if (line.any { it < ' ' || it == '\u007f' }) bad(400, "caractère de contrôle dans la requête")
         val headers = readHeaders(line.length + 2)
-        val body = readBody(headers)
         val http10 = parts[2] == "HTTP/1.0"
         val connection = headers["connection"].orEmpty().lowercase()
-        return HttpRequest(parts[0], parts[1], headers, body, remote, secure).apply {
+        return HttpRequest(parts[0], parts[1], headers, ByteArray(0), remote, secure).apply {
             keepAlive = if (http10) "keep-alive" in connection else "close" !in connection
         }
     }
+
+    /** [head] with its body read, at most [max] bytes (413 beyond). */
+    fun withBody(head: HttpRequest, max: Int = limits.bodyBytes): HttpRequest {
+        if (!head.hasBody()) return head
+        started = clock()
+        allowedMs = limits.bodyMs
+        val body = readBody(head.headers, minOf(max, limits.bodyBytes))
+        return HttpRequest(head.method, head.target, head.headers, body, remote, secure).also { it.keepAlive = head.keepAlive }
+    }
+
 
     /** RFC 9112: a server should ignore a few empty lines before the request line. */
     private fun requestLine(): String? {
@@ -56,21 +87,22 @@ class HttpParser(private val input: InputStream, private val remote: InetAddress
             if (c <= 0) bad(400, "en-tête invalide")
             val k = l.substring(0, c).trim().lowercase()
             val v = l.substring(c + 1).trim()
+            if (v.any { (it < ' ' && it != '\t') || it == '\u007f' }) bad(400, "caractère de contrôle dans un en-tête")
             // a repeated header is joined like the RFC says (cookies keep their own separator)
             headers[k] = headers[k]?.let { if (k == "cookie") "$it; $v" else "$it, $v" } ?: v
         }
     }
 
-    private fun readBody(headers: Map<String, String>): ByteArray {
+    private fun readBody(headers: Map<String, String>, max: Int): ByteArray {
         val chunked = headers["transfer-encoding"]?.lowercase()?.contains("chunked") == true
-        if (chunked) return readChunked()
+        if (chunked) return readChunked(max)
         val raw = headers["content-length"] ?: return ByteArray(0)
         val len = raw.toLongOrNull()?.takeIf { it >= 0 } ?: bad(400, "Content-Length invalide")
-        if (len > limits.bodyBytes) bad(413, "corps trop gros")
+        if (len > max) bad(413, "corps trop gros")
         return readExactly(len.toInt())
     }
 
-    private fun readChunked(): ByteArray {
+    private fun readChunked(max: Int): ByteArray {
         val out = ByteArrayOutputStream()
         while (true) {
             val sizeLine = readLine(MAX_CHUNK_LINE) ?: bad(400, "bloc coupé")
@@ -80,7 +112,7 @@ class HttpParser(private val input: InputStream, private val remote: InetAddress
                 skipTrailers()
                 return out.toByteArray()
             }
-            if (out.size() + size > limits.bodyBytes) bad(413, "corps trop gros")
+            if (out.size() + size > max) bad(413, "corps trop gros")
             out.write(readExactly(size.toInt()))
             if (readLine(2) != "") bad(400, "bloc mal terminé")
         }
@@ -97,6 +129,7 @@ class HttpParser(private val input: InputStream, private val remote: InetAddress
             val r = input.read(b, off, n - off)
             if (r < 0) bad(400, "corps coupé")
             off += r
+            if (clock() - started > allowedMs) bad(408, "corps trop lent")
         }
         return b
     }
@@ -107,6 +140,9 @@ class HttpParser(private val input: InputStream, private val remote: InetAddress
         while (true) {
             val c = input.read()
             if (c == -1) return if (sb.isEmpty()) null else bad(400, "ligne coupée")
+            // LE-1: a head that trickles in byte by byte is cut after headMs, a body after bodyMs
+            val now = clock()
+            if (started < 0) started = now else if (now - started > allowedMs) bad(408, "requête trop lente")
             if (c == '\n'.code) return sb.toString().trimEnd('\r')
             if (sb.length >= max) bad(431, "ligne trop longue")
             sb.append(c.toChar())
@@ -120,3 +156,7 @@ class HttpParser(private val input: InputStream, private val remote: InetAddress
         const val MAX_EMPTY_LINES = 5
     }
 }
+
+/** True when a body follows this request head on the connection. */
+fun HttpRequest.hasBody(): Boolean =
+    headers["transfer-encoding"]?.lowercase()?.contains("chunked") == true || (headers["content-length"]?.toLongOrNull() ?: 0L) > 0L

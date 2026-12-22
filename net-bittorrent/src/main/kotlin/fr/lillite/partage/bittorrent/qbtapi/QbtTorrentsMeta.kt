@@ -63,8 +63,9 @@ object QbtTorrentsMeta {
     /** Not empty, no « / » at either end, no « // ». */
     private val CATEGORY = Regex("[^/](?:/?[^/])*")
 
-    private fun setFolder(ctx: QbtContext, c: String, path: String) = ctx.changeSettings { s ->
-        s.copy(organize = s.organize.copy(categoryFolders = s.organize.categoryFolders + (c to path.trim())))
+    private fun setFolder(ctx: QbtContext, c: String, path: String) {
+        val p = path.trim().takeIf { it.isEmpty() } ?: ctx.folder(path)
+        ctx.changeSettings { s -> s.copy(organize = s.organize.copy(categoryFolders = s.organize.categoryFolders + (c to p))) }
     }
 
     private fun tags(ctx: QbtContext): List<Route> = listOf(

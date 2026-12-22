@@ -116,9 +116,11 @@ class InterfaceWebTest {
         compose.runOnUiThread { engines = vm.engines }
         val e = engines!!
         val clesAvant = e.webUiSecrets.state.value.keys.map { it.secret }.toSet()
+        // a port free on this device now, never a fixed one that another app may hold
+        val port = java.net.ServerSocket(0).use { it.localPort }
         try {
             // LE-8: an older settings file with the passwords in clear
-            app.prefs.update { it.copy(bittorrent = true, webUi = true, webUiPassword = "motdepasse", webUiGuestPassword = "invite123", webUiPort = 18_443, webUiHttps = true) }
+            app.prefs.update { it.copy(bittorrent = true, webUi = true, webUiPassword = "motdepasse", webUiGuestPassword = "invite123", webUiPort = port, webUiHttps = true) }
             jusqua("moteurs démarrés et interface en marche", 90_000) { e.webUiRunning }
             jusqua("mots de passe retirés des réglages", 10_000) { app.prefs.settings.value.webUiPassword.isEmpty() }
             assertEquals("", app.prefs.settings.value.webUiGuestPassword)
@@ -127,20 +129,22 @@ class InterfaceWebTest {
             assertFalse("mot de passe en clair sur le disque", sealed.contains("motdepasse"))
 
             // LE-3: the handshake is signed by the Keystore key; the certificate names partage.local
-            val cert = servedCertificate(18_443)
+            val cert = servedCertificate(port)
             assertEquals(e.webUiFingerprint, SelfSignedCert.fingerprint(cert))
             assertTrue(cert.subjectAlternativeNames.orEmpty().any { it[1] == "partage.local" })
             // LE-14 over HTTPS: the password, then an API key (LE-5)
-            val login = https(18_443, cert, "/api/v2/auth/login", "username=admin&password=motdepasse")
+            val login = https(port, cert, "/api/v2/auth/login", "username=admin&password=motdepasse")
             assertEquals(login.second, 200, login.first)
+            // LE-5: a key made while the server runs counts at once, without a restart
             val key = e.webUiSecrets.newKey(full = false, label = "test")
-            e.applyWebUi()
-            jusqua("redémarrage avec la clé", 15_000) { e.webUiRunning }
-            val version = https(18_443, cert, "/api/v2/app/webapiVersion", headers = mapOf("X-Api-Key" to key))
+            jusqua("clé prise en compte", 10_000) {
+                runCatching { https(port, cert, "/api/v2/app/webapiVersion", headers = mapOf("X-Api-Key" to key)).first == 200 }.getOrDefault(false)
+            }
+            val version = https(port, cert, "/api/v2/app/webapiVersion", headers = mapOf("X-Api-Key" to key))
             assertEquals(version.second, 200, version.first)
             assertEquals("2.16.2", version.second.trim())
             // a read-only key cannot change anything
-            assertEquals(403, https(18_443, cert, "/api/v2/torrents/stop", "hashes=all", mapOf("X-Api-Key" to key)).first)
+            assertEquals(403, https(port, cert, "/api/v2/torrents/stop", "hashes=all", mapOf("X-Api-Key" to key)).first)
 
             // LE-12: announced on the local network
             jusqua("annonce mDNS", 30_000) { e.webUiMdns.name.value != null }

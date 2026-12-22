@@ -45,7 +45,16 @@ site's behaviour.
 ## Web interface and qBittorrent-compatible API
 
 - Off by default. When on, it only accepts the allowed networks (default: local networks, loopback,
-  `100.64.0.0/10`); any other address gets 403 before anything is read (LE-6).
+  `100.64.0.0/10`); any other address has its connection cut before anything is read (LE-6).
+- The host name asked must be an IP address, `localhost`, a `.local` name or a name of the settable list
+  (default `*.lan`, `*.home.arpa`, `*.internal`, `*.ts.net`): a page of another site reaching the phone by
+  DNS rebinding comes under its own name and gets 421.
+- 64 connections at most, 16 per address; a request head must arrive within 10 s; the body is only read
+  once the caller is known and its rights checked (64 KiB at most without a session, 16 MiB otherwise).
+- Every path given through the API (save folder, category, RSS rule, rename, file served, source of a
+  creation) stays outside the app's private data; a name inside a torrent cannot leave it (`..` refused).
+- A read-only account (guest, read-only key) never sees a passkey: tracker, feed and link addresses keep
+  only their scheme and host, a magnet its hash and name; a private torrent's .torrent is refused to it.
 - Administrator and guest (read-only) accounts, optional one-time code, growing lockout after 5 failures
   (1 min doubled up to 60 min), sign-in log (LE-11).
 - 32 random byte API keys, shown only once, full or read-only (LE-5). A key never goes in an address:

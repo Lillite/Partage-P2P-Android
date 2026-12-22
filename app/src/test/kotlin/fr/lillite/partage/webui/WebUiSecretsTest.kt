@@ -55,6 +55,9 @@ class WebUiSecretsTest {
         val s = WebUiSecrets(dir, seal, open)
         assertTrue(s.migrate("motdepasse", "invite123"))
         assertEquals("motdepasse", WebUiSecrets(dir, seal, open).state.value.password)
+        // a clear value written after the migration (an older screen) is the newer one: it wins
+        assertTrue(s.migrate("nouveaumotdepasse", ""))
+        assertEquals("nouveaumotdepasse", WebUiSecrets(dir, seal, open).state.value.password)
         // a Keystore that cannot open what it sealed: the clear fields are kept
         val broken = WebUiSecrets(File(dir, "b"), seal) { error("Keystore effacé") }
         assertFalse(broken.migrate("motdepasse", ""))

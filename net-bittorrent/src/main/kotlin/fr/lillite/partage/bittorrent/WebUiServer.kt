@@ -50,9 +50,11 @@ class WebUiServer(
     /** LE-5: API keys (full or read-only). */
     apiKeys: List<ApiKey> = emptyList(),
     /** LE-6: who may reach the server at all. */
-    allowed: List<Cidr> = EVERYWHERE,
+    allowed: List<Cidr> = Cidr.LOCAL,
     /** LE-7: networks signed in without a password, never with the admin right. */
     trusted: List<Cidr> = emptyList(),
+    /** LE-6: names besides IP addresses, localhost and « .local » that the Host header may give (« nas.lan », « *.ts.net »). */
+    hosts: List<String> = emptyList(),
     /** LE-14: the qBittorrent API; null = not served. */
     qbt: QbtSetup? = null,
     /** A route's failure, for the app's log. */
@@ -70,6 +72,7 @@ class WebUiServer(
             apiKeys = apiKeys,
             allowed = allowed,
             trusted = trusted,
+            hosts = hosts,
         ),
         onLogin = { l -> runCatching { onLogin?.invoke(l.toEvent()) } },
     )
@@ -85,7 +88,10 @@ class WebUiServer(
     /** LE-3: SHA-256 of the certificate served, empty in plain HTTP. */
     val fingerprint: String get() = server.fingerprint
 
-    override fun close() = server.close()
+    override fun close() {
+        server.close()
+        qbtApi?.close()
+    }
 
     @Serializable data class Row(val id: String, val net: String, val name: String, val state: String, val progress: Float, val size: Long, val down: Long, val up: Long, val peers: Int, val seeds: Int, val eta: Long?, val ratio: Double)
 

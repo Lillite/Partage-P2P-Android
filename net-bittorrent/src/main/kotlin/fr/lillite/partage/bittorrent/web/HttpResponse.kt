@@ -45,7 +45,7 @@ class HttpResponse(
             val own = r.headers.map { it.first.lowercase() }.toSet()
             for ((k, v) in SECURITY) if (k.lowercase() !in own) sb.append(k).append(": ").append(v).append("\r\n")
             if ("cache-control" !in own) sb.append("Cache-Control: no-store\r\n")
-            if (secure) sb.append("Strict-Transport-Security: max-age=31536000\r\n")
+            if (secure) sb.append("Strict-Transport-Security: max-age=86400\r\n")
             for ((k, v) in r.headers) {
                 require('\r' !in v && '\n' !in v) { "en-tête invalide" }
                 sb.append(k).append(": ").append(v).append("\r\n")

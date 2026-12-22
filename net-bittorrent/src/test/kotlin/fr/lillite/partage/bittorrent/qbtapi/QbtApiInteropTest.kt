@@ -45,8 +45,15 @@ class QbtApiInteropTest {
                 // the client adds it with savepath unset: the data must be where the engine saves by default
                 pack.copyRecursively(File(root, "dl/pack"))
                 val p = ProcessBuilder(python.path, script.path, srv.port.toString(), "motdepasse", torrent.path, key).redirectErrorStream(true).start()
-                val out = p.inputStream.bufferedReader().readText()
-                p.waitFor(5, TimeUnit.MINUTES)
+                // read on its own thread: a client that hangs is stopped after 5 minutes instead of holding the build
+                var out = ""
+                val reader = Thread { out = p.inputStream.bufferedReader().readText() }.apply { start() }
+                if (!p.waitFor(5, TimeUnit.MINUTES)) {
+                    p.destroyForcibly()
+                    reader.join(10_000)
+                    throw AssertionError("qbittorrent-api n'a pas fini en 5 minutes :\n$out")
+                }
+                reader.join(10_000)
                 println(out)
                 val failed = out.lines().filter { it.startsWith("ÉCHEC") }
                 assertEquals(out, emptyList<String>(), failed)

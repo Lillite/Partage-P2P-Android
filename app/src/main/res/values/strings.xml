@@ -299,7 +299,7 @@
     <string name="webui_https_redirection_resume">Un navigateur qui vient en http:// est renvoyé en https:// sur le même port</string>
     <string name="webui_empreinte">Empreinte SHA-256 du certificat : %1$s</string>
     <string name="webui_empreinte_aide">Dans le navigateur, le cadenas puis « Certificat » affiche la même empreinte : si elle diffère, n\'entre pas ton mot de passe.</string>
-    <string name="webui_cert_appli">Certificat créé sur le téléphone (clé gardée dans le coffre de clés, valable 10 ans)</string>
+    <string name="webui_cert_appli">Certificat créé sur le téléphone (clé gardée dans le coffre de clés, valable 825 jours, refait seul 30 jours avant sa fin)</string>
     <string name="webui_cert_importe">Certificat importé</string>
     <string name="webui_cert_renouveler">Renouveler le certificat</string>
     <string name="webui_cert_importer">Importer un certificat (.p12, .pfx)</string>
@@ -329,6 +329,16 @@
     <string name="webui_reseaux">Réseaux qui peuvent joindre l\'interface (un par ligne, par exemple 192.168.1.0/24)</string>
     <string name="webui_reseaux_aide">Toute autre adresse reçoit un refus avant même de lire sa demande. Par défaut : les réseaux locaux et 100.64.0.0/10 (VPN maillés comme Tailscale).</string>
     <string name="webui_reseaux_defaut">Remettre les réseaux locaux</string>
+    <string name="webui_err_totp">la clé du code à usage unique est introuvable : crée une nouvelle clé dans Réglages › Outils › Protection.</string>
+    <string name="webui_err_cert">le certificat HTTPS ne peut pas servir : touche « Renouveler le certificat » ci-dessous, ou importe un autre certificat.</string>
+    <string name="webui_err_port">le port %1$d est déjà pris par une autre appli : choisis-en un autre.</string>
+    <string name="webui_err_autre">démarrage impossible, la cause est dans le Journal.</string>
+    <string name="webui_err_mdp">Enregistrement impossible : mot de passe de 8 caractères minimum, celui de l\'invité différent.</string>
+    <string name="webui_err_p12">Ce fichier ne peut pas servir : fichier PKCS#12 illisible, mot de passe faux, ou ni clé privée ni certificat dedans.</string>
+    <string name="webui_cle_presse_papiers">Clé d\'API</string>
+    <string name="webui_chargement">Ouverture des réglages scellés…</string>
+    <string name="webui_noms">Noms acceptés en plus des adresses IP (un par ligne, *.lan pour tout un suffixe)</string>
+    <string name="webui_noms_aide">Pour Sonarr, Radarr ou un navigateur qui joint le téléphone par un nom (nas.lan, nom Tailscale). Tout autre nom est refusé : une page d\'un autre site ne peut pas se faire passer pour l\'appli.</string>
     <string name="webui_confiance">Réseaux sans mot de passe (facultatif)</string>
     <string name="webui_confiance_aide">Les appareils de ces réseaux entrent sans mot de passe, mais jamais dans l\'administration (réglages, clés). À réserver à un réseau à toi seul.</string>
     <string name="webui_lignes_invalides">Lignes ignorées, illisibles : %1$s</string>

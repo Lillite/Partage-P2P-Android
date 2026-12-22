@@ -34,6 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
@@ -1656,6 +1657,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     @Volatile private var webUi: fr.lillite.partage.bittorrent.WebUiServer? = null
     @Volatile var webUiError: String? = null
+
+    /** LE-13: the same as [webUiError], as a kind the page words in the phone's language. */
+    @Volatile var webUiProblem: fr.lillite.partage.webui.WebUiProblem? = null
         private set
 
     /** The web interface's server listens now (RX: read from the server itself, not from the settings). */
@@ -1710,6 +1714,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     @Synchronized fun applyWebUi() {
         val s = prefs.settings.value
         migrateWebUiPasswords(s)
+        watchWebUiKeys.start()
         val secrets = webUiSecrets.state.value
         val password = secrets.password.ifEmpty { s.webUiPassword }
         val guest = secrets.guest.ifEmpty { s.webUiGuestPassword }
@@ -1719,8 +1724,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // Code asked but its key unreadable: the interface stays closed rather than open with the password only.
         val totpMissing = s.webUiTotp && totp == null
         val keys = listOf(
-            password, guest, totp.orEmpty(), s.webUiPort, s.webUiHttps, s.webUiHttpsRedirect, s.webUiAllowed, s.webUiTrusted, s.webUiQbtApi,
-            secrets.keys.joinToString { it.secret + it.full }, webUiCert.imported, webUiCertVersion,
+            password, guest, totp.orEmpty(), s.webUiPort, s.webUiHttps, s.webUiHttpsRedirect, s.webUiAllowed, s.webUiTrusted, s.webUiHosts, s.webUiQbtApi,
+            webUiCert.imported, webUiCertVersion,
         ).joinToString("\u0000")
         if (cur != null && (!want || cur.port != s.webUiPort || webUiKeys != keys)) {
             cur.close()
@@ -1731,11 +1736,27 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (want && totpMissing) {
             webUi?.close()
             webUi = null
+            webUiProblem = fr.lillite.partage.webui.WebUiProblem.TOTP_KEY
             webUiError = "clé du code à usage unique introuvable : crée une nouvelle clé (Réglages › Outils › Protection)"
             Journal.w("Interface web", "Code à usage unique activé sans clé lisible : interface web fermée")
             return
         }
         if (want && webUi == null) startWebUi(s, password, guest, totp)
+    }
+
+    /**
+     * LE-5: a key made, removed or rotated (app/rotateAPIKey, app/deleteAPIKey) counts at once on the
+     * running server, without a restart that would cut every open session.
+     */
+    private val watchWebUiKeys by lazy {
+        scope.launch {
+            webUiSecrets.state.map { it.keys }.distinctUntilChanged().collect { refreshWebUiKeys() }
+        }
+    }
+
+    // same lock as applyWebUi: a server being started takes the keys of that moment, then every change
+    @Synchronized private fun refreshWebUiKeys() {
+        webUi?.auth?.let { a -> a.access = a.access.copy(apiKeys = webUiSecrets.apiKeys()) }
     }
 
     /** Changes when the certificate is renewed or imported: the server restarts on it. */
@@ -1763,11 +1784,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     private fun startWebUi(s: UserSettings, password: String, guest: String, totp: String?) {
         webUiError = null
+        webUiProblem = null
         // HTTPS asked but its certificate unusable: closed rather than open in plain HTTP
         val tls = if (!s.webUiHttps) {
             null
         } else {
             runCatching { webUiCert.tls(s.webUiHttpsRedirect, ::webUiInetAddresses) }.getOrElse {
+                webUiProblem = fr.lillite.partage.webui.WebUiProblem.CERT
                 webUiError = "certificat HTTPS illisible : ${it.message ?: it.javaClass.simpleName} (Réglages › Interface web › Renouveler)"
                 Journal.e("Interface web", "Certificat HTTPS illisible", it)
                 return
@@ -1781,10 +1804,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 totpSecret = totp, onLogin = ::onWebLogin,
                 tls = tls, apiKeys = webUiSecrets.apiKeys(), allowed = allowed,
                 trusted = fr.lillite.partage.bittorrent.web.Cidr.parseList(s.webUiTrusted),
+                hosts = s.webUiHosts.lines().map { it.trim() }.filter { it.isNotEmpty() },
                 qbt = if (s.webUiQbtApi) fr.lillite.partage.bittorrent.QbtSetup(qbtHooks, File(context.filesDir, "qbt-api")) else null,
                 onError = { what, e -> Journal.e("Interface web", what, e) },
             )
         }.onFailure {
+            webUiProblem = if (it is java.net.BindException) fr.lillite.partage.webui.WebUiProblem.PORT_TAKEN else fr.lillite.partage.webui.WebUiProblem.OTHER
             webUiError = if (it is java.net.BindException) "le port ${s.webUiPort} est déjà pris par une autre appli : choisis-en un autre" else it.message
             Journal.e("Interface web", "Démarrage impossible sur le port ${s.webUiPort}", it)
         }.getOrNull()
@@ -1990,7 +2015,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     fun qbtSearch(q: fr.lillite.partage.core.SearchQuery, names: Set<String>?): kotlinx.coroutines.flow.Flow<fr.lillite.partage.core.SearchSnapshot> {
         val s = prefs.settings.value
         val on = searchSources(q, emule = s.searchEmule, bittorrent = true)
-        val list = if (names == null) on else (on + namedSearchSources()).distinctBy { it.name }.filter { it.name in names }
+        // a named source is searched only when it is on in the app, with the same I2P and VPN routing (PP-08)
+        val list = if (names == null) on else searchSources(q, emule = true, bittorrent = true).filter { it.name in names }
         return UnifiedSearch(list, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes, carefulTitles = s.carefulTitles).run(q)
     }
 

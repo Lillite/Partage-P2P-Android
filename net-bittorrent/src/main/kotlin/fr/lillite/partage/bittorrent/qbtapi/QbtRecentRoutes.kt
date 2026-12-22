@@ -34,7 +34,7 @@ object QbtRecentRoutes {
         return HttpResponse.empty(200)
     }
 
-    fun routes(ctx: QbtContext): List<Route> = app(ctx) + transfer(ctx) + torrents(ctx) + data(ctx)
+    fun routes(ctx: QbtContext, metadata: QbtMetadata): List<Route> = app(ctx) + transfer(ctx) + torrents(ctx, metadata) + data(ctx)
 
     private fun app(ctx: QbtContext) = listOf(
         Route(Router.GET_POST, "$API/app/processInfo", Right.READ) { _, _ ->
@@ -78,7 +78,7 @@ object QbtRecentRoutes {
         Route(Router.POST, "$API/transfer/resumeSession", Right.WRITE) { _, _ -> ok { ctx.engine.resumeAll() } },
     )
 
-    private fun torrents(ctx: QbtContext) = listOf(
+    private fun torrents(ctx: QbtContext, metadata: QbtMetadata) = listOf(
         Route(Router.POST, "$API/torrents/setComment", Right.WRITE) { r, _ ->
             val c = r.param("comment").orEmpty()
             ok {
@@ -99,11 +99,10 @@ object QbtRecentRoutes {
             val files = ctx.engine.detail(t.id)?.files ?: bad(409, "Métadonnées pas encore reçues")
             val f = files.firstOrNull { it.index.toString() == which || it.path == which || it.path.substringAfter('/') == which } ?: bad(404, "Fichier introuvable")
             if (f.done < f.size) bad(409, "Fichier pas encore complet")
-            val disk = File(t.savePath, f.path)
-            if (!disk.isFile) bad(404, "Fichier absent du disque")
+            val disk = QbtPaths.fileOf(t.savePath, f.path)?.takeIf { it.isFile } ?: bad(404, "Fichier absent du disque")
             HttpResponse.file("application/octet-stream", disk)
         },
-    ) + QbtMetadata(ctx).routes()
+    ) + metadata.routes()
 
     private fun data(ctx: QbtContext) = listOf(
         Route(Router.GET_POST, "$API/clientdata/load", Right.READ) { r, _ ->

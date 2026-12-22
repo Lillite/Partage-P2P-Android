@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -23,7 +24,12 @@ import java.util.concurrent.ConcurrentHashMap
  * torrentcreator/ of the qBittorrent Web API 2.10+ (LE-23): tasks made by the app's own creator
  * (lot 1), one at a time like qBittorrent's queue, kept until deleted.
  */
-class QbtCreator(private val engine: TorrentEngine, private val clock: () -> Long = System::currentTimeMillis) {
+class QbtCreator(
+    private val engine: TorrentEngine,
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** The source must be outside the app's own data ([QbtPaths]). */
+    private val checkPath: (String) -> String = { it },
+) {
     private class Task(val id: String, val req: CreateRequest, val seed: Boolean, val out: File?, val added: Long) {
         @Volatile var started = 0L
 
@@ -46,8 +52,11 @@ class QbtCreator(private val engine: TorrentEngine, private val clock: () -> Lon
     private val one = Semaphore(1)
     private val tasks = ConcurrentHashMap<String, Task>()
 
+    /** Stops every creation still running (the server closes). */
+    fun close() = scope.cancel()
+
     fun add(r: HttpRequest): String {
-        val source = File(r.param("sourcePath")?.takeIf { it.isNotBlank() } ?: bad(400, "sourcePath manquant"))
+        val source = File(checkPath(r.param("sourcePath")?.takeIf { it.isNotBlank() } ?: bad(400, "sourcePath manquant")))
         if (!source.exists()) bad(400, "Source introuvable")
         if (tasks.size >= MAX_TASKS) bad(409, "Trop de tâches")
         fun list(key: String) = r.param(key).orEmpty().split('|', '\n').map { it.trim() }.filter { it.isNotEmpty() }

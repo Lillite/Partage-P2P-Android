@@ -35,6 +35,15 @@ interface QbtHooks {
 
     /** app/processInfo (2.15.1): when the app started, epoch milliseconds. */
     val launchTime: Long get() = 0L
+
+    /** Folders no API caller may save to, move to or read from: the app's own data. */
+    val privateDirs: List<java.io.File> get() = emptyList()
+
+    /** Folders inside [privateDirs] that downloads may still use. */
+    val openDirs: List<java.io.File> get() = emptyList()
+
+    /** app/setPreferences save_path: the app keeps the new download folder, so that it outlives a restart. */
+    fun saveFolderChanged(path: String) = Unit
 }
 
 /**

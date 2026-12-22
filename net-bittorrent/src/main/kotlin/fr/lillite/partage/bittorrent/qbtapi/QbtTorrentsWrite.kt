@@ -101,20 +101,21 @@ object QbtTorrentsWrite {
     private fun places(ctx: QbtContext): List<Route> {
         val e = ctx.engine
         fun folder(r: HttpRequest, key: String) = r.param(key)?.trim()?.takeIf { it.isNotEmpty() } ?: bad(400, "$key manquant")
+        fun place(r: HttpRequest, key: String) = ctx.folder(folder(r, key))
         return listOf(
-            each(ctx, "setLocation") { t, r -> e.move(t.id, folder(r, "location")) },
-            each(ctx, "setSavePath") { t, r -> e.move(t.id, folder(r, "path")) },
+            each(ctx, "setLocation") { t, r -> e.move(t.id, place(r, "location")) },
+            each(ctx, "setSavePath") { t, r -> e.move(t.id, place(r, "path")) },
             // the app has no separate « incomplete » folder per torrent: accepted, nothing to move
-            each(ctx, "setDownloadPath") { _, r -> folder(r, "path") },
+            each(ctx, "setDownloadPath") { _, r -> place(r, "path") },
             single(ctx, "rename") { t, r -> e.setDisplayName(t.id, r.param("name").orEmpty()) },
             single(ctx, "renameFile") { t, r ->
                 val old = folder(r, "oldPath")
                 val f = ctx.engine.detail(t.id)?.files?.firstOrNull { it.path == old || it.path.substringAfter('/') == old }
                     ?: bad(409, "Fichier introuvable")
-                e.renameFile(t.id, f.index, folder(r, "newPath"))
+                e.renameFile(t.id, f.index, QbtPaths.inTorrent(folder(r, "newPath")))
             },
             single(ctx, "renameFolder") { t, r ->
-                if (e.renameFolder(t.id, folder(r, "oldPath"), folder(r, "newPath").substringAfterLast('/')) == 0) bad(409, "Dossier introuvable")
+                if (e.renameFolder(t.id, folder(r, "oldPath"), QbtPaths.inTorrent(folder(r, "newPath")).substringAfterLast('/')) == 0) bad(409, "Dossier introuvable")
             },
             single(ctx, "filePrio") { t, r -> filePrio(ctx, t, r) },
         )

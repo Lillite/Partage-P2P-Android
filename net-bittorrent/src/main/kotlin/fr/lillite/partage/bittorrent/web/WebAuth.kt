@@ -42,6 +42,8 @@ data class WebAccess(
     val allowed: List<Cidr> = Cidr.LOCAL,
     /** LE-7: callers from these networks are signed in without a password (never as administrators). */
     val trusted: List<Cidr> = emptyList(),
+    /** LE-6: names the Host header may give besides IP addresses, localhost and « .local » (« *.lan » for a whole suffix). */
+    val hosts: List<String> = emptyList(),
 ) {
     init {
         require(password.length >= MIN_PASSWORD) { "Mot de passe de 8 caractères minimum" }
@@ -140,8 +142,8 @@ class WebAuth(@Volatile var access: WebAccess, private val onLogin: ((WebLogin) 
             return Login.Locked(lockMs(f.first) / 60_000)
         }
         // old failures are forgotten, so the table cannot grow without end
-        if (failures.size > 1_000) {
-            failures.entries.removeIf { now - it.value.second > 60L * 60_000 }
+        if (failures.size > MAX_FAILURES) {
+            failures.entries.removeIf { now - it.value.second > FORGET_MS }
             lockLogged.keys.retainAll(failures.keys)
         }
         val a = access
@@ -176,7 +178,13 @@ class WebAuth(@Volatile var access: WebAccess, private val onLogin: ((WebLogin) 
     }
 
     private fun fail(ip: String, outcome: WebLogin.Outcome, method: AuthMethod, guest: Boolean = false) {
-        failures.compute(ip) { _, old -> ((old?.first ?: 0) + 1) to clock() }
+        val now = clock()
+        // keys and Basic count here too, not only login(): old failures are forgotten so the table stays small
+        if (failures.size > MAX_FAILURES) {
+            failures.entries.removeIf { now - it.value.second > FORGET_MS }
+            lockLogged.keys.retainAll(failures.keys)
+        }
+        failures.compute(ip) { _, old -> ((old?.first ?: 0) + 1) to now }
         log(ip, outcome, guest, method)
     }
 
@@ -191,6 +199,8 @@ class WebAuth(@Volatile var access: WebAccess, private val onLogin: ((WebLogin) 
         const val COOKIE_API = "SID"
         const val SESSION_MS = 7L * 24 * 3600_000
         private const val LOCK_AFTER = 5
+        private const val MAX_FAILURES = 1_000
+        private const val FORGET_MS = 60L * 60_000
 
         /** Lockout after 5 wrong tries: 1 minute, then doubling up to an hour. */
         fun lockMs(fails: Int): Long = 60_000L * (1L shl (fails - LOCK_AFTER).coerceIn(0, 6)).coerceAtMost(60)
