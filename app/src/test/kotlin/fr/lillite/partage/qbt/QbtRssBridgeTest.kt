@@ -23,7 +23,7 @@ class QbtRssBridgeTest {
     private val dir = Files.createTempDirectory("qbtrss").toFile()
     private val rss = RssAutomation(java.io.File(dir, "rss.json"))
     private val refreshed = mutableListOf<RssFeed>()
-    private val bridge = QbtRssBridge(rss, dir) { refreshed += it }
+    private val bridge = QbtRssBridge(rss, dir, refreshNow = { refreshed.addAll(it) })
 
     private fun item(t: String) = RssItem(t, "guid-$t", "magnet:?xt=urn:btih:" + "b".repeat(40), null, null, 1, 1, 0, "https://site.example/$t", "Mon, 01 Dec 2026 10:00:00 GMT")
 

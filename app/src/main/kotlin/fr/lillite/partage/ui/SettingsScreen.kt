@@ -154,7 +154,9 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "traffic" -> TrafficScreen(vm)
         "commands" -> ExternalCommandScreen(vm)
         "remote" -> RemoteDevicesScreen(vm)
+
         "webui" -> WebUiScreen(vm)
+
         "files" -> FilesSettingsScreen(vm)
         "library" -> LibraryScreen(vm)
         "transfers" -> AllTransfersScreen(vm)
