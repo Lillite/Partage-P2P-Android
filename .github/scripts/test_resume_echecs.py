@@ -240,10 +240,34 @@ class TestResumeEchecs(unittest.TestCase):
                 mock.patch.object(re_.urllib.request, "build_opener", return_value=Ouvreur()):
             self.assertEqual(re_.journal("o/d", 3), "")
 
+    def test_pr_de_fork_trouvee_par_la_recherche(self):
+        def api(methode, chemin, corps=None):
+            if chemin.endswith("/pulls"):
+                return []  # commit resté dans le fork
+            if chemin.startswith("search/issues"):
+                return {"items": [{"number": 9}]}
+            if chemin == "repos/o/d/pulls/9":
+                return {"number": 9, "state": "open", "head": {"sha": "a" * 40}}
+            raise AssertionError(chemin)
+        with mock.patch.object(re_.verdict, "api", side_effect=api):
+            self.assertEqual([p["number"] for p in re_.tete_de_pr("o/d", "a" * 40)], [9])
+
+    def test_pr_trouvee_par_la_recherche_mais_tete_differente_ignoree(self):
+        def api(methode, chemin, corps=None):
+            if chemin.endswith("/pulls"):
+                return []
+            if chemin.startswith("search/issues"):
+                return {"items": [{"number": 9}]}
+            return {"number": 9, "state": "open", "head": {"sha": "b" * 40}}
+        with mock.patch.object(re_.verdict, "api", side_effect=api):
+            self.assertEqual(re_.tete_de_pr("o/d", "a" * 40), [])
+
     def test_commit_qui_n_est_plus_la_tete_de_la_pr_ignore(self):
         def api(methode, chemin, corps=None):
             if chemin.endswith("/pulls"):
                 return [{"number": 7, "state": "open", "head": {"sha": "b" * 40}}]
+            if chemin.startswith("search/issues"):
+                return {"items": []}
             raise AssertionError("aucun autre appel attendu")
         with mock.patch.dict(os.environ, {"DEPOT": "o/d", "SHA": "a" * 40, "ETAT": "failure", "GH_TOKEN": "x"}), \
                 mock.patch.object(re_.verdict, "api", side_effect=api):

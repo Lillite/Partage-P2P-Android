@@ -209,9 +209,15 @@ def commentaire_existant(depot, pr):
 
 
 def tete_de_pr(depot, sha):
-    """Les PR ouvertes dont ce commit est encore la tête."""
-    return [p for p in verdict.api("GET", f"repos/{depot}/commits/{sha}/pulls") if p.get("state") == "open"
-            and p.get("head", {}).get("sha") == sha]
+    """Les PR ouvertes dont ce commit est encore la tête. commits/{sha}/pulls ne connaît pas un commit
+    resté dans un fork : la recherche par empreinte prend le relais, puis chaque PR est relue."""
+    prs = [p for p in verdict.api("GET", f"repos/{depot}/commits/{sha}/pulls") if p.get("state") == "open"
+           and p.get("head", {}).get("sha") == sha]
+    if prs:
+        return prs
+    trouvees = verdict.api("GET", f"search/issues?q=repo:{depot}+is:pr+is:open+{sha}").get("items", [])
+    prs = [verdict.api("GET", f"repos/{depot}/pulls/{i['number']}") for i in trouvees[:5]]
+    return [p for p in prs if p.get("state") == "open" and p.get("head", {}).get("sha") == sha]
 
 
 def encore_la_tete(depot, numero, sha):
