@@ -13,10 +13,11 @@ class VuzeLocalTest {
     private val nodes = ArrayList<VuzeNode>()
 
     /**
-     * Each node on its own loopback address (127.0.0.2, .3…): the DHT folds the ports of one machine
-     * into at most 5 ids, so nodes of one address would share ids.
+     * Each node on its own loopback address, 127.N.0.1: the DHT folds the last byte of an IPv4
+     * address and the port into 50 values (Sybil limit), so 127.0.0.2 and 127.0.0.10 may share an id;
+     * the second byte is kept whole.
      */
-    private fun node(): VuzeNode = VuzeNode(DatagramSocket(InetSocketAddress(InetAddress.getByName("127.0.0.${nodes.size + 2}"), 0))).also { nodes += it }
+    private fun node(): VuzeNode = VuzeNode(DatagramSocket(InetSocketAddress(InetAddress.getByName("127.${nodes.size + 2}.0.1"), 0))).also { nodes += it }
 
     @After
     fun close() = nodes.forEach { it.close() }
@@ -26,7 +27,8 @@ class VuzeLocalTest {
         val seed = node()
         val others = List(8) { node() }
         others.forEach { n -> VuzeDht(n).join(listOf(seed.external)) }
-        assertTrue("le premier nœud connaît les autres : ${seed.table.size()}", seed.table.size() >= 8)
+        val known = seed.table.all().map { it.address }.toSet()
+        assertTrue("le premier nœud connaît les autres ; absents : ${others.map { it.external }.filter { it !in known }}", known.containsAll(others.map { it.external }))
         val infohash = ByteArray(20) { (it * 7).toByte() }
         val writer = VuzeDht(others[0])
         val stored = writer.announce(infohash, VuzePeers.encode(51413, 51413, others[0].external.port, true), VuzePeers.SEEDING)

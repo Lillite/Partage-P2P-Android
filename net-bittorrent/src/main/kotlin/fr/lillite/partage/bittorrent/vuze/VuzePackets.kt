@@ -172,15 +172,15 @@ object VuzeCodec {
         VuzeWire.PING -> VuzeAsk.Ping
 
         VuzeWire.FIND_NODE -> {
-            val id = i.array(64)
+            val id = i.id()
             if (i.version >= VuzeWire.V_MORE_NODE_STATUS) VuzeAsk.FindNode(id, i.input.readInt(), i.input.readInt()) else VuzeAsk.FindNode(id)
         }
 
-        VuzeWire.FIND_VALUE -> VuzeAsk.FindValue(i.array(64), i.input.readUnsignedByte(), i.input.readUnsignedByte())
+        VuzeWire.FIND_VALUE -> VuzeAsk.FindValue(i.id(), i.input.readUnsignedByte(), i.input.readUnsignedByte())
 
         VuzeWire.STORE -> {
             val random = if (i.version >= VuzeWire.V_ANTI_SPOOF) i.input.readInt() else 0
-            val keys = List(i.length(VuzeWire.MAX_KEYS)) { i.array(VuzeWire.MAX_KEYS) }
+            val keys = List(i.length(VuzeWire.MAX_KEYS)) { i.id(VuzeWire.MAX_KEYS) }
             val values = List(i.length(VuzeWire.MAX_KEYS)) { i.values() }
             VuzeAsk.Store(random, keys, values)
         }

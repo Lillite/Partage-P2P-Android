@@ -168,6 +168,8 @@ internal class VuzeOut(val version: Int) {
 
     fun bytes(): ByteArray {
         out.flush()
+        // BiglyBT reads 8 KiB at most and never sends more than 1400 bytes: neither do we
+        if (bytes.size() > VuzeWire.MAX_PACKET) throw IOException("paquet de ${bytes.size()} octets > ${VuzeWire.MAX_PACKET}")
         return bytes.toByteArray()
     }
 }
@@ -186,6 +188,9 @@ internal class VuzeIn(packet: ByteArray, length: Int, var version: Int = VuzeWir
     }
 
     fun array(max: Int): ByteArray = ByteArray(length(max)).also { input.readFully(it) }
+
+    /** A node id or a key: always a SHA-1 (20 bytes); anything else is a broken or hostile packet. */
+    fun id(max: Int = 64): ByteArray = array(max).also { if (it.size != VuzeIds.SIZE) throw IOException("identifiant de ${it.size} octets") }
 
     fun address(): InetSocketAddress {
         val ip = array(16)
@@ -242,3 +247,21 @@ internal class VuzeIn(packet: ByteArray, length: Int, var version: Int = VuzeWir
 
     fun left(): Int = input.available()
 }
+
+/** Room a value takes in a packet (DHTUDPUtils.serialiseTransportValue): its bytes and a v4 or v6 originator. */
+internal fun VuzeValue.wireSize(): Int = VALUE_OVERHEAD + bytes.size + (originator.address.address?.address?.size ?: 4)
+
+/** Version, creation time, length, contact type, version, address length and port, flags, life, replication. */
+private const val VALUE_OVERHEAD = 4 + 8 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 1
+
+/**
+ * The values that fit a FIND_VALUE reply under [VuzeWire.MAX_PACKET] (DHTTransportUDPImpl caps
+ * replies at 1400 bytes too): a small request never gets a big answer (no amplification).
+ */
+internal fun fittingReply(values: List<VuzeValue>): List<VuzeValue> {
+    var room = VuzeWire.MAX_PACKET - REPLY_HEADER_ROOM
+    return values.takeWhile { v -> (room - v.wireSize()).also { room = it } >= 0 }
+}
+
+/** Reply header and FIND_VALUE fields: action, transaction, connection, version, vendor, network, instance, flags, time, more, has values, div, count. */
+private const val REPLY_HEADER_ROOM = 64

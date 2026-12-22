@@ -32,9 +32,18 @@ object VuzePeers {
         tokens.drop(1).map { it.trim() }.filter { it.isNotEmpty() }.forEach { t ->
             if (t[0].isDigit()) t.toIntOrNull()?.takeIf { it in 1..65_535 }?.let { udp = it } else flags = t
         }
-        val host = ip?.let { runCatching { InetAddress.getByName(it) }.getOrNull() ?: return null } ?: v.originator.address.address
+        // an IPv4 literal only (BiglyBT writes nothing else): a name would make us ask the DNS for what a stranger chose
+        val host = if (ip == null) v.originator.address.address else ipv4Literal(ip) ?: return null
         return VuzePeer(InetSocketAddress(host, tcp), udp, 'C' in flags, v.flags and SEEDING != 0, 'I' in flags)
     }
+}
+
+/** [s] as an IPv4 address if it is written as one (four numbers 0 to 255), never looked up. */
+internal fun ipv4Literal(s: String): InetAddress? {
+    val parts = s.split('.')
+    val numbers = parts.map { p -> p.takeIf { it.length in 1..3 && it.all(Char::isDigit) }?.toInt()?.takeIf { it <= 255 } }
+    if (parts.size != 4 || numbers.any { it == null }) return null
+    return InetAddress.getByAddress(ByteArray(4) { parts[it].toInt().toByte() })
 }
 
 /**
@@ -60,21 +69,42 @@ class VuzeDht(val node: VuzeNode, private val lookup: VuzeLookup = VuzeLookup(no
             VuzeWire.DIV_SIZE -> (0 until DIV_WIDTH).shuffled().take(DIV_GET)
             else -> emptyList()
         }.flatMap { i -> lookup.findValue(VuzeIds.diversified(key, i)).values }
-        return (first.values + more).mapNotNull(VuzePeers::parse).distinctBy { it.address }
+        // our own value comes back from the nodes we wrote it to: never a peer of ours
+        return (first.values + more).filter { it.originator.address != node.external }.mapNotNull(VuzePeers::parse).distinctBy { it.address }
     }
 
-    /** Writes our [value] for [infohash] at the closest nodes; how many took it. */
+    /** Fixed derived keys of each key spread « by size » we write to (DHTPluginStorageManager.fixed_put_offsets). */
+    private val putOffsets = java.util.concurrent.ConcurrentHashMap<String, List<Int>>()
+
+    /**
+     * Writes our [value] for [infohash] at the closest nodes; how many took it. A node that answers
+     * the key is spread (diversified) gets it at the derived keys too, as BiglyBT writes: all 10 for a
+     * key read too often, 2 fixed ones for a key holding too many values.
+     */
     fun announce(infohash: ByteArray, value: ByteArray, flags: Int): Int {
         val key = VuzeIds.key(infohash)
+        val targets = lookup.findNode(key).closest
+        // built after the lookup: our address may have been learnt during it
         val now = node.now()
         val v = VuzeValue((now / 1_000).toInt(), now, value, VuzeContact(node.external, VuzeWire.VERSION), flags)
         node.store.put(key, v, now)
-        val targets = lookup.findNode(key).closest
-        val stored = targets.map { f ->
-            node.ask(f.contact.address, VuzeAsk.Store(f.token, listOf(key), listOf(listOf(v))), version = minOf(f.contact.version, VuzeWire.VERSION))
+        val replies = store(targets, key, v)
+        val spread = replies.mapNotNull { (it?.answer as? VuzeAnswer.Store)?.diversifications?.firstOrNull()?.toInt() }.firstOrNull { it != VuzeWire.DIV_NONE }
+        val derived = when (spread) {
+            VuzeWire.DIV_FREQUENCY -> (0 until DIV_WIDTH).toList()
+            VuzeWire.DIV_SIZE -> putOffsets.getOrPut(VuzeIds.hex(key)) { (0 until DIV_WIDTH).shuffled().take(DIV_GET) }
+            else -> emptyList()
         }
-        return stored.count { f -> runCatching { f.get(VuzeNode.TIMEOUT_MS + 1_000, TimeUnit.MILLISECONDS)?.answer is VuzeAnswer.Store }.getOrDefault(false) }
+        derived.forEach { i ->
+            val d = VuzeIds.diversified(key, i)
+            store(lookup.findNode(d).closest, d, v)
+        }
+        return replies.count { it?.answer is VuzeAnswer.Store }
     }
+
+    private fun store(targets: List<VuzeLookup.Found>, key: ByteArray, v: VuzeValue): List<VuzeReply?> = targets.map { f ->
+        node.ask(f.contact.address, VuzeAsk.Store(f.token, listOf(key), listOf(listOf(v))), version = minOf(f.contact.version, VuzeWire.VERSION))
+    }.map { f -> runCatching { f.get(VuzeNode.TIMEOUT_MS + 1_000, TimeUnit.MILLISECONDS) }.getOrNull() }
 
     companion object {
         /** BiglyBT's DHTPluginStorageManager: 10 derived keys, 2 read for a key spread by size. */

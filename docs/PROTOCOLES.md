@@ -66,15 +66,15 @@ BiglyBT 4.2.0.0 (GPL), sans bibliothèque prête ni code copié.
 
 | Élément | Ce que fait l'appli |
 |---|---|
-| Transport | UDP, son propre port tiré une fois (`vuze-dht-port.txt`), déclaré au registre des ports ; réseaux 0 (IPv4) et 3 (IPv6) ; amorçage par `dht.biglybt.com` et `dht6.biglybt.com` (port 6881) |
+| Transport | UDP, son propre port tiré une fois (`vuze-dht-port.txt`), IPv6 sur le port suivant, déclarés au registre des ports ; réseaux 0 (IPv4) et 3 (IPv6) ; amorçage par `dht.biglybt.com` et `dht6.biglybt.com` (port 6881) |
 | Paquets | requêtes ping, find node, find value, store (actions 1024 à 1030) et erreurs (1032), versions 51 à 55 ; notre nœud répond aux quatre comme un nœud complet |
 | Identité | identifiant de nœud = SHA-1 de l'adresse repliée, calculé comme BiglyBT (identique à ses valeurs, `VuzeIdsTest`) ; adresse publique apprise par l'erreur « adresse fausse » |
-| Sécurité | jeton anti-usurpation de find node exigé pour tout store ; stockage borné (clés et valeurs par clé), valeurs périmées oubliées |
+| Sécurité | jeton anti-usurpation de find node exigé pour tout store ; stockage borné (2 Mio, 32 valeurs par clé, 64 par expéditeur), valeurs périmées oubliées ; réponse jamais plus grande qu'un paquet de 1 400 octets ; adresses locales jamais contactées ; notre adresse publique changée seulement sur l'avis de deux nœuds, 5 min au moins après la précédente ; aucune requête DNS pour une adresse écrite par un autre |
 | Torrents | clé = SHA-1 de l'empreinte v1 ; valeur au format du DHTTrackerPlugin de BiglyBT (`port TCP[;C][;port UDP]`, drapeaux téléchargement ou partage) ; clés diversifiées des torrents très populaires suivies |
 | Rythme (celui de BiglyBT) | 8 recherches et 5 écritures au plus à la fois ; torrent en téléchargement recherché de 2 à 60 min, en partage toutes les 60 min ; notre valeur republiée toutes les 8 h ou au passage en partage ; 30 pairs au plus donnés à libtorrent par recherche |
 | Jamais | un torrent privé (LD-42), un torrent I2P, un torrent dont la DHT est coupée ; à côté d'un proxy, du mode anonyme ou de la coupure VPN ; hors de l'interface choisie pour BitTorrent |
 | Réglages | `vuzeDht` et `vuzeDhtIpv6` (activés), voir [REGLAGES.md](REGLAGES.md) |
-| Tests | `VuzeIdsTest`, `VuzeCodecTest`, `VuzeLocalTest`, `VuzeServiceTest`, `VuzeSettingsTest`, et `VuzeBiglyBtInteropTest` contre un vrai nœud BiglyBT compilé depuis ses sources (`net-bittorrent/interop/biglybt-dht.sh`), dans les deux sens |
+| Tests | `VuzeIdsTest`, `VuzeCodecTest`, `VuzeLocalTest`, `VuzeServiceTest`, `VuzeHardeningTest`, `VuzeSettingsTest`, `VuzeTorrentsTest`, et `VuzeBiglyBtInteropTest` contre un vrai nœud BiglyBT compilé depuis ses sources (`net-bittorrent/interop/biglybt-dht.sh`), dans les deux sens |
 
 Ce que BiglyBT fait d'autre avec cette DHT (inventaire de ses sources, version 4.2.0.0) :
 

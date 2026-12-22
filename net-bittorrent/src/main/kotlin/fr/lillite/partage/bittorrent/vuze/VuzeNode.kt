@@ -50,6 +50,18 @@ class VuzeNode(
     val received = AtomicLong()
     private val asked = ConcurrentHashMap.newKeySet<InetSocketAddress>()
 
+    /** A node bound to the loopback (the tests): local addresses are then the only ones there are. */
+    private val local = (socket.localAddress?.isLoopbackAddress == true)
+
+    /** Changes of our address told by others, after the first: [reported] limits them (DHTTransportUDPImpl). */
+    @Volatile private var confirmedAt = 0L
+    private val candidates = ConcurrentHashMap<InetSocketAddress, MutableSet<java.net.InetAddress>>()
+
+    /** Values of a FIND_VALUE reply spread over several packets (« more »), by transaction. */
+    private val partial = ConcurrentHashMap<Int, MutableList<VuzeValue>>()
+
+    @Volatile private var lastBadLog = 0L
+
     @Volatile private var open = true
     private val reader = Thread({ readLoop() }, "dht-vuze").apply {
         isDaemon = true
@@ -72,16 +84,49 @@ class VuzeNode(
      * Sends [ask] to [to]; the reply, or null after [timeoutMs]. A « wrong address » error teaches
      * us our address and the request is sent once more with it.
      */
-    fun ask(to: InetSocketAddress, ask: VuzeAsk, timeoutMs: Long = TIMEOUT_MS, version: Int = VuzeWire.VERSION): CompletableFuture<VuzeReply?> =
-        send(to, ask, timeoutMs, version).thenCompose { r ->
-            val e = r?.answer as? VuzeAnswer.Error
-            if (e?.type == VuzeWire.ERROR_ADDRESS_WRONG && e.seen != null && e.seen != external) {
-                learnExternal(e.seen)
+    fun ask(to: InetSocketAddress, ask: VuzeAsk, timeoutMs: Long = TIMEOUT_MS, version: Int = VuzeWire.VERSION): CompletableFuture<VuzeReply?> {
+        if (!reachable(to)) return CompletableFuture.completedFuture(null)
+        return send(to, ask, timeoutMs, version).thenCompose { r ->
+            val seen = (r?.answer as? VuzeAnswer.Error)?.takeIf { it.type == VuzeWire.ERROR_ADDRESS_WRONG }?.seen
+            if (seen != null && seen != external && reported(seen, to)) {
                 send(to, ask, timeoutMs, version)
             } else {
                 CompletableFuture.completedFuture(r)
             }
         }
+    }
+
+    /**
+     * Whether we may talk with [a]: an address of the Internet of our family, never port 0, never
+     * the phone's own network or the box (BiglyBT's checkAddress), except between test nodes on the loopback.
+     */
+    fun reachable(a: InetSocketAddress): Boolean {
+        val ip = a.address ?: return false
+        if (a.port == 0 || (ip is java.net.Inet6Address) != (network == VuzeWire.NETWORK_V6)) return false
+        return if (local) ip.isLoopbackAddress else onTheInternet(ip)
+    }
+
+    /**
+     * An address [by] says it sees for us (« wrong address » error): never of another family, never a
+     * local one, never the teller's own. The first one is taken; after it, a change needs two nodes
+     * telling the same and 5 minutes since the last one (DHTTransportUDPImpl.externalAddressChange).
+     */
+    internal fun reported(seen: InetSocketAddress, by: InetSocketAddress): Boolean {
+        if (!reachable(seen) || seen.address == by.address) return false
+        val now = clock()
+        if (confirmedAt == 0L) {
+            confirmedAt = now
+            learnExternal(seen)
+            return true
+        }
+        if (candidates.size > MAX_CANDIDATES) candidates.clear()
+        val tellers = candidates.getOrPut(seen) { ConcurrentHashMap.newKeySet() }.apply { add(by.address) }
+        if (tellers.size < CHANGE_TELLERS || now - confirmedAt < CHANGE_MIN_MS) return false
+        candidates.clear()
+        confirmedAt = now
+        learnExternal(seen)
+        return true
+    }
 
     private fun send(to: InetSocketAddress, ask: VuzeAsk, timeoutMs: Long, version: Int): CompletableFuture<VuzeReply?> {
         val t = transactions.incrementAndGet()
@@ -101,8 +146,12 @@ class VuzeNode(
             pending.remove(t)
             return CompletableFuture.completedFuture(null)
         }
-        return f.orTimeout(timeoutMs, TimeUnit.MILLISECONDS).handle { r, _ -> pending.remove(t); r }
-            .thenApply { r -> r?.also { onReply(to, it) } }
+        return f.orTimeout(timeoutMs, TimeUnit.MILLISECONDS).handle { r, _ ->
+            pending.remove(t)
+            // a reply in several packets cut short by the timeout: what came is kept
+            val got = partial.remove(t)
+            r ?: got?.let { VuzeReply(VuzeWire.replyOf(VuzeWire.FIND_VALUE), t, connection, VuzeReplyHeader(version, VuzeWire.VENDOR_NONE, network, 0), VuzeAnswer.FindValue(it, emptyList())) }
+        }.thenApply { r -> r?.also { onReply(to, it) } }
     }
 
     private fun onReply(from: InetSocketAddress, r: VuzeReply) {
@@ -124,19 +173,23 @@ class VuzeNode(
             }
             received.incrementAndGet()
             val from = p.socketAddress as InetSocketAddress
-            runCatching { onPacket(buf, p.length, from) }.onFailure { log("DHT Vuze : paquet illisible de $from (${it.message})") }
+            runCatching { onPacket(buf, p.length, from) }.onFailure { e ->
+                // one line every 10 s at most: a stream of broken packets never floods the Journal
+                val now = clock()
+                if (now - lastBadLog >= BAD_LOG_MS) {
+                    lastBadLog = now
+                    log("DHT Vuze : paquet illisible de ${from.address.hostAddress} (${e.message})")
+                }
+            }
         }
     }
 
     private fun onPacket(buf: ByteArray, length: Int, from: InetSocketAddress) {
         if (!VuzeWire.isRequest(buf, length)) {
-            val r = VuzeCodec.decodeReply(buf, length)
-            val (connection, f) = pending[r.transactionId] ?: return
-            if (connection == r.connectionId) f.complete(r)
+            onReplyPacket(VuzeCodec.decodeReply(buf, length))
             return
         }
-        val request = VuzeCodec.decodeRequest(buf, length) ?: return
-        if (request.header.network != network) return
+        val request = VuzeCodec.decodeRequest(buf, length)?.takeIf { reachable(from) && it.header.network == network } ?: return
         if (from !in asked) routable = true
         val started = clock()
         val answer = VuzeServer.answer(this, request, from)
@@ -146,6 +199,23 @@ class VuzeNode(
         val bytes = VuzeCodec.encode(VuzeReply(action, request.transactionId, request.connectionId, header, answer))
         socket.send(DatagramPacket(bytes, bytes.size, from))
         sent.incrementAndGet()
+    }
+
+    private fun onReplyPacket(r: VuzeReply) {
+        val (connection, f) = pending[r.transactionId]?.takeIf { it.first == r.connectionId } ?: return
+        val a = r.answer
+        val gathering = a is VuzeAnswer.FindValue && a.values != null && (a.more || partial.containsKey(r.transactionId))
+        if (!gathering) {
+            f.complete(r)
+            return
+        }
+        // BiglyBT spreads many values over several packets: gathered until the last one
+        a as VuzeAnswer.FindValue
+        val got = partial.getOrPut(r.transactionId) { java.util.Collections.synchronizedList(ArrayList()) }
+        if (got.size < MAX_GATHERED) got += a.values.orEmpty()
+        if (a.more) return
+        partial.remove(r.transactionId)
+        f.complete(VuzeReply(r.action, r.transactionId, connection, r.header, VuzeAnswer.FindValue(got.toList(), emptyList(), a.diversification)))
     }
 
     internal fun now(): Long = clock()
@@ -159,11 +229,23 @@ class VuzeNode(
 
     companion object {
         const val TIMEOUT_MS = 10_000L
-        const val JOIN_MS = 2_000L
+        const val JOIN_MS = 500L
 
         /** Addresses we asked (to tell an unsolicited request, proof that others reach us). */
         const val MAX_ASKED = 8_192
+        const val MAX_CANDIDATES = 64
+        const val CHANGE_TELLERS = 2
+        const val CHANGE_MIN_MS = 5 * 60_000L
+        const val BAD_LOG_MS = 10_000L
+        const val MAX_GATHERED = 512
     }
+}
+
+/** Neither the phone, nor its network, nor the box: an address of the Internet. */
+internal fun onTheInternet(ip: java.net.InetAddress): Boolean {
+    val uniqueLocal = ip is java.net.Inet6Address && (ip.address[0].toInt() and 0xfe) == 0xfc
+    val local = ip.isAnyLocalAddress || ip.isLoopbackAddress || ip.isLinkLocalAddress || ip.isSiteLocalAddress
+    return !(local || ip.isMulticastAddress || uniqueLocal)
 }
 
 /** How our node answers a request (DHTControlImpl's *Request handlers, the parts a node must do). */
@@ -186,13 +268,13 @@ internal object VuzeServer {
             )
 
             is VuzeAsk.FindValue -> {
-                val values = node.store.get(a.key, now, a.max.coerceAtLeast(1))
+                val values = fittingReply(node.store.get(a.key, now, a.max.coerceAtLeast(1)))
                 if (values.isEmpty()) VuzeAnswer.FindValue(null, node.table.closest(a.key) { it.address == from }) else VuzeAnswer.FindValue(values, emptyList())
             }
 
             is VuzeAsk.Store -> {
                 if (a.randomId == node.store.tokenFor(from)) {
-                    a.keys.zip(a.values).forEach { (k, vs) -> vs.forEach { v -> node.store.put(k, v, now) } }
+                    a.keys.zip(a.values).forEach { (k, vs) -> vs.forEach { v -> node.store.put(k, v, now, from.address) } }
                 }
                 // a wrong token stores nothing (DHTControlImpl does the same, silently)
                 VuzeAnswer.Store(ByteArray(a.keys.size) { VuzeWire.DIV_NONE.toByte() })

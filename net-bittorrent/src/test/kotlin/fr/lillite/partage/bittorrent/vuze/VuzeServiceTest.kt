@@ -65,7 +65,11 @@ class VuzeServiceTest {
         assertEquals(1, services[4].swarm("t")?.seeds)
         assertEquals(0, services[4].swarm("t")?.downloaders)
         assertEquals("aucun autre torrent annoncé", 0, services[2].status().announced)
-        assertTrue("on ne se trouve pas soi-même", phones[1].found.isEmpty())
+        // the seeding phone looks its torrent up too (every 2 s here): its own value never comes back as a peer
+        val before = services[1].swarm("t")?.at ?: 0L
+        waitFor("le semeur a cherché son torrent") { (services[1].swarm("t")?.at ?: 0L) > before }
+        assertTrue("on ne se trouve pas soi-même : ${phones[1].found}", phones[1].found["t"].orEmpty().none { it.address.port == 40_001 })
+        assertEquals(0, services[1].swarm("t")?.seeds)
     }
 
     @Test

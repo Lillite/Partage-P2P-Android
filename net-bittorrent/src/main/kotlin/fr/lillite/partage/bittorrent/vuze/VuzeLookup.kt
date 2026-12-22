@@ -37,7 +37,7 @@ class VuzeLookup(private val node: VuzeNode, private val alpha: Int = ALPHA, pri
         private var asked = 0
 
         private fun add(c: VuzeContact) {
-            if (c.address != node.external && c.address !in seen) seen[c.address] = Candidate(c)
+            if (c.address != node.external && c.address !in seen && node.reachable(c.address)) seen[c.address] = Candidate(c)
         }
 
         private fun byDistance(list: Collection<Candidate>) = list.sortedWith { a, b -> VuzeIds.closer(target, a.contact.id, b.contact.id) }

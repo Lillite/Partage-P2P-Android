@@ -47,6 +47,8 @@ class VuzeService(
     private val onPeers: (torrentId: String, peers: List<VuzePeer>) -> Unit,
     private val seeds: () -> List<InetSocketAddress> = ::defaultSeeds,
     private val timing: Timing = Timing(),
+    /** Ties each socket to the network chosen for BitTorrent (Android: Network.bindSocket on the VPN). */
+    private val prepare: (DatagramSocket) -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
     private val log: (String) -> Unit = {},
 ) : Closeable {
@@ -64,6 +66,8 @@ class VuzeService(
         var nextGet: Long,
         var getInterval: Long,
         var putAt: Long = 0,
+        var nextPutTry: Long = 0,
+        var putFailures: Int = 0,
         var putSeeding: Boolean = false,
         @Volatile var busy: Boolean = false,
         @Volatile var swarm: VuzeSwarm? = null,
@@ -82,29 +86,38 @@ class VuzeService(
     @Volatile var running = false
         private set
 
-    /** Opens one UDP socket per address of [binds] on [port] (an IPv6 one that fails is skipped), then works every tick. */
+    /**
+     * Opens one UDP socket per address of [binds]: IPv4 on [port], IPv6 on [port] + 1 (a wildcard IPv6
+     * socket is dual-stack and cannot share a port with the IPv4 one). An IPv6 one that fails is
+     * skipped; without any socket the start fails.
+     */
     @Synchronized fun start() {
         if (running) return
         for (a in binds) {
-            val network = if (a is Inet6Address) VuzeWire.NETWORK_V6 else VuzeWire.NETWORK_V4
-            runCatching { DatagramSocket(InetSocketAddress(a, port)) }
-                .onSuccess { nodes += VuzeDht(VuzeNode(it, network, clock, log)) }
-                .onFailure { e ->
-                    log("DHT Vuze : port UDP $port indisponible sur ${a.hostAddress} (${e.message})")
-                    if (network == VuzeWire.NETWORK_V4) {
-                        nodes.forEach { it.node.close() }
-                        nodes.clear()
-                        throw e
-                    }
-                }
+            val v6 = a is Inet6Address
+            val p = portOf(v6)
+            runCatching { DatagramSocket(InetSocketAddress(a, p)).also { s -> runCatching { prepare(s) }.onFailure { e -> s.close(); throw e } } }
+                .onSuccess { nodes += VuzeDht(VuzeNode(it, if (v6) VuzeWire.NETWORK_V6 else VuzeWire.NETWORK_V4, clock, log)) }
+                .onFailure { e -> log("DHT Vuze : port UDP $p indisponible sur ${a.hostAddress} (${e.message})") }
+        }
+        if (nodes.isEmpty() || (binds.any { it !is Inet6Address } && nodes.none { it.node.network == VuzeWire.NETWORK_V4 })) {
+            nodes.forEach { it.node.close() }
+            nodes.clear()
+            throw java.io.IOException("port UDP $port indisponible")
         }
         if (workers.isShutdown) workers = Executors.newFixedThreadPool(MAX_GETS + MAX_PUTS) { r -> Thread(r, "dht-vuze-travail").apply { isDaemon = true } }
         running = true
         ticker = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "dht-vuze-horloge").apply { isDaemon = true } }.also {
             it.scheduleWithFixedDelay({ runCatching { tick() }.onFailure { e -> log("DHT Vuze : ${e.message}") } }, 0, timing.tickMs, TimeUnit.MILLISECONDS)
         }
-        log("DHT Vuze démarrée sur le port UDP $port")
+        log("DHT Vuze démarrée sur le port UDP $port" + if (ipv6) " (IPv6 : ${port + 1})" else "")
     }
+
+    /** The UDP port of the IPv4 node, or of the IPv6 one ([port] + 1). */
+    fun portOf(v6: Boolean): Int = if (v6) port + 1 else port
+
+    /** True while an IPv6 node runs. */
+    val ipv6: Boolean get() = synchronized(this) { nodes.any { it.node.network == VuzeWire.NETWORK_V6 } }
 
     @Synchronized override fun close() {
         if (!running) return
@@ -142,7 +155,7 @@ class VuzeService(
         tracks.keys.retainAll(wanted.map { it.id }.toSet())
         for (t in wanted) {
             val track = tracks.getOrPut(t.id) { Track(now, timing.getMinMs) }
-            val put = track.putAt == 0L || now - track.putAt >= timing.republishMs || (t.seeding && !track.putSeeding)
+            val put = now >= track.nextPutTry && (track.putAt == 0L || now - track.putAt >= timing.republishMs || (t.seeding && !track.putSeeding))
             if (!track.busy && (put || now >= track.nextGet)) {
                 track.busy = true
                 work { serve(dhts, t, track, put, now >= track.nextGet) }
@@ -179,8 +192,7 @@ class VuzeService(
         } finally {
             gets.release()
         }
-        val mine = dhts.map { it.node.external }.toSet()
-        val others = found.filter { it.address !in mine }.distinctBy { it.address }
+        val others = found.distinctBy { it.address }
         track.swarm = VuzeSwarm(others.count { it.seed }, others.count { !it.seed }, clock())
         val peers = others.filter { !it.i2p }.take(NUM_WANT)
         peersFound.addAndGet(peers.size.toLong())
@@ -199,6 +211,11 @@ class VuzeService(
             if (took > 0) {
                 track.putAt = clock()
                 track.putSeeding = t.seeding
+                track.putFailures = 0
+            } else {
+                // nobody took it: tried again later and later (2 min, 4, 8… up to 60), never every tick
+                track.putFailures++
+                track.nextPutTry = clock() + (timing.getMinMs shl (track.putFailures - 1).coerceAtMost(MAX_BACKOFF_SHIFT)).coerceAtMost(timing.getMaxMs)
             }
         } finally {
             puts.release()
@@ -214,6 +231,7 @@ class VuzeService(
         const val MAX_GETS = 8
         const val MAX_PUTS = 5
         const val NUM_WANT = 30
+        const val MAX_BACKOFF_SHIFT = 5
 
         /** BiglyBT's seeds (DHTPluginImpl.SEED_ADDRESS_V4/V6), resolved at each join. */
         fun defaultSeeds(): List<InetSocketAddress> = listOf(VuzeDht.SEED_V4, VuzeDht.SEED_V6).flatMap { host ->

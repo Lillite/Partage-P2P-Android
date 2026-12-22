@@ -66,15 +66,15 @@ and no copied code.
 
 | Item | What the app does |
 |---|---|
-| Transport | UDP, its own port drawn once (`vuze-dht-port.txt`), declared to the port registry; networks 0 (IPv4) and 3 (IPv6); seeded by `dht.biglybt.com` and `dht6.biglybt.com` (port 6881) |
+| Transport | UDP, its own port drawn once (`vuze-dht-port.txt`), IPv6 on the next one, both declared to the port registry; networks 0 (IPv4) and 3 (IPv6); seeded by `dht.biglybt.com` and `dht6.biglybt.com` (port 6881) |
 | Packets | ping, find node, find value, store requests (actions 1024 to 1030) and errors (1032), versions 51 to 55; our node answers all four like a full node |
 | Identity | node id = SHA-1 of the folded address, computed as BiglyBT does (same values, `VuzeIdsTest`); public address learnt from the "wrong address" error |
-| Security | find node's anti-spoof token required for any store; bounded storage (keys and values per key), expired values dropped |
+| Security | find node's anti-spoof token required for any store; bounded storage (2 MiB, 32 values per key, 64 per sender), expired values dropped; a reply never larger than one 1,400-byte packet; local addresses never contacted; our public address changed only when two nodes say so, at least 5 min after the previous change; no DNS lookup for an address written by someone else |
 | Torrents | key = SHA-1 of the v1 infohash; value in BiglyBT's DHTTrackerPlugin format (`TCP port[;C][;UDP port]`, downloading or seeding flags); diversified keys of very popular torrents followed |
 | Pace (BiglyBT's) | at most 8 lookups and 5 writes at once; a downloading torrent looked up every 2 to 60 min, a seeding one every 60 min; our value written again every 8 h or when it starts seeding; at most 30 peers given to libtorrent per lookup |
 | Never | a private torrent (LD-42), an I2P torrent, a torrent whose DHT is turned off; beside a proxy, the anonymous mode or the VPN kill switch; outside the interface chosen for BitTorrent |
 | Settings | `vuzeDht` and `vuzeDhtIpv6` (on), see [REGLAGES.md](REGLAGES.md) |
-| Tests | `VuzeIdsTest`, `VuzeCodecTest`, `VuzeLocalTest`, `VuzeServiceTest`, `VuzeSettingsTest`, and `VuzeBiglyBtInteropTest` against a real BiglyBT node built from its sources (`net-bittorrent/interop/biglybt-dht.sh`), both ways |
+| Tests | `VuzeIdsTest`, `VuzeCodecTest`, `VuzeLocalTest`, `VuzeServiceTest`, `VuzeHardeningTest`, `VuzeSettingsTest`, `VuzeTorrentsTest`, and `VuzeBiglyBtInteropTest` against a real BiglyBT node built from its sources (`net-bittorrent/interop/biglybt-dht.sh`), both ways |
 
 What else BiglyBT does with this DHT (inventory of its sources, version 4.2.0.0):
 
