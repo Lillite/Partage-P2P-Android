@@ -99,13 +99,17 @@ class SpreadPagesTest {
             "SettingsPages.PRIVATE_TRACKERS -> showAccounts = true", "sourcesFirst = true\n                showOptions = true", "vm.networkPageShown(r.serial)",
             "askedFrom?.let { vm.goBackTo(it) }", "SearchOptionsDialog(vm, sourcesFirst) { showOptions = false; sourcesFirst = false; askedDone() }",
         ).forEach { assertTrue(it, search.contains(it)) }
-        // the wish list: its page here, and its button beside the star that adds to it
+        // the wish list: its page here, and its button among the other lists, in the chip row that scrolls
         assertTrue(search.contains("{ showWishes = false; askedDone() }) { WishlistScreen(vm) }"))
         // drawn over the results, not instead of them: the results keep their state
         assertFalse(search.substringAfter("fun SearchScreen(").substringBefore("Box(modifier.fillMaxSize()) {").contains("if (showWishes)"))
-        val star = search.indexOf("Icons.Default.StarBorder, \"Ajouter à ma liste de souhaits\"")
+        val saved = search.indexOf("Icons.Default.Bookmarks, \"Recherches enregistrées\"")
         val open = search.indexOf("Modifier.testTag(\"ouvrir-souhaits\")")
-        assertTrue(star > 0 && open > star && open - star < 300)
+        assertTrue(saved > 0 && open > saved && open - saved < 300)
+        // the field's row keeps its three buttons, so the field stays wide enough on a small screen, and its label stays on one line
+        val fieldRow = search.substringAfter("OutlinedTextField(").substringBefore("val pastShown")
+        assertEquals(3, Regex("IconButton\\(").findAll(fieldRow.substringAfter("keyboardActions")).count())
+        assertTrue(fieldRow.contains("\"Mots-clés, empreinte ou lien ed2k\", maxLines = 1"))
         val feed = src("ui/FeedScreen.kt")
         listOf("asked?.takeIf { it.tab == fr.lillite.partage.Tabs.FEED }", "manage = true", "vm.networkPageShown(r.serial)", "askedFrom?.let { vm.goBackTo(it) }").forEach {
             assertTrue(it, feed.contains(it))

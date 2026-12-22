@@ -251,7 +251,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                     onValueChange = { text = it },
                     modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused },
                     singleLine = true,
-                    label = { Text(if (worksMode) "Film, série, animé, album, livre, jeu…" else "Mots-clés, empreinte ou lien ed2k") },
+                    label = { Text(if (worksMode) "Film, série, animé, album, livre, jeu…" else "Mots-clés, empreinte ou lien ed2k", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                     leadingIcon = { Icon(Icons.Default.Search, null) },
                     trailingIcon = {
                         if (text.isNotEmpty()) IconButton({ text = "" }) { Icon(Icons.Default.Close, "Effacer") }
@@ -263,9 +263,6 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                 IconButton({ run(newTab = true) }, enabled = text.isNotBlank()) { Icon(Icons.Default.Add, "Chercher dans un nouvel onglet") }
                 IconButton({ addLink = true }) { Icon(Icons.Default.AddLink, "Ajouter un lien") }
                 IconButton({ wishing = true }, enabled = text.isNotBlank() && !worksMode) { Icon(Icons.Default.StarBorder, "Ajouter à ma liste de souhaits") }
-                IconButton({ showWishes = true }, Modifier.testTag("ouvrir-souhaits")) {
-                    Icon(Icons.AutoMirrored.Filled.List, androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_ouvrir_souhaits))
-                }
             }
             val pastShown = suggestions.filterNot { it.text.equals(text.trim(), ignoreCase = true) && it.kind == (if (worksMode) fr.lillite.partage.core.SearchKind.WORKS else fr.lillite.partage.core.SearchKind.FILES) }
             if (focused && pastShown.isNotEmpty()) {
@@ -310,6 +307,10 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                 IconButton({ showFeed = true }) { Icon(Icons.Default.NewReleases, "Nouveautés en direct") }
                 IconButton({ showHistory = true }) { Icon(Icons.Default.History, "Historique des recherches") }
                 IconButton({ showSaved = true }) { Icon(Icons.Default.Bookmarks, "Recherches enregistrées") }
+                // OA-23: the wish list's page, among the other lists (history, saved searches); not beside the field, whose row has no room left
+                IconButton({ showWishes = true }, Modifier.testTag("ouvrir-souhaits")) {
+                    Icon(Icons.AutoMirrored.Filled.List, androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_ouvrir_souhaits))
+                }
                 if (current != null) IconButton({ vm.saveSearch(current) }) { Icon(Icons.Default.BookmarkAdd, "Enregistrer cette recherche") }
                 // FX-24: the same words followed in the Flux (alert on what the feeds bring)
                 if (current != null) {
