@@ -53,6 +53,11 @@ EXTENSIONS_DOC = (".md", ".txt", ".yml", ".yaml", ".html", ".csv", ".rst", ".jso
 
 # Annuaire public des serveurs eMule : adresses publiques par nature (pas une communauté privée).
 FICHIERS_IP_PUBLIQUES = {os.path.join("docs", "serveurs-emule.md"), os.path.join("docs", "serveurs-emule.csv")}
+# Pages et données des tableaux publics dans le site produit (--dossier) : résultats des tests contre
+# les vrais clients, écrits par les robots, pleins de numéros de version à quatre parties
+# (« libtorrent 2.1.3.0 », « BiglyBT 4.2.0.0 ») ; les tests n'utilisent que des adresses locales.
+# Seule la règle des adresses IP y est levée : noms, domaines, clés et sigles restent contrôlés.
+DOSSIERS_TABLEAUX = ("interop", "performances", "reproductible")
 
 # Parties de domaine qui sont aussi des mots génériques : jamais signalées seules.
 MOTS_GENERIQUES = {
@@ -174,9 +179,12 @@ def ip_publique(texte, avant, composants):
         return False
     if texte in composants:
         return False  # numéro de version déclaré par le dépôt (i2pd 3.0.0.1, jdom2 2.0.6.1)
-    mot = re.search(r"([A-Za-z][\w-]*)\s*$", avant)
+    # « version 2.1.3.4 », et dans les données des tableaux « "version": "4.2.0.0" »
+    mot = re.search(r"([A-Za-z][\w-]*)[\"']?\s*[:=]?\s*[\"']?\s*$", avant)
     if mot and mot.group(1).lower() in MOTS_DE_VERSION:
-        return False  # « version 2.1.3.4 »
+        return False
+    if re.search(r"\"versions\"\s*:\s*\{[^{}]*$", avant):
+        return False  # objet « "versions": {"BiglyBT": "4.2.0.0", …} » des historiques (JSONL)
     try:
         ip = ipaddress.ip_address(texte)
     except ValueError:
@@ -306,6 +314,8 @@ def verifier(racine, sortie=sys.stdout, dossier=None):
         except OSError:
             continue
         nom = chemin_source(chemin) if dossier else chemin
+        if dossier and chemin.replace(os.sep, "/").split("/")[0] in DOSSIERS_TABLEAUX:
+            nom = next(iter(sorted(FICHIERS_IP_PUBLIQUES)))  # même exception que l'annuaire public
         trouves += [(chemin, n, motif) for _, n, motif in examiner(texte, nom, domaines, noms, composants)]
     for chemin, n, motif in trouves:
         # Le motif seul est affiché, jamais le texte trouvé : le journal de la CI est public.

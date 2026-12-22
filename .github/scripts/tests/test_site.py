@@ -615,6 +615,29 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(CONF.chemin_source("en/docs/serveurs-emule.html"), "docs/serveurs-emule.md".replace("/", __import__("os").sep))
         self.assertIn("site", CONF.DOSSIERS_DOC)
 
+    def test_si49_versions_des_tableaux_ne_sont_pas_des_ip(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = pathlib.Path(t)
+            (d / "interop").mkdir()
+            (d / "interop" / "historique.jsonl").write_text(
+                '{"cases": [{"version": "5.3.1 (libtorrent 2.1.3.0)"}], "versions": {"BiglyBT": "4.2.0.0"}}\n', encoding="utf-8")
+            (d / "interop" / "index.html").write_text("<th>BiglyBT <span>4.2.0.0</span></th>\n", encoding="utf-8")
+            (d / "page.json").write_text('{"version": "4.2.0.0"}\n', encoding="utf-8")
+            sortie = []
+
+            class Flux:
+                def write(self, s):
+                    sortie.append(s)
+            self.assertEqual(CONF.verifier(str(DEPOT), sortie=Flux(), dossier=str(d)), 0, "".join(sortie))
+            # Les autres règles restent actives dans les tableaux.
+            (d / "interop" / "derniers.json").write_text('{"message": "passkey=0123456789abcdef0123456789abcdef"}\n', encoding="utf-8")
+            (d / "ailleurs.html").write_text("<td>45.82.80.155</td>\n", encoding="utf-8")
+            sortie.clear()
+            self.assertEqual(CONF.verifier(str(DEPOT), sortie=Flux(), dossier=str(d)), 1)
+            texte = "".join(sortie)
+            self.assertIn("derniers.json", texte)
+            self.assertIn("ailleurs.html", texte)
+
     def test_si50_robot_d_apercu(self):
         wf = (DEPOT / ".github" / "workflows" / "site.yml").read_text(encoding="utf-8")
         for x in ("pull_request:", "--verifier", "--dossier _site", "--arbre _site", "captures.mjs", "site-captures", "site-apercu"):
