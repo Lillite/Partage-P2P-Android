@@ -128,4 +128,10 @@ interface DownloadSource {
     suspend fun resolveDownload(url: String): String = url
     /** Headers the site wants on the .torrent download (an API key…). */
     fun downloadHeaders(url: String): Map<String, String> = emptyMap()
+
+    /**
+     * The download done by the source itself (LD-39: a qBittorrent plugin's own download_torrent),
+     * or null to fetch [resolveDownload]'s address as usual.
+     */
+    suspend fun download(url: String): SearchDownloads.Result? = null
 }

@@ -86,8 +86,8 @@ class Updater(private val app: PartageApp) {
 
     /** The APK for this phone: its first supported ABI, else the universal one. */
     fun pickAsset(r: Release): Asset? {
-        // The RAR extension is another app, published next to ours: never taken for an update of this one.
-        val apks = r.assets.filter { it.name.endsWith(".apk") && !it.name.startsWith(EXTENSION_PREFIX) }
+        // The extensions (RAR, Python) are other apps, published next to ours: never taken for an update of this one.
+        val apks = r.assets.filter { a -> a.name.endsWith(".apk") && Extension.entries.none { a.name.startsWith(it.prefix) } }
         return Build.SUPPORTED_ABIS.firstNotNullOfOrNull { abi -> apks.firstOrNull { it.name.endsWith("-$abi.apk") } }
             ?: apks.firstOrNull { it.name.endsWith("-universal.apk") }
     }
@@ -222,11 +222,11 @@ class Updater(private val app: PartageApp) {
     /** Installs the checked APK with PackageInstaller; Android asks the user unless it allows a silent update. */
     fun install(file: File) {
         _state.value = State.Installing
-        runCatching { installPackage(file, app.packageName, extension = false) }
+        runCatching { installPackage(file, app.packageName, extension = null) }
             .onFailure { _state.value = State.Failed("Installation impossible : ${it.message}"); Journal.w("Mises à jour", "Installation", it) }
     }
 
-    private fun installPackage(file: File, packageName: String, extension: Boolean) {
+    private fun installPackage(file: File, packageName: String, extension: Extension?) {
         run {
             val installer = app.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -239,8 +239,9 @@ class Updater(private val app: PartageApp) {
             installer.openSession(id).use { s ->
                 s.openWrite("partage.apk", 0, file.length()).use { out -> file.inputStream().use { it.copyTo(out) }; s.fsync(out) }
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-                val pi = PendingIntent.getBroadcast(app, if (extension) 7402 else 7400,
-                    Intent(app, InstallResult::class.java).setPackage(app.packageName).putExtra(EXTRA_EXTENSION, extension), flags)
+                val pi = PendingIntent.getBroadcast(app, extension?.requestCode ?: 7400,
+                    Intent(app, InstallResult::class.java).setPackage(app.packageName)
+                        .putExtra(EXTRA_EXTENSION, extension != null).putExtra(EXTRA_WHICH, extension?.name), flags)
                 Journal.i("Mises à jour", "Installation de ${file.name} demandée à Android")
                 s.commit(pi.intentSender)
             }
@@ -284,7 +285,13 @@ class Updater(private val app: PartageApp) {
         return expected
     }
 
-    // ---- RAR extension (separate app, UnRAR): found in the same releases, checked the same way ----
+    // ---- Extensions (separate apps: RAR with UnRAR, Python with Chaquopy): found in the same releases, checked the same way ----
+
+    /** The extensions published next to the app: the start of their APK's name in the releases (build.yml), their package. */
+    enum class Extension(val prefix: String, val packageName: String, val label: String, val requestCode: Int) {
+        RAR("ExtensionRAR-", fr.lillite.partage.rar.contrat.RarContract.PACKAGE, "RAR", 7402),
+        PYTHON("ExtensionPython-", fr.lillite.partage.python.contrat.PythonContract.PACKAGE, "Python", 7403),
+    }
 
     sealed interface ExtensionState {
         data object Idle : ExtensionState
@@ -295,40 +302,48 @@ class Updater(private val app: PartageApp) {
         data class Failed(val message: String) : ExtensionState
     }
 
-    private val _extension = MutableStateFlow<ExtensionState>(ExtensionState.Idle)
-    val extension: StateFlow<ExtensionState> = _extension.asStateFlow()
+    private val states = Extension.entries.associateWith { MutableStateFlow<ExtensionState>(ExtensionState.Idle) }
+
+    /** The RAR extension's installation (kept under this name for the screens that show it). */
+    val extension: StateFlow<ExtensionState> = states.getValue(Extension.RAR).asStateFlow()
+
+    /** LD-39: the Python extension's installation. */
+    val pythonExtension: StateFlow<ExtensionState> = states.getValue(Extension.PYTHON).asStateFlow()
+
+    fun extensionState(which: Extension): StateFlow<ExtensionState> = states.getValue(which).asStateFlow()
 
     /**
-     * Finds the newest RAR extension in the releases (test versions included: it is published with
-     * each build), downloads it, checks its SHA-256 and that it is signed by this app's own key, and
-     * asks Android to install it. Works in builds without the built-in update too: the user asked.
+     * Finds the newest extension [which] in the releases (test versions included: it is published
+     * with each build), downloads it, checks its SHA-256 and that it is signed by this app's own key,
+     * and asks Android to install it. Works in builds without the built-in update too: the user asked.
      */
-    suspend fun installExtension(): ExtensionState = withContext(Dispatchers.IO) {
-        _extension.value = ExtensionState.Searching
+    suspend fun installExtension(which: Extension = Extension.RAR): ExtensionState = withContext(Dispatchers.IO) {
+        val state = states.getValue(which)
+        state.value = ExtensionState.Searching
         val result = runCatching {
             val found = releases().filter { !it.draft }.sortedByDescending { it.versionCode ?: 0 }
-                .firstNotNullOfOrNull { r -> r.assets.firstOrNull { it.name.startsWith(EXTENSION_PREFIX) && it.name.endsWith(".apk") }?.let { r to it } }
-                ?: error("L'extension RAR n'est pas encore publiée dans les versions du projet")
+                .firstNotNullOfOrNull { r -> r.assets.firstOrNull { it.name.startsWith(which.prefix) && it.name.endsWith(".apk") }?.let { r to it } }
+                ?: error("L'extension ${which.label} n'est pas encore publiée dans les versions du projet")
             val (r, a) = found
-            val folder = File(app.cacheDir, "extension-rar").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+            val folder = File(app.cacheDir, "extension-" + which.name.lowercase()).apply { mkdirs(); listFiles()?.forEach { it.delete() } }
             val file = File(folder, a.name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
-            fetch(a, file) { done, total -> _extension.value = ExtensionState.Downloading(done, total) }
-            checkExtension(file)
-            Journal.i("Mises à jour", "Extension RAR ${r.tag} téléchargée et vérifiée (même clé de signature que l'appli)")
-            _extension.value = ExtensionState.Installing
-            installPackage(file, EXTENSION_PACKAGE, extension = true)
+            fetch(a, file) { done, total -> state.value = ExtensionState.Downloading(done, total) }
+            checkExtension(file, which)
+            Journal.i("Mises à jour", "Extension ${which.label} ${r.tag} téléchargée et vérifiée (même clé de signature que l'appli)")
+            state.value = ExtensionState.Installing
+            installPackage(file, which.packageName, which)
             ExtensionState.Installing
         }.getOrElse { ExtensionState.Failed(it.message ?: "Installation impossible") }
-        _extension.value = result
+        state.value = result
         result
     }
 
     @Suppress("DEPRECATION")
-    private fun checkExtension(file: File) {
+    private fun checkExtension(file: File, which: Extension) {
         val pm = app.packageManager
         val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
         val apk = pm.getPackageArchiveInfo(file.path, flags) ?: run { file.delete(); error("Le fichier n'est pas une appli Android valide") }
-        check(apk.packageName == EXTENSION_PACKAGE) { file.delete(); "Ce fichier n'est pas l'extension RAR : refusé" }
+        check(apk.packageName == which.packageName) { file.delete(); "Ce fichier n'est pas l'extension ${which.label} : refusé" }
         val theirs = signers(apk)
         check(theirs.isNotEmpty() && theirs == signers(installed())) {
             file.delete()
@@ -337,11 +352,11 @@ class Updater(private val app: PartageApp) {
         }
     }
 
-    internal fun extensionResult(ok: Boolean, message: String?) {
-        _extension.value = if (ok) ExtensionState.Installed else ExtensionState.Failed("Android a refusé l'installation : ${message ?: "erreur"}")
+    internal fun extensionResult(ok: Boolean, message: String?, which: Extension = Extension.RAR) {
+        states.getValue(which).value = if (ok) ExtensionState.Installed else ExtensionState.Failed("Android a refusé l'installation : ${message ?: "erreur"}")
     }
 
-    fun resetExtension() { _extension.value = ExtensionState.Idle }
+    fun resetExtension(which: Extension = Extension.RAR) { states.getValue(which).value = ExtensionState.Idle }
 
     fun reset() { _state.value = State.Idle }
 
@@ -360,8 +375,10 @@ class Updater(private val app: PartageApp) {
     companion object {
         const val EXTRA_UPDATE = "mise-a-jour"
         const val EXTRA_EXTENSION = "extension-rar"
+        /** Which extension a PackageInstaller result is about ([Extension] name; absent: RAR, as before). */
+        const val EXTRA_WHICH = "extension"
         const val EXTENSION_PACKAGE = fr.lillite.partage.rar.contrat.RarContract.PACKAGE
-        /** Name of the extension's APK in the releases (build.yml). */
+        /** Name of the RAR extension's APK in the releases (build.yml). */
         const val EXTENSION_PREFIX = "ExtensionRAR-"
         private val json = Json { ignoreUnknownKeys = true }
     }
@@ -373,6 +390,7 @@ class InstallResult : BroadcastReceiver() {
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         val app = context.applicationContext as PartageApp
         val extension = intent.getBooleanExtra(Updater.EXTRA_EXTENSION, false)
+        val which = intent.getStringExtra(Updater.EXTRA_WHICH)?.let { n -> Updater.Extension.entries.firstOrNull { it.name == n } } ?: Updater.Extension.RAR
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
@@ -380,13 +398,13 @@ class InstallResult : BroadcastReceiver() {
                 confirm?.let { runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
             }
             PackageInstaller.STATUS_SUCCESS -> {
-                Journal.i("Mises à jour", if (extension) "Extension RAR installée" else "Nouvelle version installée")
-                if (extension) app.updater.extensionResult(true, null)
+                Journal.i("Mises à jour", if (extension) "Extension ${which.label} installée" else "Nouvelle version installée")
+                if (extension) app.updater.extensionResult(true, null, which)
             }
             else -> {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "erreur $status"
                 Journal.w("Mises à jour", "Installation refusée : $msg")
-                if (extension) app.updater.extensionResult(false, msg) else app.updater.failed("Android a refusé l'installation : $msg")
+                if (extension) app.updater.extensionResult(false, msg, which) else app.updater.failed("Android a refusé l'installation : $msg")
             }
         }
     }

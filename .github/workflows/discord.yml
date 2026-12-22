@@ -1,0 +1,145 @@
+# Robot GitHub vers Discord (cahier SI, lot 3 : SI-61 à SI-63 ; docs/DISCORD.md) :
+# - nouvelle release            -> salon « annonces » (FR et EN, lien, empreintes SHA-256). Les
+#   releases sont créées par build.yml avec le jeton du robot, qui n'émet pas l'événement
+#   « release » : on suit donc la fin de « Compilation et tests » et on retrouve la release par
+#   son commit. Une release publiée à la main émet « release » : elle est annoncée aussi ;
+# - PR fusionnées (push sur main), nouveaux tickets, régressions des tableaux -> « robots-github ».
+# Aucune mention, aperçus de liens coupés, message relu par les contrôles de confidentialité et de
+# données personnelles avant l'envoi. Sans les secrets DISCORD_WEBHOOK_ANNONCES et
+# DISCORD_WEBHOOK_ROBOTS, rien n'est envoyé et le résumé le dit. Aucun code de PR n'est récupéré :
+# le script vient toujours de la branche par défaut, les textes GitHub sont lus comme des données.
+name: Discord
+on:
+  workflow_run:  # zizmor: ignore[dangerous-triggers] aucun code de PR : script de la branche par défaut, seules nos releases sont lues
+    workflows: ['Compilation et tests']
+    types: [completed]
+  release:
+    types: [published]
+  push:
+    branches: [main]
+  issues:
+    types: [opened]
+  # Après la nuit d'interopérabilité (vers 06:40 UTC) et la compilation reproductible.
+  schedule:
+    - cron: '15 8 * * *'
+  workflow_dispatch:
+    inputs:
+      quoi:
+        description: "Message à produire"
+        type: choice
+        options: [release, pr, regression]
+        default: release
+      envoyer:
+        description: "Envoyer vraiment (sinon essai : le message est seulement affiché)"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+# Pas de groupe de concurrence : chaque ticket, chaque push et chaque release a son message
+# (un groupe ne garde qu'une exécution en attente et annulerait les autres).
+jobs:
+  message:
+    name: Message Discord
+    # Après « Compilation et tests » : seulement main et les étiquettes v* (celles qui publient une release).
+    if: >-
+      github.event_name != 'workflow_run'
+      || github.event.workflow_run.head_branch == github.event.repository.default_branch
+      || startsWith(github.event.workflow_run.head_branch, 'v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # PR fusionnées par le commit poussé (API, lecture seule).
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Annonce de la release
+        # workflow_run : une compilation d'un push de ce dépôt (celles qui publient), quelle que soit
+        # sa conclusion : un job annexe en échec n'empêche pas la release d'être publiée. Seule une
+        # release créée pendant cette exécution est annoncée (pas de doublon à la relance d'un job).
+        if: >-
+          github.event_name == 'release'
+          || (github.event_name == 'workflow_run'
+              && github.event.workflow_run.event == 'push'
+              && github.event.workflow_run.head_repository.full_name == github.repository)
+          || (github.event_name == 'workflow_dispatch' && inputs.quoi == 'release')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENEMENT: ${{ github.event_name }}
+          ENVOYER: ${{ inputs.envoyer }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          ETIQUETTE: ${{ github.event.workflow_run.head_branch }}
+          DEPUIS: ${{ github.event.workflow_run.run_started_at }}
+          DISCORD_WEBHOOK_ANNONCES: ${{ secrets.DISCORD_WEBHOOK_ANNONCES }}
+          PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
+          DISCORD_NOMS_AUTOMOD: ${{ secrets.DISCORD_NOMS_AUTOMOD }}
+        run: |
+          case "$EVENEMENT" in
+            release)
+              python3 -I .github/scripts/discord.py release --evenement "$GITHUB_EVENT_PATH" ;;
+            workflow_run)
+              gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" > releases.json
+              python3 -I .github/scripts/discord.py release --releases releases.json --sha "$SHA" \
+                --etiquette "$ETIQUETTE" --depuis "$DEPUIS" ;;
+            *)
+              gh api "repos/$GITHUB_REPOSITORY/releases?per_page=1" --jq '{release: .[0]}' > release.json
+              essai="--essai"
+              [ "$ENVOYER" = true ] && essai=""
+              python3 -I .github/scripts/discord.py release --evenement release.json $essai ;;
+          esac
+      - name: PR fusionnées
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.quoi == 'pr')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENEMENT: ${{ github.event_name }}
+          ENVOYER: ${{ inputs.envoyer }}
+          DISCORD_WEBHOOK_ROBOTS: ${{ secrets.DISCORD_WEBHOOK_ROBOTS }}
+          PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
+          DISCORD_NOMS_AUTOMOD: ${{ secrets.DISCORD_NOMS_AUTOMOD }}
+        run: |
+          # Tous les commits du push (plusieurs PR peuvent arriver ensemble), dédoublonnés par numéro.
+          if [ "$EVENEMENT" = push ]; then
+            jq -r '.commits[].id' "$GITHUB_EVENT_PATH" > commits.txt
+          else
+            echo "$GITHUB_SHA" > commits.txt
+          fi
+          echo '[]' > pulls.json
+          while read -r c; do
+            gh api "repos/$GITHUB_REPOSITORY/commits/$c/pulls" > une.json || echo '[]' > une.json
+            jq -s 'add | unique_by(.number)' pulls.json une.json > tout.json && mv tout.json pulls.json
+          done < commits.txt
+          essai=""
+          [ "$EVENEMENT" = push ] || [ "$ENVOYER" = true ] || essai="--essai"
+          python3 -I .github/scripts/discord.py pr --pulls pulls.json $essai
+      - name: Nouveau ticket
+        if: github.event_name == 'issues'
+        env:
+          DISCORD_WEBHOOK_ROBOTS: ${{ secrets.DISCORD_WEBHOOK_ROBOTS }}
+          PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
+          DISCORD_NOMS_AUTOMOD: ${{ secrets.DISCORD_NOMS_AUTOMOD }}
+        run: python3 -I .github/scripts/discord.py ticket --evenement "$GITHUB_EVENT_PATH"
+      - name: Régressions des tableaux
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.quoi == 'regression')
+        env:
+          EVENEMENT: ${{ github.event_name }}
+          ENVOYER: ${{ inputs.envoyer }}
+          DISCORD_WEBHOOK_ROBOTS: ${{ secrets.DISCORD_WEBHOOK_ROBOTS }}
+          PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
+          DISCORD_NOMS_AUTOMOD: ${{ secrets.DISCORD_NOMS_AUTOMOD }}
+        run: |
+          mkdir donnees
+          git -C donnees init -q
+          if git -C donnees fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" tableaux; then
+            git -C donnees checkout -q FETCH_HEAD
+          else
+            echo "Branche tableaux absente : rien à comparer."
+          fi
+          essai=""
+          [ "$EVENEMENT" = schedule ] || [ "$ENVOYER" = true ] || essai="--essai"
+          python3 -I .github/scripts/discord.py regression --donnees donnees $essai

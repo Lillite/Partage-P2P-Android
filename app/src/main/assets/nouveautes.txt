@@ -190,6 +190,13 @@
 - La traduction anglaise est en cours : certains textes restent en français pour l'instant.
 
 ## 2026-12-22
+# Extensions de recherche qBittorrent
+- Réglages › Extensions de recherche qBittorrent : installe les extensions du dépôt officiel de qBittorrent ou de sa page communautaire (sites publics, privés, cassés ou à limites signalés), un fichier .py du téléphone ou une adresse HTTPS ; leurs résultats rejoignent la recherche BitTorrent.
+- Avant chaque installation : nom, site, catégories, version, auteurs, origine, taille et empreinte SHA-256, puis ton accord. Mises à jour proposées quand une version plus récente existe ; activer, couper, supprimer.
+- Elles tournent dans l'« Extension Python » (Python 3.15, téléphones 64 bits), une petite appli à part sans accès à Internet : chaque page passe par l'appli, en HTTPS, par le routeur I2P pour les sites .i2p ; ce téléphone et le réseau local seulement si tu le permets, extension par extension.
+- Une extension bloquée est arrêtée au bout de son temps ; la dernière erreur de chaque extension est affichée.
+# Recherche sur I2P
+- Puce « I2P » dans le choix des réseaux de la recherche : tout site en .i2p (Torznab, flux RSS, page, définition Prowlarr) passe uniquement par le routeur I2P, sans aucune requête DNS ni connexion directe.
 # Barre du bas plus claire
 - La barre du bas montre de 1 à 5 pages, à toi de choisir (Réglages › Application, batterie et stockage › « Ordre des onglets et barre du bas »). Par défaut : Accueil, Flux, Torrents et eMule, la cinquième place restant libre.
 - L'Accueil a deux boutons de recherche : « Rechercher partout » (réglages, pages, transferts, amis…) et « Recherche de fichiers » (eMule, BitTorrent, sites et index).

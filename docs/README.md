@@ -23,6 +23,8 @@ REGLAGES), qui ont un guide de lecture en anglais, et les deux documents déjà 
 | [CONTRIBUER.md](CONTRIBUER.md) | Guide du contributeur : règles du projet, revue et fusion, conventions, recettes (source, réglage, fonction, réseau, dépendance), premières contributions. |
 | [DEMARRER.md](DEMARRER.md) | Démarrer : installer, premier lancement, première recherche, premier téléchargement, eMule, réglages utiles, problèmes courants. |
 | [SITE.md](SITE.md) | Le site public du projet : pages, sources, publication, contrôles, vie privée, réglages du mainteneur. |
+| [COMMUNAUTE.md](COMMUNAUTE.md) | Règles de la communauté : Discord, Discussions, tickets et commentaires du site. |
+| [DISCORD.md](DISCORD.md) | Serveur Discord : guide pas à pas du mainteneur (salons, rôles, AutoMod, invitation, widget, webhooks du robot). |
 | [FONCTIONS.md](FONCTIONS.md) | Fonctions par réseau et par écran, avec renvoi aux identifiants d'ORIGINES.md. |
 | [PROTOCOLES.md](PROTOCOLES.md) | Protocoles parlés (eD2k, Kad, BitTorrent et ses BEP, I2P, STUN…), moteur et preuve de chacun. |
 | [specs/](specs/README.md) | Spécifications publiques, octet par octet, des extensions de protocole de Partage P2P (exemples vérifiés en CI). |

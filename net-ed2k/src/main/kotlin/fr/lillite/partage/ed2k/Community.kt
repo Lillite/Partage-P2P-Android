@@ -198,9 +198,9 @@ class Community(
 
     private val comments = java.util.concurrent.ConcurrentHashMap<String, MutableMap<String, FileComment>>()
 
-    /** Messages filtered as spam this session. */
-    @Volatile var spamBlocked = 0
-        private set
+    /** Messages filtered as spam this session (counted from several connection threads). */
+    private val blockedCount = java.util.concurrent.atomic.AtomicInteger()
+    val spamBlocked: Int get() = blockedCount.get()
 
     private val spamFile = File(dataDir, "spam.tsv")
     private val _spam = MutableStateFlow(loadSpam())
@@ -792,9 +792,14 @@ class Community(
     // ---- Spam folder ----
 
     private fun hold(u: String, name: String, ip: String, port: Int, text: String, reason: String, at: Long = now()) {
-        if (reason != REASON_CAPTCHA_WAIT) { spamBlocked++; count(reason) }
+        // The message is in the Spam folder, and on disk, before it is counted: whoever sees the
+        // count (the screen, a test) finds the message there (#194).
         _spam.update { l -> (listOf(SpamMessage(u, name, ip, port, text, at, reason)) + l).take(MAX_SPAM) }
         saveSpam()
+        if (reason != REASON_CAPTCHA_WAIT) {
+            blockedCount.incrementAndGet()
+            count(reason)
+        }
     }
 
     /** Why the spam filter held [text], in words. */

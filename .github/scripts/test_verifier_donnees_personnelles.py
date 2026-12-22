@@ -354,5 +354,48 @@ class DP15Concurrence(unittest.TestCase):
         self.assertIn("select(.pull_request == null)", wf)
 
 
+class Telephone(unittest.TestCase):
+    """Constat 23 de la relecture du lot 3 du site : un numéro de téléphone est une donnée personnelle.
+
+    Les numéros sont factices et assemblés à l'exécution, pour que ce fichier ne soit pas signalé."""
+
+    def trouve(self, texte):
+        return [n for _, _, n in vdp.examiner(texte, "f.md", VIDE)]
+
+    def test_numeros_signales(self):
+        for t in ("Appeler le 01" + " 99 00 12 34.", "tel : 06" + "-39-98-00-00", "+33" + " 1 99 00 12 34",
+                  "+33" + ".6.39.98.00.00", "+1" + " 202 555 0143", "numéro de 06" + " 39 98 00 00",
+                  "fa 06" + " 39 98 00 00 de Paris"):
+            self.assertIn("numéro de téléphone : à retirer", self.trouve(t), t)
+
+    def test_le_numero_n_est_jamais_recopie(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "t.md")
+            with open(f, "w", encoding="utf-8") as h:
+                h.write("joindre le 06" + " 39 98 00 00\n")
+            sortie = io.StringIO()
+            with redirect_stdout(sortie):
+                self.assertEqual(vdp.main(["--texte", f]), 1)
+        self.assertIn("numéro de téléphone", sortie.getvalue())
+        self.assertNotIn("39 98", sortie.getvalue())
+
+    def test_pas_de_faux_positif(self):
+        for t in ("taille 0639980000 octets", "version 1.06" + " 39 98 00 00", "2026-12-21 06:40:12",
+                  "45 00 00 80 F6 04 40 00 01 11 D3 6B", "IP 192.0.2.10:6881", "ports 6881 6882 6883",
+                  "`03" + " 07 00 00 00` : en-tête", "```\n03" + " 07 00 00 00\n```"):
+            self.assertEqual(self.trouve(t), [], t)
+
+    def test_html_produit_code_et_index_de_recherche(self):
+        n = "06" + " 39 98 00 00"
+        page = "<p>texte</p>\n<pre><code>03" + " 07 00 00 00\n45 00</code></pre>\n<p><code>" + n + "</code></p>\n<p>appeler le " + n + "</p>\n"
+        self.assertEqual([l for _, l, _ in vdp.examiner(page, "docs/a.html", VIDE)], [5])
+        self.assertEqual(vdp.examiner('[{"x": "03' + ' 07 00 00 00"}]', "en/recherche.json", VIDE), [])
+        self.assertTrue(vdp.examiner('[{"x": "' + n + '"}]', "interop/donnees.json", VIDE))
+
+    def test_tout_le_depot_sans_faux_positif(self):
+        r = subprocess.run([sys.executable, SCRIPT, "--arbre", RACINE], capture_output=True, text=True,
+                           env=dict(os.environ, PARTAGE_NOMS_PRIVES=""))
+        self.assertNotIn("numéro de téléphone", r.stdout)
+
 if __name__ == "__main__":
     unittest.main()
