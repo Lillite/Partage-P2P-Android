@@ -132,7 +132,6 @@ val scriptInstables = file(".github/scripts/tests-instables.py")
 val python3 = System.getenv("PATH").orEmpty().split(File.pathSeparator).filter { it.isNotEmpty() }
     .map { File(it, "python3") }.firstOrNull { it.isFile && it.canExecute() }
     ?.takeIf { scriptInstables.isFile && listeInstables.isFile }
-val rapportsInstables = layout.buildDirectory.dir("tests-instables").get().asFile
 subprojects {
     plugins.withId("org.gradle.test-retry") {
         afterEvaluate {
@@ -142,13 +141,11 @@ subprojects {
                 inputs.file(listeInstables).withPropertyName("testsInstables").withPathSensitivity(PathSensitivity.RELATIVE)
                 inputs.file(scriptInstables).withPropertyName("scriptInstables").withPathSensitivity(PathSensitivity.RELATIVE)
                 val xml = reports.junitXml
-                val rapport = File(rapportsInstables, "${project.path.trim(':').replace(':', '-')}-$name.txt")
                 // Le greffon test-retry passe la tâche en ignoreFailures pendant ses relances : la
                 // valeur voulue (vraie seulement pour la couverture) est lue avant les tests.
                 var souple = false
                 doFirst {
                     souple = ignoreFailures
-                    rapport.delete()
                     // Sans rapports JUnit séparés par essai, le contrôle ne verrait pas les relances.
                     if (!xml.required.get() || xml.mergeReruns.get()) {
                         throw GradleException("Tests instables : rapports JUnit requis, sans mergeReruns (docs/ROBOTS.md, « Tests instables connus »)")
@@ -156,8 +153,7 @@ subprojects {
                 }
                 doLast {
                     val commande = mutableListOf(python.path, "-I", scriptInstables.path, "verifier",
-                        "--resultats", xml.outputLocation.get().asFile.path, "--liste", listeInstables.path,
-                        "--rapport", rapport.path)
+                        "--resultats", xml.outputLocation.get().asFile.path, "--liste", listeInstables.path)
                     if (souple) commande += "--souple"
                     val processus = ProcessBuilder(commande).redirectErrorStream(true).start()
                     val sortie = processus.inputStream.bufferedReader().readText()

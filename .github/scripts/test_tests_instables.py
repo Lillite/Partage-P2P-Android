@@ -36,11 +36,10 @@ class Base(unittest.TestCase):
         self.liste.write_text(LISTE, encoding="utf-8")
         self.resultats = self.tmp / "test-results"
         self.resultats.mkdir()
-        self.rapport = self.tmp / "rapports" / "net-bittorrent-test.txt"
 
     def lancer(self, *cas, souple=False):
         (self.resultats / "TEST-fr.x.T.xml").write_text(junit(*cas), encoding="utf-8")
-        argv = ["verifier", "--resultats", str(self.resultats), "--liste", str(self.liste), "--rapport", str(self.rapport)]
+        argv = ["verifier", "--resultats", str(self.resultats), "--liste", str(self.liste)]
         sortie, erreurs = io.StringIO(), io.StringIO()
         with redirect_stdout(sortie), redirect_stderr(erreurs):
             code = ti.main(argv + (["--souple"] if souple else []))
@@ -75,14 +74,13 @@ class Decision(Base):
     def test_inscrit_un_echec_puis_reussi_est_accepte_et_rapporte(self):
         code, texte = self.lancer(("unSeulEchec", "E"), ("unSeulEchec", "R"), ("stable", "R"))
         self.assertEqual(code, 0)
-        self.assertIn("Test instable connu (#199)", texte)
-        self.assertEqual(self.rapport.read_text(encoding="utf-8"), "fr.x.T.unSeulEchec\t199\n")
+        self.assertIn("Test instable connu : fr.x.T.unSeulEchec (#199) : un échec", texte)
 
     def test_inscrit_deux_echecs_puis_reussi_est_refuse(self):
         code, texte = self.lancer(("deuxEchecs", "E"), ("deuxEchecs", "E"), ("deuxEchecs", "R"))
         self.assertEqual(code, 1)
         self.assertIn("une seule relance est acceptée", texte)
-        self.assertFalse(self.rapport.exists())
+        self.assertNotIn("Test instable connu :", texte)
 
     def test_non_inscrit_reussi_a_la_relance_est_refuse_comme_avant(self):
         code, texte = self.lancer(("inconnu", "E"), ("inconnu", "R"))
@@ -97,7 +95,10 @@ class Decision(Base):
     def test_tous_verts_ou_ignores_rien_a_dire(self):
         code, texte = self.lancer(("stable", "R"), ("ignore", "I"))
         self.assertEqual((code, texte), (0, ""))
-        self.assertFalse(self.rapport.exists())
+
+    def test_ordre_des_essais_echec_apres_reussite_ou_ignore(self):
+        self.assertEqual(self.lancer(("unSeulEchec", "R"), ("unSeulEchec", "E"))[0], 0)  # 1 échec, 1 réussite
+        self.assertEqual(self.lancer(("unSeulEchec", "E"), ("unSeulEchec", "I"))[0], 1)  # jamais réussi
 
     def test_echec_de_cycle_de_vie_rattrape_par_la_relance_est_refuse(self):
         # @BeforeClass en échec (classMethod), puis la classe relancée réussit : Gradle ne voit
@@ -135,12 +136,14 @@ class Annotation(Base):
         with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
             code, texte = self.lancer(("unSeulEchec", "E"), ("unSeulEchec", "R"))
         self.assertEqual(code, 0)
-        self.assertIn("::warning title=Test instable connu (#199)::fr.x.T.unSeulEchec a échoué une fois", texte)
+        self.assertIn("::warning title=Test instable connu::fr.x.T.unSeulEchec (#199) : un échec", texte)
 
-    def test_le_rapport_ne_garde_que_la_derniere_execution(self):
-        self.lancer(("unSeulEchec", "E"), ("unSeulEchec", "R"))
-        self.lancer(("unSeulEchec", "E"), ("unSeulEchec", "R"))
-        self.assertEqual(self.rapport.read_text(encoding="utf-8"), "fr.x.T.unSeulEchec\t199\n")
+    def test_une_seule_annotation_par_tache_pour_plusieurs_rechutes(self):
+        self.liste.write_text(LISTE + "fr.x.T.autre #7\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            _, texte = self.lancer(("unSeulEchec", "E"), ("unSeulEchec", "R"), ("autre", "E"), ("autre", "R"))
+        self.assertEqual(texte.count("::warning"), 1)
+        self.assertEqual(ti.cles_de(texte.split("::", 2)[2]), ["fr.x.T.autre", "fr.x.T.unSeulEchec"])
 
 
 class Signalement(Base):
@@ -173,11 +176,12 @@ class Signalement(Base):
             code = ti.main(["signaler", "--liste", str(self.liste)])
         return code, appels, sortie.getvalue()
 
-    RECHUTE = ("warning", "Test instable connu (#5)", "fr.x.T.unSeulEchec a échoué une fois puis réussi")
+    RECHUTE = ("warning", "Test instable connu", "fr.x.T.unSeulEchec (#5) : un échec, puis réussite")
 
     def test_commentaire_sur_le_ticket_de_la_liste_de_main(self):
         # l'annotation (code de la PR) dit #5 : seul le ticket de la liste de main compte
-        code, appels, _ = self.signaler([self.RECHUTE, ("warning", "Autre", "fr.x.T.deuxEchecs x")])
+        code, appels, _ = self.signaler([self.RECHUTE, ("warning", "Autre", "fr.x.T.deuxEchecs x"),
+                                         ("failure", "Test instable connu", "fr.x.T.deuxEchecs (#42) : x")])
         self.assertEqual(code, 0)
         posts = [a for a in appels if a[0] == "POST"]
         self.assertEqual(len(posts), 1)
@@ -206,13 +210,24 @@ class Signalement(Base):
         self.assertIn("Ticket rouvert", post[2]["body"])
 
     def test_test_absent_de_la_liste_de_main_est_ignore(self):
-        _, appels, _ = self.signaler([("warning", "Test instable connu (#199)", "fr.x.T.inventePar a échoué")])
+        _, appels, _ = self.signaler([("warning", "Test instable connu", "fr.x.T.inventePar (#199) : a échoué")])
         self.assertFalse([a for a in appels if a[0] in ("POST", "PATCH")])
 
     def test_pr_venue_d_un_fork_ni_commentaire_ni_reouverture(self):
         _, appels, sortie = self.signaler([self.RECHUTE], env={"FORK": "true"}, etat="closed")
         self.assertFalse([a for a in appels if a[0] in ("POST", "PATCH")])
         self.assertIn("fork", sortie)
+
+    def test_plusieurs_rechutes_dans_une_annotation(self):
+        _, appels, _ = self.signaler([("warning", "Test instable connu", "fr.x.T.unSeulEchec (#1), fr.x.T.deuxEchecs (#2) : x")])
+        self.assertEqual(sorted(a[1] for a in appels if a[0] == "POST"),
+                         ["repos/o/d/issues/199/comments", "repos/o/d/issues/42/comments"])
+
+    def test_job_a_dix_avertissements_rend_le_signalement_rouge(self):
+        code, appels, sortie = self.signaler([self.RECHUTE] + [("warning", "Autre", "x")] * 9)
+        self.assertEqual(code, 1)
+        self.assertIn("a pu en perdre", sortie)
+        self.assertEqual(len([a for a in appels if a[0] == "POST"]), 1)  # ce qui est vu est quand même signalé
 
     def test_erreur_d_api_rend_le_job_rouge(self):
         code, _, sortie = self.signaler([self.RECHUTE], erreur=ValueError("réponse illisible"))

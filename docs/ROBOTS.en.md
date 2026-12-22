@@ -181,9 +181,12 @@ every PR is no longer blocked on a defect that is already tracked:
 - a test listed in `config/tests-instables.txt`, with the ticket that tracks its cause, that fails
   **once** and then passes on its single rerun does not fail the task;
 - this relapse is always reported, whatever the robot: a message in the Gradle log, a
-  "Test instable connu (#N)" annotation on the job and the PR, then a comment on the ticket by
-  `tests-instables.yml` (once per job; the ticket is reopened if it was closed). For a PR from a
-  fork, the annotation stays, without a comment or reopening the ticket;
+  "Test instable connu" annotation on the job and the PR (one per test task), then a comment on the
+  ticket by `tests-instables.yml` (once per job; the ticket is reopened if it was closed). For a PR
+  from a fork, the annotation stays, without a comment or reopening the ticket. GitHub keeps only
+  10 warnings per step: a job that reaches them fails the reporting, so that a lost relapse shows.
+  A PR of the repository can print such an annotation itself: at worst one comment too many on a
+  ticket of main's list, never a test acceptance;
 - two failures before passing, a test that is not listed, a failure of a lifecycle method
   (`@BeforeClass`…) caught up by the rerun of the class, or an unreadable JUnit report: the task
   fails, as before.
