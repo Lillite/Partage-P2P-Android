@@ -34,10 +34,13 @@ class CreateTorrentEntriesTest {
         assertTrue(src("ui/UniversalSearch.kt").contains("\"Créer un torrent\" to \"create\""))
     }
 
-    @Test fun ct4TheHomeScreenHasTheButton() {
+    // OA-17 (une seule place, rule confirmed by the maintainer): the Accueil no longer has its own
+    // « Créer un torrent » button; the tool lives in BitTorrent (menu + Outils), the icon shortcut stays
+    @Test fun ct4TheHomeScreenLeadsToTorrentsWhereTheToolLives() {
         val s = src("ui/HomeScreen.kt")
-        assertTrue(s.contains("vm.openCreateTorrent()"))
+        assertTrue(!s.contains("vm.openCreateTorrent()"))
         assertTrue(s.contains("Text(\"Torrents\")") && s.contains("Text(\"eMule\")"))
+        assertTrue(src("ui/TorrentsScreen.kt").contains("vm.openCreateTorrent()"))
     }
 
     @Test fun ct5TheIconShortcutComesAfterTheOthers() {

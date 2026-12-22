@@ -592,12 +592,19 @@ data class UserSettings(
     // ---- Lot S (socle) ----
     /** A magnet or ed2k link copied elsewhere is offered when the app comes back (CF-31). */
     val clipboardLinks: Boolean = true,
-    /** Tab shown when the app opens (CF-57): one of [Tabs.ALL]. */
-    val startTab: String = "search",
+    /** Tab shown when the app opens (CF-57): one of [Tabs.ALL]. The Accueil since the cahier OA (OA-12). */
+    val startTab: String = "home",
     /** Order of the bottom tabs (CF-57); missing ones are added at the end. */
     val tabOrder: List<String> = Tabs.ALL,
-    /** 1 once [tabOrder] went through [Tabs.migrate] (the « Flux » page and « Plus »), done once only. */
+    /**
+     * 1 once [tabOrder] went through [Tabs.migrate] (the « Flux » page and « Plus »), 2 once through
+     * [Tabs.organize] (cahier OA), each done once only.
+     */
     val barVersion: Int = 0,
+    /** OA-10: how many pages of [tabOrder] the bottom bar shows (1 to [Tabs.BAR]) before « Plus ». */
+    val barSize: Int = Tabs.DEFAULT_BAR,
+    /** OA-15: on a wide screen, the side rail shows every page instead of the bar's pages and « Plus ». */
+    val railAll: Boolean = false,
     /** The first-launch assistant was completed or skipped (CF-55). */
     val onboardingDone: Boolean = false,
     /** EM-25: the « eMule files sometimes start slowly » bubble was shown (once, at the first eMule download). */
@@ -657,6 +664,9 @@ data class UserSettings(
 fun migrate(s: UserSettings): UserSettings = s.copy(emule = s.emule.unlimited().withSources()).maxed()
     // the « Flux » page and the « Plus » button: the saved order is moved once (cahier BB)
     .let { if (it.barVersion < 1) it.copy(tabOrder = Tabs.migrate(it.tabOrder), barVersion = 1) else it }
+    // cahier OA: Recherche on the Accueil, four pages in the bar, a bar the user chose kept as it is
+    // (a saved order already went through the cahier BB; new settings have never had a bar of five)
+    .let { if (it.barVersion < 2) Tabs.organize(it, saved = s.barVersion >= 1 || Tabs.order(s.tabOrder) != Tabs.ALL) else it }
     // AF-27: display values out of range (hand-edited or imported file) brought back in range
     .let { with(Display) { it.copy(display = it.display.normalized()) } }
 
@@ -690,10 +700,13 @@ data class FilesSettings(
 data class NameRule(val find: String, val replace: String = "", val regex: Boolean = false)
 
 /**
- * The app's pages, by stable id (CF-57, BB-1 to BB-7). The first [BAR] of the saved order are
- * the bottom bar; every other page sits behind the fixed « Plus » button, including pages
- * added later (they are appended at the end, so they land in « Plus »).
+ * The app's pages, by stable id (CF-57, BB-1 to BB-7, cahier OA). The first [UserSettings.barSize]
+ * pages of the saved order (1 to [BAR]) are the bottom bar; the other pages sit behind the fixed
+ * « Plus » button, except those the Accueil already opens ([ON_HOME], OA-25), which stay
+ * choosable for the bar. Pages added later are appended at the end, so they land in « Plus ».
  */
+// one object for every rule of the bar (order, size, Plus, Accueil, migrations): split, it would scatter them
+@Suppress("TooManyFunctions")
 object Tabs {
     const val HOME = "home"
     const val SEARCH = "search"
@@ -705,40 +718,94 @@ object Tabs {
     const val FILES = "files"
     /** « Tous les transferts » of both networks (lot F, CF-45). */
     const val TRANSFERS = "transfers"
-    /** Every page, in the default order: the first [BAR] make the default bar. */
-    val ALL = listOf(HOME, SEARCH, FEED, TORRENTS, EMULE, SETTINGS, FILES, TRANSFERS)
+    /**
+     * Every page, in the default order (OA-10): Accueil, Flux, BitTorrent, eMule in the bar,
+     * the fifth place left free for the next network, then the pages outside the bar.
+     */
+    val ALL = listOf(HOME, FEED, TORRENTS, EMULE, SEARCH, SETTINGS, FILES, TRANSFERS)
+    /** The default order from the « Flux » page (BB) to the cahier OA: five pages in the bar, Recherche second. */
+    internal val BB_DEFAULT = listOf(HOME, SEARCH, FEED, TORRENTS, EMULE, SETTINGS, FILES, TRANSFERS)
     /** The default order before the « Flux » page and the « Plus » button. */
     private val OLD_DEFAULT = listOf(HOME, SEARCH, TORRENTS, EMULE, SETTINGS)
-    /** How many pages the bottom bar shows before the « Plus » button. */
+    /** The most pages the bottom bar shows before the « Plus » button. */
     const val BAR = 5
+    /** OA-10: pages in the bar by default (the fifth place is kept for a future network). */
+    const val DEFAULT_BAR = 4
+    /**
+     * OA-25: pages the Accueil opens by its own buttons and cards (« Recherche de fichiers »,
+     * « Tous les transferts », « Mes fichiers »). Outside the bar they are not repeated in « Plus ».
+     */
+    val ON_HOME = setOf(SEARCH, FILES, TRANSFERS)
     fun label(id: String) = when (id) {
         HOME -> "Accueil"; SEARCH -> "Recherche"; FEED -> "Flux"; TORRENTS -> "Torrents"; EMULE -> "eMule"
         FILES -> "Mes fichiers"; TRANSFERS -> "Transferts"; else -> "Réglages"
     }
     /** The saved order, cleaned: unknown ids dropped, new pages appended (they land behind « Plus »). */
     fun order(saved: List<String>): List<String> = (saved.filter { it in ALL } + ALL).distinct()
+    /** OA-10: a bar size read from the settings, kept between 1 and [BAR]. */
+    fun size(saved: Int) = saved.coerceIn(1, BAR)
     /**
      * Run once on an order saved before the « Flux » page ([UserSettings.barVersion] 0): the
      * user's order is kept, the Flux page taking the place of « Réglages », which moves behind
      * « Plus » (cahier BB, barre par défaut). The old default order, never changed, becomes the
-     * new default.
+     * default of that time ([BB_DEFAULT]), which [organize] then moves on in its turn.
      */
     fun migrate(saved: List<String>): List<String> {
         val known = saved.filter { it in ALL }.distinct()
         return order(
             when {
-                known == OLD_DEFAULT -> ALL
+                known == OLD_DEFAULT -> BB_DEFAULT
                 FEED !in known && SETTINGS in known -> known.map { if (it == SETTINGS) FEED else it } + SETTINGS
                 else -> known
             },
         )
     }
+    /**
+     * OA-11, OA-12, OA-8: run once ([UserSettings.barVersion] below 2). A bar left at the default
+     * of the cahier BB becomes the new default (four pages, Recherche on the Accueil), and an
+     * opening page left on Recherche becomes the Accueil. A bar the user chose is kept exactly:
+     * same order, five pages, same opening page. [saved]: the settings come from storage (a bar
+     * already shown), not from a first launch.
+     */
+    fun organize(s: UserSettings, saved: Boolean = true): UserSettings {
+        val now = order(s.tabOrder)
+        return when (now) {
+            // the new default order: new settings keep the new bar; a bar saved in this order had five pages
+            ALL -> if (saved) s.copy(barSize = BAR, barVersion = 2) else s.copy(barVersion = 2)
+
+            BB_DEFAULT -> s.copy(tabOrder = ALL, barSize = DEFAULT_BAR, startTab = if (s.startTab == SEARCH) HOME else s.startTab, barVersion = 2)
+
+            else -> s.copy(tabOrder = now, barSize = BAR, barVersion = 2)
+        }
+    }
     /** The pages of the bottom bar, in order. */
-    fun bar(saved: List<String>) = order(saved).take(BAR)
-    /** The pages behind « Plus », in order. */
-    fun more(saved: List<String>) = order(saved).drop(BAR)
+    fun bar(saved: List<String>, size: Int = DEFAULT_BAR) = order(saved).take(size(size))
+    /** Every page outside the bar, in order: the « Plus » pages and those of the Accueil ([ON_HOME]). */
+    fun outside(saved: List<String>, size: Int = DEFAULT_BAR) = order(saved).drop(size(size))
+    /** The pages behind « Plus », in order (OA-25: not those the Accueil opens). */
+    fun more(saved: List<String>, size: Int = DEFAULT_BAR) = outside(saved, size).filter { it !in ON_HOME }
     /** BB-1: the badge of « Plus », the sum of the badges of the pages it holds. */
-    fun moreBadge(saved: List<String>, badge: (String) -> Int) = more(saved).sumOf(badge)
+    fun moreBadge(saved: List<String>, badge: (String) -> Int, size: Int = DEFAULT_BAR) =
+        more(saved, size).sumOf { if (it == HOME) homeBadge(saved, badge, size) else badge(it) }
+    /**
+     * OA-14: the badge of the Accueil gains the badges of its pages ([ON_HOME]) that are outside
+     * the bar, so a page that left both the bar and « Plus » still shows that something waits.
+     */
+    fun homeBadge(saved: List<String>, badge: (String) -> Int, size: Int = DEFAULT_BAR) =
+        badge(HOME) + outside(saved, size).filter { it in ON_HOME }.sumOf(badge)
+    /** OA-13: a page shown while it is neither in the bar nor in « Plus » (opened from the Accueil). */
+    fun isAside(id: String, saved: List<String>, size: Int = DEFAULT_BAR) = id in ON_HOME && id in outside(saved, size)
+    /**
+     * OA-13, CF-57: where « Retour » leads from [tab], or null when it leaves the app. A page
+     * shown [aside] goes back to the page it was opened from ([before]), else to the opening page,
+     * else to the Accueil. Another page goes back to the opening page, except the Accueil when the
+     * opening page is itself aside ([startAside]): it would bring the user back forever.
+     */
+    fun back(tab: String, before: String?, start: String, aside: Boolean, startAside: Boolean): String? = when {
+        aside -> before?.takeIf { it != tab } ?: start.takeIf { it != tab && it in ALL && !startAside } ?: HOME
+        tab != start && start in ALL && !(tab == HOME && startAside) -> start
+        else -> null
+    }
     /** BB-3: [order] with the page at [from] moved to [to]; unchanged when [to] is outside. */
     fun move(order: List<String>, from: Int, to: Int): List<String> =
         if (from !in order.indices || to !in order.indices) order else order.toMutableList().apply { add(to, removeAt(from)) }

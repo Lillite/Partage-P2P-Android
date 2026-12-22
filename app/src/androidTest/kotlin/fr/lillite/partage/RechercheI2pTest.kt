@@ -72,7 +72,10 @@ class RechercheI2pTest {
                 indexers = it.indexers.filterNot { i -> i.name == "Site I2P de test" } + Indexer("Site I2P de test", "http://recherche.i2p/?q={q}", "", kind = "page"),
             )
         }
-        compose.onNode(hasText("Recherche") and isSelectable() and hasAnyAncestor(hasTestTag("navigation"))).performClick()
+        // OA-16 : la page Recherche s'ouvre depuis l'Accueil (« Recherche de fichiers »)
+        compose.onNode(hasText("Accueil") and isSelectable() and hasAnyAncestor(hasTestTag("navigation"))).performClick()
+        compose.waitForIdle()
+        compose.onNode(hasTestTag("accueil-fichiers")).performClick()
         compose.waitForIdle()
         compose.onNode(puce).assertIsSelected()
         attendre("avis sans routeur affiché") { compose.onAllNodes(avis).fetchSemanticsNodes().isNotEmpty() }

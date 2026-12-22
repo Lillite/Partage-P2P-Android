@@ -51,6 +51,16 @@ object Backups {
     private val TOP_ONLY = setOf("cardigann", "medias")
     private const val MAX_FILE = 16L * 1024 * 1024
 
+    /**
+     * RS-71: the SQLite index is never copied from its live files (a copy taken while it writes
+     * is not consistent, and it often passes [MAX_FILE]); a consistent copy made by the index
+     * itself goes in [INDEX_PART], compressed, when it fits in [MAX_INDEX_MIB].
+     */
+    internal val INDEX_FILES = Regex("""bittorrent/dht-index\.db(-wal|-shm|-journal)?""")
+    const val INDEX_PART = "index/index-torrents.db.gz"
+    const val MAX_INDEX_MIB = 64
+    private const val SKIP_RATIO = 8
+
     fun collect(context: Context, engines: Engines, prefs: Prefs): Map<String, ByteArray> {
         val out = LinkedHashMap<String, ByteArray>()
         out["reglages.json"] = prefs.toJson(prefs.settings.value).toString().toByteArray()
@@ -65,7 +75,7 @@ object Backups {
                     if (depth < 8) walk(f, path, depth + 1)
                     continue
                 }
-                if (path in SKIP_FILES || f.length() > MAX_FILE) continue
+                if (path in SKIP_FILES || f.length() > MAX_FILE || INDEX_FILES.matches(path)) continue
                 if (f.name.endsWith(".tmp") || f.name.contains(".illisible") || f.name.endsWith(".passage")) continue
                 runCatching {
                     val alias = SEALED[path]
@@ -78,6 +88,7 @@ object Backups {
             }
         }
         walk(root, "", 0)
+        runCatching { indexPart(context, engines)?.let { out[INDEX_PART] = it } }.onFailure { Journal.w(TAG, "Index des torrents non sauvegardé", it) }
         runCatching { out["emule-identite.txt"] = engines.ed2k.exportIdentity().toByteArray() }
         runCatching {
             val arr = org.json.JSONArray()
@@ -92,6 +103,52 @@ object Backups {
         return out
     }
 
+    /**
+     * RS-71: the index as a consistent SQLite copy, compressed; null when the index is kept in
+     * memory (its file is then saved as any other) or the copy passes [MAX_INDEX_MIB] compressed.
+     */
+    private fun indexPart(context: Context, engines: Engines): ByteArray? {
+        val index = engines.torrent.dhtIndex
+        if (!index.engine.startsWith("SQLite")) return null
+        // far too big to fit compressed (an index compresses about 3 times, its search tables left out):
+        // no full copy written to the cache only to find it out
+        if (index.diskBytes > MAX_INDEX_MIB * 1024L * 1024 * SKIP_RATIO) {
+            Journal.i(TAG, "Index des torrents trop gros pour la sauvegarde (${index.diskBytes / 1_048_576} Mio) : à exporter depuis sa page")
+            return null
+        }
+        val tmp = File(context.cacheDir, "sauvegarde-index.db")
+        try {
+            // the user's own backup: their own torrents too (the list of them is restored with it)
+            index.exportTo(tmp, withOwn = true)
+            return gzipAtMost(tmp, MAX_INDEX_MIB * 1024L * 1024).also {
+                if (it == null) Journal.i(TAG, "Index des torrents trop gros pour la sauvegarde (plus de $MAX_INDEX_MIB Mio compressé) : à exporter depuis sa page")
+            }
+        } finally { tmp.delete() }
+    }
+
+    /** [file] compressed (gzip), or null as soon as it passes [limit] bytes compressed. */
+    private fun gzipAtMost(file: File, limit: Long): ByteArray? {
+        // sized once for the expected result: no doubling of a large buffer while it grows
+        val buf = java.io.ByteArrayOutputStream(minOf(file.length() / 3, limit).toInt().coerceAtLeast(1 shl 16))
+        var fits = true
+        java.util.zip.GZIPOutputStream(buf).use { gz ->
+            file.inputStream().use { input ->
+                val chunk = ByteArray(1 shl 16)
+                var n = input.read(chunk)
+                while (n >= 0 && fits) {
+                    gz.write(chunk, 0, n)
+                    fits = buf.size() <= limit
+                    n = input.read(chunk)
+                }
+            }
+        }
+        return if (fits && buf.size() <= limit) buf.toByteArray() else null
+    }
+
+    /** RS-71: puts the saved index back, merged into the index of this phone (nothing it holds is lost). */
+    private fun restoreIndex(context: Context, engines: Engines, bytes: ByteArray): Int =
+        engines.torrent.importDataSet(bytes.inputStream(), File(context.cacheDir, "restauration-index.db"))
+
     /** What a backup holds, for the screen before restoring. */
     fun summary(parts: Map<String, ByteArray>): String {
         val n = parts.keys.count { it.startsWith("fichiers/") || it.startsWith("prives/") || it.startsWith("scelles/") }
@@ -104,6 +161,11 @@ object Backups {
      * caller does it), since every store reads its file at start.
      */
     fun restore(context: Context, engines: Engines, prefs: Prefs, parts: Map<String, ByteArray>): Int {
+        // RS-71: the index first, while its engine still runs (the networks stop just after)
+        val indexed = parts[INDEX_PART]?.let { bytes ->
+            runCatching { restoreIndex(context, engines, bytes) }.onFailure { Journal.w(TAG, "Index des torrents non restauré", it) }.getOrNull()
+        }
+        indexed?.let { Journal.i(TAG, "Index des torrents restauré : $it torrent(s)") }
         runCatching { engines.stop() }
         // Nothing of this run may write over the restored files before the restart: the history,
         // the traffic and the settings are frozen, and the settings are written at once (commit).
@@ -156,7 +218,7 @@ object Backups {
             }.onFailure { Journal.w(TAG, "Élément non restauré : $name (${it.message})") }
         }
         Journal.i(TAG, "Sauvegarde restaurée : $n élément(s)")
-        return n
+        return n + if (indexed != null) 1 else 0
     }
 
     /**
@@ -175,7 +237,9 @@ object Backups {
 
             else -> saved
         }
-        prefs.update { cur -> runCatching { prefs.fromJson(fix(saved, prefs.toJson(cur))) }.getOrDefault(cur) }
+        // OA-92: a backup made before a reorganisation (bar, opening page) goes through the same
+        // one-time moves as settings stored on the phone, at once rather than at the next launch
+        prefs.update { cur -> runCatching { fr.lillite.partage.migrate(prefs.fromJson(fix(saved, prefs.toJson(cur)))) }.getOrDefault(cur) }
     }
 
     private fun atomic(f: File, bytes: ByteArray) {

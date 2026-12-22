@@ -168,3 +168,10 @@
 - A stuck plugin is stopped when its time is up; each plugin's last error is shown.
 # Search on I2P
 - "I2P" chip in the search's network choice: every .i2p site (Torznab, RSS feed, page, Prowlarr definition) goes only through the I2P router, with no DNS request and no direct connection.
+# A clearer bottom bar
+- The bottom bar shows 1 to 5 pages, your choice (Settings › App, battery and storage › "Tab order and bottom bar"). By default: Home, Feed, Torrents and eMule, the fifth place left free.
+- Home has two search buttons: "Search everywhere" (settings, pages, transfers, friends…) and "File search" (eMule, BitTorrent, sites and indexes).
+- Search, My files and Transfers open from Home, with a Back button; you can still put them in the bar.
+- "More" no longer repeats the pages of Home.
+- Your bar is kept as it is if you had changed it; if it was still the default, it moves to the new one.
+- "Create a torrent" is in the Torrents tab (+ menu) and from the app icon.

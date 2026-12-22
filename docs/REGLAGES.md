@@ -120,9 +120,11 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `parallelStart` | `Boolean` | `true` | BitTorrent and eMule start at the same time instead of one after the other (CX-15). On by default; off brings back the old order, kept as a fallback. |
 | **Socle** | | | |
 | `clipboardLinks` | `Boolean` | `true` | A magnet or ed2k link copied elsewhere is offered when the app comes back (CF-31). |
-| `startTab` | `String` | `"search"` | Tab shown when the app opens (CF-57): one of [Tabs.ALL]. |
+| `startTab` | `String` | `"home"` | Tab shown when the app opens (CF-57): one of [Tabs.ALL]. The Accueil since the cahier OA (OA-12). |
 | `tabOrder` | `List<String>` | `Tabs.ALL` | Order of the bottom tabs (CF-57); missing ones are added at the end. |
-| `barVersion` | `Int` | `0` | 1 once [tabOrder] went through [Tabs.migrate] (the « Flux » page and « Plus »), done once only. |
+| `barVersion` | `Int` | `0` | 1 once [tabOrder] went through [Tabs.migrate] (the « Flux » page and « Plus »), 2 once through [Tabs.organize] (cahier OA), each done once only. |
+| `barSize` | `Int` | `Tabs.DEFAULT_BAR` | OA-10: how many pages of [tabOrder] the bottom bar shows (1 to [Tabs.BAR]) before « Plus ». |
+| `railAll` | `Boolean` | `false` | OA-15: on a wide screen, the side rail shows every page instead of the bar's pages and « Plus ». |
 | `onboardingDone` | `Boolean` | `false` | The first-launch assistant was completed or skipped (CF-55). |
 | `emuleFirstDownloadTip` | `Boolean` | `false` | EM-25: the « eMule files sometimes start slowly » bubble was shown (once, at the first eMule download). |
 | `newsSeen` | `List<String>` | `emptyList()` | Titles of the « Nouveautés » sections already shown (CF-60). |
@@ -559,6 +561,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | **Avancé** | | | | |
 | `alertQueueSize` | `Int` | `5000` | File d'alertes du moteur | — |
 | **Fin LD-40** | | | | |
+| `activeRev` | `Int` | `0` | — | 1 once the active limits were moved to this phone's measured safe value (RS-92, [withMeasuredActive]). |
 | `rawOverrides` | `Map<String, String>` | `emptyMap()` | — | Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. |
 | `organize` | `BtOrganizeSettings` | `BtOrganizeSettings()` | — | Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). |
 | `automation` | `BtAutomationSettings` | `BtAutomationSettings()` | — | Lot 3b: trackers, rates, planning, automation and security (Réglages › BitTorrent › Automatisation, Débits avancés, Sécurité). |
@@ -939,6 +942,10 @@ Où : champ de type `CountryFilter` d'un réglage ci-dessus. Code : `net-bittorr
 | `countries` | `Set<String>` | `emptySet()` | ISO 3166 codes, upper case (« FR », « US »). |
 
 ## Profils BitTorrent (`BtSettings.preset`)
+
+RS-92 : sur le téléphone, « Vitesse maximale », « Données mobiles » et « Équilibré » relèvent
+`activeDownloads`, `activeSeeds` et `activeLimit` à la valeur sûre mesurée pour sa mémoire
+(`ActiveLimits.default`, jamais en dessous des valeurs ci-dessous). Le tableau donne les valeurs écrites.
 
 Valeurs que chaque profil change par rapport aux défauts ci-dessus (« — » : valeur par défaut).
 Le profil « Données mobiles » reprend « Vitesse maximale » sauf le nombre de connexions : derrière

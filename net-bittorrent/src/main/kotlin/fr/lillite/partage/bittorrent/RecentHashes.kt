@@ -27,6 +27,13 @@ class RecentHashes(private val bits: Int = 1 shl 22, private val perGeneration: 
         return seen
     }
 
+    /** True when [hex] was probably seen already, without recording it (RS-60: checked before a quota is spent). */
+    @Synchronized
+    fun mightContain(hex: String): Boolean {
+        val idx = indexes(hex) ?: return true
+        return idx.all { current[it] } || idx.all { old[it] }
+    }
+
     /** An info-hash is already uniformly random: four slices of it are the Bloom positions. */
     private fun indexes(hex: String): IntArray? {
         if (hex.length < 40) return null

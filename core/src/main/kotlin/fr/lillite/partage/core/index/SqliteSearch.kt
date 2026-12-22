@@ -25,8 +25,7 @@ internal class SqliteSearch(private val db: SQLiteConnection) {
             // RS-65: corrected spelling only when nothing at all was found (« did you mean »).
             if (found.isEmpty()) corrected(terms.positive)?.let { fixed -> fts(fixed, q, cap).forEach { found[it.first.hash] = it.first to it.second + CORRECTED_PENALTY } }
         }
-        return IndexRanking.rank(found.values.filter { (t, _) -> q.accepts(t) && terms.exprOk(t) }, terms.positive)
-            .drop(offset).take(limit)
+        return IndexRanking.page(found.values.filter { (t, _) -> q.accepts(t) && terms.exprOk(t) }, terms.positive, limit, offset)
     }
 
     /** RS-65, when the words found few torrents: part of a word in the name (trigrams), then in the name and the files. */
