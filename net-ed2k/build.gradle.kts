@@ -29,6 +29,8 @@ dependencies {
 // Un test en échec est relancé jusqu'à 2 fois, seulement pour le diagnostic : le rapport dit s'il
 // échoue à chaque fois ou par intermittence. Dans les deux cas la compilation reste en échec
 // (failOnPassedAfterRetry) : un échec intermittent est un vrai problème à corriger, jamais caché.
+// Seule exception : un test inscrit dans config/tests-instables.txt avec le ticket de sa cause,
+// accepté après UN échec et toujours signalé (contrôle commun dans build.gradle.kts, à la racine).
 // Les tests contre aMule (Amule*) ne sont jamais relancés : leurs causes d'échec intermittent ont
 // été corrigées (PR 60, reprises ciblées écrites dans la sortie du test), donc un échec y est un
 // vrai problème à corriger.
