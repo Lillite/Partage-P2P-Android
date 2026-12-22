@@ -248,7 +248,8 @@ class Performances(unittest.TestCase):
             self.assertEqual(v["defilement.frameDurationCpuMs"], 6.5)
             self.assertNotIn("defilement.inconnue", v)
             self.assertEqual(set(T.MESURES), {"timeToInitialDisplayMs", "timeToFullDisplayMs", "frameDurationCpuMs", "frameOverrunMs",
-                                              "memoryHeapSizeMaxKb", "memoryHeapSizeLastKb", "memoryRssAnonMaxKb", "memoryRssAnonLastKb"})
+                                              "memoryHeapSizeMaxKb", "memoryHeapSizeLastKb", "memoryRssAnonMaxKb", "memoryRssAnonLastKb",
+                                      "Partage.ongletMaxMs", "Partage.ongletAverageMs"})
 
     # TP-1 : mêmes mesures que le robot existant (rien d'ignoré)
     def test_tp1_memes_mesures_que_comparer(self):

@@ -155,6 +155,14 @@ class CardigannTest {
         assertEquals("https://subsplease.org/api/?f=search&tz=UTC&s=Linux", url)
     }
 
+    @Test fun warmedAheadTheSitesAreTheSame() {
+        // PF-C15: the definitions read ahead (off the main thread) give the very same list of sites.
+        val cold = CardigannCatalog(Files.createTempDirectory("cg").toFile()).sites()
+        val warm = CardigannCatalog(Files.createTempDirectory("cg").toFile()).also { it.warm() }.sites()
+        assertEquals(cold, warm)
+        assertTrue(cold.isNotEmpty())
+    }
+
     @Test fun ourDefinitionsAllLoad() {
         val cat = CardigannCatalog(Files.createTempDirectory("cg").toFile())
         for (id in CardigannCatalog.BUILTIN) {

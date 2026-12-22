@@ -82,4 +82,20 @@ class VersionOptimiseeTest {
         val parcours = File("../baselineprofile/src/main/kotlin/fr/lillite/partage/baselineprofile/Parcours.kt").readText()
         listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Réglages", "Recherche de fichiers", "File search", "faireDefiler()").forEach { assertTrue(it in parcours) }
     }
+
+    /** PF-C11, PF-C12 : la barre change d'abord, la page à l'image d'après ; le tout est mesuré. */
+    @Test fun changementDOngletEnDeuxImages() {
+        val main = File("src/main/kotlin/fr/lillite/partage/MainActivity.kt").readText()
+        assertTrue("KeptPages(page)" in main && "Sections.tabChange" in main)
+        val mesures = File("../baselineprofile/src/main/kotlin/fr/lillite/partage/baselineprofile/Mesures.kt").readText()
+        assertTrue("fun changementOnglet()" in mesures && Sections.ONGLET in mesures)
+    }
+
+    /** PF-C14 : la recherche est mesurée (saisie, résultats, défilement). */
+    @Test fun rechercheMesuree() {
+        val mesures = File("../baselineprofile/src/main/kotlin/fr/lillite/partage/baselineprofile/Mesures.kt").readText()
+        val parcours = File("../baselineprofile/src/main/kotlin/fr/lillite/partage/baselineprofile/Parcours.kt").readText()
+        assertTrue("fun fluiditeRecherche()" in mesures && "chercher()" in mesures)
+        assertTrue("fun MacrobenchmarkScope.chercher()" in parcours && "pressEnter()" in parcours)
+    }
 }

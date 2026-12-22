@@ -33,4 +33,30 @@ object PhoneEvents {
         "Stockage presque plein" + (freeMio?.let { " : $it Mio libres dans le dossier de téléchargement" } ?: "") +
             (allocatableMio?.takeIf { freeMio != null && it > freeMio }?.let { ", $it Mio en vidant les caches" } ?: "") +
             if (atLaunch) " (état signalé par Android au lancement)" else ""
+
+    /**
+     * PF-B14: the start as Android measured it on the phone (ApplicationStartInfo, Android 15+),
+     * in nanoseconds; each step in milliseconds from the launch, null when Android has none.
+     */
+    fun startTimes(launch: Long?, bind: Long?, onCreate: Long?, firstFrame: Long?, fullyDrawn: Long?): String? {
+        if (launch == null) return null
+        fun ms(t: Long?) = t?.takeIf { it >= launch }?.let { (it - launch) / 1_000_000 }
+        val parts = listOfNotNull(
+            ms(bind)?.let { "appli liée $it ms" },
+            ms(onCreate)?.let { "Application.onCreate $it ms" },
+            ms(firstFrame)?.let { "premier affichage $it ms" },
+            ms(fullyDrawn)?.let { "affichage complet $it ms" },
+        )
+        return if (parts.isEmpty()) null else "Démarrage mesuré par Android : " + parts.joinToString(", ")
+    }
+
+    /**
+     * PF-B13: whether Android compiled the app with its startup profile (ProfileVerifier): without
+     * it, the first starts after an install or update are slower, and the log says why.
+     */
+    fun profileState(compiled: Boolean, enqueued: Boolean, code: Int): String = when {
+        compiled -> "Profil de démarrage : appli compilée avec le profil"
+        enqueued -> "Profil de démarrage : installé, compilation par Android en attente (téléphone au repos et en charge)"
+        else -> "Profil de démarrage : non appliqué (code $code), démarrages plus lents tant qu'Android ne l'a pas compilé"
+    }
 }

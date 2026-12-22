@@ -1,10 +1,30 @@
 package fr.lillite.partage.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** DG-12 : « Stockage presque plein » dit l'espace libre réel et s'il s'agit de l'état signalé au lancement. */
 class PhoneEventsTest {
+    /** PF-B13 : l'état de compilation du profil de démarrage, en clair dans le Journal. */
+    @Test fun profileStateIsReadable() {
+        assertEquals("Profil de démarrage : appli compilée avec le profil", PhoneEvents.profileState(compiled = true, enqueued = false, code = 1))
+        assertTrue(PhoneEvents.profileState(compiled = false, enqueued = true, code = 2).contains("en attente"))
+        assertTrue(PhoneEvents.profileState(compiled = false, enqueued = false, code = 65536).contains("code 65536"))
+    }
+
+    /** PF-B14 : les temps réels du téléphone, en ms depuis le lancement ; absents = non écrits. */
+    @Test fun startTimesFromAndroid() {
+        val ms = 1_000_000L
+        assertEquals("Démarrage mesuré par Android : appli liée 40 ms, Application.onCreate 95 ms, premier affichage 610 ms, affichage complet 880 ms",
+            PhoneEvents.startTimes(1000 * ms, 1040 * ms, 1095 * ms, 1610 * ms, 1880 * ms))
+        assertEquals("Démarrage mesuré par Android : premier affichage 610 ms", PhoneEvents.startTimes(1000 * ms, null, null, 1610 * ms, null))
+        assertEquals(null, PhoneEvents.startTimes(null, 1, 2, 3, 4))
+        assertEquals(null, PhoneEvents.startTimes(1000 * ms, null, null, null, null))
+        // Un temps antérieur au lancement (horloge d'un autre démarrage) n'est pas affiché.
+        assertEquals(null, PhoneEvents.startTimes(1000 * ms, 10, null, null, null))
+    }
+
     /** DG-16 : le processus relancé par le service bien avant l'écran n'est pas un démarrage lent. */
     @Test fun firstScreenCountsFromTheScreenOpening() {
         val late = PhoneEvents.firstScreen(5568, 420)

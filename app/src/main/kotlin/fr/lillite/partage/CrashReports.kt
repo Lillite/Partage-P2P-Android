@@ -143,7 +143,7 @@ class CrashReports(private val context: Context) {
             }
             val signed = tomb?.crashText ?: text
             val signal = if (i.reason == ApplicationExitInfo.REASON_SIGNALED) "Signal : ${signalName(i.status)}\n" else ""
-            if (kind in setOf("natif", "signal", "blocage")) prefs.edit { putBoolean("aSignaler", true) }
+            if (isBug(i.reason, i.status)) prefs.edit { putBoolean("aSignaler", true) }
             write(kind, "Signature : ${fr.lillite.partage.core.CrashSignature.of(signed)} · ${fr.lillite.partage.core.CrashSignature.title(signed)}\n" + signal + "Raison : ${i.description?.takeIf { it.isNotBlank() } ?: kind}\nImportance : ${i.importance} · PSS : ${i.pss} Kio · RSS : ${i.rss} Kio\n" +
                 "Survenu : " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)) + "\n\n" + text)
         }
@@ -177,6 +177,21 @@ class CrashReports(private val context: Context) {
     companion object {
         /** Report kinds written by the app: public words a bug report keeps readable (DG-4). */
         val KINDS = listOf("natif", "signal", "blocage", "memoire", "ressources", "java", "demarrage-bloque")
+
+        /**
+         * Whether an exit is a bug worth the « send the report? » offer (JR-34): a native crash, a
+         * freeze, or a signal the app raised itself (SIGSEGV, SIGBUS, SIGABRT re-raised by a
+         * library). A SIGKILL never is: only the system or another process sends it (forced stop,
+         * the phone's battery manager, the robots' Macrobenchmark); the report is still written
+         * and the « stopped from outside » advice (CF-76) still shown.
+         */
+        fun isBug(reason: Int, status: Int): Boolean = when (reason) {
+            ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_ANR -> true
+            ApplicationExitInfo.REASON_SIGNALED -> status != SIGKILL
+            else -> false
+        }
+
+        private const val SIGKILL = 9
 
         /** The kind in a report's first line (« rapport « natif » »), null when absent. */
         fun kindOf(report: String): String? = Regex("rapport « ([\\w-]{1,40}) »").find(report.take(300))?.groupValues?.get(1)

@@ -7,6 +7,12 @@ package fr.lillite.partage.core
  * text only: no Android type, usable by the desktop version too.
  */
 object StrictModeText {
+    /**
+     * PF-D1: StrictMode watches debuggable builds always, and the optimised (published) build
+     * while the detailed log is on, so switching the published APK to it loses no diagnosis.
+     */
+    fun wanted(debuggable: Boolean, detailedLog: Boolean): Boolean = debuggable || detailedLog
+
 
     /** Protocol and destination port of the first packet in a cleartext report. */
     data class Packet(val protocol: String, val port: Int)
