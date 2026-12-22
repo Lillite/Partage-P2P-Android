@@ -1,5 +1,7 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.writeBytesAtomically
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.Category
 import fr.lillite.partage.core.ContentId
@@ -226,7 +228,7 @@ class Ed2kEngine(
     fun rememberFolder(f: File) {
         val known = previousFolders().map { it.absolutePath }
         if (f.absolutePath in known || f.absolutePath == downloadDir.absolutePath) return
-        runCatching { dataDir.mkdirs(); foldersFile.writeText((known + f.absolutePath).takeLast(20).joinToString("\n", postfix = "\n")) }
+        runCatching { dataDir.mkdirs(); foldersFile.writeTextAtomically((known + f.absolutePath).takeLast(20).joinToString("\n", postfix = "\n")) }
     }
 
     private fun previousFolders(): List<File> =
@@ -2132,7 +2134,7 @@ class Ed2kEngine(
             RsaKey.fromCryptKeyDat(raw) // refuses a damaged key before anything is replaced
             identityStore.write(raw)
         }
-        hashFile.writeText(hash.uppercase())
+        hashFile.writeTextAtomically(hash.uppercase())
         cachedHash = null
         kadPublisher.reset()
         Journal.i(TAG, "Identité eMule importée (effective au prochain démarrage)")
@@ -2181,7 +2183,7 @@ class Ed2kEngine(
                 RsaKey.fromCryptKeyDat(key) // refuses a damaged key before anything is replaced
                 identityStore.write(key)
             }
-            if (hash != null) { hashFile.writeText(hash.uppercase()); cachedHash = null; kadPublisher.reset() }
+            if (hash != null) { hashFile.writeTextAtomically(hash.uppercase()); cachedHash = null; kadPublisher.reset() }
             identity = true
             when {
                 key != null && hash != null -> "hash utilisateur et clé RSA repris : tes crédits chez les autres te suivent"
@@ -2781,7 +2783,7 @@ class Ed2kEngine(
             .onFailure { throw IllegalArgumentException("Ce fichier n'est pas un nodes.dat") }
         val all = nodes.contacts + (nodes.bootstrapEntries?.list ?: emptyList())
         require(all.isNotEmpty()) { "Aucun contact Kad dans ce fichier" }
-        runCatching { dataDir.mkdirs(); userNodesFile.writeBytes(bytes) }
+        runCatching { dataDir.mkdirs(); userNodesFile.writeBytesAtomically(bytes) }
         kad?.let { t -> runCatching { t.addKadEntries(all) } }
         Journal.i(TAG, "nodes.dat importé : ${all.size} contacts")
         return all.size
@@ -2972,7 +2974,7 @@ class Ed2kEngine(
         cachedHash?.let { return it }
         runCatching { if (hashFile.isFile) return Hash.fromString(hashFile.readText().trim()).also { cachedHash = it } }
         val h = Hash.random(true)
-        hashFile.writeText(h.toString())
+        hashFile.writeTextAtomically(h.toString())
         return h
     }
 

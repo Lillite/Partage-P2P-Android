@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.EngineStatus
@@ -92,7 +93,7 @@ class TorrentEngine(
         runCatching { if (f.isFile) f.readLines().filter { it.isNotBlank() }.forEach { heldForSpace += it.trim() } }
     }
     private fun saveHeld() {
-        runCatching { heldFile.writeText(heldForSpace.joinToString("\n")) }.onFailure { Journal.w(TAG, "Liste des téléchargements suspendus non enregistrée", it) }
+        runCatching { heldFile.writeTextAtomically(heldForSpace.joinToString("\n")) }.onFailure { Journal.w(TAG, "Liste des téléchargements suspendus non enregistrée", it) }
     }
     private val _lowSpace = MutableStateFlow(false)
     /** True while downloads are held because free space is under the threshold. */
@@ -634,7 +635,7 @@ class TorrentEngine(
     /** Replaces the block list with [text] (any supported format) and applies it. Returns the number of ranges. */
     fun setIpFilter(text: String): Int {
         val parsed = IpFilterParser.parse(text)
-        ipFilterFile.writeText(text)
+        ipFilterFile.writeTextAtomically(text)
         ipRanges = parsed
         reapplyIpFilter()
         return parsed.size
@@ -671,7 +672,7 @@ class TorrentEngine(
     fun bannedPeers(): List<String> = if (bansFile.isFile) bansFile.readLines().filter { it.isNotBlank() } else emptyList()
 
     fun unbanPeer(ip: String) {
-        bansFile.writeText(bannedPeers().filter { it != ip }.joinToString("") { it + "\n" })
+        bansFile.writeTextAtomically(bannedPeers().filter { it != ip }.joinToString("") { it + "\n" })
         reapplyIpFilter()
     }
 
@@ -935,7 +936,7 @@ class TorrentEngine(
         check(session.isRunning) { "BitTorrent n'est pas démarré" }
         addParams(loadTorrent(data), opts, data).also {
             Journal.i(TAG, "Fichier .torrent ajouté : ${it.id}" + if (it.duplicate) " (déjà présent)" else "")
-            if (!it.duplicate) File(torrentsDir, it.id + ".torrent").writeBytes(data)
+            if (!it.duplicate) File(torrentsDir, it.id + ".torrent").writeBytesAtomically(data)
         }
     }
 
@@ -967,7 +968,7 @@ class TorrentEngine(
         }
         return addParams(atp, opts, bytes).also {
             Journal.i(TAG, "Magnet ajouté depuis son lien xs= : ${it.id}" + if (it.duplicate) " (déjà présent)" else "")
-            if (!it.duplicate) File(torrentsDir, it.id + ".torrent").writeBytes(bytes)
+            if (!it.duplicate) File(torrentsDir, it.id + ".torrent").writeBytesAtomically(bytes)
         }
     }
 
@@ -2423,7 +2424,7 @@ class TorrentEngine(
             val data = bytes ?: exportTorrent(id) ?: return
             val name = BtRename.clean(names[id] ?: runCatching { TorrentInfo(data).name() }.getOrDefault(id)).ifBlank { id }
             File(dir).mkdirs()
-            File(dir, "$name.torrent").writeBytes(data)
+            File(dir, "$name.torrent").writeBytesAtomically(data)
         }.onFailure { Journal.w(TAG, "Copie du .torrent de $id non écrite : ${it.message}") }
     }
 
@@ -4844,7 +4845,7 @@ class TorrentEngine(
         val merged = Blocklists.merge(got)
         blocklist = merged
         blocklistsAt = System.currentTimeMillis()
-        runCatching { blocklistFile.writeText(merged.joinToString("\n") { "${it.first.hostAddress} - ${it.last.hostAddress}" }) }
+        runCatching { blocklistFile.writeTextAtomically(merged.joinToString("\n") { "${it.first.hostAddress} - ${it.last.hostAddress}" }) }
         reapplyIpFilter()
     }
 

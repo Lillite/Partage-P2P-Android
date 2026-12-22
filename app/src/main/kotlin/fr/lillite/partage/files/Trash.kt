@@ -1,6 +1,7 @@
 package fr.lillite.partage.files
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,7 +30,7 @@ class Trash(private val root: File, private val days: () -> Int) {
 
     private fun save(list: List<Item>) {
         _items.value = list
-        runCatching { dir.mkdirs(); index.writeText(json.encodeToString(list)) }.onFailure { Journal.w(TAG, "Index de la corbeille", it) }
+        runCatching { dir.mkdirs(); index.writeTextAtomically(json.encodeToString(list)) }.onFailure { Journal.w(TAG, "Index de la corbeille", it) }
     }
 
     /** Moves [f] to the trash; erased for good when it cannot be moved (another storage). Returns the item, or null when it failed. */

@@ -6,6 +6,7 @@ import fr.lillite.partage.Prefs
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.backup.BackupArchive
 import fr.lillite.partage.core.backup.Handover
+import fr.lillite.partage.core.files.writeBytesAtomically
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.builtins.serializer
@@ -150,7 +151,7 @@ object Handovers {
     /** A transfer file that came inside a backup (small ones only). */
     fun placeTransfer(context: Context, engines: Engines, name: String, bytes: ByteArray) {
         val f = transferTarget(engines, name) ?: return
-        f.parentFile?.mkdirs(); f.writeBytes(bytes)
+        f.writeBytesAtomically(bytes)
     }
 }
 

@@ -1,6 +1,7 @@
 package fr.lillite.partage.search.cardigann
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.search.Http
 import fr.lillite.partage.search.trackers.NativeTracker
 import fr.lillite.partage.search.trackers.NativeTrackers
@@ -142,7 +143,7 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
         val text = runCatching { fetchDefinition(id) }.getOrNull() ?: return false
         if (runCatching { CardigannDefinition.parse(text) }.isFailure) return false
         defsDir.mkdirs()
-        File(defsDir, "$id.yml").writeText(text)
+        File(defsDir, "$id.yml").writeTextAtomically(text)
         parsed.remove(id)
         return true
     }

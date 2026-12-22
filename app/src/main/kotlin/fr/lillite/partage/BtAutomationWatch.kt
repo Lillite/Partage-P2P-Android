@@ -15,6 +15,7 @@ import fr.lillite.partage.bittorrent.NetworkLimits
 import fr.lillite.partage.bittorrent.QuotaCount
 import fr.lillite.partage.bittorrent.Superseded
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -101,7 +102,7 @@ class BtAutomationWatch(private val context: Context, private val engines: Engin
             notify(ID_QUOTA, "Quota de données mobiles atteint", "BitTorrent est en pause sur les données mobiles jusqu'au ${q.periodStart(LocalDate.now()).plusMonths(1)}. Le Wi-Fi n'est pas compté.")
         }
         _quota.value = c
-        runCatching { quotaFile.writeText(json.encodeToString(QuotaCount.serializer(), c)) }
+        runCatching { quotaFile.writeTextAtomically(json.encodeToString(QuotaCount.serializer(), c)) }
     }
 
     /** LD-16: the count starts again now (button of the page). */

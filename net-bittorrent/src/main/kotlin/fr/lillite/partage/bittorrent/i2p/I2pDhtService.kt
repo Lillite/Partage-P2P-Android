@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent.i2p
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -162,7 +163,7 @@ class I2pDhtService(
         }
         // a fixed port keeps our node ID, which other nodes remember
         val port = portFile.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull()?.takeIf { it in 10_000..60_000 }
-            ?: (10_000..60_000).random().also { runCatching { stateDir.mkdirs(); portFile.writeText("$it") } }
+            ?: (10_000..60_000).random().also { runCatching { stateDir.mkdirs(); portFile.writeTextAtomically("$it") } }
         val id = "ppdht" + (1..6).map { "0123456789abcdef".random() }.joinToString("")
         // UDP trackers: their own port, never the DHT's (the spec forbids it)
         val trackerPort = port + 2

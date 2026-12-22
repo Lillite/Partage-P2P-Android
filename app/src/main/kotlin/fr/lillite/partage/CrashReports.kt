@@ -1,5 +1,6 @@
 package fr.lillite.partage
 
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.readUpTo
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
@@ -89,7 +90,7 @@ class CrashReports(private val context: Context) {
 
     private fun write(kind: String, body: String) {
         val name = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date()) + "-$kind.txt"
-        File(dir, name).writeText(header(kind) + body)
+        File(dir, name).writeTextAtomically(header(kind) + body)
         // Keep the last 30.
         list().drop(30).forEach { it.delete() }
     }

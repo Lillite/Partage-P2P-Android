@@ -6,6 +6,7 @@ import fr.lillite.partage.core.TitleSource
 import fr.lillite.partage.core.Work
 import fr.lillite.partage.core.WorkIds
 import fr.lillite.partage.core.WorkKind
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.normalize
 import fr.lillite.partage.search.Http
@@ -57,7 +58,7 @@ class AniDbTitles(
         val age = if (f.exists()) now() - f.lastModified() else Long.MAX_VALUE
         val lastTry = attempt.takeIf { it.exists() }?.readText()?.trim()?.toLongOrNull() ?: 0L
         if (age > REFRESH_MS && now() - lastTry > RETRY_MS) {
-            withContext(Dispatchers.IO) { dir.mkdirs(); attempt.writeText(now().toString()) }
+            withContext(Dispatchers.IO) { attempt.writeTextAtomically(now().toString()) }
             runCatching { Http.download(client, url, f, mapOf("User-Agent" to APP_UA), maxBytes = 64L shl 20) }
                 .onSuccess { f.setLastModified(now()) }
                 .onFailure { if (!f.exists()) throw IOException(Texts.get("search.anidb.listDown", it.message)) }
@@ -208,7 +209,7 @@ class AniDbUdp(
         runCatching { pauseFile.readText().trim().split(' ').let { p -> pausedUntil = p[0].toLong(); pauses = p[1].toInt() } }
     }
 
-    private fun savePause() = runCatching { pauseFile.parentFile?.mkdirs(); pauseFile.writeText("$pausedUntil $pauses") }
+    private fun savePause() = runCatching { pauseFile.writeTextAtomically("$pausedUntil $pauses") }
 
     sealed class Result {
         data class Found(val file: AniDbFile) : Result()

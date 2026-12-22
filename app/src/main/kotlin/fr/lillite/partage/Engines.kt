@@ -17,6 +17,7 @@ import fr.lillite.partage.core.SearchSource
 import fr.lillite.partage.core.TransferEngine
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.UnifiedSearch
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.ed2k.Ed2kEngine
 import fr.lillite.partage.search.ApiBaySource
 import fr.lillite.partage.search.InternetArchiveSource
@@ -1217,7 +1218,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val kept = file.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull()?.takeIf { it in fr.lillite.partage.i2p.I2pPorts.RANGE }
         if (kept != null) { i2pPortKept = kept; return kept }
         val port = fr.lillite.partage.i2p.I2pPorts.draw(otherNetworksPorts())
-        runCatching { file.writeText(port.toString()) }.onFailure { Journal.w("I2P", "Port du routeur I2P non enregistré (gardé jusqu'à la fermeture de l'appli)", it) }
+        runCatching { file.writeTextAtomically(port.toString()) }.onFailure { Journal.w("I2P", "Port du routeur I2P non enregistré (gardé jusqu'à la fermeture de l'appli)", it) }
         i2pPortKept = port
         Journal.i("I2P", "Port du routeur I2P tiré une fois pour toutes : $port")
         return port
@@ -1334,7 +1335,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val port = fr.lillite.partage.i2p.I2pPorts.draw(taken + taken.map { it - 1 }) { p ->
             p + 1 in fr.lillite.partage.i2p.I2pPorts.RANGE && fr.lillite.partage.i2p.I2pPorts.free(p) && fr.lillite.partage.i2p.I2pPorts.free(p + 1)
         }
-        runCatching { file.writeText(port.toString()) }.onFailure { Journal.w("BitTorrent", "Port de la DHT Vuze non enregistré (gardé jusqu'à la fermeture de l'appli)", it) }
+        runCatching { file.writeTextAtomically(port.toString()) }.onFailure { Journal.w("BitTorrent", "Port de la DHT Vuze non enregistré (gardé jusqu'à la fermeture de l'appli)", it) }
         vuzePortKept = port
         Journal.i("BitTorrent", "Port de la DHT Vuze tiré une fois pour toutes : $port")
         return port
