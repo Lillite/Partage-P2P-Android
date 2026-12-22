@@ -50,6 +50,20 @@ class SingeVerdictTest(unittest.TestCase):
         self.assertEqual(verdict("// CRASH: fr.lillite.partage (pid 1)\n"
                                  "// NOT RESPONDING: com.android.systemui (pid 2)\n"), "appli")
 
+    def test_un_autre_processus_puis_l_appli(self):
+        self.assertEqual(verdict("// NOT RESPONDING: com.android.systemui (pid 2)\n"
+                                 "// CRASH: fr.lillite.partage (pid 1)\n"), "appli")
+
+    def test_fins_de_ligne_windows(self):
+        self.assertEqual(verdict("// CRASH: fr.lillite.partage\r\n"), "appli")
+        self.assertEqual(verdict("** Monkey aborted due to error.\r\n"), "appli")
+
+    def test_sortie_vide_ou_absente(self):
+        self.assertEqual(verdict(""), "appli")
+        out = subprocess.run(["bash", str(SCRIPT), "/nonexistent/singe.txt", PKG], capture_output=True,
+                             text=True, check=True).stdout.strip()
+        self.assertEqual(out, "appli")
+
     def test_emulateur_tombe(self):
         self.assertEqual(verdict("** System appears to have crashed at event 12 of 3000\n"), "systeme")
 

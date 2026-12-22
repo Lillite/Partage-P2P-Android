@@ -157,8 +157,12 @@ singe() { # graine, nombre de gestes, [essai]
     echo "::warning::Le système de l'émulateur a lâché pendant le singe (pas l'appli) : test partiel."
     tail -3 "$sortie"
     diagnostic_systeme
-  else
+  elif [ "$verdict" = ok ]; then
     tail -3 "$sortie"
+  else
+    echo "::error::Verdict du singe illisible (« ${verdict} », graine ${graine}) : compté comme un échec."
+    tail -3 "$sortie"
+    status=1
   fi
 }
 

@@ -10,15 +10,21 @@
 # Dans le doute (processus illisible), le verdict est « appli » : on ne cache jamais un défaut.
 set -u
 sortie=$1 pkg=$2
-ligne=$(grep -m1 -iE '// (CRASH|NOT RESPONDING)' "$sortie" || true)
-if [ -n "$ligne" ]; then
-  proc=$(printf '%s\n' "$ligne" | sed -nE 's#.*// (CRASH|NOT RESPONDING): ([^ ]+).*#\2#Ip')
-  case "$proc" in
-    "") echo appli ;;
-    "$pkg" | "$pkg":*) echo appli ;;
-    *) echo "autre $proc" ;;
-  esac
-elif grep -qi 'monkey aborted' "$sortie"; then
+if [ ! -s "$sortie" ]; then echo appli; exit 0; fi  # sortie absente ou vide : rien de prouvé
+# Toutes les lignes d'incident sont lues (le singe peut en écrire plusieurs avant de s'arrêter) :
+# une seule qui désigne l'appli, ou qui est illisible, suffit pour « appli ».
+lignes=$(tr -d '\r' < "$sortie" | grep -iE '// (CRASH|NOT RESPONDING)' || true)
+if [ -n "$lignes" ]; then
+  autre=""
+  while IFS= read -r ligne; do
+    proc=$(printf '%s\n' "$ligne" | sed -nE 's#.*// (CRASH|NOT RESPONDING): ([^ ]+).*#\2#Ip')
+    case "$proc" in
+      "" | "$pkg" | "$pkg":*) echo appli; exit 0 ;;
+      *) [ -n "$autre" ] || autre=$proc ;;
+    esac
+  done <<< "$lignes"
+  echo "autre $autre"
+elif tr -d '\r' < "$sortie" | grep -qi 'monkey aborted'; then
   echo appli
 elif grep -q 'System appears to have crashed' "$sortie"; then
   echo systeme

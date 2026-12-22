@@ -86,7 +86,9 @@ La mesure uTP de `PerformanceTest` dépend du plafond des tampons de socket du s
   s'il vient d'un processus du système (16 déc., Android 17 : capture d'écran de `systemui`).
   `.github/scripts/singe-verdict.sh` lit quel processus est en cause. Si c'est l'appli, ou si c'est
   illisible, le job échoue comme avant. Sinon un avertissement est affiché et la même graine est
-  rejouée une seule fois.
+  rejouée une seule fois. Si ce second essai s'arrête encore sur un autre processus, le job
+  réussit avec un avertissement « passe partielle ». Il suffit qu'une ligne d'incident désigne
+  l'appli pour que le job échoue.
 - **Liaisons SWIG** : après une montée de libtorrent ou un correctif qui ajoute une fonction,
   régénérer `third-party/libtorrent4j` (`third-party/libtorrent4j/swig/run-swig.sh`) ; le job « Liaisons SWIG à jour »
   échoue sinon.
