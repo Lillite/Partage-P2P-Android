@@ -38,10 +38,16 @@ object ActiveLimits {
     data class Warning(val key: String, val value: Int, val safe: Int, val bound: Bound)
 
     /**
-     * Cost measured by the bench of lot 14 (MesuresActifsTest, offline, queueing off, steps 0 to
-     * 2 000 torrents, slope between the first and the last step). Each value is rounded up.
+     * Cost from the bench of lot 14 (MesuresActifsTest, GitHub runner, offline, queueing off, steps
+     * 0 to 2 000 torrents, slope between the first and the last step), 22 Dec. 2026:
+     * - memory 154 KiB a torrent, here 512 KiB: the bench's torrents have one piece and no peer,
+     *   a real one carries its piece hashes (20 bytes a piece) and its peers' state;
+     * - descriptors 0: a torrent opens no file nor socket of its own (files through libtorrent's
+     *   file pool, connections under the session's limit), so the descriptors never set the value;
+     * - reading every torrent once a second 34.7 µs a torrent, here 70 µs: a phone core is taken
+     *   as twice slower than the runner's (estimate, not measured on a phone yet).
      */
-    val MEASURED = Cost(ramBytes = 512L * 1024, fds = 0.05, loopMicros = 150.0)
+    val MEASURED = Cost(ramBytes = 512L * 1024, fds = 0.0, loopMicros = 70.0)
 
     /** Highest number of active torrents for a phone with [totalRam] bytes and [fdLimit] descriptors. */
     fun safe(totalRam: Long, fdLimit: Long, cost: Cost = MEASURED): Int = limits(totalRam, fdLimit, cost).minOf { it.second }
