@@ -171,7 +171,7 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
                         style = MaterialTheme.typography.bodySmall,
                     )
                     if (url.isNotEmpty() && !fr.lillite.partage.core.LocalHosts.allowedUrl(url)) Text(
-                        "Adresse en https:// obligatoire sur Internet ; http:// seulement pour un appareil de ton réseau (192.168.x.x, 10.x.x.x, nom.local…).",
+                        "Adresse en https:// obligatoire sur Internet ; http:// seulement pour un appareil de ton réseau (192.168.x.x, 10.x.x.x, nom.local…) ou un site I2P (nom.i2p, passé par le routeur I2P).",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
                     )
                     if (kind == "torznab") OutlinedTextField(key, { key = it.trim() }, label = { Text("Clé API") }, singleLine = true, visualTransformation = PasswordVisualTransformation())

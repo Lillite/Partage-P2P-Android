@@ -525,6 +525,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // CF-83: the sites' requests wait for the VPN too, even before the networks start, and a
         // missed VPN event is caught within 30 s.
         fr.lillite.partage.search.Http.KillSwitch.blocked = ::killSwitchReason
+        // LD-41: « .i2p » search sites go through the I2P router's HTTP proxy, never the Internet
+        fr.lillite.partage.search.I2pSites.proxy = ::i2pHttpProxy
         scope.launch { while (true) { kotlinx.coroutines.delay(30_000); runCatching { applyKillSwitch() } } }
     }
 
@@ -1108,6 +1110,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     @Volatile private var i2pRestartPending = false
     /** Longest wait for the old router process to end before a new one starts anyway. */
     private val I2P_STOP_WAIT_MS = 20_000L
+    /** LD-41: HTTP proxy port of I2P and i2pd, for an I2P app given as BitTorrent's I2P proxy. */
+    private val i2pHttpProxyPort = 4444
 
     private fun i2pProcessAlive(): Boolean = runCatching {
         val am = context.getSystemService(android.app.ActivityManager::class.java)
@@ -1528,30 +1532,78 @@ class Engines(private val context: Context, val prefs: Prefs) {
             ed2k.localIndex.enabled = s.emule.localIndex
             if ((mode == "all" || mode == "kad") && s.emule.localIndex) list += ed2k.localIndexSearch
         }
-        if (bittorrent) {
-            if (s.internetArchive) list += InternetArchiveSource()
-            if (s.peertube) list += fr.lillite.partage.search.PeerTubeSource()
-            if (s.bittorrent) list += publicSources().filter { it.name !in s.disabledSources }
-            if (s.bittorrent && torrent.dhtIndex.size > 0) list += fr.lillite.partage.bittorrent.DhtIndexSource(torrent.dhtIndex) { torrent.scrapeSoon(it) }
-            if (s.bittorrent && s.ed2k && ed2k.indexPeers().isNotEmpty()) {
-                // RS-31: what other users share joins our index too, once its metadata is read from the swarm (hashes only).
-                list += fr.lillite.partage.core.RemoteIndexSource(peers = { ed2k.indexPeers() }, onSeen = { es ->
-                    scope.launch(Dispatchers.IO) { runCatching { torrent.noteSeen(es.map { Triple(it.hash, null, 0L) }) } }
-                })
-            }
-            if (s.bittorrent) list += sites.sources().filter { it.name !in s.disabledSources }
-            s.indexers.filter { it.enabled }.forEach {
-                list += when (it.kind) {
-                    "rss" -> RssSearchSource(it.name, it.url)
-                    "peertube" -> fr.lillite.partage.search.PeerTubeSource(it.name, it.url.trimEnd('/'))
-                    "page" -> fr.lillite.partage.search.MagnetPageSource(it.name, it.url, pages = if (it.url.contains("{p}")) 2 else 1)
-                    // bitmagnet answers Torznab under /torznab (pages through offset)
-                    "bitmagnet" -> TorznabSource(it.name, it.url.trimEnd('/').removeSuffix("/torznab/api").removeSuffix("/torznab") + "/torznab/api", it.apiKey)
-                    else -> TorznabSource(it.name, it.url, it.apiKey)
-                }
-            }
+        val i2p = s.searchI2p
+        if (bittorrent || i2p) {
+            val web = mutableListOf<SearchSource>()
+            searchWebSources(s, bittorrent, web)
+            // LD-41: the sites on I2P follow the I2P chip, the others the BitTorrent one
+            list += web.filter { if (onI2p(it, s)) i2p else bittorrent }
         }
         return list
+    }
+
+    /** LD-41: a search site whose address is on I2P (« .i2p »), reached through the I2P router only. */
+    private fun onI2p(src: SearchSource, s: UserSettings): Boolean =
+        fr.lillite.partage.search.I2pSites.onI2p(src) { name -> s.indexers.firstOrNull { it.enabled && it.name == name }?.url }
+
+    /** LD-41: whether a « .i2p » site can be reached now, and how many enabled search sites are on I2P. */
+    fun i2pSearchState(): Pair<Boolean, Int> {
+        val s = prefs.settings.value
+        val web = mutableListOf<SearchSource>()
+        runCatching { searchWebSources(s, false, web) }
+        return (i2pHttpProxy() != null) to web.count { onI2p(it, s) }
+    }
+
+    /**
+     * LD-41: the HTTP proxy of the I2P router for « .i2p » sites: the user's own (another I2P app,
+     * a router on the network), else the built-in router while it runs, else port 4444 (the
+     * standard one of I2P and i2pd) of the I2P app given as BitTorrent's I2P proxy; null: none.
+     */
+    fun i2pHttpProxy(): java.net.InetSocketAddress? {
+        val manual = prefs.settings.value.i2pHttpProxy.trim()
+        if (manual.isNotEmpty()) {
+            val host = manual.substringBeforeLast(':').trim().removePrefix("[").removeSuffix("]")
+            val port = manual.substringAfterLast(':', "").trim().toIntOrNull()
+            return if (host.isEmpty() || port == null || port !in 1..65_535) null else java.net.InetSocketAddress.createUnresolved(host, port)
+        }
+        val bt = btSettings()
+        return when {
+            i2pConnection != null && i2pBinder != null -> java.net.InetSocketAddress.createUnresolved("127.0.0.1", fr.lillite.partage.i2p.I2pConfig().httpProxyPort)
+            prefs.settings.value.bittorrent && bt.proxyType == fr.lillite.partage.bittorrent.ProxyType.I2P && bt.proxyHost.isNotBlank() ->
+                java.net.InetSocketAddress.createUnresolved(bt.proxyHost, i2pHttpProxyPort)
+            else -> null
+        }
+    }
+
+    /** The search sites (not the eMule ones) of one search: [bittorrent] adds the network's own sources. */
+    private fun searchWebSources(s: UserSettings, bittorrent: Boolean, list: MutableList<SearchSource>) {
+        if (bittorrent) bittorrentOwnSources(s, list)
+        if (s.bittorrent) list += sites.sources().filter { it.name !in s.disabledSources }
+        s.indexers.filter { it.enabled }.forEach {
+            list += when (it.kind) {
+                "rss" -> RssSearchSource(it.name, it.url)
+                "peertube" -> fr.lillite.partage.search.PeerTubeSource(it.name, it.url.trimEnd('/'))
+                "page" -> fr.lillite.partage.search.MagnetPageSource(it.name, it.url, pages = if (it.url.contains("{p}")) 2 else 1)
+                // bitmagnet answers Torznab under /torznab (pages through offset)
+                "bitmagnet" -> TorznabSource(it.name, it.url.trimEnd('/').removeSuffix("/torznab/api").removeSuffix("/torznab") + "/torznab/api", it.apiKey)
+                else -> TorznabSource(it.name, it.url, it.apiKey)
+            }
+        }
+    }
+
+    /** The BitTorrent search's own sources: archives, PeerTube, public sites, our DHT index, other users' indexes. */
+    private fun bittorrentOwnSources(s: UserSettings, list: MutableList<SearchSource>) {
+        if (s.internetArchive) list += InternetArchiveSource()
+        if (s.peertube) list += fr.lillite.partage.search.PeerTubeSource()
+        if (!s.bittorrent) return
+        list += publicSources().filter { it.name !in s.disabledSources }
+        if (torrent.dhtIndex.size > 0) list += fr.lillite.partage.bittorrent.DhtIndexSource(torrent.dhtIndex) { torrent.scrapeSoon(it) }
+        if (s.ed2k && ed2k.indexPeers().isNotEmpty()) {
+            // RS-31: what other users share joins our index too, once its metadata is read from the swarm (hashes only).
+            list += fr.lillite.partage.core.RemoteIndexSource(peers = { ed2k.indexPeers() }, onSeen = { es ->
+                scope.launch(Dispatchers.IO) { runCatching { torrent.noteSeen(es.map { Triple(it.hash, null, 0L) }) } }
+            })
+        }
     }
 
     /** Files finished here, kept after they are deleted (CF-38); never in a diagnostic. */

@@ -26,6 +26,9 @@ object Http {
     val client: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(SiteAccess.cookieJar)
         .addInterceptor(KillSwitch)
+        // LD-41: « .i2p » sites through the I2P router only, never a DNS lookup nor a direct connection
+        .addInterceptor(I2pSites.guard)
+        .proxySelector(I2pSites.selector)
         .addInterceptor(SiteAccess.interceptor)
         .addNetworkInterceptor(LocalOnlyCleartext)
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -195,6 +198,8 @@ object Http {
 
     private suspend fun send(client: OkHttpClient, request: Request, t0: Long = System.currentTimeMillis()): Response {
         val call = client.newCall(request)
+        // LD-41: a first request on I2P builds tunnels; the whole call gets the time it needs
+        if (I2pSites.isI2p(request.url.host)) call.timeout().timeout(I2pSites.CALL_S, TimeUnit.SECONDS)
         return suspendCancellableCoroutine<Response> { cont ->
             cont.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {

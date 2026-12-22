@@ -9,4 +9,12 @@
     <string name="widget_recherche_desc">Une barre de recherche</string>
     <string name="permission_rar_label">Extraire des archives RAR</string>
     <string name="permission_rar_description">Permet à Partage P2P de confier une archive RAR à son extension pour l\'extraire.</string>
+    <!-- LD-41 : recherche sur I2P -->
+    <string name="recherche_i2p">I2P</string>
+    <plurals name="recherche_i2p_sans_routeur">
+        <item quantity="one">%d site de recherche I2P : démarrez le routeur I2P (Réglages › BitTorrent › I2P) pour le joindre.</item>
+        <item quantity="other">%d sites de recherche I2P : démarrez le routeur I2P (Réglages › BitTorrent › I2P) pour les joindre.</item>
+    </plurals>
+    <string name="recherche_i2p_proxy">Routeur I2P des sites .i2p (hôte:port, vide = automatique)</string>
+    <string name="recherche_i2p_proxy_aide">Un site de recherche dont l\'adresse finit par .i2p (Torznab, RSS, page, définition Prowlarr) passe uniquement par le routeur I2P, jamais par Internet ni par un serveur DNS. Automatique : le routeur intégré quand il tourne, sinon le port 4444 de l\'appli I2P donnée comme proxy I2P de BitTorrent. La puce « I2P » de la recherche choisit si ces sites sont interrogés.</string>
 </resources>

@@ -54,9 +54,19 @@ object LocalHosts {
         if (!ok) throw java.io.IOException(Texts.get("net.plainHttp", host))
     }
 
-    /** An address the user may type: HTTPS anywhere, plain HTTP only on the local network. */
+    /**
+     * An address the user may type: HTTPS anywhere, plain HTTP only on the local network and on
+     * I2P (LD-41: I2P encrypts from end to end, its sites rarely have a certificate, and they are
+     * reached through the I2P router only).
+     */
     fun allowedUrl(url: String): Boolean {
         val m = Regex("""^(https?)://(\[[^\]]+]|[^/:?#]+)""", RegexOption.IGNORE_CASE).find(url.trim()) ?: return false
-        return m.groupValues[1].equals("https", true) || isLocalHost(m.groupValues[2])
+        return m.groupValues[1].equals("https", true) || isLocalHost(m.groupValues[2]) || isI2pHost(m.groupValues[2])
+    }
+
+    /** LD-41: a name only I2P can resolve (« .i2p », « .b32.i2p »); never asked of a DNS server. */
+    fun isI2pHost(host: String?): Boolean {
+        val h = host?.trim()?.trimEnd('.')?.lowercase() ?: return false
+        return h.endsWith(".i2p") && h.length > ".i2p".length && h.removeSuffix(".i2p").none { it == '/' || it == ':' || it.isWhitespace() }
     }
 }

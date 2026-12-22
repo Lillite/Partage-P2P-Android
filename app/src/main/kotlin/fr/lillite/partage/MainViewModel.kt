@@ -1156,6 +1156,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setSearchNetworks(emule: Boolean, bittorrent: Boolean, mode: String) =
         app.prefs.update { it.copy(searchEmule = emule, searchBittorrent = bittorrent, emuleSearchMode = mode) }
 
+    /** LD-41: the I2P chip of the network selector. */
+    fun setSearchI2p(on: Boolean) = app.prefs.update { it.copy(searchI2p = on) }
+
+    /** LD-41: the I2P router's HTTP proxy for « .i2p » sites (empty = automatic). */
+    fun setI2pHttpProxy(value: String) = app.prefs.update { it.copy(i2pHttpProxy = value.trim()) }
+
+    /** LD-41: whether a « .i2p » site can be reached now, and how many search sites are on I2P. */
+    fun i2pSearchState(): Pair<Boolean, Int> = app.engines.i2pSearchState()
+
     fun setBlockedWords(words: List<String>) = app.prefs.update { it.copy(blockedWords = words.map { w -> w.trim() }.filter { w -> w.isNotEmpty() }.distinct()) }
     fun setHideFakes(on: Boolean) = app.prefs.update { it.copy(hideFakes = on) }
     fun setLiveSearch(on: Boolean) = app.prefs.update { it.copy(liveSearch = on) }
