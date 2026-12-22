@@ -124,7 +124,10 @@ object I2pSites {
             // the router's proxy does not answer yet (router starting) or any more
             throw IOException(Texts.get("search.i2p.notReady", req.url.host), e)
         }
-        routerError(response)?.let { why -> response.close(); throw IOException(why) }
+        routerError(response)?.let { why ->
+            response.close()
+            throw IOException(why)
+        }
         response
     }
 
@@ -148,7 +151,10 @@ object I2pSites {
             to && !from && proxy?.invoke() == null -> Texts.get("search.i2p.noRouter", target.host)
             else -> null
         }
-        if (why != null) { r.close(); throw IOException(why) }
+        if (why != null) {
+            r.close()
+            throw IOException(why)
+        }
         r
     }
 

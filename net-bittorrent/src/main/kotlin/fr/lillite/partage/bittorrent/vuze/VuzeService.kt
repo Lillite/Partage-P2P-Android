@@ -96,7 +96,14 @@ class VuzeService(
         for (a in binds) {
             val v6 = a is Inet6Address
             val p = portOf(v6)
-            runCatching { DatagramSocket(InetSocketAddress(a, p)).also { s -> runCatching { prepare(s) }.onFailure { e -> s.close(); throw e } } }
+            runCatching {
+                DatagramSocket(InetSocketAddress(a, p)).also { s ->
+                    runCatching { prepare(s) }.onFailure { e ->
+                        s.close()
+                        throw e
+                    }
+                }
+            }
                 .onSuccess { nodes += VuzeDht(VuzeNode(it, if (v6) VuzeWire.NETWORK_V6 else VuzeWire.NETWORK_V4, clock, log)) }
                 .onFailure { e -> log("DHT Vuze : port UDP $p indisponible sur ${a.hostAddress} (${e.message})") }
         }
