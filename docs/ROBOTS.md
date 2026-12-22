@@ -96,6 +96,11 @@ La mesure uTP de `PerformanceTest` dépend du plafond des tampons de socket du s
 - **Liaisons SWIG** : après une montée de libtorrent ou un correctif qui ajoute une fonction,
   régénérer `third-party/libtorrent4j` (`third-party/libtorrent4j/swig/run-swig.sh`) ; le job « Liaisons SWIG à jour »
   échoue sinon.
+- **Pas d'IPv6 sur les machines GitHub** : un nœud qui n'a qu'une adresse IPv6 (`router.silotis.us`)
+  ne peut pas y être pingué. La « Veille nœuds DHT » l'affiche « NON TESTABLE » au lieu de « SILENCE ».
+  Un nœud muet plusieurs lundis de suite est ajouté à `MUETS_CONNUS` (`.github/scripts/dht_amorcage.py`)
+  avec son constat : il reste dans l'appli, apparaît chaque lundi comme « MUET CONNU », et seul un
+  nouveau nœud muet ouvre un ticket (#104).
 - **Artefact à plusieurs chemins** : `upload-artifact` range les fichiers sous l'ancêtre commun
   de ses chemins (`resultats/junit/…` avec `eai-logs/…` pour eMuleAI, ou avec `journaux/…` pour
   BitTorrent), pas à la racine. Un script qui

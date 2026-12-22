@@ -96,6 +96,11 @@ The uTP measurement of `PerformanceTest` depends on the system's socket buffer c
 - **SWIG bindings**: after a libtorrent upgrade or a patch adding a function, regenerate
   `third-party/libtorrent4j` (`third-party/libtorrent4j/swig/run-swig.sh`); the "Liaisons SWIG à
   jour" (SWIG bindings up to date) job fails otherwise.
+- **No IPv6 on GitHub machines**: a node with only an IPv6 address (`router.silotis.us`) cannot be
+  pinged there. The "Veille nœuds DHT" (DHT nodes watch) shows it as "NON TESTABLE" instead of "SILENCE".
+  A node silent for several Mondays in a row is added to `MUETS_CONNUS` (`.github/scripts/dht_amorcage.py`)
+  with its finding: it stays in the app, shows every Monday as "MUET CONNU" (known silent), and only a
+  newly silent node opens a ticket (#104).
 - **Artifact with several paths**: `upload-artifact` stores files under the common ancestor of its
   paths (`resultats/junit/…` with `eai-logs/…` for eMuleAI, or with `journaux/…` for BitTorrent), not
   at the root. A script reading the
