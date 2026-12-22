@@ -73,7 +73,14 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
     CompositionLocalProvider(LocalEmuleHelp provides helpContext) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         // EM-15, EM-23: « État d'eMule » and the eMule assistant are in eMule › Outils (OA-62)
-        FamilyTitle("Profil")
+        // OA-60: in expert mode the families start here; in simple mode the page keeps its look (no family titles)
+        if (e.expert) {
+            FamilyTitle("Profil")
+        } else {
+            // CX-43: in simple mode, first of the lines
+            AdvancedConnectionEntry(vm)
+            Heading("Profil")
+        }
         val profile = fr.lillite.partage.EmuleProfile.of(e.profile)
         // EM-1, EM-5: the automatic profile says which profile it chose and why
         val auto = if (e.profileAuto) remember(e.profile) { vm.emuleAutoChoice() } else null
@@ -112,8 +119,6 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         ) { configImport.launch(arrayOf("*/*")) }
         Switch2("Mode expert", "Montre tous les réglages ; sinon seulement l'essentiel", e.expert) { v -> vm.updateEmule { it.copy(expert = v) } }
         if (!e.expert) {
-            // CX-43: in simple mode too, first of the lines
-            AdvancedConnectionEntry(vm)
             SimpleEmuleSettings(vm, e, prefs, open = { if (it == "serverList") serverList = true else editing = it }, addFolder = { picker.launch(null) }, finishedFolder = { finishedPicker.launch(null) })
         } else {
         // OA-60: the sections by family (Connexion, Débits, Sécurité, Automatisation, Avancé), in the order of EMULE_FAMILIES;

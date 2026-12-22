@@ -110,13 +110,16 @@ class SpreadPagesTest {
         val fieldRow = search.substringAfter("OutlinedTextField(").substringBefore("val pastShown")
         assertEquals(3, Regex("IconButton\\(").findAll(fieldRow.substringAfter("keyboardActions")).count())
         assertTrue(fieldRow.contains("\"Mots-clés, empreinte ou lien ed2k\", maxLines = 1"))
-        // the qBittorrent extensions: their page here, opened from the window of the sites (and from its old route)
-        listOf("SettingsPages.QBT_PLUGINS -> showQbt = true", "{ showQbt = false; askedDone() }) {", "QbtPluginsScreen(", "SitesDialog(vm, accountsFirst = true, onExtensions = openQbt)")
-            .forEach { assertTrue(it, search.contains(it)) }
-        val options = search.substringAfter("private fun SearchOptionsDialog(")
-        assertTrue(options.contains("SitesDialog(vm, onExtensions = onExtensions?.let"))
-        val sites = src("ui/SitesScreen.kt").substringAfter("fun SitesDialog(")
-        assertTrue(sites.contains("if (onExtensions != null)") && sites.contains("Modifier.testTag(\"sites-extensions-qbt\")"))
+        // the qBittorrent extensions: their page here, opened from the window of the sites (and from its old route);
+        // closed, it goes back to that window, or to the tab the old route was asked from
+        listOf(
+            "SettingsPages.QBT_PLUGINS -> showQbt = true", "QbtPluginsScreen(", "qbtFromSites = true", "showSearchSites = true", "askedDone()",
+            "SearchSitesButton(vm, s.sources, showSearchSites, { showSearchSites = it }, openQbt)", "SearchSitesButton(vm, null, showSearchSites, { showSearchSites = it }, openQbt)",
+        ).forEach { assertTrue(it, search.contains(it)) }
+        val sites = src("ui/SearchSitesDialog.kt").substringAfter("fun SearchSitesDialog(")
+        assertTrue(sites.contains("if (onExtensions != null && tab != SitesTab.OTHER)") && sites.contains("Modifier.testTag(\"sites-extensions-qbt\")"))
+        // one place: not in the other window of the sites (Réglages de la recherche › Sites de recherche)
+        assertFalse(src("ui/SitesScreen.kt").contains("qbt_titre"))
         val feed = src("ui/FeedScreen.kt")
         listOf("asked?.takeIf { it.tab == fr.lillite.partage.Tabs.FEED }", "manage = true", "vm.networkPageShown(r.serial)", "askedFrom?.let { vm.goBackTo(it) }").forEach {
             assertTrue(it, feed.contains(it))

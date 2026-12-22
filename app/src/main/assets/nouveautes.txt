@@ -191,7 +191,7 @@
 
 ## 2026-12-22
 # Extensions de recherche qBittorrent
-- Recherche › Réglages de la recherche › Sites de recherche › Extensions de recherche qBittorrent : installe les extensions du dépôt officiel de qBittorrent ou de sa page communautaire (sites publics, privés, cassés ou à limites signalés), un fichier .py du téléphone ou une adresse HTTPS ; leurs résultats rejoignent la recherche BitTorrent.
+- Recherche › Sites (le bouton « Sites : N cochés ») › Extensions de recherche qBittorrent : installe les extensions du dépôt officiel de qBittorrent ou de sa page communautaire (sites publics, privés, cassés ou à limites signalés), un fichier .py du téléphone ou une adresse HTTPS ; leurs résultats rejoignent la recherche BitTorrent.
 - Avant chaque installation : nom, site, catégories, version, auteurs, origine, taille et empreinte SHA-256, puis ton accord. Mises à jour proposées quand une version plus récente existe ; activer, couper, supprimer.
 - Elles tournent dans l'« Extension Python » (Python 3.15, téléphones 64 bits), une petite appli à part sans accès à Internet : chaque page passe par l'appli, en HTTPS, par le routeur I2P pour les sites .i2p ; ce téléphone et le réseau local seulement si tu le permets, extension par extension.
 - Une extension bloquée est arrêtée au bout de son temps ; la dernière erreur de chaque extension est affichée.

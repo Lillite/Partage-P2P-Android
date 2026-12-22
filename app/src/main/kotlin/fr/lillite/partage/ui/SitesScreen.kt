@@ -39,7 +39,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -132,7 +131,7 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
 
 /** Search options › Sites: the sites read through definitions, switched on or off, and the accesses kept. */
 @Composable
-fun SitesDialog(vm: MainViewModel, accountsFirst: Boolean = false, onExtensions: (() -> Unit)? = null, close: () -> Unit) {
+fun SitesDialog(vm: MainViewModel, accountsFirst: Boolean = false, close: () -> Unit) {
     val catalog = vm.siteCatalog
     val state by catalog.state.collectAsState()
     val accesses by vm.siteAccesses.collectAsState()
@@ -164,11 +163,6 @@ fun SitesDialog(vm: MainViewModel, accountsFirst: Boolean = false, onExtensions:
                         (if (state.updatedAt == 0L) "jamais" else java.text.DateFormat.getDateInstance().format(java.util.Date(state.updatedAt))),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                // OA-23: Recherche › Sites › Extensions qBittorrent, the single place of the Python search extensions
-                if (onExtensions != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onExtensions, Modifier.testTag("sites-extensions-qbt")) { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_gerer)) }
-                }
                 if (onlyAccounts) Text(
                     "Ajouter un compte de tracker privé : 1. tape le nom du tracker dans « Filtrer ». " +
                         "2. « Se connecter » ouvre le site dans l'appli : connecte-toi comme d'habitude, l'accès est gardé chiffré sur le téléphone " +

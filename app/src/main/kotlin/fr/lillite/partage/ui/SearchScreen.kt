@@ -214,6 +214,14 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
     var showAccounts by rememberSaveable { mutableStateOf(false) }
     // OA-23: Recherche › Sites › Extensions qBittorrent (Réglages › Outils before)
     var showQbt by rememberSaveable { mutableStateOf(false) }
+    // the window of the sites (« Sites : N cochés »), where the extensions are opened from, and opened again when they close
+    var showSearchSites by rememberSaveable { mutableStateOf(false) }
+    var qbtFromSites by rememberSaveable { mutableStateOf(false) }
+    val openQbt = {
+        showSearchSites = false
+        qbtFromSites = true
+        showQbt = true
+    }
     var sourcesFirst by rememberSaveable { mutableStateOf(false) }
     var askedFrom by rememberSaveable { mutableStateOf<String?>(null) }
     val asked by vm.networkPage.collectAsState()
@@ -360,7 +368,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             } else if (current != null && s != null) {
                 if (!s.finished) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
                 // The sites: one button, opening the window where they are ticked (was a row of chips).
-                if (settings.searchBittorrent || s.sources.isNotEmpty()) SearchSitesButton(vm, s.sources)
+                if (settings.searchBittorrent || s.sources.isNotEmpty()) SearchSitesButton(vm, s.sources, showSearchSites, { showSearchSites = it }, openQbt)
                 // One live list: new results go into their place as they arrive, without a touch. The list keeps
                 // the row being read where it is (LazyColumn anchors on its key), and a new row is lit for a few
                 // seconds. Pages would make rows hop from one page to the next as better results arrive.
@@ -461,7 +469,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                 s.hits.firstOrNull { it.key == chosen }?.let { hit -> HitDialog(hit, vm, onWork = { workOfHit = true }) { chosen = null } }
             } else {
                 // Before any search: the sites can already be chosen.
-                if (settings.searchBittorrent) SearchSitesButton(vm, null)
+                if (settings.searchBittorrent) SearchSitesButton(vm, null, showSearchSites, { showSearchSites = it }, openQbt)
                 Text(
                     "Une recherche interroge en même temps eMule (serveurs, recherche globale, Kad) et BitTorrent (moteurs publics, index DHT, " +
                         "Internet Archive, tes indexeurs). Les résultats identiques sont regroupés et classés par pertinence puis par sources.\n\n" +
@@ -481,7 +489,15 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
         // OA-23: the qBittorrent search extensions, opened from the window of the sites
         if (showQbt) {
             androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
-                FullPage(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre), { showQbt = false; askedDone() }) {
+                FullPage(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre), {
+                    showQbt = false
+                    if (qbtFromSites) {
+                        qbtFromSites = false
+                        showSearchSites = true
+                    } else {
+                        askedDone()
+                    }
+                }) {
                     QbtPluginsScreen(androidx.lifecycle.viewmodel.compose.viewModel(), androidx.lifecycle.viewmodel.compose.viewModel())
                 }
             }
@@ -503,10 +519,9 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
         )
     }
     if (showSaved) SavedDialog(vm) { showSaved = false }
-    val openQbt = { showOptions = false; showAccounts = false; showQbt = true }
-    if (showOptions) SearchOptionsDialog(vm, sourcesFirst, openQbt) { showOptions = false; sourcesFirst = false; askedDone() }
+    if (showOptions) SearchOptionsDialog(vm, sourcesFirst) { showOptions = false; sourcesFirst = false; askedDone() }
     // OA-23: Recherche › Sites › Comptes, the single place of the private trackers' accounts
-    if (showAccounts) SitesDialog(vm, accountsFirst = true, onExtensions = openQbt) { showAccounts = false; askedDone() }
+    if (showAccounts) SitesDialog(vm, accountsFirst = true) { showAccounts = false; askedDone() }
     if (showFeed) LiveFeedDialog(vm) { showFeed = false }
     if (showHistory) SearchHistoryDialog(vm, onPick = { p ->
         showHistory = false
@@ -761,7 +776,7 @@ private fun SavedDialog(vm: MainViewModel, close: () -> Unit) {
 }
 
 @Composable
-private fun SearchOptionsDialog(vm: MainViewModel, sourcesFirst: Boolean = false, onExtensions: (() -> Unit)? = null, close: () -> Unit) {
+private fun SearchOptionsDialog(vm: MainViewModel, sourcesFirst: Boolean = false, close: () -> Unit) {
     val settings by vm.settings.collectAsState()
     var words by rememberSaveable { mutableStateOf(settings.blockedWords.joinToString(", ")) }
     var hours by rememberSaveable { mutableStateOf(settings.savedSearchHours.toString()) }
@@ -769,9 +784,9 @@ private fun SearchOptionsDialog(vm: MainViewModel, sourcesFirst: Boolean = false
     var fakes by remember { mutableStateOf(vm.fakeList()) }
     var showFakes by rememberSaveable { mutableStateOf(false) }
     var showSites by rememberSaveable { mutableStateOf(false) }
-    if (showSites) SitesDialog(vm, onExtensions = onExtensions?.let { go -> { showSites = false; go() } }) { showSites = false }
+    if (showSites) SitesDialog(vm) { showSites = false }
     var showAccounts by rememberSaveable { mutableStateOf(false) }
-    if (showAccounts) SitesDialog(vm, accountsFirst = true, onExtensions = onExtensions?.let { go -> { showAccounts = false; go() } }) { showAccounts = false }
+    if (showAccounts) SitesDialog(vm, accountsFirst = true) { showAccounts = false }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importFakes(it) } }
     AlertDialog(
         onDismissRequest = close,

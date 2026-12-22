@@ -82,17 +82,19 @@ class NetworkSettingsTest {
         val titles = Regex("""FamilyTitle\("([^"]+)"\)""").findAll(screen).map { it.groupValues[1] }.toList()
         assertEquals(PageRegistry.FAMILIES, titles)
         // every section of the expert mode once, in its family, families in order (a section keeps its name)
-        val expert = screen.substringAfter("} else {")
+        val expert = screen.substringAfter("Switch2(\"Mode expert\"").substringAfter("} else {")
         val sections = Regex("""Heading\("([^"]+)"\)""").findAll(expert).map { it.groupValues[1] }.toList()
         assertEquals(EMULE_FAMILIES.flatMap { it.second }, sections)
         EMULE_FAMILIES.forEach { (family, names) ->
             val at = expert.indexOf("FamilyTitle(\"$family\")")
             names.forEach { n -> assertTrue("$n dans $family", expert.indexOf("Heading(\"$n\")") > at) }
         }
-        // the advanced connection of lot 6f: in Connexion, first of its lines, and in simple mode too
+        // the advanced connection of lot 6f: in Connexion, first of its lines; in simple mode, first of the page, which keeps its look
         val connexion = expert.substringAfter("FamilyTitle(\"Connexion\")").substringBefore("Heading(\"Connexion\")")
         assertTrue(connexion.contains("AdvancedConnectionEntry(vm)"))
-        assertTrue(screen.substringAfter("if (!e.expert) {").substringBefore("} else {").contains("AdvancedConnectionEntry(vm)"))
+        val top = screen.substringBefore("Switch2(")
+        assertTrue(top.contains("if (e.expert) {") && top.contains("FamilyTitle(") && top.contains("// CX-43: in simple mode, first of the lines"))
+        assertTrue(top.substringAfter("} else {").trimStart().substringAfter("\n").trimStart().startsWith("AdvancedConnectionEntry(vm)"))
     }
 
     @Test fun oa90TheOldRoutesOpenTheirPageAtItsNewPlace() {
