@@ -80,6 +80,10 @@ La mesure uTP de `PerformanceTest` dépend du plafond des tampons de socket du s
   sont rangés dans la ligne de base, et la correction automatique les réécrit quand même : environ
   250 fichiers reformatés (imports réordonnés, `Engines.kt`, `EmuleSettingsScreen.kt`…), un diff
   illisible et des conflits avec tous les fils. Corriger à la main le nouveau défaut signalé.
+- **Nouvelle version de Detekt** : elle peut signaler d'un coup des milliers de défauts anciens
+  (alpha.8 : la règle `NoSemicolons` vise aussi le `;` qui sépare deux instructions sur une ligne,
+  3 067 cas). Refaire la ligne de base avec `./gradlew detektBaseline`, puis garder l'UNION avec
+  l'ancienne (aucune ligne retirée), pour que le nouveau code reste contrôlé sans reformater le dépôt.
 - **`gradlew.bat`** est rangé en fins de ligne Windows (CRLF) et marqué `-text` dans
   `.gitattributes` : sinon Git le voyait modifié dans chaque copie de travail.
 - **Singe arrêté par un autre processus** : le singe s'arrête au premier gel ou plantage, même
