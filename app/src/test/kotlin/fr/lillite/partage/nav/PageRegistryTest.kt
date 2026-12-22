@@ -138,13 +138,16 @@ class PageRegistryTest {
         listOf("create", "trackers", "seedbox").forEach { assertEquals(it, Place(Host.BITTORRENT, "Outils"), PageRegistry.resolve(it)!!.target) }
     }
 
-    @Test fun oa63PlacesAreReservedForTheAdvancedConnection() {
-        val planned = PageRegistry.pages.filter { it.kind == Kind.PLANNED }
-        assertTrue(planned.any { it.target.host == Host.BITTORRENT && it.target.path.startsWith("Réglages › Connexion") })
-        assertTrue(planned.any { it.target.host == Host.EMULE && it.target.path.startsWith("Réglages › Connexion") })
-        assertTrue(planned.any { it.target.host == Host.SETTINGS && it.target.path.startsWith("Tous les réseaux") })
-        // a planned place is never a route yet
-        planned.forEach { assertEquals(null, PageRegistry.resolve(it.id)) }
+    @Test fun oa63TheAdvancedConnectionPagesTakeTheirReservedPlaces() {
+        // lot 6f of the cahier CX filled the three places lot 1 reserved: now routes, with the same target
+        assertEquals(emptyList<PageRegistry.AppPage>(), PageRegistry.pages.filter { it.kind == Kind.PLANNED })
+        val bt = PageRegistry.resolve("bt-connexion-avancee")!!
+        assertEquals(Place(Host.BITTORRENT, "Réglages › Connexion › Connexion avancée"), bt.target)
+        assertEquals(Place(Host.EMULE, "Réglages › Connexion › Connexion avancée"), PageRegistry.resolve("emule-connexion-avancee")!!.target)
+        assertEquals(Place(Host.SETTINGS, "Tous les réseaux › État des ports"), PageRegistry.resolve("ports-tous-les-reseaux")!!.target)
+        // found by the words of the ports
+        val found = PageRegistry.searchable().filter { PageRegistry.matches(it, normalize("upnp"), ::normalize) }.map { it.id }
+        assertTrue(found.toString(), found.containsAll(listOf("bt-connexion-avancee", "emule-connexion-avancee", "ports-tous-les-reseaux")))
     }
 
     @Test fun oa30TheRegisterFindsPagesByTheirWords() {

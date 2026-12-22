@@ -76,6 +76,10 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         var wizard by remember { mutableStateOf(false) }
         Clickable("Revoir l'assistant eMule", "eMule en trois phrases, le profil choisi, la connexion en direct et les données mobiles") { wizard = true }
         if (wizard) EmuleOnboardingDialog(vm) { wizard = false }
+        // CX-43: the ports of eMule in real time, their test and « Remettre au maximum », in simple and expert mode
+        Clickable(pageTitle("emule-connexion-avancee"), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.cx_advanced_entry)) {
+            vm.openSettings("emule-connexion-avancee")
+        }
         Heading("Profil")
         val profile = fr.lillite.partage.EmuleProfile.of(e.profile)
         // EM-1, EM-5: the automatic profile says which profile it chose and why

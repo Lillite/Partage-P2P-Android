@@ -134,10 +134,12 @@ object PageRegistry {
             add(route(id, title, Place(S), Place(BT, "Réglages › $family"), keywords = listOf("bittorrent")))
         }
 
-        // OA-63: places reserved for the screens of lot 6f of the cahier CX
-        add(AppPage("bt-connexion-avancee", "Connexion avancée BitTorrent", Kind.PLANNED, Place(BT, "Réglages › Connexion › Connexion avancée")))
-        add(AppPage("emule-connexion-avancee", "Connexion avancée eMule", Kind.PLANNED, Place(EM, "Réglages › Connexion › Connexion avancée")))
-        add(AppPage("ports-tous-les-reseaux", "État des ports de chaque réseau", Kind.PLANNED, Place(S, "Tous les réseaux › État des ports")))
+        // OA-63: the screens of lot 6f of the cahier CX (CX-43, CX-55), reached today from the settings
+        // of each network; their single place is the one the cahier reserved
+        val portWords = listOf("ports", "upnp", "nat-pmp", "pcp", "box", "redirection", "pare-feu", "tester mes ports")
+        add(route("bt-connexion-avancee", "Connexion avancée BitTorrent", Place(S, "Connexion"), Place(BT, "Réglages › Connexion › Connexion avancée"), keywords = portWords + "bittorrent"))
+        add(route("emule-connexion-avancee", "Connexion avancée eMule", Place(S, "eMule"), Place(EM, "Réglages › Connexion › Connexion avancée"), keywords = portWords + "emule"))
+        add(route("ports-tous-les-reseaux", "État des ports de chaque réseau", Place(S, "Tous les réseaux › État des ports"), keywords = portWords))
     }
 
     private val byRoute: Map<String, AppPage> = buildMap {
