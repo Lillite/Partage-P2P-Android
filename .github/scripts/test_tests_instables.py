@@ -37,11 +37,13 @@ class Base(unittest.TestCase):
         self.resultats = self.tmp / "test-results"
         self.resultats.mkdir()
 
-    def lancer(self, *cas, souple=False):
+    def lancer(self, *cas, souple=False, actions=False):
         (self.resultats / "TEST-fr.x.T.xml").write_text(junit(*cas), encoding="utf-8")
         argv = ["verifier", "--resultats", str(self.resultats), "--liste", str(self.liste)]
         sortie, erreurs = io.StringIO(), io.StringIO()
-        with redirect_stdout(sortie), redirect_stderr(erreurs):
+        # GITHUB_ACTIONS fixé : le format de sortie ne dépend pas de la machine qui lance les tests
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true" if actions else "false"}), \
+                redirect_stdout(sortie), redirect_stderr(erreurs):
             code = ti.main(argv + (["--souple"] if souple else []))
         return code, sortie.getvalue() + erreurs.getvalue()
 
@@ -133,15 +135,13 @@ class Decision(Base):
 
 class Annotation(Base):
     def test_sur_github_actions_la_rechute_devient_une_annotation(self):
-        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
-            code, texte = self.lancer(("unSeulEchec", "E"), ("unSeulEchec", "R"))
+        code, texte = self.lancer(("unSeulEchec", "E"), ("unSeulEchec", "R"), actions=True)
         self.assertEqual(code, 0)
         self.assertIn("::warning title=Test instable connu::fr.x.T.unSeulEchec (#199) : un échec", texte)
 
     def test_une_seule_annotation_par_tache_pour_plusieurs_rechutes(self):
         self.liste.write_text(LISTE + "fr.x.T.autre #7\n", encoding="utf-8")
-        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
-            _, texte = self.lancer(("unSeulEchec", "E"), ("unSeulEchec", "R"), ("autre", "E"), ("autre", "R"))
+        _, texte = self.lancer(("unSeulEchec", "E"), ("unSeulEchec", "R"), ("autre", "E"), ("autre", "R"), actions=True)
         self.assertEqual(texte.count("::warning"), 1)
         self.assertEqual(ti.cles_de(texte.split("::", 2)[2]), ["fr.x.T.autre", "fr.x.T.unSeulEchec"])
 
