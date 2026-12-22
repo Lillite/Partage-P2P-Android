@@ -106,13 +106,14 @@ internal class DiagnosticSections(private val app: PartageApp) {
         val h = e.ed2k.harvest.status()
         listOf(fr.lillite.partage.core.FeedOrigin.KAD, fr.lillite.partage.core.FeedOrigin.ED2K).forEach { o ->
             val v = e.feedNetworkView(o) ?: return@forEach
-            w("Direct ${o.name} : ${v.perHour} nouveaux en 1 h" + (if (o == fr.lillite.partage.core.FeedOrigin.KAD) " · ${v.published} publiés chez nous" else "") +
-                " · frein : ${v.low?.name ?: "aucun"}")
+            w("Direct ${o.label} : ${v.perHour} nouveaux en 1 h" + (if (o == fr.lillite.partage.core.FeedOrigin.KAD) " · ${v.published} publiés chez nous" else "") +
+                " · frein : ${v.low?.let { fr.lillite.partage.core.i18n.Texts.get(it.key) } ?: "aucun"}")
         }
         w("Moisson : Kad ${h.kadSearches} recherches / ${h.kadFiles} fichiers · serveurs ${h.serverSearches} / ${h.serverFiles}" +
             " · Kad joignable ${if (e.ed2k.kadOpenForPublishes) "oui" else "non"}" +
             " · sans nom ${h.unnamedWaiting} en attente, ${h.unnamedNamed}/${h.unnamedReceived} nommés" +
-            (h.serverRefused?.let { " · arrêtée par un serveur : " + it.take(120) } ?: ""))
+            // the reason names a server: only that it stopped (the journal has the detail)
+            (if (h.serverRefused != null) " · moisson des serveurs arrêtée (refus ou serveur muet, voir le journal)" else ""))
     }
 
     private fun writeSettings(w: (String) -> Unit) {
