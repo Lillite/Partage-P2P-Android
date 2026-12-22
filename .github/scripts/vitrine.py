@@ -111,13 +111,21 @@ def horodatage(ms: int) -> str:
     return f"{h:02d}:{m:02d}:{s:02d}.{ms:03d}"
 
 
+def ms(valeur) -> int:
+    """Durée en millisecondes lue dans parcours.json ; une valeur illisible compte pour 0."""
+    try:
+        return int(valeur or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def vtt(etapes: list[dict], langue: str) -> str:
     """WebVTT d'une langue : une réplique par étape du parcours (début et fin mesurés par le test)."""
     lignes = ["WEBVTT", ""]
     n = 0
     for e in etapes:
         texte = " ".join(str(e.get(langue) or "").split())
-        debut, fin = int(e.get("debut_ms") or 0), int(e.get("fin_ms") or 0)
+        debut, fin = ms(e.get("debut_ms")), ms(e.get("fin_ms"))
         if not texte or fin <= debut:
             continue
         n += 1
@@ -198,7 +206,7 @@ def preparer(captures_dir: pathlib.Path, video: pathlib.Path | None, sortie: pat
             etapes = [e for e in json.loads(parcours.read_text(encoding="utf-8")).get("etapes", []) if isinstance(e, dict)]
         except (ValueError, AttributeError):
             etapes = []
-    fin_ms = max((int(e.get("fin_ms") or 0) for e in etapes), default=0)
+    fin_ms = max((ms(e.get("fin_ms")) for e in etapes), default=0)
     if video and video.is_file() and etapes and compresser(video, sortie / "vitrine.mp4", sortie / "affiche.jpg", fin_ms):
         for langue in ("fr", "en"):
             (sortie / f"sous-titres.{langue}.vtt").write_text(vtt(etapes, langue), encoding="utf-8")

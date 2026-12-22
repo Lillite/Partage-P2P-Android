@@ -220,6 +220,12 @@ class VitrineTest(unittest.TestCase):
         octets = (d / "vitrine.mp4").read_bytes()
         self.assertLess(octets.find(b"moov"), octets.find(b"mdat"))
 
+    def test_si55_durees_illisibles_du_parcours(self):
+        self.assertEqual([V.ms(x) for x in (1500, "2000", None, "", "abc", [1], 3.9)], [1500, 2000, 0, 0, 0, 0, 3])
+        t = V.vtt([{"debut_ms": "x", "fin_ms": 900, "fr": "a"}, {"debut_ms": 1000, "fin_ms": None, "fr": "b"}], "fr")
+        self.assertIn("00:00:00.000 --> 00:00:00.900\na", t)
+        self.assertNotIn("\nb", t)
+
     def test_si55_sans_parcours_pas_de_video(self):
         s = sorties_de_test(self.tmp)
         next(s.rglob("parcours.json")).unlink()

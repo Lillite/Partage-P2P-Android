@@ -1,5 +1,6 @@
 package fr.lillite.partage
 
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -127,9 +128,15 @@ class VitrineTest {
      * d'une heure noire sur fond noir. Le mode jour est remis à la fin.
      */
     private fun modeNuit(actif: Boolean) {
+        val voulu = if (actif) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+        fun atteint() = compose.activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == voulu
+        if (atteint()) return
         shellAttendre("cmd uimode night " + if (actif) "yes" else "no")
-        SystemClock.sleep(1_500L)
+        // L'activité est recréée (aucun configChanges) : on attend la nouvelle, au plus 10 s.
+        val limite = SystemClock.elapsedRealtime() + 10_000L
+        while (SystemClock.elapsedRealtime() < limite && !atteint()) SystemClock.sleep(100L)
         compose.waitForIdle()
+        SystemClock.sleep(500L) // barres système redessinées avec leurs nouvelles icônes
     }
 
     private fun captures(theme: String, suffixe: String) {
