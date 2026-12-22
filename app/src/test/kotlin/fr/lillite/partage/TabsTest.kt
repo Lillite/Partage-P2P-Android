@@ -108,8 +108,9 @@ class TabsTest {
         // a page of the Accueil put in the bar is a normal page again
         assertFalse(Tabs.isAside("search", listOf("search") + Tabs.ALL))
         val main = java.io.File("src/main/kotlin/fr/lillite/partage/MainActivity.kt").readText()
-        assertTrue(main.contains("Tabs.isAside(tab, prefs.tabOrder, prefs.barSize)"))
-        assertTrue(main.contains("BackHandler(enabled = aside") && main.contains("R.string.oa_retour"))
+        assertTrue(main.contains("Tabs.isAside(id, prefs.tabOrder, prefs.barSize)") && main.contains("val aside = asideNow(tab)"))
+        assertTrue(main.contains("Tabs.back(tab, before, prefs.startTab, aside, asideNow(prefs.startTab))"))
+        assertTrue(main.contains("BackHandler(enabled = back != null)") && main.contains("R.string.oa_retour"))
     }
 
     @Test fun oa13BackFromAPageAsideNeverDoesNothingAndNeverLoops() {
