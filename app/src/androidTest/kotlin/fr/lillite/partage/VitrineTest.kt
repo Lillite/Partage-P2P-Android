@@ -117,12 +117,28 @@ class VitrineTest {
         TestStorage().openOutputFile("vitrine/$nom.png").use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun captures(theme: String, suffixe: String) {
-        app.prefs.update { it.copy(theme = theme) }
+    /**
+     * Le mode nuit du système suit le thème capturé : la barre d'état et la barre de navigation
+     * prennent alors des icônes claires sur fond sombre (enableEdgeToEdge suit le système), au lieu
+     * d'une heure noire sur fond noir. Le mode jour est remis à la fin.
+     */
+    private fun modeNuit(actif: Boolean) {
+        shellAttendre("cmd uimode night " + if (actif) "yes" else "no")
+        SystemClock.sleep(1_500L)
         compose.waitForIdle()
-        ECRANS.forEach { nom ->
-            ecran(nom)
-            capturer("$nom-$suffixe-fr")
+    }
+
+    private fun captures(theme: String, suffixe: String) {
+        modeNuit(theme == "dark")
+        try {
+            app.prefs.update { it.copy(theme = theme) }
+            compose.waitForIdle()
+            ECRANS.forEach { nom ->
+                ecran(nom)
+                capturer("$nom-$suffixe-fr")
+            }
+        } finally {
+            if (theme == "dark") modeNuit(false)
         }
     }
 

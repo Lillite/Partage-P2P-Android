@@ -208,6 +208,9 @@ class VitrineTest(unittest.TestCase):
         self.assertEqual(info["codec"], "h264")
         self.assertFalse(info["son"])
         self.assertEqual(info["largeur"], 480)
+        # La vidéo brute (6 s) s'arrête avant la fin du parcours (33,9 s) : la dernière image est
+        # prolongée jusqu'à la fin de la dernière étape, pour que son sous-titre reste à l'écran.
+        self.assertAlmostEqual(info["duree"], 33.9, delta=0.2)
         self.assertLessEqual((d / "vitrine.mp4").stat().st_size, V.VIDEO_MAX)
         self.assertTrue(V.est_jpeg((d / "affiche.jpg").read_bytes()))
         self.assertIn("Étape 0 &lt;fr&gt; &amp; co", (d / "sous-titres.fr.vtt").read_text())

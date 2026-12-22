@@ -150,13 +150,24 @@ def reduire(src: pathlib.Path, dst: pathlib.Path) -> None:
     shutil.copyfile(src, dst)
 
 
-def compresser(src: pathlib.Path, video: pathlib.Path, affiche: pathlib.Path) -> bool:
-    """H.264 sans son, 30 images/s, largeur 480, démarrage rapide (faststart), puis l'image d'attente."""
+def compresser(src: pathlib.Path, video: pathlib.Path, affiche: pathlib.Path, jusqu_a_ms: int = 0) -> bool:
+    """H.264 sans son, 30 images/s, largeur 480, démarrage rapide (faststart), puis l'image d'attente.
+
+    screenrecord n'écrit une image que quand l'écran change : la dernière étape, immobile, n'a donc
+    pas d'image après son affichage et la vidéo s'arrêterait avant la fin de son sous-titre. La
+    dernière image est prolongée (tpad) jusqu'à `jusqu_a_ms`, fin de la dernière étape mesurée par le test.
+    """
     if not outil("ffmpeg"):
         print("::warning::ffmpeg absent : la vitrine est publiée sans vidéo.")
         return False
+    filtres = "scale=480:-2,fps=30"
+    duree = []
+    if jusqu_a_ms > 0:
+        fin = f"{jusqu_a_ms / 1000:.3f}"
+        filtres += f",tpad=stop_mode=clone:stop_duration={fin}"
+        duree = ["-t", fin]
     ok = lancer(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-an", "-c:v", "libx264", "-preset", "slow", "-crf", "30",
-                 "-vf", "scale=480:-2,fps=30", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(video)])
+                 "-vf", filtres, *duree, "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(video)])
     return ok and lancer(["ffmpeg", "-y", "-v", "error", "-ss", "3", "-i", str(video), "-frames:v", "1", "-q:v", "5", str(affiche)])
 
 
@@ -187,7 +198,8 @@ def preparer(captures_dir: pathlib.Path, video: pathlib.Path | None, sortie: pat
             etapes = [e for e in json.loads(parcours.read_text(encoding="utf-8")).get("etapes", []) if isinstance(e, dict)]
         except (ValueError, AttributeError):
             etapes = []
-    if video and video.is_file() and etapes and compresser(video, sortie / "vitrine.mp4", sortie / "affiche.jpg"):
+    fin_ms = max((int(e.get("fin_ms") or 0) for e in etapes), default=0)
+    if video and video.is_file() and etapes and compresser(video, sortie / "vitrine.mp4", sortie / "affiche.jpg", fin_ms):
         for langue in ("fr", "en"):
             (sortie / f"sous-titres.{langue}.vtt").write_text(vtt(etapes, langue), encoding="utf-8")
         info = sonder(sortie / "vitrine.mp4")

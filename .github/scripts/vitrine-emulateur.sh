@@ -11,7 +11,8 @@ adb shell svc wifi disable >/dev/null 2>&1 || true
 adb shell svc data disable >/dev/null 2>&1 || true
 # Barre d'état de démonstration : heure fixe, batterie pleine, pas de notification (captures propres).
 adb shell settings put global sysui_demo_allowed 1 >/dev/null 2>&1 || true
-for cmd in "clock -e hhmm 1200" "battery -e level 100 -e plugged false" "network -e mobile hide -e wifi show -e level 4" "notifications -e visible false"; do
+# « enter » d'abord : sans lui, SystemUI ignore les autres commandes de démonstration.
+for cmd in "enter" "clock -e hhmm 1200" "battery -e level 100 -e plugged false" "network -e mobile hide -e wifi show -e level 4" "notifications -e visible false"; do
   # shellcheck disable=SC2086 # découpage voulu : sous-commande et ses options
   set -- $cmd
   adb shell am broadcast -a com.android.systemui.demo -e command "$@" >/dev/null 2>&1 || true
