@@ -126,7 +126,12 @@ class WebServer(
         if (first == TLS_HANDSHAKE) {
             val ssl = tlsOver(t, raw, first)
             ssl.useClientMode = false
-            ssl.enabledProtocols = ssl.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
+            ssl.sslParameters = ssl.sslParameters.apply {
+                protocols = ssl.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
+                // The server asks no client certificate, so this checks nothing here; it keeps the socket
+                // safe should one ever be asked, and states that no certificate is trusted blindly.
+                endpointIdentificationAlgorithm = "HTTPS"
+            }
             ssl.soTimeout = READ_TIMEOUT_MS
             ssl.startHandshake()
             return serveAll(ssl, ssl.inputStream, secure = true)

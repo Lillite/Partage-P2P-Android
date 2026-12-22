@@ -3273,62 +3273,63 @@ class TorrentEngine(
     }
 
     private fun row(h: TorrentHandle, boost: Boolean, detailed: MutableList<BtTorrent>): TransferInfo {
-            // QUERY_SAVE_PATH: without it libtorrent leaves save_path empty (the « Dossier » of a torrent, the library)
-            val s = h.status(TorrentHandle.QUERY_SAVE_PATH)
-            val id = idOf(h)
-            if (boost) boostIfStarving(id, h, s)
-            val m = meta[id]
-            val state = stateOf(s, id)
-            if (s.isFinished && m.completedAt == 0L && s.totalWanted() > 0) meta.update(id) { it.copy(completedAt = System.currentTimeMillis()) }
-            // LC-8: a download seen running in this run; finishing again later re-arms its end action
-            val downloading = !s.isFinished && state in WANTING
-            if (downloading) { sawIncomplete.add(id); if (m.endDone) meta.update(id) { it.copy(endDone = false) } }
-            detailed += BtTorrent(
-                id = id,
-                name = nameOf(h, id),
-                state = state,
-                progress = if (s.totalWanted() <= 0) 0f else (s.totalWantedDone().toFloat() / s.totalWanted()).coerceIn(0f, 1f),
-                totalWanted = s.totalWanted(),
-                wantedDone = s.totalWantedDone(),
-                totalSize = s.total(),
-                downRate = s.downloadPayloadRate().toLong(),
-                upRate = s.uploadPayloadRate().toLong(),
-                peers = s.numPeers(),
-                seeds = s.numSeeds(),
-                totalPeersInSwarm = s.listPeers(),
-                totalSeedsInSwarm = s.listSeeds(),
-                uploadedTotal = s.allTimeUpload(),
-                downloadedTotal = s.allTimeDownload(),
-                etaSeconds = s.downloadPayloadRate().takeIf { it > 0 }?.let { (s.totalWanted() - s.totalWantedDone()) / it },
-                queuePosition = runCatching { h.swig().queue_position_ex() }.getOrDefault(-1),
-                savePath = s.swig().getSave_path(),
-                sequential = s.flags().and_(TorrentFlags.SEQUENTIAL_DOWNLOAD).non_zero(),
-                autoManaged = s.flags().and_(TorrentFlags.AUTO_MANAGED).non_zero(),
-                isPrivate = privateFlagOrTracker(h),
-                trackerHosts = trackerHosts(h),
-                category = m.category,
-                tags = m.tags,
-                addedAt = m.addedAt,
-                completedAt = m.completedAt,
-                activeSeconds = s.activeDuration(),
-                seedingSeconds = s.seedingDuration(),
-                error = errors[id],
-                v1Hash = runCatching { h.swig().info_hashes().let { if (it.has_v1()) it.getV1().to_hex() else null } }.getOrNull(),
-            )
-            return TransferInfo(
-                id = id,
-                network = NetworkId.BITTORRENT,
-                name = nameOf(h, id),
-                state = stateOf(s, id),
-                totalBytes = s.totalWanted(),
-                doneBytes = s.totalWantedDone(),
-                downRate = s.downloadPayloadRate().toLong(),
-                upRate = s.uploadPayloadRate().toLong(),
-                peers = s.numPeers(),
-                seeds = s.numSeeds(),
-                etaSeconds = s.downloadPayloadRate().takeIf { it > 0 }?.let { (s.totalWanted() - s.totalWantedDone()) / it },
-                error = errors[id],
-            )
+        // QUERY_SAVE_PATH: without it libtorrent leaves save_path empty (the « Dossier » of a torrent, the library)
+        val s = h.status(TorrentHandle.QUERY_SAVE_PATH)
+        val id = idOf(h)
+        if (boost) boostIfStarving(id, h, s)
+        val m = meta[id]
+        val state = stateOf(s, id)
+        if (s.isFinished && m.completedAt == 0L && s.totalWanted() > 0) meta.update(id) { it.copy(completedAt = System.currentTimeMillis()) }
+        // LC-8: a download seen running in this run; finishing again later re-arms its end action
+        val downloading = !s.isFinished && state in WANTING
+        if (downloading) { sawIncomplete.add(id)
+            if (m.endDone) meta.update(id) { it.copy(endDone = false) } }
+        detailed += BtTorrent(
+            id = id,
+            name = nameOf(h, id),
+            state = state,
+            progress = if (s.totalWanted() <= 0) 0f else (s.totalWantedDone().toFloat() / s.totalWanted()).coerceIn(0f, 1f),
+            totalWanted = s.totalWanted(),
+            wantedDone = s.totalWantedDone(),
+            totalSize = s.total(),
+            downRate = s.downloadPayloadRate().toLong(),
+            upRate = s.uploadPayloadRate().toLong(),
+            peers = s.numPeers(),
+            seeds = s.numSeeds(),
+            totalPeersInSwarm = s.listPeers(),
+            totalSeedsInSwarm = s.listSeeds(),
+            uploadedTotal = s.allTimeUpload(),
+            downloadedTotal = s.allTimeDownload(),
+            etaSeconds = s.downloadPayloadRate().takeIf { it > 0 }?.let { (s.totalWanted() - s.totalWantedDone()) / it },
+            queuePosition = runCatching { h.swig().queue_position_ex() }.getOrDefault(-1),
+            savePath = s.swig().getSave_path(),
+            sequential = s.flags().and_(TorrentFlags.SEQUENTIAL_DOWNLOAD).non_zero(),
+            autoManaged = s.flags().and_(TorrentFlags.AUTO_MANAGED).non_zero(),
+            isPrivate = privateFlagOrTracker(h),
+            trackerHosts = trackerHosts(h),
+            category = m.category,
+            tags = m.tags,
+            addedAt = m.addedAt,
+            completedAt = m.completedAt,
+            activeSeconds = s.activeDuration(),
+            seedingSeconds = s.seedingDuration(),
+            error = errors[id],
+            v1Hash = runCatching { h.swig().info_hashes().let { if (it.has_v1()) it.getV1().to_hex() else null } }.getOrNull(),
+        )
+        return TransferInfo(
+            id = id,
+            network = NetworkId.BITTORRENT,
+            name = nameOf(h, id),
+            state = stateOf(s, id),
+            totalBytes = s.totalWanted(),
+            doneBytes = s.totalWantedDone(),
+            downRate = s.downloadPayloadRate().toLong(),
+            upRate = s.uploadPayloadRate().toLong(),
+            peers = s.numPeers(),
+            seeds = s.numSeeds(),
+            etaSeconds = s.downloadPayloadRate().takeIf { it > 0 }?.let { (s.totalWanted() - s.totalWantedDone()) / it },
+            error = errors[id],
+        )
     }
 
     private fun publishStatus() {

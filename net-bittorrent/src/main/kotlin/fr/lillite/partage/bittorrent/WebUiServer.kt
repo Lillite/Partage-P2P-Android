@@ -153,6 +153,7 @@ class WebUiServer(
     private fun add(link: String): String = runBlocking {
         when {
             link.startsWith("magnet:") -> engine.addMagnet(link, AddOptions(origin = TorrentOrigin.WEB_UI)).id
+
             link.startsWith("https://") || link.startsWith("http://") -> engine.addTorrentBytesEx(
                 engine.fetchTorrent(link),
                 AddOptions(origin = TorrentOrigin.WEB_UI, originDetail = fr.lillite.partage.core.PrivateTrackers.hostOf(link).orEmpty()),
