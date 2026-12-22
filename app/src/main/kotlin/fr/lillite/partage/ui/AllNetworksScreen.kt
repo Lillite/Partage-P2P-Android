@@ -131,6 +131,8 @@ fun AllNetworksScreen(vm: MainViewModel, portsFirst: Boolean = false) {
         }
         // CX-55: every declared port of every network, with the test of CX-44 (item 1: see portsFirst)
         item(key = "ports") { PortsSection(vm, owners = null) }
+        // OA-23: the state of the engines and of the connection, from « Réseaux et sources » (after the ports: see portsFirst)
+        item(key = "moteurs") { EnginesStatus(vm) }
         // RX-10: BitTorrent changes at the next start only
         if (NetworkStates.needsRestart(settings, model.context)) item(key = "rx10") {
             Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
@@ -235,13 +237,17 @@ private fun FamilyHeader(f: Family, items: List<NetItem>, s: UserSettings, expan
                 Text(f.title, style = MaterialTheme.typography.titleLarge)
                 Text("${items.count { it.isOn(s) }} activé(s) sur ${items.size} · ${f.summary}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            // OA-24: a « Réglages » button on every network line, folded or not: it opens the network's own settings
+            f.page?.let { p ->
+                val described = androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_reglages_de, f.title)
+                TextButton({ onPage(p) }, Modifier.semantics { contentDescription = described }) { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_reglages)) }
+            }
             Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, if (expanded) "Replier" else "Déplier")
         }
         if (expanded) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (items.any { it.check != null }) TextButton(onCheck, enabled = !checking && wait == 0L) {
                 Text(when { checking -> "Vérification…"; wait > 0 -> "Vérifier ${f.title} (dans ${(wait + 999) / 1000} s)"; else -> "Vérifier ${f.title}" })
             }
-            f.page?.let { p -> TextButton({ onPage(p) }) { Text("Tous les réglages de ${f.title}") } }
         }
     }
 }

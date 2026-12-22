@@ -67,6 +67,22 @@ object PageRegistry {
         Triple("ADVANCED", "Avancé", "Avancé"),
     )
 
+    /** The sub-tabs of a network tab that hold pages (OA-19, OA-20, OA-61, OA-62). */
+    val NETWORK_SUBS = setOf("Réglages", "Outils")
+
+    /** The pages that are a sub-tab itself (its root), not a page shown inside it (OA-19, OA-20, OA-62, OA-23). */
+    val SUB_TAB_ROOTS = setOf("bt-reglages", "emule", "emule-outils", "stats")
+
+    /** OA-23, lot 3b: BitTorrent › Statistiques holds the totals (route « stats »); only BitTorrent hosts it. */
+    const val BT_STATS = "Statistiques"
+
+    /**
+     * The places of the Recherche and Flux tabs a settings route opens since lot 3b (OA-23). The
+     * qBittorrent extensions (Sites › Extensions qBittorrent) move once the BitTorrent work on
+     * them is merged; until then they stay in Réglages.
+     */
+    val TAB_PAGES = setOf("Sites › Comptes", "Liste de souhaits", "Réglages de la recherche › Sources", "Gestion des flux et règles")
+
     /** Every page, in the order of the inventory of the cahier. */
     val pages: List<AppPage> = buildList {
         // pages of the bar and of « Plus » (Tabs.ALL)
@@ -80,7 +96,13 @@ object PageRegistry {
         add(tab("transfers", "Tous les transferts", Place(Host.HOME, "Tous les transferts")))
 
         // the app settings themselves
-        add(route("allnetworks", "Tous les réseaux", Place(S), keywords = listOf("réseaux", "i2p", "i2pd", "kad", "dht", "activer", "vérifier")))
+        // OA-23: « Réseaux et sources » (networks) is spread over its single places; its old route opens this page
+        add(
+            route(
+                "allnetworks", "Tous les réseaux", Place(S), aliases = setOf("networks"),
+                keywords = listOf("réseaux", "i2p", "i2pd", "kad", "dht", "activer", "vérifier", "réseaux et sources", "wi-fi uniquement", "connexion instable", "ipv6", "commun à tous les réseaux"),
+            ),
+        )
         add(route("app", "Application, batterie et stockage", Place(S), keywords = listOf("batterie", "chargeur", "démarrage", "dossier", "thème")))
         add(route("display", "Apparence et affichage", Place(S), keywords = listOf("police", "taille", "échelle", "compact", "accent", "thème")))
         add(route("protection", "Protection", Place(S), keywords = listOf("verrou", "empreinte", "vpn", "traces", "fuite", "chiffré")))
@@ -114,27 +136,42 @@ object PageRegistry {
         add(route("transfers", "Tous les transferts", Place(S), Place(Host.HOME, "Tous les transferts")))
 
         // pages that belong to a network or another tab (cahier OA, table de correspondance)
-        add(route("networks", "Réseaux et sources", Place(S), Place(S, "Tous les réseaux"), keywords = listOf("wi-fi uniquement", "connexion instable", "sources de recherche", "ipv6")))
         // titled « Réglages eMule », not « eMule » as its header: « eMule » is already the title of the eMule tab
-        add(route("emule", "Réglages eMule", Place(S), Place(EM, "Réglages"), keywords = listOf("serveurs", "kad", "ports", "crédits", "id basse")))
+        add(route("emule", "Réglages eMule", Place(S), Place(EM, "Réglages"), keywords = listOf("serveurs", "kad", "ports", "crédits", "id basse", "données mobiles", "serveurs secondaires", "liste de serveurs")))
+        // OA-62: eMule › Outils, its health page and its assistant (dialogs of the sub-tab)
+        add(route("emule-outils", "Outils eMule", Place(EM, "Outils"), keywords = listOf("état d'emule", "santé", "assistant emule", "revoir l'assistant", "correction")))
         add(route("privatetrackers", "Trackers privés", Place(S), Place(Host.SEARCH, "Sites › Comptes"), keywords = listOf("compte", "passkey", "clé api")))
+        // OA-23: the search sources of « Réseaux et sources », in the search settings (Tous les réseaux opens them)
+        add(
+            route(
+                "search-sources", "Sources de la recherche", Place(Host.SEARCH, "Réglages de la recherche › Sources"),
+                keywords = listOf("sources de recherche", "internet archive", "peertube", "sources publiques", "indexeur", "torznab", "jackett", "prowlarr", "bitmagnet", "flux rss de recherche"),
+            ),
+        )
         // LD-39: the qBittorrent search plugins, sites of the search like the others
         add(route("qbt-plugins", "Extensions de recherche qBittorrent", Place(S), Place(Host.SEARCH, "Sites › Extensions qBittorrent"), keywords = listOf("qbittorrent", "python", "plugin", "extension", "nova")))
         add(route("wishes", "Liste de souhaits et séries", Place(S), Place(Host.SEARCH, "Liste de souhaits"), keywords = listOf("souhait", "série", "épisode")))
         add(route("rss", "Flux RSS et téléchargement automatique", Place(S), Place(Host.FEED, "Gestion des flux et règles"), keywords = listOf("rss", "règles", "regex", "épisodes")))
-        add(route("create", "Créer un torrent", Place(S), Place(BT, "Outils"), keywords = listOf("créer", "fabriquer", "magnet", "v2", "hybride")))
-        add(route("trackers", "Trackers publics", Place(S), Place(BT, "Outils"), keywords = listOf("trackers", "annonces", "listes publiques")))
-        add(route("seedbox", "Seedbox", Place(S), Place(BT, "Outils"), keywords = listOf("qbittorrent", "transmission", "deluge")))
+        add(route("create", "Créer un torrent", Place(S), Place(BT, "Outils"), keywords = listOf("créer", "fabriquer", "magnet", "v1", "v2", "hybride", "privé", "web seeds", "partage immédiat")))
+        add(route("trackers", "Trackers publics", Place(S), Place(BT, "Outils"), keywords = listOf("trackers", "annonces", "listes publiques", "vérifiées chaque jour")))
+        add(route("seedbox", "Seedbox", Place(S), Place(BT, "Outils"), keywords = listOf("qbittorrent", "transmission", "deluge", "rtorrent", "flood", "aria2", "synology")))
         add(route("stats", "Statistiques", Place(S), Place(BT, "Statistiques"), keywords = listOf("totaux", "ratio", "depuis toujours")))
         // RS-72: the torrents index as a whole (contents, protection, freshness, browse, export)
         add(route("index", "Index des torrents", Place(S), Place(BT, "Outils"), keywords = listOf("index", "dht", "hors ligne", "exporter", "importer", "morts", "suspects")))
-        add(route("ipfilter", "Filtre IP et pairs bannis", Place(S), Place(BT, "Réglages › Sécurité"), keywords = listOf("peerguardian", "cidr", "blocage", "bannis")))
-        add(route("bt-security", "Sécurité BitTorrent", Place(S), Place(BT, "Réglages › Sécurité"), keywords = listOf("sangsues", "clients bannis", "pays", "coupure vpn")))
-        add(route("schedule", "Vitesse réduite et planificateur", Place(S), Place(BT, "Réglages › Automatisation"), keywords = listOf("tortue", "horaires", "planificateur")))
-        add(route("bt-automation", "Automatisation BitTorrent", Place(S), Place(BT, "Réglages › Automatisation"), keywords = listOf("grille", "suppression automatique", "partage intelligent")))
-        add(route("organize", "Organisation des téléchargements", Place(S), Place(BT, "Réglages › Automatisation"), keywords = listOf("incomplets", "dossiers surveillés", "catégorie")))
-        add(route("bt-rates", "Débits avancés BitTorrent", Place(S), Place(BT, "Réglages › Débits"), keywords = listOf("priorités", "groupes", "µtp", "quota")))
-        add(route("raw", "Éditeur brut libtorrent", Place(S), Place(BT, "Réglages › Avancé"), keywords = listOf("libtorrent", "expert", "brut")))
+        add(route("ipfilter", "Filtre IP et pairs bannis", Place(S), Place(BT, "Réglages › Sécurité"), keywords = listOf("peerguardian", "cidr", "blocage", "bannis", "listes emule", "téléchargement automatique")))
+        add(route("bt-security", "Sécurité BitTorrent", Place(S), Place(BT, "Réglages › Sécurité"), keywords = listOf("sangsues", "clients bannis", "pays", "listes de blocage", "coupure vpn", "nat-pmp", "état d'i2p")))
+        add(route("schedule", "Vitesse réduite et planificateur", Place(S), Place(BT, "Réglages › Automatisation"), keywords = listOf("tortue", "horaires", "planificateur", "jours et heures")))
+        add(
+            route(
+                "bt-automation", "Automatisation BitTorrent", Place(S), Place(BT, "Réglages › Automatisation"),
+                keywords = listOf("grille", "semaine", "suppression automatique", "partage intelligent", "torrents bloqués", "trackers par site", "remplacement de trackers"),
+            ),
+        )
+        add(route("organize", "Organisation des téléchargements", Place(S), Place(BT, "Réglages › Automatisation"), keywords = listOf("incomplets", "dossiers surveillés", "catégorie", "motifs d'exclusion", "préréglages", "actions de fin")))
+        add(route("bt-rates", "Débits avancés BitTorrent", Place(S), Place(BT, "Réglages › Débits"), keywords = listOf("priorités", "groupes", "µtp", "latence", "test de débit", "données mobiles", "quota", "appels", "chargeur")))
+        add(route("raw", "Éditeur brut libtorrent", Place(S), Place(BT, "Réglages › Avancé"), keywords = listOf("libtorrent", "expert", "brut", "moteur")))
+        // OA-19: the BitTorrent settings as a whole, the root of BitTorrent › Réglages (Tous les réseaux opens it)
+        add(route("bt-reglages", "Réglages BitTorrent", Place(S), Place(BT, "Réglages"), keywords = listOf("bittorrent", "profil", "réglages")))
         btSections.forEach { (id, title, family) ->
             add(route(id, title, Place(S), Place(BT, "Réglages › $family"), keywords = listOf("bittorrent")))
         }
@@ -145,6 +182,72 @@ object PageRegistry {
         add(route("bt-connexion-avancee", "Connexion avancée BitTorrent", Place(S, "Connexion"), Place(BT, "Réglages › Connexion › Connexion avancée"), keywords = portWords + "bittorrent"))
         add(route("emule-connexion-avancee", "Connexion avancée eMule", Place(S, "eMule"), Place(EM, "Réglages › Connexion › Connexion avancée"), keywords = portWords + "emule"))
         add(route("ports-tous-les-reseaux", "État des ports de chaque réseau", Place(S, "Tous les réseaux › État des ports"), keywords = portWords))
+    }.map { p -> if (inNetworkTab(p.target)) p.copy(now = p.target) else p }
+
+    /** The ids of the eight BitTorrent sections, in the order of the catalogue. */
+    val btSectionIds: List<String> = btSections.map { it.first }
+
+    /**
+     * OA-6: the families of the Réglages sub-tab of every network, in this order (OA-60). Profil is
+     * the network's profile line, at the top of the sub-tab; the others hold its pages.
+     */
+    val FAMILIES = listOf("Profil", "Connexion", "Débits", "Sécurité", "Automatisation", "Avancé")
+
+    /**
+     * OA-22: the hosts that are networks. Each one has its tab, its Outils and its Réglages
+     * sub-tab (a page whose place is « Réglages » itself); a future network (IRC, Usenet, DDL,
+     * Soulseek…) is added here with them, and the tests refuse it without its Réglages.
+     */
+    val NETWORK_HOSTS = setOf(Host.BITTORRENT, Host.EMULE)
+
+    /** OA-22: the networks of [NETWORK_HOSTS] that have no Réglages sub-tab in the register (empty when the rule holds). */
+    fun networksWithoutSettings(): List<Host> = NETWORK_HOSTS.filter { h -> pages.none { it.target == Place(h, "Réglages") } || tabOf(h) == null }
+
+    /** A network tab and the sub-tab a page opens in ([root]: the sub-tab itself, not a page in it). */
+    data class NetworkPlace(val tab: String, val sub: String, val root: Boolean)
+
+    private fun tabOf(h: Host) = when (h) {
+        Host.BITTORRENT -> "torrents"
+        Host.EMULE -> "emule"
+        Host.SEARCH -> "search"
+        Host.FEED -> "feed"
+        else -> null
+    }
+
+    private fun inNetworkTab(p: Place) = when (p.host) {
+        Host.BITTORRENT -> p.path.substringBefore(" › ").let { it in NETWORK_SUBS || it == BT_STATS }
+        Host.EMULE -> p.path.substringBefore(" › ") in NETWORK_SUBS
+        Host.SEARCH, Host.FEED -> p.path in TAB_PAGES
+        else -> false
+    }
+
+    /**
+     * OA-23, OA-24, OA-90: where a settings route opens since lot 3: the network tab and its
+     * sub-tab, the Recherche or Flux tab and the place there, or null when the page stays in
+     * Réglages (or moves in a later lot).
+     */
+    fun networkPlace(route: String): NetworkPlace? {
+        val p = resolve(route) ?: return null
+        if (!inNetworkTab(p.target)) return null
+        // Recherche and Flux have no sub-tab of pages: the whole place names what to open there
+        if (p.target.host == Host.SEARCH || p.target.host == Host.FEED) return NetworkPlace(tabOf(p.target.host)!!, p.target.path, root = false)
+        val sub = p.target.path.substringBefore(" › ")
+        // a tool placed in Outils (create, trackers, seedbox) opens itself, not the list of the sub-tab
+        return NetworkPlace(tabOf(p.target.host)!!, sub, root = p.id in SUB_TAB_ROOTS)
+    }
+
+    /**
+     * OA-60: the pages of the Réglages sub-tab of a network, by family, in the order of [FAMILIES]
+     * (the sections of the catalogue first in each family, then the other pages). Families with no
+     * page are left out.
+     */
+    fun families(host: Host): List<Pair<String, List<AppPage>>> {
+        val mine = pages.filter { it.target.host == host && it.target.path.startsWith("Réglages › ") }
+        return FAMILIES.mapNotNull { f ->
+            mine.filter { it.target.path.removePrefix("Réglages › ").substringBefore(" › ") == f }
+                .sortedBy { if (it.id in btSectionIds) btSectionIds.indexOf(it.id) else btSectionIds.size }
+                .takeIf { it.isNotEmpty() }?.let { f to it }
+        }
     }
 
     private val byRoute: Map<String, AppPage> = buildMap {

@@ -1,6 +1,7 @@
 package fr.lillite.partage.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -12,6 +13,9 @@ import java.io.File
  */
 class SettingsPagesTest {
     private val source = File("src/main/kotlin/fr/lillite/partage/ui/SettingsScreen.kt").readText()
+
+    /** OA-19: the routing `when` lives in the page router shared by Réglages and the network sub-tabs. */
+    private val router = "internal fun SettingsPage("
 
     private fun block(start: String) = source.substringAfter(start).substringBefore("\n}\n")
 
@@ -42,7 +46,7 @@ class SettingsPagesTest {
     }
 
     @Test fun noPageKeyIsRoutedTwice() {
-        val routes = labels("when (val p = page) {")
+        val routes = labels(router)
         assertTrue("routes lues : $routes", routes.size > 20)
         assertEquals(emptySet<String>(), duplicates(routes))
         assertTrue(SettingsPages.PRIVATE_TRACKERS in routes)
@@ -56,12 +60,14 @@ class SettingsPagesTest {
     }
 
     @Test fun theOutilsEntriesOpenTheirOwnPage() {
-        val privateEntry = source.lines().single { it.contains("Entry(\"Trackers privés\"") }
-        val publicEntry = source.lines().single { it.contains("Entry(\"Trackers publics\"") }
-        assertTrue(privateEntry, privateEntry.contains("open(SettingsPages.PRIVATE_TRACKERS)"))
-        assertTrue(publicEntry, publicEntry.contains("open(SettingsPages.PUBLIC_TRACKERS)"))
+        // OA-23: the private trackers are in Recherche › Sites › Comptes, no longer an entry of Réglages
+        assertFalse(source.contains("open(SettingsPages.PRIVATE_TRACKERS)"))
+        val search = File("src/main/kotlin/fr/lillite/partage/ui/SearchScreen.kt").readText()
+        assertTrue(search.contains("if (showAccounts) SitesDialog(vm, accountsFirst = true) { showAccounts = false; askedDone() }"))
+        // OA-19: the public trackers are a BitTorrent tool, listed once in BitTorrent › Outils
+        assertEquals("Trackers publics", BT_TOOLS.single { it.page == SettingsPages.PUBLIC_TRACKERS }.title)
         // the private trackers page is the sites window, accounts first
-        val routes = block("when (val p = page) {").lines()
+        val routes = block(router).lines()
         val route = routes.single { it.trim().startsWith("SettingsPages.PRIVATE_TRACKERS ->") }
         assertTrue(route, route.contains("SitesDialog(vm, accountsFirst = true)"))
         val publicRoute = routes.single { it.trim().startsWith("SettingsPages.PUBLIC_TRACKERS ->") }

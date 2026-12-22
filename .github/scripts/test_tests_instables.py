@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Tests de la relance unique des tests instables connus (tests-instables.py), un par comportement."""
+import importlib.util
+import io
+import os
+import pathlib
+import re
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
+
+ICI = os.path.dirname(os.path.abspath(__file__))
+RACINE = os.path.abspath(os.path.join(ICI, "..", ".."))
+_spec = importlib.util.spec_from_file_location("tests_instables", os.path.join(ICI, "tests-instables.py"))
+ti = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(ti)
+
+LISTE = "# commentaire\n\nfr.x.T.unSeulEchec #199 cause suivie\nfr.x.T.deuxEchecs #42\n"
+
+
+def junit(*cas):
+    """Rapport JUnit : cas = (méthode, « E » | « R » | « I »), un <testcase> par essai."""
+    lignes = ['<?xml version="1.0"?>', '<testsuite name="fr.x.T">']
+    for methode, etat in cas:
+        corps = {"E": '<failure message="instable">trace</failure>', "I": "<skipped/>", "R": ""}[etat]
+        lignes.append(f'<testcase name="{methode}" classname="fr.x.T" time="0.1">{corps}</testcase>')
+    lignes.append("</testsuite>")
+    return "\n".join(lignes)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.liste = self.tmp / "liste.txt"
+        self.liste.write_text(LISTE, encoding="utf-8")
+        self.resultats = self.tmp / "test-results"
+        self.resultats.mkdir()
+
+    def lancer(self, *cas, souple=False, actions=False):
+        (self.resultats / "TEST-fr.x.T.xml").write_text(junit(*cas), encoding="utf-8")
+        argv = ["verifier", "--resultats", str(self.resultats), "--liste", str(self.liste)]
+        sortie, erreurs = io.StringIO(), io.StringIO()
+        # GITHUB_ACTIONS fixé : le format de sortie ne dépend pas de la machine qui lance les tests
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true" if actions else "false"}), \
+                redirect_stdout(sortie), redirect_stderr(erreurs):
+            code = ti.main(argv + (["--souple"] if souple else []))
+        return code, sortie.getvalue() + erreurs.getvalue()
+
+
+class Liste(Base):
+    def test_la_vraie_liste_est_lisible_et_chaque_ligne_a_son_ticket(self):
+        liste = ti.lire_liste(os.path.join(RACINE, "config", "tests-instables.txt"))
+        for cle, (ticket, _) in liste.items():
+            self.assertGreater(ticket, 0, cle)
+            self.assertRegex(cle, r"^fr\.lillite\.partage\.")
+
+    def test_une_ligne_sans_ticket_est_refusee(self):
+        self.liste.write_text("fr.x.T.sansTicket\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "ligne illisible"):
+            ti.lire_liste(self.liste)
+
+    def test_une_ligne_en_double_est_refusee(self):
+        self.liste.write_text("fr.x.T.a #1\nfr.x.T.a #2\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "deux fois"):
+            ti.lire_liste(self.liste)
+
+    def test_liste_illisible_fait_echouer_la_verification(self):
+        self.liste.write_text("pas une ligne\n", encoding="utf-8")
+        code, texte = self.lancer(("unSeulEchec", "R"))
+        self.assertEqual(code, 1)
+        self.assertIn("ligne illisible", texte)
+
+
+class Decision(Base):
+    def test_inscrit_un_echec_puis_reussi_est_accepte_et_rapporte(self):
+        code, texte = self.lancer(("unSeulEchec", "E"), ("unSeulEchec", "R"), ("stable", "R"))
+        self.assertEqual(code, 0)
+        self.assertIn("Test instable connu : fr.x.T.unSeulEchec (#199) : un échec", texte)
+
+    def test_inscrit_deux_echecs_puis_reussi_est_refuse(self):
+        code, texte = self.lancer(("deuxEchecs", "E"), ("deuxEchecs", "E"), ("deuxEchecs", "R"))
+        self.assertEqual(code, 1)
+        self.assertIn("une seule relance est acceptée", texte)
+        self.assertNotIn("Test instable connu :", texte)
+
+    def test_non_inscrit_reussi_a_la_relance_est_refuse_comme_avant(self):
+        code, texte = self.lancer(("inconnu", "E"), ("inconnu", "R"))
+        self.assertEqual(code, 1)
+        self.assertIn("fr.x.T.inconnu", texte)
+        self.assertIn("jamais caché", texte)
+
+    def test_un_refus_et_une_acceptation_ensemble_echouent(self):
+        code, _ = self.lancer(("unSeulEchec", "E"), ("unSeulEchec", "R"), ("inconnu", "E"), ("inconnu", "R"))
+        self.assertEqual(code, 1)
+
+    def test_tous_verts_ou_ignores_rien_a_dire(self):
+        code, texte = self.lancer(("stable", "R"), ("ignore", "I"))
+        self.assertEqual((code, texte), (0, ""))
+
+    def test_ordre_des_essais_echec_apres_reussite_ou_ignore(self):
+        self.assertEqual(self.lancer(("unSeulEchec", "R"), ("unSeulEchec", "E"))[0], 0)  # 1 échec, 1 réussite
+        self.assertEqual(self.lancer(("unSeulEchec", "E"), ("unSeulEchec", "I"))[0], 1)  # jamais réussi
+
+    def test_echec_de_cycle_de_vie_rattrape_par_la_relance_est_refuse(self):
+        # @BeforeClass en échec (classMethod), puis la classe relancée réussit : Gradle ne voit
+        # rien, le contrôle doit refuser.
+        code, texte = self.lancer(("classMethod", "E"), ("stable", "R"))
+        self.assertEqual(code, 1)
+        self.assertIn("fr.x.T.classMethod", texte)
+        self.assertIn("cycle de vie", texte)
+
+    def test_inscrit_sans_reussite_est_refuse(self):
+        code, _ = self.lancer(("unSeulEchec", "E"))
+        self.assertEqual(code, 1)
+
+    def test_rapport_illisible_est_refuse(self):
+        (self.resultats / "TEST-tronque.xml").write_text("<testsuite><testcase name=", encoding="utf-8")
+        code, texte = self.lancer(("stable", "R"))
+        self.assertEqual(code, 1)
+        self.assertIn("illisible", texte)
+
+    def test_essais_fusionnes_flakyfailure_comptes_comme_echecs(self):
+        (self.resultats / "TEST-fr.x.T.xml").write_text(
+            '<testsuite><testcase name="inconnu" classname="fr.x.T"><flakyFailure message="x"/></testcase></testsuite>',
+            encoding="utf-8")
+        essais, _ = ti.lire_essais(self.resultats)
+        self.assertEqual(essais["fr.x.T.inconnu"], ["E", "R"])
+
+    def test_mode_souple_ecrit_le_refus_sans_code_d_erreur(self):
+        code, texte = self.lancer(("inconnu", "E"), ("inconnu", "R"), souple=True)
+        self.assertEqual(code, 0)
+        self.assertIn("refusé", texte)
+
+
+class Annotation(Base):
+    def test_sur_github_actions_la_rechute_devient_une_annotation(self):
+        code, texte = self.lancer(("unSeulEchec", "E"), ("unSeulEchec", "R"), actions=True)
+        self.assertEqual(code, 0)
+        self.assertIn("::warning title=Test instable connu::fr.x.T.unSeulEchec (#199) : un échec", texte)
+
+    def test_une_seule_annotation_par_tache_pour_plusieurs_rechutes(self):
+        self.liste.write_text(LISTE + "fr.x.T.autre #7\n", encoding="utf-8")
+        _, texte = self.lancer(("unSeulEchec", "E"), ("unSeulEchec", "R"), ("autre", "E"), ("autre", "R"), actions=True)
+        self.assertEqual(texte.count("::warning"), 1)
+        self.assertEqual(ti.cles_de(texte.split("::", 2)[2]), ["fr.x.T.autre", "fr.x.T.unSeulEchec"])
+
+
+class Signalement(Base):
+    ENV = {"GH_TOKEN": "x", "DEPOT": "o/d", "RUN_ID": "123", "HEAD_SHA": "abcdef0123456789", "PR": "77",
+           "ROBOT": "Compilation et tests", "FORK": "false"}
+
+    def faux_api(self, annotations, etat="open", commentaires=(), erreur=None):
+        appels = []
+
+        def api(methode, chemin, corps=None):
+            appels.append((methode, chemin, corps))
+            if erreur and methode == "POST":
+                raise erreur
+            if "/jobs?" in chemin:
+                return {"jobs": [{"id": 9, "name": "build"}]}
+            if "/annotations?" in chemin:
+                return [{"annotation_level": niveau, "title": titre, "message": message} for niveau, titre, message in annotations]
+            if "/comments?" in chemin:
+                return list(commentaires)
+            if methode == "GET":
+                return {"state": etat}
+            return {}
+        return api, appels
+
+    def signaler(self, annotations, env=None, **kw):
+        api, appels = self.faux_api(annotations, **kw)
+        sortie = io.StringIO()
+        with mock.patch.dict(os.environ, {**self.ENV, **(env or {})}), mock.patch.object(ti, "api", side_effect=api), \
+                redirect_stdout(sortie):
+            code = ti.main(["signaler", "--liste", str(self.liste)])
+        return code, appels, sortie.getvalue()
+
+    RECHUTE = ("warning", "Test instable connu", "fr.x.T.unSeulEchec (#5) : un échec, puis réussite")
+
+    def test_commentaire_sur_le_ticket_de_la_liste_de_main(self):
+        # l'annotation (code de la PR) dit #5 : seul le ticket de la liste de main compte
+        code, appels, _ = self.signaler([self.RECHUTE, ("warning", "Autre", "fr.x.T.deuxEchecs x"),
+                                         ("failure", "Test instable connu", "fr.x.T.deuxEchecs (#42) : x")])
+        self.assertEqual(code, 0)
+        posts = [a for a in appels if a[0] == "POST"]
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(posts[0][1], "repos/o/d/issues/199/comments")
+        corps = posts[0][2]["body"]
+        self.assertTrue(corps.startswith("<!-- tests-instables:9:fr.x.T.unSeulEchec -->"))
+        self.assertIn("https://github.com/o/d/actions/runs/123/job/9", corps)
+        self.assertIn("Compilation et tests › build", corps)
+        self.assertIn("PR #77", corps)
+        self.assertIn("`abcdef012345`", corps)
+
+    def test_deja_signale_par_le_robot_pas_de_second_commentaire(self):
+        deja = {"user": {"login": "github-actions[bot]"}, "body": "<!-- tests-instables:9:fr.x.T.unSeulEchec -->\ntexte"}
+        _, appels, _ = self.signaler([self.RECHUTE], commentaires=[deja])
+        self.assertFalse([a for a in appels if a[0] in ("POST", "PATCH")])
+
+    def test_une_marque_posee_par_quelqu_un_d_autre_ne_compte_pas(self):
+        faux = {"user": {"login": "quelquun"}, "body": "<!-- tests-instables:9:fr.x.T.unSeulEchec -->"}
+        _, appels, _ = self.signaler([self.RECHUTE], commentaires=[faux])
+        self.assertEqual(len([a for a in appels if a[0] == "POST"]), 1)
+
+    def test_ticket_ferme_est_rouvert(self):
+        _, appels, _ = self.signaler([self.RECHUTE], etat="closed")
+        self.assertIn(("PATCH", "repos/o/d/issues/199", {"state": "open"}), appels)
+        post = [a for a in appels if a[0] == "POST"][0]
+        self.assertIn("Ticket rouvert", post[2]["body"])
+
+    def test_test_absent_de_la_liste_de_main_est_ignore(self):
+        _, appels, _ = self.signaler([("warning", "Test instable connu", "fr.x.T.inventePar (#199) : a échoué")])
+        self.assertFalse([a for a in appels if a[0] in ("POST", "PATCH")])
+
+    def test_pr_venue_d_un_fork_ni_commentaire_ni_reouverture(self):
+        _, appels, sortie = self.signaler([self.RECHUTE], env={"FORK": "true"}, etat="closed")
+        self.assertFalse([a for a in appels if a[0] in ("POST", "PATCH")])
+        self.assertIn("fork", sortie)
+
+    def test_plusieurs_rechutes_dans_une_annotation(self):
+        _, appels, _ = self.signaler([("warning", "Test instable connu", "fr.x.T.unSeulEchec (#1), fr.x.T.deuxEchecs (#2) : x")])
+        self.assertEqual(sorted(a[1] for a in appels if a[0] == "POST"),
+                         ["repos/o/d/issues/199/comments", "repos/o/d/issues/42/comments"])
+
+    def test_job_a_dix_avertissements_rend_le_signalement_rouge(self):
+        code, appels, sortie = self.signaler([self.RECHUTE] + [("warning", "Autre", "x")] * 9)
+        self.assertEqual(code, 1)
+        self.assertIn("a pu en perdre", sortie)
+        self.assertEqual(len([a for a in appels if a[0] == "POST"]), 1)  # ce qui est vu est quand même signalé
+
+    def test_erreur_d_api_rend_le_job_rouge(self):
+        code, _, sortie = self.signaler([self.RECHUTE], erreur=ValueError("réponse illisible"))
+        self.assertEqual(code, 1)
+        self.assertIn("::error::", sortie)
+
+    def test_valeurs_du_contexte_nettoyees(self):
+        corps = ti.corps_commentaire("fr.x.T.a", {"job": 1, "nom_job": "@x [l](u)", "robot": "<b>", "url": "u",
+                                                  "sha": "zz@ab12<x>", "pr": "@x"}, False)
+        self.assertNotIn("@", corps)
+        self.assertNotIn("<x>", corps)
+        self.assertNotIn("<b>", corps)
+        self.assertNotIn("[l]", corps)
+        self.assertIn("main ou une branche", corps)
+
+
+class Branchement(unittest.TestCase):
+    def test_gradle_appelle_le_script_et_garde_le_mode_strict_sans_python(self):
+        with open(os.path.join(RACINE, "build.gradle.kts"), encoding="utf-8") as fh:
+            gradle = fh.read()
+        self.assertIn('".github/scripts/tests-instables.py"', gradle)
+        self.assertIn("val python = python3 ?: return@configureEach", gradle)
+        self.assertIn("souple = ignoreFailures", gradle)
+
+    def test_gradle_refuse_des_rapports_qui_cacheraient_les_relances(self):
+        with open(os.path.join(RACINE, "build.gradle.kts"), encoding="utf-8") as fh:
+            gradle = fh.read()
+        self.assertIn("!xml.required.get() || xml.mergeReruns.get()", gradle)
+        self.assertIn('withPropertyName("scriptInstables")', gradle)
+
+    def test_chaque_robot_qui_lance_ces_tests_est_suivi(self):
+        workflows = os.path.join(RACINE, ".github", "workflows")
+        with open(os.path.join(workflows, "tests-instables.yml"), encoding="utf-8") as fh:
+            signal = fh.read()
+        self.assertIn("issues: write", signal)
+        for nom in os.listdir(workflows):
+            with open(os.path.join(workflows, nom), encoding="utf-8") as fh:
+                texte = fh.read()
+            if re.search(r"gradlew[^\n]*?(:net-(bittorrent|ed2k):test|\stest(\s|$)|koverXmlReport)", texte):
+                titre = re.search(r"^name: (.+)$", texte, re.M).group(1).strip()
+                self.assertIn(f"      - {titre}\n", signal, nom)
+
+if __name__ == "__main__":
+    unittest.main()

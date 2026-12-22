@@ -1,0 +1,43 @@
+# Rechutes des tests instables connus signalées sur leur ticket (cahier CI, point e ; voir
+# config/tests-instables.txt et docs/ROBOTS.md, « Tests instables connus »). Un test inscrit qui
+# échoue une fois puis réussit à sa relance unique est accepté par Gradle, qui en fait une
+# annotation « Test instable connu (#N) » dans le job ; ici, à la fin de chaque robot qui lance ces
+# tests, chaque annotation devient un commentaire sur le ticket de sa cause (rouvert s'il était
+# fermé), une seule fois par job.
+name: Tests instables signalés
+on:
+  workflow_run:  # zizmor: ignore[dangerous-triggers] aucun code de la PR n'est récupéré ni exécuté : script et liste viennent de main, les annotations ne sont lues que comme texte et filtrées par la liste de main
+    workflows:
+      # Robots qui lancent les tests des modules à relance (net-bittorrent, net-ed2k).
+      - Compilation et tests
+      - Qualité du code
+      - Performances
+      - Interopérabilité
+      - Interopérabilité eMuleAI
+      - Mesures des sources (banc RS)
+    types: [completed]
+permissions:
+  contents: read
+jobs:
+  signaler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read   # jobs de l'exécution terminée
+      checks: read    # leurs annotations
+      issues: write   # commentaire sur le ticket, réouverture
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Commentaire sur le ticket de chaque rechute
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPOT: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          ROBOT: ${{ github.event.workflow_run.name }}
+          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+          FORK: ${{ github.event.workflow_run.head_repository.full_name != github.repository }}
+        run: python3 -I .github/scripts/tests-instables.py signaler --liste config/tests-instables.txt

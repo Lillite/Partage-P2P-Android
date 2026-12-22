@@ -178,6 +178,16 @@
     <string name="oa_accueil_fichiers">File search</string>
     <string name="oa_accueil_fichiers_aide">eMule, BitTorrent, sites and indexes</string>
     <string name="oa_retour">Back</string>
+    <!-- Cahier OA, lot 3: settings of each network in its tab -->
+    <string name="oa_reglages">Settings</string>
+    <string name="oa_reglages_de">Settings of %1$s</string>
+    <string name="oa_bt_reglages_resume">Profile, connection, speeds, security, automation and advanced settings, with their search.</string>
+    <string name="oa_bt_recherche">Search a BitTorrent setting</string>
+    <string name="oa_emule_reglages_resume">Profile, connection, servers, Kad, ports, upload, security, community: every eMule setting</string>
+    <string name="oa_sources_recherche">Sources</string>
+    <string name="oa_liste_souhaits">Wish list and series</string>
+    <string name="oa_ouvrir_souhaits">Open my wish list</string>
+    <string name="oa_fichiers_outils">Settings and tools</string>
     <!-- LD-39: qBittorrent search plugins -->
     <string name="permission_python_label">Run search plugins</string>
     <string name="permission_python_description">Lets Partage P2P hand a qBittorrent search plugin to its Python extension.</string>

@@ -11,7 +11,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,25 +28,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.Indexer
 import fr.lillite.partage.MainViewModel
-import fr.lillite.partage.bittorrent.Encryption
 import fr.lillite.partage.core.EngineStatus
 
+/**
+ * What was the page « Réseaux et sources » (cahier OA, OA-23, lot 3b), spread over its single
+ * places, nothing lost: the network switches, Wi-Fi uniquement, connexion instable and the IPv6
+ * firewall are lines of Tous les réseaux; the BitTorrent encryption and anonymous mode are in
+ * BitTorrent › Réglages › Sécurité; the choice of an eD2k server is eMule › Serveurs. This file
+ * keeps the two blocks that moved whole: the state of the engines ([EnginesStatus], on Tous les
+ * réseaux until the Centre de santé) and the search sources ([SearchSourcesSection], in
+ * Recherche › Réglages de la recherche › Sources).
+ */
 @Composable
-fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
-    val settings by vm.settings.collectAsState()
+fun EnginesStatus(vm: MainViewModel) {
     val bt by vm.torrentStatus.collectAsState()
     val ed2k by vm.ed2kStatus.collectAsState()
     val link by vm.link.collectAsState()
-    var addIndexer by remember { mutableStateOf(false) }
-    var servers by remember { mutableStateOf(false) }
-
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
-        // RX-1: every network and each of its parts, with its state and a test, on its own page
-        OutlinedButton({ vm.openSettings("allnetworks") }, Modifier.fillMaxWidth().padding(bottom = 6.dp)) { Text("Tous les réseaux : activer, voir l'état, vérifier") }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Text("Connexion actuelle : " + when (link) {
             fr.lillite.partage.Link.WIFI -> "Wi-Fi ou réseau illimité"
             fr.lillite.partage.Link.MOBILE -> "données mobiles"
@@ -78,34 +80,29 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
         }
         StatusCard("BitTorrent", bt)
         StatusCard("eMule (eD2k + Kad)", ed2k)
-        OutlinedButton({ servers = true }, Modifier.padding(vertical = 4.dp)) { Text("Choisir un serveur eD2k") }
-
-        Section("Réseaux")
-        Toggle("BitTorrent", settings.bittorrent) { v -> vm.update { it.copy(bittorrent = v) } }
-        Toggle("eMule : serveurs eD2k", settings.ed2k) { v -> vm.update { it.copy(ed2k = v) } }
-        Toggle("eMule : Kad (sans serveur)", settings.kad) { v -> vm.update { it.copy(kad = v) } }
-        Text("Les changements de réseaux s'appliquent au prochain démarrage du service.", style = MaterialTheme.typography.bodySmall)
-
-        Section("Connexion")
-        Toggle("Wi-Fi uniquement (met en pause sur données mobiles)", settings.wifiOnly) { v -> vm.update { it.copy(wifiOnly = v) } }
-        Toggle("Connexion instable : un téléchargement à la fois, moins de connexions", settings.poorLink) { v -> vm.update { it.copy(poorLink = v) } }
-        Toggle("Ouvrir le pare-feu IPv6 de la box (UPnP, PCP) : ${vm.engines.ipv6Firewall.status}", settings.ipv6Firewall) { v ->
-            vm.update { it.copy(ipv6Firewall = v) }
-            vm.background { vm.engines.syncIpv6Firewall() }
-        }
-
-        Section("Sécurité")
-        val bt = vm.btSettings()
-        Toggle("Chiffrement BitTorrent obligatoire (moins de pairs)", bt.encryption == Encryption.REQUIRED) { v ->
-            vm.updateBt { it.copy(encryption = if (v) Encryption.REQUIRED else Encryption.PREFERRED) }
-        }
-        Toggle("Mode anonyme BitTorrent (masque le client et la version)", bt.anonymousMode) { v -> vm.updateBt { it.copy(anonymousMode = v) } }
         Text(
             "Sur BitTorrent et eD2k, votre adresse IP est visible des pairs. Utilisez un VPN si vous voulez la masquer.",
             style = MaterialTheme.typography.bodySmall,
         )
+    }
+}
 
-        Section("Sources de recherche")
+/** OA-23: the search sources alone, as a page (its route; Recherche shows them in its settings). */
+@Composable
+fun SearchSourcesPage(vm: MainViewModel) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) { SearchSourcesSection(vm) }
+}
+
+/**
+ * The sources of the search (OA-23): Internet Archive, PeerTube, every public source one by one,
+ * the indexers added by hand and the window to add one. Shown in Recherche › Réglages de la recherche.
+ */
+@Composable
+fun SearchSourcesSection(vm: MainViewModel) {
+    val settings by vm.settings.collectAsState()
+    var addIndexer by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().testTag("sources-recherche")) {
+        Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_sources_recherche), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(vertical = 8.dp))
         Toggle("Internet Archive", settings.internetArchive) { v -> vm.update { it.copy(internetArchive = v) } }
         Toggle("PeerTube (Sepia Search)", settings.peertube) { v -> vm.update { it.copy(peertube = v) } }
         Text(
@@ -188,23 +185,6 @@ fun NetworksScreen(vm: MainViewModel, modifier: Modifier) {
             dismissButton = { TextButton({ addIndexer = false }) { Text("Annuler") } },
         )
     }
-
-    if (servers) {
-        AlertDialog(
-            onDismissRequest = { servers = false },
-            title = { Text("Serveurs eD2k") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    vm.engines.ed2kServers.candidates().forEach { s ->
-                        TextButton({ vm.connectEd2k(s); servers = false }, Modifier.fillMaxWidth()) {
-                            Text("${s.name} · ${s.host}:${s.port}" + if (s.lastSeen > 0 && s.fails == 0) "" else " (non vérifié)")
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton({ servers = false }) { Text("Fermer") } },
-        )
-    }
 }
 
 @Composable
@@ -216,12 +196,6 @@ private fun StatusCard(title: String, status: EngineStatus) {
             status.details.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
     }
-}
-
-@Composable
-private fun Section(title: String) {
-    HorizontalDivider(Modifier.padding(top = 12.dp))
-    Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(vertical = 8.dp))
 }
 
 @Composable
