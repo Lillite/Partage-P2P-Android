@@ -37,11 +37,11 @@ object Ed2kHasher {
      * [progress] receives the bytes done. Reads 184 320 bytes at a time.
      */
     fun hash(ch: FileChannel, size: Long, cancelled: () -> Boolean = { false }, progress: (Long) -> Unit = {}): FileHashes {
+        val partHashes = ArrayList<ByteArray>()
+        val blockHashes = ArrayList<ByteArray>() // SHA-1 of every 180 KiB block, in order (blocks never cross parts)
+        val sha = MessageDigest.getInstance("SHA-1")
         val buf = takeBuffer()
         try {
-            val partHashes = ArrayList<ByteArray>()
-            val blockHashes = ArrayList<ByteArray>() // SHA-1 of every 180 KiB block, in order (blocks never cross parts)
-            val sha = MessageDigest.getInstance("SHA-1")
             var pos = 0L
             while (pos < size || (size == 0L && partHashes.isEmpty())) {
                 val partEnd = minOf(size, pos + PART_SIZE)
