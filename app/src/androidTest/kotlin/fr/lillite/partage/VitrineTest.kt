@@ -77,12 +77,16 @@ class VitrineTest {
     }
 
     private fun taperRecherche() {
+        // Seule la page affichée est composée (KeptPages) : le premier champ est celui de la Recherche.
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput(RECHERCHE)
         compose.waitForIdle()
     }
 
+    /** OA-13, OA-16 : la Recherche n'est plus dans la barre par défaut ; l'Accueil l'ouvre. */
     private fun ouvrirRecherche() {
-        ouvrirOnglet("Recherche")
+        ouvrirOnglet("Accueil")
+        compose.onNode(hasTestTag("accueil-fichiers")).performClick()
+        compose.waitForIdle()
         taperRecherche()
     }
 
