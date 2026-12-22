@@ -43,14 +43,29 @@ jobs:
       actions: read     # exécutions du commit
       statuses: write   # statut « Tous les robots »
       contents: read
+      checks: read      # annotations des jobs en échec (résumé)
+      pull-requests: write  # un seul commentaire « Robots en échec » par PR, mis à jour
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Tous les robots du commit
+        id: verdict
         env:
           GH_TOKEN: ${{ github.token }}
           DEPOT: ${{ github.repository }}
           SHA: ${{ github.event.workflow_run.head_sha }}
           EVENEMENT: ${{ github.event.workflow_run.event }}
         run: python3 -I .github/scripts/verdict.py
+      # Résumé court des échecs posté sur la PR (cahier CI, point c) : robots et jobs rouges, leurs
+      # premières lignes d'erreur et annotations ; mis à jour à chaque verdict final, « vert » quand
+      # tout est réglé. Jamais dans la file de fusion (pas de PR à commenter).
+      - name: Résumé des échecs sur la PR
+        if: always() && steps.verdict.outputs.etat != '' && github.event.workflow_run.event != 'merge_group'
+        continue-on-error: true  # le statut est déjà posé : un résumé manqué ne rougit pas le verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPOT: ${{ github.repository }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          ETAT: ${{ steps.verdict.outputs.etat }}
+        run: python3 -I .github/scripts/resume-echecs.py
