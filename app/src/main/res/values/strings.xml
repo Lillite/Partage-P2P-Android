@@ -108,6 +108,15 @@
         <item quantity="one">%1$d réglage de connexion revient au profil « Vitesse maximale », qui devient ton profil (sur données mobiles, la limite de connexions de l\'opérateur reste appliquée). Rien de ce que tu as monté plus haut n\'est baissé, tes ports et tes autres choix personnels restent tels quels. « Ce que j\'ai changé » permet de revenir en arrière.</item>
         <item quantity="other">%1$d réglages de connexion reviennent au profil « Vitesse maximale », qui devient ton profil (sur données mobiles, la limite de connexions de l\'opérateur reste appliquée). Rien de ce que tu as monté plus haut n\'est baissé, tes ports et tes autres choix personnels restent tels quels. « Ce que j\'ai changé » permet de revenir en arrière.</item>
     </plurals>
+    <string name="cx_vpn_for_title">Réseau qui reçoit le port du VPN</string>
+    <string name="cx_vpn_for_help">%1$s\nLe VPN ne donne souvent qu\'un port : ce réseau écoute dessus, les autres gardent leurs ports.\nAppuie pour changer</string>
+    <string name="cx_vpn_for_emule">eMule</string>
+    <string name="cx_vpn_for_bittorrent">BitTorrent</string>
+    <string name="cx_vpn_for_i2p">Routeur I2P</string>
+    <string name="cx_vpn_for_listening">%1$s · %2$s écoute sur le port %3$d. eMule garde ses ports habituels.</string>
+    <string name="cx_nat_none">Type de NAT : aucun. Le téléphone a sa propre adresse publique, rien ne traduit ses connexions.</string>
+    <string name="cx_nat_cone">Type de NAT : cône. Chaque pair voit le même port public : le perçage de NAT (uTP, Kad, SSU2) marche avec la plupart des pairs.</string>
+    <string name="cx_nat_symmetric">Type de NAT : symétrique. Chaque pair voit un autre port public : le perçage de NAT échoue souvent, seul un port ouvert sur la box ou par le VPN laisse entrer les pairs.</string>
     <string name="cx_test_nothing">Aucun port à tester : les réseaux ne sont pas démarrés.</string>
     <string name="cx_test_failed">Le test des ports a échoué : %1$s</string>
     <string name="cx_no_browser">Aucune appli ne peut ouvrir cette page sur ce téléphone.</string>

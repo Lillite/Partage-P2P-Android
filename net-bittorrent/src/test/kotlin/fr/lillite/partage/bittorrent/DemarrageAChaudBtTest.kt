@@ -60,6 +60,46 @@ class DemarrageAChaudBtTest {
         } finally { root.deleteRecursively() }
     }
 
+    // ---- CX-60 ----
+
+    /** A port set from outside (the VPN's) and then given back: BitTorrent listens on its own kept port again, without a restart. */
+    @Test fun cx60PortGivenBackReturnsToTheKeptPort() {
+        val root = Files.createTempDirectory("port60").toFile()
+        try {
+            val e = TorrentEngine(File(root, "data"), File(root, "dl"), options())
+            try {
+                e.start()
+                val own = e.listenPort
+                val vpn = (RANDOM_PORT_FIRST..RANDOM_PORT_LAST).first { it != own && fr.lillite.partage.core.net.PortDraw.free(it) }
+                e.apply(options(port = vpn))
+                assertEquals(vpn, e.listenPort)
+                waitFor(10, "écoute sur le port du VPN") { e.listenPort() == vpn }
+                e.apply(options())
+                assertEquals(own, e.listenPort)
+                waitFor(10, "retour au port gardé") { e.listenPort() == own }
+                assertEquals("le port gardé ne change pas", own.toString(), File(root, "data/port-ecoute").readText())
+            } finally { e.close() }
+        } finally { root.deleteRecursively() }
+    }
+
+    // ---- CX-61 ----
+
+    @Test fun cx61DrawnPortAvoidsTheDynamicRangeAndOtherNetworks() {
+        val root = Files.createTempDirectory("port61").toFile()
+        try {
+            val dynamic = fr.lillite.partage.core.net.PortDraw.dynamic
+            // every port of the range but one is another network's: that one is drawn
+            val free = (RANDOM_PORT_FIRST..RANDOM_PORT_LAST).first { fr.lillite.partage.core.net.PortDraw.allowed(it) && fr.lillite.partage.core.net.PortDraw.free(it) }
+            val e = TorrentEngine(File(root, "data"), File(root, "dl"), options())
+            e.otherNetworksPorts = { (RANDOM_PORT_FIRST..RANDOM_PORT_LAST).toSet() - free }
+            try {
+                e.start()
+                assertEquals(free, e.listenPort)
+                assertTrue("port ${e.listenPort} dans la plage dynamique $dynamic", e.listenPort !in dynamic)
+            } finally { e.close() }
+        } finally { root.deleteRecursively() }
+    }
+
     /** « Port aléatoire à chaque démarrage » keeps its meaning, and a port the user typed stays his. */
     @Test fun otherPortSettingsAreUnchanged() {
         val root = Files.createTempDirectory("port2").toFile()

@@ -64,6 +64,25 @@ class VpnForwardTest {
         assertNull(VpnForward().step(VpnForwardConfig(VpnForwardMode.NONE), null))
     }
 
+    /** CX-60: the VPN's single port goes to the chosen network only, and nobody gets one without it. */
+    @Test fun cx60ForwardedPortGoesToTheChosenNetwork() {
+        val nat = protonLike()
+        val f = VpnForward { gw -> PortMapper(gateway = { gw }, natPort = nat) }
+        val ports = f.step(VpnForwardConfig(VpnForwardMode.NAT_PMP, gateway = "127.0.0.1"), null)
+        assertEquals(VpnPorts(emule = 51234 to 51240), VpnPorts.of(VpnPortFor.EMULE, ports))
+        // two different numbers for TCP and UDP: BitTorrent and I2P need one, so eMule keeps them
+        assertEquals(VpnPorts(emule = 51234 to 51240), VpnPorts.of(VpnPortFor.BITTORRENT, ports))
+        assertEquals(VpnPorts(emule = 51234 to 51240), VpnPorts.of(VpnPortFor.I2P, ports))
+        // one port for both (Proton, a fixed port): it goes to the chosen network
+        val one = VpnForward().step(VpnForwardConfig(VpnForwardMode.FIXED, fixedTcp = 40000), null)
+        assertEquals(VpnPorts(emule = 40000 to 40000), VpnPorts.of(VpnPortFor.EMULE, one))
+        assertEquals(VpnPorts(bittorrent = 40000), VpnPorts.of(VpnPortFor.BITTORRENT, one))
+        assertEquals(VpnPorts(i2p = 40000), VpnPorts.of(VpnPortFor.I2P, one))
+        for (t in VpnPortFor.entries) assertEquals(VpnPorts(), VpnPorts.of(t, null))
+        // the order is the one stored in the settings (0 = eMule, as before CX-60)
+        assertEquals(listOf(VpnPortFor.EMULE, VpnPortFor.BITTORRENT, VpnPortFor.I2P), VpnPortFor.entries.toList())
+    }
+
     @Test fun engineMovesToTheForwardedPorts() {
         val root = Files.createTempDirectory("vpn-ports").toFile()
         fun free() = ServerSocket(0).use { it.localPort }

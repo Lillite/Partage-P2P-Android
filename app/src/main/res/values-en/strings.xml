@@ -108,6 +108,15 @@
         <item quantity="one">%1$d connection setting goes back to the « Maximum speed » profile, which becomes your profile (on mobile data, the carrier\'s limit of connections still applies). Nothing you raised higher is lowered, your ports and your other own choices stay as they are. « What I changed » lets you go back.</item>
         <item quantity="other">%1$d connection settings go back to the « Maximum speed » profile, which becomes your profile (on mobile data, the carrier\'s limit of connections still applies). Nothing you raised higher is lowered, your ports and your other own choices stay as they are. « What I changed » lets you go back.</item>
     </plurals>
+    <string name="cx_vpn_for_title">Network that gets the VPN port</string>
+    <string name="cx_vpn_for_help">%1$s\nA VPN often gives a single port: this network listens on it, the others keep their own ports.\nTap to change</string>
+    <string name="cx_vpn_for_emule">eMule</string>
+    <string name="cx_vpn_for_bittorrent">BitTorrent</string>
+    <string name="cx_vpn_for_i2p">I2P router</string>
+    <string name="cx_vpn_for_listening">%1$s · %2$s listens on port %3$d. eMule keeps its usual ports.</string>
+    <string name="cx_nat_none">NAT type: none. The phone has its own public address, nothing translates its connections.</string>
+    <string name="cx_nat_cone">NAT type: cone. Every peer sees the same public port: NAT hole punching (uTP, Kad, SSU2) works with most peers.</string>
+    <string name="cx_nat_symmetric">NAT type: symmetric. Each peer sees another public port: hole punching often fails, only a port opened on the box or by the VPN lets peers in.</string>
     <string name="cx_test_nothing">No port to test: the networks are not started.</string>
     <string name="cx_test_failed">The port test failed: %1$s</string>
     <string name="cx_no_browser">No app can open this page on this phone.</string>
