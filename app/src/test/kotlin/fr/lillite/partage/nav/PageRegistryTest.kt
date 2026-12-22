@@ -36,7 +36,8 @@ class PageRegistryTest {
 
     /** Keys of every branch of the routing `when` of Réglages, constants resolved to their value. */
     private fun settingsRoutes(): List<String> {
-        val body = File(main, "ui/SettingsScreen.kt").readText().substringAfter("when (val p = page) {").substringBefore("\n}\n")
+        // OA-19: the routing `when` is the page router shared by Réglages and the network sub-tabs
+        val body = File(main, "ui/SettingsScreen.kt").readText().substringAfter("internal fun SettingsPage(").substringAfter("when (p) {").substringBefore("\n}\n")
         val branch = Regex("""^\s+((?:"[^"]+"|[A-Za-z]+\.[A-Z_]+)(?:,\s*(?:"[^"]+"|[A-Za-z]+\.[A-Z_]+))*) ->""", RegexOption.MULTILINE)
         return branch.findAll(body).flatMap { m ->
             m.groupValues[1].split(',').map { it.trim() }.map { k -> if (k.startsWith('"')) k.trim('"') else constants.getValue(k) }

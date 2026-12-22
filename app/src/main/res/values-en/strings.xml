@@ -178,6 +178,16 @@
     <string name="oa_accueil_fichiers">File search</string>
     <string name="oa_accueil_fichiers_aide">eMule, BitTorrent, sites and indexes</string>
     <string name="oa_retour">Back</string>
+    <!-- Cahier OA, lot 3: settings of each network in its tab -->
+    <string name="oa_reglages">Settings</string>
+    <string name="oa_reglages_de">Settings of %1$s</string>
+    <string name="oa_bt_reglages_resume">Profile, connection, speeds, security, automation and advanced settings, with their search.</string>
+    <string name="oa_bt_recherche">Search a BitTorrent setting</string>
+    <string name="oa_emule_reglages_resume">Profile, connection, servers, Kad, ports, upload, security, community: every eMule setting</string>
+    <string name="oa_sources_recherche">Sources</string>
+    <string name="oa_liste_souhaits">Wish list and series</string>
+    <string name="oa_ouvrir_souhaits">Open my wish list</string>
+    <string name="oa_fichiers_outils">Settings and tools</string>
     <!-- LD-39: qBittorrent search plugins -->
     <string name="permission_python_label">Run search plugins</string>
     <string name="permission_python_description">Lets Partage P2P hand a qBittorrent search plugin to its Python extension.</string>
@@ -270,4 +280,11 @@
     <string name="qbt_err_rien">the plugin downloaded nothing</string>
     <string name="qbt_err_trop_gros">.torrent file too big</string>
     <string name="qbt_err_trop_gros_binder">request too big to be passed to the Python extension</string>
+    <string name="moisson_kad">Kad harvest of the Flux</string>
+    <string name="moisson_kad_aide">One Kad search of a frequent word every 20 s at most, with the app open or on Wi-Fi with the charger: the live Flux fills up (never more than 3 a minute to one node, eMule\'s limit).</string>
+    <string name="moisson_serveurs">Server harvest of the Flux</string>
+    <string name="moisson_serveurs_aide">One search a minute at most on the connected server, one UDP search to the servers every 3 min. Stopped until the next launch at a server\'s first refusal.</string>
+    <string name="moisson_mobile">Harvest on mobile data too</string>
+    <string name="moisson_mobile_aide">Off: the Kad and server harvest waits for Wi-Fi.</string>
+    <string name="flux_kad_pare_feu">Kad behind a firewall: few publications reach us. Open the port settings</string>
 </resources>

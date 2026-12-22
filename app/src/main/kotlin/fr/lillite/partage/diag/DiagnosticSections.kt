@@ -113,6 +113,23 @@ internal class DiagnosticSections(private val app: PartageApp) {
             " · en erreur ${feeds.count { e.rss.health(it).error != null }}")
         w("Éléments gardés : ${e.flux.store.size} · direct : ${e.flux.book.settings.liveOrigins.ifEmpty { setOf("coupé") }.joinToString()}" +
             " · flux prêts à l'emploi proposés : ${if (e.flux.book.settings.recommendedRev > 0) "oui" else "pas encore"}")
+        writeHarvest(w)
+    }
+
+    /** RS-77, RS-81: what Kad and the servers brought the live feed within the hour, and what holds them. */
+    private fun writeHarvest(w: (String) -> Unit) {
+        val e = app.engines
+        val h = e.ed2k.harvest.status()
+        listOf(fr.lillite.partage.core.FeedOrigin.KAD, fr.lillite.partage.core.FeedOrigin.ED2K).forEach { o ->
+            val v = e.feedNetworkView(o) ?: return@forEach
+            w("Direct ${o.label} : ${v.perHour} nouveaux en 1 h" + (if (o == fr.lillite.partage.core.FeedOrigin.KAD) " · ${v.published} publiés chez nous" else "") +
+                " · frein : ${v.low?.let { fr.lillite.partage.core.i18n.Texts.get(it.key) } ?: "aucun"}")
+        }
+        w("Moisson : Kad ${h.kadSearches} recherches / ${h.kadFiles} fichiers · serveurs ${h.serverSearches} / ${h.serverFiles}" +
+            " · Kad joignable ${if (e.ed2k.kadOpenForPublishes) "oui" else "non"}" +
+            " · sans nom ${h.unnamedWaiting} en attente, ${h.unnamedNamed}/${h.unnamedReceived} nommés" +
+            // the reason names a server: only that it stopped (the journal has the detail)
+            (if (h.serverRefused != null) " · moisson des serveurs arrêtée (refus ou serveur muet, voir le journal)" else ""))
     }
 
     private fun writeSettings(w: (String) -> Unit) {

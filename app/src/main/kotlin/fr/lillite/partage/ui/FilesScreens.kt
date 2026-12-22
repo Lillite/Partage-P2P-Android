@@ -60,12 +60,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.NameRule
+import fr.lillite.partage.R
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.TransferInfo
@@ -217,6 +220,9 @@ fun LibraryScreen(vm: MainViewModel) {
     when (page) {
         "corbeille" -> { FullPage("Corbeille", { page = null; reload++ }) { TrashScreen(vm) }; return }
         "espace" -> { FullPage("Place occupée", { page = null; reload++ }) { SpaceScreen(vm) }; return }
+        // OA-26: the files settings open here too (their page stays in Réglages › Fichiers)
+        "fichiers" -> { FullPage("Fichiers terminés", { page = null; reload++ }) { FilesSettingsScreen(vm) }; return }
+        "empreintes" -> { FullPage("Empreintes d'un fichier", { page = null }) { FingerprintScreen(vm) }; return }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -237,8 +243,16 @@ fun LibraryScreen(vm: MainViewModel) {
                     TextButton({ sortMenu = true }) { Text(sort.label) }
                     DropdownMenu(sortMenu, { sortMenu = false }) { LibrarySort.entries.forEach { s -> DropdownMenuItem({ Text(s.label) }, { sort = s; sortMenu = false }) } }
                 }
-                TextButton({ page = "espace" }) { Text("Place") }
-                TextButton({ page = "corbeille" }) { Text("Corbeille") }
+                // OA-26: one button for the settings and tools of the files (Place and Corbeille were two buttons here)
+                var tools by remember { mutableStateOf(false) }
+                Box {
+                    TextButton({ tools = true }, Modifier.testTag("fichiers-outils")) { Text(stringResource(R.string.oa_fichiers_outils)) }
+                    DropdownMenu(tools, { tools = false }) {
+                        listOf("fichiers" to "Fichiers terminés", "empreintes" to "Empreintes d'un fichier", "espace" to "Place occupée", "corbeille" to "Corbeille").forEach { (key, title) ->
+                            DropdownMenuItem({ Text(title) }, { page = key; tools = false })
+                        }
+                    }
+                }
             }
             work?.let { w -> Text("Extraction de ${w.name} : ${Format.size(w.bytes)}", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall) }
             if (items == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(12.dp))

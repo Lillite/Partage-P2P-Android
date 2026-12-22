@@ -38,33 +38,40 @@ import fr.lillite.partage.core.Format
 internal data class BtTool(val page: String, val title: String, val summary: String)
 
 /**
- * The BitTorrent tools gathered in one place (LA-13). They stay reachable from Réglages exactly
- * as before: this list only adds a second, shorter way to reach them.
+ * The BitTorrent tools gathered in one place (LA-13, OA-61). The settings pages that were listed
+ * here too (Filtre IP, Vitesse réduite, Éditeur brut) live in BitTorrent › Réglages since lot 3 of
+ * the cahier OA, by family; the eight sections are there too, behind one link. The RSS feeds and
+ * the statistics are at their own place ([BT_TOOLS_ELSEWHERE]).
  */
 internal val BT_TOOLS = listOf(
     BtTool("create", "Créer un torrent", "Fabriquer un .torrent ou un magnet à partir de vos fichiers."),
     BtTool("trackers", "Trackers publics", "Catalogue des trackers publics ajoutés aux torrents publics."),
-    BtTool("ipfilter", "Filtre IP et pairs bannis", "Listes de blocage et pairs que vous avez bannis."),
-    BtTool("schedule", "Vitesse réduite et planificateur", "Mode tortue et plages horaires."),
-    BtTool("rss", "Flux RSS et téléchargement automatique", "Abonnements et règles de téléchargement."),
-    BtTool("stats", "Statistiques de l'appli", "Totaux depuis l'installation, tous réseaux."),
     BtTool(INDEX_PAGE, "Index des torrents", "Contenu, protection, fraîcheur, parcourir, exporter et importer l'index local."),
     BtTool("seedbox", "Seedbox", "Envoyer des torrents à une seedbox."),
-    BtTool("raw", "Éditeur brut libtorrent", "Tous les réglages du moteur, pour les experts."),
 )
 
+/** OA-19: the BitTorrent settings pages that left this list for BitTorrent › Réglages (still opened by their routes). */
+internal val BT_TOOLS_MOVED = listOf("ipfilter", "schedule", "raw")
+
+/**
+ * OA-23, lot 3b: the pages that left this list for their single place outside the Réglages
+ * sub-tab: the RSS feeds (Flux › Gestion des flux et règles) and the statistics (BitTorrent ›
+ * Statistiques). Their routes still open them there.
+ */
+internal val BT_TOOLS_ELSEWHERE = listOf("rss", "stats")
+
 @Composable
-fun BtToolsTab(vm: MainViewModel) {
+fun BtToolsTab(vm: MainViewModel, open: (String) -> Unit, openSettings: () -> Unit) {
     var history by rememberSaveable { mutableStateOf(false) }
     var display by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp).testTag("outils-bittorrent")) {
         ToolEntry("Affichage de la liste", "Densité, informations montrées, unités, couleurs, notifications.") { display = true }
         ToolEntry("Historique des téléchargements", "Tous les torrents terminés ou retirés, avec leur magnet.") { history = true }
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        BT_TOOLS.forEach { t -> ToolEntry(t.title, t.summary) { vm.openSettings(t.page) } }
+        BT_TOOLS.forEach { t -> ToolEntry(t.title, t.summary) { open(t.page) } }
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        Text("Réglages BitTorrent", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        fr.lillite.partage.bittorrent.SettingItem.Section.entries.forEach { sec -> ToolEntry(sec.title, sec.summary) { vm.openSettings(sec.name) } }
+        // OA-19: one link to the Réglages sub-tab, instead of the eight sections listed again
+        ToolEntry(pageTitle("bt-reglages"), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_bt_reglages_resume), openSettings)
     }
     if (history) BtHistoryScreen(vm) { history = false }
     if (display) BtDisplayDialog(vm) { display = false }

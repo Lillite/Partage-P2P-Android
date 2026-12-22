@@ -44,7 +44,7 @@ import fr.lillite.partage.R
 import fr.lillite.partage.ed2k.ServerList
 import kotlin.math.roundToInt
 
-/** Réglages › eMule: connection, servers, sharing, upload, security, VPN, ports and identity. */
+/** eMule › Réglages (OA-20, Réglages › eMule before): connection, servers, sharing, upload, security, VPN, ports and identity. */
 @Composable
 fun EmuleSettingsScreen(vm: MainViewModel) {
     val prefs by vm.settings.collectAsState()
@@ -70,14 +70,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
     val helpContext = remember(e, recommended) { EmuleHelp(e, recommended, e.expert) }
     CompositionLocalProvider(LocalEmuleHelp provides helpContext) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        // EM-15: « État d'eMule » first, in simple and expert mode
-        var health by remember { mutableStateOf(false) }
-        Clickable("État d'eMule", "Ce qui marche, ce qui ne marche pas, et la correction en un appui") { health = true }
-        if (health) EmuleHealthScreen(vm) { health = false }
-        // EM-23: the eMule step of the first-start assistant, alone
-        var wizard by remember { mutableStateOf(false) }
-        Clickable("Revoir l'assistant eMule", "eMule en trois phrases, le profil choisi, la connexion en direct et les données mobiles") { wizard = true }
-        if (wizard) EmuleOnboardingDialog(vm) { wizard = false }
+        // EM-15, EM-23: « État d'eMule » and the eMule assistant are in eMule › Outils (OA-62)
         // CX-43: the ports of eMule in real time, their test and « Remettre au maximum », in simple and expert mode
         Clickable(pageTitle("emule-connexion-avancee"), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.cx_advanced_entry)) {
             vm.openSettings("emule-connexion-avancee")
@@ -352,6 +345,8 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             e.kadPerSubnet, max = 10,
         ) { v -> vm.updateEmule { it.copy(kadPerSubnet = v.coerceAtLeast(1)) } }
         Clickable("Amorçage : nodes.dat", e.kadNodesUrls.joinToString("\n").ifEmpty { "Aucune adresse" }) { editing = "kadNodes" }
+        // RS-74, RS-76: the harvest of the live feed
+        HarvestSwitches(e) { f -> vm.updateEmule(f) }
         Switch2("Index Kad local", "Garde les réponses des recherches eMule sur le téléphone : une recherche les retrouve ensuite, même hors ligne", e.localIndex) { v -> vm.updateEmule { it.copy(localIndex = v) } }
         if (e.localIndex) {
             var indexGen by remember { mutableStateOf(0) }
@@ -1153,4 +1148,16 @@ internal fun nextMapMethods(e: fr.lillite.partage.EmuleSettings): fr.lillite.par
     val i = sets.indexOf(Triple(e.mapPcp, e.mapNatPmp, e.mapUpnp))
     val n = sets[(i + 1) % sets.size]
     return e.copy(mapPcp = n.first, mapNatPmp = n.second, mapUpnp = n.third)
+}
+
+/** RS-74, RS-76: the three switches of the eMule harvest of the live feed (texts in strings.xml). */
+@Composable
+private fun HarvestSwitches(e: fr.lillite.partage.EmuleSettings, update: ((fr.lillite.partage.EmuleSettings) -> fr.lillite.partage.EmuleSettings) -> Unit) {
+    Switch2(stringResource(R.string.moisson_kad), stringResource(R.string.moisson_kad_aide), e.kadHarvest) { v -> update { it.copy(kadHarvest = v) } }
+    Switch2(stringResource(R.string.moisson_serveurs), stringResource(R.string.moisson_serveurs_aide), e.serverHarvest) { v ->
+        update { it.copy(serverHarvest = v) }
+    }
+    Switch2(stringResource(R.string.moisson_mobile), stringResource(R.string.moisson_mobile_aide), e.harvestMobile) { v ->
+        update { it.copy(harvestMobile = v) }
+    }
 }
