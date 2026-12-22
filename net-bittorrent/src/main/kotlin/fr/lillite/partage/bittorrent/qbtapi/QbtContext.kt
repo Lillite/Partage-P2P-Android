@@ -6,6 +6,8 @@ import fr.lillite.partage.bittorrent.TorrentEngine
 import fr.lillite.partage.bittorrent.web.HttpError
 import fr.lillite.partage.bittorrent.web.HttpRequest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -24,6 +26,15 @@ interface QbtHooks {
 
     /** LE-23: the app's search (its sources and the Python plugins of lot 3c). */
     val search: QbtSearch? get() = null
+
+    /** app/rotateAPIKey (2.14.1): a new full-rights key, shown once; null when the app does not allow it. */
+    fun rotateApiKey(): String? = null
+
+    /** app/deleteAPIKey (2.14.1): removes the key that app/rotateAPIKey made. */
+    fun deleteApiKey() = Unit
+
+    /** app/processInfo (2.15.1): when the app started, epoch milliseconds. */
+    val launchTime: Long get() = 0L
 }
 
 /**
@@ -31,8 +42,16 @@ interface QbtHooks {
  * hash, the extra fields of a row (cached two seconds), created tags kept in [stateDir].
  */
 class QbtContext(val engine: TorrentEngine, val hooks: QbtHooks, stateDir: File, private val clock: () -> Long = System::currentTimeMillis) {
-    val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
-    val sync = QbtSyncState()
+    val json = Json {
+        encodeDefaults = true
+        ignoreUnknownKeys = true
+    }
+
+    // several clients poll at once (a phone, Sonarr, a browser): 32 states keep each one on diffs
+    val sync = QbtSyncState(keep = 32)
+
+    /** clientdata/ (Web API 2.13.1): what a web page keeps for itself, in one JSON file. */
+    val clientData = QbtClientData(File(stateDir, "qbt-clientdata.json"))
     private val tagsFile = File(stateDir, "qbt-tags.txt")
     private val extras = ConcurrentHashMap<String, Pair<Long, QbtJson.TorrentExtra>>()
 
@@ -77,7 +96,7 @@ class QbtContext(val engine: TorrentEngine, val hooks: QbtHooks, stateDir: File,
             seedMinutes = limits?.second,
             lastActivity = adv?.let { now - 1000L * minOf(it.secondsSinceDownload.positive(), it.secondsSinceUpload.positive()) } ?: 0,
             autoTmm = engine.settings.organize.categoryFolders.containsKey(t.category),
-            comment = adv?.comment.orEmpty(),
+            comment = engine.userComment(t.id).ifEmpty { adv?.comment.orEmpty() },
         )
         extras[t.id] = now to e
         if (extras.size > 4 * (torrents().size + 16)) extras.keys.retainAll(torrents().map { it.id }.toSet())
@@ -95,7 +114,10 @@ class QbtContext(val engine: TorrentEngine, val hooks: QbtHooks, stateDir: File,
         tagsFile.parentFile?.mkdirs()
         val tmp = File(tagsFile.path + ".tmp")
         tmp.writeText(tags.sorted().joinToString("\n"))
-        if (!tmp.renameTo(tagsFile)) { tagsFile.delete(); tmp.renameTo(tagsFile) }
+        if (!tmp.renameTo(tagsFile)) {
+            tagsFile.delete()
+            tmp.renameTo(tagsFile)
+        }
     }
 
     fun allTags(): Set<String> = (createdTags() + torrents().flatMap { it.tags }).toSortedSet()
@@ -113,20 +135,29 @@ class QbtContext(val engine: TorrentEngine, val hooks: QbtHooks, stateDir: File,
 }
 
 /** LE-23: the app's RSS as the qBittorrent routes need it. */
-interface QbtRss {
+interface QbtRss : QbtRssRules {
     /** rss/items: folders and feeds, with articles when [withData]. */
-    fun items(withData: Boolean): kotlinx.serialization.json.JsonObject
+    fun items(withData: Boolean): JsonObject
     fun addFeed(url: String, path: String)
     fun addFolder(path: String)
     fun removeItem(path: String)
     fun moveItem(from: String, to: String)
     fun refresh(path: String)
     fun markAsRead(path: String, articleId: String?)
-    fun rules(): kotlinx.serialization.json.JsonObject
-    fun setRule(name: String, def: kotlinx.serialization.json.JsonObject)
+
+    /** rss/setFeedURL (Web API 2.9.1). */
+    fun setFeedUrl(path: String, url: String)
+}
+
+/** LE-23: the download rules of the app's RSS (cloneRule 2.15.4, exportRules and importRules 2.16.2). */
+interface QbtRssRules {
+    fun rules(): JsonObject
+    fun setRule(name: String, def: JsonObject)
     fun renameRule(from: String, to: String)
     fun removeRule(name: String)
-    fun matching(name: String): kotlinx.serialization.json.JsonObject
+    fun matching(name: String): JsonObject
+    fun cloneRule(from: String, to: String) = setRule(to, rules()[from] as? JsonObject ?: throw HttpError(404, "Règle introuvable"))
+    fun importRules(rules: JsonObject) = rules.forEach { (name, def) -> (def as? JsonObject)?.let { setRule(name, it) } }
 }
 
 /** LE-23: the app's search as the qBittorrent routes need it. */
@@ -134,10 +165,11 @@ interface QbtSearch {
     fun start(pattern: String, category: String, plugins: List<String>): Int
     fun stop(id: Int)
     fun delete(id: Int)
+
     /** search/status: every search, or one. */
-    fun status(id: Int?): kotlinx.serialization.json.JsonArray
-    fun results(id: Int, limit: Int, offset: Int): kotlinx.serialization.json.JsonObject
-    fun plugins(): kotlinx.serialization.json.JsonArray
+    fun status(id: Int?): JsonArray
+    fun results(id: Int, limit: Int, offset: Int): JsonObject
+    fun plugins(): JsonArray
     fun install(sources: List<String>)
     fun uninstall(names: List<String>)
     fun enable(names: List<String>, on: Boolean)

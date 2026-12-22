@@ -28,7 +28,9 @@ object QbtAppRoutes {
             when (val l = auth.login(r.remote, r.param("password").orEmpty(), r.param("code"))) {
                 is WebAuth.Login.Ok -> HttpResponse.text(200, "Ok.")
                     .with("Set-Cookie", "${WebAuth.COOKIE_API}=${l.sid}; HttpOnly; SameSite=Strict; path=/${if (r.secure) "; Secure" else ""}")
+
                 WebAuth.Login.Wrong -> HttpResponse.text(401, "Fails.")
+
                 is WebAuth.Login.Locked -> HttpResponse.text(403, "Adresse bloquée pendant ${l.minutes} min après trop d'essais")
             }
         },

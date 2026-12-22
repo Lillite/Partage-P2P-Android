@@ -37,7 +37,17 @@ object QbtServer {
                 put("total_peer_connections", st.peers)
                 put("total_wasted_session", st.wasted)
                 put("queued_io_jobs", st.diskReadQueue + st.diskWriteQueue)
-                put("use_subcategories", true)
+                // removed in Web API 2.15.0 (subcategories always on): left out, like qBittorrent 5.3
+                put("session_state", ctx.engine.pausedNow())
+                // the disk cache figures qBittorrent 5 still sends; libtorrent 2 has no read cache, like qBittorrent
+                put("average_time_queue", 0)
+                put("queued_tracker_announces", 0)
+                put("read_cache_hits", "0")
+                put("read_cache_overload", "0")
+                put("write_cache_overload", "0")
+                put("request_latency", 0)
+                put("total_buffers_size", 0)
+                put("total_queued_size", 0)
                 put("last_external_address_v4", ctx.engine.externalIps.firstOrNull { '.' in it }.orEmpty())
                 put("last_external_address_v6", ctx.engine.externalIps.firstOrNull { ':' in it }.orEmpty())
             },

@@ -17,7 +17,10 @@ object QbtTorrentsWrite {
     /** An action on every torrent named by « hashes ». */
     private fun each(ctx: QbtContext, path: String, act: (BtTorrent, HttpRequest) -> Unit) =
         Route(Router.POST, "$API/torrents/$path", Right.WRITE) { r, _ ->
-            ctx.pick(r).forEach { t -> act(t, r); ctx.forget(t.id) }
+            ctx.pick(r).forEach { t ->
+                act(t, r)
+                ctx.forget(t.id)
+            }
             HttpResponse.empty(200)
         }
 
@@ -30,10 +33,19 @@ object QbtTorrentsWrite {
             HttpResponse.empty(200)
         }
 
+    /** An action on the torrents named by « hash »: one, several joined by « | », « all » or « * ». */
+    private fun byHash(ctx: QbtContext, path: String, act: (BtTorrent, HttpRequest) -> Unit) =
+        Route(Router.POST, "$API/torrents/$path", Right.WRITE) { r, _ ->
+            val all = r.param("hash") == "*"
+            (if (all) ctx.torrents() else ctx.pick(r, "hash")).forEach { t ->
+                act(t, r)
+                ctx.forget(t.id)
+            }
+            HttpResponse.empty(200)
+        }
+
     fun routes(ctx: QbtContext): List<Route> = states(ctx) + queue(ctx) + limits(ctx) + places(ctx) + trackers(ctx) + listOf(
-        Route(Router.POST, "$API/torrents/add", Right.WRITE) { r, _ ->
-            if (QbtAdd.add(ctx, r)) HttpResponse.text(200, "Ok.") else HttpResponse.text(415, "Fails.")
-        },
+        Route(Router.POST, "$API/torrents/add", Right.WRITE) { r, _ -> QbtAdd.answer(ctx, r) },
     )
 
     private fun states(ctx: QbtContext): List<Route> {
@@ -88,7 +100,7 @@ object QbtTorrentsWrite {
 
     private fun places(ctx: QbtContext): List<Route> {
         val e = ctx.engine
-        fun folder(r: HttpRequest, key: String) = r.param(key)?.trim()?.takeIf { it.isNotEmpty() } ?: throw HttpError(400, "$key manquant")
+        fun folder(r: HttpRequest, key: String) = r.param(key)?.trim()?.takeIf { it.isNotEmpty() } ?: bad(400, "$key manquant")
         return listOf(
             each(ctx, "setLocation") { t, r -> e.move(t.id, folder(r, "location")) },
             each(ctx, "setSavePath") { t, r -> e.move(t.id, folder(r, "path")) },
@@ -98,33 +110,39 @@ object QbtTorrentsWrite {
             single(ctx, "renameFile") { t, r ->
                 val old = folder(r, "oldPath")
                 val f = ctx.engine.detail(t.id)?.files?.firstOrNull { it.path == old || it.path.substringAfter('/') == old }
-                    ?: throw HttpError(409, "Fichier introuvable")
+                    ?: bad(409, "Fichier introuvable")
                 e.renameFile(t.id, f.index, folder(r, "newPath"))
             },
             single(ctx, "renameFolder") { t, r ->
-                if (e.renameFolder(t.id, folder(r, "oldPath"), folder(r, "newPath").substringAfterLast('/')) == 0) throw HttpError(409, "Dossier introuvable")
+                if (e.renameFolder(t.id, folder(r, "oldPath"), folder(r, "newPath").substringAfterLast('/')) == 0) bad(409, "Dossier introuvable")
             },
-            single(ctx, "filePrio") { t, r ->
-                val pr = r.param("priority")?.toIntOrNull()?.let(QbtJson::priorityOf) ?: throw HttpError(400, "priorité invalide")
-                val ids = r.param("id").orEmpty().split('|').map { it.trim().toIntOrNull() ?: throw HttpError(400, "id invalide") }.toSet()
-                val files = ctx.engine.detail(t.id)?.files ?: throw HttpError(409, "Métadonnées pas encore reçues")
-                if (ids.any { id -> files.none { it.index == id } }) throw HttpError(409, "Fichier introuvable")
-                e.setFilePriorities(t.id, files.sortedBy { it.index }.map { if (it.index in ids) pr else it.priority })
-            },
+            single(ctx, "filePrio") { t, r -> filePrio(ctx, t, r) },
         )
+    }
+
+    private fun bad(code: Int, msg: String): Nothing = throw HttpError(code, msg)
+
+    private fun filePrio(ctx: QbtContext, t: BtTorrent, r: HttpRequest) {
+        val pr = r.param("priority")?.toIntOrNull()?.let(QbtJson::priorityOf) ?: bad(400, "priorité invalide")
+        val ids = r.param("id").orEmpty().split('|').map { it.trim().toIntOrNull() ?: bad(400, "id invalide") }.toSet()
+        val files = ctx.engine.detail(t.id)?.files ?: bad(409, "Métadonnées pas encore reçues")
+        if (ids.any { id -> files.none { it.index == id } }) bad(409, "Fichier introuvable")
+        ctx.engine.setFilePriorities(t.id, files.sortedBy { it.index }.map { if (it.index in ids) pr else it.priority })
     }
 
     private fun trackers(ctx: QbtContext): List<Route> {
         val e = ctx.engine
         fun lines(r: HttpRequest, key: String) = r.param(key).orEmpty().split('\n', '|').map { it.trim() }.filter { it.isNotEmpty() }
         return listOf(
-            single(ctx, "addTrackers") { t, r -> lines(r, "urls").forEach { e.addTracker(t.id, it) } },
+            // « hash » may be « all » or several hashes joined by « | » since Web API 2.11.9
+            byHash(ctx, "addTrackers") { t, r -> lines(r, "urls").forEach { e.addTracker(t.id, it) } },
             single(ctx, "editTracker") { t, r ->
-                val old = r.param("origUrl") ?: r.param("url").orEmpty()
+                // « url » since Web API 2.13.0, « origUrl » before
+                val old = r.param("url") ?: r.param("origUrl").orEmpty()
                 val new = r.param("newUrl").orEmpty()
                 if (new.isBlank() || !e.editTracker(t.id, old, new)) throw HttpError(409, "Tracker introuvable")
             },
-            single(ctx, "removeTrackers") { t, r -> lines(r, "urls").forEach { e.removeTracker(t.id, it) } },
+            byHash(ctx, "removeTrackers") { t, r -> lines(r, "urls").forEach { e.removeTracker(t.id, it) } },
             each(ctx, "addPeers") { t, r ->
                 lines(r, "peers").forEach { p ->
                     val host = p.substringBeforeLast(':').removePrefix("[").removeSuffix("]")

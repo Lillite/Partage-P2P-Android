@@ -28,7 +28,10 @@ object QbtTorrentsMeta {
         post("setCategory") { r ->
             val c = r.param("category")?.trim() ?: throw HttpError(400, "category manquant")
             if (c.isNotEmpty() && c !in ctx.categories()) throw HttpError(409, "Catégorie inconnue")
-            ctx.pick(r).forEach { t -> ctx.engine.setCategoryAndMove(t.id, c); ctx.forget(t.id) }
+            ctx.pick(r).forEach { t ->
+                ctx.engine.setCategoryAndMove(t.id, c)
+                ctx.forget(t.id)
+            }
         },
         post("createCategory") { r ->
             val c = category(r)
@@ -43,16 +46,22 @@ object QbtTorrentsMeta {
         post("removeCategories") { r ->
             val gone = names(r, "categories", '\n').toSet()
             ctx.changeSettings { s -> s.copy(organize = s.organize.copy(categoryFolders = s.organize.categoryFolders - gone)) }
-            ctx.torrents().filter { it.category in gone }.forEach { t -> ctx.engine.setCategory(t.id, ""); ctx.forget(t.id) }
+            ctx.torrents().filter { it.category in gone }.forEach { t ->
+                ctx.engine.setCategory(t.id, "")
+                ctx.forget(t.id)
+            }
         },
     )
 
     private fun category(r: HttpRequest): String {
         val c = r.param("category")?.trim().orEmpty()
         // qBittorrent refuses empty names, names starting or ending with « / », and « // »
-        if (c.isEmpty() || c.startsWith('/') || c.endsWith('/') || "//" in c) throw HttpError(400, "Nom de catégorie invalide")
+        if (!c.matches(CATEGORY)) throw HttpError(400, "Nom de catégorie invalide")
         return c
     }
+
+    /** Not empty, no « / » at either end, no « // ». */
+    private val CATEGORY = Regex("[^/](?:/?[^/])*")
 
     private fun setFolder(ctx: QbtContext, c: String, path: String) = ctx.changeSettings { s ->
         s.copy(organize = s.organize.copy(categoryFolders = s.organize.categoryFolders + (c to path.trim())))
@@ -61,24 +70,36 @@ object QbtTorrentsMeta {
     private fun tags(ctx: QbtContext): List<Route> = listOf(
         post("addTags") { r ->
             val add = names(r, "tags", ',').toSet()
-            ctx.pick(r).forEach { t -> ctx.engine.setTags(t.id, t.tags + add); ctx.forget(t.id) }
+            ctx.pick(r).forEach { t ->
+                ctx.engine.setTags(t.id, t.tags + add)
+                ctx.forget(t.id)
+            }
             ctx.saveTags(ctx.createdTags() + add)
         },
         post("removeTags") { r ->
             val gone = names(r, "tags", ',').toSet()
             // qBittorrent: no tags named = every tag of these torrents
-            ctx.pick(r).forEach { t -> ctx.engine.setTags(t.id, if (gone.isEmpty()) emptySet() else t.tags - gone); ctx.forget(t.id) }
+            ctx.pick(r).forEach { t ->
+                ctx.engine.setTags(t.id, if (gone.isEmpty()) emptySet() else t.tags - gone)
+                ctx.forget(t.id)
+            }
         },
         post("setTags") { r ->
             val tags = names(r, "tags", ',').toSet()
-            ctx.pick(r).forEach { t -> ctx.engine.setTags(t.id, tags); ctx.forget(t.id) }
+            ctx.pick(r).forEach { t ->
+                ctx.engine.setTags(t.id, tags)
+                ctx.forget(t.id)
+            }
             ctx.saveTags(ctx.createdTags() + tags)
         },
         post("createTags") { r -> ctx.saveTags(ctx.createdTags() + names(r, "tags", ',')) },
         post("deleteTags") { r ->
             val gone = names(r, "tags", ',').toSet()
             ctx.saveTags(ctx.createdTags() - gone)
-            ctx.torrents().filter { t -> t.tags.any { it in gone } }.forEach { t -> ctx.engine.setTags(t.id, t.tags - gone); ctx.forget(t.id) }
+            ctx.torrents().filter { t -> t.tags.any { it in gone } }.forEach { t ->
+                ctx.engine.setTags(t.id, t.tags - gone)
+                ctx.forget(t.id)
+            }
         },
     )
 }

@@ -10,6 +10,7 @@ import fr.lillite.partage.bittorrent.web.Route
 import fr.lillite.partage.bittorrent.web.Router
 import fr.lillite.partage.core.TransferState
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -52,23 +53,22 @@ object QbtTorrentsRead {
         buildJsonObject {
             put("name", name)
             put("savePath", path)
-            put("downloadPath", JsonPrimitive(false))
+            // null since Web API 2.11.10: the app has no separate download folder per category
+            put("downloadPath", JsonNull)
         }
     }
 
     /** LE-18: the filters, sort and paging of torrents/info. */
     fun info(ctx: QbtContext, r: HttpRequest): List<JsonObject> {
         val wanted = r.param("hashes")?.takeIf { it.isNotBlank() }?.let { ctx.pick(r) } ?: ctx.torrents()
-        val category = r.param("category")
-        val tag = r.param("tag")
-        val private = r.param("private")?.toBooleanStrictOrNull()
-        val filter = r.param("filter").orEmpty().ifEmpty { "all" }
+        val keep = keeps(r)
         val rows = wanted.asSequence()
-            .filter { category == null || it.category == category }
-            .filter { tag == null || (if (tag.isEmpty()) it.tags.isEmpty() else tag in it.tags) }
-            .filter { private == null || it.isPrivate == private }
-            .filter { matches(filter, it) }
-            .map { QbtJson.info(it, ctx.extra(it)) }
+            .filter(keep)
+            .map { t ->
+                val row = QbtJson.info(t, ctx.extra(t))
+                // includeFiles (Web API 2.11.8): each row carries what torrents/files gives
+                if (r.param("includeFiles") == "true") JsonObject(row + ("files" to files(ctx, t, r, all = true))) else row
+            }
             .toList()
         val sorted = r.param("sort")?.let { key -> rows.sortedWith(SortBy(key)) } ?: rows
         val ordered = if (r.param("reverse") == "true") sorted.reversed() else sorted
@@ -92,28 +92,54 @@ object QbtTorrentsRead {
         }
     }
 
-    /** qBittorrent's filter names (LE-18); « paused » and « resumed » are the 4.x names of stopped and running. */
-    fun matches(filter: String, t: BtTorrent): Boolean {
+    /** What a filter looks at in a row. */
+    private class Look(t: BtTorrent) {
         val done = t.progress >= 1f
         val active = t.downRate > 0 || t.upRate > 0
         val stopped = t.state == TransferState.PAUSED || t.state == TransferState.FINISHED
-        return when (filter) {
-            "downloading" -> !done && !stopped
-            "seeding" -> t.state == TransferState.SEEDING
-            "completed" -> done
-            "stopped", "paused" -> stopped
-            "running", "resumed" -> !stopped
-            "active" -> active
-            "inactive" -> !active
-            "stalled" -> !active && !stopped
-            "stalled_uploading" -> done && !active && !stopped
-            "stalled_downloading" -> !done && !active && !stopped
-            "checking" -> t.state == TransferState.CHECKING
-            "errored" -> t.state == TransferState.ERROR
-            "moving" -> false
-            else -> true
+        val idle = !active && !stopped
+        val state = t.state
+    }
+
+    /** qBittorrent's filter names (LE-18); « paused » and « resumed » are the 4.x names of stopped and running. */
+    private val FILTERS: Map<String, (Look) -> Boolean> = mapOf(
+        "all" to { _ -> true },
+        "downloading" to { l -> !l.done && !l.stopped },
+        "seeding" to { l -> l.state == TransferState.SEEDING },
+        "completed" to { l -> l.done },
+        "stopped" to { l -> l.stopped },
+        "paused" to { l -> l.stopped },
+        "running" to { l -> !l.stopped },
+        "resumed" to { l -> !l.stopped },
+        "active" to { l -> l.active },
+        "inactive" to { l -> !l.active },
+        "stalled" to { l -> l.idle },
+        "stalled_uploading" to { l -> l.done && l.idle },
+        "stalled_downloading" to { l -> !l.done && l.idle },
+        "checking" to { l -> l.state == TransferState.CHECKING },
+        "errored" to { l -> l.state == TransferState.ERROR },
+        // the app moves files at once, never as a lasting state
+        "moving" to { _ -> false },
+    )
+
+    fun matches(filter: String, t: BtTorrent): Boolean = FILTERS[filter]?.invoke(Look(t)) ?: true
+
+    /** category, tag (empty = untagged), private, filter. */
+    private fun keeps(r: HttpRequest): (BtTorrent) -> Boolean {
+        val category = r.param("category")
+        val tag = r.param("tag")
+        val private = r.param("private")?.toBooleanStrictOrNull()
+        val filter = r.param("filter").orEmpty().ifEmpty { "all" }
+        val tagged = { t: BtTorrent -> if (tag.isNullOrEmpty()) t.tags.isEmpty() else tag in t.tags }
+        return { t ->
+            (category == null || t.category == category) && (tag == null || tagged(t)) &&
+                (private == null || t.isPrivate == private) && matches(filter, t)
         }
     }
+
+    private fun average(bytes: Long, seconds: Long): Long = if (seconds > 0) bytes / seconds else 0
+
+    private fun noneIfZero(v: Int): Int = if (v <= 0) -1 else v
 
     private fun detail(ctx: QbtContext, t: BtTorrent): BtDetail = ctx.engine.detail(t.id) ?: throw HttpError(404, "Torrent introuvable")
 
@@ -133,8 +159,8 @@ object QbtTorrentsRead {
             put("total_uploaded_session", e.upSession)
             put("total_downloaded", t.downloadedTotal)
             put("total_downloaded_session", e.downSession)
-            put("up_limit", if (e.upLimit <= 0) -1 else e.upLimit)
-            put("dl_limit", if (e.downLimit <= 0) -1 else e.downLimit)
+            put("up_limit", noneIfZero(e.upLimit))
+            put("dl_limit", noneIfZero(e.downLimit))
             put("time_elapsed", t.activeSeconds)
             put("seeding_time", t.seedingSeconds)
             put("nb_connections", adv?.connections ?: t.peers)
@@ -143,7 +169,7 @@ object QbtTorrentsRead {
             put("addition_date", sec(t.addedAt))
             put("completion_date", sec(t.completedAt))
             put("created_by", adv?.creator.orEmpty())
-            put("dl_speed_avg", if (t.activeSeconds > 0) t.downloadedTotal / t.activeSeconds else 0)
+            put("dl_speed_avg", average(t.downloadedTotal, t.activeSeconds))
             put("dl_speed", t.downRate)
             put("eta", t.etaSeconds ?: QbtJson.NO_ETA)
             put("last_seen", sec(d?.lastSeenComplete?.times(1000) ?: 0))
@@ -155,7 +181,7 @@ object QbtTorrentsRead {
             put("seeds", t.seeds)
             put("seeds_total", t.totalSeedsInSwarm)
             put("total_size", t.totalSize)
-            put("up_speed_avg", if (t.activeSeconds > 0) t.uploadedTotal / t.activeSeconds else 0)
+            put("up_speed_avg", average(t.uploadedTotal, t.activeSeconds))
             put("up_speed", t.upRate)
             put("isPrivate", t.isPrivate)
             put("is_private", t.isPrivate)
@@ -192,9 +218,9 @@ object QbtTorrentsRead {
     }
 
     /** LE-18: files, with the pieces each one spans (from the sizes, in torrent order). */
-    private fun files(ctx: QbtContext, t: BtTorrent, r: HttpRequest): JsonArray {
-        val d = detail(ctx, t)
-        val only = r.param("indexes")?.split('|')?.mapNotNull { it.trim().toIntOrNull() }?.toSet()
+    private fun files(ctx: QbtContext, t: BtTorrent, r: HttpRequest, all: Boolean = false): JsonArray {
+        val d = ctx.engine.detail(t.id) ?: if (all) return JsonArray(emptyList()) else detail(ctx, t)
+        val only = if (all) null else r.param("indexes")?.split('|')?.mapNotNull { it.trim().toIntOrNull() }?.toSet()
         val pieceLen = d.pieceLength.toLong().coerceAtLeast(1)
         var offset = 0L
         val rows = d.files.sortedBy { it.index }.map { f ->

@@ -1,8 +1,8 @@
 package fr.lillite.partage.bittorrent.qbtapi
 
 import fr.lillite.partage.bittorrent.BtTorrent
-import fr.lillite.partage.bittorrent.FileRow
 import fr.lillite.partage.bittorrent.FilePriority
+import fr.lillite.partage.bittorrent.FileRow
 import fr.lillite.partage.bittorrent.PeerRow
 import fr.lillite.partage.bittorrent.TrackerRow
 import fr.lillite.partage.core.TransferState
@@ -24,22 +24,17 @@ object QbtJson {
         return when (t.state) {
             TransferState.ERROR -> if (t.error.orEmpty().contains("introuvable", ignoreCase = true)) "missingFiles" else "error"
             TransferState.METADATA -> if (forced) "forcedMetaDL" else "metaDL"
-            TransferState.CHECKING -> if (done) "checkingUP" else "checkingDL"
-            TransferState.QUEUED -> if (done) "queuedUP" else "queuedDL"
-            TransferState.PAUSED, TransferState.FINISHED -> if (done) "stoppedUP" else "stoppedDL"
-            TransferState.SEEDING -> when {
-                forced -> "forcedUP"
-                t.upRate > 0 -> "uploading"
-                else -> "stalledUP"
-            }
+            TransferState.SEEDING -> seedingState(t, forced)
             TransferState.DOWNLOADING -> if (forced) "forcedDL" else "downloading"
             TransferState.STALLED -> "stalledDL"
+            else -> waitingState(t.state, done)
         }
     }
 
     /** One row of torrents/info and of sync/maindata (LE-17, LE-18). */
-    fun info(t: BtTorrent, extra: TorrentExtra): JsonObject = buildJsonObject {
-        val sec = { ms: Long -> if (ms <= 0) -1L else ms / 1000 }
+    fun info(t: BtTorrent, extra: TorrentExtra): JsonObject = JsonObject(first(t, extra) + second(t, extra))
+
+    private fun first(t: BtTorrent, extra: TorrentExtra) = buildJsonObject {
         put("hash", t.qbtHash)
         put("infohash_v1", t.v1Hash.orEmpty())
         put("infohash_v2", if (t.id.length == 64) t.id else "")
@@ -68,6 +63,10 @@ object QbtJson {
         put("download_path", "")
         put("content_path", extra.contentPath.ifEmpty { joinPath(t.savePath, t.name) })
         put("root_path", extra.contentPath.ifEmpty { joinPath(t.savePath, t.name) })
+    }
+
+    private fun second(t: BtTorrent, extra: TorrentExtra) = buildJsonObject {
+        val sec = { ms: Long -> if (ms <= 0) -1L else ms / 1000 }
         put("added_on", sec(t.addedAt))
         put("completion_on", sec(t.completedAt))
         put("tracker", extra.tracker)
@@ -97,6 +96,13 @@ object QbtJson {
         put("comment", extra.comment)
         put("popularity", 0.0)
         put("reannounce", extra.reannounceIn)
+        // Web API 2.11.7, 2.12.0, 2.15.3, 2.17.0
+        put("has_tracker_warning", false)
+        put("has_tracker_error", t.state == TransferState.ERROR && extra.trackersCount > 0 && extra.tracker.isEmpty())
+        put("has_other_announce_error", false)
+        put("share_limit_action", "Default")
+        put("share_limits_mode", "Default")
+        put("error", if (t.state == TransferState.ERROR) t.error.orEmpty() else "")
     }
 
     /** Everything a row needs that the cheap snapshot does not carry. */
@@ -187,12 +193,28 @@ object QbtJson {
         put("country_code", "")
         put("peer_id_client", p.client)
     }
+}
 
-    private fun Int.limit(): Int = if (this <= 0) -1 else this
+private fun seedingState(t: BtTorrent, forced: Boolean) = when {
+    forced -> "forcedUP"
+    t.upRate > 0 -> "uploading"
+    else -> "stalledUP"
+}
 
-    private fun joinPath(dir: String, name: String) = if (dir.endsWith('/')) dir + name else "$dir/$name"
-
-    private fun kotlinx.serialization.json.JsonObjectBuilder.putJsonArrayOf(key: String, values: List<Int>) {
-        put(key, kotlinx.serialization.json.JsonArray(values.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+/** Checking, queued and stopped: the same name ending in UP once complete, DL before. */
+private fun waitingState(s: TransferState, done: Boolean): String {
+    val base = when (s) {
+        TransferState.CHECKING -> "checking"
+        TransferState.QUEUED -> "queued"
+        else -> "stopped"
     }
+    return base + if (done) "UP" else "DL"
+}
+
+private fun Int.limit(): Int = if (this <= 0) -1 else this
+
+private fun joinPath(dir: String, name: String) = if (dir.endsWith('/')) dir + name else "$dir/$name"
+
+private fun kotlinx.serialization.json.JsonObjectBuilder.putJsonArrayOf(key: String, values: List<Int>) {
+    put(key, kotlinx.serialization.json.JsonArray(values.map { kotlinx.serialization.json.JsonPrimitive(it) }))
 }

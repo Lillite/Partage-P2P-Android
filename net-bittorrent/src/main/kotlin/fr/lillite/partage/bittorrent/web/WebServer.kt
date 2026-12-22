@@ -176,7 +176,8 @@ class WebServer(
         else -> null
     }
 
-    private fun lockedOr401(req: HttpRequest) = if (auth.locked(req.remote.hostAddress)) 403 else 401
+    // qBittorrent answers 403 to an API call without a session, and its clients sign in again on a 403 (LE-14)
+    private fun lockedOr401(req: HttpRequest) = if (auth.locked(req.remote.hostAddress) || req.path.startsWith("/api/v2/")) 403 else 401
 
     private companion object {
         const val BACKLOG = 50

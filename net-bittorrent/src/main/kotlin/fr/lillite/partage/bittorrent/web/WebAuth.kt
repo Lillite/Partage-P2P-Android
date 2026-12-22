@@ -79,7 +79,7 @@ class WebAuth(@Volatile var access: WebAccess, private val onLogin: ((WebLogin) 
     }
 
     fun identify(req: HttpRequest): Identity {
-        keyOf(req)?.let { k -> return keyCaller(k, req.remote)?.let { Identity.Signed(it) } ?: Identity.BadKey }
+        byHeader(req)?.let { return it }
         val sid = req.cookie(COOKIE_API) ?: req.cookie(COOKIE_PAGE)
         if (sid != null) {
             val now = clock()
@@ -101,11 +101,28 @@ class WebAuth(@Volatile var access: WebAccess, private val onLogin: ((WebLogin) 
         return Caller(full = key.full, method = AuthMethod.API_KEY, byCookie = false)
     }
 
-    /** LE-5: Authorization: Bearer, X-Api-Key, or the apikey parameter. */
-    private fun keyOf(req: HttpRequest): String? =
-        req.headers["authorization"]?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(7)?.trim()
-            ?: req.headers["x-api-key"]?.trim()
-            ?: req.query["apikey"]?.firstOrNull()
+    /** No session is opened; a wrong password counts towards the lockout; never with a one-time code asked (it cannot carry one). */
+    private fun basicCaller(password: String, remote: InetAddress): Caller? {
+        val ip = remote.hostAddress
+        if (locked(ip)) return null
+        val a = access
+        val full = constantEquals(password, a.password)
+        val guest = !full && !a.guestPassword.isNullOrEmpty() && constantEquals(password, a.guestPassword)
+        if ((!full && !guest) || a.codeCheck != null) {
+            fail(ip, WebLogin.Outcome.BAD_PASSWORD, AuthMethod.PASSWORD, guest)
+            return null
+        }
+        failures.remove(ip)
+        return Caller(full = full, method = AuthMethod.PASSWORD, byCookie = false)
+    }
+
+    /** An API key, or a password sent with Basic: signed in, or refused (counted as a failure); null = neither sent. */
+    private fun byHeader(req: HttpRequest): Identity? {
+        val key = keyOf(req)
+        if (key != null) return keyCaller(key, req.remote)?.let { Identity.Signed(it) } ?: Identity.BadKey
+        val basic = basicOf(req) ?: return null
+        return basicCaller(basic, req.remote)?.let { Identity.Signed(it) } ?: Identity.BadKey
+    }
 
     sealed interface Login {
         data class Ok(val sid: String, val caller: Caller) : Login
@@ -181,4 +198,17 @@ class WebAuth(@Volatile var access: WebAccess, private val onLogin: ((WebLogin) 
         fun constantEquals(a: String, b: String): Boolean =
             MessageDigest.isEqual(MessageDigest.getInstance("SHA-256").digest(a.toByteArray()), MessageDigest.getInstance("SHA-256").digest(b.toByteArray()))
     }
+}
+
+/** LE-5: Authorization: Bearer, X-Api-Key, or the apikey parameter. */
+private fun keyOf(req: HttpRequest): String? =
+    req.headers["authorization"]?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(7)?.trim()
+        ?: req.headers["x-api-key"]?.trim()
+        ?: req.query["apikey"]?.firstOrNull()
+
+/** qBittorrent Web API 2.15.0: the password in « Authorization: Basic » (the user name is not checked); "" when unreadable. */
+private fun basicOf(req: HttpRequest): String? {
+    val h = req.headers["authorization"]?.takeIf { it.startsWith("Basic ", ignoreCase = true) } ?: return null
+    val raw = runCatching { String(java.util.Base64.getDecoder().decode(h.substring(6).trim()), Charsets.UTF_8) }.getOrNull() ?: return ""
+    return raw.substringAfter(':', "")
 }

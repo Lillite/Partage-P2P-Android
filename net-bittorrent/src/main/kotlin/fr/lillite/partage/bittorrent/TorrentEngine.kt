@@ -670,6 +670,9 @@ class TorrentEngine(
 
     fun bannedPeers(): List<String> = if (bansFile.isFile) bansFile.readLines().filter { it.isNotBlank() } else emptyList()
 
+    /** When the ban list last changed (log/peers of the qBittorrent API, LE-22); 0 = never. */
+    fun bansSince(): Long = if (bansFile.isFile) bansFile.lastModified() else 0L
+
     fun unbanPeer(ip: String) {
         bansFile.writeText(bannedPeers().filter { it != ip }.joinToString("") { it + "\n" })
         reapplyIpFilter()
@@ -1977,6 +1980,11 @@ class TorrentEngine(
 
     /** LE-20: shows the torrent under [name] everywhere; blank = its own name again. Files are not renamed. */
     fun setDisplayName(id: String, name: String) = meta.update(id) { it.copy(displayName = name.trim()) }
+
+    /** LE-20: the app's own comment for a torrent (the .torrent's stays as it is); blank = the torrent's own again. */
+    fun setComment(id: String, comment: String) = meta.update(id) { it.copy(comment = comment.trim()) }
+
+    fun userComment(id: String): String = meta[id].comment
     fun setTags(id: String, tags: Set<String>) = meta.update(id) { it.copy(tags = tags.map { t -> t.trim() }.filter { t -> t.isNotEmpty() }.toSet()) }
 
     private fun addParamsRaw(atp: add_torrent_params, opts: AddOptions): AddResult {
@@ -3159,6 +3167,9 @@ class TorrentEngine(
         runCatching { h.downloadQueue }.getOrNull()?.forEach { q -> q.pieceIndex().takeIf { it in 0 until n && out[it] == 0 }?.let { out[it] = 1 } }
         out
     }
+
+    /** LE-18: how many peers have each piece (torrents/pieceAvailability). */
+    fun pieceAvailability(id: String): IntArray? = withHandle(id) { h -> runCatching { h.pieceAvailability() }.getOrNull() }
 
     /** LE-18: the SHA-1 of each piece (v1 torrents), as qBittorrent's pieceHashes gives them. */
     fun pieceHashes(id: String): List<String>? = withHandle(id) { h ->

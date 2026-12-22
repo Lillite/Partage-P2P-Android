@@ -57,6 +57,8 @@ data class BtTorrent(
 data class TorrentMeta(
     /** LE-20: a name the user gave (torrents/rename of the qBittorrent API); empty = the torrent's own. */
     val displayName: String = "",
+    /** LE-20: the comment set through the API (torrents/setComment); empty = the torrent's own. */
+    val comment: String = "",
     val category: String = "",
     val tags: Set<String> = emptySet(),
     val addedAt: Long = 0,

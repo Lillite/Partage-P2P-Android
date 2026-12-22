@@ -37,7 +37,7 @@ object QbtPrefs {
 
     private val encryption = QbtPref(
         "encryption",
-        { JsonPrimitive(when (it.encryption) { Encryption.PREFERRED -> 0; Encryption.REQUIRED -> 1; Encryption.DISABLED -> 2 }) },
+        { JsonPrimitive(encryptionCode(it.encryption)) },
         { s, v ->
             when (v.jsonPrimitive.intOrNull) {
                 0 -> s.copy(encryption = Encryption.PREFERRED)
@@ -50,8 +50,22 @@ object QbtPrefs {
 
     private val proxyType = QbtPref(
         "proxy_type",
-        { JsonPrimitive(when (it.proxyType) { ProxyType.NONE, ProxyType.I2P -> "None"; ProxyType.SOCKS4 -> "SOCKS4"; ProxyType.SOCKS5 -> "SOCKS5"; ProxyType.HTTP -> "HTTP" }) },
+        { JsonPrimitive(proxyName(it.proxyType)) },
     )
+
+    private fun encryptionCode(e: Encryption) = when (e) {
+        Encryption.PREFERRED -> 0
+        Encryption.REQUIRED -> 1
+        Encryption.DISABLED -> 2
+    }
+
+    // the app's I2P proxy is its own router, not a proxy qBittorrent knows
+    private fun proxyName(p: ProxyType) = when (p) {
+        ProxyType.NONE, ProxyType.I2P -> "None"
+        ProxyType.SOCKS4 -> "SOCKS4"
+        ProxyType.SOCKS5 -> "SOCKS5"
+        ProxyType.HTTP -> "HTTP"
+    }
 
     private val ratio = QbtPref(
         "max_ratio",
