@@ -1897,6 +1897,7 @@ class Ed2kEngine(
             portMethods = mappings.values.map { it.method }.distinct(),
             externalAddress = mappings.values.firstNotNullOfOrNull { it.externalAddress }?.hostAddress,
             externalTcpPort = mappings["${MapProtocol.TCP.name}:${options.tcpPort}"]?.externalPort,
+            externalUdpPorts = mappings.values.filter { it.protocol == MapProtocol.UDP }.associate { it.internalPort to it.externalPort },
             portsConfirmed = mappings.isNotEmpty() && mappings.values.all { it.confirmed },
             transfers = _transfers.value.size,
         )
