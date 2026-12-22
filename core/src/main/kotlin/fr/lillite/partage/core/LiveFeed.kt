@@ -15,6 +15,9 @@ import kotlinx.coroutines.withTimeout
 enum class FeedOrigin(private val labelKey: String, private val detailKey: String) {
     DHT("live.origin.dht.label", "live.origin.dht.detail"),
     KAD("live.origin.kad.label", "live.origin.kad.detail"),
+
+    /** RS-75: what the eD2k servers send back to our searches and to the gentle harvest (RS-76). */
+    ED2K("live.origin.ed2k.label", "live.origin.ed2k.detail"),
     SITES("live.origin.sites.label", "live.origin.sites.detail"),
     ACCOUNTS("live.origin.accounts.label", "live.origin.accounts.detail"),
     PEERTUBE("live.origin.peertube.label", "live.origin.peertube.detail"),
@@ -91,6 +94,10 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX) {
 
     fun received(origin: FeedOrigin): Long = received[origin]?.get() ?: 0
 
+    /** RS-81: new files per origin within the last hour (read with [receivedLastHour]). */
+    private val lastHour = java.util.concurrent.ConcurrentHashMap<FeedOrigin, HourCounter>()
+    internal val hourCounts: Map<FeedOrigin, HourCounter> get() = lastHour
+
     fun addAll(origin: FeedOrigin, hits: List<SearchHit>, at: Long = System.currentTimeMillis()): Int = synchronized(this) {
         var n = 0
         var changed = false
@@ -107,7 +114,10 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX) {
             n++
             trim()
         }
-        if (n > 0) received.getOrPut(origin) { java.util.concurrent.atomic.AtomicLong() }.addAndGet(n.toLong())
+        if (n > 0) {
+            received.getOrPut(origin) { java.util.concurrent.atomic.AtomicLong() }.addAndGet(n.toLong())
+            lastHour.getOrPut(origin) { HourCounter() }.add(n.toLong(), at)
+        }
         if (n > 0 || changed) _items.value = order.toList()
         n
     }
@@ -235,6 +245,9 @@ class FeedPace(private val clock: () -> Long = System::currentTimeMillis) {
         fun slowDown(message: String?): Boolean = message != null && (message.startsWith("HTTP 429") || message.startsWith("HTTP 503"))
     }
 }
+
+/** RS-81: files [origin] brought within the hour before [at]. */
+fun LiveFeed.receivedLastHour(origin: FeedOrigin, at: Long = System.currentTimeMillis()): Long = hourCounts[origin]?.count(at) ?: 0
 
 /** A file without a title, or with a banned one, never enters the live feed. */
 private fun refused(hit: SearchHit): Boolean = hit.title.isBlank() || Classifier.classify(hit.title).banned

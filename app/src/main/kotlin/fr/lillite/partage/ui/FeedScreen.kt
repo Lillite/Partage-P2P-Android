@@ -796,15 +796,29 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                 val live by vm.engines.feed.items.collectAsState()
                 val crawl by vm.engines.torrent.crawl.collectAsState()
                 val received = remember(live) { fr.lillite.partage.core.FeedOrigin.entries.associateWith { vm.engines.feed.received(it) } }
+                // RS-81: the network's state (link, charger, Kad, a refusal) changes without new files: read again every 10 s
+                val tick by androidx.compose.runtime.produceState(0) {
+                    while (true) {
+                        kotlinx.coroutines.delay(10_000)
+                        value++
+                    }
+                }
                 fr.lillite.partage.core.FeedOrigin.entries.forEach { o ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(o.label)
                             Text(o.detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            // RS-77, RS-81: Kad and the servers also say their hourly count and what holds them
+                            val net = remember(live, app, tick) { vm.engines.feedNetworkView(o) }
                             if (o.name in settings.liveOrigins) Text(
-                                fr.lillite.partage.core.feed.FeedBackground.status(o, received[o] ?: 0L, app.fluxLiveMode, app.fluxLiveMinutes, crawl.running, crawl.sampled, crawl.indexed),
+                                fr.lillite.partage.core.feed.FeedBackground.status(o, received[o] ?: 0L, app.fluxLiveMode, app.fluxLiveMinutes, crawl.running, crawl.sampled, crawl.indexed, net),
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
                             )
+                            if (o.name in settings.liveOrigins && net?.low == fr.lillite.partage.core.feed.FeedBackground.Low.FIREWALLED) {
+                                TextButton({ vm.openSettings("emule") }) {
+                                    Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.flux_kad_pare_feu))
+                                }
+                            }
                         }
                         Switch(o.name in settings.liveOrigins, { model.setLive(o.name, it) })
                     }

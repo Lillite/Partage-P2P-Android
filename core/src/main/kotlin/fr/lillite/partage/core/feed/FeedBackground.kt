@@ -56,8 +56,18 @@ object FeedBackground {
      * may be empty: [received] files seen since launch, the DHT index ([dhtRunning], [dhtSampled]
      * names sampled, [dhtIndexed] torrents indexed), the reading mode and rhythm of the sites.
      */
-    fun status(origin: FeedOrigin, received: Long, mode: String, minutes: Int, dhtRunning: Boolean = false, dhtSampled: Long = 0, dhtIndexed: Int = 0): String {
-        val got = Texts.get("live.status.got", received)
+    fun status(
+        origin: FeedOrigin,
+        received: Long,
+        mode: String,
+        minutes: Int,
+        dhtRunning: Boolean = false,
+        dhtSampled: Long = 0,
+        dhtIndexed: Int = 0,
+        net: NetworkView? = null,
+    ): String {
+        val got = Texts.get("live.status.got", received) + (net?.let { Texts.get("live.status.hour", it.perHour) } ?: "")
+        val low = net?.low?.let { Texts.get("live.status.low", Texts.get(it.key)) } ?: ""
         return when (origin) {
             FeedOrigin.DHT -> when {
                 !dhtRunning -> Texts.get("live.status.dhtOff", got)
@@ -65,13 +75,66 @@ object FeedBackground {
                 else -> Texts.get("live.status.dht", got, dhtSampled, dhtIndexed)
             }
 
-            FeedOrigin.KAD -> Texts.get("live.status.kad", got)
+            FeedOrigin.KAD -> kadStatus(got, low, net)
+
+            FeedOrigin.ED2K -> Texts.get("live.status.ed2k", got) + low
 
             FeedOrigin.ACCOUNTS -> Texts.get("live.status.accounts", got, maxOf(minutes, 30)) + modeText(mode)
 
             else -> Texts.get("live.status.sites", got, maxOf(minutes, MINUTES.first())) + modeText(mode)
         }
     }
+
+    /** RS-77: Kad's line: what it brought, and either what holds it or what reached our node within the hour. */
+    private fun kadStatus(got: String, low: String, net: NetworkView?): String =
+        if (net == null || net.low != null) Texts.get("live.status.kad", got) + low else Texts.get("live.status.kadOpen", got, net.published)
+
+    /**
+     * RS-81: why a network brings little, said under its line: Kad or eMule off, Kad behind a
+     * firewall (few publications reach us), no server connected, the harvest held on mobile data
+     * or turned off, or stopped because a server refused it.
+     */
+    enum class Low(val key: String) {
+        OFF("live.low.off"),
+        FIREWALLED("live.low.firewalled"),
+        NO_SERVER("live.low.noServer"),
+        MOBILE("live.low.mobile"),
+        BACKGROUND("live.low.background"),
+        SETTING("live.low.setting"),
+        REFUSED("live.low.refused"),
+    }
+
+    /**
+     * RS-81: the first reason that keeps Kad or the servers from filling the live feed, in order of
+     * weight (the network is off, then the harvest setting, then the phone's state, then the network
+     * itself); null while nothing holds it.
+     */
+    fun lowReason(
+        networkOn: Boolean,
+        harvestOn: Boolean,
+        held: Low?,
+        kad: Boolean,
+        kadOpen: Boolean = true,
+        serverConnected: Boolean = true,
+        serverRefused: Boolean = false,
+    ): Low? = when {
+        !networkOn -> Low.OFF
+        !harvestOn -> Low.SETTING
+        held != null -> held
+        kad && !kadOpen -> Low.FIREWALLED
+        !kad && serverRefused -> Low.REFUSED
+        !kad && !serverConnected -> Low.NO_SERVER
+        else -> null
+    }
+
+    /** RS-77, RS-81: what the eMule engine says of a network for its « En direct » line. */
+    data class NetworkView(
+        /** New files of this origin within the hour. */
+        val perHour: Long,
+        /** Kad only: files other clients published at our node within the hour. */
+        val published: Long = 0,
+        val low: Low? = null,
+    )
 
     fun modeText(mode: String): String = when (mode(mode)) {
         CONTINUOUS -> Texts.get("live.mode.continuous")
