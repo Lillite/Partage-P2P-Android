@@ -34,7 +34,11 @@ class AmuleSourceNudgeTest {
     @Test fun theLinkIsAddedAgainOnlyAfterTheWait() {
         var shown = dropped
         val sent = mutableListOf<String>()
-        val nudge = AmuleSourceNudge("notes.txt", { "ed2k://|file|notes.txt|3|00|/" }, { cmd -> sent += cmd; if (cmd == "show dl") shown else "" })
+        val console: (String) -> String = { cmd ->
+            sent += cmd
+            if (cmd == "show dl") shown else ""
+        }
+        val nudge = AmuleSourceNudge("notes.txt", { "ed2k://|file|notes.txt|3|00|/" }, console)
         assertFalse(nudge.check(now = T0)) // first sight
         assertFalse(nudge.check(now = T0 + 10_000)) // 10 s without a source
         assertTrue(nudge.check(now = T0 + 20_000)) // 20 s: the link again
@@ -47,7 +51,10 @@ class AmuleSourceNudgeTest {
         assertTrue(nudge.check(now = T0 + 60_000))
         assertEquals(2, nudge.nudges)
         var t = T0 + 60_000
-        repeat(10) { t += 20_000; nudge.check(now = t) }
+        repeat(10) {
+            t += 20_000
+            nudge.check(now = t)
+        }
         assertEquals("au plus ${AmuleSourceNudge.MAX_NUDGES} relances", AmuleSourceNudge.MAX_NUDGES, nudge.nudges)
         assertEquals("show dl", sent.first()) // aMule is looked at before anything is added
     }
