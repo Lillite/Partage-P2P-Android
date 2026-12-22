@@ -380,8 +380,11 @@ def libelle_mesure(cle: str) -> tuple[str, str, str]:
         return (f"Taille de l'APK {n}", f"APK size {n.replace('universel', 'universal').replace('optimisé', 'optimized')}", "Mo")
     nom, _, m = cle.partition(".")
     fr, en, unite = MESURES.get(m, (m, m, ""))
-    test = {"demarrageSansProfil": " sans profil", "demarrageAvecProfil": " avec profil"}.get(nom, f" ({nom})" if nom else "")
-    test_en = {"demarrageSansProfil": " without profile", "demarrageAvecProfil": " with profile"}.get(nom, f" ({nom})" if nom else "")
+    # etalonMachine (PF-H7) : vitesse de la machine de mesure, pas une mesure de l'appli.
+    test = {"demarrageSansProfil": " sans profil", "demarrageAvecProfil": " avec profil",
+            "etalonMachine": ", étalon de la machine (Réglages d'Android)"}.get(nom, f" ({nom})" if nom else "")
+    test_en = {"demarrageSansProfil": " without profile", "demarrageAvecProfil": " with profile",
+               "etalonMachine": ", machine reference (Android Settings)"}.get(nom, f" ({nom})" if nom else "")
     return fr + test, en + test_en, unite
 
 

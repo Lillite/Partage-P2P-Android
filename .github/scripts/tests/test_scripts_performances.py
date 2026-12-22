@@ -8,6 +8,8 @@ import json
 import pathlib
 import os
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -190,6 +192,38 @@ class ComparerMesures(unittest.TestCase):
         self.assertEqual("Changement d'onglet, le plus lent (ms)", comparer.libelle("Partage.ongletMaxMs"))
         self.assertEqual("Changement d'onglet, moyenne (ms)", comparer.libelle("Partage.ongletAverageMs"))
         self.assertEqual(comparer.SEUIL_TEMPS, comparer.seuil("Partage.ongletMaxMs"))
+
+    def test_etalon_machine(self):
+        # PF-H7 (ticket #172) : machine 1,5 fois plus lente, appli identique → aucune dégradation ;
+        # appli plus lente sur une machine identique → dégradation ; la mémoire n'est pas corrigée.
+        ref = {comparer.ETALON: 400.0, ("demarrageTiede", "timeToInitialDisplayMs"): 120.0}
+        lente = {comparer.ETALON: 600.0, ("demarrageTiede", "timeToInitialDisplayMs"): 180.0}
+        f = comparer.facteur_machine(lente, ref)
+        self.assertAlmostEqual(1.5, f)
+        self.assertAlmostEqual(120.0, comparer.corrigee("timeToInitialDisplayMs", 180.0, f))
+        self.assertEqual(9000.0, comparer.corrigee("memoryHeapSizeLastKb", 9000.0, f))
+        self.assertAlmostEqual(1.0, comparer.facteur_machine({comparer.ETALON: 400.0}, ref))
+        self.assertIsNone(comparer.facteur_machine({}, ref))
+        self.assertEqual(180.0, comparer.corrigee("timeToInitialDisplayMs", 180.0, None))
+
+    def test_tableau_corrige(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            def ecrire(d, etalon, tiede):
+                pathlib.Path(d, "m.json").write_text(json.dumps({"benchmarks": [
+                    {"name": "etalonMachine", "metrics": {"timeToInitialDisplayMs": {"median": etalon}}},
+                    {"name": "demarrageTiede", "metrics": {"timeToInitialDisplayMs": {"median": tiede}}},
+                ]}))
+            ecrire(a, 600.0, 180.0)
+            ecrire(b, 400.0, 120.0)
+            sortie = subprocess.run([sys.executable, str(ICI / "comparer-mesures.py"), a, b],
+                                    capture_output=True, text=True, check=True)
+            self.assertNotIn("(dégradé)", sortie.stdout)
+            self.assertIn("×1.50", sortie.stdout)
+            self.assertIn("+50%", sortie.stdout)  # écart brut toujours montré
+            ecrire(a, 400.0, 180.0)
+            sortie = subprocess.run([sys.executable, str(ICI / "comparer-mesures.py"), a, b],
+                                    capture_output=True, text=True, check=True)
+            self.assertIn("(dégradé)", sortie.stdout)
 
     def test_lecture(self):
         with tempfile.TemporaryDirectory() as d:

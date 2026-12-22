@@ -59,6 +59,27 @@ def seuil(metrique: str) -> float:
     return SEUIL
 
 
+# Étalon de la machine (cahier PF-H7, Mesures.etalonMachine) : démarrage des Réglages d'Android,
+# indépendant du code de l'appli. Les machines de la CI n'ont pas la même vitesse d'un passage à
+# l'autre (ticket #172) : les temps sont ramenés à la vitesse de la machine de référence.
+ETALON = ("etalonMachine", "timeToInitialDisplayMs")
+
+
+def facteur_machine(actuelles: dict, reference: dict) -> float | None:
+    """Vitesse de cette machine par rapport à celle de la référence (2,0 = deux fois plus lente)."""
+    v, ref = actuelles.get(ETALON), reference.get(ETALON)
+    if not v or not ref:
+        return None
+    return v / ref
+
+
+def corrigee(metrique: str, v: float, facteur: float | None) -> float:
+    """Temps ramené à la vitesse de la machine de référence ; la mémoire ne dépend pas de la vitesse."""
+    if facteur is None or metrique.startswith("memory") or not metrique.endswith("Ms"):
+        return v
+    return v / facteur
+
+
 def lire(dossier: str) -> dict:
     valeurs = {}
     for f in pathlib.Path(dossier).glob("*.json"):
@@ -80,23 +101,31 @@ def lire(dossier: str) -> dict:
 def main() -> None:
     actuelles = lire(sys.argv[1])
     reference = lire(sys.argv[2]) if len(sys.argv) > 2 else {}
+    facteur = facteur_machine(actuelles, reference)
     print("## Performances (émulateur, médianes)\n")
     if not reference:
         print("Pas encore de mesures de main pour comparer : celles-ci serviront de référence.\n")
-    print("| Mesure | Test | Cette version | main | Écart |")
-    print("|---|---|---:|---:|---:|")
+    if facteur is not None:
+        print(f"Vitesse de la machine (étalon : démarrage des Réglages d'Android) : ×{facteur:.2f} "
+              "par rapport à la référence ; les temps sont jugés après correction.\n")
+    print("| Mesure | Test | Cette version | main | Écart brut | Écart corrigé |")
+    print("|---|---|---:|---:|---:|---:|")
     for (nom, metrique), v in sorted(actuelles.items()):
         ref = reference.get((nom, metrique))
-        ecart = ""
-        if ref:
-            r = (v - ref) / ref
+        brut = ecart = ""
+        if ref and (nom, metrique) != ETALON:
+            brut = f"{(v - ref) / ref:+.0%}"
+            r = (corrigee(metrique, v, facteur) - ref) / ref
             ecart = f"{r:+.0%}"
             if r > seuil(metrique):
                 ecart += " (dégradé)"
-                print(f"::warning::{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%})", file=sys.stderr)
+                print(f"::warning::{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%} après correction)", file=sys.stderr)
             elif r < -seuil(metrique):
                 ecart += " (mieux)"
-        print(f"| {libelle(metrique)} | {nom} | {v:.1f} | {f'{ref:.1f}' if ref is not None else '–'} | {ecart} |")
+        elif ref:
+            brut = f"{(v - ref) / ref:+.0%}"
+            ecart = "étalon"
+        print(f"| {libelle(metrique)} | {nom} | {v:.1f} | {f'{ref:.1f}' if ref is not None else '–'} | {brut} | {ecart} |")
     sans = actuelles.get(("demarrageSansProfil", "timeToInitialDisplayMs"))
     avec = actuelles.get(("demarrageAvecProfil", "timeToInitialDisplayMs"))
     if sans and avec:
