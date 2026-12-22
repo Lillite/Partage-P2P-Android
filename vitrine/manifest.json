@@ -8,8 +8,8 @@
       "fichier": "captures/accueil-clair-fr.png",
       "largeur": 540,
       "hauteur": 1200,
-      "octets": 114679,
-      "sha256": "c5152bd4f9e991ca89f02eb12314e82381012b7a007ef2a231b7b37ea0d08e8b",
+      "octets": 114320,
+      "sha256": "82c564fc0b28b2170911238d676487e37f68498ceb2d2e1888aae5e059c1d3fd",
       "alt": {
         "fr": "Accueil : état des réseaux, transferts et débits (thème clair)",
         "en": "Home: network state, transfers and speeds (light theme)"
@@ -22,8 +22,8 @@
       "fichier": "captures/accueil-sombre-fr.png",
       "largeur": 540,
       "hauteur": 1200,
-      "octets": 119745,
-      "sha256": "3c98b1ce33a523f1fe39364c4a3d99fa3cb4991b2b28d281c4e1f2539595a76b",
+      "octets": 119470,
+      "sha256": "41dead3a7a4159c8355227aef07ea5ac30597b415ace03a2cb4a4f44eba3dd32",
       "alt": {
         "fr": "Accueil : état des réseaux, transferts et débits (thème sombre)",
         "en": "Home: network state, transfers and speeds (dark theme)"
@@ -36,8 +36,8 @@
       "fichier": "captures/emule-clair-fr.png",
       "largeur": 540,
       "hauteur": 1200,
-      "octets": 93270,
-      "sha256": "077ea5dbbf7827a1ae5330f7629288cec326802f686c7127ba2f38e0d3f6f2c9",
+      "octets": 93009,
+      "sha256": "57b8653cd14fd59f4b85fcf2ef7c4dc59115994be85315ed7f2f453ac33c10ec",
       "alt": {
         "fr": "eMule : serveurs, Kad et transferts (thème clair)",
         "en": "eMule: servers, Kad and transfers (light theme)"
@@ -50,8 +50,8 @@
       "fichier": "captures/emule-sombre-fr.png",
       "largeur": 540,
       "hauteur": 1200,
-      "octets": 96981,
-      "sha256": "9702a5650d402a9b8e6dc5006989e69c9b34ed9f9db726f1ac865ba1a992c3f4",
+      "octets": 95682,
+      "sha256": "e732f68b10ad8ef627775ff32e02a050b5262b2512356a95ae64d9f567c535e8",
       "alt": {
         "fr": "eMule : serveurs, Kad et transferts (thème sombre)",
         "en": "eMule: servers, Kad and transfers (dark theme)"
@@ -64,8 +64,8 @@
       "fichier": "captures/flux-clair-fr.png",
       "largeur": 540,
       "hauteur": 1200,
-      "octets": 59745,
-      "sha256": "685b9e87911d1634f6b27ed02070eb7e62f1a1ea0f3397471651e423f76d2116",
+      "octets": 59380,
+      "sha256": "03ec1426eeb7345d8ecd47b33c36b36b7e857304e4db161fe4be47230c7d684c",
       "alt": {
         "fr": "Flux RSS (thème clair)",
         "en": "RSS feeds (light theme)"
@@ -78,8 +78,8 @@
       "fichier": "captures/flux-sombre-fr.png",
       "largeur": 540,
       "hauteur": 1200,
-      "octets": 61551,
-      "sha256": "4bd3028a5f84221e888958186e2264e4fe86c64e87a154e4adf038f8e2b244d4",
+      "octets": 61332,
+      "sha256": "76d3e12b9952ace9d72ef723030c321fa9b06baae51d787f08127e2c8d97fc4d",
       "alt": {
         "fr": "Flux RSS (thème sombre)",
         "en": "RSS feeds (dark theme)"
@@ -92,8 +92,8 @@
       "fichier": "captures/plus-clair-fr.png",
       "largeur": 540,
       "hauteur": 1200,
-      "octets": 88723,
-      "sha256": "fe4de4be8e61efab153d32872732e9cfc12a6b6814d9511ace1ecc33ff350ffa",
+      "octets": 88367,
+      "sha256": "dda48391536d963db5abb247e94ea875b8ee47a7ee73e96eaa987e231f08c7dd",
       "alt": {
         "fr": "Panneau Plus : toutes les autres pages (thème clair)",
         "en": "More panel: every other page (light theme)"
@@ -106,8 +106,8 @@
       "fichier": "captures/plus-sombre-fr.png",
       "largeur": 540,
       "hauteur": 1200,
-      "octets": 91581,
-      "sha256": "bed8a663df3d025b7f814adc89f9c45f485dbc87b38a64a38d403eeda66c3e9c",
+      "octets": 91173,
+      "sha256": "54af0ede25991cbd2f6806495904b03dbca2edb9042aebbabc68ae69529016ad",
       "alt": {
         "fr": "Panneau Plus : toutes les autres pages (thème sombre)",
         "en": "More panel: every other page (dark theme)"
@@ -120,8 +120,8 @@
       "fichier": "captures/recherche-clair-fr.png",
       "largeur": 540,
       "hauteur": 1200,
-      "octets": 120569,
-      "sha256": "726bbb0bbb39cc0ac831ac573ea8f011c05d8129593884d6e8bd4c2168327358",
+      "octets": 120457,
+      "sha256": "a9d04315bdec0fc48e3b14c1d97ef22e5c07f79b505e1fcc47fb19edce902765",
       "alt": {
         "fr": "Recherche sur tous les réseaux à la fois (thème clair)",
         "en": "Search across every network at once (light theme)"
@@ -134,8 +134,8 @@
       "fichier": "captures/recherche-sombre-fr.png",
       "largeur": 540,
       "hauteur": 1200,
-      "octets": 126981,
-      "sha256": "79f3c41e3ffa20e442afa57caf812fc63f689cb9f19c462c4f55989d28237b24",
+      "octets": 126618,
+      "sha256": "2d979d39211b1bfdb48c999faf38607149e159ffce6a5d06bc31bc0e474e3779",
       "alt": {
         "fr": "Recherche sur tous les réseaux à la fois (thème sombre)",
         "en": "Search across every network at once (dark theme)"
@@ -148,8 +148,8 @@
       "fichier": "captures/reglages-clair-fr.png",
       "largeur": 540,
       "hauteur": 1200,
-      "octets": 116042,
-      "sha256": "14979b5f52f8c8854d48b8b0ffe34b249655075a8facbf7f637a1a5d6be2c4e1",
+      "octets": 151020,
+      "sha256": "708316a4a606c09f33dd9f33432a7315b9943ab3578dcb69050cb2c59b5447f5",
       "alt": {
         "fr": "Réglages (thème clair)",
         "en": "Settings (light theme)"
@@ -162,8 +162,8 @@
       "fichier": "captures/reglages-sombre-fr.png",
       "largeur": 540,
       "hauteur": 1200,
-      "octets": 120540,
-      "sha256": "50206d8878bc567aa3899a5534563076a1f1312e03850d6bf39dd7bd89f153a0",
+      "octets": 155692,
+      "sha256": "4f32e304dbbd2a3f3b8cf1af0feb9c49a33421a9873dc9e78dbd3021c81c41cb",
       "alt": {
         "fr": "Réglages (thème sombre)",
         "en": "Settings (dark theme)"
@@ -176,8 +176,8 @@
       "fichier": "captures/torrents-clair-fr.png",
       "largeur": 540,
       "hauteur": 1200,
-      "octets": 83291,
-      "sha256": "7bf5c841bc7f9970cdeae9e8127f6f55585bdacd6f65f991e7fa8b99b1222097",
+      "octets": 82702,
+      "sha256": "79caa0706e56c9a8fcac5d32951ef7e8cb85f4ed25cf232aae3094426cb987eb",
       "alt": {
         "fr": "Client BitTorrent (thème clair)",
         "en": "BitTorrent client (light theme)"
@@ -190,8 +190,8 @@
       "fichier": "captures/torrents-sombre-fr.png",
       "largeur": 540,
       "hauteur": 1200,
-      "octets": 84313,
-      "sha256": "f742919c600b13e87f8f73bb076fe28f04340823d3d93cb7eb312c6f8503c9ee",
+      "octets": 84648,
+      "sha256": "68da5dbdf2db457f8850e7f1476b826845003c379d286f606dc3a7d882a41d1b",
       "alt": {
         "fr": "Client BitTorrent (thème sombre)",
         "en": "BitTorrent client (dark theme)"
@@ -204,8 +204,8 @@
       "fichier": "captures/tous-les-reseaux-clair-fr.png",
       "largeur": 540,
       "hauteur": 1200,
-      "octets": 153757,
-      "sha256": "bcc1b2f458f1ce3f639a46d5ced9615db72bbcb23e5b407554f9ba460ef76724",
+      "octets": 153887,
+      "sha256": "93c356864a61da722d8a8f15b699040d44b2e0f9ced3b5a03d266bc0b14334d2",
       "alt": {
         "fr": "Réglages › Tous les réseaux : état réel de chaque réseau (thème clair)",
         "en": "Settings › All networks: each network's real state (light theme)"
@@ -218,8 +218,8 @@
       "fichier": "captures/tous-les-reseaux-sombre-fr.png",
       "largeur": 540,
       "hauteur": 1200,
-      "octets": 159723,
-      "sha256": "17118b90bcdd913d29db5155f1a74b174aef542d3b632e29708689330c7a9975",
+      "octets": 160918,
+      "sha256": "01e70a990be4392f5fe0a03d2ce85389d5c49eac52d30d9842bdac14b5cbf38b",
       "alt": {
         "fr": "Réglages › Tous les réseaux : état réel de chaque réseau (thème sombre)",
         "en": "Settings › All networks: each network's real state (dark theme)"
@@ -235,8 +235,8 @@
     },
     "largeur": 480,
     "hauteur": 1066,
-    "duree_s": 40.3,
-    "octets": 280898,
-    "sha256": "3a6804028352fe2ee51dbcb3dcaf5e3af9c57e3e620b3c350f04fc5041937a17"
+    "duree_s": 42.0,
+    "octets": 303972,
+    "sha256": "d9d3a9d2e20b746d3c9b6b5fd928f19052dee4df7996a4ece1e57eb41f882e30"
   }
 }
