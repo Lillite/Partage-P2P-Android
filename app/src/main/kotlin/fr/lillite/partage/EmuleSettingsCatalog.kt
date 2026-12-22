@@ -260,6 +260,7 @@ object EmuleSettingsCatalog {
         s("vpnGateway", P, "Passerelle NAT-PMP du VPN", "Adresse de la passerelle dans le VPN.")
         s("vpnFixedTcp", P, "Port redirigé (TCP)", "Le port que ton VPN redirige vers ce téléphone.", zero = "À indiquer")
         s("vpnFixedUdp", P, "Port redirigé (UDP)", "0 : le même que TCP.", zero = "Le même que TCP")
+        s("vpnForwardFor", P, "Réseau qui reçoit le port du VPN", "Le VPN ne donne souvent qu'un port : eMule, BitTorrent ou le routeur I2P écoute dessus, les autres gardent leurs ports.", choices = listOf("eMule", "BitTorrent", "Routeur I2P"))
         // ---- Between Partage P2P apps ----
         s("linkIpv6", P, "Par IPv6", "Se connecter en IPv6 aux autres utilisateurs de l'appli quand les deux en ont une : pas de CGNAT en IPv6.")
         s("linkNatTraversal", P, "Traversée de NAT (UDP)", "Deux utilisateurs de l'appli en ID basse se joignent quand même, en perçant leur NAT ensemble.")

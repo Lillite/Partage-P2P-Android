@@ -36,10 +36,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import fr.lillite.partage.Display
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.ed2k.ServerList
 import fr.lillite.partage.R
 import kotlin.math.roundToInt
@@ -542,10 +544,24 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             Clickable("Port redirigé (UDP)", if (e.vpnFixedUdp == 0) "Le même que TCP" else e.vpnFixedUdp.toString()) { editing = "vpnUdp" }
         }
         if (fwd != fr.lillite.partage.ed2k.VpnForwardMode.NONE) {
+            // CX-60: the VPN's single forwarded port goes to one network
+            val target = fr.lillite.partage.ed2k.VpnPortFor.entries.getOrElse(e.vpnForwardFor) { fr.lillite.partage.ed2k.VpnPortFor.EMULE }
+            val targetName = stringResource(
+                when (target) {
+                    fr.lillite.partage.ed2k.VpnPortFor.EMULE -> R.string.cx_vpn_for_emule
+                    fr.lillite.partage.ed2k.VpnPortFor.BITTORRENT -> R.string.cx_vpn_for_bittorrent
+                    fr.lillite.partage.ed2k.VpnPortFor.I2P -> R.string.cx_vpn_for_i2p
+                },
+            )
+            Clickable(stringResource(R.string.cx_vpn_for_title), stringResource(R.string.cx_vpn_for_help, targetName)) {
+                vm.updateEmule { it.copy(vpnForwardFor = (it.vpnForwardFor + 1) % fr.lillite.partage.ed2k.VpnPortFor.entries.size) }
+            }
             val st = remember(editing, e.vpnForward) { vm.vpnForwardStatus() }
+            val elsewhere = stringResource(R.string.cx_vpn_for_listening, st.message, targetName, st.tcp)
             Text(
                 when {
                     !vm.vpnUp() -> "Aucun VPN actif : eMule garde ses ports habituels."
+                    st.ok && target != fr.lillite.partage.ed2k.VpnPortFor.EMULE -> elsewhere
                     st.ok -> "${st.message} · eMule écoute sur TCP ${st.tcp} et UDP ${st.udp}" + (st.publicAddress?.let { " · adresse publique $it" } ?: "") +
                         ". Lance le test de port ci-dessous : il doit dire « ouvert »."
                     st.message.isNotEmpty() -> st.message

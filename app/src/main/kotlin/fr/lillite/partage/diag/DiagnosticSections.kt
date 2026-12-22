@@ -58,6 +58,22 @@ internal class DiagnosticSections(private val app: PartageApp) {
         runCatching { w("Index DHT : ${e.torrent.crawl.value}") }
         runCatching { writeActive(w) }
         runCatching { w("Pare-feu IPv6 de la box : ${e.ipv6Firewall.status}") }
+        // CX-64: what each way in brings (no « direct » peer: the box or the VPN lets nobody in)
+        runCatching {
+            if (e.torrent.status.value.running) {
+                val o = e.torrent.peerOrigins()
+                w("Pairs BitTorrent par origine : ${o.direct} entrés directement, ${o.holepunched} percés (holepunch), ${o.outgoing} appelés par nous, " +
+                    "${o.local} du réseau local, ${o.i2p} I2P, ${o.webTorrent} WebTorrent")
+            }
+        }
+        runCatching {
+            if (e.ed2k.status.value.running) {
+                val l = e.ed2k.linksState()
+                val b = e.ed2k.buddy.state()
+                w("eMule entrées sans port ouvert : ${b.callbacksReceived} rappels par buddy Kad, ${l.punched} passages NAT-T (${l.punchFailed} échoués), ${l.ipv6In} entrées IPv6")
+            }
+        }
+        runCatching { e.currentPortReport()?.let { w("Type de NAT au dernier test des ports : ${it.nat}") } }
     }
 
     /** RS-92d: the active limits against this phone's safe value, and every limit set past it. */

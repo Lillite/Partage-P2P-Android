@@ -142,7 +142,17 @@ class TorrentEngine(
         }
     }
 
-    private fun randomPort() = (RANDOM_PORT_FIRST..RANDOM_PORT_LAST).random()
+    /** CX-61: the other networks' ports (eMule, I2P, web interface…), never drawn for BitTorrent; set by the app. */
+    @Volatile var otherNetworksPorts: () -> Set<Int> = { emptySet() }
+
+    /**
+     * CX-61: a new port of [RANDOM_PORT_FIRST]..[RANDOM_PORT_LAST], out of the phone's dynamic range
+     * (its outgoing connections would take it), free on the phone and not another network's.
+     */
+    private fun randomPort() = fr.lillite.partage.core.net.PortDraw.draw(
+        RANDOM_PORT_FIRST..RANDOM_PORT_LAST,
+        runCatching { otherNetworksPorts() }.getOrDefault(emptySet()),
+    )
 
     private fun rememberedPort(): Int? = runCatching {
         portFile.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull()?.takeIf { it in RANDOM_PORT_FIRST..RANDOM_PORT_LAST }
@@ -485,6 +495,8 @@ class TorrentEngine(
 
     private fun applyLocked(newSettings: BtSettings) {
         val portChanged = newSettings.listenPort != settings.listenPort && newSettings.listenPort != 0
+        // CX-60: a port set from outside (the VPN's, or the user's) given back: our own port again, now
+        val portBack = newSettings.listenPort == 0 && settings.listenPort != 0
         val filterChanged = newSettings.ipFilterEnabled != settings.ipFilterEnabled
         val lanChanged = newSettings.limitLanPeers != settings.limitLanPeers
         val a0 = settings.automation
@@ -492,7 +504,7 @@ class TorrentEngine(
         applyAutomationChange(a0, newSettings.automation)
         if (filterChanged && session.isRunning) applyIpFilter()
         if (lanChanged && session.isRunning) applyPeerClasses()
-        if (portChanged) sessionPort = newSettings.listenPort
+        if (portChanged) sessionPort = newSettings.listenPort else if (portBack) sessionPort = startPort()
         if (session.isRunning) {
             syncI2pDht()
             session.applySettings(effectivePack())
@@ -3054,6 +3066,22 @@ class TorrentEngine(
             }
         }
         found
+    }
+
+    /** CX-64: every peer connected now, counted by the way it came (diagnostic, read on demand). */
+    fun peerOrigins(): BtOrigins = synchronized(sessionLock) {
+        if (!session.isRunning) return BtOrigins()
+        var out = BtOrigins()
+        forEachHandle { h ->
+            val v = org.libtorrent4j.swig.peer_info_vector()
+            h.swig().get_peer_info(v)
+            for (i in 0 until v.size) {
+                val p = v.get(i)
+                val remote = runCatching { java.net.InetAddress.getByName(p.remote_endpoint().address().to_string()) }.getOrNull()
+                out += BtOrigins.of(p.get_flags(), p.get_source().toInt() and 0xff, remote)
+            }
+        }
+        out
     }
 
     /** CX-56: libtorrent's count of incoming connections (peer.incoming_connections), and the count at the last look. */
