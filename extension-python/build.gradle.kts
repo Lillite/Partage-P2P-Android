@@ -86,3 +86,56 @@ kotlin {
 dependencies {
     implementation(project(":extension-python-contrat"))
 }
+
+// Compilation reproductible (robot « Comparaison des deux compilations ») : deux compilations des
+// mêmes sources donnaient deux APK différents.
+// - build.json : Chaquopy range les empreintes dans un JSONObject (HashMap), dont l'ordre dépend de
+//   l'ordre de lecture du disque ; on le réécrit avec les clés triées.
+// - Les .imy (archives ZIP de notre code et des paquets) : leurs en-têtes changeaient d'une machine à
+//   l'autre ; on les réécrit avec les entrées triées, une date fixe et aucun champ en plus.
+// Contenu et empreintes inchangés : build.json est réécrit APRÈS les .imy, donc ses SHA-1 restent ceux
+// des fichiers réellement embarqués (Chaquopy les compare au démarrage pour savoir quoi extraire).
+val fixedZipTime = java.util.GregorianCalendar(1980, java.util.Calendar.FEBRUARY, 1, 0, 0, 0).timeInMillis
+
+fun rezip(file: File) {
+    val entries = java.util.zip.ZipFile(file).use { z ->
+        z.entries().asSequence().map { e -> e.name to (if (e.isDirectory) null else z.getInputStream(e).use { it.readBytes() }) }.toList()
+    }.sortedBy { it.first }
+    val tmp = File(file.path + ".tmp")
+    java.util.zip.ZipOutputStream(tmp.outputStream().buffered()).use { out ->
+        for ((name, bytes) in entries) {
+            val e = java.util.zip.ZipEntry(name).apply { time = fixedZipTime }
+            if (bytes == null) {
+                e.method = java.util.zip.ZipEntry.STORED
+                e.size = 0
+                e.compressedSize = 0
+                e.crc = 0
+            }
+            out.putNextEntry(e)
+            bytes?.let { out.write(it) }
+            out.closeEntry()
+        }
+    }
+    check(tmp.renameTo(file) || (file.delete() && tmp.renameTo(file))) { "réécriture impossible : $file" }
+}
+
+fun sortedJson(v: Any?): Any? = when (v) {
+    is Map<*, *> -> sortedMapOf<String, Any?>().apply { v.forEach { (k, x) -> put(k.toString(), sortedJson(x)) } }
+    is List<*> -> v.map { sortedJson(it) }
+    else -> v
+}
+
+tasks.configureEach {
+    val n = name
+    if (n.startsWith("generate") && (n.endsWith("PythonSourceAssets") || n.endsWith("PythonRequirementsAssets"))) {
+        doLast { outputs.files.asFileTree.matching { include("**/*.imy") }.forEach(::rezip) }
+    }
+    if (n.startsWith("generate") && n.endsWith("PythonBuildAssets")) {
+        doLast {
+            outputs.files.asFileTree.matching { include("**/build.json") }.forEach { f ->
+                val json = groovy.json.JsonSlurper().parse(f)
+                f.writeText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(sortedJson(json))) + "\n")
+            }
+        }
+    }
+}
