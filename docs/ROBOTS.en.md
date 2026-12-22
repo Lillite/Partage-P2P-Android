@@ -121,7 +121,8 @@ The uTP measurement of `PerformanceTest` depends on the system's socket buffer c
 
 All robots are in `.github/workflows/`. Project rules: a robot must really serve; a check is never
 weakened nor a test turned off to get green; a transient infrastructure failure may be re-run,
-never a real failure.
+never a real failure. The 12 heavy robots run only on ready PRs, not on drafts (see "Heavy robots
+only on ready PRs"); the "Trigger" column applies to a ready PR.
 
 | Robot | File | Trigger | What it checks or produces |
 |---|---|---|---|
@@ -208,9 +209,9 @@ ticket that looks for the cause, never a reason such as "flaky".
 
 Maintainer's choice (22 Dec 2026): on a **draft** PR only the light robots run (origins,
 confidentiality, Android Lint, Python scripts, CI security, site…). The heavy robots skip all their
-jobs: Compilation et tests, Tests sur Android, Qualité du code, Performances, CodeQL, Parité
-optimisée, Interopérabilité, Interop eMuleAI, Compilations reproductibles, Mesures des sources,
-Audit de l'APK, Fuzzing. They start when the PR becomes **ready** (`ready_for_review`), then on
+jobs: Compilation et tests, Tests sur Android, Qualité du code, Performances, CodeQL, Parité de la
+version optimisée, Interopérabilité, Interopérabilité eMuleAI, Compilations reproductibles, Mesures
+des sources (banc RS), Audit de l'APK, Fuzzing. They start when the PR becomes **ready** (`ready_for_review`), then on
 every new commit, as before. The exact list is read from the workflows: a robot is heavy when its
 jobs carry the guard `github.event_name != 'pull_request' || !github.event.pull_request.draft` (a
 test checks that every job has one and that the robot listens to `ready_for_review`).
@@ -222,6 +223,12 @@ the verdict waits for its new full run. An unreadable draft state also leaves th
 never green. The merge queue, pushes to main and scheduled runs are not affected. For a thread:
 check locally while drafting (`python3 scripts/verifier-local.py`), then mark the PR ready for the
 full suite.
+
+Two cases stay pending without clearing on their own. (1) A branch opened before this change keeps
+its old workflows, which do not listen to `ready_for_review`: marking it ready restarts nothing;
+bring main into the branch (or push a commit) before or after. (2) Re-running a "skipped" run by
+hand does nothing: the re-run replays the original event, where the PR was a draft, and skips
+again; mark the PR draft then ready again, or push a commit.
 
 ### Verdict "pending" after the last robot has finished
 

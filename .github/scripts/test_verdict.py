@@ -314,6 +314,9 @@ class TestReglesQualite(unittest.TestCase):
         self.assertEqual(ecrits, ["repos/o/d/statuses/" + "1" * 40, "repos/o/d/issues/1/comments"])
 
 
+GARDE = "github.event_name != 'pull_request' || !github.event.pull_request.draft"
+
+
 class RobotsLourdsSurPrPretes(unittest.TestCase):
     """Choix du mainteneur (22 déc.) : robots lourds sautés en brouillon, lancés au passage en prête ;
     le verdict ne passe jamais au vert sans eux."""
@@ -376,13 +379,17 @@ class RobotsLourdsSurPrPretes(unittest.TestCase):
             texte = open(os.path.join(dossier, f), encoding="utf-8").read()
             if not f.endswith((".yml", ".yaml")) or verdict.GARDE_BROUILLON not in texte:
                 continue
-            self.assertIn("ready_for_review", texte, f)
+            self.assertIn("types: [opened, synchronize, reopened, ready_for_review]", texte, f)
             jobs = texte.split("\njobs:\n", 1)[1]
             noms = re.findall(r"^  ([A-Za-z0-9_-]+):$", jobs, flags=re.M)
             blocs = re.split(r"^  [A-Za-z0-9_-]+:$", jobs, flags=re.M)[1:]
             self.assertEqual(len(noms), len(blocs), f)
             for nom, bloc in zip(noms, blocs):
-                self.assertIn(verdict.GARDE_BROUILLON, bloc, "%s : job %s sans garde" % (f, nom))
+                cond = re.search(r"^    if: (?:>-\n((?:      .*\n)+)|(.*)$)", bloc, flags=re.M)
+                self.assertIsNotNone(cond, "%s : job %s sans garde" % (f, nom))
+                texte_if = " ".join((cond.group(1) or cond.group(2)).split())
+                self.assertTrue(texte_if == GARDE or texte_if.endswith(") && (%s)" % GARDE),
+                                "%s : job %s, garde absente ou mal reliée : %s" % (f, nom, texte_if))
 
     def test_brouillon_lu_sur_la_pr(self):
         sha = "a" * 40
@@ -392,6 +399,44 @@ class RobotsLourdsSurPrPretes(unittest.TestCase):
             self.assertFalse(verdict.est_brouillon("o/d", sha))
         with mock.patch.object(verdict, "api", return_value=[{"state": "open", "draft": True, "head": {"sha": "b" * 40}}]):
             self.assertFalse(verdict.est_brouillon("o/d", sha))
+
+    def lancer_principal(self, evenement, runs, draft):
+        appels = {"brouillon": 0, "statuts": []}
+
+        def api(methode, chemin, corps=None):
+            if "/pulls" in chemin and methode == "GET":
+                appels["brouillon"] += 1
+                return [{"state": "open", "draft": draft, "head": {"sha": "a" * 40}}]
+            if methode == "POST":
+                appels["statuts"].append(corps["state"])
+            return {}
+        env = {"DEPOT": "o/d", "SHA": "a" * 40, "EVENEMENT": evenement}
+        with mock.patch.dict(os.environ, env, clear=False), \
+                mock.patch.object(verdict, "api", side_effect=api), \
+                mock.patch.object(verdict, "executions", return_value=runs), \
+                mock.patch.object(verdict, "regles_pour", return_value=None), \
+                mock.patch.object(verdict, "attendus_file", return_value=set()), \
+                mock.patch.object(verdict, "declare_pull_request_target", return_value=False):
+            os.environ.pop("GITHUB_OUTPUT", None)
+            verdict.principal()
+        return appels
+
+    def test_principal_pr_en_brouillon_pose_en_attente(self):
+        appels = self.lancer_principal("pull_request", [self.pr("Origines")], draft=True)
+        self.assertEqual(appels["statuts"], ["pending"])
+
+    def test_principal_pr_prete_avec_lourd_saute_pose_en_attente(self):
+        runs = [self.pr("Origines"), self.pr("Compilation et tests", conclusion="skipped")]
+        self.assertEqual(self.lancer_principal("pull_request", runs, draft=False)["statuts"], ["pending"])
+
+    def test_principal_pr_prete_complete_pose_vert(self):
+        runs = [self.pr("Origines"), self.pr("Compilation et tests")]
+        self.assertEqual(self.lancer_principal("pull_request", runs, draft=False)["statuts"], ["success"])
+
+    def test_principal_file_de_fusion_ne_lit_pas_le_brouillon(self):
+        runs = [dict(run("Compilation et tests"), event="merge_group")]
+        appels = self.lancer_principal("merge_group", runs, draft=True)
+        self.assertEqual((appels["brouillon"], appels["statuts"]), (0, ["success"]))
 
     def test_brouillon_illisible_reste_en_attente(self):
         with mock.patch.object(verdict, "api", side_effect=OSError("panne")):
