@@ -99,6 +99,7 @@ CLASSES_CLIENTS = {
     # même test, version de référence (interop.yml renomme la classe dans le rapport)
     "EmuleAiInteropTestReference": ("eD2k", "eMuleAI (référence)"),
     "I2psnarkInteropTest": ("I2P", "i2psnark"),
+    "VuzeBiglyBtInteropTest": ("DHT Vuze", "BiglyBT"),
 }
 # Méthode de test -> libellé lisible (une méthode inconnue garde son nom)
 LIBELLES = {
@@ -118,6 +119,7 @@ LIBELLES = {
     "importsAnAmulePartFile": "Reprise d'un .part d'aMule",
     "downloadsFromALowIdEmuleAiThroughRendezvousAndUtp": "ID bas : rendez-vous, uTP et téléchargement",
     "ourDhtAndI2psnarkTalk": "DHT I2P : échanges KRPC signés",
+    "bothWays": "DHT Vuze : ping, table, écriture et lecture de pairs dans les deux sens",
 }
 
 

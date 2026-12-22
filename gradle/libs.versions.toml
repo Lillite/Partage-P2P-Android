@@ -32,6 +32,8 @@ slf4j = "2.0.20"
 junit = "4.13.2"
 # I2P core (tests: i2psnark DHT interoperability, net-bittorrent/interop/i2psnark.sh)
 i2p = "2.14.1"
+# BiglyBT core (tests only: Vuze DHT interoperability, net-bittorrent/interop/biglybt-dht.sh)
+biglybt = "4.2.0.0"
 junit5 = "6.1.3"
 jazzer = "0.30.0"
 zxing = "3.5.4"
