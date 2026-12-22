@@ -218,13 +218,10 @@ class I2pSitesTest {
         MockWebServer().use { doh ->
             doh.start()
             val system = CopyOnWriteArrayList<String>()
-            val dns = FallbackDns(
-                listOf(doh.url("/dns-query").toString()),
-                Dns { h ->
-                    system += h
-                    throw java.net.UnknownHostException(h)
-                },
-            )
+            val dns = FallbackDns(listOf(doh.url("/dns-query").toString()), Dns { h ->
+                system += h
+                throw java.net.UnknownHostException(h)
+            })
             for (h in listOf("site.i2p", "abcd.b32.i2p", "i2p.invalid")) {
                 val e = runCatching { dns.lookup(h) }.exceptionOrNull()
                 assertTrue(e is java.net.UnknownHostException)

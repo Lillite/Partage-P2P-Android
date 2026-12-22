@@ -34,11 +34,10 @@ class AmuleSourceNudgeTest {
     @Test fun theLinkIsAddedAgainOnlyAfterTheWait() {
         var shown = dropped
         val sent = mutableListOf<String>()
-        val console: (String) -> String = { cmd ->
+        val nudge = AmuleSourceNudge("notes.txt", { "ed2k://|file|notes.txt|3|00|/" }, { cmd ->
             sent += cmd
             if (cmd == "show dl") shown else ""
-        }
-        val nudge = AmuleSourceNudge("notes.txt", { "ed2k://|file|notes.txt|3|00|/" }, console)
+        })
         assertFalse(nudge.check(now = T0)) // first sight
         assertFalse(nudge.check(now = T0 + 10_000)) // 10 s without a source
         assertTrue(nudge.check(now = T0 + 20_000)) // 20 s: the link again
