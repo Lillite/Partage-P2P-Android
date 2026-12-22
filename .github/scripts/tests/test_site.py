@@ -310,6 +310,14 @@ class SiteTest(unittest.TestCase):
             self.assertIn(f"<h3>{S.E(res)}</h3>", t)
         self.assertIn("<h3>Unified search</h3>", self.lire("en/index.html"))
 
+    def test_si49_site_sans_release_sans_faux_nom_prive(self):
+        # API des releases injoignable : la page Télécharger renvoie vers GitHub, avec des mots qui,
+        # collés, ne doivent pas former le nom d'un site privé (« file » + « list »).
+        _, sortie = produire(releases=[])
+        r = subprocess.run([sys.executable, "-I", str(SCRIPTS / "verifier-confidentialite.py"), "--dossier", str(sortie)],
+                           capture_output=True, text=True, cwd=str(DEPOT))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_si15_galerie_absente_sans_capture(self):
         self.assertNotIn("class=\"galerie\"", self.lire("index.html"))
 

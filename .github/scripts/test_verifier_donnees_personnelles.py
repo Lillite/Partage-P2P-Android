@@ -385,6 +385,13 @@ class Telephone(unittest.TestCase):
                   "`03" + " 07 00 00 00` : en-tête", "```\n03" + " 07 00 00 00\n```"):
             self.assertEqual(self.trouve(t), [], t)
 
+    def test_html_produit_code_et_index_de_recherche(self):
+        n = "06" + " 39 98 00 00"
+        page = "<p>texte</p>\n<pre><code>03" + " 07 00 00 00\n45 00</code></pre>\n<p><code>" + n + "</code></p>\n<p>appeler le " + n + "</p>\n"
+        self.assertEqual([l for _, l, _ in vdp.examiner(page, "docs/a.html", VIDE)], [5])
+        self.assertEqual(vdp.examiner('[{"x": "03' + ' 07 00 00 00"}]', "en/recherche.json", VIDE), [])
+        self.assertTrue(vdp.examiner('[{"x": "' + n + '"}]', "interop/donnees.json", VIDE))
+
     def test_tout_le_depot_sans_faux_positif(self):
         r = subprocess.run([sys.executable, SCRIPT, "--arbre", RACINE], capture_output=True, text=True,
                            env=dict(os.environ, PARTAGE_NOMS_PRIVES=""))

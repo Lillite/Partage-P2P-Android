@@ -544,7 +544,7 @@ class Site:
                              f"<p><a href=\"{E(r.get('html_url') or self.gh + '/releases')}\">{'Page de la version sur GitHub' if fr else 'Release page on GitHub'}</a> · "
                              f"<a href=\"{relatif(ch, p + 'versions.html')}\">{'Toutes les versions' if fr else 'All versions'}</a></p>")
             else:
-                corps.append(f"<p>{'La liste des fichiers est sur' if fr else 'The file list is on'} <a href=\"{self.gh}/releases\">GitHub Releases</a>.</p>")
+                corps.append(f"<p>{'La liste des fichiers est sur' if fr else 'The files are listed on'} <a href=\"{self.gh}/releases\">GitHub Releases</a>.</p>")
             nom = (self.recommande(r) or {}).get("name") if r else None
             nom = nom or "PartageP2P-<version>-arm64-v8a.apk"
             tag = (r or {}).get("tag_name") or "<étiquette>"

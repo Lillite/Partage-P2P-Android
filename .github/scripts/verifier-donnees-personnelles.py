@@ -73,8 +73,13 @@ _OCTET = r"(?:[0-9][0-9A-Fa-f]|[A-Fa-f][0-9])"
 TEL_RE = re.compile(r"(?<![\w+.,/:-])(?<!\s" + _OCTET + r" )(?<!^" + _OCTET + r" )"
                     r"(?:(?:\+33[ .-]?|0)[1-9](?:[ .-]\d{2}){4}"
                     r"|\+(?!33|0)\d{1,3}(?:[ .-]\d{1,4}){3,6})(?![\w/-])(?![.,]\d)(?! " + _OCTET + r"\b)")
-# Le code (blocs ``` et `…` du Markdown) contient des vidages d'octets de la même forme : non lu.
+# Le code (blocs ``` et `…` du Markdown, <pre> et <code> du HTML produit) contient des vidages
+# d'octets de la même forme : non lu par cette règle.
 CODE_EN_LIGNE_RE = re.compile(r"`[^`]*`")
+CODE_HTML_RE = re.compile(r"(?is)<(pre|code)\b[^>]*>.*?</\1>")
+# Index de recherche du site (recherche.json) : texte brut des documents de docs/, code compris,
+# déjà relus ici dans le dépôt, où le code est reconnu. La règle des numéros n'y est pas appliquée.
+SANS_TELEPHONE = re.compile(r"(^|/)recherche\.json$")
 
 
 def est_telephone(m):
@@ -157,6 +162,12 @@ def examiner(texte, ou, regles, tiers=False, lignes=True):
     """Liste de (où, ligne, nature) ; ne renvoie jamais la donnée elle-même."""
     trouves = []
     bloc = False
+    telephone = not SANS_TELEPHONE.search(ou)
+    if lignes and ou.endswith((".html", ".htm")):
+        # Le contenu des <pre> et <code> est vidé, ses retours à la ligne gardés (mêmes numéros de ligne).
+        sans_code = CODE_HTML_RE.sub(lambda m: "\n" * m.group(0).count("\n"), texte).splitlines()
+    else:
+        sans_code = None
     for n, ligne in enumerate(texte.splitlines() if lignes else [texte], 1):
         if lignes and ligne.lstrip().startswith(("```", "~~~")):
             bloc = not bloc
@@ -168,7 +179,8 @@ def examiner(texte, ou, regles, tiers=False, lignes=True):
                 if m.group(2).lower() in FOURNISSEURS:
                     trouves.append((ou, n, "adresse mail personnelle (%s) : utiliser une adresse @example.org" % m.group(2).lower()))
                     break
-            if not bloc and any(est_telephone(m) for m in TEL_RE.finditer(CODE_EN_LIGNE_RE.sub(" ", ligne))):
+            vue = sans_code[n - 1] if sans_code is not None and n - 1 < len(sans_code) else ligne
+            if telephone and not bloc and any(est_telephone(m) for m in TEL_RE.finditer(CODE_EN_LIGNE_RE.sub(" ", vue))):
                 trouves.append((ou, n, "numéro de téléphone : à retirer"))
     return trouves
 
