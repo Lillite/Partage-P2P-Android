@@ -153,8 +153,23 @@ class AmuleQueueTest {
         throw AssertionError("$what : délai dépassé. ${detail()}")
     }
 
-    private fun amuleLog(): String = runCatching { File(root, "amule/logfile").readText().takeLast(3_000) }.getOrDefault("") +
-        "\n--- journal ---\n" + fr.lillite.partage.core.Journal.recent().takeLast(60).joinToString("\n")
+    /**
+     * aMule's log and ours, for a failure. Without the lines each amulecmd call adds to aMule's
+     * log and the block requests of our journal: they used to fill the whole report (#127).
+     */
+    private fun amuleLog(): String = runCatching {
+        File(root, "amule/logfile").readLines().filterNot { l -> AMULECMD_NOISE.any { it in l } }.joinToString("\n").takeLast(3_000)
+    }.getOrDefault("") + "\n--- journal ---\n" +
+        fr.lillite.partage.core.Journal.recent().filterNot { "Demande de " in it && " · en cours" in it }.takeLast(80).joinToString("\n")
+
+    /** What [e] knows of its download and of aMule as a source, for a failure (#127). */
+    private fun sourceState(e: Ed2kEngine): String {
+        val t = e.transfers.value.firstOrNull() ?: return "aucun téléchargement"
+        return "$t\nsources : " + e.sources(t.id).joinToString { s ->
+            "${s.address}:${s.port} ${s.software} connectée=${s.connected} rang=${s.queueRank} file pleine=${s.queueFull} " +
+                "rien d'utile=${s.noNeededParts} échecs=${s.failures} reçu=${s.downloaded}"
+        } + "\nfile d'attente : " + e.queuedSources()
+    }
 
     @Test fun waitsInAmuleQueueThenGetsTheFile() {
         val shared = File(root, "partage").apply { mkdirs() }
@@ -185,7 +200,13 @@ class AmuleQueueTest {
         }
         kotlinx.coroutines.runBlocking { d.add(link) }
 
-        waitFor("D mis en file par aMule", 60_000, { d.transfers.value.toString() + "\n" + amuleLog() }) { d.queuedSources().isNotEmpty() }
+        waitFor("D mis en file par aMule", 60_000, {
+            "bogue Asio d'aMule vu : ${stall.seen} fois\nD : " + runCatching { sourceState(d) }.getOrElse { "état illisible : $it" } +
+                "\n" + runCatching { amulecmd(ec, "show ul") }.getOrDefault("") + amuleLog()
+        }) {
+            stall.stalled()
+            d.queuedSources().isNotEmpty()
+        }
         val q = d.queuedSources().single()
         assertTrue("rang donné par aMule : $q", q.rank >= 1)
         assertTrue("aMule a un port UDP : $q", q.udp)
@@ -207,5 +228,6 @@ class AmuleQueueTest {
     private companion object {
         const val AMULE = "10.77.0.1"
         const val EC_PASSWORD = "partage"
+        val AMULECMD_NOISE = listOf("New external connection accepted", "Connecting client: aMulecmd", "Access granted.", "External connection closed.")
     }
 }
