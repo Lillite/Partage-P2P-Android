@@ -45,7 +45,9 @@ class FermetureWebRtcTest {
      * l'empreinte v2 tronquée : « invalid info-hash », la première connexion échouait toujours et
      * seule l'offre suivante, 30 s plus tard (nouvelle annonce du leecher), passait ; en CI,
      * parfois aucune dans le délai. Ici, le fichier (4 Mo, en local) doit arriver bien avant cette
-     * nouvelle annonce : mesuré 1,0 s avec le correctif, 30,1 s sans, pour l'une et l'autre empreinte.
+     * nouvelle annonce : avec un magnet à l'empreinte v2 tronquée, mesuré 1,0 s avec le correctif et
+     * 30,1 s sans. Le cas v1 passait déjà (les deux bouts envoyaient la v1) : il garde que le
+     * correctif ne casse pas cet essaim.
      */
     @Test fun unPairWebRtcDUnTorrentHybrideSeConnecteDesLaPremiereOffre() {
         for (empreinte in Empreinte.entries) {
