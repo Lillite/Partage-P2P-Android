@@ -111,8 +111,8 @@ fi
 # appli neuve (assistant de premier lancement compris). La graine s'affiche : un plantage se
 # rejoue avec la même graine. Les graines qui ont déjà trouvé un plantage (graines-singe.txt)
 # sont rejouées à chaque fois, pour vérifier qu'il ne revient pas ; puis une graine nouvelle.
-singe() { # graine, nombre de gestes
-  local graine=$1 gestes=$2 sortie="emulateur/singe-$1.txt"
+singe() { # graine, nombre de gestes, [essai]
+  local graine=$1 gestes=$2 essai=${3:-1} sortie="emulateur/singe-$1.txt" verdict
   adb shell pm clear "$pkg" >/dev/null 2>&1 || true
   for p in android.permission.POST_NOTIFICATIONS android.permission.ACCESS_LOCAL_NETWORK \
            android.permission.WRITE_EXTERNAL_STORAGE; do
@@ -122,7 +122,20 @@ singe() { # graine, nombre de gestes
   echo "Singe : graine ${graine}, ${gestes} gestes"
   adb shell monkey -p "$pkg" -s "$graine" --throttle 50 --pct-syskeys 0 --pct-appswitch 0 \
     --ignore-security-exceptions -v "$gestes" > "$sortie" 2>&1 || true
-  if grep -qiE '// (CRASH|NOT RESPONDING)|monkey aborted' "$sortie"; then
+  verdict=$(.github/scripts/singe-verdict.sh "$sortie" "$pkg")
+  if [ "${verdict%% *}" = autre ]; then
+    # Un AUTRE processus a gelé ou planté (vu le 16 déc. : ANR de com.android.systemui:screenshot,
+    # graine 505) : le singe s'arrête, mais l'appli n'y est pour rien. Signalé, sortie gardée, et
+    # la même graine est rejouée UNE fois pour que l'appli reçoive bien tous ses gestes.
+    echo "::warning::Le singe s'est arrêté sur un gel ou un plantage de ${verdict#autre }, pas de l'appli (graine ${graine}, essai ${essai})."
+    grep -iA12 -m1 -E '// (CRASH|NOT RESPONDING)' "$sortie" || true
+    cp "$sortie" "emulateur/singe-${graine}-autre-${essai}.txt" 2>/dev/null || true
+    if [ "$essai" -lt 2 ]; then
+      singe "$graine" "$gestes" 2
+    else
+      echo "::warning::Deuxième arrêt sur un autre processus (graine ${graine}) : passe du singe partielle."
+    fi
+  elif [ "$verdict" = appli ]; then
     echo "::error::Le singe a fait planter ou geler l'appli, ou n'a pas pu la lancer (graine ${graine}). Détails : artefact, fichier singe-${graine}.txt."
     echo "--- Derniers gestes avant le plantage ---"
     grep -iB40 -m1 -E '// (CRASH|NOT RESPONDING)|monkey aborted' "$sortie" | grep -E '^:|Sending|Switch|Allowing' | tail -40
@@ -142,13 +155,17 @@ singe() { # graine, nombre de gestes
       grep -A80 -E '^"main"|^"(DefaultDispatcher|Partage|arch_disk|kotlinx)' "emulateur/anr-${graine}.txt" | head -400 || true
     fi
     status=1
-  elif grep -q 'System appears to have crashed' "$sortie"; then
+  elif [ "$verdict" = systeme ]; then
     # L'émulateur lui-même (pas l'appli) a lâché en cours de route : on le signale sans échouer.
     echo "::warning::Le système de l'émulateur a lâché pendant le singe (pas l'appli) : test partiel."
     tail -3 "$sortie"
     diagnostic_systeme
-  else
+  elif [ "$verdict" = ok ]; then
     tail -3 "$sortie"
+  else
+    echo "::error::Verdict du singe illisible (« ${verdict} », graine ${graine}) : compté comme un échec."
+    tail -3 "$sortie"
+    status=1
   fi
 }
 
