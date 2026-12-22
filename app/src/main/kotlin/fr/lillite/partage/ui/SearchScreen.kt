@@ -212,6 +212,8 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
     // Closing it goes back to the tab it was asked from.
     var showWishes by rememberSaveable { mutableStateOf(false) }
     var showAccounts by rememberSaveable { mutableStateOf(false) }
+    // OA-23: Recherche › Sites › Extensions qBittorrent (Réglages › Outils before)
+    var showQbt by rememberSaveable { mutableStateOf(false) }
     var sourcesFirst by rememberSaveable { mutableStateOf(false) }
     var askedFrom by rememberSaveable { mutableStateOf<String?>(null) }
     val asked by vm.networkPage.collectAsState()
@@ -222,6 +224,8 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             "wishes" -> showWishes = true
 
             SettingsPages.PRIVATE_TRACKERS -> showAccounts = true
+
+            SettingsPages.QBT_PLUGINS -> showQbt = true
 
             else -> {
                 sourcesFirst = true
@@ -474,6 +478,14 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                 FullPage(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_liste_souhaits), { showWishes = false; askedDone() }) { WishlistScreen(vm) }
             }
         }
+        // OA-23: the qBittorrent search extensions, opened from the window of the sites
+        if (showQbt) {
+            androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                FullPage(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre), { showQbt = false; askedDone() }) {
+                    QbtPluginsScreen(androidx.lifecycle.viewmodel.compose.viewModel(), androidx.lifecycle.viewmodel.compose.viewModel())
+                }
+            }
+        }
     }
 
     if (showMediaDbs) MediaDbsDialog(vm) { showMediaDbs = false }
@@ -491,9 +503,10 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
         )
     }
     if (showSaved) SavedDialog(vm) { showSaved = false }
-    if (showOptions) SearchOptionsDialog(vm, sourcesFirst) { showOptions = false; sourcesFirst = false; askedDone() }
+    val openQbt = { showOptions = false; showAccounts = false; showQbt = true }
+    if (showOptions) SearchOptionsDialog(vm, sourcesFirst, openQbt) { showOptions = false; sourcesFirst = false; askedDone() }
     // OA-23: Recherche › Sites › Comptes, the single place of the private trackers' accounts
-    if (showAccounts) SitesDialog(vm, accountsFirst = true) { showAccounts = false; askedDone() }
+    if (showAccounts) SitesDialog(vm, accountsFirst = true, onExtensions = openQbt) { showAccounts = false; askedDone() }
     if (showFeed) LiveFeedDialog(vm) { showFeed = false }
     if (showHistory) SearchHistoryDialog(vm, onPick = { p ->
         showHistory = false
@@ -748,7 +761,7 @@ private fun SavedDialog(vm: MainViewModel, close: () -> Unit) {
 }
 
 @Composable
-private fun SearchOptionsDialog(vm: MainViewModel, sourcesFirst: Boolean = false, close: () -> Unit) {
+private fun SearchOptionsDialog(vm: MainViewModel, sourcesFirst: Boolean = false, onExtensions: (() -> Unit)? = null, close: () -> Unit) {
     val settings by vm.settings.collectAsState()
     var words by rememberSaveable { mutableStateOf(settings.blockedWords.joinToString(", ")) }
     var hours by rememberSaveable { mutableStateOf(settings.savedSearchHours.toString()) }
@@ -756,9 +769,9 @@ private fun SearchOptionsDialog(vm: MainViewModel, sourcesFirst: Boolean = false
     var fakes by remember { mutableStateOf(vm.fakeList()) }
     var showFakes by rememberSaveable { mutableStateOf(false) }
     var showSites by rememberSaveable { mutableStateOf(false) }
-    if (showSites) SitesDialog(vm) { showSites = false }
+    if (showSites) SitesDialog(vm, onExtensions = onExtensions?.let { go -> { showSites = false; go() } }) { showSites = false }
     var showAccounts by rememberSaveable { mutableStateOf(false) }
-    if (showAccounts) SitesDialog(vm, accountsFirst = true) { showAccounts = false }
+    if (showAccounts) SitesDialog(vm, accountsFirst = true, onExtensions = onExtensions?.let { go -> { showAccounts = false; go() } }) { showAccounts = false }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importFakes(it) } }
     AlertDialog(
         onDismissRequest = close,

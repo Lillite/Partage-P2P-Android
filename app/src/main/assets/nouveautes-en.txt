@@ -162,7 +162,7 @@
 
 ## 2026-12-22
 # qBittorrent search plugins
-- Settings › qBittorrent search plugins: install plugins from qBittorrent's official repository or its community page (public, private, broken or limited sites flagged), a .py file from the phone or an HTTPS address; their results join the BitTorrent search.
+- Search › Search settings › Search sites › qBittorrent search plugins: install plugins from qBittorrent's official repository or its community page (public, private, broken or limited sites flagged), a .py file from the phone or an HTTPS address; their results join the BitTorrent search.
 - Before each installation: name, site, categories, version, authors, origin, size and SHA-256 fingerprint, then your consent. Updates offered when a newer version exists; turn on, turn off, remove.
 - They run in the "Python extension" (Python 3.15, 64-bit phones), a small separate app without Internet access: every page goes through the app, over HTTPS, through the I2P router for .i2p sites; this phone and the local network only if you allow it, plugin by plugin.
 - A stuck plugin is stopped when its time is up; each plugin's last error is shown.
@@ -178,6 +178,7 @@
 # Settings of each network in its tab
 - BitTorrent has a "Settings" sub-tab, after Tools: the profile and every BitTorrent setting sorted by family (Connection, Speeds, Security, Automation, Advanced), with their search.
 - eMule has two new sub-tabs: "Tools" (eMule status, eMule assistant) and "Settings" (every eMule setting).
+- In expert mode, the eMule settings are sorted by family like BitTorrent's: Profile, Connection (servers, Kad, ports, advanced connection…), Speeds (upload, downloads, sources, sharing, storage), Security (anti-leecher, VPN, identity, countries), Automation (notifications, community, IRC chat), Advanced.
 - Settings keeps only the app's own settings; "All networks" stays at the top, with a "Settings" button on each network.
 - Nothing is lost: every old link and the search open the page at its new place, and Back returns where you came from.
 - "Networks and sources" is spread to the place of each line: the networks, Wi-Fi only, unstable connection and the IPv6 firewall in "All networks" ("Shared by every network") with the state of the engines; the search sources and the indexers in Search › Search settings; encryption and anonymous mode in BitTorrent › Settings › Security; the choice of a server in eMule › Servers.

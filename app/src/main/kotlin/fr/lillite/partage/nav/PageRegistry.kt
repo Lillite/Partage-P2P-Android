@@ -81,7 +81,7 @@ object PageRegistry {
      * qBittorrent extensions (Sites › Extensions qBittorrent) move once the BitTorrent work on
      * them is merged; until then they stay in Réglages.
      */
-    val TAB_PAGES = setOf("Sites › Comptes", "Liste de souhaits", "Réglages de la recherche › Sources", "Gestion des flux et règles")
+    val TAB_PAGES = setOf("Sites › Comptes", "Sites › Extensions qBittorrent", "Liste de souhaits", "Réglages de la recherche › Sources", "Gestion des flux et règles")
 
     /** Every page, in the order of the inventory of the cahier. */
     val pages: List<AppPage> = buildList {

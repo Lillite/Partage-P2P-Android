@@ -79,17 +79,17 @@ class SpreadPagesTest {
         // a tool of Outils opens itself, not the list of the sub-tab
         listOf("create", "trackers", "seedbox").forEach { assertEquals(it, NetworkPlace("torrents", "Outils", root = false), PageRegistry.networkPlace(it)) }
         PageRegistry.SUB_TAB_ROOTS.forEach { assertTrue(it, PageRegistry.networkPlace(it)!!.root) }
-        // the qBittorrent extensions wait for the BitTorrent work on them
-        assertNull(PageRegistry.networkPlace("qbt-plugins"))
+        // the qBittorrent extensions: Recherche › Sites, since the BitTorrent work on them is merged
+        assertEquals(NetworkPlace("search", "Sites › Extensions qBittorrent", root = false), PageRegistry.networkPlace("qbt-plugins"))
         // only BitTorrent hosts the statistics as a page place: eMule's own Statistiques sub-tab takes no request
         assertTrue("Statistiques" !in PageRegistry.NETWORK_SUBS)
         // each page moved is where the register says it is now
-        listOf("wishes", "privatetrackers", "rss", "stats", "search-sources").forEach { id ->
+        listOf("wishes", "privatetrackers", "rss", "stats", "search-sources", "qbt-plugins").forEach { id ->
             val p = PageRegistry.resolve(id)!!
             assertEquals(id, p.target, p.now)
         }
         // and none of them is listed in Réglages any more
-        listOf("open(\"rss\")", "open(\"wishes\")", "open(\"stats\")", "open(SettingsPages.PRIVATE_TRACKERS)").forEach { assertFalse(it, home.contains(it)) }
+        listOf("open(\"rss\")", "open(\"wishes\")", "open(\"stats\")", "open(SettingsPages.PRIVATE_TRACKERS)", "open(SettingsPages.QBT_PLUGINS)").forEach { assertFalse(it, home.contains(it)) }
     }
 
     @Test fun oa23oa90RechercheAndFluxOpenWhatTheOldRoutesAsk() {
@@ -110,6 +110,13 @@ class SpreadPagesTest {
         val fieldRow = search.substringAfter("OutlinedTextField(").substringBefore("val pastShown")
         assertEquals(3, Regex("IconButton\\(").findAll(fieldRow.substringAfter("keyboardActions")).count())
         assertTrue(fieldRow.contains("\"Mots-clés, empreinte ou lien ed2k\", maxLines = 1"))
+        // the qBittorrent extensions: their page here, opened from the window of the sites (and from its old route)
+        listOf("SettingsPages.QBT_PLUGINS -> showQbt = true", "{ showQbt = false; askedDone() }) {", "QbtPluginsScreen(", "SitesDialog(vm, accountsFirst = true, onExtensions = openQbt)")
+            .forEach { assertTrue(it, search.contains(it)) }
+        val options = search.substringAfter("private fun SearchOptionsDialog(")
+        assertTrue(options.contains("SitesDialog(vm, onExtensions = onExtensions?.let"))
+        val sites = src("ui/SitesScreen.kt").substringAfter("fun SitesDialog(")
+        assertTrue(sites.contains("if (onExtensions != null)") && sites.contains("Modifier.testTag(\"sites-extensions-qbt\")"))
         val feed = src("ui/FeedScreen.kt")
         listOf("asked?.takeIf { it.tab == fr.lillite.partage.Tabs.FEED }", "manage = true", "vm.networkPageShown(r.serial)", "askedFrom?.let { vm.goBackTo(it) }").forEach {
             assertTrue(it, feed.contains(it))

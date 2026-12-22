@@ -191,7 +191,7 @@
 
 ## 2026-12-22
 # Extensions de recherche qBittorrent
-- Réglages › Extensions de recherche qBittorrent : installe les extensions du dépôt officiel de qBittorrent ou de sa page communautaire (sites publics, privés, cassés ou à limites signalés), un fichier .py du téléphone ou une adresse HTTPS ; leurs résultats rejoignent la recherche BitTorrent.
+- Recherche › Réglages de la recherche › Sites de recherche › Extensions de recherche qBittorrent : installe les extensions du dépôt officiel de qBittorrent ou de sa page communautaire (sites publics, privés, cassés ou à limites signalés), un fichier .py du téléphone ou une adresse HTTPS ; leurs résultats rejoignent la recherche BitTorrent.
 - Avant chaque installation : nom, site, catégories, version, auteurs, origine, taille et empreinte SHA-256, puis ton accord. Mises à jour proposées quand une version plus récente existe ; activer, couper, supprimer.
 - Elles tournent dans l'« Extension Python » (Python 3.15, téléphones 64 bits), une petite appli à part sans accès à Internet : chaque page passe par l'appli, en HTTPS, par le routeur I2P pour les sites .i2p ; ce téléphone et le réseau local seulement si tu le permets, extension par extension.
 - Une extension bloquée est arrêtée au bout de son temps ; la dernière erreur de chaque extension est affichée.
@@ -207,6 +207,7 @@
 # Réglages de chaque réseau dans son onglet
 - BitTorrent a un sous-onglet « Réglages », après Outils : le profil et tous les réglages BitTorrent rangés par famille (Connexion, Débits, Sécurité, Automatisation, Avancé), avec leur recherche.
 - eMule a deux nouveaux sous-onglets : « Outils » (État d'eMule, assistant eMule) et « Réglages » (tous les réglages d'eMule).
+- En mode expert, les réglages d'eMule sont rangés par famille comme ceux de BitTorrent : Profil, Connexion (serveurs, Kad, ports, connexion avancée…), Débits (envoi, téléchargements, sources, partage, stockage), Sécurité (anti-leecher, VPN, identité, pays), Automatisation (notifications, communauté, chat IRC), Avancé.
 - Réglages ne garde que les réglages de l'appli ; « Tous les réseaux » reste en tête, avec un bouton « Réglages » sur chaque réseau.
 - Rien n'est perdu : chaque ancien lien et la recherche ouvrent la page à sa nouvelle place, et le retour ramène d'où tu venais.
 - « Réseaux et sources » est réparti à la place de chaque ligne : les réseaux, Wi-Fi uniquement, connexion instable et le pare-feu IPv6 dans « Tous les réseaux » (« Commun à tous les réseaux ») avec l'état des moteurs ; les sources de recherche et les indexeurs dans Recherche › Réglages de la recherche ; le chiffrement et le mode anonyme dans BitTorrent › Réglages › Sécurité ; le choix d'un serveur dans eMule › Serveurs.

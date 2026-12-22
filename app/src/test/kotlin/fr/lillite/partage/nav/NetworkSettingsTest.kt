@@ -6,6 +6,7 @@ import fr.lillite.partage.nav.PageRegistry.NetworkPlace
 import fr.lillite.partage.ui.BT_SUB_TABS
 import fr.lillite.partage.ui.BT_TOOLS
 import fr.lillite.partage.ui.BT_TOOLS_MOVED
+import fr.lillite.partage.ui.EMULE_FAMILIES
 import fr.lillite.partage.ui.EMULE_PAGE_TABS
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,6 +75,26 @@ class NetworkSettingsTest {
         assertTrue(screen.contains("EmuleHealthScreen(vm)"))
     }
 
+    @Test fun oa60EmuleSettingsAreByFamilyInTheOrderOfTheCahier() {
+        // the families of eMule › Réglages, Profil at the top then the others, in the order of PageRegistry.FAMILIES
+        assertEquals(PageRegistry.FAMILIES.drop(1), EMULE_FAMILIES.map { it.first })
+        val screen = src("ui/EmuleSettingsScreen.kt").substringAfter("fun EmuleSettingsScreen(").substringBefore("\n/** Simple mode")
+        val titles = Regex("""FamilyTitle\("([^"]+)"\)""").findAll(screen).map { it.groupValues[1] }.toList()
+        assertEquals(PageRegistry.FAMILIES, titles)
+        // every section of the expert mode once, in its family, families in order (a section keeps its name)
+        val expert = screen.substringAfter("} else {")
+        val sections = Regex("""Heading\("([^"]+)"\)""").findAll(expert).map { it.groupValues[1] }.toList()
+        assertEquals(EMULE_FAMILIES.flatMap { it.second }, sections)
+        EMULE_FAMILIES.forEach { (family, names) ->
+            val at = expert.indexOf("FamilyTitle(\"$family\")")
+            names.forEach { n -> assertTrue("$n dans $family", expert.indexOf("Heading(\"$n\")") > at) }
+        }
+        // the advanced connection of lot 6f: in Connexion, first of its lines, and in simple mode too
+        val connexion = expert.substringAfter("FamilyTitle(\"Connexion\")").substringBefore("Heading(\"Connexion\")")
+        assertTrue(connexion.contains("AdvancedConnectionEntry(vm)"))
+        assertTrue(screen.substringAfter("if (!e.expert) {").substringBefore("} else {").contains("AdvancedConnectionEntry(vm)"))
+    }
+
     @Test fun oa90TheOldRoutesOpenTheirPageAtItsNewPlace() {
         assertEquals(NetworkPlace("torrents", "Réglages", root = false), PageRegistry.networkPlace("CONNECTION"))
         assertEquals(NetworkPlace("torrents", "Réglages", root = false), PageRegistry.networkPlace("ipfilter"))
@@ -82,7 +103,7 @@ class NetworkSettingsTest {
         assertEquals(NetworkPlace("emule", "Réglages", root = true), PageRegistry.networkPlace("emule"))
         assertEquals(NetworkPlace("emule", "Réglages", root = false), PageRegistry.networkPlace("emule-connexion-avancee"))
         // the app's own pages, and those that move in a later lot, stay in Réglages (lot 3b: see SpreadPagesTest)
-        listOf("app", "display", "allnetworks", "networks", "protection", "diagnostic", "journal", "qbt-plugins").forEach {
+        listOf("app", "display", "allnetworks", "networks", "protection", "diagnostic", "journal").forEach {
             assertNull(it, PageRegistry.networkPlace(it))
         }
         assertNull(PageRegistry.networkPlace("inconnue"))

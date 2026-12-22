@@ -281,12 +281,12 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             return@LazyColumn
         }
         item { Entry(ALL_NETWORKS_TITLE, ALL_NETWORKS_SUMMARY) { open("allnetworks") } }
-        // OA-23, lot 3b: the private trackers (Recherche › Sites › Comptes), the RSS feeds (Flux), the
+        // OA-23, lot 3: the private trackers (Recherche › Sites › Comptes) and the qBittorrent extensions
+        // (Recherche › Sites › Extensions qBittorrent), the RSS feeds (Flux), the
         // wish list (Recherche), the statistics (BitTorrent) and « Réseaux et sources » (Tous les
         // réseaux, Recherche) are at their single place; their routes and the search still open them
         item {
             Text("Outils", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            Entry(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_resume)) { open(SettingsPages.QBT_PLUGINS) }
             Entry("Protection", "Verrou par empreinte ou code, écran protégé, données chiffrées, effacer les traces, test de fuite, coupure si le VPN tombe, sécurité de l'interface web") { open("protection") }
             Entry("Trafic des deux réseaux", "Reçu et envoyé par jour, semaine, mois, année, en Wi-Fi et en données mobiles, avec graphiques et bilan du mois") { open("traffic") }
             Entry("Ce que j'ai changé", "Les réglages qui ne sont plus à leur valeur d'origine, et l'historique de chaque modification, avec retour en arrière") { open("changes") }
