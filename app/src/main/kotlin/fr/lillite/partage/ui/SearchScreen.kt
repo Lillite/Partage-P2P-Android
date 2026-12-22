@@ -73,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -258,7 +259,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             androidx.compose.material3.VerticalDivider(Modifier.height(24.dp))
             // ED-18: which networks to ask, remembered
             val both = settings.searchEmule && settings.searchBittorrent && settings.searchI2p
-            FilterChip(both, { vm.setSearchNetworks(true, true, settings.emuleSearchMode); vm.setSearchI2p(true) }, label = { Text("Tout") })
+            FilterChip(both, { vm.setSearchNetworks(true, true, settings.emuleSearchMode); vm.setSearchI2p(true) }, label = { Text("Tout") }, modifier = Modifier.testTag("puce-tout"))
             FilterChip(settings.searchEmule, {
                 // at least one network stays ticked
                 val e = !settings.searchEmule
@@ -269,7 +270,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                 vm.setSearchNetworks(if (!b) true else settings.searchEmule, b, settings.emuleSearchMode)
             }, label = { Text("BitTorrent") })
             // LD-41: the search sites on I2P (« .i2p » addresses), through the I2P router only
-            FilterChip(settings.searchI2p, { vm.setSearchI2p(!settings.searchI2p) }, label = { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_i2p)) })
+            FilterChip(settings.searchI2p, { vm.setSearchI2p(!settings.searchI2p) }, modifier = Modifier.testTag("puce-i2p"), label = { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_i2p)) })
             IconButton({ showFilters = !showFilters }) {
                 Icon(Icons.Default.FilterList, "Filtres", tint = if (filters.active > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
