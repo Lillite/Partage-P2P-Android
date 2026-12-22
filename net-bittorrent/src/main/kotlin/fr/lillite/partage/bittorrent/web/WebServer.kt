@@ -308,15 +308,12 @@ object WebHosts {
 }
 
 /**
- * The TLS socket over [raw], whose first byte [first] was already read. Java and recent Conscrypt
- * take that byte back by createSocket(Socket, InputStream, Boolean); a provider without it gets a
- * socket that gives the byte back itself.
+ * The TLS socket over [raw], whose first byte [first] was already read. Android's SSLSocketFactory has
+ * no createSocket(Socket, InputStream, Boolean), so the byte is given back by a socket that reads it
+ * again first; Conscrypt and Java both layer TLS over that socket's streams.
  */
-private fun tlsOver(t: WebTls, raw: Socket, first: Int): SSLSocket = try {
-    t.context.socketFactory.createSocket(raw, ByteArrayInputStream(byteArrayOf(first.toByte())), true) as SSLSocket
-} catch (_: UnsupportedOperationException) {
+private fun tlsOver(t: WebTls, raw: Socket, first: Int): SSLSocket =
     t.context.socketFactory.createSocket(Replay(raw, first), raw.inetAddress.hostAddress, raw.port, true) as SSLSocket
-}
 
 /** [raw] with [first] read again before the rest; a socket overrides each of these, nothing else. */
 @Suppress("TooManyFunctions")
