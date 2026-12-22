@@ -144,7 +144,8 @@ def lire(donnees):
                     cid = r.ident()
                     r.saute(n * r.id)
                     if tas == "app":
-                        instances_en_attente.append((("tableau", cid), n * r.id))
+                        # L'id est celui de la classe du TABLEAU (nommée « java/lang/Object[] » par ART).
+                        instances_en_attente.append((cid, n * r.id))
                 elif sous == 0x23:  # tableau de valeurs
                     r.saute(r.id + 4)
                     n = r.u4()
@@ -166,7 +167,7 @@ def lire(donnees):
         return chaines.get(nom_classe.get(cid), "classe 0x%x" % cid).replace("/", ".")
 
     for cid, n in instances_en_attente:
-        cle = (nom(cid[1]) + "[]") if isinstance(cid, tuple) else nom(cid)
+        cle = nom(cid)
         compte(cle, n)
         objets.append((n, cle))
     return par_classe, objets

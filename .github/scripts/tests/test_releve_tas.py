@@ -79,10 +79,22 @@ class Hprof:
 
 
 class TestReleveTas(unittest.TestCase):
+    def test_meme_lecture_que_le_vidage_fabrique_par_un_autre_outil(self):
+        # Vidage fabriqué indépendamment pour resume-tas-gardiens.py : les deux lectures doivent concorder.
+        spec2 = importlib.util.spec_from_file_location("test_gardiens", pathlib.Path(__file__).with_name("test_resume_tas_gardiens.py"))
+        autre = importlib.util.module_from_spec(spec2)
+        spec2.loader.exec_module(autre)
+        par_classe, _ = rt.lire(autre.hprof())
+        self.assertEqual(par_classe["byte[]"], [3000 * 1024, 3000])
+        self.assertEqual(par_classe["java.lang.Object[]"], [12000, 1])
+        self.assertEqual(par_classe["java.util.ArrayList"], [8, 1])
+
+
     def fabrique(self):
         h = Hprof()
         liste = h.classe("java/util/ArrayList")
         paquet = h.classe("fr/lillite/partage/ed2k/Paquet")
+        paquets = h.classe("fr/lillite/partage/ed2k/Paquet[]", taille_instance=0)
         h.racines()
         h.nom_tas("zygote")
         for _ in range(50):
@@ -94,7 +106,7 @@ class TestReleveTas(unittest.TestCase):
         h.objet(liste, 24)
         h.tableau_octets(2_000_000)
         h.tableau_octets(10, type_=10)
-        h.tableau_objets(paquet, 1000)
+        h.tableau_objets(paquets, 1000)
         return h
 
     def test_compte_seulement_le_tas_de_l_appli(self):

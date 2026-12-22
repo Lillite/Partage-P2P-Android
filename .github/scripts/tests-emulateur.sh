@@ -164,6 +164,10 @@ releve_tas() { # graine, nombre de gestes
   tail -40 "$courbe"
   if [ -s "$hprof" ]; then
     python3 .github/scripts/releve-tas.py "$hprof" 30 || true
+    # Qui garde ces objets en vie : chaîne champ par champ jusqu'à un champ statique ou une racine
+    # (resume-tas-gardiens.py, 10 niveaux au plus). Plus lent : borné à 15 min.
+    timeout 900 python3 .github/scripts/resume-tas-gardiens.py "$hprof" 30 2>&1 \
+      | awk '/^Classes de l.appli/{f=1} f' || echo "::warning::Remontée des gardiens interrompue (délai ou vidage illisible)."
     gzip -f "$hprof" || true  # gardé dans l'artefact, compressé
   elif [ "$pris" = 0 ]; then
     echo "::warning::Le tas n'a pas dépassé $(( seuil / 1024 )) Mo au second passage (graine ${graine}) : manque de mémoire non reproduit, pas de vidage."
