@@ -1,0 +1,206 @@
+package fr.lillite.partage.bittorrent.web
+
+import fr.lillite.partage.bittorrent.web.WebTestKit.get
+import fr.lillite.partage.bittorrent.web.WebTestKit.post
+import fr.lillite.partage.bittorrent.web.WebTestKit.send
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.net.InetAddress
+
+class WebServerTest {
+    private val events = mutableListOf<WebLogin>()
+
+    private fun server(access: WebAccess = WebAccess("motdepasse"), tls: WebTls? = null, limits: HttpLimits = HttpLimits()): WebServer {
+        val auth = WebAuth(access, { events += it })
+        return WebServer(0, bindAll = false, auth = auth, router = Router(routes(auth)), tls = tls, limits = limits)
+    }
+
+    private fun signIn(port: Int, pass: String = "motdepasse"): String {
+        val a = send(port, post("/login", "password=$pass"))
+        assertEquals(204, a.code)
+        return a.headers.getValue("set-cookie").substringBefore(';')
+    }
+
+    @Test fun le1ParsesKeepAliveChunkedAndMultipart() = server().use { srv ->
+        java.net.Socket("127.0.0.1", srv.port).use { s ->
+            val out = s.getOutputStream()
+            val input = s.getInputStream()
+            // two requests on one connection, the second with a chunked body
+            out.write("GET /echo?a=1&a=2 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".toByteArray())
+            val one = WebTestKit.read(input)
+            assertEquals("GET a=[1, 2] body=", one.body)
+            assertEquals("keep-alive", one.headers["connection"])
+            out.write("POST /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n4\r\nb=xy\r\n3\r\n%7A\r\n0\r\n\r\n".toByteArray())
+            assertEquals("POST a=[] body=b=xy%7A form={b=[xyz]}", WebTestKit.read(input).body)
+        }
+        val boundary = "----partage"
+        val body = "--$boundary\r\nContent-Disposition: form-data; name=\"savepath\"\r\n\r\n/x\r\n" +
+            "--$boundary\r\nContent-Disposition: form-data; name=\"torrents\"; filename=\"a.torrent\"\r\nContent-Type: application/x-bittorrent\r\n\r\nd4:infoe\r\n--$boundary--\r\n"
+        val a = send(srv.port, post("/echo", body, type = "multipart/form-data; boundary=$boundary"))
+        assertTrue(a.body, a.body.contains("form={savepath=[/x]} files=a.torrent:8"))
+    }
+
+    @Test fun le1BoundsEveryPart() {
+        server(limits = HttpLimits(headBytes = 2048, headers = 5, bodyBytes = 10)).use { srv ->
+            assertEquals(413, send(srv.port, post("/echo", "a=12345678901")).code)
+            assertEquals(431, send(srv.port, get("/echo", (1..6).joinToString("") { "X-$it: y\r\n" })).code)
+            assertEquals(431, send(srv.port, get("/echo", "X-Long: ${"y".repeat(3000)}\r\n")).code)
+            assertEquals(400, send(srv.port, "NONSENSE\r\n\r\n").code)
+        }
+    }
+
+    @Test fun le1ParserRejectsCutBodies() {
+        val cut = "POST /x HTTP/1.1\r\nHost: h\r\nContent-Length: 9\r\n\r\nabc"
+        val e = runCatching { HttpParser(ByteArrayInputStream(cut.toByteArray()), WebTestKit.LOOP, false).next() }.exceptionOrNull()
+        assertEquals(400, (e as HttpError).code)
+        assertNull(HttpParser(ByteArrayInputStream(ByteArray(0)), WebTestKit.LOOP, false).next())
+    }
+
+    @Test fun le2RoutesHaveMethodsAndRights() = server().use { srv ->
+        val wrong = send(srv.port, get("/login"))
+        assertEquals(405, wrong.code)
+        assertEquals("POST", wrong.headers["allow"])
+        assertEquals(404, send(srv.port, get("/rien")).code)
+        assertEquals(401, send(srv.port, get("/read")).code)
+        assertEquals(401, send(srv.port, post("/write", "")).code)
+        val sid = signIn(srv.port)
+        assertEquals(200, send(srv.port, get("/read", "Cookie: $sid\r\n")).code)
+        assertEquals(200, send(srv.port, post("/admin", "", "Cookie: $sid\r\n")).code)
+        // HEAD is answered by the GET route, without the body
+        val head = send(srv.port, "HEAD /public HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        assertEquals(200, head.code)
+    }
+
+    @Test fun le5ApiKeyInEveryFormAndReadOnlyKeys() {
+        val full = WebAccess.newKey()
+        val ro = WebAccess.newKey()
+        server(WebAccess("motdepasse", apiKeys = listOf(ApiKey(full, true), ApiKey(ro, false)))).use { srv ->
+            assertEquals(200, send(srv.port, post("/write", "", "Authorization: Bearer $full\r\n")).code)
+            assertEquals(200, send(srv.port, post("/write", "", "X-Api-Key: $full\r\n")).code)
+            assertEquals(200, send(srv.port, post("/write?apikey=$full", "")).code)
+            assertEquals(200, send(srv.port, get("/read", "X-Api-Key: $ro\r\n")).code)
+            assertEquals(403, send(srv.port, post("/write", "", "X-Api-Key: $ro\r\n")).code)
+            assertEquals(401, send(srv.port, get("/read", "X-Api-Key: ${"0".repeat(64)}\r\n")).code)
+            assertEquals(WebLogin.Outcome.BAD_KEY, events.last().outcome)
+            // a key is never asked to prove its origin: no browser can send it for another site
+            assertEquals(200, send(srv.port, post("/write", "", "X-Api-Key: $full\r\nOrigin: http://ailleurs.example\r\n")).code)
+        }
+        assertEquals(64, WebAccess.newKey().length)
+    }
+
+    @Test fun le6OnlyAllowedNetworksAreServed() {
+        assertTrue(Cidr.parse("192.168.0.0/16")!!.contains(InetAddress.getByName("192.168.4.2")))
+        assertTrue(!Cidr.parse("192.168.0.0/16")!!.contains(InetAddress.getByName("192.169.0.1")))
+        assertTrue(Cidr.parse("fd00::/8")!!.contains(InetAddress.getByName("fd12::1")))
+        assertTrue(Cidr.parse("10.0.0.0/8")!!.contains(InetAddress.getByName("::ffff:10.1.2.3")))
+        assertNull(Cidr.parse("exemple.com"))
+        assertNull(Cidr.parse("10.0.0.0/33"))
+        assertTrue(Cidr.LOCAL.any { it.contains(InetAddress.getByName("172.20.1.1")) })
+        assertTrue(Cidr.LOCAL.none { it.contains(InetAddress.getByName("8.8.8.8")) })
+        // the loopback address is outside this list: the connection is closed without an answer
+        server(WebAccess("motdepasse", allowed = listOf(Cidr.parse("10.0.0.0/8")!!))).use { srv ->
+            val r = runCatching { send(srv.port, get("/read")) }
+            assertTrue("aucune réponse attendue", r.isFailure)
+        }
+    }
+
+    @Test fun le7TrustedNetworksSignInWithoutPasswordButNeverAsAdmin() =
+        server(WebAccess("motdepasse", trusted = listOf(Cidr.parse("127.0.0.0/8")!!))).use { srv ->
+            assertEquals(200, send(srv.port, get("/read")).code)
+            assertEquals(200, send(srv.port, post("/write", "", "Origin: http://127.0.0.1\r\n")).code)
+            assertEquals(403, send(srv.port, post("/admin", "")).code)
+            // a trusted address is a browser too: another site cannot make it act
+            assertEquals(403, send(srv.port, post("/write", "", "Origin: http://ailleurs.example\r\n")).code)
+        }
+
+    @Test fun le9SecurityHeadersOnEveryAnswer() = server().use { srv ->
+        for (a in listOf(send(srv.port, get("/rien")), send(srv.port, get("/public")))) {
+            assertEquals("DENY", a.headers["x-frame-options"])
+            assertEquals("nosniff", a.headers["x-content-type-options"])
+            assertEquals("no-referrer", a.headers["referrer-policy"])
+            assertTrue(a.headers.getValue("content-security-policy").contains("frame-ancestors 'none'"))
+            assertEquals("no-store", a.headers["cache-control"])
+        }
+    }
+
+    @Test fun le10CookieWritesNeedTheSameOrigin() = server().use { srv ->
+        val sid = signIn(srv.port)
+        assertEquals(403, send(srv.port, post("/write", "", "Cookie: $sid\r\nOrigin: http://ailleurs.example\r\n")).code)
+        assertEquals(403, send(srv.port, post("/write", "", "Cookie: $sid\r\nReferer: http://ailleurs.example/page\r\n")).code)
+        assertEquals(200, send(srv.port, post("/write", "", "Cookie: $sid\r\nOrigin: http://127.0.0.1\r\n")).code)
+        assertEquals(200, send(srv.port, post("/write", "", "Cookie: $sid\r\nReferer: http://127.0.0.1/\r\n")).code)
+        assertEquals(403, send(srv.port, post("/login", "password=motdepasse", "Origin: http://ailleurs.example\r\n")).code)
+        assertEquals(421, send(srv.port, "GET /public HTTP/1.1\r\nHost: piege.example\r\nConnection: close\r\n\r\n").code)
+        assertEquals(200, send(srv.port, "GET /public HTTP/1.1\r\nHost: partage.local:8080\r\nConnection: close\r\n\r\n").code)
+    }
+
+    @Test fun le11LockoutAndLogNameTheMethod() = server(WebAccess("motdepasse", guestPassword = "invite123")).use { srv ->
+        repeat(5) { assertEquals(401, send(srv.port, post("/login", "password=faux$it")).code) }
+        assertEquals(403, send(srv.port, post("/login", "password=motdepasse")).code)
+        assertEquals(WebLogin.Outcome.LOCKED, events.last().outcome)
+        assertTrue(events.take(5).all { it.outcome == WebLogin.Outcome.BAD_PASSWORD && it.method == AuthMethod.PASSWORD })
+    }
+
+    @Test fun le11GuestIsReadOnly() = server(WebAccess("motdepasse", guestPassword = "invite123")).use { srv ->
+        val sid = signIn(srv.port, "invite123")
+        assertEquals(200, send(srv.port, get("/read", "Cookie: $sid\r\n")).code)
+        assertEquals(403, send(srv.port, post("/write", "", "Cookie: $sid\r\n")).code)
+        assertTrue(events.last().guest)
+        assertEquals(AuthMethod.PASSWORD, events.last().method)
+    }
+
+    @Test fun le3le4HttpsAndRedirectOnTheSamePort() {
+        val ctx = WebTestKit.testTls()
+        server(tls = WebTls(ctx)).use { srv ->
+            val plain = send(srv.port, get("/public"))
+            assertEquals(308, plain.code)
+            assertEquals("https://127.0.0.1/public", plain.headers["location"])
+            val trustAll = arrayOf<javax.net.ssl.TrustManager>(object : javax.net.ssl.X509TrustManager {
+                override fun checkClientTrusted(c: Array<java.security.cert.X509Certificate>, a: String) = Unit
+                override fun checkServerTrusted(c: Array<java.security.cert.X509Certificate>, a: String) = Unit
+                override fun getAcceptedIssuers() = arrayOf<java.security.cert.X509Certificate>()
+            })
+            val client = javax.net.ssl.SSLContext.getInstance("TLS").apply { init(null, trustAll, null) }
+            (client.socketFactory.createSocket("127.0.0.1", srv.port) as javax.net.ssl.SSLSocket).use { s ->
+                s.enabledProtocols = arrayOf("TLSv1.3")
+                s.getOutputStream().write(get("/public").toByteArray())
+                val a = WebTestKit.read(s.inputStream)
+                assertEquals(200, a.code)
+                assertEquals("max-age=31536000", a.headers["strict-transport-security"])
+                assertEquals("TLSv1.3", s.session.protocol)
+            }
+            // TLS 1.1 is refused
+            val old = runCatching {
+                (client.socketFactory.createSocket("127.0.0.1", srv.port) as javax.net.ssl.SSLSocket).use { s -> s.enabledProtocols = arrayOf("TLSv1.1"); s.startHandshake() }
+            }
+            assertTrue(old.isFailure)
+        }
+        server(tls = WebTls(ctx, redirect = false)).use { srv ->
+            assertEquals(400, send(srv.port, get("/public")).code)
+        }
+    }
+
+    private companion object {
+        fun routes(auth: WebAuth) = listOf(
+            Route(Router.GET_POST, "/echo", Right.PUBLIC) { r, _ ->
+                val files = r.files.joinToString(",") { "${it.fileName}:${it.bytes.size}" }
+                HttpResponse.text(200, "${r.method} a=${r.query["a"].orEmpty()} body=${r.body.decodeToString().takeIf { r.parts.isEmpty() }.orEmpty()}" +
+                    (if (r.form.isNotEmpty() && r.parts.isEmpty()) " form=${r.form}" else "") + (if (r.parts.isNotEmpty()) "form=${r.form} files=$files" else ""))
+            },
+            Route(Router.GET, "/public", Right.PUBLIC) { _, _ -> HttpResponse.text(200, "ok") },
+            Route(Router.GET, "/read", Right.READ) { _, _ -> HttpResponse.text(200, "ok") },
+            Route(Router.POST, "/write", Right.WRITE) { _, _ -> HttpResponse.text(200, "ok") },
+            Route(Router.POST, "/admin", Right.ADMIN) { _, _ -> HttpResponse.text(200, "ok") },
+            Route(Router.POST, "/login", Right.PUBLIC) { r, _ ->
+                when (val l = auth.login(r.remote, r.param("password").orEmpty(), r.param("code"))) {
+                    is WebAuth.Login.Ok -> HttpResponse.empty(204).with("Set-Cookie", "SID=${l.sid}; HttpOnly; SameSite=Strict; Path=/")
+                    WebAuth.Login.Wrong -> HttpResponse.text(401, "non")
+                    is WebAuth.Login.Locked -> HttpResponse.text(403, "bloqué")
+                }
+            },
+        )
+    }
+}

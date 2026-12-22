@@ -1,0 +1,63 @@
+package fr.lillite.partage.bittorrent.web
+
+import java.io.OutputStream
+
+/** An answer; [Writer] adds the length, the connection and the security headers (LE-9). */
+class HttpResponse(
+    val code: Int,
+    val type: String? = null,
+    val body: ByteArray = ByteArray(0),
+    val headers: List<Pair<String, String>> = emptyList(),
+) {
+    fun with(name: String, value: String) = HttpResponse(code, type, body, headers + (name to value))
+
+    companion object {
+        fun text(code: Int, s: String) = HttpResponse(code, "text/plain; charset=utf-8", s.toByteArray())
+        fun json(s: String, code: Int = 200) = HttpResponse(code, "application/json", s.toByteArray())
+        fun html(s: String) = HttpResponse(200, "text/html; charset=utf-8", s.toByteArray())
+        fun bytes(type: String, b: ByteArray) = HttpResponse(200, type, b)
+        fun empty(code: Int) = HttpResponse(code)
+        fun redirect(to: String, code: Int = 303) = HttpResponse(code, headers = listOf("Location" to to))
+
+        fun reason(code: Int): String = when (code) {
+            200 -> "OK"; 204 -> "No Content"; 206 -> "Partial Content"; 301 -> "Moved Permanently"; 303 -> "See Other"
+            304 -> "Not Modified"; 307 -> "Temporary Redirect"; 308 -> "Permanent Redirect"
+            400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 404 -> "Not Found"; 405 -> "Method Not Allowed"
+            409 -> "Conflict"; 410 -> "Gone"; 413 -> "Content Too Large"; 415 -> "Unsupported Media Type"; 416 -> "Range Not Satisfiable"
+            421 -> "Misdirected Request"; 429 -> "Too Many Requests"; 431 -> "Request Header Fields Too Large"
+            500 -> "Internal Server Error"; 501 -> "Not Implemented"; 503 -> "Service Unavailable"
+            else -> "Status"
+        }
+    }
+
+    /** Writes responses on one connection, with the headers every answer carries. */
+    class Writer(private val out: OutputStream, private val secure: Boolean) {
+        fun write(r: HttpResponse, keepAlive: Boolean, head: Boolean = false) {
+            val sb = StringBuilder("HTTP/1.1 ${r.code} ${reason(r.code)}\r\n")
+            r.type?.let { sb.append("Content-Type: ").append(it).append("\r\n") }
+            sb.append("Content-Length: ").append(r.body.size).append("\r\n")
+            val own = r.headers.map { it.first.lowercase() }.toSet()
+            for ((k, v) in SECURITY) if (k.lowercase() !in own) sb.append(k).append(": ").append(v).append("\r\n")
+            if ("cache-control" !in own) sb.append("Cache-Control: no-store\r\n")
+            if (secure) sb.append("Strict-Transport-Security: max-age=31536000\r\n")
+            for ((k, v) in r.headers) {
+                require('\r' !in v && '\n' !in v) { "en-tête invalide" }
+                sb.append(k).append(": ").append(v).append("\r\n")
+            }
+            sb.append("Connection: ").append(if (keepAlive) "keep-alive" else "close").append("\r\n\r\n")
+            out.write(sb.toString().toByteArray(Charsets.UTF_8))
+            if (!head) out.write(r.body)
+            out.flush()
+        }
+
+        private companion object {
+            /** LE-9: no outside source, never framed, no type guessing, no referrer leak. */
+            val SECURITY = listOf(
+                "Content-Security-Policy" to "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+                "X-Frame-Options" to "DENY",
+                "X-Content-Type-Options" to "nosniff",
+                "Referrer-Policy" to "no-referrer",
+            )
+        }
+    }
+}
