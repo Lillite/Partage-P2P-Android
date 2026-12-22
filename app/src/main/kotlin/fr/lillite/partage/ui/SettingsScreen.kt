@@ -91,7 +91,8 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
         if (page != null) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
-                Text(pageTitle(page!!), style = MaterialTheme.typography.titleLarge)
+                // LD-39: the new pages take their title from the strings (French and English)
+                Text(if (page == SettingsPages.QBT_PLUGINS) androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre) else pageTitle(page!!), style = MaterialTheme.typography.titleLarge)
             }
         }
         // the settings list comes back where it was left; a sub-page opens at its top (KeptPages)
@@ -146,6 +147,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "help" -> GlossaryScreen()
             "origins" -> OriginsScreen()
             "seedbox" -> SeedboxSettings(androidx.lifecycle.viewmodel.compose.viewModel())
+            SettingsPages.QBT_PLUGINS -> QbtPluginsScreen(androidx.lifecycle.viewmodel.compose.viewModel(), androidx.lifecycle.viewmodel.compose.viewModel())
             else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
                 // CX-43: the « Connexion avancée » page opens from the top of the Connexion section
                 ItemList(vm, bt, BtSettingsCatalog.items.filter { it.section == s }, if (s == SettingItem.Section.CONNECTION) "bt-connexion-avancee" else null) { go(it) }
@@ -160,6 +162,9 @@ internal object SettingsPages {
     /** Kept as it was: a page opened by its old key still finds the public trackers. */
     const val PUBLIC_TRACKERS = "trackers"
     const val PRIVATE_TRACKERS = "privatetrackers"
+
+    /** LD-39: the qBittorrent search plugins. */
+    const val QBT_PLUGINS = "qbt-plugins"
 }
 
 internal fun pageTitle(p: String) = when (p) {
@@ -205,6 +210,7 @@ internal fun pageTitle(p: String) = when (p) {
     "help" -> "Aide et glossaire"
     "origins" -> "Origines, projets et licences"
     "seedbox" -> "Seedbox"
+    SettingsPages.QBT_PLUGINS -> "Extensions de recherche qBittorrent"
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
 }
 
@@ -263,6 +269,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Trackers publics", "Toutes les listes publiques vérifiées chaque jour, ajoutées aux torrents publics, jamais aux privés") { open(SettingsPages.PUBLIC_TRACKERS) }
             Entry("Filtre IP et pairs bannis", "Listes eMule, PeerGuardian, CIDR, téléchargement automatique") { open("ipfilter") }
             Entry("Vitesse réduite et planificateur", "Mode tortue à la main ou par jours et heures") { open("schedule") }
+            Entry(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_resume)) { open(SettingsPages.QBT_PLUGINS) }
             Entry("Trackers privés", "Ajouter tes comptes : connexion sur le site ou clé API / passkey, recherche prudente sans risque de bannissement") { open(SettingsPages.PRIVATE_TRACKERS) }
             Entry("Flux RSS et téléchargement automatique", "Flux, lecteur, règles avec mots, regex et filtres d'épisodes") { open("rss") }
             Entry("Liste de souhaits et séries", "Titres cherchés tout seuls et téléchargés dès qu'ils sortent ; chaque nouvel épisode des séries suivies") { open("wishes") }

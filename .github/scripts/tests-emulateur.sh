@@ -59,6 +59,12 @@ lancer_tests() {
 }
 
 status=0
+# LD-39 : l'extension Python (Python 3.15) que les tests des extensions qBittorrent font vraiment
+# tourner. Même clé de débogage que l'appli ; l'orchestrateur n'efface que les données de l'appli.
+adb install -r extension-python/build/outputs/apk/debug/extension-python-debug.apk || {
+  echo "::error::Impossible d'installer l'extension Python sur l'émulateur."
+  exit 1
+}
 lancer_tests
 # Le système de l'émulateur a lâché en cours de route (« System has crashed ») : ce n'est pas
 # l'appli, mais l'émulateur Android 17 de la CI est fragile. On montre pourquoi, on attend qu'il

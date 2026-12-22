@@ -38,6 +38,7 @@ object SearchDownloads {
 
     suspend fun resolve(url: String, client: OkHttpClient = Http.client): Result {
         val source = synchronized(pending) { pending[url] }
+        source?.download(url)?.let { return it }
         val target = source?.resolveDownload(url) ?: url
         if (target.startsWith("magnet:", true)) return Result.Magnet(target)
         return torrent(target, client, source?.downloadHeaders(target).orEmpty())

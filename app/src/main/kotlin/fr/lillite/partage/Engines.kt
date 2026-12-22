@@ -261,6 +261,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** Keys of the file tools (VirusTotal), sealed by the keystore. */
     val fileKeys by lazy { fr.lillite.partage.files.FileKeys(context) }
 
+    /** LD-39: the qBittorrent search plugins, run by the Python extension (a separate app). */
+    val qbt: fr.lillite.partage.qbt.QbtPlugins by lazy { fr.lillite.partage.qbt.QbtPlugins(context, fr.lillite.partage.qbt.PythonExtension(context)) }
+
     /** What happens to finished files (lot F): names, folders, archives, trash, checks. */
     val files: fr.lillite.partage.files.FilePipeline by lazy {
         fr.lillite.partage.files.FilePipeline(
@@ -1620,6 +1623,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun searchWebSources(s: UserSettings, bittorrent: Boolean, list: MutableList<Pair<SearchSource, Boolean>>) {
         if (bittorrent) mutableListOf<SearchSource>().also { bittorrentOwnSources(s, it) }.forEach { list += it to false }
         if (s.bittorrent) sites.sources().filter { it.name !in s.disabledSources }.forEach { list += it to fr.lillite.partage.search.I2pSites.onI2p(it) { null } }
+        qbtSources(s, list)
         s.indexers.filter { it.enabled }.forEach {
             list += when (it.kind) {
                 "rss" -> RssSearchSource(it.name, it.url)
@@ -1630,6 +1634,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 else -> TorznabSource(it.name, it.url, it.apiKey)
             } to fr.lillite.partage.search.I2pSites.isI2pUrl(it.url)
         }
+    }
+
+    /** LD-39: each enabled qBittorrent plugin is one more site; one of a « .i2p » site follows the I2P chip. */
+    private fun qbtSources(s: UserSettings, list: MutableList<Pair<SearchSource, Boolean>>) {
+        if (!s.bittorrent) return
+        qbt.sources().filter { it.name !in s.disabledSources }.forEach { list += it to fr.lillite.partage.search.I2pSites.isI2pUrl(it.plugin.site) }
     }
 
     /** The BitTorrent search's own sources: archives, PeerTube, public sites, our DHT index, other users' indexes. */
