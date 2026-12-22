@@ -5,13 +5,34 @@ Lit la liste BtSettings.DHT_ROUTERS dans le code, puis pour chaque nœud : réso
 ping DHT (BEP 5, requête « ping » en UDP). Écrit un tableau Markdown sur la sortie standard et
 sort avec le code 1 si un nœud ne répond pas. `selftest` vérifie la lecture de la liste et le
 format du ping sans réseau.
+
+Deux états ne comptent pas comme une panne nouvelle (ticket #104), mais restent écrits dans le
+tableau chaque lundi :
+- NON TESTABLE : toutes les adresses du nœud sont dans une famille que la machine ne joint pas
+  (IPv6 seulement sur une machine GitHub sans IPv6). Ce n'est pas un nœud muet ;
+- MUET CONNU : un nœud de MUETS_CONNUS (muet depuis plusieurs semaines, gardé dans l'appli : il ne
+  coûte qu'une résolution ou un ping sans réponse). S'il répond de nouveau, le tableau le dit pour
+  qu'on le sorte de la liste.
 """
+import errno
 import os
 import re
 import socket
 import sys
 
 SOURCE = "net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtSettings.kt"
+
+# Nœuds muets depuis au moins deux lundis de suite, gardés dans BtSettings.DHT_ROUTERS (rien n'est
+# retiré) : « hôte:port » -> constat. Le sortir d'ici dès qu'il répond de nouveau.
+MUETS_CONNUS = {
+    "dht.aelitis.com:6881": "aucune réponse au ping depuis le 14 déc. 2026",
+    "router.bitcomet.com:6881": "nom DNS inconnu depuis le 14 déc. 2026",
+    "dht.anacrolix.link:42069": "nom DNS inconnu depuis le 14 déc. 2026 (encore dans la liste d'anacrolix/dht)",
+    "router.bittorrent.cloud:42069": "nom DNS inconnu depuis le 14 déc. 2026 (encore dans la liste d'anacrolix/dht)",
+}
+
+# Erreurs d'envoi qui disent que la machine ne joint pas cette famille d'adresses (pas le nœud).
+INJOIGNABLE_ICI = {errno.ENETUNREACH, errno.EHOSTUNREACH, errno.EADDRNOTAVAIL, errno.EAFNOSUPPORT}
 
 
 def routers(text):
@@ -39,20 +60,46 @@ def check(host, port, tries=2, timeout=3.0):
     except socket.gaierror as e:
         return "DNS", str(e)
     addrs = sorted({(i[0], i[4]) for i in infos}, key=lambda x: x[0] != socket.AF_INET)
+    hors_de_portee = 0
     for family, addr in addrs:
+        envoye = False
         for _ in range(tries):
-            s = socket.socket(family, socket.SOCK_DGRAM)
+            try:
+                s = socket.socket(family, socket.SOCK_DGRAM)
+            except OSError:
+                break  # famille d'adresses absente de la machine
             s.settimeout(timeout)
             try:
                 s.sendto(ping_packet(os.urandom(20)), addr)
+                envoye = True
                 data, _ = s.recvfrom(2048)
                 if is_answer(data):
                     return "OK", addr[0]
-            except OSError:
-                pass
+            except OSError as e:
+                if not envoye and e.errno not in INJOIGNABLE_ICI:
+                    envoye = True  # autre erreur d'envoi : on compte l'essai comme fait
             finally:
                 s.close()
-    return "SILENCE", ", ".join(a[1][0] for a in addrs)
+        if not envoye:
+            hors_de_portee += 1
+    detail = ", ".join(a[1][0] for a in addrs)
+    if addrs and hors_de_portee == len(addrs):
+        return "NON TESTABLE", detail + " (adresse injoignable depuis cette machine, sans IPv6 ?)"
+    return "SILENCE", detail
+
+
+def classer(host, port, state, detail):
+    """État affiché et si la ligne compte comme une panne nouvelle."""
+    cle = f"{host}:{port}"
+    if state == "OK":
+        if cle in MUETS_CONNUS:
+            return "OK", detail + " (de nouveau en service : le sortir de MUETS_CONNUS)", False
+        return state, detail, False
+    if state == "NON TESTABLE":
+        return state, detail, False
+    if cle in MUETS_CONNUS:
+        return "MUET CONNU", f"{state} : {detail} ; {MUETS_CONNUS[cle]}", False
+    return state, detail, True
 
 
 def selftest():
@@ -63,7 +110,28 @@ def selftest():
     assert is_answer(b"d1:rd2:id20:bbbbbbbbbbbbbbbbbbbbe1:t2:pp1:y1:re")
     assert not is_answer(b"d1:eli201e5:Errore1:t2:pp1:y1:ee")
     with open(SOURCE, encoding="utf-8") as f:
-        assert len(routers(f.read())) >= 3
+        listes = routers(f.read())
+    assert len(listes) >= 3
+    # Un muet connu est forcément encore dans l'appli (rien n'est retiré).
+    for cle in MUETS_CONNUS:
+        h, p = cle.rsplit(":", 1)
+        assert (h, int(p)) in listes, cle + " absent de DHT_ROUTERS"
+    assert classer("a.example", 1, "SILENCE", "x")[2] is True
+    assert classer("a.example", 1, "DNS", "x")[2] is True
+    assert classer("a.example", 1, "NON TESTABLE", "x")[2] is False
+    assert classer("dht.aelitis.com", 6881, "SILENCE", "x")[:2] == ("MUET CONNU", "SILENCE : x ; " + MUETS_CONNUS["dht.aelitis.com:6881"])
+    assert "de nouveau en service" in classer("dht.aelitis.com", 6881, "OK", "1.2.3.4")[1]
+    # Une adresse que la machine ne peut pas joindre (famille absente) n'est pas un silence.
+    vrai = socket.getaddrinfo
+    try:
+        socket.getaddrinfo = lambda *a, **k: [(socket.AF_INET6, socket.SOCK_DGRAM, 0, "", ("100::1", 6881, 0, 0))]
+        etat_v6 = check("ipv6.example", 6881, tries=1, timeout=0.2)[0]
+        socket.getaddrinfo = lambda *a, **k: [(socket.AF_INET, socket.SOCK_DGRAM, 0, "", ("127.0.0.1", 9))]
+        etat_v4 = check("muet.example", 9, tries=1, timeout=0.2)[0]
+    finally:
+        socket.getaddrinfo = vrai
+    assert etat_v6 in ("NON TESTABLE", "SILENCE"), etat_v6  # SILENCE si la machine a une route IPv6
+    assert etat_v4 == "SILENCE", etat_v4
     print("auto-test OK")
 
 
@@ -75,14 +143,16 @@ def main():
         nodes = routers(f.read())
     print("| Nœud | État | Détail |")
     print("| --- | --- | --- |")
-    bad = 0
+    bad = ok = connus = 0
     for host, port in nodes:
-        state, detail = check(host, port)
-        if state != "OK":
-            bad += 1
+        state, detail, nouveau = classer(host, port, *check(host, port))
+        bad += nouveau
+        ok += state == "OK"
+        connus += state == "MUET CONNU"
         print(f"| `{host}:{port}` | {state} | {detail} |")
     print()
-    print(f"{len(nodes) - bad} nœud(s) sur {len(nodes)} répondent au ping DHT.")
+    print(f"{ok} nœud(s) sur {len(nodes)} répondent au ping DHT ; {connus} muet(s) connu(s) gardé(s) dans l'appli ; "
+          f"{bad} panne(s) nouvelle(s).")
     return 1 if bad else 0
 
 
