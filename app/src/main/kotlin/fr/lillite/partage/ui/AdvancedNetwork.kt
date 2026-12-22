@@ -46,9 +46,9 @@ import fr.lillite.partage.core.net.PortRows
 import fr.lillite.partage.networks.ConnectionMax
 import kotlinx.coroutines.delay
 
-/** CX-43: the networks with a « Connexion avancée » page, the owners of their ports and the page of their other settings. */
+/** CX-43: the networks with a « Connexion avancée » page, the owners of their ports (« DHT Vuze »: LD-40) and the page of their other settings. */
 enum class AdvancedNetwork(val route: String, val owners: Set<String>, val settingsRoute: String) {
-    BITTORRENT("bt-connexion-avancee", setOf("BitTorrent", "I2P"), "CONNECTION"),
+    BITTORRENT("bt-connexion-avancee", setOf("BitTorrent", "I2P", "DHT Vuze"), "CONNECTION"),
     EMULE("emule-connexion-avancee", setOf("eMule"), "emule"),
 }
 

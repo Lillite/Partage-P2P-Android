@@ -2,11 +2,12 @@ package fr.lillite.partage
 
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -49,8 +50,19 @@ class ConnexionAvanceeCapturesTest {
         TestStorage().openOutputFile("captures/$nom.png").use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun ouvrir(route: String) {
+    /**
+     * The page comes through a StateFlow, the settings tab and a LaunchedEffect: on a slow emulator
+     * (Android 17) it may not be on screen yet when Compose says it is idle, so each step waits for
+     * what it needs and says which step it was.
+     */
+    private fun ouvrir(route: String, attendu: SemanticsMatcher) {
         compose.runOnUiThread { vm.openSettings(route) }
+        attendre(route, attendu)
+    }
+
+    private fun attendre(etape: String, attendu: SemanticsMatcher) {
+        runCatching { compose.waitUntil(15_000) { compose.onAllNodes(attendu, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
+            .onFailure { throw AssertionError("$etape : ${attendu.description} absent après 15 s", it) }
         compose.waitForIdle()
     }
 
@@ -65,18 +77,17 @@ class ConnexionAvanceeCapturesTest {
     fun pagesEtCaptures() {
         val avant = app.prefs.settings.value
         try {
-            ouvrir("bt-connexion-avancee")
-            compose.onAllNodesWithText(ctx.getString(R.string.cx_test_button)).onFirst().assertExists()
+            ouvrir("bt-connexion-avancee", hasTestTag("connexion-avancee"))
+            attendre("bouton de test BitTorrent", hasText(ctx.getString(R.string.cx_test_button)))
             deuxThemes("connexion-avancee-bittorrent")
 
-            ouvrir("emule-connexion-avancee")
-            compose.onAllNodesWithText(ctx.getString(R.string.cx_advanced_intro_emule)).onFirst().assertExists()
+            ouvrir("emule-connexion-avancee", hasText(ctx.getString(R.string.cx_advanced_intro_emule)))
             deuxThemes("connexion-avancee-emule")
 
             // CX-55: the section of every port on « Tous les réseaux », opened by its own route
-            ouvrir("ports-tous-les-reseaux")
+            ouvrir("ports-tous-les-reseaux", hasTestTag("tous-les-reseaux"))
             compose.onNode(hasTestTag("tous-les-reseaux")).performScrollToNode(hasTestTag("etat-des-ports"))
-            compose.onAllNodesWithText(ctx.getString(R.string.cx_ports_title)).onFirst().assertExists()
+            attendre("état des ports sur Tous les réseaux", hasText(ctx.getString(R.string.cx_ports_title)))
             deuxThemes("tous-les-reseaux-ports")
         } finally {
             app.prefs.update { avant }
@@ -88,11 +99,11 @@ class ConnexionAvanceeCapturesTest {
         val avant = app.prefs.settings.value
         try {
             app.prefs.update { it.copy(emule = it.emule.copy(maxConnections = 50, portCheck = false)) }
-            ouvrir("emule-connexion-avancee")
+            ouvrir("emule-connexion-avancee", hasTestTag("remettre-au-maximum"))
             // by tag: the section's title, the button and the dialog's button carry the same words
             compose.onNode(hasTestTag("connexion-avancee")).performScrollToNode(hasTestTag("remettre-au-maximum"))
             compose.onNodeWithTag("remettre-au-maximum").performClick()
-            compose.waitForIdle()
+            attendre("fenêtre de confirmation", hasTestTag("remettre-au-maximum-oui"))
             compose.onNodeWithTag("remettre-au-maximum-oui").performClick()
             compose.waitUntil(5_000) { app.prefs.settings.value.emule.portCheck }
             assertEquals(EmuleSettings().maxConnections, app.prefs.settings.value.emule.maxConnections)
