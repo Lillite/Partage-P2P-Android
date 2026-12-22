@@ -1,6 +1,6 @@
 # Interopérabilité
 
-64/66 cases réussies (2026-12-21T06:41:09+00:00).
+64/64 cases réussies (2026-12-22T09:27:48+00:00).
 
 
 ## BitTorrent
@@ -88,6 +88,4 @@
 | aMule | 2.3.3-3build5 | Échange de sources | Réussi |
 | aMule | 2.3.3-3build5 | Reprise d'un .part d'aMule | Réussi |
 | eMuleAI | 1.6.0 · sha256:2e545a0c831b | ID bas : rendez-vous, uTP et téléchargement | Réussi |
-| eMuleAI | 1.6.0 · sha256:2e545a0c831b | Exécution du test | Échec |
 | eMuleAI (référence) | 1.6.0 · sha256:2e545a0c831b | ID bas : rendez-vous, uTP et téléchargement | Réussi |
-| eMuleAI (référence) | 1.6.0 · sha256:2e545a0c831b | Exécution du test | Échec |

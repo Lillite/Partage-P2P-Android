@@ -1,7 +1,7 @@
 {
   "cacheSeconds": 3600,
-  "color": "yellow",
+  "color": "brightgreen",
   "label": "interopérabilité",
-  "message": "64/66",
+  "message": "64/64",
   "schemaVersion": 1
 }
