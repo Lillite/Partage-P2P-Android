@@ -3,13 +3,13 @@
 
 Lit la liste BtSettings.DHT_ROUTERS dans le code, puis pour chaque nœud : résolution DNS et vrai
 ping DHT (BEP 5, requête « ping » en UDP). Écrit un tableau Markdown sur la sortie standard et
-sort avec le code 1 si un nœud ne répond pas. `selftest` vérifie la lecture de la liste et le
+sort avec le code 1 si un nœud ne répond pas (panne nouvelle), ou si aucun ne répond. `selftest` vérifie la lecture de la liste et le
 format du ping sans réseau.
 
 Deux états ne comptent pas comme une panne nouvelle (ticket #104), mais restent écrits dans le
 tableau chaque lundi :
-- NON TESTABLE : toutes les adresses du nœud sont dans une famille que la machine ne joint pas
-  (IPv6 seulement sur une machine GitHub sans IPv6). Ce n'est pas un nœud muet ;
+- NON TESTABLE : le nœud n'a que des adresses IPv6 et la machine ne joint pas l'IPv6 (machines
+  GitHub). Ce n'est pas un nœud muet. Une adresse IPv4 injoignable reste un SILENCE ;
 - MUET CONNU : un nœud de MUETS_CONNUS (muet depuis plusieurs semaines, gardé dans l'appli : il ne
   coûte qu'une résolution ou un ping sans réponse). S'il répond de nouveau, le tableau le dit pour
   qu'on le sorte de la liste.
@@ -31,8 +31,13 @@ MUETS_CONNUS = {
     "router.bittorrent.cloud:42069": "nom DNS inconnu depuis le 14 déc. 2026 (encore dans la liste d'anacrolix/dht)",
 }
 
-# Erreurs d'envoi qui disent que la machine ne joint pas cette famille d'adresses (pas le nœud).
+# Erreurs d'envoi qui disent que la machine ne joint pas l'IPv6 (pas que le nœud est muet).
 INJOIGNABLE_ICI = {errno.ENETUNREACH, errno.EHOSTUNREACH, errno.EADDRNOTAVAIL, errno.EAFNOSUPPORT}
+
+
+def envoyer(s, paquet, addr):
+    """Envoi d'un ping (remplacé par l'auto-test pour simuler une machine sans IPv6)."""
+    s.sendto(paquet, addr)
 
 
 def routers(text):
@@ -66,25 +71,27 @@ def check(host, port, tries=2, timeout=3.0):
         for _ in range(tries):
             try:
                 s = socket.socket(family, socket.SOCK_DGRAM)
-            except OSError:
-                break  # famille d'adresses absente de la machine
+            except OSError as e:
+                if family == socket.AF_INET6 and e.errno in INJOIGNABLE_ICI:
+                    break  # IPv6 absent de la machine
+                raise
             s.settimeout(timeout)
             try:
-                s.sendto(ping_packet(os.urandom(20)), addr)
+                envoyer(s, ping_packet(os.urandom(20)), addr)
                 envoye = True
                 data, _ = s.recvfrom(2048)
                 if is_answer(data):
                     return "OK", addr[0]
             except OSError as e:
-                if not envoye and e.errno not in INJOIGNABLE_ICI:
-                    envoye = True  # autre erreur d'envoi : on compte l'essai comme fait
+                if not envoye and not (family == socket.AF_INET6 and e.errno in INJOIGNABLE_ICI):
+                    envoye = True  # autre erreur, ou IPv4 : l'essai compte, le nœud sera SILENCE
             finally:
                 s.close()
         if not envoye:
             hors_de_portee += 1
     detail = ", ".join(a[1][0] for a in addrs)
     if addrs and hors_de_portee == len(addrs):
-        return "NON TESTABLE", detail + " (adresse injoignable depuis cette machine, sans IPv6 ?)"
+        return "NON TESTABLE", detail + " (IPv6 seulement, machine sans IPv6)"
     return "SILENCE", detail
 
 
@@ -132,6 +139,25 @@ def selftest():
         socket.getaddrinfo = vrai
     assert etat_v6 in ("NON TESTABLE", "SILENCE"), etat_v6  # SILENCE si la machine a une route IPv6
     assert etat_v4 == "SILENCE", etat_v4
+    # Machine sans IPv6 simulée : IPv6 seul -> NON TESTABLE ; mixte, ou IPv4 sans route -> SILENCE.
+    global envoyer
+    vrai_envoi = envoyer
+
+    def sans_route(s, paquet, addr):
+        raise OSError(errno.ENETUNREACH, "Network is unreachable")
+    v6 = (socket.AF_INET6, socket.SOCK_DGRAM, 0, "", ("100::1", 6881, 0, 0))
+    v4 = (socket.AF_INET, socket.SOCK_DGRAM, 0, "", ("127.0.0.1", 9))
+    try:
+        envoyer = sans_route
+        socket.getaddrinfo = lambda *a, **k: [v6]
+        assert check("ipv6.example", 6881, tries=1, timeout=0.2)[0] == "NON TESTABLE"
+        socket.getaddrinfo = lambda *a, **k: [v4]
+        assert check("v4.example", 9, tries=1, timeout=0.2)[0] == "SILENCE"  # réseau IPv4 en panne : pas masqué
+        socket.getaddrinfo = lambda *a, **k: [v6, v4]
+        assert check("mixte.example", 9, tries=1, timeout=0.2)[0] == "SILENCE"
+    finally:
+        envoyer = vrai_envoi
+        socket.getaddrinfo = vrai
     print("auto-test OK")
 
 
@@ -153,7 +179,9 @@ def main():
     print()
     print(f"{ok} nœud(s) sur {len(nodes)} répondent au ping DHT ; {connus} muet(s) connu(s) gardé(s) dans l'appli ; "
           f"{bad} panne(s) nouvelle(s).")
-    return 1 if bad else 0
+    if not ok:
+        print("Aucun nœud ne répond : réseau de la machine en panne, ou tous les nœuds tombés.")
+    return 1 if bad or not ok else 0
 
 
 if __name__ == "__main__":
