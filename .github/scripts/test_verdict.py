@@ -5,6 +5,7 @@ import importlib.util
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("verdict", os.path.join(ICI, "verdict.py"))
@@ -137,6 +138,190 @@ class TestVerdict(unittest.TestCase):
         attendus = verdict.attendus_file(os.path.join(ICI, "..", "workflows"))
         for nom in ("Compilation et tests", "Tests sur Android", "Qualité du code", "CodeQL", "Android Lint"):
             self.assertIn(nom, attendus)
+
+
+class TestReglesQualite(unittest.TestCase):
+    """Règles de Detekt changées sur main après le test d'une PR (22 déc. 2026 : main rouge)."""
+
+    def runs(self, cree_qualite="2026-12-22T01:00:00Z"):
+        return [run("A"), run(verdict.QUALITE, cree=cree_qualite)]
+
+    def test_regles_inchangees_le_verdict_reste_vert(self):
+        etat, _, _ = verdict.decider(self.runs(), set(), MAINTENANT, None)
+        self.assertEqual(etat, "success")
+
+    def test_regles_changees_apres_le_test_donne_un_echec_qui_dit_quoi_faire(self):
+        etat, desc, attente = verdict.decider(self.runs(), set(), MAINTENANT, ("2026-12-22T03:18:52Z", "88b478fe" + "0" * 32))
+        self.assertEqual((etat, attente), ("failure", 0))
+        self.assertIn("à retester", desc)
+        self.assertIn("88b478f", desc)
+        self.assertIn("reprendre main dans la PR", desc)
+        self.assertLessEqual(len(desc), 139)  # tient dans un statut GitHub sans être coupé
+
+    def test_regles_changees_avant_le_test_restent_vertes(self):
+        etat, _, _ = verdict.decider(self.runs("2026-12-22T04:00:00Z"), set(), MAINTENANT, ("2026-12-22T03:18:52Z", "a" * 40))
+        self.assertEqual(etat, "success")
+
+    def test_un_robot_rouge_reste_l_echec_affiche(self):
+        runs = [run("A", conclusion="failure"), run(verdict.QUALITE)]
+        _, desc, _ = verdict.decider(runs, set(), MAINTENANT, ("2026-12-22T03:18:52Z", "a" * 40))
+        self.assertIn("en échec : A", desc)
+
+    def test_pr_sans_robot_de_qualite_non_concernee(self):
+        etat, _, _ = verdict.decider([run("A")], set(), MAINTENANT, ("2026-12-22T03:18:52Z", "a" * 40))
+        self.assertEqual(etat, "success")
+
+    def test_diff_de_version_qui_touche_detekt(self):
+        self.assertTrue(verdict.touche_detekt('@@ -11 +11 @@\n-detekt = "2.0.0-alpha.7"\n+detekt = "2.0.0-alpha.8"'))
+        self.assertFalse(verdict.touche_detekt('@@ -3 +3 @@\n-wire = "7.2.1"\n+wire = "7.2.2"\n detekt = "2.0.0-alpha.8"'))
+        self.assertFalse(verdict.touche_detekt(None))
+
+    def _api(self, regles, versions, details):
+        def api(methode, chemin, corps=None):
+            if "path=config/detekt" in chemin:
+                self.assertIn("since=2026-12-22T01:00:00Z", chemin)
+                return regles
+            if "path=gradle/libs.versions.toml" in chemin:
+                return versions
+            return details[chemin.rsplit("/", 1)[1]]
+        return api
+
+    def commit(self, sha, date):
+        return {"sha": sha, "commit": {"committer": {"date": date}}}
+
+    def test_ligne_de_base_changee_apres_le_test(self):
+        api = self._api([self.commit("b" * 40, "2026-12-22T02:00:00Z")], [], {})
+        with mock.patch.object(verdict, "api", side_effect=api):
+            self.assertEqual(verdict.changement_regles("o/d", "2026-12-22T01:00:00Z"), ("2026-12-22T02:00:00Z", "b" * 40))
+
+    def test_version_de_detekt_changee_apres_le_test(self):
+        verdict._DETEKT.clear()
+        versions = [self.commit("c" * 40, "2026-12-22T03:00:00Z"), self.commit("d" * 40, "2026-12-22T02:30:00Z")]
+        details = {"c" * 40: {"files": [{"filename": "gradle/libs.versions.toml", "patch": '-wire = "1"\n+wire = "2"'}]},
+                   "d" * 40: {"files": [{"filename": "gradle/libs.versions.toml", "patch": '-detekt = "a7"\n+detekt = "a8"'}]}}
+        with mock.patch.object(verdict, "api", side_effect=self._api([], versions, details)):
+            self.assertEqual(verdict.changement_regles("o/d", "2026-12-22T01:00:00Z"), ("2026-12-22T02:30:00Z", "d" * 40))
+
+    def test_autre_mise_a_jour_de_version_non_comptee(self):
+        verdict._DETEKT.clear()
+        versions = [self.commit("c" * 40, "2026-12-22T03:00:00Z")]
+        details = {"c" * 40: {"files": [{"filename": "gradle/libs.versions.toml", "patch": '-wire = "1"\n+wire = "2"'}]}}
+        with mock.patch.object(verdict, "api", side_effect=self._api([], versions, details)):
+            self.assertIsNone(verdict.changement_regles("o/d", "2026-12-22T01:00:00Z"))
+
+    def test_rien_change_depuis_le_test(self):
+        with mock.patch.object(verdict, "api", side_effect=self._api([], [], {})):
+            self.assertIsNone(verdict.changement_regles("o/d", "2026-12-22T01:00:00Z"))
+
+    def test_prevenir_une_seule_fois_par_changement(self):
+        regles = ("2026-12-22T03:18:52Z", "e" * 40)
+        postes = []
+
+        def api(methode, chemin, corps=None):
+            if methode == "POST":
+                postes.append(corps["body"])
+                return {}
+            return [{"body": b} for b in postes]
+        with mock.patch.object(verdict, "api", side_effect=api):
+            self.assertTrue(verdict.prevenir("o/d", 7, regles, "à retester : x"))
+            self.assertFalse(verdict.prevenir("o/d", 7, regles, "à retester : x"))
+        self.assertEqual(len(postes), 1)
+        self.assertIn("fusionner main dans la branche de la PR", postes[0])
+        self.assertIn("Une relance du robot ne suffit pas", postes[0])
+
+    def _principal(self, regles, commentaire_refuse=False):
+        ecrits = []
+
+        def api(methode, chemin, corps=None):
+            if methode == "POST":
+                if commentaire_refuse and "/comments" in chemin:
+                    raise verdict.urllib.error.HTTPError(chemin, 403, "Forbidden", {}, None)
+                ecrits.append((chemin, corps))
+                return {}
+            if chemin.endswith("/pulls"):
+                return [{"number": 7, "state": "open", "head": {"sha": "a" * 40}}]
+            return []
+        env = {"DEPOT": "o/d", "SHA": "a" * 40, "EVENEMENT": "pull_request", "GH_TOKEN": "x"}
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(verdict, "executions", return_value=self.runs()), \
+                mock.patch.object(verdict, "regles_pour", return_value=regles), \
+                mock.patch.object(verdict, "api", side_effect=api):
+            self.assertEqual(verdict.principal(), 0)
+        return ecrits
+
+    def test_principal_sur_une_pr_testee_avant_pose_l_echec_et_previent(self):
+        ecrits = self._principal(("2026-12-22T03:18:52Z", "f" * 40))
+        self.assertEqual(ecrits[0][0], "repos/o/d/statuses/" + "a" * 40)
+        self.assertEqual(ecrits[0][1]["state"], "failure")
+        self.assertIn("à retester", ecrits[0][1]["description"])
+        self.assertEqual(ecrits[1][0], "repos/o/d/issues/7/comments")
+
+    def test_principal_sans_changement_reste_vert_sans_commentaire(self):
+        ecrits = self._principal(None)
+        self.assertEqual([e[1]["state"] for e in ecrits], ["success"])
+
+    def test_commentaire_refuse_ne_fait_pas_echouer_le_verdict(self):
+        ecrits = self._principal(("2026-12-22T03:18:52Z", "f" * 40), commentaire_refuse=True)
+        self.assertEqual(ecrits[0][1]["state"], "failure")
+
+    def test_commit_de_version_sans_diff_lisible_compte_comme_un_changement(self):
+        verdict._DETEKT.clear()
+        versions = [self.commit("9" * 40, "2026-12-22T03:00:00Z")]
+        details = {"9" * 40: {"files": [{"filename": "gradle/libs.versions.toml"}]}}
+        with mock.patch.object(verdict, "api", side_effect=self._api([], versions, details)):
+            self.assertEqual(verdict.changement_regles("o/d", "2026-12-22T01:00:00Z"), ("2026-12-22T03:00:00Z", "9" * 40))
+
+    def test_detail_d_un_commit_lu_une_seule_fois(self):
+        verdict._DETEKT.clear()
+        versions = [self.commit("8" * 40, "2026-12-22T03:00:00Z")]
+        appels = []
+        details = {"8" * 40: {"files": [{"filename": "gradle/libs.versions.toml", "patch": '-wire = "1"\n+wire = "2"'}]}}
+        api = self._api([], versions, details)
+
+        def compte(methode, chemin, corps=None):
+            appels.append(chemin)
+            return api(methode, chemin, corps)
+        with mock.patch.object(verdict, "api", side_effect=compte):
+            verdict.changement_regles("o/d", "2026-12-22T01:00:00Z")
+            verdict.changement_regles("o/d", "2026-12-22T01:00:00Z")
+        self.assertEqual(sum(1 for c in appels if c.endswith("8" * 40)), 1)
+
+    def test_push_sur_main_revoit_et_previent_les_pr_testees_avant(self):
+        ecrits = []
+        qualite_ancien = dict(run(verdict.QUALITE, cree="2026-12-22T01:00:00Z"), id=1)
+        qualite_recent = dict(run(verdict.QUALITE, cree="2026-12-22T05:00:00Z"), id=2)
+
+        def executions(depot, sha, ev, cible):
+            return [qualite_ancien] if sha == "1" * 40 else [qualite_recent]
+
+        def regles_pour(depot, runs):
+            q = runs[0]
+            return ("2026-12-22T03:18:52Z", "f" * 40) if q["created_at"] < "2026-12-22T03:18:52Z" else None
+
+        def api(methode, chemin, corps=None):
+            if chemin.startswith("repos/o/d/pulls?"):
+                return [{"number": 1, "head": {"sha": "1" * 40}}, {"number": 2, "head": {"sha": "2" * 40}}]
+            if methode == "POST":
+                ecrits.append(chemin)
+                return {}
+            return []
+        with mock.patch.object(verdict, "executions", side_effect=executions), \
+                mock.patch.object(verdict, "regles_pour", side_effect=regles_pour), \
+                mock.patch.object(verdict, "api", side_effect=api), \
+                mock.patch.object(verdict, "declare_pull_request_target", return_value=False):
+            verdict.revoir_ouvertes("o/d", ".")
+        self.assertEqual(ecrits, ["repos/o/d/statuses/" + "1" * 40, "repos/o/d/issues/1/comments"])
+
+
+class EtatPourResume(unittest.TestCase):
+    def test_a_retester_laisse_le_resume_tel_quel(self):
+        self.assertEqual(verdict.etat_pour_resume("failure", "à retester : règles de Detekt changées sur main"), "retester")
+
+    def test_un_vrai_echec_reste_un_echec(self):
+        self.assertEqual(verdict.etat_pour_resume("failure", "en échec : Qualité du code (failure)"), "failure")
+
+    def test_le_vert_reste_vert(self):
+        self.assertEqual(verdict.etat_pour_resume("success", "15 robots verts"), "success")
 
 
 class RobotDeForme(unittest.TestCase):
