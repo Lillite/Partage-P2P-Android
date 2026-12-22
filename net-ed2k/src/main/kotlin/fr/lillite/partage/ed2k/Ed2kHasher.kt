@@ -118,9 +118,9 @@ object Ed2kHasher {
     private val pooled = java.util.concurrent.atomic.AtomicInteger()
     private const val POOL = 2
 
-    internal fun takeBuffer(): ByteBuffer = pool.poll()?.also { pooled.decrementAndGet() } ?: ByteBuffer.allocate(EMBLOCK_SIZE.toInt())
+    private fun takeBuffer(): ByteBuffer = pool.poll()?.also { pooled.decrementAndGet() } ?: ByteBuffer.allocate(EMBLOCK_SIZE.toInt())
 
-    internal fun giveBack(buf: ByteBuffer) {
+    private fun giveBack(buf: ByteBuffer) {
         if (pooled.incrementAndGet() <= POOL) {
             buf.clear() // returns Buffer, not ByteBuffer, in Android's API
             pool.offer(buf)
@@ -130,7 +130,7 @@ object Ed2kHasher {
     }
 
     /** Buffers waiting to be reused, for the tests. */
-    internal val pooledBuffers: Int get() = pooled.get()
+    internal val pooledBuffers: Int get() = pool.size
 }
 
 /** RFC 4648 base32 without padding, as eMule writes AICH hashes in links. */

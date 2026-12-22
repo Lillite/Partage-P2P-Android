@@ -173,8 +173,12 @@ object Syncs {
 
     private val DATES = kotlinx.serialization.builtins.MapSerializer(String.serializer(), Long.serializer())
 
+    /** PF-D4: each Json is built once. */
+    private val writeJson = kotlinx.serialization.json.Json { encodeDefaults = true }
+    private val readJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
     fun collect(engines: Engines, prefs: Prefs): Map<String, ByteArray> {
-        val json = kotlinx.serialization.json.Json { encodeDefaults = true }
+        val json = writeJson
         val out = LinkedHashMap<String, ByteArray>()
         val app = engines.automation
         val all = prefs.toJson(prefs.settings.value)
@@ -191,7 +195,7 @@ object Syncs {
     }
 
     fun apply(engines: Engines, prefs: Prefs, parts: Map<String, ByteArray>) {
-        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val json = readJson
         parts["amis.tsv"]?.let { b ->
             val mine = engines.ed2k.community.friends.value
             String(b).lines().filter { it.isNotBlank() }.forEach { l ->

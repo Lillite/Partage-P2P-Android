@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import org.dkf.jed2k.hash.MD4
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -31,11 +32,15 @@ class Ed2kHasherBuffersTest {
     @Test fun reusedBufferGivesTheSameHashes() {
         val big = tmp.newFile("big").apply { writeBytes(Random(1).nextBytes(10_000_000)) }
         val small = tmp.newFile("small").apply { writeBytes(Random(2).nextBytes(1_000)) }
-        val alone = hashOf(small)
-        hashOf(big)
+        val bytes = small.readBytes()
+        // Computed without the hasher: one part, so the eD2k hash is the MD4 of the data, and one
+        // 180 KiB block, so the AICH root is the SHA-1 of the data.
+        val md4 = MD4().apply { update(bytes) }.digest()
+        val sha1 = java.security.MessageDigest.getInstance("SHA-1").digest(bytes)
+        hashOf(big) // leaves a buffer full of other bytes in the pool
         val after = hashOf(small)
-        assertArrayEquals(alone.md4, after.md4)
-        assertArrayEquals(alone.aich, after.aich)
+        assertArrayEquals(md4, after.md4)
+        assertArrayEquals(sha1, after.aich)
     }
 
     /** Parallel hashes all succeed, and at most two buffers stay kept afterwards. */
@@ -46,6 +51,6 @@ class Ed2kHasherBuffersTest {
         val results = (0 until 32).map { pool.submit<ByteArray> { hashOf(f).md4 } }
         results.forEach { assertArrayEquals(expected, it.get(30, TimeUnit.SECONDS)) }
         pool.shutdown()
-        assertTrue("tampons gardés : ${Ed2kHasher.pooledBuffers}", Ed2kHasher.pooledBuffers in 0..2)
+        assertTrue("tampons gardés : ${Ed2kHasher.pooledBuffers}", Ed2kHasher.pooledBuffers in 1..2)
     }
 }

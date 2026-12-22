@@ -2,7 +2,6 @@ package fr.lillite.partage.diag
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import java.io.File
 
 /**
  * PF-D5 : un fichier d'état (empreinte d'utilisateur eMule, amis, pairs bannis, .torrent, ports,
@@ -12,21 +11,42 @@ import java.io.File
  * PrivateStore (déjà atomique) ou un fichier temporaire renommé.
  */
 class EcrituresAtomiquesTest {
-    /** Seule exception : l'effacement de la clé d'identité, réécrite en zéros sur place avant d'être supprimée. */
-    private val permis = setOf("IdentityStore.kt:runCatching { f.writeBytes(ByteArray(f.length().toInt())) } // overwrite before delete")
+    /**
+     * Exceptions, chacune justifiée : la clé d'identité réécrite en zéros sur place avant d'être
+     * supprimée, et trois fichiers à partager ou à envoyer (export, diagnostic, rapport de bug),
+     * écrits juste avant d'être donnés et jamais relus par l'appli. PrivateStore est lui-même
+     * l'écriture atomique chiffrée (ses fonctions writeText / writeBytes).
+     */
+    private val permis = setOf(
+        "IdentityStore.kt:runCatching { f.writeBytes(ByteArray(f.length().toInt())) } // overwrite before delete",
+        "TorrentFilesModel.kt", "Diagnostic.kt", "BugReport.kt", "PrivateStore.kt",
+    )
+
+    /** Un appel d'écriture entière, avec ou sans receveur (`f.writeText(…)`, `apply { writeText(…) }`). */
+    private val ecrit = Regex("""(^|[^\w])write(Text|Bytes)\(""")
+    private val temporaire = Regex("""\b(tmp|temp)\w*\.write(Text|Bytes)\(""", RegexOption.IGNORE_CASE)
 
     @Test fun aucuneEcritureSurPlace() {
-        val racine = File("..").canonicalFile
-        val dossiers = listOf("app", "core", "net-ed2k", "net-bittorrent", "net-i2p", "search").map { File(racine, "$it/src/main/kotlin") }
-        val ecrit = Regex("""\.write(Text|Bytes)\(""")
-        val trouves = dossiers.filter { it.isDirectory }.flatMap { d ->
-            d.walkTopDown().filter { it.extension == "kt" }.flatMap { f ->
-                f.readLines().map { it.trim() }.filter { l ->
-                    ecrit.containsMatchIn(l) && !l.contains("Atomically") && !l.contains("PrivateStore.write") &&
-                        !Regex("""\b(tmp|temp)\w*\.write""", RegexOption.IGNORE_CASE).containsMatchIn(l)
-                }.map { "${f.name}:$it" }
-            }
-        }.filterNot { it in permis }
+        val trouves = SourcesDuDepot.fichiers().filter { it.extension == "kt" }.flatMap { f ->
+            f.readLines().map { it.trim() }.filterNot { it.startsWith("//") || it.startsWith("*") }.filter { l ->
+                // Chaque appel de la ligne est jugé seul : une écriture atomique ne couvre pas une autre écriture à côté.
+                ecrit.findAll(l).any { m ->
+                    val avant = l.substring(0, m.range.first + 1)
+                    !avant.endsWith("PrivateStore.") && !avant.endsWith("fun ") &&
+                        !temporaire.containsMatchIn(l.substring(maxOf(0, m.range.first - 24), m.range.last + 1)) &&
+                        // un fichier temporaire écrit puis renommé sur la même ligne (`File(d, "x.tmp").apply { writeBytes(b); renameTo(f) }`)
+                        !(".tmp\"" in l && "renameTo(" in l)
+                }
+            }.map { "${f.name}:$it" }
+        }.filterNot { t -> t in permis || permis.any { !it.contains(':') && t.startsWith("$it:") } }
         assertEquals("écritures sur place : ces fichiers peuvent rester à moitié écrits", emptyList<String>(), trouves)
+    }
+
+    /** Le contrôle voit bien une écriture sur place, avec ou sans receveur (sinon il passerait sans rien vérifier). */
+    @Test fun leControleVoitLesEcrituresSurPlace() {
+        assertEquals(true, ecrit.containsMatchIn("file.writeText(json)"))
+        assertEquals(true, ecrit.containsMatchIn("File(dir, n).apply { writeBytes(b) }"))
+        assertEquals(false, ecrit.containsMatchIn("file.writeTextAtomically(json)"))
+        assertEquals(true, ecrit.containsMatchIn("a.writeTextAtomically(x); b.writeText(y)"))
     }
 }

@@ -13,6 +13,12 @@ import fr.lillite.partage.core.ReportScrubber
  * diagnostic and bug report. Called off the main thread by [DiagnosticExport.prepare].
  */
 internal class DiagnosticSections(private val app: PartageApp) {
+    /** PF-D4: built once per diagnostic, not per section. */
+    private val settingsJson = kotlinx.serialization.json.Json {
+        prettyPrint = true
+        encodeDefaults = true
+    }
+
     /** Every part's lines, in the words of the old diagnostic (Diagnostic.build) and bug report (BugReport.build). */
     fun sections(c: DiagnosticExport.Choice, cleaner: ReportScrubber?): List<DiagnosticFile.Section> {
         /** An event, cleaned with its private fields when cleaning (marked so the filter does not clean it twice). */
@@ -116,8 +122,7 @@ internal class DiagnosticSections(private val app: PartageApp) {
     }
 
     private fun writeSettings(w: (String) -> Unit) {
-        val json = kotlinx.serialization.json.Json { prettyPrint = true; encodeDefaults = true }
-        w(Journal.redact(json.encodeToString(UserSettings.serializer(), app.prefs.settings.value)))
+        w(Journal.redact(settingsJson.encodeToString(UserSettings.serializer(), app.prefs.settings.value)))
         w("Sources publiques : " + app.engines.publicSources().joinToString { it.name })
     }
 

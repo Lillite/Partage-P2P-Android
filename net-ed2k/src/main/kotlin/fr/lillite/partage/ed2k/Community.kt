@@ -859,7 +859,8 @@ class Community(
     private fun count(reason: String) {
         val k = statKey(reason)
         _spamStats.update { it + (k to ((it[k] ?: 0) + 1)) }
-        runCatching { statsFile.writeTextAtomically(_spamStats.value.entries.joinToString("") { "${it.key.replace('\t', ' ')}\t${it.value}\n" }) }
+        // Once per held message, on the network thread: no fsync, like spam.tsv beside it.
+        runCatching { statsFile.writeTextAtomically(_spamStats.value.entries.joinToString("") { "${it.key.replace('\t', ' ')}\t${it.value}\n" }, sync = false) }
     }
 
     /** The statistic of a reason; the traps' reasons follow the language, their statistic does not. */

@@ -11,12 +11,25 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * Témoin de l'audit : une vraie lecture de disque sur le fil principal, depuis un code de
+ * l'appli, au début et à la fin du tour. Si StrictMode a été remis à zéro pendant le tour (par
+ * exemple par un changement du Journal détaillé), le témoin de fin n'est pas relevé et le test
+ * échoue au lieu de passer sans rien vérifier.
+ */
+internal object TemoinAuditLatence {
+    fun debut(f: java.io.File) = f.readBytes().size
+    fun fin(f: java.io.File) = f.readBytes().size
+}
 
 /**
  * PF-C15 (lot 3), audit de latence : pendant un tour de chaque page de la barre, de la recherche
@@ -55,7 +68,9 @@ class AuditLatenceTest {
                     }.build(),
             )
         }
+        val temoin = java.io.File(instr.targetContext.cacheDir, "temoin-audit").apply { writeBytes(ByteArray(16)) }
         try {
+            instr.runOnMainSync { TemoinAuditLatence.debut(temoin) }
             repeat(2) {
                 for (nom in listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Accueil")) {
                     onglet(nom).performClick()
@@ -67,11 +82,25 @@ class AuditLatenceTest {
                 onglet("Accueil").performClick()
                 compose.waitForIdle()
             }
-            Thread.sleep(1_000) // the listener runs on its own thread
+            instr.runOnMainSync { TemoinAuditLatence.fin(temoin) }
+            // StrictMode hands the violations of the main thread over once it is idle, in order:
+            // when the end witness has arrived, every earlier point has too.
+            val limite = System.currentTimeMillis() + 10_000
+            while (points.keys.none { "TemoinAuditLatence.fin(" in it } && System.currentTimeMillis() < limite) {
+                instr.waitForIdleSync()
+                Thread.sleep(50)
+            }
         } finally {
             instr.runOnMainSync { avant?.let { StrictMode.setThreadPolicy(it) } }
+            // every violation already raised is handed to the listener before the executor stops
             exec.shutdown()
+            exec.awaitTermination(10, TimeUnit.SECONDS)
+            temoin.delete()
         }
+        val temoins = points.keys.filter { "TemoinAuditLatence" in it }
+        assertTrue("témoin de début non relevé : l'audit ne voit rien ($temoins)", temoins.any { ".debut(" in it })
+        assertTrue("témoin de fin non relevé : StrictMode a été remis à zéro pendant le tour ($temoins)", temoins.any { ".fin(" in it })
+        temoins.forEach { points.remove(it) }
         val liste = points.entries.sortedByDescending { it.value }.map { "${it.value} × ${it.key}" }
         assertEquals("accès disque ou réseau de l'appli sur le fil principal : " + liste.joinToString(" ; "), emptyList<String>(), liste)
     }

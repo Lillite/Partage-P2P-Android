@@ -664,17 +664,21 @@ class TorrentEngine(
     /** Blocks one address for good, whatever the filter setting. */
     fun banPeer(ip: String): Boolean {
         val r = IpFilterParser.parseLine(ip) ?: return false
-        bansFile.appendText(r.first.hostAddress + "\n")
+        synchronized(bansLock) { bansFile.appendText(r.first.hostAddress + "\n") }
         reapplyIpFilter()
         return true
     }
 
-    fun bannedPeers(): List<String> = if (bansFile.isFile) bansFile.readLines().filter { it.isNotBlank() } else emptyList()
+    fun bannedPeers(): List<String> = synchronized(bansLock) { if (bansFile.isFile) bansFile.readLines().filter { it.isNotBlank() } else emptyList() }
 
     fun unbanPeer(ip: String) {
-        bansFile.writeTextAtomically(bannedPeers().filter { it != ip }.joinToString("") { it + "\n" })
+        // read, filter and rewrite in one turn: a ban added at the same time is never lost
+        synchronized(bansLock) { bansFile.writeTextAtomically(bannedPeers().filter { it != ip }.joinToString("") { it + "\n" }) }
         reapplyIpFilter()
     }
+
+    /** Bans and unbans of bans.txt take turns. */
+    private val bansLock = Any()
 
     /** Whether the running session refuses [ip]. */
     fun isBlocked(ip: String): Boolean = runCatching {

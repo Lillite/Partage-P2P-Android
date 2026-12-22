@@ -72,7 +72,8 @@ class CrashReports(private val context: Context) {
 
     fun describeApp(): String = "Partage P2P ${versionName()} · ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.SUPPORTED_ABIS.firstOrNull()}"
 
-    fun list(): List<File> = dir.listFiles()?.sortedByDescending { it.lastModified() } ?: emptyList()
+    /** Reports only: a temporary file left by a kill during a write is not a report. */
+    fun list(): List<File> = dir.listFiles { f -> f.name.endsWith(".txt") }?.sortedByDescending { it.lastModified() } ?: emptyList()
 
     fun clear() { dir.listFiles()?.forEach { it.delete() } }
 
