@@ -15,6 +15,9 @@ import java.util.concurrent.atomic.AtomicLong
 /** A torrent the Vuze DHT may announce: public (never private, LD-42), with a v1 infohash, running. */
 class VuzeTorrent(val id: String, val infohash: ByteArray, val seeding: Boolean)
 
+/** One torrent's swarm as last read on the Vuze DHT (for the Trackers tab, like BU-157's sources). */
+data class VuzeSwarm(val seeds: Int, val downloaders: Int, val at: Long)
+
 /** What the screens show about the Vuze DHT. */
 data class VuzeStatus(
     val running: Boolean,
@@ -57,7 +60,14 @@ class VuzeService(
         val republishMs: Long = 8 * 60 * 60_000L,
     )
 
-    private class Track(var nextGet: Long, var getInterval: Long, var putAt: Long = 0, var putSeeding: Boolean = false, var busy: Boolean = false)
+    private class Track(
+        var nextGet: Long,
+        var getInterval: Long,
+        var putAt: Long = 0,
+        var putSeeding: Boolean = false,
+        @Volatile var busy: Boolean = false,
+        @Volatile var swarm: VuzeSwarm? = null,
+    )
 
     private val nodes = ArrayList<VuzeDht>()
     private val tracks = ConcurrentHashMap<String, Track>()
@@ -106,6 +116,9 @@ class VuzeService(
         tracks.clear()
         log("DHT Vuze arrêtée")
     }
+
+    /** [torrentId]'s swarm as last read on the Vuze DHT, or null before its first lookup. */
+    fun swarm(torrentId: String): VuzeSwarm? = tracks[torrentId]?.swarm
 
     fun status(): VuzeStatus = synchronized(this) {
         VuzeStatus(
@@ -167,7 +180,9 @@ class VuzeService(
             gets.release()
         }
         val mine = dhts.map { it.node.external }.toSet()
-        val peers = found.filter { !it.i2p && it.address !in mine }.distinctBy { it.address }.take(NUM_WANT)
+        val others = found.filter { it.address !in mine }.distinctBy { it.address }
+        track.swarm = VuzeSwarm(others.count { it.seed }, others.count { !it.seed }, clock())
+        val peers = others.filter { !it.i2p }.take(NUM_WANT)
         peersFound.addAndGet(peers.size.toLong())
         if (peers.isNotEmpty()) onPeers(t.id, peers)
         // BiglyBT's pace: soon again while it gives nothing new, then less and less often

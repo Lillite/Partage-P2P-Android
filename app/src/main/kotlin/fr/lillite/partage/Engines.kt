@@ -1110,6 +1110,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** What the Vuze DHT does now, for the screens and the diagnostics; null while stopped, with [vuzeDhtWhy]. */
     fun vuzeDhtStatus(): fr.lillite.partage.bittorrent.vuze.VuzeStatus? = vuze?.status()
 
+    /** A torrent's swarm as last read on the Vuze DHT (seeds, downloaders), or null. */
+    fun vuzeSwarm(torrentId: String): fr.lillite.partage.bittorrent.vuze.VuzeSwarm? = vuze?.swarm(torrentId)
+
     /** Why the Vuze DHT does not run (turned off, a proxy, BitTorrent stopped…), or null while it runs. */
     fun vuzeDhtWhy(): String? = vuzeWhy
 

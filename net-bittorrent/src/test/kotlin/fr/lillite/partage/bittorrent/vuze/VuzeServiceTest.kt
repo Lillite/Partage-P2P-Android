@@ -62,6 +62,8 @@ class VuzeServiceTest {
         val peer = phones[4].found["t"]!!.single()
         assertEquals(InetSocketAddress(phones[1].address.address, 40_001), peer.address)
         assertTrue(peer.seed && peer.cryptoOnly)
+        assertEquals(1, services[4].swarm("t")?.seeds)
+        assertEquals(0, services[4].swarm("t")?.downloaders)
         assertEquals("aucun autre torrent annoncé", 0, services[2].status().announced)
         assertTrue("on ne se trouve pas soi-même", phones[1].found.isEmpty())
     }
