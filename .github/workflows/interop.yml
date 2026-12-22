@@ -24,6 +24,7 @@ on:
       - '.github/workflows/interop.yml'
       - '.github/scripts/tableaux.py'
       - '.github/scripts/publier-tableaux.sh'
+      - '.github/scripts/interop-sans-resultat.sh'
 permissions:
   contents: read
 concurrency:

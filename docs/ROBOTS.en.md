@@ -87,7 +87,8 @@ The uTP measurement of `PerformanceTest` depends on the system's socket buffer c
   `third-party/libtorrent4j` (`third-party/libtorrent4j/swig/run-swig.sh`); the "Liaisons SWIG à
   jour" (SWIG bindings up to date) job fails otherwise.
 - **Artifact with several paths**: `upload-artifact` stores files under the common ancestor of its
-  paths (`resultats/junit/…` and `eai-logs/…` for eMuleAI), not at the root. A script reading the
+  paths (`resultats/junit/…` with `eai-logs/…` for eMuleAI, or with `journaux/…` for BitTorrent), not
+  at the root. A script reading the
   artifact therefore looks for its files at any depth (`interop-sans-resultat.sh`, #165: a false failed
   "Exécution du test" case was added every night although the test passed).
 
