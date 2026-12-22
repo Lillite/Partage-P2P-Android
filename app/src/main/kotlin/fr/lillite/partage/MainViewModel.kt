@@ -2322,6 +2322,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _networkPage.value = NetworkPage(tab, sub, route, query, tabNow.takeIf { it != tab }, ++networkSerial)
         goTo(tab)
     }
+    private val _goBack = MutableStateFlow<String?>(null)
+    /** A tab to go back to (OA-90), without recording the page left as the one to come back to. */
+    val goBack: StateFlow<String?> = _goBack.asStateFlow()
+    fun goBackTo(tab: String) { _goBack.value = tab }
+    fun goBackShown() { _goBack.value = null }
     fun networkPageShown(serial: Long) { if (_networkPage.value?.serial == serial) _networkPage.value = null }
     fun tabShown() { _goTab.value = null }
 

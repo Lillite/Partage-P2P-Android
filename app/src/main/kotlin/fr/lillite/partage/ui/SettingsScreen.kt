@@ -120,6 +120,7 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "bt-connexion-avancee" -> AdvancedConnectionScreen(vm, AdvancedNetwork.BITTORRENT)
         "emule-connexion-avancee" -> AdvancedConnectionScreen(vm, AdvancedNetwork.EMULE)
         "emule" -> EmuleSettingsScreen(vm)
+        "emule-outils" -> EmuleToolsTab(vm)
         "app" -> AppSettings(vm) { go("display") }
         "display" -> AppearanceScreen(vm)
         "create" -> CreateTorrentScreen(vm)
@@ -188,6 +189,7 @@ internal fun settingsTitle(p: String): String =
 
 internal fun pageTitle(p: String) = when (p) {
     "bt-reglages" -> "Réglages BitTorrent"
+    "emule-outils" -> "Outils eMule"
     "networks" -> "Réseaux et sources"
     "allnetworks" -> "Tous les réseaux"
     "ports-tous-les-reseaux" -> "État des ports de chaque réseau"
@@ -373,8 +375,12 @@ internal fun BtSettingsHome(vm: MainViewModel, bt: BtSettings, query: String = "
         }
         if (typed.isNotBlank()) {
             val found = BtSettingsCatalog.search(typed)
-            val pages = BtAutomationPages.matches(typed)
-            items(pages, key = { "p:$it" }) { Entry(BtAutomationPages.titles.getValue(it), "Page d'outils BitTorrent") { open(it) } }
+            // every BitTorrent page by its title and words (filtre, tortue, brut, organisation…), not only the three automation pages
+            val q = fr.lillite.partage.core.normalize(typed.trim())
+            val btPages = fr.lillite.partage.nav.PageRegistry.families(fr.lillite.partage.nav.PageRegistry.Host.BITTORRENT).flatMap { it.second }
+                .filter { fr.lillite.partage.nav.PageRegistry.matches(it, q) { t -> fr.lillite.partage.core.normalize(t) } }.map { it.id }
+            val pages = (BtAutomationPages.matches(typed) + btPages).distinct()
+            items(pages, key = { "p:$it" }) { Entry(pageTitle(it), BT_PAGE_SUMMARIES[it] ?: "Page de réglages BitTorrent") { open(it) } }
             if (found.isEmpty() && pages.isEmpty()) item { Text("Aucun réglage trouvé.", Modifier.padding(16.dp)) }
             items(found, key = { "s:" + it.key }) { ItemRow(vm, bt, it, showSection = true) }
             return@LazyColumn
@@ -387,7 +393,9 @@ internal fun BtSettingsHome(vm: MainViewModel, bt: BtSettings, query: String = "
             item(key = "f:$family") { FamilyTitle(family) }
             items(pages, key = { "r:" + it.id }) { page ->
                 val section = SettingItem.Section.entries.firstOrNull { it.name == page.id }
-                Entry(section?.title ?: pageTitle(page.id), section?.summary ?: BT_PAGE_SUMMARIES[page.id].orEmpty()) { open(page.id) }
+                val summary = section?.summary ?: BT_PAGE_SUMMARIES[page.id]
+                    ?: if (page.id == "bt-connexion-avancee") androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.cx_advanced_entry) else ""
+                Entry(section?.title ?: pageTitle(page.id), summary) { open(page.id) }
             }
         }
     }

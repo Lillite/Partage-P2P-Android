@@ -118,23 +118,30 @@ object PageRegistry {
         // pages that belong to a network or another tab (cahier OA, table de correspondance)
         add(route("networks", "Réseaux et sources", Place(S), Place(S, "Tous les réseaux"), keywords = listOf("wi-fi uniquement", "connexion instable", "sources de recherche", "ipv6")))
         // titled « Réglages eMule », not « eMule » as its header: « eMule » is already the title of the eMule tab
-        add(route("emule", "Réglages eMule", Place(S), Place(EM, "Réglages"), keywords = listOf("serveurs", "kad", "ports", "crédits", "id basse")))
+        add(route("emule", "Réglages eMule", Place(S), Place(EM, "Réglages"), keywords = listOf("serveurs", "kad", "ports", "crédits", "id basse", "données mobiles", "serveurs secondaires", "liste de serveurs")))
+        // OA-62: eMule › Outils, its health page and its assistant (dialogs of the sub-tab)
+        add(route("emule-outils", "Outils eMule", Place(EM, "Outils"), keywords = listOf("état d'emule", "santé", "assistant emule", "revoir l'assistant", "correction")))
         add(route("privatetrackers", "Trackers privés", Place(S), Place(Host.SEARCH, "Sites › Comptes"), keywords = listOf("compte", "passkey", "clé api")))
         // LD-39: the qBittorrent search plugins, sites of the search like the others
         add(route("qbt-plugins", "Extensions de recherche qBittorrent", Place(S), Place(Host.SEARCH, "Sites › Extensions qBittorrent"), keywords = listOf("qbittorrent", "python", "plugin", "extension", "nova")))
         add(route("wishes", "Liste de souhaits et séries", Place(S), Place(Host.SEARCH, "Liste de souhaits"), keywords = listOf("souhait", "série", "épisode")))
         add(route("rss", "Flux RSS et téléchargement automatique", Place(S), Place(Host.FEED, "Gestion des flux et règles"), keywords = listOf("rss", "règles", "regex", "épisodes")))
-        add(route("create", "Créer un torrent", Place(S), Place(BT, "Outils"), keywords = listOf("créer", "fabriquer", "magnet", "v2", "hybride")))
-        add(route("trackers", "Trackers publics", Place(S), Place(BT, "Outils"), keywords = listOf("trackers", "annonces", "listes publiques")))
-        add(route("seedbox", "Seedbox", Place(S), Place(BT, "Outils"), keywords = listOf("qbittorrent", "transmission", "deluge")))
+        add(route("create", "Créer un torrent", Place(S), Place(BT, "Outils"), keywords = listOf("créer", "fabriquer", "magnet", "v1", "v2", "hybride", "privé", "web seeds", "partage immédiat")))
+        add(route("trackers", "Trackers publics", Place(S), Place(BT, "Outils"), keywords = listOf("trackers", "annonces", "listes publiques", "vérifiées chaque jour")))
+        add(route("seedbox", "Seedbox", Place(S), Place(BT, "Outils"), keywords = listOf("qbittorrent", "transmission", "deluge", "rtorrent", "flood", "aria2", "synology")))
         add(route("stats", "Statistiques", Place(S), Place(BT, "Statistiques"), keywords = listOf("totaux", "ratio", "depuis toujours")))
-        add(route("ipfilter", "Filtre IP et pairs bannis", Place(S), Place(BT, "Réglages › Sécurité"), keywords = listOf("peerguardian", "cidr", "blocage", "bannis")))
-        add(route("bt-security", "Sécurité BitTorrent", Place(S), Place(BT, "Réglages › Sécurité"), keywords = listOf("sangsues", "clients bannis", "pays", "coupure vpn")))
-        add(route("schedule", "Vitesse réduite et planificateur", Place(S), Place(BT, "Réglages › Automatisation"), keywords = listOf("tortue", "horaires", "planificateur")))
-        add(route("bt-automation", "Automatisation BitTorrent", Place(S), Place(BT, "Réglages › Automatisation"), keywords = listOf("grille", "suppression automatique", "partage intelligent")))
-        add(route("organize", "Organisation des téléchargements", Place(S), Place(BT, "Réglages › Automatisation"), keywords = listOf("incomplets", "dossiers surveillés", "catégorie")))
-        add(route("bt-rates", "Débits avancés BitTorrent", Place(S), Place(BT, "Réglages › Débits"), keywords = listOf("priorités", "groupes", "µtp", "quota")))
-        add(route("raw", "Éditeur brut libtorrent", Place(S), Place(BT, "Réglages › Avancé"), keywords = listOf("libtorrent", "expert", "brut")))
+        add(route("ipfilter", "Filtre IP et pairs bannis", Place(S), Place(BT, "Réglages › Sécurité"), keywords = listOf("peerguardian", "cidr", "blocage", "bannis", "listes emule", "téléchargement automatique")))
+        add(route("bt-security", "Sécurité BitTorrent", Place(S), Place(BT, "Réglages › Sécurité"), keywords = listOf("sangsues", "clients bannis", "pays", "listes de blocage", "coupure vpn", "nat-pmp", "état d'i2p")))
+        add(route("schedule", "Vitesse réduite et planificateur", Place(S), Place(BT, "Réglages › Automatisation"), keywords = listOf("tortue", "horaires", "planificateur", "jours et heures")))
+        add(
+            route(
+                "bt-automation", "Automatisation BitTorrent", Place(S), Place(BT, "Réglages › Automatisation"),
+                keywords = listOf("grille", "semaine", "suppression automatique", "partage intelligent", "torrents bloqués", "trackers par site", "remplacement de trackers"),
+            ),
+        )
+        add(route("organize", "Organisation des téléchargements", Place(S), Place(BT, "Réglages › Automatisation"), keywords = listOf("incomplets", "dossiers surveillés", "catégorie", "motifs d'exclusion", "préréglages", "actions de fin")))
+        add(route("bt-rates", "Débits avancés BitTorrent", Place(S), Place(BT, "Réglages › Débits"), keywords = listOf("priorités", "groupes", "µtp", "latence", "test de débit", "données mobiles", "quota", "appels", "chargeur")))
+        add(route("raw", "Éditeur brut libtorrent", Place(S), Place(BT, "Réglages › Avancé"), keywords = listOf("libtorrent", "expert", "brut", "moteur")))
         // OA-19: the BitTorrent settings as a whole, the root of BitTorrent › Réglages (Tous les réseaux opens it)
         add(route("bt-reglages", "Réglages BitTorrent", Place(S), Place(BT, "Réglages"), keywords = listOf("bittorrent", "profil", "réglages")))
         btSections.forEach { (id, title, family) ->

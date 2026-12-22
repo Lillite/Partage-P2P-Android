@@ -30,7 +30,8 @@ class CreateTorrentEntriesTest {
     @Test fun ct3SettingsToolsStillOpenTheScreen() {
         val s = src("ui/SettingsScreen.kt")
         assertTrue(s.contains("\"create\" -> CreateTorrentScreen(vm)"))
-        assertTrue(s.contains("Entry(\"Créer un torrent\""))
+        // OA-17, OA-19: the tool is listed once, in BitTorrent › Outils (page routed by the shared router)
+        assertTrue(fr.lillite.partage.ui.BT_TOOLS.any { it.page == "create" && it.title == "Créer un torrent" })
         assertTrue(src("ui/UniversalSearch.kt").contains("\"Créer un torrent\" to \"create\""))
     }
 

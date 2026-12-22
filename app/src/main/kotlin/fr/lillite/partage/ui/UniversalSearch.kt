@@ -123,7 +123,8 @@ fun UniversalSearch(vm: MainViewModel, openTab: (String) -> Unit, close: () -> U
             else add(Found("Réglages", i.title, where + if (i.summary.isNotBlank()) " · " + i.summary else "", { done { vm.openSettings(page) } }))
         }
         BtSettingsCatalog.search(q).take(30).forEach { item ->
-            add(Found("Réglages", item.label, "BitTorrent › " + item.section.title, { done { vm.openSettings(null, item.label) } }))
+            // OA-19: a BitTorrent setting is found in BitTorrent › Réglages, its search filled in
+            add(Found("Réglages", item.label, "BitTorrent › Réglages › " + item.section.title, { done { vm.openNetworkPage(Tabs.TORRENTS, "Réglages", null, item.label) } }))
         }
         transfers.filter { has(it.name) }.take(30).forEach { t ->
             add(Found("Transferts", t.name, "${t.network.label} · ${(t.progress * 100).toInt()} % · ${Format.size(t.totalBytes)}", {

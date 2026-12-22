@@ -273,6 +273,15 @@ private fun Root(vm: MainViewModel) {
         tab = next
     }
 
+    // OA-90: back from a network page to the tab it was opened from; the page « before » it stays as it was
+    val goBack by vm.goBack.collectAsState()
+    LaunchedEffect(goBack) {
+        goBack?.let {
+            tab = it
+            vm.goBackShown()
+        }
+    }
+
     LaunchedEffect(goTab) {
         goTab?.let {
             show(it)

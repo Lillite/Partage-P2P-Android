@@ -122,4 +122,34 @@ class NetworkSettingsTest {
         assertEquals(NetworkPlace("torrents", "Réglages", root = true), PageRegistry.networkPlace(fr.lillite.partage.networks.Family.BITTORRENT.page!!))
         assertEquals(NetworkPlace("torrents", "Réglages", root = false), PageRegistry.networkPlace(fr.lillite.partage.networks.Family.I2P.page!!))
     }
+
+    @Test fun oa90BackFromANetworkSubTabOpenedElsewhereReturnsThereWithoutPingPong() {
+        val host = src("ui/NetworkPages.kt")
+        // the sub-tab itself (Tous les réseaux › Réglages) keeps its origin too
+        assertTrue(host.contains("origin = r.from\n"))
+        assertTrue(host.contains("BackHandler(enabled = stack.isEmpty() && origin != null)"))
+        // a page asked from the same sub-tab is added on top: the way back stays (CX-43)
+        assertTrue(host.contains("if (r.from == null && stack.isNotEmpty())"))
+        // going back does not record the page left as the one to come back to (MainActivity « before »)
+        assertTrue(host.contains("vm.goBackTo(it)") && !host.contains("vm.goTo(it)"))
+        assertTrue(src("MainActivity.kt").contains("LaunchedEffect(goBack)"))
+    }
+
+    @Test fun oa62Oa30TheToolsOfEmuleAndTheWordsOfTheRemovedEntriesAreStillFound() {
+        assertEquals(NetworkPlace("emule", "Outils", root = true), PageRegistry.networkPlace("emule-outils"))
+        val words = { id: String -> PageRegistry.resolve(id)!!.keywords }
+        assertTrue(words("emule-outils").containsAll(listOf("état d'emule", "assistant emule")))
+        assertTrue(words("seedbox").containsAll(listOf("flood", "aria2", "synology", "rtorrent")))
+        assertTrue(words("create").contains("web seeds"))
+        assertTrue(words("bt-security").containsAll(listOf("nat-pmp", "état d'i2p")))
+        // the BitTorrent search finds every BitTorrent page, a BitTorrent setting of the universal search opens there
+        assertTrue(src("ui/SettingsScreen.kt").contains("val pages = (BtAutomationPages.matches(typed) + btPages).distinct()"))
+        assertTrue(src("ui/UniversalSearch.kt").contains("vm.openNetworkPage(Tabs.TORRENTS, \"Réglages\", null, item.label)"))
+    }
+
+    @Test fun oa20TheEmuleSubTabIsKeptByNameWhenIrcComesOrGoes() {
+        val screen = src("ui/EmuleScreen.kt")
+        assertTrue(screen.contains("var shownName by rememberSaveable"))
+        assertTrue(screen.contains("val tab = tabs.indexOf(shownName).takeIf { it >= 0 } ?: 0"))
+    }
 }

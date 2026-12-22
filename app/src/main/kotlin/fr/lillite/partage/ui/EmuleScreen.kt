@@ -67,7 +67,8 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
     val state by vm.ed2kState.collectAsState()
     val settings by vm.settings.collectAsState()
     val link by vm.link.collectAsState()
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    // kept by name: the optional IRC sub-tab does not shift Outils and Réglages (OA-20)
+    var shownName by rememberSaveable { mutableStateOf(SUB_TABS.first()) }
     var diagnostic by remember { mutableStateOf(false) }
 
     Column(modifier.fillMaxSize()) {
@@ -85,14 +86,14 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
             allowMobile = { vm.allowEmuleOnMobile() }, health = health) { diagnostic = true }
         // OA-20, OA-62: Outils and Réglages last, after the content sub-tabs (IRC when it is on)
         val tabs = (if (settings.emule.ircEnabled) SUB_TABS + "IRC" else SUB_TABS) + EMULE_PAGE_TABS
-        if (tab >= tabs.size) tab = 0
+        val tab = tabs.indexOf(shownName).takeIf { it >= 0 } ?: 0
         // a page asked for Outils or Réglages brings its sub-tab first (the sub-tab opens the page)
         val asked by vm.networkPage.collectAsState()
         LaunchedEffect(asked) {
-            asked?.takeIf { it.tab == fr.lillite.partage.Tabs.EMULE }?.let { r -> tabs.indexOf(r.sub).takeIf { it >= 0 }?.let { tab = it } }
+            asked?.takeIf { it.tab == fr.lillite.partage.Tabs.EMULE }?.let { r -> if (r.sub in tabs) shownName = r.sub }
         }
         PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
-            tabs.forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name) }) }
+            tabs.forEachIndexed { i, name -> Tab(tab == i, { shownName = name }, text = { Text(name) }) }
         }
         Box(Modifier.weight(1f)) {
             // each sub-tab comes back where it was left (KeptPages)

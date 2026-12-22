@@ -47,19 +47,29 @@ internal fun NetworkPageHost(vm: MainViewModel, tab: String, sub: String, root: 
     fun back() {
         stackText = stack.dropLast(1).joinToString("\n")
         // the last page asked from another tab: back there, as the old Réglages page did
-        if (stack.size == 1) origin?.let { vm.goTo(it) }
+        if (stack.size == 1) origin?.let { vm.goBackTo(it) }
         if (stack.size <= 1) origin = null
     }
     val asked by vm.networkPage.collectAsState()
     LaunchedEffect(asked) {
         asked?.takeIf { it.tab == tab && it.sub == sub }?.let { r ->
-            stackText = r.route.orEmpty()
+            if (r.from == null && stack.isNotEmpty()) {
+                // asked from a page of this same sub-tab (CX-43 « Tous les réglages »…): one more page, the way back kept
+                r.route?.takeIf { it != stack.last() }?.let { open(it) }
+            } else {
+                stackText = r.route.orEmpty()
+                origin = r.from
+            }
             query = r.query
-            origin = r.from.takeIf { r.route != null }
             vm.networkPageShown(r.serial)
         }
     }
     BackHandler(enabled = stack.isNotEmpty()) { back() }
+    // OA-90: the sub-tab itself opened from another tab (Tous les réseaux › Réglages…) goes back there too
+    BackHandler(enabled = stack.isEmpty() && origin != null) {
+        origin?.let { vm.goBackTo(it) }
+        origin = null
+    }
     val page = stack.lastOrNull()
     Column(Modifier.fillMaxSize()) {
         if (page == null) {
@@ -67,7 +77,7 @@ internal fun NetworkPageHost(vm: MainViewModel, tab: String, sub: String, root: 
         } else {
             LaunchedEffect(page) { fr.lillite.partage.core.Journal.action("$sub $tab : $page") }
             Row(Modifier.fillMaxWidth().padding(4.dp).testTag("page-$sub-$tab"), verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
+                IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_retour)) }
                 Text(settingsTitle(page), style = MaterialTheme.typography.titleLarge)
             }
             val prefs by vm.settings.collectAsState()

@@ -92,7 +92,7 @@ fun EmuleStep(vm: MainViewModel) {
     if (health) EmuleHealthScreen(vm) { health = false }
 }
 
-/** EM-23: « Revoir l'assistant eMule » from Réglages › eMule: the eMule step alone. */
+/** EM-23: « Revoir l'assistant eMule » from eMule › Outils (OA-62): the eMule step alone. */
 @Composable
 fun EmuleOnboardingDialog(vm: MainViewModel, close: () -> Unit) {
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {

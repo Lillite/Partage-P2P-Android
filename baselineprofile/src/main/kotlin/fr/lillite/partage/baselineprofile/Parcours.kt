@@ -36,7 +36,8 @@ fun MacrobenchmarkScope.passerLAssistant() {
  */
 fun MacrobenchmarkScope.parcourirLesOnglets() {
     passerLAssistant()
-    listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Réglages", "Accueil").forEach { nom ->
+    // Réglages par « Plus » d'abord : BitTorrent et eMule ont aussi un sous-onglet « Réglages » (OA-19, OA-20)
+    listOf("Accueil", "Plus", "Réglages", "Flux", "Torrents", "eMule", "Accueil").forEach { nom ->
         device.wait(Until.findObject(By.text(nom)), ATTENTE_MS)?.click()
         device.waitForIdle()
         faireDefiler()

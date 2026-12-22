@@ -246,7 +246,6 @@ private fun FamilyHeader(f: Family, items: List<NetItem>, s: UserSettings, expan
             if (items.any { it.check != null }) TextButton(onCheck, enabled = !checking && wait == 0L) {
                 Text(when { checking -> "Vérification…"; wait > 0 -> "Vérifier ${f.title} (dans ${(wait + 999) / 1000} s)"; else -> "Vérifier ${f.title}" })
             }
-            f.page?.let { p -> TextButton({ onPage(p) }) { Text("Tous les réglages de ${f.title}") } }
         }
     }
 }
