@@ -8,6 +8,7 @@ import androidx.test.uiautomator.Until
 const val PAQUET = "fr.lillite.partage"
 private const val ATTENTE_MS = 5_000L
 private const val ATTENTE_ASSISTANT_MS = 2_000L
+private const val FENETRES_MAX = 4
 
 /** Autorisations accordées d'avance : la fenêtre système ne doit pas cacher l'appli. */
 fun MacrobenchmarkScope.accorderAutorisations() {
@@ -21,15 +22,20 @@ fun MacrobenchmarkScope.accorderAutorisations() {
 }
 
 /**
- * Ferme la fenêtre d'arrêt de l'extérieur et l'assistant de premier lancement s'ils sont affichés,
- * pour que la barre d'onglets soit accessible. Sans effet aux lancements suivants.
+ * Ferme les fenêtres du lancement s'il y en a, comme un utilisateur, pour que la barre d'onglets
+ * soit accessible : celle d'un arrêt de l'extérieur (« Plus tard », CF-76), celle d'un plantage
+ * (« Non merci », JR-34), puis l'assistant de premier lancement (« Passer »). Macrobenchmark
+ * arrête l'appli de force entre deux passages, d'où ces fenêtres à chaque lancement ; elles
+ * peuvent s'empiler. Sans effet quand aucune n'est affichée.
  */
 fun MacrobenchmarkScope.passerLAssistant() {
-    // Macrobenchmark arrête l'appli de force entre deux passages : à chaque lancement, l'appli
-    // l'explique (fenêtre « L'appli a été arrêtée », CF-76), qui cache la barre. « Plus tard »,
-    // comme un utilisateur.
-    device.wait(Until.findObject(By.text("Plus tard")), ATTENTE_ASSISTANT_MS)?.click()
-    device.wait(Until.findObject(By.text("Passer")), ATTENTE_ASSISTANT_MS)?.click()
+    val boutons = java.util.regex.Pattern.compile("Plus tard|Non merci|Passer")
+    var fermees = 0
+    while (fermees++ < FENETRES_MAX) {
+        val bouton = device.wait(Until.findObject(By.text(boutons)), ATTENTE_ASSISTANT_MS) ?: break
+        bouton.click()
+        device.waitForIdle()
+    }
     device.waitForIdle()
 }
 
