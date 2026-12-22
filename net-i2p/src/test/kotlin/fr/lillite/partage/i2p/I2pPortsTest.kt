@@ -30,4 +30,10 @@ class I2pPortsTest {
             assertTrue(p != busy && I2pPorts.free(p))
         }
     }
+
+    /** CX-61: the router's whole range is already out of the ranges a new port must avoid. */
+    @Test fun cx61RangeAvoidsTheDynamicAndReservedPorts() {
+        val bad = I2pPorts.RANGE.filterNot { fr.lillite.partage.core.net.PortDraw.allowed(it, fr.lillite.partage.core.net.PortDraw.DEFAULT_DYNAMIC) }
+        assertTrue("ports à éviter : $bad", bad.isEmpty())
+    }
 }

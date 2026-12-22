@@ -99,6 +99,7 @@ CLASSES_CLIENTS = {
     # même test, version de référence (interop.yml renomme la classe dans le rapport)
     "EmuleAiInteropTestReference": ("eD2k", "eMuleAI (référence)"),
     "I2psnarkInteropTest": ("I2P", "i2psnark"),
+    "VuzeBiglyBtInteropTest": ("DHT Vuze", "BiglyBT"),
 }
 # Méthode de test -> libellé lisible (une méthode inconnue garde son nom)
 LIBELLES = {
@@ -118,6 +119,7 @@ LIBELLES = {
     "importsAnAmulePartFile": "Reprise d'un .part d'aMule",
     "downloadsFromALowIdEmuleAiThroughRendezvousAndUtp": "ID bas : rendez-vous, uTP et téléchargement",
     "ourDhtAndI2psnarkTalk": "DHT I2P : échanges KRPC signés",
+    "bothWays": "DHT Vuze : ping, table, écriture et lecture de pairs dans les deux sens",
 }
 
 
@@ -287,6 +289,9 @@ MESURES = {
     "memoryHeapSizeLastKb": ("Mémoire Java finale", "Java heap last", "Ko"),
     "memoryRssAnonMaxKb": ("Mémoire totale max", "Total memory max", "Ko"),
     "memoryRssAnonLastKb": ("Mémoire totale finale", "Total memory last", "Ko"),
+    # Changement d'onglet, du toucher à la page affichée (cahier PF-C12)
+    "Partage.ongletMaxMs": ("Changement d'onglet, le plus lent", "Tab switch, slowest", "ms"),
+    "Partage.ongletAverageMs": ("Changement d'onglet, moyenne", "Tab switch, average", "ms"),
 }
 # Débits écrits par PerformanceTest (plus grand = mieux)
 DEBITS = {
@@ -379,8 +384,11 @@ def libelle_mesure(cle: str) -> tuple[str, str, str]:
         return (f"Taille de l'APK {n}", f"APK size {n.replace('universel', 'universal').replace('optimisé', 'optimized')}", "Mo")
     nom, _, m = cle.partition(".")
     fr, en, unite = MESURES.get(m, (m, m, ""))
-    test = {"demarrageSansProfil": " sans profil", "demarrageAvecProfil": " avec profil"}.get(nom, f" ({nom})" if nom else "")
-    test_en = {"demarrageSansProfil": " without profile", "demarrageAvecProfil": " with profile"}.get(nom, f" ({nom})" if nom else "")
+    # etalonMachine (PF-H7) : vitesse de la machine de mesure, pas une mesure de l'appli.
+    test = {"demarrageSansProfil": " sans profil", "demarrageAvecProfil": " avec profil",
+            "etalonMachine": ", étalon de la machine (Réglages d'Android)"}.get(nom, f" ({nom})" if nom else "")
+    test_en = {"demarrageSansProfil": " without profile", "demarrageAvecProfil": " with profile",
+               "etalonMachine": ", machine reference (Android Settings)"}.get(nom, f" ({nom})" if nom else "")
     return fr + test, en + test_en, unite
 
 

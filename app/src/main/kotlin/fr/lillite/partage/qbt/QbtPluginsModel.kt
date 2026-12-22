@@ -37,7 +37,8 @@ class QbtPluginsModel(application: Application) : AndroidViewModel(application) 
                 val now = runCatching { store.extension.state() }.getOrNull()
                 if (now != _state.value) {
                     _state.value = now
-                    if (now is PythonExtension.State.Ready) askPython()
+                    // on the main thread, like a retry: one question at a time
+                    if (now is PythonExtension.State.Ready) withContext(Dispatchers.Main) { askPython() }
                 }
                 kotlinx.coroutines.delay(STATE_EVERY_MS)
             }
@@ -58,10 +59,26 @@ class QbtPluginsModel(application: Application) : AndroidViewModel(application) 
     private val _python = MutableStateFlow<PythonCheck>(PythonCheck.Starting)
     val python: StateFlow<PythonCheck> = _python.asStateFlow()
 
+    /** The one question in flight: a new one (retry, extension ready again) replaces it, never races it. */
+    private var asking: kotlinx.coroutines.Job? = null
+
     fun askPython() {
+        asking?.cancel()
         _python.value = PythonCheck.Starting
-        viewModelScope.launch {
-            _python.value = runCatching { store.extension.hello() }.fold({ PythonCheck.Ok(it) }, { PythonCheck.Failed(it.message ?: it.javaClass.simpleName) })
+        asking = viewModelScope.launch {
+            // bounded as a whole (connection, a process still ending, Python's first start): the page
+            // never waits without end, it says why and offers to try again (#206)
+            val answer = runCatching { kotlinx.coroutines.withTimeout(HELLO_LIMIT_MS) { store.extension.hello() } }
+            val e = answer.exceptionOrNull()
+            // replaced by a newer question, or the page closed: nothing to show
+            if (e is kotlinx.coroutines.CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+            _python.value = answer.fold(
+                { PythonCheck.Ok(it) },
+                {
+                    val why = if (it is kotlinx.coroutines.TimeoutCancellationException) app.getString(fr.lillite.partage.R.string.qbt_err_plus) else it.message
+                    PythonCheck.Failed(why ?: it.javaClass.simpleName)
+                },
+            )
         }
     }
 
@@ -83,8 +100,11 @@ class QbtPluginsModel(application: Application) : AndroidViewModel(application) 
 
     fun remove(p: QbtPlugin) = store.remove(p.file)
 
-    private companion object {
+    companion object {
         const val STATE_EVERY_MS = 2_000L
+
+        /** Python's first start (assets unpacked on a slow phone) + the connection + a margin. */
+        const val HELLO_LIMIT_MS = PythonExtension.START_MS + PythonLink.CONNECT_MS + 15_000L
     }
 }
 

@@ -53,6 +53,7 @@ Les tests contre de vrais clients s'ignorent eux-mêmes (`assumeTrue`) si leur a
 |---|---|---|
 | aMule 2.3.3 | `sudo apt-get install amule-daemon amule-utils` puis `for i in 1 2 3 4; do sudo ip addr add 10.77.0.$i/32 dev lo; done` (aMule refuse 127/8 comme source ou serveur) | `net-ed2k/…/Amule*Test.kt` |
 | i2psnark | `net-bittorrent/interop/i2psnark.sh` (clone `i2p.i2p` à la version de `libs.versions.toml`) | `I2psnarkInteropTest` |
+| BiglyBT (DHT Vuze) | `net-bittorrent/interop/biglybt-dht.sh` (clone BiglyBT à la version de `libs.versions.toml`, compile son cœur et le pilote `BbtNode`) | `VuzeBiglyBtInteropTest` |
 | i2pd | vrai routeur i2pd compilé dans le dépôt | `I2pRouterTest` (seul test qui démarre i2pd) ; `I2pDhtSamTest` utilise un pont SAM simulé et `I2pUdpTrackerTest` un tracker simulé |
 | eMuleAI 1.6 | Docker et Wine (`.github/workflows/interop-emuleai.yml`) | `EmuleAiInteropTest` (~30 min) |
 
@@ -79,7 +80,8 @@ La mesure uTP de `PerformanceTest` dépend du plafond des tampons de socket du s
 - **Detekt `--auto-correct`** : ne jamais le lancer sur tout le dépôt. Les défauts de forme anciens
   sont rangés dans la ligne de base, et la correction automatique les réécrit quand même : environ
   250 fichiers reformatés (imports réordonnés, `Engines.kt`, `EmuleSettingsScreen.kt`…), un diff
-  illisible et des conflits avec tous les fils. Corriger à la main le nouveau défaut signalé.
+  illisible et des conflits avec tous les fils. Corriger à la main le nouveau défaut signalé, ou
+  appliquer le correctif du robot « Corrections de forme », limité aux lignes de la PR.
 - **Nouvelle version de Detekt** : elle peut signaler d'un coup des milliers de défauts anciens
   (alpha.8 : la règle `NoSemicolons` vise aussi le `;` qui sépare deux instructions sur une ligne,
   3 067 cas). Refaire la ligne de base avec `./gradlew detektBaseline`, puis garder l'UNION avec
@@ -141,8 +143,10 @@ passagère d'infrastructure peut être relancée, jamais un vrai échec.
 | Veille trackers privés | `veille-trackers-prives.yml` | chaque lundi | ticket (nombres seulement) si la liste des trackers privés de Prowlarr a changé |
 | Clé de signature | `cle-signature.yml` | manuel, une fois | crée la clé fixe de l'appli dans les secrets du dépôt |
 | Tests instables signalés | `tests-instables.yml` | fin de chaque robot qui lance les tests de net-bittorrent ou net-ed2k (compilation, qualité, performances, interopérabilité, eMuleAI, banc RS) | commentaire sur le ticket de chaque test instable connu retombé (voir « Tests instables connus »), ticket rouvert s'il était fermé |
+| Corrections de forme | `forme.yml` | chaque PR du dépôt (jamais un fork ni Dependabot) | correctif de forme seulement, posté dans un seul commentaire tenu à jour : `docs/REGLAGES.md` régénéré, style ktlint (Detekt `--auto-correct`, réglages propres au robot dans `.github/forme-detekt.yml`) des seules lignes Kotlin que la PR change, jamais les défauts anciens, et seulement les blocs qui ne changent que la forme ; le fil l'applique (`git apply forme.patch`), aucun robot ne pousse de code ; hors du verdict, ne bloque jamais |
 | Verdict des robots | `verdict.yml` | fin de chaque robot d'une PR ou de la file de fusion | statut unique « Tous les robots » : vert seulement quand tous les robots du commit sont verts, tests lourds compris ; attend la décision de `relance.yml` avant de déclarer un échec. Une PR dont « Qualité du code » a été testé avant un changement des règles de Detekt sur main (`config/detekt/`, version dans `libs.versions.toml`) passe « à retester » et reçoit un commentaire qui dit de reprendre main ; un push sur main qui change ces règles revoit toutes les PR ouvertes. Sur une PR, il tient aussi à jour un seul commentaire « Robots en échec » (`resume-echecs.py`) : chaque robot et job rouge, ses premières lignes d'erreur et annotations, puis « Tous les robots sont verts » une fois réglé (le dernier résumé reste replié dessous) ; « à retester » laisse ce résumé tel quel |
 | Site du projet | `site.yml` | PR qui touchent `docs/`, `site/`, le générateur ou ses contrôles | site produit comme en ligne, contrôles (liens, CSP, langues, poids, confidentialité, données personnelles), captures clair, sombre et mobile ; rien n'est publié (voir [SITE.md](SITE.md)) |
+| Vitrine du site | `vitrine.yml` | le 1er de chaque mois, à la main, PR qui touchent la vitrine | captures de l'appli en clair et en sombre et vidéo du parcours sur un émulateur Android 17, réduites, compressées, sous-titrées FR et EN, contrôlées (poids, formats) ; gardées dans la branche `tableaux`, puis site republié ; rien n'est publié depuis une PR (voir [SITE.md](SITE.md#vitrine--captures-et-vidéo)) |
 | Tableaux publics et site | `publier-tableaux.yml` | appelé par l'interopérabilité, les performances et la compilation reproductible ; push sur `main` (docs, site) ; chaque heure si quelque chose a changé ; à la main | seul robot qui publie sur GitHub Pages : tableaux puis site du projet, publication bloquée si un contrôle échoue |
 | Discord | `discord.yml` | fin de « Compilation et tests » sur `main` ou une étiquette `v*` (release publiée), release publiée à la main, push sur `main`, ticket ouvert, chaque jour à 08:15 UTC | annonce des releases (FR et EN, empreintes) et, dans le salon des robots, PR fusionnées, nouveaux tickets, régressions des tableaux ; sans mention ; rien sans les secrets (voir [DISCORD.md](DISCORD.md)) |
 

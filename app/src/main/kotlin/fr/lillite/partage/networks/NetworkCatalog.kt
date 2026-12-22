@@ -245,6 +245,12 @@ private val connectionItems = listOf(
     NetItem("link.poor", Family.CONNECTION, "Connexion instable", "Un téléchargement à la fois, moins de connexions.", listOf("poorLink"), app({ it.poorLink }, { s, v -> s.copy(poorLink = v) })),
     NetItem("link.ipv6Firewall", Family.CONNECTION, "Pare-feu IPv6 de la box", "Demande à la box de laisser entrer les connexions IPv6 (UPnP IGD 2, PCP).", listOf("ipv6Firewall"),
         app({ it.ipv6Firewall }, { s, v -> s.copy(ipv6Firewall = v) }), anyParent = listOf("bt", "ed2k", "kad"), needs = setOf(Need.LOCAL_NETWORK, Need.WIFI), check = Check.IPV6_FIREWALL,),
+    NetItem(
+        "link.autoPortTest", Family.CONNECTION, "Tester mes ports à chaque nouveau réseau",
+        "Deux minutes après l'arrivée sur un réseau, l'appli teste seule chaque port (au plus une fois par heure sur un même réseau), " +
+            "pour afficher son état et le guide de la box sans appuyer sur le bouton.",
+        listOf("autoPortTest"),
+        app({ it.autoPortTest }, { s, v -> s.copy(autoPortTest = v) }), anyParent = listOf("bt", "ed2k", "kad"),),
     NetItem("link.killSwitch", Family.CONNECTION, "Tout couper si le VPN tombe", "BitTorrent, eMule et la recherche s'arrêtent ensemble quand le VPN se coupe.", listOf("vpnKillSwitch"),
         app({ it.vpnKillSwitch }, { s, v -> s.copy(vpnKillSwitch = v) }), check = Check.VPN,),
     NetItem("link.local", Family.CONNECTION, "Accès au réseau local", "Autorisation d'Android 17 : ouverture des ports sur la box, pairs du même Wi-Fi, interface web.", listOf("ACCESS_LOCAL_NETWORK"),

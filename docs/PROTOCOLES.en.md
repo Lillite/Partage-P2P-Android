@@ -50,12 +50,47 @@ Engine: libtorrent 2.1.3 built in the repository with seven patches
 | Advanced DHT | BEP 33 (DHT scrape), 43 (read-only), 44 and 46 (put/get, mutable torrents), 45 (multiple addresses), 51 (infohash sampling) | BEP-3, BEP-5, BEP-6, BEP-14; BEP 51 feeds the local DHT index |
 | Connectivity | BEP 55 (holepunch, off for private torrents through patch 0005), MSE/PE encryption, PCP, NAT-PMP, UPnP IGD, the router's IPv6 firewall | BEP-9, P-3, `PrivateTorrentTest`, `Ipv6FirewallTest` |
 | Exchange | BEP 28 (tracker exchange, patch 0007), BEP 16 (super-seeding), smart ban | BEP-1, BEP-17, BEP-19 |
-| Networks | WebTorrent (WebRTC, libdatachannel), I2P (SAM 3.3, I2P DHT compatible with i2psnark, UDP trackers over I2P) | BEP-10, BEP-11, P-4, P-5 |
+| Networks | WebTorrent (WebRTC, libdatachannel), I2P (SAM 3.3, I2P DHT compatible with i2psnark, UDP trackers over I2P), Vuze/BiglyBT DHT (see below) | BEP-10, BEP-11, P-4, P-5, LD-40 |
 | Links | magnet `xt` v1 and v2, `dn`, `tr`, `ws`, `x.pe`, `so`; `xs` and `as` planned | BEP-16 |
 | Dropped | BEP 8, 18, 22, 25, 30 (abandoned or superseded drafts) | BEP-19 |
 
 The exact status of each line (done, partial, to display, to do) is in ORIGINES.md, sections
 "BEP", "P" and "BU".
+
+## Vuze/BiglyBT DHT
+
+A second DHT, separate from libtorrent's: the one of Azureus, then Vuze, then BiglyBT (LD-40, BU-169). Its users
+announce their torrents there, so it gives peers the main DHT does not always know. Reimplemented in plain
+Kotlin (`net-bittorrent/…/bittorrent/vuze/`) from BiglyBT 4.2.0.0's source code (GPL), with no ready-made library
+and no copied code.
+
+| Item | What the app does |
+|---|---|
+| Transport | UDP, its own port drawn once (`vuze-dht-port.txt`), IPv6 on the next one, both declared to the port registry; networks 0 (IPv4) and 3 (IPv6); seeded by `dht.biglybt.com` and `dht6.biglybt.com` (port 6881) |
+| Packets | ping, find node, find value, store requests (actions 1024 to 1030) and errors (1032), versions 51 to 55; our node answers all four like a full node |
+| Identity | node id = SHA-1 of the folded address, computed as BiglyBT does (same values, `VuzeIdsTest`); public address learnt from the "wrong address" error |
+| Security | find node's anti-spoof token required for any store; bounded storage (2 MiB, 32 values per key, 64 per sender), expired values dropped; a reply never larger than one 1,400-byte packet; local addresses never contacted; our public address changed only when two nodes say so, at least 5 min after the previous change; no DNS lookup for an address written by someone else |
+| Torrents | key = SHA-1 of the v1 infohash; value in BiglyBT's DHTTrackerPlugin format (`TCP port[;C][;UDP port]`, downloading or seeding flags); diversified keys of very popular torrents followed |
+| Pace (BiglyBT's) | at most 8 lookups and 5 writes at once; a downloading torrent looked up every 2 to 60 min, a seeding one every 60 min; our value written again every 8 h or when it starts seeding; at most 30 peers given to libtorrent per lookup |
+| Never | a private torrent (LD-42), an I2P torrent, a torrent whose DHT is turned off; beside a proxy, the anonymous mode or the VPN kill switch; outside the interface chosen for BitTorrent |
+| Settings | `vuzeDht` and `vuzeDhtIpv6` (on), see [REGLAGES.md](REGLAGES.md) |
+| Tests | `VuzeIdsTest`, `VuzeCodecTest`, `VuzeLocalTest`, `VuzeServiceTest`, `VuzeHardeningTest`, `VuzeSettingsTest`, `VuzeTorrentsTest`, and `VuzeBiglyBtInteropTest` against a real BiglyBT node built from its sources (`net-bittorrent/interop/biglybt-dht.sh`), both ways |
+
+What else BiglyBT does with this DHT (inventory of its sources, version 4.2.0.0):
+
+| BiglyBT feature | BiglyBT code | In the app |
+|---|---|---|
+| Torrent peers (DHT tracker) and seed and downloader counts | `plugin/tracker/dht/DHTTrackerPlugin` | done (LD-40); the count read on the Vuze DHT is kept per torrent for the Trackers tab |
+| Peers of a magnet link before its metadata | `plugin/magnet/MagnetPlugin` | done: a magnet fetching its metadata is looked up like a torrent |
+| Per-torrent chat and messages between users | `plugin/net/buddy/BuddyPluginNetwork` | planned, batch 5 (BU-150), on this same DHT |
+| Swarm discoveries (related content) and distributed search | `core/content/RelatedContentManager`, `RelatedContentSearcher` | to be inventoried in detail with the chat (same transfer layer) |
+| Subscriptions (popularity, discovery) | `core/subs/impl/SubscriptionManagerImpl` | to be inventoried with the feeds (Feeds tab) |
+| NAT test and traversal through DHT nodes | `core/nat/NATTraverser`, `NetworkAdminDistributedNATTester`, `NetStatusProtocolTester` | not taken: the app has its own traversal (connection work) |
+| AutoSpeed from the DHT's response times | `core/speedmanager/impl/v2/SpeedManagerAlgorithmProviderDHTPing` | not taken for now |
+| Local network instances, remote pairing, light seeding | `core/instancemanager`, `core/pairing`, `core/lws` | not taken (specific to BiglyBT) |
+
+BiglyBT's tags and notes are local (they do not use the DHT); its shared ratings and comments come from a
+separate plugin ("Ratings & Comments") that goes through the DHT's distributed database, inventoried with the chat.
 
 ## Private torrents
 

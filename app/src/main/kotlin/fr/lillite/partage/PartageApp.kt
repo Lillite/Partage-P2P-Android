@@ -94,12 +94,10 @@ class PartageApp : Application() {
             prefs.settings.map { it.encryptPrivate }.distinctUntilChanged().onEach { fr.lillite.partage.core.security.PrivateStore.sealWrites = it }.launchIn(scope)
         }
         Journal.level = if (prefs.settings.value.detailedLog) Journal.Level.DEBUG else Journal.Level.INFO
+        // PF-D1: before the engines are built, so their own disk reads on the main thread are noted too.
+        fr.lillite.partage.diag.AppWatch.strictModeFor(this, prefs.settings.value.detailedLog)
         Journal.i("Appli", "Lancement · ${crashes.describeApp()}")
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).let { scope ->
-            prefs.settings.map { it.detailedLog }.distinctUntilChanged().onEach {
-                Journal.level = if (it) Journal.Level.DEBUG else Journal.Level.INFO
-            }.launchIn(scope)
-        }
+        followDetailedLog()
         engines = sections.trace(sections.MOTEURS) { Engines(this, prefs) }
         engines.torrent.startPaused = crashes.abnormalExit
         engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }
@@ -107,6 +105,8 @@ class PartageApp : Application() {
         crashes.appState = { fr.lillite.partage.diag.ReportContext.build(this) }
         fr.lillite.partage.diag.AppWatch.install(this)
         updater = fr.lillite.partage.update.Updater(this)
+        // PF-C15: the sites' definitions shipped in the app are read now, off the main thread.
+        io.launch { runCatching { engines.sites.warm() } }
         // Daily check for a new version (when allowed), and its download on Wi-Fi when wanted.
         io.launch {
             kotlinx.coroutines.delay(60_000)
@@ -137,6 +137,21 @@ class PartageApp : Application() {
         watchNetwork()
         // Lot A: settings history, network profiles, rules, stop when done, traffic, scheduled backups.
         io.launch { runCatching { engines.automation.start() }.onFailure { Journal.w("Automatisation", "Démarrage impossible", it) } }
+    }
+
+    /** The detailed log setting: the log's level, and StrictMode in the optimised build (PF-D1). */
+    private fun followDetailedLog() {
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).let { scope ->
+            prefs.settings.map { it.detailedLog }.distinctUntilChanged().onEach {
+                Journal.level = if (it) Journal.Level.DEBUG else Journal.Level.INFO
+            }.launchIn(scope)
+        }
+        // StrictMode watches the thread that sets it: the main thread follows the setting.
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).let { scope ->
+            prefs.settings.map { it.detailedLog }.distinctUntilChanged().onEach {
+                fr.lillite.partage.diag.AppWatch.strictModeFor(this, it)
+            }.launchIn(scope)
+        }
     }
 
     private fun processName(): String =

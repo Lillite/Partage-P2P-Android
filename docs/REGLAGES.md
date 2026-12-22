@@ -68,6 +68,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `chargingOnly` | `Boolean` | `false` | Pause every transfer while the phone is not charging. |
 | `lowBatteryPercent` | `Int` | `0` | Pause every transfer below this battery level when not charging; 0 (« Jamais », the default) turns the rule off. |
 | `ipv6Firewall` | `Boolean` | `true` | Ask the box to let incoming IPv6 connections through to our ports (UPnP IGD 2, PCP). |
+| `autoPortTest` | `Boolean` | `true` | CX-59: « Tester mes ports » runs by itself once per network (2 min after arriving, at most once an hour). |
 | `startOnBoot` | `Boolean` | `true` | Start the transfer service when the phone boots: transfers go on after a restart. |
 | `webUi` | `Boolean` | `false` | Remote control page for a computer on the same network. |
 | `webUiPort` | `Int` | `8080` | — |
@@ -316,6 +317,7 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `vpnGateway` | `String` | `"10.2.0.1"` | personnel | Passerelle NAT-PMP du VPN | Adresse de la passerelle dans le VPN. |
 | `vpnFixedTcp` | `Int` | `0` | personnel | Port redirigé (TCP) | Le port que ton VPN redirige vers ce téléphone. |
 | `vpnFixedUdp` | `Int` | `0` | personnel | Port redirigé (UDP) | 0 : le même que TCP. |
+| `vpnForwardFor` | `Int` | `0` | personnel | Réseau qui reçoit le port du VPN | Le VPN ne donne souvent qu'un port : eMule, BitTorrent ou le routeur I2P écoute dessus, les autres gardent leurs ports. |
 | **Between Partage P2P apps** | | | | | |
 | `linkIpv6` | `Boolean` | `true` | personnel | Par IPv6 | Se connecter en IPv6 aux autres utilisateurs de l'appli quand les deux en ont une : pas de CGNAT en IPv6. |
 | `linkNatTraversal` | `Boolean` | `true` | personnel | Traversée de NAT (UDP) | Deux utilisateurs de l'appli en ID basse se joignent quand même, en perçant leur NAT ensemble. |
@@ -477,6 +479,10 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `reannounceOnIpChange` | `Boolean` | `true` | Réannoncer quand l'adresse IP change | Utile en passant du Wi-Fi aux données mobiles. |
 | `validateHttpsTrackers` | `Boolean` | `true` | Valider le certificat des trackers HTTPS | Le certificat des trackers et web seeds HTTPS est vérifié avec le magasin du système. |
 | `ssrfMitigation` | `Boolean` | `true` | Protection SSRF | Empêche un tracker de faire contacter des adresses du réseau local. |
+| **LD-40 (DHT Vuze/BiglyBT) : seconde DHT, celle de BiglyBT et Vuze, à côté de celle de libtorrent.** | | | | |
+| `vuzeDht` | `Boolean` | `true` | — | Looks up and announces the public torrents on the Vuze/BiglyBT DHT too (LD-40): peers that only BiglyBT and Vuze users announce there. Never a private or I2P torrent; off by itself with a proxy or the anonymous mode (its UDP would leave beside them), bound to the chosen interface. |
+| **Découverte de pairs** | | | | |
+| `vuzeDhtIpv6` | `Boolean` | `true` | DHT Vuze en IPv6 | Rejoint aussi le réseau IPv6 de la DHT Vuze (si le téléphone a une adresse IPv6). |
 | **Débits** | | | | |
 | `downloadLimit` | `Int` | `0` | Réception max. | 0 = illimité. |
 | `uploadLimit` | `Int` | `0` | Envoi max. | 0 = illimité. |
@@ -556,7 +562,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `i2pOutboundLength` | `Int` | `3` | I2P : sauts des tunnels sortants | — |
 | **Avancé** | | | | |
 | `alertQueueSize` | `Int` | `5000` | File d'alertes du moteur | — |
-| **Fin CX-42** | | | | |
+| **Fin LD-40** | | | | |
 | `activeRev` | `Int` | `0` | — | 1 once the active limits were moved to this phone's measured safe value (RS-92, [withMeasuredActive]). |
 | `rawOverrides` | `Map<String, String>` | `emptyMap()` | — | Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. |
 | `organize` | `BtOrganizeSettings` | `BtOrganizeSettings()` | — | Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). |

@@ -72,6 +72,8 @@ fun AdvancedConnectionScreen(vm: MainViewModel, network: AdvancedNetwork) {
             Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium,
         )
         PortsSection(vm, network.owners)
+        // LD-43: the Vuze DHT of BitTorrent, its state and why it stops
+        if (network == AdvancedNetwork.BITTORRENT) VuzeDhtSection(vm)
         Spacer(Modifier.padding(4.dp))
         Text(stringResource(R.string.cx_max_title), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.cx_max_help), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -143,6 +145,15 @@ fun PortsSection(vm: MainViewModel, owners: Set<String>?) {
                 stringResource(R.string.cx_test_done, fr.lillite.partage.core.Format.eta((System.currentTimeMillis() - r.atMillis).coerceAtLeast(0) / 1000)),
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
             )
+            // CX-62: the kind of NAT, and what it means for the holes punched between peers
+            if (r.nat != fr.lillite.partage.ed2k.NatKind.UNKNOWN) {
+                val nat = when (r.nat) {
+                    fr.lillite.partage.ed2k.NatKind.NONE -> R.string.cx_nat_none
+                    fr.lillite.partage.ed2k.NatKind.CONE -> R.string.cx_nat_cone
+                    else -> R.string.cx_nat_symmetric
+                }
+                Text(stringResource(nat), Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("type-de-nat"), style = MaterialTheme.typography.bodySmall)
+            }
             // CX-37: the cause is read on eMule's TCP port only, and its words speak of eMule
             r.block?.takeIf { owners == null || "eMule" in owners }?.let { b ->
                 Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("cause-du-blocage")) {

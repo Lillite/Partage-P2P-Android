@@ -103,7 +103,7 @@ Versions fixées dans `gradle/libs.versions.toml`.
 | AndroidX Test (runner, rules, ext.junit, orchestrator, services) | androidx.test:runner, androidx.test:rules, androidx.test.ext:junit, androidx.test:orchestrator, androidx.test.services:test-services, androidx.test.services:storage | [github.com/android/android-test](https://github.com/android/android-test) | 1.7.0 (runner, rules), 1.3.0 (ext.junit), 1.6.1 (orchestrator), 1.6.0 (services) | Apache-2.0 | tests sur émulateur (`app/src/androidTest`), appli neuve pour chaque test, captures d'écran rapatriées (TestStorage, AF-30) |
 | UI Automator | androidx.test.uiautomator:uiautomator | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 2.4.1 | Apache-2.0 | parcours du profil de référence et des mesures |
 | Compose UI Test | androidx.compose.ui:ui-test-junit4 | [github.com/androidx/androidx](https://github.com/androidx/androidx) | version du BOM Compose | Apache-2.0 | tests d'interface sur émulateur |
-| Règles ktlint pour Detekt | dev.detekt:detekt-rules-ktlint-wrapper | [github.com/detekt/detekt](https://github.com/detekt/detekt) | 2.0.0-alpha.7 | Apache-2.0 | mise en forme du code vérifiée par Detekt (outil, jamais dans l'APK) |
+| Règles ktlint pour Detekt | dev.detekt:detekt-rules-ktlint-wrapper | [github.com/detekt/detekt](https://github.com/detekt/detekt) | 2.0.0-alpha.8 | Apache-2.0 | mise en forme du code vérifiée par Detekt (outil, jamais dans l'APK) |
 
 ### Versions minimales forcées
 
@@ -131,7 +131,7 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 | Wrangler (Cloudflare) | npx wrangler | [github.com/cloudflare/workers-sdk](https://github.com/cloudflare/workers-sdk) | 4.172.1 (`.github/workflows/relais.yml`) | MIT ou Apache-2.0 | déploiement du relais de rapports de bug (`relais/`) |
 | Android Gradle Plugin (module de test) | com.android.test | [developer.android.com/build](https://developer.android.com/build) | 9.5.3 | Apache-2.0 | module `baselineprofile` (mesures sur émulateur) |
 | Baseline Profile Gradle Plugin | androidx.baselineprofile | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.5.0 | Apache-2.0 | génère le profil de référence (démarrage plus rapide) |
-| Detekt | dev.detekt | [github.com/detekt/detekt](https://github.com/detekt/detekt) | 2.0.0-alpha.7 | Apache-2.0 | analyse statique du Kotlin (`config/detekt/`, référence `baseline.xml`) |
+| Detekt | dev.detekt | [github.com/detekt/detekt](https://github.com/detekt/detekt) | 2.0.0-alpha.8 | Apache-2.0 | analyse statique du Kotlin (`config/detekt/`, référence `baseline.xml`) ; `detekt-cli` (même version, Maven Central, empreinte vérifiée) pour le correctif de forme proposé sur les PR (`.github/workflows/forme.yml`) |
 | Kover | org.jetbrains.kotlinx.kover | [github.com/Kotlin/kotlinx-kover](https://github.com/Kotlin/kotlinx-kover) | 0.9.11 | Apache-2.0 | couverture des tests (`-Pcouverture`, `.github/workflows/qualite.yml`) |
 | Test Retry Gradle Plugin | org.gradle.test-retry | [github.com/gradle/test-retry-gradle-plugin](https://github.com/gradle/test-retry-gradle-plugin) | 1.6.6 | Apache-2.0 | relance d'un test d'interopérabilité tombé pour une raison de temps ; un test qui échoue à chaque essai fait toujours échouer |
 | Chaquopy (greffon Gradle) | com.chaquo.python | [github.com/chaquo/chaquopy](https://github.com/chaquo/chaquopy) | 17.2.0 | MIT | compilation de l'extension Python (`extension-python`) |
@@ -144,6 +144,7 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 | aMule (amuled, amulecmd) | [github.com/amule-project/amule](https://github.com/amule-project/amule) | 2.3.3 (paquets Ubuntu `amule-daemon`, `amule-utils`, `.github/workflows/build.yml`) | GPL-2.0 | eD2k et Kad dans les deux sens : téléchargement, envoi, obfuscation, file d'attente, échange de sources, import de .part, réparation AICH, rappel des ID basses |
 | eMuleAI | [image Docker emuleai/emuleai](https://hub.docker.com/r/emuleai/emuleai) | 1.6.0 (`.github/workflows/interop-emuleai.yml`), lancé sous Wine | GPL-2.0 (dérivé d'eMule) | traversée NAT eMuleAI (ID basse vers ID basse), uTP, Kad |
 | i2psnark (projet I2P) | [github.com/i2p/i2p.i2p](https://github.com/i2p/i2p.i2p) | même version qu'I2P Java (2.14.1, `net-bittorrent/interop/i2psnark.sh`) | GPL-2.0 | DHT I2P de nos correctifs libtorrent contre le code d'i2psnark |
+| BiglyBT, cœur Java (DHT Vuze) | [github.com/BiglySoftware/BiglyBT](https://github.com/BiglySoftware/BiglyBT) | 4.2.0.0 (`biglybt` dans `libs.versions.toml`), compilé depuis les sources par `net-bittorrent/interop/biglybt-dht.sh`, piloté par `interop/biglybt-dht/BbtNode.java` | GPL-2.0 ou ultérieure | notre DHT Vuze (LD-40) contre un vrai nœud DHT de BiglyBT, dans les deux sens ; jamais dans l'APK |
 | i2pd (image Docker) | [hub.docker.com/r/purplei2p/i2pd](https://hub.docker.com/r/purplei2p/i2pd) | `latest` | BSD-3-Clause | routeur SAM pour les tests I2P |
 | qBittorrent (qbittorrent-nox, libtorrent-rasterbar) | [image Docker qbittorrentofficial/qbittorrent-nox](https://hub.docker.com/r/qbittorrentofficial/qbittorrent-nox) ; [github.com/qbittorrent/qBittorrent](https://github.com/qbittorrent/qBittorrent) | dernière publiée, relevée chaque nuit (`.github/workflows/interop.yml`) | GPL-2.0 ou ultérieure | tableau d'interopérabilité BitTorrent : .torrent v1, v2, hybride, magnet, MSE/PE obligatoire, uTP seul, plusieurs fichiers, dans les deux sens (`ClientsExternesInteropTest`) |
 | Transmission (libtransmission) | [image Docker linuxserver/transmission](https://hub.docker.com/r/linuxserver/transmission) ; [github.com/transmission/transmission](https://github.com/transmission/transmission) | dernière publiée, relevée chaque nuit | GPL-2.0 ou GPL-3.0 | mêmes scénarios, piloté par son RPC |
@@ -198,13 +199,15 @@ Outils de qualité ajoutés par la PR 24 (en plus des greffons Gradle de la sect
 | Gitleaks (image Docker 8.30.1) | [github.com/gitleaks/gitleaks](https://github.com/gitleaks/gitleaks) | MIT | secrets publiés par erreur (`securite-ci.yml`) |
 | Émulateur Android et images système | [developer.android.com/studio/run/emulator](https://developer.android.com/studio/run/emulator) | Apache-2.0 et licences des composants | tests sur Android 9 (API 28) et Android 17 (API 37), singe (`monkey`) |
 
-Site du projet (cahier SI, `site.yml`, `publier-tableaux.yml`, [SITE.md](SITE.md)) :
+Site du projet (cahier SI, `site.yml`, `publier-tableaux.yml`, `vitrine.yml`, [SITE.md](SITE.md)) :
 
 | Outil ou service | Lien | Licence | Rôle |
 |---|---|---|---|
 | Playwright (Chromium) | [github.com/microsoft/playwright](https://github.com/microsoft/playwright) | Apache-2.0 | captures clair et sombre des pages du site sur chaque PR (`site.yml`), jamais sur le site publié |
 | Giscus | [github.com/giscus/giscus](https://github.com/giscus/giscus) | MIT | commentaires du site dans GitHub Discussions, chargés seulement après un clic (SI-38) |
 | Discord (widget et invitation) | [discord.com](https://discord.com) | service propriétaire | serveur de discussion du développement, widget chargé seulement après un clic (SI-40) |
+| FFmpeg (paquet Ubuntu des machines GitHub) | [ffmpeg.org](https://ffmpeg.org) | LGPL-2.1 et GPL-2.0 selon les modules (libx264 : GPL-2.0) | vitrine du site (`vitrine.yml`, `vitrine.py`) : captures réduites, vidéo compressée en H.264, image d'attente, contrôle par ffprobe ; jamais dans l'appli |
+| screenrecord (Android) | [developer.android.com/studio/command-line/adb](https://developer.android.com/studio/command-line/adb#screenrecord) | Apache-2.0 | film du parcours de la vitrine sur l'émulateur (`VitrineTest`) |
 
 ## 8. Sources de données
 
