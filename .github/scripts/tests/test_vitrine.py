@@ -33,8 +33,10 @@ S = charger("site_vitrine_test", "site.py")
 TAB = charger("tableaux_vitrine_test", "tableaux.py")
 KOTLIN = (DEPOT / "app/src/androidTest/kotlin/fr/lillite/partage/VitrineTest.kt").read_text(encoding="utf-8")
 FFMPEG = shutil.which("ffmpeg") and shutil.which("ffprobe")
-# Sur la CI, ffmpeg est installé (scripts-python.yml) : son absence y fait échouer les tests au lieu de les sauter.
-AVEC_FFMPEG = bool(FFMPEG or os.environ.get("CI"))
+# Le robot « Scripts Python » installe ffmpeg et pose VITRINE_FFMPEG=obligatoire : son absence y fait
+# échouer ces tests au lieu de les sauter. Ailleurs (poste local, autres robots qui relancent toute la
+# suite sans ffmpeg, comme la compilation), ils sont sautés, et le robot « Scripts Python » les fait tourner.
+AVEC_FFMPEG = bool(FFMPEG or os.environ.get("VITRINE_FFMPEG") == "obligatoire")
 
 
 def png(largeur: int, hauteur: int, couleur=(30, 90, 200)) -> bytes:
