@@ -97,16 +97,20 @@ object PortRows {
 
     /**
      * CX-38: the manual guide is offered only once every automatic opening failed: on the box's
-     * Wi-Fi, at least one port to open, and not one of them reached at a public port.
+     * Wi-Fi, at least one port to open, not one of them open (a public port the last test did not
+     * prove closed, or proved open), and a proof that the opening failed, not only that it has not
+     * answered yet: a test made on this network, or the box's refusal of a port.
      */
     fun guideNeeded(rows: List<PortRow>, onBox: Boolean): Boolean {
         val toOpen = rows.filter { it.kind != PortRowKind.LOCAL_ONLY && it.state.decl.ipv4 }
-        return onBox && toOpen.isNotEmpty() && toOpen.none { it.state.publicPort != null || it.check?.verdict == PortVerdict.OPEN }
+        if (!onBox || toOpen.isEmpty() || toOpen.any { it.kind == PortRowKind.OPEN }) return false
+        return toOpen.any { it.check != null || (it.kind == PortRowKind.NOT_OPEN && it.state.note != null) }
     }
 
-    /** CX-38: the rules to type in the box, one per port: « TCP 4662 → 192.168.1.20:4662 (eMule, connexions eD2k) ». */
+    /** CX-38: the rules to type in the box, one per port and protocol: « TCP 4662 → 192.168.1.20:4662 (eMule, connexions eD2k) ». */
     fun forwardRules(rows: List<PortRow>, phoneAddress: String?): List<Msg> =
-        rows.filter { it.kind != PortRowKind.LOCAL_ONLY && it.state.decl.ipv4 }.map { r ->
+        // one rule per port: two networks on one port (CX-57) cannot both get it
+        rows.filter { it.kind != PortRowKind.LOCAL_ONLY && it.state.decl.ipv4 }.distinctBy { it.state.decl.protocol to it.state.decl.port }.map { r ->
             val d = r.state.decl
             Msg("ports.guide.rule", d.protocol.name, d.port, phoneAddress ?: "?", d.owner, d.usage)
         }

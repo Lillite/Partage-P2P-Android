@@ -4,11 +4,11 @@ import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.ViewModelProvider
@@ -89,12 +89,11 @@ class ConnexionAvanceeCapturesTest {
         try {
             app.prefs.update { it.copy(emule = it.emule.copy(maxConnections = 50, portCheck = false)) }
             ouvrir("emule-connexion-avancee")
-            compose.onNode(hasTestTag("connexion-avancee")).performScrollToNode(hasText(ctx.getString(R.string.cx_max_button)))
-            compose.onAllNodesWithText(ctx.getString(R.string.cx_max_button)).onFirst().performClick()
+            // by tag: the section's title, the button and the dialog's button carry the same words
+            compose.onNode(hasTestTag("connexion-avancee")).performScrollToNode(hasTestTag("remettre-au-maximum"))
+            compose.onNodeWithTag("remettre-au-maximum").performClick()
             compose.waitForIdle()
-            // the dialog's button carries the same words: the last one is the dialog's
-            val boutons = compose.onAllNodesWithText(ctx.getString(R.string.cx_max_confirm_yes)).fetchSemanticsNodes()
-            compose.onAllNodesWithText(ctx.getString(R.string.cx_max_confirm_yes))[boutons.size - 1].performClick()
+            compose.onNodeWithTag("remettre-au-maximum-oui").performClick()
             compose.waitUntil(5_000) { app.prefs.settings.value.emule.portCheck }
             assertEquals(EmuleSettings().maxConnections, app.prefs.settings.value.emule.maxConnections)
         } finally {

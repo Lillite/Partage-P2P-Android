@@ -64,19 +64,31 @@ private val json = Json { prettyPrint = true; encodeDefaults = true; ignoreUnkno
 fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
+    // CX-43: « Connexion avancée » and the settings page it was opened from (or opens) go back to each other
+    var from by rememberSaveable { mutableStateOf<String?>(null) }
     val prefs by vm.settings.collectAsState()
     val bt = prefs.bt ?: vm.btSettings()
-    BackHandler(enabled = page != null) { page = null }
+    val linked = AdvancedNetwork.entries.map { it.route }.toSet()
+    fun go(p: String?) {
+        val between = page != null && p != null
+        from = if (between && (p in linked || page in linked)) page else null
+        page = p
+    }
+    fun back() {
+        page = from
+        from = null
+    }
+    BackHandler(enabled = page != null) { back() }
     androidx.compose.runtime.LaunchedEffect(page) { page?.let { fr.lillite.partage.core.Journal.action("réglages : $it") } }
     val asked by vm.settingsPage.collectAsState()
     androidx.compose.runtime.LaunchedEffect(asked) {
-        asked?.let { (p, q) -> page = p; query = q; vm.settingsPageShown() }
+        asked?.let { (p, q) -> go(p); query = q; vm.settingsPageShown() }
     }
 
     Column(modifier.fillMaxSize()) {
         if (page != null) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ page = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
+                IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
                 Text(pageTitle(page!!), style = MaterialTheme.typography.titleLarge)
             }
         }
@@ -134,7 +146,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "seedbox" -> SeedboxSettings(androidx.lifecycle.viewmodel.compose.viewModel())
             else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
                 // CX-43: the « Connexion avancée » page opens from the top of the Connexion section
-                ItemList(vm, bt, BtSettingsCatalog.items.filter { it.section == s }, if (s == SettingItem.Section.CONNECTION) "bt-connexion-avancee" else null) { page = it }
+                ItemList(vm, bt, BtSettingsCatalog.items.filter { it.section == s }, if (s == SettingItem.Section.CONNECTION) "bt-connexion-avancee" else null) { go(it) }
             }
         }
         }

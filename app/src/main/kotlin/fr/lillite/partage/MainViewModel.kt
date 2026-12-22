@@ -1594,7 +1594,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         fr.lillite.partage.core.Journal.action("tester mes ports maintenant")
         app.io.launch {
             try {
-                runCatching { engines.checkPortsNow() }.onFailure { _message.value = "Échec : " + (it.message ?: "erreur") }
+                runCatching { engines.checkPortsNow() }
+                    // CX-44: nothing to test (the networks are not started): said, never a silent button
+                    .onSuccess { if (it.isEmpty()) _message.value = app.getString(fr.lillite.partage.R.string.cx_test_nothing) }
+                    .onFailure { _message.value = app.getString(fr.lillite.partage.R.string.cx_test_failed, it.message ?: it.javaClass.simpleName) }
             } finally {
                 _portTestRunning.value = false
             }

@@ -105,12 +105,16 @@ class PortRegistryTest {
         val st = reg.states().single()
         // PCP granted 3600 s: the lease ends an hour after it was obtained
         val end = st.leaseEndsAtMillis!!
-        assertTrue("fin du bail $end", end - System.currentTimeMillis() in 3_590_000..3_600_000)
+        assertEquals(wall + 3_600_000, end)
         // read back at the 10-minute check of the box, not before
         assertEquals(null, st.checkedAtMillis)
         now.addAndGet(600_000)
         reg.tick(boxReachable = true)
         assertEquals(wall, reg.states().single().checkedAtMillis)
+        // another network: the check of the old box is not shown for the new one
+        reg.networkChanged()
+        reg.tick(boxReachable = true)
+        assertEquals(null, reg.states().single().checkedAtMillis)
         // a port the registry did not open has neither
         reg.declare("Essai", listOf(decl(40009)), opened = { 40009 })
         assertEquals(null, reg.states().single().leaseEndsAtMillis)

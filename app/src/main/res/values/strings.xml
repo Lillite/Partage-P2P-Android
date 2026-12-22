@@ -29,8 +29,12 @@
     <string name="cx_max_help">Remet tous les réglages de connexion de ce réseau à leur maximum (ouverture des ports, connexions, délais, tampons). Tes choix personnels sont gardés : ports, interface, adresse de passerelle, réseaux utilisés, version d\'IP. Une limite que tu as montée plus haut n\'est jamais baissée.</string>
     <string name="cx_max_button">Remettre au maximum</string>
     <string name="cx_max_confirm_title">Remettre la connexion au maximum ?</string>
-    <string name="cx_max_confirm_text">%1$d réglages de connexion reviennent à leur maximum. Tes ports et tes autres choix personnels restent tels quels. « Ce que j\'ai changé » permet de revenir en arrière.</string>
+    <string name="cx_max_confirm_text">%1$d réglages de connexion reviennent à leur maximum. Rien de ce que tu as monté plus haut n\'est baissé, tes ports et tes autres choix personnels restent tels quels. « Ce que j\'ai changé » permet de revenir en arrière.</string>
     <string name="cx_max_confirm_yes">Remettre au maximum</string>
+    <string name="cx_max_confirm_text_bt">%1$d réglages de connexion reviennent au profil « Vitesse maximale », qui devient ton profil (sur données mobiles, la limite de connexions de l\'opérateur reste appliquée). Rien de ce que tu as monté plus haut n\'est baissé, tes ports et tes autres choix personnels restent tels quels. « Ce que j\'ai changé » permet de revenir en arrière.</string>
+    <string name="cx_test_nothing">Aucun port à tester : les réseaux ne sont pas démarrés.</string>
+    <string name="cx_test_failed">Le test des ports a échoué : %1$s</string>
+    <string name="cx_no_browser">Aucune appli ne peut ouvrir cette page sur ce téléphone.</string>
     <string name="cx_cancel">Annuler</string>
     <string name="cx_all_settings_title">Tous les réglages de connexion</string>
     <string name="cx_all_settings_help">Chaque réglage avec son explication, à sa place habituelle</string>

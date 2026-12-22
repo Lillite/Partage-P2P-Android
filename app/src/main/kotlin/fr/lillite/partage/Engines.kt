@@ -816,7 +816,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 add(fr.lillite.partage.core.net.PortDecl("eMule", udp, o.udpPort, "file d'attente et sources UDP", ipv6 = false, opener = owner))
                 if (o.kad && o.kadPort != o.udpPort) add(fr.lillite.partage.core.net.PortDecl("eMule", udp, o.kadPort, "Kad", ipv6 = false, opener = owner))
             },
-            opened = { d -> if (d.protocol == tcp) ed2k.state.value.externalTcpPort else null },
+            opened = { d -> ed2k.state.value.let { st -> if (d.protocol == tcp) st.externalTcpPort else st.externalUdpPorts[d.port] } },
         )
     }
 
@@ -915,6 +915,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     suspend fun checkPortsNow(settleMs: Long = 5_000): List<fr.lillite.partage.core.net.PortCheck> = portCheck.withLock {
         kotlinx.coroutines.withContext(Dispatchers.IO) {
             if (!started) return@withContext emptyList()
+            // a test begun on one network and ended on another speaks of neither: not shown
+            val gen = inboundGen
             runCatching { ed2k.retryPortMapping() }
             runCatching { torrent.remapPorts() }
             syncIpv6Firewall()
@@ -941,7 +943,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 fr.lillite.partage.core.net.PortChecks.TcpAnswer(open, detail, ipv6 = ip?.contains(':') == true)
             }.also { r ->
                 r.forEach { Journal.i("Réseaux", "Test des ports : " + it.line().text()) }
-                _portReport.value = PortReport(r, block, System.currentTimeMillis(), inboundGen)
+                if (gen == inboundGen) _portReport.value = PortReport(r, block, System.currentTimeMillis(), gen)
             }
         }
     }
@@ -957,12 +959,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private val _portReport = kotlinx.coroutines.flow.MutableStateFlow<PortReport?>(null)
     val portReport: kotlinx.coroutines.flow.StateFlow<PortReport?> = _portReport
 
+    /** CX-44, CX-55: the last test when it was made on the current network, else null. */
+    fun currentPortReport(): PortReport? = _portReport.value?.takeIf { it.gen == inboundGen }
+
     /**
      * CX-55: every declared port as the screens show it ([owner] null: all networks), with the last
      * test when it was made on this network. Reads the registry only (no request to the box).
      */
     fun portRows(owner: String? = null): List<fr.lillite.partage.core.net.PortRow> {
-        val report = _portReport.value?.takeIf { it.gen == inboundGen }
+        val report = currentPortReport()
         val states = portRegistry.states().filter { owner == null || it.decl.owner == owner }
         return fr.lillite.partage.core.net.PortRows.of(
             states, ipv6Firewall.openPorts, prefs.settings.value.ipv6Firewall, report?.checks.orEmpty(),
@@ -970,8 +975,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         )
     }
 
-    /** CX-38: the box can be set by hand only on its own Wi-Fi. */
-    val onBoxNetwork: Boolean get() = link == Link.WIFI
+    /** CX-38: the box can be set by hand only on its own Wi-Fi, and only matters without a VPN (the others come in by the VPN). */
+    val onBoxNetwork: Boolean get() = link == Link.WIFI && !vpnUp()
 
     /** CX-38: the phone's IPv4 address on the box's network (the target of a rule typed by hand). */
     fun phoneLanAddress(): String? = defaultNetworkAddresses().firstOrNull { it is java.net.Inet4Address && it.isSiteLocalAddress }?.hostAddress
@@ -1290,6 +1295,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // CX-56: a port reached on the old network says nothing of the new one
         synchronized(inboundLock) {
             inboundGen++
+            _portReport.value = null
             inbound.networkChanged()
             torrent.forgetInbound()
         }

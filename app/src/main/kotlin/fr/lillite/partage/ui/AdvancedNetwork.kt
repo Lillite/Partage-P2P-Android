@@ -33,12 +33,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.i18n.Msg
 import fr.lillite.partage.core.net.PortRow
 import fr.lillite.partage.core.net.PortRowKind
 import fr.lillite.partage.core.net.PortRows
@@ -74,7 +74,7 @@ fun AdvancedConnectionScreen(vm: MainViewModel, network: AdvancedNetwork) {
         Spacer(Modifier.padding(4.dp))
         Text(stringResource(R.string.cx_max_title), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.cx_max_help), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedButton({ askMax = true }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Text(stringResource(R.string.cx_max_button)) }
+        OutlinedButton({ askMax = true }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("remettre-au-maximum")) { Text(stringResource(R.string.cx_max_button)) }
         Column(Modifier.fillMaxWidth().clickable { vm.openSettings(network.settingsRoute) }.padding(16.dp)) {
             Text(stringResource(R.string.cx_all_settings_title), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.cx_all_settings_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -86,12 +86,15 @@ fun AdvancedConnectionScreen(vm: MainViewModel, network: AdvancedNetwork) {
         AlertDialog(
             onDismissRequest = { askMax = false },
             title = { Text(stringResource(R.string.cx_max_confirm_title)) },
-            text = { Text(stringResource(R.string.cx_max_confirm_text, count)) },
+            text = { Text(stringResource(if (network == AdvancedNetwork.EMULE) R.string.cx_max_confirm_text else R.string.cx_max_confirm_text_bt, count)) },
             confirmButton = {
-                TextButton({
-                    askMax = false
-                    vm.connectionToMax(network)
-                }) { Text(stringResource(R.string.cx_max_confirm_yes)) }
+                TextButton(
+                    {
+                        askMax = false
+                        vm.connectionToMax(network)
+                    },
+                    Modifier.testTag("remettre-au-maximum-oui"),
+                ) { Text(stringResource(R.string.cx_max_confirm_yes)) }
             },
             dismissButton = { TextButton({ askMax = false }) { Text(stringResource(R.string.cx_cancel)) } },
         )
@@ -109,13 +112,18 @@ fun PortsSection(vm: MainViewModel, owners: Set<String>?) {
     val testing by vm.portTestRunning.collectAsState()
     var rows by remember { mutableStateOf(emptyList<PortRow>()) }
     var onBox by remember { mutableStateOf(false) }
+    var phone by remember { mutableStateOf<String?>(null) }
+    var box by remember { mutableStateOf<String?>(null) }
     WhileVisible {
         while (true) {
             // the registry is locked while a tick asks the box (seconds): read off the main thread
-            rows = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { vm.engines.portRows().filter { owners == null || it.state.decl.owner in owners } }.getOrDefault(rows)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                rows = runCatching { vm.engines.portRows().filter { owners == null || it.state.decl.owner in owners } }.getOrDefault(rows)
+                // read again each time: the network may change while the page is open
+                onBox = runCatching { vm.engines.onBoxNetwork }.getOrDefault(false)
+                phone = runCatching { vm.engines.phoneLanAddress() }.getOrNull()
+                box = runCatching { vm.engines.boxAddress() }.getOrNull()
             }
-            onBox = vm.engines.onBoxNetwork
             delay(PORTS_REFRESH_MS)
         }
     }
@@ -134,11 +142,12 @@ fun PortsSection(vm: MainViewModel, owners: Set<String>?) {
                 stringResource(R.string.cx_test_done, fr.lillite.partage.core.Format.eta((System.currentTimeMillis() - r.atMillis).coerceAtLeast(0) / 1000)),
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
             )
-            r.block?.let { b ->
-                Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+            // CX-37: the cause is read on eMule's TCP port only, and its words speak of eMule
+            r.block?.takeIf { owners == null || "eMule" in owners }?.let { b ->
+                Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("cause-du-blocage")) {
                     Column(Modifier.padding(12.dp)) {
-                        Text(stringResource(R.string.cx_block_title, b.cause), style = MaterialTheme.typography.titleSmall)
-                        Text(b.explain, style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.cx_block_title, Msg("ports.block.${b.name}.cause").text()), style = MaterialTheme.typography.titleSmall)
+                        Text(Msg("ports.block.${b.name}.explain").text(), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -147,7 +156,7 @@ fun PortsSection(vm: MainViewModel, owners: Set<String>?) {
             Text(stringResource(R.string.cx_ports_none), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
         }
         rows.forEach { PortLine(it) }
-        if (PortRows.guideNeeded(rows, onBox)) ManualGuide(vm, rows)
+        if (PortRows.guideNeeded(rows, onBox)) ManualGuide(rows, phone, box)
     }
 }
 
@@ -163,7 +172,8 @@ private fun PortLine(r: PortRow) {
         },
     )
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).semantics(mergeDescendants = true) { contentDescription = kindText },
+        // one reading for TalkBack: the title already says the state (the dot is only its colour)
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.Top,
     ) {
         Spacer(Modifier.padding(top = 6.dp).size(10.dp).background(kindColor(r.kind), CircleShape))
@@ -185,12 +195,15 @@ private fun kindColor(k: PortRowKind): Color = when (k) {
 
 /** CX-38: when nothing opened by itself, how to open the ports by hand on the box, with the exact rules. */
 @Composable
-private fun ManualGuide(vm: MainViewModel, rows: List<PortRow>) {
+private fun ManualGuide(rows: List<PortRow>, phone: String?, box: String?) {
     val uri = LocalUriHandler.current
-    var phone by remember { mutableStateOf<String?>(null) }
-    var box by remember { mutableStateOf<String?>(null) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { phone = vm.engines.phoneLanAddress(); box = vm.engines.boxAddress() }
+    val noBrowser = stringResource(R.string.cx_no_browser)
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    // no browser (work profile, restricted phone): said, never a crash
+    fun open(url: String) = runCatching { uri.openUri(url) }.onFailure {
+        Journal.w("Réseaux", "guide des ports : $url ne s'ouvre pas", it)
+        android.widget.Toast.makeText(context, noBrowser, android.widget.Toast.LENGTH_LONG).show()
     }
     Card(Modifier.fillMaxWidth().padding(12.dp).testTag("guide-ouverture")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -200,9 +213,9 @@ private fun ManualGuide(vm: MainViewModel, rows: List<PortRow>) {
             PortRows.forwardRules(rows, phone).forEach { Text("• " + it.text(), style = MaterialTheme.typography.bodySmall) }
             Text(stringResource(R.string.cx_guide_step3, phone ?: "?"), style = MaterialTheme.typography.bodySmall)
             Text(stringResource(R.string.cx_guide_step4), style = MaterialTheme.typography.bodySmall)
-            box?.let { b -> TextButton({ Journal.action("guide des ports : page de la box"); uri.openUri("http://$b/") }) { Text(stringResource(R.string.cx_guide_open_box)) } }
+            box?.let { b -> TextButton({ Journal.action("guide des ports : page de la box"); open("http://$b/") }) { Text(stringResource(R.string.cx_guide_open_box)) } }
             Text(stringResource(R.string.cx_guide_help_pages), style = MaterialTheme.typography.bodySmall)
-            BOX_HELP_PAGES.forEach { (name, url) -> TextButton({ uri.openUri(url) }) { Text(name) } }
+            BOX_HELP_PAGES.forEach { (name, url) -> TextButton({ open(url) }) { Text(name) } }
         }
     }
 }

@@ -38,9 +38,12 @@ class ConnectionMaxTest {
         )
         val r = ConnectionMax.emule(low)
         val max = EmuleSettings()
-        assertEquals(max.copy(tcpPort = 4662, udpPort = 4672, networkMode = 1), r)
-        // a limit raised above the maximum stays
-        assertEquals(5_000, ConnectionMax.emule(low.copy(maxConnections = 5_000)).maxConnections)
+        // the socket buffer the user set stays (0 = the system's)
+        assertEquals(max.copy(tcpPort = 4662, udpPort = 4672, networkMode = 1, socketBufferKb = 64), r)
+        assertEquals(max.socketBufferKb, ConnectionMax.emule(low.copy(socketBufferKb = 0)).socketBufferKb)
+        // nothing raised above the maximum is lowered: a limit, a delay, a lease
+        val high = ConnectionMax.emule(low.copy(maxConnections = 5_000, connectTimeout = 90, idleTimeout = 300, portLeaseMinutes = 600))
+        assertEquals(listOf(5_000, 90, 300, 600), listOf(high.maxConnections, high.connectTimeout, high.idleTimeout, high.portLeaseMinutes))
     }
 
     @Test
@@ -49,7 +52,8 @@ class ConnectionMaxTest {
         val low = BtSettings(
             listenPort = 51413, ipVersion = IpVersion.IPV4, networkInterface = "tun0", pausedPeerlistSize = 900,
             upnp = false, natpmp = false, utpIncoming = false, connectionsLimit = 20, connectionsPerTorrent = 5, uploadSlots = 1,
-            connectionsPerSecond = 2, torrentConnectBoost = 1, maxFailcount = 1, handshakeTimeout = 60, closeRedundantConnections = false,
+            connectionsPerSecond = 2, torrentConnectBoost = 1, maxFailcount = 1, handshakeTimeout = 1, closeRedundantConnections = false,
+            upnpLeaseSeconds = 0, profile = BtProfile.BATTERY,
         )
         val r = ConnectionMax.bittorrent(low)
         assertEquals(listOf(true, true, true), listOf(r.upnp, r.natpmp, r.utpIncoming))
@@ -60,13 +64,20 @@ class ConnectionMaxTest {
         assertEquals(max.maxFailcount, r.maxFailcount)
         assertEquals(max.handshakeTimeout, r.handshakeTimeout)
         assertEquals(true, r.closeRedundantConnections)
-        // the user's own: port, IP version, interface, paused peer list
-        assertEquals(listOf<Any>(51413, IpVersion.IPV4, "tun0", 900), listOf<Any>(r.listenPort, r.ipVersion, r.networkInterface, r.pausedPeerlistSize))
-        // nothing outside the connection settings moves (the profile, DHT, discs…)
-        assertEquals(low.profile, r.profile)
+        // the user's own: port, IP version, interface, paused peer list, the permanent UPnP lease of a box refusing a duration
+        assertEquals(listOf<Any>(51413, IpVersion.IPV4, "tun0", 900, 0), listOf<Any>(r.listenPort, r.ipVersion, r.networkInterface, r.pausedPeerlistSize, r.upnpLeaseSeconds))
+        // the profile becomes « Vitesse maximale »: on mobile data the carrier's limit still applies (Engines.torrentSettings)
+        assertEquals(BtProfile.MAX_SPEED, r.profile)
+        // nothing else outside the connection settings moves (DHT, discs…)
         assertEquals(low.dht, r.dht)
         assertEquals(low.maxPeerlistSize, r.maxPeerlistSize)
-        // a raised limit stays
-        assertEquals(9_000, ConnectionMax.bittorrent(low.copy(connectionsLimit = 9_000)).connectionsLimit)
+        // nothing raised is lowered: a limit, a delay, a count of tries, a lease, a socket buffer
+        val high = ConnectionMax.bittorrent(
+            low.copy(connectionsLimit = 9_000, peerConnectTimeout = 60, handshakeTimeout = 120, utpSynResends = 9, natpmpLeaseSeconds = 86_400, socketSendBufferKiB = 4_096),
+        )
+        assertEquals(
+            listOf(9_000, 60, 120, 9, 86_400, 4_096),
+            listOf(high.connectionsLimit, high.peerConnectTimeout, high.handshakeTimeout, high.utpSynResends, high.natpmpLeaseSeconds, high.socketSendBufferKiB),
+        )
     }
 }

@@ -91,15 +91,30 @@ class PortRowsTest {
 
     @Test
     fun guideOnlyWhenEveryOpeningFailed() {
-        val closed = PortRows.of(listOf(PortState(decl("eMule", tcp, 4662), null, null), PortState(decl("BitTorrent", udp, 6771), null, null)), localOnly = { if (it.decl.port == 6771) "LSD" else null }, now = now)
-        assertTrue(PortRows.guideNeeded(closed, onBox = true))
+        val emule = PortState(decl("eMule", tcp, 4662), null, null)
+        val lsd = PortState(decl("BitTorrent", udp, 6771), null, null)
+        val local: (PortState) -> String? = { if (it.decl.port == 6771) "LSD" else null }
+        // nothing opened yet, nothing tried yet (start, new network): no guide
+        assertFalse(PortRows.guideNeeded(PortRows.of(listOf(emule, lsd), localOnly = local, now = now), onBox = true))
+        // the box refused, or the test proved it closed: the guide
+        val refused = PortRows.of(listOf(emule.copy(note = "UPnP : 718"), lsd), localOnly = local, now = now)
+        assertTrue(PortRows.guideNeeded(refused, onBox = true))
+        val tested = PortRows.of(listOf(emule, lsd), checks = listOf(PortCheck(emule, emptySet(), setOf(Refusal.TEST_SERVICE))), localOnly = local, now = now)
+        assertTrue(PortRows.guideNeeded(tested, onBox = true))
         // never on mobile data (no box to set), never when one port opened
-        assertFalse(PortRows.guideNeeded(closed, onBox = false))
-        val one = PortRows.of(listOf(PortState(decl("eMule", tcp, 4662), 4662, "eMule"), PortState(decl("eMule", udp, 4665), null, null)), now = now)
+        assertFalse(PortRows.guideNeeded(tested, onBox = false))
+        val one = PortRows.of(listOf(PortState(decl("eMule", tcp, 4662), 4662, "eMule"), PortState(decl("eMule", udp, 4665), null, null, note = "refus")), now = now)
         assertFalse(PortRows.guideNeeded(one, onBox = true))
         assertFalse(PortRows.guideNeeded(emptyList(), onBox = true))
+        // the box said yes without the rule (CX-37 BOX_FILTERS): the test proves it closed, the guide comes
+        val saidYes = PortState(decl("eMule", tcp, 4662), 4662, "UPnP")
+        val yesButClosed = PortRows.of(listOf(saidYes), checks = listOf(PortCheck(saidYes, emptySet(), setOf(Refusal.TEST_SERVICE))), now = now)
+        assertTrue(PortRows.guideNeeded(yesButClosed, onBox = true))
         // the rules: the exact port and the phone's address, local-only ports left out
-        assertEquals(listOf("TCP 4662 → 192.168.1.20:4662 (eMule, pairs)"), PortRows.forwardRules(closed, "192.168.1.20").map { it.text() })
+        assertEquals(listOf("TCP 4662 → 192.168.1.20:4662 (eMule, pairs)"), PortRows.forwardRules(refused, "192.168.1.20").map { it.text() })
+        // two networks on one port: one rule only (the box refuses the second)
+        val twice = PortRows.of(listOf(emule, PortState(decl("BitTorrent", tcp, 4662), null, null)), now = now)
+        assertEquals(1, PortRows.forwardRules(twice, "192.168.1.20").size)
     }
 
     @Test

@@ -129,8 +129,10 @@ class PortRegistry(
 
     private var lastCheck = Long.MIN_VALUE / 2
 
-    /** CX-55: [lastCheck] on the wall clock, for the screens (null before the first check). */
-    private var lastCheckWall: Long? = null
+    /** CX-55, on the wall clock for the screens: when each opening of ours was obtained (or renewed) and last read back on the box. */
+    private val obtainedWall = HashMap<String, Long>()
+
+    private val checkedWall = HashMap<String, Long>()
 
     @Volatile private var boxRestarted = false
 
@@ -184,8 +186,8 @@ class PortRegistry(
 
                     m != null -> PortState(
                         d, m.externalPort, m.method.label, m.confirmed,
-                        leaseEndsAtMillis = if (m.lifetimeSeconds > 0) m.obtainedAtMillis + m.lifetimeSeconds * 1000 else null,
-                        checkedAtMillis = lastCheckWall,
+                        leaseEndsAtMillis = obtainedWall[d.key]?.takeIf { m.lifetimeSeconds > 0 }?.let { it + m.lifetimeSeconds * 1000 },
+                        checkedAtMillis = checkedWall[d.key],
                     )
 
                     else -> PortState(d, null, null, note = notes[d.key])
@@ -202,10 +204,10 @@ class PortRegistry(
     fun tick(boxReachable: Boolean) {
         val now = clock()
         if (newNetwork) freshBox(now)
-        if (!boxReachable) { mine.clear(); openedAt.clear(); notes.clear(); return }
+        if (!boxReachable) { mine.clear(); openedAt.clear(); notes.clear(); obtainedWall.clear(); checkedWall.clear(); return }
         val wanted = wantedByUs(owners.values, mine.keys, now, fallbackAfterMs)
         // no longer wanted (withdrawn, or the setting turned off): closed
-        for (k in mine.keys - wanted.keys) { mine.remove(k)?.let { mapper.unmap(it) }; openedAt.remove(k) }
+        for (k in mine.keys - wanted.keys) { mine.remove(k)?.let { mapper.unmap(it) }; openedAt.remove(k); obtainedWall.remove(k); checkedWall.remove(k) }
         notes.keys.retainAll(wanted.keys)
         failed.keys.retainAll(wanted.keys)
         // the box is watched only when a port of ours, or one a network opens first, may need it
@@ -219,7 +221,7 @@ class PortRegistry(
     /** The new box (another network): everything learnt on the old one is dropped. */
     private fun freshBox(now: Long) {
         newNetwork = false
-        mine.clear(); openedAt.clear(); notes.clear(); failed.clear()
+        mine.clear(); openedAt.clear(); notes.clear(); failed.clear(); obtainedWall.clear(); checkedWall.clear()
         mapper.forgetBox()
         lastCheck = Long.MIN_VALUE / 2 // the new box's epoch is learnt at once
         // the networks get their fallback wait again on the new box
@@ -233,12 +235,14 @@ class PortRegistry(
                 if (have == null) log("Ports : ${d.owner} ${d.port} ${d.protocol.name} ouvert par l'appli (${r.mapping.method.label})")
                 mine[k] = r.mapping
                 openedAt[k] = now
+                obtainedWall[k] = wallClock()
+                if (have == null) checkedWall.remove(k)
                 lastExternal[k] = r.mapping.externalPort
                 notes.remove(k); failed.remove(k)
             }
 
             is MapResult.Failed -> {
-                mine.remove(k); openedAt.remove(k)
+                mine.remove(k); openedAt.remove(k); obtainedWall.remove(k); checkedWall.remove(k)
                 notes[k] = r.reasons.joinToString(" · ")
                 val n = (failed[k]?.first ?: 0) + 1
                 failed[k] = n to now + RETRY_STEPS_MS[(n - 1).coerceAtMost(RETRY_STEPS_MS.lastIndex)]
@@ -249,12 +253,20 @@ class PortRegistry(
     /** CX-32/33: true when the box restarted (its epoch went back); lost UPnP rules of ours are dropped to be opened again. */
     private fun check(now: Long): Boolean {
         lastCheck = now
-        lastCheckWall = wallClock()
-        if (mapper.checkEpoch() == true) return true
+        val wall = wallClock()
+        val epoch = mapper.checkEpoch()
+        if (epoch == true) return true
         for ((k, m) in mine.entries.toList()) {
-            if (mapper.stillMapped(m) == false) {
-                log("Ports : ${m.internalPort} ${m.protocol.name} disparu de la box, rouvert")
-                mine.remove(k); openedAt.remove(k)
+            when (mapper.stillMapped(m)) {
+                false -> {
+                    log("Ports : ${m.internalPort} ${m.protocol.name} disparu de la box, rouvert")
+                    mine.remove(k); openedAt.remove(k); obtainedWall.remove(k); checkedWall.remove(k)
+                }
+
+                true -> checkedWall[k] = wall
+
+                // NAT-PMP, PCP: no rule to read back, but a box that did not restart keeps it
+                null -> if (epoch == false) checkedWall[k] = wall
             }
         }
         return false
@@ -264,7 +276,7 @@ class PortRegistry(
     private fun restarted(wanted: Map<String, PortDecl>) {
         boxRestarted = false
         log("Ports : la box a redémarré, tous les ports sont rouverts")
-        mine.clear(); openedAt.clear(); failed.clear() // gone from the box: asked again below, nothing to close
+        mine.clear(); openedAt.clear(); failed.clear(); obtainedWall.clear(); checkedWall.clear() // gone from the box: asked again below, nothing to close
         for (o in owners.values) if (o.decls.any { it.ipv4 && it.opener != Opener.REGISTRY }) runCatching { o.onBoxRestart() }
         notes.keys.retainAll(wanted.keys)
     }
@@ -279,7 +291,7 @@ class PortRegistry(
     @Synchronized
     fun closeAll() {
         for (m in mine.values) mapper.unmap(m)
-        mine.clear(); openedAt.clear(); notes.clear(); failed.clear()
+        mine.clear(); openedAt.clear(); notes.clear(); failed.clear(); obtainedWall.clear(); checkedWall.clear()
         owners.clear()
     }
 
