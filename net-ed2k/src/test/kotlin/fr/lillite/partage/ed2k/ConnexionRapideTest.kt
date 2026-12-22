@@ -53,10 +53,16 @@ class ConnexionRapideTest {
     private fun newLinkShown(e: Ed2kEngine): Boolean =
         Chrono.snapshot()[Ed2kEngine.CHRONO_NETWORK]?.get("1re connexion serveur") != null && e.state.value.server != null
 
+    /** The engine's last journal lines, joined to a failure message (ticket #202). */
+    private fun journal() = fr.lillite.partage.core.Journal.recent().joinToString("\n")
+
     private fun waitFor(ms: Long = 20_000, what: String, cond: () -> Boolean) {
         val end = System.currentTimeMillis() + ms
         while (!cond()) {
-            if (System.currentTimeMillis() > end) throw AssertionError("délai dépassé : $what")
+            // the engine's last journal lines with the failure: a CI case can be read without a rerun (ticket #202)
+            if (System.currentTimeMillis() > end) {
+                throw AssertionError("délai dépassé : $what\n" + journal())
+            }
             Thread.sleep(50)
         }
     }
@@ -396,6 +402,48 @@ class ConnexionRapideTest {
         assertEquals(0L, e.reconnectServer())
         waitFor(what = "reconnecté") { e.state.value.server != null }
         assertFalse("le bouton « Reconnecter » rend la main à la connexion automatique", e.serversStoppedByUser)
+    }
+
+    /**
+     * Ticket #202: a primary link opened again on the same server while the previous one is still
+     * open (the server picked twice, or the button and the automatic reconnection at the same time)
+     * closes that previous link: its close must never be taken for a failure of the new link, which
+     * would leave eMule without a server for 2 minutes.
+     */
+    @Test fun sameServerOpenedTwiceStaysConnected() {
+        val srv = FakeEd2kServer("A").also { closers += it }
+        val list = serverList(srv)
+        val e = engine(list, mapping = false, gateway = { null })
+        e.start()
+        waitFor(what = "connexion") { e.state.value.server != null }
+        val a = list.candidates().first()
+        e.connect(a)
+        e.connect(a)
+        waitFor(what = "nouvelle connexion") { srv.logins.get() >= 2 }
+        waitFor(what = "reconnecté au même serveur") { e.state.value.server != null }
+        Thread.sleep(2_000)
+        assertTrue("toujours connecté après la fermeture des anciens liens\n" + journal(), e.state.value.server != null)
+    }
+
+    /**
+     * Ticket #202: the button runs on another thread than the engine loop, which also connects
+     * (tick, ports opened). Calls at the same time open the server once, and it stays connected.
+     */
+    @Test fun reconnectionsAtTheSameTimeOpenTheServerOnce() {
+        val srv = FakeEd2kServer("A").also { closers += it }
+        val e = engine(serverList(srv), mapping = false, gateway = { null })
+        e.start()
+        waitFor(what = "connexion") { e.state.value.server != null }
+        e.disconnectServers()
+        waitFor(what = "déconnecté") { e.state.value.server == null }
+        val go = java.util.concurrent.CountDownLatch(1)
+        val pressers = List(8) { Thread { go.await(); e.reconnectServer() }.apply { start() } }
+        go.countDown()
+        pressers.forEach { it.join(10_000) }
+        waitFor(what = "reconnecté") { e.state.value.server != null }
+        Thread.sleep(2_000)
+        assertEquals("une seule nouvelle connexion", 2, srv.logins.get())
+        assertTrue("toujours connecté", e.state.value.server != null)
     }
 
     /** CX-31: a method turned off is never asked; the lease asked is the setting, applied without a restart. */
