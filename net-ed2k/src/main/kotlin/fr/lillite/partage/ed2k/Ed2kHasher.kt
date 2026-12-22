@@ -121,7 +121,12 @@ object Ed2kHasher {
     internal fun takeBuffer(): ByteBuffer = pool.poll()?.also { pooled.decrementAndGet() } ?: ByteBuffer.allocate(EMBLOCK_SIZE.toInt())
 
     internal fun giveBack(buf: ByteBuffer) {
-        if (pooled.incrementAndGet() <= POOL) pool.offer(buf.clear()) else pooled.decrementAndGet()
+        if (pooled.incrementAndGet() <= POOL) {
+            buf.clear() // returns Buffer, not ByteBuffer, in Android's API
+            pool.offer(buf)
+        } else {
+            pooled.decrementAndGet()
+        }
     }
 
     /** Buffers waiting to be reused, for the tests. */
