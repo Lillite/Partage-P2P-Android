@@ -71,7 +71,8 @@ fun MacrobenchmarkScope.faireDefiler() {
 /** Touche chaque page de la barre du bas l'une après l'autre, sans défiler (cahier PF-C12). */
 fun MacrobenchmarkScope.changerDOnglet() {
     passerLAssistant()
-    listOf("Accueil", "Flux", "Torrents", "eMule", "Recherche", "Accueil").forEach { nom ->
+    // Les pages de la barre par défaut, avant comme après le lot 2 OA (Recherche hors de la barre).
+    listOf("Accueil", "Flux", "Torrents", "eMule", "Accueil").forEach { nom ->
         // Un onglet introuvable ferait une mesure sans changement d'onglet : l'échec le nomme.
         val onglet = device.wait(Until.findObject(By.text(nom)), ATTENTE_MS)
             ?: device.findObject(By.desc(nom)) // libellés masqués (réglage d'affichage) : nom lu par TalkBack
@@ -87,7 +88,9 @@ fun MacrobenchmarkScope.changerDOnglet() {
  */
 fun MacrobenchmarkScope.chercher() {
     passerLAssistant()
-    device.wait(Until.findObject(By.text("Recherche")), ATTENTE_MS)?.click()
+    // L'onglet « Recherche » de la barre, ou, quand il n'y est pas (barre par défaut du lot 2 OA),
+    // le bouton de l'Accueil.
+    device.wait(Until.findObject(By.text(java.util.regex.Pattern.compile("Recherche|Recherche de fichiers|File search"))), ATTENTE_MS)?.click()
     device.waitForIdle()
     val champ = device.wait(Until.findObject(By.clazz("android.widget.EditText")), ATTENTE_MS) ?: return
     champ.click()
