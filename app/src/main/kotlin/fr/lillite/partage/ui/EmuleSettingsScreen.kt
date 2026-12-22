@@ -38,12 +38,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.res.stringResource
 import fr.lillite.partage.Display
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
 import fr.lillite.partage.ed2k.ServerList
-import fr.lillite.partage.R
 import kotlin.math.roundToInt
 
 /** Réglages › eMule: connection, servers, sharing, upload, security, VPN, ports and identity. */
