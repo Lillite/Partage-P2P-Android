@@ -3158,7 +3158,20 @@ class TorrentEngine(
         }
     }
 
+    /** RS-92: how long the last [refresh] took, in microseconds (read by the active torrents bench). */
+    @Volatile var refreshMicros: Long = 0L
+        private set
+
     private fun refresh(boost: Boolean) {
+        val began = System.nanoTime()
+        try {
+            refreshRows(boost)
+        } finally {
+            refreshMicros = (System.nanoTime() - began) / 1000
+        }
+    }
+
+    private fun refreshRows(boost: Boolean) {
         val handles = TorrentHandle.all(session.swig()).filter { it.isValid && idOf(it) !in fetching }
         val detailed = ArrayList<BtTorrent>(handles.size)
         val list = handles.mapNotNull { h -> runCatching { row(h, boost, detailed) }.onFailure { Journal.w(TAG, "Lecture d'un torrent impossible", it) }.getOrNull() }
