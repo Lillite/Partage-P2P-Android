@@ -23,9 +23,12 @@ class SettingsPagesTest {
             "SettingsPages.PRIVATE_TRACKERS" to SettingsPages.PRIVATE_TRACKERS,
         )
         return Regex("""^\s+("([^"]+)"|SettingsPages\.\w+) ->""", RegexOption.MULTILINE).findAll(body).map { m ->
-            m.groupValues[2].ifEmpty { constants.getValue(m.groupValues[1]) }
+            // any other SettingsPages constant (QBT_PLUGINS…) is read from the object itself
+            m.groupValues[2].ifEmpty { constants[m.groupValues[1]] ?: constant(m.groupValues[1].removePrefix("SettingsPages.")) }
         }.toList()
     }
+
+    private fun constant(name: String): String = SettingsPages::class.java.getDeclaredField(name).apply { isAccessible = true }.get(null) as String
 
     private fun duplicates(list: List<String>) = list.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
 

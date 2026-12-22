@@ -43,7 +43,7 @@ MIROIR_MAVEN = "https://maven-central.storage-download.googleapis.com/maven2/"
 # limité à leurs groupes. Sans accès à dl.google.com, le bilan dit lequel manque.
 GOOGLE_MAVEN = 'google { content { includeGroupByRegex("androidx\\\\..*"); includeGroupByRegex("com\\\\.google\\\\.android\\\\..*") } }'
 # Modules du miroir JVM, dans l'ordre des dépendances.
-MODULES = ["third-party/jed2k", "third-party/libtorrent4j", "core", "search", "net-i2p", "net-ed2k", "net-bittorrent"]
+MODULES = ["third-party/jed2k", "third-party/libtorrent4j", "core", "extension-python-contrat", "search", "net-i2p", "net-ed2k", "net-bittorrent"]
 # Les dépendances Android n'existent pas sur la JVM : leur équivalent JVM (même bibliothèque).
 EQUIVALENTS = {"coroutines-android": "coroutines-core"}
 CONFIGS = ("api", "implementation", "compileOnly", "runtimeOnly", "testImplementation", "testRuntimeOnly", "testCompileOnly",
@@ -175,7 +175,7 @@ def generer(dossier, cat):
             fh.write('include(":%s")\n' % m.replace("/", ":"))
     sources = ", ".join('"%s"' % os.path.join(RACINE, m, "src", j, "kotlin")
                         for m in ["app", "core", "search", "net-bittorrent", "net-ed2k", "baselineprofile", "fuzz", "architecture",
-                                  "extension-rar", "extension-rar-contrat", "net-i2p"]
+                                  "extension-rar", "extension-rar-contrat", "extension-python", "extension-python-contrat", "net-i2p"]
                         for j in ("main", "test", "androidTest") if os.path.isdir(os.path.join(RACINE, m, "src", j, "kotlin")))
     with open(os.path.join(dossier, "build.gradle.kts"), "w", encoding="utf-8") as fh:
         fh.write('plugins {\n    id("org.jetbrains.kotlin.jvm") version "%s" apply false\n'

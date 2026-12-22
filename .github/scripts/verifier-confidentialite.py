@@ -47,7 +47,7 @@ FICHIERS_DOC = [
     os.path.join(".github", "pull_request_template.md"), os.path.join(".github", "FUNDING.yml"),
     os.path.join(".github", "release.yml"),
     os.path.join("app", "src", "main", "assets", "nouveautes.txt"),
-    os.path.join("native", "README.md"), os.path.join("extension-rar", "README.md"), os.path.join("relais", "README.md"),
+    os.path.join("native", "README.md"), os.path.join("extension-rar", "README.md"), os.path.join("extension-python", "README.md"), os.path.join("relais", "README.md"),
 ]
 EXTENSIONS_DOC = (".md", ".txt", ".yml", ".yaml", ".html", ".csv", ".rst", ".json", ".svg", ".xml")
 
@@ -56,7 +56,8 @@ FICHIERS_IP_PUBLIQUES = {os.path.join("docs", "serveurs-emule.md"), os.path.join
 # Pages et données des tableaux publics dans le site produit (--dossier) : résultats des tests contre
 # les vrais clients, écrits par les robots, pleins de numéros de version à quatre parties
 # (« libtorrent 2.1.3.0 », « BiglyBT 4.2.0.0 ») ; les tests n'utilisent que des adresses locales.
-# Seule la règle des adresses IP y est levée : noms, domaines, clés et sigles restent contrôlés.
+# La règle des adresses IP n'y vise que les textes libres « message » et « detail » des clients ;
+# noms, domaines, clés et sigles restent contrôlés partout.
 DOSSIERS_TABLEAUX = ("interop", "performances", "reproductible")
 
 # Parties de domaine qui sont aussi des mots génériques : jamais signalées seules.
@@ -217,7 +218,12 @@ def mots(ligne):
     return [(m.group(0).lower(), m.start(), m.end()) for m in re.finditer(r"[^\W_]+", ligne)]
 
 
-def examiner(texte, chemin, domaines, noms, composants=frozenset()):
+CHAMPS_LIBRES_RE = re.compile(r'"(?:message|detail)"\s*:\s*"((?:[^"\\]|\\.)*)"')
+
+
+def examiner(texte, chemin, domaines, noms, composants=frozenset(), ip_tableau=False):
+    """ip_tableau : données d'un tableau public (résultats de tests, numéros de version de clients
+    réels) ; la règle des adresses IP n'y vise que les textes libres « message » et « detail »."""
     noms, courants = noms if isinstance(noms, tuple) else (noms, set())
     trouves = []
     colles = {x.replace("-", "") for x in noms}
@@ -267,11 +273,13 @@ def examiner(texte, chemin, domaines, noms, composants=frozenset()):
             trouves.append((chemin, n, "passkey ou clé personnelle"))
         if chemin not in FICHIERS_IP_PUBLIQUES:
             ip_trouvee = False
-            for rx in (IPV4_RE, IPV6_RE):
-                for m in rx.finditer(ligne):
-                    if plage_large(m.group(1), ligne[m.end():]):
+            zones = [m.group(1) for m in CHAMPS_LIBRES_RE.finditer(ligne)] if ip_tableau else [ligne]
+            for rx, zone in ((rx, z) for z in zones for rx in (IPV4_RE, IPV6_RE)):
+                for m in rx.finditer(zone):
+                    ligne_ip = zone
+                    if plage_large(m.group(1), ligne_ip[m.end():]):
                         continue  # plage d'adresses (« 200::/7 ») : décrit un réseau, pas une personne
-                    if ip_publique(m.group(1), ligne[:m.start()], composants):
+                    if ip_publique(m.group(1), ligne_ip[:m.start()], composants):
                         trouves.append((chemin, n, "adresse IP publique réelle (utiliser 192.0.2.x, 198.51.100.x, 203.0.113.x ou 2001:db8::)"))
                         ip_trouvee = True
                         break
@@ -314,9 +322,8 @@ def verifier(racine, sortie=sys.stdout, dossier=None):
         except OSError:
             continue
         nom = chemin_source(chemin) if dossier else chemin
-        if dossier and chemin.replace(os.sep, "/").split("/")[0] in DOSSIERS_TABLEAUX:
-            nom = next(iter(sorted(FICHIERS_IP_PUBLIQUES)))  # même exception que l'annuaire public
-        trouves += [(chemin, n, motif) for _, n, motif in examiner(texte, nom, domaines, noms, composants)]
+        tableau = bool(dossier) and chemin.replace(os.sep, "/").split("/")[0] in DOSSIERS_TABLEAUX
+        trouves += [(chemin, n, motif) for _, n, motif in examiner(texte, nom, domaines, noms, composants, ip_tableau=tableau)]
     for chemin, n, motif in trouves:
         # Le motif seul est affiché, jamais le texte trouvé : le journal de la CI est public.
         msg = "%s:%d : %s" % (chemin, n, motif)

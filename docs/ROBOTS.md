@@ -94,9 +94,21 @@ La mesure uTP de `PerformanceTest` dépend du plafond des tampons de socket du s
   rejouée une seule fois. Si ce second essai s'arrête encore sur un autre processus, le job
   réussit avec un avertissement « passe partielle ». Il suffit qu'une ligne d'incident désigne
   l'appli pour que le job échoue.
+- **Manque de mémoire pendant le singe** (#192) : l'appli est morte et son tas avec elle. Le job
+  rejoue alors la même graine en relevant le tas Java toutes les 3 s (`dumpsys meminfo`, ligne
+  « Dalvik Heap »). Il le vide (`am dumpheap`) dès qu'il dépasse 75 % de la limite, puis affiche
+  dans le journal les classes et les plus gros objets du tas de l'appli
+  (`.github/scripts/releve-tas.py`), puis qui les garde en vie, champ par champ jusqu'à un champ
+  statique ou une racine (`.github/scripts/resume-tas-gardiens.py`). Le vidage compressé reste dans l'artefact. Ce second passage
+  ne sert qu'au diagnostic : l'échec du premier reste compté.
 - **Liaisons SWIG** : après une montée de libtorrent ou un correctif qui ajoute une fonction,
   régénérer `third-party/libtorrent4j` (`third-party/libtorrent4j/swig/run-swig.sh`) ; le job « Liaisons SWIG à jour »
   échoue sinon.
+- **Pas d'IPv6 sur les machines GitHub** : un nœud qui n'a qu'une adresse IPv6 (`router.silotis.us`)
+  ne peut pas y être pingué. La « Veille nœuds DHT » l'affiche « NON TESTABLE » au lieu de « SILENCE ».
+  Un nœud muet plusieurs lundis de suite est ajouté à `MUETS_CONNUS` (`.github/scripts/dht_amorcage.py`)
+  avec son constat : il reste dans l'appli, apparaît chaque lundi comme « MUET CONNU », et seul un
+  nouveau nœud muet ouvre un ticket (#104).
 - **Artefact à plusieurs chemins** : `upload-artifact` range les fichiers sous l'ancêtre commun
   de ses chemins (`resultats/junit/…` avec `eai-logs/…` pour eMuleAI, ou avec `journaux/…` pour
   BitTorrent), pas à la racine. Un script qui
@@ -130,6 +142,9 @@ passagère d'infrastructure peut être relancée, jamais un vrai échec.
 | Veille trackers privés | `veille-trackers-prives.yml` | chaque lundi | ticket (nombres seulement) si la liste des trackers privés de Prowlarr a changé |
 | Clé de signature | `cle-signature.yml` | manuel, une fois | crée la clé fixe de l'appli dans les secrets du dépôt |
 | Verdict des robots | `verdict.yml` | fin de chaque robot d'une PR ou de la file de fusion | statut unique « Tous les robots » : vert seulement quand tous les robots du commit sont verts, tests lourds compris ; attend la décision de `relance.yml` avant de déclarer un échec |
+| Site du projet | `site.yml` | PR qui touchent `docs/`, `site/`, le générateur ou ses contrôles | site produit comme en ligne, contrôles (liens, CSP, langues, poids, confidentialité, données personnelles), captures clair, sombre et mobile ; rien n'est publié (voir [SITE.md](SITE.md)) |
+| Tableaux publics et site | `publier-tableaux.yml` | appelé par l'interopérabilité, les performances et la compilation reproductible ; push sur `main` (docs, site) ; chaque heure si quelque chose a changé ; à la main | seul robot qui publie sur GitHub Pages : tableaux puis site du projet, publication bloquée si un contrôle échoue |
+| Discord | `discord.yml` | fin de « Compilation et tests » sur `main` ou une étiquette `v*` (release publiée), release publiée à la main, push sur `main`, ticket ouvert, chaque jour à 08:15 UTC | annonce des releases (FR et EN, empreintes) et, dans le salon des robots, PR fusionnées, nouveaux tickets, régressions des tableaux ; sans mention ; rien sans les secrets (voir [DISCORD.md](DISCORD.md)) |
 
 ### File de fusion
 

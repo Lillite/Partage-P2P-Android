@@ -110,6 +110,44 @@ class CatalogLoader(
         /** Result of [fetch]: the body, or why there is none (shown by the catalogue robot). */
         class Fetched(val body: ByteArray?, val reason: String?)
 
+        /** Result of [fetchMirrors]: the body and the mirror that gave it, or the last reason; [rounds] made (1 or 2). */
+        class FromMirrors(val body: ByteArray?, val from: String?, val reason: String?, val rounds: Int)
+
+        /**
+         * Ticket 82: the first mirror of a list that answers. When at least one mirror failed for a
+         * passing reason (any I/O error: time-out, connection refused or reset, DNS; or HTTP 5xx), all the
+         * mirrors are asked once more after [pauseMs]: a slow site one day out of two no longer counts as
+         * unreachable. A list whose mirrors only refused (HTTP 4xx, redirection to another site, too
+         * large, outside HTTPS, any other error) is not asked again.
+         */
+        fun fetchMirrors(mirrors: List<String>, pauseMs: Long = 30_000, fetchOne: (String) -> Fetched = { fetch(it) }): FromMirrors {
+            var reason: String? = null
+            var round = 1
+            while (true) {
+                var passing = false
+                for (m in mirrors) {
+                    val (f, passingFailure) = tryMirror(m, fetchOne)
+                    if (f.body != null) return FromMirrors(f.body, m, null, round)
+                    passing = passing || passingFailure
+                    reason = f.reason
+                }
+                if (!passing || round == 2) return FromMirrors(null, null, reason, round)
+                Thread.sleep(pauseMs)
+                round++
+            }
+        }
+
+        /** One mirror: its answer (a failure as its reason) and whether that failure may be passing. */
+        private fun tryMirror(m: String, fetchOne: (String) -> Fetched): Pair<Fetched, Boolean> {
+            val r = runCatching { fetchOne(m) }
+            val e = r.exceptionOrNull()
+            if (e != null) return Fetched(null, "${e.javaClass.simpleName} : ${e.message}") to (e is java.io.IOException)
+            val f = r.getOrThrow()
+            if (f.body != null) return f to false
+            val why = f.reason ?: "réponse refusée"
+            return Fetched(null, why) to why.startsWith("HTTP 5")
+        }
+
         /**
          * Same rules as [httpsGet], but says why a list gave nothing (HTTP code, redirection to
          * another site, size), so that a list that moved can be told from one that blocks robots.
