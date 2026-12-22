@@ -58,7 +58,7 @@ import java.util.Date
 
 /*
  * Sub-tab « Règles » of the Flux (lot 3, FX-18 to FX-23): the rules of the Flux, the quality
- * profiles and the decision log. The rules of Réglages › Flux RSS keep working beside them.
+ * profiles and the decision log. The rules of « Flux RSS et règles » (Flux, lot 3b OA) keep working beside them.
  */
 
 private val RESOLUTIONS = listOf("2160p", "1080p", "720p", "576p", "480p")

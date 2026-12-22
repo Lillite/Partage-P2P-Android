@@ -5,6 +5,12 @@ Lancé par .github/workflows/forme.yml sur chaque PR du dépôt (jamais d'un for
 tourné sur la tête de la PR (docs/REGLAGES.md régénéré par reglages.py --ecrire, Detekt
 --auto-correct avec les règles ktlint sur les fichiers Kotlin que la PR touche). Ce script :
 
+  fichiers --base SHA
+      écrit, séparés par « : » (format de --input de Detekt), les fichiers Kotlin que la PR ajoute,
+      modifie ou renomme, limités au périmètre du contrôle « Qualité du code » : les dossiers de
+      kotlinSources dans build.gradle.kts (sources des modules ; jamais les scripts Gradle .kts que
+      Detekt ne contrôle pas, ni third-party). Un chemin avec « : » ou un saut de ligne est écarté.
+
   calculer --base SHA --sortie FICHIER
       garde seulement les corrections qui portent sur ce que la PR a changé : tout docs/REGLAGES.md,
       et, dans un fichier Kotlin, chaque bloc corrigé qui touche une ligne ajoutée ou modifiée par la
@@ -38,6 +44,29 @@ AUTEUR = "github-actions[bot]"
 DOCS_GENERES = ("docs/REGLAGES.md",)
 MAX_COMMENTAIRE = 60000
 ENTETE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+PERIMETRE = re.compile(r'val kotlinSources = listOf\(([^)]*)\)\s*\.flatMap \{ m -> listOf\(([^)]*)\)')
+
+
+def perimetre(build_gradle):
+    """Préfixes « module/src/ensemble/kotlin/ » contrôlés par Detekt, lus dans kotlinSources de
+    build.gradle.kts. Forme inconnue : ValueError (le robot s'arrête en rouge plutôt que de
+    corriger hors du périmètre)."""
+    m = PERIMETRE.search(build_gradle)
+    if not m:
+        raise ValueError("kotlinSources introuvable dans build.gradle.kts : périmètre de Detekt inconnu")
+    modules = re.findall(r'"([^"]+)"', m.group(1))
+    ensembles = re.findall(r'"([^"]+)"', m.group(2))
+    if not modules or not ensembles:
+        raise ValueError("kotlinSources vide dans build.gradle.kts")
+    return tuple(f"{mod}/src/{ens}/kotlin/" for mod in modules for ens in ensembles)
+
+
+def fichiers_kotlin(noms, prefixes):
+    """Noms (sortie de git diff -z) gardés : .kt/.kts sous un préfixe du périmètre, sans « : » ni
+    saut de ligne."""
+    return [n for n in noms if n.endswith((".kt", ".kts")) and n.startswith(prefixes) and ":" not in n and "\n" not in n]
 
 
 def git(*args, entree=None):
@@ -278,6 +307,13 @@ def publier(depot, pr, sha, chemin_patch):
 
 
 def principal(argv):
+    if len(argv) >= 1 and argv[0] == "fichiers":
+        opts = dict(zip(argv[1::2], argv[2::2]))
+        with open("build.gradle.kts", encoding="utf-8") as fh:
+            prefixes = perimetre(fh.read())
+        noms = git("diff", "--name-only", "-z", "--diff-filter=AMR", "%s...HEAD" % opts["--base"]).split("\0")
+        print(":".join(fichiers_kotlin([n for n in noms if n], prefixes)))
+        return 0
     if len(argv) >= 1 and argv[0] == "calculer":
         opts = dict(zip(argv[1::2], argv[2::2]))
         return calculer(opts["--base"], opts["--sortie"])

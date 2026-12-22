@@ -1,6 +1,6 @@
-name: NDK de l'extension RAR
+name: NDK et CMake de l'extension RAR
 description: >
-  Installe la version du NDK fixée dans extension-rar/build.gradle.kts avant Gradle, avec trois
+  Installe les versions du NDK et de CMake fixées dans extension-rar/build.gradle.kts avant Gradle, avec trois
   essais : un téléchargement coupé de Google (« Error reading Zip content ») faisait échouer la
   configuration de tout le projet.
 runs:
@@ -23,3 +23,22 @@ runs:
           tr '\r' '\n' < "$RUNNER_TEMP/ndk.log" | grep -v "^\[" | tail -8 || true; echo "::warning::NDK $version : essai $essai échoué"; sleep $((essai * 30))
         done
         echo "::error::NDK $version impossible à installer après 3 essais"; exit 1
+    # CMake de l'extension RAR (version d'« externalNativeBuild »), installé de la même façon : les
+    # machines GitHub n'ont que certaines versions, et un téléchargement coupé dans Gradle ferait
+    # échouer toute la configuration.
+    - shell: bash
+      run: |
+        set -euo pipefail
+        version=$(sed -n '/externalNativeBuild/,/}/s/^ *version *= *"\([0-9.]*\)".*/\1/p' extension-rar/build.gradle.kts | head -1)
+        test -n "$version" || { echo "::error::version de CMake absente de extension-rar/build.gradle.kts"; exit 1; }
+        sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+        if [ -x "$sdk/cmake/$version/bin/cmake" ]; then echo "CMake $version déjà présent"; exit 0; fi
+        for essai in 1 2 3; do
+          rm -rf "$sdk/cmake/$version"
+          if { yes || true; } | "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "cmake;$version" > "$RUNNER_TEMP/cmake.log" 2>&1 \
+            && [ -x "$sdk/cmake/$version/bin/cmake" ]; then
+            echo "CMake $version installé (essai $essai)"; "$sdk/cmake/$version/bin/cmake" --version | head -1; exit 0
+          fi
+          tr '\r' '\n' < "$RUNNER_TEMP/cmake.log" | grep -v "^\[" | tail -8 || true; echo "::warning::CMake $version : essai $essai échoué"; sleep $((essai * 30))
+        done
+        echo "::error::CMake $version impossible à installer après 3 essais"; exit 1

@@ -118,3 +118,52 @@ if (providers.gradleProperty("couverture").isPresent) {
     // Kover ralentit les tests d'interopérabilité avec aMule (délais), sans changer le code testé.
     covered.forEach { project(it).tasks.withType<Test>().configureEach { ignoreFailures = true } }
 }
+
+// Tests instables connus (cahier CI, point e ; docs/ROBOTS.md, « Tests instables connus »). Le
+// greffon test-retry relance un test en échec ; à la fin de chaque tâche de tests,
+// .github/scripts/tests-instables.py lit les rapports JUnit : seul un test inscrit dans
+// config/tests-instables.txt (avec le ticket de sa cause) qui échoue UNE fois puis réussit est
+// accepté, et sa rechute est toujours signalée (journal, annotation GitHub, puis commentaire sur
+// le ticket par tests-instables.yml). Tout autre échec rattrapé par une relance fait échouer la
+// tâche, comme failOnPassedAfterRetry avant. Sans python3 ou sans le script (archive de sources),
+// rien ne change : les modules gardent failOnPassedAfterRetry (strict).
+val listeInstables = file("config/tests-instables.txt")
+val scriptInstables = file(".github/scripts/tests-instables.py")
+val python3 = System.getenv("PATH").orEmpty().split(File.pathSeparator).filter { it.isNotEmpty() }
+    .map { File(it, "python3") }.firstOrNull { it.isFile && it.canExecute() }
+    ?.takeIf { scriptInstables.isFile && listeInstables.isFile }
+subprojects {
+    plugins.withId("org.gradle.test-retry") {
+        afterEvaluate {
+            tasks.withType<Test>().configureEach {
+                val python = python3 ?: return@configureEach
+                extensions.getByType<org.gradle.testretry.TestRetryTaskExtension>().failOnPassedAfterRetry.set(false)
+                inputs.file(listeInstables).withPropertyName("testsInstables").withPathSensitivity(PathSensitivity.RELATIVE)
+                inputs.file(scriptInstables).withPropertyName("scriptInstables").withPathSensitivity(PathSensitivity.RELATIVE)
+                val xml = reports.junitXml
+                // Le greffon test-retry passe la tâche en ignoreFailures pendant ses relances : la
+                // valeur voulue (vraie seulement pour la couverture) est lue avant les tests.
+                var souple = false
+                doFirst {
+                    souple = ignoreFailures
+                    // Sans rapports JUnit séparés par essai, le contrôle ne verrait pas les relances.
+                    if (!xml.required.get() || xml.mergeReruns.get()) {
+                        throw GradleException("Tests instables : rapports JUnit requis, sans mergeReruns (docs/ROBOTS.md, « Tests instables connus »)")
+                    }
+                }
+                doLast {
+                    val commande = mutableListOf(python.path, "-I", scriptInstables.path, "verifier",
+                        "--resultats", xml.outputLocation.get().asFile.path, "--liste", listeInstables.path)
+                    if (souple) commande += "--souple"
+                    val processus = ProcessBuilder(commande).redirectErrorStream(true).start()
+                    val sortie = processus.inputStream.bufferedReader().readText()
+                    val code = processus.waitFor()
+                    if (sortie.isNotBlank()) logger.warn(sortie.trimEnd())
+                    if (code != 0) {
+                        throw GradleException("Tests : échec intermittent refusé (voir ci-dessus et docs/ROBOTS.md, « Tests instables connus »)")
+                    }
+                }
+            }
+        }
+    }
+}

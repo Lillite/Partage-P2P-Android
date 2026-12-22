@@ -108,7 +108,7 @@ import java.util.Date
  * The Flux tab (cahier FX): everything that arrives by itself, from every network. Three
  * sub-tabs: « Tout » (the list, its search and filters), « Alertes » (the « prévenez-moi »
  * searches and the saved searches) and « Flux » (the sources, folders, OPML, history). The RSS
- * screen of the Réglages stays as it was; it is also reachable from here.
+ * screen (« Flux RSS et règles ») lives here since lot 3b of the cahier OA; its old route opens it.
  */
 @Composable
 fun FeedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
@@ -117,8 +117,24 @@ fun FeedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     var manage by rememberSaveable { mutableStateOf(false) }
     val unread by model.unread.collectAsState()
     val settings by model.settings.collectAsState()
+    // OA-23, OA-90: the RSS page asked by its old route (Réglages, the search) opens here, its
+    // single place; closing it goes back to the tab it was asked from
+    var askedFrom by rememberSaveable { mutableStateOf<String?>(null) }
+    val asked by vm.networkPage.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(asked) {
+        val r = asked?.takeIf { it.tab == fr.lillite.partage.Tabs.FEED } ?: return@LaunchedEffect
+        askedFrom = r.from
+        manage = true
+        vm.networkPageShown(r.serial)
+    }
     if (manage) {
-        Column(modifier.fillMaxSize()) { FullPage("Flux RSS et règles", { manage = false }) { RssScreen(vm) } }
+        Column(modifier.fillMaxSize()) {
+            FullPage("Flux RSS et règles", {
+                manage = false
+                askedFrom?.let { vm.goBackTo(it) }
+                askedFrom = null
+            }) { RssScreen(vm) }
+        }
         return
     }
     Column(modifier.fillMaxSize()) {
