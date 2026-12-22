@@ -9,6 +9,8 @@ on:
       - 'scripts/verifier-reproductible.sh'
       - 'reproductible/**'
       - '.github/workflows/scripts-python.yml'
+      - 'extension-python/src/main/python/**'
+      - 'extension-python/src/test/python/**'
   pull_request:
     branches: [main]
     paths:
@@ -16,6 +18,8 @@ on:
       - 'scripts/verifier-reproductible.sh'
       - 'reproductible/**'
       - '.github/workflows/scripts-python.yml'
+      - 'extension-python/src/main/python/**'
+      - 'extension-python/src/test/python/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,6 +36,9 @@ jobs:
           persist-credentials: false
       - name: Tests unitaires
         run: python3 -m unittest discover -v -s .github/scripts/tests
+      # LD-39 : le côté Python de l'extension (helpers, novaprinter, pont vers l'appli), sur PC
+      - name: Extension Python (moteur des extensions de recherche)
+        run: python3 -I -m unittest discover -v -s extension-python/src/test/python
       - name: Syntaxe des scripts shell
         run: |
           for f in .github/scripts/*.sh scripts/verifier-reproductible.sh reproductible/compiler.sh net-bittorrent/interop/preparer-clients.sh; do

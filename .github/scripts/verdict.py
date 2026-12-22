@@ -282,6 +282,10 @@ def principal():
         regles = regles_pour(depot, runs)
         etat, description, _ = decider(runs, attendus, datetime.datetime.now(datetime.timezone.utc), regles)
     print("Verdict %s : %s" % (etat, description))
+    if os.environ.get("GITHUB_OUTPUT"):
+        # Lu par l'étape suivante de verdict.yml (résumé des échecs sur la PR).
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+            f.write("etat=%s\n" % etat)
     poser(depot, sha, etat, description)
     if regles and description.startswith("à retester"):
         try:

@@ -1,0 +1,18 @@
+diff --git a/src/torrent.cpp b/src/torrent.cpp
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -9392,7 +9392,13 @@
+ #ifndef TORRENT_DISABLE_LOGGING
+ 			pc->peer_log(peer_log_alert::info, peer_log_alert::on_files_checked);
+ #endif
+-			if (pc->is_interesting() && !pc->has_peer_choked())
++			// a peer that still chokes us may have sent allowed-fast pieces while
++			// the files were being checked: they could not be requested then,
++			// and nothing else asks for them until the peer unchokes us (an
++			// optimistic unchoke, up to 30 seconds later). Same rule as
++			// peer_is_interesting().
++			if (pc->is_interesting()
++				&& (!pc->has_peer_choked() || !pc->allowed_fast().empty()))
+ 			{
+ 				if (request_a_block(*this, *pc))
+ 				{

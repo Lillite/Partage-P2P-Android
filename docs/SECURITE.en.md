@@ -66,6 +66,23 @@ site's behaviour.
   signed with another key and checks the fingerprint (ADR 0011).
 - **RAR extension**: separate APK (UnRAR licence), signature permission, password never logged,
   the app creates each file (path guards) (ADR 0006).
+- **Python extension** (LD-39, qBittorrent search plugins): separate APK **without the Internet
+  permission** (Android refuses every connection), signature permission checked on every message.
+  Every request of a plugin is made by the app: HTTPS only to the Internet (HTTP asked over HTTPS),
+  `.i2p` sites through the I2P router only, this phone and the local network refused unless allowed
+  plugin by plugin (checked on the address really reached, on every redirection, short forms such
+  as `127.1` and `0.0.0.0` included), cookies per search; the app itself counts the requests (120
+  per search, 8 at a time), the results (5,000) and the size of answers (8 MB). Code, sent forms
+  and files go through pipes, never through the binder buffer. A local address is refused
+  **before** the connection opens (guarded socket factory), then checked again on the real
+  connection. Plugins allowed on the local network run in a **separate process** (`:reseau_local`)
+  with their own Python and their own folders: they never see the searches of the others. Both processes remain the same Android app (same system account): the separation covers the interpreter and the working folders, not file permissions. A stuck plugin is stopped at
+  its deadline, then the process is killed. **Known limits**: plugins without local access share
+  one Python; one of them can act on the searches of the others while they run (the consent dialog
+  says so). A refused plugin has already been loaded once to be shown: Python then starts afresh.
+  If a non-direct **system proxy** is set on the phone, the app cannot see the final address that
+  proxy reaches: the local-network refusal then applies to the name asked, not to the address the
+  proxy resolves.
 - **Supply chain**: native sources checked by SHA-256 or commit, pinned actions, dependency
   review, CodeQL, Scorecard, MobSF audit of the APK ([ROBOTS.en.md](ROBOTS.en.md)).
 

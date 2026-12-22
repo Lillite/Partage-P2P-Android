@@ -15,6 +15,8 @@ kotlin {
 
 dependencies {
     api(project(":core"))
+    // LD-39: the result lines and plugin headers of qBittorrent plugins, shared with the Python extension
+    api(project(":extension-python-contrat"))
     api(libs.okhttp)
     implementation(libs.jsoup)
     implementation(libs.snakeyaml)

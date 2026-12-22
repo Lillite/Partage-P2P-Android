@@ -83,6 +83,9 @@ class Ipv6Firewall(
 
     val openCount: Int @Synchronized get() = holes.size
 
+    /** CX-55: the ports with a hole open now, on at least one of the phone's addresses. */
+    val openPorts: Set<Pair<MapProtocol, Int>> @Synchronized get() = holes.keys.map { it.protocol to it.port }.toSet()
+
     companion object {
         private const val RETRY_FAILED_MS = 30 * 60_000L
 

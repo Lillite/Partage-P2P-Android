@@ -35,7 +35,7 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       - name: NDK de l'extension RAR (plusieurs essais)
         uses: ./.github/actions/ndk
-      - run: ./gradlew :app:lintDebug :extension-rar:lintDebug
+      - run: ./gradlew :app:lintDebug :extension-rar:lintDebug :extension-python:lintDebug
       # Constats dans le journal et en annotations : lisibles sans accès à l'onglet Security.
       - name: Résumé d'Android Lint
         if: always()
@@ -50,3 +50,8 @@ jobs:
         with:
           sarif_file: extension-rar/build/reports/lint-results-debug.sarif
           category: android-lint-extension-rar
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        if: always() && hashFiles('extension-python/build/reports/lint-results-debug.sarif') != ''
+        with:
+          sarif_file: extension-python/build/reports/lint-results-debug.sarif
+          category: android-lint-extension-python

@@ -63,6 +63,11 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   l'empreinte (v1 ou v2 tronquée) de l'essaim où l'autre pair nous a trouvés. Avant, un torrent
   hybride envoyait souvent la mauvaise, et la première connexion échouait (« invalid info-hash »,
   ticket #166). Test : `FermetureWebRtcTest.unPairWebRtcDUnTorrentHybrideSeConnecteDesLaPremiereOffre`.
+  `0011-request-allowed-fast-after-files-checked.patch` : à la fin de la vérification des
+  fichiers, les pièces « allowed fast » reçues pendant celle-ci sont demandées à un pair qui nous
+  étouffe encore. Avant, rien ne partait jusqu'à son déblocage optimiste, jusqu'à 30 s plus tard
+  (ticket #166, seconde cause). Test :
+  `FermetureWebRtcTest.desPiecesAllowedFastRecuesPendantLaVerificationSontDemandeesEnsuite`.
   Note : `announce_entry::verified` n'est jamais mis à vrai par libtorrent 2.1 ; « a répondu »
   = un point d'annonce sans échec qui a reçu une réponse. Tests : PublicTrackersEngineTest.
   Proposer un correctif à libtorrent : seulement avec l'accord du mainteneur, un par un.

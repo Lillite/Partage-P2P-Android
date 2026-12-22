@@ -117,6 +117,8 @@ object PageRegistry {
         // titled « Réglages eMule », not « eMule » as its header: « eMule » is already the title of the eMule tab
         add(route("emule", "Réglages eMule", Place(S), Place(EM, "Réglages"), keywords = listOf("serveurs", "kad", "ports", "crédits", "id basse")))
         add(route("privatetrackers", "Trackers privés", Place(S), Place(Host.SEARCH, "Sites › Comptes"), keywords = listOf("compte", "passkey", "clé api")))
+        // LD-39: the qBittorrent search plugins, sites of the search like the others
+        add(route("qbt-plugins", "Extensions de recherche qBittorrent", Place(S), Place(Host.SEARCH, "Sites › Extensions qBittorrent"), keywords = listOf("qbittorrent", "python", "plugin", "extension", "nova")))
         add(route("wishes", "Liste de souhaits et séries", Place(S), Place(Host.SEARCH, "Liste de souhaits"), keywords = listOf("souhait", "série", "épisode")))
         add(route("rss", "Flux RSS et téléchargement automatique", Place(S), Place(Host.FEED, "Gestion des flux et règles"), keywords = listOf("rss", "règles", "regex", "épisodes")))
         add(route("create", "Créer un torrent", Place(S), Place(BT, "Outils"), keywords = listOf("créer", "fabriquer", "magnet", "v2", "hybride")))
@@ -134,10 +136,12 @@ object PageRegistry {
             add(route(id, title, Place(S), Place(BT, "Réglages › $family"), keywords = listOf("bittorrent")))
         }
 
-        // OA-63: places reserved for the screens of lot 6f of the cahier CX
-        add(AppPage("bt-connexion-avancee", "Connexion avancée BitTorrent", Kind.PLANNED, Place(BT, "Réglages › Connexion › Connexion avancée")))
-        add(AppPage("emule-connexion-avancee", "Connexion avancée eMule", Kind.PLANNED, Place(EM, "Réglages › Connexion › Connexion avancée")))
-        add(AppPage("ports-tous-les-reseaux", "État des ports de chaque réseau", Kind.PLANNED, Place(S, "Tous les réseaux › État des ports")))
+        // OA-63: the screens of lot 6f of the cahier CX (CX-43, CX-55), reached today from the settings
+        // of each network; their single place is the one the cahier reserved
+        val portWords = listOf("ports", "upnp", "nat-pmp", "pcp", "box", "redirection", "pare-feu", "tester mes ports")
+        add(route("bt-connexion-avancee", "Connexion avancée BitTorrent", Place(S, "Connexion"), Place(BT, "Réglages › Connexion › Connexion avancée"), keywords = portWords + "bittorrent"))
+        add(route("emule-connexion-avancee", "Connexion avancée eMule", Place(S, "eMule"), Place(EM, "Réglages › Connexion › Connexion avancée"), keywords = portWords + "emule"))
+        add(route("ports-tous-les-reseaux", "État des ports de chaque réseau", Place(S, "Tous les réseaux › État des ports"), keywords = portWords))
     }
 
     private val byRoute: Map<String, AppPage> = buildMap {

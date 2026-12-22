@@ -37,6 +37,8 @@ data class Ed2kState(
     val externalAddress: String? = null,
     /** CX-37: outside TCP port the router gave (it may differ from [Ed2kPorts.tcp]), null when none. */
     val externalTcpPort: Int? = null,
+    /** CX-55: outside UDP port the router gave for each UDP port of eMule (queue and sources, Kad), by local port. */
+    val externalUdpPorts: Map<Int, Int> = emptyMap(),
     /** CX-37: every open port was read back on the box (UPnP); false when some rest on a NAT-PMP or PCP « yes » alone. */
     val portsConfirmed: Boolean = false,
     val transfers: Int = 0,

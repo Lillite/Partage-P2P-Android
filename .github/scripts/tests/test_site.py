@@ -80,7 +80,7 @@ def faux_depot(dossier: pathlib.Path, funding: bool = False) -> pathlib.Path:
     (d / "README.md").write_text("# Documentation\n\n- [Fonctions](FONCTIONS.md)\n- [ADR](adr/)\n", encoding="utf-8")
     (d / "README.en.md").write_text("# Documentation\n\n- [Features](FONCTIONS.en.md)\n", encoding="utf-8")
     (d / "DEMARRER.md").write_text("# Démarrer\n\nInstaller.\n", encoding="utf-8")
-    for nom in ("SECURITE", "CONTRIBUER", "ROBOTS"):
+    for nom in ("SECURITE", "CONTRIBUER", "ROBOTS", "COMMUNAUTE"):
         (d / f"{nom}.md").write_text(f"# {nom}\n\nTexte.\n", encoding="utf-8")
         (d / f"{nom}.en.md").write_text(f"# {nom}\n\nText.\n", encoding="utf-8")
     (d / "DEMARRER.en.md").write_text("# Getting started\n\nInstall.\n", encoding="utf-8")
@@ -309,6 +309,14 @@ class SiteTest(unittest.TestCase):
         for res in ("BitTorrent", "eMule (eD2k et Kad)", "I2P", "Recherche unifiée"):
             self.assertIn(f"<h3>{S.E(res)}</h3>", t)
         self.assertIn("<h3>Unified search</h3>", self.lire("en/index.html"))
+
+    def test_si49_site_sans_release_sans_faux_nom_prive(self):
+        # API des releases injoignable : la page Télécharger renvoie vers GitHub, avec des mots qui,
+        # collés, ne doivent pas former le nom d'un site privé (« file » + « list »).
+        _, sortie = produire(releases=[])
+        r = subprocess.run([sys.executable, "-I", str(SCRIPTS / "verifier-confidentialite.py"), "--dossier", str(sortie)],
+                           capture_output=True, text=True, cwd=str(DEPOT))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_si15_galerie_absente_sans_capture(self):
         self.assertNotIn("class=\"galerie\"", self.lire("index.html"))
@@ -631,12 +639,15 @@ class SiteTest(unittest.TestCase):
             self.assertEqual(CONF.verifier(str(DEPOT), sortie=Flux(), dossier=str(d)), 0, "".join(sortie))
             # Les autres règles restent actives dans les tableaux.
             (d / "interop" / "derniers.json").write_text('{"message": "passkey=0123456789abcdef0123456789abcdef"}\n', encoding="utf-8")
+            # Texte libre d'un client réel : une adresse publique y reste refusée.
+            (d / "interop" / "historique2.jsonl").write_text('{"version": "2.1.3.0", "message": "pair 45.82.80.155 refusé"}\n', encoding="utf-8")
             (d / "ailleurs.html").write_text("<td>45.82.80.155</td>\n", encoding="utf-8")
             sortie.clear()
             self.assertEqual(CONF.verifier(str(DEPOT), sortie=Flux(), dossier=str(d)), 1)
             texte = "".join(sortie)
             self.assertIn("derniers.json", texte)
             self.assertIn("ailleurs.html", texte)
+            self.assertIn("historique2.jsonl", texte)
 
     def test_si50_robot_d_apercu(self):
         wf = (DEPOT / ".github" / "workflows" / "site.yml").read_text(encoding="utf-8")
@@ -741,6 +752,18 @@ class SiteTest(unittest.TestCase):
         pages = wf[wf.index("\n  pages:\n"):]
         self.assertIn("group: pages-tableaux", pages.split("steps:")[0])
         self.assertNotRegex(wf.split("jobs:")[0], r"(?m)^concurrency:")
+
+    def test_si59_regles_sur_le_site_et_dans_la_doc(self):
+        for chemin, lien, texte in (("communaute.html", "docs/COMMUNAUTE.html", "Règles de la communauté"),
+                                    ("en/communaute.html", "docs/COMMUNAUTE.html", "Community rules")):
+            t = self.lire(chemin)
+            self.assertIn(texte, t)
+            self.assertIn(f"href=\"{lien}\"", t)
+        for f in ("COMMUNAUTE.md", "COMMUNAUTE.en.md", "DISCORD.md", "DISCORD.en.md"):
+            self.assertTrue((DEPOT / "docs" / f).is_file(), f)
+        fr = (DEPOT / "docs" / "COMMUNAUTE.md").read_text(encoding="utf-8")
+        for regle in ("contenu protégé", "tracker privé", "passkey", "fichiers libres", "sourdine de 24 heures"):
+            self.assertIn(regle, fr)
 
     def test_si53_documentation_du_site(self):
         for f in ("SITE.md", "SITE.en.md"):
