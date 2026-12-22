@@ -33,6 +33,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0008-websocket-close-on-shutdown | +36 / −1 | `websocket_stream.cpp` | fonction : `FermetureWebSocketTest` |
 | libtorrent 0009-websocket-tracker-no-restart-after-close | +47 / −1 | `aux_/websocket_tracker_connection.hpp`, `aux_/tracker_manager.hpp`, `websocket_tracker_connection.cpp`, `tracker_manager.cpp`, `websocket_stream.cpp` | fonction : `FermetureWebRtcTest` |
 | libtorrent 0010-webrtc-handshake-swarm-info-hash | +33 / −1 | `aux_/rtc_signaling.hpp`, `aux_/rtc_stream.hpp`, `rtc_signaling.cpp`, `websocket_tracker_connection.cpp`, `torrent.cpp` | fonction : `FermetureWebRtcTest.unPairWebRtcDUnTorrentHybrideSeConnecteDesLaPremiereOffre` |
+| libtorrent 0011-request-allowed-fast-after-files-checked | +7 / −1 | `torrent.cpp` | fonction : `FermetureWebRtcTest.desPiecesAllowedFastRecuesPendantLaVerificationSontDemandeesEnsuite` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
 
@@ -223,6 +224,33 @@ compilée pour `linux-x86_64`.
   Le tracker du test garde désormais toutes les empreintes annoncées sur une même connexion, comme
   un vrai tracker. En cas d'échec, le test donne un relevé daté de la signalisation : offres,
   réponses et candidats ICE.
+- **Amont.** Non proposé (à proposer avec l'accord du mainteneur).
+
+### 0011-request-allowed-fast-after-files-checked
+
+- **Problème** (ticket #166 rouvert le 22 déc. : le test du torrent hybride restait lent une fois
+  sur huit environ avec 0010, 10 fois sur 82 en local). La connexion WebRTC s'ouvrait et les
+  poignées de main passaient, puis plus rien pendant 29 s. Journal complet de libtorrent : le
+  seeder étouffe encore le leecher (choke) et lui envoie ses pièces « allowed fast », celles qu'un
+  pair étouffé peut demander quand même. Quand elles arrivent pendant que le leecher vérifie ses
+  fichiers (juste après les métadonnées), elles sont gardées mais ne peuvent pas être demandées.
+  À la fin de la vérification, `torrent::files_checked()` ne demande des blocs qu'aux pairs qui ne
+  nous étouffent plus. Rien ne partait donc, et le seeder ne libérait pas de place : avec le choker
+  « rate based », une seule place, réservée au déblocage optimiste, qui revient toutes les 30 s.
+  Quand les pièces arrivaient après la vérification, `peer_is_interesting()` les demandait tout de
+  suite (cas normal, 1,0 s). Le défaut ne dépend ni de WebRTC ni des torrents hybrides : il touche
+  tout pair, et surtout un fichier déjà présent (vérification plus longue). Toujours présent dans
+  libtorrent RC_2_1 et master (vérifié le 22 déc.).
+- **Correctif.** Dans `torrent::files_checked()`, un pair intéressant qui nous étouffe encore mais
+  a des pièces « allowed fast » reçoit aussi ses demandes, même règle que `peer_is_interesting()`.
+  `request_a_block()` ne choisit alors que parmi ces pièces.
+- **Vérification.** `FermetureWebRtcTest.desPiecesAllowedFastRecuesPendantLaVerificationSontDemandeesEnsuite` : le leecher a déjà un fichier de 64 Mo du même nom, abîmé, vérifié en
+  entier après les métadonnées, donc les pièces « allowed fast » arrivent toujours pendant la
+  vérification. Les premiers blocs doivent arriver en moins de 10 s (sans le correctif, ils
+  attendent le déblocage optimiste du seeder, compté toutes les 30 s depuis le démarrage de sa
+  session). En local : 30,0 s sans le
+  correctif (30,0 et 30,1 s, 2 fois sur 2), 1,0 s avec (5 fois sur 5, métadonnées et vérification comprises).
+  Le test hybride de 0010 passe 30 fois sur 30 avec 0011 (10 lents sur 82 avant).
 - **Amont.** Non proposé (à proposer avec l'accord du mainteneur).
 
 ## i2pd

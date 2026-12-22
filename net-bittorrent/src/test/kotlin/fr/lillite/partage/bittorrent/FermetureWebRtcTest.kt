@@ -51,10 +51,32 @@ class FermetureWebRtcTest {
      */
     @Test fun unPairWebRtcDUnTorrentHybrideSeConnecteDesLaPremiereOffre() {
         for (empreinte in Empreinte.entries) {
-            val secondes = scenario(pendantLeTransfert = false, empreinte = empreinte)
-            assertTrue("fichier reçu en WebRTC après %.1f s seulement : la première offre a échoué (magnet à l'empreinte %s, #166)"
-                .format(secondes, empreinte), secondes < 20.0)
+            val (secondes, releve) = scenarioAvecReleve(pendantLeTransfert = false, empreinte = empreinte)
+            assertTrue("fichier reçu en WebRTC après %.1f s seulement : la première offre a échoué (magnet à l'empreinte %s, #166)\n%s"
+                .format(secondes, empreinte, releve), secondes < 20.0)
         }
+    }
+
+    /**
+     * #166, seconde cause : le leecher a déjà un fichier du même nom, mais abîmé. Après les
+     * métadonnées, libtorrent vérifie ce fichier ; le seeder, qui étouffe encore le leecher
+     * (choke), lui envoie pendant ce temps ses pièces « allowed fast », celles qu'on peut demander
+     * sans attendre. Arrivées pendant la vérification, elles ne pouvaient pas être demandées, et
+     * torrent::files_checked ne les redemandait qu'à un pair qui ne nous étouffe plus : rien ne
+     * partait avant que le seeder libère une place (choker « rate based » à une place, réservée
+     * au déblocage optimiste : jusqu'à 30 s). Le correctif 0011 les demande dès la fin de la
+     * vérification. En temps normal (sans fichier), la même course se produit une fois sur sept
+     * à huit en local. Le fichier de 64 Mo allonge la vérification pour que les pièces
+     * arrivent toujours pendant celle-ci. Les premiers blocs doivent arriver bien avant 30 s (sans le
+     * correctif, ils attendent le déblocage optimiste du seeder, compté toutes les 30 s depuis le
+     * démarrage de sa session) :
+     * mesuré 1,0 s avec le correctif (métadonnées et vérification comprises), 30,0 à 30,1 s sans.
+     */
+    @Test fun desPiecesAllowedFastRecuesPendantLaVerificationSontDemandeesEnsuite() {
+        val (secondes, releve) = scenarioAvecReleve(pendantLeTransfert = true, empreinte = Empreinte.V1, fichierAbime = true)
+        println("premiers blocs après %.2f s (fichier abîmé, vérifié en entier)".format(secondes))
+        assertTrue("premiers blocs reçus après %.1f s seulement : les pièces « allowed fast » arrivées pendant la vérification n'ont pas été demandées (#166)\n%s"
+            .format(secondes, releve), secondes < 10.0)
     }
 
     /** Empreinte mise dans le magnet du leecher. */
@@ -152,7 +174,15 @@ class FermetureWebRtcTest {
     }
 
     /** Renvoie le temps, en secondes, mis par le leecher à recevoir ce qu'il attendait. */
-    private fun scenario(pendantLeTransfert: Boolean, empreinte: Empreinte = Empreinte.V2_TRONQUEE): Double {
+    private fun scenario(pendantLeTransfert: Boolean, empreinte: Empreinte = Empreinte.V2_TRONQUEE): Double =
+        scenarioAvecReleve(pendantLeTransfert, empreinte).first
+
+    /** [scenario], avec le relevé daté de la signalisation : il dit où une connexion lente a calé (#166). */
+    private fun scenarioAvecReleve(
+        pendantLeTransfert: Boolean,
+        empreinte: Empreinte = Empreinte.V2_TRONQUEE,
+        fichierAbime: Boolean = false,
+    ): kotlin.Pair<Double, String> {
         val tracker = TrackerWebTorrent()
         val root = Files.createTempDirectory("fermeture-rtc").toFile()
         val seedDir = File(root, "seed/dl").apply { mkdirs() }
@@ -166,7 +196,10 @@ class FermetureWebRtcTest {
             rawOverrides = mapOf("enable_outgoing_tcp" to "false", "enable_incoming_tcp" to "false"),
         )
         val seeder = TorrentEngine(File(root, "seed/data"), seedDir, reglages())
-        val leecher = TorrentEngine(File(root, "leech/data"), File(root, "leech/dl"), reglages())
+        val leechDir = File(root, "leech/dl").apply { mkdirs() }
+        // fichier déjà là mais abîmé (autres octets, même taille) : vérifié en entier après les métadonnées
+        if (fichierAbime) File(leechDir, "f.bin").outputStream().use { o -> val r = Random(7); repeat(taille) { o.write(r.nextBytes(1024 * 1024)) } }
+        val leecher = TorrentEngine(File(root, "leech/data"), leechDir, reglages())
         try {
             seeder.start(); leecher.start()
             val id = runBlocking { seeder.addTorrentBytes(torrent) }
@@ -177,7 +210,8 @@ class FermetureWebRtcTest {
                 Empreinte.V1 -> TorrentInfo.bdecode(torrent).infoHashes().v1.toHex()
             }
             runBlocking { leecher.add(Links.parse("magnet:?xt=urn:btih:$btih&tr=${tracker.url}")!!) }
-            val seuil = if (pendantLeTransfert) 0.05f else 1f
+            // fichier abîmé : les premiers octets suffisent (0,04 % = 2 blocs de 16 Kio ; pièces de 128 Kio)
+            val seuil = if (fichierAbime) 0.0004f else if (pendantLeTransfert) 0.05f else 1f
             // un seul torrent chez le leecher : son identifiant suit l'empreinte du magnet
             val debut = System.nanoTime()
             val atteint = waitFor(120) { leecher.transfers.value.any { it.progress >= seuil } }
@@ -193,9 +227,10 @@ class FermetureWebRtcTest {
                     "seeder = ${tracker.premierPair})\n" + tracker.releve(),
                 atteint,
             )
+            val releve = "pairs du leecher ${leecher.transfers.value.firstOrNull()?.peers}, seeder = ${tracker.premierPair}\n" + tracker.releve()
             fermer("seeder", seeder)
             fermer("leecher", leecher)
-            return secondes
+            return secondes to releve
         } finally {
             tracker.close()
             root.deleteRecursively()
