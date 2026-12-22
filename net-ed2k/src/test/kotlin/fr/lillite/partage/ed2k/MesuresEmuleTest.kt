@@ -17,7 +17,20 @@ import java.nio.file.Files
 class MesuresEmuleTest {
     private val assets = File("../app/src/main/assets")
 
-    data class Row(val variant: String, val minutes: Int, val files: Int, val published: Long, val kadFiles: Long, val serverFiles: Long, val named: Long, val server: Boolean, val kadOpen: Boolean)
+    data class Row(
+        val variant: String,
+        val minutes: Int,
+        val files: Int,
+        val published: Long,
+        val kadFiles: Long,
+        val serverFiles: Long,
+        val named: Long,
+        val server: Boolean,
+        val kadOpen: Boolean,
+        /** Kad diagnostics: harvest searches made and contacts in the routing table at the end. */
+        val kadSearches: Long = 0,
+        val kadContacts: Int = 0,
+    )
 
     private fun run(harvest: Boolean, minutes: Int): Row {
         val root = Files.createTempDirectory("mesure-emule").toFile()
@@ -41,6 +54,7 @@ class MesuresEmuleTest {
             return Row(
                 if (harvest) "B (moisson)" else "A (avant)", minutes, seen.size, s.publishedLastHour, s.kadFiles, s.serverFiles,
                 s.unnamedNamed, e.state.value.server != null, e.kadOpenForPublishes,
+                s.kadSearches, e.state.value.kad?.contacts ?: 0,
             )
         } finally {
             e.close()
@@ -58,7 +72,7 @@ class MesuresEmuleTest {
         val out = File("build/mesures").apply { mkdirs() }
         File(out, "rs-emule.json").writeText(rows.joinToString(",\n", "[\n", "\n]\n") { r ->
             """  {"variante":"${r.variant}","minutes":${r.minutes},"fichiers":${r.files},"publiesChezNous":${r.published},""" +
-                """"moissonKad":${r.kadFiles},"moissonServeurs":${r.serverFiles},"nommes":${r.named},"serveur":${r.server},"kadOuvert":${r.kadOpen}}"""
+                """"moissonKad":${r.kadFiles},"moissonServeurs":${r.serverFiles},"nommes":${r.named},"serveur":${r.server},"kadOuvert":${r.kadOpen},"recherchesKad":${r.kadSearches},"contactsKad":${r.kadContacts}}"""
         })
         val table = table(rows, minutes, rounds)
         File(out, "rs-emule.md").writeText(table)
@@ -69,11 +83,11 @@ class MesuresEmuleTest {
     private fun table(rows: List<Row>, minutes: Int, rounds: Int) = buildString {
         appendLine("### Banc RS lot 15 (Flux eMule, vrais réseaux, $minutes min par variante, $rounds tours)")
         appendLine()
-        appendLine("| Variante | Fichiers distincts | Par heure | Publiés chez nous | Moisson Kad | Moisson serveurs | Nommés par les notes | Serveur connecté | Kad ouvert |")
-        appendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+        appendLine("| Variante | Fichiers distincts | Par heure | Publiés chez nous | Moisson Kad | Moisson serveurs | Nommés par les notes | Serveur connecté | Kad ouvert | Recherches Kad | Contacts Kad |")
+        appendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
         rows.forEach { r ->
             val yes = { b: Boolean -> if (b) "oui" else "non" }
-            appendLine("| ${r.variant} | ${r.files} | ${r.files * 60 / r.minutes} | ${r.published} | ${r.kadFiles} | ${r.serverFiles} | ${r.named} | ${yes(r.server)} | ${yes(r.kadOpen)} |")
+            appendLine("| ${r.variant} | ${r.files} | ${r.files * 60 / r.minutes} | ${r.published} | ${r.kadFiles} | ${r.serverFiles} | ${r.named} | ${yes(r.server)} | ${yes(r.kadOpen)} | ${r.kadSearches} | ${r.kadContacts} |")
         }
         fun med(v: String) = rows.filter { it.variant.startsWith(v) }.map { it.files }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] }
         val a = med("A")

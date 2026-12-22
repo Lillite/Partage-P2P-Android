@@ -1,44 +1,44 @@
 package fr.lillite.partage
 
-import fr.lillite.partage.bittorrent.vuzeDhtBinds
-import fr.lillite.partage.bittorrent.vuzeDhtStopReason
-import androidx.core.content.edit
-import androidx.core.net.toUri
+import android.app.ActivityManager
 import android.content.Context
 import android.os.Environment
-import android.app.ActivityManager
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import fr.lillite.partage.bittorrent.ActiveLimits
 import fr.lillite.partage.bittorrent.BtProfile
 import fr.lillite.partage.bittorrent.BtSettings
 import fr.lillite.partage.bittorrent.TorrentEngine
+import fr.lillite.partage.bittorrent.toHit
+import fr.lillite.partage.bittorrent.vuzeDhtBinds
+import fr.lillite.partage.bittorrent.vuzeDhtStopReason
+import fr.lillite.partage.bittorrent.withMeasuredActive
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.SearchSource
 import fr.lillite.partage.core.TransferEngine
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.UnifiedSearch
+import fr.lillite.partage.core.receivedLastHour
 import fr.lillite.partage.ed2k.Ed2kEngine
 import fr.lillite.partage.search.ApiBaySource
 import fr.lillite.partage.search.InternetArchiveSource
-import fr.lillite.partage.bittorrent.toHit
-import fr.lillite.partage.bittorrent.withMeasuredActive
-import fr.lillite.partage.core.receivedLastHour
 import fr.lillite.partage.search.KnabenSource
 import fr.lillite.partage.search.RssSearchSource
 import fr.lillite.partage.search.TorrentsCsvSource
-import fr.lillite.partage.search.YtsSource
 import fr.lillite.partage.search.TorznabSource
+import fr.lillite.partage.search.YtsSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 /** Notification « coupure générale » (CF-83). */
@@ -2468,6 +2468,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.DHT) ||
                 id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.KAD) ||
                 id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.ED2K) -> false
+
             id.startsWith("direct:") -> true
             else -> rss.feeds.firstOrNull { it.url == id }?.let { rss.autoDownloads(it) } ?: false
         }

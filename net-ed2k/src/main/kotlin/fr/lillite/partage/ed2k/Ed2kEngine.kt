@@ -2772,6 +2772,7 @@ class Ed2kEngine(
 
     /** RS-76: global searches of the user now open, and the word of the harvest's own while it runs. */
     private val userGlobalOpen = java.util.concurrent.atomic.AtomicInteger()
+
     @Volatile private var harvestGlobalWord: String? = null
 
     /** When the user's server search last asked for a page. */
