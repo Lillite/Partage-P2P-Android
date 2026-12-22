@@ -214,7 +214,12 @@ private fun ManualGuide(rows: List<PortRow>, phone: String?, box: String?) {
             PortRows.forwardRules(rows, phone).forEach { Text("• " + it.text(), style = MaterialTheme.typography.bodySmall) }
             Text(stringResource(R.string.cx_guide_step3, phone ?: "?"), style = MaterialTheme.typography.bodySmall)
             Text(stringResource(R.string.cx_guide_step4), style = MaterialTheme.typography.bodySmall)
-            box?.let { b -> TextButton({ Journal.action("guide des ports : page de la box"); open("http://$b/") }) { Text(stringResource(R.string.cx_guide_open_box)) } }
+            box?.let { b ->
+                TextButton({
+                    Journal.action("guide des ports : page de la box")
+                    open("http://$b/")
+                }) { Text(stringResource(R.string.cx_guide_open_box)) }
+            }
             Text(stringResource(R.string.cx_guide_help_pages), style = MaterialTheme.typography.bodySmall)
             BOX_HELP_PAGES.forEach { (name, url) -> TextButton({ open(url) }) { Text(name) } }
         }
