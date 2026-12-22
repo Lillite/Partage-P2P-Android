@@ -107,6 +107,66 @@ fi
 
 .github/scripts/attendre-android.sh || exit 1
 
+# Manque de mémoire (#192) : l'appli est morte, son tas avec elle, et les artefacts ne se
+# téléchargent pas toujours. On rejoue la même graine en relevant le tas Java toutes les 3 s ;
+# dès qu'il dépasse 75 % de la limite, on le vide (am dumpheap) et on affiche dans le journal les
+# classes et les objets qui l'occupent (releve-tas.py). Ce second passage ne sert qu'au
+# diagnostic : l'échec du premier est déjà compté, il n'est jamais effacé.
+releve_tas() { # graine, nombre de gestes
+  local graine=$1 gestes=$2 limite seuil pid ko pris=0 hprof="emulateur/tas-$1.hprof" courbe="emulateur/tas-$1.txt"
+  limite=$(adb shell getprop dalvik.vm.heapgrowthlimit | tr -d '\r')
+  case "$limite" in *m) limite=$(( ${limite%m} * 1024 )) ;; *g) limite=$(( ${limite%g} * 1048576 )) ;; *) limite=196608 ;; esac
+  seuil=$(( limite * 3 / 4 ))
+  echo "::group::Relevé du tas Java (graine ${graine} rejouée, limite $(( limite / 1024 )) Mo, vidage à $(( seuil / 1024 )) Mo)"
+  adb shell pm clear "$pkg" >/dev/null 2>&1 || true
+  for p in android.permission.POST_NOTIFICATIONS android.permission.ACCESS_LOCAL_NETWORK \
+           android.permission.WRITE_EXTERNAL_STORAGE; do
+    adb shell pm grant "$pkg" "$p" >/dev/null 2>&1 || true
+  done
+  : > "$courbe"
+  adb shell monkey -p "$pkg" -s "$graine" --throttle 50 --pct-syskeys 0 --pct-appswitch 0 \
+    --ignore-security-exceptions -v "$gestes" > "emulateur/singe-${graine}-tas.txt" 2>&1 < /dev/null &
+  local singe_pid=$!
+  while kill -0 "$singe_pid" 2>/dev/null; do
+    pid=$(adb shell pidof "$pkg" < /dev/null 2>/dev/null | tr -d '\r')
+    if [ -n "$pid" ]; then
+      # Ligne « Dalvik Heap » de dumpsys meminfo : ses trois dernières colonnes sont Heap Size,
+      # Heap Alloc et Heap Free (en Ko) ; la limite porte sur Heap Alloc.
+      ko=$(adb shell dumpsys meminfo "$pid" < /dev/null 2>/dev/null | awk '$1 == "Dalvik" && $2 == "Heap" {print $(NF-1); exit}')
+      echo "$(date +%H:%M:%S) ${ko:-?} Ko" >> "$courbe"
+      if [ "$pris" = 0 ] && [ "${ko:-0}" -ge "$seuil" ] 2>/dev/null; then
+        pris=1
+        echo "Tas à ${ko} Ko : vidage."
+        if timeout 120 adb shell am dumpheap "$pid" /data/local/tmp/tas.hprof < /dev/null; then
+          # am dumpheap rend la main avant la fin de l'écriture sur les anciens Android : on attend
+          # que la taille du fichier ne bouge plus.
+          local avant=-1 apres=0
+          while [ "$avant" != "$apres" ]; do
+            avant=$apres; sleep 3
+            apres=$(adb shell stat -c %s /data/local/tmp/tas.hprof < /dev/null 2>/dev/null | tr -d '\r')
+          done
+          adb pull /data/local/tmp/tas.hprof "$hprof" < /dev/null >/dev/null 2>&1 || true
+          adb shell rm -f /data/local/tmp/tas.hprof < /dev/null || true
+        fi
+      fi
+    fi
+    sleep 3
+  done
+  wait "$singe_pid" 2>/dev/null || true
+  echo "Évolution du tas Java pendant le second passage (toutes les 3 s environ) :"
+  tail -40 "$courbe"
+  if [ -s "$hprof" ]; then
+    python3 .github/scripts/releve-tas.py "$hprof" 30 || true
+    gzip -f "$hprof" || true  # gardé dans l'artefact, compressé
+  elif [ "$pris" = 0 ]; then
+    echo "::warning::Le tas n'a pas dépassé $(( seuil / 1024 )) Mo au second passage (graine ${graine}) : manque de mémoire non reproduit, pas de vidage."
+  else
+    echo "::warning::Vidage du tas demandé mais non récupéré (graine ${graine})."
+  fi
+  grep -m1 -A3 -E '// CRASH' "emulateur/singe-${graine}-tas.txt" || true
+  echo "::endgroup::"
+}
+
 # Singe : gestes au hasard (touches, glissements, retour…) dans l'appli seule, en partant d'une
 # appli neuve (assistant de premier lancement compris). La graine s'affiche : un plantage se
 # rejoue avec la même graine. Les graines qui ont déjà trouvé un plantage (graines-singe.txt)
@@ -153,6 +213,9 @@ singe() { # graine, nombre de gestes, [essai]
       [ -s "emulateur/anr-${graine}.txt" ] || echo "::warning::Aucune pile de gel de $pkg dans la dropbox (voir anr-${graine}-tout.txt)."
       echo "--- Piles au moment du gel (dropbox data_app_anr, dernière entrée de l'appli) ---"
       grep -A80 -E '^"main"|^"(DefaultDispatcher|Partage|arch_disk|kotlinx)' "emulateur/anr-${graine}.txt" | head -400 || true
+    fi
+    if grep -q 'OutOfMemoryError' "$sortie"; then
+      releve_tas "$graine" "$gestes"
     fi
     status=1
   elif [ "$verdict" = systeme ]; then
