@@ -8,7 +8,7 @@ The public site <https://lillite.github.io/Partage-P2P-Android/> is produced ent
 
 | Page | Content | Source |
 |---|---|---|
-| Home | tagline, Download button, live figures, networks, trust, call to contribute | `site/contenu.json`, releases, ORIGINES, REGLAGES, `tableaux` branch |
+| Home | tagline, Download button, live figures, networks, light and dark app screenshots, subtitled demo video, trust, call to contribute | `site/contenu.json`, releases, ORIGINES, REGLAGES, `tableaux` branch (`vitrine/`) |
 | Download | latest version's files, sizes, SHA-256, step-by-step verification (checksum, signature, attestation, rebuild) | GitHub Releases API, [REPRODUCTIBLE.en.md](REPRODUCTIBLE.en.md) |
 | Versions, What is new, Atom feed | every version; notes of the latest three; `versions.xml` and `en/versions.xml` | GitHub Releases API |
 | Features | [FONCTIONS.en.md](FONCTIONS.en.md), links to ORIGINES, PROJETS, REGLAGES | docs/ |
@@ -18,7 +18,13 @@ The public site <https://lillite.github.io/Partage-P2P-Android/> is produced ent
 | Roadmap | timeline of the work, open PRs from the repository's own branches (no Dependabot, no forks) | `site/contenu.json`, GitHub API |
 | Comparison, FAQ, Privacy | verifiable, sourced criteria; frequent questions; what the site does not collect | `site/contenu.json` |
 
-The getting-started guide is [DEMARRER.en.md](DEMARRER.en.md).
+The getting-started guide is [DEMARRER.en.md](DEMARRER.en.md). On the website, its sections 2 to 6 are illustrated by the showcase screenshots (home, search, torrents, eMule, settings), with a link to the dark version.
+
+## Showcase: screenshots and video
+
+The "Vitrine du site" robot (`.github/workflows/vitrine.yml`) runs on the 1st of each month and by hand (Actions › Vitrine du site › Run workflow). On an Android 17 (API 37) emulator, in airplane mode, the `VitrineTest` test captures eight screens (home, search, feeds, torrents, eMule, More panel, settings, all networks) in light and dark, then goes through the same tour slowly while `screenrecord` films it; the test records the start and end of each step. `.github/scripts/vitrine.py` scales the screenshots down to 540 pixels wide, compresses the video (H.264, no sound, 480 pixels wide, fast start), takes the poster frame from it and writes the French and English subtitles (WebVTT) from the measured timing. It then checks weight and formats (PNGs of at most 450 KB, silent H.264 MP4 video of at most 8 MB and 120 seconds, valid subtitles, FR and EN alternative texts): a refused folder is not published. The `vitrine/` folder is replaced as a whole in the `tableaux` branch, then the site is published again. Only once a month: each update adds a few MB to the branch history, which is never rewritten.
+
+On the website, the gallery shows each screen in light and dark (a click opens an image full size); the video never starts by itself, loads only its poster image before a click and has its subtitles in the page's language. The app's interface is in French: the screenshots are in French on both versions of the site, with a note on the English page. Once another app language is complete, its screenshots will take the language suffix and that language's page will show them. With no published or valid showcase, these blocks do not appear. If `screenrecord` fails, the showcase is published without a video. The privacy and personal-data checks read text only, not the images or the video: the emulator starts from a fresh app, in airplane mode, with no account or personal data, and the `vitrine` artifact is looked at before the first publication. On a PR touching the showcase test or its robot, everything is built and checked, attached as an artifact (`vitrine`), and nothing is published.
 
 ## Files
 
@@ -28,6 +34,7 @@ The getting-started guide is [DEMARRER.en.md](DEMARRER.en.md).
 - `.github/workflows/publier-tableaux.yml`: the only robot that publishes to GitHub Pages.
 - `.github/workflows/site.yml`: preview on every PR, publishing nothing.
 - `.github/scripts/captures-site/`: Playwright screenshots of the pages (locked dependency, watched by Dependabot).
+- `.github/workflows/vitrine.yml`, `.github/scripts/vitrine-emulateur.sh`, `.github/scripts/vitrine.py`, `app/src/androidTest/.../VitrineTest.kt`: app screenshots and video (see above).
 
 ## Publishing
 

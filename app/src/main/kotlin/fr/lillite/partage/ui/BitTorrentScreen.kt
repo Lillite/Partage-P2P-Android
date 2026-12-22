@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
@@ -176,7 +178,13 @@ fun BtStatusBanner(vm: MainViewModel, onClick: () -> Unit) {
             }
             // the button follows the user's switch; a slow-down set by the schedule is said apart
             val byHand = (settings.bt ?: vm.btSettings()).altSpeed
-            TextButton({ vm.updateBt { it.copy(altSpeed = !it.altSpeed) } }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            // the banner's own content colour (onPrimaryContainer, onErrorContainer…): the theme's primary
+            // colour was nearly invisible on the light banner in the dark theme
+            TextButton(
+                { vm.updateBt { it.copy(altSpeed = !it.altSpeed) } },
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
+            ) {
                 Text(when { byHand -> "Tortue : oui"; stats.altSpeedActive -> "Tortue : planifiée"; else -> "Tortue : non" }, style = MaterialTheme.typography.labelSmall)
             }
         }

@@ -1,5 +1,7 @@
 package fr.lillite.partage
 
+import fr.lillite.partage.bittorrent.vuzeDhtBinds
+import fr.lillite.partage.bittorrent.vuzeDhtStopReason
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import android.content.Context
@@ -586,6 +588,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // LD-41: « .i2p » search sites go through the I2P router's HTTP proxy, never the Internet
         fr.lillite.partage.search.I2pSites.proxy = ::i2pHttpProxy
         scope.launch { while (true) { kotlinx.coroutines.delay(30_000); runCatching { applyKillSwitch() } } }
+        // LD-40: the Vuze DHT follows BitTorrent, its settings, the kill switch and the interface every 15 s
+        scope.launch(Dispatchers.IO) { while (true) { kotlinx.coroutines.delay(15_000); runCatching { applyVuzeDht() }.onFailure { Journal.w("BitTorrent", "DHT Vuze", it) } } }
     }
 
     @Volatile private var killed = false
@@ -601,6 +605,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
             killStoppedBt = true
             runCatching { torrent.stop() }.onFailure { Journal.w("Réseaux", "Coupure générale : arrêt de BitTorrent impossible", it) }
         }
+        // LD-40: the Vuze DHT's own UDP socket stops with it, at once
+        if (why != null && vuze != null) runCatching { applyVuzeDht() }
         if (why != null && !killed) {
             killed = true
             Journal.w("Réseaux", why)
@@ -860,6 +866,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         )
         declareEmulePorts(s)
         declareI2pPorts(s, btIpv4)
+        declareVuzePorts()
     }
 
     /** eMule's ports: it opens them itself (CX-31 to CX-37); listed for the IPv6 firewall and the screens. */
@@ -1130,6 +1137,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         autoPortJob?.cancel()
         runCatching { webUi?.close() }; webUi = null
         runCatching { torrent.stop() }
+        runCatching { applyVuzeDht() }
         runCatching { ed2k.stop() }
         scope.launch(Dispatchers.IO) { runCatching { ipv6Firewall.closeAll() }; runCatching { portRegistry.closeAll() } }
         applyI2p()
@@ -1216,6 +1224,143 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     @Volatile private var i2pPortKept: Int? = null
+
+    // ---- LD-40: the Vuze/BiglyBT DHT, next to libtorrent's ----
+
+    @Volatile private var vuze: fr.lillite.partage.bittorrent.vuze.VuzeService? = null
+    @Volatile private var vuzeOn: List<java.net.InetAddress> = emptyList()
+    @Volatile private var vuzeBlock: VuzeDhtBlock? = null
+
+    /** What the Vuze DHT does now, for the screens and the diagnostics; null while stopped, with [vuzeDhtWhy]. */
+    fun vuzeDhtStatus(): fr.lillite.partage.bittorrent.vuze.VuzeStatus? = vuze?.status()
+
+    /** A torrent's swarm as last read on the Vuze DHT (seeds, downloaders), or null. */
+    fun vuzeSwarm(torrentId: String): fr.lillite.partage.bittorrent.vuze.VuzeSwarm? = vuze?.swarm(torrentId)
+
+    /** Why the Vuze DHT does not run (turned off, a proxy, BitTorrent stopped…), or null while it runs. */
+    fun vuzeDhtWhy(): String? = vuzeBlock?.text
+
+    /** LD-43: the Vuze DHT for the « Connexion avancée » page: running ([VuzeDhtView.status]) or why not. */
+    fun vuzeDhtView(): VuzeDhtView = VuzeDhtView(vuze?.status()?.takeIf { it.running }, vuzeBlock)
+
+    /**
+     * Starts the Vuze DHT while BitTorrent runs and its settings allow it, stops it otherwise (kill
+     * switch, proxy, anonymous mode, interface gone) and restarts it when the interface's addresses
+     * change. Called every 15 s and when everything stops.
+     */
+    @Synchronized fun applyVuzeDht() {
+        val binds = btSettings().vuzeDhtBinds()
+        val why = vuzeDhtBlocked(binds)
+        val running = vuze
+        if (running != null && (why != null || binds != vuzeOn)) {
+            runCatching { running.close() }
+            vuze = null
+            vuzeOn = emptyList()
+        }
+        if (why != null && why.text != vuzeBlock?.text) Journal.i("BitTorrent", "DHT Vuze à l'arrêt : ${why.text}")
+        vuzeBlock = why
+        if (why == null && vuze == null) startVuzeDht(binds)
+    }
+
+    /** Why the Vuze DHT must not run now, or null. */
+    private fun vuzeDhtBlocked(binds: List<java.net.InetAddress>): VuzeDhtBlock? {
+        val kill = killSwitchReason()
+        val reason = btSettings().vuzeDhtStopReason()
+        return when {
+            !started || !prefs.settings.value.bittorrent || !torrent.isRunning -> VuzeDhtBlock(VuzeDhtStopKind.BT_STOPPED, "BitTorrent arrêté")
+            kill != null -> VuzeDhtBlock(VuzeDhtStopKind.KILL_SWITCH, kill)
+            reason != null -> VuzeDhtBlock(VuzeDhtStopKind.SETTINGS, reason.text, reason)
+            binds.isEmpty() -> VuzeDhtBlock(VuzeDhtStopKind.NO_INTERFACE, "interface choisie pour BitTorrent absente : en attente")
+            else -> null
+        }
+    }
+
+    private fun startVuzeDht(binds: List<java.net.InetAddress>) {
+        val port = vuzePort()
+        val service = fr.lillite.partage.bittorrent.vuze.VuzeService(
+            port, binds,
+            torrents = { torrent.vuzeTorrents() },
+            ourValue = {
+                val tcp = torrent.listenPort()
+                val cryptoOnly = btSettings().encryption == fr.lillite.partage.bittorrent.Encryption.REQUIRED
+                if (tcp > 0) fr.lillite.partage.bittorrent.vuze.VuzePeers.encode(tcp, tcp, port, cryptoOnly) else null
+            },
+            onPeers = { id, peers -> peers.forEach { p -> runCatching { torrent.connectPeer(id, p.address.address.hostAddress.substringBefore('%'), p.address.port) } } },
+            prepare = ::bindToChosenNetwork,
+            log = { Journal.i("BitTorrent", it) },
+        )
+        runCatching { service.start() }
+            .onSuccess { vuze = service; vuzeOn = binds; vuzeBindFailures = 0 }
+            .onFailure { e ->
+                vuzeBlock = VuzeDhtBlock(VuzeDhtStopKind.PORT_BUSY, "port UDP $port indisponible", port = port)
+                // a kept port another app took: after 3 tries in a row, a new one is drawn
+                if (++vuzeBindFailures >= vuzeRedrawAfter) { vuzeBindFailures = 0; vuzePortKept = null; java.io.File(context.filesDir, vuzePortFile).delete() }
+                Journal.w("BitTorrent", "DHT Vuze non démarrée sur le port $port", e)
+            }
+    }
+
+    @Volatile private var vuzeBindFailures = 0
+
+    /**
+     * With an interface chosen for BitTorrent (a VPN's tun0), the socket is tied to that Android
+     * network, as libtorrent's outgoing_interfaces ties its own: an address alone does not stop
+     * Android from routing it elsewhere. The interface's network not found: the socket is refused.
+     */
+    private fun bindToChosenNetwork(socket: java.net.DatagramSocket) {
+        val chosen = btSettings().networkInterface.trim()
+        if (chosen.isEmpty()) return
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val network = cm.allNetworks.firstOrNull { n ->
+            val lp = cm.getLinkProperties(n) ?: return@firstOrNull false
+            lp.interfaceName == chosen || lp.linkAddresses.any { it.address.hostAddress?.substringBefore('%') == chosen.removePrefix("[").removeSuffix("]") }
+        } ?: throw java.io.IOException("réseau de l'interface $chosen introuvable")
+        network.bindSocket(socket)
+    }
+
+    /**
+     * LD-40: the Vuze DHT's UDP port, drawn once (free, away from the other networks' ports) and kept
+     * in a file, so that the rule on the box and our node id stay the same from one start to the next.
+     */
+    private fun vuzePort(): Int {
+        vuzePortKept?.let { return it }
+        val file = java.io.File(context.filesDir, vuzePortFile)
+        // the I2P router's port, kept in its file even while it is off: never the same number
+        val i2p = setOfNotNull(i2pPortKept, java.io.File(context.filesDir, "i2p-port.txt").takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull())
+        val kept = file.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull()
+            ?.takeIf { it in fr.lillite.partage.i2p.I2pPorts.RANGE && it !in i2p && it + 1 !in i2p }
+        if (kept != null) { vuzePortKept = kept; return kept }
+        // IPv4 on the port, IPv6 on the next one: both free
+        val taken = otherNetworksPorts() + i2p
+        val port = fr.lillite.partage.i2p.I2pPorts.draw(taken + taken.map { it - 1 }) { p ->
+            p + 1 in fr.lillite.partage.i2p.I2pPorts.RANGE && fr.lillite.partage.i2p.I2pPorts.free(p) && fr.lillite.partage.i2p.I2pPorts.free(p + 1)
+        }
+        runCatching { file.writeText(port.toString()) }.onFailure { Journal.w("BitTorrent", "Port de la DHT Vuze non enregistré (gardé jusqu'à la fermeture de l'appli)", it) }
+        vuzePortKept = port
+        Journal.i("BitTorrent", "Port de la DHT Vuze tiré une fois pour toutes : $port")
+        return port
+    }
+
+    @Volatile private var vuzePortKept: Int? = null
+    private val vuzeOwner = "DHT Vuze"
+    private val vuzePortFile = "vuze-dht-port.txt"
+    private val vuzeRedrawAfter = 3
+
+    /**
+     * LD-40 (agreed with CX): the Vuze DHT's UDP port, only while it runs, opened by the registry. Its
+     * own owner: a declaration replaces all of its owner's ports, so « BitTorrent » would drop libtorrent's.
+     */
+    private fun declareVuzePorts() {
+        val service = vuze
+        val udp = fr.lillite.partage.core.net.MapProtocol.UDP
+        val reg = fr.lillite.partage.core.net.Opener.REGISTRY
+        portRegistry.declare(
+            vuzeOwner,
+            if (service == null) emptyList() else buildList {
+                add(fr.lillite.partage.core.net.PortDecl(vuzeOwner, udp, service.portOf(false), "DHT Vuze (IPv4)", ipv4 = true, ipv6 = false, opener = reg))
+                if (service.ipv6) add(fr.lillite.partage.core.net.PortDecl(vuzeOwner, udp, service.portOf(true), "DHT Vuze (IPv6)", ipv4 = false, ipv6 = true, opener = reg))
+            },
+        )
+    }
 
     /** CX-57: every number another network or a local service may take, running or not (from the settings). */
     private fun otherNetworksPorts(): Set<Int> {

@@ -103,3 +103,12 @@ img{max-width:100%}
 .heros .bouton{background:#6ee7a0;color:#0e1726}.heros .bouton.secondaire{background:rgba(255,255,255,.08);color:#fff;border-color:rgba(255,255,255,.25)}
 .heros .etiquette{background:rgba(251,191,106,.15);color:#fbbf6a;border-color:rgba(251,191,106,.4)}
 .theme{display:inline-flex;align-items:center;justify-content:center}
+/* Vitrine (lot 2) : chaque écran en clair et en sombre, vidéo, illustrations du guide */
+.galerie-vitrine{grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.paire{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.video{margin:0 0 1rem}
+.video video{max-width:100%;height:auto;border-radius:12px;border:1px solid var(--bord);background:#000}
+.illustration{margin:1rem 0;max-width:300px}
+.illustration img{width:100%;height:auto;border-radius:8px;border:1px solid var(--bord)}
+.illustration figcaption{font-size:.85rem;color:var(--encre2)}
+.video video{max-height:80vh;width:auto}

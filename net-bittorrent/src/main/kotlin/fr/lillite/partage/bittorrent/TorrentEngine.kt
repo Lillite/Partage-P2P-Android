@@ -3008,6 +3008,27 @@ class TorrentEngine(
     /** The port libtorrent listens on (0 when stopped). */
     fun listenPort(): Int = synchronized(sessionLock) { if (session.isRunning) runCatching { session.swig().listen_port() }.getOrDefault(0) else 0 }
 
+    /**
+     * LD-40: the torrents the Vuze DHT may look up and announce: running (not paused; a magnet still
+     * fetching its metadata counts, as for libtorrent's own DHT; the DHT index's own fetches never),
+     * with a v1 infohash, never private (LD-42), never an I2P torrent (its swarm stays on I2P), never
+     * one whose DHT the user turned off.
+     */
+    fun vuzeTorrents(): List<fr.lillite.partage.bittorrent.vuze.VuzeTorrent> = synchronized(sessionLock) {
+        if (!session.isRunning) return emptyList()
+        val out = ArrayList<fr.lillite.partage.bittorrent.vuze.VuzeTorrent>()
+        forEachHandle { h ->
+            val flags = h.flags
+            val hashes = h.swig().info_hashes()
+            val off = flags.and_(TorrentFlags.PAUSED).non_zero() || flags.and_(TorrentFlags.I2P_TORRENT).non_zero() || flags.and_(TorrentFlags.DISABLE_DHT).non_zero()
+            if (off || !hashes.has_v1() || isPrivate(h)) return@forEachHandle
+            val v1 = hexBytes(hashes.getV1().to_hex()) ?: return@forEachHandle
+            val state = h.status().state()
+            out += fr.lillite.partage.bittorrent.vuze.VuzeTorrent(idOf(h), v1, state == TorrentStatus.State.SEEDING || state == TorrentStatus.State.FINISHED)
+        }
+        out
+    }
+
     /** Whether the DHT runs right now. */
     fun dhtRunning(): Boolean = synchronized(sessionLock) { session.isRunning && runCatching { session.isDhtRunning }.getOrDefault(false) }
 

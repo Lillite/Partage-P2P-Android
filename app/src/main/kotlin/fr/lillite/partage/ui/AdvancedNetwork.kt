@@ -72,6 +72,8 @@ fun AdvancedConnectionScreen(vm: MainViewModel, network: AdvancedNetwork) {
             Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium,
         )
         PortsSection(vm, network.owners)
+        // LD-43: the Vuze DHT of BitTorrent, its state and why it stops
+        if (network == AdvancedNetwork.BITTORRENT) VuzeDhtSection(vm)
         Spacer(Modifier.padding(4.dp))
         Text(stringResource(R.string.cx_max_title), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.cx_max_help), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
