@@ -198,13 +198,15 @@ Outils de qualité ajoutés par la PR 24 (en plus des greffons Gradle de la sect
 | Gitleaks (image Docker 8.30.1) | [github.com/gitleaks/gitleaks](https://github.com/gitleaks/gitleaks) | MIT | secrets publiés par erreur (`securite-ci.yml`) |
 | Émulateur Android et images système | [developer.android.com/studio/run/emulator](https://developer.android.com/studio/run/emulator) | Apache-2.0 et licences des composants | tests sur Android 9 (API 28) et Android 17 (API 37), singe (`monkey`) |
 
-Site du projet (cahier SI, `site.yml`, `publier-tableaux.yml`, [SITE.md](SITE.md)) :
+Site du projet (cahier SI, `site.yml`, `publier-tableaux.yml`, `vitrine.yml`, [SITE.md](SITE.md)) :
 
 | Outil ou service | Lien | Licence | Rôle |
 |---|---|---|---|
 | Playwright (Chromium) | [github.com/microsoft/playwright](https://github.com/microsoft/playwright) | Apache-2.0 | captures clair et sombre des pages du site sur chaque PR (`site.yml`), jamais sur le site publié |
 | Giscus | [github.com/giscus/giscus](https://github.com/giscus/giscus) | MIT | commentaires du site dans GitHub Discussions, chargés seulement après un clic (SI-38) |
 | Discord (widget et invitation) | [discord.com](https://discord.com) | service propriétaire | serveur de discussion du développement, widget chargé seulement après un clic (SI-40) |
+| FFmpeg (paquet Ubuntu des machines GitHub) | [ffmpeg.org](https://ffmpeg.org) | LGPL-2.1 et GPL-2.0 selon les modules (libx264 : GPL-2.0) | vitrine du site (`vitrine.yml`, `vitrine.py`) : captures réduites, vidéo compressée en H.264, image d'attente, contrôle par ffprobe ; jamais dans l'appli |
+| screenrecord (Android) | [developer.android.com/studio/command-line/adb](https://developer.android.com/studio/command-line/adb#screenrecord) | Apache-2.0 | film du parcours de la vitrine sur l'émulateur (`VitrineTest`) |
 
 ## 8. Sources de données
 

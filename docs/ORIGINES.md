@@ -1838,8 +1838,8 @@ Cahier « Site du projet », SI-1 à SI-65 (accepté d'avance le 16 déc. 2026).
 | SI-12 |Bouton Télécharger vers l'APK recommandé, mention pré-version | Cahier SI | — | — | — | — | site.py (bouton_telecharger) | — | Réimplémentation | Fait, PR 161 |
 | SI-13 |Chiffres vivants : fonctions, réglages, interopérabilité, reproductible, dernière version | Cahier SI | — | — | — | — | site.py (Site.chiffres) | — | Réimplémentation | Fait, PR 161 |
 | SI-14 |Une carte par réseau | Cahier SI | — | — | — | — | site/contenu.json | — | Réimplémentation | Fait, PR 161 |
-| SI-15 |Galerie des captures de l'appli, clair et sombre | Cahier SI | — | — | — | — | site.py (Site.galerie) | — | Réimplémentation | Prévu, lot 2 du site |
-| SI-16 |Vidéo de démonstration avec sous-titres FR et EN | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 2 du site |
+| SI-15 |Galerie des captures de l'appli, clair et sombre | Cahier SI | — | — | — | — | site.py (Site.galerie), vitrine.py | — | Réimplémentation | Fait, PR 200 |
+| SI-16 |Vidéo de démonstration avec sous-titres FR et EN | Cahier SI | — | — | — | — | site.py (Site.video), vitrine.py | — | Réimplémentation | Fait, PR 200 |
 | SI-17 |Bloc « Pourquoi lui faire confiance » avec liens vers les preuves | Cahier SI | — | — | — | — | site/contenu.json | — | Réimplémentation | Fait, PR 161 |
 | SI-18 |Appel à contribuer | Cahier SI | — | — | — | — | site.py (Site.accueil) | — | Réimplémentation | Fait, PR 161 |
 | SI-19 |Fichiers de la dernière version avec taille et empreinte SHA-256 | Cahier SI | — | — | API GitHub Releases (digest) | — | site.py (Site.telecharger) | — | Réimplémentation | Fait, PR 161 |
@@ -1859,7 +1859,7 @@ Cahier « Site du projet », SI-1 à SI-65 (accepté d'avance le 16 déc. 2026).
 | SI-33 |« Voir la source » et « Proposer une modification » sur chaque document | Cahier SI | — | — | — | — | site.py (Site.documentation) | — | Réimplémentation | Fait, PR 161 |
 | SI-34 |Recherche locale dans toute la documentation | Cahier SI | — | — | — | — | site.py (indexer), site/site.js | — | Réimplémentation | Fait, PR 161 |
 | SI-35 |Guide de démarrage DEMARRER.md et DEMARRER.en.md | Cahier SI | — | — | — | — | docs/DEMARRER.md | — | Réimplémentation | Fait, PR 161 |
-| SI-36 |Illustrations du guide par les captures de la CI | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 2 du site |
+| SI-36 |Illustrations du guide par les captures de la CI | Cahier SI | — | — | — | — | site.py (Site.illustrer_guide) | — | Réimplémentation | Fait, PR 200 |
 | SI-37 |Page Communauté | Cahier SI | — | — | — | — | site.py (Site.communaute) | — | Réimplémentation | Fait, PR 161 |
 | SI-38 |Commentaires Giscus chargés au clic, absents sans configuration | Cahier SI | — | — | Giscus | — | site.py (bloc_commentaires), site/site.js | — | Réimplémentation | Fait, PR 161 |
 | SI-39 |Boutons vers chaque formulaire de ticket et le signalement privé | Cahier SI | — | — | GitHub issue forms | — | site.py (Site.communaute) | — | Réimplémentation | Fait, PR 161 |
@@ -1877,8 +1877,8 @@ Cahier « Site du projet », SI-1 à SI-65 (accepté d'avance le 16 déc. 2026).
 | SI-51 |Publication à chaque fusion qui touche le site et à chaque release | Cahier SI | — | — | — | — | publier-tableaux.yml | — | Réimplémentation | Fait, PR 161 |
 | SI-52 |Échec d'un contrôle : rien n'est publié | Cahier SI | — | — | — | — | publier-tableaux.yml | — | Réimplémentation | Fait, PR 161 |
 | SI-53 |Documentation SITE.md et SITE.en.md | Cahier SI | — | — | — | — | docs/SITE.md | — | Réimplémentation | Fait, PR 161 |
-| SI-54 |Captures de la vitrine par un test sur émulateur | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 2 du site |
-| SI-55 |Vidéo enregistrée sur l'émulateur | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 2 du site |
+| SI-54 |Captures de la vitrine par un test sur émulateur | Cahier SI | — | — | — | — | VitrineTest.kt, vitrine.yml, vitrine.py | — | Réimplémentation | Fait, PR 200 |
+| SI-55 |Vidéo enregistrée sur l'émulateur | Cahier SI | — | — | — | — | VitrineTest.kt (parcoursFilme), vitrine.py | — | Réimplémentation | Fait, PR 200 |
 | SI-56 |Guide pas à pas du serveur Discord pour le mainteneur | Cahier SI | — | — | Discord | — | docs/DISCORD.md | — | Réimplémentation | Fait, PR 188 |
 | SI-57 |Salons proposés | Cahier SI | — | — | Discord | — | docs/DISCORD.md | — | Réimplémentation | Fait, PR 188 |
 | SI-58 |Rôles du serveur | Cahier SI | — | — | Discord | — | docs/DISCORD.md | — | Réimplémentation | Fait, PR 188 |

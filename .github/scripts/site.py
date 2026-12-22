@@ -45,6 +45,11 @@ def _module(nom: str, fichier: str):
 
 _md = _module("markdown_site", "markdown_site.py")
 Convertisseur, entete_yaml, texte_brut = _md.Convertisseur, _md.entete_yaml, _md.texte_brut
+_vitrine = _module("vitrine_site", "vitrine.py")
+
+# SI-36 : illustrations du guide de démarrage, par numéro de section (le même en FR et en EN) :
+# « 2. Premier lancement » montre l'accueil, etc. Captures de la vitrine (lot 2).
+GUIDE_ILLUSTRATIONS = {"2": "accueil", "3": "recherche", "4": "torrents", "5": "emule", "6": "reglages"}
 
 E = html.escape
 LANGUES = ("fr", "en")
@@ -192,6 +197,7 @@ class Site:
         self.sitemap: list[tuple[str, str | None]] = []  # (chemin, chemin de l'autre langue)
         self.index_recherche = {"fr": [], "en": []}
         self.docs: dict[str, dict] = {}     # clé (docs/X sans .md ni .en) -> infos
+        self.vitrine: dict | None = None    # manifest.json de la vitrine (lot 2), si publiée et conforme
 
     # ------------------------------------------------------------------ gabarit
     def ecrire(self, chemin: str, contenu: str | bytes) -> None:
@@ -367,6 +373,8 @@ class Site:
                 sortie = sorties[lang]
                 meta, md = entete_yaml((self.racine / source).read_text(encoding="utf-8"))
                 corps, conv = self.convertir(md, source, sortie, vers_en=lang == "en" and "en" not in versions)
+                if cle == "docs/DEMARRER":
+                    corps = self.illustrer_guide(corps, sortie, lang)
                 titre = meta.get("titre") or next((txt for niv, txt, _ in conv.titres if niv == 1), None) or cle.split("/")[-1]
                 if cle.startswith("docs/versions/v") and meta.get("titre"):
                     titre = cle.split("/")[-1].lstrip("v").replace("-build.", " build ") + " : " + meta["titre"]
@@ -467,7 +475,26 @@ class Site:
         self.deux("index.html", fab, "accueil", commentaires="accueil")
 
     def galerie(self, lang: str, chemin: str) -> str:
-        """SI-15 (lot 2) : captures copiées dans assets/captures/ ; rien tant qu'il n'y en a pas."""
+        """SI-15 : galerie de la vitrine (chaque écran en clair et en sombre, agrandissable, textes
+        alternatifs FR et EN), puis la vidéo (SI-16). Sans vitrine, captures de assets/captures/ s'il y en a ;
+        rien sinon."""
+        if self.vitrine and self.vitrine.get("captures"):
+            fr = lang == "fr"
+            ecrans = list(dict.fromkeys(c["ecran"] for c in self.vitrine["captures"]))
+            ordre = list(_vitrine.ECRANS)
+            items = []
+            for ecran in sorted(ecrans, key=lambda e: ordre.index(e) if e in ordre else len(ordre)):
+                images = [self.capture(ecran, t, lang) for t in ("clair", "sombre")]
+                images = [i for i in images if i]
+                titre = _vitrine.ECRANS.get(ecran, (ecran, ecran))[0 if fr else 1]
+                items.append(f"<figure><div class=\"paire\">{''.join(self.image_vitrine(i, lang, chemin) for i in images)}</div>"
+                             f"<figcaption>{E(titre)}</figcaption></figure>")
+            note = ("" if fr or any(c.get("langue") == "en" for c in self.vitrine["captures"])
+                    else "<p class=\"note\">The app's interface is in French for now; an English translation is on its way.</p>")
+            return (f"<h2>{'Captures' if fr else 'Screenshots'}</h2>{note}<p class=\"note\">"
+                    + ("Prises par la CI sur un émulateur Android 17, en clair et en sombre. Touchez une image pour l'agrandir."
+                       if fr else "Taken by the CI on an Android 17 emulator, light and dark. Tap an image to enlarge it.")
+                    + f"</p><div class=\"galerie galerie-vitrine\">{''.join(items)}</div>" + self.video(lang, chemin))
         dossier = self.sortie / "assets" / "captures"
         images = sorted(dossier.glob("*.png")) if dossier.is_dir() else []
         if not images:
@@ -1005,6 +1032,67 @@ class Site:
         if (self.racine / "site" / "apercu.png").is_file():
             self.ecrire("assets/apercu.png", (self.racine / "site" / "apercu.png").read_bytes())
         self.ecrire(".nojekyll", "")
+        self.charger_vitrine()
+
+    def charger_vitrine(self) -> None:
+        """SI-54, SI-55 : vitrine/ de la branche tableaux, copiée dans assets/vitrine/ seulement si
+        vitrine.py la juge conforme (poids, formats, textes alternatifs) ; sinon le site s'en passe."""
+        source = self.donnees / "vitrine" if self.donnees else None
+        if not source or not (source / "manifest.json").is_file():
+            return
+        erreurs = _vitrine.verifier(source)
+        if erreurs:
+            print("::warning::Vitrine ignorée : " + " ; ".join(erreurs[:5]))
+            return
+        manifeste = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
+        for f in sorted(source.rglob("*")):
+            rel = f.relative_to(source).as_posix()
+            if f.is_file() and _vitrine.FICHIERS_PERMIS.match(rel) and rel != "manifest.json":
+                self.ecrire("assets/vitrine/" + rel, f.read_bytes())
+        self.vitrine = manifeste
+
+    def capture(self, ecran: str, theme: str, lang: str) -> dict | None:
+        """Capture de la vitrine dans la langue de la page, sinon en français (interface de l'appli)."""
+        captures = (self.vitrine or {}).get("captures") or []
+        trouve = [c for c in captures if c.get("ecran") == ecran and c.get("theme") == theme]
+        return next((c for c in trouve if c.get("langue") == lang), None) or next((c for c in trouve if c.get("langue") == "fr"), None)
+
+    def image_vitrine(self, c: dict, lang: str, chemin: str) -> str:
+        src = E(relatif(chemin, "assets/vitrine/" + c["fichier"]))
+        taille = f" width=\"{int(c['largeur'])}\" height=\"{int(c['hauteur'])}\"" if c.get("largeur") and c.get("hauteur") else ""
+        return (f"<a href=\"{src}\"><img src=\"{src}\" alt=\"{E(c['alt'][lang])}\"{taille} loading=\"lazy\"></a>")
+
+    def video(self, lang: str, chemin: str) -> str:
+        """SI-16 : vidéo locale, sans lecture automatique ni son, image d'attente, sous-titres FR et EN."""
+        v = (self.vitrine or {}).get("video")
+        if not v:
+            return ""
+        fr = lang == "fr"
+        r = lambda f: E(relatif(chemin, "assets/vitrine/" + f))  # noqa: E731
+        taille = f" width=\"{int(v['largeur'])}\" height=\"{int(v['hauteur'])}\"" if v.get("largeur") and v.get("hauteur") else ""
+        pistes = "".join(
+            f"<track kind=\"subtitles\" srclang=\"{l}\" label=\"{n}\" src=\"{r(v['sous_titres'][l])}\"{' default' if l == lang else ''}>"
+            for l, n in (("fr", "Français"), ("en", "English")))
+        duree = f"{round(v['duree_s'])} s" if v.get("duree_s") else ""
+        return (f"<h2>{'Démonstration' if fr else 'Demo'}</h2><figure class=\"video\">"
+                f"<video controls preload=\"none\" playsinline poster=\"{r(v['affiche'])}\"{taille}>"
+                f"<source src=\"{r(v['fichier'])}\" type=\"video/mp4\">{pistes}</video>"
+                f"<figcaption>{'Parcours filmé sur un émulateur Android 17 par la CI, muet, sous-titré' if fr else 'Tour filmed on an Android 17 emulator by the CI, silent, subtitled'}"
+                f"{(' (' + duree + ')') if duree else ''}. <a href=\"{r(v['fichier'])}\" download>{'Télécharger la vidéo' if fr else 'Download the video'}</a></figcaption></figure>")
+
+    def illustrer_guide(self, corps: str, sortie: str, lang: str) -> str:
+        """SI-36 : une capture (claire, la sombre en lien) sous chaque section illustrée du guide."""
+        if not self.vitrine:
+            return corps
+        for numero, ecran in GUIDE_ILLUSTRATIONS.items():
+            c, s = self.capture(ecran, "clair", lang), self.capture(ecran, "sombre", lang)
+            if not c:
+                continue
+            sombre = (f" <a href=\"{E(relatif(sortie, 'assets/vitrine/' + s['fichier']))}\">{'en sombre' if lang == 'fr' else 'dark theme'}</a>" if s else "")
+            figure = (f"<figure class=\"illustration\">{self.image_vitrine(c, lang, sortie)}"
+                      f"<figcaption>{E(c['alt'][lang])}{sombre}</figcaption></figure>")
+            corps = re.sub(r"(<h2 id=\"" + numero + r"-[^\"]*\">.*?</h2>)", lambda m: m.group(1) + figure, corps, count=1)
+        return corps
 
     def plan(self) -> None:
         """SI-8 : sitemap.xml (avec les variantes de langue) et robots.txt."""
@@ -1105,7 +1193,7 @@ def verifier(sortie: pathlib.Path, pages: list[str] | None = None) -> list[str]:
                 erreurs.append(f"{chemin} : pas de page anglaise (SI-3)")
         if chemin.endswith("404.html"):
             continue
-        for href in re.findall(r"(?:href|src)=\"([^\"]+)\"", texte):
+        for href in re.findall(r"(?:href|src|poster)=\"([^\"]+)\"", texte):
             if re.match(r"^[a-z][a-z0-9+.-]*:|^//|^#|^/", href, re.I):
                 continue
             cible = href.split("#")[0].split("?")[0]
