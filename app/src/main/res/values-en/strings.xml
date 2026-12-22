@@ -51,4 +51,14 @@
     <string name="cx_guide_step4">4. Come back here and tap « Test my ports now ».</string>
     <string name="cx_guide_open_box">Open the box\'s page</string>
     <string name="cx_guide_help_pages">Official help of your box:</string>
+    <!-- LD-41: search on I2P -->
+    <string name="recherche_i2p">I2P</string>
+    <plurals name="recherche_i2p_sans_routeur">
+        <item quantity="one">%d I2P search site: start the I2P router (Settings › BitTorrent › Security › Built-in I2P router) to reach it.</item>
+        <item quantity="other">%d I2P search sites: start the I2P router (Settings › BitTorrent › Security › Built-in I2P router) to reach them.</item>
+    </plurals>
+    <string name="recherche_i2p_proxy">I2P router for .i2p sites (host:port, empty = automatic)</string>
+    <string name="recherche_i2p_proxy_aide">A search site whose address ends in .i2p (Torznab, RSS, page, Prowlarr definition) goes only through the I2P router, never through the Internet nor a DNS server. Automatic: the built-in router while it runs, else port 4444 of the I2P app given as BitTorrent\'s I2P proxy. The « I2P » chip of the search chooses whether these sites are asked.</string>
+    <string name="recherche_i2p_pas_de_page">An I2P site does not open in the app\'s page (it goes straight to the Internet): the search reaches it through the I2P router.</string>
+    <string name="sites_adresse_refusee">An https:// address is required on the Internet; http:// only for a device of your network (192.168.x.x, 10.x.x.x, name.local…) or an I2P site (name.i2p, through the I2P router).</string>
 </resources>

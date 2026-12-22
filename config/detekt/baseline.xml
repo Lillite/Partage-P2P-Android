@@ -9,6 +9,7 @@
     <ID>AnnotationOnSeparateLine:PartageApp.kt:PartageApp$ </ID>
     <ID>AnnotationOnSeparateLine:ServerMetTest.kt:ServerMetTest$ </ID>
     <ID>AnnotationSpacing:CardigannDefinition.kt:CardigannDefinition.Companion$ </ID>
+    <ID>AnnotationSpacing:CardigannDefinition.kt:CardigannDefinition.Companion$// "\/" is a valid escape in YAML 1.2 (Prowlarr's YamlDotNet) but not in YAML 1.1.</ID>
     <ID>BackingPropertyNaming:Community.kt:Community$_chats</ID>
     <ID>BackingPropertyNaming:Ed2kEngine.kt:Ed2kEngine$_rates</ID>
     <ID>BackingPropertyNaming:MainViewModel.kt:MainViewModel$_kad</ID>
@@ -779,6 +780,598 @@
     <ID>NoBlankLineBeforeRbrace:SearchExpr.kt:SearchExpr.Companion$ </ID>
     <ID>NoMultipleSpaces:Ed2kIdentity.kt:Ed2kIdentity.Tag$ </ID>
     <ID>NoMultipleSpaces:ToolsTest.kt:ToolsTest$ </ID>
+    <ID>NoSemicolons:ActionsTest.kt:ActionsTest$;</ID>
+    <ID>NoSemicolons:AddTorrentScreen.kt:;</ID>
+    <ID>NoSemicolons:Aich.kt:Aich$;</ID>
+    <ID>NoSemicolons:Aich.kt:AichStore$;</ID>
+    <ID>NoSemicolons:AichTest.kt:AichTest$;</ID>
+    <ID>NoSemicolons:AlertJournal.kt:AlertJournal$;</ID>
+    <ID>NoSemicolons:AllNetworksScreen.kt: </ID>
+    <ID>NoSemicolons:AllNetworksScreen.kt:;</ID>
+    <ID>NoSemicolons:AmuleCompletionNudge.kt:AmuleCompletionNudge$;</ID>
+    <ID>NoSemicolons:AmuleInteropTest.kt:AmuleInteropTest$;</ID>
+    <ID>NoSemicolons:AmuleKadTest.kt:AmuleKadTest$;</ID>
+    <ID>NoSemicolons:AmulePortTest.kt:AmulePortTest$;</ID>
+    <ID>NoSemicolons:AmuleQueueTest.kt:AmuleQueueTest$;</ID>
+    <ID>NoSemicolons:AmuleSxTest.kt:AmuleSxTest$;</ID>
+    <ID>NoSemicolons:AniDb.kt:AniDbTitles$ </ID>
+    <ID>NoSemicolons:AniDb.kt:AniDbTitles$;</ID>
+    <ID>NoSemicolons:AniDb.kt:AniDbTitles.Companion$ </ID>
+    <ID>NoSemicolons:AniDb.kt:AniDbTitles.Companion$;</ID>
+    <ID>NoSemicolons:AniDb.kt:AniDbUdp$;</ID>
+    <ID>NoSemicolons:AniDb.kt:AniDbUdp.UdpTransport$;</ID>
+    <ID>NoSemicolons:AnnuaireRapideTest.kt:AnnuaireRapideTest$;</ID>
+    <ID>NoSemicolons:AntiLeech.kt:AntiLeech$;</ID>
+    <ID>NoSemicolons:AntiLeechTest.kt:AntiLeechTest$;</ID>
+    <ID>NoSemicolons:ApiTrackers.kt:BeyondHD$;</ID>
+    <ID>NoSemicolons:ApiTrackers.kt:BroadcasTheNet$;</ID>
+    <ID>NoSemicolons:ApiTrackers.kt:HDBits$;</ID>
+    <ID>NoSemicolons:ApiTrackers.kt:MTeamTp$;</ID>
+    <ID>NoSemicolons:ApiTrackers.kt:RetroFlix$;</ID>
+    <ID>NoSemicolons:AppLockUi.kt:&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:AppLockUi.kt:LockState$;</ID>
+    <ID>NoSemicolons:AppWatch.kt:AppWatch$;</ID>
+    <ID>NoSemicolons:AppWatch.kt:AppWatch.&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:AppWatch.kt:AppWatch.Health$ </ID>
+    <ID>NoSemicolons:AppWatch.kt:AppWatch.Health$;</ID>
+    <ID>NoSemicolons:AppWatch.kt:AppWatch.Watchdog$;</ID>
+    <ID>NoSemicolons:AppearanceScreen.kt:;</ID>
+    <ID>NoSemicolons:ArchiveRecovery.kt:ArchiveRecovery$;</ID>
+    <ID>NoSemicolons:ArchiveRecoveryTest.kt:ArchiveRecoveryTest$;</ID>
+    <ID>NoSemicolons:Aria2Client.kt:Aria2Client$;</ID>
+    <ID>NoSemicolons:AtomicWriteTest.kt:AtomicWriteTest$;</ID>
+    <ID>NoSemicolons:AutoUpload.kt:AutoUpload$;</ID>
+    <ID>NoSemicolons:AutoUploadEngineTest.kt:AutoUploadEngineTest$;</ID>
+    <ID>NoSemicolons:AutoUploadTest.kt:AutoUploadTest$;</ID>
+    <ID>NoSemicolons:AutomationCenter.kt:AutomationCenter$ </ID>
+    <ID>NoSemicolons:AutomationCenter.kt:AutomationCenter$;</ID>
+    <ID>NoSemicolons:AutomationCenter.kt:AutomationCenter.&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:AutomationScreens.kt: </ID>
+    <ID>NoSemicolons:AutomationScreens.kt:;</ID>
+    <ID>NoSemicolons:BackupArchive.kt:BackupArchive$;</ID>
+    <ID>NoSemicolons:Backups.kt:Backups$;</ID>
+    <ID>NoSemicolons:Bans.kt:Bans$;</ID>
+    <ID>NoSemicolons:Bencode.kt:Bencode$;</ID>
+    <ID>NoSemicolons:Bencode.kt:Bencode.Parser$;</ID>
+    <ID>NoSemicolons:Bep9Fetcher.kt:Bep9Fetcher.Exchange$;</ID>
+    <ID>NoSemicolons:BitTorrentScreen.kt: </ID>
+    <ID>NoSemicolons:BlockedSitesTest.kt:BlockedSitesTest$;</ID>
+    <ID>NoSemicolons:BtAutomationParts.kt:;</ID>
+    <ID>NoSemicolons:BtAutomationScreen.kt:;</ID>
+    <ID>NoSemicolons:BtAutomationWatch.kt:BtAutomationWatch$;</ID>
+    <ID>NoSemicolons:BtDetail.kt:PeerFlags$;</ID>
+    <ID>NoSemicolons:BtDetailLot1bTest.kt:BtDetailLot1bTest$;</ID>
+    <ID>NoSemicolons:BtFileTree.kt:BtFileTree$;</ID>
+    <ID>NoSemicolons:BtFileTreeUi.kt:;</ID>
+    <ID>NoSemicolons:BtHistoryScreen.kt:;</ID>
+    <ID>NoSemicolons:BtInsights.kt:BtInsights$;</ID>
+    <ID>NoSemicolons:BtListAutomation.kt:BtListAutomation$;</ID>
+    <ID>NoSemicolons:BtLogTab.kt:;</ID>
+    <ID>NoSemicolons:BtMonitor.kt:BtMonitor$;</ID>
+    <ID>NoSemicolons:BtOrganize.kt:BtRule.Companion$;</ID>
+    <ID>NoSemicolons:BtOrganizeTest.kt:BtOrganizeTest$;</ID>
+    <ID>NoSemicolons:BtOverviewTest.kt:BtOverviewTest$;</ID>
+    <ID>NoSemicolons:BtPeersTab.kt:;</ID>
+    <ID>NoSemicolons:BtRates.kt:RateShare$;</ID>
+    <ID>NoSemicolons:BtRows.kt:;</ID>
+    <ID>NoSemicolons:BtSettings.kt:RawSettings$;</ID>
+    <ID>NoSemicolons:BtShortcutActivity.kt:BtShortcutActivity$;</ID>
+    <ID>NoSemicolons:BtTabCoreTest.kt:BtTabCoreTest$;</ID>
+    <ID>NoSemicolons:BtTone.kt: </ID>
+    <ID>NoSemicolons:BtTools.kt:CreateRules$;</ID>
+    <ID>NoSemicolons:BtTools.kt:CreateRules.Filter$;</ID>
+    <ID>NoSemicolons:BtTools.kt:IpFilterParser$;</ID>
+    <ID>NoSemicolons:BtTools.kt:RateSchedule.Companion$ </ID>
+    <ID>NoSemicolons:BtTorrent.kt:MetaStore$;</ID>
+    <ID>NoSemicolons:BtTorrentExtras.kt:TorrentRates$;</ID>
+    <ID>NoSemicolons:BugReport.kt:BugReport$;</ID>
+    <ID>NoSemicolons:BugReport.kt:BugReport.Companion$;</ID>
+    <ID>NoSemicolons:Captcha.kt:Captcha$;</ID>
+    <ID>NoSemicolons:CardigannCatalog.kt:CardigannCatalog$;</ID>
+    <ID>NoSemicolons:CardigannSource.kt:CardigannSource$ </ID>
+    <ID>NoSemicolons:CardigannSource.kt:CardigannSource$;</ID>
+    <ID>NoSemicolons:CardigannSource.kt:CardigannSource.Companion$;</ID>
+    <ID>NoSemicolons:CardigannTest.kt:CardigannTest$;</ID>
+    <ID>NoSemicolons:CatalogFetchTest.kt:CatalogFetchTest$;</ID>
+    <ID>NoSemicolons:CatalogLoader.kt:CatalogLoader$;</ID>
+    <ID>NoSemicolons:ChartSeries.kt:;</ID>
+    <ID>NoSemicolons:ChatCodec.kt:ChatCodec$;</ID>
+    <ID>NoSemicolons:ChatModel.kt:MessageIds$;</ID>
+    <ID>NoSemicolons:ChatStore.kt:ChatStore$;</ID>
+    <ID>NoSemicolons:ChatStore.kt:PrivateFiles$;</ID>
+    <ID>NoSemicolons:ChatTest.kt:ChatTest$;</ID>
+    <ID>NoSemicolons:ChronoTest.kt:ChronoTest$;</ID>
+    <ID>NoSemicolons:Classifier.kt:Classifier$;</ID>
+    <ID>NoSemicolons:Clients.kt:BiglyBT$;</ID>
+    <ID>NoSemicolons:Clients.kt:Qbittorrent$;</ID>
+    <ID>NoSemicolons:Clients.kt:Transmission$;</ID>
+    <ID>NoSemicolons:ClientsExternesInteropTest.kt:ClientsExternesInteropTest$;</ID>
+    <ID>NoSemicolons:Collection.kt:Ed2kCollection.Companion$;</ID>
+    <ID>NoSemicolons:Community.kt:Community$;</ID>
+    <ID>NoSemicolons:Community.kt:Community.Companion$;</ID>
+    <ID>NoSemicolons:CommunityTest.kt:CommunityTest$;</ID>
+    <ID>NoSemicolons:CompressedPacketTest.kt:CompressedPacketTest$;</ID>
+    <ID>NoSemicolons:ConfigImport.kt:ConfigImport$;</ID>
+    <ID>NoSemicolons:ConfigImportSourcesTest.kt:ConfigImportSourcesTest$;</ID>
+    <ID>NoSemicolons:ConnexionRapideTest.kt:ConnexionRapideTest$;</ID>
+    <ID>NoSemicolons:ConnexionRapideTest.kt:ConnexionRapideTest.FakeBox$;</ID>
+    <ID>NoSemicolons:CrashReports.kt:CrashReports$ </ID>
+    <ID>NoSemicolons:CrashReports.kt:CrashReports$;</ID>
+    <ID>NoSemicolons:CreateTorrentWindow.kt:CreateTorrentMemory.Companion$;</ID>
+    <ID>NoSemicolons:CreateTorrentWindowTest.kt:CreateTorrentWindowTest$;</ID>
+    <ID>NoSemicolons:Credits.kt:Credits$;</ID>
+    <ID>NoSemicolons:CreneauApresRangTest.kt:CreneauApresRangTest$;</ID>
+    <ID>NoSemicolons:CreneauApresRangTest.kt:CreneauApresRangTest.FakeSource$;</ID>
+    <ID>NoSemicolons:DelugeClient.kt:DelugeClient$;</ID>
+    <ID>NoSemicolons:DemarrageAChaudBtTest.kt:DemarrageAChaudBtTest$;</ID>
+    <ID>NoSemicolons:DemarrageAChaudTest.kt:DemarrageAChaudTest$;</ID>
+    <ID>NoSemicolons:DetailTorrentTest.kt:DetailTorrentTest$;</ID>
+    <ID>NoSemicolons:DhtHarvestTest.kt:DhtHarvestTest$;</ID>
+    <ID>NoSemicolons:DhtIndexTest.kt:DhtIndexTest$;</ID>
+    <ID>NoSemicolons:DhtScrapeAnswerTest.kt:DhtScrapeAnswerTest$;</ID>
+    <ID>NoSemicolons:DhtScrapeTest.kt:DhtScrapeTest$;</ID>
+    <ID>NoSemicolons:DiagnosticCrashes.kt:;</ID>
+    <ID>NoSemicolons:DiagnosticExport.kt:DiagnosticExport$;</ID>
+    <ID>NoSemicolons:DiagnosticFile.kt:DiagnosticFile$;</ID>
+    <ID>NoSemicolons:DiagnosticFile.kt:DiagnosticFile.CountingStream$;</ID>
+    <ID>NoSemicolons:DiagnosticFileTest.kt:DiagnosticFileTest$;</ID>
+    <ID>NoSemicolons:DiagnosticHub.kt: </ID>
+    <ID>NoSemicolons:DiagnosticHub.kt:;</ID>
+    <ID>NoSemicolons:DiagnosticSections.kt:DiagnosticSections$;</ID>
+    <ID>NoSemicolons:Diagnostics.kt:;</ID>
+    <ID>NoSemicolons:Directory.kt:Directory$;</ID>
+    <ID>NoSemicolons:Directory.kt:Directory.Companion$;</ID>
+    <ID>NoSemicolons:DirectoryTest.kt:DirectoryTest$;</ID>
+    <ID>NoSemicolons:Display.kt:Display$ </ID>
+    <ID>NoSemicolons:DisplayTest.kt:DisplayTest$;</ID>
+    <ID>NoSemicolons:DisplayTheme.kt: </ID>
+    <ID>NoSemicolons:DownloadLog.kt:DownloadLog$;</ID>
+    <ID>NoSemicolons:DownloadManagerTest.kt:DownloadManagerTest$;</ID>
+    <ID>NoSemicolons:DownloadRulesTest.kt:DownloadRulesTest$;</ID>
+    <ID>NoSemicolons:Ed2kAich.kt:Ed2kAich$;</ID>
+    <ID>NoSemicolons:Ed2kBuddy.kt:Ed2kBuddy$;</ID>
+    <ID>NoSemicolons:Ed2kDownloads.kt:DownloadStore$ </ID>
+    <ID>NoSemicolons:Ed2kDownloads.kt:DownloadStore$;</ID>
+    <ID>NoSemicolons:Ed2kEngine.kt:Ed2kEngine$ </ID>
+    <ID>NoSemicolons:Ed2kEngine.kt:Ed2kEngine$;</ID>
+    <ID>NoSemicolons:Ed2kEngine.kt:Ed2kEngine.&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:Ed2kHasher.kt:Ed2kHasher$;</ID>
+    <ID>NoSemicolons:Ed2kIdentity.kt:Ed2kIdentity$;</ID>
+    <ID>NoSemicolons:Ed2kIndex.kt:Ed2kIndex$;</ID>
+    <ID>NoSemicolons:Ed2kLinks.kt:Ed2kLinks$;</ID>
+    <ID>NoSemicolons:Ed2kServers.kt:Ed2kServers$;</ID>
+    <ID>NoSemicolons:Ed2kSources.kt:SourceSaver$;</ID>
+    <ID>NoSemicolons:Ed2kStats.kt:Ed2kStats$;</ID>
+    <ID>NoSemicolons:Ed2kStats.kt:Ed2kStats.Bucket$;</ID>
+    <ID>NoSemicolons:Ed2kTags.kt:Ed2kTags$;</ID>
+    <ID>NoSemicolons:Ed2kUploads.kt:Ed2kUploads$ </ID>
+    <ID>NoSemicolons:Ed2kUploads.kt:Ed2kUploads$;</ID>
+    <ID>NoSemicolons:Ed2kUploads.kt:Ed2kUploads.Companion$ </ID>
+    <ID>NoSemicolons:EmuleAiInteropTest.kt:EmuleAiInteropTest$;</ID>
+    <ID>NoSemicolons:EmuleAiInteropTest.kt:EmuleAiInteropTest.&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:EmuleAiNatT.kt:EmuleAiNatT$;</ID>
+    <ID>NoSemicolons:EmuleAiNatTTest.kt:EmuleAiNatTTest$;</ID>
+    <ID>NoSemicolons:EmuleClientsTab.kt:;</ID>
+    <ID>NoSemicolons:EmuleDirectory.kt:;</ID>
+    <ID>NoSemicolons:EmuleDownloads.kt: </ID>
+    <ID>NoSemicolons:EmuleDownloads.kt:;</ID>
+    <ID>NoSemicolons:EmuleHealthScreen.kt:;</ID>
+    <ID>NoSemicolons:EmuleHealthTest.kt:EmuleHealthTest$;</ID>
+    <ID>NoSemicolons:EmuleIrc.kt:;</ID>
+    <ID>NoSemicolons:EmuleKadTab.kt:;</ID>
+    <ID>NoSemicolons:EmuleOnboarding.kt:;</ID>
+    <ID>NoSemicolons:EmuleProfiles.kt:EmuleProfile.Companion$;</ID>
+    <ID>NoSemicolons:EmuleQtIpv6Test.kt:EmuleQtIpv6Test$;</ID>
+    <ID>NoSemicolons:EmuleSchedule.kt:;</ID>
+    <ID>NoSemicolons:EmuleScreen.kt: </ID>
+    <ID>NoSemicolons:EmuleScreen.kt:;</ID>
+    <ID>NoSemicolons:EmuleServersTab.kt:;</ID>
+    <ID>NoSemicolons:EmuleServersTable.kt:;</ID>
+    <ID>NoSemicolons:EmuleSettingHelp.kt:;</ID>
+    <ID>NoSemicolons:EmuleSettingsCatalog.kt:EmuleSettingsCatalog$;</ID>
+    <ID>NoSemicolons:EmuleSettingsScreen.kt: </ID>
+    <ID>NoSemicolons:EmuleSettingsScreen.kt:;</ID>
+    <ID>NoSemicolons:EmuleSharingTabs.kt:;</ID>
+    <ID>NoSemicolons:EndpointTest.kt:EndpointTest$;</ID>
+    <ID>NoSemicolons:Engines.kt:Engines$ </ID>
+    <ID>NoSemicolons:Engines.kt:Engines$;</ID>
+    <ID>NoSemicolons:Engines.kt:Engines.&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:Engines.kt:NumberedPager$;</ID>
+    <ID>NoSemicolons:EnginesProbe.kt:EnginesProbe$;</ID>
+    <ID>NoSemicolons:ExternalCommands.kt:ExternalCommands$;</ID>
+    <ID>NoSemicolons:ExternalCommands.kt:ExternalCommands.Companion$;</ID>
+    <ID>NoSemicolons:Extractor.kt:Extractor$;</ID>
+    <ID>NoSemicolons:Extractor.kt:Extractor.ExternalSink$;</ID>
+    <ID>NoSemicolons:Extractor.kt:Extractor.Writer$;</ID>
+    <ID>NoSemicolons:ExtractorExternalTest.kt:ExtractorExternalTest.Fake$;</ID>
+    <ID>NoSemicolons:ExtractorTest.kt:ExtractorTest$;</ID>
+    <ID>NoSemicolons:FakeCheck.kt:FakeCheck$;</ID>
+    <ID>NoSemicolons:FakeEd2kServer.kt:FakeEd2kServer$;</ID>
+    <ID>NoSemicolons:FakeList.kt:FakeList$;</ID>
+    <ID>NoSemicolons:FeedBackgroundTest.kt:FeedBackgroundTest$;</ID>
+    <ID>NoSemicolons:FeedBook.kt:FeedBook$;</ID>
+    <ID>NoSemicolons:FeedModel.kt:FeedModel$;</ID>
+    <ID>NoSemicolons:FeedRules.kt:FeedRuleBook$;</ID>
+    <ID>NoSemicolons:FeedRulesScreen.kt: </ID>
+    <ID>NoSemicolons:FeedRulesScreen.kt:;</ID>
+    <ID>NoSemicolons:FeedRulesTest.kt:FeedRulesTest$;</ID>
+    <ID>NoSemicolons:FeedScreen.kt: </ID>
+    <ID>NoSemicolons:FeedScreen.kt:;</ID>
+    <ID>NoSemicolons:FeedSearch.kt:FeedSearch$;</ID>
+    <ID>NoSemicolons:FeedStore.kt:FeedStore$;</ID>
+    <ID>NoSemicolons:FermetureWebRtcTest.kt:FermetureWebRtcTest$;</ID>
+    <ID>NoSemicolons:FermetureWebRtcTest.kt:FermetureWebRtcTest.TrackerWebTorrent$;</ID>
+    <ID>NoSemicolons:FermetureWebSocketTest.kt:FermetureWebSocketTest$;</ID>
+    <ID>NoSemicolons:FileBrowser.kt:;</ID>
+    <ID>NoSemicolons:FileCheck.kt:FileCheck$;</ID>
+    <ID>NoSemicolons:FileCheckTest.kt:FileCheckTest$;</ID>
+    <ID>NoSemicolons:FilePipeline.kt:FilePipeline$;</ID>
+    <ID>NoSemicolons:FileReport.kt:FileReport$ </ID>
+    <ID>NoSemicolons:FileTool.kt:;</ID>
+    <ID>NoSemicolons:FilesScreens.kt: </ID>
+    <ID>NoSemicolons:FilesScreens.kt:;</ID>
+    <ID>NoSemicolons:Filters.kt:Filters$;</ID>
+    <ID>NoSemicolons:Fingerprint.kt:Fingerprint$;</ID>
+    <ID>NoSemicolons:FingerprintTest.kt:FingerprintTest$;</ID>
+    <ID>NoSemicolons:FinishedFiles.kt:FinishedFiles$;</ID>
+    <ID>NoSemicolons:FirstLastPieces.kt:;</ID>
+    <ID>NoSemicolons:FirstLastTest.kt:FirstLastTest$;</ID>
+    <ID>NoSemicolons:FloodClient.kt:FloodClient$;</ID>
+    <ID>NoSemicolons:FluxCompletTest.kt:FluxCompletTest$;</ID>
+    <ID>NoSemicolons:FluxRecommandesTest.kt:FluxRecommandesTest$;</ID>
+    <ID>NoSemicolons:Format.kt:Format$ </ID>
+    <ID>NoSemicolons:Format.kt:Format$;</ID>
+    <ID>NoSemicolons:FreezeWatchTest.kt:FreezeWatchTest$;</ID>
+    <ID>NoSemicolons:FtpSeeds.kt:FtpClient$;</ID>
+    <ID>NoSemicolons:FtpSeeds.kt:FtpSeeds$;</ID>
+    <ID>NoSemicolons:FtpSeeds.kt:FtpSeeds.Companion$;</ID>
+    <ID>NoSemicolons:FtpSeedsTest.kt:FtpSeedsTest$;</ID>
+    <ID>NoSemicolons:FtpSeedsTest.kt:FtpSeedsTest.FakeFtp$;</ID>
+    <ID>NoSemicolons:FullScrapeTest.kt:FullScrapeTest$;</ID>
+    <ID>NoSemicolons:GeoIp.kt:GeoIp$;</ID>
+    <ID>NoSemicolons:GeoIp.kt:GeoIp.Companion$;</ID>
+    <ID>NoSemicolons:Handover.kt:Handover$ </ID>
+    <ID>NoSemicolons:Handover.kt:Handover$;</ID>
+    <ID>NoSemicolons:Handover.kt:Handover.Client$;</ID>
+    <ID>NoSemicolons:Handover.kt:Handover.Offer.Companion$;</ID>
+    <ID>NoSemicolons:Handover.kt:Handover.Server$ </ID>
+    <ID>NoSemicolons:Handover.kt:Handover.Server$;</ID>
+    <ID>NoSemicolons:Handovers.kt:Handovers$;</ID>
+    <ID>NoSemicolons:HeardPeers.kt:HeardPeers$;</ID>
+    <ID>NoSemicolons:HistoriquePairsBtTest.kt:HistoriquePairsBtTest$;</ID>
+    <ID>NoSemicolons:HistoriqueSourcesTest.kt:HistoriqueSourcesTest$;</ID>
+    <ID>NoSemicolons:HomeScreen.kt:;</ID>
+    <ID>NoSemicolons:HtmlTrackers.kt:Anidub$ </ID>
+    <ID>NoSemicolons:HtmlTrackers.kt:IPTorrents$;</ID>
+    <ID>NoSemicolons:HtmlTrackers.kt:SpeedCD$;</ID>
+    <ID>NoSemicolons:Http.kt:Http$;</ID>
+    <ID>NoSemicolons:I2pDht.kt:I2pAddr$;</ID>
+    <ID>NoSemicolons:I2pDht.kt:I2pDht$;</ID>
+    <ID>NoSemicolons:I2pDhtSamTest.kt:I2pDhtSamTest$;</ID>
+    <ID>NoSemicolons:I2pDhtSamTest.kt:I2pDhtSamTest.FakeSam$;</ID>
+    <ID>NoSemicolons:I2pDhtSamTest.kt:I2pDhtSamTest.FakeSam.&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:I2pDhtService.kt:I2pDhtService$;</ID>
+    <ID>NoSemicolons:I2pDhtService.kt:SamUdpLink$;</ID>
+    <ID>NoSemicolons:I2pDhtTest.kt:I2pDhtTest$;</ID>
+    <ID>NoSemicolons:I2pDhtTest.kt:I2pDhtTest.Net.&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:I2pRouter.kt:I2pRouter$;</ID>
+    <ID>NoSemicolons:I2pRouterTest.kt:I2pRouterTest$;</ID>
+    <ID>NoSemicolons:I2pUdpTrackerTest.kt:I2pUdpTrackerTest$;</ID>
+    <ID>NoSemicolons:I2pUdpTrackerTest.kt:I2pUdpTrackerTest.FakeTracker$;</ID>
+    <ID>NoSemicolons:I2pUdpTrackers.kt:I2pUdpTrackers$;</ID>
+    <ID>NoSemicolons:I2psnarkInteropTest.kt:I2psnarkInteropTest$;</ID>
+    <ID>NoSemicolons:IcsTest.kt:IcsTest$;</ID>
+    <ID>NoSemicolons:IdentityExportTest.kt:IdentityExportTest$;</ID>
+    <ID>NoSemicolons:IdentityStore.kt:IdentityStore$;</ID>
+    <ID>NoSemicolons:ImdbDataset.kt:ImdbDataset$ </ID>
+    <ID>NoSemicolons:ImdbDataset.kt:ImdbDataset$;</ID>
+    <ID>NoSemicolons:IndexExchange.kt:IndexExchange$;</ID>
+    <ID>NoSemicolons:IndexExchangeTest.kt:IndexExchangeTest$;</ID>
+    <ID>NoSemicolons:IndexFullPowerTest.kt:IndexFullPowerTest$;</ID>
+    <ID>NoSemicolons:IndexImport.kt:IndexImport.Csv$;</ID>
+    <ID>NoSemicolons:IndexRecallTest.kt:IndexRecallTest$;</ID>
+    <ID>NoSemicolons:IpFilter.kt:IpFilter$ </ID>
+    <ID>NoSemicolons:IpFilter.kt:IpFilter$;</ID>
+    <ID>NoSemicolons:IpFilter.kt:RangesCache$;</ID>
+    <ID>NoSemicolons:IpFilterCacheTest.kt:IpFilterCacheTest$;</ID>
+    <ID>NoSemicolons:IpRanges.kt:IpRanges.Companion$;</ID>
+    <ID>NoSemicolons:Ipv6Firewall.kt:Ipv6Firewall$;</ID>
+    <ID>NoSemicolons:Ipv6FirewallTest.kt:Ipv6FirewallTest$;</ID>
+    <ID>NoSemicolons:Ipv6Link.kt:Ipv6Link$;</ID>
+    <ID>NoSemicolons:Ipv6LinkTest.kt:Ipv6LinkTest$;</ID>
+    <ID>NoSemicolons:Irc.kt:IrcClient$;</ID>
+    <ID>NoSemicolons:Irc.kt:IrcClient.Companion$;</ID>
+    <ID>NoSemicolons:IrcTest.kt:IrcTest$;</ID>
+    <ID>NoSemicolons:Journal.kt:Journal$;</ID>
+    <ID>NoSemicolons:Journal.kt:Journal.Json$ </ID>
+    <ID>NoSemicolons:Journal.kt:Journal.Json.Parser$ </ID>
+    <ID>NoSemicolons:Journal.kt:Journal.Json.Parser$;</ID>
+    <ID>NoSemicolons:Journal.kt:Journal.Out$;</ID>
+    <ID>NoSemicolons:Journal.kt:Journal.Span$;</ID>
+    <ID>NoSemicolons:JournalTest.kt:JournalStructuredTest$;</ID>
+    <ID>NoSemicolons:KadAskTest.kt:KadAskTest$;</ID>
+    <ID>NoSemicolons:KadNote.kt:KadNote.Companion$;</ID>
+    <ID>NoSemicolons:KadPeerBootstrap.kt:KadPeerBootstrap$ </ID>
+    <ID>NoSemicolons:KadPeerBootstrap.kt:KadPeerBootstrap$;</ID>
+    <ID>NoSemicolons:KadPublisher.kt:KadPublisher$ </ID>
+    <ID>NoSemicolons:KadPublisher.kt:KadPublisher$;</ID>
+    <ID>NoSemicolons:KeepAlive.kt:;</ID>
+    <ID>NoSemicolons:LanCast.kt:LanCast$;</ID>
+    <ID>NoSemicolons:LeakTest.kt:LeakTest$;</ID>
+    <ID>NoSemicolons:Library.kt:Library$;</ID>
+    <ID>NoSemicolons:LineSpeed.kt:LineSpeed$;</ID>
+    <ID>NoSemicolons:LineSpeedTest.kt:LineSpeedTest$;</ID>
+    <ID>NoSemicolons:LinksTest.kt:LinksTest$;</ID>
+    <ID>NoSemicolons:LiveFeed.kt:FeedPace$;</ID>
+    <ID>NoSemicolons:LiveFeed.kt:LiveFeed$;</ID>
+    <ID>NoSemicolons:LiveFeedTest.kt:LiveFeedTest.&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:LoginLog.kt:LoginLog$;</ID>
+    <ID>NoSemicolons:LotATest.kt:AutomationTest$;</ID>
+    <ID>NoSemicolons:LotATest.kt:BackupTest$;</ID>
+    <ID>NoSemicolons:LotATest.kt:HandoverTest$;</ID>
+    <ID>NoSemicolons:LotATest.kt:SettingsDiffTest$;</ID>
+    <ID>NoSemicolons:LotATest.kt:TrafficHistoryTest$;</ID>
+    <ID>NoSemicolons:LotRTest.kt:DownloadLogTest$;</ID>
+    <ID>NoSemicolons:MainActivity.kt:;</ID>
+    <ID>NoSemicolons:MainActivity.kt:MainActivity$;</ID>
+    <ID>NoSemicolons:MainViewModel.kt:MainViewModel$;</ID>
+    <ID>NoSemicolons:MeasureLog.kt:MeasureLog$;</ID>
+    <ID>NoSemicolons:MediaDbsTest.kt:MediaDbsTest.&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:MediaDbsTest.kt:MediaDbsTest.FakeAniDb$;</ID>
+    <ID>NoSemicolons:MediaFree.kt:KitsuDb$;</ID>
+    <ID>NoSemicolons:MediaInfo.kt:MediaInfoStore$;</ID>
+    <ID>NoSemicolons:MediaInfoTest.kt:MediaInfoTest$;</ID>
+    <ID>NoSemicolons:MediaKeyed.kt:TvdbDb$;</ID>
+    <ID>NoSemicolons:MediaKeys.kt:MediaKeys$;</ID>
+    <ID>NoSemicolons:MediaMore.kt:SimklDb$ </ID>
+    <ID>NoSemicolons:MediaOffline.kt:AnimeOfflineDb$ </ID>
+    <ID>NoSemicolons:MediaOffline.kt:AnimeOfflineDb$;</ID>
+    <ID>NoSemicolons:MediaOffline.kt:ImdbAkas$;</ID>
+    <ID>NoSemicolons:MediaOffline.kt:ImdbAkas.Companion$;</ID>
+    <ID>NoSemicolons:MemoryTorrentStore.kt:MemoryTorrentStore$;</ID>
+    <ID>NoSemicolons:MessageActions.kt:MessageActions$;</ID>
+    <ID>NoSemicolons:MessageSansAccuseTest.kt:MessageSansAccuseTest$;</ID>
+    <ID>NoSemicolons:MessageSansAccuseTest.kt:MessageSansAccuseTest.FakePartage$;</ID>
+    <ID>NoSemicolons:Messaging.kt:;</ID>
+    <ID>NoSemicolons:MessagingTest.kt:MessagingTest$;</ID>
+    <ID>NoSemicolons:MesuresDhtTest.kt:MesuresDhtTest$;</ID>
+    <ID>NoSemicolons:MetClients.kt:MetClients$;</ID>
+    <ID>NoSemicolons:MetadataTest.kt:MetadataTest$;</ID>
+    <ID>NoSemicolons:NameCleaner.kt:NameCleaner$;</ID>
+    <ID>NoSemicolons:NatTraversal.kt:NatTraversal$;</ID>
+    <ID>NoSemicolons:NatTraversal.kt:UdpStream$;</ID>
+    <ID>NoSemicolons:NatTraversal.kt:UdpStream.&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:NatTraversalTest.kt:NatTraversalTest$;</ID>
+    <ID>NoSemicolons:NativeTracker.kt:NativeTracker.Companion$;</ID>
+    <ID>NoSemicolons:NativeTrackersTest.kt:NativeTrackersTest$;</ID>
+    <ID>NoSemicolons:NetworkCatalog.kt: </ID>
+    <ID>NoSemicolons:NetworkChangeDebouncerTest.kt:NetworkChangeDebouncerTest$;</ID>
+    <ID>NoSemicolons:NetworkChecks.kt:NetworkChecker.Companion$ </ID>
+    <ID>NoSemicolons:NetworkChecksTest.kt:NetworkChecksTest$;</ID>
+    <ID>NoSemicolons:NetworksScreen.kt: </ID>
+    <ID>NoSemicolons:NetworksScreen.kt:;</ID>
+    <ID>NoSemicolons:Onboarding.kt: </ID>
+    <ID>NoSemicolons:Opml.kt:Opml$;</ID>
+    <ID>NoSemicolons:OrganisationTest.kt:OrganisationTest$;</ID>
+    <ID>NoSemicolons:OrganizeEngineTest.kt:OrganizeEngineTest$;</ID>
+    <ID>NoSemicolons:OrganizeLists.kt:;</ID>
+    <ID>NoSemicolons:OrganizeParts.kt:;</ID>
+    <ID>NoSemicolons:OrganizeScreen.kt:;</ID>
+    <ID>NoSemicolons:Origins.kt:;</ID>
+    <ID>NoSemicolons:OriginsScreen.kt:;</ID>
+    <ID>NoSemicolons:OriginsTest.kt:OriginsTest$;</ID>
+    <ID>NoSemicolons:Outbox.kt:Outbox$;</ID>
+    <ID>NoSemicolons:Outbox.kt:TextEscape$ </ID>
+    <ID>NoSemicolons:Outbox.kt:TextEscape$;</ID>
+    <ID>NoSemicolons:Outils.kt:MiniTracker$;</ID>
+    <ID>NoSemicolons:Outils.kt:Outils$;</ID>
+    <ID>NoSemicolons:Outils.kt:Outils.&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:PageBar.kt:;</ID>
+    <ID>NoSemicolons:PageRegistry.kt:PageRegistry$;</ID>
+    <ID>NoSemicolons:PageSources.kt:MagnetPageSource$;</ID>
+    <ID>NoSemicolons:ParallelStartTest.kt:ParallelStartTest$;</ID>
+    <ID>NoSemicolons:PartMet.kt:PartMet$;</ID>
+    <ID>NoSemicolons:PartMet.kt:PartMet.Companion$;</ID>
+    <ID>NoSemicolons:PartageLinksTest.kt:PartageLinksTest$;</ID>
+    <ID>NoSemicolons:PeerBridge.kt:PeerBridge$;</ID>
+    <ID>NoSemicolons:PeerGuardTest.kt:PeerGuardTest$;</ID>
+    <ID>NoSemicolons:PeerSpeedMemory.kt:PeerSpeedMemory$;</ID>
+    <ID>NoSemicolons:PeerSpeedMemoryTest.kt:PeerSpeedMemoryTest$;</ID>
+    <ID>NoSemicolons:PeerTubeTest.kt:PeerTubeTest$;</ID>
+    <ID>NoSemicolons:PerformanceTest.kt:PerformanceTest$;</ID>
+    <ID>NoSemicolons:PhoneEventsTest.kt:PhoneEventsTest$;</ID>
+    <ID>NoSemicolons:PinnedHttp.kt:PinnedHttp$;</ID>
+    <ID>NoSemicolons:PortConflictTest.kt:PortConflictTest$;</ID>
+    <ID>NoSemicolons:PortMapper.kt:MethodMemory.InFile$;</ID>
+    <ID>NoSemicolons:PortMapper.kt:MethodMemory.InMemory$;</ID>
+    <ID>NoSemicolons:PortMapper.kt:PortMapper$;</ID>
+    <ID>NoSemicolons:PortMapperTest.kt:PortMapperTest$;</ID>
+    <ID>NoSemicolons:PortMapperTest.kt:PortMapperTest.&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:PortPrisTest.kt:PortPrisTest$;</ID>
+    <ID>NoSemicolons:PortProofTest.kt:PortProofTest$;</ID>
+    <ID>NoSemicolons:PortRegistry.kt:PortRegistry$;</ID>
+    <ID>NoSemicolons:PortRegistryTest.kt:PortRegistryTest$;</ID>
+    <ID>NoSemicolons:PortTestTest.kt:PortTestTest$;</ID>
+    <ID>NoSemicolons:Prefs.kt:Prefs$;</ID>
+    <ID>NoSemicolons:Prefs.kt:Tabs$ </ID>
+    <ID>NoSemicolons:PrivateStore.kt:PrivateStore$;</ID>
+    <ID>NoSemicolons:PrivateTorrentTest.kt:PrivateTorrentTest$;</ID>
+    <ID>NoSemicolons:PrivateTrackersSafetyTest.kt:PrivateTrackersSafetyTest$;</ID>
+    <ID>NoSemicolons:ProtectionScreen.kt:;</ID>
+    <ID>NoSemicolons:ProxyTest.kt:ProxyTest$;</ID>
+    <ID>NoSemicolons:PublicSources.kt:ApiBaySource$ </ID>
+    <ID>NoSemicolons:PublicSources.kt:PublicSources$ </ID>
+    <ID>NoSemicolons:PublicSources.kt:PublicSources$;</ID>
+    <ID>NoSemicolons:PublicSources.kt:TorrentsCsvSource$;</ID>
+    <ID>NoSemicolons:PublicSources.kt:YtsSource$;</ID>
+    <ID>NoSemicolons:PublicSourcesTest.kt:PublicSourcesTest$;</ID>
+    <ID>NoSemicolons:PublicTrackers.kt:PublicTrackers$;</ID>
+    <ID>NoSemicolons:PublicTrackersEngineTest.kt:PublicTrackersEngineTest$;</ID>
+    <ID>NoSemicolons:PublicTrackersEngineTest.kt:PublicTrackersEngineTest.FakeUdpTracker$;</ID>
+    <ID>NoSemicolons:Published.kt:Published$;</ID>
+    <ID>NoSemicolons:QbittorrentClient.kt:QbittorrentClient$;</ID>
+    <ID>NoSemicolons:QuickTiles.kt:ClipboardTile$;</ID>
+    <ID>NoSemicolons:RarExtension.kt:RarExtension$;</ID>
+    <ID>NoSemicolons:RarExtension.kt:RarExtension.&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:Rarity.kt:Rarity$;</ID>
+    <ID>NoSemicolons:RarityTest.kt:RarityTest$;</ID>
+    <ID>NoSemicolons:RateControl.kt:SpeedSense$;</ID>
+    <ID>NoSemicolons:RateControlTest.kt:RateControlTest$;</ID>
+    <ID>NoSemicolons:RecentHashes.kt:RecentHashes$;</ID>
+    <ID>NoSemicolons:ReglagesAvantEcouteTest.kt:ReglagesAvantEcouteTest$;</ID>
+    <ID>NoSemicolons:ReportContext.kt:ReportContext$;</ID>
+    <ID>NoSemicolons:ReportScrubberTest.kt:ReportScrubberTest$ </ID>
+    <ID>NoSemicolons:RestartTest.kt:RestartTest$;</ID>
+    <ID>NoSemicolons:ResultSort.kt:ResultSort.Companion$;</ID>
+    <ID>NoSemicolons:RssAutomation.kt:RssAutomation$;</ID>
+    <ID>NoSemicolons:RssAutomation.kt:RssAutomation.Companion$ </ID>
+    <ID>NoSemicolons:RssExtrasTest.kt:RssExtrasTest$;</ID>
+    <ID>NoSemicolons:RssFeedExtras.kt:RssFeedExtras$;</ID>
+    <ID>NoSemicolons:RssScreen.kt:;</ID>
+    <ID>NoSemicolons:SavedSearches.kt:SavedSearches$;</ID>
+    <ID>NoSemicolons:SealedFields.kt:SealedFields$;</ID>
+    <ID>NoSemicolons:SealedFieldsTest.kt:SealedFieldsTest$;</ID>
+    <ID>NoSemicolons:SealedSettingsTest.kt:SealedSettingsTest$;</ID>
+    <ID>NoSemicolons:SearchExpr.kt:;</ID>
+    <ID>NoSemicolons:SearchExpr.kt:Parser$ </ID>
+    <ID>NoSemicolons:SearchExpr.kt:Parser$;</ID>
+    <ID>NoSemicolons:SearchExtras.kt:;</ID>
+    <ID>NoSemicolons:SearchRulesTest.kt:SearchRulesTest$;</ID>
+    <ID>NoSemicolons:SearchScreen.kt: </ID>
+    <ID>NoSemicolons:SearchScreen.kt:;</ID>
+    <ID>NoSemicolons:SearchSitesDialog.kt: </ID>
+    <ID>NoSemicolons:SecureIdent.kt:Der$;</ID>
+    <ID>NoSemicolons:SecureIdent.kt:Der.Reader$;</ID>
+    <ID>NoSemicolons:SecureIdent.kt:Pkcs1$;</ID>
+    <ID>NoSemicolons:SecureIdent.kt:RsaKey.Companion$;</ID>
+    <ID>NoSemicolons:SecurityTest.kt:SecurityTest$;</ID>
+    <ID>NoSemicolons:SeedboxStore.kt:SeedboxStore$;</ID>
+    <ID>NoSemicolons:SeedboxTest.kt:SeedboxTest$;</ID>
+    <ID>NoSemicolons:SeedboxUi.kt:;</ID>
+    <ID>NoSemicolons:ServerIpv6.kt:Ipv6Rules$;</ID>
+    <ID>NoSemicolons:ServerIpv6.kt:ServerIpv6$ </ID>
+    <ID>NoSemicolons:ServerIpv6.kt:ServerIpv6$;</ID>
+    <ID>NoSemicolons:ServerList.kt:ServerList$;</ID>
+    <ID>NoSemicolons:ServerList.kt:ServerList.Companion$ </ID>
+    <ID>NoSemicolons:ServerMetTest.kt:ServerMetTest$;</ID>
+    <ID>NoSemicolons:ServerNatT.kt:ServerNatT$ </ID>
+    <ID>NoSemicolons:ServerNatT.kt:ServerNatT$;</ID>
+    <ID>NoSemicolons:ServerNatTTest.kt:ServerNatTTest$;</ID>
+    <ID>NoSemicolons:ServerSafetyTest.kt:ServerSafetyTest$;</ID>
+    <ID>NoSemicolons:ServerSources.kt:ServerSources$;</ID>
+    <ID>NoSemicolons:ServerSourcesTest.kt:ServerSourcesTest$;</ID>
+    <ID>NoSemicolons:ServerTableModel.kt:ServerTableModel$ </ID>
+    <ID>NoSemicolons:ServerTrustTest.kt:ServerTrustTest$;</ID>
+    <ID>NoSemicolons:ServerUdp.kt:ServerUdp$;</ID>
+    <ID>NoSemicolons:ServerUdpTest.kt:ServerUdpTest$;</ID>
+    <ID>NoSemicolons:SettingsDiff.kt:SettingEvent.Companion$ </ID>
+    <ID>NoSemicolons:SettingsDiff.kt:SettingEvent.Companion$;</ID>
+    <ID>NoSemicolons:SettingsDiff.kt:SettingsDiff$ </ID>
+    <ID>NoSemicolons:SettingsDiff.kt:SettingsDiff$;</ID>
+    <ID>NoSemicolons:SettingsDiff.kt:SettingsHistory$;</ID>
+    <ID>NoSemicolons:SettingsScreen.kt: </ID>
+    <ID>NoSemicolons:SettingsScreen.kt:;</ID>
+    <ID>NoSemicolons:SharedFiles.kt:ShareScan$ </ID>
+    <ID>NoSemicolons:SharedFiles.kt:ShareScan$;</ID>
+    <ID>NoSemicolons:SharedFiles.kt:SharedFiles$;</ID>
+    <ID>NoSemicolons:SharedIndex.kt:RemoteIndexSource.&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:SharedIndex.kt:SharedIndex$;</ID>
+    <ID>NoSemicolons:SharedIndexTest.kt:SharedIndexTest$;</ID>
+    <ID>NoSemicolons:SignalisationWebRtcFermeeTest.kt:SignalisationWebRtcFermeeTest$;</ID>
+    <ID>NoSemicolons:SiteAccess.kt:SiteAccess$;</ID>
+    <ID>NoSemicolons:SiteCatchUp.kt:SiteCatchUp$;</ID>
+    <ID>NoSemicolons:SitePolicy.kt:SitePolicy$;</ID>
+    <ID>NoSemicolons:SitesScreen.kt:;</ID>
+    <ID>NoSemicolons:SocketsEmuleTest.kt:SocketsEmuleTest$;</ID>
+    <ID>NoSemicolons:Socle.kt:;</ID>
+    <ID>NoSemicolons:SpamLearner.kt:SpamLearner$;</ID>
+    <ID>NoSemicolons:SpamTraps.kt:SpamTraps.Waves$;</ID>
+    <ID>NoSemicolons:SpecExamplesTest.kt:SpecExamplesTest$;</ID>
+    <ID>NoSemicolons:StartSchedules.kt:StartSchedules$;</ID>
+    <ID>NoSemicolons:StartTest.kt:StartTest$;</ID>
+    <ID>NoSemicolons:StatsTest.kt:StatsTest$;</ID>
+    <ID>NoSemicolons:Step10Test.kt:Step10Test$;</ID>
+    <ID>NoSemicolons:StreamServer.kt:StreamServer$;</ID>
+    <ID>NoSemicolons:StreamTest.kt:StreamTest$;</ID>
+    <ID>NoSemicolons:StreamTest.kt:StreamTest.&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:StrictModeText.kt:StrictModeText$ </ID>
+    <ID>NoSemicolons:StrictModeText.kt:StrictModeText.VendorTally$;</ID>
+    <ID>NoSemicolons:StrictModeVendorTest.kt:StrictModeVendorTest$;</ID>
+    <ID>NoSemicolons:SynologyClient.kt:SynologyClient$;</ID>
+    <ID>NoSemicolons:Template.kt:Template$ </ID>
+    <ID>NoSemicolons:Template.kt:Template$;</ID>
+    <ID>NoSemicolons:Template.kt:Template.Parser$;</ID>
+    <ID>NoSemicolons:TitleVariants.kt:TitleVariants$;</ID>
+    <ID>NoSemicolons:TombstoneText.kt:TombstoneText$ </ID>
+    <ID>NoSemicolons:TombstoneText.kt:TombstoneText.Msg.Companion$;</ID>
+    <ID>NoSemicolons:TombstoneTextTest.kt:TombstoneTextTest.W$;</ID>
+    <ID>NoSemicolons:ToolsScreens.kt: </ID>
+    <ID>NoSemicolons:ToolsScreens.kt:;</ID>
+    <ID>NoSemicolons:ToolsTest.kt:ToolsTest$ </ID>
+    <ID>NoSemicolons:ToolsTest.kt:ToolsTest$;</ID>
+    <ID>NoSemicolons:TorrentDetailExtras.kt:;</ID>
+    <ID>NoSemicolons:TorrentDetailFiles.kt:;</ID>
+    <ID>NoSemicolons:TorrentDetailScreen.kt: </ID>
+    <ID>NoSemicolons:TorrentDetailScreen.kt:;</ID>
+    <ID>NoSemicolons:TorrentDetailTabs.kt:;</ID>
+    <ID>NoSemicolons:TorrentEngine.kt:TorrentEngine$;</ID>
+    <ID>NoSemicolons:TorrentEngine.kt:TorrentEngine.&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:TorrentEngine.kt:TorrentEngine.FlushState$;</ID>
+    <ID>NoSemicolons:TorrentFileActions.kt:;</ID>
+    <ID>NoSemicolons:TorrentFiles.kt:TorrentFiles$;</ID>
+    <ID>NoSemicolons:TorrentFiles.kt:TorrentFiles.Reader$;</ID>
+    <ID>NoSemicolons:TorrentFilesModel.kt:TorrentFilesModel$;</ID>
+    <ID>NoSemicolons:TorrentHistory.kt:TorrentHistory$;</ID>
+    <ID>NoSemicolons:TorrentHistoryEngineTest.kt:TorrentHistoryEngineTest$;</ID>
+    <ID>NoSemicolons:TorrentsScreen.kt:;</ID>
+    <ID>NoSemicolons:Totp.kt:Totp$;</ID>
+    <ID>NoSemicolons:TrackerCatalog.kt:TrackerCatalog.Companion$;</ID>
+    <ID>NoSemicolons:TrackerProbe.kt:MiniBencode$;</ID>
+    <ID>NoSemicolons:TrackerProbe.kt:TrackerProbe$;</ID>
+    <ID>NoSemicolons:TrackerProbeTest.kt:TrackerProbeTest$;</ID>
+    <ID>NoSemicolons:TrackerRetryTest.kt:TrackerRetryTest$;</ID>
+    <ID>NoSemicolons:TrackerSelection.kt:TrackerHealth$;</ID>
+    <ID>NoSemicolons:TrackerSelection.kt:TrackerRest$;</ID>
+    <ID>NoSemicolons:TrackerUrl.kt:TrackerUrl.Companion$;</ID>
+    <ID>NoSemicolons:TrafficHistory.kt:TrafficHistory$;</ID>
+    <ID>NoSemicolons:TransferNotifications.kt:TransferNotifications$;</ID>
+    <ID>NoSemicolons:TransferService.kt:TransferService$;</ID>
+    <ID>NoSemicolons:TransferTest.kt:TransferTest$;</ID>
+    <ID>NoSemicolons:TransfersScreen.kt:;</ID>
+    <ID>NoSemicolons:TransmissionClient.kt:TransmissionClient$;</ID>
+    <ID>NoSemicolons:Trash.kt:Trash$;</ID>
+    <ID>NoSemicolons:UnifiedSearch.kt:UnifiedSearch$;</ID>
+    <ID>NoSemicolons:UnifiedSearchTest.kt:UnifiedSearchTest$;</ID>
+    <ID>NoSemicolons:UnifiedSearchTest.kt:UnifiedSearchTest.&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:UniversalSearch.kt:;</ID>
+    <ID>NoSemicolons:UpdateScreen.kt:;</ID>
+    <ID>NoSemicolons:Updater.kt:Updater$;</ID>
+    <ID>NoSemicolons:Utp.kt:UtpConnection$;</ID>
+    <ID>NoSemicolons:Utp.kt:UtpConnection.&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:Utp.kt:UtpEndpoint$;</ID>
+    <ID>NoSemicolons:UtpTest.kt:UtpTest$;</ID>
+    <ID>NoSemicolons:UtpTest.kt:UtpTest.Net$;</ID>
+    <ID>NoSemicolons:Verdicts.kt:Verdicts.EmuleRules$ </ID>
+    <ID>NoSemicolons:VirusTotal.kt:VirusTotal$;</ID>
+    <ID>NoSemicolons:VolumeBook.kt:VolumeBook$;</ID>
+    <ID>NoSemicolons:VpnForward.kt:VpnForward$;</ID>
+    <ID>NoSemicolons:VpnForwardTest.kt:VpnForwardTest$;</ID>
+    <ID>NoSemicolons:VueFichiersTest.kt:VueFichiersTest$;</ID>
+    <ID>NoSemicolons:VueFichiersTest.kt:VueFichiersTest.FakePeer$;</ID>
+    <ID>NoSemicolons:WebUiServer.kt:WebUiServer$ </ID>
+    <ID>NoSemicolons:WebUiServer.kt:WebUiServer$;</ID>
+    <ID>NoSemicolons:WebUiTest.kt:WebUiTest$;</ID>
+    <ID>NoSemicolons:WhatsNew.kt:WhatsNew$;</ID>
+    <ID>NoSemicolons:WishModel.kt:WishCriteria$ </ID>
+    <ID>NoSemicolons:Wishes.kt:Wishes$;</ID>
+    <ID>NoSemicolons:Wishlist.kt:Wishlist$;</ID>
+    <ID>NoSemicolons:WorkTitles.kt:WorkTitles$;</ID>
+    <ID>NoSemicolons:WorkTitlesDbsTest.kt:WorkTitlesDbsTest$;</ID>
+    <ID>NoSemicolons:WorkTitlesDbsTest.kt:WorkTitlesDbsTest.&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:WorkTitlesSearchTest.kt:WorkTitlesSearchTest$;</ID>
+    <ID>NoSemicolons:WorkTitlesSearchTest.kt:WorkTitlesSearchTest.&lt;no name provided&gt;$;</ID>
+    <ID>NoSemicolons:Works.kt:WorkMerger$;</ID>
+    <ID>NoSemicolons:WorksScreen.kt:;</ID>
     <ID>NoTrailingSpaces:SearchExpr.kt:SearchExpr.Companion$ </ID>
     <ID>NoWildcardImports:MediaDbsTest.kt:import</ID>
     <ID>ParameterListSpacing:Ed2kEngine.kt:Ed2kEngine$ </ID>
@@ -877,6 +1470,7 @@
     <ID>SpacingBetweenDeclarationsWithAnnotations:AppLockUi.kt:LockState$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:AppWatch.kt:AppWatch$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:Bencode.kt:@</ID>
+    <ID>SpacingBetweenDeclarationsWithAnnotations:Bep9Fetcher.kt:Bep9Fetcher.Exchange$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:BtTorrent.kt:MetaStore$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:CardigannDefinition.kt:CardigannDefinition.Companion$ </ID>
     <ID>SpacingBetweenDeclarationsWithAnnotations:Community.kt:Community$ </ID>

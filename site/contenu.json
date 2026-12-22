@@ -1,0 +1,155 @@
+{
+  "_lisez_moi": "Textes du site (cahier SI). Chaque texte existe en français (fr) et en anglais (en). Le site est produit par .github/scripts/site.py ; ce fichier passe le contrôle de confidentialité : aucun nom de tracker privé, aucune information personnelle.",
+  "accroche": {
+    "titre": {"fr": "Tous les réseaux P2P dans une seule appli Android", "en": "Every P2P network in one Android app"},
+    "sous_titre": {
+      "fr": "BitTorrent, eMule (eD2k et Kad) et I2P réunis : une seule recherche interroge tous les réseaux, et chaque téléchargement part sur celui qui convient. Libre, sans publicité, vérifiable au bit près.",
+      "en": "BitTorrent, eMule (eD2k and Kad) and I2P together: one search queries every network, and each download goes to the right one. Free software, no ads, verifiable bit for bit."
+    }
+  },
+  "reseaux": [
+    {
+      "nom": "BitTorrent",
+      "texte": {
+        "fr": "Moteur libtorrent compilé dans le dépôt : magnets et .torrent v1, v2 et hybrides, DHT, PEX, uTP, chiffrement, files d'attente, RSS, création de torrents, envoi vers une seedbox.",
+        "en": "libtorrent engine built in the repository: v1, v2 and hybrid magnets and .torrent files, DHT, PEX, uTP, encryption, queues, RSS, torrent creation, sending to a seedbox."
+      }
+    },
+    {
+      "nom": "eMule (eD2k et Kad)",
+      "nom_en": "eMule (eD2k and Kad)",
+      "texte": {
+        "fr": "Serveurs et Kad, recherche globale, file d'attente et crédits, échange de sources, AICH, obfuscation, rappel des ID bas, fonctions reprises des grands mods eMule.",
+        "en": "Servers and Kad, global search, queue and credits, source exchange, AICH, obfuscation, low ID callbacks, features taken from the major eMule mods."
+      }
+    },
+    {
+      "nom": "I2P",
+      "texte": {
+        "fr": "Routeur i2pd intégré, DHT I2P et échanges compatibles avec i2psnark, pour partager sans exposer son adresse IP.",
+        "en": "Built-in i2pd router, I2P DHT and exchanges compatible with i2psnark, to share without exposing your IP address."
+      }
+    },
+    {
+      "nom": "Recherche unifiée",
+      "nom_en": "Unified search",
+      "texte": {
+        "fr": "Serveurs eD2k, Kad, sites publics, indexeurs Torznab, moteur Cardigann, index DHT et bases de médias en parallèle ; résultats regroupés par contenu.",
+        "en": "eD2k servers, Kad, public sites, Torznab indexers, Cardigann engine, DHT index and media databases in parallel; results grouped by content."
+      }
+    }
+  ],
+  "confiance": [
+    {
+      "titre": {"fr": "Code ouvert", "en": "Open source"},
+      "texte": {"fr": "Tout le code est public, sous licence GPL v3, avec l'origine de chaque fonction documentée.", "en": "All the code is public, under the GPL v3 licence, with the origin of every feature documented."},
+      "lien": "docs/ORIGINES.html"
+    },
+    {
+      "titre": {"fr": "Compilation reproductible", "en": "Reproducible build"},
+      "texte": {"fr": "Chaque APK publié est recompilé par un robot et comparé au bit près ; vous pouvez le refaire vous-même.", "en": "Every published APK is rebuilt by a robot and compared bit for bit; you can do it yourself."},
+      "lien": "reproductible/index.html"
+    },
+    {
+      "titre": {"fr": "Testée contre les vrais clients", "en": "Tested against real clients"},
+      "texte": {"fr": "Chaque nuit, de vrais fichiers sont échangés avec qBittorrent, Transmission, rTorrent, aria2, WebTorrent, BiglyBT, aMule, eMuleAI et i2psnark.", "en": "Every night, real files are exchanged with qBittorrent, Transmission, rTorrent, aria2, WebTorrent, BiglyBT, aMule, eMuleAI and i2psnark."},
+      "lien": "interop/index.html"
+    },
+    {
+      "titre": {"fr": "Contrôles de sécurité", "en": "Security checks"},
+      "texte": {"fr": "Analyse CodeQL, fuzzing des décodeurs réseau, audit de l'APK, dépendances surveillées chaque jour, signature fixe vérifiée à chaque mise à jour.", "en": "CodeQL analysis, fuzzing of network decoders, APK audit, dependencies watched daily, fixed signature checked on every update."},
+      "lien": "docs/SECURITE.html"
+    }
+  ],
+  "feuille_de_route": {
+    "en_cours": [
+      {"fr": "eMule complet : toutes les fonctions des mods", "en": "Complete eMule: every mod feature"},
+      {"fr": "BitTorrent « client ultime »", "en": "BitTorrent \"ultimate client\""},
+      {"fr": "Connexion : bascule Wi-Fi et données mobiles, ports", "en": "Connection: Wi-Fi and mobile data switching, ports"},
+      {"fr": "Organisation de l'appli et réglages par réseau", "en": "App organisation and per-network settings"},
+      {"fr": "Traduction complète et grands écrans", "en": "Full translation and large screens"},
+      {"fr": "Performances et fluidité", "en": "Performance and smoothness"},
+      {"fr": "Documentation et site du projet", "en": "Documentation and project website"}
+    ],
+    "ensuite": [
+      {"fr": "Téléchargement croisé eMule et BitTorrent d'un même fichier", "en": "Cross-network download of the same file over eMule and BitTorrent"},
+      {"fr": "Passe finale : tout à jour, relecture complète", "en": "Final pass: everything up to date, full review"},
+      {"fr": "Version 1.0.0", "en": "Version 1.0.0"}
+    ],
+    "plus_tard": [
+      {"fr": "IRC complet (avec XDCC et DCC)", "en": "Full IRC (with XDCC and DCC)"},
+      {"fr": "Usenet (NNTP, NZB, par2)", "en": "Usenet (NNTP, NZB, par2)"},
+      {"fr": "Téléchargement direct multi-segments", "en": "Multi-segment direct download"},
+      {"fr": "Soulseek, Direct Connect, Gnutella", "en": "Soulseek, Direct Connect, Gnutella"},
+      {"fr": "Version pour ordinateur : Windows, Mac, Linux", "en": "Desktop version: Windows, Mac, Linux"}
+    ]
+  },
+  "comparatif": {
+    "date": "2026-12-16",
+    "criteres": [
+      {"cle": "android", "fr": "Appli Android", "en": "Android app"},
+      {"cle": "ordinateur", "fr": "Ordinateur", "en": "Desktop"},
+      {"cle": "bittorrent", "fr": "BitTorrent", "en": "BitTorrent"},
+      {"cle": "ed2k", "fr": "eD2k et Kad", "en": "eD2k and Kad"},
+      {"cle": "i2p", "fr": "I2P", "en": "I2P"},
+      {"cle": "licence", "fr": "Licence", "en": "Licence"}
+    ],
+    "clients": [
+      {"nom": "Partage P2P", "source": "https://github.com/Lillite/Partage-P2P-Android",
+       "valeurs": {"android": "oui", "ordinateur": "prévu", "bittorrent": "oui", "ed2k": "oui", "i2p": "oui", "licence": "GPL-3.0"}},
+      {"nom": "LibreTorrent", "source": "https://github.com/proninyaroslav/libretorrent",
+       "valeurs": {"android": "oui", "ordinateur": "non", "bittorrent": "oui", "ed2k": "non", "i2p": "non", "licence": "GPL-3.0"}},
+      {"nom": "BiglyBT", "source": "https://github.com/BiglySoftware/BiglyBT", "source2": "https://github.com/BiglySoftware/BiglyBT-Android",
+       "valeurs": {"android": "oui", "ordinateur": "oui", "bittorrent": "oui", "ed2k": "non", "i2p": "extension", "licence": "GPL-2.0"}},
+      {"nom": "qBittorrent", "source": "https://github.com/qbittorrent/qBittorrent",
+       "valeurs": {"android": "non", "ordinateur": "oui", "bittorrent": "oui", "ed2k": "non", "i2p": "non", "licence": "GPL-2.0 ou ultérieure"}},
+      {"nom": "aMule", "source": "https://github.com/amule-org/amule",
+       "valeurs": {"android": "non", "ordinateur": "oui", "bittorrent": "non", "ed2k": "oui", "i2p": "non", "licence": "GPL-2.0"}},
+      {"nom": "eMule (Community)", "source": "https://github.com/irwir/eMule",
+       "valeurs": {"android": "non", "ordinateur": "Windows", "bittorrent": "non", "ed2k": "oui", "i2p": "non", "licence": "GPL-2.0"}}
+    ],
+    "valeurs_en": {"oui": "yes", "non": "no", "prévu": "planned", "extension": "plug-in", "GPL-2.0 ou ultérieure": "GPL-2.0 or later"}
+  },
+  "faq": [
+    {
+      "q": {"fr": "L'APK est-il sûr ?", "en": "Is the APK safe?"},
+      "r": {"fr": "Chaque APK est compilé par les robots publics du dépôt, signé avec une clé fixe et accompagné de son empreinte SHA-256, d'une attestation GitHub et d'un kit pour le recompiler vous-même au bit près. La page Télécharger explique chaque vérification.", "en": "Every APK is built by the repository's public robots, signed with a fixed key and published with its SHA-256 checksum, a GitHub attestation and a kit to rebuild it yourself bit for bit. The Download page explains each check."}
+    },
+    {
+      "q": {"fr": "Mon adresse IP est-elle visible ?", "en": "Is my IP address visible?"},
+      "r": {"fr": "Sur BitTorrent et eD2k, oui : c'est le fonctionnement de ces réseaux, les autres pairs voient votre adresse. Pour la masquer, utilisez un VPN, ou le réseau I2P intégré, qui ne l'expose pas.", "en": "On BitTorrent and eD2k, yes: that is how these networks work, other peers see your address. To hide it, use a VPN, or the built-in I2P network, which does not expose it."}
+    },
+    {
+      "q": {"fr": "Pourquoi l'appli n'est-elle pas sur Google Play ?", "en": "Why is the app not on Google Play?"},
+      "r": {"fr": "Elle est publiée sur GitHub, avec une mise à jour intégrée qui vérifie la signature avant d'installer une nouvelle version. Une version compilée par F-Droid reste possible : la mise à jour intégrée se désactive à la compilation.", "en": "It is published on GitHub, with built-in updates that check the signature before installing a new version. An F-Droid build remains possible: built-in updates can be turned off at build time."}
+    },
+    {
+      "q": {"fr": "Est-ce légal ?", "en": "Is it legal?"},
+      "r": {"fr": "L'appli est un outil de partage, comme un navigateur. Partager des fichiers dont vous avez les droits, ou des œuvres libres, est légal ; partager une œuvre protégée sans autorisation ne l'est pas dans la plupart des pays. Les tests du projet n'utilisent que des fichiers libres.", "en": "The app is a sharing tool, like a browser. Sharing files you hold the rights to, or free works, is legal; sharing a protected work without permission is not in most countries. The project's tests only use free files."}
+    },
+    {
+      "q": {"fr": "Et la batterie ?", "en": "What about the battery?"},
+      "r": {"fr": "Les réseaux tournent dans un service au premier plan. Les réglages permettent de limiter les débits, de ne télécharger qu'en Wi-Fi, de couper eMule en données mobiles ou de mettre en pause sous un niveau de batterie choisi.", "en": "Networks run in a foreground service. Settings let you limit speeds, download on Wi-Fi only, turn eMule off on mobile data or pause below a chosen battery level."}
+    },
+    {
+      "q": {"fr": "Que veut dire « ID bas » sur eMule ?", "en": "What does \"low ID\" mean on eMule?"},
+      "r": {"fr": "Votre téléphone n'est pas joignable de l'extérieur (box ou opérateur). L'appli essaie d'ouvrir le port (UPnP, NAT-PMP), utilise le rappel par un serveur ou un contact Kad et la traversée de NAT : un ID bas télécharge quand même, souvent plus lentement.", "en": "Your phone cannot be reached from outside (router or carrier). The app tries to open the port (UPnP, NAT-PMP), uses callbacks through a server or a Kad contact and NAT traversal: a low ID still downloads, often more slowly."}
+    },
+    {
+      "q": {"fr": "Et les trackers privés ?", "en": "What about private trackers?"},
+      "r": {"fr": "L'appli sait chercher sur les trackers privés que vous configurez vous-même, en respectant leurs règles : aucun tracker n'est ajouté à un torrent privé, et les protections contre le bannissement sont automatiques. Le site et la documentation ne nomment aucun tracker privé.", "en": "The app can search the private trackers you configure yourself, following their rules: no tracker is ever added to a private torrent, and protections against bans are automatic. The website and documentation never name a private tracker."}
+    },
+    {
+      "q": {"fr": "Quelles données l'appli envoie-t-elle ?", "en": "What data does the app send?"},
+      "r": {"fr": "Aucune publicité ni mesure d'audience. L'appli contacte les réseaux P2P, les sources de recherche que vous activez et GitHub pour les mises à jour. Un rapport de bug ne part que si vous l'envoyez.", "en": "No ads and no analytics. The app contacts P2P networks, the search sources you enable and GitHub for updates. A bug report is only sent if you send it."}
+    },
+    {
+      "q": {"fr": "Comment signaler un bug ou proposer une idée ?", "en": "How do I report a bug or suggest an idea?"},
+      "r": {"fr": "Depuis l'appli (Réglages › Journal, plantages et rapports), ou sur la page Communauté : chaque bouton ouvre le bon formulaire GitHub. Une faille de sécurité se signale en privé.", "en": "From the app (Settings › Log, crashes and reports), or on the Community page: each button opens the right GitHub form. A security flaw is reported privately."}
+    },
+    {
+      "q": {"fr": "Comment contribuer ?", "en": "How can I contribute?"},
+      "r": {"fr": "Code, traduction, tests sur votre téléphone, documentation, idées : tout est expliqué dans le guide du contributeur. Les robots du dépôt vérifient chaque proposition.", "en": "Code, translation, testing on your phone, documentation, ideas: everything is explained in the contributor guide. The repository's robots check every proposal."}
+    }
+  ]
+}

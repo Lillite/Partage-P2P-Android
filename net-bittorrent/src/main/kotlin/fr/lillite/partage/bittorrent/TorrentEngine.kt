@@ -4176,6 +4176,11 @@ class TorrentEngine(
         val host = target.host.orEmpty()
         repeat(5) {
             require(target.scheme == "https" || target.scheme == "http") { "Adresse non prise en charge" }
+            // LD-41: an I2P address (or a redirection to one) only through the I2P router (the search's client), never from here
+            val authority = target.rawAuthority.orEmpty().substringAfterLast('@').substringBefore(':')
+            require(!fr.lillite.partage.core.LocalHosts.isI2pHost(target.host) && !fr.lillite.partage.core.LocalHosts.isI2pHost(authority)) {
+                "Adresse I2P : passe par le routeur I2P de la recherche, jamais par une connexion directe"
+            }
             fr.lillite.partage.core.LocalHosts.requireSecure(target)
             val c = target.toURL().openConnection() as HttpURLConnection
             c.instanceFollowRedirects = false

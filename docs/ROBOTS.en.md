@@ -4,7 +4,7 @@
 
 ## Building locally
 
-Requirements: Linux x86-64 (native and interoperability tests only run there), JDK 21, Android
+Requirements: Linux x86-64 (native and interoperability tests only run there), JDK 25 (the one used by the CI; 21, the one of the frozen environment that builds the published APK, also works), Android
 SDK (platform given by `compileSdk` in the `build.gradle.kts` files), `git`, `curl`, `perl`,
 `make`, a C++ compiler and Python 3. The NDK, Boost, OpenSSL and the libtorrent and i2pd sources
 are downloaded and checked by the native script.
@@ -81,8 +81,18 @@ The uTP measurement of `PerformanceTest` depends on the system's socket buffer c
   kept in the baseline, and auto-correction rewrites them anyway: about 250 files reformatted
   (imports reordered, `Engines.kt`, `EmuleSettingsScreen.kt`…), an unreadable diff and conflicts with
   every work stream. Fix the new finding by hand.
+- **New Detekt version**: it can report thousands of old findings at once (alpha.8: the
+  `NoSemicolons` rule also targets a `;` separating two statements on one line, 3,067 cases).
+  Rebuild the baseline with `./gradlew detektBaseline`, then keep the UNION with the old one (no
+  line removed), so new code stays checked without reformatting the repository.
 - **`gradlew.bat`** is stored with Windows line endings (CRLF) and marked `-text` in
   `.gitattributes`: otherwise Git saw it as modified in every working copy.
+- **Monkey stopped by another process**: the monkey stops at the first freeze or crash, even
+  one from a system process (16 Dec, Android 17: the `systemui` screenshot).
+  `.github/scripts/singe-verdict.sh` reads which process is at fault. If it is the app, or if it
+  is unreadable, the job fails as before. Otherwise a warning is shown and the same seed is
+  replayed once. If that second run stops on another process again, the job passes with a
+  « partial run » warning. A single incident line naming the app is enough for the job to fail.
 - **SWIG bindings**: after a libtorrent upgrade or a patch adding a function, regenerate
   `third-party/libtorrent4j` (`third-party/libtorrent4j/swig/run-swig.sh`); the "Liaisons SWIG à
   jour" (SWIG bindings up to date) job fails otherwise.
@@ -108,8 +118,8 @@ never a real failure.
 | Origins and privacy | `origines.yml` | push, PR; links every Monday | identifiers and dependencies documented, patches, ADRs and protocol extensions documented, English version of every document, internal links valid, settings up to date, nothing private in the documentation |
 | Report relay | `relais.yml` | PRs touching `relais/` | Worker tests; deployment on `main` when the secrets exist |
 | Public tracker catalogue | `catalogue-trackers.yml` | every day | reads public lists, tests the trackers, publishes the bundled catalogue |
-| Native engine watch | `veille-natif.yml` | every Monday | issue when libtorrent, Boost, OpenSSL, SWIG, the NDK, i2pd or UnRAR has a new version |
-| Android SDK watch | `veille-sdk.yml` | every Monday | issue when a newer Android platform is published |
+| Native engine watch | `veille-natif.yml` | every day | issue when libtorrent, Boost, OpenSSL, SWIG, the NDK, i2pd or UnRAR has a new version, when libtorrent4j has new commits, or when a Docker image of the robots and tests (MobSF, eMuleAI, actionlint, Gitleaks) has a new version |
+| Android SDK watch | `veille-sdk.yml` | every day | issue when a newer Android platform is published, when the RAR extension's NDK or CMake has a newer version, or when an LTS JDK newer than the CI's comes out |
 | eMule sources watch | `veille-sources-emule.yml` | every Monday | issue when a server list, a nodes.dat or the IP filter stops answering |
 | Private trackers watch | `veille-trackers-prives.yml` | every Monday | issue (counts only) when Prowlarr's list of private trackers changed |
 | Signing key | `cle-signature.yml` | manual, once | creates the app's fixed key in the repository secrets |
@@ -184,6 +194,6 @@ hashes, since a hashed name is recovered by dictionary.
 
 ### Dependabot
 
-`.github/dependabot.yml`: Gradle dependencies every day, GitHub actions every week. Native
+`.github/dependabot.yml`: Gradle dependencies and GitHub actions every day (3-day cooldown, security updates at once). Native
 components (libtorrent, Boost, OpenSSL, i2pd, NDK, SWIG, UnRAR) are invisible to Dependabot: the
 native engine watch follows them.
