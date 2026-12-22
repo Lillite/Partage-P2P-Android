@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.libtorrent4j.TorrentBuilder
+import org.libtorrent4j.TorrentInfo
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -35,6 +36,27 @@ class FermetureWebRtcTest {
     @Test fun uneSessionWebRtcSeFermeApresLeTransfert() = repeat(3) { scenario(pendantLeTransfert = false) }
 
     @Test fun uneSessionWebRtcSeFermePendantLeTransfert() = repeat(3) { scenario(pendantLeTransfert = true) }
+
+    /**
+     * #166 : un torrent hybride (v1 + v2, ce que fait TorrentBuilder) est annoncé sous ses deux
+     * empreintes. Les deux bouts d'une connexion WebRTC envoient leur poignée de main en même
+     * temps ; chacun doit y mettre l'empreinte de l'essaim où l'autre l'a trouvé. Avant le
+     * correctif 0010, le seeder envoyait l'empreinte v1 à un leecher venu d'un magnet à
+     * l'empreinte v2 tronquée : « invalid info-hash », la première connexion échouait toujours et
+     * seule l'offre suivante, 30 s plus tard (nouvelle annonce du leecher), passait ; en CI,
+     * parfois aucune dans le délai. Ici, le fichier (4 Mo, en local) doit arriver bien avant cette
+     * nouvelle annonce : mesuré 1,0 s avec le correctif, 30,1 s sans, pour l'une et l'autre empreinte.
+     */
+    @Test fun unPairWebRtcDUnTorrentHybrideSeConnecteDesLaPremiereOffre() {
+        for (empreinte in Empreinte.entries) {
+            val secondes = scenario(pendantLeTransfert = false, empreinte = empreinte)
+            assertTrue("fichier reçu en WebRTC après %.1f s seulement : la première offre a échoué (magnet à l'empreinte %s, #166)"
+                .format(secondes, empreinte), secondes < 20.0)
+        }
+    }
+
+    /** Empreinte mise dans le magnet du leecher. */
+    private enum class Empreinte { V1, V2_TRONQUEE }
 
     /** Offres WebRTC envoyées au tracker et jamais servies (aucun autre pair), serveur STUN
      *  par défaut : la session se ferme avec ses connexions WebRTC encore en préparation. */
@@ -127,7 +149,8 @@ class FermetureWebRtcTest {
         }
     }
 
-    private fun scenario(pendantLeTransfert: Boolean) {
+    /** Renvoie le temps, en secondes, mis par le leecher à recevoir ce qu'il attendait. */
+    private fun scenario(pendantLeTransfert: Boolean, empreinte: Empreinte = Empreinte.V2_TRONQUEE): Double {
         val tracker = TrackerWebTorrent()
         val root = Files.createTempDirectory("fermeture-rtc").toFile()
         val seedDir = File(root, "seed/dl").apply { mkdirs() }
@@ -146,14 +169,31 @@ class FermetureWebRtcTest {
             seeder.start(); leecher.start()
             val id = runBlocking { seeder.addTorrentBytes(torrent) }
             waitFor(120) { seeder.transfers.value.any { it.id == id && it.progress >= 1f } }
-            runBlocking { leecher.add(Links.parse("magnet:?xt=urn:btih:$id&tr=${tracker.url}")!!) }
+            // l'identifiant du moteur est la meilleure empreinte : la v2 tronquée d'un hybride
+            val btih = when (empreinte) {
+                Empreinte.V2_TRONQUEE -> id
+                Empreinte.V1 -> TorrentInfo.bdecode(torrent).infoHashes().v1.toHex()
+            }
+            runBlocking { leecher.add(Links.parse("magnet:?xt=urn:btih:$btih&tr=${tracker.url}")!!) }
             val seuil = if (pendantLeTransfert) 0.05f else 1f
-            val atteint = waitFor(120) { leecher.transfers.value.any { it.id == id && it.progress >= seuil } }
+            // un seul torrent chez le leecher : son identifiant suit l'empreinte du magnet
+            val debut = System.nanoTime()
+            val atteint = waitFor(120) { leecher.transfers.value.any { it.progress >= seuil } }
+            val secondes = (System.nanoTime() - debut) / 1_000_000_000.0
             println("WebRTC : offres relayées ${tracker.offres}, réponses relayées ${tracker.reponses}, " +
-                "progression ${leecher.transfers.value.firstOrNull { it.id == id }?.progress}")
-            assertTrue("aucun échange WebRTC entre les deux sessions (offres ${tracker.offres}, réponses ${tracker.reponses})", atteint)
+                "progression ${leecher.transfers.value.firstOrNull()?.progress}")
+            // #166 : relevé daté de la signalisation (qui offre à qui, candidats ICE de chaque SDP,
+            // délai de la réponse) et pairs vus par le leecher, pour qu'un échec en CI dise où
+            // la connexion s'est arrêtée.
+            assertTrue(
+                "aucun échange WebRTC entre les deux sessions (offres ${tracker.offres}, réponses ${tracker.reponses}, " +
+                    "pairs du leecher ${leecher.transfers.value.firstOrNull()?.peers}, " +
+                    "seeder = ${tracker.premierPair})\n" + tracker.releve(),
+                atteint,
+            )
             fermer("seeder", seeder)
             fermer("leecher", leecher)
+            return secondes
         } finally {
             tracker.close()
             root.deleteRecursively()
@@ -203,8 +243,33 @@ class FermetureWebRtcTest {
 
         @Volatile private var coupee: Pair? = null
 
+        private val debut = System.nanoTime()
+        private val evenements = CopyOnWriteArrayList<String>()
+
+        /** Pair qui a annoncé en premier : le seeder dans [scenario], qui démarre avant le leecher. */
+        @Volatile var premierPair: String? = null
+
+        private fun nom(p: Pair) = p.peerId?.jsonPrimitive?.content?.let { "pair-" + it.hashCode().toUInt().toString(16) } ?: "?"
+
+        private fun noter(texte: String) {
+            if (evenements.size < 60) evenements += "%7.2f s  %s".format((System.nanoTime() - debut) / 1e9, texte)
+        }
+
+        /** Adresses et types des candidats ICE d'une SDP (lignes « a=candidate »). */
+        private fun candidats(sdp: JsonElement?): String {
+            val texte = runCatching { sdp?.jsonObject?.get("sdp")?.jsonPrimitive?.content }.getOrNull() ?: return "SDP illisible"
+            val liste = texte.lineSequence().filter { it.startsWith("a=candidate") }.map { l ->
+                val c = l.trim().split(' ')
+                "${c.getOrNull(2)} ${c.getOrNull(4)}:${c.getOrNull(5)} ${c.getOrNull(7)}"
+            }.toList()
+            return if (liste.isEmpty()) "aucun candidat" else liste.joinToString(", ")
+        }
+
+        fun releve(): String = "Signalisation (#166) :\n" + evenements.joinToString("\n")
+
         private class Pair(val s: Socket, val apresCoupure: Boolean) {
-            @Volatile var infoHash: JsonElement? = null
+            /** Empreintes annoncées sur cette connexion : un torrent hybride annonce les deux. */
+            val infoHashes: MutableSet<JsonElement> = java.util.concurrent.CopyOnWriteArraySet()
 
             @Volatile var peerId: JsonElement? = null
 
@@ -249,22 +314,17 @@ class FermetureWebRtcTest {
 
         private fun recevoir(p: Pair, m: JsonObject) {
             val ih = m["info_hash"] ?: return
-            p.infoHash = ih
+            p.infoHashes += ih
             m["peer_id"]?.let { p.peerId = it }
             val reponse = m["answer"]
             if (reponse != null) {
-                val cible = pairs.firstOrNull { it.peerId == m["to_peer_id"] } ?: return
-                reponses++
-                if (p.apresCoupure) reponsesApresCoupure++
-                if (p === coupee) reponsesConnexionCoupee++
-                cible.envoyer(buildJsonObject {
-                    put("action", JsonPrimitive("announce")); put("answer", reponse)
-                    put("offer_id", m["offer_id"]!!); put("peer_id", p.peerId!!); put("info_hash", ih)
-                })
+                relayerReponse(p, m, ih, reponse)
                 return
             }
             annonces++
-            val autres = pairs.filter { it !== p && it.infoHash == ih && it.peerId != null }
+            if (premierPair == null) premierPair = nom(p)
+            noter("annonce de ${nom(p)} (${m["offers"]?.jsonArray?.size ?: 0} offres)")
+            val autres = pairs.filter { it !== p && ih in it.infoHashes && it.peerId != null }
             p.envoyer(buildJsonObject {
                 put("action", JsonPrimitive("announce")); put("interval", JsonPrimitive(120)); put("info_hash", ih)
                 put("complete", JsonPrimitive(0)); put("incomplete", JsonPrimitive(autres.size + 1))
@@ -273,6 +333,7 @@ class FermetureWebRtcTest {
             offresRecues += lesOffres.size
             autres.zip(lesOffres).forEach { (autre, o) ->
                 offres++
+                noter("offre ${nom(p)} → ${nom(autre)} [${candidats(o.jsonObject["offer"])}]")
                 // marquée avant l'envoi : une réponse arrivée juste après compte bien pour elle
                 val couper = couperApresOffre && coupures == 0
                 if (couper) {
@@ -290,6 +351,22 @@ class FermetureWebRtcTest {
                     synchronized(autre) { runCatching { autre.s.shutdownOutput() } }
                 }
             }
+        }
+
+        private fun relayerReponse(p: Pair, m: JsonObject, ih: JsonElement, reponse: JsonElement) {
+            val cible = pairs.firstOrNull { it.peerId == m["to_peer_id"] }
+            if (cible == null) {
+                noter("réponse de ${nom(p)} sans destinataire connecté")
+                return
+            }
+            reponses++
+            noter("réponse ${nom(p)} → ${nom(cible)} [${candidats(reponse)}]")
+            if (p.apresCoupure) reponsesApresCoupure++
+            if (p === coupee) reponsesConnexionCoupee++
+            cible.envoyer(buildJsonObject {
+                put("action", JsonPrimitive("announce")); put("answer", reponse)
+                put("offer_id", m["offer_id"]!!); put("peer_id", p.peerId!!); put("info_hash", ih)
+            })
         }
 
         override fun close() {

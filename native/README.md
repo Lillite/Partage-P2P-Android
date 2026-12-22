@@ -59,6 +59,10 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   hors de la liste du tracker_manager, et cette connexion orpheline bloquait la fermeture de la
   session (ticket #112, second chemin). La réponse passe par la connexion suivie du même tracker
   s'il y en a une démarrée. Test : `FermetureWebRtcTest`.
+  `0010-webrtc-handshake-swarm-info-hash.patch` : la poignée de main d'une connexion WebRTC met
+  l'empreinte (v1 ou v2 tronquée) de l'essaim où l'autre pair nous a trouvés. Avant, un torrent
+  hybride envoyait souvent la mauvaise, et la première connexion échouait (« invalid info-hash »,
+  ticket #166). Test : `FermetureWebRtcTest.unPairWebRtcDUnTorrentHybrideSeConnecteDesLaPremiereOffre`.
   Note : `announce_entry::verified` n'est jamais mis à vrai par libtorrent 2.1 ; « a répondu »
   = un point d'annonce sans échec qui a reçu une réponse. Tests : PublicTrackersEngineTest.
   Proposer un correctif à libtorrent : seulement avec l'accord du mainteneur, un par un.
