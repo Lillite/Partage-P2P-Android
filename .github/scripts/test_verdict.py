@@ -313,5 +313,16 @@ class TestReglesQualite(unittest.TestCase):
         self.assertEqual(ecrits, ["repos/o/d/statuses/" + "1" * 40, "repos/o/d/issues/1/comments"])
 
 
+class EtatPourResume(unittest.TestCase):
+    def test_a_retester_laisse_le_resume_tel_quel(self):
+        self.assertEqual(verdict.etat_pour_resume("failure", "à retester : règles de Detekt changées sur main"), "retester")
+
+    def test_un_vrai_echec_reste_un_echec(self):
+        self.assertEqual(verdict.etat_pour_resume("failure", "en échec : Qualité du code (failure)"), "failure")
+
+    def test_le_vert_reste_vert(self):
+        self.assertEqual(verdict.etat_pour_resume("success", "15 robots verts"), "success")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -198,6 +198,13 @@ def regles_pour(depot, runs):
     return changement_regles(depot, q["created_at"]) if q else None
 
 
+def etat_pour_resume(etat, description):
+    """Valeur donnée au résumé des échecs (resume-echecs.py). « À retester » est rouge pour le statut
+    mais aucun robot n'a échoué : le résumé reste alors tel quel (le commentaire de prevenir() dit
+    quoi faire), au lieu d'afficher « 0 robot(s) en échec » ou d'effacer un vrai résumé."""
+    return "retester" if description.startswith("à retester") else etat
+
+
 def poser(depot, sha, etat, description):
     api("POST", "repos/%s/statuses/%s" % (depot, sha), {
         "state": etat, "context": CONTEXTE, "description": description[:139],
@@ -285,7 +292,7 @@ def principal():
     if os.environ.get("GITHUB_OUTPUT"):
         # Lu par l'étape suivante de verdict.yml (résumé des échecs sur la PR).
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
-            f.write("etat=%s\n" % etat)
+            f.write("etat=%s\n" % etat_pour_resume(etat, description))
     poser(depot, sha, etat, description)
     if regles and description.startswith("à retester"):
         try:
