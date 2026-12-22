@@ -153,8 +153,11 @@ interface TorrentStore : AutoCloseable {
     /** RS-72: the newest torrents (with their metadata) of the given kinds (all kinds when empty). */
     fun newest(limit: Int, kinds: Set<String> = emptySet()): List<IndexedTorrent> = emptyList()
 
-    /** RS-71: writes a copy of the whole index into [file] (an index the app can read back); the number of torrents written. */
-    fun exportTo(file: java.io.File): Int = error("export impossible : $engine")
+    /**
+     * RS-71: writes a copy of the whole index into [file] (an index the app can read back), without
+     * the torrents of [leaveOut] (the user's own, never given away, RS-31); the number written.
+     */
+    fun exportTo(file: java.io.File, leaveOut: Set<String> = emptySet()): Int = error("export impossible : $engine")
     fun search(q: IndexQuery, limit: Int, offset: Int): List<IndexedTorrent>
 
     /** Keeps the [max] torrents most worth keeping: the dead go first, then those never found with a source, the oldest first (RS-63, RS-70). */

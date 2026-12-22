@@ -98,9 +98,11 @@ internal class MemoryTorrentStore(private val file: File, private val maxEntries
     }
 
     /** RS-69: in memory only (the file keeps the time of the last line written; enough where SQLite cannot load). */
-    override fun touch(hashes: Collection<String>, at: Long): Int = hashes.count { h ->
-        val key = h.lowercase()
-        entries.computeIfPresent(key) { _, (e, t) -> e.copy(seen = maxOf(e.seen, at)) to t } != null
+    override fun touch(hashes: Collection<String>, at: Long): Int = synchronized(this) {
+        hashes.count { h ->
+            val key = h.lowercase()
+            entries.computeIfPresent(key) { _, (e, t) -> e.copy(seen = maxOf(e.seen, at)) to t } != null
+        }
     }
 
     override fun stalest(limit: Int, before: Long, minSources: Int): List<String> = entries.values.asSequence().map { it.first }
@@ -121,9 +123,9 @@ internal class MemoryTorrentStore(private val file: File, private val maxEntries
         .filter { !it.nameOnly && (kinds.isEmpty() || (it.kind ?: fr.lillite.partage.core.index.UNKNOWN_KIND) in kinds) }.sortedByDescending { it.seen }.take(limit).toList()
 
     /** RS-71: a CSV with a header (hash, name, size, seen, swarm): what the importer reads back when SQLite cannot load. */
-    override fun exportTo(file: File): Int = synchronized(this) {
+    override fun exportTo(file: File, leaveOut: Set<String>): Int = synchronized(this) {
         file.parentFile?.mkdirs()
-        val all = entries.values.map { it.first }
+        val all = entries.values.map { it.first }.filter { it.hash !in leaveOut }
         file.bufferedWriter().use { w ->
             w.write("infohash;name;size_bytes;created_unix;seeders;leechers\n")
             all.forEach { e ->
@@ -165,7 +167,7 @@ internal class MemoryTorrentStore(private val file: File, private val maxEntries
 
     private fun keepRank(e: DhtEntry) = when {
         e.deadScrapes >= IndexQuality.DEAD_AFTER -> 0
-        (e.seeds ?: 0) + (e.peers ?: 0) == 0 -> 1
+        e.scraped != null && (e.seeds ?: 0) + (e.peers ?: 0) == 0 -> 1
         else -> 2
     }
 

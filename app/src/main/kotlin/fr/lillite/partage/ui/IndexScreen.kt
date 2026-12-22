@@ -57,17 +57,22 @@ fun IndexScreen(vm: MainViewModel) {
     val crawl by vm.bt.crawl.collectAsState()
     val running by vm.indexImport.collectAsState()
     var counts by remember { mutableStateOf<IndexCounts?>(null) }
+    var refused by remember { mutableStateOf(0L) }
     var kind by rememberSaveable { mutableStateOf<String?>(null) }
     var newest by remember { mutableStateOf<List<DhtEntry>>(emptyList()) }
-    // read again every 10 s while the page is open, and after an import or export
+    // read again every 30 s while the page is open, and after an import or export (on a connection of its own)
     LaunchedEffect(running) {
         while (true) {
             counts = vm.indexCounts()
+            refused = vm.indexRefused()
             delay(REFRESH_MS)
         }
     }
     LaunchedEffect(kind, running) { newest = vm.indexNewest(NEWEST, setOfNotNull(kind)) }
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> uri?.let { vm.exportIndex(it) } }
+    val sqlite = exportName(crawl.store).endsWith(".db")
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(if (sqlite) "application/vnd.sqlite3" else "text/csv")) { uri ->
+        uri?.let { vm.exportIndex(it) }
+    }
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importIndex(it) } }
     val f = crawl.funnel
     Column(
@@ -106,7 +111,7 @@ fun IndexScreen(vm: MainViewModel) {
         HorizontalDivider()
         Heading(R.string.index_titre_protection)
         Line(R.string.index_quota_refuses, f.poisonRefused)
-        Line(R.string.index_noms_refuses, vm.indexRefused())
+        Line(R.string.index_noms_refuses, refused)
         Text(stringResource(R.string.index_protection_aide), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         HorizontalDivider()
         Heading(R.string.index_titre_fraicheur)
@@ -168,5 +173,5 @@ private fun Entry(e: DhtEntry, onClick: () -> Unit) {
     }
 }
 
-private const val REFRESH_MS = 10_000L
+private const val REFRESH_MS = 30_000L
 private const val NEWEST = 50

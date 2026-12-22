@@ -44,7 +44,7 @@
     <string name="index_titre_protection">Protection against poisoning</string>
     <string name="index_quota_refuses">Info-hashes refused (node or block too talkative)</string>
     <string name="index_noms_refuses">Absurd names refused</string>
-    <string name="index_protection_aide">One node or one address block cannot fill the index: past its hourly quota, its new info-hashes are ignored. Likely fakes (a program dressed as a film, a password-protected archive, an impossible size) are marked and listed last, never hidden.</string>
+    <string name="index_protection_aide">One node or one address block cannot fill the index: past its hourly quota, its new info-hashes are ignored. Likely fakes (a program dressed as a film, a password-protected archive, an impossible size) are marked and listed last; they are hidden only if you chose to hide fakes in search.</string>
     <string name="index_titre_fraicheur">Freshness</string>
     <string name="index_revus">Torrents seen again (last-seen date updated)</string>
     <string name="index_relus">Swarms measured again</string>

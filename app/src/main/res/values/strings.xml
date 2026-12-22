@@ -44,7 +44,7 @@
     <string name="index_titre_protection">Protection contre l\'empoisonnement</string>
     <string name="index_quota_refuses">Empreintes refusées (nœud ou bloc trop bavard)</string>
     <string name="index_noms_refuses">Noms absurdes refusés</string>
-    <string name="index_protection_aide">Un même nœud ou un même bloc d\'adresses ne peut pas remplir l\'index : au-delà de son quota par heure, ses empreintes nouvelles sont ignorées. Les faux probables (exécutable déguisé en film, archive à mot de passe, taille impossible) sont marqués et classés en dernier, jamais cachés.</string>
+    <string name="index_protection_aide">Un même nœud ou un même bloc d\'adresses ne peut pas remplir l\'index : au-delà de son quota par heure, ses empreintes nouvelles sont ignorées. Les faux probables (exécutable déguisé en film, archive à mot de passe, taille impossible) sont marqués et classés en dernier ; ils ne sont cachés que si tu as choisi de masquer les faux dans la recherche.</string>
     <string name="index_titre_fraicheur">Fraîcheur</string>
     <string name="index_revus">Torrents revus (date de dernière vue mise à jour)</string>
     <string name="index_relus">Essaims mesurés à nouveau</string>

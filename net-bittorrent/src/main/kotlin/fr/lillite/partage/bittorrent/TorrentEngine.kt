@@ -1274,7 +1274,7 @@ class TorrentEngine(
     }
 
     /** Already indexed or tried, or the queue refuses it; queued otherwise. */
-    private fun isKnownOrQueuedFull(h: String) = dhtIndex.known(h) || triedHashes.testAndAdd(h) || !metaQueue.offer(h)
+    private fun isKnownOrQueuedFull(h: String) = seenAgainIfKnown(h) || triedHashes.testAndAdd(h) || !metaQueue.offer(h)
 
     /** RS-60: new hashes per sampling node and per network block (anti-poisoning). */
     private val sampleQuota = SampleQuota()
@@ -1284,12 +1284,15 @@ class TorrentEngine(
 
     /** One sampled torrent: queued if new (seen again while waiting is one more point, RS-11). */
     private fun queueSampled(h: String, from: org.libtorrent4j.UdpEndpoint?): Boolean {
-        if (metaQueue.bump(h) || seenAgainIfKnown(h) || overQuota(h, from)) return false
+        if (metaQueue.bump(h) || seenAgainIfKnown(h)) return false
+        val charged = chargeQuota(h, from) ?: return false
         // RS-50: that node keeps the torrent's peers: asked first, with one question. Written before
         // the hash is queued, so the worker that takes it finds the hint.
         from?.let { sampleSources.put(h, it.address().toString(), it.port()) }
         if (triedHashes.testAndAdd(h) || !metaQueue.offer(h)) {
             sampleSources.take(h)
+            // RS-60: an honest node does not spend its quota on hashes that never entered the queue
+            if (charged) ipOf(from)?.let(sampleQuota::refund)
             return false
         }
         funnel.queued.incrementAndGet()
@@ -1303,13 +1306,20 @@ class TorrentEngine(
         return true
     }
 
-    /** RS-60: a node (or its block) flooding new hashes is cut once over its quota; true when refused. */
-    private fun overQuota(h: String, from: org.libtorrent4j.UdpEndpoint?): Boolean {
-        val ip = from?.let { runCatching { it.address().toString() }.getOrNull() } ?: return false
-        if (triedHashes.mightContain(h) || sampleQuota.take(ip)) return false
+    /**
+     * RS-60: a node (or its block) flooding new hashes is cut once over its quota. Null when refused;
+     * true when the hash was counted against its quota; false when it is not counted (no address,
+     * or a hash already tried).
+     */
+    private fun chargeQuota(h: String, from: org.libtorrent4j.UdpEndpoint?): Boolean? {
+        val ip = ipOf(from)
+        if (ip == null || triedHashes.mightContain(h)) return false
+        if (sampleQuota.take(ip)) return true
         funnel.poisonRefused.incrementAndGet()
-        return true
+        return null
     }
+
+    private fun ipOf(from: org.libtorrent4j.UdpEndpoint?): String? = from?.let { runCatching { it.address().toString() }.getOrNull() }
 
     private fun onSamples(a: org.libtorrent4j.alerts.DhtSampleInfohashesAlert) = runCatching {
         var fresh = 0
@@ -1461,7 +1471,8 @@ class TorrentEngine(
      */
     fun noteSeen(hex: String, name: String? = null, size: Long = 0, score: Int = 1): Boolean {
         val h = hex.lowercase()
-        if (!seenWanted(h) || dhtIndex.known(h)) return false
+        // RS-69: an indexed torrent seen again elsewhere (a site, a feed) is « seen » now too
+        if (!seenWanted(h) || seenAgainIfKnown(h)) return false
         elsewhere += h
         name?.let { nameHints.put(h, it, size) }
         if (metaQueue.bump(h, score) || !queueHasRoom()) return false

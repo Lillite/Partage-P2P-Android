@@ -30,11 +30,16 @@ class IndexQualityTest {
         // A program alone is no trap: software is made of programs.
         val app = t(2, "Blender 4.2", 300 * mb, listOf("Blender/setup.exe"), kind = "SOFTWARE")
         assertTrue(IndexQuality.suspicions(app).isEmpty())
+        // a program named after what it handles is no disguised film either
+        val converter = t(12, "MP3 Converter 1080p x264", 30 * mb, listOf("conv/setup.exe"), kind = "SOFTWARE")
+        assertTrue(IndexQuality.suspicions(converter).isEmpty())
     }
 
     @Test fun rs61ArchiveLockedByAPassword() {
         val locked = t(3, "Album FLAC", 400 * mb, listOf("Album/album.rar", "Album/Password.txt"), kind = "MUSIC")
         assertEquals(listOf(IndexQuality.Suspicion.PASSWORD), IndexQuality.suspicions(locked))
+        val plural = t(13, "Album FLAC", 400 * mb, listOf("Album/album.zip", "Album/passwords.txt"), kind = "MUSIC")
+        assertEquals(listOf(IndexQuality.Suspicion.PASSWORD), IndexQuality.suspicions(plural))
         val plain = t(4, "Album FLAC", 400 * mb, listOf("Album/album.rar", "Album/info.txt"), kind = "MUSIC")
         assertTrue(IndexQuality.suspicions(plain).isEmpty())
     }
@@ -80,7 +85,8 @@ class IndexQualityTest {
         assertEquals(listOf(alive.hash, dead.hash), IndexRanking.rank(listOf(dead to -10.0, alive to 0.0), listOf("sintel")).map { it.hash })
         val check = IndexQuality.hitCheck(dead)
         assertTrue(HitMark.DEAD in check.marks)
-        assertTrue(check.reasons.single().contains(IndexQuality.DEAD_AFTER.toString()))
+        assertTrue(check.dead!!.contains(IndexQuality.DEAD_AFTER.toString()))
+        assertEquals(emptyList<String>(), check.reasons) // a fact, not a warning of a fake
     }
 
     @Test fun rs69FirstAndLastSeenAreShown() {

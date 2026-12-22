@@ -1610,9 +1610,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** RS-92: memory of the phone, for the active-torrents warning. */
     fun phoneRam(): Long = engines.totalRam()
 
-    /** RS-92: torrents in the BitTorrent session (all active when the queue is off). */
-    fun torrentCount(): Int = engines.torrent.transfers.value.size
-
     private fun runIndexImport(
         running: String = "Import en cours…",
         done: (Int) -> String = { "Import terminé : $it torrents ajoutés à l'index" },

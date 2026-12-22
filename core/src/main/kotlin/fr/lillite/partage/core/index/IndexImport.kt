@@ -150,10 +150,7 @@ object IndexImport {
         }
     }
 
-    private fun columnsOf(db: SQLiteConnection, table: String): Set<String> =
-        db.prepare("PRAGMA table_info($table)").use { st ->
-            buildSet { while (st.step()) add(st.getText(1).lowercase()) }
-        }
+    private fun columnsOf(db: SQLiteConnection, table: String): Set<String> = SqlRows.columns(db, table)
 
     /** A hash in hexadecimal (40), PostgreSQL's « \x » form, base 32 (32), or 20 raw bytes; null otherwise. */
     fun hashOf(raw: String): String? {

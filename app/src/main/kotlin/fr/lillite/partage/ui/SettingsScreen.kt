@@ -361,7 +361,8 @@ private fun ActiveHint(vm: MainViewModel, bt: BtSettings, key: String) {
     val ram = remember { vm.phoneRam() }
     val fds = remember { ActiveLimits.fdLimit() }
     val safe = ActiveLimits.safe(ram, fds)
-    val warning = ActiveLimits.check(bt, ram, fds, vm.torrentCount()).firstOrNull { it.key == key }
+    val torrents by vm.bt.transfers.collectAsState()
+    val warning = ActiveLimits.check(bt, ram, fds, torrents.size).firstOrNull { it.key == key }
     val small = MaterialTheme.typography.bodySmall
     if (key != "queueing") Text(stringResource(R.string.bt_actifs_valeur_sure, safe, ActiveLimits.CEILING), style = small, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (warning == null) return

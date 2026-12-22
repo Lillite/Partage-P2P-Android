@@ -330,8 +330,11 @@ class MesuresDhtTest {
         }
     }
 
-    /** Minutes each bench may take: 135 alone, 65 when the four run (« tout »), so they fit in the job's 300. */
-    private fun budgetMin() = if ((System.getenv("MESURES_BANC") ?: "tout") == "tout") 65 else 135
+    /**
+     * Minutes each bench may take: 135 alone, 58 when the four run (« tout »), so they and the
+     * offline bench of lot 14 (MesuresActifsTest, at most about 40 min) fit in the job's 300.
+     */
+    private fun budgetMin() = if ((System.getenv("MESURES_BANC") ?: "tout") == "tout") 58 else 135
 }
 
 /** Lot 13 bench: full DHT searches at once in variants H and I. */

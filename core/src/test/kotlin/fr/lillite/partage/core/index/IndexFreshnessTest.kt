@@ -50,12 +50,18 @@ class IndexFreshnessTest {
         store.setSwarm(h(1), 5, 0, at = 1)
         store.put(t(2, seen = 50)) // newer, dead
         repeat(IndexQuality.DEAD_AFTER) { store.setSwarm(h(2), 0, 0, at = 60) }
-        store.put(t(3, seen = 40)) // never found with a source
+        store.put(t(3, seen = 40)) // not read yet: judged by its age only
+        store.put(t(4, seen = 45)) // read without any source (not dead yet)
+        store.setSwarm(h(4), 0, 0, at = 46)
+        store.trimTo(3)
+        assertFalse(h(2) in store) // the dead first
         store.trimTo(2)
-        assertFalse(h(2) in store)
+        assertFalse(h(4) in store) // then the one read empty
         assertTrue(h(1) in store && h(3) in store)
         store.trimTo(1)
-        assertTrue(h(1) in store) // the living one stays to the last
+        // then the oldest: a torrent just found is never dropped for being not read yet
+        assertTrue(h(3) in store)
+        assertFalse(h(1) in store)
     }
 
     @Test fun rs69TouchMovesLastSeenAndKeepsFirstSeen() {
@@ -101,9 +107,11 @@ class IndexFreshnessTest {
         assertEquals(listOf(h(1), h(4)), store.newest(10, setOf("MOVIE")).map { it.hash })
         // the « UNKNOWN » key of byKind browses the torrents without a kind
         store.put(t(5, seen = 50, kind = null))
-        assertEquals(1, store.counts(now = 86_400_000L).byKind[UNKNOWN_KIND])
-        assertEquals(listOf(h(5)), store.newest(10, setOf(UNKNOWN_KIND)).map { it.hash })
-        assertEquals(listOf(h(5), h(2)), store.newest(10, setOf(UNKNOWN_KIND, "MUSIC")).map { it.hash })
+        // as the classifier writes it (« UNKNOWN »), and without any kind (older entries)
+        store.put(t(6, seen = 60, kind = UNKNOWN_KIND))
+        assertEquals(2, store.counts(now = 86_400_000L).byKind[UNKNOWN_KIND])
+        assertEquals(listOf(h(6), h(5)), store.newest(10, setOf(UNKNOWN_KIND)).map { it.hash })
+        assertEquals(listOf(h(6), h(5), h(2)), store.newest(10, setOf(UNKNOWN_KIND, "MUSIC")).map { it.hash })
     }
 
     @Test fun rs71ExportIsReadBackWithEverythingItKnew() {
@@ -118,6 +126,18 @@ class IndexFreshnessTest {
         assertEquals(7, back.getValue(h(1)).seeds)
         assertEquals(5L, back.getValue(h(1)).firstSeen)
         assertTrue(back.getValue(h(2)).dead)
+        // RS-31: the user's own torrents are taken out, with their names in the search tables
+        val mine = File(dir, "sans-les-miens.db")
+        assertEquals(1, store.exportTo(mine, leaveOut = setOf(h(2))))
+        assertEquals(setOf(h(1)), IndexImport.ours(mine) { it.toList() }.map { it.hash }.toSet())
+        BundledSQLiteDriver().open(mine.path).also { db ->
+            db.prepare("SELECT count(*) FROM sqlite_master WHERE name IN ('fts', 'tri', 'vocab')").use { st -> st.step(); assertEquals(0L, st.getLong(0)) }
+            db.close()
+        }
+        assertFalse(String(mine.readBytes(), Charsets.ISO_8859_1).contains("Torrent 2"))
+        // the store goes on working after an export (made on a connection of its own)
+        store.put(t(3, seen = 40))
+        assertTrue(h(3) in store)
         // A magnetico base is not mistaken for ours.
         val mag = File(dir, "magnetico.db")
         BundledSQLiteDriver().open(mag.path).also { db ->

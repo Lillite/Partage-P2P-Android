@@ -32,6 +32,12 @@ class SampleQuota(
         return true
     }
 
+    /** A hash counted by [take] that did not enter the queue after all (full, or a race): given back. */
+    @Synchronized fun refund(ip: String) {
+        val block = blockOf(ip) ?: return
+        listOf("n:$ip", "b:$block").forEach { k -> counts[k]?.let { if (it.n > 0) it.n-- } }
+    }
+
     private fun count(key: String, now: Long): Count {
         val c = counts.getOrPut(key) { Count(now, 0) }
         if (now - c.since >= windowMs) {

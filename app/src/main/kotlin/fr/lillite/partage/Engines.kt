@@ -1462,10 +1462,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** The user's BitTorrent settings; on first launch, the profile that suits this phone. */
     fun btSettings(): BtSettings {
-        // RS-92: the presets follow this phone's measured safe number of active torrents
-        if (ActiveLimits.phone == null) {
-            ActiveLimits.phone = ActiveLimits.Phone(totalRam(), ActiveLimits.fdLimit())
-        }
+        // RS-92: the presets follow this phone's measured safe number of active torrents (set at the app's
+        // start, before the settings are read; here again for a caller that came first)
+        if (ActiveLimits.phone == null) ActiveLimits.phone = ActiveLimits.Phone(totalRam(), ActiveLimits.fdLimit())
         val saved = prefs.settings.value.bt ?: return BtSettings.preset(BtProfile.recommended(totalRam())).copy(activeRev = 1).also { bt ->
             prefs.update { it.copy(bt = bt) }
         }

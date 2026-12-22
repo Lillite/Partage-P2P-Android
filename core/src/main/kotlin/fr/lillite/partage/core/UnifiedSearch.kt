@@ -368,9 +368,15 @@ internal class Merger(
     private val merged = HashMap<String, MergedHit>()
     private val relevanceCache = HashMap<String, Double>()
 
+    /** RS-62: the key of a version (its own hash) → the key of the group of its content. */
+    private val alias = HashMap<String, String>()
+
     /** True when the results changed. */
     fun add(hit: SearchHit, live: Boolean = false): Boolean {
-        val key = hit.groupKey ?: hit.id?.key ?: ("link:" + hit.link)
+        val own = hit.id?.key
+        val group = hit.groupKey
+        val joined = noteVersion(own, group)
+        val key = group ?: own?.let { alias[it] ?: it } ?: ("link:" + hit.link)
         val list = groups[key]
         if (list == null) {
             if (groups.size >= maxHits) return false
@@ -378,8 +384,38 @@ internal class Merger(
             if (epoch > 0 && !live) waves[key] = epoch
         } else if (list.none { it.origin == hit.origin && it.link == hit.link }) {
             list += hit
-        } else return false
+        } else return joined
         merged.remove(key)
+        return true
+    }
+
+    /**
+     * RS-62: a report of one version (a site giving its own hash) joins the group of its content,
+     * before or after the index named that group; true when reports already listed moved.
+     */
+    private fun noteVersion(own: String?, group: String?): Boolean {
+        if (group == null || own == null || own == group) return false
+        return alias.put(own, group) == null && joinGroup(own, group)
+    }
+
+    /** RS-62: the reports already listed under [own] move into [group]; true when some did. */
+    private fun joinGroup(own: String, group: String): Boolean {
+        val earlier = groups[own] ?: return false
+        val target = groups[group]
+        if (target == null) {
+            // the group takes the place of the version's results (same rank, same wave)
+            val rebuilt = LinkedHashMap<String, MutableList<SearchHit>>()
+            groups.forEach { (k, v) -> if (k == own) rebuilt[group] = v else rebuilt[k] = v }
+            groups.clear()
+            groups.putAll(rebuilt)
+            waves.remove(own)?.let { waves[group] = it }
+        } else {
+            earlier.filter { e -> target.none { it.origin == e.origin && it.link == e.link } }.forEach { target += it }
+            groups.remove(own)
+            waves.remove(own)
+        }
+        merged.remove(own)
+        merged.remove(group)
         return true
     }
 
@@ -394,8 +430,10 @@ internal class Merger(
         val sources = list.maxOf { it.sources }
         val complete = list.maxOf { it.completeSources }
         val title = list.maxBy { rel(it.title) }.title
-        val check = FakeCheck.inspect(list) + (runCatching { inspector?.inspect(list) }.getOrNull() ?: HitCheck()) +
+        val all = FakeCheck.inspect(list) + (runCatching { inspector?.inspect(list) }.getOrNull() ?: HitCheck()) +
             list.fold(HitCheck()) { all, h -> all + h.check }
+        // RS-63: one version, or a stale reading, dead while another report of the same file has sources: not dead
+        val check = if (sources > 0) all.alive() else all
         val metas = list.mapNotNull { it.meta }
         val meta = if (metas.isEmpty()) null else FileMeta(
             codec = metas.firstNotNullOfOrNull { it.codec?.takeIf { c -> c.isNotBlank() } },

@@ -167,8 +167,13 @@ data class HitCheck(
     val reasons: List<String> = emptyList(),
     /** RS-62, RS-69: plain facts shown in the detail without a warning (versions grouped, first and last seen). */
     val notes: List<String> = emptyList(),
+    /** RS-63: why [HitMark.DEAD] is there (no source at the last readings, since when); null when not dead. */
+    val dead: String? = null,
 ) {
-    operator fun plus(o: HitCheck) = HitCheck(marks + o.marks, (reasons + o.reasons).distinct(), (notes + o.notes).distinct())
+    operator fun plus(o: HitCheck) = HitCheck(marks + o.marks, (reasons + o.reasons).distinct(), (notes + o.notes).distinct(), dead ?: o.dead)
+
+    /** RS-63: the same without the dead mark: another report of the same file has sources. */
+    fun alive(): HitCheck = if (HitMark.DEAD in marks || dead != null) copy(marks = marks - HitMark.DEAD, dead = null) else this
 }
 
 /** Looks at every report of one file (all networks) and says what is known about it. */

@@ -54,7 +54,9 @@ object IndexQuality {
         if (t.nameOnly) return emptyList()
         val out = ArrayList<Suspicion>()
         val names = (t.paths.ifEmpty { listOf(t.name) }).map { it.substringAfterLast('/').lowercase() }
-        val media = categoryOf(t) == Category.VIDEO || categoryOf(t) == Category.AUDIO || MEDIA_WORDS.containsMatchIn(t.name.lowercase())
+        // a program or a game named after what it handles (« MP3 Converter ») is not a disguised film
+        val cat = categoryOf(t)
+        val media = cat != Category.PROGRAM && (cat == Category.VIDEO || cat == Category.AUDIO || MEDIA_WORDS.containsMatchIn(t.name.lowercase()))
         if (media && names.any { it.substringAfterLast('.', "") in EXECUTABLE }) out += Suspicion.EXECUTABLE
         if (names.any { PASSWORD_FILE.matches(it) } && names.any { it.substringAfterLast('.', "") in ARCHIVES }) out += Suspicion.PASSWORD
         when {
@@ -125,12 +127,12 @@ object IndexQuality {
                 Suspicion.SIZE -> Texts.get("index.suspect.size", Format.size(t.size))
                 Suspicion.TINY -> Texts.get("index.suspect.tiny", Format.size(t.size))
             }
-        } + listOfNotNull(t.deadSince?.takeIf { t.dead }?.let { Texts.get("index.dead", t.deadScrapes, day(it)) })
+        }
         val notes = listOfNotNull(
             t.versions.size.takeIf { it > 0 }?.let { Texts.get("index.versions", it) },
             Texts.get("index.firstSeen", day(t.firstSeen), day(t.seen)),
         )
-        return HitCheck(marks, reasons, notes)
+        return HitCheck(marks, reasons, notes, dead = t.deadSince?.takeIf { t.dead }?.let { Texts.get("index.dead", t.deadScrapes, day(it)) })
     }
 
     private fun day(at: Long) = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
@@ -140,7 +142,7 @@ object IndexQuality {
 
     private val EXECUTABLE = setOf("exe", "scr", "com", "bat", "cmd", "pif", "vbs", "vbe", "js", "jse", "wsf", "lnk", "msi", "hta", "jar")
     private val ARCHIVES = setOf("rar", "zip", "7z")
-    private val PASSWORD_FILE = Regex("""(.*[^a-z])?(password|passwort|mot.?de.?passe|contrase.a|pass)([^a-z].*)?\.(txt|url|html?|nfo)""")
+    private val PASSWORD_FILE = Regex("""(.*[^a-z])?(passwords?|passwort|mot.?de.?passe|contrase.a|pass)([^a-z].*)?\.(txt|url|html?|nfo)""")
     private val MEDIA_WORDS = Regex("""\b(dvdrip|bdrip|brrip|webrip|web.?dl|hdtv|bluray|1080p|720p|2160p|x264|x265|h264|hevc|xvid|divx|vostfr|truefrench|flac|mp3)\b""")
     private const val TINY_BYTES = 4_096L
     private const val MIN_VIDEO = 5L * 1024 * 1024

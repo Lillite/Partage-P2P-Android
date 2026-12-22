@@ -935,6 +935,10 @@ Où : champ de type `CountryFilter` d'un réglage ci-dessus. Code : `net-bittorr
 
 ## Profils BitTorrent (`BtSettings.preset`)
 
+RS-92 : sur le téléphone, « Vitesse maximale », « Données mobiles » et « Équilibré » relèvent
+`activeDownloads`, `activeSeeds` et `activeLimit` à la valeur sûre mesurée pour sa mémoire
+(`ActiveLimits.default`, jamais en dessous des valeurs ci-dessous). Le tableau donne les valeurs écrites.
+
 Valeurs que chaque profil change par rapport aux défauts ci-dessus (« — » : valeur par défaut).
 Le profil « Données mobiles » reprend « Vitesse maximale » sauf le nombre de connexions : derrière
 l'adresse partagée d'un opérateur (CGNAT), chaque pair occupe un des quelques centaines de ports que

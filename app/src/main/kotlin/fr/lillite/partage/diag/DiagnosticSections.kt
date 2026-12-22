@@ -63,7 +63,8 @@ internal class DiagnosticSections(private val app: PartageApp) {
     /** RS-92d: the active limits against this phone's safe value, and every limit set past it. */
     private fun writeActive(w: (String) -> Unit) {
         val e = app.engines
-        val bt = e.btSettings()
+        // read only: building a report never writes the settings
+        val bt = app.prefs.settings.value.bt ?: return
         val ram = e.totalRam()
         val fds = ActiveLimits.fdLimit()
         val safe = ActiveLimits.safe(ram, fds)

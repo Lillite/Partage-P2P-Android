@@ -59,6 +59,7 @@ object Backups {
     internal val INDEX_FILES = Regex("""bittorrent/dht-index\.db(-wal|-shm|-journal)?""")
     const val INDEX_PART = "index/index-torrents.db.gz"
     const val MAX_INDEX_MIB = 64
+    private const val SKIP_RATIO = 8
 
     fun collect(context: Context, engines: Engines, prefs: Prefs): Map<String, ByteArray> {
         val out = LinkedHashMap<String, ByteArray>()
@@ -109,6 +110,12 @@ object Backups {
     private fun indexPart(context: Context, engines: Engines): ByteArray? {
         val index = engines.torrent.dhtIndex
         if (!index.engine.startsWith("SQLite")) return null
+        // far too big to fit compressed (an index compresses about 3 times, its search tables left out):
+        // no full copy written to the cache only to find it out
+        if (index.diskBytes > MAX_INDEX_MIB * 1024L * 1024 * SKIP_RATIO) {
+            Journal.i(TAG, "Index des torrents trop gros pour la sauvegarde (${index.diskBytes / 1_048_576} Mio) : à exporter depuis sa page")
+            return null
+        }
         val tmp = File(context.cacheDir, "sauvegarde-index.db")
         try {
             index.exportTo(tmp)
@@ -120,7 +127,8 @@ object Backups {
 
     /** [file] compressed (gzip), or null as soon as it passes [limit] bytes compressed. */
     private fun gzipAtMost(file: File, limit: Long): ByteArray? {
-        val buf = java.io.ByteArrayOutputStream()
+        // sized once for the expected result: no doubling of a large buffer while it grows
+        val buf = java.io.ByteArrayOutputStream(minOf(file.length() / 3, limit).toInt().coerceAtLeast(1 shl 16))
         var fits = true
         java.util.zip.GZIPOutputStream(buf).use { gz ->
             file.inputStream().use { input ->

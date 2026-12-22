@@ -227,9 +227,10 @@ class DhtIndex(
 
     /**
      * RS-71: a copy of the whole index in [file] (SQLite, read back by [importFile] on any phone; a
-     * CSV with a header where the index lives in memory). The number of torrents written.
+     * CSV with a header where the index lives in memory). The user's own torrents are never in it
+     * (RS-31: the file may go to another phone, which would share them). The number written.
      */
-    fun exportTo(file: File): Int = store.exportTo(file)
+    fun exportTo(file: File): Int = store.exportTo(file, own.snapshot())
 
     /** RS-71: an index exported by the app, merged into this one with its dates; the number added. */
     fun importFile(file: File, onProgress: (Int) -> Unit = {}): Int =

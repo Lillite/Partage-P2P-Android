@@ -24,6 +24,24 @@ class IndexHitsMergeTest {
         assertEquals(setOf(hex(1), hex(2)), grouped.links.map { it.link.substringAfterLast(':') }.toSet())
     }
 
+    @Test fun rs62AVersionReportedOnItsOwnJoinsItsGroup() {
+        val key = hit(1).id!!.key
+        // the site's report of version 2 first, then the index's group (head 1, version 2)
+        val m = Merger(SearchQuery("sintel"), 100)
+        m.add(hit(2, sources = 3).copy(origin = "Un site"))
+        m.add(hit(1, sources = 5, group = key))
+        m.add(hit(2, sources = 9, group = key))
+        assertEquals(1, m.sorted().size)
+        assertEquals(3, m.sorted().single().links.size)
+        // and the other way round
+        val n = Merger(SearchQuery("sintel"), 100)
+        n.add(hit(1, sources = 5, group = key))
+        n.add(hit(2, sources = 9, group = key))
+        n.add(hit(2, sources = 3).copy(origin = "Un site"))
+        assertEquals(1, n.sorted().size)
+        assertEquals(3, n.sorted().single().links.size)
+    }
+
     @Test fun rs61SuspectAndRs63DeadReachTheMergedResult() {
         val m = Merger(SearchQuery("sintel"), 100)
         m.add(hit(1, check = HitCheck(setOf(HitMark.SUSPECT), listOf("programme caché"))))
@@ -36,5 +54,15 @@ class IndexHitsMergeTest {
         assertEquals(listOf("vu la première fois"), dead.check.notes)
         // The living first, the dead below, the suspect last.
         assertEquals(listOf("Sintel 3", "Sintel 2", "Sintel 1"), all.map { it.title })
+    }
+
+    @Test fun rs63NotDeadWhenAnotherReportHasSources() {
+        val m = Merger(SearchQuery("sintel"), 100)
+        val key = hit(1).id!!.key
+        m.add(hit(1, check = HitCheck(setOf(HitMark.DEAD), dead = "mort depuis"), group = key))
+        m.add(hit(2, sources = 4, group = key))
+        val one = m.sorted().single()
+        assertTrue(HitMark.DEAD !in one.check.marks)
+        assertEquals(null, one.check.dead)
     }
 }

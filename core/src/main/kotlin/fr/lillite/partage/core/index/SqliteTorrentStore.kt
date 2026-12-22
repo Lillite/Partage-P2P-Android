@@ -140,24 +140,29 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
         SqlRows.long(db, "SELECT changes()") > 0
     }
 
-    override fun touch(hashes: Collection<String>, at: Long): Int = synchronized(lock) {
-        if (hashes.isEmpty()) return@synchronized 0
+    override fun touch(hashes: Collection<String>, at: Long): Int =
+        // in short transactions: the lock is never held long (the alert thread asks [contains] meanwhile)
+        hashes.map { it.lowercase() }.chunked(TOUCH_BATCH).sumOf { part -> touchPart(part, at) }
+
+    private fun touchPart(part: List<String>, at: Long): Int = synchronized(lock) {
         transaction {
+            val before = SqlRows.long(db, "SELECT total_changes()")
             db.prepare("UPDATE torrents SET seen = max(seen, ?) WHERE hash = ?").use { st ->
-                hashes.sumOf { h ->
+                part.forEach { h ->
                     st.reset()
                     st.bindLong(1, at)
-                    st.bindText(2, h.lowercase())
+                    st.bindText(2, h)
                     st.step()
-                    SqlRows.long(db, "SELECT changes()").toInt()
                 }
             }
+            (SqlRows.long(db, "SELECT total_changes()") - before).toInt()
         }
     }
 
     override fun stalest(limit: Int, before: Long, minSources: Int): List<String> = synchronized(lock) {
-        val popular = if (minSources > 0) " AND coalesce(seeds, 0) + coalesce(peers, 0) >= ?" else ""
-        db.prepare("SELECT hash FROM torrents WHERE files > 0 AND coalesce(scraped, 0) < ?$popular ORDER BY scraped LIMIT ?").use { st ->
+        // popular ones were read at least once: a range on torrents_scraped, never a walk through the unread
+        val read = if (minSources > 0) "scraped IS NOT NULL AND scraped < ? AND coalesce(seeds, 0) + coalesce(peers, 0) >= ?" else "coalesce(scraped, 0) < ?"
+        db.prepare("SELECT hash FROM torrents WHERE files > 0 AND $read ORDER BY scraped LIMIT ?").use { st ->
             var i = 1
             st.bindLong(i++, before)
             if (minSources > 0) st.bindLong(i++, minSources.toLong())
@@ -168,7 +173,8 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
         }
     }
 
-    override fun counts(now: Long): IndexCounts = synchronized(lock) {
+    // on a connection of its own (WAL): a count of a large index never holds the store's lock
+    override fun counts(now: Long): IndexCounts = reading { db ->
         val row = db.prepare(
             "SELECT count(*), sum(files > 0), sum(files = 0), sum(dead >= ${IndexQuality.DEAD_AFTER}), " +
                 "sum(coalesce(seeds, 0) + coalesce(peers, 0) > 0), sum(scraped IS NOT NULL), sum(coalesce(first, seen) >= ?), sum(suspect != 0) FROM torrents",
@@ -185,8 +191,8 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
     }
 
     override fun newest(limit: Int, kinds: Set<String>): List<IndexedTorrent> = synchronized(lock) {
-        // « UNKNOWN » (the key [counts] gives torrents without a kind) also takes those without one
-        val named = kinds.filter { it != UNKNOWN_KIND }.sorted()
+        // « UNKNOWN » (the kind of torrents the classifier could not place) also takes those without one
+        val named = kinds.sorted()
         val parts = listOfNotNull(
             named.takeIf { it.isNotEmpty() }?.let { "kind IN (${it.joinToString(", ") { "?" }})" },
             "kind IS NULL".takeIf { UNKNOWN_KIND in kinds },
@@ -200,15 +206,45 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
         }
     }
 
-    /** RS-71: a consistent copy (VACUUM INTO), readable by [IndexImport.ours] on any phone. */
-    override fun exportTo(file: File): Int = synchronized(lock) {
+    /**
+     * RS-71: a consistent copy (VACUUM INTO, on a connection of its own: the index keeps working
+     * meanwhile), readable by [IndexImport.ours] on any phone. The torrents of [leaveOut] (the
+     * user's own, RS-31) are taken out of the copy, and its search tables with them (the importer
+     * makes its own): no name of theirs stays in the file.
+     */
+    override fun exportTo(file: File, leaveOut: Set<String>): Int {
         file.parentFile?.mkdirs()
         file.delete()
-        db.prepare("VACUUM INTO ?").use { st ->
-            st.bindText(1, file.path)
-            st.step()
+        reading { src ->
+            src.prepare("VACUUM INTO ?").use { st ->
+                st.bindText(1, file.path)
+                st.step()
+            }
         }
-        count
+        val out = BundledSQLiteDriver().open(file.path)
+        try {
+            out.execSQL("BEGIN")
+            out.prepare("DELETE FROM torrents WHERE hash = ?").use { st ->
+                leaveOut.forEach { h ->
+                    st.reset()
+                    st.bindText(1, h.lowercase())
+                    st.step()
+                }
+            }
+            listOf("vocab", "tri", "fts").forEach { out.execSQL("DROP TABLE IF EXISTS $it") }
+            out.execSQL("COMMIT")
+            out.execSQL("VACUUM")
+            return SqlRows.long(out, "SELECT count(*) FROM torrents").toInt()
+        } finally { out.close() }
+    }
+
+    /** [block] on a second connection to the same file (WAL lets it read while the store writes), closed after. */
+    private fun <T> reading(block: (SQLiteConnection) -> T): T {
+        val c = BundledSQLiteDriver().open(file.path)
+        try {
+            c.execSQL("PRAGMA busy_timeout=$BUSY_MS")
+            return block(c)
+        } finally { c.close() }
     }
 
     /** The oldest go, at most [TRIM_BATCH] per call (a sudden lack of space never freezes the index). */
@@ -218,13 +254,17 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
         val gone = transaction {
             db.execSQL("CREATE TEMP TABLE IF NOT EXISTS gone(id INTEGER PRIMARY KEY)")
             db.execSQL("DELETE FROM gone")
-            // RS-63/RS-70: the dead first, then those never found with a source, then the oldest.
-            db.prepare(
-                "INSERT INTO gone SELECT id FROM torrents ORDER BY CASE WHEN dead >= ${IndexQuality.DEAD_AFTER} THEN 0 " +
-                    "WHEN coalesce(seeds, 0) + coalesce(peers, 0) = 0 THEN 1 ELSE 2 END, seen LIMIT ?",
-            ).use { st ->
-                st.bindLong(1, extra.toLong())
-                st.step()
+            // RS-63/RS-70: the dead first, then those read without a source, then the oldest; each pass
+            // walks an index (no sort of the whole table), and a torrent not read yet is only judged by its age.
+            var left = extra.toLong()
+            for (where in listOf(DEAD_ROWS, EMPTY_ROWS, "1")) {
+                if (left <= 0) break
+                val before = SqlRows.long(db, "SELECT total_changes()")
+                db.prepare("INSERT OR IGNORE INTO gone SELECT id FROM torrents WHERE $where ORDER BY seen LIMIT ?").use { st ->
+                    st.bindLong(1, left)
+                    st.step()
+                }
+                left -= SqlRows.long(db, "SELECT total_changes()") - before
             }
             db.execSQL("DELETE FROM fts WHERE rowid IN (SELECT id FROM gone)")
             db.execSQL("DELETE FROM tri WHERE rowid IN (SELECT id FROM gone)")
@@ -262,6 +302,16 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
         private const val DAY_MS = 86_400_000L
         private const val TRIM_BATCH = 50_000
 
+        /** RS-69: hashes touched per transaction. */
+        private const val TOUCH_BATCH = 1_000
+
+        /** How long a second connection waits for the store's writes (ms). */
+        private const val BUSY_MS = 10_000
+
+        /** RS-63: the dead, then those read without any source (not dead yet): the first two passes of [trimTo]. */
+        private const val DEAD_ROWS = "dead >= ${IndexQuality.DEAD_AFTER}"
+        private const val EMPTY_ROWS = "dead < ${IndexQuality.DEAD_AFTER} AND scraped IS NOT NULL AND coalesce(seeds, 0) + coalesce(peers, 0) = 0"
+
         /**
          * Opens (or creates) the index at [file]; null when the bundled SQLite cannot load here
          * (then the index stays in memory, as before).
@@ -295,6 +345,9 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
             ADDED_COLUMNS.forEach { (name, type) -> if (name !in have) db.execSQL("ALTER TABLE torrents ADD COLUMN $name $type") }
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_seen ON torrents(seen)")
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_scraped ON torrents(scraped)")
+            // RS-63: the two first passes of [trimTo], each by age
+            db.execSQL("CREATE INDEX IF NOT EXISTS torrents_dead ON torrents(seen) WHERE $DEAD_ROWS")
+            db.execSQL("CREATE INDEX IF NOT EXISTS torrents_empty ON torrents(seen) WHERE $EMPTY_ROWS")
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_size ON torrents(size)")
             db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(name, paths, content='', contentless_delete=1, prefix='2 3')")
             db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS tri USING fts5(name, content='', contentless_delete=1, tokenize='trigram')")
