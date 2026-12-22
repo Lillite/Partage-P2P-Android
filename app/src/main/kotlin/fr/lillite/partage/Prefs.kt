@@ -285,6 +285,8 @@ data class EmuleSettings(
     val vpnGateway: String = "10.2.0.1",
     val vpnFixedTcp: Int = 0,
     val vpnFixedUdp: Int = 0,
+    /** CX-60: the network that gets the VPN's forwarded port (index of VpnPortFor: eMule, BitTorrent, I2P). */
+    val vpnForwardFor: Int = 0,
     // ---- Between Partage P2P apps (step 9) ----
     /** Reach other Partage P2P users over IPv6 (no CGNAT there). */
     val linkIpv6: Boolean = true,
@@ -477,6 +479,8 @@ data class UserSettings(
     val lowBatteryPercent: Int = 0,
     /** Ask the box to let incoming IPv6 connections through to our ports (UPnP IGD 2, PCP). */
     val ipv6Firewall: Boolean = true,
+    /** CX-59: « Tester mes ports » runs by itself once per network (2 min after arriving, at most once an hour). */
+    val autoPortTest: Boolean = true,
     /** Start the transfer service when the phone boots: transfers go on after a restart. */
     val startOnBoot: Boolean = true,
     /** Remote control page for a computer on the same network. */

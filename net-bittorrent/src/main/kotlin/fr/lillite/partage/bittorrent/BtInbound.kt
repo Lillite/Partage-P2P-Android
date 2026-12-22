@@ -58,3 +58,46 @@ data class BtInbound(
             (a !is Inet6Address && a.address[0].toInt() == 100 && (a.address[1].toInt() and 0xc0) == 64)
     }
 }
+
+/**
+ * CX-64: how the peers connected now reached us (or we them), counted for the diagnostic: what
+ * each way in brings, and the real effect of a closed box (no « direct » peers).
+ */
+data class BtOrigins(
+    /** Peers that connected to our port by themselves (through the box or the VPN). */
+    val direct: Int = 0,
+    /** Connections obtained by NAT hole punching (ut_holepunch). */
+    val holepunched: Int = 0,
+    /** Connections we opened. */
+    val outgoing: Int = 0,
+    val i2p: Int = 0,
+    val webTorrent: Int = 0,
+    /** Peers of the local network (Wi-Fi or LSD): reached without the box. */
+    val local: Int = 0,
+) {
+    val total: Int get() = direct + holepunched + outgoing + i2p + webTorrent + local
+
+    /** One peer added, by its libtorrent flags and source (see [of]). */
+    operator fun plus(o: Origin): BtOrigins = when (o) {
+        Origin.DIRECT -> copy(direct = direct + 1)
+        Origin.HOLEPUNCHED -> copy(holepunched = holepunched + 1)
+        Origin.OUTGOING -> copy(outgoing = outgoing + 1)
+        Origin.I2P -> copy(i2p = i2p + 1)
+        Origin.WEBTORRENT -> copy(webTorrent = webTorrent + 1)
+        Origin.LOCAL -> copy(local = local + 1)
+    }
+
+    enum class Origin { DIRECT, HOLEPUNCHED, OUTGOING, I2P, WEBTORRENT, LOCAL }
+
+    companion object {
+        /** The way one peer came, from peer_info's flags and source; [remote] null counts as outgoing. */
+        fun of(flags: Int, source: Int, remote: InetAddress?): Origin = when {
+            flags and PeerFlags.I2P != 0 -> Origin.I2P
+            flags and PeerFlags.RTC != 0 -> Origin.WEBTORRENT
+            flags and PeerFlags.HOLEPUNCHED != 0 -> Origin.HOLEPUNCHED
+            source and BtInbound.SOURCE_LSD != 0 || (remote != null && BtInbound.isLocal(remote)) -> Origin.LOCAL
+            flags and BtInbound.LOCAL_CONNECTION != 0 || remote == null -> Origin.OUTGOING
+            else -> Origin.DIRECT
+        }
+    }
+}

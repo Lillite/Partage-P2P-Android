@@ -68,6 +68,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `chargingOnly` | `Boolean` | `false` | Pause every transfer while the phone is not charging. |
 | `lowBatteryPercent` | `Int` | `0` | Pause every transfer below this battery level when not charging; 0 (« Jamais », the default) turns the rule off. |
 | `ipv6Firewall` | `Boolean` | `true` | Ask the box to let incoming IPv6 connections through to our ports (UPnP IGD 2, PCP). |
+| `autoPortTest` | `Boolean` | `true` | CX-59: « Tester mes ports » runs by itself once per network (2 min after arriving, at most once an hour). |
 | `startOnBoot` | `Boolean` | `true` | Start the transfer service when the phone boots: transfers go on after a restart. |
 | `webUi` | `Boolean` | `false` | Remote control page for a computer on the same network. |
 | `webUiPort` | `Int` | `8080` | — |
@@ -314,6 +315,7 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `vpnGateway` | `String` | `"10.2.0.1"` | personnel | Passerelle NAT-PMP du VPN | Adresse de la passerelle dans le VPN. |
 | `vpnFixedTcp` | `Int` | `0` | personnel | Port redirigé (TCP) | Le port que ton VPN redirige vers ce téléphone. |
 | `vpnFixedUdp` | `Int` | `0` | personnel | Port redirigé (UDP) | 0 : le même que TCP. |
+| `vpnForwardFor` | `Int` | `0` | personnel | Réseau qui reçoit le port du VPN | Le VPN ne donne souvent qu'un port : eMule, BitTorrent ou le routeur I2P écoute dessus, les autres gardent leurs ports. |
 | **Between Partage P2P apps** | | | | | |
 | `linkIpv6` | `Boolean` | `true` | personnel | Par IPv6 | Se connecter en IPv6 aux autres utilisateurs de l'appli quand les deux en ont une : pas de CGNAT en IPv6. |
 | `linkNatTraversal` | `Boolean` | `true` | personnel | Traversée de NAT (UDP) | Deux utilisateurs de l'appli en ID basse se joignent quand même, en perçant leur NAT ensemble. |
