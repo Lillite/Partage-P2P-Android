@@ -42,7 +42,7 @@ class PluginTask(
     private val timeoutMs: Long,
 ) {
     /** When this task must stop (epoch ms): past it every call says « stop ». */
-    @Volatile var deadline: Long = Long.MAX_VALUE
+    @Volatile var deadline: Long = System.currentTimeMillis() + timeoutMs + START_LIMIT_MS
         private set
 
     fun begin() { deadline = System.currentTimeMillis() + timeoutMs }
@@ -212,3 +212,9 @@ class HttpAnswer(
         fun failed(url: String, why: String) = HttpAnswer(0, null, url, emptyArray(), null, why)
     }
 }
+
+/**
+ * Time a task may wait before it really starts (its code read, a free worker, Python started):
+ * the watchdog bounds that wait too, without counting it against the plugin's own time.
+ */
+private const val START_LIMIT_MS = 120_000L

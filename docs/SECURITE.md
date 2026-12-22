@@ -77,7 +77,7 @@ peuvent pas garantir le comportement de chaque site.
   tubes, jamais par le tampon du binder. Une adresse locale est refusée **avant** l'ouverture de la
   connexion (fabrique de sockets gardée), puis revérifiée sur la connexion réelle. Les extensions
   autorisées sur le réseau local tournent dans un **processus séparé** (`:reseau_local`), avec leur
-  propre Python : elles ne voient jamais les recherches des autres. Une extension bloquée est
+  propre Python et leurs propres dossiers : elles ne voient jamais les recherches des autres. Les deux processus restent la même appli Android (même compte système) : la séparation porte sur l'interpréteur et les dossiers de travail, pas sur les droits de fichiers. Une extension bloquée est
   arrêtée à son délai, puis le processus est tué.
   **Limites connues** : les extensions sans accès local partagent un même Python ; l'une d'elles
   peut agir sur les recherches des autres pendant qu'elles tournent (la fenêtre d'accord le dit).

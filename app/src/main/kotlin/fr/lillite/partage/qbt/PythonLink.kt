@@ -38,6 +38,9 @@ internal class PythonLink(private val context: Context, private val action: Stri
         /** Set when this process is known to be going away (killed for a stuck plugin, reset, disconnected). */
         @Volatile var dead = false
         val unbound = java.util.concurrent.atomic.AtomicBoolean()
+
+        /** Completed once unbound: a new binding made before would reuse this very process. */
+        val released = CompletableDeferred<Unit>()
     }
 
     /** One request in flight: the connection it went through, what to do with each message of it. */
@@ -53,6 +56,9 @@ internal class PythonLink(private val context: Context, private val action: Stri
     private var idle: Job? = null
     private val ids = AtomicLong(System.nanoTime())
     private val calls = ConcurrentHashMap<Long, Call>()
+
+    /** Retired links still bound while their last calls run. */
+    private val retiring = java.util.concurrent.CopyOnWriteArrayList<Link>()
     private val bridges = ConcurrentHashMap<Long, QbtHttpBridge>()
 
     private val thread = HandlerThread("extension-python").apply { start() }
@@ -103,10 +109,19 @@ internal class PythonLink(private val context: Context, private val action: Stri
         }
     }
 
-    private suspend fun connect(): Link = lock.withLock {
+    /**
+     * The current connection, or a new one; [register] runs under the lock, so that no reset or
+     * last call elsewhere unbinds the link between choosing it and recording the call on it.
+     */
+    private suspend fun connect(register: (Link) -> Unit): Link = lock.withLock {
         idle?.cancel()
-        link?.takeIf { !it.dead }?.let { return it }
+        link?.takeIf { !it.dead }?.let { return it.also(register) }
         link?.let { retire(it) }
+        // Android keeps one instance of a service: while the retired process is still bound (its last
+        // searches end), binding again would land in it. Waited for, bounded by those calls' own time.
+        retiring.removeAll { it.unbound.get() }
+        retiring.toList().forEach { runCatching { withTimeout(RETIRE_WAIT_MS) { it.released.await() } } }
+        retiring.clear()
         if (!ready()) throw PythonExtension.Unavailable(context.getString(R.string.qbt_err_absente))
         val connected = CompletableDeferred<Messenger?>()
         var made: Link? = null
@@ -123,7 +138,7 @@ internal class PythonLink(private val context: Context, private val action: Stri
             runCatching { context.unbindService(connection) }
             throw PythonExtension.Unavailable(context.getString(R.string.qbt_err_muette))
         }
-        Link(to, connection).also { made = it; link = it }
+        Link(to, connection).also { made = it; link = it; register(it) }
     }
 
     /** Forgets [l] (and unbinds it) if it is still the current connection. */
@@ -135,6 +150,7 @@ internal class PythonLink(private val context: Context, private val action: Stri
 
     private fun unbind(l: Link) {
         if (l.unbound.compareAndSet(false, true)) runCatching { context.unbindService(l.connection) }
+        l.released.complete(Unit)
     }
 
     /**
@@ -144,7 +160,7 @@ internal class PythonLink(private val context: Context, private val action: Stri
     private fun retire(l: Link) {
         l.dead = true
         if (link === l) link = null
-        if (calls.values.none { it.link === l }) unbind(l)
+        if (calls.values.none { it.link === l }) unbind(l) else retiring += l
     }
 
     /**
@@ -219,12 +235,13 @@ internal class PythonLink(private val context: Context, private val action: Stri
         onMessage: (Call, Message) -> Unit,
     ): Link {
         repeat(2) { attempt ->
-            val l = connect()
-            lateinit var call: Call
-            call = Call(l) { m ->
-                if (m.what == GONE) done.completeExceptionally(PythonExtension.Unavailable(context.getString(R.string.qbt_err_arretee))) else onMessage(call, m)
+            val l = connect { through ->
+                lateinit var call: Call
+                call = Call(through) { m ->
+                    if (m.what == GONE) done.completeExceptionally(PythonExtension.Unavailable(context.getString(R.string.qbt_err_arretee))) else onMessage(call, m)
+                }
+                calls[id] = call
             }
-            calls[id] = call
             val message = Message.obtain(null, what).apply {
                 replyTo = replies
                 data = Bundle().apply {
@@ -261,6 +278,9 @@ internal class PythonLink(private val context: Context, private val action: Stri
         const val GONE = -1
         const val CONNECT_MS = 15_000L
         const val IDLE_MS = 60_000L
+
+        /** At most the longest call (a download through a slow plugin): a stuck one is killed by then anyway. */
+        const val RETIRE_WAIT_MS = 11 * 60_000L
     }
 }
 

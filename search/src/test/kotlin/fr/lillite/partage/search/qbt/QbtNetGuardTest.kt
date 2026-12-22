@@ -62,6 +62,12 @@ class QbtNetGuardTest {
             assertEquals(false, QbtSockets { listOf(proxy) }.refused(proxy))
             assertEquals(true, QbtSockets { emptyList() }.refused(proxy))
             assertEquals(false, QbtSockets { emptyList() }.refused(InetSocketAddress(InetAddress.getByName("8.8.8.8"), 443)))
+            // a proxy named « localhost » admits this phone on its port, never a machine of the local network
+            // (a NAT64 literal such as [64:ff9b::c0a8:105] reaches 192.168.1.5 without any DNS)
+            val named = QbtSockets { listOf(InetSocketAddress.createUnresolved("localhost", 4444)) }
+            assertEquals(false, named.refused(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 4444)))
+            assertEquals(true, named.refused(InetSocketAddress(InetAddress.getByName("64:ff9b::c0a8:105"), 4444)))
+            assertEquals(true, named.refused(InetSocketAddress(InetAddress.getByName("192.168.1.5"), 4444)))
         }
     }
 }

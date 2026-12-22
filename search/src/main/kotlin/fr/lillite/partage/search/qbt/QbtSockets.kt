@@ -23,7 +23,8 @@ class QbtSockets(private val proxies: () -> List<InetSocketAddress>) : SocketFac
         val a = to as? InetSocketAddress ?: return false
         val address = a.address ?: return false
         if (!LocalHosts.reachesLocal(address)) return false
-        return proxies().none { p -> p.port == a.port && (p.address == address || (p.isUnresolved && LocalHosts.isLocalHost(p.hostString))) }
+        // an unresolved proxy name on this phone (« localhost ») admits this phone only, never the local network
+        return proxies().none { p -> p.port == a.port && (p.address == address || (p.isUnresolved && LocalHosts.isLocalHost(p.hostString) && address.isLoopbackAddress)) }
     }
 
     private fun check(to: SocketAddress?) {

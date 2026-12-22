@@ -104,14 +104,17 @@ open class PythonService : Service() {
         }
     }
 
+    /** Folders of its own for the plugins allowed on the local network ([PythonLocalService]). */
+    protected open val folderSuffix = ""
+
     private fun python(): Python {
         synchronized(PythonService::class.java) {
             if (!Python.isStarted()) {
                 Python.start(AndroidPlatform(this))
                 Python.getInstance().getModule("partage_runner").callAttr(
                     "init",
-                    File(filesDir, "extensions").absolutePath,
-                    File(cacheDir, "python-tmp").absolutePath,
+                    File(filesDir, "extensions$folderSuffix").absolutePath,
+                    File(cacheDir, "python-tmp$folderSuffix").absolutePath,
                 )
             }
         }
@@ -289,4 +292,6 @@ private fun send(to: Messenger, what: Int, fill: Bundle.() -> Unit): Boolean = r
 }.isSuccess
 
 /** [PythonService] in its own process (« :reseau_local »), for the plugins allowed the local network. */
-class PythonLocalService : PythonService()
+class PythonLocalService : PythonService() {
+    override val folderSuffix = "-local"
+}

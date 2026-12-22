@@ -76,7 +76,7 @@ site's behaviour.
   and files go through pipes, never through the binder buffer. A local address is refused
   **before** the connection opens (guarded socket factory), then checked again on the real
   connection. Plugins allowed on the local network run in a **separate process** (`:reseau_local`)
-  with their own Python: they never see the searches of the others. A stuck plugin is stopped at
+  with their own Python and their own folders: they never see the searches of the others. Both processes remain the same Android app (same system account): the separation covers the interpreter and the working folders, not file permissions. A stuck plugin is stopped at
   its deadline, then the process is killed. **Known limits**: plugins without local access share
   one Python; one of them can act on the searches of the others while they run (the consent dialog
   says so). A refused plugin has already been loaded once to be shown: Python then starts afresh.
