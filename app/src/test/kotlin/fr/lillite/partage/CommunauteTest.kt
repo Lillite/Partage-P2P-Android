@@ -33,8 +33,8 @@ class CommunauteTest {
         // site.py publie communaute.html à la racine et sous en/, à l'adresse ADRESSE_DEFAUT.
         val racine = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, ".github/scripts/site.py").isFile }
         val site = File(racine, ".github/scripts/site.py").readText()
-        val adresse = Regex("ADRESSE_DEFAUT = \"([^\"]+)\"").find(site)!!.groupValues[1]
+        val adresse = Regex("""ADRESSE_DEFAUT = "([^"]+)"""").find(site)!!.groupValues[1]
         assertEquals(adresse.trimEnd('/') + "/", Communaute.SITE)
-        assertTrue(site.contains("\"communaute.html\""))
+        assertTrue(site.contains(""""communaute.html""""))
     }
 }
