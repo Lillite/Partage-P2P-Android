@@ -53,6 +53,7 @@ Les tests contre de vrais clients s'ignorent eux-mêmes (`assumeTrue`) si leur a
 |---|---|---|
 | aMule 2.3.3 | `sudo apt-get install amule-daemon amule-utils` puis `for i in 1 2 3 4; do sudo ip addr add 10.77.0.$i/32 dev lo; done` (aMule refuse 127/8 comme source ou serveur) | `net-ed2k/…/Amule*Test.kt` |
 | i2psnark | `net-bittorrent/interop/i2psnark.sh` (clone `i2p.i2p` à la version de `libs.versions.toml`) | `I2psnarkInteropTest` |
+| BiglyBT (DHT Vuze) | `net-bittorrent/interop/biglybt-dht.sh` (clone BiglyBT à la version de `libs.versions.toml`, compile son cœur et le pilote `BbtNode`) | `VuzeBiglyBtInteropTest` |
 | i2pd | vrai routeur i2pd compilé dans le dépôt | `I2pRouterTest` (seul test qui démarre i2pd) ; `I2pDhtSamTest` utilise un pont SAM simulé et `I2pUdpTrackerTest` un tracker simulé |
 | eMuleAI 1.6 | Docker et Wine (`.github/workflows/interop-emuleai.yml`) | `EmuleAiInteropTest` (~30 min) |
 
