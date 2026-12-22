@@ -48,10 +48,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import fr.lillite.partage.Display
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
+import fr.lillite.partage.bittorrent.ActiveLimits
 import fr.lillite.partage.bittorrent.BtProfile
 import fr.lillite.partage.bittorrent.BtSettings
 import fr.lillite.partage.bittorrent.BtSettingsCatalog
@@ -113,6 +117,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             SettingsPages.PUBLIC_TRACKERS -> PublicTrackersScreen(vm)
             "schedule" -> SchedulerScreen(vm)
             "stats" -> StatsScreen(vm)
+            "index" -> IndexScreen(vm)
             "rss" -> RssScreen(vm)
             // JD-2: the four old pages are parts of one page, opened where the old one was
             "diagnostic", "crashes", "journal", "health", "bug" -> DiagnosticHubScreen(vm, p)
@@ -202,6 +207,7 @@ internal fun pageTitle(p: String) = when (p) {
     "emule" -> "eMule"
     "schedule" -> "Vitesse réduite et planificateur"
     "stats" -> "Statistiques"
+    "index" -> "Index des torrents"
     "rss" -> "Flux RSS et téléchargement automatique"
     "raw" -> "Éditeur brut libtorrent"
     "organize" -> "Organisation des téléchargements"
@@ -386,6 +392,7 @@ private fun ItemRow(vm: MainViewModel, bt: BtSettings, item: SettingItem, showSe
             if (showSection) Text(item.section.title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             Display.summary(LocalDisplay.current, item.help)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (item !is SettingItem.Bool) Text(item.display(bt), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (item.key in ACTIVE_KEYS) ActiveHint(vm, bt, item.key)
         }
         HelpButton(item.label + " " + item.help)
         if (changed) IconButton({ vm.updateBt { item.reset(it, base) } }) { Icon(Icons.Default.Restore, "Rétablir (${item.display(base)})") }
@@ -393,6 +400,33 @@ private fun ItemRow(vm: MainViewModel, bt: BtSettings, item: SettingItem, showSe
     }
     HorizontalDivider()
     if (editing) EditDialog(vm, bt, item) { editing = false }
+}
+
+/** RS-92: the settings that decide how many torrents are active at once. */
+private val ACTIVE_KEYS = setOf("queueing", "activeLimit", "activeDownloads", "activeSeeds")
+
+/** RS-92d: this phone's safe value under the active limits, and a warning past it (nothing is refused). */
+@Composable
+private fun ActiveHint(vm: MainViewModel, bt: BtSettings, key: String) {
+    val ram = remember { vm.phoneRam() }
+    val fds = remember { ActiveLimits.fdLimit() }
+    val safe = ActiveLimits.safe(ram, fds)
+    val torrents by vm.bt.transfers.collectAsState()
+    val warning = ActiveLimits.check(bt, ram, fds, torrents.size).firstOrNull { it.key == key }
+    val small = MaterialTheme.typography.bodySmall
+    if (key != "queueing") Text(stringResource(R.string.bt_actifs_valeur_sure, safe, ActiveLimits.CEILING), style = small, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (warning == null) return
+    val cause = stringResource(
+        when (warning.bound) {
+            ActiveLimits.Bound.MEMORY -> R.string.bt_actifs_limite_memoire
+            ActiveLimits.Bound.DESCRIPTORS -> R.string.bt_actifs_limite_descripteurs
+            ActiveLimits.Bound.LOOP -> R.string.bt_actifs_limite_lecture
+            ActiveLimits.Bound.CEILING -> R.string.bt_actifs_limite_plafond
+        },
+    )
+    val text = if (key == "queueing") pluralStringResource(R.plurals.bt_actifs_sans_file, warning.value, warning.value, warning.safe, cause)
+    else stringResource(R.string.bt_actifs_avertissement, warning.safe, cause)
+    Text(text, style = small, color = MaterialTheme.colorScheme.error)
 }
 
 @Composable

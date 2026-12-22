@@ -125,6 +125,8 @@ object PageRegistry {
         add(route("trackers", "Trackers publics", Place(S), Place(BT, "Outils"), keywords = listOf("trackers", "annonces", "listes publiques")))
         add(route("seedbox", "Seedbox", Place(S), Place(BT, "Outils"), keywords = listOf("qbittorrent", "transmission", "deluge")))
         add(route("stats", "Statistiques", Place(S), Place(BT, "Statistiques"), keywords = listOf("totaux", "ratio", "depuis toujours")))
+        // RS-72: the torrents index as a whole (contents, protection, freshness, browse, export)
+        add(route("index", "Index des torrents", Place(S), Place(BT, "Outils"), keywords = listOf("index", "dht", "hors ligne", "exporter", "importer", "morts", "suspects")))
         add(route("ipfilter", "Filtre IP et pairs bannis", Place(S), Place(BT, "Réglages › Sécurité"), keywords = listOf("peerguardian", "cidr", "blocage", "bannis")))
         add(route("bt-security", "Sécurité BitTorrent", Place(S), Place(BT, "Réglages › Sécurité"), keywords = listOf("sangsues", "clients bannis", "pays", "coupure vpn")))
         add(route("schedule", "Vitesse réduite et planificateur", Place(S), Place(BT, "Réglages › Automatisation"), keywords = listOf("tortue", "horaires", "planificateur")))

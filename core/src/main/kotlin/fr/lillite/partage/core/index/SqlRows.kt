@@ -5,15 +5,15 @@ import androidx.sqlite.SQLiteStatement
 
 /** Rows of the `torrents` table and the SQL of the filters (RS-64, RS-68), shared by the store and its search. */
 internal object SqlRows {
-    const val COLUMNS = "hash, name, size, files, paths, seen, kind, seeds, peers, scraped"
-    const val COLUMN_COUNT = 10
+    const val COLUMNS = "hash, name, size, files, paths, seen, kind, seeds, peers, scraped, first, dead, dead_since"
+    const val COLUMN_COUNT = 13
     private const val PATH_SEPARATOR = "\n"
 
     /** Adds a torrent with its words (in the caller's transaction); false if it was already there. */
     fun insert(db: SQLiteConnection, t: IndexedTorrent): Boolean {
         val id = db.prepare(
-            "INSERT OR IGNORE INTO torrents(hash, name, size, files, paths, seen, kind, seeds, peers, scraped, ntext) " +
-                "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            "INSERT OR IGNORE INTO torrents(hash, name, size, files, paths, seen, kind, seeds, peers, scraped, ntext, first, dead, dead_since, suspect) " +
+                "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
         ).use { st ->
             st.bindText(1, t.hash.lowercase())
             st.bindText(2, t.name)
@@ -27,6 +27,11 @@ internal object SqlRows {
             bindOrNull(st, 10, t.scraped)
             // What the old index searched with « contains »: normalised name and paths (last resort of the search).
             st.bindText(11, IndexText.textOf(t))
+            // RS-69, RS-63, RS-61: first seen, empty scrapes in a row, and the signs of a fake (counted on the Index page).
+            st.bindLong(12, t.firstSeen)
+            st.bindLong(13, t.deadScrapes.toLong())
+            bindOrNull(st, 14, t.deadSince)
+            st.bindLong(15, IndexQuality.Suspicion.mask(IndexQuality.suspicions(t)).toLong())
             if (st.step()) st.getLong(0) else null
         } ?: return false
         db.prepare("INSERT INTO fts(rowid, name, paths) VALUES(?, ?, ?)").use { st ->
@@ -43,6 +48,10 @@ internal object SqlRows {
         return true
     }
 
+    /** The columns of [table] (lower case). */
+    fun columns(db: SQLiteConnection, table: String): Set<String> =
+        db.prepare("PRAGMA table_info($table)").use { st -> buildSet { while (st.step()) add(st.getText(1).lowercase()) } }
+
     fun long(db: SQLiteConnection, sql: String): Long = db.prepare(sql).use { st -> if (st.step()) st.getLong(0) else 0L }
 
     fun rows(st: SQLiteStatement): List<IndexedTorrent> {
@@ -58,6 +67,9 @@ internal object SqlRows {
         seeds = if (st.isNull(7)) null else st.getLong(7).toInt(),
         peers = if (st.isNull(8)) null else st.getLong(8).toInt(),
         scraped = if (st.isNull(9)) null else st.getLong(9),
+        first = if (st.isNull(10)) null else st.getLong(10),
+        deadScrapes = st.getLong(11).toInt(),
+        deadSince = if (st.isNull(12)) null else st.getLong(12),
     )
 
     private fun bindOrNull(st: SQLiteStatement, i: Int, v: Any?) {

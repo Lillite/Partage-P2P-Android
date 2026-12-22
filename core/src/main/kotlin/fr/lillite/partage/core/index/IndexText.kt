@@ -205,11 +205,20 @@ object IndexRanking {
     private const val FRESH_WEIGHT = 1.0
     private const val EXACT_BONUS = 5.0
 
-    /** Orders [found] (torrent with its bm25) as the search shows them. */
+    /**
+     * Orders [found] (torrent with its bm25) as the search shows them: the healthy torrents, then the
+     * dead and last the suspect (RS-61, RS-63, [IndexQuality.band]); within each, by tier and score.
+     */
     fun rank(found: List<Pair<IndexedTorrent, Double>>, terms: List<String>, now: Long = System.currentTimeMillis()): List<IndexedTorrent> =
-        found.map { (t, b) -> Triple(t, tier(t, terms), score(t, b, now) + if (exact(t, terms)) EXACT_BONUS else 0.0) }
-            .sortedWith(compareBy<Triple<IndexedTorrent, Int, Double>> { it.second }.thenByDescending { it.third }.thenByDescending { it.first.seen })
-            .map { it.first }
+        found.map { (t, b) -> Ranked(t, IndexQuality.band(t), tier(t, terms), score(t, b, now) + if (exact(t, terms)) EXACT_BONUS else 0.0) }
+            .sortedWith(compareBy<Ranked> { it.band }.thenBy { it.tier }.thenByDescending { it.score }.thenByDescending { it.t.seen })
+            .map { it.t }
+
+    /** RS-62: one page of a ranked list, the versions of one content gathered first. */
+    fun page(found: List<Pair<IndexedTorrent, Double>>, terms: List<String>, limit: Int, offset: Int): List<IndexedTorrent> =
+        IndexQuality.group(rank(found, terms)).drop(offset).take(limit)
+
+    private class Ranked(val t: IndexedTorrent, val band: Int, val tier: Int, val score: Double)
 
     // ---- RS-70: capacity ----
 

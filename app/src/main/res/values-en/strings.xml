@@ -9,6 +9,76 @@
     <string name="widget_recherche_desc">A search bar</string>
     <string name="permission_rar_label">Extract RAR archives</string>
     <string name="permission_rar_description">Lets Partage P2P hand a RAR archive to its extension for extraction.</string>
+    <string name="bt_actifs_valeur_sure">Safe value for this phone: %1$d (measured). Can be set up to %2$d.</string>
+    <string name="bt_actifs_avertissement">Above this phone\'s safe value (%1$d): %2$s may run short and the app may slow down. Nothing is blocked.</string>
+    <plurals name="bt_actifs_sans_file">
+        <item quantity="one">Queue off: %1$d torrent active, above this phone\'s safe value (%2$d): %3$s may run short. Nothing is blocked.</item>
+        <item quantity="other">Queue off: all %1$d torrents are active, above this phone\'s safe value (%2$d): %3$s may run short. Nothing is blocked.</item>
+    </plurals>
+    <string name="bt_actifs_limite_memoire">the phone\'s memory</string>
+    <string name="bt_actifs_limite_descripteurs">the number of open connections and files</string>
+    <string name="bt_actifs_limite_lecture">the time the engine spends each second reading the torrents</string>
+    <string name="bt_actifs_limite_plafond">the setting\'s ceiling</string>
+    <string name="index_intro">Every public torrent the app learned from the DHT, sites, feeds and imports, kept on the phone to search offline.</string>
+    <string name="index_titre_contenu">Contents</string>
+    <string name="index_lecture">Reading the index…</string>
+    <string name="index_total">Torrents in the index</string>
+    <string name="index_avec_fichiers">With their file list</string>
+    <string name="index_nom_seul">Known by name only</string>
+    <string name="index_vivants">With at least one source</string>
+    <string name="index_morts">Dead (no source several times in a row), kept</string>
+    <string name="index_essaims_lus">Swarm already measured</string>
+    <string name="index_nouveaux_jour">New in the last 24 h</string>
+    <string name="index_suspects">Marked suspect (likely fakes)</string>
+    <string name="index_titre_stockage">Storage</string>
+    <string name="index_moteur">Engine</string>
+    <string name="index_taille">Size on disk</string>
+    <string name="index_capacite">Most torrents kept</string>
+    <string name="index_titre_exploration">DHT crawl</string>
+    <string name="index_etat">State</string>
+    <string name="index_en_cours">running</string>
+    <string name="index_arretee">stopped (Settings › Peer discovery)</string>
+    <string name="index_rythme">Nodes asked per second</string>
+    <string name="index_lecteurs">Torrents read at once</string>
+    <string name="index_attente">Torrents waiting to be read</string>
+    <string name="index_empreintes">Info-hashes seen</string>
+    <string name="index_entendus">Heard in other nodes\' requests</string>
+    <string name="index_metadonnees">Metadata received</string>
+    <string name="index_titre_protection">Protection against poisoning</string>
+    <string name="index_quota_refuses">Info-hashes refused (node or block too talkative)</string>
+    <string name="index_noms_refuses">Absurd names refused</string>
+    <string name="index_protection_aide">One node or one address block cannot fill the index: past its hourly quota, its new info-hashes are ignored. Likely fakes (a program dressed as a film, a password-protected archive, an impossible size) are marked and listed last; they are hidden only if you chose to hide fakes in search.</string>
+    <string name="index_titre_fraicheur">Freshness</string>
+    <string name="index_revus">Torrents seen again (last-seen date updated)</string>
+    <string name="index_relus">Swarms measured again</string>
+    <string name="index_fraicheur_aide">Popular torrents are measured again every 6 hours, the others every week, on Wi-Fi only. A dead torrent stays in the index, marked, below the living ones.</string>
+    <string name="index_titre_parcourir">Browse</string>
+    <string name="index_tous">All</string>
+    <string name="index_vide">No torrent of this kind yet.</string>
+    <plurals name="index_sources">
+        <item quantity="one">%1$d source</item>
+        <item quantity="other">%1$d sources</item>
+    </plurals>
+    <plurals name="index_clients">
+        <item quantity="one">%1$d peer</item>
+        <item quantity="other">%1$d peers</item>
+    </plurals>
+    <string name="index_sources_inconnues">sources not measured yet</string>
+    <string name="index_titre_export">Export or import the index</string>
+    <string name="index_export_aide">The export saves the whole index to a file you pick (a SQLite database, or a CSV when the index is kept in memory): to keep it, move it to another phone or import it back. The import reads that file, and also torrents-csv, a CSV with a header or a magnetico database. Private torrents are never in it.</string>
+    <string name="index_exporter">Export the index</string>
+    <string name="index_importer">Import a file</string>
+    <string name="index_export_en_cours">Exporting…</string>
+    <plurals name="index_export_fini">
+        <item quantity="one">Export done: %1$d torrent saved</item>
+        <item quantity="other">Export done: %1$d torrents saved</item>
+    </plurals>
+    <string name="index_export_impossible">Export failed: %1$s</string>
+    <string name="index_ouvrir">Open the Torrent index page</string>
+    <plurals name="sauvegarde_index">
+        <item quantity="one">The torrent index goes in too, as a consistent compressed copy, if it fits in %1$d MiB. If larger, export it on its own from the Torrent index page.</item>
+        <item quantity="other">The torrent index goes in too, as a consistent compressed copy, if it fits in %1$d MiB. If larger, export it on its own from the Torrent index page.</item>
+    </plurals>
     <!-- CX-43, CX-44, CX-55, CX-38 : Connexion avancée et état des ports -->
     <string name="cx_advanced_entry">Live state of the ports, port test, connection back to the maximum, guide for the box</string>
     <string name="cx_advanced_intro_bt">The ports of BitTorrent and of the built-in I2P router, what opened them on the box and what proves others reach you. The connection settings themselves stay in Connection, below.</string>

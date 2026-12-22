@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -185,6 +186,8 @@ fun FullBackupScreen(vm: MainViewModel) {
             "Réglages, identité eMule, torrents et leur avancement, amis, conversations, notes, recherches enregistrées, souhaits, sites et leurs clés : " +
                 "tout dans un seul fichier chiffré (AES-256) par ton mot de passe. Les fichiers téléchargés eux-mêmes n'y sont pas.",
         )
+        // RS-71: the torrents index goes in too, as a consistent copy
+        ASmall(pluralStringResource(fr.lillite.partage.R.plurals.sauvegarde_index, Backups.MAX_INDEX_MIB, Backups.MAX_INDEX_MIB))
         OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("Mot de passe (8 caractères min.)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
         OutlinedTextField(confirm, { confirm = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("Le même, encore une fois") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

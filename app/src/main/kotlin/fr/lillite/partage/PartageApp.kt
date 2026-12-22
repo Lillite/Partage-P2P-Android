@@ -57,6 +57,11 @@ class PartageApp : Application() {
         fr.lillite.partage.diag.Sections.trace(fr.lillite.partage.diag.Sections.LANCEMENT) { start() }
     }
 
+    /** Memory of the phone in bytes (0 when Android does not say). */
+    fun totalRam(): Long = runCatching {
+        android.app.ActivityManager.MemoryInfo().also { getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it) }.totalMem
+    }.getOrDefault(0L)
+
     /** The BitTorrent watchers: graphs and notifications (lot 1a), folders and « everything done » (lot 3a), automation (lot 3b). */
     private fun startBtWatchers() {
         btMonitor = BtMonitor(this, engines) { link.value }.also { it.start() }
@@ -73,6 +78,8 @@ class PartageApp : Application() {
             Journal.open(java.io.File(filesDir, "journal"), freeSpace = free)
             crashes = CrashReports(this).also { it.install() }
         }
+        // RS-92: the presets follow this phone's memory and descriptors, known before any setting is read
+        fr.lillite.partage.bittorrent.ActiveLimits.phone = fr.lillite.partage.bittorrent.ActiveLimits.Phone(totalRam(), fr.lillite.partage.bittorrent.ActiveLimits.fdLimit())
         prefs = sections.trace(sections.REGLAGES) { Prefs(this) }
         // CF-80: private data sealed with a key of the Android Keystore, before any store reads its file.
         runCatching {
