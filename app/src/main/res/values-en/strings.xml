@@ -77,7 +77,7 @@
     <string name="vuze_pourquoi_bt">BitTorrent is stopped</string>
     <string name="vuze_pourquoi_coupure">the safety cut-off is on (no VPN, or a network rule that requires one)</string>
     <string name="vuze_pourquoi_interface">the interface chosen for BitTorrent is gone, waiting for it to return</string>
-    <string name="vuze_pourquoi_port">UDP port %1$d is taken by another app (another one is drawn after three tries)</string>
+    <string name="vuze_pourquoi_port">port taken by another app, another one is drawn after three tries (UDP port: %1$d)</string>
     <string name="vuze_pourquoi_reglage">turned off in BitTorrent\'s settings</string>
     <string name="vuze_pourquoi_dht">BitTorrent\'s DHT is turned off</string>
     <string name="vuze_pourquoi_proxy">a proxy is set for BitTorrent, and the Vuze DHT would go around it</string>

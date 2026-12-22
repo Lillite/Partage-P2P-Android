@@ -77,7 +77,7 @@
     <string name="vuze_pourquoi_bt">BitTorrent est arrêté</string>
     <string name="vuze_pourquoi_coupure">la coupure de sécurité est active (VPN absent, ou règle réseau qui exige un VPN)</string>
     <string name="vuze_pourquoi_interface">l\'interface choisie pour BitTorrent est absente, en attente de son retour</string>
-    <string name="vuze_pourquoi_port">le port UDP %1$d est pris par une autre appli (un autre sera tiré après trois essais)</string>
+    <string name="vuze_pourquoi_port">port pris par une autre appli, un autre sera tiré après trois essais (port UDP : %1$d)</string>
     <string name="vuze_pourquoi_reglage">coupée dans les réglages de BitTorrent</string>
     <string name="vuze_pourquoi_dht">la DHT de BitTorrent est coupée</string>
     <string name="vuze_pourquoi_proxy">un proxy est réglé pour BitTorrent, et la DHT Vuze passerait à côté</string>
