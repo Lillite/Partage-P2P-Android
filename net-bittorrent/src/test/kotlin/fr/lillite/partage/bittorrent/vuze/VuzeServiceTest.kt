@@ -108,7 +108,7 @@ class VuzeBindsTest {
     @Test
     fun anAddressOrAnInterfaceIsKept() {
         assertEquals(listOf(InetAddress.getByName("127.0.0.1")), vuzeBinds("127.0.0.1", v4 = true, v6 = true))
-        val lo = java.net.NetworkInterface.networkInterfaces().toList().first { it.isLoopback }
+        val lo = java.net.NetworkInterface.getNetworkInterfaces().toList().first { it.isLoopback }
         assertTrue(vuzeBinds(lo.name, v4 = true, v6 = false).single().isLoopbackAddress)
     }
 
