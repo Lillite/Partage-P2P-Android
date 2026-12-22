@@ -96,6 +96,11 @@ La mesure uTP de `PerformanceTest` dépend du plafond des tampons de socket du s
 - **Liaisons SWIG** : après une montée de libtorrent ou un correctif qui ajoute une fonction,
   régénérer `third-party/libtorrent4j` (`third-party/libtorrent4j/swig/run-swig.sh`) ; le job « Liaisons SWIG à jour »
   échoue sinon.
+- **Artefact à plusieurs chemins** : `upload-artifact` range les fichiers sous l'ancêtre commun
+  de ses chemins (`resultats/junit/…` avec `eai-logs/…` pour eMuleAI, ou avec `journaux/…` pour
+  BitTorrent), pas à la racine. Un script qui
+  lit l'artefact cherche donc ses fichiers à toute profondeur (`interop-sans-resultat.sh`, #165 :
+  une fausse case « Exécution du test » en échec s'ajoutait chaque nuit alors que le test réussissait).
 
 ## Les robots (GitHub Actions)
 
