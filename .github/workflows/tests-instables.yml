@@ -1,0 +1,44 @@
+# Rechutes des tests instables connus signalées sur leur ticket (cahier CI, point e ; voir
+# config/tests-instables.txt et docs/ROBOTS.md, « Tests instables connus »). « Compilation et
+# tests » accepte un test inscrit qui échoue une fois puis réussit à sa relance unique et dépose
+# l'artefact « tests-instables » : ici, chaque rechute devient un commentaire sur le ticket de sa
+# cause (rouvert s'il était fermé), une seule fois par exécution et par essai.
+name: Tests instables signalés
+on:
+  workflow_run:  # zizmor: ignore[dangerous-triggers] aucun code de la PR n'est récupéré ni exécuté : script et liste viennent de main, l'artefact n'est lu que comme texte et filtré par la liste de main
+    workflows:
+      - Compilation et tests
+    types: [completed]
+permissions:
+  contents: read
+jobs:
+  signaler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read   # artefact de l'exécution terminée
+      issues: write   # commentaire sur le ticket, réouverture
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rapport des rechutes de l'exécution
+        id: rapport
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true  # aucun artefact = aucune rechute (cas habituel)
+        with:
+          name: tests-instables
+          path: ${{ runner.temp }}/tests-instables
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Commentaire sur le ticket de chaque rechute
+        if: steps.rapport.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPOT: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+        run: python3 -I .github/scripts/tests-instables.py signaler "$RUNNER_TEMP/tests-instables" --liste config/tests-instables.txt

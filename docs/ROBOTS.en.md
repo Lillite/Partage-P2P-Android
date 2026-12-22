@@ -141,6 +141,7 @@ never a real failure.
 | eMule sources watch | `veille-sources-emule.yml` | every Monday | issue when a server list, a nodes.dat or the IP filter stops answering |
 | Private trackers watch | `veille-trackers-prives.yml` | every Monday | issue (counts only) when Prowlarr's list of private trackers changed |
 | Signing key | `cle-signature.yml` | manual, once | creates the app's fixed key in the repository secrets |
+| Flaky tests reported | `tests-instables.yml` | end of "Compilation et tests" | comment on the ticket of each known flaky test that relapsed (see "Known flaky tests"), ticket reopened if it was closed |
 | Robots verdict | `verdict.yml` | end of every robot of a PR or of the merge queue | single status "Tous les robots": green only when every robot of the commit is green, heavy tests included; waits for `relance.yml` to decide before declaring a failure. A PR whose "Qualité du code" ran before a change of the Detekt rules on main (`config/detekt/`, version in `libs.versions.toml`) becomes "à retester" (to test again) and gets a comment saying to bring main in; a push to main changing these rules reviews every open PR. On a PR it also keeps a single "Robots en échec" (failing robots) comment up to date (`resume-echecs.py`): every red robot and job, its first error lines and annotations, then "Tous les robots sont verts" (all robots green) once fixed (the last summary stays folded below); "à retester" leaves this summary as it is |
 | Project website | `site.yml` | PRs touching `docs/`, `site/`, the generator or its checks | site built as online, checks (links, CSP, languages, weight, privacy, personal data), light, dark and mobile screenshots; nothing is published (see [SITE.en.md](SITE.en.md)) |
 | Public dashboards and website | `publier-tableaux.yml` | called by interoperability, performance and reproducible build; push to `main` (docs, site); every hour when something changed; by hand | only robot publishing to GitHub Pages: dashboards then project website, publishing blocked if a check fails |
@@ -170,6 +171,35 @@ merge queue" (Squash method, checks timeout 360 minutes, since the heavy tests e
 Quality robots being added (Android emulator tests, performance, Detekt, coverage, architecture
 check, workflow security, PR screenshots, "nothing removed" guard) will be described here once in
 `main`.
+
+### Known flaky tests
+
+The test-retry plugin reruns a failing test (at most twice, for diagnosis). A test that only passes
+on a rerun is an intermittent failure: the test task fails, as before. One exception, so that
+every PR is no longer blocked on a defect that is already tracked:
+
+- a test listed in `config/tests-instables.txt`, with the ticket that tracks its cause, that fails
+  **once** and then passes on its single rerun does not fail the task;
+- this relapse is always reported: a message in the Gradle log, a warning on the PR and in the job
+  summary ("Tests instables connus retombés"), then a comment on the ticket by
+  `tests-instables.yml` (once per run and attempt; the ticket is reopened if it was closed);
+- two failures before passing, or a test that is not listed: the task fails, as before.
+
+The check runs at the end of each test task through `.github/scripts/tests-instables.py`
+(called by the root `build.gradle.kts`) from the JUnit reports. Without `python3` on the machine,
+nothing changes: every test that only passes on a rerun fails the task. A line is removed from the
+list as soon as the cause is fixed: the test becomes strict again. Listing a test requires an open
+ticket that looks for the cause, never a reason such as "flaky".
+
+### Verdict "pending" after the last robot has finished
+
+"Tous les robots" is recomputed at the end of each robot, but that computation is itself a job that
+waits for a free machine. The free account has 20 machines in total for the repository: when the
+queue is full (64 runs waiting on 22 Dec 2026), the last computation waits its turn like the others,
+from a few minutes to over half an hour (17 min for PR 161). The status then still shows the
+previous state ("1 robot(s) en cours : …") although that robot has finished. Nothing is lost: the
+waiting computation reads the state when it starts and sets the right verdict. Rerunning a robot to
+"unblock" it only adds jobs to the queue; just wait.
 
 ### Stuck test: stacks and the known libtorrent hang
 
