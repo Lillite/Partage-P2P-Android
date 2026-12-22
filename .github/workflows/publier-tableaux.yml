@@ -61,11 +61,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENEMENT: ${{ github.event_name }}
         run: |
-          # État publié (etat.txt du site) : dernière release, PR ouvertes, commit de main. La
+          # État publié (etat.txt du site) : dernière release, PR ouvertes, commit de main, tête de la
+          # branche tableaux (une vitrine ou un tableau neuf est donc publié même appelé par cron). La
           # publication de chaque heure ne refait rien s'il est inchangé, pour ne pas occuper la
           # file de Pages devant les publications des tableaux (interop, performances, reproductible).
           etat=$( { gh api "repos/$GITHUB_REPOSITORY/releases?per_page=1" --jq '.[0].tag_name // ""' || echo "?$RANDOM"
                     gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '[.[] | [.number, .title, .draft, .head.repo.full_name]]' || echo "?$RANDOM"
+                    git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/tableaux || echo "?$RANDOM"
                     echo "$GITHUB_SHA"; } | sha256sum | cut -c1-64)
           echo "etat=$etat" >> "$GITHUB_OUTPUT"
           if gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.build_type + " " + .html_url' > pages.txt 2>/dev/null; then

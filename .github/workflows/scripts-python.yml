@@ -9,6 +9,13 @@ on:
       - 'scripts/verifier-reproductible.sh'
       - 'reproductible/**'
       - '.github/workflows/scripts-python.yml'
+      # Lus par test_vitrine.py et test_site.py (vitrine et site du projet).
+      - 'app/src/androidTest/kotlin/fr/lillite/partage/VitrineTest.kt'
+      - '.github/workflows/vitrine.yml'
+      - '.github/workflows/publier-tableaux.yml'
+      - 'docs/DEMARRER.md'
+      - 'docs/DEMARRER.en.md'
+      - 'site/**'
   pull_request:
     branches: [main]
     paths:
@@ -16,6 +23,13 @@ on:
       - 'scripts/verifier-reproductible.sh'
       - 'reproductible/**'
       - '.github/workflows/scripts-python.yml'
+      # Lus par test_vitrine.py et test_site.py (vitrine et site du projet).
+      - 'app/src/androidTest/kotlin/fr/lillite/partage/VitrineTest.kt'
+      - '.github/workflows/vitrine.yml'
+      - '.github/workflows/publier-tableaux.yml'
+      - 'docs/DEMARRER.md'
+      - 'docs/DEMARRER.en.md'
+      - 'site/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,6 +44,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: ffmpeg (tests de la vitrine)
+        run: |
+          command -v ffmpeg >/dev/null || { sudo apt-get update -q || true; sudo apt-get install -y -q --no-install-recommends ffmpeg; }
+          ffmpeg -hide_banner -version | head -1
       - name: Tests unitaires
         run: python3 -m unittest discover -v -s .github/scripts/tests
       - name: Syntaxe des scripts shell
@@ -37,4 +55,4 @@ jobs:
           for f in .github/scripts/*.sh scripts/verifier-reproductible.sh reproductible/compiler.sh net-bittorrent/interop/preparer-clients.sh; do
             bash -n "$f" || exit 1
           done
-          shellcheck -S error .github/scripts/publier-tableaux.sh .github/scripts/compiler-passe.sh scripts/verifier-reproductible.sh reproductible/compiler.sh net-bittorrent/interop/preparer-clients.sh
+          shellcheck -S error .github/scripts/publier-tableaux.sh .github/scripts/vitrine-emulateur.sh .github/scripts/compiler-passe.sh scripts/verifier-reproductible.sh reproductible/compiler.sh net-bittorrent/interop/preparer-clients.sh
