@@ -19,6 +19,8 @@ Index of the repository's documentation. It is written first for advanced develo
 | [CONTRIBUER.en.md](CONTRIBUER.en.md) | Contributor guide: project rules, review and merge, conventions, recipes (source, setting, feature, network, dependency), first contributions. |
 | [DEMARRER.en.md](DEMARRER.en.md) | Getting started: install, first launch, first search, first download, eMule, useful settings, common problems. |
 | [SITE.en.md](SITE.en.md) | The project's public website: pages, sources, publishing, checks, privacy, maintainer settings. |
+| [COMMUNAUTE.en.md](COMMUNAUTE.en.md) | Community rules: Discord, Discussions, issues and website comments. |
+| [DISCORD.en.md](DISCORD.en.md) | Discord server: the maintainer's step-by-step guide (channels, roles, AutoMod, invite, widget, robot webhooks). |
 | [FONCTIONS.en.md](FONCTIONS.en.md) | Features by network and by screen, pointing to the identifiers of ORIGINES.md. |
 | [PROTOCOLES.en.md](PROTOCOLES.en.md) | Protocols spoken (eD2k, Kad, BitTorrent and its BEPs, I2P, STUN…), engine and evidence for each. |
 | [specs/](specs/README.en.md) | Public byte-by-byte specifications of the Partage P2P protocol extensions (examples checked in CI). |

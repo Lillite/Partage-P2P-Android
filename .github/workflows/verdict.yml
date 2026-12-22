@@ -14,6 +14,7 @@ on:
       - Android Lint
       - Sécurité de la CI
       - Origines et confidentialité de la doc
+      - Site du projet
       - Données personnelles
       - Données personnelles (textes de la PR)
       - Fuzzing

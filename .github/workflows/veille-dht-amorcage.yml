@@ -1,6 +1,7 @@
 # Veille des nœuds d'amorçage DHT (cahier DG-11) : la liste BtSettings.DHT_ROUTERS est lue dans
 # le code, chaque nom est résolu et reçoit un vrai ping DHT (BEP 5). Chaque lundi ; si un nœud ne
-# répond plus, un ticket est ouvert (un seul à la fois) et fermé dès que tout répond de nouveau.
+# répond plus, un ticket est ouvert (un seul à la fois) et fermé quand il n'y a plus de panne nouvelle
+# (muets connus gardés dans l'appli et nœuds IPv6 non testables depuis GitHub : listés, sans ticket).
 # Sur une PR qui touche ce robot ou son script, seul l'auto-test hors réseau tourne.
 name: Veille nœuds DHT
 on:
@@ -55,14 +56,16 @@ jobs:
           title="Nœuds DHT : un nœud d'amorçage ne répond plus"
           n=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
           if [ "$CODE" = 0 ]; then
-            [ -z "$n" ] || gh issue close "$n" --comment "Tous les nœuds d'amorçage répondent de nouveau ($(date -u +%F)).
+            [ -z "$n" ] || gh issue close "$n" --comment "Aucune panne nouvelle de nœud d'amorçage ($(date -u +%F)). Les muets connus et les nœuds non testables depuis GitHub restent listés :
+
+          $(cat rapport.md)
 
           _Fermé par le robot « Veille nœuds DHT »._"
             exit 0
           fi
           body="$(cat rapport.md)
 
-          Une seule panne peut être passagère : le robot repasse chaque lundi. Si le même nœud échoue deux semaines de suite, le remplacer ou le retirer de BtSettings.DHT_ROUTERS (avec la raison), et ajouter une migration des réglages enregistrés.
+          Une seule panne peut être passagère : le robot repasse chaque lundi. Si le même nœud échoue deux semaines de suite, lui chercher un remplaçant (ajouté à BtSettings.DHT_ROUTERS avec une migration des réglages enregistrés), et l'ajouter à MUETS_CONNUS dans .github/scripts/dht_amorcage.py avec son constat : il reste dans l'appli, rien n'est retiré.
 
           _Ouvert par le robot « Veille nœuds DHT »._"
           if [ -n "$n" ]; then gh issue comment "$n" --body "$body"; else gh issue create --title "$title" --body "$body"; fi
