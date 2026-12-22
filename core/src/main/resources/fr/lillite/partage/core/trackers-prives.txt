@@ -27,6 +27,7 @@ alpharatio.cc
 amigos-share.club
 angel-of-liberty.com
 animebytes.tv
+animecove.moe
 animetorrents.io
 animetorrents.ro
 animeworld.cx
@@ -133,7 +134,6 @@ datascene.xyz
 dbytes.org
 dedbit-new.dedbit.com
 dedbit.com
-deep-water.info
 desigaane.rocks
 desitorrents.rocks
 desitorrents.tv
@@ -298,6 +298,7 @@ longpt.org
 losslessclub.com
 lp-bits.com
 lst.gg
+lsv3.net
 luminarr.me
 madsrevolution.net
 magico.club
@@ -386,7 +387,6 @@ prxy.digitalcore.club
 pt.0ff.cc
 pt.521.best
 pt.agsvpt.cn
-pt.aling.de
 pt.btschool.club
 pt.daxiangjiao.org
 pt.eastgame.org
@@ -623,6 +623,7 @@ xspeeds.eu
 xtremebytes.net
 xtremewrestlingtorrents.net
 xwt-classics.net
+yemapt.org
 yggreborn.org
 yu-scene.net
 zappateers.com
@@ -632,3 +633,6 @@ zonaq.pw
 zootoons.org
 zrpt.cc
 zxxclub.com
+# Plus listés par Prowlarr, gardés (jamais retirés : un torrent privé doit rester reconnu).
+deep-water.info
+pt.aling.de
