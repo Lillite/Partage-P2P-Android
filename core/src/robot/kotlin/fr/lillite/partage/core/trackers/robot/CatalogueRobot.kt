@@ -54,12 +54,14 @@ fun main(args: Array<String>) {
             val f = File(offline, "${s.id}.txt")
             if (f.isFile) { text = f.readText(); from = f.name } else error = "absent"
         } else {
-            for (m in s.mirrors) {
-                val r = runCatching { CatalogLoader.fetch(m) }
-                val b = r.getOrNull()?.body
-                if (b != null) { text = b.toString(Charsets.UTF_8); from = m; break }
-                error = r.exceptionOrNull()?.let { "${it.javaClass.simpleName} : ${it.message}" }
-                    ?: r.getOrNull()?.reason ?: "réponse refusée"
+            // Ticket 82 : une panne passagère (délai dépassé, HTTP 5xx) est redemandée une fois après 30 s.
+            val r = CatalogLoader.fetchMirrors(s.mirrors)
+            val body = r.body
+            if (body != null) {
+                text = body.toString(Charsets.UTF_8); from = r.from
+                if (r.rounds > 1) println("${s.id} : lue au second essai")
+            } else if (s.mirrors.isNotEmpty()) {
+                error = r.reason ?: "réponse refusée"
             }
         }
         if (s.mirrors.isEmpty()) continue
