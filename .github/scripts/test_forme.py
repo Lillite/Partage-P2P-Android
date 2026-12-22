@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 ICI = os.path.dirname(os.path.abspath(__file__))
+RACINE = os.path.abspath(os.path.join(ICI, "..", ".."))
 spec = importlib.util.spec_from_file_location("forme", os.path.join(ICI, "forme.py"))
 forme = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(forme)
@@ -158,6 +159,28 @@ class Decoupage(unittest.TestCase):
         self.assertTrue(forme.touche((10, 0, 11, 1, []), {11}))
         self.assertTrue(forme.touche((10, 0, 11, 1, []), {10}))
         self.assertFalse(forme.touche((10, 0, 11, 1, []), {12}))
+
+
+class Perimetre(unittest.TestCase):
+    """Le robot ne corrige que ce que « Qualité du code » contrôle (PR 211 : il proposait une
+    virgule finale dans build.gradle.kts, hors du périmètre de Detekt)."""
+
+    def test_le_vrai_build_donne_les_sources_des_modules(self):
+        with open(os.path.join(RACINE, "build.gradle.kts"), encoding="utf-8") as fh:
+            prefixes = forme.perimetre(fh.read())
+        self.assertIn("net-bittorrent/src/main/kotlin/", prefixes)
+        self.assertIn("app/src/androidTest/kotlin/", prefixes)
+
+    def test_scripts_gradle_et_hors_perimetre_ecartes(self):
+        prefixes = ("core/src/main/kotlin/", "app/src/test/kotlin/")
+        noms = ["build.gradle.kts", "core/build.gradle.kts", "core/src/main/kotlin/A.kt", "app/src/test/kotlin/B.kt",
+                "third-party/x/src/main/kotlin/C.kt", "core/src/main/kotlin/a:b.kt", "core/src/main/kotlin/L\n.kt",
+                "core/src/main/kotlin/Notes.md"]
+        self.assertEqual(forme.fichiers_kotlin(noms, prefixes), ["core/src/main/kotlin/A.kt", "app/src/test/kotlin/B.kt"])
+
+    def test_forme_inconnue_arrete_le_robot(self):
+        with self.assertRaises(ValueError):
+            forme.perimetre("val autre = 1")
 
 
 class Commentaire(unittest.TestCase):
