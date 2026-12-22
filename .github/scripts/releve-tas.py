@@ -80,13 +80,13 @@ RACINES = {
 
 
 def lire(donnees):
-    """Renvoie (par_classe, gros_objets, noms) pour le tas de l'appli."""
+    """Renvoie (par_classe, objets) pour le tas de l'appli : {classe: [octets, nombre]} et [(octets, classe)]."""
     r = Lecteur(donnees)
     fin_entete = donnees.index(b"\0")
     r.p = fin_entete + 1
     r.id = r.u4()
     r.saute(8)  # date
-    chaines, nom_classe, taille_instance = {}, {}, {}
+    chaines, nom_classe = {}, {}
     par_classe = {}  # clé (nom affiché) -> [octets, nombre]
     objets = []  # (octets, nom)
     instances_en_attente = []  # (id de classe, octets) : la classe peut être décrite plus loin
@@ -122,9 +122,8 @@ def lire(donnees):
                     r.saute(4)
                     tas = chaines.get(r.ident(), "?")
                 elif sous == 0x20:  # description d'une classe
-                    cid = r.ident()
-                    r.saute(4 + 6 * r.id)
-                    taille_instance[cid] = r.u4()
+                    r.saute(r.id + 4 + 6 * r.id)
+                    r.saute(4)  # taille d'un objet de la classe : chaque objet donne la sienne
                     for _ in range(r.u2()):  # constantes
                         r.saute(2)
                         r.saute(taille(r.u1(), r.id))

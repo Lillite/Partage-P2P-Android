@@ -115,7 +115,12 @@ fi
 releve_tas() { # graine, nombre de gestes
   local graine=$1 gestes=$2 limite seuil pid ko pris=0 hprof="emulateur/tas-$1.hprof" courbe="emulateur/tas-$1.txt"
   limite=$(adb shell getprop dalvik.vm.heapgrowthlimit | tr -d '\r')
-  case "$limite" in *m) limite=$(( ${limite%m} * 1024 )) ;; *g) limite=$(( ${limite%g} * 1048576 )) ;; *) limite=196608 ;; esac
+  case "$limite" in
+    *[!0-9]*m|m|'') limite=196608 ;;  # forme inattendue (« 1.5g », vide) : 192 Mo, valeur des émulateurs
+    *m) limite=$(( ${limite%m} * 1024 )) ;;
+    *g) case "${limite%g}" in ''|*[!0-9]*) limite=196608 ;; *) limite=$(( ${limite%g} * 1048576 )) ;; esac ;;
+    *) limite=196608 ;;
+  esac
   seuil=$(( limite * 3 / 4 ))
   echo "::group::Relevé du tas Java (graine ${graine} rejouée, limite $(( limite / 1024 )) Mo, vidage à $(( seuil / 1024 )) Mo)"
   adb shell pm clear "$pkg" >/dev/null 2>&1 || true
@@ -137,7 +142,9 @@ releve_tas() { # graine, nombre de gestes
       if [ "$pris" = 0 ] && [ "${ko:-0}" -ge "$seuil" ] 2>/dev/null; then
         pris=1
         echo "Tas à ${ko} Ko : vidage."
-        if timeout 120 adb shell am dumpheap "$pid" /data/local/tmp/tas.hprof < /dev/null; then
+        # -g : ramasse-miettes d'abord (Android 10 et plus), pour ne compter que les objets vivants.
+        if timeout 120 adb shell am dumpheap -g "$pid" /data/local/tmp/tas.hprof < /dev/null \
+            || timeout 120 adb shell am dumpheap "$pid" /data/local/tmp/tas.hprof < /dev/null; then
           # am dumpheap rend la main avant la fin de l'écriture sur les anciens Android : on attend
           # que la taille du fichier ne bouge plus.
           local avant=-1 apres=0
