@@ -121,8 +121,13 @@ class AmuleInteropTest {
         error("aMule n'a pas partagé $name à temps :\n" + amuleLog())
     }
 
-    /** aMule's own log (its config folder), the place where it says why it refused a client. */
-    internal fun amuleLog(): String = runCatching { File(root, "amule/logfile").readText().takeLast(4_000) }.getOrDefault("(pas de journal aMule)")
+    /**
+     * aMule's own log (its config folder), the place where it says why it refused a client;
+     * without the lines each amulecmd call adds (they hid everything else, #157).
+     */
+    internal fun amuleLog(): String = runCatching {
+        File(root, "amule/logfile").readLines().filterNot { l -> AMULECMD_NOISE.any { it in l } }.joinToString("\n").takeLast(4_000)
+    }.getOrDefault("(pas de journal aMule)")
 
     /**
      * VF-1 : aMule (« tout le monde peut voir mes fichiers ») partage 2 500 fichiers aux noms
@@ -422,6 +427,7 @@ class AmuleInteropTest {
         val incoming = File(root, "amule-recus").apply { mkdirs() }
         // aMule's Asio bug (see AmuleStallWatch) can freeze one connection under load: when that
         // exact signature shows, aMule is restarted (its .part files are kept) and resumes from us.
+        fun link(name: String) = files.getValue(name).known.let { k -> "ed2k://|file|$name|${k.size}|${k.md4Hex}|/|sources,${lan.hostAddress}:$port|/" }
         fun launchAmule(): Int {
             val (_, ec) = startAmule(incoming, listOf(ServerEntry("faux", lan.hostAddress, fake.port)))
             Thread.sleep(2_000)
@@ -435,7 +441,7 @@ class AmuleInteropTest {
                 // After a restart, a file aMule already finished is one of its shared files:
                 // it refuses that link ("already on list"), rightly.
                 if (File(incoming, name).length() == k.size) continue
-                val out = amulecmd(ec, "add ed2k://|file|$name|${k.size}|${k.md4Hex}|/|sources,${lan.hostAddress}:$port|/")
+                val out = amulecmd(ec, "add " + link(name))
                 assertTrue("aMule a refusé le lien : $out", !out.contains("Invalid", ignoreCase = true))
             }
             return ec
@@ -443,6 +449,12 @@ class AmuleInteropTest {
         var ec = launchAmule()
         val watch = AmuleStallWatch(port)
         val nudge = AmuleCompletionNudge(incoming, { amulecmd(ec, it) })
+        // aMule may drop us from one file when the other completes (see AmuleSourceNudge, #157):
+        // either may finish first (after a restart aMule picks again)
+        val expected = mapOf("envoi.bin" to random.size.toLong(), "notes.txt" to text.size.toLong())
+        fun complete(name: String) = File(incoming, name).length() == expected.getValue(name)
+        val sourceNudges = expected.keys.associateWith { n -> AmuleSourceNudge(n, { link(n) }, { amulecmd(ec, it) }) }
+        fun sourceNudgeCount() = sourceNudges.values.sumOf { it.nudges }
         var restarts = 0
         val until = System.currentTimeMillis() + 300_000
         while (System.currentTimeMillis() < until &&
@@ -450,6 +462,9 @@ class AmuleInteropTest {
         ) {
             Thread.sleep(1_000)
             nudge.check()
+            for ((n, other) in listOf("envoi.bin" to "notes.txt", "notes.txt" to "envoi.bin")) {
+                if (complete(other) && !complete(n)) sourceNudges.getValue(n).check()
+            }
             if (restarts < 30 && watch.stalled()) {
                 restarts++
                 println("aMule ne lit plus sa connexion (bogue Asio d'aMule 2.3.3) : redémarrage $restarts")
@@ -458,10 +473,12 @@ class AmuleInteropTest {
                 ec = launchAmule()
             }
         }
+        val added = "sources rajoutées : ${sourceNudgeCount()}"
+        println("Fin : $added, réveils de l'ordonnanceur d'aMule : ${nudge.nudges}, redémarrages : $restarts")
         assertArrayEquals("envoi.bin reçu par aMule (redémarrages pour le bogue d'aMule : $restarts, réveils de son ordonnanceur : ${nudge.nudges})\n" + amulecmd(ec, "show dl") + amuleLog() + "\n--- notre envoi ---\n" + e.uploadState.value +
             "\n--- notre journal ---\n" + fr.lillite.partage.core.Journal.recent().takeLast(150).joinToString("\n"), random, File(incoming, "envoi.bin").takeIf { it.isFile }?.readBytes())
         // #157: notes.txt once stayed at 0 sources after envoi.bin had arrived: our side is needed to tell why
-        assertArrayEquals(bothSides("notes.txt reçu par aMule (redémarrages : $restarts, réveils de son ordonnanceur : ${nudge.nudges})", amulecmd(ec, "show dl"), e),
+        assertArrayEquals(bothSides("notes.txt reçu par aMule (redémarrages : $restarts, réveils de son ordonnanceur : ${nudge.nudges}, $added)", amulecmd(ec, "show dl"), e),
             text, File(incoming, "notes.txt").takeIf { it.isFile }?.readBytes())
         val up = e.uploadState.value
         assertTrue("octets envoyés : ${up.sessionSent}", up.sessionSent >= random.size)
@@ -554,5 +571,6 @@ class AmuleInteropTest {
 
     private companion object {
         const val EC_PASSWORD = "interop"
+        val AMULECMD_NOISE = listOf("New external connection accepted", "Connecting client: aMulecmd", "Access granted.", "External connection closed.")
     }
 }

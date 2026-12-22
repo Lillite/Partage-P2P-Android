@@ -163,7 +163,7 @@ object Syncs {
     /** Common settings: what the user chooses once for all their devices. */
     val COMMON = listOf(
         "theme", "dynamicColor", "blockedWords", "hideFakes", "liveSearch", "showOrigins", "searchHistoryOff", "searchSort", "hideOwned",
-        "searchEmule", "searchBittorrent", "emuleSearchMode", "disabledSources", "mediaDbsOff", "savedSearchHours", "wishHours", "savedFilters",
+        "searchEmule", "searchBittorrent", "searchI2p", "emuleSearchMode", "disabledSources", "mediaDbsOff", "savedSearchHours", "wishHours", "savedFilters",
         "startTab", "tabOrder", "quietHours", "quietFrom", "quietTo", "transferNotifications", "privateLockScreen",
     )
 

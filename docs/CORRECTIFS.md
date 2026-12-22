@@ -32,6 +32,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0007-bep28-tracker-exchange | +298 / −0 | `extensions/lt_tex.*`, `session_params.cpp`, CMake, Jamfile | fonction : `PublicTrackersEngineTest` |
 | libtorrent 0008-websocket-close-on-shutdown | +36 / −1 | `websocket_stream.cpp` | fonction : `FermetureWebSocketTest` |
 | libtorrent 0009-websocket-tracker-no-restart-after-close | +47 / −1 | `aux_/websocket_tracker_connection.hpp`, `aux_/tracker_manager.hpp`, `websocket_tracker_connection.cpp`, `tracker_manager.cpp`, `websocket_stream.cpp` | fonction : `FermetureWebRtcTest` |
+| libtorrent 0010-webrtc-handshake-swarm-info-hash | +33 / −1 | `aux_/rtc_signaling.hpp`, `aux_/rtc_stream.hpp`, `rtc_signaling.cpp`, `websocket_tracker_connection.cpp`, `torrent.cpp` | fonction : `FermetureWebRtcTest.unPairWebRtcDUnTorrentHybrideSeConnecteDesLaPremiereOffre` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
 
@@ -191,6 +192,37 @@ compilée pour `linux-x86_64`.
   `forward_rtc_answer` n'a pas de test dédié (il faudrait qu'une nouvelle connexion au même
   tracker soit déjà démarrée dans la fraction de seconde où la réponse se prépare) : elle est
   couverte par la relecture.
+- **Amont.** Non proposé (à proposer avec l'accord du mainteneur).
+
+### 0010-webrtc-handshake-swarm-info-hash
+
+- **Problème** (ticket #166, test `FermetureWebRtcTest` intermittent en CI le 16 déc.). Un torrent
+  hybride (v1 + v2) est annoncé sous ses deux empreintes : la v1 et la v2 tronquée. Deux pairs qui
+  se trouvent par un tracker WebTorrent se relient en WebRTC, puis envoient tous deux leur poignée
+  de main BitTorrent au même moment. Aucun ne peut donc reprendre l'empreinte choisie par l'autre,
+  comme le fait le côté qui reçoit une connexion TCP. Chacun mettait l'empreinte tirée de la fiche
+  du pair (`protocol_v2`). Pour une connexion WebRTC, cette fiche ne dit pas dans quel essaim
+  l'autre pair nous a trouvés : elle vaut faux à la création et peut garder la valeur d'une
+  connexion précédente au même pair. Un seeder hybride envoyait ainsi l'empreinte v1 à un leecher
+  venu d'un magnet à l'empreinte v2 tronquée, qui ne connaît qu'elle : « invalid info-hash ». La
+  première connexion échouait à chaque fois, et seule l'offre suivante, 30 s plus tard, passait.
+  En CI, il arrivait qu'aucune offre ne passe dans le délai de 120 s du test. Relevé du journal de
+  libtorrent en local : `received invalid info_hash` sur la première connexion, puis une connexion
+  réussie à l'annonce suivante.
+- **Correctif.** L'empreinte de l'annonce par laquelle l'offre ou la réponse est arrivée est gardée
+  avec elle (`rtc_offer::info_hash`, `rtc_answer::info_hash`, posées par
+  `websocket_tracker_connection`). Elle est conservée dans la connexion de `rtc_signaling` et
+  transmise dans `rtc_stream_init`. `torrent::on_rtc_stream()` règle ensuite `protocol_v2` du pair
+  selon cet essaim (vrai seulement si le torrent a une v2 et que l'empreinte est sa v2 tronquée),
+  avant de créer la connexion. Une empreinte inconnue (tout à zéro) laisse le comportement
+  d'avant.
+- **Vérification.** `FermetureWebRtcTest.unPairWebRtcDUnTorrentHybrideSeConnecteDesLaPremiereOffre` :
+  seeder d'un torrent hybride et leecher venu d'un magnet, une fois à l'empreinte v1 et une fois à
+  la v2 tronquée. Le fichier doit arriver en moins de 20 s, donc avant la deuxième annonce. En
+  local : 30,1 s à chaque fois sans le correctif (cas v2 tronquée), 1,0 s avec, sur 51 échanges.
+  Le tracker du test garde désormais toutes les empreintes annoncées sur une même connexion, comme
+  un vrai tracker. En cas d'échec, le test donne un relevé daté de la signalisation : offres,
+  réponses et candidats ICE.
 - **Amont.** Non proposé (à proposer avec l'accord du mainteneur).
 
 ## i2pd
