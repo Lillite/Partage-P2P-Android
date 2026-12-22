@@ -3,6 +3,8 @@ package fr.lillite.partage
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -186,7 +188,7 @@ class ExtensionsQbtTest {
             }
             if (echec()) {
                 val textes = compose.onAllNodes(androidx.compose.ui.test.hasAnyAncestor(hasTestTag("qbt-extension"))).fetchSemanticsNodes()
-                    .flatMap { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty().map { it.text } }
+                    .flatMap { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
                 throw AssertionError("Python ne démarre pas, la page le dit : $textes")
             }
             capturer("extensions-qbittorrent-page-clair")
