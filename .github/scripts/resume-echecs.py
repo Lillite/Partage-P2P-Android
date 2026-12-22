@@ -20,6 +20,7 @@ import importlib.util
 import os
 import re
 import sys
+import unicodedata
 import urllib.error
 import urllib.request
 
@@ -38,7 +39,13 @@ MAX_JOBS = 6
 MAX_ANNOTATIONS = 5
 HORODATAGE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z ")
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
-CONTROLE = re.compile(r"[\x00-\x1f\x7f\u2028\u2029]")
+
+
+def sans_controle(texte):
+    """Caractères de contrôle, de format (bidirectionnels U+202A-202E et U+2066-2069, invisibles
+    U+200B-200F, U+FEFF…) et séparateurs de ligne remplacés par une espace : ni sortie d'un bloc,
+    ni texte affiché à l'envers."""
+    return "".join(" " if unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") else c for c in texte)
 AUTEUR = "github-actions[bot]"
 
 
@@ -48,7 +55,7 @@ def nettoyer(ligne):
     ligne = ANSI.sub("", HORODATAGE.sub("", ligne.rstrip("\r\n"))).replace("\t", "    ")
     # Un \r ou un autre caractère de contrôle au milieu couperait la ligne et ferait sortir la
     # suite du bloc de code : remplacé par une espace.
-    ligne = CONTROLE.sub(" ", ligne).replace("```", "'''")
+    ligne = sans_controle(ligne).replace("```", "'''")
     if len(ligne) > MAX_LONGUEUR:
         ligne = ligne[:MAX_LONGUEUR - 1] + "…"
     return ligne
@@ -74,7 +81,7 @@ def lignes_erreur(journal, maximum=MAX_LIGNES):
 def nom_sur(nom):
     """Nom de robot ou de job (choisi par le code de la PR) affiché en code en ligne : aucun lien,
     image, HTML ni mention ne peut en sortir."""
-    nom = CONTROLE.sub(" ", nom).replace("`", "'")
+    nom = sans_controle(nom).replace("`", "'")
     if len(nom) > 120:
         nom = nom[:119] + "…"
     return "`" + nom + "`"

@@ -170,6 +170,12 @@ class TestResumeEchecs(unittest.TestCase):
         self.assertNotIn("piege.invalid", dehors)
         self.assertTrue(all(x.startswith("  ") for x in bloc.strip("\n").splitlines()))
 
+    def test_caracteres_bidirectionnels_et_invisibles_neutralises(self):
+        for c in ("\u202e", "\u2066", "\u200b", "\u200f", "\ufeff", "\u061c", "\x85", "\u2028"):
+            self.assertNotIn(c, re_.nom_sur("a" + c + "b"))
+            self.assertNotIn(c, re_.nettoyer("##[error]a" + c + "b"))
+        self.assertEqual(re_.nom_sur("évènement à 100 %"), "`évènement à 100 %`")  # le reste est gardé
+
     def test_ancien_commit_plus_lent_n_ecrase_pas_le_nouveau_resume(self):
         ecrits = self._lancer("failure", [], tete_a_l_ecriture="b" * 40)
         self.assertEqual(ecrits, [])
