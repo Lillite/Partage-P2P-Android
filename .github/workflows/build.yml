@@ -79,20 +79,6 @@ jobs:
         run: .github/scripts/veille-tests.sh 60 ./gradlew test
       # Extension RAR : le pilote natif est testé sur Linux contre la source officielle d'UnRAR
       # (mots de passe bons, mauvais et absents, noms chiffrés, parties, liens, limites).
-      # Tests instables connus (config/tests-instables.txt, cahier CI point e) : un test inscrit qui
-      # échoue une fois puis réussit à sa relance unique ne rougit pas le job, mais sa rechute est
-      # toujours annoncée (journal, annotation, résumé), puis signalée sur son ticket par
-      # tests-instables.yml, qui lit l'artefact « tests-instables ».
-      - name: Tests instables connus retombés (annonce)
-        if: always()
-        run: python3 -I .github/scripts/tests-instables.py annoncer build/tests-instables
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && hashFiles('build/tests-instables/*.txt') != ''
-        with:
-          name: tests-instables
-          path: build/tests-instables/
-          overwrite: true
-          retention-days: 7
       - name: Tests natifs de l'extension RAR (UnRAR)
         run: |
           cmake -S extension-rar/src/main/cpp -B "$RUNNER_TEMP/unrar-hote" -DPARTAGE_HOST_TESTS=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo

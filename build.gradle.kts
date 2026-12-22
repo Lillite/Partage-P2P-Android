@@ -123,15 +123,16 @@ if (providers.gradleProperty("couverture").isPresent) {
 // greffon test-retry relance un test en échec ; à la fin de chaque tâche de tests,
 // .github/scripts/tests-instables.py lit les rapports JUnit : seul un test inscrit dans
 // config/tests-instables.txt (avec le ticket de sa cause) qui échoue UNE fois puis réussit est
-// accepté, et sa rechute est écrite dans build/tests-instables/ (annoncée puis signalée sur le
-// ticket par la CI). Tout autre test qui ne réussit qu'à la relance fait échouer la tâche, comme
-// failOnPassedAfterRetry avant. Sans python3 sur la machine, rien ne change : les modules gardent
-// failOnPassedAfterRetry (strict).
+// accepté, et sa rechute est toujours signalée (journal, annotation GitHub, puis commentaire sur
+// le ticket par tests-instables.yml). Tout autre échec rattrapé par une relance fait échouer la
+// tâche, comme failOnPassedAfterRetry avant. Sans python3 ou sans le script (archive de sources),
+// rien ne change : les modules gardent failOnPassedAfterRetry (strict).
 val listeInstables = file("config/tests-instables.txt")
 val scriptInstables = file(".github/scripts/tests-instables.py")
 val python3 = System.getenv("PATH").orEmpty().split(File.pathSeparator).filter { it.isNotEmpty() }
     .map { File(it, "python3") }.firstOrNull { it.isFile && it.canExecute() }
-val rapportsInstables = layout.buildDirectory.dir("tests-instables")
+    ?.takeIf { scriptInstables.isFile && listeInstables.isFile }
+val rapportsInstables = layout.buildDirectory.dir("tests-instables").get().asFile
 subprojects {
     plugins.withId("org.gradle.test-retry") {
         afterEvaluate {
@@ -139,16 +140,24 @@ subprojects {
                 val python = python3 ?: return@configureEach
                 extensions.getByType<org.gradle.testretry.TestRetryTaskExtension>().failOnPassedAfterRetry.set(false)
                 inputs.file(listeInstables).withPropertyName("testsInstables").withPathSensitivity(PathSensitivity.RELATIVE)
-                val resultats = reports.junitXml.outputLocation
-                val rapport = rapportsInstables.map { it.file("${project.path.trim(':').replace(':', '-')}-$name.txt") }
+                inputs.file(scriptInstables).withPropertyName("scriptInstables").withPathSensitivity(PathSensitivity.RELATIVE)
+                val xml = reports.junitXml
+                val rapport = File(rapportsInstables, "${project.path.trim(':').replace(':', '-')}-$name.txt")
                 // Le greffon test-retry passe la tâche en ignoreFailures pendant ses relances : la
                 // valeur voulue (vraie seulement pour la couverture) est lue avant les tests.
                 var souple = false
-                doFirst { souple = ignoreFailures }
+                doFirst {
+                    souple = ignoreFailures
+                    rapport.delete()
+                    // Sans rapports JUnit séparés par essai, le contrôle ne verrait pas les relances.
+                    if (!xml.required.get() || xml.mergeReruns.get()) {
+                        throw GradleException("Tests instables : rapports JUnit requis, sans mergeReruns (docs/ROBOTS.md, « Tests instables connus »)")
+                    }
+                }
                 doLast {
                     val commande = mutableListOf(python.path, "-I", scriptInstables.path, "verifier",
-                        "--resultats", resultats.get().asFile.path, "--liste", listeInstables.path,
-                        "--rapport", rapport.get().asFile.path)
+                        "--resultats", xml.outputLocation.get().asFile.path, "--liste", listeInstables.path,
+                        "--rapport", rapport.path)
                     if (souple) commande += "--souple"
                     val processus = ProcessBuilder(commande).redirectErrorStream(true).start()
                     val sortie = processus.inputStream.bufferedReader().readText()

@@ -2,26 +2,28 @@
 """Relance unique des tests instables connus, toujours signalée (cahier CI, point e).
 
 Le greffon test-retry relance un test en échec (2 fois au plus). Avant, un test qui ne réussissait
-qu'à la relance faisait toujours échouer la compilation (failOnPassedAfterRetry). Désormais :
+qu'à la relance faisait toujours échouer la compilation (failOnPassedAfterRetry). Désormais, à la
+fin de chaque tâche de tests (build.gradle.kts, à la racine), ce script lit les rapports JUnit :
 
 - un test inscrit dans config/tests-instables.txt, avec le ticket qui suit sa cause, qui échoue
-  UNE fois puis réussit à la relance est accepté ; la rechute est écrite dans un rapport ;
-- tout autre test qui ne réussit qu'à la relance (non inscrit, ou inscrit mais en échec 2 fois)
-  fait échouer la compilation, comme avant ;
-- un test qui échoue à chaque essai fait échouer la compilation (Gradle, avant ce script).
+  UNE fois puis réussit est accepté ; sa rechute est écrite (journal, annotation GitHub, rapport) ;
+- tout autre échec encore présent dans les rapports (test non inscrit réussi à la relance, inscrit
+  mais en échec 2 fois, échec d'une méthode de cycle de vie comme @BeforeClass rattrapé par la
+  relance de la classe, rapport illisible) fait échouer la tâche : quand ce script tourne, Gradle
+  n'a pas échoué, donc tout échec qu'il lit a été rattrapé par une relance.
 
 Commandes :
   verifier --resultats DOSSIER --liste FICHIER --rapport FICHIER [--souple]
-      Lancé par Gradle à la fin de chaque tâche de tests (build.gradle.kts). Code 1 = refus.
-      --souple (tâche en ignoreFailures, couverture) : le refus est écrit, sans code d'erreur.
-  annoncer DOSSIER
-      Lancé par la CI après les tests : un avertissement par rechute acceptée (journal, PR,
-      résumé du job).
-  signaler DOSSIER --liste FICHIER
-      Lancé par .github/workflows/tests-instables.yml (après « Compilation et tests ») : un
-      commentaire par rechute sur le ticket du test, rouvert s'il était fermé. Seuls les tests de
-      la liste de main comptent, avec le ticket de main : le rapport vient du code de la PR.
-      Variables : GH_TOKEN, DEPOT, RUN_ID, RUN_ATTEMPT, RUN_URL, HEAD_SHA, PR (numéro ou vide).
+      Code 1 = refus. --souple (tâche en ignoreFailures, couverture) : refus écrit, code 0.
+      Sur GitHub Actions (GITHUB_ACTIONS=true), chaque rechute acceptée devient une annotation
+      « Test instable connu (#N) » du job, quel que soit le robot qui lance les tests.
+  signaler --liste FICHIER
+      Lancé par .github/workflows/tests-instables.yml à la fin d'un robot qui lance ces tests :
+      lit les annotations de ses jobs et commente chaque rechute sur le ticket du test (rouvert
+      s'il était fermé), une seule fois par job. Seuls les tests de la liste de main comptent,
+      avec le ticket de main : l'annotation vient du code de la PR. Une PR venue d'un fork garde
+      son annotation, sans commentaire ni réouverture.
+      Variables : GH_TOKEN, DEPOT, RUN_ID, HEAD_SHA, ROBOT, PR (numéro ou vide), FORK (true|false).
 """
 import argparse
 import json
@@ -34,7 +36,12 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 LIGNE = re.compile(r"^(?P<cle>[A-Za-z_$][\w$]*(?:\.[\w$]+)+\.[^\s#]+) #(?P<ticket>[1-9]\d*)(?: (?P<raison>\S.*))?$")
-MARQUE = "<!-- tests-instables:{run}:{essai}:{cle} -->"
+TITRE = re.compile(r"^Test instable connu \(#\d+\)$")
+MARQUE = "<!-- tests-instables:{job}:{cle} -->"
+AUTEUR = "github-actions[bot]"
+# Balises d'échec : <failure>/<error>, et les essais ratés que Gradle range dans un même <testcase>
+# quand junitXml.mergeReruns est actif (refusé par build.gradle.kts, compté quand même).
+ECHECS = ("failure", "error", "flakyFailure", "flakyError", "rerunFailure", "rerunError")
 
 
 def lire_liste(chemin):
@@ -55,41 +62,48 @@ def lire_liste(chemin):
 
 
 def lire_essais(dossier):
-    """{clé: [« E » échec | « R » réussi | « I » ignoré, …]} dans l'ordre des rapports JUnit (le
-    greffon test-retry y écrit une entrée par essai)."""
-    essais = {}
+    """({clé: [« E » échec | « R » réussi | « I » ignoré, …]}, [rapports illisibles]), dans l'ordre
+    des rapports JUnit (le greffon test-retry y écrit une entrée par essai)."""
+    essais, illisibles = {}, []
     for f in sorted(pathlib.Path(dossier).rglob("*.xml")):
         try:
             racine = ET.parse(f).getroot()
         except (ET.ParseError, OSError):
+            illisibles.append(str(f))
             continue
         for tc in racine.iter("testcase"):
             cle = f"{tc.get('classname') or '?'}.{tc.get('name') or '?'}"
+            liste = essais.setdefault(cle, [])
+            ratees = sum(1 for b in ECHECS[2:] for _ in tc.iter(b))
+            liste.extend("E" * ratees)
             if tc.find("failure") is not None or tc.find("error") is not None:
-                etat = "E"
+                liste.append("E")
             elif tc.find("skipped") is not None:
-                etat = "I"
+                liste.append("I")
             else:
-                etat = "R"
-            essais.setdefault(cle, []).append(etat)
-    return essais
+                liste.append("R")
+    return essais, illisibles
 
 
 def decider(essais, liste):
-    """(acceptés [(clé, ticket)], refus [texte]) pour les tests réussis après un ou des échecs."""
+    """(acceptés [(clé, ticket)], refus [texte]) pour chaque test qui a au moins un échec."""
     acceptes, refus = [], []
     for cle, etats in sorted(essais.items()):
-        if "R" not in etats or "E" not in etats:
-            continue
         echecs = etats.count("E")
-        if cle in liste and echecs == 1:
+        if not echecs:
+            continue
+        if cle in liste and echecs == 1 and "R" in etats:
             acceptes.append((cle, liste[cle][0]))
-        elif cle in liste:
+        elif cle in liste and "R" in etats:
             refus.append(f"{cle} : inscrit (#{liste[cle][0]}) mais en échec {echecs} fois avant de réussir ; "
                          "une seule relance est acceptée.")
-        else:
+        elif "R" in etats:
             refus.append(f"{cle} : réussi seulement après {echecs} échec(s) : échec intermittent à corriger, "
                          "jamais caché (ou à inscrire dans config/tests-instables.txt avec le ticket de sa cause).")
+        else:
+            refus.append(f"{cle} : en échec ({echecs} fois) dans les rapports alors que la tâche a réussi après "
+                         "relance (méthode de cycle de vie comme @BeforeClass, ou classe relancée en entier) : "
+                         "échec intermittent à corriger, jamais caché.")
     return acceptes, refus
 
 
@@ -99,45 +113,21 @@ def verifier(args):
     except (OSError, ValueError) as e:
         print(f"Tests instables : {e}", file=sys.stderr)
         return 1
-    acceptes, refus = decider(lire_essais(args.resultats), liste)
+    essais, illisibles = lire_essais(args.resultats)
+    acceptes, refus = decider(essais, liste)
+    refus += [f"{f} : rapport JUnit illisible, impossible de savoir si un test n'a réussi qu'à la relance." for f in illisibles]
     rapport = pathlib.Path(args.rapport)
     if acceptes:
         rapport.parent.mkdir(parents=True, exist_ok=True)
-        with rapport.open("a", encoding="utf-8") as fh:
-            for cle, ticket in acceptes:
-                fh.write(f"{cle}\t{ticket}\n")
+        rapport.write_text("".join(f"{cle}\t{ticket}\n" for cle, ticket in acceptes), encoding="utf-8")
+    actions = os.environ.get("GITHUB_ACTIONS") == "true"
     for cle, ticket in acceptes:
-        print(f"Test instable connu (#{ticket}) : {cle} a échoué une fois puis réussi à sa relance unique. "
-              "Rechute signalée ; la cause reste à corriger.")
+        texte = (f"{cle} a échoué une fois puis réussi à sa relance unique. Rechute signalée sur le ticket "
+                 f"#{ticket} ; la cause reste à corriger.")
+        print(f"::warning title=Test instable connu (#{ticket})::{texte}" if actions else f"Test instable connu (#{ticket}) : {texte}")
     for texte in refus:
         print(f"Échec intermittent refusé : {texte}", file=sys.stderr)
     return 1 if refus and not args.souple else 0
-
-
-def lire_rapports(dossier):
-    """[(clé, ticket)] sans doublon, dans l'ordre, depuis les rapports écrits par verifier."""
-    vus, lignes = set(), []
-    for f in sorted(pathlib.Path(dossier).glob("*.txt")) if pathlib.Path(dossier).is_dir() else []:
-        for brute in f.read_text(encoding="utf-8", errors="replace").splitlines():
-            cle, _, ticket = brute.partition("\t")
-            if cle and ticket.isdigit() and cle not in vus:
-                vus.add(cle)
-                lignes.append((cle, int(ticket)))
-    return lignes
-
-
-def annoncer(args):
-    lignes = lire_rapports(args.dossier)
-    resume = os.environ.get("GITHUB_STEP_SUMMARY")
-    for cle, ticket in lignes:
-        print(f"::warning title=Test instable connu (#{ticket})::{cle} a échoué une fois puis réussi à sa relance "
-              f"unique. Rechute signalée sur le ticket #{ticket} ; la cause reste à corriger.")
-    if lignes and resume:
-        with open(resume, "a", encoding="utf-8") as fh:
-            fh.write("### Tests instables connus retombés\n\n| Test | Ticket |\n|---|---|\n")
-            for cle, ticket in lignes:
-                fh.write(f"| `{cle}` | #{ticket} |\n")
-    return 0
 
 
 def api(methode, chemin, corps=None):
@@ -151,14 +141,41 @@ def api(methode, chemin, corps=None):
     return json.loads(texte) if texte else None
 
 
+def rechutes(depot, run):
+    """[(id du job, nom du job, clé)] lues dans les annotations « Test instable connu » des jobs de
+    la dernière tentative de l'exécution (un job non relancé garde ses annotations et son id)."""
+    trouvees = []
+    for page in range(1, 11):
+        jobs = (api("GET", f"repos/{depot}/actions/runs/{run}/jobs?filter=latest&per_page=100&page={page}") or {}).get("jobs", [])
+        for job in jobs:
+            for n in range(1, 11):
+                notes = api("GET", f"repos/{depot}/check-runs/{job['id']}/annotations?per_page=100&page={n}") or []
+                for note in notes:
+                    if note.get("annotation_level") == "warning" and TITRE.match(note.get("title") or ""):
+                        cle = (note.get("message") or "").split(" ", 1)[0]
+                        trouvees.append((int(job["id"]), str(job.get("name") or ""), cle))
+                if len(notes) < 100:
+                    break
+        if len(jobs) < 100:
+            break
+    return trouvees
+
+
+def propre(texte, motif=r"[^\w .,()'«»:/-]"):
+    """Texte venu de l'API (nom de robot ou de job) sûr dans un commentaire : ni mention, ni lien,
+    ni balise ; tronqué."""
+    return re.sub(motif, "", texte)[:80]
+
+
 def corps_commentaire(cle, contexte, rouvert):
     sha = re.sub(r"[^0-9a-f]", "", contexte["sha"])[:12]
     pr = contexte["pr"]
     lieu = f"PR #{pr}" if pr.isdigit() else "main ou une branche"
-    lignes = [MARQUE.format(run=contexte["run"], essai=contexte["essai"], cle=cle),
+    lignes = [MARQUE.format(job=contexte["job"], cle=cle),
               f"**Rechute du test instable connu** `{cle}`", "",
-              f"- Exécution : [Compilation et tests]({contexte['url']}) (essai {contexte['essai']}), commit `{sha}`, {lieu}.",
-              "- Résultat : échec au premier essai, réussite à la relance unique (`config/tests-instables.txt`).",
+              f"- Exécution : [{propre(contexte['robot'])} › {propre(contexte['nom_job'])}]({contexte['url']}), "
+              f"commit `{sha}`, {lieu}.",
+              "- Résultat : un échec, puis réussite à la relance unique (`config/tests-instables.txt`).",
               "- Le test reste à corriger : cette relance n'est acceptée que tant que ce ticket suit la cause."]
     if rouvert:
         lignes.append("- Ticket rouvert : le test retombe alors que le ticket était fermé.")
@@ -166,9 +183,9 @@ def corps_commentaire(cle, contexte, rouvert):
 
 
 def deja_signale(depot, ticket, marque):
-    for page in range(1, 11):
+    for page in range(1, 31):
         coms = api("GET", f"repos/{depot}/issues/{ticket}/comments?per_page=100&page={page}") or []
-        if any((c.get("body") or "").startswith(marque) for c in coms):
+        if any((c.get("user") or {}).get("login") == AUTEUR and (c.get("body") or "").startswith(marque) for c in coms):
             return True
         if len(coms) < 100:
             return False
@@ -178,19 +195,22 @@ def deja_signale(depot, ticket, marque):
 def signaler(args):
     liste = lire_liste(args.liste)
     depot = os.environ["DEPOT"]
-    contexte = {"run": re.sub(r"\D", "", os.environ["RUN_ID"]), "essai": re.sub(r"\D", "", os.environ.get("RUN_ATTEMPT", "1")) or "1",
-                "url": "",
-                "sha": os.environ.get("HEAD_SHA", ""), "pr": os.environ.get("PR", "")}
-    contexte["url"] = f"https://github.com/{depot}/actions/runs/{contexte['run']}"
+    run = re.sub(r"\D", "", os.environ["RUN_ID"])
+    fork = os.environ.get("FORK") == "true"
     code = 0
-    for cle, _ in lire_rapports(args.dossier):
+    for job, nom_job, cle in rechutes(depot, run):
         if cle not in liste:
-            print(f"::warning::{cle[:200]} n'est pas dans la liste de main : ignoré")
+            nom = propre(cle, r"[^\w.$\[\]-]")
+            print(f"::warning::{nom} n'est pas dans la liste de main : ignoré")
             continue
         ticket = liste[cle][0]
-        marque = MARQUE.format(run=contexte["run"], essai=contexte["essai"], cle=cle)
+        if fork:
+            print(f"Rechute de {cle} sur une PR venue d'un fork : annotation seulement, pas de commentaire sur #{ticket}")
+            continue
+        contexte = {"job": job, "nom_job": nom_job, "robot": os.environ.get("ROBOT", ""), "sha": os.environ.get("HEAD_SHA", ""),
+                    "pr": os.environ.get("PR", ""), "url": f"https://github.com/{depot}/actions/runs/{run}/job/{job}"}
         try:
-            if deja_signale(depot, ticket, marque):
+            if deja_signale(depot, ticket, MARQUE.format(job=job, cle=cle)):
                 continue
             rouvert = False
             if (api("GET", f"repos/{depot}/issues/{ticket}") or {}).get("state") == "closed":
@@ -198,7 +218,7 @@ def signaler(args):
                 rouvert = True
             api("POST", f"repos/{depot}/issues/{ticket}/comments", {"body": corps_commentaire(cle, contexte, rouvert)})
             print(f"Rechute de {cle} signalée sur #{ticket}" + (" (rouvert)" if rouvert else ""))
-        except (urllib.error.URLError, OSError, KeyError) as e:
+        except (urllib.error.URLError, OSError, KeyError, ValueError) as e:
             print(f"::error::Rechute de {cle} non signalée sur #{ticket} : {e}")
             code = 1
     return code
@@ -212,13 +232,10 @@ def main(argv=None):
     v.add_argument("--liste", required=True)
     v.add_argument("--rapport", required=True)
     v.add_argument("--souple", action="store_true")
-    a = sous.add_parser("annoncer")
-    a.add_argument("dossier")
     s = sous.add_parser("signaler")
-    s.add_argument("dossier")
     s.add_argument("--liste", required=True)
     args = p.parse_args(argv)
-    return {"verifier": verifier, "annoncer": annoncer, "signaler": signaler}[args.commande](args)
+    return {"verifier": verifier, "signaler": signaler}[args.commande](args)
 
 
 if __name__ == "__main__":
