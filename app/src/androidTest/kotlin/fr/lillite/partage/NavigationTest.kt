@@ -82,7 +82,12 @@ class NavigationTest {
     fun lOngletToucheEstChoisiDesLImageSuivante() {
         // PF-C11 : la barre change d'abord, seule ; la page est construite à l'image d'après. Une page
         // lourde ne retient donc plus l'onglet choisi (retour du mainteneur : 1 à 2 s sur Accueil).
-        val accueil = hasText("Chercher un réglage", substring = true)
+        // L'appli s'ouvre sur l'Accueil (lot 2 OA) : on part du Flux pour vraiment changer d'onglet.
+        // « Recherche de fichiers » n'est affiché que par la page d'Accueil (OA-16).
+        val accueil = hasText("Recherche de fichiers")
+        onglet("Flux").performClick()
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodes(accueil).fetchSemanticsNodes().isEmpty())
         compose.mainClock.autoAdvance = false
         onglet("Accueil").performClick()
         compose.mainClock.advanceTimeByFrame()
