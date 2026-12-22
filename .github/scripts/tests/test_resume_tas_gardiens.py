@@ -70,7 +70,7 @@ class ResumeTas(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             f = pathlib.Path(d, "tas.hprof")
             f.write_bytes(hprof())
-            t = tas.Tas(open(f, "rb").read())
+            t = tas.Tas(f.read_bytes())
         self.assertEqual("fr.lillite.partage.Cache", t.noms_classes[100])
         self.assertEqual([("elementData", 300)], [(n, r) for n, r in t.references(200)])
         self.assertIn(100, t.racines)
