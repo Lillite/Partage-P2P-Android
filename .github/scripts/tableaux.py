@@ -578,6 +578,7 @@ def site_interop(donnees: pathlib.Path, sortie: pathlib.Path) -> str:
              "sur la machine de la CI (aucun réseau extérieur). Every night Partage P2P exchanges real files with the real "
              "clients below, on the CI machine (no outside network). Légende / legend : "
              + " ".join(etat_html(s) for s in STATUTS) + "</p>"]
+    corps.append(svg_reussite(historique))  # cahier SI-30 : la réussite nuit par nuit
     md = [f"# Interopérabilité\n\n{len(ok)}/{len(testees)} cases réussies ({dernier.get('date', '')}).\n"]
     for reseau in sorted({c["reseau"] for c in dernier["cases"]}):
         corps.append(f"<h2>{html.escape(reseau)}</h2>")
@@ -618,6 +619,46 @@ def site_interop(donnees: pathlib.Path, sortie: pathlib.Path) -> str:
     (sortie / "interop").mkdir(parents=True, exist_ok=True)
     (sortie / "interop" / "index.html").write_text(page("Interopérabilité", "Interoperability", "".join(corps), "../"), encoding="utf-8")
     return "\n".join(md) + "\n"
+
+
+def reussite_par_nuit(historique: list[dict]) -> list[tuple[str, float, int, int]]:
+    """Cahier SI-30 : (date, % de cases réussies, réussies, testées) pour chaque nuit qui a testé."""
+    out = []
+    for e in historique:
+        testees = [c for c in e.get("cases", []) if c.get("statut") in ("reussi", "reussi_relance", "echec")]
+        if testees:
+            ok = sum(1 for c in testees if STATUTS[c["statut"]][3])
+            out.append(((e.get("date") or "")[:10], 100.0 * ok / len(testees), ok, len(testees)))
+    return out
+
+
+def svg_reussite(historique: list[dict], larg: int = 720, haut: int = 200) -> str:
+    """Courbe du pourcentage de cases réussies, nuit par nuit (0 à 100 %), avec son tableau."""
+    pts = reussite_par_nuit(historique)
+    if not pts:
+        return ""
+    g, d, h, b = 44, 16, 12, 26
+    n = len(pts)
+    X = (lambda i: g + i / (n - 1) * (larg - g - d)) if n > 1 else (lambda i: (g + larg - d) / 2)
+    Y = lambda y: h + (1 - y / 100) * (haut - h - b)
+    out = [f"<div class=\"carte\"><h2>Réussite nuit par nuit <span class=\"en\">/ pass rate night by night</span></h2>"
+           f"<svg viewBox=\"0 0 {larg} {haut}\" width=\"100%\" role=\"img\" aria-label=\"Pourcentage de cases réussies par nuit\">"]
+    for v in (0, 50, 100):
+        out.append(f"<line x1=\"{g}\" x2=\"{larg - d}\" y1=\"{Y(v):.1f}\" y2=\"{Y(v):.1f}\" stroke=\"var(--grille)\"/>"
+                   f"<text x=\"{g - 4}\" y=\"{Y(v) + 4:.1f}\" text-anchor=\"end\">{v} %</text>")
+    out.append(f"<text x=\"{g}\" y=\"{haut - 6}\">{html.escape(pts[0][0])}</text>"
+               f"<text x=\"{larg - d}\" y=\"{haut - 6}\" text-anchor=\"end\">{html.escape(pts[-1][0])}</text>")
+    if n > 1:
+        chemin = " ".join(f"{'M' if i == 0 else 'L'}{X(i):.1f},{Y(p[1]):.1f}" for i, p in enumerate(pts))
+        out.append(f"<path d=\"{chemin}\" fill=\"none\" stroke=\"var(--s1)\" stroke-width=\"2\" stroke-linejoin=\"round\"/>")
+    for i, (date, pct, ok, tot) in enumerate(pts):
+        out.append(f"<circle cx=\"{X(i):.1f}\" cy=\"{Y(pct):.1f}\" r=\"3.5\" fill=\"var(--s1)\" stroke=\"var(--surface)\" stroke-width=\"1.5\">"
+                   f"<title>{html.escape(date)} : {ok}/{tot} ({pct:.0f} %)</title></circle>")
+    out.append(f"<text x=\"{X(n - 1):.1f}\" y=\"{Y(pts[-1][1]) - 8:.1f}\" text-anchor=\"end\" class=\"valeur\">{pts[-1][1]:.0f} %</text></svg>")
+    lignes = "".join(f"<tr><td>{html.escape(dte)}</td><td>{ok}/{tot}</td><td>{pct:.0f} %</td></tr>" for dte, pct, ok, tot in reversed(pts))
+    out.append("<details><summary>Tableau / table</summary><table><thead><tr><th scope=\"col\">Nuit / night</th>"
+               f"<th scope=\"col\">Cases réussies / passed</th><th scope=\"col\">%</th></tr></thead><tbody>{lignes}</tbody></table></details></div>")
+    return "".join(out)
 
 
 def svg_courbe(cle: str, points: list[tuple[int, float, str]], larg: int = 340, haut: int = 180) -> str:
