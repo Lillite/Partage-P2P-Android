@@ -132,7 +132,7 @@ class PythonExtension(
     /** One result; past [PythonContract.MAX_HITS] the search ends with an error (a plugin flooding the app). */
     private fun onHit(call: PythonLink.Call, m: Message, done: CompletableDeferred<Bundle>, hit: (ResultLine) -> Unit) {
         if (call.hits.incrementAndGet() > PythonContract.MAX_HITS) {
-            done.completeExceptionally(IOException(context.getString(R.string.qbt_err_trop_resultats, PythonContract.MAX_HITS)))
+            done.completeExceptionally(IOException(context.resources.getQuantityString(R.plurals.qbt_err_trop_resultats, PythonContract.MAX_HITS, PythonContract.MAX_HITS)))
             return
         }
         m.data.getString(PythonContract.KEY_LINE)?.takeIf { it.length <= PythonContract.MAX_LINE }?.let { ResultLine.parse(it) }?.let(hit)

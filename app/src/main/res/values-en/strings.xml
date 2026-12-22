@@ -82,7 +82,10 @@
     <string name="qbt_mettre_a_jour">Update to %1$s</string>
     <string name="qbt_maj_chercher">Look for updates</string>
     <string name="qbt_maj_aucune">All your plugins from the catalogues are up to date.</string>
-    <string name="qbt_maj_dispo">%1$d update(s) available.</string>
+    <plurals name="qbt_maj_dispo">
+        <item quantity="one">%1$d update available.</item>
+        <item quantity="other">%1$d updates available.</item>
+    </plurals>
     <string name="qbt_reseau_local">Local network</string>
     <string name="qbt_reseau_local_aide">Lets this plugin reach this phone and your local network (a Jackett on your PC…). Off by default: a plugin does not need it for a public site.</string>
     <string name="qbt_derniere_erreur">Last search: %1$s</string>
@@ -101,7 +104,10 @@
     <string name="qbt_err_plus">the Python extension stopped answering</string>
     <string name="qbt_err_arretee">the Python extension stopped</string>
     <string name="qbt_err_protocole">the Python extension and the app do not speak the same version: update the Python extension</string>
-    <string name="qbt_err_trop_resultats">more than %1$d results: search stopped</string>
+    <plurals name="qbt_err_trop_resultats">
+        <item quantity="one">more than %1$d result: search stopped</item>
+        <item quantity="other">more than %1$d results: search stopped</item>
+    </plurals>
     <string name="qbt_err_rien">the plugin downloaded nothing</string>
     <string name="qbt_err_trop_gros">.torrent file too big</string>
     <string name="qbt_err_trop_gros_binder">request too big to be passed to the Python extension</string>

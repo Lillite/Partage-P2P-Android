@@ -127,7 +127,8 @@ object QbtCatalog {
     /** A plugin's code from [url], at most [PythonContract.MAX_CODE] bytes. */
     suspend fun fetchCode(url: String, client: OkHttpClient = Http.client): ByteArray {
         // the bytes as published (their SHA-256 is shown to the user before installing)
-        val tmp = java.io.File.createTempFile("extension-qbt", ".py")
+        // java.nio: readable by this app only (never by the phone's other users or apps)
+        val tmp = java.nio.file.Files.createTempFile("extension-qbt", ".py").toFile()
         try {
             Http.download(client, url, tmp, maxBytes = PythonContract.MAX_CODE.toLong())
             return tmp.readBytes().also { if (it.size > PythonContract.MAX_CODE) throw IOException("extension trop grosse") }

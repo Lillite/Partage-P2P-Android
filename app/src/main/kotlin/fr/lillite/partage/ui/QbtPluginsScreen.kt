@@ -28,7 +28,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.R
 import fr.lillite.partage.python.contrat.PluginVersions
@@ -68,7 +71,7 @@ fun QbtPluginsScreen(model: QbtPluginsModel, add: QbtAddModel) {
             if (plugins.any { it.origin == QbtOrigin.OFFICIAL || it.origin == QbtOrigin.UNOFFICIAL }) {
                 TextButton(model::lookForUpdates, Modifier.testTag("qbt-maj")) { Text(stringResource(R.string.qbt_maj_chercher)) }
                 updates?.let { u ->
-                    Text(if (u.isEmpty()) stringResource(R.string.qbt_maj_aucune) else stringResource(R.string.qbt_maj_dispo, u.size), style = MaterialTheme.typography.bodySmall)
+                    Text(if (u.isEmpty()) stringResource(R.string.qbt_maj_aucune) else pluralStringResource(R.plurals.qbt_maj_dispo, u.size, u.size), style = MaterialTheme.typography.bodySmall)
                 }
             }
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
@@ -157,7 +160,8 @@ private fun PluginRow(p: QbtPlugin, newer: String?, model: QbtPluginsModel, onDe
                 Text(p.name, style = MaterialTheme.typography.titleSmall)
                 Text(listOfNotNull(p.version, p.site.ifBlank { null }, originText(p.origin)).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
             }
-            Switch(p.enabled, { model.setEnabled(p, it) }, Modifier.testTag("qbt-active-" + p.module))
+            val active = stringResource(R.string.qbt_active)
+            Switch(p.enabled, { model.setEnabled(p, it) }, Modifier.testTag("qbt-active-" + p.module).semantics { contentDescription = active })
         }
         p.lastError?.let { Text(stringResource(R.string.qbt_derniere_erreur, it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         Row {

@@ -82,7 +82,11 @@
     <string name="qbt_mettre_a_jour">Mettre à jour vers %1$s</string>
     <string name="qbt_maj_chercher">Chercher les mises à jour</string>
     <string name="qbt_maj_aucune">Toutes tes extensions des catalogues sont à jour.</string>
-    <string name="qbt_maj_dispo">%1$d mise(s) à jour disponible(s).</string>
+    <plurals name="qbt_maj_dispo">
+        <item quantity="one">%1$d mise à jour disponible.</item>
+        <item quantity="many">%1$d mises à jour disponibles.</item>
+        <item quantity="other">%1$d mises à jour disponibles.</item>
+    </plurals>
     <string name="qbt_reseau_local">Réseau local</string>
     <string name="qbt_reseau_local_aide">Permet à cette extension de joindre ce téléphone et ton réseau local (un Jackett sur ton PC…). Coupé par défaut : une extension n\'en a pas besoin pour un site public.</string>
     <string name="qbt_derniere_erreur">Dernière recherche : %1$s</string>
@@ -101,7 +105,11 @@
     <string name="qbt_err_plus">l\'extension Python ne répond plus</string>
     <string name="qbt_err_arretee">l\'extension Python s\'est arrêtée</string>
     <string name="qbt_err_protocole">l\'extension Python et l\'appli ne parlent pas la même version : mets à jour l\'extension Python</string>
-    <string name="qbt_err_trop_resultats">plus de %1$d résultats : recherche arrêtée</string>
+    <plurals name="qbt_err_trop_resultats">
+        <item quantity="one">plus de %1$d résultat : recherche arrêtée</item>
+        <item quantity="many">plus de %1$d résultats : recherche arrêtée</item>
+        <item quantity="other">plus de %1$d résultats : recherche arrêtée</item>
+    </plurals>
     <string name="qbt_err_rien">l\'extension n\'a rien téléchargé</string>
     <string name="qbt_err_trop_gros">fichier .torrent trop gros</string>
     <string name="qbt_err_trop_gros_binder">requête trop grosse pour être transmise à l\'extension Python</string>
