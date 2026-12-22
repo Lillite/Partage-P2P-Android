@@ -108,8 +108,13 @@ class VuzeBindsTest {
     @Test
     fun anAddressOrAnInterfaceIsKept() {
         assertEquals(listOf(InetAddress.getByName("127.0.0.1")), vuzeBinds("127.0.0.1", v4 = true, v6 = true))
-        val lo = java.net.NetworkInterface.getNetworkInterfaces().toList().first { it.isLoopback }
-        assertTrue(vuzeBinds(lo.name, v4 = true, v6 = false).single().isLoopbackAddress)
+        val all = java.net.NetworkInterface.getNetworkInterfaces().toList()
+        val described = all.joinToString { i -> "${i.name} (actif ${i.isUp}, boucle ${i.isLoopback}, ${i.inetAddresses.toList()})" }
+        // the loopback interface that carries 127.0.0.1 (a machine can have others, without IPv4)
+        val lo = all.firstOrNull { i -> i.isUp && i.isLoopback && i.inetAddresses.toList().any { it !is java.net.Inet6Address } }
+        org.junit.Assume.assumeTrue("aucune interface de boucle IPv4 active : $described", lo != null)
+        val got = vuzeBinds(lo!!.name, v4 = true, v6 = false)
+        assertTrue("interface ${lo.name} → $got ; interfaces : $described", got.single().isLoopbackAddress)
     }
 
     @Test
