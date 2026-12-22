@@ -519,8 +519,8 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
             Entry("Onglet d'ouverture : ${fr.lillite.partage.Tabs.label(s.startTab)}", "L'onglet affiché quand l'appli s'ouvre ; le geste retour y ramène avant de quitter") { startDialog = true }
             Entry(
                 "Ordre des onglets et barre du bas",
-                fr.lillite.partage.Tabs.bar(s.tabOrder).joinToString(" · ") { fr.lillite.partage.Tabs.label(it) } +
-                    fr.lillite.partage.Tabs.more(s.tabOrder).takeIf { it.isNotEmpty() }?.joinToString(", ", " · Plus : ") { fr.lillite.partage.Tabs.label(it) }.orEmpty(),
+                fr.lillite.partage.Tabs.bar(s.tabOrder, s.barSize).joinToString(" · ") { fr.lillite.partage.Tabs.label(it) } +
+                    fr.lillite.partage.Tabs.more(s.tabOrder, s.barSize).takeIf { it.isNotEmpty() }?.joinToString(", ", " · Plus : ") { fr.lillite.partage.Tabs.label(it) }.orEmpty(),
             ) { orderDialog = true }
             Toggle("Liens copiés", "Un lien magnet ou ed2k copié dans une autre appli est proposé au retour ici", s.clipboardLinks) { v -> vm.update { it.copy(clipboardLinks = v) } }
             HorizontalDivider()
@@ -606,7 +606,9 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
         "Onglet d'ouverture", fr.lillite.partage.Tabs.order(s.tabOrder).map { it to fr.lillite.partage.Tabs.label(it) }, s.startTab,
         { v -> vm.update { it.copy(startTab = v) } },
     ) { startDialog = false }
-    if (orderDialog) PageBarDialog(s.tabOrder, { l -> vm.update { it.copy(tabOrder = l) } }) { orderDialog = false }
+    if (orderDialog) {
+        PageBarDialog(s.tabOrder, s.barSize, s.railAll, { l, n, r -> vm.update { it.copy(tabOrder = l, barSize = n, railAll = r) } }) { orderDialog = false }
+    }
     if (batteryDialog) Choose(
         "Pause sur batterie faible",
         levels.map { it to if (it == 0) "Jamais" else "Sous $it %" }, s.lowBatteryPercent,

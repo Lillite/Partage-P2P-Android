@@ -188,3 +188,12 @@
 - Réglages › Apparence › Langue : la langue de l'appli seule, quelle que soit celle du téléphone (Automatique, Français, English). Sur Android 13 et plus, aussi dans les réglages d'Android de l'appli.
 - Tailles, débits et durées s'écrivent dans la langue choisie.
 - La traduction anglaise est en cours : certains textes restent en français pour l'instant.
+
+## 2026-12-22
+# Barre du bas plus claire
+- La barre du bas montre de 1 à 5 pages, à toi de choisir (Réglages › Application, batterie et stockage › « Ordre des onglets et barre du bas »). Par défaut : Accueil, Flux, Torrents et eMule, la cinquième place restant libre.
+- L'Accueil a deux boutons de recherche : « Rechercher partout » (réglages, pages, transferts, amis…) et « Recherche de fichiers » (eMule, BitTorrent, sites et index).
+- Recherche, Mes fichiers et Transferts s'ouvrent depuis l'Accueil, avec un bouton Retour ; tu peux toujours les mettre dans la barre.
+- « Plus » ne répète plus les pages de l'Accueil.
+- Ta barre est gardée telle quelle si tu l'avais changée ; si elle était restée par défaut, elle passe à la nouvelle.
+- « Créer un torrent » se trouve dans l'onglet Torrents (menu +) et par l'icône de l'appli.

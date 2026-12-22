@@ -175,7 +175,9 @@ object Backups {
 
             else -> saved
         }
-        prefs.update { cur -> runCatching { prefs.fromJson(fix(saved, prefs.toJson(cur))) }.getOrDefault(cur) }
+        // OA-92: a backup made before a reorganisation (bar, opening page) goes through the same
+        // one-time moves as settings stored on the phone, at once rather than at the next launch
+        prefs.update { cur -> runCatching { fr.lillite.partage.migrate(prefs.fromJson(fix(saved, prefs.toJson(cur)))) }.getOrDefault(cur) }
     }
 
     private fun atomic(f: File, bytes: ByteArray) {
