@@ -35,6 +35,7 @@ android.testOptions.unitTests.all {
     it.inputs.files(desktopNative).withPropertyName("desktopNative")
     it.systemProperty("libtorrent4j.jni.path", desktopNative.absolutePath)
     it.systemProperty("i2psnark.classes", rootProject.file("build/i2psnark/classes").absolutePath)
+    it.systemProperty("biglybt.classes", rootProject.file("build/biglybt/classes").absolutePath)
     // If the native library crashes, say which test was running and keep the JVM crash report.
     it.jvmArgs("-XX:ErrorFile=${rootDir}/build/hs_err/hs_err_pid%p.log")
     // libtorrent (try_signal, for its memory-mapped disk I/O) installs a SIGSEGV/SIGBUS handler

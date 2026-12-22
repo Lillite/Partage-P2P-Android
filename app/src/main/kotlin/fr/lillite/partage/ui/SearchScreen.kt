@@ -200,7 +200,10 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val history by vm.searchHistory.collectAsState()
-    val suggestions = remember(text, worksMode, history) { vm.suggestSearches(text, worksMode) }
+    // Worked out off the main thread at each letter typed (PF-C13): the whole history is read.
+    val suggestions by androidx.compose.runtime.produceState(emptyList<fr.lillite.partage.core.PastSearch>(), text, worksMode, history) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { vm.suggestSearches(text, worksMode) }
+    }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
 
     fun run(newTab: Boolean = false) {
@@ -323,10 +326,11 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             // One live list: new results go into their place as they arrive, without a touch. The list keeps
             // the row being read where it is (LazyColumn anchors on its key), and a new row is lit for a few
             // seconds. Pages would make rows hop from one page to the next as better results arrive.
-            val filtered = if (filters.releaseActive) remember(s.hits, filters) { s.hits.filter { filters.keeps(it) } } else s.hits
-            // CF-37 order, CF-38 « Masquer ce que j'ai déjà »
+            // CF-37 order, CF-38 « Masquer ce que j'ai déjà ». Filters, order and names are worked out off the
+            // main thread (PF-C13): the same list in the same order, without a stall as results pour in.
             val sort = ResultSort.of(settings.searchSort)
-            val hits = remember(filtered, sort, settings.hideOwned) { shownHits(filtered, sort, settings.hideOwned) }
+            val releaseFilter = filters.takeIf { it.releaseActive }
+            val hits = rememberShownHits(current.id to s.query, s.hits, releaseFilter, releaseFilter?.let { f -> f::keeps }, sort, settings.hideOwned)
             LaunchedEffect(current.id, s.query) { picked = emptySet() }
             val listState = rememberLazyListState()
             LaunchedEffect(current.id, s.query) { listState.scrollToItem(0) }

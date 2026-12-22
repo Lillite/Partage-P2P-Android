@@ -266,6 +266,17 @@ data class BtSettings(
     val validateHttpsTrackers: Boolean = true,
     val ssrfMitigation: Boolean = true,
 
+    // ---- LD-40 (DHT Vuze/BiglyBT) : seconde DHT, celle de BiglyBT et Vuze, à côté de celle de libtorrent.
+    /**
+     * Looks up and announces the public torrents on the Vuze/BiglyBT DHT too (LD-40): peers that only
+     * BiglyBT and Vuze users announce there. Never a private or I2P torrent; off by itself with a
+     * proxy or the anonymous mode (its UDP would leave beside them), bound to the chosen interface.
+     */
+    val vuzeDht: Boolean = true,
+    /** The Vuze DHT on IPv6 too (its own IPv6 network, seeded by dht6.biglybt.com). */
+    val vuzeDhtIpv6: Boolean = true,
+    // ---- fin LD-40
+
     // Rates
     val downloadLimit: Int = 0,
     val uploadLimit: Int = 0,

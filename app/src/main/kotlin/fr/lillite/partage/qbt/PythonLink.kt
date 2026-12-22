@@ -282,7 +282,7 @@ internal class PythonLink(private val context: Context, private val action: Stri
         runCatching { l.to.send(Message.obtain(null, PythonContract.MSG_RESET)) }
     }
 
-    private companion object {
+    internal companion object {
         const val TAG = "Extensions qBittorrent"
         const val GONE = -1
         const val CONNECT_MS = 15_000L

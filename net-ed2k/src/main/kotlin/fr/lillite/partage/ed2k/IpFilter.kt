@@ -65,16 +65,24 @@ class IpFilter(private val dir: File) {
         }
         if (!loadedFromCache) {
             // the cache is written only from a list read in full: a failed read never becomes an empty cache
-            runCatching { val lvl = level; apply(parse(readList(f), lvl)); lvl }
-                .onSuccess { cache.write(f, it, starts, ends, reasons) }
-                .onFailure { Journal.w(TAG, "Filtre IP illisible", it) }
+            // Read under the lock of the big lists (ticket #192); the cache is written there too, so
+            // that a level change applied meanwhile never labels these ranges with another level.
+            runCatching {
+                synchronized(BigLists.lock) {
+                    val lvl = level
+                    apply(parse(readList(f), lvl))
+                    cache.write(f, lvl, starts, ends, reasons)
+                }
+            }.onFailure { Journal.w(TAG, "Filtre IP illisible", it) }
         }
         updated = f.lastModified()
         source = runCatching { File(dir, "ipfilter.source").readText().trim().ifEmpty { null } }.getOrNull()
     }
 
     /** Replaces the list with [bytes] (any supported format, compressed or not) and saves it. */
-    fun replace(bytes: ByteArray, from: String?): Int {
+    fun replace(bytes: ByteArray, from: String?): Int = synchronized(BigLists.lock) { replaceLocked(bytes, from) }
+
+    private fun replaceLocked(bytes: ByteArray, from: String?): Int {
         val text = unpack(bytes)
         // Checked before anything is installed: a page of HTML instead of the list must not
         // empty the filter in use.
@@ -108,7 +116,11 @@ class IpFilter(private val dir: File) {
     }
 
     /** Applies the current level again (the raw list is kept on disk). */
-    fun reapply() { runCatching { if (file.isFile) { val lvl = level; apply(parse(file.readBytes(), lvl)); cache.write(file, lvl, starts, ends, reasons) } } }
+    fun reapply() {
+        runCatching {
+            if (file.isFile) synchronized(BigLists.lock) { val lvl = level; apply(parse(readList(file), lvl)); cache.write(file, lvl, starts, ends, reasons) }
+        }
+    }
 
     fun clear() {
         starts = LongArray(0); ends = LongArray(0); reasons = arrayOf()

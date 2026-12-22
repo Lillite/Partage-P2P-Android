@@ -42,12 +42,21 @@ object AppWatch {
     fun install(app: PartageApp) {
         if (installed) return
         installed = true
-        val debuggable = app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
-        if (debuggable) strictMode()
+        strictModeFor(app, app.prefs.settings.value.detailedLog)
         Watchdog.start()
         system(app)
         scope.launch { memory() }
         scope.launch { delay(60_000); Health(app).run() }
+        // PF-B13: whether the startup profile is applied, once ProfileInstaller has had its turn.
+        scope.launch {
+            delay(15_000)
+            runCatching {
+                val s = androidx.profileinstaller.ProfileVerifier.getCompilationStatusAsync().get()
+                Journal.event(Journal.Level.INFO, "Appli",
+                    fr.lillite.partage.core.PhoneEvents.profileState(s.isCompiledWithProfile, s.hasProfileEnqueuedForCompilation(), s.profileInstallResultCode),
+                    "profil" to s.profileInstallResultCode)
+            }
+        }
     }
 
     /** Time from process start to the first screen drawn (JR-22). */
@@ -77,23 +86,50 @@ object AppWatch {
         }
     }
 
-    // ---- StrictMode (JR-30): debuggable builds only, noted in the log, never a crash ----
+    // ---- StrictMode (JR-30, PF-D1): noted in the log, never a crash ----
 
-    private fun strictMode() {
+    /**
+     * PF-D1: StrictMode in debuggable builds, and in the optimised build while the detailed log
+     * is on, so the published version keeps the same diagnosis. PartageApp calls it before the
+     * engines are built (their own disk reads are seen too), then on each change of the setting.
+     */
+    fun strictModeFor(app: Context, detailedLog: Boolean) {
+        val debuggable = app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val want = fr.lillite.partage.core.StrictModeText.wanted(debuggable, detailedLog)
+        if (want == strictModeOn) return
+        strictModeOn = want
         if (Build.VERSION.SDK_INT < 28) return
-        val exec = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "strictmode").apply { isDaemon = true } }
+        // Android's own policies (death on network use on the main thread, on file:// exposure)
+        // are kept: StrictMode is added on top of them, and they come back when it stops.
+        val thread = systemThreadPolicy ?: StrictMode.getThreadPolicy().also { systemThreadPolicy = it }
+        val vm = systemVmPolicy ?: StrictMode.getVmPolicy().also { systemVmPolicy = it }
+        if (!want) {
+            StrictMode.setThreadPolicy(thread)
+            StrictMode.setVmPolicy(vm)
+            return
+        }
         StrictMode.setThreadPolicy(
-            StrictMode.ThreadPolicy.Builder().detectDiskReads().detectDiskWrites().detectNetwork().detectCustomSlowCalls()
+            StrictMode.ThreadPolicy.Builder(thread).detectDiskReads().detectDiskWrites().detectNetwork().detectCustomSlowCalls()
                 .penaltyListener(exec) { v -> threadViolation(v) }
                 .build(),
         )
         StrictMode.setVmPolicy(
-            StrictMode.VmPolicy.Builder().detectLeakedClosableObjects().detectLeakedRegistrationObjects().detectActivityLeaks()
+            StrictMode.VmPolicy.Builder(vm).detectLeakedClosableObjects().detectLeakedRegistrationObjects().detectActivityLeaks()
                 .detectFileUriExposure().detectCleartextNetwork()
                 .penaltyListener(exec) { v -> vmViolation(v) }
                 .build(),
         )
     }
+
+    /** The policies Android had set before StrictMode (PF-D1). */
+    private var systemThreadPolicy: StrictMode.ThreadPolicy? = null
+    private var systemVmPolicy: StrictMode.VmPolicy? = null
+
+    @Volatile private var strictModeOn = false
+
+    /** One thread for the violations, however often the detailed log is switched on and off. */
+    private val exec by lazy { java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "strictmode").apply { isDaemon = true } } }
+
 
     private val cleartextThrottle = fr.lillite.partage.core.StrictModeText.Throttle()
     private val vendorTally = fr.lillite.partage.core.StrictModeText.VendorTally()
@@ -190,6 +226,20 @@ object AppWatch {
                 }?.reason
             }.getOrNull()
             startedForScreen.complete(reason?.let(::forScreen))
+            // PF-B14: the real start times of this phone, once Android has them all (first frame,
+            // fully drawn): written to the log, so a slow start seen by the user is measured.
+            runCatching {
+                am.addApplicationStartInfoCompletionListener({ r -> r.run() }) { i ->
+                    val t = i.startupTimestamps
+                    fr.lillite.partage.core.PhoneEvents.startTimes(
+                        t[android.app.ApplicationStartInfo.START_TIMESTAMP_LAUNCH],
+                        t[android.app.ApplicationStartInfo.START_TIMESTAMP_BIND_APPLICATION],
+                        t[android.app.ApplicationStartInfo.START_TIMESTAMP_APPLICATION_ONCREATE],
+                        t[android.app.ApplicationStartInfo.START_TIMESTAMP_FIRST_FRAME],
+                        t[android.app.ApplicationStartInfo.START_TIMESTAMP_FULLY_DRAWN],
+                    )?.let { Journal.event(Journal.Level.INFO, "Interface", it, "type" to i.startType, "raison" to i.reason) }
+                }
+            }
         } else startedForScreen.complete(null)
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED)

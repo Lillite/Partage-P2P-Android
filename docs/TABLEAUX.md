@@ -14,6 +14,7 @@ Robot : `.github/workflows/interop.yml`, vers 00 h 41 UTC (01 h 41 en UTC+1), à
 | eD2k | aMule | les tests existants `AmuleInteropTest`, `AmuleKadTest`, `AmuleQueueTest`, `AmuleSxTest` |
 | eD2k | eMuleAI (dernière version et version de référence 1.6.0) | `EmuleAiInteropTest` : ID bas, rendez-vous, uTP, téléchargement complet |
 | I2P | i2psnark | `I2psnarkInteropTest` : DHT I2P, messages signés |
+| DHT Vuze | BiglyBT (cœur Java compilé depuis ses sources) | `VuzeBiglyBtInteropTest` : ping, entrée dans les tables, valeur de pair écrite par nous et lue par BiglyBT, puis écrite par BiglyBT et lue par nous |
 
 Tout se passe sur la machine de la CI : les clients tournent dans Docker, ils se trouvent par un petit tracker local écrit pour le test, la DHT, les échanges de pairs et la découverte locale sont coupés. Un résultat ne dépend donc d'aucun réseau extérieur. Chaque fichier reçu est comparé octet par octet.
 

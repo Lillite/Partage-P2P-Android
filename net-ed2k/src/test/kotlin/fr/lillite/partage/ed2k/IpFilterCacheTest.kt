@@ -98,4 +98,17 @@ class IpFilterCacheTest {
         assertFalse(next.loadedFromCache)
         assertNotNull("la liste est relue au démarrage suivant", next.match(InetAddress.getByName("1.2.3.4"), false))
     }
+
+    /** Ticket #192: the IP filter is read under the lock of the big lists, like the country base. */
+    @Test fun listIsReadUnderTheBigListsLock() {
+        IpFilter(dir).replace("1.2.3.0 - 1.2.3.255 , 0 , Premier\n".toByteArray(), "a")
+        File(dir, "ipfilter.cache").delete()
+        var held = false
+        val f = IpFilter(dir).also { it.readList = { file -> held = Thread.holdsLock(BigLists.lock); file.readBytes() }; it.load() }
+        assertTrue(held)
+        held = false
+        f.reapply()
+        assertTrue(held)
+        assertFalse(Thread.holdsLock(BigLists.lock))
+    }
 }

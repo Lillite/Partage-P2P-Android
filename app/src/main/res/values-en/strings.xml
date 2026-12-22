@@ -140,6 +140,27 @@
     <string name="recherche_i2p_proxy_aide">A search site whose address ends in .i2p (Torznab, RSS, page, Prowlarr definition) goes only through the I2P router, never through the Internet nor a DNS server. Automatic: the built-in router while it runs, else port 4444 of the I2P app given as BitTorrent\'s I2P proxy. The « I2P » chip of the search chooses whether these sites are asked.</string>
     <string name="recherche_i2p_pas_de_page">An I2P site does not open in the app\'s page (it goes straight to the Internet): the search reaches it through the I2P router.</string>
     <string name="sites_adresse_refusee">An https:// address is required on the Internet; http:// only for a device of your network (192.168.x.x, 10.x.x.x, name.local…) or an I2P site (name.i2p, through the I2P router).</string>
+    <!-- LD-43: the Vuze/BiglyBT DHT on BitTorrent's « Advanced connection » page -->
+    <string name="vuze_titre">Vuze / BiglyBT DHT</string>
+    <string name="vuze_aide">A second DHT, the one of BiglyBT and Vuze. It finds peers the usual DHT does not know, for public torrents only (never a private torrent). Its UDP port is in the state of the ports above.</string>
+    <string name="vuze_marche">Running</string>
+    <string name="vuze_demarrage">Starting…</string>
+    <string name="vuze_noeuds">Known nodes: %1$d</string>
+    <string name="vuze_annonces">Torrents announced: %1$d</string>
+    <string name="vuze_pairs">Peers found: %1$d</string>
+    <string name="vuze_valeurs">Announces kept for others: %1$d</string>
+    <string name="vuze_adresse">Our address as other nodes see it: %1$s</string>
+    <string name="vuze_adresse_inconnue">not known yet</string>
+    <string name="vuze_paquets">Packets sent: %1$d, received: %2$d</string>
+    <string name="vuze_arret">Stopped: %1$s</string>
+    <string name="vuze_pourquoi_bt">BitTorrent is stopped</string>
+    <string name="vuze_pourquoi_coupure">the safety cut-off is on (no VPN, or a network rule that requires one)</string>
+    <string name="vuze_pourquoi_interface">the interface chosen for BitTorrent is gone, waiting for it to return</string>
+    <string name="vuze_pourquoi_port">port taken by another app, another one is drawn after three tries (UDP port: %1$d)</string>
+    <string name="vuze_pourquoi_reglage">turned off in BitTorrent\'s settings</string>
+    <string name="vuze_pourquoi_dht">BitTorrent\'s DHT is turned off</string>
+    <string name="vuze_pourquoi_proxy">a proxy is set for BitTorrent, and the Vuze DHT would go around it</string>
+    <string name="vuze_pourquoi_anonyme">BitTorrent\'s anonymous mode is on</string>
     <!-- Cahier OA, lot 2: bottom bar, home page, More button -->
     <plurals name="oa_barre_explication">
         <item quantity="one">The first page (%1$d) is in the bar (1 to 5). The others are in « Plus », except Search, My files and Transfers, already opened from Home. Drag a page by its handle, or use the arrows.</item>

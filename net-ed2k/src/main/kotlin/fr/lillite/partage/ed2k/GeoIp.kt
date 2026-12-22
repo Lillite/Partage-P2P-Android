@@ -113,69 +113,63 @@ class GeoIp(private val file: File) {
         return out
     }
 
-    /** Reads a DB-IP CSV (gzip or plain); returns the number of ranges kept. */
-    fun import(input: InputStream): Int {
+    /**
+     * Reads a DB-IP CSV (gzip or plain); returns the number of ranges kept.
+     *
+     * Memory (ticket #192): the base has about 700 000 lines. Each range is kept in primitive
+     * arrays (8 + 8 + 2 bytes for IPv4), never as one boxed object per line: the former
+     * Triple<Long, Long, Short> rows and boxed lists took about 70 MB at the peak and filled the
+     * 192 MB Java heap of the phone. Only the current line is a String. One big list at a time
+     * ([BigLists]): the IP filter is never read at the same moment.
+     */
+    fun import(input: InputStream): Int = synchronized(BigLists.lock) { importLocked(input) }
+
+    private fun importLocked(input: InputStream): Int {
         val raw = input.buffered()
         raw.mark(2)
         val gz = raw.read() == 0x1f && raw.read() == 0x8b
         raw.reset()
-        val text = (if (gz) GZIPInputStream(raw) else raw).bufferedReader()
-        val rows = ArrayList<Triple<Long, Long, Short>>(400_000)
-        val rows6 = ArrayList<Range6>(400_000)
-        text.forEachLine { line ->
-            val f = line.split(',').map { it.trim().trim('"') }
-            if (f.size < 3) return@forEachLine
-            if (f[0].contains(':')) {
-                val a6 = ipv6(f[0]) ?: return@forEachLine
-                val b6 = ipv6(f[1]) ?: return@forEachLine
-                val cc6 = f[2].uppercase()
-                if (cc6.length != 2 || !cc6.all { it in 'A'..'Z' } || cmp128(b6.first, b6.second, a6.first, a6.second) < 0) return@forEachLine
-                rows6 += Range6(a6.first, a6.second, b6.first, b6.second, ((cc6[0].code shl 8) or cc6[1].code).toShort())
-                return@forEachLine
-            }
-            val a = ipv4(f[0]) ?: return@forEachLine
-            val b = ipv4(f[1]) ?: return@forEachLine
-            val cc = f[2].uppercase()
-            if (cc.length != 2 || !cc.all { it in 'A'..'Z' } || b < a) return@forEachLine
-            rows += Triple(a, b, ((cc[0].code shl 8) or cc[1].code).toShort())
-        }
-        rows.sortBy { it.first }
-        val s = ArrayList<Long>(rows.size); val e = ArrayList<Long>(rows.size); val c = ArrayList<Short>(rows.size)
-        for ((a, b, cc) in rows) {
-            val last = s.size - 1
-            if (last >= 0 && c[last] == cc && a <= e[last] + 1) { if (b > e[last]) e[last] = b; continue }
-            if (last >= 0 && a <= e[last]) continue // overlap: the first range wins
-            s += a; e += b; c += cc
-        }
-        require(s.size > 100) { "Ce fichier ne ressemble pas à une base de pays (${s.size} plages)" }
-        rows6.sortWith { x, y -> cmp128(x.sHi, x.sLo, y.sHi, y.sLo) }
-        val k6 = ArrayList<Range6>(rows6.size)
-        for (r6 in rows6) {
-            val last = k6.lastOrNull()
-            if (last != null && cmp128(r6.sHi, r6.sLo, last.eHi, last.eLo) <= 0) continue // overlap: the first range wins
-            val nextHi = if (last != null && last.eLo == -1L) last.eHi + 1 else last?.eHi
-            val nextLo = if (last != null) last.eLo + 1 else 0L
-            if (last != null && last.code == r6.code && nextHi == r6.sHi && nextLo == r6.sLo) {
-                k6[k6.size - 1] = last.copy(eHi = r6.eHi, eLo = r6.eLo); continue
-            }
-            k6 += r6
-        }
+        val r4 = GeoIpRows.Rows4()
+        val r6 = GeoIpRows.Rows6()
+        (if (gz) GZIPInputStream(raw) else raw).bufferedReader().forEachLine { GeoIpRows.readLine(it, r4, r6) }
+        val k4 = GeoIpRows.mergeV4(r4)
+        require(k4.n > 100) { "Ce fichier ne ressemble pas à une base de pays (${k4.n} plages)" }
+        val k6 = GeoIpRows.mergeV6(r6)
         val now = System.currentTimeMillis()
+        save(k4, k6, now)
+        // already cut to their size by the merge, and never written again: published as they are
+        v4 = V4(k4.s, k4.e, k4.c)
+        v6 = V6(k6.sh, k6.sl, k6.eh, k6.el, k6.c)
+        updated = now
+        Journal.i(TAG, "Base des pays : ${k4.n} plages IPv4, ${k6.n} plages IPv6")
+        return k4.n
+    }
+
+    private fun save(k4: GeoIpRows.Rows4, k6: GeoIpRows.Rows6, now: Long) {
         file.parentFile?.mkdirs()
         val tmp = File(file.path + ".tmp")
         DataOutputStream(tmp.outputStream().buffered()).use { d ->
-            d.writeInt(MAGIC); d.writeLong(now); d.writeInt(s.size)
-            for (i in s.indices) { d.writeInt(s[i].toInt()); d.writeInt(e[i].toInt()); d.writeShort(c[i].toInt()) }
-            d.writeInt(k6.size)
-            for (x in k6) { d.writeLong(x.sHi); d.writeLong(x.sLo); d.writeLong(x.eHi); d.writeLong(x.eLo); d.writeShort(x.code.toInt()) }
+            d.writeInt(MAGIC)
+            d.writeLong(now)
+            d.writeInt(k4.n)
+            for (i in 0 until k4.n) {
+                d.writeInt(k4.s[i].toInt())
+                d.writeInt(k4.e[i].toInt())
+                d.writeShort(k4.c[i].toInt())
+            }
+            d.writeInt(k6.n)
+            for (i in 0 until k6.n) {
+                d.writeLong(k6.sh[i])
+                d.writeLong(k6.sl[i])
+                d.writeLong(k6.eh[i])
+                d.writeLong(k6.el[i])
+                d.writeShort(k6.c[i].toInt())
+            }
         }
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
-        v4 = V4(s.toLongArray(), e.toLongArray(), c.toShortArray())
-        v6 = V6(LongArray(k6.size) { k6[it].sHi }, LongArray(k6.size) { k6[it].sLo },
-            LongArray(k6.size) { k6[it].eHi }, LongArray(k6.size) { k6[it].eLo }, ShortArray(k6.size) { k6[it].code })
-        updated = now
-        Journal.i(TAG, "Base des pays : ${s.size} plages IPv4, ${k6.size} plages IPv6")
-        return s.size
+        if (!tmp.renameTo(file)) {
+            file.delete()
+            tmp.renameTo(file)
+        }
     }
 
     /** Downloads this month's base (last month's when not out yet). */
@@ -196,8 +190,6 @@ class GeoIp(private val file: File) {
         v6 = V6(LongArray(0), LongArray(0), LongArray(0), LongArray(0), ShortArray(0))
         updated = 0; file.delete()
     }
-
-    private data class Range6(val sHi: Long, val sLo: Long, val eHi: Long, val eLo: Long, val code: Short)
 
     companion object {
         private const val TAG = "eMule client"

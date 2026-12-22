@@ -14,6 +14,7 @@ Workflow: `.github/workflows/interop.yml`, around 00:41 UTC, on demand (choice o
 | eD2k | aMule | the existing tests `AmuleInteropTest`, `AmuleKadTest`, `AmuleQueueTest`, `AmuleSxTest` |
 | eD2k | eMuleAI (latest version and reference version 1.6.0) | `EmuleAiInteropTest`: low ID, rendezvous, uTP, complete download |
 | I2P | i2psnark | `I2psnarkInteropTest`: I2P DHT, signed messages |
+| Vuze DHT | BiglyBT (Java core built from its sources) | `VuzeBiglyBtInteropTest`: ping, both routing tables, a peer value written by us and read by BiglyBT, then written by BiglyBT and read by us |
 
 Everything happens on the CI machine: the clients run in Docker, they find each other through a small local tracker written for the test, and DHT, peer exchange and local discovery are off. A result therefore never depends on the outside network. Every received file is compared byte for byte.
 

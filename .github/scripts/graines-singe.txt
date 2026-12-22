@@ -2,3 +2,7 @@
 # tests-android.yml, sur chaque version d'Android. Une ligne : graine [nombre de gestes].
 # 20 : Android 9, premier lancement, une touche fait planter Compose (« Cannot obtain node coordinator »).
 20 3000
+# 583 et 655 : Android 17, tas Java plein (192 Mo) environ 80 s après le lancement, en Wi-Fi :
+# la base des pays et le filtre IP lus en même temps (ticket #192).
+583 3000
+655 3000

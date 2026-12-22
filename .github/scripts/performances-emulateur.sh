@@ -8,7 +8,11 @@ sleep 10
 mkdir -p mesures
 
 # 1. Profil de démarrage, rangé dans app/src/release/generated/baselineProfiles/.
-./gradlew :app:generateBaselineProfile
+# Un parcours en échec est nommé, comme les mesures ci-dessous.
+./gradlew :app:generateBaselineProfile || {
+  python3 .github/scripts/resume-tests.py baselineprofile/build/outputs/androidTest-results || true
+  exit 1
+}
 f=app/src/release/generated/baselineProfiles/baseline-prof.txt
 if [ ! -f "$f" ]; then
   echo "::error::Le profil de démarrage n'a pas été produit (voir le journal ci-dessus)."
@@ -21,7 +25,11 @@ else
 fi
 
 # 2. Mesures, sur la version optimisée qui contient ce profil.
+# Une mesure en échec est nommée dans la PR (annotation et résumé), avec son message.
 ./gradlew :baselineprofile:connectedBenchmarkReleaseAndroidTest \
-  -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=Macrobenchmark
+  -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=Macrobenchmark || {
+  python3 .github/scripts/resume-tests.py baselineprofile/build/outputs/androidTest-results || true
+  exit 1
+}
 find baselineprofile/build/outputs -name '*benchmarkData.json' -exec cp {} mesures/ \;
 ls -la mesures

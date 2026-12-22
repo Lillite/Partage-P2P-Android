@@ -1,0 +1,165 @@
+# Vitrine du site public (cahier SI, lot 2 : SI-15, SI-16, SI-36, SI-54, SI-55, docs/SITE.md).
+# Sur un émulateur Android 17 (API 37, la version la plus récente testée), VitrineTest capture chaque
+# écran principal en clair et en sombre, puis parcourt l'appli lentement pendant que screenrecord la
+# filme. vitrine.py réduit les captures, compresse la vidéo (H.264 muet), écrit les sous-titres FR et
+# EN à partir du minutage mesuré par le test, et contrôle poids et formats. Le dossier « vitrine/ »
+# est alors gardé dans la branche « tableaux » et le site est republié (galerie, vidéo, guide illustré).
+# Une fois par mois et à la main seulement : chaque mise à jour ajoute quelques Mo à l'historique de
+# la branche, jamais réécrit. Sur une PR qui touche la vitrine : tout est produit et contrôlé, joint
+# en artefact, et rien n'est publié. Les images et la vidéo ne sont relues par aucun contrôle de texte :
+# l'émulateur part d'une appli neuve, en mode avion, sans compte ni donnée personnelle ; l'artefact
+# « vitrine » se regarde avant la première publication.
+name: Vitrine du site
+on:
+  schedule:
+    - cron: '17 4 1 * *'
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    # Le parcours sur l'émulateur (~1 h) seulement quand il change ; vitrine.py, site.py et
+    # publier-tableaux.sh sont vérifiés par test_vitrine.py (scripts-python.yml).
+    paths:
+      - 'app/src/androidTest/kotlin/fr/lillite/partage/VitrineTest.kt'
+      - '.github/scripts/vitrine-emulateur.sh'
+      - '.github/workflows/vitrine.yml'
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: vitrine-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  moteur:
+    uses: ./.github/workflows/moteur-natif.yml
+
+  emulateur:
+    needs: moteur
+    name: Captures et vidéo (Android 17, API 37)
+    # Même machine que tests-android.yml pour l'API 37 (l'image 37 redémarre en boucle sur 24.04) ;
+    # passée par la matrice, comme là-bas (actionlint ne connaît pas encore ce nom).
+    runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}
+    strategy:
+      matrix:
+        include:
+          - api: 37
+            runner: ubuntu-26.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Moteur natif (libtorrent pour Android)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: natif-*
+          path: native/out
+          merge-multiple: true
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: NDK de l'extension RAR (plusieurs essais)
+        uses: ./.github/actions/ndk
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+      - name: Image d'émulateur
+        id: image
+        run: .github/scripts/image-emulateur.sh 37 default
+      - name: Accélération matérielle (KVM) pour l'émulateur
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Compiler l'appli et les tests
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Captures et parcours filmé
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ steps.image.outputs.api }}
+          target: default
+          arch: x86_64
+          ram-size: 6144M
+          disk-size: 6000M
+          # Écran d'un téléphone récent (1080 × 2400, 420 ppp) pour des captures fidèles.
+          profile: pixel_7
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          disable-animations: true
+          script: .github/scripts/vitrine-emulateur.sh
+      - name: Sorties brutes
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vitrine-brute
+          path: |
+            app/build/outputs/connected_android_test_additional_output/
+            app/build/outputs/androidTest-results/
+            emulateur/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  preparer:
+    needs: emulateur
+    name: Préparer et contrôler la vitrine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vitrine-brute
+          path: brut
+      - name: ffmpeg
+        run: |
+          command -v ffmpeg >/dev/null || { sudo apt-get update -q || true; sudo apt-get install -y -q --no-install-recommends ffmpeg; }
+          ffmpeg -hide_banner -version | head -1
+      - name: Préparer et contrôler (poids, formats, textes alternatifs)
+        run: |
+          video=()
+          [ -f brut/emulateur/vitrine.mp4 ] && video=(--video brut/emulateur/vitrine.mp4)
+          python3 -I .github/scripts/vitrine.py preparer --captures brut "${video[@]}" --sortie vitrine
+      - name: Vitrine préparée (à regarder)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vitrine
+          path: vitrine/
+          retention-days: 30
+
+  garder:
+    needs: preparer
+    # Seul ce job écrit, et jamais depuis une PR.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    name: Garder dans la branche tableaux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write   # branche de données « tableaux »
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vitrine
+          path: vitrine
+      - name: Garder dans la branche tableaux
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/publier-tableaux.sh vitrine "$PWD/vitrine"
+
+  pages:
+    needs: garder
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+      # Site du projet : travaux en cours de la feuille de route (cahier SI-44).
+      pull-requests: read
+    uses: ./.github/workflows/publier-tableaux.yml
+    secrets:
+      # Le contrôle des données personnelles du site lit ce secret (facultatif).
+      PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}

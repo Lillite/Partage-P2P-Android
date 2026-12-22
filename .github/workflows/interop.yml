@@ -4,6 +4,7 @@
 #   eD2k : aMule (tests existants AmuleInteropTest, AmuleKadTest, AmuleQueueTest, AmuleSxTest, AmulePortTest),
 #          eMuleAI dernière version et version de référence (EmuleAiInteropTest, ~30 min)
 #   I2P : i2psnark (I2psnarkInteropTest)
+#   DHT Vuze : BiglyBT (VuzeBiglyBtInteropTest)
 # Résultats : branche « tableaux » (interop/), page publique, badge du README, ticket si une case
 # réussie la veille échoue. Une PR qui touche ces tests les lance aussi, sans rien publier.
 # interop-emuleai.yml (hebdomadaire) est gardé tel quel.
@@ -227,9 +228,49 @@ jobs:
           path: ${{ runner.temp }}/resultats/
           retention-days: 30
 
+  biglybt-dht:
+    name: DHT Vuze contre BiglyBT
+    needs: moteur
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Le test de la DHT Vuze n'appelle pas libtorrent, mais la tâche de tests du module exige le moteur.
+      - name: Moteur natif (libtorrent pour les tests JVM)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: natif-*
+          path: native/out
+          merge-multiple: true
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+      - name: BiglyBT (compilé depuis ses sources)
+        run: |
+          net-bittorrent/interop/biglybt-dht.sh
+          mkdir -p "$RUNNER_TEMP/resultats"
+          printf '{"biglybt-dht": "BiglyBT %s"}\n' "$(sed -n 's/^biglybt = "\(.*\)"/\1/p' gradle/libs.versions.toml)" > "$RUNNER_TEMP/resultats/versions-biglybt.json"
+      - name: DHT Vuze contre BiglyBT
+        run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*VuzeBiglyBtInteropTest*'
+      - name: Résultats
+        if: always()
+        run: cp -r net-bittorrent/build/test-results/testDebugUnitTest "$RUNNER_TEMP/resultats/junit" 2>/dev/null || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: interop-biglybt-dht
+          path: ${{ runner.temp }}/resultats/
+          retention-days: 30
+
   matrice:
     name: Matrice et publication
-    needs: [bittorrent, amule, emuleai, i2psnark]
+    needs: [bittorrent, amule, emuleai, i2psnark, biglybt-dht]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -254,6 +295,7 @@ jobs:
           R_AMULE: ${{ needs.amule.result }}
           R_EMULEAI: ${{ needs.emuleai.result }}
           R_I2PSNARK: ${{ needs.i2psnark.result }}
+          R_BIGLYBT_DHT: ${{ needs.biglybt-dht.result }}
         run: |
           absent() { # job résultat réseau client
             # Aucun job n'est sauté exprès ici : « skipped » veut dire que le moteur natif a échoué, et doit
@@ -265,6 +307,7 @@ jobs:
           absent emuleai-latest "$R_EMULEAI" eD2k eMuleAI
           absent emuleai-reference "$R_EMULEAI" eD2k "eMuleAI (référence)"
           absent i2psnark "$R_I2PSNARK" I2P i2psnark
+          absent biglybt-dht "$R_BIGLYBT_DHT" "DHT Vuze" BiglyBT
       - name: Ajouter cette nuit au tableau
         env:
           # Seul main écrit (nuit, lancement manuel complet depuis main) ; PR, autres branches et lancement

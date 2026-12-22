@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Ajoute une exécution à un tableau public (branche de données « tableaux ») et la pousse.
 #   publier-tableaux.sh <interop|performances|reproductible> [arguments de tableaux.py…]
+#   publier-tableaux.sh vitrine <dossier préparé et vérifié par vitrine.py> (captures et vidéo du site)
 # Sans GH_TOKEN ou avec TABLEAUX_LECTURE_SEULE=1 (PR) : calcule et affiche seulement, n'écrit rien.
 # Poussée sans jamais forcer : en cas de course avec un autre robot, on repart de la dernière
 # version de la branche et on refait l'ajout (5 essais). L'historique n'est jamais réécrit.
@@ -8,7 +9,7 @@
 set -euo pipefail
 tableau=${1:?tableau : interop, performances ou reproductible}
 shift
-case "$tableau" in interop|performances|reproductible) ;; *) echo "tableau inconnu : $tableau" >&2; exit 2 ;; esac
+case "$tableau" in interop|performances|reproductible|vitrine) ;; *) echo "tableau inconnu : $tableau" >&2; exit 2 ;; esac
 ici=$(cd "$(dirname "$0")" && pwd)
 tmp=${RUNNER_TEMP:-/tmp}
 dossier=$(mktemp -d "$tmp/tableaux.XXXXXX")
@@ -41,6 +42,17 @@ preparer() {
 }
 
 mettre_a_jour() {
+  if [ "$tableau" = vitrine ]; then
+    # Le dossier vitrine/ est remplacé en entier (les anciennes captures ne s'accumulent pas dans
+    # l'arbre ; l'historique de la branche, lui, n'est jamais réécrit).
+    local source=${1:?dossier de la vitrine}
+    python3 -I "$ici/vitrine.py" verifier --dossier "$source" > "$resume"
+    if [ "${TABLEAUX_LECTURE_SEULE:-0}" != 1 ]; then
+      rm -rf "$dossier/vitrine"
+      cp -R "$source" "$dossier/vitrine"
+    fi
+    return
+  fi
   local ecrire=()
   [ "${TABLEAUX_LECTURE_SEULE:-0}" = 1 ] || ecrire=(--ecrire)
   python3 -I "$ici/tableaux.py" "$tableau" --donnees "$dossier" "${ecrire[@]}" "$@" > "$resume"
