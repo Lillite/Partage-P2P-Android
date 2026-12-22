@@ -92,67 +92,81 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
                 // LD-39: the new pages take their title from the strings (French and English)
-                Text(if (page == SettingsPages.QBT_PLUGINS) androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre) else pageTitle(page!!), style = MaterialTheme.typography.titleLarge)
+                Text(settingsTitle(page!!), style = MaterialTheme.typography.titleLarge)
             }
         }
         // the settings list comes back where it was left; a sub-page opens at its top (KeptPages)
         KeptPages(page ?: "", forget = { it.isNotEmpty() }) { _ ->
         when (val p = page) {
-            null -> Home(vm, bt, query, { query = it }) { page = it }
-            "networks" -> NetworksScreen(vm, Modifier.fillMaxSize())
-            "allnetworks" -> AllNetworksScreen(vm)
-            // OA-63: the ports of every network, on « Tous les réseaux » (CX-55)
-            "ports-tous-les-reseaux" -> AllNetworksScreen(vm, portsFirst = true)
-            "bt-connexion-avancee" -> AdvancedConnectionScreen(vm, AdvancedNetwork.BITTORRENT)
-            "emule-connexion-avancee" -> AdvancedConnectionScreen(vm, AdvancedNetwork.EMULE)
-            "emule" -> EmuleSettingsScreen(vm)
-            "app" -> AppSettings(vm) { page = "display" }
-            "display" -> AppearanceScreen(vm)
-            "create" -> CreateTorrentScreen(vm)
-            "ipfilter" -> IpFilterScreen(vm)
-            SettingsPages.PUBLIC_TRACKERS -> PublicTrackersScreen(vm)
-            "schedule" -> SchedulerScreen(vm)
-            "stats" -> StatsScreen(vm)
-            "rss" -> RssScreen(vm)
-            // JD-2: the four old pages are parts of one page, opened where the old one was
-            "diagnostic", "crashes", "journal", "health", "bug" -> DiagnosticHubScreen(vm, p)
-            // Private trackers: the sites list, those with an account first; closing it goes back.
-            // own key: « trackers » is the public trackers page, which used to win both entries
-            SettingsPages.PRIVATE_TRACKERS -> SitesDialog(vm, accountsFirst = true) { page = null }
-            "keepalive" -> KeepAliveScreen(vm)
-            "update" -> UpdateScreen(vm)
-            "news" -> NewsHistoryScreen(vm.newsFresh)
-            "wishes" -> WishlistScreen(vm)
-            "protection" -> ProtectionScreen(vm)
-            "changes" -> ChangedSettingsScreen(vm)
-            "fullbackup" -> FullBackupScreen(vm)
-            "passage" -> HandoverScreen(vm)
-            "netprofiles" -> NetworkProfilesScreen(vm)
-            "rules" -> AutoRulesScreen(vm)
-            "traffic" -> TrafficScreen(vm)
-            "commands" -> ExternalCommandScreen(vm)
-            "remote" -> RemoteDevicesScreen(vm)
-            "files" -> FilesSettingsScreen(vm)
-            "library" -> LibraryScreen(vm)
-            "transfers" -> AllTransfersScreen(vm)
-            "trash" -> TrashScreen(vm)
-            "space" -> SpaceScreen(vm)
-            "fingerprint" -> FingerprintScreen(vm)
-            "raw" -> RawEditor(vm, bt)
-            "organize" -> OrganizeScreen(vm, bt)
-            BtAutomationPages.AUTOMATION -> BtAutomationScreen(vm, bt)
-            BtAutomationPages.RATES -> BtRatesScreen(vm, bt)
-            BtAutomationPages.SECURITY -> BtSecurityScreen(vm, bt)
-            "backup" -> Backup(vm, bt)
-            "help" -> GlossaryScreen()
-            "origins" -> OriginsScreen()
-            "seedbox" -> SeedboxSettings(androidx.lifecycle.viewmodel.compose.viewModel())
-            SettingsPages.QBT_PLUGINS -> QbtPluginsScreen(androidx.lifecycle.viewmodel.compose.viewModel(), androidx.lifecycle.viewmodel.compose.viewModel())
-            else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
-                // CX-43: the « Connexion avancée » page opens from the top of the Connexion section
-                ItemList(vm, bt, BtSettingsCatalog.items.filter { it.section == s }, if (s == SettingItem.Section.CONNECTION) "bt-connexion-avancee" else null) { go(it) }
-            }
+            // OA-19, OA-20: a page of a network found from here opens in its tab (one place)
+            null -> Home(vm, bt, query, { query = it }) { r -> if (fr.lillite.partage.nav.PageRegistry.networkPlace(r) != null) vm.openSettings(r) else page = r }
+            else -> SettingsPage(vm, bt, p) { go(it) }
         }
+        }
+    }
+}
+
+/**
+ * Every settings page by its route (OA-19, OA-20): shown in Réglages, and in the Réglages and
+ * Outils sub-tabs of the network tabs (NetworkPageHost). [go] opens another page (null: back to the list).
+ */
+@Composable
+internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (String?) -> Unit) {
+    when (p) {
+        "networks" -> NetworksScreen(vm, Modifier.fillMaxSize())
+        "allnetworks" -> AllNetworksScreen(vm)
+        // OA-63: the ports of every network, on « Tous les réseaux » (CX-55)
+        "ports-tous-les-reseaux" -> AllNetworksScreen(vm, portsFirst = true)
+        "bt-connexion-avancee" -> AdvancedConnectionScreen(vm, AdvancedNetwork.BITTORRENT)
+        "emule-connexion-avancee" -> AdvancedConnectionScreen(vm, AdvancedNetwork.EMULE)
+        "emule" -> EmuleSettingsScreen(vm)
+        "app" -> AppSettings(vm) { go("display") }
+        "display" -> AppearanceScreen(vm)
+        "create" -> CreateTorrentScreen(vm)
+        "ipfilter" -> IpFilterScreen(vm)
+        SettingsPages.PUBLIC_TRACKERS -> PublicTrackersScreen(vm)
+        "schedule" -> SchedulerScreen(vm)
+        "stats" -> StatsScreen(vm)
+        "rss" -> RssScreen(vm)
+        // JD-2: the four old pages are parts of one page, opened where the old one was
+        "diagnostic", "crashes", "journal", "health", "bug" -> DiagnosticHubScreen(vm, p)
+        // Private trackers: the sites list, those with an account first; closing it goes back.
+        // own key: « trackers » is the public trackers page, which used to win both entries
+        SettingsPages.PRIVATE_TRACKERS -> SitesDialog(vm, accountsFirst = true) { go(null) }
+        "keepalive" -> KeepAliveScreen(vm)
+        "update" -> UpdateScreen(vm)
+        "news" -> NewsHistoryScreen(vm.newsFresh)
+        "wishes" -> WishlistScreen(vm)
+        "protection" -> ProtectionScreen(vm)
+        "changes" -> ChangedSettingsScreen(vm)
+        "fullbackup" -> FullBackupScreen(vm)
+        "passage" -> HandoverScreen(vm)
+        "netprofiles" -> NetworkProfilesScreen(vm)
+        "rules" -> AutoRulesScreen(vm)
+        "traffic" -> TrafficScreen(vm)
+        "commands" -> ExternalCommandScreen(vm)
+        "remote" -> RemoteDevicesScreen(vm)
+        "files" -> FilesSettingsScreen(vm)
+        "library" -> LibraryScreen(vm)
+        "transfers" -> AllTransfersScreen(vm)
+        "trash" -> TrashScreen(vm)
+        "space" -> SpaceScreen(vm)
+        "fingerprint" -> FingerprintScreen(vm)
+        "raw" -> RawEditor(vm, bt)
+        "organize" -> OrganizeScreen(vm, bt)
+        BtAutomationPages.AUTOMATION -> BtAutomationScreen(vm, bt)
+        BtAutomationPages.RATES -> BtRatesScreen(vm, bt)
+        BtAutomationPages.SECURITY -> BtSecurityScreen(vm, bt)
+        "backup" -> Backup(vm, bt)
+        "help" -> GlossaryScreen()
+        "origins" -> OriginsScreen()
+        "seedbox" -> SeedboxSettings(androidx.lifecycle.viewmodel.compose.viewModel())
+        SettingsPages.QBT_PLUGINS -> QbtPluginsScreen(androidx.lifecycle.viewmodel.compose.viewModel(), androidx.lifecycle.viewmodel.compose.viewModel())
+        // OA-19: the BitTorrent settings as a whole (the sub-tab opens them itself)
+        "bt-reglages" -> BtSettingsHome(vm, bt) { go(it) }
+        else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
+            // CX-43: the « Connexion avancée » page opens from the top of the Connexion section
+            ItemList(vm, bt, BtSettingsCatalog.items.filter { it.section == s }, if (s == SettingItem.Section.CONNECTION) "bt-connexion-avancee" else null) { go(it) }
         }
     }
 }
@@ -167,7 +181,13 @@ internal object SettingsPages {
     const val QBT_PLUGINS = "qbt-plugins"
 }
 
+/** The title shown above a settings page (LD-39: the newer pages take theirs from the strings). */
+@Composable
+internal fun settingsTitle(p: String): String =
+    if (p == SettingsPages.QBT_PLUGINS) androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre) else pageTitle(p)
+
 internal fun pageTitle(p: String) = when (p) {
+    "bt-reglages" -> "Réglages BitTorrent"
     "networks" -> "Réseaux et sources"
     "allnetworks" -> "Tous les réseaux"
     "ports-tous-les-reseaux" -> "État des ports de chaque réseau"
@@ -219,7 +239,6 @@ private const val ALL_NETWORKS_SUMMARY = "Chaque réseau et sous-réseau (BitTor
 
 @Composable
 private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (String) -> Unit, open: (String) -> Unit) {
-    var profileDialog by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize().testTag("accueil-reglages")) {
         item {
             OutlinedTextField(
@@ -253,22 +272,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
         }
         item { Entry(ALL_NETWORKS_TITLE, ALL_NETWORKS_SUMMARY) { open("allnetworks") } }
         item {
-            Entry("Profil : ${bt.profile.label}", "Règle d'un coup les connexions, la file et la mémoire. Tes autres choix sont gardés.") { profileDialog = true }
-            HorizontalDivider()
-        }
-        items(SettingItem.Section.entries, key = { it.name }) { s ->
-            Entry(s.title, s.summary) { open(s.name) }
-        }
-        item {
             Text("Outils", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            Entry("Créer un torrent", "v1, v2 ou hybride, privé, trackers, web seeds, partage immédiat") { open("create") }
-            Entry("Organisation des téléchargements", "Dossier des incomplets, dossiers surveillés et de catégorie, motifs d'exclusion, règles, préréglages, actions de fin") { open("organize") }
-            Entry("Automatisation BitTorrent", "Grille de la semaine, suppression automatique, partage intelligent, torrents bloqués, trackers par site, remplacement de trackers") { open(BtAutomationPages.AUTOMATION) }
-            Entry("Débits avancés BitTorrent", "Priorités et groupes, µTP, latence, test de débit, données mobiles, quota, appels, chargeur") { open(BtAutomationPages.RATES) }
-            Entry("Sécurité BitTorrent", "Sangsues, clients bannis, pays, listes de blocage, coupure VPN, port NAT-PMP, état d'I2P") { open(BtAutomationPages.SECURITY) }
-            Entry("Trackers publics", "Toutes les listes publiques vérifiées chaque jour, ajoutées aux torrents publics, jamais aux privés") { open(SettingsPages.PUBLIC_TRACKERS) }
-            Entry("Filtre IP et pairs bannis", "Listes eMule, PeerGuardian, CIDR, téléchargement automatique") { open("ipfilter") }
-            Entry("Vitesse réduite et planificateur", "Mode tortue à la main ou par jours et heures") { open("schedule") }
             Entry(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_resume)) { open(SettingsPages.QBT_PLUGINS) }
             Entry("Trackers privés", "Ajouter tes comptes : connexion sur le site ou clé API / passkey, recherche prudente sans risque de bannissement") { open(SettingsPages.PRIVATE_TRACKERS) }
             Entry("Flux RSS et téléchargement automatique", "Flux, lecteur, règles avec mots, regex et filtres d'épisodes") { open("rss") }
@@ -283,9 +287,9 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Règles automatiques", "Si… alors… (chargeur, batterie, téléchargement fini, heure…), et arrêter l'appli quand tout est fini") { open("rules") }
             Entry("Commande externe", "Tasker, Automate : pause, reprise, ajout d'un lien, profil, état des transferts") { open("commands") }
             Entry("Piloter un autre Partage P2P", "Une tablette ou un second téléphone, par son interface web") { open("remote") }
-            Entry("Seedbox", "qBittorrent, Transmission, Deluge, rTorrent, Flood, aria2, Synology : envoyer un torrent à votre seedbox d'un appui") { open("seedbox") }
-            Entry("Mes fichiers", "Fichiers terminés par type, recherche, aperçus, ouvrir, partager, supprimer") { open("library") }
-            Entry("Tous les transferts", "BitTorrent et eMule ensemble, démarrage programmé à une heure ou en Wi-Fi") { open("transfers") }
+            HorizontalDivider()
+            // OA-26: the files settings, settings of the app; Mes fichiers and Tous les transferts are on the Accueil
+            Text("Fichiers", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Entry("Fichiers terminés", "Noms nettoyés, rangement automatique, extraction des archives, fichiers dangereux, VirusTotal") { open("files") }
             Entry("Empreintes d'un fichier", "ed2k, SHA-1, SHA-256, BitTorrent ; comparer et retrouver sur les réseaux") { open("fingerprint") }
             Entry("Place occupée", "Ce qui prend de la place, restes de téléchargements, corbeille") { open("space") }
@@ -294,7 +298,6 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Text("Application", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Entry("Apparence et affichage", "Taille du texte, échelle, mode compact, boutons, thème noir, couleur d'accent, police, aperçu en direct") { open("display") }
             Entry("Application, batterie et stockage", "Thème, pause sur batterie faible, chargeur uniquement, démarrage avec le téléphone, dossier") { open("app") }
-            Entry("eMule", "Données mobiles, serveurs secondaires, recherche et sources sur tous les serveurs, liste de serveurs") { open("emule") }
             Entry("Réseaux et sources", "État des moteurs, eMule, Wi-Fi uniquement, connexion instable, sources de recherche") { open("networks") }
             // JD-1: one entry for the log, the crash reports, the app's health and bug reports
             val unseen by androidx.compose.runtime.produceState(0) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { vm.crashes.unseen() }.getOrDefault(0) } }
@@ -302,7 +305,6 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Garder l'appli active", "L'appli s'arrête écran éteint ? Les réglages du téléphone à changer, étape par étape") { open("keepalive") }
             Entry("Mises à jour", "Chercher une nouvelle version, la vérifier et l'installer sans passer par le navigateur") { open("update") }
             Entry("Nouveautés", "Tout ce qui a changé, version après version, des plus récentes aux plus anciennes") { open("news") }
-            Entry("Éditeur brut libtorrent", "Tous les réglages du moteur, par leur nom, pour les experts") { open("raw") }
             Entry("Sauvegarde", "Exporter ou importer tous les réglages en JSON") { open("backup") }
             Entry("Aide et glossaire", "ID basse, ratio, DHT, Kad, source… chaque mot expliqué simplement") { open("help") }
             Entry("Origines, projets et licences", "D'où vient chaque fonction, chaque projet utilisé avec son lien, sa version et sa licence") { open("origins") }
@@ -311,30 +313,91 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Revoir l'assistant de démarrage", "Réseaux, dossier, autorisations et test du port") { vm.update { it.copy(onboardingDone = false) } }
         }
     }
-    if (profileDialog) {
-        AlertDialog(
-            onDismissRequest = { profileDialog = false },
-            title = { Text("Profil") },
-            text = {
-                Column {
-                    BtProfile.entries.forEach { p ->
-                        Row(
-                            Modifier.fillMaxWidth().selectable(p == bt.profile) { vm.updateBt { it.withProfile(p) }; profileDialog = false }.padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(p == bt.profile, null)
-                            Column {
-                                Text(p.label)
-                                val d = BtSettings.preset(p)
-                                Text("${d.connectionsLimit} connexions · ${d.activeDownloads} téléchargements actifs · cache ${d.maxQueuedDiskMiB} Mio", style = MaterialTheme.typography.bodySmall)
-                            }
+}
+
+/** The BitTorrent profile (connections, queue, memory at once); the user's other choices are kept. */
+@Composable
+private fun BtProfileDialog(vm: MainViewModel, bt: BtSettings, close: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = { close() },
+        title = { Text("Profil") },
+        text = {
+            Column {
+                BtProfile.entries.forEach { p ->
+                    Row(
+                        Modifier.fillMaxWidth().selectable(p == bt.profile) { vm.updateBt { it.withProfile(p) }; close() }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(p == bt.profile, null)
+                        Column {
+                            Text(p.label)
+                            val d = BtSettings.preset(p)
+                            Text("${d.connectionsLimit} connexions · ${d.activeDownloads} téléchargements actifs · cache ${d.maxQueuedDiskMiB} Mio", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
-            },
-            confirmButton = { TextButton({ profileDialog = false }) { Text("Fermer") } },
-        )
+            }
+        },
+        confirmButton = { TextButton({ close() }) { Text("Fermer") } },
+    )
+}
+
+/** OA-19: the summary line of each page of BitTorrent › Réglages that is not a section of the catalogue. */
+private val BT_PAGE_SUMMARIES = mapOf(
+    "organize" to "Dossier des incomplets, dossiers surveillés et de catégorie, motifs d'exclusion, règles, préréglages, actions de fin",
+    BtAutomationPages.AUTOMATION to "Grille de la semaine, suppression automatique, partage intelligent, torrents bloqués, trackers par site, remplacement de trackers",
+    BtAutomationPages.RATES to "Priorités et groupes, µTP, latence, test de débit, données mobiles, quota, appels, chargeur",
+    BtAutomationPages.SECURITY to "Sangsues, clients bannis, pays, listes de blocage, coupure VPN, port NAT-PMP, état d'I2P",
+    "ipfilter" to "Listes eMule, PeerGuardian, CIDR, téléchargement automatique",
+    "schedule" to "Mode tortue à la main ou par jours et heures",
+    "raw" to "Tous les réglages du moteur, par leur nom, pour les experts",
+)
+
+/**
+ * OA-19, OA-60: BitTorrent › Réglages. The profile first, then every page of the BitTorrent
+ * settings by family (Connexion, Débits, Sécurité, Automatisation, Avancé), and a search limited to
+ * BitTorrent. The pages are the same as before in Réglages; only their place changed.
+ */
+@Composable
+internal fun BtSettingsHome(vm: MainViewModel, bt: BtSettings, query: String = "", open: (String) -> Unit) {
+    var profileDialog by remember { mutableStateOf(false) }
+    var typed by rememberSaveable(query) { mutableStateOf(query) }
+    LazyColumn(Modifier.fillMaxSize().testTag("reglages-bittorrent")) {
+        item {
+            OutlinedTextField(
+                typed, { typed = it }, Modifier.fillMaxWidth().padding(12.dp), singleLine = true,
+                placeholder = { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_bt_recherche)) },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                trailingIcon = { if (typed.isNotEmpty()) IconButton({ typed = "" }) { Icon(Icons.Default.Close, "Effacer") } },
+            )
+        }
+        if (typed.isNotBlank()) {
+            val found = BtSettingsCatalog.search(typed)
+            val pages = BtAutomationPages.matches(typed)
+            items(pages, key = { "p:$it" }) { Entry(BtAutomationPages.titles.getValue(it), "Page d'outils BitTorrent") { open(it) } }
+            if (found.isEmpty() && pages.isEmpty()) item { Text("Aucun réglage trouvé.", Modifier.padding(16.dp)) }
+            items(found, key = { "s:" + it.key }) { ItemRow(vm, bt, it, showSection = true) }
+            return@LazyColumn
+        }
+        item {
+            FamilyTitle("Profil")
+            Entry("Profil : ${bt.profile.label}", "Règle d'un coup les connexions, la file et la mémoire. Tes autres choix sont gardés.") { profileDialog = true }
+        }
+        fr.lillite.partage.nav.PageRegistry.families(fr.lillite.partage.nav.PageRegistry.Host.BITTORRENT).forEach { (family, pages) ->
+            item(key = "f:$family") { FamilyTitle(family) }
+            items(pages, key = { "r:" + it.id }) { page ->
+                val section = SettingItem.Section.entries.firstOrNull { it.name == page.id }
+                Entry(section?.title ?: pageTitle(page.id), section?.summary ?: BT_PAGE_SUMMARIES[page.id].orEmpty()) { open(page.id) }
+            }
+        }
     }
+    if (profileDialog) BtProfileDialog(vm, bt) { profileDialog = false }
+}
+
+@Composable
+private fun FamilyTitle(t: String) {
+    HorizontalDivider()
+    Text(t, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
 }
 
 /** SI-64 : ouvre la page Communauté du site ; sans navigateur, le dit au lieu de ne rien faire. */

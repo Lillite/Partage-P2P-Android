@@ -67,6 +67,9 @@ object PageRegistry {
         Triple("ADVANCED", "Avancé", "Avancé"),
     )
 
+    /** The sub-tabs of a network tab that hold pages (OA-19, OA-20, OA-61, OA-62). */
+    val NETWORK_SUBS = setOf("Réglages", "Outils")
+
     /** Every page, in the order of the inventory of the cahier. */
     val pages: List<AppPage> = buildList {
         // pages of the bar and of « Plus » (Tabs.ALL)
@@ -132,6 +135,8 @@ object PageRegistry {
         add(route("organize", "Organisation des téléchargements", Place(S), Place(BT, "Réglages › Automatisation"), keywords = listOf("incomplets", "dossiers surveillés", "catégorie")))
         add(route("bt-rates", "Débits avancés BitTorrent", Place(S), Place(BT, "Réglages › Débits"), keywords = listOf("priorités", "groupes", "µtp", "quota")))
         add(route("raw", "Éditeur brut libtorrent", Place(S), Place(BT, "Réglages › Avancé"), keywords = listOf("libtorrent", "expert", "brut")))
+        // OA-19: the BitTorrent settings as a whole, the root of BitTorrent › Réglages (Tous les réseaux opens it)
+        add(route("bt-reglages", "Réglages BitTorrent", Place(S), Place(BT, "Réglages"), keywords = listOf("bittorrent", "profil", "réglages")))
         btSections.forEach { (id, title, family) ->
             add(route(id, title, Place(S), Place(BT, "Réglages › $family"), keywords = listOf("bittorrent")))
         }
@@ -142,6 +147,51 @@ object PageRegistry {
         add(route("bt-connexion-avancee", "Connexion avancée BitTorrent", Place(S, "Connexion"), Place(BT, "Réglages › Connexion › Connexion avancée"), keywords = portWords + "bittorrent"))
         add(route("emule-connexion-avancee", "Connexion avancée eMule", Place(S, "eMule"), Place(EM, "Réglages › Connexion › Connexion avancée"), keywords = portWords + "emule"))
         add(route("ports-tous-les-reseaux", "État des ports de chaque réseau", Place(S, "Tous les réseaux › État des ports"), keywords = portWords))
+    }.map { p -> if (inNetworkTab(p.target)) p.copy(now = p.target) else p }
+
+    /** The ids of the eight BitTorrent sections, in the order of the catalogue. */
+    val btSectionIds: List<String> = btSections.map { it.first }
+
+    /**
+     * OA-6: the families of the Réglages sub-tab of every network, in this order (OA-60). Profil is
+     * the network's profile line, at the top of the sub-tab; the others hold its pages.
+     */
+    val FAMILIES = listOf("Profil", "Connexion", "Débits", "Sécurité", "Automatisation", "Avancé")
+
+    /** A network tab and the sub-tab a page opens in ([root]: the sub-tab itself, not a page in it). */
+    data class NetworkPlace(val tab: String, val sub: String, val root: Boolean)
+
+    private fun tabOf(h: Host) = when (h) {
+        Host.BITTORRENT -> "torrents"
+        Host.EMULE -> "emule"
+        else -> null
+    }
+
+    private fun inNetworkTab(p: Place) = tabOf(p.host) != null && p.path.substringBefore(" › ") in NETWORK_SUBS
+
+    /**
+     * OA-24, OA-90: where a settings route opens since lot 3: the network tab and its sub-tab, or
+     * null when the page stays in Réglages (or moves in a later lot).
+     */
+    fun networkPlace(route: String): NetworkPlace? {
+        val p = resolve(route) ?: return null
+        if (!inNetworkTab(p.target)) return null
+        val sub = p.target.path.substringBefore(" › ")
+        return NetworkPlace(tabOf(p.target.host)!!, sub, root = p.target.path == sub)
+    }
+
+    /**
+     * OA-60: the pages of the Réglages sub-tab of a network, by family, in the order of [FAMILIES]
+     * (the sections of the catalogue first in each family, then the other pages). Families with no
+     * page are left out.
+     */
+    fun families(host: Host): List<Pair<String, List<AppPage>>> {
+        val mine = pages.filter { it.target.host == host && it.target.path.startsWith("Réglages › ") }
+        return FAMILIES.mapNotNull { f ->
+            mine.filter { it.target.path.removePrefix("Réglages › ").substringBefore(" › ") == f }
+                .sortedBy { if (it.id in btSectionIds) btSectionIds.indexOf(it.id) else btSectionIds.size }
+                .takeIf { it.isNotEmpty() }?.let { f to it }
+        }
     }
 
     private val byRoute: Map<String, AppPage> = buildMap {

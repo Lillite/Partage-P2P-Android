@@ -280,7 +280,10 @@ private fun Root(vm: MainViewModel) {
         }
     }
     // JR-9: which screen the user is on, for the « last actions » of a report (never what they type).
-    LaunchedEffect(tab) { fr.lillite.partage.core.Journal.action("onglet " + Tabs.label(tab)) }
+    LaunchedEffect(tab) {
+        vm.tabNow = tab
+        fr.lillite.partage.core.Journal.action("onglet " + Tabs.label(tab))
+    }
     val snackbar = remember { SnackbarHostState() }
     val message by vm.message.collectAsState()
     LaunchedEffect(message) {

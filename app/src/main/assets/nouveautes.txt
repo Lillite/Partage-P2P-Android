@@ -204,3 +204,8 @@
 - « Plus » ne répète plus les pages de l'Accueil.
 - Ta barre est gardée telle quelle si tu l'avais changée ; si elle était restée par défaut, elle passe à la nouvelle.
 - « Créer un torrent » se trouve dans l'onglet Torrents (menu +) et par l'icône de l'appli.
+# Réglages de chaque réseau dans son onglet
+- BitTorrent a un sous-onglet « Réglages », après Outils : le profil et tous les réglages BitTorrent rangés par famille (Connexion, Débits, Sécurité, Automatisation, Avancé), avec leur recherche.
+- eMule a deux nouveaux sous-onglets : « Outils » (État d'eMule, assistant eMule) et « Réglages » (tous les réglages d'eMule).
+- Réglages ne garde que les réglages de l'appli ; « Tous les réseaux » reste en tête, avec un bouton « Réglages » sur chaque réseau.
+- Rien n'est perdu : chaque ancien lien et la recherche ouvrent la page à sa nouvelle place, et le retour ramène d'où tu venais.

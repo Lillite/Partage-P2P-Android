@@ -42,7 +42,7 @@ import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.ed2k.ServerList
 import kotlin.math.roundToInt
 
-/** Réglages › eMule: connection, servers, sharing, upload, security, VPN, ports and identity. */
+/** eMule › Réglages (OA-20, Réglages › eMule before): connection, servers, sharing, upload, security, VPN, ports and identity. */
 @Composable
 fun EmuleSettingsScreen(vm: MainViewModel) {
     val prefs by vm.settings.collectAsState()
@@ -68,14 +68,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
     val helpContext = remember(e, recommended) { EmuleHelp(e, recommended, e.expert) }
     CompositionLocalProvider(LocalEmuleHelp provides helpContext) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        // EM-15: « État d'eMule » first, in simple and expert mode
-        var health by remember { mutableStateOf(false) }
-        Clickable("État d'eMule", "Ce qui marche, ce qui ne marche pas, et la correction en un appui") { health = true }
-        if (health) EmuleHealthScreen(vm) { health = false }
-        // EM-23: the eMule step of the first-start assistant, alone
-        var wizard by remember { mutableStateOf(false) }
-        Clickable("Revoir l'assistant eMule", "eMule en trois phrases, le profil choisi, la connexion en direct et les données mobiles") { wizard = true }
-        if (wizard) EmuleOnboardingDialog(vm) { wizard = false }
+        // EM-15, EM-23: « État d'eMule » and the eMule assistant are in eMule › Outils (OA-62)
         // CX-43: the ports of eMule in real time, their test and « Remettre au maximum », in simple and expert mode
         Clickable(pageTitle("emule-connexion-avancee"), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.cx_advanced_entry)) {
             vm.openSettings("emule-connexion-avancee")

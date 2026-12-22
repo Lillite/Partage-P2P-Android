@@ -1,0 +1,111 @@
+package fr.lillite.partage.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import fr.lillite.partage.MainViewModel
+
+/**
+ * OA-19, OA-20, OA-61, OA-62: a sub-tab of a network tab (Réglages or Outils) that opens the
+ * settings pages in place, one over the other, with « Retour ». [tab] and [sub] name the sub-tab:
+ * a page asked by `MainViewModel.openSettings` or `openNetworkPage` for it opens here. A page
+ * opened from another tab goes back to that tab when it is closed (OA-90).
+ */
+@Composable
+internal fun NetworkPageHost(vm: MainViewModel, tab: String, sub: String, root: @Composable (query: String, open: (String) -> Unit) -> Unit) {
+    // the pages open here, the last one shown; kept as one string (saveable as is)
+    var stackText by rememberSaveable(tab, sub) { mutableStateOf("") }
+    var query by rememberSaveable(tab, sub) { mutableStateOf("") }
+    var origin by rememberSaveable(tab, sub) { mutableStateOf<String?>(null) }
+    val stack = stackText.split('\n').filter { it.isNotEmpty() }
+    fun open(p: String) { stackText = (stack + p).joinToString("\n") }
+    fun back() {
+        stackText = stack.dropLast(1).joinToString("\n")
+        // the last page asked from another tab: back there, as the old Réglages page did
+        if (stack.size == 1) origin?.let { vm.goTo(it) }
+        if (stack.size <= 1) origin = null
+    }
+    val asked by vm.networkPage.collectAsState()
+    LaunchedEffect(asked) {
+        asked?.takeIf { it.tab == tab && it.sub == sub }?.let { r ->
+            stackText = r.route.orEmpty()
+            query = r.query
+            origin = r.from.takeIf { r.route != null }
+            vm.networkPageShown(r.serial)
+        }
+    }
+    BackHandler(enabled = stack.isNotEmpty()) { back() }
+    val page = stack.lastOrNull()
+    Column(Modifier.fillMaxSize()) {
+        if (page == null) {
+            root(query) { open(it) }
+        } else {
+            LaunchedEffect(page) { fr.lillite.partage.core.Journal.action("$sub $tab : $page") }
+            Row(Modifier.fillMaxWidth().padding(4.dp).testTag("page-$sub-$tab"), verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
+                Text(settingsTitle(page), style = MaterialTheme.typography.titleLarge)
+            }
+            val prefs by vm.settings.collectAsState()
+            val bt = prefs.bt ?: vm.btSettings()
+            KeptPages(page, forget = { true }) { _ ->
+                SettingsPage(vm, bt, page) { next -> if (next == null) back() else open(next) }
+            }
+        }
+    }
+}
+
+/** One line of an Outils sub-tab (OA-61): what the tool is, in one sentence. */
+@Composable
+internal fun ToolLine(title: String, summary: String, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
+ * OA-62: eMule › Outils, the eMule tools that already exist (none invented here): its health page,
+ * its step of the first-start assistant, and the way to its settings. Both tools left the top of
+ * the eMule settings page for this single place; the banner still opens « État d'eMule ».
+ */
+@Composable
+internal fun EmuleToolsTab(vm: MainViewModel) {
+    var health by remember { mutableStateOf(false) }
+    var wizard by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp).testTag("outils-emule")) {
+        // EM-15: « État d'eMule » first
+        ToolLine("État d'eMule", "Ce qui marche, ce qui ne marche pas, et la correction en un appui") { health = true }
+        // EM-23: the eMule step of the first-start assistant, alone
+        ToolLine("Revoir l'assistant eMule", "eMule en trois phrases, le profil choisi, la connexion en direct et les données mobiles") { wizard = true }
+        ToolLine(fr.lillite.partage.nav.PageRegistry.resolve("emule")!!.title, androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_emule_reglages_resume)) {
+            vm.openNetworkPage(fr.lillite.partage.Tabs.EMULE, "Réglages")
+        }
+    }
+    if (health) EmuleHealthScreen(vm) { health = false }
+    if (wizard) EmuleOnboardingDialog(vm) { wizard = false }
+}

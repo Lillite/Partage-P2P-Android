@@ -58,7 +58,10 @@ import kotlinx.coroutines.launch
 
 private val SUB_TABS = listOf("Transferts", "Partagés", "Envois", "Serveurs", "Kad", "Clients", "Statistiques")
 
-/** The eMule tab: a status banner always visible, then seven sub-tabs. */
+/** OA-20, OA-62: the two sub-tabs of pages, the same in every network tab (OA-6). */
+internal val EMULE_PAGE_TABS = listOf("Outils", "Réglages")
+
+/** The eMule tab: a status banner always visible, then seven sub-tabs (IRC when on), Outils and Réglages. */
 @Composable
 fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
     val state by vm.ed2kState.collectAsState()
@@ -80,8 +83,14 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
         }
         StatusBanner(state, enabled = settings.ed2k, mobileOff = mobileOff, paused = status.details.firstOrNull().takeIf { !state.running && status.headline.endsWith("en pause") },
             allowMobile = { vm.allowEmuleOnMobile() }, health = health) { diagnostic = true }
-        val tabs = if (settings.emule.ircEnabled) SUB_TABS + "IRC" else SUB_TABS
+        // OA-20, OA-62: Outils and Réglages last, after the content sub-tabs (IRC when it is on)
+        val tabs = (if (settings.emule.ircEnabled) SUB_TABS + "IRC" else SUB_TABS) + EMULE_PAGE_TABS
         if (tab >= tabs.size) tab = 0
+        // a page asked for Outils or Réglages brings its sub-tab first (the sub-tab opens the page)
+        val asked by vm.networkPage.collectAsState()
+        LaunchedEffect(asked) {
+            asked?.takeIf { it.tab == fr.lillite.partage.Tabs.EMULE }?.let { r -> tabs.indexOf(r.sub).takeIf { it >= 0 }?.let { tab = it } }
+        }
         PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
             tabs.forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name) }) }
         }
@@ -96,6 +105,8 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
                     "Kad" -> EmuleKadTab(vm, state)
                     "Clients" -> EmuleClientsTab(vm, state)
                     "IRC" -> EmuleIrcTab(vm)
+                    "Outils" -> NetworkPageHost(vm, fr.lillite.partage.Tabs.EMULE, "Outils") { _, _ -> EmuleToolsTab(vm) }
+                    "Réglages" -> NetworkPageHost(vm, fr.lillite.partage.Tabs.EMULE, "Réglages") { _, _ -> EmuleSettingsScreen(vm) }
                     else -> StatsTab(vm, state)
                 }
             }

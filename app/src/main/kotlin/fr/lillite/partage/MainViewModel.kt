@@ -2299,12 +2299,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * alias. A route nobody knows opens the settings list instead of an empty page, and is logged.
      */
     fun openSettings(page: String?, query: String = "") {
+        // OA-19, OA-20, OA-90: a page of a network now opens in its tab, sub-tab Réglages or Outils
+        page?.let { fr.lillite.partage.nav.PageRegistry.networkPlace(it) }?.let { np ->
+            openNetworkPage(np.tab, np.sub, if (np.root) null else page, query)
+            return
+        }
         val known = page == null || fr.lillite.partage.nav.PageRegistry.resolve(page) != null
         if (!known) fr.lillite.partage.core.Journal.w("Réglages", "page inconnue : $page, liste des réglages ouverte")
         _settingsPage.value = (if (known) page else null) to query
         goTo(Tabs.SETTINGS)
     }
     fun settingsPageShown() { _settingsPage.value = null }
+
+    /** A page asked in a network tab (OA-19, OA-20): [route] null for the sub-tab itself; [from] the tab to go back to. */
+    data class NetworkPage(val tab: String, val sub: String, val route: String?, val query: String, val from: String?, val serial: Long)
+    private val _networkPage = MutableStateFlow<NetworkPage?>(null)
+    val networkPage: StateFlow<NetworkPage?> = _networkPage.asStateFlow()
+    private var networkSerial = 0L
+    /** The tab shown now, kept by the main screen: a page opened from another tab goes back to it (OA-90). */
+    @Volatile var tabNow: String = Tabs.HOME
+    fun openNetworkPage(tab: String, sub: String, route: String? = null, query: String = "") {
+        _networkPage.value = NetworkPage(tab, sub, route, query, tabNow.takeIf { it != tab }, ++networkSerial)
+        goTo(tab)
+    }
+    fun networkPageShown(serial: Long) { if (_networkPage.value?.serial == serial) _networkPage.value = null }
     fun tabShown() { _goTab.value = null }
 
     private val clipPrefs by lazy { app.getSharedPreferences("presse-papiers", android.content.Context.MODE_PRIVATE) }

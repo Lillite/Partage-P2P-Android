@@ -14,7 +14,8 @@ import fr.lillite.partage.bittorrent.ProxyType
  * items (RX-21).
  */
 enum class Family(val title: String, val summary: String, val page: String?) {
-    BITTORRENT("BitTorrent", "Le réseau des torrents : pairs, DHT, trackers, WebTorrent", "CONNECTION"),
+    // OA-24: BitTorrent › Réglages as a whole (the I2P line keeps its section, Sécurité)
+    BITTORRENT("BitTorrent", "Le réseau des torrents : pairs, DHT, trackers, WebTorrent", "bt-reglages"),
     I2P("I2P", "Réseau anonyme pour BitTorrent, avec le routeur i2pd intégré", "SECURITY"),
     EMULE("eMule", "Serveurs eD2k et réseau Kad", "emule"),
     LINKS("Entre applis Partage P2P", "Liens directs entre utilisateurs de l'appli", "emule"),

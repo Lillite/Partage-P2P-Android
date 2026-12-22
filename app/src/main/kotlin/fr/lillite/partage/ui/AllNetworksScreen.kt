@@ -235,6 +235,11 @@ private fun FamilyHeader(f: Family, items: List<NetItem>, s: UserSettings, expan
                 Text(f.title, style = MaterialTheme.typography.titleLarge)
                 Text("${items.count { it.isOn(s) }} activé(s) sur ${items.size} · ${f.summary}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            // OA-24: a « Réglages » button on every network line, folded or not: it opens the network's own settings
+            f.page?.let { p ->
+                val described = androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_reglages_de, f.title)
+                TextButton({ onPage(p) }, Modifier.semantics { contentDescription = described }) { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_reglages)) }
+            }
             Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, if (expanded) "Replier" else "Déplier")
         }
         if (expanded) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

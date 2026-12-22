@@ -43,11 +43,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The sub-tabs of the BitTorrent tab (LA-1), in order. */
-internal val BT_SUB_TABS = listOf("Torrents", "Pairs et envois", "Statistiques", "Journal", "DHT", "Outils")
+/** The sub-tabs of the BitTorrent tab (LA-1), in order; Réglages last, after Outils (OA-19). */
+internal val BT_SUB_TABS = listOf("Torrents", "Pairs et envois", "Statistiques", "Journal", "DHT", "Outils", "Réglages")
 
 /**
- * The BitTorrent tab (lot 1a): a status banner always visible, then six sub-tabs, as the eMule
+ * The BitTorrent tab (lot 1a): a status banner always visible, then seven sub-tabs, as the eMule
  * tab. The first sub-tab is the torrent list as it was; each sub-tab comes back where it was left.
  */
 @Composable
@@ -57,6 +57,11 @@ fun BitTorrentScreen(vm: MainViewModel, modifier: Modifier) {
     // an icon shortcut asking for the paste window brings the list back first (LA-20)
     val pasteAsked by fr.lillite.partage.BtRequests.paste.collectAsState()
     androidx.compose.runtime.LaunchedEffect(pasteAsked) { if (pasteAsked) tab = 0 }
+    // OA-19, OA-24: a page asked for Outils or Réglages brings its sub-tab first (the sub-tab opens the page)
+    val asked by vm.networkPage.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(asked) {
+        asked?.takeIf { it.tab == fr.lillite.partage.Tabs.TORRENTS }?.let { r -> BT_SUB_TABS.indexOf(r.sub).takeIf { it >= 0 }?.let { tab = it } }
+    }
     Column(modifier.fillMaxSize()) {
         BtStatusBanner(vm) { connection = true }
         PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp, modifier = Modifier.testTag("sous-onglets-bittorrent")) {
@@ -66,11 +71,23 @@ fun BitTorrentScreen(vm: MainViewModel, modifier: Modifier) {
             KeptPages(BT_SUB_TABS[tab]) { shown ->
                 when (shown) {
                     "Torrents" -> TorrentsScreen(vm, Modifier)
+
                     "Pairs et envois" -> BtPeersTab(vm)
+
                     "Statistiques" -> BtStatsTab(vm)
+
                     "Journal" -> BtLogTab(vm)
+
                     "DHT" -> BtDhtTab(vm)
-                    else -> BtToolsTab(vm)
+
+                    "Réglages" -> NetworkPageHost(vm, fr.lillite.partage.Tabs.TORRENTS, "Réglages") { query, open ->
+                        val prefs by vm.settings.collectAsState()
+                        fr.lillite.partage.ui.BtSettingsHome(vm, prefs.bt ?: vm.btSettings(), query, open)
+                    }
+
+                    else -> NetworkPageHost(vm, fr.lillite.partage.Tabs.TORRENTS, "Outils") { _, open ->
+                        BtToolsTab(vm, open) { vm.openNetworkPage(fr.lillite.partage.Tabs.TORRENTS, "Réglages") }
+                    }
                 }
             }
         }

@@ -175,3 +175,8 @@
 - "More" no longer repeats the pages of Home.
 - Your bar is kept as it is if you had changed it; if it was still the default, it moves to the new one.
 - "Create a torrent" is in the Torrents tab (+ menu) and from the app icon.
+# Settings of each network in its tab
+- BitTorrent has a "Settings" sub-tab, after Tools: the profile and every BitTorrent setting sorted by family (Connection, Speeds, Security, Automation, Advanced), with their search.
+- eMule has two new sub-tabs: "Tools" (eMule status, eMule assistant) and "Settings" (every eMule setting).
+- Settings keeps only the app's own settings; "All networks" stays at the top, with a "Settings" button on each network.
+- Nothing is lost: every old link and the search open the page at its new place, and Back returns where you came from.
