@@ -89,7 +89,7 @@ class NetworkSettingsTest {
         // openSettings sends them there, with the query and the tab to go back to
         val vm = src("MainViewModel.kt").substringAfter("fun openSettings(page: String?, query: String = \"\") {")
         assertTrue(vm.substringBefore("val known").contains("openNetworkPage(np.tab, np.sub, if (np.root) null else page, query)"))
-        assertTrue(src("ui/NetworkPages.kt").contains("if (stack.size == 1) origin?.let { vm.goTo(it) }"))
+        assertTrue(src("ui/NetworkPages.kt").contains("if (stack.size == 1) origin?.let { vm.goBackTo(it) }"))
         // a page that moved is where the register says it is now
         PageRegistry.pages.filter { it.target.host in setOf(Host.BITTORRENT, Host.EMULE) && it.target.path.substringBefore(" › ") in PageRegistry.NETWORK_SUBS }
             .forEach { assertEquals(it.id, it.target, it.now) }

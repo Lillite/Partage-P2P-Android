@@ -80,6 +80,10 @@ fun EnginesStatus(vm: MainViewModel) {
         }
         StatusCard("BitTorrent", bt)
         StatusCard("eMule (eD2k + Kad)", ed2k)
+        Text(
+            "Sur BitTorrent et eD2k, votre adresse IP est visible des pairs. Utilisez un VPN si vous voulez la masquer.",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 

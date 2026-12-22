@@ -52,7 +52,9 @@ class SpreadPagesTest {
             assertTrue(it, sources.contains(it))
         }
         val options = src("ui/SearchScreen.kt").substringAfter("private fun SearchOptionsDialog(")
-        assertTrue(options.contains("SearchSourcesSection(vm)"))
+        // at the top when they were asked, at the end otherwise (the other search settings stay first)
+        assertTrue(options.contains("if (sourcesFirst) SearchSourcesSection(vm)") && options.contains("if (!sourcesFirst) SearchSourcesSection(vm)"))
+        assertTrue(src("ui/NetworksScreen.kt").contains("votre adresse IP est visible des pairs"))
         // the choice of an eD2k server: eMule › Serveurs; the state of the engines: Tous les réseaux
         assertTrue(src("ui/EmuleServersTab.kt").contains("vm.connectEd2k("))
         assertTrue(src("ui/AllNetworksScreen.kt").contains("item(key = \"moteurs\") { EnginesStatus(vm) }"))
@@ -66,6 +68,7 @@ class SpreadPagesTest {
         // the settings index of the universal search sends these lines to the sources, not to a page that is gone
         val index = File("build.gradle.kts").readText().substringAfter("val pages = mapOf(").substringBefore(")\n")
         assertTrue(index.contains(""""NetworksScreen.kt" to "search-sources""""))
+        assertTrue(index.contains(""""SitesScreen.kt" to "privatetrackers""""))
     }
 
     @Test fun oa23TheMovedPagesOpenAtTheirSinglePlace() {
@@ -75,6 +78,8 @@ class SpreadPagesTest {
         assertEquals(NetworkPlace("torrents", "Statistiques", root = true), PageRegistry.networkPlace("stats"))
         // the qBittorrent extensions wait for the BitTorrent work on them
         assertNull(PageRegistry.networkPlace("qbt-plugins"))
+        // only BitTorrent hosts the statistics as a page place: eMule's own Statistiques sub-tab takes no request
+        assertTrue("Statistiques" !in PageRegistry.NETWORK_SUBS)
         // each page moved is where the register says it is now
         listOf("wishes", "privatetrackers", "rss", "stats", "search-sources").forEach { id ->
             val p = PageRegistry.resolve(id)!!
@@ -88,11 +93,13 @@ class SpreadPagesTest {
         val search = src("ui/SearchScreen.kt")
         listOf(
             "asked?.takeIf { it.tab == fr.lillite.partage.Tabs.SEARCH }", "\"wishes\" -> showWishes = true",
-            "SettingsPages.PRIVATE_TRACKERS -> showAccounts = true", "else -> showOptions = true", "vm.networkPageShown(r.serial)",
-            "askedFrom?.let { vm.goBackTo(it) }", "SearchOptionsDialog(vm) { showOptions = false; askedDone() }",
+            "SettingsPages.PRIVATE_TRACKERS -> showAccounts = true", "sourcesFirst = true\n                showOptions = true", "vm.networkPageShown(r.serial)",
+            "askedFrom?.let { vm.goBackTo(it) }", "SearchOptionsDialog(vm, sourcesFirst) { showOptions = false; sourcesFirst = false; askedDone() }",
         ).forEach { assertTrue(it, search.contains(it)) }
         // the wish list: its page here, and its button beside the star that adds to it
         assertTrue(search.contains("{ showWishes = false; askedDone() }) { WishlistScreen(vm) }"))
+        // drawn over the results, not instead of them: the results keep their state
+        assertFalse(search.substringAfter("fun SearchScreen(").substringBefore("Box(modifier.fillMaxSize()) {").contains("if (showWishes)"))
         val star = search.indexOf("Icons.Default.StarBorder, \"Ajouter à ma liste de souhaits\"")
         val open = search.indexOf("Modifier.testTag(\"ouvrir-souhaits\")")
         assertTrue(star > 0 && open > star && open - star < 300)
@@ -136,6 +143,9 @@ class SpreadPagesTest {
 
     @Test fun oa22EveryNetworkHasItsReglagesSubTab() {
         assertEquals(emptyList<Host>(), PageRegistry.networksWithoutSettings())
+        // and the tabs really show them
+        assertTrue("Réglages" in fr.lillite.partage.ui.BT_SUB_TABS && "Outils" in fr.lillite.partage.ui.BT_SUB_TABS)
+        assertTrue("Réglages" in fr.lillite.partage.ui.EMULE_PAGE_TABS && "Outils" in fr.lillite.partage.ui.EMULE_PAGE_TABS)
         PageRegistry.NETWORK_HOSTS.forEach { h ->
             assertTrue(h.label, PageRegistry.pages.any { it.target == PageRegistry.Place(h, "Réglages") })
             assertTrue(h.label, PageRegistry.pages.any { it.target.host == h && it.target.path.startsWith("Outils") })

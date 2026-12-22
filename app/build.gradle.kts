@@ -126,7 +126,7 @@ abstract class IndexReglages : DefaultTask() {
     fun run() {
         val pages = mapOf(
             "EmuleSettingsScreen.kt" to "emule", "NetworksScreen.kt" to "search-sources", "SettingsScreen.kt" to "app",
-            "ToolsScreens.kt" to "app", "SitesScreen.kt" to "search-sources", "AppearanceScreen.kt" to "display",
+            "ToolsScreens.kt" to "app", "SitesScreen.kt" to "privatetrackers", "AppearanceScreen.kt" to "display",
         )
         val str = "\"((?:[^\"\\\\]|\\\\.)*)\""
         val call = Regex("\\b(Heading|Switch2|Clickable|Count|Toggle|Entry)\\(\\s*" + str + "(?:\\s*,\\s*" + str + ")?")

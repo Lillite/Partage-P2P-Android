@@ -260,7 +260,7 @@ internal fun FollowShowDialog(vm: MainViewModel, tvmaze: Int, name: String, clos
     )
 }
 
-/** Réglages › Outils › « Liste de souhaits et séries » (CF-43, CF-44). */
+/** Recherche › « Liste de souhaits et séries » (CF-43, CF-44; its place since lot 3b of the cahier OA). */
 @Composable
 fun WishlistScreen(vm: MainViewModel) {
     val wishes by vm.wishes.collectAsState()

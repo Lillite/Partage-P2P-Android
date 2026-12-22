@@ -67,8 +67,11 @@ object PageRegistry {
         Triple("ADVANCED", "Avancé", "Avancé"),
     )
 
-    /** The sub-tabs of a network tab that hold pages (OA-19, OA-20, OA-61, OA-62; Statistiques: the totals, lot 3b). */
-    val NETWORK_SUBS = setOf("Réglages", "Outils", "Statistiques")
+    /** The sub-tabs of a network tab that hold pages (OA-19, OA-20, OA-61, OA-62). */
+    val NETWORK_SUBS = setOf("Réglages", "Outils")
+
+    /** OA-23, lot 3b: BitTorrent › Statistiques holds the totals (route « stats »); only BitTorrent hosts it. */
+    const val BT_STATS = "Statistiques"
 
     /**
      * The places of the Recherche and Flux tabs a settings route opens since lot 3b (OA-23). The
@@ -206,7 +209,8 @@ object PageRegistry {
     }
 
     private fun inNetworkTab(p: Place) = when (p.host) {
-        Host.BITTORRENT, Host.EMULE -> p.path.substringBefore(" › ") in NETWORK_SUBS
+        Host.BITTORRENT -> p.path.substringBefore(" › ").let { it in NETWORK_SUBS || it == BT_STATS }
+        Host.EMULE -> p.path.substringBefore(" › ") in NETWORK_SUBS
         Host.SEARCH, Host.FEED -> p.path in TAB_PAGES
         else -> false
     }

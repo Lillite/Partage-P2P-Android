@@ -115,7 +115,7 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
     when (p) {
         // OA-23: « Réseaux et sources » is spread over its single places; its old route opens Tous les réseaux
         "allnetworks", "networks" -> AllNetworksScreen(vm)
-        // OA-23: the search sources (opened in Recherche › Réglages de la recherche; kept here for its route)
+        // OA-23: the search sources; openSettings opens them in Recherche › Réglages de la recherche, this is only the fallback of the router
         "search-sources" -> SearchSourcesPage(vm)
         // OA-63: the ports of every network, on « Tous les réseaux » (CX-55)
         "ports-tous-les-reseaux" -> AllNetworksScreen(vm, portsFirst = true)

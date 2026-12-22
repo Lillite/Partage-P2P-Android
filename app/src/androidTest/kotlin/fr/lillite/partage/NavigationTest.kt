@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
@@ -46,6 +47,17 @@ class NavigationTest {
         compose.waitForIdle()
         compose.onNode(hasTestTag("page-a-part")).assertIsDisplayed()
         compose.onNode(hasTestTag("retour-a-part")).performClick()
+        compose.waitForIdle()
+        onglet("Accueil").assertIsSelected()
+    }
+
+    @Test
+    fun uneAncienneRouteOuvreLaPageASaPlaceEtLeRetourRamene() {
+        // OA-23, OA-90 : « wishes » (ancienne page de Réglages) ouvre la liste de souhaits dans la Recherche
+        compose.activityRule.scenario.onActivity { ViewModelProvider(it)[MainViewModel::class.java].openSettings("wishes") }
+        compose.waitForIdle()
+        compose.onNode(hasText("Liste de souhaits et séries")).assertIsDisplayed()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
         onglet("Accueil").assertIsSelected()
     }
