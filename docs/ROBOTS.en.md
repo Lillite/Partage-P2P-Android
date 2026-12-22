@@ -80,7 +80,8 @@ The uTP measurement of `PerformanceTest` depends on the system's socket buffer c
 - **Detekt `--auto-correct`**: never run it on the whole repository. Old formatting findings are
   kept in the baseline, and auto-correction rewrites them anyway: about 250 files reformatted
   (imports reordered, `Engines.kt`, `EmuleSettingsScreen.kt`…), an unreadable diff and conflicts with
-  every work stream. Fix the new finding by hand.
+  every work stream. Fix the new finding by hand, or apply the patch of the "Corrections de forme"
+  (formatting fixes) robot, limited to the lines of the PR.
 - **New Detekt version**: it can report thousands of old findings at once (alpha.8: the
   `NoSemicolons` rule also targets a `;` separating two statements on one line, 3,067 cases).
   Rebuild the baseline with `./gradlew detektBaseline`, then keep the UNION with the old one (no
@@ -141,6 +142,7 @@ never a real failure.
 | eMule sources watch | `veille-sources-emule.yml` | every Monday | issue when a server list, a nodes.dat or the IP filter stops answering |
 | Private trackers watch | `veille-trackers-prives.yml` | every Monday | issue (counts only) when Prowlarr's list of private trackers changed |
 | Signing key | `cle-signature.yml` | manual, once | creates the app's fixed key in the repository secrets |
+| Formatting fixes | `forme.yml` | every PR of the repository (never a fork nor Dependabot) | formatting-only patch, posted in a single comment kept up to date: `docs/REGLAGES.md` regenerated, ktlint style (Detekt `--auto-correct`) of only the Kotlin lines the PR changes, never old findings; the work stream applies it (`git apply forme.patch`), no robot pushes code; outside the verdict, never blocks |
 | Robots verdict | `verdict.yml` | end of every robot of a PR or of the merge queue | single status "Tous les robots": green only when every robot of the commit is green, heavy tests included; waits for `relance.yml` to decide before declaring a failure. On a PR it also keeps a single "Robots en échec" (failing robots) comment up to date (`resume-echecs.py`): every red robot and job, its first error lines and annotations, then "Tous les robots sont verts" (all robots green) once fixed (the last summary stays folded below) |
 | Project website | `site.yml` | PRs touching `docs/`, `site/`, the generator or its checks | site built as online, checks (links, CSP, languages, weight, privacy, personal data), light, dark and mobile screenshots; nothing is published (see [SITE.en.md](SITE.en.md)) |
 | Public dashboards and website | `publier-tableaux.yml` | called by interoperability, performance and reproducible build; push to `main` (docs, site); every hour when something changed; by hand | only robot publishing to GitHub Pages: dashboards then project website, publishing blocked if a check fails |

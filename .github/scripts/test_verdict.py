@@ -139,5 +139,13 @@ class TestVerdict(unittest.TestCase):
             self.assertIn(nom, attendus)
 
 
+class RobotDeForme(unittest.TestCase):
+    def test_le_correctif_de_forme_ne_compte_pas_dans_le_verdict(self):
+        # informatif : un téléchargement raté de Detekt ne doit pas rougir « Tous les robots »
+        self.assertIn("Corrections de forme", verdict.IGNORES)
+        with open(os.path.join(ICI, "..", "workflows", "forme.yml"), encoding="utf-8") as fh:
+            self.assertIn("name: Corrections de forme\n", fh.read())
+
+
 if __name__ == "__main__":
     unittest.main()

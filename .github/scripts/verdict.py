@@ -19,7 +19,8 @@ compris, et pas seulement les trois contrôles requis historiques.
   main déclare encore ce déclencheur (aucun aujourd'hui : GitHub le refuse par défaut sur un dépôt
   public). Sans robot qui le déclare, une ancienne exécution restée sur un commit (échec au
   démarrage d'avant la correction) ne vient plus d'aucun robot actuel et n'est pas lue.
-- Les robots qui ne testent rien (étiquettes, auto-fusion de Dependabot) sont ignorés.
+- Les robots qui ne testent rien (étiquettes, auto-fusion de Dependabot, correctif de forme proposé
+  sur la PR) sont ignorés.
 """
 import datetime
 import json
@@ -32,7 +33,8 @@ import urllib.request
 
 CONTEXTE = "Tous les robots"
 DELAI = 600
-IGNORES = {"Étiquettes des PR", "Dependabot auto-fusion", "Relance des robots", "Verdict des robots"}
+IGNORES = {"Étiquettes des PR", "Dependabot auto-fusion", "Relance des robots", "Verdict des robots",
+           "Corrections de forme"}
 VERTS = {"success", "skipped", "neutral"}
 
 

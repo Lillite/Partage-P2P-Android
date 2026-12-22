@@ -103,7 +103,7 @@ Versions fixées dans `gradle/libs.versions.toml`.
 | AndroidX Test (runner, rules, ext.junit, orchestrator, services) | androidx.test:runner, androidx.test:rules, androidx.test.ext:junit, androidx.test:orchestrator, androidx.test.services:test-services, androidx.test.services:storage | [github.com/android/android-test](https://github.com/android/android-test) | 1.7.0 (runner, rules), 1.3.0 (ext.junit), 1.6.1 (orchestrator), 1.6.0 (services) | Apache-2.0 | tests sur émulateur (`app/src/androidTest`), appli neuve pour chaque test, captures d'écran rapatriées (TestStorage, AF-30) |
 | UI Automator | androidx.test.uiautomator:uiautomator | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 2.4.1 | Apache-2.0 | parcours du profil de référence et des mesures |
 | Compose UI Test | androidx.compose.ui:ui-test-junit4 | [github.com/androidx/androidx](https://github.com/androidx/androidx) | version du BOM Compose | Apache-2.0 | tests d'interface sur émulateur |
-| Règles ktlint pour Detekt | dev.detekt:detekt-rules-ktlint-wrapper | [github.com/detekt/detekt](https://github.com/detekt/detekt) | 2.0.0-alpha.7 | Apache-2.0 | mise en forme du code vérifiée par Detekt (outil, jamais dans l'APK) |
+| Règles ktlint pour Detekt | dev.detekt:detekt-rules-ktlint-wrapper | [github.com/detekt/detekt](https://github.com/detekt/detekt) | 2.0.0-alpha.8 | Apache-2.0 | mise en forme du code vérifiée par Detekt (outil, jamais dans l'APK) |
 
 ### Versions minimales forcées
 
@@ -131,7 +131,7 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 | Wrangler (Cloudflare) | npx wrangler | [github.com/cloudflare/workers-sdk](https://github.com/cloudflare/workers-sdk) | 4.172.1 (`.github/workflows/relais.yml`) | MIT ou Apache-2.0 | déploiement du relais de rapports de bug (`relais/`) |
 | Android Gradle Plugin (module de test) | com.android.test | [developer.android.com/build](https://developer.android.com/build) | 9.5.3 | Apache-2.0 | module `baselineprofile` (mesures sur émulateur) |
 | Baseline Profile Gradle Plugin | androidx.baselineprofile | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.5.0 | Apache-2.0 | génère le profil de référence (démarrage plus rapide) |
-| Detekt | dev.detekt | [github.com/detekt/detekt](https://github.com/detekt/detekt) | 2.0.0-alpha.7 | Apache-2.0 | analyse statique du Kotlin (`config/detekt/`, référence `baseline.xml`) |
+| Detekt | dev.detekt | [github.com/detekt/detekt](https://github.com/detekt/detekt) | 2.0.0-alpha.8 | Apache-2.0 | analyse statique du Kotlin (`config/detekt/`, référence `baseline.xml`) ; `detekt-cli` (même version, Maven Central, empreinte vérifiée) pour le correctif de forme proposé sur les PR (`.github/workflows/forme.yml`) |
 | Kover | org.jetbrains.kotlinx.kover | [github.com/Kotlin/kotlinx-kover](https://github.com/Kotlin/kotlinx-kover) | 0.9.11 | Apache-2.0 | couverture des tests (`-Pcouverture`, `.github/workflows/qualite.yml`) |
 | Test Retry Gradle Plugin | org.gradle.test-retry | [github.com/gradle/test-retry-gradle-plugin](https://github.com/gradle/test-retry-gradle-plugin) | 1.6.6 | Apache-2.0 | relance d'un test d'interopérabilité tombé pour une raison de temps ; un test qui échoue à chaque essai fait toujours échouer |
 | Chaquopy (greffon Gradle) | com.chaquo.python | [github.com/chaquo/chaquopy](https://github.com/chaquo/chaquopy) | 17.2.0 | MIT | compilation de l'extension Python (`extension-python`) |

@@ -79,7 +79,8 @@ La mesure uTP de `PerformanceTest` dépend du plafond des tampons de socket du s
 - **Detekt `--auto-correct`** : ne jamais le lancer sur tout le dépôt. Les défauts de forme anciens
   sont rangés dans la ligne de base, et la correction automatique les réécrit quand même : environ
   250 fichiers reformatés (imports réordonnés, `Engines.kt`, `EmuleSettingsScreen.kt`…), un diff
-  illisible et des conflits avec tous les fils. Corriger à la main le nouveau défaut signalé.
+  illisible et des conflits avec tous les fils. Corriger à la main le nouveau défaut signalé, ou
+  appliquer le correctif du robot « Corrections de forme », limité aux lignes de la PR.
 - **Nouvelle version de Detekt** : elle peut signaler d'un coup des milliers de défauts anciens
   (alpha.8 : la règle `NoSemicolons` vise aussi le `;` qui sépare deux instructions sur une ligne,
   3 067 cas). Refaire la ligne de base avec `./gradlew detektBaseline`, puis garder l'UNION avec
@@ -140,6 +141,7 @@ passagère d'infrastructure peut être relancée, jamais un vrai échec.
 | Veille sources eMule | `veille-sources-emule.yml` | chaque lundi | ticket si une liste de serveurs, un nodes.dat ou le filtre IP ne répond plus |
 | Veille trackers privés | `veille-trackers-prives.yml` | chaque lundi | ticket (nombres seulement) si la liste des trackers privés de Prowlarr a changé |
 | Clé de signature | `cle-signature.yml` | manuel, une fois | crée la clé fixe de l'appli dans les secrets du dépôt |
+| Corrections de forme | `forme.yml` | chaque PR du dépôt (jamais un fork ni Dependabot) | correctif de forme seulement, posté dans un seul commentaire tenu à jour : `docs/REGLAGES.md` régénéré, style ktlint (Detekt `--auto-correct`) des seules lignes Kotlin que la PR change, jamais les défauts anciens ; le fil l'applique (`git apply forme.patch`), aucun robot ne pousse de code ; hors du verdict, ne bloque jamais |
 | Verdict des robots | `verdict.yml` | fin de chaque robot d'une PR ou de la file de fusion | statut unique « Tous les robots » : vert seulement quand tous les robots du commit sont verts, tests lourds compris ; attend la décision de `relance.yml` avant de déclarer un échec. Sur une PR, il tient aussi à jour un seul commentaire « Robots en échec » (`resume-echecs.py`) : chaque robot et job rouge, ses premières lignes d'erreur et annotations, puis « Tous les robots sont verts » une fois réglé (le dernier résumé reste replié dessous) |
 | Site du projet | `site.yml` | PR qui touchent `docs/`, `site/`, le générateur ou ses contrôles | site produit comme en ligne, contrôles (liens, CSP, langues, poids, confidentialité, données personnelles), captures clair, sombre et mobile ; rien n'est publié (voir [SITE.md](SITE.md)) |
 | Tableaux publics et site | `publier-tableaux.yml` | appelé par l'interopérabilité, les performances et la compilation reproductible ; push sur `main` (docs, site) ; chaque heure si quelque chose a changé ; à la main | seul robot qui publie sur GitHub Pages : tableaux puis site du projet, publication bloquée si un contrôle échoue |
