@@ -1872,15 +1872,15 @@ Cahier « Site du projet », SI-1 à SI-65 (accepté d'avance le 16 déc. 2026).
 | SI-53 |Documentation SITE.md et SITE.en.md | Cahier SI | — | — | — | — | docs/SITE.md | — | Réimplémentation | Fait, PR 161 |
 | SI-54 |Captures de la vitrine par un test sur émulateur | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 2 du site |
 | SI-55 |Vidéo enregistrée sur l'émulateur | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 2 du site |
-| SI-56 |Guide pas à pas du serveur Discord pour le mainteneur | Cahier SI | — | — | Discord | — | — | — | Réimplémentation | Prévu, lot 3 du site |
-| SI-57 |Salons proposés | Cahier SI | — | — | Discord | — | — | — | Réimplémentation | Prévu, lot 3 du site |
-| SI-58 |Rôles du serveur | Cahier SI | — | — | Discord | — | — | — | Réimplémentation | Prévu, lot 3 du site |
-| SI-59 |Règles du serveur FR et EN | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 3 du site |
-| SI-60 |AutoMod : liens magnet et ed2k, passkeys, invitations, noms de trackers privés | Cahier SI | — | — | Discord AutoMod | — | — | — | Réimplémentation | Prévu, lot 3 du site |
-| SI-61 |Robot de notifications GitHub vers Discord | Cahier SI | — | — | Discord webhooks | — | — | — | Réimplémentation | Prévu, lot 3 du site |
-| SI-62 |Messages du robot sans mention, contrôlés avant l'envoi | Cahier SI | — | — | Discord webhooks | — | — | — | Réimplémentation | Prévu, lot 3 du site |
-| SI-63 |Sans secrets, le robot ne fait rien et le dit | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 3 du site |
-| SI-64 |Lien Communauté dans l'appli | Cahier SI | — | — | — | — | — | — | Réimplémentation | Prévu, lot 3 du site |
+| SI-56 |Guide pas à pas du serveur Discord pour le mainteneur | Cahier SI | — | — | Discord | — | docs/DISCORD.md | — | Réimplémentation | Fait, PR 188 |
+| SI-57 |Salons proposés | Cahier SI | — | — | Discord | — | docs/DISCORD.md | — | Réimplémentation | Fait, PR 188 |
+| SI-58 |Rôles du serveur | Cahier SI | — | — | Discord | — | docs/DISCORD.md | — | Réimplémentation | Fait, PR 188 |
+| SI-59 |Règles du serveur FR et EN | Cahier SI | — | — | — | — | docs/COMMUNAUTE.md, site.py (communaute) | — | Réimplémentation | Fait, PR 188 |
+| SI-60 |AutoMod : liens magnet et ed2k, passkeys, invitations, noms de trackers privés | Cahier SI | — | — | Discord AutoMod | — | discord.py (automod, interdit_par_automod) | — | Réimplémentation | Fait, PR 188 |
+| SI-61 |Robot de notifications GitHub vers Discord | Cahier SI | — | — | Discord webhooks | — | discord.py, discord.yml | — | Réimplémentation | Fait, PR 188 |
+| SI-62 |Messages du robot sans mention, contrôlés avant l'envoi | Cahier SI | — | — | Discord webhooks | — | discord.py (charge, ligne, refus_de) | — | Réimplémentation | Fait, PR 188 |
+| SI-63 |Sans secrets, le robot ne fait rien et le dit | Cahier SI | — | — | — | — | discord.py (publier) | — | Réimplémentation | Fait, PR 188 |
+| SI-64 |Lien Communauté dans l'appli | Cahier SI | — | — | — | — | ui/Communaute.kt, SettingsScreen.kt | — | Réimplémentation | Fait, PR 188 |
 | SI-65 |Invitation et widget sur le site dès que les variables sont réglées | Cahier SI | — | — | Discord | — | site.py (Site.communaute) | — | Réimplémentation | Fait, PR 161 |
 
 ## Fonctions écartées
