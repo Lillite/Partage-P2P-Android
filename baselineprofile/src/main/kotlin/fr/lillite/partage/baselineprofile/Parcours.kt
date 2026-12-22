@@ -21,10 +21,14 @@ fun MacrobenchmarkScope.accorderAutorisations() {
 }
 
 /**
- * Ferme l'assistant de premier lancement s'il est affiché (« Passer », comme un utilisateur),
+ * Ferme la fenêtre d'arrêt de l'extérieur et l'assistant de premier lancement s'ils sont affichés,
  * pour que la barre d'onglets soit accessible. Sans effet aux lancements suivants.
  */
 fun MacrobenchmarkScope.passerLAssistant() {
+    // Macrobenchmark arrête l'appli de force entre deux passages : à chaque lancement, l'appli
+    // l'explique (fenêtre « L'appli a été arrêtée », CF-76), qui cache la barre. « Plus tard »,
+    // comme un utilisateur.
+    device.wait(Until.findObject(By.text("Plus tard")), ATTENTE_ASSISTANT_MS)?.click()
     device.wait(Until.findObject(By.text("Passer")), ATTENTE_ASSISTANT_MS)?.click()
     device.waitForIdle()
 }
