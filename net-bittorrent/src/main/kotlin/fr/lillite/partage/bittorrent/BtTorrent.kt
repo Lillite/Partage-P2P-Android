@@ -55,6 +55,8 @@ data class BtTorrent(
 /** Data the app adds to each torrent: category, tags and dates. */
 @Serializable
 data class TorrentMeta(
+    /** LE-20: a name the user gave (torrents/rename of the qBittorrent API); empty = the torrent's own. */
+    val displayName: String = "",
     val category: String = "",
     val tags: Set<String> = emptySet(),
     val addedAt: Long = 0,

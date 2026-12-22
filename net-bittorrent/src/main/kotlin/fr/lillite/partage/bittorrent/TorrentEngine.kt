@@ -1974,6 +1974,9 @@ class TorrentEngine(
     }
 
     fun setCategory(id: String, category: String) = meta.update(id) { it.copy(category = category.trim()) }
+
+    /** LE-20: shows the torrent under [name] everywhere; blank = its own name again. Files are not renamed. */
+    fun setDisplayName(id: String, name: String) = meta.update(id) { it.copy(displayName = name.trim()) }
     fun setTags(id: String, tags: Set<String>) = meta.update(id) { it.copy(tags = tags.map { t -> t.trim() }.filter { t -> t.isNotEmpty() }.toSet()) }
 
     private fun addParamsRaw(atp: add_torrent_params, opts: AddOptions): AddResult {
@@ -3148,6 +3151,21 @@ class TorrentEngine(
         PieceStrip.squeeze(n, cells.coerceIn(1, n)) { p -> p < have.size() && have.getBit(p) }
     }
 
+    /** LE-18: each piece, as qBittorrent's pieceStates gives it: 0 missing, 1 being downloaded, 2 done. */
+    fun pieceStates(id: String): IntArray? = withHandle(id) { h ->
+        val n = runCatching { h.torrentFile()?.numPieces() }.getOrNull() ?: return@withHandle null
+        val have = runCatching { h.status(TorrentHandle.QUERY_PIECES).pieces() }.getOrNull() ?: return@withHandle null
+        val out = IntArray(n) { p -> if (p < have.size() && have.getBit(p)) 2 else 0 }
+        runCatching { h.downloadQueue }.getOrNull()?.forEach { q -> q.pieceIndex().takeIf { it in 0 until n && out[it] == 0 }?.let { out[it] = 1 } }
+        out
+    }
+
+    /** LE-18: the SHA-1 of each piece (v1 torrents), as qBittorrent's pieceHashes gives them. */
+    fun pieceHashes(id: String): List<String>? = withHandle(id) { h ->
+        val ti = runCatching { h.torrentFile() }.getOrNull() ?: return@withHandle null
+        (0 until ti.numPieces()).map { runCatching { ti.hashForPiece(it).toHex() }.getOrDefault("") }
+    }
+
     /** Runs [f] on a torrent under sessionLock, so stop() cannot free the session in the middle. */
     private inline fun <T> withHandle(id: String, f: (TorrentHandle) -> T): T? = synchronized(sessionLock) { handle(id)?.let(f) }
 
@@ -3236,6 +3254,7 @@ class TorrentEngine(
      */
     private val names = ConcurrentHashMap<String, String>()
     private fun nameOf(h: TorrentHandle, id: String): String {
+        meta[id].displayName.takeIf { it.isNotBlank() }?.let { return it }
         names[id]?.let { return it }
         val fromMeta = runCatching { h.torrentFile()?.name() }.getOrNull()?.takeIf { it.isNotBlank() }
         if (fromMeta != null) { names[id] = fromMeta; return fromMeta }
