@@ -1,0 +1,131 @@
+diff --git a/include/libtorrent/aux_/rtc_signaling.hpp b/include/libtorrent/aux_/rtc_signaling.hpp
+index 289ca7c..ce3eb4e 100644
+--- a/include/libtorrent/aux_/rtc_signaling.hpp
++++ b/include/libtorrent/aux_/rtc_signaling.hpp
+@@ -60,6 +60,9 @@ struct rtc_answer
+ 	rtc_offer_id offer_id;
+ 	peer_id pid;
+ 	std::string sdp; // session description in SDP format
++	// info-hash of the tracker announce this answer arrived on (see
++	// rtc_offer::info_hash)
++	sha1_hash info_hash;
+ };
+ 
+ struct rtc_offer
+@@ -68,6 +71,11 @@ struct rtc_offer
+ 	peer_id pid;
+ 	std::string sdp; // session description in SDP format
+ 	std::function<void(peer_id const& pid, rtc_answer const& answer)> answer_callback;
++	// info-hash of the tracker announce this offer arrived on. For a hybrid
++	// torrent it tells which swarm (v1 or truncated v2 info-hash) the remote
++	// peer found us in, and so which info-hash it expects in the handshake.
++	// All zeros when unknown.
++	sha1_hash info_hash;
+ };
+ 
+ // This class handles client signaling for WebRTC DataChannels
+@@ -105,6 +113,9 @@ private:
+ 		std::shared_ptr<rtc::PeerConnection> peer_connection;
+ 		std::shared_ptr<rtc::DataChannel> data_channel;
+ 		std::optional<peer_id> pid;
++		// info-hash of the swarm the remote peer was met in (all zeros when
++		// unknown), see rtc_offer::info_hash
++		sha1_hash info_hash;
+ 		bool incoming = false;
+ 
+ 		deadline_timer timer;
+diff --git a/include/libtorrent/aux_/rtc_stream.hpp b/include/libtorrent/aux_/rtc_stream.hpp
+index 9636598..614c929 100644
+--- a/include/libtorrent/aux_/rtc_stream.hpp
++++ b/include/libtorrent/aux_/rtc_stream.hpp
+@@ -25,6 +25,7 @@ see LICENSE file.
+ #include "libtorrent/time.hpp"
+ #include "libtorrent/socket.hpp"
+ #include "libtorrent/span.hpp"
++#include "libtorrent/sha1_hash.hpp"
+ 
+ #include <functional>
+ #include <memory>
+@@ -48,6 +49,9 @@ struct TORRENT_EXTRA_EXPORT rtc_stream_init
+ {
+ 	std::shared_ptr<rtc::PeerConnection> peer_connection;
+ 	std::shared_ptr<rtc::DataChannel> data_channel;
++	// info-hash of the swarm the remote peer was met in (all zeros when
++	// unknown): the handshake must use it, see torrent::on_rtc_stream()
++	sha1_hash info_hash;
+ };
+ 
+ struct TORRENT_EXTRA_EXPORT rtc_stream_impl : std::enable_shared_from_this<rtc_stream_impl>
+diff --git a/src/rtc_signaling.cpp b/src/rtc_signaling.cpp
+index 55fd62f..4907fa0 100644
+--- a/src/rtc_signaling.cpp
++++ b/src/rtc_signaling.cpp
+@@ -230,6 +230,7 @@ void rtc_signaling::process_offer(rtc_offer const& offer)
+ 	});
+ 
+ 	conn.pid = offer.pid;
++	conn.info_hash = offer.info_hash;
+ 	conn.incoming = true;
+ 	++m_num_incoming_connections;
+ 
+@@ -278,6 +279,7 @@ void rtc_signaling::process_answer(rtc_answer const& answer)
+ 	}
+ 
+ 	conn.pid = answer.pid;
++	conn.info_hash = answer.info_hash;
+ 
+ 	try
+ 	{
+@@ -440,7 +442,7 @@ void rtc_signaling::on_data_channel(error_code const& ec
+ #endif
+ 
+ 	TORRENT_ASSERT(dc);
+-	m_rtc_stream_handler(rtc_stream_init{conn.peer_connection, dc});
++	m_rtc_stream_handler(rtc_stream_init{conn.peer_connection, dc, conn.info_hash});
+ }
+ 
+ rtc_signaling::offer_batch::offer_batch(int count, rtc_signaling::offers_handler handler)
+diff --git a/src/torrent.cpp b/src/torrent.cpp
+index 76421f1..dd110bf 100644
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -6717,7 +6717,20 @@ namespace {
+ 		need_peer_list();
+ 		torrent_state st = get_peer_list_state();
+ 		if(torrent_peer* peerinfo = m_peer_list->add_rtc_peer(endpoint, peer_source_flags_t{}, {}, &st))
++		{
++			// Both ends of a WebRTC connection send their handshake at once,
++			// so it must carry the info-hash of the swarm the remote peer met
++			// us in. For a hybrid torrent that is the v1 or the truncated v2
++			// info-hash; using the other one (or a stale protocol_v2 left on a
++			// reused peer entry) makes a peer that only knows that one (a
++			// magnet link without metadata) reject the connection with
++			// "invalid info-hash".
++			auto const& ih = info_hash();
++			if (!stream_init.info_hash.is_all_zeros())
++				peerinfo->protocol_v2 = ih.has_v2()
++					&& stream_init.info_hash == ih.get(protocol_version::V2);
+ 			create_peer_connection(peerinfo, std::move(s), std::move(endpoint));
++		}
+ 	}
+ #endif
+ 
+diff --git a/src/websocket_tracker_connection.cpp b/src/websocket_tracker_connection.cpp
+index 3e4cad9..c1d5a0b 100644
+--- a/src/websocket_tracker_connection.cpp
++++ b/src/websocket_tracker_connection.cpp
+@@ -515,12 +515,14 @@ void websocket_tracker_connection::on_read(error_code ec, std::size_t /* bytes_r
+ 				self->start();
+ 			};
+ 
++			response.offer->info_hash = info_hash;
+ 			cb->on_rtc_offer(*response.offer);
+ 		}
+ 	}
+ 
+ 	if (response.answer)
+ 	{
++		response.answer->info_hash = info_hash;
+ 		cb->on_rtc_answer(*response.answer);
+ 	}
+ 
