@@ -22,12 +22,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -57,7 +59,7 @@ fun IndexScreen(vm: MainViewModel) {
     val crawl by vm.bt.crawl.collectAsState()
     val running by vm.indexImport.collectAsState()
     var counts by remember { mutableStateOf<IndexCounts?>(null) }
-    var refused by remember { mutableStateOf(0L) }
+    var refused by remember { mutableLongStateOf(0L) }
     var kind by rememberSaveable { mutableStateOf<String?>(null) }
     var newest by remember { mutableStateOf<List<DhtEntry>>(emptyList()) }
     // read again every 30 s while the page is open, and after an import or export (on a connection of its own)
@@ -165,7 +167,7 @@ private fun Value(label: String, value: String) {
 private fun Entry(e: DhtEntry, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp)) {
         Text(e.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        val sources = e.seeds?.let { stringResource(R.string.index_sources, it, e.peers ?: 0) } ?: stringResource(R.string.index_sources_inconnues)
+        val sources = e.seeds?.let { pluralStringResource(R.plurals.index_sources, it, it) + ", " + (e.peers ?: 0).let { p -> pluralStringResource(R.plurals.index_clients, p, p) } } ?: stringResource(R.string.index_sources_inconnues)
         Text(
             "${Format.size(e.size)} · $sources · ${java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT).format(java.util.Date(e.seen))}",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

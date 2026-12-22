@@ -36,7 +36,7 @@ class IndexPageTest {
 
     @Test fun rs72EveryTextOfThePageIsTranslated() {
         val source = listOf(File("src/main/kotlin/fr/lillite/partage/ui/IndexScreen.kt"), File("app/src/main/kotlin/fr/lillite/partage/ui/IndexScreen.kt")).first { it.isFile }.readText()
-        val used = Regex("""R\.string\.(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+        val used = Regex("""R\.(?:string|plurals)\.(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
         assertTrue(used.size > 30)
         listOf("values", "values-en").forEach { folder ->
             val xml = listOf(File("src/main/res/$folder/strings.xml"), File("app/src/main/res/$folder/strings.xml")).first { it.isFile }.readText()

@@ -11,7 +11,10 @@
     <string name="permission_rar_description">Lets Partage P2P hand a RAR archive to its extension for extraction.</string>
     <string name="bt_actifs_valeur_sure">Safe value for this phone: %1$d (measured). Can be set up to %2$d.</string>
     <string name="bt_actifs_avertissement">Above this phone\'s safe value (%1$d): %2$s may run short and the app may slow down. Nothing is blocked.</string>
-    <string name="bt_actifs_sans_file">Queue off: all %1$d torrents are active, above this phone\'s safe value (%2$d): %3$s may run short. Nothing is blocked.</string>
+    <plurals name="bt_actifs_sans_file">
+        <item quantity="one">Queue off: %1$d torrent active, above this phone\'s safe value (%2$d): %3$s may run short. Nothing is blocked.</item>
+        <item quantity="other">Queue off: all %1$d torrents are active, above this phone\'s safe value (%2$d): %3$s may run short. Nothing is blocked.</item>
+    </plurals>
     <string name="bt_actifs_limite_memoire">the phone\'s memory</string>
     <string name="bt_actifs_limite_descripteurs">the number of open connections and files</string>
     <string name="bt_actifs_limite_lecture">the time the engine spends each second reading the torrents</string>
@@ -52,15 +55,28 @@
     <string name="index_titre_parcourir">Browse</string>
     <string name="index_tous">All</string>
     <string name="index_vide">No torrent of this kind yet.</string>
-    <string name="index_sources">%1$d sources, %2$d peers</string>
+    <plurals name="index_sources">
+        <item quantity="one">%1$d source</item>
+        <item quantity="other">%1$d sources</item>
+    </plurals>
+    <plurals name="index_clients">
+        <item quantity="one">%1$d peer</item>
+        <item quantity="other">%1$d peers</item>
+    </plurals>
     <string name="index_sources_inconnues">sources not measured yet</string>
     <string name="index_titre_export">Export or import the index</string>
     <string name="index_export_aide">The export saves the whole index to a file you pick (a SQLite database, or a CSV when the index is kept in memory): to keep it, move it to another phone or import it back. The import reads that file, and also torrents-csv, a CSV with a header or a magnetico database. Private torrents are never in it.</string>
     <string name="index_exporter">Export the index</string>
     <string name="index_importer">Import a file</string>
     <string name="index_export_en_cours">Exporting…</string>
-    <string name="index_export_fini">Export done: %1$d torrents saved</string>
+    <plurals name="index_export_fini">
+        <item quantity="one">Export done: %1$d torrent saved</item>
+        <item quantity="other">Export done: %1$d torrents saved</item>
+    </plurals>
     <string name="index_export_impossible">Export failed: %1$s</string>
     <string name="index_ouvrir">Open the Torrent index page</string>
-    <string name="sauvegarde_index">The torrent index goes in too, as a consistent compressed copy, if it fits in %1$d MiB. If larger, export it on its own from the Torrent index page.</string>
+    <plurals name="sauvegarde_index">
+        <item quantity="one">The torrent index goes in too, as a consistent compressed copy, if it fits in %1$d MiB. If larger, export it on its own from the Torrent index page.</item>
+        <item quantity="other">The torrent index goes in too, as a consistent compressed copy, if it fits in %1$d MiB. If larger, export it on its own from the Torrent index page.</item>
+    </plurals>
 </resources>

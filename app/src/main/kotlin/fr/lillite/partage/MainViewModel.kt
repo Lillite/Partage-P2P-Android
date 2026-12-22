@@ -1595,7 +1595,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun exportIndex(uri: android.net.Uri) = runIndexImport(
         running = app.getString(R.string.index_export_en_cours),
-        done = { app.getString(R.string.index_export_fini, it) },
+        done = { app.resources.getQuantityString(R.plurals.index_export_fini, it, it) },
         failed = { app.getString(R.string.index_export_impossible, it) },
     ) { _ ->
         val tmp = java.io.File(app.cacheDir, "export-index.tmp")

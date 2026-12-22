@@ -11,7 +11,10 @@
     <string name="permission_rar_description">Permet à Partage P2P de confier une archive RAR à son extension pour l\'extraire.</string>
     <string name="bt_actifs_valeur_sure">Valeur sûre de ce téléphone : %1$d (mesurée). Réglable jusqu\'à %2$d.</string>
     <string name="bt_actifs_avertissement">Au-dessus de la valeur sûre de ce téléphone (%1$d) : %2$s risque de manquer, l\'appli peut ralentir. Rien n\'est bloqué.</string>
-    <string name="bt_actifs_sans_file">File d\'attente coupée : les %1$d torrents sont tous actifs, au-dessus de la valeur sûre de ce téléphone (%2$d) : %3$s risque de manquer. Rien n\'est bloqué.</string>
+    <plurals name="bt_actifs_sans_file">
+        <item quantity="one">File d\'attente coupée : %1$d torrent actif, au-dessus de la valeur sûre de ce téléphone (%2$d) : %3$s risque de manquer. Rien n\'est bloqué.</item>
+        <item quantity="other">File d\'attente coupée : les %1$d torrents sont tous actifs, au-dessus de la valeur sûre de ce téléphone (%2$d) : %3$s risque de manquer. Rien n\'est bloqué.</item>
+    </plurals>
     <string name="bt_actifs_limite_memoire">la mémoire du téléphone</string>
     <string name="bt_actifs_limite_descripteurs">le nombre de connexions et de fichiers ouverts</string>
     <string name="bt_actifs_limite_lecture">le temps que le moteur passe chaque seconde à lire les torrents</string>
@@ -52,15 +55,28 @@
     <string name="index_titre_parcourir">Parcourir</string>
     <string name="index_tous">Tous</string>
     <string name="index_vide">Aucun torrent de ce type pour l\'instant.</string>
-    <string name="index_sources">%1$d sources, %2$d clients</string>
+    <plurals name="index_sources">
+        <item quantity="one">%1$d source</item>
+        <item quantity="other">%1$d sources</item>
+    </plurals>
+    <plurals name="index_clients">
+        <item quantity="one">%1$d client</item>
+        <item quantity="other">%1$d clients</item>
+    </plurals>
     <string name="index_sources_inconnues">sources pas encore mesurées</string>
     <string name="index_titre_export">Exporter ou importer l\'index</string>
     <string name="index_export_aide">L\'export enregistre tout l\'index dans un fichier que tu choisis (une base SQLite, ou un CSV si l\'index est gardé en mémoire) : pour le garder, le passer à un autre téléphone ou le réimporter. L\'import lit ce fichier, et aussi torrents-csv, un CSV avec en-tête ou une base de magnetico. Les torrents privés n\'y sont jamais.</string>
     <string name="index_exporter">Exporter l\'index</string>
     <string name="index_importer">Importer un fichier</string>
     <string name="index_export_en_cours">Export en cours…</string>
-    <string name="index_export_fini">Export terminé : %1$d torrents enregistrés</string>
+    <plurals name="index_export_fini">
+        <item quantity="one">Export terminé : %1$d torrent enregistré</item>
+        <item quantity="other">Export terminé : %1$d torrents enregistrés</item>
+    </plurals>
     <string name="index_export_impossible">Export impossible : %1$s</string>
     <string name="index_ouvrir">Ouvrir la page Index des torrents</string>
-    <string name="sauvegarde_index">L\'index des torrents y entre aussi, en copie cohérente compressée, s\'il tient en %1$d Mio. Plus gros, exporte-le à part depuis la page Index des torrents.</string>
+    <plurals name="sauvegarde_index">
+        <item quantity="one">L\'index des torrents y entre aussi, en copie cohérente compressée, s\'il tient en %1$d Mio. Plus gros, exporte-le à part depuis la page Index des torrents.</item>
+        <item quantity="other">L\'index des torrents y entre aussi, en copie cohérente compressée, s\'il tient en %1$d Mio. Plus gros, exporte-le à part depuis la page Index des torrents.</item>
+    </plurals>
 </resources>

@@ -46,6 +46,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -374,7 +375,7 @@ private fun ActiveHint(vm: MainViewModel, bt: BtSettings, key: String) {
             ActiveLimits.Bound.CEILING -> R.string.bt_actifs_limite_plafond
         },
     )
-    val text = if (key == "queueing") stringResource(R.string.bt_actifs_sans_file, warning.value, warning.safe, cause)
+    val text = if (key == "queueing") pluralStringResource(R.plurals.bt_actifs_sans_file, warning.value, warning.value, warning.safe, cause)
     else stringResource(R.string.bt_actifs_avertissement, warning.safe, cause)
     Text(text, style = small, color = MaterialTheme.colorScheme.error)
 }
