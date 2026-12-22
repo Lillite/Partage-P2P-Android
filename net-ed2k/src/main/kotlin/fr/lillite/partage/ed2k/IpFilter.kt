@@ -65,9 +65,15 @@ class IpFilter(private val dir: File) {
         }
         if (!loadedFromCache) {
             // the cache is written only from a list read in full: a failed read never becomes an empty cache
-            runCatching { val lvl = level; synchronized(BigLists.lock) { apply(parse(readList(f), lvl)) }; lvl }
-                .onSuccess { cache.write(f, it, starts, ends, reasons) }
-                .onFailure { Journal.w(TAG, "Filtre IP illisible", it) }
+            // Read under the lock of the big lists (ticket #192); the cache is written there too, so
+            // that a level change applied meanwhile never labels these ranges with another level.
+            runCatching {
+                synchronized(BigLists.lock) {
+                    val lvl = level
+                    apply(parse(readList(f), lvl))
+                    cache.write(f, lvl, starts, ends, reasons)
+                }
+            }.onFailure { Journal.w(TAG, "Filtre IP illisible", it) }
         }
         updated = f.lastModified()
         source = runCatching { File(dir, "ipfilter.source").readText().trim().ifEmpty { null } }.getOrNull()

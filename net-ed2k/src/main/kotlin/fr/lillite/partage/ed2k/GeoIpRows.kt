@@ -32,6 +32,20 @@ internal object GeoIpRows {
             e[i] = b
             c[i] = code
         }
+
+        /** Arrays cut to [n], one after the other: the larger one is free before the next copy. */
+        fun trim() {
+            if (s.size != n) s = s.copyOf(n)
+            if (e.size != n) e = e.copyOf(n)
+            if (c.size != n) c = c.copyOf(n)
+        }
+
+        fun free() {
+            s = LongArray(0)
+            e = LongArray(0)
+            c = ShortArray(0)
+            n = 0
+        }
     }
 
     /** IPv6 ranges (two 64-bit halves for each end), in growing primitive arrays. */
@@ -61,6 +75,24 @@ internal object GeoIpRows {
             eh[i] = eHi
             el[i] = eLo
             c[i] = code
+        }
+
+        /** Arrays cut to [n], one after the other: the larger one is free before the next copy. */
+        fun trim() {
+            if (sh.size != n) sh = sh.copyOf(n)
+            if (sl.size != n) sl = sl.copyOf(n)
+            if (eh.size != n) eh = eh.copyOf(n)
+            if (el.size != n) el = el.copyOf(n)
+            if (c.size != n) c = c.copyOf(n)
+        }
+
+        fun free() {
+            sh = LongArray(0)
+            sl = LongArray(0)
+            eh = LongArray(0)
+            el = LongArray(0)
+            c = ShortArray(0)
+            n = 0
         }
     }
 
@@ -110,6 +142,8 @@ internal object GeoIpRows {
             }
         }
         k.n = n
+        if (k !== r) r.free()
+        k.trim()
         return k
     }
 
@@ -137,6 +171,8 @@ internal object GeoIpRows {
             }
         }
         k.n = n
+        if (k !== r) r.free()
+        k.trim()
         return k
     }
 

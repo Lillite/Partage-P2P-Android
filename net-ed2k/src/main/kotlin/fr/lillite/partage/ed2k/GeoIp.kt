@@ -137,8 +137,9 @@ class GeoIp(private val file: File) {
         val k6 = GeoIpRows.mergeV6(r6)
         val now = System.currentTimeMillis()
         save(k4, k6, now)
-        v4 = V4(k4.s.copyOf(k4.n), k4.e.copyOf(k4.n), k4.c.copyOf(k4.n))
-        v6 = V6(k6.sh.copyOf(k6.n), k6.sl.copyOf(k6.n), k6.eh.copyOf(k6.n), k6.el.copyOf(k6.n), k6.c.copyOf(k6.n))
+        // already cut to their size by the merge, and never written again: published as they are
+        v4 = V4(k4.s, k4.e, k4.c)
+        v6 = V6(k6.sh, k6.sl, k6.eh, k6.el, k6.c)
         updated = now
         Journal.i(TAG, "Base des pays : ${k4.n} plages IPv4, ${k6.n} plages IPv6")
         return k4.n

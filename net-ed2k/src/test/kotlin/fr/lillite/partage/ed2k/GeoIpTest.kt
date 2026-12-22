@@ -124,20 +124,45 @@ class GeoIpTest {
 
     /**
      * Ticket #192: a base the size of DB-IP's (320 000 IPv4 and 400 000 IPv6 ranges) is read in a
-     * JVM limited to 64 MB of heap. The former reading (one boxed Triple per line) needed about
+     * JVM limited to 56 MB of heap (the new reading passes at 48 MB). The former reading (one boxed Triple per line) needed about
      * 96 MB there, and about 70 MB more than that at the peak on the phone.
      */
-    @Test fun fullSizeBaseIsReadIn64MbOfHeap() {
+    @Test fun fullSizeBaseIsReadIn56MbOfHeap() {
         val gz = java.io.File(tmp.root, "big.csv.gz")
         GZIPOutputStream(gz.outputStream().buffered()).bufferedWriter().use { w -> FullSizeBase.write(w) }
         val jvm = java.io.File(System.getProperty("java.home"), "bin/java").path
         val p = ProcessBuilder(
-            jvm, "-Xmx64m", "-cp", System.getProperty("java.class.path"),
+            jvm, "-Xmx56m", "-cp", System.getProperty("java.class.path"),
             FullSizeBase::class.java.name, gz.path, java.io.File(tmp.root, "big.bin").path,
-        ).redirectErrorStream(true).start()
-        val out = p.inputStream.bufferedReader().readText()
-        assertEquals(out, 0, p.waitFor())
+        ).redirectErrorStream(true)
+        // a heap limit from the environment would replace -Xmx56m without a word
+        p.environment().remove("_JAVA_OPTIONS")
+        p.environment().remove("JAVA_TOOL_OPTIONS")
+        val child = p.start()
+        val out = child.inputStream.bufferedReader().readText()
+        if (!child.waitFor(2, java.util.concurrent.TimeUnit.MINUTES)) child.destroyForcibly()
+        assertEquals(out, 0, child.exitValue())
         org.junit.Assert.assertTrue(out, out.contains("plages : 320000"))
+    }
+
+    /** Ticket #192: in-place merge drops an overlap (first range wins) and joins IPv6 ranges across the 64-bit boundary. */
+    @Test fun inPlaceMergeKeepsTheOldRules() {
+        val lines = buildString {
+            for (i in 0 until 120) appendLine("50.$i.0.0,50.$i.0.255,${if (i % 2 == 0) "US" else "CA"}")
+            appendLine("60.0.0.0,60.0.0.255,FR")
+            appendLine("60.0.0.128,60.0.1.255,DE") // overlaps the range before: dropped
+            appendLine("60.0.1.0,60.0.1.255,FR") // follows FR: merged
+            appendLine("2001:db8::,2001:db8:0:0:ffff:ffff:ffff:ffff,NL")
+            appendLine("2001:db8:0:1::,2001:db8:0:1::ffff,NL") // right after, across the low 64 bits: merged
+            appendLine("2001:db8:0:1::8000,2001:db8:0:1::ffff,BE") // overlap: dropped
+        }
+        val g = GeoIp(tmp.newFile("m.bin"))
+        assertEquals(121, g.import(ByteArrayInputStream(lines.toByteArray())))
+        assertEquals("FR", g.country("60.0.0.200"))
+        assertEquals("FR", g.country("60.0.1.200"))
+        assertEquals("NL", g.country("2001:db8:0:1::9000"))
+        assertEquals(1, g.ranges(setOf("NL")).size)
+        assertEquals(emptyList<String>(), g.ranges(setOf("DE", "BE")))
     }
 }
 
