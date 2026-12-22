@@ -1110,8 +1110,6 @@ class Engines(private val context: Context, val prefs: Prefs) {
     @Volatile private var i2pRestartPending = false
     /** Longest wait for the old router process to end before a new one starts anyway. */
     private val I2P_STOP_WAIT_MS = 20_000L
-    /** LD-41: HTTP proxy port of I2P and i2pd, for an I2P app given as BitTorrent's I2P proxy. */
-    private val i2pHttpProxyPort = 4444
 
     private fun i2pProcessAlive(): Boolean = runCatching {
         val am = context.getSystemService(android.app.ActivityManager::class.java)
@@ -1517,6 +1515,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         emule: Boolean = prefs.settings.value.searchEmule,
         bittorrent: Boolean = prefs.settings.value.searchBittorrent,
         mode: String = prefs.settings.value.emuleSearchMode,
+        i2p: Boolean = bittorrent && prefs.settings.value.searchI2p,
     ): List<SearchSource> {
         val s = prefs.settings.value
         val text = query?.text.orEmpty()
@@ -1532,26 +1531,22 @@ class Engines(private val context: Context, val prefs: Prefs) {
             ed2k.localIndex.enabled = s.emule.localIndex
             if ((mode == "all" || mode == "kad") && s.emule.localIndex) list += ed2k.localIndexSearch
         }
-        val i2p = s.searchI2p
         if (bittorrent || i2p) {
-            val web = mutableListOf<SearchSource>()
+            val web = mutableListOf<Pair<SearchSource, Boolean>>()
             searchWebSources(s, bittorrent, web)
-            // LD-41: the sites on I2P follow the I2P chip, the others the BitTorrent one
-            list += web.filter { if (onI2p(it, s)) i2p else bittorrent }
+            // LD-41: the sites on I2P follow the I2P chip (searches run by the app itself: with
+            // BitTorrent, as before), the others the BitTorrent one
+            list += web.filter { (_, onI2p) -> if (onI2p) i2p else bittorrent }.map { it.first }
         }
         return list
     }
 
-    /** LD-41: a search site whose address is on I2P (« .i2p »), reached through the I2P router only. */
-    private fun onI2p(src: SearchSource, s: UserSettings): Boolean =
-        fr.lillite.partage.search.I2pSites.onI2p(src) { name -> s.indexers.firstOrNull { it.enabled && it.name == name }?.url }
-
     /** LD-41: whether a « .i2p » site can be reached now, and how many enabled search sites are on I2P. */
     fun i2pSearchState(): Pair<Boolean, Int> {
         val s = prefs.settings.value
-        val web = mutableListOf<SearchSource>()
+        val web = mutableListOf<Pair<SearchSource, Boolean>>()
         runCatching { searchWebSources(s, false, web) }
-        return (i2pHttpProxy() != null) to web.count { onI2p(it, s) }
+        return (i2pHttpProxy() != null) to web.count { it.second }
     }
 
     /**
@@ -1561,24 +1556,23 @@ class Engines(private val context: Context, val prefs: Prefs) {
      */
     fun i2pHttpProxy(): java.net.InetSocketAddress? {
         val manual = prefs.settings.value.i2pHttpProxy.trim()
-        if (manual.isNotEmpty()) {
-            val host = manual.substringBeforeLast(':').trim().removePrefix("[").removeSuffix("]")
-            val port = manual.substringAfterLast(':', "").trim().toIntOrNull()
-            return if (host.isEmpty() || port == null || port !in 1..65_535) null else java.net.InetSocketAddress.createUnresolved(host, port)
-        }
+        if (manual.isNotEmpty()) return fr.lillite.partage.search.I2pSites.parseProxy(manual)
         val bt = btSettings()
         return when {
-            i2pConnection != null && i2pBinder != null -> java.net.InetSocketAddress.createUnresolved("127.0.0.1", fr.lillite.partage.i2p.I2pConfig().httpProxyPort)
+            i2pConnection != null && i2pBinder != null -> fr.lillite.partage.search.I2pSites.parseProxy("127.0.0.1:" + fr.lillite.partage.i2p.I2pConfig().httpProxyPort)
             prefs.settings.value.bittorrent && bt.proxyType == fr.lillite.partage.bittorrent.ProxyType.I2P && bt.proxyHost.isNotBlank() ->
-                java.net.InetSocketAddress.createUnresolved(bt.proxyHost, i2pHttpProxyPort)
+                fr.lillite.partage.search.I2pSites.parseProxy(bt.proxyHost.trim() + ":" + fr.lillite.partage.search.I2pSites.HTTP_PROXY_PORT)
             else -> null
         }
     }
 
-    /** The search sites (not the eMule ones) of one search: [bittorrent] adds the network's own sources. */
-    private fun searchWebSources(s: UserSettings, bittorrent: Boolean, list: MutableList<SearchSource>) {
-        if (bittorrent) bittorrentOwnSources(s, list)
-        if (s.bittorrent) list += sites.sources().filter { it.name !in s.disabledSources }
+    /**
+     * The search sites (not the eMule ones) of one search, each with whether it is on I2P (LD-41,
+     * decided from its own address as it is built): [bittorrent] adds the network's own sources.
+     */
+    private fun searchWebSources(s: UserSettings, bittorrent: Boolean, list: MutableList<Pair<SearchSource, Boolean>>) {
+        if (bittorrent) mutableListOf<SearchSource>().also { bittorrentOwnSources(s, it) }.forEach { list += it to false }
+        if (s.bittorrent) sites.sources().filter { it.name !in s.disabledSources }.forEach { list += it to fr.lillite.partage.search.I2pSites.onI2p(it) { null } }
         s.indexers.filter { it.enabled }.forEach {
             list += when (it.kind) {
                 "rss" -> RssSearchSource(it.name, it.url)
@@ -1587,7 +1581,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 // bitmagnet answers Torznab under /torznab (pages through offset)
                 "bitmagnet" -> TorznabSource(it.name, it.url.trimEnd('/').removeSuffix("/torznab/api").removeSuffix("/torznab") + "/torznab/api", it.apiKey)
                 else -> TorznabSource(it.name, it.url, it.apiKey)
-            }
+            } to fr.lillite.partage.search.I2pSites.isI2pUrl(it.url)
         }
     }
 
@@ -1693,10 +1687,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
         emule: Boolean = prefs.settings.value.searchEmule,
         bittorrent: Boolean = prefs.settings.value.searchBittorrent,
         mode: String = prefs.settings.value.emuleSearchMode,
+        i2p: Boolean = bittorrent && prefs.settings.value.searchI2p,
     ): UnifiedSearch {
         val s = prefs.settings.value
         return UnifiedSearch(
-            searchSources(query, emule, bittorrent, mode), inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes,
+            searchSources(query, emule, bittorrent, mode, i2p), inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes,
             carefulTitles = s.carefulTitles,
         )
     }

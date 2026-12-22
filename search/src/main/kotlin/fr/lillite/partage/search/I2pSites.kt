@@ -36,6 +36,38 @@ object I2pSites {
     const val READ_S = 120
     const val CALL_S = 180L
 
+    /** The HTTP proxy port of I2P and i2pd, for an I2P app given as BitTorrent's I2P proxy. */
+    const val HTTP_PROXY_PORT = 4444
+
+    /**
+     * « hôte:port » typed by the user (the form « http://127.0.0.1:4444 » of the I2P guides too),
+     * or null when it is not one. An address or « localhost » is kept as an address (never asked
+     * of a DNS server); a name is resolved when the proxy is used.
+     */
+    fun parseProxy(text: String): InetSocketAddress? {
+        val t = text.trim().substringAfter("://").trimEnd('/')
+        if ('/' in t || t.any { it.isWhitespace() }) return null
+        val host = t.substringBeforeLast(':', "").removePrefix("[").removeSuffix("]")
+        val port = t.substringAfterLast(':', "").toIntOrNull()
+        val usable = host.isNotEmpty() && port != null && port in 1..65_535
+        if (!usable || isI2p(host)) return null
+        val local = host.equals("localhost", ignoreCase = true)
+        val literal = local || IP_V4.matches(host) || ':' in host
+        if (!literal) return InetSocketAddress.createUnresolved(host, port)
+        return runCatching { InetSocketAddress(java.net.InetAddress.getByName(if (local) "127.0.0.1" else host), port) }.getOrNull()
+    }
+
+    private val IP_V4 = Regex("""\d{1,3}(\.\d{1,3}){3}""")
+
+    /**
+     * A call of [client] for [request]; on I2P the whole call gets the time a first request needs
+     * to build tunnels (the client's own limit is for the Internet). Requests made outside
+     * [Http.get], [Http.fetch] and the others go through here.
+     */
+    fun newCall(client: okhttp3.OkHttpClient, request: okhttp3.Request): okhttp3.Call = client.newCall(request).also {
+        if (isI2p(request.url.host)) it.timeout().timeout(CALL_S, TimeUnit.SECONDS)
+    }
+
     /** True for a name only I2P can resolve. */
     fun isI2p(host: String?): Boolean = fr.lillite.partage.core.LocalHosts.isI2pHost(host)
 
@@ -71,10 +103,20 @@ object I2pSites {
     /** The phone's own proxy setting, kept for every site that is not on I2P. */
     private val systemDefault: ProxySelector? = runCatching { ProxySelector.getDefault() }.getOrNull()?.takeIf { it !== selector }
 
+    /**
+     * An I2P name the proxy selector can read: letters, digits, dots and dashes only. OkHttp asks
+     * the selector through java.net.URI, which reads no host in a name like « a_b.i2p »; such a
+     * name would then go straight out, so it is refused.
+     */
+    fun plainName(host: String): Boolean = PLAIN.matches(host.lowercase())
+
+    private val PLAIN = Regex("[a-z0-9.-]+")
+
     /** Refuses « .i2p » without a router; gives the others nothing to do. */
     val guard: Interceptor = Interceptor { chain ->
         val req = chain.request()
         if (!isI2p(req.url.host)) return@Interceptor chain.proceed(req)
+        if (!plainName(req.url.host)) throw IOException(Texts.get("search.i2p.badName", req.url.host))
         if (proxy?.invoke() == null) throw IOException(Texts.get("search.i2p.noRouter", req.url.host))
         val response = try {
             chain.withConnectTimeout(CONNECT_S, TimeUnit.SECONDS).withReadTimeout(READ_S, TimeUnit.SECONDS).proceed(req)
@@ -87,21 +129,49 @@ object I2pSites {
     }
 
     /**
+     * Redirections never cross between I2P and the Internet: an I2P site sending to an Internet
+     * address would learn the phone's real address (and the name would be resolved by a DNS
+     * server); an Internet site sending to I2P is followed only through a router. A network
+     * interceptor, because redirections are followed after the application ones ([guard]), and
+     * placed first: the answer is refused before any connection to the next address.
+     */
+    val redirectGuard: Interceptor = Interceptor { chain ->
+        val req = chain.request()
+        val r = chain.proceed(req)
+        if (!r.isRedirect) return@Interceptor r
+        val target = r.header("Location")?.let { req.url.resolve(it) } ?: return@Interceptor r
+        val from = isI2p(req.url.host)
+        val to = isI2p(target.host)
+        val why = when {
+            from && !to -> Texts.get("search.i2p.leaves", req.url.host, target.host)
+            to && !plainName(target.host) -> Texts.get("search.i2p.badName", target.host)
+            to && !from && proxy?.invoke() == null -> Texts.get("search.i2p.noRouter", target.host)
+            else -> null
+        }
+        if (why != null) { r.close(); throw IOException(why) }
+        r
+    }
+
+    /**
      * The router answers in place of a site it could not reach (no tunnel yet, unknown name, site
      * offline) with its own page and a 5xx code: said in words rather than as « HTTP 500 ».
      */
     internal fun routerError(r: Response): String? {
         if (r.code < 500) return null
         val host = r.request.url.host
-        val body = runCatching { r.peekBody(16_384).string() }.getOrDefault("")
-        val fromRouter = body.contains("i2pd", ignoreCase = true) || body.contains("I2P", ignoreCase = false) ||
-            r.header("Server").orEmpty().contains("i2p", ignoreCase = true)
+        val body = runCatching { r.peekBody(16_384).string() }.getOrDefault("").lowercase()
+        // Only the proxies' own pages (i2pd, Java I2P), not any error page of an I2P site.
+        val fromRouter = ROUTER_PAGES.any { it in body } || r.header("Server").orEmpty().contains("i2p", ignoreCase = true)
         if (!fromRouter) return null
         return when {
-            body.contains("not found in addressbook", ignoreCase = true) || body.contains("Host not found", ignoreCase = true) ||
-                body.contains("unknown host", ignoreCase = true) -> Texts.get("search.i2p.unknownHost", host)
-
+            UNKNOWN_HOST.any { it in body } -> Texts.get("search.i2p.unknownHost", host)
             else -> Texts.get("search.i2p.unreachable", host, r.code)
         }
     }
+
+    /** Markers of the proxies' own error pages: i2pd's HTTP proxy, Java I2P's HTTP proxy. */
+    private val ROUTER_PAGES = listOf("i2pd http proxy", "i2pd webconsole", "i2p http proxy", "eepsite unreachable", "website unreachable", "eepsite not found", "website not found", "outproxy")
+
+    /** Their words for a name the address book does not know. */
+    private val UNKNOWN_HOST = listOf("not found in addressbook", "host not found", "unknown host", "eepsite not found", "website not found")
 }

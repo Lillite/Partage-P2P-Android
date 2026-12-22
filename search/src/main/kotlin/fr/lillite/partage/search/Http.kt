@@ -30,6 +30,8 @@ object Http {
         .addInterceptor(I2pSites.guard)
         .proxySelector(I2pSites.selector)
         .addInterceptor(SiteAccess.interceptor)
+        // LD-41: first network interceptor: a redirection between I2P and the Internet is refused before any connection
+        .addNetworkInterceptor(I2pSites.redirectGuard)
         .addNetworkInterceptor(LocalOnlyCleartext)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -171,7 +173,8 @@ object Http {
             // A blocking operator may lead the name to its own server: once, the address from encrypted DNS.
             // The certificate is checked just as strictly the second time. Only when the secure connection
             // could not even be set up (nothing was sent yet), and only for a read (GET), never a form or login.
-            val dnsOf = client.dns as? FallbackDns
+            // LD-41: never for an I2P name, which no DNS server may be asked
+            val dnsOf = (client.dns as? FallbackDns)?.takeUnless { I2pSites.isI2p(request.url.host) }
             val beforeSending = e is javax.net.ssl.SSLHandshakeException || e is javax.net.ssl.SSLPeerUnverifiedException
             if (dnsOf != null && beforeSending && request.method == "GET" && kotlinx.coroutines.withContext(Dispatchers.IO) { dnsOf.distrust(request.url.host) })
                 try { send(client, request, t0) } catch (e2: javax.net.ssl.SSLException) { throw tlsError(request.url.host, e2) }
@@ -197,9 +200,7 @@ object Http {
     }
 
     private suspend fun send(client: OkHttpClient, request: Request, t0: Long = System.currentTimeMillis()): Response {
-        val call = client.newCall(request)
-        // LD-41: a first request on I2P builds tunnels; the whole call gets the time it needs
-        if (I2pSites.isI2p(request.url.host)) call.timeout().timeout(I2pSites.CALL_S, TimeUnit.SECONDS)
+        val call = I2pSites.newCall(client, request)
         return suspendCancellableCoroutine<Response> { cont ->
             cont.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {

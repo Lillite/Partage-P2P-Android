@@ -889,6 +889,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val bittorrent: Boolean,
         val mode: String,
         val snapshot: SearchSnapshot? = null,
+        /** LD-41: the I2P chip when the search was run. */
+        val i2p: Boolean = true,
     )
 
     private val _searchTabs = MutableStateFlow<List<SearchTab>>(emptyList())
@@ -944,12 +946,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         emule: Boolean = settings.value.searchEmule,
         bittorrent: Boolean = settings.value.searchBittorrent,
         mode: String = settings.value.emuleSearchMode,
+        i2p: Boolean = settings.value.searchI2p,
     ) {
         ensureRunning()
         fr.lillite.partage.core.PastSearch(q.text, fr.lillite.partage.core.SearchKind.FILES, emule, bittorrent, mode).let { p -> background { engines.searchHistory.add(p) } }
         val reuse = if (newTab) null else _searchTabs.value.firstOrNull { it.id == _currentSearch.value }
         val id = reuse?.id ?: nextTabId++
-        val tab = SearchTab(id, q, emule, bittorrent, mode)
+        val tab = SearchTab(id, q, emule, bittorrent, mode, i2p = i2p)
         _searchTabs.update { tabs ->
             val list = if (reuse != null) tabs.map { if (it.id == id) tab else it } else tabs + tab
             // eight tabs at most: the oldest goes
@@ -964,7 +967,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val demand = MutableStateFlow(INITIAL_DEMAND).also { searchDemand[id] = it }
         searchJobs[id] = viewModelScope.launch {
             // Building the sources can load the DHT index from disk: off the main thread.
-            val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.search(q, emule, bittorrent, mode) }
+            val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.search(q, emule, bittorrent, mode, i2p) }
             // Live while its tab is the one on screen: normal rhythm on Wi-Fi, three times slower on mobile data.
             val live = kotlinx.coroutines.flow.combine(searchScreenOpen, _currentSearch, app.prefs.settings, app.link) { open, cur, st, link ->
                 if (!st.liveSearch || !open || cur != id || link == Link.NONE) 0 else if (link == Link.MOBILE) 3 else 1
@@ -1060,7 +1063,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Address shown in the verification page (Cloudflare, captcha, sign-in), or null. */
     val verify: StateFlow<String?> = _verify.asStateFlow()
 
-    fun openVerification(url: String) { _verify.value = url }
+    fun openVerification(url: String) {
+        // LD-41: the app's page reaches the Internet only; an I2P site is never opened there
+        if (fr.lillite.partage.search.I2pSites.isI2pUrl(url)) { _message.value = getApplication<Application>().getString(fr.lillite.partage.R.string.recherche_i2p_pas_de_page); return }
+        _verify.value = url
+    }
     fun closeVerification() { _verify.value = null }
 
     /** The user passed the check: the site's cookies and the page's browser identity are kept, and the search runs again. */
@@ -1070,7 +1077,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (cookies.isNullOrBlank()) { _message.value = "Aucun cookie reçu de $host : la vérification n'est peut-être pas finie"; return }
         fr.lillite.partage.search.SiteAccess.save(host, cookies, userAgent)
         _message.value = "Accès enregistré pour $host"
-        _searchTabs.value.firstOrNull { it.id == _currentSearch.value }?.let { search(it.query, false, it.emule, it.bittorrent, it.mode) }
+        _searchTabs.value.firstOrNull { it.id == _currentSearch.value }?.let { search(it.query, false, it.emule, it.bittorrent, it.mode, it.i2p) }
     }
 
     fun forgetSiteAccess(host: String) = fr.lillite.partage.search.SiteAccess.forget(host)

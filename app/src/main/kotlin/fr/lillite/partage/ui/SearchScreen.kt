@@ -293,7 +293,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                 }
             }
         }
-        I2pSearchNotice(vm, settings.searchI2p, settings.indexers, settings.disabledSources)
+        I2pSearchNotice(vm, settings.searchI2p, listOf(settings.indexers, settings.disabledSources, settings.i2pHttpProxy, settings.bt, settings.bittorrent))
         val link by vm.link.collectAsState()
         if (settings.searchEmule && settings.ed2k && link == fr.lillite.partage.Link.MOBILE && !settings.emule.runsOnMobile()) {
             // Said up front, instead of three eMule sources failing in silence.
@@ -978,10 +978,14 @@ private fun SearchHistoryDialog(vm: MainViewModel, onPick: (fr.lillite.partage.c
  * instead of each of them failing in silence.
  */
 @Composable
-private fun I2pSearchNotice(vm: MainViewModel, on: Boolean, indexers: Any?, disabled: Any?) {
+private fun I2pSearchNotice(vm: MainViewModel, on: Boolean, keys: List<Any?>) {
     if (!on) return
-    val state by androidx.compose.runtime.produceState<Pair<Boolean, Int>?>(null, indexers, disabled) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.i2pSearchState() }
+    // Read again every 5 s: the router may start (or stop) while the screen is open.
+    val state by androidx.compose.runtime.produceState<Pair<Boolean, Int>?>(null, keys) {
+        while (true) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { vm.i2pSearchState() }.getOrNull() }
+            kotlinx.coroutines.delay(I2P_NOTICE_MS)
+        }
     }
     val (reachable, count) = state ?: return
     if (count == 0 || reachable) return
@@ -996,9 +1000,8 @@ private fun I2pSearchNotice(vm: MainViewModel, on: Boolean, indexers: Any?, disa
 
 private const val MAX_PROXY_TEXT = 260
 
-/** LD-41: « hôte:port » with a port from 1 to 65535 (an IPv6 address between brackets). */
-internal fun validProxy(text: String): Boolean {
-    val host = text.substringBeforeLast(':', "").trim().removePrefix("[").removeSuffix("]")
-    val port = text.substringAfterLast(':', "").trim().toIntOrNull()
-    return host.isNotEmpty() && ' ' !in host && port != null && port in 1..65_535
-}
+/** LD-41: how often the I2P notice of the search reads the router's state again. */
+private const val I2P_NOTICE_MS = 5_000L
+
+/** LD-41: « hôte:port » the I2P router's proxy can be (the « http://hôte:port » form of the guides too). */
+internal fun validProxy(text: String): Boolean = fr.lillite.partage.search.I2pSites.parseProxy(text) != null

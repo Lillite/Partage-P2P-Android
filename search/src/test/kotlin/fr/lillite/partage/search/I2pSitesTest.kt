@@ -98,6 +98,13 @@ class I2pSitesTest {
             router(proxy)
             val p = I2pSites.selector.select(URI("https://example.org/"))
             assertTrue(p.none { (it.address() as? InetSocketAddress)?.port == proxy.port })
+            // and a real request to a site of the network goes to that site, not to the router
+            MockWebServer().use { site ->
+                site.enqueue(MockResponse.Builder().body("direct").build())
+                site.start()
+                assertEquals("direct", runBlocking { Http.get(client, site.url("/").toString()) })
+                assertEquals(1, site.requestCount)
+            }
             assertEquals(0, proxy.requestCount)
         }
     }
@@ -165,7 +172,100 @@ class I2pSitesTest {
             derived.newCall(Request.Builder().url("http://site.i2p/file.torrent").build()).execute().use { assertEquals(200, it.code) }
             assertEquals("site.i2p", proxy.takeRequest(5, TimeUnit.SECONDS)!!.url.host)
         }
-        I2pSites.proxy = null
-        assertNull(I2pSites.proxy)
+    }
+
+    /** An I2P site redirecting to the Internet is refused before any lookup or connection there. */
+    @Test fun redirectionOutOfI2pIsRefused() {
+        MockWebServer().use { proxy ->
+            proxy.enqueue(MockResponse.Builder().code(302).addHeader("Location", "http://piege.example/suivi").build())
+            proxy.enqueue(MockResponse.Builder().code(302).addHeader("Location", "https://piege.example/suivi").build())
+            proxy.start()
+            router(proxy)
+            for (u in listOf("http://site.i2p/a", "http://site.i2p/b")) {
+                val e = runCatching { runBlocking { Http.get(client, u) } }.exceptionOrNull()
+                assertTrue(e?.message, e?.message.orEmpty().contains("piege.example") && e?.message.orEmpty().contains("site.i2p"))
+            }
+            assertTrue("never asked: $asked", asked.none { it.contains("piege") })
+            assertEquals(2, proxy.requestCount)
+        }
+    }
+
+    /** An Internet site redirecting to I2P: refused without a router, followed through it otherwise. */
+    @Test fun redirectionIntoI2pNeedsTheRouter() {
+        MockWebServer().use { site ->
+            site.enqueue(MockResponse.Builder().code(302).addHeader("Location", "http://cible.i2p/").build())
+            site.enqueue(MockResponse.Builder().code(302).addHeader("Location", "http://cible.i2p/").build())
+            site.start()
+            I2pSites.proxy = { null }
+            val e = runCatching { runBlocking { Http.get(client, site.url("/").toString()) } }.exceptionOrNull()
+            assertTrue(e?.message, e?.message.orEmpty().contains("cible.i2p"))
+            assertTrue("no DNS: $asked", asked.none { I2pSites.isI2p(it) || it.endsWith(".invalid") })
+            MockWebServer().use { proxy ->
+                proxy.enqueue(MockResponse.Builder().body("par le routeur").build())
+                proxy.start()
+                router(proxy)
+                assertEquals("par le routeur", runBlocking { Http.get(client, site.url("/").toString()) })
+                assertEquals("cible.i2p", proxy.takeRequest(5, TimeUnit.SECONDS)!!.url.host)
+            }
+        }
+    }
+
+    /** The app's DNS (system, then encrypted DNS) never hears of an I2P name, nor of the « .invalid » placeholder. */
+    @Test fun dnsNeverAskedAnI2pName() {
+        MockWebServer().use { doh ->
+            doh.start()
+            val system = CopyOnWriteArrayList<String>()
+            val dns = FallbackDns(listOf(doh.url("/dns-query").toString()), Dns { h -> system += h; throw java.net.UnknownHostException(h) })
+            for (h in listOf("site.i2p", "abcd.b32.i2p", "i2p.invalid")) {
+                val e = runCatching { dns.lookup(h) }.exceptionOrNull()
+                assertTrue(e is java.net.UnknownHostException)
+            }
+            assertFalse(dns.distrust("site.i2p"))
+            assertTrue("system DNS: $system", system.isEmpty())
+            assertEquals(0, doh.requestCount)
+        }
+    }
+
+    /** A name the proxy selector cannot read (« a_b.i2p ») is refused rather than sent straight out. */
+    @Test fun unreadableI2pNameRefused() {
+        MockWebServer().use { proxy ->
+            proxy.start()
+            router(proxy)
+            val e = runCatching { runBlocking { Http.get(client, "http://a_b.i2p/") } }.exceptionOrNull()
+            assertTrue(e?.message, e?.message.orEmpty().contains("a_b.i2p"))
+            assertEquals(0, proxy.requestCount)
+            assertTrue(asked.isEmpty())
+        }
+    }
+
+    /** A .torrent on I2P is fetched by the search's client (the router), never by the engine's own fetch. */
+    @Test fun i2pTorrentLinksGoThroughTheSearchClient() {
+        assertTrue(SearchDownloads.handles("http://site.i2p/telecharger/1.torrent"))
+        assertFalse(SearchDownloads.handles("https://example.org/1.torrent"))
+        MockWebServer().use { proxy ->
+            proxy.enqueue(MockResponse.Builder().body("d4:infod4:name1:aee").build())
+            proxy.start()
+            router(proxy)
+            val r = runBlocking { SearchDownloads.resolve("http://site.i2p/telecharger/1.torrent", client) }
+            assertTrue(r is SearchDownloads.Result.Torrent)
+            assertEquals("site.i2p", proxy.takeRequest(5, TimeUnit.SECONDS)!!.url.host)
+        }
+    }
+
+    /** The router's address as typed: « hôte:port », the « http://… » form of the I2P guides, never a path nor an I2P name. */
+    @Test fun proxyAsTyped() {
+        assertEquals(4444, I2pSites.parseProxy("127.0.0.1:4444")!!.port)
+        assertFalse(I2pSites.parseProxy("127.0.0.1:4444")!!.isUnresolved)
+        assertFalse(I2pSites.parseProxy("http://127.0.0.1:4444/")!!.isUnresolved)
+        assertFalse(I2pSites.parseProxy("localhost:4444")!!.isUnresolved)
+        assertEquals("127.0.0.1", I2pSites.parseProxy("localhost:4444")!!.address.hostAddress)
+        assertFalse(I2pSites.parseProxy("[::1]:4444")!!.isUnresolved)
+        assertTrue(I2pSites.parseProxy("nas.local:4444")!!.isUnresolved)
+        assertNull(I2pSites.parseProxy("127.0.0.1"))
+        assertNull(I2pSites.parseProxy("127.0.0.1:0"))
+        assertNull(I2pSites.parseProxy("127.0.0.1:70000"))
+        assertNull(I2pSites.parseProxy("http://127.0.0.1:4444/proxy"))
+        assertNull(I2pSites.parseProxy("routeur.i2p:4444"))
     }
 }
+
