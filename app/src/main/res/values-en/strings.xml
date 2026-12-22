@@ -329,7 +329,7 @@
     <string name="webui_reseaux_defaut">Back to the local networks</string>
     <string name="webui_err_totp">the one-time code key cannot be found: make a new key in Settings › Tools › Protection.</string>
     <string name="webui_err_cert">the HTTPS certificate cannot serve: tap « Renew the certificate » below, or import another certificate.</string>
-    <string name="webui_err_port">port %1$d is already taken by another app: choose another one.</string>
+    <string name="webui_err_port">port %1$s is already taken by another app: choose another one.</string>
     <string name="webui_err_autre">cannot start, the cause is in the Log.</string>
     <string name="webui_err_mdp">Cannot save: password of 8 characters at least, the guest\'s a different one.</string>
     <string name="webui_err_p12">This file cannot serve: unreadable PKCS#12 file, wrong password, or neither private key nor certificate in it.</string>

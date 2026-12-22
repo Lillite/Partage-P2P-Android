@@ -331,7 +331,7 @@
     <string name="webui_reseaux_defaut">Remettre les réseaux locaux</string>
     <string name="webui_err_totp">la clé du code à usage unique est introuvable : crée une nouvelle clé dans Réglages › Outils › Protection.</string>
     <string name="webui_err_cert">le certificat HTTPS ne peut pas servir : touche « Renouveler le certificat » ci-dessous, ou importe un autre certificat.</string>
-    <string name="webui_err_port">le port %1$d est déjà pris par une autre appli : choisis-en un autre.</string>
+    <string name="webui_err_port">le port %1$s est déjà pris par une autre appli : choisis-en un autre.</string>
     <string name="webui_err_autre">démarrage impossible, la cause est dans le Journal.</string>
     <string name="webui_err_mdp">Enregistrement impossible : mot de passe de 8 caractères minimum, celui de l\'invité différent.</string>
     <string name="webui_err_p12">Ce fichier ne peut pas servir : fichier PKCS#12 illisible, mot de passe faux, ou ni clé privée ni certificat dedans.</string>

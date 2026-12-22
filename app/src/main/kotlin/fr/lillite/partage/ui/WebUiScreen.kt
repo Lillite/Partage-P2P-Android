@@ -206,6 +206,7 @@ private fun ApiKeys(secrets: fr.lillite.partage.webui.WebUiSecrets, state: WebUi
     val scope = rememberCoroutineScope()
     var label by remember { mutableStateOf("") }
     var shown by remember { mutableStateOf<String?>(null) }
+    Text(stringResource(R.string.webui_cles), Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.titleSmall)
     WSmall(stringResource(R.string.webui_cles_aide))
     if (state.keys.isEmpty()) WSmall(stringResource(R.string.webui_aucune_cle))
     state.keys.forEach { k ->
@@ -245,6 +246,7 @@ private fun ApiKeys(secrets: fr.lillite.partage.webui.WebUiSecrets, state: WebUi
 @Composable
 private fun ShownKey(key: String, close: () -> Unit) {
     val ctx = LocalContext.current
+    val clipLabel = stringResource(R.string.webui_cle_presse_papiers)
     var copied by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = close,
@@ -259,7 +261,7 @@ private fun ShownKey(key: String, close: () -> Unit) {
         dismissButton = {
             TextButton({
                 (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(
-                    ClipData.newPlainText(ctx.getString(R.string.webui_cle_presse_papiers), key).apply {
+                    ClipData.newPlainText(clipLabel, key).apply {
                         // Android 13+: kept out of the clipboard preview
                         description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
                     },

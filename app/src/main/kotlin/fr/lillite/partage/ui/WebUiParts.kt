@@ -100,6 +100,6 @@ internal fun WSmall(text: String, tag: String? = null) {
 internal fun problemText(p: WebUiProblem, port: Int): String = when (p) {
     WebUiProblem.TOTP_KEY -> stringResource(R.string.webui_err_totp)
     WebUiProblem.CERT -> stringResource(R.string.webui_err_cert)
-    WebUiProblem.PORT_TAKEN -> stringResource(R.string.webui_err_port, port)
+    WebUiProblem.PORT_TAKEN -> stringResource(R.string.webui_err_port, port.toString())
     WebUiProblem.OTHER -> stringResource(R.string.webui_err_autre)
 }
