@@ -1,7 +1,7 @@
 package fr.lillite.partage
 
 import fr.lillite.partage.bittorrent.vuzeDhtBinds
-import fr.lillite.partage.bittorrent.vuzeDhtStop
+import fr.lillite.partage.bittorrent.vuzeDhtStopReason
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import android.content.Context
@@ -1151,7 +1151,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     @Volatile private var vuze: fr.lillite.partage.bittorrent.vuze.VuzeService? = null
     @Volatile private var vuzeOn: List<java.net.InetAddress> = emptyList()
-    @Volatile private var vuzeWhy: String? = null
+    @Volatile private var vuzeBlock: VuzeDhtBlock? = null
 
     /** What the Vuze DHT does now, for the screens and the diagnostics; null while stopped, with [vuzeDhtWhy]. */
     fun vuzeDhtStatus(): fr.lillite.partage.bittorrent.vuze.VuzeStatus? = vuze?.status()
@@ -1160,7 +1160,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
     fun vuzeSwarm(torrentId: String): fr.lillite.partage.bittorrent.vuze.VuzeSwarm? = vuze?.swarm(torrentId)
 
     /** Why the Vuze DHT does not run (turned off, a proxy, BitTorrent stopped…), or null while it runs. */
-    fun vuzeDhtWhy(): String? = vuzeWhy
+    fun vuzeDhtWhy(): String? = vuzeBlock?.text
+
+    /** LD-43: the Vuze DHT for the « Connexion avancée » page: running ([VuzeDhtView.status]) or why not. */
+    fun vuzeDhtView(): VuzeDhtView = VuzeDhtView(vuze?.status()?.takeIf { it.running }, vuzeBlock)
 
     /**
      * Starts the Vuze DHT while BitTorrent runs and its settings allow it, stops it otherwise (kill
@@ -1176,15 +1179,22 @@ class Engines(private val context: Context, val prefs: Prefs) {
             vuze = null
             vuzeOn = emptyList()
         }
-        if (why != vuzeWhy && why != null) Journal.i("BitTorrent", "DHT Vuze à l'arrêt : $why")
-        vuzeWhy = why
+        if (why != null && why.text != vuzeBlock?.text) Journal.i("BitTorrent", "DHT Vuze à l'arrêt : ${why.text}")
+        vuzeBlock = why
         if (why == null && vuze == null) startVuzeDht(binds)
     }
 
     /** Why the Vuze DHT must not run now, or null. */
-    private fun vuzeDhtBlocked(binds: List<java.net.InetAddress>): String? = when {
-        !started || !prefs.settings.value.bittorrent || !torrent.isRunning -> "BitTorrent arrêté"
-        else -> killSwitchReason() ?: btSettings().vuzeDhtStop() ?: if (binds.isEmpty()) "interface choisie pour BitTorrent absente : en attente" else null
+    private fun vuzeDhtBlocked(binds: List<java.net.InetAddress>): VuzeDhtBlock? {
+        val kill = killSwitchReason()
+        val reason = btSettings().vuzeDhtStopReason()
+        return when {
+            !started || !prefs.settings.value.bittorrent || !torrent.isRunning -> VuzeDhtBlock(VuzeDhtStopKind.BT_STOPPED, "BitTorrent arrêté")
+            kill != null -> VuzeDhtBlock(VuzeDhtStopKind.KILL_SWITCH, kill)
+            reason != null -> VuzeDhtBlock(VuzeDhtStopKind.SETTINGS, reason.text, reason)
+            binds.isEmpty() -> VuzeDhtBlock(VuzeDhtStopKind.NO_INTERFACE, "interface choisie pour BitTorrent absente : en attente")
+            else -> null
+        }
     }
 
     private fun startVuzeDht(binds: List<java.net.InetAddress>) {
@@ -1204,7 +1214,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         runCatching { service.start() }
             .onSuccess { vuze = service; vuzeOn = binds; vuzeBindFailures = 0 }
             .onFailure { e ->
-                vuzeWhy = "port UDP $port indisponible"
+                vuzeBlock = VuzeDhtBlock(VuzeDhtStopKind.PORT_BUSY, "port UDP $port indisponible", port = port)
                 // a kept port another app took: after 3 tries in a row, a new one is drawn
                 if (++vuzeBindFailures >= vuzeRedrawAfter) { vuzeBindFailures = 0; vuzePortKept = null; java.io.File(context.filesDir, vuzePortFile).delete() }
                 Journal.w("BitTorrent", "DHT Vuze non démarrée sur le port $port", e)

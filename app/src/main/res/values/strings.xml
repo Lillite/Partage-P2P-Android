@@ -61,4 +61,25 @@
     <string name="recherche_i2p_proxy_aide">Un site de recherche dont l\'adresse finit par .i2p (Torznab, RSS, page, définition Prowlarr) passe uniquement par le routeur I2P, jamais par Internet ni par un serveur DNS. Automatique : le routeur intégré quand il tourne, sinon le port 4444 de l\'appli I2P donnée comme proxy I2P de BitTorrent. La puce « I2P » de la recherche choisit si ces sites sont interrogés.</string>
     <string name="recherche_i2p_pas_de_page">Un site I2P ne s\'ouvre pas dans la page de l\'appli (elle va sur Internet directement) : la recherche le joint par le routeur I2P.</string>
     <string name="sites_adresse_refusee">Adresse en https:// obligatoire sur Internet ; http:// seulement pour un appareil de ton réseau (192.168.x.x, 10.x.x.x, nom.local…) ou un site I2P (nom.i2p, passé par le routeur I2P).</string>
+    <!-- LD-43 : DHT Vuze/BiglyBT sur la page « Connexion avancée » de BitTorrent -->
+    <string name="vuze_titre">DHT Vuze / BiglyBT</string>
+    <string name="vuze_aide">Une seconde DHT, celle de BiglyBT et Vuze. Elle trouve des pairs que la DHT habituelle ne connaît pas, pour les torrents publics seulement (jamais un torrent privé). Son port UDP est dans l\'état des ports ci-dessus.</string>
+    <string name="vuze_marche">En marche</string>
+    <string name="vuze_demarrage">Démarrage en cours…</string>
+    <string name="vuze_noeuds">Nœuds connus : %1$d</string>
+    <string name="vuze_annonces">Torrents annoncés : %1$d</string>
+    <string name="vuze_pairs">Pairs trouvés : %1$d</string>
+    <string name="vuze_valeurs">Annonces gardées pour les autres : %1$d</string>
+    <string name="vuze_adresse">Notre adresse vue par les autres nœuds : %1$s</string>
+    <string name="vuze_adresse_inconnue">pas encore connue</string>
+    <string name="vuze_paquets">Paquets envoyés : %1$d, reçus : %2$d</string>
+    <string name="vuze_arret">À l\'arrêt : %1$s</string>
+    <string name="vuze_pourquoi_bt">BitTorrent est arrêté</string>
+    <string name="vuze_pourquoi_coupure">la coupure de sécurité est active (VPN absent, ou règle réseau qui exige un VPN)</string>
+    <string name="vuze_pourquoi_interface">l\'interface choisie pour BitTorrent est absente, en attente de son retour</string>
+    <string name="vuze_pourquoi_port">le port UDP %1$d est pris par une autre appli (un autre sera tiré après trois essais)</string>
+    <string name="vuze_pourquoi_reglage">coupée dans les réglages de BitTorrent</string>
+    <string name="vuze_pourquoi_dht">la DHT de BitTorrent est coupée</string>
+    <string name="vuze_pourquoi_proxy">un proxy est réglé pour BitTorrent, et la DHT Vuze passerait à côté</string>
+    <string name="vuze_pourquoi_anonyme">le mode anonyme de BitTorrent est actif</string>
 </resources>

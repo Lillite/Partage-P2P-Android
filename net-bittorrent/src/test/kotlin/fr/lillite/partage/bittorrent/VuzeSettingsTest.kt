@@ -22,6 +22,17 @@ class VuzeSettingsTest {
         assertNotNull(BtSettings(anonymousMode = true).vuzeDhtStop())
     }
 
+    /** LD-43: each cause has its own reason, the one the screen names. */
+    @Test
+    fun eachCauseHasItsReason() {
+        assertNull(BtSettings().vuzeDhtStopReason())
+        assertEquals(VuzeStopReason.OFF, BtSettings(vuzeDht = false).vuzeDhtStopReason())
+        assertEquals(VuzeStopReason.DHT_OFF, BtSettings(dht = false).vuzeDhtStopReason())
+        assertEquals(VuzeStopReason.PROXY, BtSettings(proxyType = ProxyType.I2P).vuzeDhtStopReason())
+        assertEquals(VuzeStopReason.ANONYMOUS, BtSettings(anonymousMode = true).vuzeDhtStopReason())
+        assertEquals(VuzeStopReason.PROXY.text, BtSettings(proxyType = ProxyType.I2P).vuzeDhtStop())
+    }
+
     @Test
     fun followsTheIpVersionAndTheInterface() {
         assertEquals(1, BtSettings(ipVersion = IpVersion.IPV4).vuzeDhtBinds().size)
