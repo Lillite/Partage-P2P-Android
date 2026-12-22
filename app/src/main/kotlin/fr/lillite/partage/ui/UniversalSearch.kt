@@ -55,7 +55,7 @@ internal val PAGES = listOf(
     "Apparence et affichage" to "display",
     "Créer un torrent" to "create", "Filtre IP et pairs bannis" to "ipfilter", "Vitesse réduite et planificateur" to "schedule",
     "Trackers publics" to SettingsPages.PUBLIC_TRACKERS, "Trackers privés" to SettingsPages.PRIVATE_TRACKERS,
-    "Statistiques" to "stats", "Flux RSS et téléchargement automatique" to "rss", "Rapports de plantage" to "crashes",
+    "Statistiques" to "stats", "Index des torrents" to INDEX_PAGE, "Flux RSS et téléchargement automatique" to "rss", "Rapports de plantage" to "crashes",
     "Journal et diagnostic" to "journal", "Éditeur brut libtorrent" to "raw", "Sauvegarde" to "backup", "Aide et glossaire" to "help",
     // JD-3: the single page by its name and by the names of the four pages it gathers
     DIAGNOSTIC_TITLE to "diagnostic", "Santé de l'appli" to "health", "Signaler un bug" to "bug",

@@ -588,6 +588,7 @@ private fun markColor(m: HitMark): Color = when (m) {
     HitMark.DOWNLOADING -> MaterialTheme.colorScheme.tertiary
     HitMark.SHARED -> MaterialTheme.colorScheme.secondary
     HitMark.DELETED -> MaterialTheme.colorScheme.outline
+    HitMark.DEAD -> MaterialTheme.colorScheme.outline
 }
 
 @Composable
@@ -678,6 +679,9 @@ private fun HitDialog(hit: MergedHit, vm: MainViewModel, onWork: (() -> Unit)? =
                 // CF-42: which film, series, anime… this file is, from the media databases
                 if (onWork != null) TextButton({ vm.lookUpWork(hit.title); onWork() }) { Text("Fiche de l'œuvre") }
                 hit.check.reasons.forEach { Text("⚠ $it", color = MaterialTheme.colorScheme.error) }
+                // RS-62, RS-69: what the index knows besides (other versions, first seen), not a warning
+                hit.check.dead?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
+                hit.check.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (md4 != null) {
                     Text("Empreinte eD2k : $md4", style = MaterialTheme.typography.bodySmall)
                     // AniDB: which anime, episode and group, only when asked, one request kept for good

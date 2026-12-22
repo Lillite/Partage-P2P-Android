@@ -46,6 +46,7 @@ internal data class BtTool(val page: String, val title: String, val summary: Str
 internal val BT_TOOLS = listOf(
     BtTool("create", "Créer un torrent", "Fabriquer un .torrent ou un magnet à partir de vos fichiers."),
     BtTool("trackers", "Trackers publics", "Catalogue des trackers publics ajoutés aux torrents publics."),
+    BtTool(INDEX_PAGE, "Index des torrents", "Contenu, protection, fraîcheur, parcourir, exporter et importer l'index local."),
     BtTool("seedbox", "Seedbox", "Envoyer des torrents à une seedbox."),
 )
 

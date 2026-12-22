@@ -114,6 +114,15 @@ class IndexFunnel {
 
     /** RS-87: peers heard announcing a torrent we have, given to that torrent. */
     val heardPeersGiven = AtomicLong()
+
+    /** RS-60: new hashes refused because their node (or its network block) went over its quota. */
+    val poisonRefused = AtomicLong()
+
+    /** RS-69: indexed torrents seen again (sampled once more), their « last seen » moved. */
+    val seenAgain = AtomicLong()
+
+    /** RS-69: swarms read again by the slow round (popular ones first, then the oldest readings). */
+    val rescraped = AtomicLong()
     private val failures = ConcurrentHashMap<Bep9Fetcher.Failure, AtomicLong>()
 
     fun fail(why: Bep9Fetcher.Failure) {
@@ -145,6 +154,9 @@ class IndexFunnel {
         val nameCompleted: Long = 0,
         val ownTorrents: Long = 0,
         val heardPeersGiven: Long = 0,
+        val poisonRefused: Long = 0,
+        val seenAgain: Long = 0,
+        val rescraped: Long = 0,
     )
 
     fun snapshot() = Snapshot(
@@ -153,7 +165,7 @@ class IndexFunnel {
         failures.entries.associate { it.key.name to it.value.get() },
         fromSource.get(), fromAnnouncer.get(), fullSearches.get(), dhtOut.get(), dhtIn.get(), dhtInDropped.get(), alertsDropped.get(),
         seenElsewhere.get(), fromFullScrape.get(), nameOnly.get(), nameCompleted.get(), ownTorrents.get(),
-        heardPeersGiven.get(),
+        heardPeersGiven.get(), poisonRefused.get(), seenAgain.get(), rescraped.get(),
     )
 }
 

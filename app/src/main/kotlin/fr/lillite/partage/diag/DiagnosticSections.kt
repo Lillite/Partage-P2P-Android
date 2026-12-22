@@ -2,6 +2,7 @@ package fr.lillite.partage.diag
 
 import fr.lillite.partage.PartageApp
 import fr.lillite.partage.UserSettings
+import fr.lillite.partage.bittorrent.ActiveLimits
 import fr.lillite.partage.core.DiagnosticFile
 import fr.lillite.partage.core.DiagnosticFile.Part
 import fr.lillite.partage.core.Journal
@@ -55,7 +56,26 @@ internal class DiagnosticSections(private val app: PartageApp) {
             w("$n : ${s.headline} (en marche : ${s.running})"); s.details.forEach { w("    $it") }
         }
         runCatching { w("Index DHT : ${e.torrent.crawl.value}") }
+        runCatching { writeActive(w) }
         runCatching { w("Pare-feu IPv6 de la box : ${e.ipv6Firewall.status}") }
+    }
+
+    /** RS-92d: the active limits against this phone's safe value, and every limit set past it. */
+    private fun writeActive(w: (String) -> Unit) {
+        val e = app.engines
+        // read only: building a report never writes the settings
+        val bt = app.prefs.settings.value.bt ?: return
+        val ram = e.totalRam()
+        val fds = ActiveLimits.fdLimit()
+        val safe = ActiveLimits.safe(ram, fds)
+        w(
+            "Torrents actifs : file ${if (bt.queueing) "activée" else "coupée"} · max. ${bt.activeLimit} (téléchargements ${bt.activeDownloads}, partages ${bt.activeSeeds})" +
+                " · valeur sûre de ce téléphone $safe (limite : ${ActiveLimits.bound(ram, fds)}) · descripteurs " +
+                "${ActiveLimits.openDescriptors()} / $fds",
+        )
+        ActiveLimits.check(bt, ram, fds, e.torrent.transfers.value.size).forEach {
+            w("    AVERTISSEMENT : ${it.key} = ${it.value}, au-dessus de la valeur sûre ${it.safe} (${it.bound})")
+        }
     }
 
     private fun writeTransfers(w: (String) -> Unit) {
