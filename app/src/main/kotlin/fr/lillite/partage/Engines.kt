@@ -437,7 +437,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val e = prefs.settings.value.emule
         val state = ed2k.state.value
         val low = fr.lillite.partage.core.feed.FeedBackground.lowReason(
-            networkOn = if (kad) e.kad && state.kad != null else ed2k.status.value.running,
+            networkOn = if (kad) prefs.settings.value.kad && state.kad != null else ed2k.status.value.running,
             harvestOn = if (kad) e.kadHarvest else e.serverHarvest,
             held = harvestLow(e),
             kad = kad,
