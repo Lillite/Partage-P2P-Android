@@ -22,6 +22,7 @@ class PortRegistryTest {
     private val loopback = InetAddress.getByName("127.0.0.1")
     private val closers = mutableListOf<AutoCloseable>()
     private val now = AtomicLong(1_000_000)
+    private val wall = 1_765_000_000_000L
 
     @After fun tearDown() {
         for (c in closers) {
@@ -65,6 +66,7 @@ class PortRegistryTest {
         PortMapper(gateway = { loopback }, natPort = natPort, methods = { methods }, ssdpTarget = InetSocketAddress(loopback, ssdp ?: udpServer { null })),
         log = log,
         clock = { now.get() },
+        wallClock = { wall },
     )
 
     private fun decl(port: Int, p: MapProtocol = MapProtocol.TCP, opener: Opener = Opener.REGISTRY, ipv6: Boolean = true) =
@@ -92,6 +94,26 @@ class PortRegistryTest {
         reg.tick(boxReachable = true)
         assertEquals(0, box.lifetimes.last())
         assertTrue(reg.ownOpenings.isEmpty())
+    }
+
+    /** CX-55: the screens show the lease left and when the box was last read back, on the wall clock. */
+    @Test fun leaseAndLastCheckForTheScreens() {
+        val box = Pcp()
+        val reg = registry(pcpBox(box))
+        reg.declare("Essai", listOf(decl(40009)))
+        reg.tick(boxReachable = true)
+        val st = reg.states().single()
+        // PCP granted 3600 s: the lease ends an hour after it was obtained
+        val end = st.leaseEndsAtMillis!!
+        assertTrue("fin du bail $end", end - System.currentTimeMillis() in 3_590_000..3_600_000)
+        // read back at the 10-minute check of the box, not before
+        assertEquals(null, st.checkedAtMillis)
+        now.addAndGet(600_000)
+        reg.tick(boxReachable = true)
+        assertEquals(wall, reg.states().single().checkedAtMillis)
+        // a port the registry did not open has neither
+        reg.declare("Essai", listOf(decl(40009)), opened = { 40009 })
+        assertEquals(null, reg.states().single().leaseEndsAtMillis)
     }
 
     /** CX-45: renewed at half the lease granted (PCP gave 3600 s), on the registry's monotonic clock. */

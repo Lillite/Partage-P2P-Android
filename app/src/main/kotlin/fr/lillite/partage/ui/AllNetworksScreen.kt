@@ -78,9 +78,12 @@ import fr.lillite.partage.networks.Verdict
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** RX: Réglages › Tous les réseaux, every network and each of its parts, switch, state and check. */
+/**
+ * RX: Réglages › Tous les réseaux, every network and each of its parts, switch, state and check;
+ * CX-55: the state of every port, opened at that section by its own route when [portsFirst].
+ */
 @Composable
-fun AllNetworksScreen(vm: MainViewModel) {
+fun AllNetworksScreen(vm: MainViewModel, portsFirst: Boolean = false) {
     val settings by vm.settings.collectAsState()
     val model: AllNetworksModel = viewModel { AllNetworksModel(EnginesProbe(vm)) }
     val ctx = LocalContext.current
@@ -117,7 +120,8 @@ fun AllNetworksScreen(vm: MainViewModel) {
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize().testTag("tous-les-reseaux")) {
+    val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = if (portsFirst) 1 else 0)
+    LazyColumn(Modifier.fillMaxSize().testTag("tous-les-reseaux"), state = list) {
         item(key = "resume") {
             Summary(settings, model.context, allWait, ALL in model.running, onStart = { vm.startNetworks() }, onCheckAll = { check(NetworkCatalog.items, ALL) }) {
                 val text = NetworkChecker.report(model.results.values.toList(), vm.settings.value, model.context)
@@ -125,6 +129,8 @@ fun AllNetworksScreen(vm: MainViewModel) {
                 Journal.action("tous les réseaux : rapport copié")
             }
         }
+        // CX-55: every declared port of every network, with the test of CX-44 (item 1: see portsFirst)
+        item(key = "ports") { PortsSection(vm, owners = null) }
         // RX-10: BitTorrent changes at the next start only
         if (NetworkStates.needsRestart(settings, model.context)) item(key = "rx10") {
             Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {

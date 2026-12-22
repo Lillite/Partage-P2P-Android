@@ -74,6 +74,10 @@ data class PortState(
     val openedBy: String?,
     val confirmed: Boolean = false,
     val note: String? = null,
+    /** CX-55: when the registry's own lease ends (wall clock, ms); null when permanent or not opened by the registry. */
+    val leaseEndsAtMillis: Long? = null,
+    /** CX-55: when the registry last read the box back for this opening (wall clock, ms); null before the first check. */
+    val checkedAtMillis: Long? = null,
 )
 
 /**
@@ -93,6 +97,8 @@ class PortRegistry(
     private val checkEveryMs: Long = 600_000,
     private val leaseSeconds: Long = 7200,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** CX-55: the wall clock shown on screen (the lease end, the last check). */
+    private val wallClock: () -> Long = System::currentTimeMillis,
     /** CX-51/52: never opened, whoever declares them. */
     val localOnly: LocalOnlyPorts = LocalOnlyPorts(),
 ) {
@@ -122,6 +128,9 @@ class PortRegistry(
     private val failed = HashMap<String, Pair<Int, Long>>()
 
     private var lastCheck = Long.MIN_VALUE / 2
+
+    /** CX-55: [lastCheck] on the wall clock, for the screens (null before the first check). */
+    private var lastCheckWall: Long? = null
 
     @Volatile private var boxRestarted = false
 
@@ -170,8 +179,15 @@ class PortRegistry(
                 val clash = all.firstOrNull { it.owner != d.owner && it.protocol == d.protocol && it.port == d.port }
                 when {
                     clash != null -> PortState(d, own ?: m?.externalPort, if (own != null) d.owner else m?.method?.label, m?.confirmed == true, "même port que ${clash.owner}")
+
                     own != null -> PortState(d, own, d.owner)
-                    m != null -> PortState(d, m.externalPort, m.method.label, m.confirmed)
+
+                    m != null -> PortState(
+                        d, m.externalPort, m.method.label, m.confirmed,
+                        leaseEndsAtMillis = if (m.lifetimeSeconds > 0) m.obtainedAtMillis + m.lifetimeSeconds * 1000 else null,
+                        checkedAtMillis = lastCheckWall,
+                    )
+
                     else -> PortState(d, null, null, note = notes[d.key])
                 }
             } + o.refused.map { PortState(it, null, null, note = "jamais ouvert sur la box : même port que ${localOnly.why(it.protocol, it.port)}") }
@@ -233,6 +249,7 @@ class PortRegistry(
     /** CX-32/33: true when the box restarted (its epoch went back); lost UPnP rules of ours are dropped to be opened again. */
     private fun check(now: Long): Boolean {
         lastCheck = now
+        lastCheckWall = wallClock()
         if (mapper.checkEpoch() == true) return true
         for ((k, m) in mine.entries.toList()) {
             if (mapper.stillMapped(m) == false) {

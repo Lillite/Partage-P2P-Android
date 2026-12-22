@@ -925,6 +925,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             val kad = if (emule.kad == null) null else fr.lillite.partage.networks.PortSignals.Kad(ed2k.kadTcpFirewalled, ed2k.kadUdpOpen)
             val i2p = i2pRouterState()?.status
             val i2pFresh = android.os.SystemClock.elapsedRealtime() - networkChangedAt >= I2P_RETEST_MS
+            var block: fr.lillite.partage.ed2k.PortBlock? = null
             fr.lillite.partage.core.net.PortChecks.check(checkedPorts(), inbound, { d ->
                 when (d.owner) {
                     "eMule" -> fr.lillite.partage.networks.PortSignals.emule(d, emule, kad)
@@ -933,10 +934,50 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 }
             }) { port ->
                 val (ip, open, detail) = fr.lillite.partage.ed2k.PortTest.tcp(port)
+                // CX-55: the cause of a closed port of eMule (CGNAT, VPN, double NAT…), read once
+                if (open == false && block == null && port == (emule.externalTcpPort ?: emule.ports.tcp)) {
+                    block = fr.lillite.partage.ed2k.PortTest.block(ip, false, emule, vpnUp(), port)
+                }
                 fr.lillite.partage.core.net.PortChecks.TcpAnswer(open, detail, ipv6 = ip?.contains(':') == true)
-            }.also { r -> r.forEach { Journal.i("Réseaux", "Test des ports : " + it.line().text()) } }
+            }.also { r ->
+                r.forEach { Journal.i("Réseaux", "Test des ports : " + it.line().text()) }
+                _portReport.value = PortReport(r, block, System.currentTimeMillis(), inboundGen)
+            }
         }
     }
+
+    /** CX-44, CX-55: the last « Tester mes ports maintenant », for the screens; null before the first, and forgotten on a new network. */
+    data class PortReport(
+        val checks: List<fr.lillite.partage.core.net.PortCheck>,
+        val block: fr.lillite.partage.ed2k.PortBlock?,
+        val atMillis: Long,
+        internal val gen: Int,
+    )
+
+    private val _portReport = kotlinx.coroutines.flow.MutableStateFlow<PortReport?>(null)
+    val portReport: kotlinx.coroutines.flow.StateFlow<PortReport?> = _portReport
+
+    /**
+     * CX-55: every declared port as the screens show it ([owner] null: all networks), with the last
+     * test when it was made on this network. Reads the registry only (no request to the box).
+     */
+    fun portRows(owner: String? = null): List<fr.lillite.partage.core.net.PortRow> {
+        val report = _portReport.value?.takeIf { it.gen == inboundGen }
+        val states = portRegistry.states().filter { owner == null || it.decl.owner == owner }
+        return fr.lillite.partage.core.net.PortRows.of(
+            states, ipv6Firewall.openPorts, prefs.settings.value.ipv6Firewall, report?.checks.orEmpty(),
+            localOnly = { portRegistry.localOnly.why(it.decl.protocol, it.decl.port) },
+        )
+    }
+
+    /** CX-38: the box can be set by hand only on its own Wi-Fi. */
+    val onBoxNetwork: Boolean get() = link == Link.WIFI
+
+    /** CX-38: the phone's IPv4 address on the box's network (the target of a rule typed by hand). */
+    fun phoneLanAddress(): String? = defaultNetworkAddresses().firstOrNull { it is java.net.Inet4Address && it.isSiteLocalAddress }?.hostAddress
+
+    /** CX-38: the box's own page (its default gateway), to type the rules in. */
+    fun boxAddress(): String? = gateway()?.hostAddress
 
     /** CX-44: the box's answers after the ports were opened again, read every 500 ms for 15 s at most (a box without opening never answers). */
     private suspend fun awaitPublicPorts() {

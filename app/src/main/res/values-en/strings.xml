@@ -9,4 +9,36 @@
     <string name="widget_recherche_desc">A search bar</string>
     <string name="permission_rar_label">Extract RAR archives</string>
     <string name="permission_rar_description">Lets Partage P2P hand a RAR archive to its extension for extraction.</string>
+    <!-- CX-43, CX-44, CX-55, CX-38 : Connexion avancée et état des ports -->
+    <string name="cx_advanced_entry">Live state of the ports, port test, connection back to the maximum, guide for the box</string>
+    <string name="cx_advanced_intro_bt">The ports of BitTorrent and of the built-in I2P router, what opened them on the box and what proves others reach you. The connection settings themselves stay in Connection, below.</string>
+    <string name="cx_advanced_intro_emule">eMule\'s ports (TCP, UDP and Kad), what opened them on the box and what proves others reach you. The connection settings themselves stay in eMule\'s settings.</string>
+    <string name="cx_ports_title">State of the ports</string>
+    <string name="cx_ports_none">No port declared yet: the networks are not started, or this network is off.</string>
+    <string name="cx_test_button">Test my ports now</string>
+    <string name="cx_test_running">Opening the ports, then testing, about twenty seconds…</string>
+    <string name="cx_test_help">Opens every port again, lets the box answer, then says for each one whether it is open, closed or not proved yet, and what proves it. Only real traffic from the Internet counts.</string>
+    <string name="cx_test_done">Last test: %1$s ago</string>
+    <string name="cx_block_title">Port closed: %1$s</string>
+    <string name="cx_kind_open">open</string>
+    <string name="cx_kind_not_open">not opened yet</string>
+    <string name="cx_kind_closed">closed</string>
+    <string name="cx_kind_conflict">same port as another network</string>
+    <string name="cx_kind_local">never opened on the box</string>
+    <string name="cx_max_title">Back to the maximum</string>
+    <string name="cx_max_help">Puts every connection setting of this network back to its maximum (port opening, connections, timeouts, buffers). Your own choices are kept: ports, interface, gateway address, networks used, IP version. A limit you raised higher is never lowered.</string>
+    <string name="cx_max_button">Back to the maximum</string>
+    <string name="cx_max_confirm_title">Connection back to the maximum?</string>
+    <string name="cx_max_confirm_text">%1$d connection settings go back to their maximum. Your ports and your other own choices stay as they are. « What I changed » lets you go back.</string>
+    <string name="cx_max_confirm_yes">Back to the maximum</string>
+    <string name="cx_cancel">Cancel</string>
+    <string name="cx_all_settings_title">All connection settings</string>
+    <string name="cx_all_settings_help">Each setting with its explanation, in its usual place</string>
+    <string name="cx_guide_title">Open the ports by hand</string>
+    <string name="cx_guide_step1">1. Open your box\'s page (address %1$s) and sign in with the administrator password, often written under the box.</string>
+    <string name="cx_guide_step2">2. Look for « Port forwarding », « NAT/PAT » or « Redirection de ports », then add one rule per line:</string>
+    <string name="cx_guide_step3">3. The phone\'s address (%1$s) can change: reserve it in the box (« static DHCP lease » or « fixed address »).</string>
+    <string name="cx_guide_step4">4. Come back here and tap « Test my ports now ».</string>
+    <string name="cx_guide_open_box">Open the box\'s page</string>
+    <string name="cx_guide_help_pages">Official help of your box:</string>
 </resources>

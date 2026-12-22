@@ -86,6 +86,10 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             null -> Home(vm, bt, query, { query = it }) { page = it }
             "networks" -> NetworksScreen(vm, Modifier.fillMaxSize())
             "allnetworks" -> AllNetworksScreen(vm)
+            // OA-63: the ports of every network, on « Tous les réseaux » (CX-55)
+            "ports-tous-les-reseaux" -> AllNetworksScreen(vm, portsFirst = true)
+            "bt-connexion-avancee" -> AdvancedConnectionScreen(vm, AdvancedNetwork.BITTORRENT)
+            "emule-connexion-avancee" -> AdvancedConnectionScreen(vm, AdvancedNetwork.EMULE)
             "emule" -> EmuleSettingsScreen(vm)
             "app" -> AppSettings(vm) { page = "display" }
             "display" -> AppearanceScreen(vm)
@@ -129,7 +133,8 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "origins" -> OriginsScreen()
             "seedbox" -> SeedboxSettings(androidx.lifecycle.viewmodel.compose.viewModel())
             else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
-                ItemList(vm, bt, BtSettingsCatalog.items.filter { it.section == s })
+                // CX-43: the « Connexion avancée » page opens from the top of the Connexion section
+                ItemList(vm, bt, BtSettingsCatalog.items.filter { it.section == s }, if (s == SettingItem.Section.CONNECTION) "bt-connexion-avancee" else null) { page = it }
             }
         }
         }
@@ -146,6 +151,9 @@ internal object SettingsPages {
 internal fun pageTitle(p: String) = when (p) {
     "networks" -> "Réseaux et sources"
     "allnetworks" -> "Tous les réseaux"
+    "ports-tous-les-reseaux" -> "État des ports de chaque réseau"
+    "bt-connexion-avancee" -> "Connexion avancée BitTorrent"
+    "emule-connexion-avancee" -> "Connexion avancée eMule"
     "diagnostic", "journal", "health", "bug", "crashes" -> DIAGNOSTIC_TITLE
     SettingsPages.PRIVATE_TRACKERS -> "Trackers privés"
     "keepalive" -> "Garder l'appli active"
@@ -315,8 +323,12 @@ private fun Entry(title: String, summary: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ItemList(vm: MainViewModel, bt: BtSettings, list: List<SettingItem>) {
+private fun ItemList(vm: MainViewModel, bt: BtSettings, list: List<SettingItem>, advanced: String? = null, open: (String) -> Unit = {}) {
     LazyColumn(Modifier.fillMaxSize()) {
+        if (advanced != null) item(key = "advanced") {
+            Entry(pageTitle(advanced), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.cx_advanced_entry)) { open(advanced) }
+            HorizontalDivider()
+        }
         items(list, key = { it.key }) { ItemRow(vm, bt, it, showSection = false) }
     }
 }
