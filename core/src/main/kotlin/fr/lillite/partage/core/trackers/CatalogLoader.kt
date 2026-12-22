@@ -114,10 +114,11 @@ class CatalogLoader(
         class FromMirrors(val body: ByteArray?, val from: String?, val reason: String?, val rounds: Int)
 
         /**
-         * Ticket 82: the first mirror of a list that answers. When the mirrors failed for a passing
-         * reason (time-out, connection refused or reset, HTTP 5xx), they are all asked once more after
-         * [pauseMs]: a slow site one day out of two no longer counts as unreachable. A refusal (HTTP 4xx,
-         * redirection to another site, too large, outside HTTPS) is final and not asked again.
+         * Ticket 82: the first mirror of a list that answers. When at least one mirror failed for a
+         * passing reason (any I/O error: time-out, connection refused or reset, DNS; or HTTP 5xx), all the
+         * mirrors are asked once more after [pauseMs]: a slow site one day out of two no longer counts as
+         * unreachable. A list whose mirrors only refused (HTTP 4xx, redirection to another site, too
+         * large, outside HTTPS, any other error) is not asked again.
          */
         fun fetchMirrors(mirrors: List<String>, pauseMs: Long = 30_000, fetchOne: (String) -> Fetched = { fetch(it) }): FromMirrors {
             var reason: String? = null

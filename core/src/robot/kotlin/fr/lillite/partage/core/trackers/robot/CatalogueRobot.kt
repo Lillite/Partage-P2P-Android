@@ -54,7 +54,7 @@ fun main(args: Array<String>) {
             val f = File(offline, "${s.id}.txt")
             if (f.isFile) { text = f.readText(); from = f.name } else error = "absent"
         } else {
-            // Ticket 82 : une panne passagère (délai dépassé, HTTP 5xx) est redemandée une fois après 30 s.
+            // Ticket 82 : une panne passagère (erreur d'entrée-sortie, HTTP 5xx) est redemandée une fois après 30 s.
             val r = CatalogLoader.fetchMirrors(s.mirrors)
             val body = r.body
             if (body != null) {

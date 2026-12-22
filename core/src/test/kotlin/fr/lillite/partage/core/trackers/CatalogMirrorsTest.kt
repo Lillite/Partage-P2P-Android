@@ -36,6 +36,7 @@ class CatalogMirrorsTest {
         assertArrayEquals(corps, r.body)
         assertEquals("https://a/l", r.from)
         assertEquals(2, r.rounds)
+        assertEquals(listOf("https://a/l", "https://a/l"), f.appels)
     }
 
     @Test fun aServerErrorIsAskedOnceMoreThenReported() {
@@ -61,6 +62,34 @@ class CatalogMirrorsTest {
         val r = CatalogLoader.fetchMirrors(listOf("https://a/l", "https://b/l"), pauseMs = 0, fetchOne = f::lire)
         assertEquals("https://b/l", r.from)
         assertEquals(1, r.rounds)
+        assertEquals(listOf("https://a/l", "https://b/l"), f.appels)
+    }
+
+    @Test fun anErrorThatIsNotInputOutputIsNotAskedAgain() {
+        val f = Faux("https://a/l" to listOf({ throw IllegalArgumentException("adresse invalide") }))
+        val r = CatalogLoader.fetchMirrors(listOf("https://a/l"), pauseMs = 0, fetchOne = f::lire)
+        assertNull(r.body)
+        assertEquals("IllegalArgumentException : adresse invalide", r.reason)
+        assertEquals(1, r.rounds)
+        assertEquals(1, f.appels.size)
+    }
+
+    @Test fun aServerErrorOnOneMirrorAsksThemAllAgainAndKeepsTheLastReason() {
+        val f = Faux(
+            "https://a/l" to listOf(code("HTTP 503 Service Unavailable"), code("HTTP 503 Service Unavailable")),
+            "https://b/l" to listOf(code("HTTP 404 Not Found"), code("HTTP 404 Not Found")),
+        )
+        val r = CatalogLoader.fetchMirrors(listOf("https://a/l", "https://b/l"), pauseMs = 0, fetchOne = f::lire)
+        assertEquals("HTTP 404 Not Found", r.reason)
+        assertEquals(2, r.rounds)
+        assertEquals(listOf("https://a/l", "https://b/l", "https://a/l", "https://b/l"), f.appels)
+    }
+
+    @Test fun aListWithoutMirrorGivesNothingAtOnce() {
+        val r = CatalogLoader.fetchMirrors(emptyList(), pauseMs = 60_000) { error("jamais appelé") }
+        assertNull(r.body)
+        assertNull(r.reason)
+        assertEquals(1, r.rounds)
     }
 
     @Test fun theTimeOutReasonKeepsItsExceptionName() {
@@ -68,6 +97,7 @@ class CatalogMirrorsTest {
         val r = CatalogLoader.fetchMirrors(listOf("https://a/l"), pauseMs = 0, fetchOne = f::lire)
         assertEquals("SocketTimeoutException : Connect timed out", r.reason)
         assertEquals(2, r.rounds)
+        assertEquals(2, f.appels.size)
     }
 
     @Test fun theRobotWaitsBeforeTheSecondRound() {
