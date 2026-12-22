@@ -61,6 +61,7 @@ class MesuresEmuleTest {
                 """"moissonKad":${r.kadFiles},"moissonServeurs":${r.serverFiles},"nommes":${r.named},"serveur":${r.server},"kadOuvert":${r.kadOpen}}"""
         })
         val table = table(rows, minutes, rounds)
+        File(out, "rs-emule.md").writeText(table)
         println(table)
         System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(table) }
     }

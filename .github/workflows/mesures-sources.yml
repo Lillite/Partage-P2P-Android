@@ -112,6 +112,10 @@ jobs:
           MESURES_TOURS: ${{ github.event.inputs.tours || '2' }}
           MESURES_BANC: lot15
         run: ./gradlew :net-ed2k:testDebugUnitTest --tests '*MesuresEmuleTest*' --rerun --no-build-cache
+      # Gradle ne montre pas la sortie des tests : le tableau est relu dans le journal du job.
+      - name: Tableau du banc
+        if: always()
+        run: cat net-ed2k/build/mesures/rs-emule.md net-ed2k/build/mesures/rs-emule.json 2>/dev/null || echo "aucun résultat"
       - name: Résultats
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
