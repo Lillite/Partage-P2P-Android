@@ -45,7 +45,7 @@ class PremierLancementTest {
         compose.onNodeWithText("Passer").performClick()
         compose.waitForIdle()
         assertTrue("« Passer » doit marquer l'assistant comme vu", prefs.settings.value.onboardingDone)
-        compose.onNode(hasText("Recherche") and isSelectable() and hasAnyAncestor(hasTestTag("navigation"))).assertIsDisplayed()
+        compose.onNode(hasText("Accueil") and isSelectable() and hasAnyAncestor(hasTestTag("navigation"))).assertIsDisplayed()
     }
 
     @Test

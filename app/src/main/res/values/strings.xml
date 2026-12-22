@@ -61,6 +61,23 @@
     <string name="recherche_i2p_proxy_aide">Un site de recherche dont l\'adresse finit par .i2p (Torznab, RSS, page, définition Prowlarr) passe uniquement par le routeur I2P, jamais par Internet ni par un serveur DNS. Automatique : le routeur intégré quand il tourne, sinon le port 4444 de l\'appli I2P donnée comme proxy I2P de BitTorrent. La puce « I2P » de la recherche choisit si ces sites sont interrogés.</string>
     <string name="recherche_i2p_pas_de_page">Un site I2P ne s\'ouvre pas dans la page de l\'appli (elle va sur Internet directement) : la recherche le joint par le routeur I2P.</string>
     <string name="sites_adresse_refusee">Adresse en https:// obligatoire sur Internet ; http:// seulement pour un appareil de ton réseau (192.168.x.x, 10.x.x.x, nom.local…) ou un site I2P (nom.i2p, passé par le routeur I2P).</string>
+    <!-- Cahier OA, lot 2 : barre du bas, Accueil, bouton Plus -->
+    <plurals name="oa_barre_explication">
+        <item quantity="one">La première page (%1$d) est dans la barre (de 1 à 5). Les autres sont dans « Plus », sauf Recherche, Mes fichiers et Transferts, déjà ouvertes depuis l\'Accueil. Fais glisser une page par sa poignée, ou utilise les flèches.</item>
+        <item quantity="other">Les %1$d premières pages sont dans la barre (de 1 à 5). Les autres sont dans « Plus », sauf Recherche, Mes fichiers et Transferts, déjà ouvertes depuis l\'Accueil. Fais glisser une page par sa poignée, ou utilise les flèches.</item>
+    </plurals>
+    <string name="oa_barre_taille">Pages dans la barre : %1$d</string>
+    <string name="oa_barre_moins">Une page de moins dans la barre</string>
+    <string name="oa_barre_plus">Une page de plus dans la barre</string>
+    <string name="oa_barre_hors">Hors de la barre</string>
+    <string name="oa_sur_accueil">sur l\'Accueil</string>
+    <string name="oa_dans_plus">dans « Plus »</string>
+    <string name="oa_rail_tout">Grand écran : toutes les pages dans le rail</string>
+    <string name="oa_accueil_partout">Rechercher partout</string>
+    <string name="oa_accueil_partout_aide">Réglages, pages, transferts, amis, messages, fichiers…</string>
+    <string name="oa_accueil_fichiers">Recherche de fichiers</string>
+    <string name="oa_accueil_fichiers_aide">eMule, BitTorrent, sites et index</string>
+    <string name="oa_retour">Retour</string>
     <!-- LD-39 : extensions de recherche de qBittorrent -->
     <string name="permission_python_label">Lancer les extensions de recherche</string>
     <string name="permission_python_description">Permet à Partage P2P de confier une extension de recherche de qBittorrent à son extension Python.</string>

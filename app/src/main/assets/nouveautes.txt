@@ -197,3 +197,10 @@
 - Une extension bloquée est arrêtée au bout de son temps ; la dernière erreur de chaque extension est affichée.
 # Recherche sur I2P
 - Puce « I2P » dans le choix des réseaux de la recherche : tout site en .i2p (Torznab, flux RSS, page, définition Prowlarr) passe uniquement par le routeur I2P, sans aucune requête DNS ni connexion directe.
+# Barre du bas plus claire
+- La barre du bas montre de 1 à 5 pages, à toi de choisir (Réglages › Application, batterie et stockage › « Ordre des onglets et barre du bas »). Par défaut : Accueil, Flux, Torrents et eMule, la cinquième place restant libre.
+- L'Accueil a deux boutons de recherche : « Rechercher partout » (réglages, pages, transferts, amis…) et « Recherche de fichiers » (eMule, BitTorrent, sites et index).
+- Recherche, Mes fichiers et Transferts s'ouvrent depuis l'Accueil, avec un bouton Retour ; tu peux toujours les mettre dans la barre.
+- « Plus » ne répète plus les pages de l'Accueil.
+- Ta barre est gardée telle quelle si tu l'avais changée ; si elle était restée par défaut, elle passe à la nouvelle.
+- « Créer un torrent » se trouve dans l'onglet Torrents (menu +) et par l'icône de l'appli.

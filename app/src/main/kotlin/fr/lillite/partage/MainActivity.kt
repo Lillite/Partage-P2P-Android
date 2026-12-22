@@ -10,8 +10,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -25,8 +30,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import fr.lillite.partage.ui.AddTorrentScreen
 import fr.lillite.partage.ui.EmuleScreen
@@ -242,11 +250,35 @@ private fun Root(vm: MainViewModel) {
     fr.lillite.partage.ui.TorrentFilesHost(vm)
     // « Créer un torrent », opened from the Torrents tab, the home screen, the icon or the share menu.
     fr.lillite.partage.ui.CreateTorrentHost(vm)
-    var tab by rememberSaveable { mutableStateOf(prefs.startTab.takeIf { it in Tabs.ALL } ?: Tabs.SEARCH) }
-    // Back on another tab returns to the opening tab before leaving the app (CF-57).
-    BackHandler(enabled = tab != prefs.startTab && prefs.startTab in Tabs.ALL) { tab = prefs.startTab }
+    var tab by rememberSaveable { mutableStateOf(prefs.startTab.takeIf { it in Tabs.ALL } ?: Tabs.HOME) }
+    // OA-13: the page that was shown before one opened aside (Recherche, Mes fichiers, Transferts outside the bar)
+    var before by rememberSaveable { mutableStateOf<String?>(null) }
+    val windowWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
+    val wide = Tabs.useRail(with(androidx.compose.ui.platform.LocalDensity.current) { windowWidth.toDp().value.toInt() })
+
+    // a page of the Accueil outside the bar; not when the wide-screen rail lists every page (OA-15)
+    fun asideNow(id: String) = !(wide && prefs.railAll) && Tabs.isAside(id, prefs.tabOrder, prefs.barSize)
+
+    val aside = asideNow(tab)
+    LaunchedEffect(aside) { if (!aside) before = null }
+    // Back on another tab returns to the opening tab before leaving the app (CF-57); a page opened
+    // aside goes back to the page it was opened from (OA-13). null: the app is left.
+    val back = Tabs.back(tab, before, prefs.startTab, aside, asideNow(prefs.startTab))
+    BackHandler(enabled = back != null) { back?.let { tab = it } }
     val goTab by vm.goTab.collectAsState()
-    LaunchedEffect(goTab) { goTab?.let { tab = it; vm.tabShown() } }
+
+    // a page opened from another one remembers it, for « Retour » (OA-13)
+    fun show(next: String) {
+        if (next != tab) before = tab
+        tab = next
+    }
+
+    LaunchedEffect(goTab) {
+        goTab?.let {
+            show(it)
+            vm.tabShown()
+        }
+    }
     // JR-9: which screen the user is on, for the « last actions » of a report (never what they type).
     LaunchedEffect(tab) { fr.lillite.partage.core.Journal.action("onglet " + Tabs.label(tab)) }
     val snackbar = remember { SnackbarHostState() }
@@ -265,7 +297,7 @@ private fun Root(vm: MainViewModel) {
     }
     val pending by vm.pending.collectAsState()
     val goSearch by vm.goSearch.collectAsState()
-    LaunchedEffect(goSearch) { if (goSearch > 0) tab = Tabs.SEARCH }
+    LaunchedEffect(goSearch) { if (goSearch > 0) show(Tabs.SEARCH) }
     // The windows below (dialogs) wait until the app has started: see startupDone().
     val started = startupDone()
     // « Fully drawn » for Android and the CI's measures (timeToFullDisplay, cahier PF-B2): the first
@@ -342,12 +374,12 @@ private fun Root(vm: MainViewModel) {
     }
     var morePages by rememberSaveable { mutableStateOf(false) }
     var barDialog by rememberSaveable { mutableStateOf(false) }
-    if (morePages) fr.lillite.partage.ui.MorePages(prefs.tabOrder, tab, badge, { tab = it }, { barDialog = true }) { morePages = false }
-    if (barDialog) fr.lillite.partage.ui.PageBarDialog(prefs.tabOrder, { l -> vm.update { it.copy(tabOrder = l) } }) { barDialog = false }
-    val windowWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
-    val wide = Tabs.useRail(with(androidx.compose.ui.platform.LocalDensity.current) { windowWidth.toDp().value.toInt() })
+    if (morePages) fr.lillite.partage.ui.MorePages(prefs.tabOrder, prefs.barSize, tab, badge, { tab = it }, { barDialog = true }) { morePages = false }
+    if (barDialog) {
+        fr.lillite.partage.ui.PageBarDialog(prefs.tabOrder, prefs.barSize, prefs.railAll, { l, n, r -> vm.update { it.copy(tabOrder = l, barSize = n, railAll = r) } }) { barDialog = false }
+    }
     androidx.compose.foundation.layout.Row {
-        if (wide) fr.lillite.partage.ui.PageRail(prefs.tabOrder, tab, badge, { tab = it }) { barDialog = true }
+        if (wide) fr.lillite.partage.ui.PageRail(prefs.tabOrder, prefs.barSize, prefs.railAll, tab, badge, { tab = it }, { morePages = true }) { barDialog = true }
         Scaffold(
             modifier = Modifier.weight(1f),
             // next to the rail, the start inset is already taken by it
@@ -358,14 +390,30 @@ private fun Root(vm: MainViewModel) {
             } else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                if (!wide) fr.lillite.partage.ui.PageBar(prefs.tabOrder, tab, badge, { tab = it }) { morePages = true }
+                if (!wide) fr.lillite.partage.ui.PageBar(prefs.tabOrder, prefs.barSize, tab, badge, { tab = it }) { morePages = true }
             },
         ) { padding ->
-            val m = Modifier.padding(padding)
+            // OA-13: a page opened aside (outside the bar and « Plus ») has a Retour header above it
+            val asideHeader = 56.dp
+            val m = if (aside) Modifier.padding(padding).padding(top = asideHeader) else Modifier.padding(padding)
+            if (aside) {
+                androidx.compose.foundation.layout.Row(
+                    Modifier.padding(padding).fillMaxWidth().height(asideHeader).testTag("page-a-part"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.IconButton({ tab = back ?: Tabs.HOME }, Modifier.testTag("retour-a-part")) {
+                        androidx.compose.material3.Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            androidx.compose.ui.res.stringResource(R.string.oa_retour),
+                        )
+                    }
+                    Text(Tabs.label(tab), style = MaterialTheme.typography.titleLarge)
+                }
+            }
             // each tab comes back as it was left: list position, sub-page, sub-tab (KeptPages)
             fr.lillite.partage.ui.KeptPages(tab) { shown ->
                 when (shown) {
-                    Tabs.HOME -> fr.lillite.partage.ui.HomeScreen(vm, m) { tab = it }
+                    Tabs.HOME -> fr.lillite.partage.ui.HomeScreen(vm, m, ::show)
                     Tabs.SEARCH -> SearchScreen(vm, m)
                     Tabs.TORRENTS -> fr.lillite.partage.ui.BitTorrentScreen(vm, m)
                     Tabs.EMULE -> EmuleScreen(vm, m)
