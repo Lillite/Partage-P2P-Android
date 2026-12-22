@@ -34,6 +34,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | libtorrent 0007-bep28-tracker-exchange | +298 / −0 | `extensions/lt_tex.*`, `session_params.cpp`, CMake, Jamfile | function: `PublicTrackersEngineTest` |
 | libtorrent 0008-websocket-close-on-shutdown | +36 / −1 | `websocket_stream.cpp` | function: `FermetureWebSocketTest` |
 | libtorrent 0009-websocket-tracker-no-restart-after-close | +47 / −1 | `aux_/websocket_tracker_connection.hpp`, `aux_/tracker_manager.hpp`, `websocket_tracker_connection.cpp`, `tracker_manager.cpp`, `websocket_stream.cpp` | function: `FermetureWebRtcTest` |
+| libtorrent 0010-webrtc-handshake-swarm-info-hash | +33 / −1 | `aux_/rtc_signaling.hpp`, `aux_/rtc_stream.hpp`, `rtc_signaling.cpp`, `websocket_tracker_connection.cpp`, `torrent.cpp` | function: `FermetureWebRtcTest.unPairWebRtcDUnTorrentHybrideSeConnecteDesLaPremiereOffre` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | start never held: `I2pReseedTimeoutTest` |
 
@@ -189,6 +190,36 @@ The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittor
   through `forward_rtc_answer` has no dedicated test (a new connection to the same tracker would
   have to be already started within the fraction of a second the answer takes): it is covered by
   the review.
+- **Upstream.** Not proposed (to be proposed with the maintainer's agreement).
+
+### 0010-webrtc-handshake-swarm-info-hash
+
+- **Problem** (issue #166, `FermetureWebRtcTest` intermittent in CI on 16 Dec.). A hybrid torrent
+  (v1 + v2) is announced under both its info-hashes: the v1 one and the truncated v2 one. Two peers
+  that find each other through a WebTorrent tracker connect over WebRTC, then both send their
+  BitTorrent handshake at the same moment. Neither can therefore reuse the info-hash the other
+  picked, as the side receiving a TCP connection does. Each one used the info-hash given by the
+  peer entry (`protocol_v2`). For a WebRTC connection that entry does not say in which swarm the
+  other peer found us: it is false when created, and can keep the value of an earlier connection
+  to the same peer. A hybrid seeder thus sent the v1 info-hash to a leecher that came from a magnet
+  with the truncated v2 info-hash and only knows that one: « invalid info-hash ». The first
+  connection failed every time, and only the next offer, 30 s later, went through. In CI it
+  happened that no offer went through within the test's 120 s limit. libtorrent's log, locally:
+  `received invalid info_hash` on the first connection, then a successful connection at the next
+  announce.
+- **Patch.** The info-hash of the announce an offer or answer arrived on is kept with it
+  (`rtc_offer::info_hash`, `rtc_answer::info_hash`, set by `websocket_tracker_connection`). It is
+  stored in the `rtc_signaling` connection and passed on in `rtc_stream_init`.
+  `torrent::on_rtc_stream()` then sets the peer's `protocol_v2` from that swarm (true only if the
+  torrent has a v2 info-hash and the info-hash is its truncated v2 one), before creating the
+  connection. An unknown info-hash (all zeros) keeps the former behaviour.
+- **Check.** `FermetureWebRtcTest.unPairWebRtcDUnTorrentHybrideSeConnecteDesLaPremiereOffre`: a
+  hybrid torrent's seeder and a leecher coming from a magnet, once with the v1 info-hash and once
+  with the truncated v2 one. The file must arrive in under 20 s, so before the second announce.
+  Locally: 30.1 s every time without the patch (truncated v2 case), 1.0 s with it, over 51
+  exchanges. The test's tracker now keeps every info-hash announced on one connection, like a real
+  tracker. When it fails, the test gives a timestamped readout of the signalling: offers, answers
+  and ICE candidates.
 - **Upstream.** Not proposed (to be proposed with the maintainer's agreement).
 
 ## i2pd

@@ -9,6 +9,48 @@
     <string name="widget_recherche_desc">Une barre de recherche</string>
     <string name="permission_rar_label">Extraire des archives RAR</string>
     <string name="permission_rar_description">Permet à Partage P2P de confier une archive RAR à son extension pour l\'extraire.</string>
+    <!-- CX-43, CX-44, CX-55, CX-38 : Connexion avancée et état des ports -->
+    <string name="cx_advanced_entry">État des ports en direct, test des ports, remettre la connexion au maximum, guide pour la box</string>
+    <string name="cx_advanced_intro_bt">Les ports de BitTorrent et du routeur I2P intégré, ce qui les a ouverts sur la box et ce qui prouve que les autres te joignent. Les réglages de connexion eux-mêmes restent dans Connexion, plus bas.</string>
+    <string name="cx_advanced_intro_emule">Les ports d\'eMule (TCP, UDP et Kad), ce qui les a ouverts sur la box et ce qui prouve que les autres te joignent. Les réglages de connexion eux-mêmes restent dans les réglages d\'eMule.</string>
+    <string name="cx_ports_title">État des ports</string>
+    <string name="cx_ports_none">Aucun port déclaré pour l\'instant : les réseaux ne sont pas démarrés, ou ce réseau est coupé.</string>
+    <string name="cx_test_button">Tester mes ports maintenant</string>
+    <string name="cx_test_running">Ouverture des ports puis test, une vingtaine de secondes…</string>
+    <string name="cx_test_help">Rouvre tous les ports, laisse la box répondre, puis dit pour chacun s\'il est ouvert, fermé ou pas encore prouvé, et ce qui le prouve. Seul le trafic réel venu d\'Internet compte.</string>
+    <string name="cx_test_done">Dernier test : il y a %1$s</string>
+    <string name="cx_block_title">Port fermé : %1$s</string>
+    <string name="cx_kind_open">ouvert</string>
+    <string name="cx_kind_not_open">pas encore ouvert</string>
+    <string name="cx_kind_closed">fermé</string>
+    <string name="cx_kind_conflict">même port qu\'un autre réseau</string>
+    <string name="cx_kind_local">jamais ouvert sur la box</string>
+    <string name="cx_max_title">Remettre au maximum</string>
+    <string name="cx_max_help">Remet tous les réglages de connexion de ce réseau à leur maximum (ouverture des ports, connexions, délais, tampons). Tes choix personnels sont gardés : ports, interface, adresse de passerelle, réseaux utilisés, version d\'IP. Une limite que tu as montée plus haut n\'est jamais baissée.</string>
+    <string name="cx_max_button">Remettre au maximum</string>
+    <string name="cx_max_confirm_title">Remettre la connexion au maximum ?</string>
+    <plurals name="cx_max_confirm_text">
+        <item quantity="one">%1$d réglage de connexion revient à leur maximum. Rien de ce que tu as monté plus haut n\'est baissé, tes ports et tes autres choix personnels restent tels quels. « Ce que j\'ai changé » permet de revenir en arrière.</item>
+        <item quantity="other">%1$d réglages de connexion reviennent à leur maximum. Rien de ce que tu as monté plus haut n\'est baissé, tes ports et tes autres choix personnels restent tels quels. « Ce que j\'ai changé » permet de revenir en arrière.</item>
+    </plurals>
+    <string name="cx_max_confirm_yes">Remettre au maximum</string>
+    <plurals name="cx_max_confirm_text_bt">
+        <item quantity="one">%1$d réglage de connexion revient au profil « Vitesse maximale », qui devient ton profil (sur données mobiles, la limite de connexions de l\'opérateur reste appliquée). Rien de ce que tu as monté plus haut n\'est baissé, tes ports et tes autres choix personnels restent tels quels. « Ce que j\'ai changé » permet de revenir en arrière.</item>
+        <item quantity="other">%1$d réglages de connexion reviennent au profil « Vitesse maximale », qui devient ton profil (sur données mobiles, la limite de connexions de l\'opérateur reste appliquée). Rien de ce que tu as monté plus haut n\'est baissé, tes ports et tes autres choix personnels restent tels quels. « Ce que j\'ai changé » permet de revenir en arrière.</item>
+    </plurals>
+    <string name="cx_test_nothing">Aucun port à tester : les réseaux ne sont pas démarrés.</string>
+    <string name="cx_test_failed">Le test des ports a échoué : %1$s</string>
+    <string name="cx_no_browser">Aucune appli ne peut ouvrir cette page sur ce téléphone.</string>
+    <string name="cx_cancel">Annuler</string>
+    <string name="cx_all_settings_title">Tous les réglages de connexion</string>
+    <string name="cx_all_settings_help">Chaque réglage avec son explication, à sa place habituelle</string>
+    <string name="cx_guide_title">Ouvrir les ports à la main</string>
+    <string name="cx_guide_step1">1. Ouvre la page de ta box (adresse %1$s) et connecte-toi avec le mot de passe administrateur, souvent écrit sous la box.</string>
+    <string name="cx_guide_step2">2. Cherche « Redirection de ports », « NAT/PAT » ou « Port forwarding », puis ajoute une règle par ligne :</string>
+    <string name="cx_guide_step3">3. L\'adresse du téléphone (%1$s) peut changer : réserve-la dans la box (« bail DHCP statique » ou « adresse fixe »).</string>
+    <string name="cx_guide_step4">4. Reviens ici et appuie sur « Tester mes ports maintenant ».</string>
+    <string name="cx_guide_open_box">Ouvrir la page de la box</string>
+    <string name="cx_guide_help_pages">Aide officielle de ta box :</string>
     <!-- LD-41 : recherche sur I2P -->
     <string name="recherche_i2p">I2P</string>
     <plurals name="recherche_i2p_sans_routeur">
