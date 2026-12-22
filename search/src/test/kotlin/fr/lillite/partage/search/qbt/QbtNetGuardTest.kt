@@ -1,0 +1,50 @@
+package fr.lillite.partage.search.qbt
+
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import okhttp3.Dns
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.IOException
+import java.net.InetAddress
+
+/** LD-39: a plugin without the local network permission never reaches this phone, however it spells it. */
+class QbtNetGuardTest {
+    private val guarded = OkHttpClient.Builder().addNetworkInterceptor(QbtNetGuard()).build()
+
+    private fun refused(client: OkHttpClient, url: String) {
+        val e = runCatching { client.newCall(Request.Builder().url(url).build()).execute().close() }.exceptionOrNull()
+        assertTrue("$url : $e", e is IOException && generateSequence<Throwable>(e) { it.cause }.any { it.message == QbtNetGuard.LOCAL_REFUSED })
+    }
+
+    @Test
+    fun shortFormsAndRebindingAreRefused() {
+        MockWebServer().use { srv ->
+            srv.start()
+            val port = srv.port
+            listOf("http://127.1:$port/", "http://2130706433:$port/", "http://127.0.0.1:$port/", "http://localhost:$port/").forEach {
+                refused(guarded, it)
+            }
+            // not even resolved by Java: never reached either way
+            assertTrue(runCatching { guarded.newCall(Request.Builder().url("http://0x7f.1:$port/").build()).execute().close() }.isFailure)
+            // a public-looking name that resolves to this phone (DNS rebinding)
+            val rebinding = guarded.newBuilder().dns(object : Dns {
+                override fun lookup(hostname: String) = listOf(InetAddress.getByName("127.0.0.1"))
+            }).build()
+            refused(rebinding, "http://site-public.example:$port/")
+            assertEquals(0, srv.requestCount)
+        }
+    }
+
+    @Test
+    fun withoutTheGuardTheSameAddressesAreReached() {
+        MockWebServer().use { srv ->
+            srv.start()
+            srv.enqueue(MockResponse.Builder().body("ok").build())
+            OkHttpClient().newCall(Request.Builder().url("http://127.1:${srv.port}/").build()).execute().use { assertEquals(200, it.code) }
+        }
+    }
+}

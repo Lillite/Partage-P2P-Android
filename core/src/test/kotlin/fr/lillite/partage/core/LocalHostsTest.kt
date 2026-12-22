@@ -32,4 +32,16 @@ class LocalHostsTest {
         assertThrows(java.io.IOException::class.java) { LocalHosts.requireSecure(URI("http://gruk.org.evil.com/server.met")) }
         assertThrows(java.io.IOException::class.java) { LocalHosts.requireSecure(URI("http://example.com/server.met")) }
     }
+
+    // LD-39: the forms that reach this device without looking like it
+    @Test
+    fun shortAnyAndNat64FormsAreLocal() {
+        listOf("127.1", "0x7f.1", "0177.0.0.1", "2130706433", "10.1", "192.168.1", "0.0.0.0", "0", "::", "[::]", "64:ff9b::7f00:1", "64:ff9b::c0a8:101").forEach {
+            assertTrue(it, LocalHosts.isLocalHost(it))
+        }
+        listOf("8.8.8.8", "134744072", "1.1", "64:ff9b::808:808", "0x8.0x8.0x8.0x8").forEach {
+            assertFalse(it, LocalHosts.isLocalHost(it))
+        }
+        assertTrue(LocalHosts.isLocalAddress(java.net.InetAddress.getByName("0.0.0.0")))
+    }
 }

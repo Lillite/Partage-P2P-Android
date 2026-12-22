@@ -19,11 +19,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,7 +38,6 @@ import fr.lillite.partage.qbt.QbtPluginsModel
 import fr.lillite.partage.search.qbt.QbtOrigin
 import fr.lillite.partage.search.qbt.QbtPlugin
 import fr.lillite.partage.update.Updater
-import kotlinx.coroutines.delay
 
 /**
  * LD-39: the qBittorrent search plugins: the Python extension that runs them, the installed ones
@@ -99,13 +96,12 @@ private fun ExtensionCard(model: QbtPluginsModel) {
     val context = LocalContext.current
     val install by model.install.collectAsState()
     val python by model.python.collectAsState()
-    val state by produceState(model.extensionState(), install) {
-        while (true) { value = model.extensionState(); delay(2_000) }
-    }
-    LaunchedEffect(state is PythonExtension.State.Ready) { model.askPython() }
+    val state by model.state.collectAsState()
     Card(Modifier.fillMaxWidth().padding(top = 12.dp).testTag("qbt-extension")) {
         Column(Modifier.padding(12.dp)) {
             when (val s = state) {
+                null -> Text(stringResource(R.string.qbt_python_demarre))
+
                 is PythonExtension.State.Missing -> if (!s.supported) {
                     Text(stringResource(R.string.qbt_python_32_bits))
                 } else {
@@ -118,7 +114,16 @@ private fun ExtensionCard(model: QbtPluginsModel) {
                 PythonExtension.State.OtherKey -> Text(stringResource(R.string.qbt_python_autre_cle))
 
                 is PythonExtension.State.Ready -> {
-                    Text(if (python == null) stringResource(R.string.qbt_python_demarre) else stringResource(R.string.qbt_python_prete, s.version, python!!))
+                    when (val p = python) {
+                        QbtPluginsModel.PythonCheck.Starting -> Text(stringResource(R.string.qbt_python_demarre))
+
+                        is QbtPluginsModel.PythonCheck.Ok -> Text(stringResource(R.string.qbt_python_prete, s.version, p.version))
+
+                        is QbtPluginsModel.PythonCheck.Failed -> {
+                            Text(stringResource(R.string.qbt_python_echec, p.why), color = MaterialTheme.colorScheme.error)
+                            TextButton(model::askPython, Modifier.testTag("qbt-python-reessayer")) { Text(stringResource(R.string.qbt_python_reessayer)) }
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton({ runCatching { context.startActivity(model.aboutIntent()) } }) { Text(stringResource(R.string.qbt_python_a_propos)) }
                         TextButton(model::installExtension) { Text(stringResource(R.string.qbt_python_maj)) }

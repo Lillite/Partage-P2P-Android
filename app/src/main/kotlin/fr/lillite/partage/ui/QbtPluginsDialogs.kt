@@ -31,6 +31,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.R
 import fr.lillite.partage.core.Format
+import fr.lillite.partage.qbt.PythonExtension
 import fr.lillite.partage.qbt.QbtAddModel
 import fr.lillite.partage.qbt.QbtPlugins
 import fr.lillite.partage.qbt.QbtPluginsModel
@@ -63,10 +64,14 @@ internal fun QbtCatalogDialog(model: QbtAddModel, installed: List<QbtPlugin>) {
                             Text(stringResource(R.string.qbt_catalogue_avertissement), style = MaterialTheme.typography.bodySmall)
                         }
                         OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth().padding(vertical = 6.dp), singleLine = true, label = { Text(stringResource(R.string.qbt_filtrer)) })
-                        val shown = c.entries.filter { filter.isBlank() || it.name.contains(filter.trim(), true) || it.comments.contains(filter.trim(), true) }
+                        // a link given twice on the page is shown once (the list's keys must be unique)
+                        val shown = c.entries.distinctBy { it.download }
+                            .filter { filter.isBlank() || it.name.contains(filter.trim(), true) || it.comments.contains(filter.trim(), true) }
                         LazyColumn(Modifier.heightIn(max = 420.dp)) {
                             items(shown, key = { it.download }) { e ->
-                                CatalogRow(e, installed.any { it.file == e.file && (it.sourceUrl == e.download || it.origin == e.origin) }, { model.fromCatalog(e) }) {
+                                // installed from this very entry (another author's plugin may share the file name)
+                                val mine = installed.any { it.file == e.file && it.origin == e.origin && (it.sourceUrl == null || it.sourceUrl == e.download) }
+                                CatalogRow(e, mine, { model.fromCatalog(e) }) {
                                     runCatching { uri.openUri(e.site ?: e.download) }
                                 }
                             }
@@ -148,6 +153,9 @@ private fun refusal(e: Throwable): String = when (e) {
 
     is QbtPlugins.RefusedByPython -> stringResource(R.string.qbt_refus_extension, e.why)
 
+    // the extension itself is missing or silent: not a verdict on this plugin
+    is PythonExtension.Unavailable -> stringResource(R.string.qbt_refus_indisponible, e.message.orEmpty())
+
     else -> e.message ?: e.javaClass.simpleName
 }
 
@@ -162,7 +170,7 @@ private fun PluginFacts(p: QbtPlugin) {
         Text(stringResource(R.string.qbt_champ_site, p.site.ifBlank { unknown }), style = MaterialTheme.typography.bodySmall)
         Text(stringResource(R.string.qbt_champ_source, p.sourceUrl ?: originText(p.origin)), style = MaterialTheme.typography.bodySmall)
         Text(stringResource(R.string.qbt_champ_sha256, p.sha256), style = MaterialTheme.typography.bodySmall)
-        Text(stringResource(R.string.qbt_champ_categories, p.categories.joinToString(", ")), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.qbt_champ_categories, p.categories.ifEmpty { listOf("all") }.joinToString(", ")), style = MaterialTheme.typography.bodySmall)
         if (p.downloads) Text(stringResource(R.string.qbt_champ_telechargement), style = MaterialTheme.typography.bodySmall)
     }
 }

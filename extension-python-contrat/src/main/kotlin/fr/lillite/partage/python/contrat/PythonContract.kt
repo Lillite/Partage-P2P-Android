@@ -13,20 +13,26 @@ import java.net.URLDecoder
  * The app binds [ACTION] in [PACKAGE] (protected by [PERMISSION], a signature permission both
  * apps declare) and talks with android.os.Messenger messages:
  *
+ * Every message carries [KEY_ID], the app's number for the request it belongs to, answers included.
+ * A plugin's code comes in [KEY_CODE_PIPE], the read end of a pipe the app writes it to (UTF-8, at
+ * most [MAX_CODE] bytes): code does not go through the binder, whose buffer is shared.
+ *
  * 1. app → extension [MSG_HELLO]; answer [MSG_HELLO] with [KEY_PROTOCOL], [KEY_PYTHON] (version
- *    of Python) and [KEY_READY] (false on a phone without a 64-bit processor, [KEY_ERROR] says why).
- * 2. app → extension [MSG_CHECK] with [KEY_FILE] (plugin file name, « nom.py ») and [KEY_CODE]:
- *    the plugin is loaded and its class read; answer [MSG_CHECK] with [KEY_NAME], [KEY_SITE],
- *    [KEY_CATEGORIES], [KEY_DOWNLOADS] (has its own download_torrent) or [KEY_ERROR].
- * 3. app → extension [MSG_SEARCH] with [KEY_ID], [KEY_FILE], [KEY_CODE], [KEY_QUERY] (the words,
+ *    of Python) and [KEY_READY] (false when Python cannot start, [KEY_ERROR] says why).
+ * 2. app → extension [MSG_CHECK] with [KEY_FILE] (plugin file name, « nom.py »), [KEY_CODE_PIPE]
+ *    and [KEY_TIMEOUT_MS]: the plugin is loaded (its top level runs, with a deadline, as a search)
+ *    and its class read; answer [MSG_CHECK] with [KEY_NAME], [KEY_SITE], [KEY_CATEGORIES] (empty:
+ *    none, the plugin is then searched without a category), [KEY_DOWNLOADS] (has its own
+ *    download_torrent) or [KEY_ERROR].
+ * 3. app → extension [MSG_SEARCH] with [KEY_ID], [KEY_FILE], [KEY_CODE_PIPE], [KEY_QUERY] (the words,
  *    not encoded: the extension quotes them as qBittorrent does), [KEY_CATEGORY] (one of
  *    [CATEGORIES]) and [KEY_TIMEOUT_MS]. Then extension → app [MSG_HIT] ([KEY_ID], [KEY_LINE], one
  *    result in novaprinter's format, see [ResultLine]) as they come, and [MSG_DONE] ([KEY_ID],
  *    [KEY_ERROR] when the plugin failed or ran out of time, [KEY_LOG] the end of what it wrote
  *    to its error output, for the app's log).
- * 4. app → extension [MSG_DOWNLOAD] with [KEY_ID], [KEY_FILE], [KEY_CODE], [KEY_URL]: the plugin's
- *    own download_torrent; answer [MSG_DOWNLOAD] with [KEY_BODY] (the .torrent), [KEY_LINK] (a
- *    magnet) or [KEY_ERROR].
+ * 4. app → extension [MSG_DOWNLOAD] with [KEY_ID], [KEY_FILE], [KEY_CODE_PIPE], [KEY_URL]: the plugin's
+ *    own download_torrent; answer [MSG_DOWNLOAD] with [KEY_PIPE] (a read end the .torrent is
+ *    written to, at most [MAX_BODY] bytes), [KEY_LINK] (a magnet) or [KEY_ERROR].
  * 5. extension → app [MSG_HTTP] with [KEY_ID] (of the search or download), [KEY_REQUEST] (number
  *    of this request in it), [KEY_URL], [KEY_METHOD],
  *    [KEY_HEADERS] (names and values, one after the other) and [KEY_BODY] (bytes, POST only);
@@ -34,9 +40,12 @@ import java.net.URLDecoder
  *    read end the body is written to, so that a big page does not go through the binder) or
  *    [KEY_ERROR].
  * 6. app → extension [MSG_CANCEL] with [KEY_ID].
+ * 7. app → extension [MSG_RESET]: a plugin was refused (its top level already ran in the shared
+ *    Python): the process stops as soon as nothing runs, so that the next request gets a clean one.
  *
  * A search that goes past its time stops the extension's process: Python cannot stop a plugin
- * stuck in a loop, the process can. The next search starts a new one.
+ * stuck in a loop, the process can. Every search still running then gets [MSG_DONE] with
+ * [KEY_RESTART] true: the app drops its connection, the next search starts a new process.
  */
 object PythonContract {
     const val PACKAGE = "fr.lillite.partage.python"
@@ -54,6 +63,7 @@ object PythonContract {
     const val MSG_DOWNLOAD = 6
     const val MSG_HTTP = 7
     const val MSG_CANCEL = 8
+    const val MSG_RESET = 9
 
     const val KEY_PROTOCOL = "protocole"
     const val KEY_PYTHON = "python"
@@ -80,6 +90,8 @@ object PythonContract {
     const val KEY_LINK = "lien"
     const val KEY_REQUEST = "requete"
     const val KEY_LOG = "journal"
+    const val KEY_CODE_PIPE = "code-tube"
+    const val KEY_RESTART = "redemarrage"
 
     /** Longest [KEY_LOG] sent back (the end of a Python traceback). */
     const val MAX_LOG = 4000
@@ -104,8 +116,17 @@ object PythonContract {
     /** Longest page or file a plugin may read through the app. */
     const val MAX_BODY = 8 * 1024 * 1024
 
-    /** Requests one search of one plugin may make (pages of results, details pages). */
+    /** Requests one search of one plugin may make (pages of results, details pages); counted by the app. */
     const val MAX_REQUESTS = 120
+
+    /** Requests of one search waiting at the same time (a plugin's own threads), counted by the app. */
+    const val MAX_PARALLEL_REQUESTS = 8
+
+    /** Results one search of one plugin may give; the app stops it past that. */
+    const val MAX_HITS = 5000
+
+    /** Longest result line kept (a name, three links and numbers). */
+    const val MAX_LINE = 8 * 1024
 }
 
 /**

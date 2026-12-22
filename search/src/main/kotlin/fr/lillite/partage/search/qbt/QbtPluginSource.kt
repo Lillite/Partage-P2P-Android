@@ -2,6 +2,7 @@ package fr.lillite.partage.search.qbt
 
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.LiveSearch
+import fr.lillite.partage.core.LocalHosts
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.ParsedLink
 import fr.lillite.partage.core.SearchHit
@@ -14,6 +15,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.channelFlow
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * What runs a plugin (LD-39): in the app, the Python extension. Kept apart so that the search
@@ -55,9 +57,13 @@ class QbtPluginSource(
 
     /** A result line as a hit; null when its link is neither a magnet nor a web address. */
     fun hitOf(line: ResultLine): SearchHit? {
-        val link = line.link
-        val magnet = if (link.startsWith("magnet:", true)) Links.parse(link) as? ParsedLink.Magnet ?: return null else null
-        if (magnet == null && !link.startsWith("http://", true) && !link.startsWith("https://", true)) return null
+        val magnet = if (line.link.startsWith("magnet:", true)) Links.parse(line.link) as? ParsedLink.Magnet ?: return null else null
+        // a link the plugin downloads itself stays as it gave it (its download_torrent expects it)
+        val link = when {
+            magnet != null -> line.link
+            plugin.downloads -> line.link.takeIf { webLink(it) != null } ?: return null
+            else -> webLink(line.link) ?: return null
+        }
         if (magnet == null && plugin.downloads) SearchDownloads.remember(link, this)
         return SearchHit(
             title = line.name,
@@ -68,9 +74,22 @@ class QbtPluginSource(
             id = magnet?.infoHash,
             sources = line.seeds + line.leech,
             completeSources = line.seeds,
-            pageUrl = line.descLink?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) },
+            pageUrl = line.descLink?.let { webLink(it) },
             published = line.pubDate?.let { it * 1000 },
         )
+    }
+
+    /**
+     * A web link of a result as the app can open it: plain HTTP to the Internet becomes HTTPS (the
+     * app never sends plain HTTP there; most sites answer both), and an address on this phone or
+     * the local network is dropped unless the user allowed it for this plugin.
+     */
+    private fun webLink(url: String): String? {
+        val u = url.toHttpUrlOrNull() ?: return null
+        val local = LocalHosts.isLocalHost(u.host)
+        if (local && !plugin.localNetwork) return null
+        if (u.scheme == "https" || local || LocalHosts.isI2pHost(u.host)) return u.toString()
+        return u.newBuilder().scheme("https").build().toString()
     }
 
     override suspend fun download(url: String): SearchDownloads.Result? =

@@ -59,7 +59,7 @@
     <string name="qbt_ouvrir">Ouvrir</string>
     <string name="qbt_verification">Vérification de l\'extension…</string>
     <string name="qbt_consentement_titre">Installer %1$s ?</string>
-    <string name="qbt_consentement_texte">Une extension est du code écrit par un tiers. Elle tourne dans l\'extension Python, sans accès à Internet ni à tes fichiers : chaque page qu\'elle demande passe par l\'appli. Installe-la seulement si tu fais confiance à sa source.</string>
+    <string name="qbt_consentement_texte">Une extension est du code écrit par un tiers. Elle tourne dans l\'extension Python, sans accès à Internet ni à tes fichiers : chaque page qu\'elle demande passe par l\'appli. Toutes les extensions partagent le même Python : une extension installée peut agir sur les recherches des autres pendant qu\'elles tournent. Pour être montrée ici, elle vient d\'être chargée une fois (si tu refuses, Python repart à zéro). Installe-la seulement si tu fais confiance à sa source.</string>
     <string name="qbt_remplace">Remplace la version %1$s déjà installée.</string>
     <string name="qbt_champ_fichier">Fichier : %1$s (%2$s)</string>
     <string name="qbt_champ_version">Version : %1$s</string>
@@ -93,4 +93,15 @@
     <string name="qbt_refus_texte">Ce n\'est pas un fichier Python en UTF-8.</string>
     <string name="qbt_refus_classe">Aucune classe du nom du fichier : ce n\'est pas une extension de recherche de qBittorrent.</string>
     <string name="qbt_refus_extension">L\'extension Python refuse ce fichier : %1$s</string>
+    <string name="qbt_python_echec">Python ne démarre pas : %1$s</string>
+    <string name="qbt_python_reessayer">Réessayer</string>
+    <string name="qbt_refus_indisponible">L\'extension Python n\'a pas pu vérifier ce fichier : %1$s</string>
+    <string name="qbt_err_absente">l\'extension Python n\'est pas installée</string>
+    <string name="qbt_err_muette">l\'extension Python ne répond pas</string>
+    <string name="qbt_err_plus">l\'extension Python ne répond plus</string>
+    <string name="qbt_err_arretee">l\'extension Python s\'est arrêtée</string>
+    <string name="qbt_err_protocole">l\'extension Python et l\'appli ne parlent pas la même version : mets à jour l\'extension Python</string>
+    <string name="qbt_err_trop_resultats">plus de %1$d résultats : recherche arrêtée</string>
+    <string name="qbt_err_rien">l\'extension n\'a rien téléchargé</string>
+    <string name="qbt_err_trop_gros">fichier .torrent trop gros</string>
 </resources>

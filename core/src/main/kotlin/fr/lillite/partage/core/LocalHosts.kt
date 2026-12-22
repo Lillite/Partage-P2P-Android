@@ -27,18 +27,54 @@ object LocalHosts {
         if (h.isEmpty()) return false
         if (h == "localhost" || h.endsWith(".localhost")) return true
         if (IPV4.matches(h)) return h.split('.').all { it.toInt() <= 255 } && isLocalAddress(InetAddress.getByName(h))
+        // LD-39: the short and numeric forms of inet_aton (« 127.1 », « 0x7f.1 », « 2130706433 »), which
+        // OkHttp and others still connect to: judged on the address they stand for
+        looseIpv4(h)?.let { return isLocalAddress(it) }
         if (':' in h) return runCatching { isLocalAddress(InetAddress.getByName(h)) }.getOrDefault(false)
         // A single word ("nas", "diskstation") only resolves on the local network.
         if ('.' !in h) return true
         return LOCAL_SUFFIXES.any { h.endsWith(it) }
     }
 
-    /** The address actually reached: loopback, private (RFC 1918, CGNAT excluded), link-local or IPv6 ULA. */
+    /**
+     * The address actually reached: loopback, private (RFC 1918, CGNAT excluded), link-local, IPv6 ULA,
+     * the « any » address (0.0.0.0 and :: reach this device), or a NAT64 address (64:ff9b::/96) that
+     * carries one of those.
+     */
     fun isLocalAddress(a: InetAddress): Boolean = when {
-        a.isLoopbackAddress || a.isLinkLocalAddress || a.isSiteLocalAddress -> true
-        a is Inet6Address -> (a.address[0].toInt() and 0xFE) == 0xFC
-        a is Inet4Address -> false
+        a.isLoopbackAddress || a.isLinkLocalAddress || a.isSiteLocalAddress || a.isAnyLocalAddress -> true
+        a is Inet6Address -> (a.address[0].toInt() and 0xFE) == 0xFC || nat64Local(a.address)
+        a is Inet4Address -> a.address[0].toInt() == 0
         else -> false
+    }
+
+    private val NAT64 = byteArrayOf(0, 0x64, 0xFF.toByte(), 0x9B.toByte(), 0, 0, 0, 0, 0, 0, 0, 0)
+
+    private fun nat64Local(b: ByteArray): Boolean =
+        b.size == 16 && b.copyOfRange(0, 12).contentEquals(NAT64) && isLocalAddress(InetAddress.getByAddress(b.copyOfRange(12, 16)))
+
+    private val LOOSE_PART = Regex("""^(0x[0-9a-f]+|[0-9]+)$""")
+
+    /** An IPv4 address written the way inet_aton reads it: one to four parts, decimal, octal or hex. */
+    private fun looseIpv4(h: String): InetAddress? {
+        val parts = h.split('.')
+        val values = parts.takeIf { it.size <= 4 && it.all(LOOSE_PART::matches) }?.map(::loosePart)
+        if (values == null || values.any { it == null }) return null
+        // the last part fills the bytes the others leave (« 127.1 » = 127.0.0.1)
+        val head = values.dropLast(1).map { it!! }
+        val restBytes = 4 - head.size
+        val last = values.last()!!
+        if (head.any { it > 255 } || last >= (1L shl (8 * restBytes))) return null
+        val bytes = ByteArray(4)
+        head.forEachIndexed { i, v -> bytes[i] = v.toByte() }
+        for (i in 0 until restBytes) bytes[3 - i] = (last shr (8 * i)).toByte()
+        return InetAddress.getByAddress(bytes)
+    }
+
+    private fun loosePart(p: String): Long? = when {
+        p.startsWith("0x") -> p.substring(2).toLongOrNull(16)
+        p.length > 1 && p.startsWith("0") -> p.toLongOrNull(8)
+        else -> p.toLongOrNull()
     }
 
     /**

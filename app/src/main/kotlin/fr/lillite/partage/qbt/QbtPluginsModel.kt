@@ -26,19 +26,42 @@ class QbtPluginsModel(application: Application) : AndroidViewModel(application) 
     val plugins: StateFlow<List<QbtPlugin>> get() = store.plugins
     val install: StateFlow<Updater.ExtensionState> get() = app.updater.pythonExtension
 
-    fun extensionState(): PythonExtension.State = store.extension.state()
+    /** The extension's state, looked up away from the main thread (the package manager is a binder call). */
+    private val _state = MutableStateFlow<PythonExtension.State?>(null)
+    val state: StateFlow<PythonExtension.State?> = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            while (true) {
+                val now = runCatching { store.extension.state() }.getOrNull()
+                if (now != _state.value) {
+                    _state.value = now
+                    if (now is PythonExtension.State.Ready) askPython()
+                }
+                kotlinx.coroutines.delay(STATE_EVERY_MS)
+            }
+        }
+    }
 
     fun aboutIntent() = store.extension.aboutIntent()
 
     fun installExtension() { viewModelScope.launch { app.updater.installExtension(Updater.Extension.PYTHON) } }
 
-    /** Python's version, once the extension answered (null while unknown or when it cannot start). */
-    private val _python = MutableStateFlow<String?>(null)
-    val python: StateFlow<String?> = _python.asStateFlow()
+    /** Python as the extension answers: starting, its version, or why it does not start (with a retry). */
+    sealed interface PythonCheck {
+        data object Starting : PythonCheck
+        data class Ok(val version: String) : PythonCheck
+        data class Failed(val why: String) : PythonCheck
+    }
+
+    private val _python = MutableStateFlow<PythonCheck>(PythonCheck.Starting)
+    val python: StateFlow<PythonCheck> = _python.asStateFlow()
 
     fun askPython() {
-        if (!store.extension.ready) return
-        viewModelScope.launch { _python.value = runCatching { store.extension.hello() }.getOrNull() }
+        _python.value = PythonCheck.Starting
+        viewModelScope.launch {
+            _python.value = runCatching { store.extension.hello() }.fold({ PythonCheck.Ok(it) }, { PythonCheck.Failed(it.message ?: it.javaClass.simpleName) })
+        }
     }
 
     /** Installed plugins with a newer version in the catalogues; null until looked for. */
@@ -58,6 +81,10 @@ class QbtPluginsModel(application: Application) : AndroidViewModel(application) 
     fun setLocalNetwork(p: QbtPlugin, on: Boolean) = store.setLocalNetwork(p.file, on)
 
     fun remove(p: QbtPlugin) = store.remove(p.file)
+
+    private companion object {
+        const val STATE_EVERY_MS = 2_000L
+    }
 }
 
 /** Adding a plugin (LD-39): the catalogues, a file, an address; always through the consent dialog. */
@@ -120,9 +147,17 @@ class QbtAddModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var job: kotlinx.coroutines.Job? = null
+
     private fun prepare(block: suspend () -> QbtPlugins.Candidate) {
+        job?.cancel()
         _pending.value = Pending.Checking
-        viewModelScope.launch { _pending.value = runCatching { block() }.fold({ Pending.Ask(it) }, { Pending.Refused(it) }) }
+        job = viewModelScope.launch {
+            val outcome = runCatching { block() }
+            // closed meanwhile: nothing pops up later
+            if (_pending.value != Pending.Checking) return@launch
+            _pending.value = outcome.fold({ Pending.Ask(it) }, { Pending.Refused(it) })
+        }
     }
 
     fun confirm() {
@@ -131,7 +166,13 @@ class QbtAddModel(application: Application) : AndroidViewModel(application) {
         _pending.value = null
     }
 
-    fun dismiss() { _pending.value = null }
+    /** Closed without installing: the check in progress stops; a plugin already loaded to be shown leaves Python. */
+    fun dismiss() {
+        val was = _pending.value
+        job?.cancel()
+        _pending.value = null
+        if (was is Pending.Ask || was == Pending.Checking) store.extension.reset()
+    }
 }
 
 /** InputStream.readNBytes only exists from Android 13. */

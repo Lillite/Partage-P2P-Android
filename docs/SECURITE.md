@@ -66,6 +66,18 @@ peuvent pas garantir le comportement de chaque site.
   APK signé par une autre clé et vérifie l'empreinte (ADR 0011).
 - **Extension RAR** : APK séparé (licence UnRAR), permission de signature, mot de passe jamais
   journalisé, l'appli crée chaque fichier (garde-fous de chemin) (ADR 0006).
+- **Extension Python** (LD-39, extensions de recherche qBittorrent) : APK séparé **sans permission
+  Internet** (Android refuse toute connexion), permission de signature vérifiée à chaque message.
+  Chaque requête d'une extension est faite par l'appli : HTTPS seulement vers Internet (HTTP demandé
+  en HTTPS), sites `.i2p` par le routeur I2P seulement, ce téléphone et le réseau local refusés sauf
+  permission donnée extension par extension (vérifié sur l'adresse réellement jointe, à chaque
+  redirection, formes abrégées comme `127.1` et `0.0.0.0` comprises), cookies propres à chaque
+  recherche ; l'appli compte elle-même les requêtes (120 par recherche, 8 à la fois), les résultats
+  (5 000) et la taille des réponses (8 Mo). Code et fichiers passent par des tubes, jamais par le
+  tampon du binder. Une extension bloquée est arrêtée à son délai, puis le processus est tué.
+  **Limite connue** : toutes les extensions partagent un même Python ; une extension installée peut
+  agir sur les recherches des autres pendant qu'elles tournent (la fenêtre d'accord le dit). Une
+  extension refusée a déjà été chargée une fois pour être montrée : Python repart alors à zéro.
 - **Chaîne d'approvisionnement** : sources natives vérifiées par SHA-256 ou commit, actions
   épinglées, revue des dépendances, CodeQL, Scorecard, audit MobSF de l'APK ([ROBOTS.md](ROBOTS.md)).
 

@@ -131,10 +131,19 @@ class ExtensionsQbtTest {
         assertTrue("arrêtée en moins d'une minute", System.currentTimeMillis() - t0 < 60_000)
         assertTrue(ext.hello().startsWith("3.15"))
 
-        // le téléchargement par l'extension (download_torrent), lui aussi par l'appli
-        site.enqueue(MockResponse.Builder().body("d8:announce0:e").build())
+        // le téléchargement par l'extension (download_torrent), lui aussi par l'appli ; un .torrent de
+        // 2 Mo passe par un tube (le binder n'en porterait pas autant)
+        val gros = ByteArray(2 * 1024 * 1024) { (it % 251).toByte() }
+        site.enqueue(MockResponse.Builder().body(okio.Buffer().write(gros)).build())
         val got = ext.download(plugin(code, downloads = true), code, site.url("/t/1.torrent").toString())
-        assertArrayEquals("d8:announce0:e".toByteArray(), (got as SearchDownloads.Result.Torrent).bytes)
+        assertArrayEquals(gros, (got as SearchDownloads.Result.Torrent).bytes)
+
+        // un refus après chargement : Python repart à zéro, la recherche suivante marche
+        ext.reset()
+        site.enqueue(MockResponse.Builder().body("c;1 MB\n").build())
+        val apres = ArrayList<ResultLine>()
+        ext.search(plugin(code), code, "x", "all") { synchronized(apres) { apres += it } }
+        assertEquals(listOf("c"), apres.map { it.name })
     }
 
     private fun capturer(nom: String) {

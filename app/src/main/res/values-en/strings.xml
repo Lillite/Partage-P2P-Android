@@ -59,7 +59,7 @@
     <string name="qbt_ouvrir">Open</string>
     <string name="qbt_verification">Checking the plugin…</string>
     <string name="qbt_consentement_titre">Install %1$s?</string>
-    <string name="qbt_consentement_texte">A plugin is code written by someone else. It runs in the Python extension, without access to the Internet nor to your files: every page it asks for goes through the app. Only install it if you trust its source.</string>
+    <string name="qbt_consentement_texte">A plugin is code written by someone else. It runs in the Python extension, without access to the Internet nor to your files: every page it asks for goes through the app. All plugins share the same Python: an installed plugin can act on the searches of the others while they run. To be shown here, it has just been loaded once (if you refuse, Python starts afresh). Only install it if you trust its source.</string>
     <string name="qbt_remplace">Replaces version %1$s, already installed.</string>
     <string name="qbt_champ_fichier">File: %1$s (%2$s)</string>
     <string name="qbt_champ_version">Version: %1$s</string>
@@ -93,4 +93,15 @@
     <string name="qbt_refus_texte">This is not a Python file in UTF-8.</string>
     <string name="qbt_refus_classe">No class named like the file: this is not a qBittorrent search plugin.</string>
     <string name="qbt_refus_extension">The Python extension refuses this file: %1$s</string>
+    <string name="qbt_python_echec">Python does not start: %1$s</string>
+    <string name="qbt_python_reessayer">Try again</string>
+    <string name="qbt_refus_indisponible">The Python extension could not check this file: %1$s</string>
+    <string name="qbt_err_absente">the Python extension is not installed</string>
+    <string name="qbt_err_muette">the Python extension does not answer</string>
+    <string name="qbt_err_plus">the Python extension stopped answering</string>
+    <string name="qbt_err_arretee">the Python extension stopped</string>
+    <string name="qbt_err_protocole">the Python extension and the app do not speak the same version: update the Python extension</string>
+    <string name="qbt_err_trop_resultats">more than %1$d results: search stopped</string>
+    <string name="qbt_err_rien">the plugin downloaded nothing</string>
+    <string name="qbt_err_trop_gros">.torrent file too big</string>
 </resources>

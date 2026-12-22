@@ -94,4 +94,18 @@ class QbtPluginSourceTest {
         assertEquals(QbtCode.Reason.NOT_TEXT, reason("x.py", byteArrayOf(0xff.toByte(), 0xfe.toByte(), 0)))
         assertEquals(QbtCode.Reason.NO_CLASS, reason("x.py", "class autre: pass".toByteArray()))
     }
+
+    // LD-39 relecture : liens en HTTP vers Internet passés en HTTPS, liens locaux écartés sans permission
+    @Test fun linksTheAppCanOpen() = runTest {
+        val lines = listOf(
+            "http://exemple.test/1.torrent|Un|1|1|1|https://exemple.test|http://exemple.test/d/1",
+            "http://192.168.1.5:9117/2.torrent|Deux|1|1|1|https://exemple.test",
+            "http://127.1/3.torrent|Trois|1|1|1|https://exemple.test",
+        )
+        val hits = QbtPluginSource(plugin(), "code", Fake(lines)).search(SearchQuery("x", Category.ALL)).toList()
+        assertEquals(listOf("https://exemple.test/1.torrent"), hits.map { it.link })
+        assertEquals("https://exemple.test/d/1", hits[0].pageUrl)
+        val allowed = QbtPluginSource(plugin().copy(localNetwork = true), "code", Fake(lines)).search(SearchQuery("x", Category.ALL)).toList()
+        assertEquals(listOf("https://exemple.test/1.torrent", "http://192.168.1.5:9117/2.torrent", "http://127.1/3.torrent"), allowed.map { it.link })
+    }
 }

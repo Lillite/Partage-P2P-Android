@@ -41,7 +41,11 @@ class PluginTask(
     /** When this task must stop (epoch ms): past it every call says « stop ». */
     val deadline: Long,
 ) {
+    /** Told to stop: by the app (cancelled, nothing to report) or by the watchdog (out of time). */
     @Volatile private var stopped = false
+
+    @Volatile private var byApp = false
+
     private val requests = AtomicInteger()
     private val waiting = ConcurrentHashMap<Int, CompletableFuture<Bundle>>()
     private val log = StringBuilder()
@@ -54,10 +58,15 @@ class PluginTask(
 
     fun cancelled(): Boolean = stopped || System.currentTimeMillis() > deadline
 
-    /** Ran out of its time (not cancelled by the app). */
-    val late: Boolean get() = !stopped && System.currentTimeMillis() > deadline
+    /** Ran out of its time (and was not cancelled by the app first): an error to report. */
+    val late: Boolean get() = !byApp && System.currentTimeMillis() > deadline
 
-    fun cancel() {
+    /** The app cancelled it: it ends without an error. */
+    val cancelledByApp: Boolean get() = byApp
+
+    /** Stops it: [app] true when the app asked (closed search), false for the watchdog (out of time). */
+    fun cancel(app: Boolean) {
+        if (app) byApp = true
         stopped = true
         waiting.values.forEach { it.complete(Bundle.EMPTY) }
     }
@@ -97,6 +106,8 @@ class PluginTask(
         val reply = CompletableFuture<Bundle>()
         waiting[n] = reply
         return try {
+            // registered first: a cancel() from now on completes it, never left waiting to the deadline
+            if (cancelled()) return HttpAnswer.failed(url, "recherche arrêtée")
             answerOf(url, ask(n, url, method, headers, body, reply))
         } finally {
             waiting.remove(n)
@@ -116,8 +127,11 @@ class PluginTask(
         return try { reply.get(left, TimeUnit.MILLISECONDS) } catch (_: TimeoutException) { failure("délai dépassé") }
     }
 
-    /** The app's answer to request [PythonContract.KEY_REQUEST]. */
-    fun answer(b: Bundle) { waiting.remove(b.getInt(PythonContract.KEY_REQUEST))?.complete(b) }
+    /** The app's answer to request [PythonContract.KEY_REQUEST]; one nobody waits for any more has its pipe closed. */
+    fun answer(b: Bundle) {
+        val reply = waiting.remove(b.getInt(PythonContract.KEY_REQUEST))
+        if (reply == null || !reply.complete(b)) closePipe(b)
+    }
 
     fun send(what: Int, replyTo: Messenger? = null, fill: Bundle.() -> Unit = {}): Boolean = runCatching {
         app.send(Message.obtain(null, what).apply {
@@ -147,6 +161,15 @@ private fun answerOf(url: String, b: Bundle): HttpAnswer {
 
 private fun failure(why: String) = Bundle().apply { putString(PythonContract.KEY_ERROR, why) }
 
+/** The read end of an answer nobody reads: closed, so that the app's writer stops at once. */
+@Suppress("DEPRECATION")
+internal fun closePipe(b: Bundle) {
+    runCatching {
+        b.classLoader = ParcelFileDescriptor::class.java.classLoader
+        b.getParcelable<ParcelFileDescriptor>(PythonContract.KEY_PIPE)?.close()
+    }
+}
+
 /** The body the app writes into the pipe of its answer, at most [PythonContract.MAX_BODY] bytes. */
 @Suppress("DEPRECATION")
 private fun bodyOf(b: Bundle): ByteArray {
@@ -155,14 +178,14 @@ private fun bodyOf(b: Bundle): ByteArray {
     return ParcelFileDescriptor.AutoCloseInputStream(pipe).use { readAtMost(it, PythonContract.MAX_BODY) }
 }
 
-private fun readAtMost(s: InputStream, max: Int): ByteArray {
+internal fun readAtMost(s: InputStream, max: Int): ByteArray {
     val out = ByteArrayOutputStream()
     val buf = ByteArray(64 * 1024)
     while (true) {
         val r = s.read(buf)
         if (r < 0) break
         out.write(buf, 0, r)
-        require(out.size() <= max) { "page trop grosse (plus de ${max shr 20} Mo)" }
+        require(out.size() <= max) { "trop gros (plus de ${max / 1024} Ko)" }
     }
     return out.toByteArray()
 }

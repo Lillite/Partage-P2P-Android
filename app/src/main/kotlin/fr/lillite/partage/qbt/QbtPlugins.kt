@@ -26,7 +26,7 @@ import java.io.IOException
  * they are, and the user's choices. Nothing is installed without the user seeing first what the
  * plugin is, where it comes from and its SHA-256 ([prepare], then [install]).
  */
-class QbtPlugins(context: Context, val extension: PythonExtension) {
+class QbtPlugins(private val context: Context, val extension: PythonExtension) {
     private val dir = File(context.filesDir, "extensions-qbittorrent").apply { mkdirs() }
     private val codeDir = File(dir, "code").apply { mkdirs() }
     private val index = File(dir, "extensions.json")
@@ -50,7 +50,10 @@ class QbtPlugins(context: Context, val extension: PythonExtension) {
         }
     }
 
-    fun code(file: String): String? = runCatching { File(codeDir, file).readText() }.getOrNull()
+    /** Codes already read, by file: one copy in memory per plugin, shared by every search. */
+    private val codes = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun code(file: String): String? = codes[file] ?: runCatching { File(codeDir, file).readText() }.getOrNull()?.also { codes[file] = it }
 
     /** A plugin ready to be installed: what the user is shown before saying yes. */
     data class Candidate(val plugin: QbtPlugin, val code: String, val replaces: QbtPlugin?)
@@ -64,7 +67,16 @@ class QbtPlugins(context: Context, val extension: PythonExtension) {
             is QbtCode.Verdict.Refused -> throw Refused(v.reason)
             is QbtCode.Verdict.Ok -> v
         }
-        val info = try { extension.check(file, ok.code) } catch (e: IOException) { throw RefusedByPython(e.message.orEmpty(), e) }
+        if (!extension.ready) throw PythonExtension.Unavailable(context.getString(fr.lillite.partage.R.string.qbt_err_absente))
+        val info = try {
+            extension.check(file, ok.code)
+        } catch (e: PythonExtension.Unavailable) {
+            throw e
+        } catch (e: IOException) {
+            // its top level ran in the shared Python: a clean process for the next one
+            extension.reset()
+            throw RefusedByPython(e.message.orEmpty(), e)
+        }
         val old = _plugins.value.firstOrNull { it.file == file }
         Candidate(
             QbtPlugin(
@@ -83,24 +95,31 @@ class QbtPlugins(context: Context, val extension: PythonExtension) {
         val tmp = File(f.path + ".tmp")
         tmp.writeText(c.code)
         if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
-        save(_plugins.value.filter { it.file != c.plugin.file } + c.plugin)
+        codes[c.plugin.file] = c.code
+        synchronized(this) { save(_plugins.value.filter { it.file != c.plugin.file } + c.plugin) }
         Journal.i(TAG, "${c.plugin.name} ${c.plugin.version.orEmpty()} installée (${c.plugin.origin}, SHA-256 ${c.plugin.sha256.take(12)}…)")
     }
 
     fun remove(file: String) {
         File(codeDir, file).delete()
-        save(_plugins.value.filter { it.file != file })
+        codes.remove(file)
+        synchronized(this) { save(_plugins.value.filter { it.file != file }) }
     }
 
     fun setEnabled(file: String, on: Boolean) { change(file) { it.copy(enabled = on) } }
 
     fun setLocalNetwork(file: String, on: Boolean) { change(file) { it.copy(localNetwork = on) } }
 
-    private fun change(file: String, f: (QbtPlugin) -> QbtPlugin) { save(_plugins.value.map { if (it.file == file) f(it) else it }) }
+    /** Read, changed and written under one lock: parallel searches and the user's switches never undo each other. */
+    private fun change(file: String, f: (QbtPlugin) -> QbtPlugin) {
+        synchronized(this) { save(_plugins.value.map { if (it.file == file) f(it) else it }) }
+    }
 
     private fun noteError(file: String, error: String?) {
-        val p = _plugins.value.firstOrNull { it.file == file } ?: return
-        if (p.lastError != error) change(file) { it.copy(lastError = error) }
+        synchronized(this) {
+            val p = _plugins.value.firstOrNull { it.file == file } ?: return
+            if (p.lastError != error) change(file) { it.copy(lastError = error) }
+        }
     }
 
     /** The newer version of each installed plugin in [catalog] (same file name, same origin). */

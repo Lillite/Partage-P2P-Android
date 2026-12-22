@@ -50,7 +50,8 @@ data class QbtPlugin(
 object QbtCategories {
     /**
      * The category asked of a plugin for one of ours: qBittorrent's closest one when the plugin
-     * supports it, otherwise « all » (the app then filters on its own).
+     * supports it, otherwise « all » (the app then filters on its own). As in nova2, the extension
+     * does not ask a plugin that lists neither, and asks one without categories with the words alone.
      */
     fun of(category: Category, supported: List<String>): String {
         val wanted = when (category) {

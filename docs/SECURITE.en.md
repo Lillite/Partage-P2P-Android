@@ -66,6 +66,17 @@ site's behaviour.
   signed with another key and checks the fingerprint (ADR 0011).
 - **RAR extension**: separate APK (UnRAR licence), signature permission, password never logged,
   the app creates each file (path guards) (ADR 0006).
+- **Python extension** (LD-39, qBittorrent search plugins): separate APK **without the Internet
+  permission** (Android refuses every connection), signature permission checked on every message.
+  Every request of a plugin is made by the app: HTTPS only to the Internet (HTTP asked over HTTPS),
+  `.i2p` sites through the I2P router only, this phone and the local network refused unless allowed
+  plugin by plugin (checked on the address really reached, on every redirection, short forms such
+  as `127.1` and `0.0.0.0` included), cookies per search; the app itself counts the requests (120
+  per search, 8 at a time), the results (5,000) and the size of answers (8 MB). Code and files go
+  through pipes, never through the binder buffer. A stuck plugin is stopped at its deadline, then
+  the process is killed. **Known limit**: all plugins share one Python; an installed plugin can act
+  on the searches of the others while they run (the consent dialog says so). A refused plugin has
+  already been loaded once to be shown: Python then starts afresh.
 - **Supply chain**: native sources checked by SHA-256 or commit, pinned actions, dependency
   review, CodeQL, Scorecard, MobSF audit of the APK ([ROBOTS.en.md](ROBOTS.en.md)).
 

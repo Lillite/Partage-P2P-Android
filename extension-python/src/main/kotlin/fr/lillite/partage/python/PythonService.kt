@@ -24,6 +24,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
+import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.util.Log
 import com.chaquo.python.PyException
@@ -47,15 +48,26 @@ import java.util.concurrent.TimeUnit
  */
 class PythonService : Service() {
     private val workers = Executors.newFixedThreadPool(PARALLEL) { r -> Thread(r, "extension-python").apply { isDaemon = true } }
+
+    /** Hello has its own thread: a full pool of searches never keeps the app from knowing Python is there. */
+    private val hellos = Executors.newSingleThreadExecutor { r -> Thread(r, "extension-python-bonjour").apply { isDaemon = true } }
+
+    /** Lives as long as the process: a plugin still looping once the app has left is stopped too. */
     private val watchdog = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "extension-python-delais").apply { isDaemon = true } }
     private val tasks = ConcurrentHashMap<Long, PluginTask>()
+
+    /** A refused plugin ran its top level: the process stops once nothing runs ([PythonContract.MSG_RESET]). */
+    @Volatile private var resetWhenIdle = false
 
     private lateinit var incoming: Messenger
 
     override fun onCreate() {
         super.onCreate()
         incoming = Messenger(object : Handler(Looper.getMainLooper()) {
-            override fun handleMessage(msg: Message) = receive(msg)
+            override fun handleMessage(msg: Message) {
+                // a message this side cannot read never takes the extension down
+                runCatching { receive(msg) }.onFailure { Log.w(TAG, "Message illisible", it) }
+            }
         })
         watchdog.scheduleWithFixedDelay(::checkTimes, WATCH_S, WATCH_S, TimeUnit.SECONDS)
     }
@@ -63,28 +75,30 @@ class PythonService : Service() {
     override fun onBind(intent: Intent?): IBinder = incoming.binder
 
     override fun onDestroy() {
-        tasks.values.forEach { it.cancel() }
-        watchdog.shutdownNow()
+        tasks.values.forEach { it.cancel(app = true) }
+        // Python cannot stop a plugin that never asks anything: only the end of the process does
+        if (tasks.isNotEmpty() || resetWhenIdle) Process.killProcess(Process.myPid())
+        hellos.shutdownNow()
         workers.shutdownNow()
         super.onDestroy()
     }
 
     private fun receive(msg: Message) {
         val reply = msg.replyTo
-        if (!trusted(msg.sendingUid)) {
-            Log.w(TAG, "Appel refusé : appli signée par une autre clé")
-            reply?.let { send(it, msg.what) { putString(PythonContract.KEY_ERROR, "appli signée par une autre clé") } }
-            return
-        }
         val data = Bundle(msg.data)
         val id = data.getLong(PythonContract.KEY_ID)
+        if (!trusted(msg.sendingUid)) {
+            Log.w(TAG, "Appel refusé : appli signée par une autre clé")
+            reply?.let { send(it, msg.what) { putLong(PythonContract.KEY_ID, id); putString(PythonContract.KEY_ERROR, "appli signée par une autre clé") } }
+            return
+        }
         // MSG_HTTP here is the app's answer to a plugin's request
         when (msg.what) {
-            PythonContract.MSG_HELLO -> reply?.let { to -> workers.execute { hello(to) } }
-            PythonContract.MSG_CHECK -> reply?.let { to -> workers.execute { check(to, data) } }
-            PythonContract.MSG_SEARCH, PythonContract.MSG_DOWNLOAD -> reply?.let { to -> start(msg.what, to, data) }
-            PythonContract.MSG_HTTP -> tasks[id]?.answer(data)
-            PythonContract.MSG_CANCEL -> tasks[id]?.cancel()
+            PythonContract.MSG_HELLO -> reply?.let { to -> hellos.execute { hello(to, id) } }
+            PythonContract.MSG_CHECK, PythonContract.MSG_SEARCH, PythonContract.MSG_DOWNLOAD -> reply?.let { to -> start(msg.what, to, data) }
+            PythonContract.MSG_HTTP -> tasks[id]?.answer(data) ?: closePipe(data)
+            PythonContract.MSG_CANCEL -> tasks[id]?.cancel(app = true)
+            PythonContract.MSG_RESET -> { resetWhenIdle = true; resetIfIdle() }
         }
     }
 
@@ -102,9 +116,10 @@ class PythonService : Service() {
         return Python.getInstance()
     }
 
-    private fun hello(to: Messenger) {
+    private fun hello(to: Messenger, id: Long) {
         val version = runCatching { python().getModule("platform").callAttr("python_version").toString() }
         send(to, PythonContract.MSG_HELLO) {
+            putLong(PythonContract.KEY_ID, id)
             putInt(PythonContract.KEY_PROTOCOL, PythonContract.PROTOCOL)
             putString(PythonContract.KEY_PYTHON, version.getOrNull())
             putBoolean(PythonContract.KEY_READY, version.isSuccess)
@@ -112,82 +127,87 @@ class PythonService : Service() {
         }
     }
 
-    private fun check(to: Messenger, data: Bundle) {
-        val file = data.getString(PythonContract.KEY_FILE).orEmpty()
-        val code = data.getString(PythonContract.KEY_CODE).orEmpty()
-        val answer = runCatching {
-            require(PythonContract.validFile(file)) { "nom de fichier refusé" }
-            require(code.length <= PythonContract.MAX_CODE) { "extension trop grosse" }
-            JSONObject(python().getModule("partage_runner").callAttr("check", file, code).toString())
-        }
-        send(to, PythonContract.MSG_CHECK) {
-            putLong(PythonContract.KEY_ID, data.getLong(PythonContract.KEY_ID))
-            answer.onSuccess { j ->
-                putString(PythonContract.KEY_NAME, j.optString("name"))
-                putString(PythonContract.KEY_SITE, j.optString("url"))
-                val cats = j.optJSONArray("categories")
-                putStringArray(PythonContract.KEY_CATEGORIES, Array(cats?.length() ?: 0) { cats!!.getString(it) })
-                putBoolean(PythonContract.KEY_DOWNLOADS, j.optBoolean("downloads"))
-            }
-            answer.exceptionOrNull()?.let { putString(PythonContract.KEY_ERROR, describe(it)) }
-        }
-    }
-
     private fun start(what: Int, to: Messenger, data: Bundle) {
         val id = data.getLong(PythonContract.KEY_ID)
         val timeout = data.getLong(PythonContract.KEY_TIMEOUT_MS, DEFAULT_TIMEOUT_MS).coerceIn(1_000L, MAX_TIMEOUT_MS)
         val task = PluginTask(id, to, incoming, System.currentTimeMillis() + timeout)
-        if (tasks.putIfAbsent(id, task) != null) return
+        if (tasks.putIfAbsent(id, task) != null) {
+            closeCode(data)
+            return
+        }
         workers.execute {
-            val outcome = runCatching { runTask(what, task, data) }
+            val outcome = runCatching { runTask(what, task, data, codeOf(data)) }
             tasks.remove(id)
-            finish(what, task, outcome.exceptionOrNull())
+            finish(what, task, outcome)
+            resetIfIdle()
         }
     }
 
-    private fun runTask(what: Int, task: PluginTask, data: Bundle) {
+    private fun runTask(what: Int, task: PluginTask, data: Bundle, code: String): String? {
         val file = data.getString(PythonContract.KEY_FILE).orEmpty()
-        val code = data.getString(PythonContract.KEY_CODE).orEmpty()
         require(PythonContract.validFile(file)) { "nom de fichier refusé" }
         val runner = python().getModule("partage_runner")
-        if (what == PythonContract.MSG_SEARCH) {
-            val words = data.getString(PythonContract.KEY_QUERY).orEmpty()
-            runner.callAttr("search", task, file, code, words, data.getString(PythonContract.KEY_CATEGORY) ?: "all")
-        } else {
-            runner.callAttr("download", task, file, code, data.getString(PythonContract.KEY_URL).orEmpty())
+        return when (what) {
+            PythonContract.MSG_CHECK -> runner.callAttr("check", task, file, code).toString()
+
+            PythonContract.MSG_SEARCH -> {
+                val words = data.getString(PythonContract.KEY_QUERY).orEmpty()
+                runner.callAttr("search", task, file, code, words, data.getString(PythonContract.KEY_CATEGORY) ?: "all")
+                null
+            }
+
+            else -> {
+                runner.callAttr("download", task, file, code, data.getString(PythonContract.KEY_URL).orEmpty())
+                null
+            }
         }
     }
 
-    /** The last message of a search or download: its error (none when the app cancelled it), its log, what it got. */
-    private fun finish(what: Int, task: PluginTask, failure: Throwable?) {
+    /** The last message of a check, search or download: its error (none when the app cancelled it), its log, what it got. */
+    private fun finish(what: Int, task: PluginTask, outcome: Result<String?>) {
+        val failure = outcome.exceptionOrNull()
         val error = when {
             task.late -> "délai dépassé"
-            failure == null || task.cancelled() -> null
+            failure == null || task.cancelledByApp -> null
             else -> describe(failure)
         }
-        task.send(if (what == PythonContract.MSG_SEARCH) PythonContract.MSG_DONE else PythonContract.MSG_DOWNLOAD) {
+        val answer = if (what == PythonContract.MSG_SEARCH) PythonContract.MSG_DONE else what
+        task.send(answer) {
             error?.let { putString(PythonContract.KEY_ERROR, it) }
             val log = (task.logTail + (failure as? PyException)?.message.orEmpty()).takeLast(PythonContract.MAX_LOG)
             if (log.isNotBlank()) putString(PythonContract.KEY_LOG, log)
-            if (what == PythonContract.MSG_DOWNLOAD && error == null) {
-                task.torrent?.let { putByteArray(PythonContract.KEY_BODY, it) }
+            if (error != null) return@send
+            if (what == PythonContract.MSG_CHECK) outcome.getOrNull()?.let { checked(JSONObject(it)) }
+            if (what == PythonContract.MSG_DOWNLOAD) {
+                task.torrent?.let { putParcelable(PythonContract.KEY_PIPE, pipeOf(it)) }
                 task.magnet?.let { putString(PythonContract.KEY_LINK, it) }
             }
         }
     }
 
+    /** After a refused plugin: a new process for the next request, as soon as nothing runs. */
+    private fun resetIfIdle() {
+        if (!resetWhenIdle || tasks.isNotEmpty()) return
+        Log.i(TAG, "Extension refusée chargée : nouveau processus à la prochaine demande")
+        stopSelf()
+        Process.killProcess(Process.myPid())
+    }
+
     /**
      * Every few seconds: a task past its time is told to stop (its next request or result raises in
      * Python); one still running [KILL_GRACE_MS] later never asks anything, so only stopping the
-     * process stops it. The others running then are told so first.
+     * process stops it. The others running then are told so first, with [PythonContract.KEY_RESTART].
      */
     private fun checkTimes() {
         val now = System.currentTimeMillis()
-        tasks.values.filter { now > it.deadline }.forEach { it.cancel() }
+        tasks.values.filter { now > it.deadline }.forEach { it.cancel(app = false) }
         if (tasks.values.none { now > it.deadline + KILL_GRACE_MS }) return
         Log.w(TAG, "Une extension ne s'arrête pas : arrêt du processus")
         tasks.values.forEach { t ->
-            t.send(PythonContract.MSG_DONE) { putString(PythonContract.KEY_ERROR, if (now > t.deadline) "délai dépassé, extension arrêtée" else "extension Python redémarrée") }
+            t.send(PythonContract.MSG_DONE) {
+                putBoolean(PythonContract.KEY_RESTART, true)
+                putString(PythonContract.KEY_ERROR, if (now > t.deadline) "délai dépassé, extension arrêtée" else "extension Python redémarrée")
+            }
         }
         Process.killProcess(Process.myPid())
     }
@@ -195,14 +215,47 @@ class PythonService : Service() {
     private companion object {
         const val TAG = "ExtensionPython"
 
-        /** Searches run at the same time (one per plugin of a search, mostly waiting on the app). */
-        const val PARALLEL = 12
+        /** Checks, searches and downloads at the same time (mostly waiting on the app's requests). */
+        const val PARALLEL = 24
 
         const val WATCH_S = 5L
         const val KILL_GRACE_MS = 15_000L
         const val DEFAULT_TIMEOUT_MS = 60_000L
         const val MAX_TIMEOUT_MS = 10 * 60_000L
     }
+}
+
+/** What partage_runner.check said of a plugin, in the answer. */
+private fun Bundle.checked(j: JSONObject) {
+    putString(PythonContract.KEY_NAME, j.optString("name"))
+    putString(PythonContract.KEY_SITE, j.optString("url"))
+    val cats = j.optJSONArray("categories")
+    putStringArray(PythonContract.KEY_CATEGORIES, Array(cats?.length() ?: 0) { cats!!.getString(it) })
+    putBoolean(PythonContract.KEY_DOWNLOADS, j.optBoolean("downloads"))
+}
+
+/** A plugin's code, from the pipe the app wrote it to (never through the binder). */
+@Suppress("DEPRECATION")
+private fun codeOf(data: Bundle): String {
+    data.classLoader = ParcelFileDescriptor::class.java.classLoader
+    val pipe = data.getParcelable<ParcelFileDescriptor>(PythonContract.KEY_CODE_PIPE) ?: throw IllegalArgumentException("code absent")
+    val bytes = ParcelFileDescriptor.AutoCloseInputStream(pipe).use { readAtMost(it, PythonContract.MAX_CODE) }
+    return bytes.toString(Charsets.UTF_8)
+}
+
+@Suppress("DEPRECATION")
+private fun closeCode(data: Bundle) {
+    runCatching {
+        data.classLoader = ParcelFileDescriptor::class.java.classLoader
+        data.getParcelable<ParcelFileDescriptor>(PythonContract.KEY_CODE_PIPE)?.close()
+    }
+}
+
+/** The read end of a pipe [bytes] are written to, on a thread of their own (the app reads while we write). */
+private fun pipeOf(bytes: ByteArray): ParcelFileDescriptor {
+    val (read, write) = ParcelFileDescriptor.createPipe()
+    Thread({ runCatching { ParcelFileDescriptor.AutoCloseOutputStream(write).use { it.write(bytes) } } }, "extension-python-tube").apply { isDaemon = true }.start()
+    return read
 }
 
 /** Only an app signed by the same key (or this one) may ask anything. */

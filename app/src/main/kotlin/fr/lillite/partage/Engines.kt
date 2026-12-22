@@ -261,10 +261,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** Keys of the file tools (VirusTotal), sealed by the keystore. */
     val fileKeys by lazy { fr.lillite.partage.files.FileKeys(context) }
 
-    /** What happens to finished files (lot F): names, folders, archives, trash, checks. */
     /** LD-39: the qBittorrent search plugins, run by the Python extension (a separate app). */
     val qbt: fr.lillite.partage.qbt.QbtPlugins by lazy { fr.lillite.partage.qbt.QbtPlugins(context, fr.lillite.partage.qbt.PythonExtension(context)) }
 
+    /** What happens to finished files (lot F): names, folders, archives, trash, checks. */
     val files: fr.lillite.partage.files.FilePipeline by lazy {
         fr.lillite.partage.files.FilePipeline(
             context, this,

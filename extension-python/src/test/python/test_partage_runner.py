@@ -101,12 +101,12 @@ class RunnerTest(unittest.TestCase):
         partage_runner.init(os.path.join(cls.dir, "extensions"), os.path.join(cls.dir, "tmp"))
 
     def test_check_says_what_the_plugin_is(self):
-        info = json.loads(partage_runner.check("exemple.py", PLUGIN))
+        info = json.loads(partage_runner.check(Task(None), "exemple.py", PLUGIN))
         self.assertEqual({"name": "Exemple", "url": "https://exemple.test", "categories": ["all", "movies", "music"], "downloads": True}, info)
 
     def test_check_refuses_a_file_without_its_class(self):
         with self.assertRaises(ValueError):
-            partage_runner.check("autre.py", PLUGIN)
+            partage_runner.check(Task(None), "autre.py", PLUGIN)
 
     def test_search_goes_through_the_task_from_every_thread(self):
         task = Task(lambda url: Answer(body="un;1.5 GB\ndeux;700 KB\n".encode(), headers=["Content-Type", "text/plain; charset=utf-8"], url=url))
@@ -175,3 +175,69 @@ class RunnerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+NOVA2 = """
+import concurrent.futures, dataclasses, threading
+from novaprinter import prettyPrinter
+
+POOL = concurrent.futures.ThreadPoolExecutor(2)
+
+@dataclasses.dataclass
+class Item:
+    name: str
+
+class Worker(threading.Thread):
+    def run(self):
+        prettyPrinter({"link": "magnet:?xt=urn:btih:" + "a" * 40, "name": Item("fil").name, "size": 1, "seeds": 1, "leech": 0, "engine_url": "u"})
+
+class nova(object):
+    url = "https://nova.test"
+    name = "Nova"
+    supported_categories = {"music": "2"}
+
+    def search(self, what, cat="all"):
+        w = Worker(); w.start(); w.join()
+        POOL.submit(prettyPrinter, {"link": "magnet:?xt=urn:btih:" + "b" * 40, "name": "pool", "size": 1, "seeds": 1, "leech": 0, "engine_url": "u"}).result()
+        print("magnet:?xt=urn:btih:" + "c" * 40 + "|imprime|1|1|0|u|d|-1")
+"""
+
+BARE = """
+from novaprinter import prettyPrinter
+class nue(object):
+    url = "https://nue.test"
+    name = "Nue"
+    def search(self, what):
+        prettyPrinter({"link": "magnet:?xt=urn:btih:" + "d" * 40, "name": what, "size": 1, "seeds": 1, "leech": 0, "engine_url": "u"})
+"""
+
+
+class Nova2Test(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.mkdtemp()
+        partage_runner.init(os.path.join(cls.dir, "extensions"), os.path.join(cls.dir, "tmp"))
+
+    def test_subclassed_threads_pools_dataclasses_and_printed_lines(self):
+        for _ in range(2):  # the pool's threads are reused: the second search keeps its own task
+            task = Task(None)
+            partage_runner.search(task, "nova.py", NOVA2, "x", "music")
+            self.assertEqual(["fil", "imprime", "pool"], sorted(l.split("|")[1] for l in task.lines))
+
+    def test_a_category_the_plugin_does_not_list_is_not_asked(self):
+        task = Task(None)
+        partage_runner.search(task, "nova.py", NOVA2, "x", "all")
+        self.assertEqual([], task.lines)
+        self.assertEqual([], json.loads(partage_runner.check(Task(None), "nue.py", BARE))["categories"])
+
+    def test_a_plugin_without_categories_gets_search_what_alone(self):
+        task = Task(None)
+        partage_runner.search(task, "nue.py", BARE, "mot", "movies")
+        self.assertEqual(["mot"], [l.split("|")[1] for l in task.lines])
+
+    def test_plugin_modules_have_private_names(self):
+        partage_runner.check(Task(None), "nova.py", NOVA2)
+        names = [n for n in sys.modules if n.startswith("_partage_extension_nova_")]
+        self.assertEqual(1, len(names))
+        self.assertNotIn("nova", sys.modules)
+

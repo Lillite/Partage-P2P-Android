@@ -23,6 +23,7 @@ requests, the printed output and the errors of that thread go. Threads a plugin 
 task of the thread that started them.
 """
 
+import concurrent.futures
 import email.message
 import hashlib
 import io
@@ -63,9 +64,13 @@ def check_cancelled():
 
 
 # ---- threads started by a plugin keep the task of their parent ----
+#
+# The task is taken when the thread starts and set in _bootstrap_inner, which runs before run():
+# a Thread subclass with its own run() keeps it too. A pool (concurrent.futures) reuses its threads
+# from one search to the next: each job carries the task of the thread that submitted it.
 
 _thread_start = threading.Thread.start
-_thread_run = threading.Thread.run
+_thread_bootstrap = threading.Thread._bootstrap_inner
 
 
 def _start(self, *args, **kwargs):
@@ -74,16 +79,40 @@ def _start(self, *args, **kwargs):
     return _thread_start(self, *args, **kwargs)
 
 
-def _run(self, *args, **kwargs):
+def _bootstrap_inner(self):
     task = getattr(self, "_partage_task", None)
     if task is not None:
         _local.task = task
         _local.out = getattr(self, "_partage_out", None)
-    return _thread_run(self, *args, **kwargs)
+    return _thread_bootstrap(self)
 
 
 threading.Thread.start = _start
-threading.Thread.run = _run
+threading.Thread._bootstrap_inner = _bootstrap_inner
+
+
+def _with_task(fn, task, out):
+    def run(*args, **kwargs):
+        before = (getattr(_local, "task", None), getattr(_local, "out", None))
+        _local.task, _local.out = task, out
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _local.task, _local.out = before
+    return run
+
+
+_pool_submit = concurrent.futures.ThreadPoolExecutor.submit
+
+
+def _submit(self, fn, /, *args, **kwargs):
+    task = getattr(_local, "task", None)
+    if task is not None:
+        fn = _with_task(fn, task, getattr(_local, "out", None))
+    return _pool_submit(self, fn, *args, **kwargs)
+
+
+concurrent.futures.ThreadPoolExecutor.submit = _submit
 
 
 # ---- printed output: per task (download_torrent prints its answer), errors to the app's log ----
@@ -192,17 +221,25 @@ def init(base, temp):
 def _load(file, code):
     file = str(file)
     code = str(code)
-    key = (file, hashlib.sha256(code.encode("utf-8")).hexdigest())
+    digest = hashlib.sha256(code.encode("utf-8")).hexdigest()
+    key = (file, digest)
     with _modules_lock:
         module = _modules.get(key)
     if module is not None:
         return module
     stem = file[:-3]
-    module = types.ModuleType(stem)
+    # Registered under a private name of its own (dataclasses, pickle and typing look a class's module
+    # up in sys.modules), never under the plugin's name: it cannot stand in for a real module.
+    module = types.ModuleType("_partage_extension_%s_%s" % (stem, digest[:12]))
     folder = os.path.join(_base or tempfile.gettempdir(), stem)
     os.makedirs(folder, exist_ok=True)
     module.__file__ = os.path.join(folder, file)
-    exec(compile(code, file, "exec"), module.__dict__)
+    sys.modules[module.__name__] = module
+    try:
+        exec(compile(code, file, "exec"), module.__dict__)
+    except BaseException:
+        sys.modules.pop(module.__name__, None)
+        raise
     with _modules_lock:
         _modules[key] = module
     return module
@@ -216,37 +253,62 @@ def _plugin_class(file, code):
     return cls
 
 
-def check(file, code):
-    """Loads a plugin and says what it is, as JSON: name, site, categories, own downloads."""
-    cls = _plugin_class(file, code)
-    stem = str(file)[:-3]
-    supported = getattr(cls, "supported_categories", None) or {"all": ""}
-    return json.dumps({
-        "name": str(getattr(cls, "name", "") or stem),
-        "url": str(getattr(cls, "url", "") or ""),
-        "categories": [c for c in CATEGORIES if c in supported] or ["all"],
-        "downloads": callable(getattr(cls, "download_torrent", None)),
-    })
-
-
-def search(task, file, code, words, category):
-    """The plugin's search, as qBittorrent's nova2 calls it: the words URL-quoted, one category."""
+def _run(task, body):
+    """Runs body() as task: its results, requests, output and errors go to that task."""
     _local.task = task
     _local.out = io.StringIO()
     try:
-        cls = _plugin_class(file, code)
-        cls().search(urllib.parse.quote(str(words)), str(category))
+        return body(_local.out)
     finally:
         _local.task = None
         _local.out = None
 
 
+def check(task, file, code):
+    """Loads a plugin and says what it is, as JSON: name, site, categories, own downloads.
+
+    Loading runs the plugin's top level: it does so as a task, with a deadline, like a search."""
+    def body(_out):
+        cls = _plugin_class(file, code)
+        stem = str(file)[:-3]
+        supported = getattr(cls, "supported_categories", None)
+        return json.dumps({
+            "name": str(getattr(cls, "name", "") or stem),
+            "url": str(getattr(cls, "url", "") or ""),
+            # none at all: nova2 then calls search(what) alone, whatever the category
+            "categories": [c for c in CATEGORIES if c in supported] if supported else [],
+            "downloads": callable(getattr(cls, "download_torrent", None)),
+        })
+    return _run(task, body)
+
+
+def _printed_hits(task, text):
+    """Result lines a plugin printed itself (nova2 reads its output): link|name|size|seeds|leech|engine_url[|desc|date]."""
+    for line in text.splitlines():
+        if line.count("|") >= 5 and (line.startswith("magnet:") or line.startswith("http")):
+            task.hit(line.rstrip("\r\n"))
+
+
+def search(task, file, code, words, category):
+    """The plugin's search, as qBittorrent's nova2 calls it: the words URL-quoted, one category.
+
+    As in nova2: a plugin without supported_categories gets search(what) alone; a plugin that does
+    not list the category is not asked at all."""
+    def body(out):
+        cls = _plugin_class(file, code)
+        supported = getattr(cls, "supported_categories", None)
+        what = urllib.parse.quote(str(words))
+        if not supported:
+            cls().search(what)
+        elif str(category) in supported:
+            cls().search(what, str(category))
+        _printed_hits(task, out.getvalue())
+    _run(task, body)
+
+
 def download(task, file, code, url):
     """The plugin's download_torrent: it prints « path url » (a file it wrote) or a magnet."""
-    _local.task = task
-    out = io.StringIO()
-    _local.out = out
-    try:
+    def body(out):
         cls = _plugin_class(file, code)
         cls().download_torrent(str(url))
         line = next((l.strip() for l in out.getvalue().splitlines() if l.strip()), "")
@@ -266,6 +328,4 @@ def download(task, file, code, url):
                 except OSError:
                     pass
         task.torrent(data)
-    finally:
-        _local.task = None
-        _local.out = None
+    _run(task, body)
