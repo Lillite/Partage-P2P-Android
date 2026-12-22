@@ -68,7 +68,9 @@ def add():
     c.torrents_create_category(name="films")
     assert "films" in c.torrents_categories()
     r = c.torrents_add(torrent_files=torrent, category="films", tags=["x", "y"], is_stopped=True, rename="Nom API")
-    assert r == "Ok.", r
+    # Web API 2.14.0+: counts and ids instead of « Ok. »
+    assert r["success_count"] == 1 and r["failure_count"] == 0, r
+    assert len(r["added_torrent_ids"]) == 1, r
     until("torrent ajouté", lambda: len(c.torrents_info()) == 1)
     state["hash"] = c.torrents_info()[0].hash
 

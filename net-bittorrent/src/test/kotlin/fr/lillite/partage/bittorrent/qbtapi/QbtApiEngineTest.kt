@@ -50,7 +50,7 @@ class QbtApiEngineTest {
             BtSettings(listenPort = TestPorts.free(), dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false),
         )
         engine.start()
-        val auth = WebAuth(WebAccess("motdepasse", guestPassword = "invite"))
+        val auth = WebAuth(WebAccess("motdepasse", guestPassword = "invite123"))
         val api = QbtApi(QbtContext(engine, hooks, File(root, "state")), auth)
         server = WebServer(0, bindAll = false, auth = auth, router = Router(api.routes))
         sid = login("motdepasse")
@@ -75,6 +75,14 @@ class QbtApiEngineTest {
         WebTestKit.send(server.port, WebTestKit.post(path, body, "Cookie: $cookie"))
 
     private fun json(path: String) = Json.parseToJsonElement(get(path).also { assertEquals(it.body, 200, it.code) }.body)
+
+    /** Web API 2.14: torrents/add answers counts in JSON (200, 202 while pending, 409 when all fail). */
+    private fun assertAddedOne(a: WebTestKit.Answer) {
+        assertTrue(a.body, a.code == 200 || a.code == 202)
+        val o = Json.parseToJsonElement(a.body).jsonObject
+        assertEquals(a.body, 1, o["success_count"]!!.jsonPrimitive.int + o["pending_count"]!!.jsonPrimitive.int)
+        assertEquals(a.body, 0, o["failure_count"]!!.jsonPrimitive.int)
+    }
 
     /** multipart/form-data with a binary .torrent, as qbittorrent-api sends it. */
     private fun addFile(bytes: ByteArray, vararg fields: Pair<String, String>): WebTestKit.Answer {
@@ -133,7 +141,7 @@ class QbtApiEngineTest {
         assertEquals(4096, engine.settings.downloadLimit)
         assertEquals(4096, saved?.downloadLimit)
         // a guest reads but never writes
-        val guest = login("invite")
+        val guest = login("invite123")
         assertEquals(200, get("/api/v2/torrents/info", guest).code)
         assertEquals(403, post("/api/v2/app/setPreferences", "json=%7B%7D", guest).code)
         assertEquals(200, post("/api/v2/auth/logout").code)
@@ -147,7 +155,7 @@ class QbtApiEngineTest {
         assertEquals(409, post("/api/v2/torrents/createCategory", "category=films").code)
         assertEquals(400, post("/api/v2/torrents/createCategory", "category=a//b").code)
         val add = addFile(bytes, "category" to "films", "tags" to "x,y", "stopped" to "true", "rename" to "Mon nom", "savepath" to File(root, "src").absolutePath)
-        assertEquals(add.body, "Ok.", add.body)
+        assertAddedOne(add)
         waitFor(30, "torrent visible") { info(hash)["hash"]!!.jsonPrimitive.content == hash }
         val row = info(hash)
         assertEquals("Mon nom", row["name"]!!.jsonPrimitive.content)
@@ -192,7 +200,7 @@ class QbtApiEngineTest {
         assertEquals("true", first["full_update"]!!.jsonPrimitive.content)
         assertTrue(first["server_state"]!!.jsonObject.containsKey("connection_status"))
         val (hash, bytes) = torrent()
-        assertEquals("Ok.", addFile(bytes, "stopped" to "true").body)
+        assertAddedOne(addFile(bytes, "stopped" to "true"))
         waitFor(30, "added") { engine.torrents.value.any { it.v1Hash == hash } }
         val next = json("/api/v2/sync/maindata?rid=" + first["rid"]!!.jsonPrimitive.int).jsonObject
         assertEquals(null, next["full_update"])

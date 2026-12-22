@@ -1,261 +1,190 @@
 package fr.lillite.partage.bittorrent
 
-import fr.lillite.partage.core.readUpTo
+import fr.lillite.partage.bittorrent.qbtapi.QbtApi
+import fr.lillite.partage.bittorrent.qbtapi.QbtContext
+import fr.lillite.partage.bittorrent.qbtapi.QbtHooks
+import fr.lillite.partage.bittorrent.web.ApiKey
+import fr.lillite.partage.bittorrent.web.Caller
+import fr.lillite.partage.bittorrent.web.Cidr
+import fr.lillite.partage.bittorrent.web.HttpRequest
+import fr.lillite.partage.bittorrent.web.HttpResponse
+import fr.lillite.partage.bittorrent.web.Right
+import fr.lillite.partage.bittorrent.web.Route
+import fr.lillite.partage.bittorrent.web.Router
+import fr.lillite.partage.bittorrent.web.WebAccess
+import fr.lillite.partage.bittorrent.web.WebAuth
+import fr.lillite.partage.bittorrent.web.WebLogin
+import fr.lillite.partage.bittorrent.web.WebServer
+import fr.lillite.partage.bittorrent.web.WebTls
+import fr.lillite.partage.core.security.LoginEvent
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import java.io.BufferedInputStream
-import java.io.OutputStream
-import java.net.InetAddress
-import java.net.ServerSocket
-import java.net.Socket
-import java.net.SocketException
-import java.net.URLDecoder
-import java.security.MessageDigest
-import java.security.SecureRandom
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.io.File
+
+/** LE-14: the qBittorrent-compatible API under /api/v2, with what only the app knows. */
+class QbtSetup(val hooks: QbtHooks, val stateDir: File)
 
 /**
- * Remote control from a computer on the same network: a page listing the torrents with
- * their speeds, and buttons to add a magnet, pause, resume, delete and switch the turtle mode.
- * Protected by a password; the session cookie is random and HttpOnly. Plain HTTP, so
- * meant for a trusted home network.
+ * Remote control from a computer or another app: a page listing the transfers with their speeds,
+ * and buttons to add a link, pause, resume, check, delete and switch the turtle mode (CF-84), and
+ * the qBittorrent-compatible API (LE-14..LE-25). Built on [WebServer] (LE-1..LE-11): HTTPS on the
+ * same port when [tls] is given, API keys, allowed and trusted networks, the lockout, the
+ * security headers. Every route of the first version is kept, with the same answers.
  */
 class WebUiServer(
     private val engine: TorrentEngine,
     port: Int,
-    private val password: String,
+    password: String,
     bindAll: Boolean = true,
     /** Other networks shown on the same page (eMule), each with its own links and actions. */
     private val others: List<fr.lillite.partage.core.TransferEngine> = emptyList(),
     /** Guest account (eMule's low-rights web user): sees the list and speeds, changes nothing. */
-    private val guestPassword: String? = null,
+    guestPassword: String? = null,
     /** CF-84: secret of the authenticator app; when set, a one-time code is asked after the password. */
     private val totpSecret: String? = null,
-    /** CF-84: every sign-in attempt (address, time, outcome), for the log and the phone's alert. */
-    private val onLogin: ((fr.lillite.partage.core.security.LoginEvent) -> Unit)? = null,
+    /** CF-84: every sign-in attempt (address, time, outcome, method), for the log and the phone's alert. */
+    private val onLogin: ((LoginEvent) -> Unit)? = null,
+    /** LE-3: HTTPS on the same port; null = plain HTTP. */
+    tls: WebTls? = null,
+    /** LE-5: API keys (full or read-only). */
+    apiKeys: List<ApiKey> = emptyList(),
+    /** LE-6: who may reach the server at all. */
+    allowed: List<Cidr> = EVERYWHERE,
+    /** LE-7: networks signed in without a password, never with the admin right. */
+    trusted: List<Cidr> = emptyList(),
+    /** LE-14: the qBittorrent API; null = not served. */
+    qbt: QbtSetup? = null,
+    /** A route's failure, for the app's log. */
+    onError: (String, Throwable) -> Unit = { _, _ -> },
 ) : AutoCloseable {
-    init {
-        require(password.length >= 8) { "Mot de passe de 8 caractères minimum" }
-        require(guestPassword.isNullOrEmpty() || (guestPassword.length >= 8 && guestPassword != password)) { "Mot de passe invité : 8 caractères minimum, différent de l'autre" }
-    }
-
-    private val server = ServerSocket(port, 50, if (bindAll) null else InetAddress.getLoopbackAddress())
-    private val pool = Executors.newFixedThreadPool(4) { r -> Thread(r, "web-ui").apply { isDaemon = true } }
-    /** Session id -> (time it was created, full rights); a session lasts [SESSION_MS]. */
-    private val sessions = ConcurrentHashMap<String, Pair<Long, Boolean>>()
-    private val failures = ConcurrentHashMap<String, Pair<Int, Long>>()
-    private val json = Json { encodeDefaults = true }
-    @Volatile private var open = true
-    /** Time step of the last one-time code accepted: a code is never accepted twice. */
     /** Step of the last one-time code accepted, per account (full, guest): a code never serves twice. */
     private val lastTotpStep = HashMap<Boolean, Long>()
-    /** Lockouts already written to the log (ip → start of the lockout): one line per lockout, not per request. */
-    private val lockLogged = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val json = Json { encodeDefaults = true }
 
-    val port: Int get() = server.localPort
+    val auth = WebAuth(
+        WebAccess(
+            password = password,
+            guestPassword = guestPassword,
+            codeCheck = totpSecret?.let { secret -> { code, full -> checkCode(secret, code, full) } },
+            apiKeys = apiKeys,
+            allowed = allowed,
+            trusted = trusted,
+        ),
+        onLogin = { l -> runCatching { onLogin?.invoke(l.toEvent()) } },
+    )
 
-    init { Thread({ loop() }, "web-ui-accept").apply { isDaemon = true }.start() }
+    /** The qBittorrent API of this server, when served (its context holds the sync states). */
+    val qbtApi: QbtApi? = qbt?.let { QbtApi(QbtContext(engine, it.hooks, it.stateDir), auth) }
 
-    override fun close() { open = false; runCatching { server.close() }; pool.shutdownNow() }
+    private val server = WebServer(port, bindAll, auth, Router(pageRoutes() + qbtApi?.routes.orEmpty()), tls, onError = onError)
 
-    private fun loop() {
-        while (open) {
-            val s = try { server.accept() } catch (_: SocketException) { break }
-            pool.execute { s.use { runCatching { serve(it) } } }
-        }
-    }
+    val port: Int get() = server.port
+    val secure: Boolean get() = server.secure
+
+    override fun close() = server.close()
 
     @Serializable data class Row(val id: String, val net: String, val name: String, val state: String, val progress: Float, val size: Long, val down: Long, val up: Long, val peers: Int, val seeds: Int, val eta: Long?, val ratio: Double)
+
     @Serializable data class Snapshot(val torrents: List<Row>, val down: Long, val up: Long, val turtle: Boolean, val admin: Boolean = true)
 
-    private fun serve(socket: Socket) {
-        socket.soTimeout = 15_000
-        val input = BufferedInputStream(socket.getInputStream())
-        val out = socket.getOutputStream()
-        val line = readLine(input) ?: return
-        val headers = HashMap<String, String>()
-        // Browsers send about fifteen headers: past [MAX_HEADERS] they are read but not kept,
-        // and past [MAX_HEAD_BYTES] the connection is dropped, so a flood cannot fill the memory.
-        var count = 0
-        var headBytes = 0
-        while (true) {
-            val l = readLine(input) ?: return
-            if (l.isEmpty()) break
-            headBytes += l.length + 2
-            if (headBytes > MAX_HEAD_BYTES) return
-            if (++count > MAX_HEADERS) continue
-            val c = l.indexOf(':')
-            if (c > 0) headers[l.substring(0, c).trim().lowercase()] = l.substring(c + 1).trim()
-        }
-        if (count > MAX_HEADERS) return text(out, 431, "Trop d'en-têtes")
-        val parts = line.split(' ')
-        if (parts.size < 2) return
-        val method = parts[0]
-        val path = parts[1].substringBefore('?')
-        val len = headers["content-length"]?.toIntOrNull()?.coerceIn(0, 64 * 1024) ?: 0
-        val body = if (len > 0) String(input.readUpTo(len), Charsets.UTF_8) else ""
-        val form = parseForm(body)
-        val ip = socket.inetAddress.hostAddress
-        val token = headers["cookie"]?.split(';')?.map { it.trim() }?.firstOrNull { it.startsWith("sid=") }?.substringAfter("sid=")
-        val now = System.currentTimeMillis()
-        sessions.entries.removeIf { now - it.value.first > SESSION_MS }
-        val session = token?.let { sessions[it] }
-        val authed = session != null
-        val admin = session?.second == true
+    private fun checkCode(secret: String, code: String, full: Boolean): Boolean = synchronized(lastTotpStep) {
+        fr.lillite.partage.core.security.Totp.verify(secret, code, System.currentTimeMillis(), lastTotpStep[full] ?: Long.MIN_VALUE)
+            ?.also { lastTotpStep[full] = it } != null
+    }
 
+    private fun WebLogin.toEvent() = LoginEvent(
+        at,
+        address,
+        when (outcome) {
+            WebLogin.Outcome.OK -> LoginEvent.Outcome.OK
+            WebLogin.Outcome.BAD_PASSWORD -> LoginEvent.Outcome.BAD_PASSWORD
+            WebLogin.Outcome.BAD_CODE -> LoginEvent.Outcome.BAD_CODE
+            WebLogin.Outcome.BAD_KEY -> LoginEvent.Outcome.BAD_KEY
+            WebLogin.Outcome.LOCKED -> LoginEvent.Outcome.LOCKED
+        },
+        guest,
+        method?.name.orEmpty(),
+    )
+
+    /** The routes of the first version (CF-84), same paths, same answers. */
+    private fun pageRoutes(): List<Route> = listOf(
+        Route(Router.GET, "/", Right.PUBLIC) { _, c -> HttpResponse.html(if (c != null) PAGE else login(totpSecret != null)) },
+        Route(Router.POST, "/login", Right.PUBLIC) { r, _ -> signIn(r) },
+        Route(Router.POST, "/logout", Right.READ) { r, _ ->
+            auth.logout(r)
+            HttpResponse.text(200, "ok")
+        },
+        Route(Router.GET, "/api/torrents", Right.READ) { _, c -> HttpResponse.json(json.encodeToString(Snapshot.serializer(), snapshot(c))) },
+        Route(Router.POST, "/api/add", Right.WRITE) { r, _ ->
+            runCatching { add(r.param("link").orEmpty().trim()) }.fold({ HttpResponse.text(200, it) }, { HttpResponse.text(400, it.message ?: "erreur") })
+        },
+        Route(Router.POST, "/api/action", Right.WRITE) { r, _ -> action(r.param("id").orEmpty(), r.param("do")) },
+        Route(Router.POST, "/api/turtle", Right.WRITE) { r, _ ->
+            engine.apply(engine.settings.copy(altSpeed = r.param("on") == "1"))
+            HttpResponse.text(200, "ok")
+        },
+    )
+
+    private fun signIn(r: HttpRequest): HttpResponse = when (val l = auth.login(r.remote, r.param("password").orEmpty(), r.param("code"))) {
+        is WebAuth.Login.Ok -> HttpResponse.redirect("/")
+            .with("Set-Cookie", "${WebAuth.COOKIE_PAGE}=${l.sid}; HttpOnly; SameSite=Strict; Path=/${if (r.secure) "; Secure" else ""}")
+
+        WebAuth.Login.Wrong -> HttpResponse.redirect("/?erreur")
+
+        is WebAuth.Login.Locked -> HttpResponse.text(429, "Trop d'essais, réessayez dans ${l.minutes} minute(s)")
+    }
+
+    private fun snapshot(c: Caller?): Snapshot {
+        val list = engine.torrents.value.map { Row(it.id, "BitTorrent", it.name, it.state.name, it.progress, it.totalWanted, it.downRate, it.upRate, it.peers, it.seeds, it.etaSeconds, it.ratio.toDouble()) } +
+            others.flatMap { e -> e.transfers.value.map { Row(it.id, e.network.label, it.name, it.state.name, it.progress, it.totalBytes, it.downRate, it.upRate, it.peers, it.seeds, it.etaSeconds, 0.0) } }
+        return Snapshot(list, list.sumOf { it.down }, list.sumOf { it.up }, engine.stats.value.altSpeedActive, c?.allows(Right.WRITE) == true)
+    }
+
+    private fun add(link: String): String = runBlocking {
         when {
-            // A name that resolves to us only by DNS rebinding is refused: the page is reached by IP address.
-            !hostOk(headers) -> text(out, 421, "Adresse refusée : utilisez l'adresse IP de l'appareil")
-            method == "GET" && path == "/" -> html(out, if (authed) PAGE else login(totpSecret != null))
-            method == "POST" && path == "/login" && !sameOrigin(headers) -> text(out, 403, "Origine refusée")
-            method == "POST" && path == "/login" -> {
-                val f = failures[ip]
-                if (f != null && f.first >= 5 && System.currentTimeMillis() - f.second < lockMs(f.first)) {
-                    if (lockLogged.put(ip, f.second) != f.second) log(ip, fr.lillite.partage.core.security.LoginEvent.Outcome.LOCKED, false)
-                    return text(out, 429, "Trop d'essais, réessayez dans ${(lockMs(f.first) / 60_000)} minute(s)")
-                }
-                // Old failures are forgotten, so the table cannot grow without end.
-                if (failures.size > 1_000) { failures.entries.removeIf { now - it.value.second > 60L * 60_000 }; lockLogged.keys.retainAll(failures.keys) }
-                val given = form["password"].orEmpty()
-                val full = constantEquals(given, password)
-                val guest = !full && !guestPassword.isNullOrEmpty() && constantEquals(given, guestPassword)
-                // CF-84: the right password is not enough when a one-time code is asked
-                val codeOk = (!full && !guest) || totpSecret == null || synchronized(lastTotpStep) {
-                    fr.lillite.partage.core.security.Totp.verify(totpSecret, form["code"].orEmpty(), now, lastTotpStep[full] ?: Long.MIN_VALUE)
-                        ?.also { lastTotpStep[full] = it } != null
-                }
-                val outcome = when {
-                    !full && !guest -> fr.lillite.partage.core.security.LoginEvent.Outcome.BAD_PASSWORD
-                    !codeOk -> fr.lillite.partage.core.security.LoginEvent.Outcome.BAD_CODE
-                    else -> fr.lillite.partage.core.security.LoginEvent.Outcome.OK
-                }
-                log(ip, outcome, guest)
-                if ((full || guest) && codeOk) {
-                    failures.remove(ip); lockLogged.remove(ip)
-                    val sid = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
-                    sessions[sid] = System.currentTimeMillis() to full
-                    write(out, "HTTP/1.1 303 See Other\r\nLocation: /\r\nSet-Cookie: sid=$sid; HttpOnly; SameSite=Strict; Path=/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-                } else {
-                    failures[ip] = ((f?.first ?: 0) + 1) to System.currentTimeMillis()
-                    write(out, "HTTP/1.1 303 See Other\r\nLocation: /?erreur\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-                }
+            link.startsWith("magnet:") -> engine.addMagnet(link, AddOptions(origin = TorrentOrigin.WEB_UI)).id
+            link.startsWith("https://") || link.startsWith("http://") -> engine.addTorrentBytesEx(
+                engine.fetchTorrent(link),
+                AddOptions(origin = TorrentOrigin.WEB_UI, originDetail = fr.lillite.partage.core.PrivateTrackers.hostOf(link).orEmpty()),
+            ).id
+
+            else -> {
+                val parsed = fr.lillite.partage.core.Links.parse(link) ?: error("Lien non reconnu")
+                val e = others.firstOrNull { it.accepts(parsed) } ?: error("Réseau non activé pour ce lien")
+                e.add(parsed)
             }
-            !authed -> text(out, 401, "Connexion requise")
-            method == "POST" && path == "/logout" -> { token?.let { sessions.remove(it) }; text(out, 200, "ok") }
-            method == "POST" && !admin -> text(out, 403, "Compte invité : lecture seule")
-            // Every state change is a POST from the page itself (SameSite cookie + Origin check).
-            method == "POST" && !sameOrigin(headers) -> text(out, 403, "Origine refusée")
-            method == "GET" && path == "/api/torrents" -> {
-                val list = engine.torrents.value.map { Row(it.id, "BitTorrent", it.name, it.state.name, it.progress, it.totalWanted, it.downRate, it.upRate, it.peers, it.seeds, it.etaSeconds, it.ratio.toDouble()) } +
-                    others.flatMap { e -> e.transfers.value.map { Row(it.id, e.network.label, it.name, it.state.name, it.progress, it.totalBytes, it.downRate, it.upRate, it.peers, it.seeds, it.etaSeconds, 0.0) } }
-                val st = engine.stats.value
-                jsonOut(out, json.encodeToString(Snapshot.serializer(), Snapshot(list, list.sumOf { it.down }, list.sumOf { it.up }, st.altSpeedActive, admin)))
-            }
-            method == "POST" && path == "/api/add" -> {
-                val link = form["link"].orEmpty().trim()
-                val r = runCatching {
-                    runBlocking {
-                        when {
-                            link.startsWith("magnet:") -> engine.addMagnet(link, AddOptions(origin = TorrentOrigin.WEB_UI)).id
-                            link.startsWith("https://") || link.startsWith("http://") -> engine.addTorrentBytesEx(engine.fetchTorrent(link), AddOptions(origin = TorrentOrigin.WEB_UI, originDetail = fr.lillite.partage.core.PrivateTrackers.hostOf(link).orEmpty())).id
-                            else -> {
-                                val parsed = fr.lillite.partage.core.Links.parse(link) ?: error("Lien non reconnu")
-                                val e = others.firstOrNull { it.accepts(parsed) } ?: error("Réseau non activé pour ce lien")
-                                e.add(parsed)
-                            }
-                        }
-                    }
-                }
-                r.fold({ text(out, 200, it) }, { text(out, 400, it.message ?: "erreur") })
-            }
-            method == "POST" && path == "/api/action" -> {
-                val id = form["id"].orEmpty()
-                if (engine.torrents.value.none { it.id == id }) {
-                    val e = others.firstOrNull { o -> o.transfers.value.any { it.id == id } } ?: return text(out, 404, "Inconnu")
-                    when (form["do"]) {
-                        "pause" -> e.pause(id)
-                        "resume" -> e.resume(id)
-                        "remove" -> e.remove(id, deleteFiles = false)
-                        "delete" -> e.remove(id, deleteFiles = true)
-                        else -> return text(out, 400, "Action impossible sur ce réseau")
-                    }
-                    return text(out, 200, "ok")
-                }
-                when (form["do"]) {
-                    "pause" -> engine.pause(id)
-                    "resume" -> engine.resume(id)
-                    "recheck" -> engine.recheck(id)
-                    "remove" -> engine.remove(id, deleteFiles = false)
-                    "delete" -> engine.remove(id, deleteFiles = true)
-                    else -> return text(out, 400, "Action inconnue")
-                }
-                text(out, 200, "ok")
-            }
-            method == "POST" && path == "/api/turtle" -> {
-                engine.apply(engine.settings.copy(altSpeed = form["on"] == "1"))
-                text(out, 200, "ok")
-            }
-            else -> text(out, 404, "Introuvable")
         }
     }
 
-    /** Host must be an IP address or localhost (with an optional port). */
-    private fun hostOk(h: Map<String, String>): Boolean {
-        val raw = h["host"]?.trim() ?: return false
-        if (raw.startsWith("[")) return raw.substringAfter('[').substringBefore(']').matches(Regex("[0-9a-fA-F:.]+(%[\\w.-]+)?"))
-        val host = raw.substringBefore(':')
-        return host.equals("localhost", ignoreCase = true) || host.matches(Regex("\\d{1,3}(\\.\\d{1,3}){3}"))
-    }
-
-    private fun sameOrigin(h: Map<String, String>): Boolean {
-        val origin = h["origin"] ?: return true // non-browser clients
-        return origin.substringAfter("://") == h["host"]
-    }
-
-    private fun log(ip: String, outcome: fr.lillite.partage.core.security.LoginEvent.Outcome, guest: Boolean) {
-        runCatching { onLogin?.invoke(fr.lillite.partage.core.security.LoginEvent(System.currentTimeMillis(), ip, outcome, guest)) }
-    }
-
-    /** Lockout after 5 wrong passwords: 1 minute, then doubling up to an hour. */
-    private fun lockMs(fails: Int): Long = 60_000L * (1L shl (fails - 5).coerceIn(0, 6)).coerceAtMost(60)
-
-    private fun constantEquals(a: String, b: String): Boolean =
-        MessageDigest.isEqual(MessageDigest.getInstance("SHA-256").digest(a.toByteArray()), MessageDigest.getInstance("SHA-256").digest(b.toByteArray()))
-
-    private fun parseForm(body: String): Map<String, String> = body.split('&').filter { it.contains('=') }.associate {
-        URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8")
-    }
-
-    private fun readLine(input: BufferedInputStream): String? {
-        val sb = StringBuilder()
-        while (true) {
-            val c = input.read()
-            if (c == -1) return if (sb.isEmpty()) null else sb.toString()
-            if (c == '\n'.code) return sb.toString().trimEnd('\r')
-            if (sb.length > 8192) return null
-            sb.append(c.toChar())
+    private fun action(id: String, what: String?): HttpResponse {
+        if (engine.torrents.value.any { it.id == id }) return torrentAction(id, what)
+        val e = others.firstOrNull { o -> o.transfers.value.any { it.id == id } } ?: return HttpResponse.text(404, "Inconnu")
+        when (what) {
+            "pause" -> e.pause(id)
+            "resume" -> e.resume(id)
+            "remove" -> e.remove(id, deleteFiles = false)
+            "delete" -> e.remove(id, deleteFiles = true)
+            else -> return HttpResponse.text(400, "Action impossible sur ce réseau")
         }
+        return HttpResponse.text(200, "ok")
     }
 
-    private fun respond(out: OutputStream, code: Int, type: String, body: String) {
-        val bytes = body.toByteArray(Charsets.UTF_8)
-        val reason = when (code) { 200 -> "OK"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 404 -> "Not Found"; 421 -> "Misdirected Request"; 429 -> "Too Many Requests"; 431 -> "Request Header Fields Too Large"; else -> "Error" }
-        write(out, "HTTP/1.1 $code $reason\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nCache-Control: no-store\r\n" +
-            "X-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'\r\nConnection: close\r\n\r\n")
-        out.write(bytes); out.flush()
+    private fun torrentAction(id: String, what: String?): HttpResponse {
+        when (what) {
+            "pause" -> engine.pause(id)
+            "resume" -> engine.resume(id)
+            "recheck" -> engine.recheck(id)
+            "remove" -> engine.remove(id, deleteFiles = false)
+            "delete" -> engine.remove(id, deleteFiles = true)
+            else -> return HttpResponse.text(400, "Action inconnue")
+        }
+        return HttpResponse.text(200, "ok")
     }
-
-    private fun html(out: OutputStream, s: String) = respond(out, 200, "text/html; charset=utf-8", s)
-    private fun text(out: OutputStream, code: Int, s: String) = respond(out, code, "text/plain; charset=utf-8", s)
-    private fun jsonOut(out: OutputStream, s: String) = respond(out, 200, "application/json", s)
-    private fun write(out: OutputStream, s: String) { out.write(s.toByteArray(Charsets.ISO_8859_1)); out.flush() }
 
     companion object {
-        private const val SESSION_MS = 7L * 24 * 3600_000
-        private const val MAX_HEADERS = 100
-        private const val MAX_HEAD_BYTES = 64 * 1024
+        /** Every address: the app narrows it with the « allowed networks » setting (LE-6). */
+        val EVERYWHERE: List<Cidr> = listOfNotNull(Cidr.parse("0.0.0.0/0"), Cidr.parse("::/0"))
         private const val STYLE = "body{font-family:system-ui,sans-serif;margin:0;background:#111;color:#eee}header{padding:12px 16px;background:#1d1d1d;display:flex;gap:12px;align-items:center;flex-wrap:wrap}" +
             "input{padding:8px;border-radius:6px;border:1px solid #444;background:#222;color:#eee}button{padding:8px 12px;border-radius:6px;border:0;background:#3a6ea5;color:#fff;cursor:pointer}" +
             "table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #2a2a2a;text-align:left;font-size:14px}progress{width:120px}.b{background:#333;margin-right:4px}"

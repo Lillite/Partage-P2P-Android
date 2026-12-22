@@ -96,6 +96,25 @@ class WebServerTest {
         assertEquals(64, WebAccess.newKey().length)
     }
 
+    /** Web API 2.15.0: the password with Basic, no session; a wrong one counts towards the lockout; never when a code is asked. */
+    @Test fun le14BasicAuthWithoutSession() {
+        fun basic(pass: String) = "Authorization: Basic " + java.util.Base64.getEncoder().encodeToString("admin:$pass".toByteArray())
+        server(WebAccess("motdepasse", guestPassword = "invite123")).use { srv ->
+            assertEquals(200, send(srv.port, post("/write", "", basic("motdepasse"))).code)
+            assertEquals(200, send(srv.port, get("/read", basic("invite123"))).code)
+            assertEquals(403, send(srv.port, post("/write", "", basic("invite123"))).code)
+            val a = send(srv.port, get("/read", basic("faux")))
+            assertEquals(401, a.code)
+            assertNull("no session from Basic", a.headers["set-cookie"])
+            assertEquals(WebLogin.Outcome.BAD_PASSWORD, events.last().outcome)
+            // a browser sending Basic for another site is stopped like a cookie
+            assertEquals(403, send(srv.port, post("/write", "", basic("motdepasse"), "Origin: http://ailleurs.example")).code)
+        }
+        server(WebAccess("motdepasse", codeCheck = { _, _ -> true })).use { srv ->
+            assertEquals(401, send(srv.port, get("/read", basic("motdepasse"))).code)
+        }
+    }
+
     @Test fun le6OnlyAllowedNetworksAreServed() {
         assertTrue(Cidr.parse("192.168.0.0/16")!!.contains(InetAddress.getByName("192.168.4.2")))
         assertTrue(!Cidr.parse("192.168.0.0/16")!!.contains(InetAddress.getByName("192.169.0.1")))
