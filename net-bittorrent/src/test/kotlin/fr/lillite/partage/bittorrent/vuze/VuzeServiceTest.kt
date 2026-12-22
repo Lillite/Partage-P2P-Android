@@ -114,7 +114,9 @@ class VuzeBindsTest {
         val lo = all.firstOrNull { i -> i.isUp && i.isLoopback && i.inetAddresses.toList().any { it !is java.net.Inet6Address } }
         org.junit.Assume.assumeTrue("aucune interface de boucle IPv4 active : $described", lo != null)
         val got = vuzeBinds(lo!!.name, v4 = true, v6 = false)
-        assertTrue("interface ${lo.name} → $got ; interfaces : $described", got.single().isLoopbackAddress)
+        // the CI's loopback also carries 10.77.0.x (interop tests): any IPv4 address of that interface is right
+        val ipv4 = lo.inetAddresses.toList().filter { it !is java.net.Inet6Address }
+        assertTrue("interface ${lo.name} → $got ; interfaces : $described", got.single() in ipv4)
     }
 
     @Test
