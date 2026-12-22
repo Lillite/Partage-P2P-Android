@@ -123,7 +123,7 @@ never a real failure.
 | eMule sources watch | `veille-sources-emule.yml` | every Monday | issue when a server list, a nodes.dat or the IP filter stops answering |
 | Private trackers watch | `veille-trackers-prives.yml` | every Monday | issue (counts only) when Prowlarr's list of private trackers changed |
 | Signing key | `cle-signature.yml` | manual, once | creates the app's fixed key in the repository secrets |
-| Robots verdict | `verdict.yml` | end of every robot of a PR or of the merge queue | single status "Tous les robots": green only when every robot of the commit is green, heavy tests included; waits for `relance.yml` to decide before declaring a failure |
+| Robots verdict | `verdict.yml` | end of every robot of a PR or of the merge queue | single status "Tous les robots": green only when every robot of the commit is green, heavy tests included; waits for `relance.yml` to decide before declaring a failure. A PR whose "Qualité du code" ran before a change of the Detekt rules on main (`config/detekt/`, version in `libs.versions.toml`) becomes "à retester" (to test again) and gets a comment saying to bring main in; a push to main changing these rules reviews every open PR |
 
 ### Merge queue
 

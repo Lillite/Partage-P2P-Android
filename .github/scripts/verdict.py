@@ -20,6 +20,11 @@ compris, et pas seulement les trois contrôles requis historiques.
   public). Sans robot qui le déclare, une ancienne exécution restée sur un commit (échec au
   démarrage d'avant la correction) ne vient plus d'aucun robot actuel et n'est pas lue.
 - Les robots qui ne testent rien (étiquettes, auto-fusion de Dependabot) sont ignorés.
+- Règles de qualité changées sur main APRÈS le test d'une PR (config/detekt : configuration et
+  ligne de base, ou version de Detekt dans gradle/libs.versions.toml) : la CI d'une PR teste sa
+  fusion avec main au moment du push, donc ce test ne vaut plus. Le verdict est un échec qui dit
+  quoi faire (reprendre main dans la PR) : vu le 22 déc. 2026, deux PR vertes sur l'ancienne
+  version de Detekt, fusionnées après sa mise à jour, ont rendu main rouge.
 """
 import datetime
 import json
@@ -34,6 +39,10 @@ CONTEXTE = "Tous les robots"
 DELAI = 600
 IGNORES = {"Étiquettes des PR", "Dependabot auto-fusion", "Relance des robots", "Verdict des robots"}
 VERTS = {"success", "skipped", "neutral"}
+QUALITE = "Qualité du code"
+MARQUE_REGLES = "<!-- regles-qualite %s -->"
+REGLES = "config/detekt"
+VERSIONS = "gradle/libs.versions.toml"
 
 
 def attendus_file(dossier):
@@ -66,7 +75,17 @@ def age(r, maintenant):
     return (maintenant - fin).total_seconds()
 
 
-def decider(runs, attendus, maintenant):
+def regles_perimees(par, regles):
+    """Message si « Qualité du code » a été lancé avant le dernier changement des règles sur main.
+    regles : (date ISO du commit sur main, empreinte) ou None."""
+    q = par.get(QUALITE)
+    if not regles or q is None or q["created_at"] >= regles[0]:
+        return None
+    return ("à retester : règles Detekt changées sur main (%s, %s) après le test de « %s » ; "
+            "reprendre main dans la PR" % (regles[1][:7], regles[0][:10], QUALITE))
+
+
+def decider(runs, attendus, maintenant, regles=None):
     """(état, description, secondes à attendre avant de relire ; 0 = verdict final)."""
     par = derniers(runs)
     manquants = sorted(attendus - set(par))
@@ -84,6 +103,9 @@ def decider(runs, attendus, maintenant):
         return "failure", "robot(s) absent(s) de la file : %s" % ", ".join(manquants), 0
     if not par:
         return "pending", "aucun robot lancé pour l'instant", 0
+    perime = regles_perimees(par, regles)
+    if perime:
+        return "failure", perime, 0
     return "success", "%d robots verts" % len(par), 0
 
 
@@ -139,28 +161,122 @@ def executions(depot, sha, evenement, avec_cible=True):
     return runs
 
 
+def touche_detekt(patch):
+    """Vrai si un diff de libs.versions.toml change une ligne qui parle de Detekt."""
+    return any(l[:1] in "+-" and not l.startswith(("+++", "---")) and "detekt" in l.lower()
+               for l in (patch or "").splitlines())
+
+
+def changement_regles(depot, depuis):
+    """(date, empreinte) du dernier commit de main qui change les règles de Detekt APRÈS depuis
+    (début du test « Qualité du code » de la PR), ou None. Lecture limitée aux commits postérieurs :
+    quelques appels seulement par verdict."""
+    meilleur = None
+    for c in api("GET", "repos/%s/commits?sha=main&path=%s&since=%s&per_page=1" % (depot, REGLES, depuis)):
+        meilleur = (c["commit"]["committer"]["date"], c["sha"])
+    for c in api("GET", "repos/%s/commits?sha=main&path=%s&since=%s&per_page=30" % (depot, VERSIONS, depuis)):
+        date = c["commit"]["committer"]["date"]
+        if meilleur and date <= meilleur[0]:
+            break
+        detail = api("GET", "repos/%s/commits/%s" % (depot, c["sha"]))
+        if any(f.get("filename") == VERSIONS and touche_detekt(f.get("patch")) for f in detail.get("files", [])):
+            meilleur = (date, c["sha"])
+            break
+    return meilleur
+
+
+def regles_pour(depot, runs):
+    """Le changement de règles postérieur au test « Qualité du code » de ces exécutions, ou None."""
+    q = derniers(runs).get(QUALITE)
+    return changement_regles(depot, q["created_at"]) if q else None
+
+
+def poser(depot, sha, etat, description):
+    api("POST", "repos/%s/statuses/%s" % (depot, sha), {
+        "state": etat, "context": CONTEXTE, "description": description[:139],
+        "target_url": "%s/%s/actions/runs/%s" % (os.environ.get("GITHUB_SERVER_URL", "https://github.com"), depot, os.environ.get("GITHUB_RUN_ID", "")),
+    })
+
+
+def prevenir(depot, numero, regles, description):
+    """Un commentaire sur la PR (une fois par changement des règles) : un statut seul ne réveille pas
+    toujours le fil qui suit la PR, et une PR en fusion automatique resterait bloquée en silence."""
+    marque = MARQUE_REGLES % regles[1]
+    page = 1
+    while True:
+        lot = api("GET", "repos/%s/issues/%s/comments?per_page=100&page=%d" % (depot, numero, page))
+        if any(marque in (c.get("body") or "") for c in lot):
+            return False
+        if len(lot) < 100:
+            break
+        page += 1
+    api("POST", "repos/%s/issues/%s/comments" % (depot, numero), {"body": "%s\n**Tous les robots : %s.**\n\n"
+        "Les règles de Detekt ont changé sur main (commit %s) après le dernier test de « %s » de cette PR. "
+        "Le test reste vert sur l'ancienne version, mais ne dit plus si la PR passe avec les nouvelles règles. "
+        "À faire : fusionner main dans la branche de la PR (ou la remettre à jour), la CI se relance seule ; "
+        "corriger ensuite ce que Detekt signale. Une relance du robot ne suffit pas (elle reteste le même commit)."
+        % (marque, description, regles[1][:10], QUALITE)})
+    return True
+
+
+def prs_ouvertes(depot):
+    prs, page = [], 1
+    while True:
+        lot = api("GET", "repos/%s/pulls?state=open&per_page=100&page=%d" % (depot, page))
+        prs += lot
+        if len(lot) < 100:
+            return prs
+        page += 1
+
+
+def revoir_ouvertes(depot, dossier):
+    """Après un push sur main qui change les règles : verdict recalculé pour chaque PR ouverte, sans
+    attendre (une PR dont un robot vient d'échouer sera revue par la fin de ce robot)."""
+    cible = declare_pull_request_target(dossier)
+    maintenant = datetime.datetime.now(datetime.timezone.utc)
+    for pr in prs_ouvertes(depot):
+        sha = pr["head"]["sha"]
+        runs = executions(depot, sha, "pull_request", cible)
+        regles = regles_pour(depot, runs)
+        if not regles:
+            continue
+        etat, description, attente = decider(runs, set(), maintenant, regles)
+        if attente or etat != "failure" or not description.startswith("à retester"):
+            continue
+        poser(depot, sha, etat, description)
+        prevenu = prevenir(depot, pr["number"], regles, description)
+        print("PR %s : %s%s" % (pr["number"], description, " (prévenue)" if prevenu else ""))
+    return 0
+
+
 def principal():
-    depot, sha, evenement = os.environ["DEPOT"], os.environ["SHA"], os.environ["EVENEMENT"]
+    depot, sha, evenement = os.environ["DEPOT"], os.environ.get("SHA", ""), os.environ["EVENEMENT"]
+    dossier = os.path.join(os.path.dirname(__file__), "..", "workflows")
+    if evenement == "push":
+        return revoir_ouvertes(depot, dossier)
     if evenement == "pull_request_target":
         evenement = "pull_request"
     if evenement not in ("pull_request", "merge_group"):
         print("Événement %s : pas de verdict (seulement les PR et la file de fusion)." % evenement)
         return 0
-    dossier = os.path.join(os.path.dirname(__file__), "..", "workflows")
     attendus = attendus_file(dossier) if evenement == "merge_group" else set()
     cible = declare_pull_request_target(dossier)
+    regles = None
     for _ in range(6):
-        etat, description, attente = decider(executions(depot, sha, evenement, cible), attendus,
-                                              datetime.datetime.now(datetime.timezone.utc))
+        runs = executions(depot, sha, evenement, cible)
+        # Dans la file de fusion, le commit testé contient déjà main à jour.
+        regles = regles_pour(depot, runs) if evenement == "pull_request" else None
+        etat, description, attente = decider(runs, attendus, datetime.datetime.now(datetime.timezone.utc), regles)
         if not attente:
             break
         print("%s : nouvelle lecture dans %d s." % (description, attente))
         time.sleep(attente)
     print("Verdict %s : %s" % (etat, description))
-    api("POST", "repos/%s/statuses/%s" % (depot, sha), {
-        "state": etat, "context": CONTEXTE, "description": description[:139],
-        "target_url": "%s/%s/actions/runs/%s" % (os.environ.get("GITHUB_SERVER_URL", "https://github.com"), depot, os.environ.get("GITHUB_RUN_ID", "")),
-    })
+    poser(depot, sha, etat, description)
+    if regles and description.startswith("à retester"):
+        for pr in api("GET", "repos/%s/commits/%s/pulls" % (depot, sha)):
+            if pr.get("state") == "open" and pr.get("head", {}).get("sha") == sha:
+                prevenir(depot, pr["number"], regles, description)
     return 0
 
 
