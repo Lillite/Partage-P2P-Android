@@ -23,7 +23,7 @@ import java.nio.file.Files
 class MesuresActifsTest {
     data class Step(val torrents: Int, val seeding: Int, val rssKiB: Long, val heapKiB: Long, val fds: Int, val gapMs: Long)
 
-    @Test fun activeTorrents() = runBlocking {
+    @Test fun activeTorrents(): Unit = runBlocking {
         assumeTrue("banc des torrents actifs : seulement avec MESURES=1", System.getenv("MESURES") == "1")
         assumeTrue("banc du lot 14 non demandé", (System.getenv("MESURES_BANC") ?: "tout").let { it == "tout" || it == "lot14" })
         val root = Files.createTempDirectory("mesure-actifs").toFile()
