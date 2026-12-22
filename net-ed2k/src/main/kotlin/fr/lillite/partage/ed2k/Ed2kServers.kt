@@ -136,8 +136,11 @@ internal class Ed2kServers(
     private var lastSave = 0L
     private val messages = CopyOnWriteArrayList<String>()
     private val searchListeners = CopyOnWriteArrayList<(String, List<SearchEntry>) -> Unit>()
-    /** Secondary links closed on purpose while the same server becomes primary. */
-    private val closing = ConcurrentHashMap.newKeySet<String>()
+    /**
+     * Links closed on purpose, counted by server (ticket #202): the same server opened twice in a
+     * row closes two of its links, and each close takes one mark.
+     */
+    private val closing = ClosingLinks()
     /** Called after each server login (primary or secondary): our files are offered to it. */
     @Volatile var onLogin: () -> Unit = {}
     /** Off after the user disconnects by hand, until they pick a server again. */
@@ -176,6 +179,7 @@ internal class Ed2kServers(
     /** Last messages of the servers (MOTD, warnings), newest last. */
     val serverMessages: List<String> get() = messages.toList()
 
+    @Synchronized
     fun start(s: Session, udpPort: Int) {
         session = s
         slots.clear(); lastPing.clear(); described.clear(); messages.clear(); closing.clear()
@@ -188,6 +192,7 @@ internal class Ed2kServers(
         connectNext()
     }
 
+    @Synchronized
     fun stop() {
         udp?.close(); udp = null
         session = null
@@ -198,14 +203,21 @@ internal class Ed2kServers(
     // ---- TCP logins ----
 
     /** The user picked a server: it becomes the primary one. */
+    @Synchronized
     fun connect(e: ServerEntry) {
         preferred = e
         userStopped = false
-        slots.remove(e.id)?.takeIf { !it.primary }?.let { closing += it.entry.id; session?.disconnectSecondary(it.entry.id) }
+        // a secondary link of that server closes; the primary one is closed by openPrimary (ticket #202)
+        slots[e.id]?.takeIf { !it.primary }?.let {
+            slots.remove(e.id)
+            closing += it.entry.id
+            session?.disconnectSecondary(it.entry.id)
+        }
         openPrimary(e)
     }
 
     /** The user wants no server at all (Kad only). */
+    @Synchronized
     fun disconnect() {
         userStopped = true
         val s = session ?: return
@@ -220,7 +232,9 @@ internal class Ed2kServers(
 
     private fun openPrimary(e: ServerEntry) {
         val s = session ?: return
-        slots.values.filter { it.primary }.forEach { slots.remove(it.entry.id) }
+        // jed2k closes the primary link still open before dialling (ticket #202): that close
+        // belongs to the old link, never to the new one, even when both are the same server.
+        slots.values.filter { it.primary }.forEach { slots.remove(it.entry.id); closing += it.entry.id }
         slots[e.id] = ServerSlot(e, primary = true, since = now())
         Journal.i(TAG, "Connexion au serveur ${e.name} (${e.id})")
         // SV-17: a less safe server is always written down, with its reason.
@@ -270,7 +284,7 @@ internal class Ed2kServers(
     private val failedAt = ConcurrentHashMap<String, Long>()
     private fun recentlyFailed(id: String) = (failedAt[id] ?: 0) > now() - RETRY_DELAY
 
-    fun onAlert(a: Alert): Boolean {
+    fun onAlert(a: Alert): Boolean = synchronized(this) {
         when (a) {
             is ServerIdAlert -> onServerId(a)
             is ServerStatusAlert -> slots[a.identifier]?.let {
@@ -308,7 +322,7 @@ internal class Ed2kServers(
     private fun onServerId(a: ServerIdAlert) {
         val slot = slots[a.identifier] ?: return
         // this link is the new one: a mark left for an older link of the same server is stale
-        closing.remove(a.identifier); networkDropped.remove(a.identifier)
+        closing.forget(a.identifier); networkDropped.remove(a.identifier)
         slots[a.identifier] = slot.copy(clientId = a.userId, loggedIn = true)
         list.onConnected(slot.entry.id)
         runCatching { onLogin() }
@@ -322,7 +336,7 @@ internal class Ed2kServers(
 
     /** A server link closed: network change, our own close, or a real drop (part of [onAlert]). */
     private fun onServerClosed(a: ServerConectionClosed) {
-        if (closing.remove(a.identifier)) return
+        if (closing.remove(a.identifier)) { networkDropped.remove(a.identifier); return }
         if (networkDropped.remove(a.identifier)) { onNetworkLinkClosed(a.identifier); return }
         val slot = slots.remove(a.identifier) ?: return
         failedAt[slot.entry.id] = now()
@@ -355,6 +369,8 @@ internal class Ed2kServers(
      * The phone changed network (CX-1): [ids] are the server links jed2k is closing because they
      * leave from an address the phone no longer has. Called before their close alerts are read.
      */
+    // No lock here (review of ticket #202): jed2k calls this from its own thread while it holds
+    // the session lock, and tick() holds this lock while it reads the session's transfers.
     fun onNetworkDropped(ids: List<String>) {
         if (ids.isEmpty()) return // nothing cut (a new IPv6 privacy address): nothing to forget
         networkDropped += ids
@@ -372,6 +388,7 @@ internal class Ed2kServers(
      * one reconnection to the same server gives the high ID, as soon as the server sees the port
      * open. Never more than one per start or network, never two within [RETRY_DELAY].
      */
+    @Synchronized
     fun portsOpened() {
         portsOpenedAt = now()
         relogIfLowId()
@@ -406,6 +423,7 @@ internal class Ed2kServers(
      * when the reconnection started, else the ms left before it is allowed; with no server open, the
      * usual choice of server runs.
      */
+    @Synchronized
     fun reconnectPrimary(): Long {
         val s = session ?: return 0
         val p = primary
@@ -424,6 +442,7 @@ internal class Ed2kServers(
     }
 
     /** Logs in now when no primary link is open or being opened (the ports just opened). */
+    @Synchronized
     fun connectIfIdle() { if (primary == null) connectNext() }
 
     /** The primary link closed: a logged-in secondary takes its place at once, as eMule would reconnect. */
@@ -448,6 +467,7 @@ internal class Ed2kServers(
 
     // ---- periodic work, about once a second ----
 
+    @Synchronized
     fun tick() {
         val s = session ?: return
         val t = now()
@@ -465,6 +485,9 @@ internal class Ed2kServers(
                 slots.remove(p.entry.id)
                 failedAt[p.entry.id] = t
                 list.onFailure(p.entry.id)
+                // the hanging link still closes with an alert: it must not end the next one (ticket #202)
+                closing.forget(p.entry.id)
+                closing += p.entry.id
                 s.disconnectFrom()
                 connectNext()
             }
@@ -487,11 +510,19 @@ internal class Ed2kServers(
         val current = slots.values.filter { !it.primary }
         // Logins that hang.
         current.filter { !it.loggedIn && t - it.since > LOGIN_TIMEOUT }.forEach {
-            slots.remove(it.entry.id); list.onFailure(it.entry.id); s.disconnectSecondary(it.entry.id)
+            slots.remove(it.entry.id)
+            list.onFailure(it.entry.id)
+            closing.forget(it.entry.id)
+            closing += it.entry.id
+            s.disconnectSecondary(it.entry.id)
         }
         val live = slots.values.filter { !it.primary }
         if (live.size > wanted) {
-            live.sortedBy { it.users }.take(live.size - wanted).forEach { slots.remove(it.entry.id); s.disconnectSecondary(it.entry.id) }
+            live.sortedBy { it.users }.take(live.size - wanted).forEach {
+                slots.remove(it.entry.id)
+                closing += it.entry.id
+                s.disconnectSecondary(it.entry.id)
+            }
         } else if (live.size < wanted) {
             // One new login at a time, among servers that answered lately.
             val c = tcpCandidates().filter { it.id !in slots.keys && !recentlyFailed(it.id) }
@@ -625,4 +656,28 @@ internal class Ed2kServers(
             return ByteArray(16) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
         }
     }
+}
+
+/** Expected closes of server links, counted by server id (ticket #202). */
+internal class ClosingLinks {
+    private val count = ConcurrentHashMap<String, Int>()
+
+    operator fun plusAssign(id: String) { count.merge(id, 1, Int::plus) }
+
+    operator fun plusAssign(ids: Collection<String>) { ids.toList().forEach { plusAssign(it) } }
+
+    /** One expected close of [id] came: true when it was expected. */
+    fun remove(id: String): Boolean {
+        var had = false
+        count.computeIfPresent(id) { _, n ->
+            had = true
+            (n - 1).takeIf { it > 0 }
+        }
+        return had
+    }
+
+    /** A new link of [id] logged in: every older link of it is closed, the marks left are stale. */
+    fun forget(id: String) { count.remove(id) }
+
+    fun clear() = count.clear()
 }
