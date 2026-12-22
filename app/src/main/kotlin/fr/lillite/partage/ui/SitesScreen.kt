@@ -101,7 +101,13 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
                         view.webViewClient = object : WebViewClient() {
                             // Stays in this page, except for other kinds of links (magnet:, intent:…), which are ignored.
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                                !(request.url.scheme == "https" || request.url.scheme == "http")
+                                !(request.url.scheme == "https" || request.url.scheme == "http") || fr.lillite.partage.core.LocalHosts.isI2pHost(request.url.host)
+
+                            // LD-41: this page goes straight to the Internet: nothing on I2P (scripts and images included),
+                            // which would be asked of a DNS server and reached without the router.
+                            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? =
+                                if (!fr.lillite.partage.core.LocalHosts.isI2pHost(request.url.host)) null
+                                else android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Refusé", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
                             override fun onPageStarted(view: WebView, u: String?, icon: android.graphics.Bitmap?) { u?.let { current = it } }
                             override fun onPageFinished(view: WebView, u: String?) { u?.let { current = it } }
                         }

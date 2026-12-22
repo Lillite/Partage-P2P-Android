@@ -2,6 +2,7 @@ package fr.lillite.partage.search.seedbox
 
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.search.Http
+import fr.lillite.partage.search.I2pSites
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -134,7 +135,7 @@ object Seedboxes {
     }
 
     internal suspend fun call(http: OkHttpClient, request: Request): Pair<Response, String> {
-        val c = http.newCall(request)
+        val c = I2pSites.newCall(http, request)
         // « Annuler » stops the request on the network at once.
         val r = try {
             suspendCancellableCoroutine<Response> { cont ->
