@@ -199,6 +199,14 @@ object BtSettingsCatalog {
         num("dhtSearchBranching", S.DISCOVERY, "Parallélisme des recherches DHT", "", "", 1, 64, { it.dhtSearchBranching }, { b, v -> b.copy(dhtSearchBranching = v) })
         bool("dhtReadOnly", S.DISCOVERY, "DHT en lecture seule (BEP 43)", "Cherche et s'annonce comme d'habitude, mais ne répond plus aux autres nœuds : moins de trafic et de batterie, les mêmes pairs trouvés.", { it.dhtReadOnly }, { b, v -> b.copy(dhtReadOnly = v) })
         bool("dhtReadOnlyOnMobile", S.DISCOVERY, "DHT en lecture seule en données mobiles", "Seulement en 4G/5G. Derrière l'adresse partagée de l'opérateur (CGNAT), les autres nœuds ne peuvent pas nous joindre : en lecture seule (BEP 43), on ne leur fait pas perdre de temps. Nos propres recherches de pairs ne changent pas, aucun pair n'est perdu.", { it.dhtReadOnlyOnMobile }, { b, v -> b.copy(dhtReadOnlyOnMobile = v) })
+        bool(
+            "vuzeDht", S.DISCOVERY, "DHT Vuze/BiglyBT",
+            "Cherche et annonce aussi les torrents publics sur la DHT de BiglyBT et Vuze, à côté de la DHT habituelle : " +
+                "des pairs que seuls leurs utilisateurs annoncent là. Jamais pour un torrent privé ou I2P. " +
+                "Se coupe seule avec un proxy ou le mode anonyme, suit l'interface choisie (VPN).",
+            { it.vuzeDht }, { b, v -> b.copy(vuzeDht = v) },
+        )
+        bool("vuzeDhtIpv6", S.DISCOVERY, "DHT Vuze en IPv6", "Rejoint aussi le réseau IPv6 de la DHT Vuze (si le téléphone a une adresse IPv6).", { it.vuzeDhtIpv6 }, { b, v -> b.copy(vuzeDhtIpv6 = v) })
         bool("webtorrent", S.DISCOVERY, "WebTorrent (pairs des navigateurs)", "Échange aussi avec les essaims WebTorrent des navigateurs (WebRTC), par les trackers wss://.", { it.webtorrent }, { b, v -> b.copy(webtorrent = v) })
         bool("addWebTorrentTrackers", S.DISCOVERY, "Trackers WebTorrent publics", "Ajoute aux torrents publics les trackers WebTorrent en service (liste vérifiée chaque jour) pour rencontrer les pairs des navigateurs. Jamais aux torrents privés.", { it.addWebTorrentTrackers }, { b, v -> b.copy(addWebTorrentTrackers = v) })
         num("webtorrentOffers", S.DISCOVERY, "WebTorrent : offres par annonce", "Connexions WebRTC proposées à chaque annonce à un tracker WebTorrent.", "", 1, 100, { it.webtorrentOffers }, { b, v -> b.copy(webtorrentOffers = v) })

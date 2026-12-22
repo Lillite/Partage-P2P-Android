@@ -475,6 +475,10 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `reannounceOnIpChange` | `Boolean` | `true` | Réannoncer quand l'adresse IP change | Utile en passant du Wi-Fi aux données mobiles. |
 | `validateHttpsTrackers` | `Boolean` | `true` | Valider le certificat des trackers HTTPS | Le certificat des trackers et web seeds HTTPS est vérifié avec le magasin du système. |
 | `ssrfMitigation` | `Boolean` | `true` | Protection SSRF | Empêche un tracker de faire contacter des adresses du réseau local. |
+| **LD-40 (DHT Vuze/BiglyBT) : seconde DHT, celle de BiglyBT et Vuze, à côté de celle de libtorrent.** | | | | |
+| `vuzeDht` | `Boolean` | `true` | — | Looks up and announces the public torrents on the Vuze/BiglyBT DHT too (LD-40): peers that only BiglyBT and Vuze users announce there. Never a private or I2P torrent; off by itself with a proxy or the anonymous mode (its UDP would leave beside them), bound to the chosen interface. |
+| **Découverte de pairs** | | | | |
+| `vuzeDhtIpv6` | `Boolean` | `true` | DHT Vuze en IPv6 | Rejoint aussi le réseau IPv6 de la DHT Vuze (si le téléphone a une adresse IPv6). |
 | **Débits** | | | | |
 | `downloadLimit` | `Int` | `0` | Réception max. | 0 = illimité. |
 | `uploadLimit` | `Int` | `0` | Envoi max. | 0 = illimité. |
@@ -554,7 +558,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `i2pOutboundLength` | `Int` | `3` | I2P : sauts des tunnels sortants | — |
 | **Avancé** | | | | |
 | `alertQueueSize` | `Int` | `5000` | File d'alertes du moteur | — |
-| **Fin CX-42** | | | | |
+| **Fin LD-40** | | | | |
 | `rawOverrides` | `Map<String, String>` | `emptyMap()` | — | Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. |
 | `organize` | `BtOrganizeSettings` | `BtOrganizeSettings()` | — | Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). |
 | `automation` | `BtAutomationSettings` | `BtAutomationSettings()` | — | Lot 3b: trackers, rates, planning, automation and security (Réglages › BitTorrent › Automatisation, Débits avancés, Sécurité). |
