@@ -37,7 +37,11 @@ tasks.withType<Test>().configureEach {
         maxRetries.set(2)
         maxFailures.set(5)
         failOnPassedAfterRetry.set(true)
-        filter { excludeClasses.add("fr.lillite.partage.ed2k.Amule*") }
+        filter {
+            excludeClasses.add("fr.lillite.partage.ed2k.Amule*")
+            // le banc sur les vrais réseaux (RS-83) n'est jamais relancé : une heure par passage
+            excludeClasses.add("fr.lillite.partage.ed2k.MesuresEmuleTest")
+        }
     }
     // Le message complet d'un échec (assertion, journal d'aMule joint au message) dans le journal
     // du job : sans lui, un échec seulement vu en CI se résume à « AssertionError at Test.kt:31 »

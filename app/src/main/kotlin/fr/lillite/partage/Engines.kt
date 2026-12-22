@@ -411,12 +411,17 @@ class Engines(private val context: Context, val prefs: Prefs) {
      * RS-74, RS-76: the harvest runs with the app open, or on Wi-Fi with the charger; on mobile data
      * only if the user allows it.
      */
-    private fun harvestConfig(e: EmuleSettings): fr.lillite.partage.ed2k.HarvestConfig = fr.lillite.partage.ed2k.HarvestConfig(
-        kad = e.kadHarvest,
-        servers = e.serverHarvest,
-        // read once while the engines are built too ([link] comes later in this class): held then
-        held = runCatching { harvestLow(e) != null }.getOrDefault(true),
-    )
+    private fun harvestConfig(e: EmuleSettings): fr.lillite.partage.ed2k.HarvestConfig {
+        // read once while the engines are built too ([link], [flux] come later in this class): held then
+        if (!harvestReady) return fr.lillite.partage.ed2k.HarvestConfig(held = true)
+        // only for the origins turned on in the Flux « En direct » (nothing asked for a feed nobody reads)
+        val live = flux.book.settings.liveOrigins
+        return fr.lillite.partage.ed2k.HarvestConfig(
+            kad = e.kadHarvest && fr.lillite.partage.core.FeedOrigin.KAD.name in live,
+            servers = e.serverHarvest && fr.lillite.partage.core.FeedOrigin.ED2K.name in live,
+            held = harvestLow(e) != null,
+        )
+    }
 
     /** RS-81: why the harvest is held now (null while it may run). */
     fun harvestLow(e: EmuleSettings = prefs.settings.value.emule): fr.lillite.partage.core.feed.FeedBackground.Low? = when {
@@ -432,7 +437,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val e = prefs.settings.value.emule
         val state = ed2k.state.value
         val low = fr.lillite.partage.core.feed.FeedBackground.lowReason(
-            networkOn = if (kad) e.kad && state.kad != null else true,
+            networkOn = if (kad) e.kad && state.kad != null else ed2k.status.value.running,
             harvestOn = if (kad) e.kadHarvest else e.serverHarvest,
             held = harvestLow(e),
             kad = kad,
@@ -2560,6 +2565,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
     init {
         ed2k.offReason = { ed2kPauseReason?.removePrefix("En pause : ")?.sentence() }
         ed2k.indexExchange.serve = ::serveIndex
+    }
+
+    /** RS-74, RS-76: false while the engines are being built ([harvestConfig] reads fields declared late). */
+    @Volatile private var harvestReady = false
+
+    init {
+        harvestReady = true
     }
 
     init { ed2k.mediaExtractor = ::mediaInfoOf }

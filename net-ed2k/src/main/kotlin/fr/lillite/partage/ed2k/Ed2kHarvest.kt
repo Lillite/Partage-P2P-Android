@@ -107,8 +107,10 @@ class HarvestPace(private val clock: () -> Long = System::currentTimeMillis) {
  * or bans after a harvest search stops the harvest of every server until the next launch.
  */
 object ServerRefusal {
+    // whole words only: « band », « urban », « unlimited » or a MOTD's « soft limit » are no refusal
     private val WORDS = Regex(
-        "flood|spam|too many|too fast|trop de|trop vite|limit|slow down|ralenti|ban|refus|abus|abuse|blacklist|kick",
+        """\b(flood\w*|spam\w*|too many|too fast|trop de|trop vite|slow down|ralenti\w*|bann?(ed|i|ie|is)?|refus\w*|""" +
+            """abus\w*|blacklist\w*|kick(ed)?|limit (reached|exceeded)|limite (atteinte|dépassée))\b""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -159,12 +161,13 @@ class UnnamedHashes(private val max: Int = 5_000) {
         return k to waiting.remove(k)!!
     }
 
-    /** A name came for [md4], by a search or a note published at our node. */
+    /**
+     * A name came for [md4], by a search or a note published at our node: counted only when it was
+     * waiting, or [taken] out by [next] for that search.
+     */
     @Synchronized
-    fun named(md4: String) {
-        waiting.remove(md4.lowercase())
-        seen += md4.lowercase()
-        named++
+    fun named(md4: String, taken: Boolean = false) {
+        if (waiting.remove(md4.lowercase()) != null || taken) named++
     }
 
     /** Size of [md4] while it waits for a name (a note may come without one). */
@@ -180,6 +183,8 @@ class UnnamedHashes(private val max: Int = 5_000) {
 class NodePublishes(
     private val onKad: (SearchHit) -> Unit,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** False while the Kad harvest is off: notes are counted, not shown (the feed as before lot 15). */
+    private val naming: () -> Boolean = { true },
 ) {
     val unnamed = UnnamedHashes()
 
@@ -196,7 +201,7 @@ class NodePublishes(
     fun notePublished(md4: String, size: Long, name: String) {
         published.add(1, clock())
         val known = size.takeIf { it > 0 } ?: unnamed.sizeOf(md4) ?: return
-        if (name.isBlank()) return
+        if (name.isBlank() || !naming()) return
         unnamed.named(md4)
         onKad(Ed2kHarvest.named(md4, known, name, Ed2kHarvest.KAD_NOTE))
     }
@@ -230,7 +235,10 @@ class Ed2kHarvest(
     private val kadSearch: suspend (String) -> List<SearchHit>?,
     /** The name most Kad notes give the file, null when none. */
     private val notesName: suspend (String, Long) -> String?,
-    /** One search on the connected server (TCP); null without a logged-in server or while the user searches. */
+    /**
+     * One search on the connected server (TCP); null without a logged-in server or while the user
+     * searches, [NO_ANSWER] when the server did not answer in time.
+     */
     private val serverSearch: suspend (String) -> List<SearchHit>?,
     /** One UDP search to the server list; null when the global search is off. */
     private val globalSearch: suspend (String) -> List<SearchHit>?,
@@ -243,11 +251,14 @@ class Ed2kHarvest(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     /** RS-77, RS-78: what other clients publish at our node. */
-    val node = NodePublishes(onKad, clock)
+    val node = NodePublishes(onKad, clock) { config().let { it.kad && !it.held } }
     val unnamed: UnnamedHashes get() = node.unnamed
     val published: HourCounter get() = node.published
 
     @Volatile private var refused: String? = null
+
+    /** RS-76: the TCP harvest only, stopped when the server did not answer one of its searches. */
+    @Volatile private var tcpOff: String? = null
     private var kadSearches = 0L
     private var kadFiles = 0L
     private var serverSearches = 0L
@@ -259,7 +270,7 @@ class Ed2kHarvest(
     private var messagesBefore: List<String> = emptyList()
 
     fun status(): HarvestStatus = HarvestStatus(
-        kadSearches, kadFiles, serverSearches, serverFiles, refused,
+        kadSearches, kadFiles, serverSearches, serverFiles, refused ?: tcpOff,
         unnamed.size, unnamed.received, unnamed.named, published.count(clock()),
     )
 
@@ -301,33 +312,38 @@ class Ed2kHarvest(
         val (md4, size) = unnamed.next() ?: return
         pace.namesRan()
         val name = notesName(md4, size) ?: return
-        unnamed.named(md4)
+        unnamed.named(md4, taken = true)
         onKad(named(md4, size, name, KAD_NAMED))
     }
 
     private suspend fun serverStep() {
-        if (pace.tcpReady()) {
-            val server = connectedServer()
-            if (server != null) {
-                messagesBefore = serverMessages()
-                val hits = serverSearch(words.next())
-                if (hits != null) {
-                    pace.tcpRan()
-                    tcpServer = server
-                    tcpAt = clock()
-                    serverSearches++
-                    serverFiles += hits.size
-                    hits.forEach { onServer(it.copy(origin = SERVER_HARVEST)) }
-                }
-            }
+        if (tcpOff == null && pace.tcpReady()) connectedServer()?.let { tcpStep(it) }
+        if (refused == null && pace.udpReady()) udpStep()
+    }
+
+    private suspend fun tcpStep(server: String) {
+        messagesBefore = serverMessages()
+        val hits = serverSearch(words.next()) ?: return
+        if (hits === NO_ANSWER) {
+            // a mute server kept the user's search waiting: never again this launch
+            tcpOff = "serveur $server muet après une recherche de moisson"
+            Journal.w(TAG, "Moisson TCP arrêtée jusqu'au prochain lancement : $tcpOff")
+            return
         }
-        if (refused == null && pace.udpReady()) {
-            val hits = globalSearch(words.next()) ?: return
-            pace.udpRan()
-            serverSearches++
-            serverFiles += hits.size
-            hits.forEach { onServer(it.copy(origin = SERVER_HARVEST)) }
-        }
+        pace.tcpRan()
+        tcpServer = server
+        tcpAt = clock()
+        serverSearches++
+        serverFiles += hits.size
+        hits.forEach { onServer(it.copy(origin = SERVER_HARVEST)) }
+    }
+
+    private suspend fun udpStep() {
+        val hits = globalSearch(words.next()) ?: return
+        pace.udpRan()
+        serverSearches++
+        serverFiles += hits.size
+        hits.forEach { onServer(it.copy(origin = SERVER_HARVEST)) }
     }
 
     /** A complaint of a server, or the server gone within a minute of a harvest search: stopped. */
@@ -368,6 +384,19 @@ class Ed2kHarvest(
         /** A server lost within this time after a harvest search is taken as a refusal. */
         const val WATCH_MS = 60_000L
         private const val MESSAGE_CHARS = 120
+
+        /** Every word of [query] in [name], accents and case left out (UDP answers carry no request id). */
+        fun matchesAll(query: String, name: String): Boolean {
+            val n = fr.lillite.partage.core.normalize(name)
+            // words to leave out (-mot) and the OR / AND / NOT operators ask nothing of the name
+            val words = query.split(' ').filter { it.isNotBlank() && !it.startsWith("-") && it !in OPERATORS }
+            return words.flatMap { fr.lillite.partage.core.normalize(it).split(' ') }.filter { it.isNotBlank() }.all { it in n }
+        }
+
+        private val OPERATORS = setOf("OR", "AND", "NOT")
+
+        /** What [serverSearch] returns when the server did not answer (compared by identity). */
+        val NO_ANSWER: List<SearchHit> = java.util.Collections.unmodifiableList(ArrayList())
 
         const val KAD_HARVEST = "Kad (moisson)"
         const val KAD_SEARCHED = "Kad (vu en cherchant)"

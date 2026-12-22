@@ -21,6 +21,7 @@ class Ed2kHarvestTest {
     private val serverSeen = mutableListOf<SearchHit>()
     private val messages = mutableListOf<String>()
     private var server: String? = "srv1"
+    private var serverAnswers = true
     private var names = mutableMapOf<String, String>()
 
     private fun hit(n: Int, net: NetworkId = NetworkId.KAD) =
@@ -31,7 +32,10 @@ class Ed2kHarvestTest {
         words = words,
         kadSearch = { w -> listOf(hit(kadWords.apply { add(w) }.size)) },
         notesName = { md4, _ -> names[md4] },
-        serverSearch = { w -> listOf(hit(100 + serverWords.apply { add(w) }.size, NetworkId.ED2K)) },
+        serverSearch = { w ->
+            serverWords += w
+            if (serverAnswers) listOf(hit(100 + serverWords.size, NetworkId.ED2K)) else Ed2kHarvest.NO_ANSWER
+        },
         globalSearch = { w -> listOf(hit(200 + udpWords.apply { add(w) }.size, NetworkId.ED2K)) },
         serverMessages = { messages.toList() },
         connectedServer = { server },
@@ -218,7 +222,7 @@ class Ed2kHarvestTest {
 
     @Test fun theOldestUnnamedHashesGoPastTheLimit() {
         val u = UnnamedHashes(max = 3)
-        (1..5).forEach { u.add("%032x".format(it), 10L) }
+        for (i in 1..5) u.add("%032x".format(i), 10L)
         assertEquals(3, u.size)
         assertEquals("%032x".format(3), u.next()!!.first)
         assertFalse(u.add("%032x".format(5), 10L))
@@ -239,5 +243,43 @@ class Ed2kHarvestTest {
         now += Ed2kHarvest.TICK_MS
         h.step()
         assertEquals(1, kadWords.size)
+    }
+
+    @Test fun aMuteServerStopsTheTcpHarvestOnlyAndOnlyOnce() {
+        serverAnswers = false
+        val h = harvest()
+        h.stepFor(5 * 60_000L)
+        assertEquals(1, serverWords.size)
+        assertEquals(2, udpWords.size)
+        assertTrue(h.status().serverRefused!!.contains("muet"))
+        // the UDP search goes on: only a refusal stops it
+        assertNull(h.serverRefused)
+    }
+
+    @Test fun refusalsAreWholeWordsOnly() {
+        listOf("You are banned", "Vous êtes banni", "Flooding detected", "Limit reached, slow down", "Trop de recherches", "kicked: abuse")
+            .forEach { assertTrue(it, ServerRefusal.isRefusal(it)) }
+        listOf("Welcome to the band", "Urban legends server", "Unlimited searches", "Soft limit 300 files", "Bienvenue")
+            .forEach { assertFalse(it, ServerRefusal.isRefusal(it)) }
+    }
+
+    @Test fun notesAreShownOnlyWhileTheKadHarvestRuns() {
+        config = HarvestConfig(kad = false)
+        val h = harvest()
+        h.node.sourcePublished("%032x".format(3), 500L)
+        h.node.notePublished("%032x".format(3), 500L, "Film.mkv")
+        assertTrue(kadSeen.isEmpty())
+        assertEquals(2L, h.status().publishedLastHour)
+        // a note for a hash that never waited counts as published, not as named
+        config = HarvestConfig()
+        h.node.notePublished("%032x".format(4), 900L, "Autre.mkv")
+        assertEquals(0L, h.status().unnamedNamed)
+        assertEquals(1, kadSeen.size)
+    }
+
+    @Test fun udpAnswersAreSortedByTheWordsOfTheirSearch() {
+        assertTrue(Ed2kHarvest.matchesAll("Été 2026", "Concert.ete.2026.mkv"))
+        assertTrue(Ed2kHarvest.matchesAll("film -cam OR dvd", "Le film en DVD"))
+        assertFalse(Ed2kHarvest.matchesAll("mkv", "Concert.avi"))
     }
 }

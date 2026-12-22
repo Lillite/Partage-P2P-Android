@@ -765,6 +765,7 @@ class Ed2kEngine(
                 if (withTimeoutOrNull(SEARCH_WAIT_SERVER) { while (srv.primary?.loggedIn != true) delay(250); true } == null)
                     error("Aucun serveur eD2k connecté")
                 val server = srv.primary?.entry?.let { "${it.host}:${it.port}" } ?: ""
+                harvest.pace.userSearched()
                 val (page, more) = withContext(Dispatchers.IO) { serverSearchLock.withLock {
                     // Subscribe before sending, so a fast answer cannot be missed.
                     suspend fun ask(first: Boolean) = withTimeoutOrNull(25_000) {
@@ -779,6 +780,7 @@ class Ed2kEngine(
                         if (alert?.isHasMoreResults != true) return@withLock emptyList<SearchHit>() to false
                     }
                     serverSearchOwner = owner to server
+                    serverSearchAt = System.currentTimeMillis()
                     val alert = ask(pages == 0) ?: return@withLock emptyList<SearchHit>() to false
                     pages++
                     alert.results.filter { it.source == SearchEntry.SOURCE_SERVER }.map { hit(it, NetworkId.ED2K, name) } to alert.isHasMoreResults
@@ -806,15 +808,22 @@ class Ed2kEngine(
             awaitSession()
             val request = serverRequest(query)
             val seen = ConcurrentHashMap.newKeySet<String>()
+            harvest.pace.userSearched()
+            userGlobalOpen.incrementAndGet()
             val handle = srv.globalSearch(request) { _, entries ->
-                val fresh = entries.filter { e -> seen.add(e.hash.toString()) }.map { e -> hit(e, NetworkId.ED2K, name) }
+                // RS-76: UDP answers carry no request id: while a harvest UDP search runs, its answers are left out
+                val mine = if (harvestGlobalWord == null) entries else entries.filter { e -> Ed2kHarvest.matchesAll(query.text, e.fileName ?: "") }
+                val fresh = mine.filter { e -> seen.add(e.hash.toString()) }.map { e -> hit(e, NetworkId.ED2K, name) }
                 localIndex.add(fresh)
                 harvest.userServerAnswers(fresh)
                 fresh.forEach { trySend(it) }
             }
             // Answers come within seconds; 20 s covers slow servers far away.
             launch { delay(GLOBAL_SEARCH_WAIT); channel.close() }
-            awaitClose { handle.close() }
+            awaitClose {
+                handle.close()
+                userGlobalOpen.decrementAndGet()
+            }
         }.flowOn(Dispatchers.IO)
     }
 
@@ -847,6 +856,8 @@ class Ed2kEngine(
                 awaitSession()
                 val k = kad ?: if (options.kad) withTimeoutOrNull(5_000) { while (kad == null) delay(250); kad } ?: error("Kad ne démarre pas") else error("Kad est désactivé")
                 val plan = kadQuery(query) ?: error("Mot-clé trop court pour Kad (3 octets au moins)")
+                // RS-74: the harvest leaves Kad to the user's search from its start
+                harvest.pace.userSearched()
                 val hits = withContext(Dispatchers.IO) {
                     kadSearchSlots.withPermit {
                         val started = System.currentTimeMillis()
@@ -2758,6 +2769,13 @@ class Ed2kEngine(
     )
     private var harvestJob: Job? = null
 
+    /** RS-76: global searches of the user now open, and the word of the harvest's own while it runs. */
+    private val userGlobalOpen = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile private var harvestGlobalWord: String? = null
+
+    /** When the user's server search last asked for a page. */
+    @Volatile private var serverSearchAt = 0L
+
     /** RS-77: Kad answers on our UDP port: other nodes keep us in their tables and publish at our node. */
     val kadOpenForPublishes: Boolean get() = kad != null && kadUdpOpen
 
@@ -2767,12 +2785,9 @@ class Ed2kEngine(
         if (!kadSearchSlots.tryAcquire()) return null
         try {
             val plan = kadQuery(SearchQuery(word)) ?: return emptyList()
-            val started = System.currentTimeMillis()
             val entries = withContext(Dispatchers.IO) { kadAsk { l -> k.searchKeywords(plan.keyword, plan.expression, 0, l) } }
-            val page = entries.map { hit(it, NetworkId.KAD, kadSearch.name) }.distinctBy { it.link }
-            recordKadSearch(KadSearchInfo("Moisson", word, page.size, started, false))
-            localIndex.add(page)
-            return page
+            // not in the local index nor in the Kad searches list: those stay the user's own
+            return entries.map { hit(it, NetworkId.KAD, kadSearch.name) }.distinctBy { it.link }
         } finally {
             kadSearchSlots.release()
         }
@@ -2785,9 +2800,14 @@ class Ed2kEngine(
         return notes.mapNotNull { noteName(it) }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
     }
 
-    /** RS-76: one search on the connected server, when the user's server search is idle. */
+    /**
+     * RS-76: one search on the connected server, when the user's server search is idle and has not
+     * paged for [HARVEST_AFTER_USER_MS] (taking the server back makes their next « more » start again).
+     */
     private suspend fun harvestServer(word: String): List<SearchHit>? {
-        val s = session ?: return null
+        val s = session
+        val userPaging = serverSearchOwner != null && System.currentTimeMillis() - serverSearchAt < HARVEST_AFTER_USER_MS
+        if (s == null || userPaging) return null
         if (srv.primary?.loggedIn != true || !serverSearchLock.tryLock()) return null
         try {
             val alert = withContext(Dispatchers.IO) {
@@ -2798,9 +2818,8 @@ class Ed2kEngine(
             }
             // the server now holds our harvest search: a « more » of the user starts again
             serverSearchOwner = null
-            val page = alert?.results.orEmpty().filter { it.source == SearchEntry.SOURCE_SERVER }.map { hit(it, NetworkId.ED2K, serverSearch.name) }
-            localIndex.add(page)
-            return page
+            alert ?: return Ed2kHarvest.NO_ANSWER
+            return alert.results.filter { it.source == SearchEntry.SOURCE_SERVER }.map { hit(it, NetworkId.ED2K, serverSearch.name) }
         } finally {
             serverSearchLock.unlock()
         }
@@ -2808,21 +2827,27 @@ class Ed2kEngine(
 
     /** RS-76: one UDP search to the server list (as the user's global search), when it is allowed. */
     private suspend fun harvestGlobal(word: String): List<SearchHit>? {
-        if (session == null) return null
+        if (session == null || userGlobalOpen.get() > 0) return null
         val found = ConcurrentHashMap<String, SearchHit>()
+        harvestGlobalWord = word
         val handle = runCatching {
             srv.globalSearch(serverRequest(SearchQuery(word))) { _, entries ->
-                entries.forEach { e -> found.putIfAbsent(e.hash.toString(), hit(e, NetworkId.ED2K, globalSearch.name)) }
+                // answers of a search of the user that starts meanwhile are theirs, not the harvest's
+                entries.filter { e -> Ed2kHarvest.matchesAll(word, e.fileName ?: "") }
+                    .forEach { e -> found.putIfAbsent(e.hash.toString(), hit(e, NetworkId.ED2K, globalSearch.name)) }
             }
-        }.getOrNull() ?: return null
+        }.getOrNull()
+        if (handle == null) {
+            harvestGlobalWord = null
+            return null
+        }
         try {
             delay(GLOBAL_SEARCH_WAIT)
         } finally {
             handle.close()
+            harvestGlobalWord = null
         }
-        val page = found.values.toList()
-        localIndex.add(page)
-        return page
+        return found.values.toList()
     }
 
     private fun startKad(s: Session) {
@@ -3200,6 +3225,10 @@ class Ed2kEngine(
 
         /** RS-76: the connected server's answer to a harvest search. */
         const val HARVEST_SERVER_WAIT = 25_000L
+
+        /** RS-76: the TCP harvest waits this long after the user's last server page. */
+        const val HARVEST_AFTER_USER_MS = 30 * 60_000L
+
 
         /** RS-78: the file name a Kad note carries (TAG_FILENAME), null when it has none. */
         fun noteName(e: KadSearchEntry): String? =

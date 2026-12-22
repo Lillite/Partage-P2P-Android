@@ -44,7 +44,7 @@ concurrency:
 jobs:
   moteur:
     # Le banc eMule (lot 15) n'a pas besoin du moteur BitTorrent.
-    if: github.event_name != 'pull_request' || !startsWith(github.head_ref, 'claude/rs-lot15')
+    if: (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'claude/rs-lot15')) && github.event.inputs.banc != 'lot15'
     uses: ./.github/workflows/moteur-natif.yml
 
   dht:
@@ -87,7 +87,11 @@ jobs:
           retention-days: 90
 
   emule:
-    if: github.event_name != 'workflow_dispatch' || github.event.inputs.banc == 'tout' || github.event.inputs.banc == 'lot15'
+    # À la main : « tout » ou « lot15 » ; sur une PR : seulement celle du lot 15 (le banc dure jusqu'à une heure).
+    if: >-
+      (github.event_name == 'schedule') ||
+      (github.event_name == 'workflow_dispatch' && (github.event.inputs.banc == 'tout' || github.event.inputs.banc == 'lot15')) ||
+      (github.event_name == 'pull_request' && startsWith(github.head_ref, 'claude/rs-lot15'))
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:
