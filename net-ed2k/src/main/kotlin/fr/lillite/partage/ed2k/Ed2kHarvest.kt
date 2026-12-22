@@ -107,10 +107,11 @@ class HarvestPace(private val clock: () -> Long = System::currentTimeMillis) {
  * or bans after a harvest search stops the harvest of every server until the next launch.
  */
 object ServerRefusal {
-    // whole words only: « band », « urban », « unlimited » or a MOTD's « soft limit » are no refusal
+    // whole words only (any letter, accented ones too, the same on the JVM and on Android): « band »,
+    // « urban », « bannière », « unlimited » or a MOTD's « soft limit » are no refusal
     private val WORDS = Regex(
-        """\b(flood\w*|spam\w*|too many|too fast|trop de|trop vite|slow down|ralenti\w*|bann?(ed|i|ie|is)?|refus\w*|""" +
-            """abus\w*|blacklist\w*|kick(ed)?|limit (reached|exceeded)|limite (atteinte|dépassée))\b""",
+        """(?<![\p{L}\p{N}])(flood\w*|spam\w*|too many|too fast|trop de|trop vite|slow down|ralenti\w*|bann?(ed|i|ie|is)?|refus\w*|""" +
+            """abus\w*|blacklist\w*|kick(ed)?|limit (reached|exceeded)|limite (atteinte|dépassée))(?![\p{L}\p{N}])""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -167,7 +168,9 @@ class UnnamedHashes(private val max: Int = 5_000) {
      */
     @Synchronized
     fun named(md4: String, taken: Boolean = false) {
-        if (waiting.remove(md4.lowercase()) != null || taken) named++
+        val key = md4.lowercase()
+        if (waiting.remove(key) != null || taken) named++
+        seen += key
     }
 
     /** Size of [md4] while it waits for a name (a note may come without one). */
@@ -257,8 +260,11 @@ class Ed2kHarvest(
 
     @Volatile private var refused: String? = null
 
-    /** RS-76: the TCP harvest only, stopped when the server did not answer one of its searches. */
+    /** RS-76: the TCP harvest only, stopped on the server that did not answer one of its searches. */
     @Volatile private var tcpOff: String? = null
+
+    @Volatile private var muteServer: String? = null
+
     private var kadSearches = 0L
     private var kadFiles = 0L
     private var serverSearches = 0L
@@ -317,7 +323,7 @@ class Ed2kHarvest(
     }
 
     private suspend fun serverStep() {
-        if (tcpOff == null && pace.tcpReady()) connectedServer()?.let { tcpStep(it) }
+        if (pace.tcpReady()) connectedServer()?.takeIf { it != muteServer }?.let { tcpStep(it) }
         if (refused == null && pace.udpReady()) udpStep()
     }
 
@@ -326,8 +332,9 @@ class Ed2kHarvest(
         val hits = serverSearch(words.next()) ?: return
         if (hits === NO_ANSWER) {
             // a mute server kept the user's search waiting: never again this launch
+            muteServer = server
             tcpOff = "serveur $server muet après une recherche de moisson"
-            Journal.w(TAG, "Moisson TCP arrêtée jusqu'au prochain lancement : $tcpOff")
+            Journal.w(TAG, "Moisson TCP arrêtée sur ce serveur jusqu'au prochain lancement : $tcpOff")
             return
         }
         pace.tcpRan()
@@ -387,9 +394,12 @@ class Ed2kHarvest(
 
         /** Every word of [query] in [name], accents and case left out (UDP answers carry no request id). */
         fun matchesAll(query: String, name: String): Boolean {
+            val raw = query.split(' ').filter { it.isNotBlank() }
+            // a search with operators or by hash: every answer is kept (better a stray file than a lost one)
+            if (raw.any { it in OPERATORS || it.contains("::") || it.contains('"') }) return true
             val n = fr.lillite.partage.core.normalize(name)
-            // words to leave out (-mot) and the OR / AND / NOT operators ask nothing of the name
-            val words = query.split(' ').filter { it.isNotBlank() && !it.startsWith("-") && it !in OPERATORS }
+            // words to leave out (-mot) ask nothing of the name
+            val words = raw.filter { !it.startsWith("-") }
             return words.flatMap { fr.lillite.partage.core.normalize(it).split(' ') }.filter { it.isNotBlank() }.all { it in n }
         }
 

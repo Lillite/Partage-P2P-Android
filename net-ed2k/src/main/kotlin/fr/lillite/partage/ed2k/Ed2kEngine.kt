@@ -809,7 +809,6 @@ class Ed2kEngine(
             val request = serverRequest(query)
             val seen = ConcurrentHashMap.newKeySet<String>()
             harvest.pace.userSearched()
-            userGlobalOpen.incrementAndGet()
             val handle = srv.globalSearch(request) { _, entries ->
                 // RS-76: UDP answers carry no request id: while a harvest UDP search runs, its answers are left out
                 val mine = if (harvestGlobalWord == null) entries else entries.filter { e -> Ed2kHarvest.matchesAll(query.text, e.fileName ?: "") }
@@ -819,6 +818,8 @@ class Ed2kEngine(
                 fresh.forEach { trySend(it) }
             }
             // Answers come within seconds; 20 s covers slow servers far away.
+            // counted once the search is really open (globalSearch throws when it is off or without UDP)
+            userGlobalOpen.incrementAndGet()
             launch { delay(GLOBAL_SEARCH_WAIT); channel.close() }
             awaitClose {
                 handle.close()

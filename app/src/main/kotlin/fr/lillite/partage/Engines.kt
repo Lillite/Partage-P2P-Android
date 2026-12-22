@@ -443,7 +443,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             kad = kad,
             kadOpen = ed2k.kadOpenForPublishes,
             serverConnected = state.server != null,
-            serverRefused = ed2k.harvest.serverRefused != null,
+            serverRefused = ed2k.harvest.status().serverRefused != null,
         )
         return fr.lillite.partage.core.feed.FeedBackground.NetworkView(
             perHour = feed.receivedLastHour(origin),

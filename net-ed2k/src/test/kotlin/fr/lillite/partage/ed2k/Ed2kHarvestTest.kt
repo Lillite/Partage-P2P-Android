@@ -245,6 +245,17 @@ class Ed2kHarvestTest {
         assertEquals(1, kadWords.size)
     }
 
+    @Test fun anotherServerIsHarvestedAfterAMuteOne() {
+        serverAnswers = false
+        val h = harvest()
+        h.stepFor(2_000L)
+        serverAnswers = true
+        server = "srv2"
+        h.stepFor(62_000L)
+        // srv1 once (mute), then srv2 at once and a minute later
+        assertEquals(3, serverWords.size)
+    }
+
     @Test fun aMuteServerStopsTheTcpHarvestOnlyAndOnlyOnce() {
         serverAnswers = false
         val h = harvest()
@@ -259,7 +270,7 @@ class Ed2kHarvestTest {
     @Test fun refusalsAreWholeWordsOnly() {
         listOf("You are banned", "Vous êtes banni", "Flooding detected", "Limit reached, slow down", "Trop de recherches", "kicked: abuse")
             .forEach { assertTrue(it, ServerRefusal.isRefusal(it)) }
-        listOf("Welcome to the band", "Urban legends server", "Unlimited searches", "Soft limit 300 files", "Bienvenue")
+        listOf("Welcome to the band", "Urban legends server", "Unlimited searches", "Soft limit 300 files", "Bienvenue", "Nouvelle bannière du serveur")
             .forEach { assertFalse(it, ServerRefusal.isRefusal(it)) }
     }
 
@@ -275,11 +286,17 @@ class Ed2kHarvestTest {
         h.node.notePublished("%032x".format(4), 900L, "Autre.mkv")
         assertEquals(0L, h.status().unnamedNamed)
         assertEquals(1, kadSeen.size)
+        // its source published later is not asked again
+        assertFalse(h.unnamed.add("%032x".format(4), 900L))
     }
 
     @Test fun udpAnswersAreSortedByTheWordsOfTheirSearch() {
         assertTrue(Ed2kHarvest.matchesAll("Été 2026", "Concert.ete.2026.mkv"))
-        assertTrue(Ed2kHarvest.matchesAll("film -cam OR dvd", "Le film en DVD"))
+        assertTrue(Ed2kHarvest.matchesAll("film -cam", "Le film en DVD"))
+        // operators and hash searches: nothing is left out
+        assertTrue(Ed2kHarvest.matchesAll("film OR dvd", "film.avi"))
+        assertTrue(Ed2kHarvest.matchesAll("film NOT cam", "film.avi"))
+        assertTrue(Ed2kHarvest.matchesAll("related::0123456789abcdef0123456789abcdef", "x.avi"))
         assertFalse(Ed2kHarvest.matchesAll("mkv", "Concert.avi"))
     }
 }
