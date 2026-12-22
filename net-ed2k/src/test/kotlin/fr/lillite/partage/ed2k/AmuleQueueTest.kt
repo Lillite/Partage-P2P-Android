@@ -25,7 +25,12 @@ import org.junit.Test
  * Addresses 10.77.0.1-4 on loopback (see AmuleKadTest).
  */
 class AmuleQueueTest {
+    /** The test's folder; [root] is the folder of the current attempt inside it. */
+    private lateinit var top: File
     private lateinit var root: File
+
+    /** aMule's logs of the last run, kept after the test (one per attempt). */
+    private val keepDir = File(System.getProperty("java.io.tmpdir"), "amule-queue-last")
     private var amule: Process? = null
     private val engines = java.util.concurrent.CopyOnWriteArrayList<Ed2kEngine>()
 
@@ -37,26 +42,37 @@ class AmuleQueueTest {
     @Before fun setUp() {
         assumeTrue("aMule absent : test ignoré", have("amuled") && have("amulecmd"))
         assumeTrue("adresses 10.77.0.1-4 absentes : test ignoré", listOf(AMULE, "10.77.0.2", "10.77.0.3", "10.77.0.4").all { bindable(it) })
-        root = Files.createTempDirectory("amule-queue").toFile()
+        top = Files.createTempDirectory("amule-queue").toFile()
+        keepDir.deleteRecursively()
+        keepDir.mkdirs()
+        root = top
         QueuedSources.REASK = 20_000
         fr.lillite.partage.core.Journal.level = fr.lillite.partage.core.Journal.Level.DEBUG
     }
 
     @After fun tearDown() {
         QueuedSources.REASK = QueuedSources.REASK_DEFAULT
-        engines.forEach { runCatching { it.close() } }
-        amule?.let { p ->
-            p.destroy()
-            if (!p.waitFor(10, TimeUnit.SECONDS)) p.destroyForcibly()
-        }
+        stopAll()
         if (::root.isInitialized) {
-            runCatching {
-                val keep = File(System.getProperty("java.io.tmpdir"), "amule-queue-last").apply { deleteRecursively(); mkdirs() }
-                File(root, "amule/logfile").copyTo(File(keep, "logfile"), true)
-            }
-            root.deleteRecursively()
+            runCatching { File(root, "amule/logfile").copyTo(File(keepDir, "logfile"), true) }
+            top.deleteRecursively()
         }
     }
+
+    private fun stopAll() {
+        engines.forEach { runCatching { it.close() } }
+        engines.clear()
+        amule?.let { p ->
+            p.destroy()
+            if (!p.waitFor(10, TimeUnit.SECONDS)) p.destroyForcibly().waitFor(10, TimeUnit.SECONDS)
+        }
+        amule = null
+        // each attempt's aMule log is kept for the report, the last one included (see tearDown)
+        runCatching { File(root, "amule/logfile").copyTo(File(keepDir, "logfile-${root.name}"), true) }
+    }
+
+    /** A wait that ran out while aMule's Asio bug (see [AmuleStallWatch]) froze a connection. */
+    private class AmuleFroze(message: String) : AssertionError(message)
 
     private fun startAmule(shared: File): Pair<Int, Int> {
         val cfg = File(root, "amule").apply { mkdirs() }
@@ -144,13 +160,18 @@ class AmuleQueueTest {
         return e
     }
 
-    private fun waitFor(what: String, timeoutMs: Long, detail: () -> String = { "" }, ok: () -> Boolean) {
+    private fun waitFor(what: String, timeoutMs: Long, detail: () -> String = { "" }, stall: AmuleStallWatch? = null, ok: () -> Boolean) {
         val until = System.currentTimeMillis() + timeoutMs
+        val seenBefore = stall?.seen ?: 0
         while (System.currentTimeMillis() < until) {
+            stall?.stalled()
             if (ok()) return
             Thread.sleep(500)
         }
-        throw AssertionError("$what : délai dépassé. ${detail()}")
+        val message = "$what : délai dépassé. ${detail()}"
+        // aMule froze during this very wait: its bug, not ours; the test starts again (#127)
+        if (stall != null && stall.seen > seenBefore) throw AmuleFroze(message)
+        throw AssertionError(message)
     }
 
     /**
@@ -171,7 +192,31 @@ class AmuleQueueTest {
         } + "\nfile d'attente : " + e.queuedSources()
     }
 
+    /**
+     * The scenario on a fresh aMule and fresh clients, again when aMule's Asio bug froze it (at
+     * most [ATTEMPTS] times). A wait that runs out without the bug fails at once, as before: the
+     * whole scenario, every assertion included, must pass on one aMule (#127).
+     */
     @Test fun waitsInAmuleQueueThenGetsTheFile() {
+        val frozen = mutableListOf<String>()
+        for (attempt in 1..ATTEMPTS) {
+            if (attempt > 1) {
+                stopAll()
+                root = File(top, "essai-$attempt").apply { mkdirs() }
+            }
+            try {
+                queueScenario()
+                if (frozen.isNotEmpty()) println("AmuleQueueTest : réussi à l'essai $attempt, après ${frozen.size} essai(s) gêné(s) par le bogue Asio d'aMule")
+                return
+            } catch (e: AmuleFroze) {
+                frozen += e.message.orEmpty().lineSequence().first()
+                println("AmuleQueueTest : essai $attempt, bogue Asio d'aMule vu pendant l'attente échouée, nouvel essai\n${e.message}")
+                if (attempt == ATTEMPTS) throw AssertionError("bogue Asio d'aMule vu pendant l'attente échouée de chacun des $ATTEMPTS essais : $frozen", e)
+            }
+        }
+    }
+
+    private fun queueScenario() {
         val shared = File(root, "partage").apply { mkdirs() }
         val data = ByteArray(1_200_000).also { java.util.Random(11).nextBytes(it) }
         File(shared, "file-attente.bin").writeBytes(data)
@@ -193,18 +238,16 @@ class AmuleQueueTest {
         // (see AmuleStallWatch) shows in the report if it froze a connection meanwhile.
         val stall = AmuleStallWatch(0, amulePort = port)
         waitFor("B et C reçoivent des données", 180_000, {
-            "bogue Asio d'aMule vu : ${stall.seen} fois\n" + b.transfers.value.toString() + c.transfers.value + "\n" + amulecmd(ec, "show ul") + amuleLog()
-        }) {
-            stall.stalled()
+            "bogue Asio d'aMule : ${stall.seen} relevé(s) d'une connexion figée (un par demi-seconde)\n" + b.transfers.value.toString() + c.transfers.value + "\n" + amulecmd(ec, "show ul") + amuleLog()
+        }, stall) {
             (b.transfers.value.firstOrNull()?.doneBytes ?: 0) > 0 && (c.transfers.value.firstOrNull()?.doneBytes ?: 0) > 0
         }
         kotlinx.coroutines.runBlocking { d.add(link) }
 
         waitFor("D mis en file par aMule", 60_000, {
-            "bogue Asio d'aMule vu : ${stall.seen} fois\nD : " + runCatching { sourceState(d) }.getOrElse { "état illisible : $it" } +
+            "bogue Asio d'aMule : ${stall.seen} relevé(s) d'une connexion figée (un par demi-seconde)\nD : " + runCatching { sourceState(d) }.getOrElse { "état illisible : $it" } +
                 "\n" + runCatching { amulecmd(ec, "show ul") }.getOrDefault("") + amuleLog()
-        }) {
-            stall.stalled()
+        }, stall) {
             d.queuedSources().isNotEmpty()
         }
         val q = d.queuedSources().single()
@@ -214,12 +257,14 @@ class AmuleQueueTest {
         waitFor("réponse d'aMule à la relance UDP", 60_000, {
             d.queuedSources().toString() + "\nD : " + d.transfers.value + "\nB : " + b.transfers.value + "\nC : " + c.transfers.value +
                 "\n" + runCatching { amulecmd(ec, "show ul") }.getOrDefault("") + "\n" + amuleLog()
-        }) {
+        }, stall) {
             d.queuedSources().any { it.udpAnswers > 0 } || d.transfers.value.firstOrNull()?.state == TransferState.FINISHED
         }
 
         // B and C done: aMule connects to D and gives it the slot.
-        waitFor("téléchargement de D après l'attente", 240_000, { d.transfers.value.toString() + " " + d.queuedSources() + "\n" + amuleLog() }) {
+        waitFor("téléchargement de D après l'attente", 240_000, {
+            "bogue Asio d'aMule : ${stall.seen} relevé(s) d'une connexion figée (un par demi-seconde)\n" + d.transfers.value + " " + d.queuedSources() + "\n" + amuleLog()
+        }, stall) {
             d.transfers.value.firstOrNull()?.state == TransferState.FINISHED
         }
         assertArrayEquals(data, File(root, "d/recus/file-attente.bin").readBytes())
@@ -228,6 +273,7 @@ class AmuleQueueTest {
     private companion object {
         const val AMULE = "10.77.0.1"
         const val EC_PASSWORD = "partage"
+        const val ATTEMPTS = 3
         val AMULECMD_NOISE = listOf("New external connection accepted", "Connecting client: aMulecmd", "Access granted.", "External connection closed.")
     }
 }
