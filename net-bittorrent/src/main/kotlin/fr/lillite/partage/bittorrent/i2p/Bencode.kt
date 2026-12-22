@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent.i2p
 
+import fr.lillite.partage.core.i18n.Texts
 import java.io.ByteArrayOutputStream
 
 /**
@@ -25,7 +26,7 @@ object Bencode {
                 }
                 out.write('e'.code)
             }
-            else -> throw IllegalArgumentException("type non bencodable : ${v::class}")
+            else -> throw IllegalArgumentException(Texts.get("bt.bencode.typeNonBencodable", v::class))
         }
     }
 
@@ -42,7 +43,7 @@ object Bencode {
     fun decode(b: ByteArray, maxDepth: Int = 16): Any {
         val p = Parser(b, maxDepth)
         val v = p.value(0)
-        if (p.pos != b.size) throw Malformed("octets en trop")
+        if (p.pos != b.size) throw Malformed(Texts.get("bt.bencode.octetsTrop"))
         return v
     }
 
@@ -57,7 +58,7 @@ object Bencode {
         var pos = 0
 
         fun value(depth: Int): Any {
-            if (depth > maxDepth) throw Malformed("trop imbriqué")
+            if (depth > maxDepth) throw Malformed(Texts.get("bt.bencode.tropImbrique"))
             if (pos >= b.size) throw Malformed("fin inattendue")
             return when (val c = b[pos].toInt().toChar()) {
                 'i' -> { pos++; val end = find('e'); val s = String(b, pos, end - pos); pos = end + 1; s.toLongOrNull() ?: throw Malformed("entier") }
@@ -65,7 +66,7 @@ object Bencode {
                 'd' -> {
                     pos++; val m = LinkedHashMap<String, Any>()
                     while (peek() != 'e') {
-                        val k = value(depth + 1) as? ByteArray ?: throw Malformed("clé")
+                        val k = value(depth + 1) as? ByteArray ?: throw Malformed(Texts.get("bt.bencode.cle"))
                         m[String(k, Charsets.ISO_8859_1)] = value(depth + 1)
                     }
                     pos++; m
@@ -73,7 +74,7 @@ object Bencode {
                 in '0'..'9' -> {
                     val colon = find(':')
                     val n = String(b, pos, colon - pos).toIntOrNull() ?: throw Malformed("longueur")
-                    if (n < 0 || colon + 1L + n > b.size) throw Malformed("chaîne trop longue")
+                    if (n < 0 || colon + 1L + n > b.size) throw Malformed(Texts.get("bt.fullScrape.chaineTropLongue"))
                     pos = colon + 1 + n
                     b.copyOfRange(colon + 1, colon + 1 + n)
                 }
@@ -86,7 +87,7 @@ object Bencode {
         fun find(ch: Char): Int {
             var i = pos
             while (i < b.size && b[i].toInt().toChar() != ch) i++
-            if (i >= b.size || i - pos > 20) throw Malformed("séparateur")
+            if (i >= b.size || i - pos > 20) throw Malformed(Texts.get("bt.bencode.separateur"))
             return i
         }
     }

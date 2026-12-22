@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.i18n.Texts
 import java.net.URI
 
 /**
@@ -38,22 +39,22 @@ object ServerTrust {
      */
     private val EXCLUDED_NAMES = listOf(
         Regex("""^\W*razorback\s*[23](\b|[.\s])""", RegexOption.IGNORE_CASE) to
-            "nom des serveurs Razorback 2 saisis en février 2006 : tout serveur qui le porte depuis est un clone d'usurpation",
+            Texts.get("ed2k.serverTrust.nomServeursRazorback"),
     )
 
     /** Addresses: the original Razorback servers, a usurper, and dead addresses that blogs keep copying. */
     private val EXCLUDED_HOSTS: Map<String, String> = buildMap {
-        put("195.245.244.243", "Razorback 2 d'origine, saisi le 21 février 2006")
-        put("195.245.244.244", "Razorback 2.1 d'origine, saisi le 21 février 2006")
-        put("77.120.115.66", "même adresse publiée sous deux noms (« eMule Security No4 » et « UsenetNL.biz ») : usurpation du nom eMule Security")
-        val dead = "adresse morte (absente des quatre sondes publiques du 9 déc. 2026) encore recopiée par des blogs"
+        put("195.245.244.243", Texts.get("ed2k.serverTrust.razorbackOrigineSaisi"))
+        put("195.245.244.244", Texts.get("ed2k.serverTrust.razorbackOrigineSaisi2"))
+        put("77.120.115.66", Texts.get("ed2k.riskyServers.memeAdressePubliee"))
+        val dead = Texts.get("ed2k.serverTrust.adresseMorteAbsente")
         listOf(
             "91.200.42.46", "91.200.42.47", "91.200.42.119", "45.82.80.155", "95.211.73.65", "213.155.20.16",
             "145.239.2.134", "92.38.184.138", "95.217.134.86", "92.38.163.210", "45.67.231.239",
             "212.83.184.152", "62.210.28.77", "88.190.202.44", "176.103.48.36", "193.169.87.52",
             "5.188.6.125", "45.142.215.35", "185.105.3.69", "37.15.60.69",
         ).forEach { put(it, dead) }
-        val dead2010 = "familles « Master Server », « Sharing Kingdom » et « StormShare » (port 4500), mortes depuis 2010"
+        val dead2010 = Texts.get("ed2k.serverTrust.famillesMasterServer")
         for (prefix in listOf("83.233.30.", "83.233.165.", "195.242.152.", "195.242.153.", "194.126.175.", "83.140.191.")) put(prefix, dead2010)
     }
 
@@ -87,21 +88,21 @@ object ServerTrust {
         else -> failedCheck(e, all)
     }
 
-    internal fun checkingReason(e: ServerEntry) = "en vérification : ${e.answers}/$ANSWERS_NEEDED réponse(s) UDP"
+    internal fun checkingReason(e: ServerEntry) = Texts.get("ed2k.serverTrust.verificationReponseUdp", e.answers, ANSWERS_NEEDED)
 
     /** A check that a learnt server failed although it answered: empty index or borrowed name. */
     internal fun failedCheck(e: ServerEntry, all: List<ServerEntry>): String? {
-        if (e.users >= EMPTY_INDEX_USERS && e.files == 0L) return "annonce ${e.users} utilisateurs et aucun fichier : pas un vrai index"
+        if (e.users >= EMPTY_INDEX_USERS && e.files == 0L) return Texts.get("ed2k.serverTrust.annonceUtilisateursAucun", e.users)
         val n = norm(e.name)
         if (n.isNotEmpty() && e.name != e.host && !GENERIC_NAME.matches(e.name.trim())) {
             all.firstOrNull { o -> o.host != e.host && norm(o.name) == n && (o.origin !in QUARANTINED || o.forced || o.static) }
-                ?.let { return "porte le nom de ${it.name} (${it.id}) sans en avoir l'adresse" }
+                ?.let { return Texts.get("ed2k.serverTrust.porteNomSans", it.name, it.id) }
         }
         return null
     }
 
     /** Reason shown for a server whose address eMule Security's IP filter blocks (SV-9). */
-    const val IP_FILTER_REASON = "adresse bloquée par le filtre IP (il contient la liste des faux serveurs connus d'eMule Security)"
+    val IP_FILTER_REASON: String get() = Texts.get("ed2k.serverTrust.adresseBloqueeFiltre")
 
     /**
      * SV-1 to SV-4: the level shown for [e], its reason and the cautious signals. [all] is the
@@ -119,15 +120,18 @@ object ServerTrust {
     }
 
     /** Reason of an entry saved from an older catalogue whose address is no longer in it. */
-    const val OLD_CATALOGUE = "ancienne entrée du catalogue des serveurs moins sûrs"
+    val OLD_CATALOGUE: String get() = Texts.get("ed2k.serverTrust.ancienneEntreeCatalogue")
 
     /** SV-4: cautious signals; they never keep a server out (SV-5). */
     fun signals(e: ServerEntry, all: List<ServerEntry>): List<String> = ServerVerdicts.signals(e, all.groupBy { it.files })
 }
 
 /** SV-1: what the app knows of a server's trustworthiness. */
-enum class ServerSafety(val label: String) {
-    SAFE("Sûr"), CHECKING("En vérification"), RISKY("Moins sûr"),
+enum class ServerSafety(private val labelKey: String) {
+    SAFE("ed2k.serverTrust.text"), CHECKING("ed2k.serverTrust.verification"), RISKY("ed2k.serverTrust.moins"),
+    ;
+
+    val label: String get() = Texts.get(labelKey)
 }
 
 /** SV-1: a server's level, its reason (null when safe), its cautious signals and, for the catalogue, the source. */
@@ -180,16 +184,16 @@ internal object ServerVerdicts {
     private const val MIRROR_MIN_FILES = 10_000L
 
     fun signals(e: ServerEntry, byFiles: Map<Long, List<ServerEntry>>): List<String> = buildList {
-        if (FAMOUS_NAME.containsMatchIn(e.name)) add("reprend un nom célèbre : un nom ne prouve rien")
-        if (REASSURING.containsMatchIn(e.name)) add("nom rassurant (« sûr », « officiel »…) : un nom n'est pas une garantie")
-        if (e.lastSeen > 0 && !e.supportsObfuscation) add("ne gère pas l'obfuscation (aucun faux serveur connu ne la gérait)")
-        if (e.lastSeen > 0 && e.version.isEmpty()) add("version du logiciel inconnue")
+        if (FAMOUS_NAME.containsMatchIn(e.name)) add(Texts.get("ed2k.serverTrust.reprendNomCelebre"))
+        if (REASSURING.containsMatchIn(e.name)) add(Texts.get("ed2k.serverTrust.nomRassurantOfficiel"))
+        if (e.lastSeen > 0 && !e.supportsObfuscation) add(Texts.get("ed2k.serverTrust.gereObfuscationAucun"))
+        if (e.lastSeen > 0 && e.version.isEmpty()) add(Texts.get("ed2k.serverTrust.versionLogicielInconnue"))
         if (e.users >= ServerTrust.EMPTY_INDEX_USERS && e.files > 0 && e.files < e.users * FEW_FILES_PER_USER) {
-            add("beaucoup d'utilisateurs pour peu de fichiers (${e.files / maxOf(1, e.users)} par utilisateur)")
+            add(Texts.get("ed2k.serverTrust.beaucoupUtilisateursPeu", e.files / maxOf(1, e.users)))
         }
         if (e.files >= MIRROR_MIN_FILES) {
             byFiles[e.files]?.firstOrNull { o -> o.host != e.host }
-                ?.let { add("exactement autant de fichiers que ${it.name} (${it.id}) : copie ou miroir d'un autre index") }
+                ?.let { add(Texts.get("ed2k.serverTrust.exactementAutantFichiers", it.name, it.id)) }
         }
     }
 }

@@ -60,5 +60,5 @@ class IdentityStore(private val dataDir: File, private val sealer: SecretSealer?
         f.delete()
     }
 
-    private companion object { const val TAG = "eMule sécurité" }
+    private companion object { val TAG: String get() = "eMule sécurité" }
 }

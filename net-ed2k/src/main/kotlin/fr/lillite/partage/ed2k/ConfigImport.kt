@@ -1,5 +1,7 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.i18n.Texts
+
 /** Settings read from eMule's preferences.ini or aMule's amule.conf (ED-65); null = not in the file. */
 data class ImportedSettings(
     val nick: String? = null,
@@ -68,9 +70,9 @@ object ConfigImport {
      */
     fun friends(bytes: ByteArray): List<ImportedFriend> {
         val b = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        if (bytes.size < 5) throw TagFormatException("fichier emfriends.met trop court")
+        if (bytes.size < 5) throw TagFormatException(Texts.get("ed2k.configImport.fichierEmfriendsMet"))
         val version = b.get().toInt() and 0xFF
-        if (version != 0x0E) throw TagFormatException("ce n'est pas un fichier emfriends.met")
+        if (version != 0x0E) throw TagFormatException(Texts.get("ed2k.configImport.fichierEmfriendsMet2"))
         val n = b.int.toLong() and 0xFFFFFFFFL
         val out = ArrayList<ImportedFriend>()
         try {

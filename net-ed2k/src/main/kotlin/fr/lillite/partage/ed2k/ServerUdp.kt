@@ -265,6 +265,6 @@ class ServerUdp(
         /** eMule packs at most this many files into one source request. */
         const val MAX_FILES_PER_PACKET = 30
         const val MAX_PACKET = 8192
-        private const val TAG = "eMule serveur"
+        private val TAG: String get() = "eMule serveur"
     }
 }

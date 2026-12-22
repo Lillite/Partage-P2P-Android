@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.i18n.Texts
 import org.dkf.jed2k.ClientExtension
 import org.dkf.jed2k.PeerConnection
 
@@ -66,19 +67,19 @@ class AntiLeech(
         val nick = c.remoteName().orEmpty()
         val mod = c.remote().modVersion.orEmpty()
         if (cfg.fakeMods) {
-            if ((nick + mod).any { it.isISOControl() }) return "mod falsifié (caractères de contrôle)"
+            if ((nick + mod).any { it.isISOControl() }) return Texts.get("ed2k.antiLeech.modFalsifieCaracteres")
             val u = user(c)
             val before = synchronized(mods) {
                 if (mods.size > 10_000) mods.clear()
                 mods.put(u, mod)
             }
-            if (before != null && before != mod && before.isNotEmpty() && mod.isNotEmpty()) return "change de mod à chaque connexion (« $before » puis « $mod »)"
+            if (before != null && before != mod && before.isNotEmpty() && mod.isNotEmpty()) return Texts.get("ed2k.antiLeech.changeModChaque", before, mod)
         }
         if (cfg.sdcLists) SdcDlp.judge(nick, mod, c.software().orEmpty())?.let { return it }
         if (cfg.nickThief) {
             val mine = myNick().trim()
             if (mine.length >= 4 && !mine.equals(DEFAULT_NICK, ignoreCase = true) && nick.trim().equals(mine, ignoreCase = true)) {
-                return "vole ton pseudo « $mine »"
+                return Texts.get("ed2k.antiLeech.voleTonPseudo", mine)
             }
         }
         return null
@@ -98,7 +99,7 @@ class AntiLeech(
             if (sxAbuses.size > 10_000) sxAbuses.clear()
             sxAbuses.merge(u, 1, Int::plus)!!
         }
-        if (n >= SX_ABUSES) punish(c, "abus de l'échange de sources ($n demandes trop tôt)")
+        if (n >= SX_ABUSES) punish(c, Texts.get("ed2k.antiLeech.abusEchangeSources", n))
     }
 
     /** Called for each slot request; true when the client gets no upload (banned, now or before). */
@@ -107,14 +108,14 @@ class AntiLeech(
         if (!cfg.enabled) return false
         val u = user(c)
         if (bans.find(u, c.socketAddress()?.address?.hostAddress, forUpload = true) != null) return true
-        if (cfg.creditThieves && identity(u) == IdentState.BAD_GUY) { punish(c, "vol de crédits (clé d'identité usurpée)"); return true }
+        if (cfg.creditThieves && identity(u) == IdentState.BAD_GUY) { punish(c, Texts.get("ed2k.antiLeech.volCredits")); return true }
         if (!cfg.aggressive) return false
         val t = now()
         val q = synchronized(asks) {
             if (asks.size > 5_000) asks.clear()
             asks.getOrPut(u) { ArrayDeque() }.also { d -> d.addLast(t); while (d.isNotEmpty() && t - d.first() > AGGRESSIVE_WINDOW) d.removeFirst() }.size
         }
-        if (q > AGGRESSIVE_ASKS) { punish(c, "demandes de slot trop rapprochées ($q en 10 min)"); return true }
+        if (q > AGGRESSIVE_ASKS) { punish(c, Texts.get("ed2k.antiLeech.demandesSlotTrop", q)); return true }
         return false
     }
 
@@ -157,7 +158,7 @@ class AntiLeech(
         private const val AGGRESSIVE_WINDOW = 10 * 60_000L
         private const val AGGRESSIVE_ASKS = 5
         private const val SX_ABUSES = 5
-        const val DEFAULT_NICK = "Partage P2P"
+        val DEFAULT_NICK: String get() = "Partage P2P"
 
         /**
          * Leecher mods and nicknames the DLP lists have carried for years (lower case, matched as
@@ -172,15 +173,15 @@ class AntiLeech(
 
         /** The rules, without a connection: [hash] is the 16-byte user hash. */
         fun judge(nick: String, mod: String, hash: ByteArray, software: String, extra: List<String> = emptyList()): String? {
-            if (hash.size == 16 && (hash.all { it == hash[0] })) return "empreinte d'utilisateur impossible"
+            if (hash.size == 16 && (hash.all { it == hash[0] })) return Texts.get("ed2k.antiLeech.empreinteUtilisateurImpossible")
             val n = nick.lowercase()
             val m = mod.lowercase().trim()
             val names = BAD_NAMES + extra.map { it.lowercase().trim() }.filter { it.length >= 2 }
             for (w in names) {
                 val inMod = m.isNotEmpty() && (if (w in BAD_MODS) m == w || m.startsWith("$w ") || m.startsWith("$w.") else m.contains(w))
                 val inNick = w !in BAD_MODS && w.length >= 4 && n.contains(w)
-                if (inMod) return "mod de leecher « $mod »"
-                if (inNick) return "pseudo de leecher « $nick »"
+                if (inMod) return Texts.get("ed2k.antiLeech.modLeecher", mod)
+                if (inNick) return Texts.get("ed2k.antiLeech.pseudoLeecher", nick)
             }
             // eMule and aMule mark their hashes (bytes 5 and 14): a client calling itself eMule without them lies
             val marked = hash.size == 16 && hash[5].toInt() == 14 && hash[14].toInt() == 111

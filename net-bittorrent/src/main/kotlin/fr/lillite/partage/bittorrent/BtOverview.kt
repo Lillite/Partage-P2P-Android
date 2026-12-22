@@ -2,6 +2,7 @@ package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.i18n.Texts
 
 /** One connected peer in the « Pairs et envois » view: the peer and the torrent it is for (LA-5). */
 data class GlobalPeer(
@@ -31,8 +32,10 @@ data class GlobalPeer(
 
 /** Filters and sort orders of the « Pairs et envois » view. */
 object PeerView {
-    enum class Filter(val label: String) {
-        ALL("Tous"), UPLOADS("Envois"), DOWNLOADS("Réceptions"), I2P("I2P"), WEBTORRENT("WebTorrent");
+    enum class Filter(private val labelKey: String) {
+        ALL("bt.btOverview.tous"), UPLOADS("bt.filter.uploads.label"), DOWNLOADS("bt.btOverview.receptions"), I2P("bt.filter.i2p.label"), WEBTORRENT("bt.filter.webtorrent.label");
+    val label: String get() = Texts.get(labelKey)
+
 
         fun accepts(p: GlobalPeer): Boolean = when (this) {
             ALL -> true
@@ -43,8 +46,10 @@ object PeerView {
         }
     }
 
-    enum class Sort(val label: String) {
-        UP("Débit d'envoi"), DOWN("Débit de réception"), CLIENT("Client"), COUNTRY("Pays"), PROGRESS("Progression"), TORRENT("Torrent");
+    enum class Sort(private val labelKey: String) {
+        UP("bt.btOverview.debitEnvoi"), DOWN("bt.btOverview.debitReception"), CLIENT("bt.sort.client.label"), COUNTRY("bt.sort.country.label"), PROGRESS("bt.sort.progress.label"), TORRENT("bt.sort.torrent.label");
+    val label: String get() = Texts.get(labelKey)
+
 
         fun comparator(country: (String) -> String): Comparator<GlobalPeer> = when (this) {
             UP -> compareByDescending<GlobalPeer> { it.upRate }.thenByDescending { it.uploaded }
@@ -87,7 +92,7 @@ object BtBreakdown {
         val ratio: Float get() = if (downloaded <= 0) 0f else uploaded.toFloat() / downloaded
     }
 
-    const val NO_CATEGORY = "Sans catégorie"
+    val NO_CATEGORY: String get() = Texts.get("bt.btOverview.sansCategorie")
 
     fun byCategory(list: List<BtTorrent>): List<Group> = list.groupBy { it.category.ifBlank { NO_CATEGORY } }
         .map { (name, ts) -> group(name, ts) }
@@ -177,89 +182,89 @@ object BtCounters {
     data class Group(val title: String, val counters: List<Counter>)
 
     val groups: List<Group> = listOf(
-        Group("Pairs", listOf(
-            Counter("peer.num_peers_connected", "Pairs connectés", "Connexions BitTorrent ouvertes en ce moment"),
-            Counter("peer.num_peers_half_open", "Connexions en cours d'ouverture", "Tentatives qui attendent la réponse du pair"),
-            Counter("peer.num_peers_up_interested", "Pairs qui veulent nos pièces", "Ils attendent qu'on leur envoie"),
-            Counter("peer.num_peers_down_interested", "Pairs qui ont ce qu'il nous faut", "On attend qu'ils nous envoient"),
-            Counter("peer.num_peers_up_unchoked", "Pairs servis", "Ceux à qui on envoie en ce moment"),
-            Counter("peer.num_peers_down_unchoked", "Pairs qui nous servent", "Ceux qui nous envoient en ce moment"),
-            Counter("peer.num_peers_end_game", "Pairs en fin de téléchargement", "Mode « fin de partie » : les dernières pièces demandées à plusieurs"),
-            Counter("peer.num_peers_up_disk", "Envois qui attendent le disque", "Le stockage ne lit pas assez vite"),
-            Counter("peer.num_peers_down_disk", "Réceptions qui attendent le disque", "Le stockage n'écrit pas assez vite"),
-            Counter("peer.connect_timeouts", "Connexions sans réponse", "Depuis le démarrage", Kind.COUNT),
-            Counter("peer.error_peers", "Connexions coupées sur erreur", "Depuis le démarrage", Kind.COUNT),
-            Counter("peer.disconnected_peers", "Pairs déconnectés", "Depuis le démarrage", Kind.COUNT),
-            Counter("peer.num_banned_peers", "Pairs bannis", "Envoi de données fausses ou bannissement à la main", Kind.COUNT),
-            Counter("peer.banned_for_hash_failure", "Bannis pour pièces fausses", "Le « smart ban » de libtorrent a reconnu l'auteur de données corrompues", Kind.COUNT),
-            Counter("peer.incoming_connections", "Connexions entrantes reçues", "Preuve que le port est joignable depuis Internet", Kind.COUNT),
-            Counter("peer.num_tcp_peers", "Pairs en TCP", ""),
-            Counter("peer.num_utp_peers", "Pairs en µTP", ""),
-            Counter("peer.num_i2p_peers", "Pairs en I2P", ""),
-            Counter("peer.num_ssl_peers", "Pairs en TLS", "Torrents SSL"),
-            Counter("peer.num_http_proxy_peers", "Pairs par proxy HTTP", ""),
-            Counter("peer.num_socks5_peers", "Pairs par proxy SOCKS5", ""),
+        Group(Texts.get("bt.btOverview.pairs"), listOf(
+            Counter("peer.num_peers_connected", Texts.get("bt.btOverview.pairsConnectes"), Texts.get("bt.btOverview.connexionsBittorrentOuvertes")),
+            Counter("peer.num_peers_half_open", "Connexions en cours d'ouverture", Texts.get("bt.btOverview.tentativesAttendentReponse")),
+            Counter("peer.num_peers_up_interested", Texts.get("bt.btOverview.pairsVeulentNos"), "Ils attendent qu'on leur envoie"),
+            Counter("peer.num_peers_down_interested", Texts.get("bt.btOverview.pairsOntNous"), "On attend qu'ils nous envoient"),
+            Counter("peer.num_peers_up_unchoked", Texts.get("bt.btOverview.pairsServis"), Texts.get("bt.btOverview.ceuxEnvoieMoment")),
+            Counter("peer.num_peers_down_unchoked", Texts.get("bt.btOverview.pairsNousServent"), Texts.get("bt.btOverview.ceuxNousEnvoient")),
+            Counter("peer.num_peers_end_game", Texts.get("bt.btOverview.pairsFinTelechargement"), Texts.get("bt.btOverview.modeFinPartie")),
+            Counter("peer.num_peers_up_disk", Texts.get("bt.btOverview.envoisAttendentDisque"), Texts.get("bt.btOverview.stockageLitAssez")),
+            Counter("peer.num_peers_down_disk", Texts.get("bt.btOverview.receptionsAttendentDisque"), Texts.get("bt.btOverview.stockageEcritAssez")),
+            Counter("peer.connect_timeouts", Texts.get("bt.btOverview.connexionsSansReponse"), Texts.get("bt.btOverview.depuisDemarrage"), Kind.COUNT),
+            Counter("peer.error_peers", Texts.get("bt.btOverview.connexionsCoupeesErreur"), Texts.get("bt.btOverview.depuisDemarrage"), Kind.COUNT),
+            Counter("peer.disconnected_peers", Texts.get("bt.btOverview.pairsDeconnectes"), Texts.get("bt.btOverview.depuisDemarrage"), Kind.COUNT),
+            Counter("peer.num_banned_peers", Texts.get("bt.btOverview.pairsBannis"), Texts.get("bt.btOverview.envoiDonneesFausses"), Kind.COUNT),
+            Counter("peer.banned_for_hash_failure", Texts.get("bt.btOverview.bannisPiecesFausses"), Texts.get("bt.btOverview.smartBanLibtorrent"), Kind.COUNT),
+            Counter("peer.incoming_connections", Texts.get("bt.btOverview.connexionsEntrantesRecues"), Texts.get("bt.btOverview.preuvePortJoignable"), Kind.COUNT),
+            Counter("peer.num_tcp_peers", Texts.get("bt.btOverview.pairsTcp"), ""),
+            Counter("peer.num_utp_peers", Texts.get("bt.btOverview.pairs2"), ""),
+            Counter("peer.num_i2p_peers", Texts.get("bt.btOverview.pairs3"), ""),
+            Counter("peer.num_ssl_peers", Texts.get("bt.btOverview.pairsTls"), "Torrents SSL"),
+            Counter("peer.num_http_proxy_peers", Texts.get("bt.btOverview.pairsProxyHttp"), ""),
+            Counter("peer.num_socks5_peers", Texts.get("bt.btOverview.pairsProxySocks"), ""),
         )),
-        Group("Données reçues et envoyées", listOf(
-            Counter("net.recv_payload_bytes", "Données de fichiers reçues", "Depuis le démarrage", Kind.BYTES),
-            Counter("net.sent_payload_bytes", "Données de fichiers envoyées", "Depuis le démarrage", Kind.BYTES),
-            Counter("net.recv_bytes", "Tout ce qui est reçu", "Fichiers et protocole", Kind.BYTES),
-            Counter("net.sent_bytes", "Tout ce qui est envoyé", "Fichiers et protocole", Kind.BYTES),
-            Counter("net.recv_ip_overhead_bytes", "En-têtes IP reçus", "Le coût du transport lui-même", Kind.BYTES),
-            Counter("net.sent_ip_overhead_bytes", "En-têtes IP envoyés", "", Kind.BYTES),
-            Counter("net.recv_tracker_bytes", "Reçu des trackers", "Annonces et scrapes", Kind.BYTES),
-            Counter("net.sent_tracker_bytes", "Envoyé aux trackers", "", Kind.BYTES),
-            Counter("net.has_incoming_connections", "Joignable depuis Internet", "1 dès qu'un pair a pu se connecter à nous"),
+        Group(Texts.get("bt.btOverview.donneesRecuesEnvoyees"), listOf(
+            Counter("net.recv_payload_bytes", Texts.get("bt.btOverview.donneesFichiersRecues"), Texts.get("bt.btOverview.depuisDemarrage"), Kind.BYTES),
+            Counter("net.sent_payload_bytes", Texts.get("bt.btOverview.donneesFichiersEnvoyees"), Texts.get("bt.btOverview.depuisDemarrage"), Kind.BYTES),
+            Counter("net.recv_bytes", Texts.get("bt.btOverview.toutRecu"), Texts.get("bt.btOverview.fichiersProtocole"), Kind.BYTES),
+            Counter("net.sent_bytes", Texts.get("bt.btOverview.toutEnvoye"), Texts.get("bt.btOverview.fichiersProtocole"), Kind.BYTES),
+            Counter("net.recv_ip_overhead_bytes", Texts.get("bt.btOverview.tetesRecus"), Texts.get("bt.btOverview.coutTransportLui"), Kind.BYTES),
+            Counter("net.sent_ip_overhead_bytes", Texts.get("bt.btOverview.tetesEnvoyes"), "", Kind.BYTES),
+            Counter("net.recv_tracker_bytes", Texts.get("bt.btOverview.recuTrackers"), Texts.get("bt.btOverview.annoncesScrapes"), Kind.BYTES),
+            Counter("net.sent_tracker_bytes", Texts.get("bt.btOverview.envoyeTrackers"), "", Kind.BYTES),
+            Counter("net.has_incoming_connections", Texts.get("bt.btOverview.joignableDepuisInternet"), Texts.get("bt.btOverview.pairConnecterNous")),
         )),
         Group("Gaspillage", listOf(
-            Counter("net.recv_redundant_bytes", "Reçu en double", "Les mêmes blocs envoyés par deux pairs (normal en fin de téléchargement)", Kind.BYTES),
-            Counter("net.recv_failed_bytes", "Reçu puis jeté (pièces fausses)", "Données corrompues ou empoisonnées, retéléchargées ailleurs", Kind.BYTES),
-            Counter("picker.piece_picker_partial_loops", "Recherches de pièces partielles", "Travail du choix des pièces", Kind.COUNT),
+            Counter("net.recv_redundant_bytes", Texts.get("bt.btOverview.recuDouble"), Texts.get("bt.btOverview.memesBlocsEnvoyes"), Kind.BYTES),
+            Counter("net.recv_failed_bytes", Texts.get("bt.btOverview.recuPuisJete"), Texts.get("bt.btOverview.donneesCorrompuesEmpoisonnees"), Kind.BYTES),
+            Counter("picker.piece_picker_partial_loops", Texts.get("bt.btOverview.recherchesPiecesPartielles"), Texts.get("bt.btOverview.travailChoixPieces"), Kind.COUNT),
         )),
         Group("Disque", listOf(
-            Counter("disk.queued_disk_jobs", "Travaux disque en attente", "Lectures, écritures et vérifications qui attendent"),
+            Counter("disk.queued_disk_jobs", Texts.get("bt.btOverview.travauxDisqueAttente"), Texts.get("bt.btOverview.lecturesEcrituresVerifications")),
             Counter("disk.num_running_disk_jobs", "Travaux disque en cours", ""),
-            Counter("disk.queued_write_bytes", "Octets en attente d'écriture", "Une file qui grossit signale un stockage trop lent", Kind.BYTES),
-            Counter("disk.num_blocks_written", "Blocs écrits", "Depuis le démarrage", Kind.COUNT),
-            Counter("disk.num_blocks_read", "Blocs lus", "Depuis le démarrage", Kind.COUNT),
-            Counter("disk.num_blocks_hashed", "Blocs vérifiés", "Calcul des empreintes", Kind.COUNT),
-            Counter("disk.num_write_ops", "Écritures", "Depuis le démarrage", Kind.COUNT),
-            Counter("disk.num_read_ops", "Lectures", "Depuis le démarrage", Kind.COUNT),
-            Counter("disk.num_fenced_write", "Écritures retenues", "Attendent qu'un autre travail se termine"),
-            Counter("disk.disk_blocks_in_use", "Blocs en mémoire", "Tampon du disque"),
+            Counter("disk.queued_write_bytes", Texts.get("bt.btOverview.octetsAttenteEcriture"), Texts.get("bt.btOverview.fileGrossitSignale"), Kind.BYTES),
+            Counter("disk.num_blocks_written", Texts.get("bt.btOverview.blocsEcrits"), Texts.get("bt.btOverview.depuisDemarrage"), Kind.COUNT),
+            Counter("disk.num_blocks_read", "Blocs lus", Texts.get("bt.btOverview.depuisDemarrage"), Kind.COUNT),
+            Counter("disk.num_blocks_hashed", Texts.get("bt.btOverview.blocsVerifies"), Texts.get("bt.btOverview.calculEmpreintes"), Kind.COUNT),
+            Counter("disk.num_write_ops", Texts.get("bt.btOverview.ecritures"), Texts.get("bt.btOverview.depuisDemarrage"), Kind.COUNT),
+            Counter("disk.num_read_ops", "Lectures", Texts.get("bt.btOverview.depuisDemarrage"), Kind.COUNT),
+            Counter("disk.num_fenced_write", Texts.get("bt.btOverview.ecrituresRetenues"), Texts.get("bt.btOverview.attendentAutreTravail")),
+            Counter("disk.disk_blocks_in_use", Texts.get("bt.btOverview.blocsMemoire"), Texts.get("bt.btOverview.tamponDisque")),
         )),
         Group("µTP", listOf(
             Counter("utp.num_utp_connected", "Connexions µTP", ""),
-            Counter("utp.utp_packet_loss", "Paquets perdus", "Depuis le démarrage", Kind.COUNT),
-            Counter("utp.utp_timeout", "Délais dépassés", "Depuis le démarrage", Kind.COUNT),
-            Counter("utp.utp_packets_in", "Paquets reçus", "", Kind.COUNT),
-            Counter("utp.utp_packets_out", "Paquets envoyés", "", Kind.COUNT),
+            Counter("utp.utp_packet_loss", "Paquets perdus", Texts.get("bt.btOverview.depuisDemarrage"), Kind.COUNT),
+            Counter("utp.utp_timeout", Texts.get("bt.btOverview.delaisDepasses"), Texts.get("bt.btOverview.depuisDemarrage"), Kind.COUNT),
+            Counter("utp.utp_packets_in", Texts.get("bt.btOverview.paquetsRecus"), "", Kind.COUNT),
+            Counter("utp.utp_packets_out", Texts.get("bt.btOverview.paquetsEnvoyes"), "", Kind.COUNT),
             Counter("utp.utp_fast_retransmit", "Renvois rapides", "", Kind.COUNT),
-            Counter("utp.utp_redundant_pkts_in", "Paquets reçus en double", "", Kind.COUNT),
+            Counter("utp.utp_redundant_pkts_in", Texts.get("bt.btOverview.paquetsRecusDouble"), "", Kind.COUNT),
         )),
         Group("DHT", listOf(
-            Counter("dht.dht_nodes", "Nœuds connus", "Taille de notre carnet d'adresses DHT"),
-            Counter("dht.dht_node_cache", "Nœuds en réserve", "Prêts à remplacer un nœud qui ne répond plus"),
-            Counter("dht.dht_torrents", "Torrents annoncés chez nous", "D'autres nous ont confié leurs pairs"),
-            Counter("dht.dht_peers", "Pairs stockés pour les autres", ""),
-            Counter("dht.dht_immutable_data", "Éléments fixes stockés (BEP 44)", ""),
-            Counter("dht.dht_mutable_data", "Éléments modifiables stockés (BEP 44)", ""),
-            Counter("dht.dht_allocated_observers", "Requêtes DHT en vol", ""),
-            Counter("dht.dht_messages_in", "Messages reçus", "", Kind.COUNT),
-            Counter("dht.dht_messages_out", "Messages envoyés", "", Kind.COUNT),
-            Counter("dht.dht_bytes_in", "Octets reçus", "", Kind.BYTES),
-            Counter("dht.dht_bytes_out", "Octets envoyés", "", Kind.BYTES),
+            Counter("dht.dht_nodes", Texts.get("bt.btOverview.nudsConnus"), Texts.get("bt.btOverview.tailleNotreCarnet")),
+            Counter("dht.dht_node_cache", Texts.get("bt.btOverview.nudsReserve"), Texts.get("bt.btOverview.pretsRemplacerNud")),
+            Counter("dht.dht_torrents", Texts.get("bt.btOverview.torrentsAnnoncesChez"), Texts.get("bt.btOverview.autresNousOnt")),
+            Counter("dht.dht_peers", Texts.get("bt.btOverview.pairsStockesAutres"), ""),
+            Counter("dht.dht_immutable_data", Texts.get("bt.btOverview.elementsFixesStockes"), ""),
+            Counter("dht.dht_mutable_data", Texts.get("bt.btOverview.elementsModifiablesStockes"), ""),
+            Counter("dht.dht_allocated_observers", Texts.get("bt.btOverview.requetesDhtVol"), ""),
+            Counter("dht.dht_messages_in", Texts.get("bt.btOverview.messagesRecus"), "", Kind.COUNT),
+            Counter("dht.dht_messages_out", Texts.get("bt.btOverview.messagesEnvoyes"), "", Kind.COUNT),
+            Counter("dht.dht_bytes_in", Texts.get("bt.btOverview.octetsRecus"), "", Kind.BYTES),
+            Counter("dht.dht_bytes_out", Texts.get("bt.btOverview.octetsEnvoyes"), "", Kind.BYTES),
         )),
-        Group("Torrents et limiteur", listOf(
-            Counter("ses.num_downloading_torrents", "En téléchargement", ""),
-            Counter("ses.num_seeding_torrents", "En partage", ""),
-            Counter("ses.num_checking_torrents", "En vérification", ""),
-            Counter("ses.num_stopped_torrents", "Arrêtés", ""),
-            Counter("ses.num_queued_download_torrents", "En file (téléchargement)", ""),
-            Counter("ses.num_queued_seeding_torrents", "En file (partage)", ""),
-            Counter("ses.num_error_torrents", "En erreur", ""),
-            Counter("net.limiter_up_queue", "Envois retenus par la limite", "La limite d'envoi est atteinte"),
-            Counter("net.limiter_down_queue", "Réceptions retenues par la limite", "La limite de réception est atteinte"),
+        Group(Texts.get("bt.btOverview.torrentsLimiteur"), listOf(
+            Counter("ses.num_downloading_torrents", Texts.get("bt.btOverview.telechargement"), ""),
+            Counter("ses.num_seeding_torrents", Texts.get("bt.btOverview.partage"), ""),
+            Counter("ses.num_checking_torrents", Texts.get("bt.btOverview.verification"), ""),
+            Counter("ses.num_stopped_torrents", Texts.get("bt.btOverview.arretes"), ""),
+            Counter("ses.num_queued_download_torrents", Texts.get("bt.btOverview.fileTelechargement"), ""),
+            Counter("ses.num_queued_seeding_torrents", Texts.get("bt.btOverview.filePartage"), ""),
+            Counter("ses.num_error_torrents", Texts.get("bt.btOverview.erreur"), ""),
+            Counter("net.limiter_up_queue", Texts.get("bt.btOverview.envoisRetenusLimite"), Texts.get("bt.btOverview.limiteEnvoiAtteinte")),
+            Counter("net.limiter_down_queue", Texts.get("bt.btOverview.receptionsRetenuesLimite"), Texts.get("bt.btOverview.limiteReceptionAtteinte")),
             Counter("sock_bufs.socket_send_size3", "Petits envois", "Paquets de moins de 8 octets", Kind.COUNT),
         )),
     )
@@ -279,8 +284,10 @@ object BtCounters {
  * DHT, trackers and I2P categories, filtered by sub-category, level and text.
  */
 object BtLog {
-    enum class Part(val label: String) {
-        ALL("Tout"), TRACKERS("Trackers"), DHT("DHT"), DISK("Disque"), NETWORK("Réseau"), PEERS("Pairs"), I2P("I2P"), GENERAL("Général");
+    enum class Part(private val labelKey: String) {
+        ALL("bt.btAutomation.tout"), TRACKERS("bt.part.trackers.label"), DHT("bt.part.dht.label"), DISK("bt.part.disk.label"), NETWORK("bt.btOverview.reseau"), PEERS("bt.btOverview.pairs"), I2P("bt.part.i2p.label"), GENERAL("bt.btOverview.general");
+    val label: String get() = Texts.get(labelKey)
+
 
         fun accepts(e: Journal.Event): Boolean {
             val t = e.tag.lowercase()
@@ -323,14 +330,17 @@ object BtLog {
  * know of our reachability from the engine itself, and the advice that goes with it.
  */
 object BtReach {
-    enum class Level(val label: String) {
-        STOPPED("BitTorrent arrêté"),
-        PAUSED("BitTorrent en pause"),
-        STARTING("Démarrage…"),
-        OPEN("Joignable : des pairs se connectent à nous"),
-        UNKNOWN("Port ouvert ? Pas encore de connexion entrante"),
-        CLOSED("Port fermé : moins de pairs (appuyer pour les solutions)"),
-    }
+    enum class Level(private val labelKey: String) {
+        STOPPED("bt.btOverview.bittorrentArrete"),
+        PAUSED("bt.level.paused.label"),
+        STARTING("bt.btOverview.demarrage"),
+        OPEN("bt.btOverview.joignablePairsConnectent"),
+        UNKNOWN("bt.btOverview.portOuvertEncore"),
+        CLOSED("bt.btOverview.portFermeMoins"),
+    ;
+
+    val label: String get() = Texts.get(labelKey)
+}
 
     data class Input(
         val running: Boolean,
@@ -364,27 +374,27 @@ object BtReach {
     fun advice(i: Input): List<String> {
         val out = ArrayList<String>()
         when (level(i)) {
-            Level.OPEN -> out += "Le port ${i.listenPort} reçoit des connexions : les autres pairs peuvent te joindre, tu as accès à toutes les sources."
+            Level.OPEN -> out += Texts.get("bt.btOverview.portRecoitConnexions", i.listenPort)
 
-            Level.STOPPED, Level.PAUSED, Level.STARTING -> out += "Rien à vérifier tant que BitTorrent ne tourne pas."
+            Level.STOPPED, Level.PAUSED, Level.STARTING -> out += Texts.get("bt.btOverview.rienVerifierTant")
 
             else -> {
-                if (i.vpn) out += "Avec un VPN, seule la redirection de port du fournisseur ouvre un port : active-la (Proton VPN : NAT-PMP ; AirVPN : port fixe), puis mets ce port dans Réglages › Connexion."
-                else if (i.cgnat) out += "Ton opérateur partage ton adresse (CGNAT) : aucun port ne peut s'ouvrir depuis le téléphone. Un VPN avec redirection de port ou une IPv4 dédiée demandée à l'opérateur règle le problème."
+                if (i.vpn) out += Texts.get("bt.btOverview.vpnSeuleRedirection")
+                else if (i.cgnat) out += Texts.get("bt.btOverview.tonOperateurPartage")
                 else {
-                    out += "Ouvre le port TCP et UDP ${i.listenPort} sur la box : UPnP ou NAT-PMP dans son interface, ou une redirection manuelle vers l'adresse du téléphone."
-                    if (!i.upnpOn && !i.natpmpOn) out += "L'ouverture automatique est coupée : active UPnP ou NAT-PMP dans Réglages › Connexion."
-                    if (i.mappings.any { !it.ok }) out += "La box a refusé l'ouverture automatique : active UPnP ou NAT-PMP dans son interface."
+                    out += Texts.get("bt.btOverview.ouvrePortTcp", i.listenPort)
+                    if (!i.upnpOn && !i.natpmpOn) out += Texts.get("bt.btOverview.ouvertureAutomatiqueCoupee")
+                    if (i.mappings.any { !it.ok }) out += Texts.get("bt.btOverview.boxRefuseOuverture")
                 }
-                out += "Sans port ouvert, BitTorrent marche quand même : tu te connectes aux autres, mais ceux qui sont aussi fermés ne peuvent pas te joindre. µTP et le perçage de NAT en rattrapent une partie."
+                out += Texts.get("bt.btOverview.sansPortOuvert")
             }
         }
-        if (i.running && i.dhtNodes == 0L) out += "La DHT n'a encore aucun nœud : réseau filtré ou démarrage récent. Les trackers restent utilisés."
+        if (i.running && i.dhtNodes == 0L) out += Texts.get("bt.btOverview.dhtEncoreAucun")
         return out
     }
 
     /** « UPnP TCP : port 51413 » / « NAT-PMP UDP : refusé (…) ». */
-    fun mappingLine(m: BtInsights.Mapping): String = "${m.transport} ${m.protocol} : " + if (m.ok) "port ${m.externalPort} ouvert sur la box" else "refusé (${m.error})"
+    fun mappingLine(m: BtInsights.Mapping): String = "${m.transport} ${m.protocol} : " + if (m.ok) Texts.get("bt.btOverview.portOuvertBox", m.externalPort) else Texts.get("bt.btOverview.refuse", m.error)
 }
 
 /**

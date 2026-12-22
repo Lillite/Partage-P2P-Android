@@ -1,0 +1,44 @@
+package fr.lillite.partage.ed2k.i18n
+
+import fr.lillite.partage.core.i18n.Texts
+import fr.lillite.partage.ed2k.HealthAction
+import fr.lillite.partage.ed2k.PortBlock
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Locale
+
+/** CF-62 (LG-11): the eMule module's own table, complete in every language. */
+class Ed2kTextsTest {
+    private val path = Texts.MODULES.first { "/ed2k/" in it }
+
+    @After fun french() { Texts.locale = Locale.FRANCE }
+
+    @Test
+    fun everyLanguageHasEveryKeyWithTheSamePlaceholders() {
+        val base = Texts.moduleTable(path, Texts.BASE)
+        assertTrue(base.size > 100)
+        for (lang in Texts.LANGUAGES - Texts.BASE) {
+            val t = Texts.moduleTable(path, lang)
+            assertEquals("clés de $lang", base.keys, t.keys)
+            for ((k, v) in base) assertEquals("valeurs de $k en $lang", Texts.placeholders(v), Texts.placeholders(t.getValue(k)))
+        }
+        // every key of the module starts with its prefix, and none is written again in core's table (visible here)
+        assertEquals(emptyList<String>(), base.keys.filterNot { it.startsWith("ed2k.") })
+        val core = Texts.moduleTable(Texts.MODULES.first { "/core/" in it }, Texts.BASE).keys
+        assertEquals(emptySet<String>(), base.keys intersect core)
+        // a space at the end of a text is written \u0020 (editors strip trailing spaces)
+        val file = javaClass.getResource("$path.properties")!!.readText()
+        assertEquals(emptyList<String>(), file.lines().filter { it.endsWith(" ") })
+    }
+
+    @Test
+    fun labelsFollowTheLanguage() {
+        assertEquals("Tester mon port", HealthAction.TEST_PORTS.label)
+        assertEquals("adresse partagée par l'opérateur, CGNAT", PortBlock.CGNAT.cause)
+        Texts.locale = Locale.ENGLISH
+        assertEquals("Test my port", HealthAction.TEST_PORTS.label)
+        assertEquals("address shared by the operator, CGNAT", PortBlock.CGNAT.cause)
+    }
+}

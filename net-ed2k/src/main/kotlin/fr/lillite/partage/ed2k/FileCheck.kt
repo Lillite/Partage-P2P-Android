@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.i18n.Texts
 import java.io.File
 import java.io.RandomAccessFile
 
@@ -10,15 +11,18 @@ import java.io.RandomAccessFile
  * Reads at most a few MiB, whatever the file size.
  */
 object FileCheck {
-    enum class Problem(val label: String) {
-        EMPTY("Fichier vide : il ne contient que des zéros"),
-        SIZE("Taille différente de celle annoncée"),
-        DISGUISED_PROGRAM("C'est un programme Windows déguisé : ne l'ouvre pas"),
-        DISGUISED_SCRIPT("C'est un script ou un raccourci déguisé : ne l'ouvre pas"),
-        DRM("Protégé par DRM : il ne se lira probablement pas"),
-        TRUNCATED_ARCHIVE("Archive incomplète ou abîmée (fin d'archive absente)"),
-        WRONG_TYPE("Le contenu ne correspond pas à l'extension"),
-    }
+    enum class Problem(private val labelKey: String) {
+        EMPTY("ed2k.fileCheck.fichierVideContient"),
+        SIZE("ed2k.fileCheck.tailleDifferenteCelle"),
+        DISGUISED_PROGRAM("ed2k.fileCheck.programmeWindowsDeguise"),
+        DISGUISED_SCRIPT("ed2k.fileCheck.scriptRaccourciDeguise"),
+        DRM("ed2k.fileCheck.protegeDrmLira"),
+        TRUNCATED_ARCHIVE("ed2k.fileCheck.archiveIncompleteAbimee"),
+        WRONG_TYPE("ed2k.fileCheck.contenuCorrespondExtension"),
+    ;
+
+    val label: String get() = Texts.get(labelKey)
+}
 
     private val MEDIA = setOf("avi", "mkv", "mp4", "m4v", "mov", "wmv", "asf", "mpg", "mpeg", "vob", "ts", "flv", "webm", "ogm",
         "mp3", "m4a", "wma", "flac", "ogg", "opus", "wav", "aac", "ape")

@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.trackers.CatalogLoader
 import fr.lillite.partage.core.trackers.FamilyChoice
 import fr.lillite.partage.core.trackers.NetworkContext
@@ -42,7 +43,7 @@ class PublicTrackers(
         fetch = { url -> route()?.let { CatalogLoader.httpsGet(url, it) } },
         log = { Journal.i(TAG, it) },
     )
-    @Volatile var catalog: TrackerCatalog = CatalogLoader.bundled() ?: TrackerCatalog(origin = "vide")
+    @Volatile var catalog: TrackerCatalog = CatalogLoader.bundled() ?: TrackerCatalog(origin = Texts.get("bt.publicTrackers.vide"))
         private set
     val health = TrackerHealth()
     val rest = TrackerRest()

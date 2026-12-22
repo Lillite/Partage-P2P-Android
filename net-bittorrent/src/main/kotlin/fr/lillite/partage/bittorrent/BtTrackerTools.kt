@@ -1,18 +1,21 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.Serializable
 
 // Lot 3b, trackers (LD-1 to LD-7). Pure pieces: the engine gives them what libtorrent says and
 // applies what they decide. A private torrent never gets a tracker from here (LD-36).
 
 /** LD-1: how the trackers of one torrent are doing, worst first. */
-enum class TrackerHealth(val label: String) {
-    NONE("Aucun tracker"),
-    ERROR("Tracker en erreur"),
-    NONE_WORKING("Aucun tracker qui marche"),
-    WARNING("Avertissement"),
-    OK("Trackers en ordre"),
+enum class TrackerHealth(private val labelKey: String) {
+    NONE("bt.btTrackerTools.aucunTracker"),
+    ERROR("bt.btTrackerTools.trackerErreur"),
+    NONE_WORKING("bt.btTrackerTools.aucunTrackerMarche"),
+    WARNING("bt.trackerHealth.warning.label"),
+    OK("bt.trackerHealth.ok.label"),
     ;
+    val label: String get() = Texts.get(labelKey)
+
 
     companion object {
         /**
@@ -37,13 +40,16 @@ data class TrackerFilter(
     /** For [Kind.HOST]: the host (« tracker.example.org »), compared without case. */
     val host: String = "",
 ) {
-    enum class Kind(val label: String) {
-        ALL("Tous"),
-        ERROR("Tracker en erreur"),
-        WARNING("Avertissement"),
-        NONE_WORKING("Aucun tracker qui marche"),
-        HOST("Tracker précis"),
-    }
+    enum class Kind(private val labelKey: String) {
+        ALL("bt.btOverview.tous"),
+        ERROR("bt.btTrackerTools.trackerErreur"),
+        WARNING("bt.kind.warning.label"),
+        NONE_WORKING("bt.btTrackerTools.aucunTrackerMarche"),
+        HOST("bt.btTrackerTools.trackerPrecis"),
+    ;
+
+    val label: String get() = Texts.get(labelKey)
+}
 
     fun matches(t: BtTorrent, health: TrackerHealth?): Boolean = when (kind) {
         Kind.ALL -> true

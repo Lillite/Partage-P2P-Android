@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.bittorrent.vuze.vuzeBinds
+import fr.lillite.partage.core.i18n.Texts
 import java.net.InetAddress
 
 /**
@@ -10,11 +11,14 @@ import java.net.InetAddress
 fun BtSettings.vuzeDhtStop(): String? = vuzeDhtStopReason()?.text
 
 /** LD-43: why the Vuze DHT stays stopped, for the screens (each one has its own words, FR and EN) and the journal ([text]). */
-enum class VuzeStopReason(val text: String) {
-    OFF("coupée dans les réglages"),
-    DHT_OFF("la DHT de BitTorrent est coupée"),
-    PROXY("un proxy est réglé pour BitTorrent : la DHT Vuze passerait à côté"),
-    ANONYMOUS("mode anonyme de BitTorrent"),
+enum class VuzeStopReason(private val textKey: String) {
+    OFF("bt.vuzeSettings.coupeeReglages"),
+    DHT_OFF("bt.vuzeSettings.dhtBittorrentCoupee"),
+    PROXY("bt.vuzeSettings.proxyRegleBittorrent"),
+    ANONYMOUS("bt.vuzeStopReason.anonymous.text"),
+    ;
+
+    val text: String get() = Texts.get(textKey)
 }
 
 /** The [VuzeStopReason] of these settings, or null when the Vuze DHT may run. */

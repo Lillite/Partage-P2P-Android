@@ -33,7 +33,8 @@ object Extractor {
         data class Done(val dir: File, val files: Int, val bytes: Long) : Result
         /** Protected by a password: ask the user, then call again with it (wrong one: same answer). */
         data object NeedsPassword : Result
-        data class Unsupported(val reason: String) : Result
+        /** Not openable here. [rarExtensionMissing] says it is a RAR waiting for the RAR extension: test it, never [reason] (translated). */
+        data class Unsupported(val reason: String, val rarExtensionMissing: Boolean = false) : Result
         data class Failed(val reason: String) : Result
         /** A later volume of a split archive: the first one is unpacked, this one is used by it. */
         data object LaterVolume : Result
@@ -193,7 +194,7 @@ object Extractor {
         val volumes = sevenZVolumes(archive)
         val kind = if (volumes != null) Kind.SEVEN_Z else kindOf(archive) ?: return Result.Unsupported(Texts.get("files.extract.notArchive"))
         if (kind == Kind.RAR) {
-            if (rar == null) return Result.Unsupported(RAR_MISSING)
+            if (rar == null) return Result.Unsupported(RAR_MISSING, rarExtensionMissing = true)
             return external(rar, rarVolumes(archive), dest, password, limits, cancelled, progress)
         }
         val work = File(dest.parentFile, "." + dest.name + ".extraction")

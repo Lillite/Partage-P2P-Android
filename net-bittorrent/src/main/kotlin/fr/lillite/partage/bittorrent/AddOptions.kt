@@ -1,12 +1,16 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.i18n.Texts
+
 /** Priority of a file inside a torrent, as libtorrent understands it (0..7). */
-enum class FilePriority(val value: Int, val label: String) {
-    SKIP(0, "Ne pas télécharger"),
-    LOW(1, "Basse"),
-    NORMAL(4, "Normale"),
-    HIGH(6, "Haute"),
-    MAX(7, "Maximale");
+enum class FilePriority(val value: Int, private val labelKey: String) {
+    SKIP(0, "bt.addOptions.telecharger"),
+    LOW(1, "bt.filePriority.low.label"),
+    NORMAL(4, "bt.filePriority.normal.label"),
+    HIGH(6, "bt.filePriority.high.label"),
+    MAX(7, "bt.filePriority.max.label");
+    val label: String get() = Texts.get(labelKey)
+
 
     companion object {
         fun of(v: Int) = entries.lastOrNull { v >= it.value } ?: SKIP

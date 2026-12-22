@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.i18n.Texts
 import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentHashMap
 
@@ -93,7 +94,11 @@ class TorrentRates {
 
 /** Sorting and filtering of a torrent's peers (LB-18). */
 object PeerSort {
-    enum class By(val label: String) { ORIGINAL("Ordre d'origine"), RATE("Débit"), DOWN("Réception"), UP("Envoi"), CLIENT("Client"), PROGRESS("Progression"), TRANSPORT("Transport"), ADDRESS("Adresse") }
+    enum class By(private val labelKey: String) { ORIGINAL("bt.by.original.label"), RATE("bt.btTorrentExtras.debit"), DOWN("bt.btTorrentExtras.reception"), UP("bt.btTorrentExtras.envoi"), CLIENT("bt.by.client.label"), PROGRESS("bt.by.progress.label"), TRANSPORT("bt.by.transport.label"), ADDRESS("bt.by.address.label")
+    ;
+
+    val label: String get() = Texts.get(labelKey)
+}
 
     fun apply(peers: List<PeerRow>, by: By, query: String = "", country: (PeerRow) -> String = { "" }): List<PeerRow> {
         val q = query.trim()
@@ -213,31 +218,31 @@ fun secondsToRatio(uploaded: Long, downloaded: Long, size: Long, targetRatio: Fl
 object TorrentReport {
     @Suppress("CyclomaticComplexMethod") // one line per optional field
     fun text(t: BtTorrent, d: BtDetail, adv: TorrentAdvanced?, withAddresses: Boolean = false, size: (Long) -> String = { "$it o" }): String = buildString {
-        appendLine("Rapport du torrent « ${t.name} »")
-        appendLine("État : ${t.state} · ${(t.progress * 100).toInt()} %")
-        appendLine("Taille : ${size(t.totalWanted)} voulus sur ${size(t.totalSize)}")
-        appendLine("Reçu : ${size(t.downloadedTotal)} · envoyé : ${size(t.uploadedTotal)} · ratio %.3f".format(java.util.Locale.ROOT, t.ratio))
-        appendLine("Pairs : ${t.peers} connectés dont ${t.seeds} complets ; essaim ${t.totalSeedsInSwarm} complets, ${t.totalPeersInSwarm} pairs")
-        appendLine("Pièces : ${d.piecesHave} / ${d.pieces} de ${size(d.pieceLength.toLong())}")
+        appendLine(Texts.get("bt.btTorrentExtras.rapportTorrent", t.name))
+        appendLine(Texts.get("bt.btTorrentExtras.etat", t.state, (t.progress * 100).toInt()))
+        appendLine(Texts.get("bt.btTorrentExtras.tailleVoulus", size(t.totalWanted), size(t.totalSize)))
+        appendLine(Texts.get("bt.btTorrentExtras.recuEnvoyeRatio", size(t.downloadedTotal), size(t.uploadedTotal)).format(java.util.Locale.ROOT, t.ratio))
+        appendLine(Texts.get("bt.btTorrentExtras.pairsConnectesDont", t.peers, t.seeds, t.totalSeedsInSwarm, t.totalPeersInSwarm))
+        appendLine(Texts.get("bt.btTorrentExtras.pieces", d.piecesHave, d.pieces, size(d.pieceLength.toLong())))
         d.v1Hash?.let { appendLine("Empreinte v1 : $it") }
         d.v2Hash?.let { appendLine("Empreinte v2 : $it") }
-        appendLine("Privé : ${if (t.isPrivate) "oui" else "non"}")
+        appendLine(Texts.get("bt.btTorrentExtras.prive", if (t.isPrivate) "oui" else "non"))
         if (adv != null) {
             if (adv.comment.isNotBlank()) appendLine("Commentaire : ${adv.comment}")
-            if (adv.creator.isNotBlank()) appendLine("Créé par : ${adv.creator}")
+            if (adv.creator.isNotBlank()) appendLine(Texts.get("bt.btTorrentExtras.cree", adv.creator))
             if (adv.source.isNotBlank()) appendLine("Source : ${adv.source}")
-            appendLine("Octets ratés : ${size(adv.failedBytes)} · redondants : ${size(adv.redundantBytes)}")
+            appendLine(Texts.get("bt.btTorrentExtras.octetsRatesRedondants", size(adv.failedBytes), size(adv.redundantBytes)))
         }
-        t.error?.let { appendLine("Erreur : $it") }
+        t.error?.let { appendLine(Texts.get("bt.btTorrentExtras.erreur", it)) }
         appendLine()
-        appendLine("Fichiers (${d.files.size}) :")
+        appendLine(Texts.get("bt.btTorrentExtras.fichiers", d.files.size))
         d.files.forEach { appendLine("- ${it.path} · ${size(it.size)} · ${(it.progress * 100).toInt()} % · ${it.priority.label}") }
         appendLine()
         appendLine("Trackers (${d.trackers.size}) :")
         // a tracker address may carry a passkey: only its host, and nothing of a private one
-        d.trackers.forEach { appendLine("- ${trackerShown(it.url, t.isPrivate, withAddresses)} · ${if (it.working) "fonctionne" else if (it.updating) "en cours" else "ne répond pas"}${if (it.message.isNotBlank()) " · " + it.message else ""}") }
+        d.trackers.forEach { appendLine(Texts.get("bt.btTorrentExtras.text", trackerShown(it.url, t.isPrivate, withAddresses), if (it.working) "fonctionne" else if (it.updating) "en cours" else "ne répond pas", if (it.message.isNotBlank()) " · " + it.message else "")) }
         appendLine()
-        appendLine("Pairs (${d.peers.size}) :")
+        appendLine(Texts.get("bt.btTorrentExtras.pairs", d.peers.size))
         d.peers.forEach { p ->
             val who = if (withAddresses) p.address else maskAddress(p.address)
             appendLine("- $who · ${p.client} · ${p.connection} · ${(p.progress * 100).toInt()} % · ${p.flags}")
@@ -246,7 +251,7 @@ object TorrentReport {
 
     fun trackerShown(url: String, isPrivate: Boolean, full: Boolean): String = when {
         full -> url
-        isPrivate -> "tracker privé"
+        isPrivate -> Texts.get("bt.btTorrentExtras.trackerPrive")
         else -> url.substringBefore("://", "").let { if (it.isEmpty()) "" else "$it://" } + NetBadge.host(url)
     }
 

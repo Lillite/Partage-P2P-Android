@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.i18n.Texts
 import java.io.File
 import java.util.Properties
 
@@ -30,10 +31,13 @@ data class DownloadConfig(
 )
 
 /** Where a source shared by several downloads goes (A4AF). */
-enum class A4afMode(val label: String) {
-    AUTO("Automatique (priorité, puis le plus rare)"),
-    RAREST("Vers le fichier le plus rare"),
-    MANUAL("Manuel (seulement les fichiers choisis)"),
+enum class A4afMode(private val labelKey: String) {
+    AUTO("ed2k.ed2kDownloads.automatiquePrioritePuis"),
+    RAREST("ed2k.ed2kDownloads.versFichierPlus"),
+    MANUAL("ed2k.ed2kDownloads.manuelSeulementFichiers"),
+    ;
+
+    val label: String get() = Texts.get(labelKey)
 }
 
 enum class Ed2kPriority(val value: Int, val label: String) {
@@ -45,8 +49,11 @@ enum class Ed2kPriority(val value: Int, val label: String) {
 }
 
 /** User state of a download: eMule tells pause (sources kept) from stop (sources forgotten). */
-enum class DownloadStatus(val label: String) {
-    ACTIVE("Actif"), PAUSED("En pause"), STOPPED("Arrêté"), QUEUED("En file"),
+enum class DownloadStatus(private val labelKey: String) {
+    ACTIVE("ed2k.downloadStatus.active.label"), PAUSED("ed2k.downloadStatus.paused.label"), STOPPED("ed2k.ed2kDownloads.arrete"), QUEUED("ed2k.downloadStatus.queued.label"),
+    ;
+
+    val label: String get() = Texts.get(labelKey)
 }
 
 /**
@@ -267,7 +274,7 @@ internal class DownloadStore(private val dir: File) {
                 priority = p.getProperty(k + "priority")?.toIntOrNull()?.let { Ed2kPriority.of(it) },
             )
         }
-        return listOf(Ed2kCategory(0, "Tous")) + list
+        return listOf(Ed2kCategory(0, Texts.get("ed2k.ed2kDownloads.tous"))) + list
     }
 
     fun saveCategories(list: List<Ed2kCategory>) {

@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.i18n.Texts
 import org.dkf.jed2k.ServerConnection
 import org.dkf.jed2k.ServerNatTHook
 import org.dkf.jed2k.protocol.Hash
@@ -224,7 +225,7 @@ class ServerNatT(
             NatRendezvous(
                 peer = wake.peer, peerTcpPort = 0, peerHash = wake.hash, fileHash = null, dial = false, binding = false,
                 peerCrypt = wake.crypt and 0x07, ownEndpoint = null,
-                via = if (wake.requesterId == 0) "rappel d'un autre serveur ${serverName(st)}" else "réveil ${serverName(st)}",
+                via = if (wake.requesterId == 0) Texts.get("ed2k.serverNatT.rappelAutreServeur", serverName(st)) else Texts.get("ed2k.serverNatT.reveil", serverName(st)),
             ),
         )
     }
@@ -353,11 +354,11 @@ class ServerNatT(
         }
 
         fun failReason(r: Int) = when (r) {
-            1 -> "la source a une ID haute"
-            2 -> "la source n'est plus connectée"
-            3 -> "session de la source morte"
-            4 -> "la source n'a pas de port UDP"
-            5 -> "une des deux sessions n'est pas en IPv4"
+            1 -> Texts.get("ed2k.serverNatT.sourceHaute")
+            2 -> Texts.get("ed2k.serverNatT.sourcePlusConnectee")
+            3 -> Texts.get("ed2k.serverNatT.sessionSourceMorte")
+            4 -> Texts.get("ed2k.serverNatT.sourcePortUdp")
+            5 -> Texts.get("ed2k.serverNatT.deuxSessionsIpv")
             else -> "raison $r"
         }
     }

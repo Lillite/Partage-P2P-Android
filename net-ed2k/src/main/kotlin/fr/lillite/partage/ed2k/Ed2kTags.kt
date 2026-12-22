@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.i18n.Texts
 import java.nio.BufferUnderflowException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -28,7 +29,7 @@ sealed interface TagValue {
 }
 
 data class Ed2kTag(val id: Int?, val name: String?, val value: TagValue) {
-    init { require((id == null) != (name == null)) { "un tag a soit un numéro, soit un nom" } }
+    init { require((id == null) != (name == null)) { Texts.get("ed2k.ed2kTags.tagSoitNumero") } }
 
     val long: Long? get() = when (value) {
         is TagValue.U32 -> value.v
@@ -75,7 +76,7 @@ object Ed2kTags {
             id = b.get().toInt() and 0xFF
         } else {
             val len = b.short.toInt() and 0xFFFF
-            if (len > b.remaining()) throw TagFormatException("nom de tag trop long")
+            if (len > b.remaining()) throw TagFormatException(Texts.get("ed2k.ed2kTags.nomTagTrop"))
             val bytes = ByteArray(len).also { b.get(it) }
             if (len == 1) id = bytes[0].toInt() and 0xFF else name = String(bytes, Charsets.UTF_8)
         }
@@ -86,21 +87,21 @@ object Ed2kTags {
             FLOAT32 -> TagValue.F32(b.float)
             BOOL -> TagValue.U8(b.get().toInt() and 0xFF)
             BOOLARRAY -> { val bits = b.short.toInt() and 0xFFFF; TagValue.Blob(ByteArray((bits + 7) / 8).also { b.get(it) }) }
-            BLOB -> { val n = b.int; if (n < 0 || n > b.remaining()) throw TagFormatException("blob trop long"); TagValue.Blob(ByteArray(n).also { b.get(it) }) }
+            BLOB -> { val n = b.int; if (n < 0 || n > b.remaining()) throw TagFormatException(Texts.get("ed2k.ed2kTags.blobTropLong")); TagValue.Blob(ByteArray(n).also { b.get(it) }) }
             UINT16 -> TagValue.U16(b.short.toInt() and 0xFFFF)
             UINT8 -> TagValue.U8(b.get().toInt() and 0xFF)
             BSOB -> { val n = b.get().toInt() and 0xFF; TagValue.Blob(ByteArray(n).also { b.get(it) }) }
             UINT64 -> TagValue.U64(b.long)
             in STR1..STR16 -> TagValue.Str(str(b, type - STR1 + 1))
-            else -> throw TagFormatException("type de tag inconnu $type")
+            else -> throw TagFormatException(Texts.get("ed2k.ed2kTags.typeTagInconnu", type))
         }
         Ed2kTag(id, name, value)
     } catch (e: BufferUnderflowException) {
-        throw TagFormatException("tag tronqué")
+        throw TagFormatException(Texts.get("ed2k.ed2kTags.tagTronque"))
     }
 
     private fun str(b: ByteBuffer, len: Int): String {
-        if (len > b.remaining()) throw TagFormatException("texte trop long")
+        if (len > b.remaining()) throw TagFormatException(Texts.get("ed2k.ed2kTags.texteTropLong"))
         val bytes = ByteArray(len).also { b.get(it) }
         // eMule writes UTF-8 (with or without BOM); very old files used Latin-1.
         val start = if (len >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) 3 else 0

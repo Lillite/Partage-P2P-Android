@@ -1,5 +1,7 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.i18n.Texts
+
 /**
  * Leecher lists of the SDC « Strict DLP Chinese » (github.com/chengr28/specialdlp,
  * specialdlp/antiLeech.cpp, March 2026 revision), the DLP that eMule's Chinese mods keep up to
@@ -523,9 +525,9 @@ object SdcDlp {
 
     /** Why the SDC lists ban this client from our upload, or null. */
     fun judge(nick: String, mod: String, client: String): String? {
-        if (mod.isNotEmpty()) MOD_HARD.firstOrNull { it.foundIn(mod) }?.let { return "mod de leecher (liste SDC) « $mod »" }
-        if (client.isNotEmpty()) CLIENT_HARD.firstOrNull { it.foundIn(client) }?.let { return "client de leecher (liste SDC) « $client »" }
-        if (nick.isNotEmpty()) NICK_HARD.firstOrNull { it.foundIn(nick) }?.let { return "pseudo de leecher (liste SDC) « $nick »" }
+        if (mod.isNotEmpty()) MOD_HARD.firstOrNull { it.foundIn(mod) }?.let { return Texts.get("ed2k.sdcDlp.modLeecherListe", mod) }
+        if (client.isNotEmpty()) CLIENT_HARD.firstOrNull { it.foundIn(client) }?.let { return Texts.get("ed2k.sdcDlp.clientLeecherListe", client) }
+        if (nick.isNotEmpty()) NICK_HARD.firstOrNull { it.foundIn(nick) }?.let { return Texts.get("ed2k.sdcDlp.pseudoLeecherListe", nick) }
         return null
     }
 

@@ -1,22 +1,31 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.i18n.Texts
+
 /** EM-10: how a point of the eMule health check stands. */
-enum class HealthLevel(val label: String) { GOOD("Bon"), INFO("À savoir"), FIX("À corriger") }
+enum class HealthLevel(private val labelKey: String) { GOOD("ed2k.healthLevel.good.label"), INFO("ed2k.emuleHealth.savoir"), FIX("ed2k.emuleHealth.corriger")
+    ;
+
+    val label: String get() = Texts.get(labelKey)
+}
 
 /** EM-14: one-tap fixes. The screen shows an action only when it can run it. */
-enum class HealthAction(val label: String) {
-    START("Démarrer eMule"),
-    ALLOW_MOBILE("Autoriser en données mobiles"),
-    RECONNECT("Reconnecter"),
-    RETRY_PORTS("Réessayer l'ouverture du port"),
-    TEST_PORTS("Tester mon port"),
-    UPDATE_SERVER_LIST("Mettre à jour la liste des serveurs"),
-    RELOAD_KAD("Recharger les contacts Kad"),
-    UPDATE_IP_FILTER("Mettre à jour le filtre IP"),
-    PICK_FOLDER("Choisir un dossier"),
-    ENABLE_UPLOAD("Activer l'envoi"),
-    VPN_HELP("Aide VPN"),
-    RECOMMENDED("Réglages recommandés"),
+enum class HealthAction(private val labelKey: String) {
+    START("ed2k.emuleHealth.demarrerEmule"),
+    ALLOW_MOBILE("ed2k.emuleHealth.autoriserDonneesMobiles"),
+    RECONNECT("ed2k.healthAction.reconnect.label"),
+    RETRY_PORTS("ed2k.emuleHealth.reessayerOuverturePort"),
+    TEST_PORTS("ed2k.healthAction.testPorts.label"),
+    UPDATE_SERVER_LIST("ed2k.emuleHealth.mettreJourListe"),
+    RELOAD_KAD("ed2k.emuleHealth.rechargerContactsKad"),
+    UPDATE_IP_FILTER("ed2k.emuleHealth.mettreJourFiltre"),
+    PICK_FOLDER("ed2k.emuleHealth.choisirDossier"),
+    ENABLE_UPLOAD("ed2k.emuleHealth.activerEnvoi"),
+    VPN_HELP("ed2k.healthAction.vpnHelp.label"),
+    RECOMMENDED("ed2k.emuleHealth.reglagesRecommandes"),
+    ;
+
+    val label: String get() = Texts.get(labelKey)
 }
 
 /**
@@ -77,10 +86,10 @@ object EmuleHealth {
     const val CONNECTING_MS = 120_000L
     const val CLOCK_SKEW_S = 300L
 
-    const val HIGH_ID = "Les autres clients peuvent te joindre directement : plus de sources, meilleur rang dans les files."
-    const val LOW_ID = "Tu peux télécharger, mais certains clients ne peuvent pas te joindre : un peu moins de sources. Ce n'est pas grave."
-    const val CGNAT = "En 4G/5G l'opérateur partage ton adresse avec d'autres abonnés (CGNAT) : aucun port ne peut s'ouvrir, c'est normal. Seul un VPN avec redirection de port donne une ID haute."
-    const val KAD = "Kad est le réseau eMule sans serveur : il trouve des sources et des fichiers même sans serveur."
+    val HIGH_ID: String get() = Texts.get("ed2k.emuleHealth.autresClientsPeuvent")
+    val LOW_ID: String get() = Texts.get("ed2k.emuleHealth.peuxTelechargerMais")
+    val CGNAT: String get() = Texts.get("ed2k.emuleHealth.operateurPartageTon")
+    val KAD: String get() = Texts.get("ed2k.emuleHealth.kadReseauEmule")
 
     fun check(i: HealthInput): List<HealthPoint> {
         val s = i.state
@@ -102,12 +111,12 @@ object EmuleHealth {
         val s = i.state
         val fix = points.any { it.level == HealthLevel.FIX }
         return when {
-            !i.enabled -> HealthSummary(HealthLevel.INFO, "eMule est coupé")
-            i.pausedReason != null -> HealthSummary(HealthLevel.FIX, "eMule est en pause : ${i.pausedReason}")
-            s == null || !s.running -> HealthSummary(HealthLevel.FIX, "eMule est arrêté")
+            !i.enabled -> HealthSummary(HealthLevel.INFO, Texts.get("ed2k.emuleHealth.emuleCoupe"))
+            i.pausedReason != null -> HealthSummary(HealthLevel.FIX, Texts.get("ed2k.emuleHealth.emulePause", i.pausedReason))
+            s == null || !s.running -> HealthSummary(HealthLevel.FIX, Texts.get("ed2k.emuleHealth.emuleArrete"))
             isolated(s) -> isolatedSummary(i)
-            s.reachability == Reachability.OPEN -> if (fix) HealthSummary(HealthLevel.FIX, "eMule marche, avec un point à corriger") else HealthSummary(HealthLevel.GOOD, "eMule marche bien")
-            else -> HealthSummary(if (fix) HealthLevel.FIX else HealthLevel.INFO, "eMule marche, avec moins de sources (ID basse)")
+            s.reachability == Reachability.OPEN -> if (fix) HealthSummary(HealthLevel.FIX, Texts.get("ed2k.emuleHealth.emuleMarchePoint")) else HealthSummary(HealthLevel.GOOD, "eMule marche bien")
+            else -> HealthSummary(if (fix) HealthLevel.FIX else HealthLevel.INFO, Texts.get("ed2k.emuleHealth.emuleMarcheMoins"))
         }
     }
 
@@ -115,7 +124,7 @@ object EmuleHealth {
     private fun isolated(s: Ed2kState) = s.server == null && (s.kad?.contacts ?: 0) == 0
 
     private fun isolatedSummary(i: HealthInput) =
-        if (i.sinceStartMs in 0 until CONNECTING_MS) HealthSummary(HealthLevel.INFO, "eMule se connecte…") else HealthSummary(HealthLevel.FIX, "eMule ne trouve aucun serveur")
+        if (i.sinceStartMs in 0 until CONNECTING_MS) HealthSummary(HealthLevel.INFO, "eMule se connecte…") else HealthSummary(HealthLevel.FIX, Texts.get("ed2k.emuleHealth.emuleTrouveAucun"))
 
     private val IPV4 = Regex("""\b(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}\b""")
     private val IPV6 = Regex("""\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{0,4}\b""")
@@ -132,7 +141,7 @@ object EmuleHealth {
     fun report(i: HealthInput, extra: List<String> = emptyList(), nickname: String = ""): String {
         val points = check(i)
         val sb = StringBuilder()
-        sb.append("État d'eMule : ").append(summary(i, points).text).append('\n')
+        sb.append(Texts.get("ed2k.emuleHealth.etatEmule")).append(summary(i, points).text).append('\n')
         for (pt in points) {
             sb.append("[").append(pt.level.label).append("] ").append(pt.title).append(" : ").append(pt.simple)
             if (pt.technical.isNotEmpty()) sb.append(" (").append(pt.technical).append(')')

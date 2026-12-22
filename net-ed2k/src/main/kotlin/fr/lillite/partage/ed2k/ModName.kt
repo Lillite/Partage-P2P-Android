@@ -11,7 +11,7 @@ package fr.lillite.partage.ed2k
  * the product's name, in a form these checks accept.
  */
 object ModName {
-    const val DEFAULT = "Partage"
+    val DEFAULT: String get() = "Partage"
 
     /**
      * The mod string sent: the user's choice when anti-leech mods accept it, else [DEFAULT].

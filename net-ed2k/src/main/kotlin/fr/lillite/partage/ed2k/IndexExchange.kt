@@ -3,6 +3,7 @@ package fr.lillite.partage.ed2k
 import fr.lillite.partage.core.IndexPeer
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.SharedIndex
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.CompletableDeferred
 import org.dkf.jed2k.ClientExtension
 import org.dkf.jed2k.PeerConnection
@@ -81,7 +82,7 @@ class IndexExchange(
     override fun onDisconnect(c: PeerConnection) {
         sentOn.filterValues { it === c }.keys.forEach { id ->
             sentOn.remove(id, c)
-            fail(id, "Connexion coupée avant la réponse")
+            fail(id, Texts.get("ed2k.indexExchange.connexionCoupeeAvant"))
         }
         if (c.remote().handshake || !c.hasEndpoint()) return
         val point = c.getEndpoint()
@@ -89,7 +90,7 @@ class IndexExchange(
         val key = "$ip:${point.port}"
         // only our own connection: an incoming one closed before its Hello says nothing of it
         if (!opening.remove(key, c)) return
-        pending.remove(key)?.forEach { fail(it.second, "Client injoignable : connexion refusée ou coupée avant d'aboutir") }
+        pending.remove(key)?.forEach { fail(it.second, Texts.get("ed2k.indexExchange.clientInjoignable")) }
     }
 
     override fun onPacket(c: PeerConnection, protocol: Byte, opcode: Byte, payload: ByteArray) {
@@ -108,13 +109,13 @@ class IndexExchange(
                 c.send(packet(KIND_ANSWER, id, answer))
             }
             KIND_ANSWER -> if (body.size <= SharedIndex.MAX_ANSWER) waiting.remove(id)?.complete(body)
-            KIND_REFUSED -> waiting.remove(id)?.completeExceptionally(IllegalStateException("index non partagé"))
+            KIND_REFUSED -> waiting.remove(id)?.completeExceptionally(IllegalStateException(Texts.get("ed2k.indexExchange.indexNonPartage")))
         }
     }
 
     private fun partage(c: PeerConnection) = Ed2kLinks.isPartage(c)
 
-    private fun failFor(id: Int) = fail(id, "pas un client Partage P2P")
+    private fun failFor(id: Int) = fail(id, Texts.get("ed2k.indexExchange.clientPartage"))
 
     private fun fail(id: Int, reason: String) {
         waiting.remove(id)?.completeExceptionally(IllegalStateException(reason))
@@ -128,7 +129,7 @@ class IndexExchange(
     }
 
     private fun toClient(host: String, port: Int, packet: RawPacket, id: Int) {
-        val s = session() ?: error("eMule n'est pas démarré")
+        val s = session() ?: error(Texts.get("ed2k.indexExchange.emuleDemarre"))
         val addr = InetSocketAddress(host, port)
         val ip = addr.address?.hostAddress ?: error("Adresse introuvable : $host")
         s.post {
@@ -147,7 +148,7 @@ class IndexExchange(
             val conn = s.findPeerConnection(point)
             if (conn == null) {
                 // refused at once, blocked address or no connection made: no waiting (#121)
-                val why = if (started.isFailure) "Connexion impossible à $ip:$port" else "Client injoignable ou bloqué : $ip:$port"
+                val why = if (started.isFailure) Texts.get("ed2k.indexExchange.connexionImpossible", ip, port) else Texts.get("ed2k.indexExchange.clientInjoignableBloque", ip, port)
                 pending.remove("$ip:$port")?.forEach { fail(it.second, why) }
             } else if (!conn.remote().handshake) {
                 opening.putIfAbsent("$ip:$port", conn)

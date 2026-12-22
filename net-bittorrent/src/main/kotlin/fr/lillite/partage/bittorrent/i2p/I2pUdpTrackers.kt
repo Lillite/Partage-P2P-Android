@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent.i2p
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
@@ -102,11 +103,11 @@ class I2pUdpTrackers(
                                 r.peers.forEach { addPeer(t.id, it) }
                             }
                             is I2pUdpTracker.Result.Error -> failed(e, r.message)
-                            I2pUdpTracker.Result.Timeout -> failed(e, "pas de réponse")
+                            I2pUdpTracker.Result.Timeout -> failed(e, Texts.get("bt.i2pUdpTrackers.reponse"))
                         }
                     } catch (x: Exception) {
                         Journal.e(TAG, "Tracker UDP I2P ${e.host} : annonce impossible", x)
-                        failed(e, x.message ?: "erreur")
+                        failed(e, x.message ?: Texts.get("bt.i2pUdpTrackers.erreur"))
                     } finally {
                         e.running = false
                     }

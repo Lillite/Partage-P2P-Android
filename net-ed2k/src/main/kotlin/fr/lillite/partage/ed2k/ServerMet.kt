@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.i18n.Texts
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -13,14 +14,17 @@ enum class ServerPriority(val met: Long, val label: String) {
 }
 
 /** Where a server entry came from: shown in the list, and used to decide what may be dropped. */
-enum class ServerOrigin(val label: String) {
-    BUNDLED("liste de l'appli"), DIRECTORY("annuaire"), SERVER("annoncé par un serveur"),
-    CLIENT("annoncé par un client"), USER("ajouté par toi"), LINK("lien ed2k"),
+enum class ServerOrigin(private val labelKey: String) {
+    BUNDLED("ed2k.serverMet.listeAppli"), DIRECTORY("ed2k.serverOrigin.directory.label"), SERVER("ed2k.serverMet.annonceServeur"),
+    CLIENT("ed2k.serverMet.annonceClient"), USER("ed2k.serverMet.ajouteToi"), LINK("ed2k.serverOrigin.link.label"),
     /** A list other than the main ones (see [ServerTrust.isMainList]); appended last, the ordinal is saved. */
-    SECONDARY("liste secondaire"),
+    SECONDARY("ed2k.serverMet.listeSecondaire"),
 
     /** The app's catalogue of known less safe servers ([RiskyServers], SV-8); appended last, the ordinal is saved. */
-    RISKY("catalogue des serveurs moins sûrs"),
+    RISKY("ed2k.serverMet.catalogueServeursMoins"),
+    ;
+
+    val label: String get() = Texts.get(labelKey)
 }
 
 /** A server with everything eMule keeps about it (server.met fields). */
@@ -115,9 +119,9 @@ object ServerMet {
     /** Reads a server.met; entries that cannot be read end the list (what came before is kept). */
     fun read(bytes: ByteArray, origin: ServerOrigin): List<ServerEntry> {
         val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        if (bytes.size < 5) throw TagFormatException("fichier server.met trop court")
+        if (bytes.size < 5) throw TagFormatException(Texts.get("ed2k.serverMet.fichierServerMet"))
         val header = b.get()
-        if (header != HEADER && header != HEADER_OLD && header != HEADER_LARGE) throw TagFormatException("ce n'est pas un fichier server.met")
+        if (header != HEADER && header != HEADER_OLD && header != HEADER_LARGE) throw TagFormatException(Texts.get("ed2k.serverMet.fichierServerMet2"))
         val count = b.int.toLong() and 0xFFFFFFFFL
         val out = ArrayList<ServerEntry>()
         try {
@@ -125,7 +129,7 @@ object ServerMet {
                 val ip = ByteArray(4).also { b.get(it) }
                 var port = b.short.toInt() and 0xFFFF
                 val n = b.int.toLong() and 0xFFFFFFFFL
-                if (n > 1_000) throw TagFormatException("trop de tags")
+                if (n > 1_000) throw TagFormatException(Texts.get("ed2k.knownMet.tropTags"))
                 val tags = (0 until n).map { Ed2kTags.read(b) }
                 fun num(id: Int) = tags.firstOrNull { it.id == id }?.long
                 fun str(id: Int) = tags.firstOrNull { it.id == id }?.string?.trim()

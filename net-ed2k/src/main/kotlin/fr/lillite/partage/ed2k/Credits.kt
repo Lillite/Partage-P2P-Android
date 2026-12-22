@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.i18n.Texts
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -124,7 +125,7 @@ class Credits(private val file: File, private val now: () -> Long = { System.cur
         /** clients.met: header 0x12, count, then hash, sizes (low and high words), last seen and key. */
         fun read(bytes: ByteArray): Map<String, Credit> {
             val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-            if (bytes.size < 5 || b.get() != VERSION_29) throw TagFormatException("ce n'est pas un fichier clients.met (version 0.29 et plus)")
+            if (bytes.size < 5 || b.get() != VERSION_29) throw TagFormatException(Texts.get("ed2k.credits.fichierClientsMet"))
             val count = b.int.toLong() and 0xFFFFFFFFL
             val out = HashMap<String, Credit>()
             for (i in 0 until minOf(count, 2_000_000L)) {

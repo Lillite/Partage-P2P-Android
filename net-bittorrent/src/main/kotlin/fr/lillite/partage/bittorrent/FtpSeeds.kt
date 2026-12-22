@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.i18n.Texts
 import java.io.BufferedReader
 import java.io.Closeable
 import java.io.IOException
@@ -128,7 +129,7 @@ class FtpClient(
             if (got < length) {
                 // End of file before the range ends: the file on the server is not the torrent's.
                 runCatching { reply() }
-                throw FtpException(0, "fichier trop court ($got / $length octets)")
+                throw FtpException(0, Texts.get("bt.ftpSeeds.fichierTropCourt", got, length))
             }
             data.close()
             // We stop reading in the middle of the file: the server answers 426/451 (aborted) or
@@ -148,13 +149,13 @@ class FtpClient(
         val epsv = command("EPSV")
         val addr: InetSocketAddress = if (epsv.first == 229) {
             val p = Regex("""\(\|\|\|(\d+)\|\)""").find(epsv.second)?.groupValues?.get(1)?.toInt()
-                ?: throw FtpException(229, "réponse EPSV illisible")
+                ?: throw FtpException(229, Texts.get("bt.ftpSeeds.reponseEpsvIllisible"))
             InetSocketAddress(c.inetAddress, p)
         } else {
             val pasv = command("PASV")
             expect(pasv, 227)
             val n = Regex("""(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)""").find(pasv.second)?.groupValues?.drop(1)?.map { it.toInt() }
-                ?: throw FtpException(227, "réponse PASV illisible")
+                ?: throw FtpException(227, Texts.get("bt.ftpSeeds.reponsePasvIllisible"))
             // The address in the answer is often a private one behind NAT: the control host is used.
             InetSocketAddress(c.inetAddress, n[4] * 256 + n[5])
         }
@@ -176,9 +177,9 @@ class FtpClient(
     /** One reply, multi-line ones included ("123-…" up to "123 …"). */
     private fun reply(): Pair<Int, String> {
         val r = reader!!
-        val first = r.readLine() ?: throw IOException("connexion FTP fermée")
-        if (first.length < 3) throw IOException("réponse FTP illisible")
-        val code = first.substring(0, 3).toIntOrNull() ?: throw IOException("réponse FTP illisible")
+        val first = r.readLine() ?: throw IOException(Texts.get("bt.ftpSeeds.connexionFtpFermee"))
+        if (first.length < 3) throw IOException(Texts.get("bt.ftpSeeds.reponseFtpIllisible"))
+        val code = first.substring(0, 3).toIntOrNull() ?: throw IOException(Texts.get("bt.ftpSeeds.reponseFtpIllisible"))
         val text = StringBuilder(first)
         if (first.length > 3 && first[3] == '-') {
             while (true) {

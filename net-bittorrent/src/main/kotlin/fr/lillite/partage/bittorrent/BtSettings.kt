@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.Serializable
 import org.libtorrent4j.SettingsPack
 import org.libtorrent4j.swig.libtorrent
@@ -58,12 +59,14 @@ enum class MixedMode { PREFER_TCP, PEER_PROPORTIONAL }
  * (8 GB of RAM or more, fast UFS storage, Wi-Fi 6/7).
  */
 @Serializable
-enum class BtProfile(val label: String) {
-    MAX_SPEED("Vitesse maximale"),
-    BALANCED("Équilibré"),
-    BATTERY("Économie de batterie"),
-    MOBILE_DATA("Données mobiles"),
-    POOR_LINK("Connexion instable");
+enum class BtProfile(private val labelKey: String) {
+    MAX_SPEED("bt.btSettings.vitesseMaximale"),
+    BALANCED("bt.btSettings.equilibre"),
+    BATTERY("bt.btSettings.economieBatterie"),
+    MOBILE_DATA("bt.btRates.donneesMobiles"),
+    POOR_LINK("bt.btSettings.connexionInstable");
+    val label: String get() = Texts.get(labelKey)
+
 
     companion object {
         /** Best starting profile for a phone with this much memory. */
@@ -814,7 +817,7 @@ object RawSettings {
             Kind.INT -> value.trim().toIntOrNull()?.let { p.setInteger(e.key, it); true } ?: false
             Kind.BOOL -> when (value.trim().lowercase()) {
                 "true", "1", "oui", "on" -> { p.setBoolean(e.key, true); true }
-                "false", "0", "non", "off" -> { p.setBoolean(e.key, false); true }
+                "false", "0", Texts.get("bt.btSettings.non"), "off" -> { p.setBoolean(e.key, false); true }
                 else -> false
             }
         }
