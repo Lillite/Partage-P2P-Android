@@ -230,7 +230,7 @@ private object PosterCache {
     fun load(url: String): ImageBitmap? = runCatching {
         if (!url.startsWith("https://")) return null
         val req = okhttp3.Request.Builder().url(url).header("User-Agent", "PartageP2P").build()
-        fr.lillite.partage.search.Http.client.newCall(req).execute().use { r ->
+        fr.lillite.partage.search.I2pSites.newCall(fr.lillite.partage.search.Http.client, req).execute().use { r ->
             if (!r.isSuccessful) return null
             val bytes = r.body.bytes().takeIf { it.size < 4 * 1024 * 1024 } ?: return null
             val opts = BitmapFactory.Options().apply { inSampleSize = 2 }

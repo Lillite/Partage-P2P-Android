@@ -21,6 +21,8 @@ REGLAGES), qui ont un guide de lecture en anglais, et les deux documents déjà 
 | [REGLAGES.md](REGLAGES.md) ([guide de lecture en anglais](REGLAGES.en.md)) | Chaque réglage (plus de 400), son type, sa valeur par défaut et son effet, généré depuis le code ; profils BitTorrent. |
 | [ROBOTS.md](ROBOTS.md) | Compiler et tester en local, adversaires d'interopérabilité, pièges connus, chaque robot de la CI et ce qu'il vérifie. |
 | [CONTRIBUER.md](CONTRIBUER.md) | Guide du contributeur : règles du projet, revue et fusion, conventions, recettes (source, réglage, fonction, réseau, dépendance), premières contributions. |
+| [DEMARRER.md](DEMARRER.md) | Démarrer : installer, premier lancement, première recherche, premier téléchargement, eMule, réglages utiles, problèmes courants. |
+| [SITE.md](SITE.md) | Le site public du projet : pages, sources, publication, contrôles, vie privée, réglages du mainteneur. |
 | [FONCTIONS.md](FONCTIONS.md) | Fonctions par réseau et par écran, avec renvoi aux identifiants d'ORIGINES.md. |
 | [PROTOCOLES.md](PROTOCOLES.md) | Protocoles parlés (eD2k, Kad, BitTorrent et ses BEP, I2P, STUN…), moteur et preuve de chacun. |
 | [specs/](specs/README.md) | Spécifications publiques, octet par octet, des extensions de protocole de Partage P2P (exemples vérifiés en CI). |

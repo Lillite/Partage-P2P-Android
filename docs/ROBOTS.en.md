@@ -81,6 +81,10 @@ The uTP measurement of `PerformanceTest` depends on the system's socket buffer c
   kept in the baseline, and auto-correction rewrites them anyway: about 250 files reformatted
   (imports reordered, `Engines.kt`, `EmuleSettingsScreen.kt`…), an unreadable diff and conflicts with
   every work stream. Fix the new finding by hand.
+- **New Detekt version**: it can report thousands of old findings at once (alpha.8: the
+  `NoSemicolons` rule also targets a `;` separating two statements on one line, 3,067 cases).
+  Rebuild the baseline with `./gradlew detektBaseline`, then keep the UNION with the old one (no
+  line removed), so new code stays checked without reformatting the repository.
 - **`gradlew.bat`** is stored with Windows line endings (CRLF) and marked `-text` in
   `.gitattributes`: otherwise Git saw it as modified in every working copy.
 - **Monkey stopped by another process**: the monkey stops at the first freeze or crash, even
@@ -92,6 +96,11 @@ The uTP measurement of `PerformanceTest` depends on the system's socket buffer c
 - **SWIG bindings**: after a libtorrent upgrade or a patch adding a function, regenerate
   `third-party/libtorrent4j` (`third-party/libtorrent4j/swig/run-swig.sh`); the "Liaisons SWIG à
   jour" (SWIG bindings up to date) job fails otherwise.
+- **Artifact with several paths**: `upload-artifact` stores files under the common ancestor of its
+  paths (`resultats/junit/…` with `eai-logs/…` for eMuleAI, or with `journaux/…` for BitTorrent), not
+  at the root. A script reading the
+  artifact therefore looks for its files at any depth (`interop-sans-resultat.sh`, #165: a false failed
+  "Exécution du test" case was added every night although the test passed).
 
 ## The robots (GitHub Actions)
 

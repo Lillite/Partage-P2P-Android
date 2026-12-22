@@ -80,6 +80,10 @@ La mesure uTP de `PerformanceTest` dépend du plafond des tampons de socket du s
   sont rangés dans la ligne de base, et la correction automatique les réécrit quand même : environ
   250 fichiers reformatés (imports réordonnés, `Engines.kt`, `EmuleSettingsScreen.kt`…), un diff
   illisible et des conflits avec tous les fils. Corriger à la main le nouveau défaut signalé.
+- **Nouvelle version de Detekt** : elle peut signaler d'un coup des milliers de défauts anciens
+  (alpha.8 : la règle `NoSemicolons` vise aussi le `;` qui sépare deux instructions sur une ligne,
+  3 067 cas). Refaire la ligne de base avec `./gradlew detektBaseline`, puis garder l'UNION avec
+  l'ancienne (aucune ligne retirée), pour que le nouveau code reste contrôlé sans reformater le dépôt.
 - **`gradlew.bat`** est rangé en fins de ligne Windows (CRLF) et marqué `-text` dans
   `.gitattributes` : sinon Git le voyait modifié dans chaque copie de travail.
 - **Singe arrêté par un autre processus** : le singe s'arrête au premier gel ou plantage, même
@@ -92,6 +96,11 @@ La mesure uTP de `PerformanceTest` dépend du plafond des tampons de socket du s
 - **Liaisons SWIG** : après une montée de libtorrent ou un correctif qui ajoute une fonction,
   régénérer `third-party/libtorrent4j` (`third-party/libtorrent4j/swig/run-swig.sh`) ; le job « Liaisons SWIG à jour »
   échoue sinon.
+- **Artefact à plusieurs chemins** : `upload-artifact` range les fichiers sous l'ancêtre commun
+  de ses chemins (`resultats/junit/…` avec `eai-logs/…` pour eMuleAI, ou avec `journaux/…` pour
+  BitTorrent), pas à la racine. Un script qui
+  lit l'artefact cherche donc ses fichiers à toute profondeur (`interop-sans-resultat.sh`, #165 :
+  une fausse case « Exécution du test » en échec s'ajoutait chaque nuit alors que le test réussissait).
 
 ## Les robots (GitHub Actions)
 

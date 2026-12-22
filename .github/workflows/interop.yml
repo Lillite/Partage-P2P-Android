@@ -24,6 +24,7 @@ on:
       - '.github/workflows/interop.yml'
       - '.github/scripts/tableaux.py'
       - '.github/scripts/publier-tableaux.sh'
+      - '.github/scripts/interop-sans-resultat.sh'
 permissions:
   contents: read
 concurrency:
@@ -254,15 +255,10 @@ jobs:
           R_EMULEAI: ${{ needs.emuleai.result }}
           R_I2PSNARK: ${{ needs.i2psnark.result }}
         run: |
-          absent() { # dossier résultat réseau client
-            local d="resultats/interop-$1"
+          absent() { # job résultat réseau client
             # Aucun job n'est sauté exprès ici : « skipped » veut dire que le moteur natif a échoué, et doit
             # se voir comme un échec. Seuls comptent les rapports JUnit (junit/) et les cases écrites.
-            if [ -d "$d" ] && { find "$d" -name '*.case.json' -print -quit; find "$d/junit" -name '*.xml' -print -quit 2>/dev/null; } | grep -q .; then return 0; fi
-            mkdir -p "$d"
-            python3 -I -c 'import json,sys; json.dump({"reseau": sys.argv[1], "client": sys.argv[2], "scenario": "execution", "libelle": "Exécution du test", "statut": "echec", "message": "Le job " + sys.argv[3] + " terminé (" + sys.argv[4] + ") sans aucun résultat."}, open(sys.argv[5], "w"), ensure_ascii=False)' \
-              "$3" "$4" "$1" "$2" "$d/execution.case.json"
-            echo "::warning::Aucun résultat pour $1 ($2) : case « Exécution du test » en échec."
+            .github/scripts/interop-sans-resultat.sh "resultats/interop-$1" "$1" "$2" "$3" "$4"
           }
           absent bittorrent "$R_BITTORRENT" BitTorrent "Clients BitTorrent"
           absent amule "$R_AMULE" eD2k aMule
@@ -298,4 +294,9 @@ jobs:
       contents: read
       pages: write
       id-token: write
+      # Site du projet : travaux en cours de la feuille de route (cahier SI-44).
+      pull-requests: read
     uses: ./.github/workflows/publier-tableaux.yml
+    secrets:
+      # Le contrôle des données personnelles du site lit ce secret (facultatif).
+      PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
