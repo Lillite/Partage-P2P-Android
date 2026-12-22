@@ -31,7 +31,8 @@ class VuzeStore(
      * address can read it, so only it can then STORE here (DHTControlImpl.generateSpoofID).
      */
     fun tokenFor(requester: InetSocketAddress): Int {
-        val d = MessageDigest.getInstance("SHA-1")
+        // our own token, checked only by us: SHA-256 (BiglyBT uses SHA-1, but nothing outside reads it)
+        val d = MessageDigest.getInstance("SHA-256")
         d.update(secret)
         d.update(requester.address?.address ?: ByteArray(0))
         d.update(byteArrayOf((requester.port shr 8).toByte(), requester.port.toByte()))
