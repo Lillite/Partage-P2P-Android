@@ -1,0 +1,10 @@
+{
+  "name": "partage-p2p-captures-site",
+  "private": true,
+  "description": "Captures clair et sombre du site du projet sur chaque PR (cahier SI-50, .github/workflows/site.yml).",
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "dependencies": {
+    "playwright": "1.66.0"
+  }
+}

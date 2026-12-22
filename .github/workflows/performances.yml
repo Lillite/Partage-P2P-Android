@@ -288,4 +288,9 @@ jobs:
       contents: read
       pages: write
       id-token: write
+      # Site du projet : travaux en cours de la feuille de route (cahier SI-44).
+      pull-requests: read
     uses: ./.github/workflows/publier-tableaux.yml
+    secrets:
+      # Le contrôle des données personnelles du site lit ce secret (facultatif).
+      PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
