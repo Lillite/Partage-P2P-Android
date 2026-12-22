@@ -161,7 +161,7 @@ class PythonExtension(
         return SearchDownloads.Result.Torrent(bytes)
     }
 
-    private companion object {
+    internal companion object {
         const val TAG = "Extensions qBittorrent"
 
         /** Starting Python the first time takes a few seconds on a slow phone. */
