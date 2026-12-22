@@ -836,7 +836,7 @@ class Prefs(context: Context) {
     val settings: StateFlow<UserSettings> = _settings.asStateFlow()
 
     /** Writes [s], keeping the settings this version does not know (written by a newer one). */
-    private fun store(s: UserSettings) {
+    private fun store(s: UserSettings, now: Boolean = false) {
         val encoded = json.encodeToString(UserSettings.serializer(), s)
         val old = prefs.getString("v1", null)
         val merged = keepUnknownKeys(old, encoded)
@@ -848,7 +848,10 @@ class Prefs(context: Context) {
         // A secret that did not open this time (Keystore not ready at boot) keeps its sealed value
         // on disk instead of being overwritten by the empty one in memory: never lost for a hiccup.
         if (unopened.isNotEmpty() && old != null) out = fr.lillite.partage.core.SealedFields.keepSealed(out, old, unopened)
-        prefs.edit(commit = commitWrites) { putString("v1", out) }
+        // PF-D6: on the writer thread the file is written at once (nothing waits for it there);
+        // at load, on the main thread, Android writes it in the background as before. Before a
+        // restore ends the process (CF-63/65), every write is finished on disk at once.
+        prefs.edit(commit = now || commitWrites) { putString("v1", out) }
         // Only the secrets written now stay known: an old value is forgotten once replaced.
         sealedOf.keys.retainAll(written.keys)
         sealedOf.putAll(written)
@@ -899,12 +902,36 @@ class Prefs(context: Context) {
     fun update(change: (UserSettings) -> UserSettings) {
         val before = _settings.value
         val next = change(before)
-        store(next)
         _settings.value = next
+        // PF-D6: encoding, Keystore sealing and writing leave the caller's thread (often the
+        // screen's): one writer thread keeps them in the order of the changes.
+        val write = {
+            runCatching { store(next, now = true) }
+                .onSuccess { lastWriteThread = Thread.currentThread().name }
+                .onFailure {
+                    fr.lillite.partage.core.Journal.anomaly("réglages non enregistrés", "reglages",
+                        "Un changement de réglage n'a pas pu être enregistré (${it.message}) : il vaut jusqu'à la fermeture de l'appli", keyPrivate = false)
+                }
+        }
+        // A restore is about to end the process (CF-63/65): the writes already queued, then this
+        // one, are on disk before update returns, as before PF-D6.
+        if (commitWrites) { flush(); write() } else writer.execute { write() }
         if (next != before) {
             runCatching { logChanges(before, next) }
             runCatching { onChange?.invoke(before, next) }
         }
+    }
+
+    /** PF-D6: the thread that writes the settings, one for all, in order. */
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "reglages-ecriture").apply { isDaemon = true } }
+
+    /** Thread of the last write (PF-D6 test). */
+    @Volatile var lastWriteThread: String? = null
+        private set
+
+    /** Waits until every change made so far is written (at most [maxMs], so a screen never freezes). */
+    fun flush(maxMs: Long = 10_000) {
+        runCatching { writer.submit { }.get(maxMs, java.util.concurrent.TimeUnit.MILLISECONDS) }
     }
 
     /** Called after each change (CF-68: the history of the settings). */
