@@ -142,6 +142,7 @@ passagère d'infrastructure peut être relancée, jamais un vrai échec.
 | Veille sources eMule | `veille-sources-emule.yml` | chaque lundi | ticket si une liste de serveurs, un nodes.dat ou le filtre IP ne répond plus |
 | Veille trackers privés | `veille-trackers-prives.yml` | chaque lundi | ticket (nombres seulement) si la liste des trackers privés de Prowlarr a changé |
 | Clé de signature | `cle-signature.yml` | manuel, une fois | crée la clé fixe de l'appli dans les secrets du dépôt |
+| Tests instables signalés | `tests-instables.yml` | fin de chaque robot qui lance les tests de net-bittorrent ou net-ed2k (compilation, qualité, performances, interopérabilité, eMuleAI, banc RS) | commentaire sur le ticket de chaque test instable connu retombé (voir « Tests instables connus »), ticket rouvert s'il était fermé |
 | Corrections de forme | `forme.yml` | chaque PR du dépôt (jamais un fork ni Dependabot) | correctif de forme seulement, posté dans un seul commentaire tenu à jour : `docs/REGLAGES.md` régénéré, style ktlint (Detekt `--auto-correct`, réglages propres au robot dans `.github/forme-detekt.yml`) des seules lignes Kotlin que la PR change, dans le périmètre de « Qualité du code » (sources des modules de `kotlinSources`, jamais les scripts Gradle ni third-party), jamais les défauts anciens, et seulement les blocs qui ne changent que la forme ; le fil l'applique (`git apply forme.patch`), aucun robot ne pousse de code ; hors du verdict, ne bloque jamais |
 | Verdict des robots | `verdict.yml` | fin de chaque robot d'une PR ou de la file de fusion | statut unique « Tous les robots » : vert seulement quand tous les robots du commit sont verts, tests lourds compris ; attend la décision de `relance.yml` avant de déclarer un échec. Une PR dont « Qualité du code » a été testé avant un changement des règles de Detekt sur main (`config/detekt/`, version dans `libs.versions.toml`) passe « à retester » et reçoit un commentaire qui dit de reprendre main ; un push sur main qui change ces règles revoit toutes les PR ouvertes. Sur une PR, il tient aussi à jour un seul commentaire « Robots en échec » (`resume-echecs.py`) : chaque robot et job rouge, ses premières lignes d'erreur et annotations, puis « Tous les robots sont verts » une fois réglé (le dernier résumé reste replié dessous) ; « à retester » laisse ce résumé tel quel |
 | Site du projet | `site.yml` | PR qui touchent `docs/`, `site/`, le générateur ou ses contrôles | site produit comme en ligne, contrôles (liens, CSP, langues, poids, confidentialité, données personnelles), captures clair, sombre et mobile ; rien n'est publié (voir [SITE.md](SITE.md)) |
@@ -174,6 +175,44 @@ dépassant les 60 minutes par défaut) et ajouter « Tous les robots » aux cont
 Les robots de qualité en cours d'ajout (tests sur émulateur Android, performances, Detekt,
 couverture, contrôle d'architecture, sécurité des workflows, captures d'écran des PR, garde-fou
 « rien retiré ») seront décrits ici à leur arrivée dans `main`.
+
+### Tests instables connus
+
+Le greffon test-retry relance un test en échec (2 fois au plus, pour le diagnostic). Un test qui ne
+réussit qu'à la relance est un échec intermittent : la tâche de tests échoue, comme avant. Une seule
+exception, pour ne plus bloquer toutes les PR sur un défaut déjà suivi :
+
+- un test inscrit dans `config/tests-instables.txt`, avec le ticket qui suit sa cause, qui échoue
+  **une** fois puis réussit à sa relance unique ne fait pas échouer la tâche ;
+- cette rechute est toujours signalée, quel que soit le robot : message dans le journal de Gradle,
+  annotation « Test instable connu » dans le job et la PR (une par tâche de tests), puis commentaire
+  sur le ticket par `tests-instables.yml` (une fois par job ; ticket rouvert s'il était fermé). Pour
+  une PR venue d'un fork, l'annotation reste, sans commentaire ni réouverture du ticket. GitHub ne
+  garde que 10 avertissements par étape : un job qui les atteint fait échouer le signalement, pour
+  qu'une rechute perdue se voie. Une PR du dépôt peut imprimer elle-même une telle annotation : au
+  pire un commentaire de trop sur un ticket de la liste de main, jamais une acceptation de test ;
+- deux échecs avant la réussite, un test non inscrit, un échec d'une méthode de cycle de vie
+  (`@BeforeClass`…) rattrapé par la relance de la classe, ou un rapport JUnit illisible : la tâche
+  échoue, comme avant.
+
+Le contrôle est fait à la fin de chaque tâche de tests par `.github/scripts/tests-instables.py`
+(lancé par `build.gradle.kts`, à la racine) d'après les rapports JUnit, qui doivent rester actifs et
+séparés par essai (`mergeReruns` refusé). Sans `python3` sur la machine (sous Windows, il s'appelle
+souvent `python` : mode strict aussi) ou sans le script, rien ne change : chaque test qui ne
+réussit qu'à la relance fait échouer la tâche. Un nom de test qui contient une espace (fonction
+Kotlin entre accents graves) ne peut pas être inscrit : il reste strict. Une
+ligne de la liste se retire dès que la cause est corrigée : le test redevient strict. Inscrire un
+test demande un ticket ouvert qui cherche la cause, jamais une raison du type « instable ».
+
+### Verdict « en attente » après la fin du dernier robot
+
+« Tous les robots » se recalcule à la fin de chaque robot, mais ce calcul est lui-même un job qui
+attend une machine libre. Le compte gratuit a 20 machines en tout pour le dépôt : quand la file est
+pleine (64 exécutions en attente le 22 déc. 2026), le dernier calcul attend son tour comme les
+autres, de quelques minutes à plus d'une demi-heure (17 min pour la PR 161). Le statut affiche alors
+encore l'avant-dernier état (« 1 robot(s) en cours : … ») alors que ce robot est fini. Rien n'est
+perdu : le calcul en attente lit l'état au moment où il démarre et pose le bon verdict. Relancer un
+robot pour « débloquer » ne fait qu'ajouter des jobs à la file ; il suffit d'attendre.
 
 ### Test figé : piles et blocage connu de libtorrent
 
