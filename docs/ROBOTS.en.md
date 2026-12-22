@@ -120,6 +120,9 @@ never a real failure.
 | Private trackers watch | `veille-trackers-prives.yml` | every Monday | issue (counts only) when Prowlarr's list of private trackers changed |
 | Signing key | `cle-signature.yml` | manual, once | creates the app's fixed key in the repository secrets |
 | Robots verdict | `verdict.yml` | end of every robot of a PR or of the merge queue | single status "Tous les robots": green only when every robot of the commit is green, heavy tests included; waits for `relance.yml` to decide before declaring a failure |
+| Project website | `site.yml` | PRs touching `docs/`, `site/`, the generator or its checks | site built as online, checks (links, CSP, languages, weight, privacy, personal data), light, dark and mobile screenshots; nothing is published (see [SITE.en.md](SITE.en.md)) |
+| Public dashboards and website | `publier-tableaux.yml` | called by interoperability, performance and reproducible build; push to `main` (docs, site); every hour when something changed; by hand | only robot publishing to GitHub Pages: dashboards then project website, publishing blocked if a check fails |
+| Discord | `discord.yml` | end of "Compilation et tests" on `main` or a `v*` tag (release published), release published by hand, push to `main`, issue opened, every day at 08:15 UTC | release announcements (FR and EN, checksums) and, in the robots channel, merged PRs, new issues, dashboard regressions; no mentions; nothing without the secrets (see [DISCORD.en.md](DISCORD.en.md)) |
 
 ### Merge queue
 

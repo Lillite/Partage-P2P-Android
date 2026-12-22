@@ -38,6 +38,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -192,7 +194,7 @@ private const val ALL_NETWORKS_SUMMARY = "Chaque réseau et sous-réseau (BitTor
 @Composable
 private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (String) -> Unit, open: (String) -> Unit) {
     var profileDialog by remember { mutableStateOf(false) }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize().testTag("accueil-reglages")) {
         item {
             OutlinedTextField(
                 query, onQuery, Modifier.fillMaxWidth().padding(12.dp), singleLine = true,
@@ -215,7 +217,10 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             // RX-1: « i2p », « dht », « réseaux »… find the page of every network
             val networks = fr.lillite.partage.networks.NetworkCatalog.pageMatches(query)
             if (networks) item { Entry(ALL_NETWORKS_TITLE, ALL_NETWORKS_SUMMARY) { open("allnetworks") } }
-            val shortcut = display || diagnostic || networks || autoPages.isNotEmpty()
+            // SI-64: « discord », « communauté »… find the Community link
+            val communaute = Communaute.correspond(query)
+            if (communaute) item { CommunauteEntry() }
+            val shortcut = display || diagnostic || networks || communaute || autoPages.isNotEmpty()
             if (found.isEmpty() && !shortcut) item { Text("Aucun réglage trouvé.", Modifier.padding(16.dp)) }
             items(found, key = { "s:" + it.key }) { ItemRow(vm, bt, it, showSection = true) }
             return@LazyColumn
@@ -274,6 +279,8 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Sauvegarde", "Exporter ou importer tous les réglages en JSON") { open("backup") }
             Entry("Aide et glossaire", "ID basse, ratio, DHT, Kad, source… chaque mot expliqué simplement") { open("help") }
             Entry("Origines, projets et licences", "D'où vient chaque fonction, chaque projet utilisé avec son lien, sa version et sa licence") { open("origins") }
+            // SI-64 : page Communauté du site du projet, dans le navigateur
+            CommunauteEntry()
             Entry("Revoir l'assistant de démarrage", "Réseaux, dossier, autorisations et test du port") { vm.update { it.copy(onboardingDone = false) } }
         }
     }
@@ -300,6 +307,17 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             },
             confirmButton = { TextButton({ profileDialog = false }) { Text("Fermer") } },
         )
+    }
+}
+
+/** SI-64 : ouvre la page Communauté du site ; sans navigateur, le dit au lieu de ne rien faire. */
+@Composable
+private fun CommunauteEntry() {
+    val liens = LocalUriHandler.current
+    val context = LocalContext.current
+    Entry(Communaute.TITRE, Communaute.RESUME) {
+        runCatching { liens.openUri(Communaute.adresse()) }
+            .onFailure { android.widget.Toast.makeText(context, Communaute.ECHEC, android.widget.Toast.LENGTH_LONG).show() }
     }
 }
 

@@ -779,6 +779,15 @@ class Site:
                          + ("Le lieu de référence pour les questions, les idées et l'entraide, gardé pour toujours et lisible sans compte."
                             if fr else "The reference place for questions, ideas and help, kept forever and readable without an account.")
                          + f"</p><p><a class=\"bouton\" href=\"{self.gh}/discussions\">{'Ouvrir les discussions' if fr else 'Open discussions'}</a></p></div>")
+            # SI-59 : règles de la communauté (Discord, Discussions, tickets, commentaires)
+            corps.append(f"<div class=\"carte\"><h2>{'Règles de la communauté' if fr else 'Community rules'}</h2><p>"
+                         + ("On parle du développement de l'appli. Aucun lien ni aucune demande de contenu protégé, aucun nom de tracker privé, "
+                            "aucune passkey ni donnée personnelle, seulement des fichiers libres pour les tests, ni invitation vers un autre serveur, ni publicité, "
+                            "respect de chacun."
+                            if fr else "We talk about developing the app. No link to or request for protected content, no private tracker name, "
+                            "no passkey or personal data, only free files for tests, no invitation to another server, no advertising, "
+                            "respect for everyone.")
+                         + f"</p><p><a class=\"bouton secondaire\" href=\"{self.doc(c, lang, 'COMMUNAUTE')}\">{'Lire les règles' if fr else 'Read the rules'}</a></p></div>")
             if self.discord_invitation:
                 widget = ""
                 if self.discord_id:
