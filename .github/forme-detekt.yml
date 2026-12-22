@@ -1,0 +1,7 @@
+# Réglages de Detekt propres au robot « Corrections de forme » (.github/workflows/forme.yml), lus
+# APRÈS config/detekt/detekt.yml. Ils ne changent rien au contrôle « Qualité du code ».
+ktlint:
+  # Sa correction automatique (accolades inutiles de « "${x}" ») fait planter Detekt
+  # 2.0.0-alpha.8 (code 1, aucun fichier écrit) : sans elle, le reste du style est corrigé.
+  StringTemplate:
+    active: false

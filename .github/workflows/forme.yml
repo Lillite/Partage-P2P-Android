@@ -1,0 +1,128 @@
+# Corrections de FORME d'une PR (cahier CI, point d), postées comme correctif prêt à appliquer :
+#  - docs/REGLAGES.md régénéré depuis le code (reglages.py --ecrire) ;
+#  - style ktlint (Detekt --auto-correct, mêmes règles que « Qualité du code ») sur les seules lignes
+#    Kotlin que la PR ajoute ou modifie : les défauts anciens de la ligne de base ne sont jamais
+#    reformatés (voir le piège « Detekt --auto-correct » de docs/ROBOTS.md).
+# Aucun robot ne pousse de code : un commit poussé avec le jeton des robots ne relancerait pas la
+# CI. Le correctif est posté dans UN commentaire de la PR, mis à jour à chaque commit, que le fil de
+# la PR applique (`git apply forme.patch`). Ce robot ne bloque jamais une fusion et n'entre pas
+# dans le verdict « Tous les robots » : les contrôles eux-mêmes restent dans « Qualité du code »
+# et « Origines et confidentialité de la doc ».
+# Sécurité : jamais sur une PR venue d'un fork ni de Dependabot. Le calcul (code de la PR) tourne
+# sans aucun droit d'écriture ; seul le second job, qui exécute le script de main, commente.
+name: Corrections de forme
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: forme-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  calculer:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Réglages documentés régénérés
+        run: python3 -I .github/scripts/reglages.py --ecrire
+        env:
+          # Noms de personnes à ne jamais publier (secret facultatif, jamais écrit dans le dépôt).
+          PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
+      - name: Fichiers Kotlin de la PR
+        id: kotlin
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # renommés compris (R) ; un chemin qui contient « : » (séparateur de Detekt) ou que git cite
+          # entre guillemets (saut de ligne, « " ») est laissé de côté
+          fichiers=$(git -c core.quotePath=false diff --name-only --diff-filter=AMR "$BASE...HEAD" -- '*.kt' '*.kts' | grep -v -e ':' -e '^"' | paste -sd: - || true)
+          echo "fichiers=$fichiers" >> "$GITHUB_OUTPUT"
+          echo "Fichiers Kotlin ajoutés ou modifiés : ${fichiers:-aucun}"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.kotlin.outputs.fichiers != ''
+        with:
+          distribution: temurin
+          java-version: '25'
+      # Detekt en ligne de commande, version de gradle/libs.versions.toml, depuis Maven Central
+      # (empreinte .sha1 publiée à côté vérifiée). Deux passes : la première coupe les lignes
+      # (points-virgules), la seconde corrige l'indentation des lignes obtenues.
+      - name: Style ktlint corrigé (Detekt --auto-correct)
+        if: steps.kotlin.outputs.fichiers != ''
+        env:
+          FICHIERS: ${{ steps.kotlin.outputs.fichiers }}
+        run: |
+          version=$(sed -n 's/^detekt = "\(.*\)"$/\1/p' gradle/libs.versions.toml)
+          test -n "$version"
+          outils="$RUNNER_TEMP/detekt"; mkdir -p "$outils"
+          # Maven Central, puis son miroir officiel chez Google s'il refuse (429).
+          telecharger() {
+            for base in https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+              curl -fsSL --retry 3 --retry-all-errors -o "$2" "$base/$1" && return 0
+            done
+            return 1
+          }
+          for a in "detekt-cli/$version/detekt-cli-$version-all.jar" "detekt-rules-ktlint-wrapper/$version/detekt-rules-ktlint-wrapper-$version.jar"; do
+            f="$outils/$(basename "$a")"
+            telecharger "dev/detekt/$a" "$f"
+            telecharger "dev/detekt/$a.sha1" "$f.sha1"
+            echo "$(cat "$f.sha1")  $f" | sha1sum -c -
+          done
+          # Code de sortie de Detekt : 0 rien trouvé, 2 défauts trouvés (normal ici) ; tout autre code
+          # (erreur imprévue, configuration invalide) fait échouer l'étape, journal à l'appui, pour
+          # que le commentaire ne dise jamais « à jour » sans que Detekt ait vraiment tourné.
+          for _ in 1 2; do
+            code=0
+            java -jar "$outils/detekt-cli-$version-all.jar" --input "$FICHIERS" --config config/detekt/detekt.yml:.github/forme-detekt.yml \
+              --build-upon-default-config --plugins "$outils/detekt-rules-ktlint-wrapper-$version.jar" \
+              --auto-correct > "$outils/journal.txt" 2>&1 || code=$?
+            if [ "$code" != 0 ] && [ "$code" != 2 ]; then
+              tail -n 40 "$outils/journal.txt"
+              echo "::error::Detekt s'est arrêté (code $code) : aucun correctif de style proposé."
+              exit 1
+            fi
+          done
+      - name: Correctif limité aux lignes de la PR
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 -I .github/scripts/forme.py calculer --base "$BASE" --sortie "$RUNNER_TEMP/forme.patch"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forme-patch
+          path: ${{ runner.temp }}/forme.patch
+          retention-days: 7
+          if-no-files-found: error
+  publier:
+    needs: calculer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write  # un seul commentaire « Corrections de forme » par PR, mis à jour
+    steps:
+      # Le script de main, jamais celui de la PR, tient le jeton qui commente.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forme-patch
+          path: ${{ runner.temp }}/forme
+      - name: Commentaire de la PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPOT: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ ! -f .github/scripts/forme.py ]; then echo "Robot de forme pas encore sur main : rien à publier."; exit 0; fi
+          python3 -I .github/scripts/forme.py publier --patch "$RUNNER_TEMP/forme/forme.patch" --pr "$PR" --sha "$SHA"
