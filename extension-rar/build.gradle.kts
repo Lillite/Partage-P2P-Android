@@ -43,7 +43,8 @@ android {
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
-            version = "4.1.2"
+            // Installé par la CI avant Gradle avec le NDK (.github/actions/ndk), avec plusieurs essais.
+            version = "4.4.5"
         }
     }
 
