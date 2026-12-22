@@ -113,8 +113,8 @@ class NavigationTest {
     }
 
     private companion object {
-        // Ordre par défaut de la barre (Tabs.ALL : cinq pages, puis « Plus ») ; « Recherche » reste
-        // l'onglet d'ouverture par défaut.
+        // Barre par défaut (cahier OA : quatre pages, puis « Plus ») ; l'Accueil est l'onglet
+        // d'ouverture par défaut et ouvre la Recherche, Mes fichiers et Transferts.
         val ONGLETS = listOf("Accueil", "Flux", "Torrents", "eMule")
         val AUTRES_PAGES = listOf("Réglages")
     }

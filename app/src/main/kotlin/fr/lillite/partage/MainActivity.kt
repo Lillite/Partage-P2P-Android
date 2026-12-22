@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -251,12 +253,18 @@ private fun Root(vm: MainViewModel) {
     var tab by rememberSaveable { mutableStateOf(prefs.startTab.takeIf { it in Tabs.ALL } ?: Tabs.HOME) }
     // OA-13: the page that was shown before one opened aside (Recherche, Mes fichiers, Transferts outside the bar)
     var before by rememberSaveable { mutableStateOf<String?>(null) }
-    val aside = Tabs.isAside(tab, prefs.tabOrder, prefs.barSize)
+    val windowWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
+    val wide = Tabs.useRail(with(androidx.compose.ui.platform.LocalDensity.current) { windowWidth.toDp().value.toInt() })
+
+    // a page of the Accueil outside the bar; not when the wide-screen rail lists every page (OA-15)
+    fun asideNow(id: String) = !(wide && prefs.railAll) && Tabs.isAside(id, prefs.tabOrder, prefs.barSize)
+
+    val aside = asideNow(tab)
     LaunchedEffect(aside) { if (!aside) before = null }
     // Back on another tab returns to the opening tab before leaving the app (CF-57); a page opened
-    // aside goes back to the page it was opened from (OA-13).
-    BackHandler(enabled = aside && before != null && before != tab) { tab = before ?: prefs.startTab }
-    BackHandler(enabled = !(aside && before != null && before != tab) && tab != prefs.startTab && prefs.startTab in Tabs.ALL) { tab = prefs.startTab }
+    // aside goes back to the page it was opened from (OA-13). null: the app is left.
+    val back = Tabs.back(tab, before, prefs.startTab, aside, asideNow(prefs.startTab))
+    BackHandler(enabled = back != null) { back?.let { tab = it } }
     val goTab by vm.goTab.collectAsState()
 
     // a page opened from another one remembers it, for « Retour » (OA-13)
@@ -370,8 +378,6 @@ private fun Root(vm: MainViewModel) {
     if (barDialog) {
         fr.lillite.partage.ui.PageBarDialog(prefs.tabOrder, prefs.barSize, prefs.railAll, { l, n, r -> vm.update { it.copy(tabOrder = l, barSize = n, railAll = r) } }) { barDialog = false }
     }
-    val windowWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
-    val wide = Tabs.useRail(with(androidx.compose.ui.platform.LocalDensity.current) { windowWidth.toDp().value.toInt() })
     androidx.compose.foundation.layout.Row {
         if (wide) fr.lillite.partage.ui.PageRail(prefs.tabOrder, prefs.barSize, prefs.railAll, tab, badge, { tab = it }, { morePages = true }) { barDialog = true }
         Scaffold(
@@ -395,9 +401,9 @@ private fun Root(vm: MainViewModel) {
                     Modifier.padding(padding).fillMaxWidth().height(asideHeader).testTag("page-a-part"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    androidx.compose.material3.IconButton({ tab = before ?: prefs.startTab }, Modifier.testTag("retour-a-part")) {
+                    androidx.compose.material3.IconButton({ tab = back ?: Tabs.HOME }, Modifier.testTag("retour-a-part")) {
                         androidx.compose.material3.Icon(
-                            androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack,
+                            Icons.AutoMirrored.Filled.ArrowBack,
                             androidx.compose.ui.res.stringResource(R.string.oa_retour),
                         )
                     }

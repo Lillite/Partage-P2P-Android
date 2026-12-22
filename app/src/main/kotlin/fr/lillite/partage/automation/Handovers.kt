@@ -236,7 +236,13 @@ object Syncs {
             runCatching { prefs.fromJson(doc) }.getOrDefault(cur).let { s ->
                 // OA-92: an order sent by a version without the bar size (before the cahier OA) is
                 // read as such a version saved it: old default -> new default, own choice kept whole
-                if ("tabOrder" in newer && common["barSize"] == null) fr.lillite.partage.Tabs.organize(s) else s
+                if ("tabOrder" in newer && common["barSize"] == null) {
+                    val o = fr.lillite.partage.Tabs.organize(s.copy(tabOrder = fr.lillite.partage.Tabs.migrate(s.tabOrder)))
+                    // the opening page chosen here stays, unless the other device's choice is newer
+                    if ("startTab" in newer) o else o.copy(startTab = cur.startTab)
+                } else {
+                    s
+                }
             }
         }
         if (newer.isEmpty()) return

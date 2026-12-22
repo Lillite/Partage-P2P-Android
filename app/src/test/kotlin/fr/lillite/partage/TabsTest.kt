@@ -82,6 +82,10 @@ class TabsTest {
         // a saved bar in today's default order had five pages: it keeps them
         val same = migrate(UserSettings(tabOrder = Tabs.ALL, barVersion = 1))
         assertEquals(5, same.barSize)
+        // a bar saved before the « Flux » page that becomes today's default order keeps its five pages
+        val beforeFeed = migrate(UserSettings(tabOrder = listOf("home", "settings", "torrents", "emule", "search")))
+        assertEquals(Tabs.ALL, beforeFeed.tabOrder)
+        assertEquals(5, beforeFeed.barSize)
         // the migration runs once: a later choice of three pages stays
         val three = s.copy(barSize = 3)
         assertEquals(three, migrate(three))
@@ -108,11 +112,33 @@ class TabsTest {
         assertTrue(main.contains("BackHandler(enabled = aside") && main.contains("R.string.oa_retour"))
     }
 
+    @Test fun oa13BackFromAPageAsideNeverDoesNothingAndNeverLoops() {
+        // opened from Torrents: back to Torrents
+        assertEquals("torrents", Tabs.back("search", "torrents", "home", aside = true, startAside = false))
+        // opened directly (opening page or a chain of Accueil pages): opening page, else Accueil
+        assertEquals("home", Tabs.back("search", null, "search", aside = true, startAside = true))
+        assertEquals("home", Tabs.back("search", "search", "search", aside = true, startAside = true))
+        assertEquals("emule", Tabs.back("files", null, "emule", aside = true, startAside = false))
+        // another page goes back to the opening page; the opening page itself leaves the app
+        assertEquals("home", Tabs.back("feed", null, "home", aside = false, startAside = false))
+        assertEquals(null, Tabs.back("home", null, "home", aside = false, startAside = false))
+        // opening page aside: the Accueil leaves the app instead of sending back to it forever
+        assertEquals("search", Tabs.back("feed", null, "search", aside = false, startAside = true))
+        assertEquals(null, Tabs.back("home", null, "search", aside = false, startAside = true))
+        val main = java.io.File("src/main/kotlin/fr/lillite/partage/MainActivity.kt").readText()
+        // the rail listing every page shows no « Retour » header (OA-15)
+        assertTrue(main.contains("!(wide && prefs.railAll) && Tabs.isAside("))
+        assertTrue(main.contains("tab = back ?: Tabs.HOME"))
+    }
+
     @Test fun oa14TheAccueilBadgeCarriesItsPagesOutsideTheBar() {
         val badges = mapOf("home" to 1, "transfers" to 2, "files" to 4, "settings" to 8)
         assertEquals(7, Tabs.homeBadge(Tabs.ALL, { badges[it] ?: 0 }))
         // Transferts put in the bar shows its own badge: the Accueil no longer carries it
         assertEquals(5, Tabs.homeBadge(listOf("home", "transfers") + Tabs.ALL, { badges[it] ?: 0 }, 2))
+        // the Accueil itself behind « Plus »: « Plus » carries the badges of its pages too
+        val noHome = listOf("feed", "torrents", "emule", "settings", "home")
+        assertEquals(1 + 2 + 4 + 8, Tabs.moreBadge(noHome, { badges[it] ?: 0 }, 3))
     }
 
     @Test fun oa25PlusNoLongerRepeatsThePagesOfTheAccueilButTheyStayChoosable() {
@@ -139,7 +165,10 @@ class TabsTest {
         assertEquals(mine, Tabs.bar(chosen.tabOrder, chosen.barSize))
         val src = { n: String -> java.io.File("src/main/kotlin/fr/lillite/partage/automation/$n").readText() }
         assertTrue(src("Backups.kt").contains("fr.lillite.partage.migrate(prefs.fromJson("))
-        assertTrue(src("Handovers.kt").contains("common[\"barSize\"] == null) fr.lillite.partage.Tabs.organize(s)"))
+        val sync = src("Handovers.kt")
+        assertTrue(sync.contains("common[\"barSize\"] == null"))
+        assertTrue(sync.contains("Tabs.organize(s.copy(tabOrder = fr.lillite.partage.Tabs.migrate(s.tabOrder)))"))
+        assertTrue(sync.contains("if (\"startTab\" in newer) o else o.copy(startTab = cur.startTab)"))
     }
 
     @Test fun bb5EveryPageHasItsOwnIdForTheKeptState() {

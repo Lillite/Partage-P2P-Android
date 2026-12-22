@@ -520,7 +520,10 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
             Entry(
                 "Ordre des onglets et barre du bas",
                 fr.lillite.partage.Tabs.bar(s.tabOrder, s.barSize).joinToString(" · ") { fr.lillite.partage.Tabs.label(it) } +
-                    fr.lillite.partage.Tabs.more(s.tabOrder, s.barSize).takeIf { it.isNotEmpty() }?.joinToString(", ", " · Plus : ") { fr.lillite.partage.Tabs.label(it) }.orEmpty(),
+                    fr.lillite.partage.Tabs.more(s.tabOrder, s.barSize).takeIf { it.isNotEmpty() }?.joinToString(", ", " · Plus : ") { fr.lillite.partage.Tabs.label(it) }.orEmpty() +
+                    // OA-25: the pages of the Accueil outside the bar are listed too, nothing hidden
+                    fr.lillite.partage.Tabs.outside(s.tabOrder, s.barSize).filter { it in fr.lillite.partage.Tabs.ON_HOME }.takeIf { it.isNotEmpty() }
+                        ?.joinToString(", ", " · Accueil : ") { fr.lillite.partage.Tabs.label(it) }.orEmpty(),
             ) { orderDialog = true }
             Toggle("Liens copiés", "Un lien magnet ou ed2k copié dans une autre appli est proposé au retour ici", s.clipboardLinks) { v -> vm.update { it.copy(clipboardLinks = v) } }
             HorizontalDivider()

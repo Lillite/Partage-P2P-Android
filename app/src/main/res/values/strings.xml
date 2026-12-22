@@ -62,7 +62,10 @@
     <string name="recherche_i2p_pas_de_page">Un site I2P ne s\'ouvre pas dans la page de l\'appli (elle va sur Internet directement) : la recherche le joint par le routeur I2P.</string>
     <string name="sites_adresse_refusee">Adresse en https:// obligatoire sur Internet ; http:// seulement pour un appareil de ton réseau (192.168.x.x, 10.x.x.x, nom.local…) ou un site I2P (nom.i2p, passé par le routeur I2P).</string>
     <!-- Cahier OA, lot 2 : barre du bas, Accueil, bouton Plus -->
-    <string name="oa_barre_explication">Les %1$d premières pages sont dans la barre (de 1 à 5). Les autres sont dans « Plus », sauf Recherche, Mes fichiers et Transferts, déjà ouvertes depuis l\'Accueil. Fais glisser une page par sa poignée, ou utilise les flèches.</string>
+    <plurals name="oa_barre_explication">
+        <item quantity="one">La première page (%1$d) est dans la barre (de 1 à 5). Les autres sont dans « Plus », sauf Recherche, Mes fichiers et Transferts, déjà ouvertes depuis l\'Accueil. Fais glisser une page par sa poignée, ou utilise les flèches.</item>
+        <item quantity="other">Les %1$d premières pages sont dans la barre (de 1 à 5). Les autres sont dans « Plus », sauf Recherche, Mes fichiers et Transferts, déjà ouvertes depuis l\'Accueil. Fais glisser une page par sa poignée, ou utilise les flèches.</item>
+    </plurals>
     <string name="oa_barre_taille">Pages dans la barre : %1$d</string>
     <string name="oa_barre_moins">Une page de moins dans la barre</string>
     <string name="oa_barre_plus">Une page de plus dans la barre</string>

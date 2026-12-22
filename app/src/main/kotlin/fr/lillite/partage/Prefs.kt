@@ -666,7 +666,7 @@ fun migrate(s: UserSettings): UserSettings = s.copy(emule = s.emule.unlimited().
     .let { if (it.barVersion < 1) it.copy(tabOrder = Tabs.migrate(it.tabOrder), barVersion = 1) else it }
     // cahier OA: Recherche on the Accueil, four pages in the bar, a bar the user chose kept as it is
     // (a saved order already went through the cahier BB; new settings have never had a bar of five)
-    .let { if (it.barVersion < 2) Tabs.organize(it, saved = s.barVersion >= 1) else it }
+    .let { if (it.barVersion < 2) Tabs.organize(it, saved = s.barVersion >= 1 || Tabs.order(s.tabOrder) != Tabs.ALL) else it }
     // AF-27: display values out of range (hand-edited or imported file) brought back in range
     .let { with(Display) { it.copy(display = it.display.normalized()) } }
 
@@ -785,7 +785,8 @@ object Tabs {
     /** The pages behind « Plus », in order (OA-25: not those the Accueil opens). */
     fun more(saved: List<String>, size: Int = DEFAULT_BAR) = outside(saved, size).filter { it !in ON_HOME }
     /** BB-1: the badge of « Plus », the sum of the badges of the pages it holds. */
-    fun moreBadge(saved: List<String>, badge: (String) -> Int, size: Int = DEFAULT_BAR) = more(saved, size).sumOf(badge)
+    fun moreBadge(saved: List<String>, badge: (String) -> Int, size: Int = DEFAULT_BAR) =
+        more(saved, size).sumOf { if (it == HOME) homeBadge(saved, badge, size) else badge(it) }
     /**
      * OA-14: the badge of the Accueil gains the badges of its pages ([ON_HOME]) that are outside
      * the bar, so a page that left both the bar and « Plus » still shows that something waits.
@@ -794,6 +795,17 @@ object Tabs {
         badge(HOME) + outside(saved, size).filter { it in ON_HOME }.sumOf(badge)
     /** OA-13: a page shown while it is neither in the bar nor in « Plus » (opened from the Accueil). */
     fun isAside(id: String, saved: List<String>, size: Int = DEFAULT_BAR) = id in ON_HOME && id in outside(saved, size)
+    /**
+     * OA-13, CF-57: where « Retour » leads from [tab], or null when it leaves the app. A page
+     * shown [aside] goes back to the page it was opened from ([before]), else to the opening page,
+     * else to the Accueil. Another page goes back to the opening page, except the Accueil when the
+     * opening page is itself aside ([startAside]): it would bring the user back forever.
+     */
+    fun back(tab: String, before: String?, start: String, aside: Boolean, startAside: Boolean): String? = when {
+        aside -> before?.takeIf { it != tab } ?: start.takeIf { it != tab && it in ALL && !startAside } ?: HOME
+        tab != start && start in ALL && !(tab == HOME && startAside) -> start
+        else -> null
+    }
     /** BB-3: [order] with the page at [from] moved to [to]; unchanged when [to] is outside. */
     fun move(order: List<String>, from: Int, to: Int): List<String> =
         if (from !in order.indices || to !in order.indices) order else order.toMutableList().apply { add(to, removeAt(from)) }

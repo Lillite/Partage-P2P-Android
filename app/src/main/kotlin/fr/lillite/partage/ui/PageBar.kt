@@ -185,7 +185,7 @@ fun MorePages(order: List<String>, size: Int, current: String, badge: (String) -
                             color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                         ) {
                             Column(Modifier.padding(vertical = 14.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                PageIcon(id, badge(id))
+                                PageIcon(id, if (id == Tabs.HOME) Tabs.homeBadge(order, badge, size) else badge(id))
                                 Spacer(Modifier.height(6.dp))
                                 Text(Tabs.label(id), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                             }
@@ -236,7 +236,7 @@ fun PageBarDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    stringResource(R.string.oa_barre_explication, size),
+                    androidx.compose.ui.res.pluralStringResource(R.plurals.oa_barre_explication, size, size),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -289,12 +289,14 @@ fun PageBarDialog(
                                 },
                             )
                             Icon(pageIcon(id), null)
-                            Column(Modifier.weight(1f)) {
-                                Text(Tabs.label(id), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            // one line (rows have a fixed height for the drag): the name, then where it is found
+                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                Text(Tabs.label(id), Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 // OA-25: where a page outside the bar is found
                                 if (i >= size) {
                                     Text(
-                                        stringResource(if (id in Tabs.ON_HOME) R.string.oa_sur_accueil else R.string.oa_dans_plus),
+                                        " · " + stringResource(if (id in Tabs.ON_HOME) R.string.oa_sur_accueil else R.string.oa_dans_plus),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }

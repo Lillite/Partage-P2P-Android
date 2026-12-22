@@ -36,11 +36,16 @@ fun MacrobenchmarkScope.passerLAssistant() {
  */
 fun MacrobenchmarkScope.parcourirLesOnglets() {
     passerLAssistant()
-    listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Réglages", "Accueil", "Recherche de fichiers").forEach { nom ->
+    listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Réglages", "Accueil").forEach { nom ->
         device.wait(Until.findObject(By.text(nom)), ATTENTE_MS)?.click()
         device.waitForIdle()
         faireDefiler()
     }
+    // OA-16 : la Recherche s'ouvre par le bouton « Recherche de fichiers » de l'Accueil (texte
+    // français ou anglais, selon la langue du téléphone)
+    (device.wait(Until.findObject(By.text("Recherche de fichiers")), ATTENTE_MS) ?: device.findObject(By.text("File search")))?.click()
+    device.waitForIdle()
+    faireDefiler()
 }
 
 /** Fait défiler la plus grande zone défilante de la page, s'il y en a une, aller et retour. */
