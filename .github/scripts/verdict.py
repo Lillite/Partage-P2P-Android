@@ -167,6 +167,9 @@ def touche_detekt(patch):
                for l in (patch or "").splitlines())
 
 
+_DETEKT = {}
+
+
 def changement_regles(depot, depuis):
     """(date, empreinte) du dernier commit de main qui change les règles de Detekt APRÈS depuis
     (début du test « Qualité du code » de la PR), ou None. Lecture limitée aux commits postérieurs :
@@ -174,12 +177,16 @@ def changement_regles(depot, depuis):
     meilleur = None
     for c in api("GET", "repos/%s/commits?sha=main&path=%s&since=%s&per_page=1" % (depot, REGLES, depuis)):
         meilleur = (c["commit"]["committer"]["date"], c["sha"])
-    for c in api("GET", "repos/%s/commits?sha=main&path=%s&since=%s&per_page=30" % (depot, VERSIONS, depuis)):
+    for c in api("GET", "repos/%s/commits?sha=main&path=%s&since=%s&per_page=100" % (depot, VERSIONS, depuis)):
         date = c["commit"]["committer"]["date"]
         if meilleur and date <= meilleur[0]:
             break
-        detail = api("GET", "repos/%s/commits/%s" % (depot, c["sha"]))
-        if any(f.get("filename") == VERSIONS and touche_detekt(f.get("patch")) for f in detail.get("files", [])):
+        if c["sha"] not in _DETEKT:  # le job « revoir » relit les mêmes commits pour chaque PR
+            detail = api("GET", "repos/%s/commits/%s" % (depot, c["sha"]))
+            # Sans « patch » (diff trop gros pour l'API), on compte le commit comme un changement.
+            _DETEKT[c["sha"]] = any(f.get("filename") == VERSIONS and (f.get("patch") is None or touche_detekt(f["patch"]))
+                                    for f in detail.get("files", []))
+        if _DETEKT[c["sha"]]:
             meilleur = (date, c["sha"])
             break
     return meilleur
@@ -264,19 +271,26 @@ def principal():
     regles = None
     for _ in range(6):
         runs = executions(depot, sha, evenement, cible)
-        # Dans la file de fusion, le commit testé contient déjà main à jour.
-        regles = regles_pour(depot, runs) if evenement == "pull_request" else None
-        etat, description, attente = decider(runs, attendus, datetime.datetime.now(datetime.timezone.utc), regles)
+        etat, description, attente = decider(runs, attendus, datetime.datetime.now(datetime.timezone.utc))
         if not attente:
             break
         print("%s : nouvelle lecture dans %d s." % (description, attente))
         time.sleep(attente)
+    if etat == "success" and evenement == "pull_request":
+        # Dans la file de fusion, le commit testé contient déjà main à jour. Lu une seule fois, quand
+        # tout est vert : seul ce cas peut encore changer.
+        regles = regles_pour(depot, runs)
+        etat, description, _ = decider(runs, attendus, datetime.datetime.now(datetime.timezone.utc), regles)
     print("Verdict %s : %s" % (etat, description))
     poser(depot, sha, etat, description)
     if regles and description.startswith("à retester"):
-        for pr in api("GET", "repos/%s/commits/%s/pulls" % (depot, sha)):
-            if pr.get("state") == "open" and pr.get("head", {}).get("sha") == sha:
-                prevenir(depot, pr["number"], regles, description)
+        try:
+            for pr in api("GET", "repos/%s/commits/%s/pulls" % (depot, sha)):
+                if pr.get("state") == "open" and pr.get("head", {}).get("sha") == sha:
+                    prevenir(depot, pr["number"], regles, description)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            # Le statut est posé : un commentaire manqué ne rougit pas le verdict.
+            print("::warning::PR non prévenue : %s" % e)
     return 0
 
 

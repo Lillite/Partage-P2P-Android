@@ -195,6 +195,7 @@ class TestReglesQualite(unittest.TestCase):
             self.assertEqual(verdict.changement_regles("o/d", "2026-12-22T01:00:00Z"), ("2026-12-22T02:00:00Z", "b" * 40))
 
     def test_version_de_detekt_changee_apres_le_test(self):
+        verdict._DETEKT.clear()
         versions = [self.commit("c" * 40, "2026-12-22T03:00:00Z"), self.commit("d" * 40, "2026-12-22T02:30:00Z")]
         details = {"c" * 40: {"files": [{"filename": "gradle/libs.versions.toml", "patch": '-wire = "1"\n+wire = "2"'}]},
                    "d" * 40: {"files": [{"filename": "gradle/libs.versions.toml", "patch": '-detekt = "a7"\n+detekt = "a8"'}]}}
@@ -202,6 +203,7 @@ class TestReglesQualite(unittest.TestCase):
             self.assertEqual(verdict.changement_regles("o/d", "2026-12-22T01:00:00Z"), ("2026-12-22T02:30:00Z", "d" * 40))
 
     def test_autre_mise_a_jour_de_version_non_comptee(self):
+        verdict._DETEKT.clear()
         versions = [self.commit("c" * 40, "2026-12-22T03:00:00Z")]
         details = {"c" * 40: {"files": [{"filename": "gradle/libs.versions.toml", "patch": '-wire = "1"\n+wire = "2"'}]}}
         with mock.patch.object(verdict, "api", side_effect=self._api([], versions, details)):
@@ -226,6 +228,63 @@ class TestReglesQualite(unittest.TestCase):
         self.assertEqual(len(postes), 1)
         self.assertIn("fusionner main dans la branche de la PR", postes[0])
         self.assertIn("Une relance du robot ne suffit pas", postes[0])
+
+    def _principal(self, regles, commentaire_refuse=False):
+        ecrits = []
+
+        def api(methode, chemin, corps=None):
+            if methode == "POST":
+                if commentaire_refuse and "/comments" in chemin:
+                    raise verdict.urllib.error.HTTPError(chemin, 403, "Forbidden", {}, None)
+                ecrits.append((chemin, corps))
+                return {}
+            if chemin.endswith("/pulls"):
+                return [{"number": 7, "state": "open", "head": {"sha": "a" * 40}}]
+            return []
+        env = {"DEPOT": "o/d", "SHA": "a" * 40, "EVENEMENT": "pull_request", "GH_TOKEN": "x"}
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(verdict, "executions", return_value=self.runs()), \
+                mock.patch.object(verdict, "regles_pour", return_value=regles), \
+                mock.patch.object(verdict, "api", side_effect=api):
+            self.assertEqual(verdict.principal(), 0)
+        return ecrits
+
+    def test_principal_sur_une_pr_testee_avant_pose_l_echec_et_previent(self):
+        ecrits = self._principal(("2026-12-22T03:18:52Z", "f" * 40))
+        self.assertEqual(ecrits[0][0], "repos/o/d/statuses/" + "a" * 40)
+        self.assertEqual(ecrits[0][1]["state"], "failure")
+        self.assertIn("à retester", ecrits[0][1]["description"])
+        self.assertEqual(ecrits[1][0], "repos/o/d/issues/7/comments")
+
+    def test_principal_sans_changement_reste_vert_sans_commentaire(self):
+        ecrits = self._principal(None)
+        self.assertEqual([e[1]["state"] for e in ecrits], ["success"])
+
+    def test_commentaire_refuse_ne_fait_pas_echouer_le_verdict(self):
+        ecrits = self._principal(("2026-12-22T03:18:52Z", "f" * 40), commentaire_refuse=True)
+        self.assertEqual(ecrits[0][1]["state"], "failure")
+
+    def test_commit_de_version_sans_diff_lisible_compte_comme_un_changement(self):
+        verdict._DETEKT.clear()
+        versions = [self.commit("9" * 40, "2026-12-22T03:00:00Z")]
+        details = {"9" * 40: {"files": [{"filename": "gradle/libs.versions.toml"}]}}
+        with mock.patch.object(verdict, "api", side_effect=self._api([], versions, details)):
+            self.assertEqual(verdict.changement_regles("o/d", "2026-12-22T01:00:00Z"), ("2026-12-22T03:00:00Z", "9" * 40))
+
+    def test_detail_d_un_commit_lu_une_seule_fois(self):
+        verdict._DETEKT.clear()
+        versions = [self.commit("8" * 40, "2026-12-22T03:00:00Z")]
+        appels = []
+        details = {"8" * 40: {"files": [{"filename": "gradle/libs.versions.toml", "patch": '-wire = "1"\n+wire = "2"'}]}}
+        api = self._api([], versions, details)
+
+        def compte(methode, chemin, corps=None):
+            appels.append(chemin)
+            return api(methode, chemin, corps)
+        with mock.patch.object(verdict, "api", side_effect=compte):
+            verdict.changement_regles("o/d", "2026-12-22T01:00:00Z")
+            verdict.changement_regles("o/d", "2026-12-22T01:00:00Z")
+        self.assertEqual(sum(1 for c in appels if c.endswith("8" * 40)), 1)
 
     def test_push_sur_main_revoit_et_previent_les_pr_testees_avant(self):
         ecrits = []

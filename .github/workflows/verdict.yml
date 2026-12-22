@@ -38,7 +38,7 @@ permissions:
 # dernier lancé lit l'état le plus récent et écrit en dernier. Un push sur main (même commit après
 # fusion) a son propre groupe et ne remplace jamais le verdict d'une PR qui attend son tour.
 concurrency:
-  group: verdict-${{ github.event.workflow_run.head_sha || github.sha }}-${{ github.event.workflow_run.event == 'pull_request_target' && 'pull_request' || github.event.workflow_run.event || github.event_name }}
+  group: ${{ github.event_name == 'push' && format('verdict-revoir-{0}', github.sha) || format('verdict-{0}-{1}', github.event.workflow_run.head_sha, github.event.workflow_run.event == 'pull_request_target' && 'pull_request' || github.event.workflow_run.event) }}
   cancel-in-progress: false
 jobs:
   verdict:
@@ -49,6 +49,7 @@ jobs:
       actions: read     # exécutions du commit
       statuses: write   # statut « Tous les robots »
       contents: read
+      pull-requests: write  # commentaire « à retester » quand les règles de Detekt ont changé sur main
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
