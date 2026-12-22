@@ -43,6 +43,15 @@ fun MacrobenchmarkScope.parcourirLesOnglets() {
     }
 }
 
+/** Ce qu'affiche l'écran (paquet au premier plan, textes et descriptions), pour nommer un échec du parcours. */
+fun MacrobenchmarkScope.texteALEcran(): String {
+    val textes = device.findObjects(By.text(java.util.regex.Pattern.compile(".+"))).mapNotNull { it.text }
+    val descriptions = device.findObjects(By.desc(java.util.regex.Pattern.compile(".+"))).mapNotNull { it.contentDescription }
+    return "paquet ${device.currentPackageName}, textes ${textes.take(TEXTES_MAX)}, descriptions ${descriptions.take(TEXTES_MAX)}"
+}
+
+private const val TEXTES_MAX = 30
+
 /** Fait défiler la plus grande zone défilante de la page, s'il y en a une, aller et retour. */
 fun MacrobenchmarkScope.faireDefiler() {
     val zone = device.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() } ?: return
@@ -62,7 +71,7 @@ fun MacrobenchmarkScope.changerDOnglet() {
         // Un onglet introuvable ferait une mesure sans changement d'onglet : l'échec le nomme.
         val onglet = device.wait(Until.findObject(By.text(nom)), ATTENTE_MS)
             ?: device.findObject(By.desc(nom)) // libellés masqués (réglage d'affichage) : nom lu par TalkBack
-            ?: error("Onglet « $nom » introuvable dans la barre")
+            ?: error("Onglet « $nom » introuvable dans la barre ; à l'écran : ${texteALEcran()}")
         onglet.click()
         device.waitForIdle()
     }
