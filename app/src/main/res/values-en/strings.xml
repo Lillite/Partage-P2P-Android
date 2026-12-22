@@ -29,9 +29,15 @@
     <string name="cx_max_help">Puts every connection setting of this network back to its maximum (port opening, connections, timeouts, buffers). Your own choices are kept: ports, interface, gateway address, networks used, IP version. A limit you raised higher is never lowered.</string>
     <string name="cx_max_button">Back to the maximum</string>
     <string name="cx_max_confirm_title">Connection back to the maximum?</string>
-    <string name="cx_max_confirm_text">%1$d connection settings go back to their maximum. Nothing you raised higher is lowered, your ports and your other own choices stay as they are. « What I changed » lets you go back.</string>
+    <plurals name="cx_max_confirm_text">
+        <item quantity="one">%1$d connection setting goes back to their maximum. Nothing you raised higher is lowered, your ports and your other own choices stay as they are. « What I changed » lets you go back.</item>
+        <item quantity="other">%1$d connection settings go back to their maximum. Nothing you raised higher is lowered, your ports and your other own choices stay as they are. « What I changed » lets you go back.</item>
+    </plurals>
     <string name="cx_max_confirm_yes">Back to the maximum</string>
-    <string name="cx_max_confirm_text_bt">%1$d connection settings go back to the « Maximum speed » profile, which becomes your profile (on mobile data, the carrier\'s limit of connections still applies). Nothing you raised higher is lowered, your ports and your other own choices stay as they are. « What I changed » lets you go back.</string>
+    <plurals name="cx_max_confirm_text_bt">
+        <item quantity="one">%1$d connection setting goes back to the « Maximum speed » profile, which becomes your profile (on mobile data, the carrier\'s limit of connections still applies). Nothing you raised higher is lowered, your ports and your other own choices stay as they are. « What I changed » lets you go back.</item>
+        <item quantity="other">%1$d connection settings go back to the « Maximum speed » profile, which becomes your profile (on mobile data, the carrier\'s limit of connections still applies). Nothing you raised higher is lowered, your ports and your other own choices stay as they are. « What I changed » lets you go back.</item>
+    </plurals>
     <string name="cx_test_nothing">No port to test: the networks are not started.</string>
     <string name="cx_test_failed">The port test failed: %1$s</string>
     <string name="cx_no_browser">No app can open this page on this phone.</string>

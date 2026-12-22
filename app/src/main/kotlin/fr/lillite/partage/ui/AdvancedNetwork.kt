@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -86,7 +87,7 @@ fun AdvancedConnectionScreen(vm: MainViewModel, network: AdvancedNetwork) {
         AlertDialog(
             onDismissRequest = { askMax = false },
             title = { Text(stringResource(R.string.cx_max_confirm_title)) },
-            text = { Text(stringResource(if (network == AdvancedNetwork.EMULE) R.string.cx_max_confirm_text else R.string.cx_max_confirm_text_bt, count)) },
+            text = { Text(pluralStringResource(if (network == AdvancedNetwork.EMULE) R.plurals.cx_max_confirm_text else R.plurals.cx_max_confirm_text_bt, count, count)) },
             confirmButton = {
                 TextButton(
                     {
