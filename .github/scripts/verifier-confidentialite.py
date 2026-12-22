@@ -45,7 +45,7 @@ FICHIERS_DOC = [
     os.path.join(".github", "pull_request_template.md"), os.path.join(".github", "FUNDING.yml"),
     os.path.join(".github", "release.yml"),
     os.path.join("app", "src", "main", "assets", "nouveautes.txt"),
-    os.path.join("native", "README.md"), os.path.join("extension-rar", "README.md"), os.path.join("relais", "README.md"),
+    os.path.join("native", "README.md"), os.path.join("extension-rar", "README.md"), os.path.join("extension-python", "README.md"), os.path.join("relais", "README.md"),
 ]
 EXTENSIONS_DOC = (".md", ".txt", ".yml", ".yaml", ".html", ".csv", ".rst", ".json", ".svg", ".xml")
 

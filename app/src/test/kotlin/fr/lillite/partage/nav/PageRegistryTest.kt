@@ -28,6 +28,7 @@ class PageRegistryTest {
     private val constants = mapOf(
         "SettingsPages.PUBLIC_TRACKERS" to SettingsPages.PUBLIC_TRACKERS,
         "SettingsPages.PRIVATE_TRACKERS" to SettingsPages.PRIVATE_TRACKERS,
+        "SettingsPages.QBT_PLUGINS" to SettingsPages.QBT_PLUGINS,
         "BtAutomationPages.AUTOMATION" to BtAutomationPages.AUTOMATION,
         "BtAutomationPages.RATES" to BtAutomationPages.RATES,
         "BtAutomationPages.SECURITY" to BtAutomationPages.SECURITY,

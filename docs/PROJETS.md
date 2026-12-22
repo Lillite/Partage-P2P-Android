@@ -60,6 +60,14 @@ et chaque étiquette git par son commit (`native/versions.properties`).
 |---|---|---|---|---|---|
 | UnRAR (RARLAB) | [rarlab.com/rar_add.htm](https://www.rarlab.com/rar_add.htm) | 7.3.3, SHA-256 recoupée (Termux, MSYS2) (`extension-rar/src/main/cpp/unrar-source.cmake`) | licence UnRAR (non libre, incompatible GPL) | compilé dans l'extension seulement | Ouverture des RAR chiffrés. L'extension est un APK à part sous Apache-2.0 pour notre code, jamais liée au code GPL de l'appli ; la source d'UnRAR n'est pas copiée dans le dépôt. |
 
+### Extension Python (APK séparé, LD-39)
+
+| Projet | Lien | Version | Licence | Rôle | Ce que nous en faisons |
+|---|---|---|---|---|---|
+| Chaquopy | [github.com/chaquo/chaquopy](https://github.com/chaquo/chaquopy) | 17.2.0 (`gradle/libs.versions.toml`) | MIT | greffon Gradle `com.chaquo.python` et environnement d'exécution, dans l'extension seulement | Fait tourner Python dans l'extension et relie Python et Kotlin (`PythonService`, `PluginTask`). Utilisé : version de Python choisie, ABI 64 bits, `.pyc` précompilés sans les sources (`pyc { src = false }`), aucune dépendance pip. |
+| CPython | [github.com/python/cpython](https://github.com/python/cpython) | 3.15 (runtime Chaquopy `3.15.0-0`, Maven Central) | PSF-2.0 | interpréteur et bibliothèque standard, dans l'extension seulement | Exécute les extensions de recherche de qBittorrent (`extension-python/src/main/python`). |
+| qBittorrent (nova3) | [github.com/qbittorrent/qBittorrent](https://github.com/qbittorrent/qBittorrent) | interface `nova3` actuelle | GPL-2.0 ou ultérieure | étudié, rien de copié | `novaprinter.py`, `helpers.py` et `socks.py` reprennent les noms et le comportement de ceux de qBittorrent, écrits de zéro, pour que les extensions s'y chargent comme dans qBittorrent. |
+
 ## 4. Bibliothèques (Gradle)
 
 Versions fixées dans `gradle/libs.versions.toml`.
@@ -126,6 +134,7 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 | Detekt | dev.detekt | [github.com/detekt/detekt](https://github.com/detekt/detekt) | 2.0.0-alpha.7 | Apache-2.0 | analyse statique du Kotlin (`config/detekt/`, référence `baseline.xml`) |
 | Kover | org.jetbrains.kotlinx.kover | [github.com/Kotlin/kotlinx-kover](https://github.com/Kotlin/kotlinx-kover) | 0.9.11 | Apache-2.0 | couverture des tests (`-Pcouverture`, `.github/workflows/qualite.yml`) |
 | Test Retry Gradle Plugin | org.gradle.test-retry | [github.com/gradle/test-retry-gradle-plugin](https://github.com/gradle/test-retry-gradle-plugin) | 1.6.6 | Apache-2.0 | relance d'un test d'interopérabilité tombé pour une raison de temps ; un test qui échoue à chaque essai fait toujours échouer |
+| Chaquopy (greffon Gradle) | com.chaquo.python | [github.com/chaquo/chaquopy](https://github.com/chaquo/chaquopy) | 17.2.0 | MIT | compilation de l'extension Python (`extension-python`) |
 | CycloneDX Gradle Plugin | org.cyclonedx.bom | [github.com/CycloneDX/cyclonedx-gradle-plugin](https://github.com/CycloneDX/cyclonedx-gradle-plugin) | 3.6.1 (`.github/workflows/build.yml`) | Apache-2.0 | nomenclature logicielle (SBOM) des versions publiées |
 
 ## 6. Adversaires de test (vrais clients en CI)
@@ -214,6 +223,7 @@ envoyée à ces sites.
 | DB-IP Lite | [db-ip.com/db/lite.php](https://db-ip.com/db/lite.php) | CC BY 4.0 | pays par adresse IP | drapeaux des pairs et des sources |
 | IMDb Non-Commercial Datasets | [developer.imdb.com/non-commercial-datasets](https://developer.imdb.com/non-commercial-datasets/) | usage personnel et non commercial | `title.basics` (titres) et `title.akas` (tous les titres par pays et langue), option coupée par défaut, Wi-Fi seulement | recherche par œuvre (RE, OE-25) |
 | anime-offline-database | [github.com/manami-project/anime-offline-database](https://github.com/manami-project/anime-offline-database) | ODbL 1.0 (attribution, base dérivée partagée) | fiches et synonymes d'anime de plusieurs bases, option coupée par défaut, Wi-Fi seulement | recherche par œuvre (OE-36) |
+| qbittorrent/search-plugins | [github.com/qbittorrent/search-plugins](https://github.com/qbittorrent/search-plugins) | GPL-2.0 ou ultérieure (selon chaque extension) | liste officielle (`nova3/engines/versions.txt`) et extensions officielles ; page communautaire du wiki (« Unofficial search plugins ») ; téléchargées à la demande de l'utilisateur, jamais embarquées | extensions de recherche qBittorrent (LD-39, `search/.../qbt/QbtCatalog.kt`) |
 | I2P : tracker Postman | tracker2.postman.i2p (réseau I2P) | service du réseau I2P | tracker I2P public | torrents I2P |
 
 ### Sites publics interrogés par la recherche
