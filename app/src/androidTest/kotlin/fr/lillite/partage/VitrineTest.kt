@@ -81,17 +81,24 @@ class VitrineTest {
         compose.waitForIdle()
     }
 
-    /** Les écrans de la vitrine, dans l'ordre du parcours ; [ECRANS] en donne les noms. */
+    private fun ouvrirRecherche() {
+        ouvrirOnglet("Recherche")
+        taperRecherche()
+    }
+
+    /**
+     * Les écrans de la vitrine, dans l'ordre du parcours ; [ECRANS] en donne les noms. Pour « reglages »,
+     * le panneau « Plus » (étape précédente) est la dernière fenêtre ouverte : sa tuile est le dernier
+     * nœud de ce nom.
+     */
     private fun ecran(nom: String) {
         when (nom) {
             "accueil" -> ouvrirOnglet("Accueil")
-            "recherche" -> { ouvrirOnglet("Recherche"); taperRecherche() }
+            "recherche" -> ouvrirRecherche()
             "flux" -> ouvrirOnglet("Flux")
             "torrents" -> ouvrirOnglet("Torrents")
             "emule" -> ouvrirOnglet("eMule")
             "plus" -> ouvrirPlus()
-            // Le panneau « Plus » (étape précédente) est la dernière fenêtre ouverte : sa tuile est le
-            // dernier nœud de ce nom.
             "reglages" -> compose.onAllNodesWithText("Réglages").onLast().performClick()
             "tous-les-reseaux" -> ouvrirTousLesReseaux()
             else -> error("écran inconnu : $nom")
