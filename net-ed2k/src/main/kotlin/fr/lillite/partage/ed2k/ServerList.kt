@@ -1,8 +1,8 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.readUpTo
-import fr.lillite.partage.core.Journal
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

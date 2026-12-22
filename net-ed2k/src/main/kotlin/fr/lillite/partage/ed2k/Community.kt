@@ -1,6 +1,13 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.chat.Attachment
+import fr.lillite.partage.core.chat.ChatCodec
+import fr.lillite.partage.core.chat.MessageIds
+import fr.lillite.partage.core.chat.MessageState
+import fr.lillite.partage.core.chat.Outbox
+import fr.lillite.partage.core.chat.SpamLearner
+import fr.lillite.partage.core.chat.SpamTraps
 import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -11,13 +18,6 @@ import org.dkf.jed2k.PeerConnection
 import org.dkf.jed2k.Session
 import org.dkf.jed2k.protocol.Endpoint
 import org.dkf.jed2k.protocol.RawPacket
-import fr.lillite.partage.core.chat.Attachment
-import fr.lillite.partage.core.chat.ChatCodec
-import fr.lillite.partage.core.chat.MessageIds
-import fr.lillite.partage.core.chat.MessageState
-import fr.lillite.partage.core.chat.Outbox
-import fr.lillite.partage.core.chat.SpamLearner
-import fr.lillite.partage.core.chat.SpamTraps
 import java.io.File
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer

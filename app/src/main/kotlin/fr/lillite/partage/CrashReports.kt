@@ -1,12 +1,12 @@
 package fr.lillite.partage
 
-import fr.lillite.partage.core.files.writeTextAtomically
-import fr.lillite.partage.core.readUpTo
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import androidx.core.content.edit
+import fr.lillite.partage.core.files.writeTextAtomically
+import fr.lillite.partage.core.readUpTo
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date

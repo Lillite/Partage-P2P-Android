@@ -51,7 +51,8 @@ object Ed2kHasher {
                     val n = minOf(EMBLOCK_SIZE, partEnd - pos).toInt()
                     readBlock(ch, buf, pos, n)
                     md4.update(buf.duplicate())
-                    sha.reset(); sha.update(buf)
+                    sha.reset()
+                    sha.update(buf)
                     blockHashes += sha.digest()
                     pos += n
                     progress(pos)
@@ -61,7 +62,7 @@ object Ed2kHasher {
             }
             // eMule rule: a size that is an exact multiple of the part size gets one more, empty, part.
             if (size > 0 && size % PART_SIZE == 0L) partHashes += EMPTY_MD4.clone()
-            val root = if (partHashes.size == 1) partHashes[0] else MD4().run { partHashes.forEach { update(it) }; digest() }
+            val root = if (partHashes.size == 1) partHashes[0] else MD4().apply { partHashes.forEach { update(it) } }.digest()
             val parts = if (partHashes.size == 1) emptyList() else partHashes
             val aich = if (size == 0L) sha1(ByteArray(0)) else aichRoot(size, blockHashes)
             return FileHashes(size, root, parts, aich, blockHashes)
