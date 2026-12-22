@@ -161,7 +161,10 @@ class QbtHttpBridge(private val plugin: QbtPlugin, base: OkHttpClient = Http.cli
     /** Status, headers and final address in the bundle; the body through a pipe, written while the extension reads. */
     private fun answerOf(response: Response): Bundle {
         val headers = ArrayList<String>()
-        response.headers.forEach { (n, v) -> headers += n; headers += v }
+        response.headers.forEach { (n, v) ->
+            headers += n
+            headers += v
+        }
         val pipe = ParcelFileDescriptor.createPipe()
         val writer = ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])
         open += writer

@@ -145,7 +145,10 @@ class PluginTask(
     fun send(what: Int, replyTo: Messenger? = null, fill: Bundle.() -> Unit = {}): Boolean = runCatching {
         app.send(Message.obtain(null, what).apply {
             this.replyTo = replyTo
-            data = Bundle().apply { putLong(PythonContract.KEY_ID, id); fill() }
+            data = Bundle().apply {
+                putLong(PythonContract.KEY_ID, id)
+                fill()
+            }
         })
     }.isSuccess
 }

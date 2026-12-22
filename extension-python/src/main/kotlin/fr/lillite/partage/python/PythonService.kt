@@ -91,16 +91,28 @@ open class PythonService : Service() {
         val id = data.getLong(PythonContract.KEY_ID)
         if (!trusted(msg.sendingUid)) {
             Log.w(TAG, "Appel refusé : appli signée par une autre clé")
-            reply?.let { send(it, msg.what) { putLong(PythonContract.KEY_ID, id); putString(PythonContract.KEY_ERROR, "appli signée par une autre clé") } }
+            reply?.let {
+                send(it, msg.what) {
+                    putLong(PythonContract.KEY_ID, id)
+                    putString(PythonContract.KEY_ERROR, "appli signée par une autre clé")
+                }
+            }
             return
         }
         // MSG_HTTP here is the app's answer to a plugin's request
         when (msg.what) {
             PythonContract.MSG_HELLO -> reply?.let { to -> hellos.execute { hello(to, id) } }
+
             PythonContract.MSG_CHECK, PythonContract.MSG_SEARCH, PythonContract.MSG_DOWNLOAD -> reply?.let { to -> start(msg.what, to, data) }
+
             PythonContract.MSG_HTTP -> tasks[id]?.answer(data) ?: closePipe(data)
+
             PythonContract.MSG_CANCEL -> tasks[id]?.cancel(app = true)
-            PythonContract.MSG_RESET -> { resetWhenIdle = true; resetIfIdle() }
+
+            PythonContract.MSG_RESET -> {
+                resetWhenIdle = true
+                resetIfIdle()
+            }
         }
     }
 
@@ -238,7 +250,10 @@ private fun Bundle.gotten(what: Int, task: PluginTask, outcome: Result<String?>)
     if (what == PythonContract.MSG_CHECK) outcome.getOrNull()?.let { checked(JSONObject(it)) }
     if (what != PythonContract.MSG_DOWNLOAD) return null
     // a magnet wins: no pipe left unread
-    task.magnet?.let { putString(PythonContract.KEY_LINK, it); return null }
+    task.magnet?.let {
+        putString(PythonContract.KEY_LINK, it)
+        return null
+    }
     return task.torrent?.let { pipeOf(it) }?.also { putParcelable(PythonContract.KEY_PIPE, it) }
 }
 

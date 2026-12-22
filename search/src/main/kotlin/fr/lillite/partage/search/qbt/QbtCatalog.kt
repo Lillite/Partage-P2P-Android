@@ -70,12 +70,25 @@ object QbtCatalog {
             val line = raw.trimEnd()
             when {
                 line.startsWith("==") && !inTable -> privateSite = line.contains("Private", ignoreCase = true)
-                line.startsWith("{|") -> { inTable = true; cells = ArrayList() }
-                line.startsWith("|}") -> { flush(); inTable = false }
+
+                line.startsWith("{|") -> {
+                    inTable = true
+                    cells = ArrayList()
+                }
+
+                line.startsWith("|}") -> {
+                    flush()
+                    inTable = false
+                }
+
                 !inTable -> Unit
+
                 line.startsWith("|-") -> flush()
+
                 line.startsWith("!") -> Unit
+
                 line.startsWith("|") -> cells += line.removePrefix("|").trim()
+
                 cells.isNotEmpty() -> cells[cells.size - 1] = cells.last() + " " + line.trim() // a cell on more than one line
             }
         }

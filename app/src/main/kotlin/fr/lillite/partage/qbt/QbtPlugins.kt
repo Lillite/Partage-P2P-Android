@@ -30,7 +30,10 @@ class QbtPlugins(private val context: Context, val extension: PythonExtension) {
     private val dir = File(context.filesDir, "extensions-qbittorrent").apply { mkdirs() }
     private val codeDir = File(dir, "code").apply { mkdirs() }
     private val index = File(dir, "extensions.json")
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
     private val serializer = ListSerializer(QbtPlugin.serializer())
 
     private val _plugins = MutableStateFlow(
@@ -94,7 +97,10 @@ class QbtPlugins(private val context: Context, val extension: PythonExtension) {
         val f = File(codeDir, c.plugin.file)
         val tmp = File(f.path + ".tmp")
         tmp.writeText(c.code)
-        if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+        if (!tmp.renameTo(f)) {
+            f.delete()
+            tmp.renameTo(f)
+        }
         codes[c.plugin.file] = c.code
         synchronized(this) { save(_plugins.value.filter { it.file != c.plugin.file } + c.plugin) }
         Journal.i(TAG, "${c.plugin.name} ${c.plugin.version.orEmpty()} installée (${c.plugin.origin}, SHA-256 ${c.plugin.sha256.take(12)}…)")

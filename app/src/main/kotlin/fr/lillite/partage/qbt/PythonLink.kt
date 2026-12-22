@@ -138,7 +138,11 @@ internal class PythonLink(private val context: Context, private val action: Stri
             runCatching { context.unbindService(connection) }
             throw PythonExtension.Unavailable(context.getString(R.string.qbt_err_muette))
         }
-        Link(to, connection).also { made = it; link = it; register(it) }
+        Link(to, connection).also {
+            made = it
+            link = it
+            register(it)
+        }
     }
 
     /** Forgets [l] (and unbinds it) if it is still the current connection. */
@@ -180,7 +184,12 @@ internal class PythonLink(private val context: Context, private val action: Stri
             delay(IDLE_MS)
             lock.withLock {
                 // the extension's process ends with its last binding: the next request gets a fresh Python
-                if (calls.isEmpty()) link?.let { l -> link = null; unbind(l) }
+                if (calls.isEmpty()) {
+                    link?.let { l ->
+                        link = null
+                        unbind(l)
+                    }
+                }
             }
         }
     }

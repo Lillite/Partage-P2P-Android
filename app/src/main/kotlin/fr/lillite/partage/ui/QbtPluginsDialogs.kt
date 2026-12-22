@@ -114,7 +114,12 @@ internal fun QbtPendingDialog(model: QbtAddModel) {
         QbtAddModel.Pending.Checking -> AlertDialog(
             onDismissRequest = model::dismiss,
             confirmButton = {},
-            text = { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.padding(8.dp)); Text(stringResource(R.string.qbt_verification)) } },
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.padding(8.dp))
+                    Text(stringResource(R.string.qbt_verification))
+                }
+            },
         )
 
         is QbtAddModel.Pending.Refused -> AlertDialog(
@@ -204,7 +209,10 @@ internal fun QbtAddressDialog(model: QbtAddModel, onClose: () -> Unit) {
         title = { Text(stringResource(R.string.qbt_depuis_adresse)) },
         text = {
             Column {
-                OutlinedTextField(text, { text = it; refused = false }, Modifier.fillMaxWidth().testTag("qbt-adresse-champ"), singleLine = true, label = { Text(stringResource(R.string.qbt_adresse_aide)) })
+                OutlinedTextField(text, {
+                    text = it
+                    refused = false
+                }, Modifier.fillMaxWidth().testTag("qbt-adresse-champ"), singleLine = true, label = { Text(stringResource(R.string.qbt_adresse_aide)) })
                 if (refused) Text(stringResource(R.string.qbt_adresse_refusee), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         },

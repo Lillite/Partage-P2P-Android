@@ -26,7 +26,10 @@ import java.util.concurrent.TimeUnit
 class I2pSitesTest {
     /** Every name the client asked a DNS server for. */
     private val asked = CopyOnWriteArrayList<String>()
-    private val recordingDns = Dns { host -> asked += host; Dns.SYSTEM.lookup(host) }
+    private val recordingDns = Dns { host ->
+        asked += host
+        Dns.SYSTEM.lookup(host)
+    }
 
     /** The app's own client (guard, proxy selector, protections), with a DNS that records what it is asked. */
     private val client = Http.client.newBuilder().dns(recordingDns).build()
@@ -215,7 +218,10 @@ class I2pSitesTest {
         MockWebServer().use { doh ->
             doh.start()
             val system = CopyOnWriteArrayList<String>()
-            val dns = FallbackDns(listOf(doh.url("/dns-query").toString()), Dns { h -> system += h; throw java.net.UnknownHostException(h) })
+            val dns = FallbackDns(listOf(doh.url("/dns-query").toString()), Dns { h ->
+                system += h
+                throw java.net.UnknownHostException(h)
+            })
             for (h in listOf("site.i2p", "abcd.b32.i2p", "i2p.invalid")) {
                 val e = runCatching { dns.lookup(h) }.exceptionOrNull()
                 assertTrue(e is java.net.UnknownHostException)

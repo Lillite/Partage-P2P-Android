@@ -90,7 +90,12 @@ fun QbtPluginsScreen(model: QbtPluginsModel, add: QbtAddModel) {
     QbtPendingDialog(add)
     if (address) QbtAddressDialog(add) { address = false }
     details?.let { p -> QbtDetailsDialog(plugins.firstOrNull { it.file == p.file } ?: p, model) { details = null } }
-    removing?.let { p -> QbtRemoveDialog(p, { model.remove(p); removing = null }) { removing = null } }
+    removing?.let { p ->
+        QbtRemoveDialog(p, {
+            model.remove(p)
+            removing = null
+        }) { removing = null }
+    }
 }
 
 /** The Python extension: missing (install it, or why it cannot be), other key, or ready with its version. */

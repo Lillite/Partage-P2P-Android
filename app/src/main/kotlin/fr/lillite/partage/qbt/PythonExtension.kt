@@ -148,8 +148,14 @@ class PythonExtension(
             if (m.what == PythonContract.MSG_DOWNLOAD || m.what == PythonContract.MSG_DONE) done.complete(Bundle(m.data))
         }
         val pipe = pipeIn(b)
-        b.getString(PythonContract.KEY_ERROR)?.let { pipe?.close(); throw IOException(it) }
-        b.getString(PythonContract.KEY_LINK)?.takeIf { it.startsWith("magnet:", true) }?.let { pipe?.close(); return SearchDownloads.Result.Magnet(it) }
+        b.getString(PythonContract.KEY_ERROR)?.let {
+            pipe?.close()
+            throw IOException(it)
+        }
+        b.getString(PythonContract.KEY_LINK)?.takeIf { it.startsWith("magnet:", true) }?.let {
+            pipe?.close()
+            return SearchDownloads.Result.Magnet(it)
+        }
         val bytes = pipe?.let { p -> withContext(Dispatchers.IO) { ParcelFileDescriptor.AutoCloseInputStream(p).use { readTorrent(it, context.getString(R.string.qbt_err_trop_gros)) } } }
             ?.takeIf { it.isNotEmpty() } ?: throw IOException(context.getString(R.string.qbt_err_rien))
         return SearchDownloads.Result.Torrent(bytes)
