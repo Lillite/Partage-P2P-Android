@@ -263,6 +263,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** Keys of the file tools (VirusTotal), sealed by the keystore. */
     val fileKeys by lazy { fr.lillite.partage.files.FileKeys(context) }
 
+    /** LD-39: the qBittorrent search plugins, run by the Python extension (a separate app). */
+    val qbt: fr.lillite.partage.qbt.QbtPlugins by lazy { fr.lillite.partage.qbt.QbtPlugins(context, fr.lillite.partage.qbt.PythonExtension(context)) }
+
     /** What happens to finished files (lot F): names, folders, archives, trash, checks. */
     val files: fr.lillite.partage.files.FilePipeline by lazy {
         fr.lillite.partage.files.FilePipeline(
@@ -820,7 +823,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 add(fr.lillite.partage.core.net.PortDecl("eMule", udp, o.udpPort, "file d'attente et sources UDP", ipv6 = false, opener = owner))
                 if (o.kad && o.kadPort != o.udpPort) add(fr.lillite.partage.core.net.PortDecl("eMule", udp, o.kadPort, "Kad", ipv6 = false, opener = owner))
             },
-            opened = { d -> if (d.protocol == tcp) ed2k.state.value.externalTcpPort else null },
+            opened = { d -> ed2k.state.value.let { st -> if (d.protocol == tcp) st.externalTcpPort else st.externalUdpPorts[d.port] } },
         )
     }
 
@@ -919,6 +922,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     suspend fun checkPortsNow(settleMs: Long = 5_000): List<fr.lillite.partage.core.net.PortCheck> = portCheck.withLock {
         kotlinx.coroutines.withContext(Dispatchers.IO) {
             if (!started) return@withContext emptyList()
+            // a test begun on one network and ended on another speaks of neither: not shown
+            val gen = inboundGen
             runCatching { ed2k.retryPortMapping() }
             runCatching { torrent.remapPorts() }
             syncIpv6Firewall()
@@ -929,6 +934,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             val kad = if (emule.kad == null) null else fr.lillite.partage.networks.PortSignals.Kad(ed2k.kadTcpFirewalled, ed2k.kadUdpOpen)
             val i2p = i2pRouterState()?.status
             val i2pFresh = android.os.SystemClock.elapsedRealtime() - networkChangedAt >= I2P_RETEST_MS
+            var block: fr.lillite.partage.ed2k.PortBlock? = null
             fr.lillite.partage.core.net.PortChecks.check(checkedPorts(), inbound, { d ->
                 when (d.owner) {
                     "eMule" -> fr.lillite.partage.networks.PortSignals.emule(d, emule, kad)
@@ -937,10 +943,53 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 }
             }) { port ->
                 val (ip, open, detail) = fr.lillite.partage.ed2k.PortTest.tcp(port)
+                // CX-55: the cause of a closed port of eMule (CGNAT, VPN, double NAT…), read once
+                if (open == false && block == null && port == (emule.externalTcpPort ?: emule.ports.tcp)) {
+                    block = fr.lillite.partage.ed2k.PortTest.block(ip, false, emule, vpnUp(), port)
+                }
                 fr.lillite.partage.core.net.PortChecks.TcpAnswer(open, detail, ipv6 = ip?.contains(':') == true)
-            }.also { r -> r.forEach { Journal.i("Réseaux", "Test des ports : " + it.line().text()) } }
+            }.also { r ->
+                r.forEach { Journal.i("Réseaux", "Test des ports : " + it.line().text()) }
+                if (gen == inboundGen) _portReport.value = PortReport(r, block, System.currentTimeMillis(), gen)
+            }
         }
     }
+
+    /** CX-44, CX-55: the last « Tester mes ports maintenant », for the screens; null before the first, and forgotten on a new network. */
+    data class PortReport(
+        val checks: List<fr.lillite.partage.core.net.PortCheck>,
+        val block: fr.lillite.partage.ed2k.PortBlock?,
+        val atMillis: Long,
+        internal val gen: Int,
+    )
+
+    private val _portReport = kotlinx.coroutines.flow.MutableStateFlow<PortReport?>(null)
+    val portReport: kotlinx.coroutines.flow.StateFlow<PortReport?> = _portReport
+
+    /** CX-44, CX-55: the last test when it was made on the current network, else null. */
+    fun currentPortReport(): PortReport? = _portReport.value?.takeIf { it.gen == inboundGen }
+
+    /**
+     * CX-55: every declared port as the screens show it ([owner] null: all networks), with the last
+     * test when it was made on this network. Reads the registry only (no request to the box).
+     */
+    fun portRows(owner: String? = null): List<fr.lillite.partage.core.net.PortRow> {
+        val report = currentPortReport()
+        val states = portRegistry.states().filter { owner == null || it.decl.owner == owner }
+        return fr.lillite.partage.core.net.PortRows.of(
+            states, ipv6Firewall.openPorts, prefs.settings.value.ipv6Firewall, report?.checks.orEmpty(),
+            localOnly = { portRegistry.localOnly.why(it.decl.protocol, it.decl.port) },
+        )
+    }
+
+    /** CX-38: the box can be set by hand only on its own Wi-Fi, and only matters without a VPN (the others come in by the VPN). */
+    val onBoxNetwork: Boolean get() = link == Link.WIFI && !vpnUp()
+
+    /** CX-38: the phone's IPv4 address on the box's network (the target of a rule typed by hand). */
+    fun phoneLanAddress(): String? = defaultNetworkAddresses().firstOrNull { it is java.net.Inet4Address && it.isSiteLocalAddress }?.hostAddress
+
+    /** CX-38: the box's own page (its default gateway), to type the rules in. */
+    fun boxAddress(): String? = gateway()?.hostAddress
 
     /** CX-44: the box's answers after the ports were opened again, read every 500 ms for 15 s at most (a box without opening never answers). */
     private suspend fun awaitPublicPorts() {
@@ -1253,6 +1302,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // CX-56: a port reached on the old network says nothing of the new one
         synchronized(inboundLock) {
             inboundGen++
+            _portReport.value = null
             inbound.networkChanged()
             torrent.forgetInbound()
         }
@@ -1584,6 +1634,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun searchWebSources(s: UserSettings, bittorrent: Boolean, list: MutableList<Pair<SearchSource, Boolean>>) {
         if (bittorrent) mutableListOf<SearchSource>().also { bittorrentOwnSources(s, it) }.forEach { list += it to false }
         if (s.bittorrent) sites.sources().filter { it.name !in s.disabledSources }.forEach { list += it to fr.lillite.partage.search.I2pSites.onI2p(it) { null } }
+        qbtSources(s, list)
         s.indexers.filter { it.enabled }.forEach {
             list += when (it.kind) {
                 "rss" -> RssSearchSource(it.name, it.url)
@@ -1594,6 +1645,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 else -> TorznabSource(it.name, it.url, it.apiKey)
             } to fr.lillite.partage.search.I2pSites.isI2pUrl(it.url)
         }
+    }
+
+    /** LD-39: each enabled qBittorrent plugin is one more site; one of a « .i2p » site follows the I2P chip. */
+    private fun qbtSources(s: UserSettings, list: MutableList<Pair<SearchSource, Boolean>>) {
+        if (!s.bittorrent) return
+        qbt.sources().filter { it.name !in s.disabledSources }.forEach { list += it to fr.lillite.partage.search.I2pSites.isI2pUrl(it.plugin.site) }
     }
 
     /** The BitTorrent search's own sources: archives, PeerTube, public sites, our DHT index, other users' indexes. */

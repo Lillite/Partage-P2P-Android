@@ -32,6 +32,7 @@ on:
       - 'native/patches/**'
       - 'native/i2pd/**'
       - 'extension-rar/build.gradle.kts'
+      - 'extension-python/build.gradle.kts'
       - 'app/build.gradle.kts'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
@@ -145,13 +146,13 @@ jobs:
         env:
           PASSE: ${{ matrix.passe }}
           PARTAGE_REPRO_IMAGES: ${{ runner.temp }}/repro-images
-        run: .github/scripts/compiler-passe.sh "$PASSE" . ./gradlew --no-daemon --no-build-cache :app:assembleDebug :extension-rar:assembleDebug
+        run: .github/scripts/compiler-passe.sh "$PASSE" . ./gradlew --no-daemon --no-build-cache :app:assembleDebug :extension-rar:assembleDebug :extension-python:assembleDebug
       - name: Fichiers produits
         env:
           DOSSIER: ${{ steps.compil.outputs.dossier }}
         run: |
           mkdir -p "$RUNNER_TEMP/sortie/apk" "$RUNNER_TEMP/sortie/natif"
-          cp "$DOSSIER"/app/build/outputs/apk/debug/*.apk "$DOSSIER"/extension-rar/build/outputs/apk/debug/*.apk "$RUNNER_TEMP/sortie/apk/"
+          cp "$DOSSIER"/app/build/outputs/apk/debug/*.apk "$DOSSIER"/extension-rar/build/outputs/apk/debug/*.apk "$DOSSIER"/extension-python/build/outputs/apk/debug/*.apk "$RUNNER_TEMP/sortie/apk/"
           cp -r "$DOSSIER"/native/out/jniLibs/. "$RUNNER_TEMP/sortie/natif/"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -75,6 +75,7 @@ plugins {
     alias(libs.plugins.baselineprofile) apply false
     alias(libs.plugins.kover) apply false
     alias(libs.plugins.test.retry) apply false
+    alias(libs.plugins.chaquopy) apply false
     alias(libs.plugins.detekt)
 }
 
@@ -85,7 +86,7 @@ plugins {
 // exécutées par detekt). Les défauts déjà présents sont rangés dans config/detekt/baseline.xml
 // (ligne de base) : seuls les NOUVEAUX défauts sont signalés.
 // Commandes : ./gradlew detekt (contrôle), ./gradlew detektBaseline (refaire la ligne de base).
-val kotlinSources = listOf("app", "core", "search", "net-bittorrent", "net-ed2k", "baselineprofile", "fuzz", "extension-rar", "extension-rar-contrat", "net-i2p")
+val kotlinSources = listOf("app", "core", "search", "net-bittorrent", "net-ed2k", "baselineprofile", "fuzz", "extension-rar", "extension-rar-contrat", "extension-python", "extension-python-contrat", "net-i2p")
     .flatMap { m -> listOf("main", "test", "androidTest").map { "$m/src/$it/kotlin" } }
     .filter { file(it).isDirectory }
 detekt {

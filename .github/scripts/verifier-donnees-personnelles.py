@@ -63,6 +63,27 @@ SOI_MEME = {".github/scripts/verifier-donnees-personnelles.py", ".github/scripts
 TAILLE_MAX = 4 * 1024 * 1024
 MAIL_RE = re.compile(r"(?<![\w.+-])([\w.+-]+)@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)")
 REQUESTED_RE = re.compile(r"(?im)^\s*_?\s*requested by\b")
+# Numéro de téléphone : formats français (« 0X XX XX XX XX », « +33 X XX XX XX XX ») et numéros
+# internationaux écrits avec « + » et des séparateurs (10 à 15 chiffres). Sans séparateur, une
+# suite de chiffres est une taille ou un identifiant : non retenue. Les vidages d'octets en
+# hexadécimal (« 45 00 00 80 … » des spécifications et des tests) ne sont pas des numéros.
+# Un octet voisin est un mot de deux caractères hexadécimaux qui contient un chiffre (« 4F », « 00 ») :
+# « de », « fa » ou « be » restent des mots ordinaires.
+_OCTET = r"(?:[0-9][0-9A-Fa-f]|[A-Fa-f][0-9])"
+TEL_RE = re.compile(r"(?<![\w+.,/:-])(?<!\s" + _OCTET + r" )(?<!^" + _OCTET + r" )"
+                    r"(?:(?:\+33[ .-]?|0)[1-9](?:[ .-]\d{2}){4}"
+                    r"|\+(?!33|0)\d{1,3}(?:[ .-]\d{1,4}){3,6})(?![\w/-])(?![.,]\d)(?! " + _OCTET + r"\b)")
+# Le code (blocs ``` et `…` du Markdown, <pre> et <code> du HTML produit) contient des vidages
+# d'octets de la même forme : non lu par cette règle.
+CODE_EN_LIGNE_RE = re.compile(r"`[^`]*`")
+CODE_HTML_RE = re.compile(r"(?is)<(pre|code)\b[^>]*>.*?</\1>")
+# Index de recherche du site (recherche.json) : texte brut des documents de docs/, code compris,
+# déjà relus ici dans le dépôt, où le code est reconnu. La règle des numéros n'y est pas appliquée.
+SANS_TELEPHONE = re.compile(r"(^|/)recherche\.json$")
+
+
+def est_telephone(m):
+    return 10 <= sum(c.isdigit() for c in m.group(0)) <= 15
 SEP = r"[\s\-._'\u2019]*"
 NATURE_NOM = "nom, adresse ou mot privé (secret PARTAGE_NOMS_PRIVES) : écrire « le mainteneur » ou une valeur d'exemple"
 
@@ -140,7 +161,16 @@ def regles_du_secret(env=None):
 def examiner(texte, ou, regles, tiers=False, lignes=True):
     """Liste de (où, ligne, nature) ; ne renvoie jamais la donnée elle-même."""
     trouves = []
+    bloc = False
+    telephone = not SANS_TELEPHONE.search(ou)
+    if lignes and ou.endswith((".html", ".htm")):
+        # Le contenu des <pre> et <code> est vidé, ses retours à la ligne gardés (mêmes numéros de ligne).
+        sans_code = CODE_HTML_RE.sub(lambda m: "\n" * m.group(0).count("\n"), texte).splitlines()
+    else:
+        sans_code = None
     for n, ligne in enumerate(texte.splitlines() if lignes else [texte], 1):
+        if lignes and ligne.lstrip().startswith(("```", "~~~")):
+            bloc = not bloc
         if regles.nom(ligne):
             trouves.append((ou, n, NATURE_NOM))
             continue
@@ -149,6 +179,9 @@ def examiner(texte, ou, regles, tiers=False, lignes=True):
                 if m.group(2).lower() in FOURNISSEURS:
                     trouves.append((ou, n, "adresse mail personnelle (%s) : utiliser une adresse @example.org" % m.group(2).lower()))
                     break
+            vue = sans_code[n - 1] if sans_code is not None and n - 1 < len(sans_code) else ligne
+            if telephone and not bloc and any(est_telephone(m) for m in TEL_RE.finditer(CODE_EN_LIGNE_RE.sub(" ", vue))):
+                trouves.append((ou, n, "numéro de téléphone : à retirer"))
     return trouves
 
 

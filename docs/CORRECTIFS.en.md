@@ -35,6 +35,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | libtorrent 0008-websocket-close-on-shutdown | +36 / −1 | `websocket_stream.cpp` | function: `FermetureWebSocketTest` |
 | libtorrent 0009-websocket-tracker-no-restart-after-close | +47 / −1 | `aux_/websocket_tracker_connection.hpp`, `aux_/tracker_manager.hpp`, `websocket_tracker_connection.cpp`, `tracker_manager.cpp`, `websocket_stream.cpp` | function: `FermetureWebRtcTest` |
 | libtorrent 0010-webrtc-handshake-swarm-info-hash | +33 / −1 | `aux_/rtc_signaling.hpp`, `aux_/rtc_stream.hpp`, `rtc_signaling.cpp`, `websocket_tracker_connection.cpp`, `torrent.cpp` | function: `FermetureWebRtcTest.unPairWebRtcDUnTorrentHybrideSeConnecteDesLaPremiereOffre` |
+| libtorrent 0011-request-allowed-fast-after-files-checked | +7 / −1 | `torrent.cpp` | function: `FermetureWebRtcTest.desPiecesAllowedFastRecuesPendantLaVerificationSontDemandeesEnsuite` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | start never held: `I2pReseedTimeoutTest` |
 
@@ -220,6 +221,31 @@ The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittor
   exchanges. The test's tracker now keeps every info-hash announced on one connection, like a real
   tracker. When it fails, the test gives a timestamped readout of the signalling: offers, answers
   and ICE candidates.
+- **Upstream.** Not proposed (to be proposed with the maintainer's agreement).
+
+### 0011-request-allowed-fast-after-files-checked
+
+- **Problem** (issue #166 reopened on 22 Dec.: the hybrid torrent test was still slow about one
+  time in eight with 0010, 10 times in 82 locally). The WebRTC connection opened and the handshakes
+  went through, then nothing for 29 s. Full libtorrent log: the seeder still chokes the leecher and
+  sends it its "allowed fast" pieces, the ones a choked peer may request anyway. When they arrive
+  while the leecher is checking its files (right after the metadata), they are kept but cannot be
+  requested. At the end of the check, `torrent::files_checked()` only requests blocks from peers
+  that no longer choke us. So nothing was sent, and the seeder did not free a slot: with the
+  "rate based" choker, a single slot, kept for the optimistic unchoke, which comes every 30 s. When
+  the pieces arrived after the check, `peer_is_interesting()` requested them at once (the normal
+  case, 1.0 s). The fault depends neither on WebRTC nor on hybrid torrents: it affects any peer,
+  and above all a file that is already there (longer check). Still present in libtorrent RC_2_1 and
+  master (checked on 22 Dec.).
+- **Patch.** In `torrent::files_checked()`, an interesting peer that still chokes us but has
+  "allowed fast" pieces also gets its requests, the same rule as `peer_is_interesting()`.
+  `request_a_block()` then only picks among those pieces.
+- **Check.** `FermetureWebRtcTest.desPiecesAllowedFastRecuesPendantLaVerificationSontDemandeesEnsuite`: the leecher already has a damaged 64 MB file of the same name, checked in full
+  after the metadata, so the "allowed fast" pieces always arrive during the check. The first blocks
+  must arrive in under 10 s (without the patch they wait for the seeder's optimistic unchoke,
+  counted every 30 s from its session start). Locally: 30.0 s and 30.1 s without the patch (2 times out of 2), 1.0 s with it
+  (5 times out of 5, metadata and check included). The 0010 hybrid test passes 30 times out of 30
+  with 0011 (10 slow in 82 before).
 - **Upstream.** Not proposed (to be proposed with the maintainer's agreement).
 
 ## i2pd
