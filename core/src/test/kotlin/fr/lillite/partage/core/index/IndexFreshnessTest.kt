@@ -131,7 +131,10 @@ class IndexFreshnessTest {
         assertEquals(1, store.exportTo(mine, leaveOut = setOf(h(2))))
         assertEquals(setOf(h(1)), IndexImport.ours(mine) { it.toList() }.map { it.hash }.toSet())
         BundledSQLiteDriver().open(mine.path).also { db ->
-            db.prepare("SELECT count(*) FROM sqlite_master WHERE name IN ('fts', 'tri', 'vocab')").use { st -> st.step(); assertEquals(0L, st.getLong(0)) }
+            db.prepare("SELECT count(*) FROM sqlite_master WHERE name IN ('fts', 'tri', 'vocab')").use { st ->
+                st.step()
+                assertEquals(0L, st.getLong(0))
+            }
             db.close()
         }
         assertFalse(String(mine.readBytes(), Charsets.ISO_8859_1).contains("Torrent 2"))

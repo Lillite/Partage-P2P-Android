@@ -39,7 +39,9 @@ class MesuresActifsTest {
             var made = 0
             for (target in STEPS) {
                 while (made < target) {
-                    val f = File(root, "f/$made.bin").apply { parentFile.mkdirs(); writeBytes(ByteArray(FILE_BYTES) { (it * 31 + made).toByte() }) }
+                    val f = File(root, "f/$made.bin")
+                    f.parentFile.mkdirs()
+                    f.writeBytes(ByteArray(FILE_BYTES) { (it * 31 + made).toByte() })
                     e.createTorrent(CreateRequest(f, pieceSize = FILE_BYTES, addPublicTrackers = false), seed = true)
                     made++
                 }
@@ -47,7 +49,10 @@ class MesuresActifsTest {
                 while (System.currentTimeMillis() < end && e.transfers.value.count { it.state == TransferState.SEEDING } < target) Thread.sleep(200)
                 steps += measure(e, target)
             }
-        } finally { e.close(); root.deleteRecursively() }
+        } finally {
+            e.close()
+            root.deleteRecursively()
+        }
         val table = table(steps)
         println(table)
         File("build/mesures").apply { mkdirs() }.resolve("actifs.md").writeText(table)
@@ -63,7 +68,12 @@ class MesuresActifsTest {
         val end = System.currentTimeMillis() + GAP_WINDOW_MS
         while (System.currentTimeMillis() < end) {
             val now = e.transfers.value
-            if (now !== last) { val t = System.nanoTime(); gaps += (t - at) / 1_000_000; at = t; last = now }
+            if (now !== last) {
+                val t = System.nanoTime()
+                gaps += (t - at) / 1_000_000
+                at = t
+                last = now
+            }
             Thread.sleep(5)
         }
         val rt = Runtime.getRuntime()
