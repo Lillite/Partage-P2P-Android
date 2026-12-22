@@ -81,13 +81,11 @@ class CommunauteLienTest {
         compose.onNodeWithText(Communaute.TITRE).assertIsDisplayed()
         compose.onNodeWithText(Communaute.RESUME).assertIsDisplayed()
         // Sous l'en-tête « Application » (SI-64) : l'en-tête est au-dessus de l'entrée.
-        compose.onNodeWithTag("accueil-reglages").performScrollToNode(hasText("Application"))
-        val enTete = compose.onNodeWithText("Application").fetchSemanticsNode().boundsInRoot.top
-        val entree = compose.onNodeWithText(Communaute.TITRE).fetchSemanticsNode().boundsInRoot.top
+        // Les deux sont dans le même élément (long) de la liste : positions non rognées par l'écran
+        // (boundsInRoot ramène au bord visible ce qui en sort, et les rendrait égales).
+        val enTete = compose.onNodeWithText("Application").fetchSemanticsNode().positionInRoot.y
+        val entree = compose.onNodeWithText(Communaute.TITRE).fetchSemanticsNode().positionInRoot.y
         assertTrue("« Application » doit précéder « Communauté »", enTete < entree)
-        // L'en-tête et l'entrée sont dans le même élément de la liste, loin l'un de l'autre :
-        // revenir sur l'entrée avant de toucher l'écran.
-        compose.onNodeWithTag("accueil-reglages").performScrollToNode(hasText(Communaute.TITRE))
         compose.onNodeWithText(Communaute.TITRE).performClick()
         compose.waitForIdle()
         assertEquals(listOf(Communaute.adresse()), ouvertes)
