@@ -76,6 +76,9 @@ class SpreadPagesTest {
         assertEquals(NetworkPlace("search", "Sites › Comptes", root = false), PageRegistry.networkPlace("privatetrackers"))
         assertEquals(NetworkPlace("feed", "Gestion des flux et règles", root = false), PageRegistry.networkPlace("rss"))
         assertEquals(NetworkPlace("torrents", "Statistiques", root = true), PageRegistry.networkPlace("stats"))
+        // a tool of Outils opens itself, not the list of the sub-tab
+        listOf("create", "trackers", "seedbox").forEach { assertEquals(it, NetworkPlace("torrents", "Outils", root = false), PageRegistry.networkPlace(it)) }
+        PageRegistry.SUB_TAB_ROOTS.forEach { assertTrue(it, PageRegistry.networkPlace(it)!!.root) }
         // the qBittorrent extensions wait for the BitTorrent work on them
         assertNull(PageRegistry.networkPlace("qbt-plugins"))
         // only BitTorrent hosts the statistics as a page place: eMule's own Statistiques sub-tab takes no request

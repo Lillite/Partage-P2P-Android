@@ -108,7 +108,9 @@ class NetworkSettingsTest {
             "open(\"origins\")",
         )
         kept.forEach { assertTrue(it, home.contains(it)) }
-        assertTrue(home.indexOf("open(\"allnetworks\")") < home.indexOf("open(\"display\")"))
+        // in the list itself (the search results above it have their own order)
+        val list = home.substringAfter("return@LazyColumn")
+        assertTrue(list.indexOf("open(\"allnetworks\")") in 0 until list.indexOf("open(\"display\")"))
         // a network page found by the search of Réglages opens in its tab
         assertTrue(src("ui/SettingsScreen.kt").contains("if (fr.lillite.partage.nav.PageRegistry.networkPlace(r) != null) vm.openSettings(r) else page = r"))
     }

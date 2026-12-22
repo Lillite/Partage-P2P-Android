@@ -70,6 +70,9 @@ object PageRegistry {
     /** The sub-tabs of a network tab that hold pages (OA-19, OA-20, OA-61, OA-62). */
     val NETWORK_SUBS = setOf("Réglages", "Outils")
 
+    /** The pages that are a sub-tab itself (its root), not a page shown inside it (OA-19, OA-20, OA-62, OA-23). */
+    val SUB_TAB_ROOTS = setOf("bt-reglages", "emule", "emule-outils", "stats")
+
     /** OA-23, lot 3b: BitTorrent › Statistiques holds the totals (route « stats »); only BitTorrent hosts it. */
     const val BT_STATS = "Statistiques"
 
@@ -226,7 +229,8 @@ object PageRegistry {
         // Recherche and Flux have no sub-tab of pages: the whole place names what to open there
         if (p.target.host == Host.SEARCH || p.target.host == Host.FEED) return NetworkPlace(tabOf(p.target.host)!!, p.target.path, root = false)
         val sub = p.target.path.substringBefore(" › ")
-        return NetworkPlace(tabOf(p.target.host)!!, sub, root = p.target.path == sub)
+        // a tool placed in Outils (create, trackers, seedbox) opens itself, not the list of the sub-tab
+        return NetworkPlace(tabOf(p.target.host)!!, sub, root = p.id in SUB_TAB_ROOTS)
     }
 
     /**
