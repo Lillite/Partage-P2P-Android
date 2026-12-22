@@ -57,7 +57,7 @@ class PortDrawTest {
 
     @Test
     fun cx61DynamicRangeIsReadFromTheKernel() {
-        val f = File.createTempFile("range", ".txt")
+        val f = java.nio.file.Files.createTempFile("range", ".txt").toFile()
         try {
             f.writeText("40000\t50000\n")
             assertEquals(40_000..50_000, PortDraw.dynamicRange(f))
