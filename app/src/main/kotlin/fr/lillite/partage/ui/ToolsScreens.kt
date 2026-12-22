@@ -522,7 +522,6 @@ private fun TimeRow(label: String, minute: Int, onChange: (Int) -> Unit) {
 fun StatsScreen(vm: MainViewModel) {
     val s by vm.stats.collectAsState()
     val torrents by vm.torrents.collectAsState()
-    val crawl by vm.bt.crawl.collectAsState()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Depuis toujours", style = MaterialTheme.typography.titleMedium)
         Stat("Reçu", Format.size(s.allTimeDownload))
@@ -541,6 +540,19 @@ fun StatsScreen(vm: MainViewModel) {
         Stat("Torrents", "${torrents.size} (${torrents.count { it.isActive }} actifs)")
         Stat("Trafic des trackers (session)", "↓ ${Format.size(s.trackerReceived)} · ↑ ${Format.size(s.trackerSent)}")
         HorizontalDivider()
+        DhtIndexDetails(vm)
+    }
+}
+
+/**
+ * The local DHT index in detail (RS-49, RS-56 to RS-58, RS-64, RS-70) and the import of public
+ * data sets (RS-30). Shown in BitTorrent › Statistiques, the single place of the statistics
+ * since lot 3b of the cahier OA (OA-23), and in the page of the « stats » route.
+ */
+@Composable
+internal fun DhtIndexDetails(vm: MainViewModel) {
+    val crawl by vm.bt.crawl.collectAsState()
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Index DHT local", style = MaterialTheme.typography.titleMedium)
         Stat("Exploration", if (crawl.running) "en cours" else "arrêtée (Réglages › Découverte)")
         Stat("Torrents indexés", crawl.indexed.toString())

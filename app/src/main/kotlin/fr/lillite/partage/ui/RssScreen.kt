@@ -176,7 +176,7 @@ private fun AddFeedDialog(vm: MainViewModel, close: () -> Unit, added: () -> Uni
                             "avec les mêmes précautions que la recherche : au plus toutes les ${RssAutomation.PRIVATE_MIN_MINUTES} min, une requête à la fois, pause si le site demande de ralentir. Lecture seule par défaut.",
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    if (sites.isEmpty()) Text("Aucun site à compte activé : Réglages › Outils › Trackers privés.", style = MaterialTheme.typography.bodyMedium)
+                    if (sites.isEmpty()) Text("Aucun site à compte activé : Recherche › Réglages de la recherche › Trackers privés.", style = MaterialTheme.typography.bodyMedium)
                     sites.forEach { (site, connected) ->
                         Row(
                             Modifier.fillMaxWidth().clickable(enabled = connected) {

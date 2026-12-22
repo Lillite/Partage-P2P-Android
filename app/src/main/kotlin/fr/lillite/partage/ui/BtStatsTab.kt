@@ -154,6 +154,10 @@ fun BtStatsTab(vm: MainViewModel) {
             val known = BtCounters.names.toSet()
             counters.entries.filter { it.key !in known }.sortedBy { it.key }.forEach { (k, v) -> StatLine(k, Format.count(v), mono = true) }
         }
+        // OA-23, lot 3b: the page « Statistiques » of Réglages lives here now, whole: the local DHT
+        // index in detail and the import of public data sets come with it
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        DhtIndexDetails(vm)
     }
 }
 
