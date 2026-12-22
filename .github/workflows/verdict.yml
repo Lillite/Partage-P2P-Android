@@ -26,13 +26,20 @@ on:
       - Dépendances
       - Mesures des sources (banc RS)
     types: [completed]
+  # Règles de Detekt changées sur main : chaque PR ouverte testée avant est revue (verdict.py,
+  # revoir_ouvertes) et prévenue par un commentaire, sinon elle resterait verte sur l'ancienne règle.
+  push:
+    branches: [main]
+    paths:
+      - 'config/detekt/**'
+      - 'gradle/libs.versions.toml'
 permissions:
   contents: read
 # Un verdict à la fois par commit et par événement (pull_request_target compte avec la PR) : le
 # dernier lancé lit l'état le plus récent et écrit en dernier. Un push sur main (même commit après
 # fusion) a son propre groupe et ne remplace jamais le verdict d'une PR qui attend son tour.
 concurrency:
-  group: verdict-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.event == 'pull_request_target' && 'pull_request' || github.event.workflow_run.event }}
+  group: ${{ github.event_name == 'push' && format('verdict-revoir-{0}', github.sha) || format('verdict-{0}-{1}', github.event.workflow_run.head_sha, github.event.workflow_run.event == 'pull_request_target' && 'pull_request' || github.event.workflow_run.event) }}
   cancel-in-progress: false
 jobs:
   verdict:
@@ -43,14 +50,48 @@ jobs:
       actions: read     # exécutions du commit
       statuses: write   # statut « Tous les robots »
       contents: read
+      checks: read      # annotations des jobs en échec (résumé)
+      pull-requests: write  # commentaire « Robots en échec » tenu à jour, et commentaire « à retester » quand les règles de Detekt ont changé sur main
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Tous les robots du commit
+        id: verdict
         env:
           GH_TOKEN: ${{ github.token }}
           DEPOT: ${{ github.repository }}
           SHA: ${{ github.event.workflow_run.head_sha }}
           EVENEMENT: ${{ github.event.workflow_run.event }}
+        run: python3 -I .github/scripts/verdict.py
+      # Résumé court des échecs posté sur la PR (cahier CI, point c) : robots et jobs rouges, leurs
+      # premières lignes d'erreur et annotations ; mis à jour à chaque verdict final, « vert » quand
+      # tout est réglé. Jamais dans la file de fusion (pas de PR à commenter).
+      - name: Résumé des échecs sur la PR
+        if: always() && steps.verdict.outputs.etat != '' && github.event.workflow_run.event != 'merge_group'
+        continue-on-error: true  # le statut est déjà posé : un résumé manqué ne rougit pas le verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPOT: ${{ github.repository }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          ETAT: ${{ steps.verdict.outputs.etat }}
+        run: python3 -I .github/scripts/resume-echecs.py
+  revoir:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      actions: read         # exécutions de chaque PR ouverte
+      statuses: write       # statut « Tous les robots »
+      contents: read
+      pull-requests: write  # commentaire « à retester » (une fois par changement des règles)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: PR ouvertes testées avant le changement des règles
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPOT: ${{ github.repository }}
+          EVENEMENT: push
         run: python3 -I .github/scripts/verdict.py

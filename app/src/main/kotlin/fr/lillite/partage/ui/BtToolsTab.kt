@@ -48,6 +48,7 @@ internal val BT_TOOLS = listOf(
     BtTool("schedule", "Vitesse réduite et planificateur", "Mode tortue et plages horaires."),
     BtTool("rss", "Flux RSS et téléchargement automatique", "Abonnements et règles de téléchargement."),
     BtTool("stats", "Statistiques de l'appli", "Totaux depuis l'installation, tous réseaux."),
+    BtTool(INDEX_PAGE, "Index des torrents", "Contenu, protection, fraîcheur, parcourir, exporter et importer l'index local."),
     BtTool("seedbox", "Seedbox", "Envoyer des torrents à une seedbox."),
     BtTool("raw", "Éditeur brut libtorrent", "Tous les réglages du moteur, pour les experts."),
 )

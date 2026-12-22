@@ -9,6 +9,8 @@ on:
       - 'scripts/verifier-reproductible.sh'
       - 'reproductible/**'
       - '.github/workflows/scripts-python.yml'
+      - 'extension-python/src/main/python/**'
+      - 'extension-python/src/test/python/**'
       # Lus par test_vitrine.py et test_site.py (vitrine et site du projet).
       - 'app/src/androidTest/kotlin/fr/lillite/partage/VitrineTest.kt'
       - '.github/workflows/vitrine.yml'
@@ -23,6 +25,8 @@ on:
       - 'scripts/verifier-reproductible.sh'
       - 'reproductible/**'
       - '.github/workflows/scripts-python.yml'
+      - 'extension-python/src/main/python/**'
+      - 'extension-python/src/test/python/**'
       # Lus par test_vitrine.py et test_site.py (vitrine et site du projet).
       - 'app/src/androidTest/kotlin/fr/lillite/partage/VitrineTest.kt'
       - '.github/workflows/vitrine.yml'
@@ -52,6 +56,9 @@ jobs:
         env:
           VITRINE_FFMPEG: obligatoire
         run: python3 -m unittest discover -v -s .github/scripts/tests
+      # LD-39 : le côté Python de l'extension (helpers, novaprinter, pont vers l'appli), sur PC
+      - name: Extension Python (moteur des extensions de recherche)
+        run: python3 -I -m unittest discover -v -s extension-python/src/test/python
       - name: Syntaxe des scripts shell
         run: |
           for f in .github/scripts/*.sh scripts/verifier-reproductible.sh reproductible/compiler.sh net-bittorrent/interop/preparer-clients.sh; do

@@ -243,9 +243,9 @@ object BtSettingsCatalog {
 
         // Queue
         bool("queueing", S.QUEUE, "File d'attente", "Limite le nombre de torrents actifs en même temps.", { it.queueing }, { b, v -> b.copy(queueing = v) })
-        num("activeDownloads", S.QUEUE, "Téléchargements actifs max.", "", "", 1, 1000, { it.activeDownloads }, { b, v -> b.copy(activeDownloads = v) })
-        num("activeSeeds", S.QUEUE, "Partages actifs max.", "", "", 1, 1000, { it.activeSeeds }, { b, v -> b.copy(activeSeeds = v) })
-        num("activeLimit", S.QUEUE, "Torrents actifs max.", "", "", 1, 2000, { it.activeLimit }, { b, v -> b.copy(activeLimit = v) })
+        num("activeDownloads", S.QUEUE, "Téléchargements actifs max.", "", "", 1, ActiveLimits.CEILING, { it.activeDownloads }, { b, v -> b.copy(activeDownloads = v) })
+        num("activeSeeds", S.QUEUE, "Partages actifs max.", "", "", 1, ActiveLimits.CEILING, { it.activeSeeds }, { b, v -> b.copy(activeSeeds = v) })
+        num("activeLimit", S.QUEUE, "Torrents actifs max.", "", "", 1, ActiveLimits.CEILING, { it.activeLimit }, { b, v -> b.copy(activeLimit = v) })
         bool("ignoreSlowTorrents", S.QUEUE, "Ne pas compter les torrents lents", "Un torrent lent ne bloque pas la file.", { it.ignoreSlowTorrents }, { b, v -> b.copy(ignoreSlowTorrents = v) })
         num("slowDownRate", S.QUEUE, "Seuil de lenteur en réception", "", "Kio/s", 0, 100_000, { it.slowDownRate }, { b, v -> b.copy(slowDownRate = v) }, scale = 1024)
         num("slowUpRate", S.QUEUE, "Seuil de lenteur en envoi", "", "Kio/s", 0, 100_000, { it.slowUpRate }, { b, v -> b.copy(slowUpRate = v) }, scale = 1024)

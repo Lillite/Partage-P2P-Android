@@ -48,10 +48,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import fr.lillite.partage.Display
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
+import fr.lillite.partage.bittorrent.ActiveLimits
 import fr.lillite.partage.bittorrent.BtProfile
 import fr.lillite.partage.bittorrent.BtSettings
 import fr.lillite.partage.bittorrent.BtSettingsCatalog
@@ -91,7 +95,8 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
         if (page != null) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
-                Text(pageTitle(page!!), style = MaterialTheme.typography.titleLarge)
+                // LD-39: the new pages take their title from the strings (French and English)
+                Text(if (page == SettingsPages.QBT_PLUGINS) androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre) else pageTitle(page!!), style = MaterialTheme.typography.titleLarge)
             }
         }
         // the settings list comes back where it was left; a sub-page opens at its top (KeptPages)
@@ -112,6 +117,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             SettingsPages.PUBLIC_TRACKERS -> PublicTrackersScreen(vm)
             "schedule" -> SchedulerScreen(vm)
             "stats" -> StatsScreen(vm)
+            "index" -> IndexScreen(vm)
             "rss" -> RssScreen(vm)
             // JD-2: the four old pages are parts of one page, opened where the old one was
             "diagnostic", "crashes", "journal", "health", "bug" -> DiagnosticHubScreen(vm, p)
@@ -146,6 +152,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "help" -> GlossaryScreen()
             "origins" -> OriginsScreen()
             "seedbox" -> SeedboxSettings(androidx.lifecycle.viewmodel.compose.viewModel())
+            SettingsPages.QBT_PLUGINS -> QbtPluginsScreen(androidx.lifecycle.viewmodel.compose.viewModel(), androidx.lifecycle.viewmodel.compose.viewModel())
             else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
                 // CX-43: the « Connexion avancée » page opens from the top of the Connexion section
                 ItemList(vm, bt, BtSettingsCatalog.items.filter { it.section == s }, if (s == SettingItem.Section.CONNECTION) "bt-connexion-avancee" else null) { go(it) }
@@ -160,6 +167,9 @@ internal object SettingsPages {
     /** Kept as it was: a page opened by its old key still finds the public trackers. */
     const val PUBLIC_TRACKERS = "trackers"
     const val PRIVATE_TRACKERS = "privatetrackers"
+
+    /** LD-39: the qBittorrent search plugins. */
+    const val QBT_PLUGINS = "qbt-plugins"
 }
 
 internal fun pageTitle(p: String) = when (p) {
@@ -197,6 +207,7 @@ internal fun pageTitle(p: String) = when (p) {
     "emule" -> "eMule"
     "schedule" -> "Vitesse réduite et planificateur"
     "stats" -> "Statistiques"
+    "index" -> "Index des torrents"
     "rss" -> "Flux RSS et téléchargement automatique"
     "raw" -> "Éditeur brut libtorrent"
     "organize" -> "Organisation des téléchargements"
@@ -205,6 +216,7 @@ internal fun pageTitle(p: String) = when (p) {
     "help" -> "Aide et glossaire"
     "origins" -> "Origines, projets et licences"
     "seedbox" -> "Seedbox"
+    SettingsPages.QBT_PLUGINS -> "Extensions de recherche qBittorrent"
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
 }
 
@@ -263,6 +275,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Trackers publics", "Toutes les listes publiques vérifiées chaque jour, ajoutées aux torrents publics, jamais aux privés") { open(SettingsPages.PUBLIC_TRACKERS) }
             Entry("Filtre IP et pairs bannis", "Listes eMule, PeerGuardian, CIDR, téléchargement automatique") { open("ipfilter") }
             Entry("Vitesse réduite et planificateur", "Mode tortue à la main ou par jours et heures") { open("schedule") }
+            Entry(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_resume)) { open(SettingsPages.QBT_PLUGINS) }
             Entry("Trackers privés", "Ajouter tes comptes : connexion sur le site ou clé API / passkey, recherche prudente sans risque de bannissement") { open(SettingsPages.PRIVATE_TRACKERS) }
             Entry("Flux RSS et téléchargement automatique", "Flux, lecteur, règles avec mots, regex et filtres d'épisodes") { open("rss") }
             Entry("Liste de souhaits et séries", "Titres cherchés tout seuls et téléchargés dès qu'ils sortent ; chaque nouvel épisode des séries suivies") { open("wishes") }
@@ -379,6 +392,7 @@ private fun ItemRow(vm: MainViewModel, bt: BtSettings, item: SettingItem, showSe
             if (showSection) Text(item.section.title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             Display.summary(LocalDisplay.current, item.help)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (item !is SettingItem.Bool) Text(item.display(bt), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (item.key in ACTIVE_KEYS) ActiveHint(vm, bt, item.key)
         }
         HelpButton(item.label + " " + item.help)
         if (changed) IconButton({ vm.updateBt { item.reset(it, base) } }) { Icon(Icons.Default.Restore, "Rétablir (${item.display(base)})") }
@@ -386,6 +400,33 @@ private fun ItemRow(vm: MainViewModel, bt: BtSettings, item: SettingItem, showSe
     }
     HorizontalDivider()
     if (editing) EditDialog(vm, bt, item) { editing = false }
+}
+
+/** RS-92: the settings that decide how many torrents are active at once. */
+private val ACTIVE_KEYS = setOf("queueing", "activeLimit", "activeDownloads", "activeSeeds")
+
+/** RS-92d: this phone's safe value under the active limits, and a warning past it (nothing is refused). */
+@Composable
+private fun ActiveHint(vm: MainViewModel, bt: BtSettings, key: String) {
+    val ram = remember { vm.phoneRam() }
+    val fds = remember { ActiveLimits.fdLimit() }
+    val safe = ActiveLimits.safe(ram, fds)
+    val torrents by vm.bt.transfers.collectAsState()
+    val warning = ActiveLimits.check(bt, ram, fds, torrents.size).firstOrNull { it.key == key }
+    val small = MaterialTheme.typography.bodySmall
+    if (key != "queueing") Text(stringResource(R.string.bt_actifs_valeur_sure, safe, ActiveLimits.CEILING), style = small, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (warning == null) return
+    val cause = stringResource(
+        when (warning.bound) {
+            ActiveLimits.Bound.MEMORY -> R.string.bt_actifs_limite_memoire
+            ActiveLimits.Bound.DESCRIPTORS -> R.string.bt_actifs_limite_descripteurs
+            ActiveLimits.Bound.LOOP -> R.string.bt_actifs_limite_lecture
+            ActiveLimits.Bound.CEILING -> R.string.bt_actifs_limite_plafond
+        },
+    )
+    val text = if (key == "queueing") pluralStringResource(R.plurals.bt_actifs_sans_file, warning.value, warning.value, warning.safe, cause)
+    else stringResource(R.string.bt_actifs_avertissement, warning.safe, cause)
+    Text(text, style = small, color = MaterialTheme.colorScheme.error)
 }
 
 @Composable
@@ -537,8 +578,11 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
             Entry("Onglet d'ouverture : ${fr.lillite.partage.Tabs.label(s.startTab)}", "L'onglet affiché quand l'appli s'ouvre ; le geste retour y ramène avant de quitter") { startDialog = true }
             Entry(
                 "Ordre des onglets et barre du bas",
-                fr.lillite.partage.Tabs.bar(s.tabOrder).joinToString(" · ") { fr.lillite.partage.Tabs.label(it) } +
-                    fr.lillite.partage.Tabs.more(s.tabOrder).takeIf { it.isNotEmpty() }?.joinToString(", ", " · Plus : ") { fr.lillite.partage.Tabs.label(it) }.orEmpty(),
+                fr.lillite.partage.Tabs.bar(s.tabOrder, s.barSize).joinToString(" · ") { fr.lillite.partage.Tabs.label(it) } +
+                    fr.lillite.partage.Tabs.more(s.tabOrder, s.barSize).takeIf { it.isNotEmpty() }?.joinToString(", ", " · Plus : ") { fr.lillite.partage.Tabs.label(it) }.orEmpty() +
+                    // OA-25: the pages of the Accueil outside the bar are listed too, nothing hidden
+                    fr.lillite.partage.Tabs.outside(s.tabOrder, s.barSize).filter { it in fr.lillite.partage.Tabs.ON_HOME }.takeIf { it.isNotEmpty() }
+                        ?.joinToString(", ", " · Accueil : ") { fr.lillite.partage.Tabs.label(it) }.orEmpty(),
             ) { orderDialog = true }
             Toggle("Liens copiés", "Un lien magnet ou ed2k copié dans une autre appli est proposé au retour ici", s.clipboardLinks) { v -> vm.update { it.copy(clipboardLinks = v) } }
             HorizontalDivider()
@@ -624,7 +668,9 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
         "Onglet d'ouverture", fr.lillite.partage.Tabs.order(s.tabOrder).map { it to fr.lillite.partage.Tabs.label(it) }, s.startTab,
         { v -> vm.update { it.copy(startTab = v) } },
     ) { startDialog = false }
-    if (orderDialog) PageBarDialog(s.tabOrder, { l -> vm.update { it.copy(tabOrder = l) } }) { orderDialog = false }
+    if (orderDialog) {
+        PageBarDialog(s.tabOrder, s.barSize, s.railAll, { l, n, r -> vm.update { it.copy(tabOrder = l, barSize = n, railAll = r) } }) { orderDialog = false }
+    }
     if (batteryDialog) Choose(
         "Pause sur batterie faible",
         levels.map { it to if (it == 0) "Jamais" else "Sous $it %" }, s.lowBatteryPercent,

@@ -159,3 +159,19 @@
 - Settings › Appearance › Language: the language of the app alone, whatever the phone uses (Automatic, Français, English). On Android 13 and later, also in the app's Android settings.
 - Sizes, speeds and durations are written in the chosen language.
 - The English translation is in progress: some texts are still in French for now.
+
+## 2026-12-22
+# qBittorrent search plugins
+- Settings › qBittorrent search plugins: install plugins from qBittorrent's official repository or its community page (public, private, broken or limited sites flagged), a .py file from the phone or an HTTPS address; their results join the BitTorrent search.
+- Before each installation: name, site, categories, version, authors, origin, size and SHA-256 fingerprint, then your consent. Updates offered when a newer version exists; turn on, turn off, remove.
+- They run in the "Python extension" (Python 3.15, 64-bit phones), a small separate app without Internet access: every page goes through the app, over HTTPS, through the I2P router for .i2p sites; this phone and the local network only if you allow it, plugin by plugin.
+- A stuck plugin is stopped when its time is up; each plugin's last error is shown.
+# Search on I2P
+- "I2P" chip in the search's network choice: every .i2p site (Torznab, RSS feed, page, Prowlarr definition) goes only through the I2P router, with no DNS request and no direct connection.
+# A clearer bottom bar
+- The bottom bar shows 1 to 5 pages, your choice (Settings › App, battery and storage › "Tab order and bottom bar"). By default: Home, Feed, Torrents and eMule, the fifth place left free.
+- Home has two search buttons: "Search everywhere" (settings, pages, transfers, friends…) and "File search" (eMule, BitTorrent, sites and indexes).
+- Search, My files and Transfers open from Home, with a Back button; you can still put them in the bar.
+- "More" no longer repeats the pages of Home.
+- Your bar is kept as it is if you had changed it; if it was still the default, it moves to the new one.
+- "Create a torrent" is in the Torrents tab (+ menu) and from the app icon.

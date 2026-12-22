@@ -50,10 +50,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.TorrentFilesModel
 import fr.lillite.partage.bittorrent.CreateRequest
 import fr.lillite.partage.bittorrent.CreateRules
@@ -574,6 +576,8 @@ fun StatsScreen(vm: MainViewModel) {
         Stat("Tes propres torrents publics", f.ownTorrents.toString())
         Stat("Donnés par le scrape complet des trackers", f.fromFullScrape.toString())
         Stat("Gardés par leur nom seulement / complétés depuis", "${f.nameOnly} / ${f.nameCompleted}")
+        // RS-72: the whole index on its own page
+        OutlinedButton(onClick = { vm.openSettings(INDEX_PAGE) }) { Text(stringResource(R.string.index_ouvrir)) }
         HorizontalDivider()
         DataSetImport(vm)
     }

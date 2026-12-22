@@ -1,5 +1,7 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.index.IndexCounts
+import fr.lillite.partage.core.index.IndexQuality
 import fr.lillite.partage.core.index.IndexQuery
 import fr.lillite.partage.core.index.IndexRanking
 import fr.lillite.partage.core.index.IndexText
@@ -15,6 +17,8 @@ import java.util.concurrent.ConcurrentHashMap
  * oldest go first once [maxEntries] is reached. Swarm updates append a line; the file is
  * rewritten once those outnumber the torrents.
  */
+// Implements the whole TorrentStore contract (one function per operation of the cahier RS).
+@Suppress("TooManyFunctions")
 internal class MemoryTorrentStore(private val file: File, private val maxEntries: Int) : TorrentStore {
     override val engine = "mémoire"
     private val json = Json { ignoreUnknownKeys = true }
@@ -79,12 +83,57 @@ internal class MemoryTorrentStore(private val file: File, private val maxEntries
     override fun setSwarm(hash: String, seeds: Int, peers: Int, at: Long): Boolean = synchronized(this) {
         val h = hash.lowercase()
         val (old, text) = entries[h] ?: return false
-        val entry = old.copy(seeds = seeds.coerceAtLeast(0), peers = peers.coerceAtLeast(0), scraped = at)
+        val alive = seeds > 0 || peers > 0
+        // RS-63, RS-69: as the SQLite store does.
+        val entry = old.copy(
+            seeds = seeds.coerceAtLeast(0), peers = peers.coerceAtLeast(0), scraped = at,
+            deadScrapes = if (alive) 0 else old.deadScrapes + 1, deadSince = if (alive) null else old.deadSince ?: at,
+            seen = if (alive) maxOf(old.seen, at) else old.seen,
+        )
         entries[h] = entry to text
         file.appendText(json.encodeToString(DhtEntry.serializer(), entry) + "\n")
         // The file never grows past twice the index: rewritten once updates outnumber entries.
         if (++updates > entries.size) rewrite(entries.values.map { it.first })
         true
+    }
+
+    /** RS-69: in memory only (the file keeps the time of the last line written; enough where SQLite cannot load). */
+    override fun touch(hashes: Collection<String>, at: Long): Int = synchronized(this) {
+        hashes.count { h ->
+            val key = h.lowercase()
+            entries.computeIfPresent(key) { _, (e, t) -> e.copy(seen = maxOf(e.seen, at)) to t } != null
+        }
+    }
+
+    override fun stalest(limit: Int, before: Long, minSources: Int): List<String> = entries.values.asSequence().map { it.first }
+        .filter { it.files > 0 && (it.scraped ?: 0L) < before && (it.seeds ?: 0) + (it.peers ?: 0) >= minSources }
+        .sortedBy { it.scraped ?: 0L }.take(limit).map { it.hash }.toList()
+
+    override fun counts(now: Long): IndexCounts {
+        val all = entries.values.map { it.first.toIndexed() }
+        return IndexCounts(
+            total = all.size, withFiles = all.count { !it.nameOnly }, nameOnly = all.count { it.nameOnly }, dead = all.count { it.dead },
+            alive = all.count { it.sources > 0 }, scraped = all.count { it.scraped != null }, newToday = all.count { it.firstSeen >= now - DAY_MS },
+            byKind = all.filter { !it.nameOnly }.groupingBy { it.kind ?: fr.lillite.partage.core.index.UNKNOWN_KIND }.eachCount().entries.sortedByDescending { it.value }.associate { it.key to it.value },
+            suspect = all.count { IndexQuality.suspicions(it).isNotEmpty() },
+        )
+    }
+
+    override fun newest(limit: Int, kinds: Set<String>): List<IndexedTorrent> = entries.values.asSequence().map { it.first.toIndexed() }
+        .filter { !it.nameOnly && (kinds.isEmpty() || (it.kind ?: fr.lillite.partage.core.index.UNKNOWN_KIND) in kinds) }.sortedByDescending { it.seen }.take(limit).toList()
+
+    /** RS-71: a CSV with a header (hash, name, size, seen, swarm): what the importer reads back when SQLite cannot load. */
+    override fun exportTo(file: File, leaveOut: Set<String>): Int = synchronized(this) {
+        file.parentFile?.mkdirs()
+        val all = entries.values.map { it.first }.filter { it.hash !in leaveOut }
+        file.bufferedWriter().use { w ->
+            w.write("infohash;name;size_bytes;created_unix;seeders;leechers\n")
+            all.forEach { e ->
+                w.write(listOf(e.hash, "\"" + e.name.replace("\"", "\"\"") + "\"", e.size, e.seen / 1000, e.seeds ?: 0, e.peers ?: 0).joinToString(";"))
+                w.write("\n")
+            }
+        }
+        all.size
     }
 
     /** Every term as part of the text (accents and case ignored), with the filters and the ranking of RS-67/68. */
@@ -97,12 +146,13 @@ internal class MemoryTorrentStore(private val file: File, private val maxEntries
             .filter { q.accepts(it) }
             .map { it to 0.0 }
             .toList()
-        return IndexRanking.rank(found, terms).drop(offset).take(limit)
+        return IndexRanking.page(found, terms, limit, offset)
     }
 
-    /** Keeps the [max] newest and rewrites the file. */
+    /** Keeps the [max] most worth keeping (RS-63: the dead go first, then the never found with a source) and rewrites the file. */
     override fun trimTo(max: Int) = synchronized(this) {
-        val keep = entries.values.map { it.first }.sortedByDescending { it.seen }.take(max)
+        val keep = entries.values.map { it.first }
+            .sortedWith(compareByDescending<DhtEntry> { keepRank(it) }.thenByDescending { it.seen }).take(max)
         entries.keys.retainAll(keep.map { it.hash }.toSet())
         rewrite(keep)
     }
@@ -114,6 +164,16 @@ internal class MemoryTorrentStore(private val file: File, private val maxEntries
     }
 
     override fun close() = Unit
+
+    private fun keepRank(e: DhtEntry) = when {
+        e.deadScrapes >= IndexQuality.DEAD_AFTER -> 0
+        e.scraped != null && (e.seeds ?: 0) + (e.peers ?: 0) == 0 -> 1
+        else -> 2
+    }
+
+    private companion object {
+        const val DAY_MS = 86_400_000L
+    }
 
     private fun rewrite(keep: List<DhtEntry>) {
         updates = 0

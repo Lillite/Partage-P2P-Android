@@ -5,6 +5,7 @@ import androidx.core.net.toUri
 import android.content.Context
 import android.os.Environment
 import android.app.ActivityManager
+import fr.lillite.partage.bittorrent.ActiveLimits
 import fr.lillite.partage.bittorrent.BtProfile
 import fr.lillite.partage.bittorrent.BtSettings
 import fr.lillite.partage.bittorrent.TorrentEngine
@@ -18,6 +19,7 @@ import fr.lillite.partage.ed2k.Ed2kEngine
 import fr.lillite.partage.search.ApiBaySource
 import fr.lillite.partage.search.InternetArchiveSource
 import fr.lillite.partage.bittorrent.toHit
+import fr.lillite.partage.bittorrent.withMeasuredActive
 import fr.lillite.partage.search.KnabenSource
 import fr.lillite.partage.search.RssSearchSource
 import fr.lillite.partage.search.TorrentsCsvSource
@@ -260,6 +262,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** Keys of the file tools (VirusTotal), sealed by the keystore. */
     val fileKeys by lazy { fr.lillite.partage.files.FileKeys(context) }
+
+    /** LD-39: the qBittorrent search plugins, run by the Python extension (a separate app). */
+    val qbt: fr.lillite.partage.qbt.QbtPlugins by lazy { fr.lillite.partage.qbt.QbtPlugins(context, fr.lillite.partage.qbt.PythonExtension(context)) }
 
     /** What happens to finished files (lot F): names, folders, archives, trash, checks. */
     val files: fr.lillite.partage.files.FilePipeline by lazy {
@@ -1508,11 +1513,20 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }.getOrDefault(emptyList())
 
     /** The user's BitTorrent settings; on first launch, the profile that suits this phone. */
-    fun btSettings(): BtSettings = prefs.settings.value.bt ?: BtSettings.preset(BtProfile.recommended(totalRam())).also { bt ->
-        prefs.update { it.copy(bt = bt) }
+    fun btSettings(): BtSettings {
+        // RS-92: the presets follow this phone's measured safe number of active torrents (set at the app's
+        // start, before the settings are read; here again for a caller that came first)
+        if (ActiveLimits.phone == null) ActiveLimits.phone = ActiveLimits.Phone(totalRam(), ActiveLimits.fdLimit())
+        val saved = prefs.settings.value.bt ?: return BtSettings.preset(BtProfile.recommended(totalRam())).copy(activeRev = 1).also { bt ->
+            prefs.update { it.copy(bt = bt) }
+        }
+        return saved.withMeasuredActive().also { moved ->
+            if (moved != saved) prefs.update { it.copy(bt = it.bt?.withMeasuredActive()) }
+        }
     }
 
-    private fun totalRam(): Long = runCatching {
+    /** Memory of the phone in bytes (0 when Android does not say), for the presets and the RS-92 warning. */
+    fun totalRam(): Long = runCatching {
         ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem
     }.getOrDefault(0L)
 
@@ -1620,6 +1634,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun searchWebSources(s: UserSettings, bittorrent: Boolean, list: MutableList<Pair<SearchSource, Boolean>>) {
         if (bittorrent) mutableListOf<SearchSource>().also { bittorrentOwnSources(s, it) }.forEach { list += it to false }
         if (s.bittorrent) sites.sources().filter { it.name !in s.disabledSources }.forEach { list += it to fr.lillite.partage.search.I2pSites.onI2p(it) { null } }
+        qbtSources(s, list)
         s.indexers.filter { it.enabled }.forEach {
             list += when (it.kind) {
                 "rss" -> RssSearchSource(it.name, it.url)
@@ -1630,6 +1645,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 else -> TorznabSource(it.name, it.url, it.apiKey)
             } to fr.lillite.partage.search.I2pSites.isI2pUrl(it.url)
         }
+    }
+
+    /** LD-39: each enabled qBittorrent plugin is one more site; one of a « .i2p » site follows the I2P chip. */
+    private fun qbtSources(s: UserSettings, list: MutableList<Pair<SearchSource, Boolean>>) {
+        if (!s.bittorrent) return
+        qbt.sources().filter { it.name !in s.disabledSources }.forEach { list += it to fr.lillite.partage.search.I2pSites.isI2pUrl(it.plugin.site) }
     }
 
     /** The BitTorrent search's own sources: archives, PeerTube, public sites, our DHT index, other users' indexes. */

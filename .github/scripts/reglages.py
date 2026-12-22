@@ -238,10 +238,11 @@ def catalogue_emule():
 def profils_bt():
     """{profil: {champ: valeur}} lus dans BtSettings.preset()."""
     texte = lire(BT)
-    m = re.search(r"fun preset\(p: BtProfile\): BtSettings = when \(p\) \{", texte)
+    # RS-92 : preset() relève les torrents actifs selon le téléphone ; les valeurs écrites sont dans presetBeforeRs92()
+    m = re.search(r"fun (?:preset|presetBeforeRs92)\(p: BtProfile\): BtSettings = when \(p\) \{", texte)
     corps, _ = corps_entre_parentheses(texte, m.end() - 1)
     profils = {}
-    for mp in re.finditer(r"BtProfile\.(\w+) -> (BtSettings|preset\(BtProfile\.(\w+)\)\.copy)\(", corps):
+    for mp in re.finditer(r"BtProfile\.(\w+) -> (BtSettings|(?:preset|presetBeforeRs92)\(BtProfile\.(\w+)\)\.copy)\(", corps):
         args, _ = corps_entre_parentheses(corps, mp.end() - 1)
         valeurs = dict(profils.get(mp.group(3), {})) if mp.group(3) else {}
         for a in decouper_arguments(args):
@@ -381,6 +382,10 @@ def generer():
     noms = list(profils)
     champs_profils = sorted({k for v in profils.values() for k in v})
     o.append("## Profils BitTorrent (`BtSettings.preset`)")
+    o.append("")
+    o.append("RS-92 : sur le téléphone, « Vitesse maximale », « Données mobiles » et « Équilibré » relèvent")
+    o.append("`activeDownloads`, `activeSeeds` et `activeLimit` à la valeur sûre mesurée pour sa mémoire")
+    o.append("(`ActiveLimits.default`, jamais en dessous des valeurs ci-dessous). Le tableau donne les valeurs écrites.")
     o.append("")
     o.append("Valeurs que chaque profil change par rapport aux défauts ci-dessus (« — » : valeur par défaut).")
     o.append("Le profil « Données mobiles » reprend « Vitesse maximale » sauf le nombre de connexions : derrière")

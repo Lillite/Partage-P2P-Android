@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Folder
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -41,12 +43,14 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,7 +66,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import fr.lillite.partage.R
 import fr.lillite.partage.Display
 import fr.lillite.partage.Tabs
 
@@ -96,43 +102,62 @@ private fun Modifier.barLabelSemantics(text: String): Modifier =
     if (Display.showLabel(LocalDisplay.current, selected = true)) this else semantics { contentDescription = text }
 
 /**
- * The bottom bar (BB-1): the five chosen pages, then the fixed « Plus » button, whose badge
- * adds up the badges of the pages it holds. « Plus » looks selected while one of its pages is shown.
+ * The bottom bar (BB-1, OA-10): the chosen pages (1 to 5), then the fixed « Plus » button, whose
+ * badge adds up the badges of the pages it holds. « Plus » looks selected while one of its pages
+ * is shown. The Accueil's badge gains those of its pages left outside the bar (OA-14).
  */
 @Composable
-fun PageBar(order: List<String>, current: String, badge: (String) -> Int, open: (String) -> Unit, openMore: () -> Unit) {
-    val bar = Tabs.bar(order)
-    val more = Tabs.more(order)
+fun PageBar(order: List<String>, size: Int, current: String, badge: (String) -> Int, open: (String) -> Unit, openMore: () -> Unit) {
+    val bar = Tabs.bar(order, size)
+    val more = Tabs.more(order, size)
     val look = LocalDisplay.current
     NavigationBar(Modifier.testTag("navigation")) {
         bar.forEach { id ->
+            val n = if (id == Tabs.HOME) Tabs.homeBadge(order, badge, size) else badge(id)
             NavigationBarItem(
-                current == id, { open(id) }, { PageIcon(id, badge(id)) }, Modifier.barLabelSemantics(Tabs.label(id)),
+                current == id, { open(id) }, { PageIcon(id, n) }, Modifier.barLabelSemantics(Tabs.label(id)),
                 label = barLabel(Tabs.label(id)), alwaysShowLabel = Display.showLabel(look, selected = false),
             )
         }
         NavigationBarItem(
             current in more, openMore,
-            { BadgedBox(badge = { Tabs.moreBadge(order, badge).let { if (it > 0) Badge { Text(badgeText(it)) } } }) { Icon(Icons.Default.MoreHoriz, null) } },
+            { BadgedBox(badge = { Tabs.moreBadge(order, badge, size).let { if (it > 0) Badge { Text(badgeText(it)) } } }) { Icon(Icons.Default.MoreHoriz, null) } },
             Modifier.barLabelSemantics("Plus"),
             label = barLabel("Plus"), alwaysShowLabel = Display.showLabel(look, selected = false),
         )
     }
 }
 
-/** On a tablet or a wide screen (BB-7): a side rail showing every page, no « Plus » needed. */
+/**
+ * On a tablet or a wide screen (BB-7, OA-15): a side rail with the bar's pages and « Plus », like
+ * the bar; with [all] (« Tout afficher dans le rail »), every page as before.
+ */
 @Composable
-fun PageRail(order: List<String>, current: String, badge: (String) -> Int, open: (String) -> Unit, customize: () -> Unit) {
+fun PageRail(
+    order: List<String>, size: Int, all: Boolean, current: String, badge: (String) -> Int,
+    open: (String) -> Unit, openMore: () -> Unit, customize: () -> Unit,
+) {
+    val look = LocalDisplay.current
     NavigationRail(Modifier.testTag("navigation").verticalScroll(rememberScrollState())) {
-        Tabs.order(order).forEach { id ->
+        (if (all) Tabs.order(order) else Tabs.bar(order, size)).forEach { id ->
+            val n = if (id == Tabs.HOME && !all) Tabs.homeBadge(order, badge, size) else badge(id)
             NavigationRailItem(
-                current == id, { open(id) }, { PageIcon(id, badge(id)) }, Modifier.barLabelSemantics(Tabs.label(id)),
-                label = barLabel(Tabs.label(id)), alwaysShowLabel = Display.showLabel(LocalDisplay.current, selected = false),
+                current == id, { open(id) }, { PageIcon(id, n) }, Modifier.barLabelSemantics(Tabs.label(id)),
+                label = barLabel(Tabs.label(id)), alwaysShowLabel = Display.showLabel(look, selected = false),
+            )
+        }
+        if (!all) {
+            val more = Tabs.more(order, size)
+            NavigationRailItem(
+                current in more, openMore,
+                { BadgedBox(badge = { Tabs.moreBadge(order, badge, size).let { if (it > 0) Badge { Text(badgeText(it)) } } }) { Icon(Icons.Default.MoreHoriz, null) } },
+                Modifier.barLabelSemantics("Plus"),
+                label = barLabel("Plus"), alwaysShowLabel = Display.showLabel(look, selected = false),
             )
         }
         NavigationRailItem(
             false, customize, { Icon(Icons.Default.DragHandle, null) }, Modifier.barLabelSemantics("Ordre"),
-            label = barLabel("Ordre"), alwaysShowLabel = Display.showLabel(LocalDisplay.current, selected = false),
+            label = barLabel("Ordre"), alwaysShowLabel = Display.showLabel(look, selected = false),
         )
     }
 }
@@ -143,12 +168,12 @@ fun PageRail(order: List<String>, current: String, badge: (String) -> Int, open:
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MorePages(order: List<String>, current: String, badge: (String) -> Int, open: (String) -> Unit, customize: () -> Unit, close: () -> Unit) {
+fun MorePages(order: List<String>, size: Int, current: String, badge: (String) -> Int, open: (String) -> Unit, customize: () -> Unit, close: () -> Unit) {
     ModalBottomSheet(onDismissRequest = close) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding()) {
             Text("Autres pages", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
-            val more = Tabs.more(order)
+            val more = Tabs.more(order, size)
             // rows of four tiles: the panel grows with the pages, nothing hidden behind an inner scroll
             more.chunked(4).forEach { row ->
                 Row(Modifier.fillMaxWidth()) {
@@ -160,7 +185,7 @@ fun MorePages(order: List<String>, current: String, badge: (String) -> Int, open
                             color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                         ) {
                             Column(Modifier.padding(vertical = 14.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                PageIcon(id, badge(id))
+                                PageIcon(id, if (id == Tabs.HOME) Tabs.homeBadge(order, badge, size) else badge(id))
                                 Spacer(Modifier.height(6.dp))
                                 Text(Tabs.label(id), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                             }
@@ -181,19 +206,27 @@ fun MorePages(order: List<String>, current: String, badge: (String) -> Int, open
 }
 
 /**
- * Chooses the five pages of the bar and their order (BB-3, BB-4): drag a page by its handle,
- * or move it with Monter / Descendre. The first five are the bar, the others go behind
- * « Plus » ; there are always five, so the bar can never be left empty.
+ * Chooses the pages of the bar, how many (1 to 5, OA-10) and their order (BB-3, BB-4): drag a page
+ * by its handle, or move it with Monter / Descendre. The first ones are the bar; the others go
+ * behind « Plus », except the pages the Accueil opens (OA-25), marked « sur l'Accueil », which can
+ * still be put in the bar. The bar never has fewer than one page. On a wide screen, the rail can
+ * show every page (OA-15).
  */
 @Composable
-fun PageBarDialog(current: List<String>, save: (List<String>) -> Unit, close: () -> Unit) {
+fun PageBarDialog(
+    current: List<String>, currentSize: Int, railAll: Boolean,
+    save: (order: List<String>, size: Int, railAll: Boolean) -> Unit, close: () -> Unit,
+) {
     var order by rememberSaveable { mutableStateOf(Tabs.order(current)) }
+    var size by rememberSaveable { mutableIntStateOf(Tabs.size(currentSize)) }
+    var rail by rememberSaveable { mutableStateOf(railAll) }
     val rowHeight = 52.dp
     val headerHeight = 36.dp
     val rowPx = with(LocalDensity.current) { rowHeight.toPx() }
     val headerPx = with(LocalDensity.current) { headerHeight.toPx() }
-    // where a row stands: the « Dans « Plus » » header sits between the bar's rows and the others
-    fun top(index: Int) = index * rowPx + if (index >= Tabs.BAR) headerPx else 0f
+
+    // where a row stands: the « Hors de la barre » header sits between the bar's rows and the others
+    fun top(index: Int) = index * rowPx + if (index >= size) headerPx else 0f
     var dragged by remember { mutableStateOf<String?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
     fun move(from: Int, to: Int) { order = Tabs.move(order, from, to) }
@@ -203,18 +236,28 @@ fun PageBarDialog(current: List<String>, save: (List<String>) -> Unit, close: ()
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    "Les ${Tabs.BAR} premières pages sont dans la barre ; les autres sont dans « Plus ». Fais glisser une page par sa poignée, ou utilise les flèches.",
+                    androidx.compose.ui.res.pluralStringResource(R.plurals.oa_barre_explication, size, size),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(8.dp))
+                // OA-10: from one page to five in the bar
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.oa_barre_taille, size), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    IconButton({ size = Tabs.size(size - 1) }, Modifier.testTag("barre-moins"), enabled = size > 1) {
+                        Icon(Icons.Default.Remove, stringResource(R.string.oa_barre_moins))
+                    }
+                    IconButton({ size = Tabs.size(size + 1) }, Modifier.testTag("barre-plus"), enabled = size < Tabs.BAR) {
+                        Icon(Icons.Default.Add, stringResource(R.string.oa_barre_plus))
+                    }
+                }
                 Text("Dans la barre", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 order.forEachIndexed { i, id ->
-                    if (i == Tabs.BAR) {
+                    if (i == size) {
                         Column(Modifier.fillMaxWidth().height(headerHeight), verticalArrangement = Arrangement.Center) {
                             HorizontalDivider()
                             Spacer(Modifier.height(4.dp))
-                            Text("Dans « Plus »", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            Text(stringResource(R.string.oa_barre_hors), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                     key(id) {
@@ -246,18 +289,36 @@ fun PageBarDialog(current: List<String>, save: (List<String>) -> Unit, close: ()
                                 },
                             )
                             Icon(pageIcon(id), null)
-                            Text(Tabs.label(id), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            // one line (rows have a fixed height for the drag): the name, then where it is found
+                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                Text(Tabs.label(id), Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                // OA-25: where a page outside the bar is found
+                                if (i >= size) {
+                                    Text(
+                                        " · " + stringResource(if (id in Tabs.ON_HOME) R.string.oa_sur_accueil else R.string.oa_dans_plus),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                             IconButton({ move(i, i - 1) }, enabled = i > 0) { Icon(Icons.Default.KeyboardArrowUp, "Monter") }
                             IconButton({ move(i, i + 1) }, enabled = i < order.size - 1) { Icon(Icons.Default.KeyboardArrowDown, "Descendre") }
                         }
                     }
                 }
+                // OA-15: on a tablet or a wide screen, the rail can show every page
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.oa_rail_tout), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Switch(rail, { rail = it }, Modifier.testTag("rail-tout"))
+                }
             }
         },
-        confirmButton = { TextButton({ save(order); close() }) { Text("Enregistrer") } },
+        confirmButton = { TextButton({ save(order, size, rail); close() }) { Text("Enregistrer") } },
         dismissButton = {
             Row {
-                TextButton({ order = Tabs.ALL }) { Text("Par défaut") }
+                TextButton({ order = Tabs.ALL; size = Tabs.DEFAULT_BAR; rail = false }) { Text("Par défaut") }
                 TextButton(close) { Text("Annuler") }
             }
         },

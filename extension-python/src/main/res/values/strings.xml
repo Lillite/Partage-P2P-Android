@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Partage P2P – Extension Python</string>
+    <string name="permission_label">Lancer les extensions de recherche</string>
+    <string name="permission_description">Permet à Partage P2P de confier une extension de recherche de qBittorrent à son extension Python.</string>
+    <string name="about_intro">Extension Python de Partage P2P\n\nElle fait tourner les extensions de recherche de qBittorrent (des fichiers Python) pour Partage P2P seulement. Elle n\'a pas accès à Internet : chaque page qu\'une extension demande est chargée par l\'appli, avec ses propres protections (coupure si le VPN tombe, routeur I2P, HTTPS seulement sur Internet), puis lui est rendue. Une extension qui tourne trop longtemps est arrêtée.</string>
+    <string name="about_licences">Elle utilise Python, de la Python Software Foundation (licence PSF, reproduite ci-dessous avec son historique), et Chaquopy, de Chaquo Ltd (licence MIT). Le reste du code de l\'extension est sous licence Apache-2.0.</string>
+</resources>
