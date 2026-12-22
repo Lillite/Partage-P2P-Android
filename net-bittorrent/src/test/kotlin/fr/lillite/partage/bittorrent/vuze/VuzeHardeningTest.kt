@@ -108,4 +108,21 @@ class VuzeHardeningTest {
         t.join()
         assertEquals("les trois paquets réunis", 6, (reply?.answer as VuzeAnswer.FindValue).values?.size)
     }
+
+    /** Android Lint: CompletableFuture.orTimeout needs API 31. The node's own timer ends an unanswered ask, and a closed node answers at once. */
+    @Test
+    fun anUnansweredAskEndsByItsOwnTimer() {
+        val ours = node(93)
+        val silent = DatagramSocket(InetSocketAddress(InetAddress.getByName("127.0.0.94"), 0)).also { closing += it }
+        val to = silent.localSocketAddress as InetSocketAddress
+        val start = System.nanoTime()
+        val reply = ours.ask(to, VuzeAsk.Ping, timeoutMs = 300).get(10, java.util.concurrent.TimeUnit.SECONDS)
+        val ms = (System.nanoTime() - start) / 1_000_000
+        assertNull("pas de réponse d'un nœud muet", reply)
+        assertTrue("fin par le délai, pas avant ni bien après : $ms ms", ms in 250..5_000)
+        ours.close()
+        val after = System.nanoTime()
+        assertNull(ours.ask(to, VuzeAsk.Ping, timeoutMs = 60_000).get(2, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue("nœud fermé : réponse immédiate", (System.nanoTime() - after) / 1_000_000 < 2_000)
+    }
 }

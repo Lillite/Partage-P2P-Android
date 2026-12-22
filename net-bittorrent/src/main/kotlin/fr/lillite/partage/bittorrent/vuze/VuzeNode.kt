@@ -9,6 +9,7 @@ import java.net.SocketException
 import java.security.SecureRandom
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -63,6 +64,12 @@ class VuzeNode(
     @Volatile private var lastBadLog = 0L
 
     @Volatile private var open = true
+
+    // Ask timeouts. CompletableFuture.orTimeout exists on Android only from API 31 (the app runs from 28):
+    // one daemon thread per node completes the overdue asks, and a cancelled timeout leaves the queue at once.
+    private val timeouts = ScheduledThreadPoolExecutor(1) { r -> Thread(r, "dht-vuze-delais").apply { isDaemon = true } }.apply {
+        removeOnCancelPolicy = true
+    }
     private val reader = Thread({ readLoop() }, "dht-vuze").apply {
         isDaemon = true
         start()
@@ -146,7 +153,13 @@ class VuzeNode(
             pending.remove(t)
             return CompletableFuture.completedFuture(null)
         }
-        return f.orTimeout(timeoutMs, TimeUnit.MILLISECONDS).handle { r, _ ->
+        // closed node: the timer is stopped, the ask ends at once like a timeout
+        val overdue = runCatching { timeouts.schedule({ f.complete(null) }, timeoutMs, TimeUnit.MILLISECONDS) }.getOrElse {
+            f.complete(null)
+            null
+        }
+        f.whenComplete { _, _ -> overdue?.cancel(false) }
+        return f.handle { r, _ ->
             pending.remove(t)
             // a reply in several packets cut short by the timeout: what came is kept
             val got = partial.remove(t)
@@ -224,6 +237,7 @@ class VuzeNode(
         open = false
         socket.close()
         pending.values.forEach { it.second.complete(null) }
+        timeouts.shutdownNow()
         reader.join(JOIN_MS)
     }
 
