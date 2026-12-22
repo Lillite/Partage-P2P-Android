@@ -32,15 +32,20 @@ fun MacrobenchmarkScope.passerLAssistant() {
 /**
  * Parcours habituel : chaque page de la barre du bas, les Réglages par le bouton « Plus »,
  * en faisant défiler chaque page vers le bas puis vers le haut,
- * puis retour à la recherche (cahier PF-B11).
+ * puis la recherche, ouverte depuis l'Accueil (cahier PF-B11, OA-16).
  */
 fun MacrobenchmarkScope.parcourirLesOnglets() {
     passerLAssistant()
-    listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Réglages", "Recherche").forEach { nom ->
+    listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Réglages", "Accueil").forEach { nom ->
         device.wait(Until.findObject(By.text(nom)), ATTENTE_MS)?.click()
         device.waitForIdle()
         faireDefiler()
     }
+    // OA-16 : la Recherche s'ouvre par le bouton « Recherche de fichiers » de l'Accueil (texte
+    // français ou anglais, selon la langue du téléphone)
+    (device.wait(Until.findObject(By.text("Recherche de fichiers")), ATTENTE_MS) ?: device.findObject(By.text("File search")))?.click()
+    device.waitForIdle()
+    faireDefiler()
 }
 
 /** Fait défiler la plus grande zone défilante de la page, s'il y en a une, aller et retour. */

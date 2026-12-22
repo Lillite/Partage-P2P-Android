@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Partage P2P – Python extension</string>
+    <string name="permission_label">Run search plugins</string>
+    <string name="permission_description">Lets Partage P2P hand a qBittorrent search plugin to its Python extension.</string>
+    <string name="about_intro">Partage P2P Python extension\n\nIt runs qBittorrent search plugins (Python files) for Partage P2P only. It has no Internet access: every page a plugin asks for is loaded by the app, with its own protections (cut off if the VPN drops, I2P router, HTTPS only on the Internet), then handed back. A plugin that runs too long is stopped.</string>
+    <string name="about_licences">It uses Python, by the Python Software Foundation (PSF licence, reproduced below with its history), and Chaquopy, by Chaquo Ltd (MIT licence). The rest of the extension\'s code is under the Apache-2.0 licence.</string>
+</resources>

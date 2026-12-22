@@ -38,6 +38,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -89,7 +91,8 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
         if (page != null) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
-                Text(pageTitle(page!!), style = MaterialTheme.typography.titleLarge)
+                // LD-39: the new pages take their title from the strings (French and English)
+                Text(if (page == SettingsPages.QBT_PLUGINS) androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre) else pageTitle(page!!), style = MaterialTheme.typography.titleLarge)
             }
         }
         // the settings list comes back where it was left; a sub-page opens at its top (KeptPages)
@@ -144,6 +147,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "help" -> GlossaryScreen()
             "origins" -> OriginsScreen()
             "seedbox" -> SeedboxSettings(androidx.lifecycle.viewmodel.compose.viewModel())
+            SettingsPages.QBT_PLUGINS -> QbtPluginsScreen(androidx.lifecycle.viewmodel.compose.viewModel(), androidx.lifecycle.viewmodel.compose.viewModel())
             else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.let { s ->
                 // CX-43: the « Connexion avancée » page opens from the top of the Connexion section
                 ItemList(vm, bt, BtSettingsCatalog.items.filter { it.section == s }, if (s == SettingItem.Section.CONNECTION) "bt-connexion-avancee" else null) { go(it) }
@@ -158,6 +162,9 @@ internal object SettingsPages {
     /** Kept as it was: a page opened by its old key still finds the public trackers. */
     const val PUBLIC_TRACKERS = "trackers"
     const val PRIVATE_TRACKERS = "privatetrackers"
+
+    /** LD-39: the qBittorrent search plugins. */
+    const val QBT_PLUGINS = "qbt-plugins"
 }
 
 internal fun pageTitle(p: String) = when (p) {
@@ -203,6 +210,7 @@ internal fun pageTitle(p: String) = when (p) {
     "help" -> "Aide et glossaire"
     "origins" -> "Origines, projets et licences"
     "seedbox" -> "Seedbox"
+    SettingsPages.QBT_PLUGINS -> "Extensions de recherche qBittorrent"
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
 }
 
@@ -212,7 +220,7 @@ private const val ALL_NETWORKS_SUMMARY = "Chaque réseau et sous-réseau (BitTor
 @Composable
 private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (String) -> Unit, open: (String) -> Unit) {
     var profileDialog by remember { mutableStateOf(false) }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize().testTag("accueil-reglages")) {
         item {
             OutlinedTextField(
                 query, onQuery, Modifier.fillMaxWidth().padding(12.dp), singleLine = true,
@@ -235,7 +243,10 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             // RX-1: « i2p », « dht », « réseaux »… find the page of every network
             val networks = fr.lillite.partage.networks.NetworkCatalog.pageMatches(query)
             if (networks) item { Entry(ALL_NETWORKS_TITLE, ALL_NETWORKS_SUMMARY) { open("allnetworks") } }
-            val shortcut = display || diagnostic || networks || autoPages.isNotEmpty()
+            // SI-64: « discord », « communauté »… find the Community link
+            val communaute = Communaute.correspond(query)
+            if (communaute) item { CommunauteEntry() }
+            val shortcut = display || diagnostic || networks || communaute || autoPages.isNotEmpty()
             if (found.isEmpty() && !shortcut) item { Text("Aucun réglage trouvé.", Modifier.padding(16.dp)) }
             items(found, key = { "s:" + it.key }) { ItemRow(vm, bt, it, showSection = true) }
             return@LazyColumn
@@ -258,6 +269,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Trackers publics", "Toutes les listes publiques vérifiées chaque jour, ajoutées aux torrents publics, jamais aux privés") { open(SettingsPages.PUBLIC_TRACKERS) }
             Entry("Filtre IP et pairs bannis", "Listes eMule, PeerGuardian, CIDR, téléchargement automatique") { open("ipfilter") }
             Entry("Vitesse réduite et planificateur", "Mode tortue à la main ou par jours et heures") { open("schedule") }
+            Entry(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_resume)) { open(SettingsPages.QBT_PLUGINS) }
             Entry("Trackers privés", "Ajouter tes comptes : connexion sur le site ou clé API / passkey, recherche prudente sans risque de bannissement") { open(SettingsPages.PRIVATE_TRACKERS) }
             Entry("Flux RSS et téléchargement automatique", "Flux, lecteur, règles avec mots, regex et filtres d'épisodes") { open("rss") }
             Entry("Liste de souhaits et séries", "Titres cherchés tout seuls et téléchargés dès qu'ils sortent ; chaque nouvel épisode des séries suivies") { open("wishes") }
@@ -294,6 +306,8 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Sauvegarde", "Exporter ou importer tous les réglages en JSON") { open("backup") }
             Entry("Aide et glossaire", "ID basse, ratio, DHT, Kad, source… chaque mot expliqué simplement") { open("help") }
             Entry("Origines, projets et licences", "D'où vient chaque fonction, chaque projet utilisé avec son lien, sa version et sa licence") { open("origins") }
+            // SI-64 : page Communauté du site du projet, dans le navigateur
+            CommunauteEntry()
             Entry("Revoir l'assistant de démarrage", "Réseaux, dossier, autorisations et test du port") { vm.update { it.copy(onboardingDone = false) } }
         }
     }
@@ -320,6 +334,17 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             },
             confirmButton = { TextButton({ profileDialog = false }) { Text("Fermer") } },
         )
+    }
+}
+
+/** SI-64 : ouvre la page Communauté du site ; sans navigateur, le dit au lieu de ne rien faire. */
+@Composable
+private fun CommunauteEntry() {
+    val liens = LocalUriHandler.current
+    val context = LocalContext.current
+    Entry(Communaute.TITRE, Communaute.RESUME) {
+        runCatching { liens.openUri(Communaute.adresse()) }
+            .onFailure { android.widget.Toast.makeText(context, Communaute.ECHEC, android.widget.Toast.LENGTH_LONG).show() }
     }
 }
 
@@ -519,8 +544,11 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
             Entry("Onglet d'ouverture : ${fr.lillite.partage.Tabs.label(s.startTab)}", "L'onglet affiché quand l'appli s'ouvre ; le geste retour y ramène avant de quitter") { startDialog = true }
             Entry(
                 "Ordre des onglets et barre du bas",
-                fr.lillite.partage.Tabs.bar(s.tabOrder).joinToString(" · ") { fr.lillite.partage.Tabs.label(it) } +
-                    fr.lillite.partage.Tabs.more(s.tabOrder).takeIf { it.isNotEmpty() }?.joinToString(", ", " · Plus : ") { fr.lillite.partage.Tabs.label(it) }.orEmpty(),
+                fr.lillite.partage.Tabs.bar(s.tabOrder, s.barSize).joinToString(" · ") { fr.lillite.partage.Tabs.label(it) } +
+                    fr.lillite.partage.Tabs.more(s.tabOrder, s.barSize).takeIf { it.isNotEmpty() }?.joinToString(", ", " · Plus : ") { fr.lillite.partage.Tabs.label(it) }.orEmpty() +
+                    // OA-25: the pages of the Accueil outside the bar are listed too, nothing hidden
+                    fr.lillite.partage.Tabs.outside(s.tabOrder, s.barSize).filter { it in fr.lillite.partage.Tabs.ON_HOME }.takeIf { it.isNotEmpty() }
+                        ?.joinToString(", ", " · Accueil : ") { fr.lillite.partage.Tabs.label(it) }.orEmpty(),
             ) { orderDialog = true }
             Toggle("Liens copiés", "Un lien magnet ou ed2k copié dans une autre appli est proposé au retour ici", s.clipboardLinks) { v -> vm.update { it.copy(clipboardLinks = v) } }
             HorizontalDivider()
@@ -606,7 +634,9 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
         "Onglet d'ouverture", fr.lillite.partage.Tabs.order(s.tabOrder).map { it to fr.lillite.partage.Tabs.label(it) }, s.startTab,
         { v -> vm.update { it.copy(startTab = v) } },
     ) { startDialog = false }
-    if (orderDialog) PageBarDialog(s.tabOrder, { l -> vm.update { it.copy(tabOrder = l) } }) { orderDialog = false }
+    if (orderDialog) {
+        PageBarDialog(s.tabOrder, s.barSize, s.railAll, { l, n, r -> vm.update { it.copy(tabOrder = l, barSize = n, railAll = r) } }) { orderDialog = false }
+    }
     if (batteryDialog) Choose(
         "Pause sur batterie faible",
         levels.map { it to if (it == 0) "Jamais" else "Sous $it %" }, s.lowBatteryPercent,
