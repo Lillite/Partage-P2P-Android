@@ -67,8 +67,15 @@ object PageRegistry {
         Triple("ADVANCED", "Avancé", "Avancé"),
     )
 
-    /** The sub-tabs of a network tab that hold pages (OA-19, OA-20, OA-61, OA-62). */
-    val NETWORK_SUBS = setOf("Réglages", "Outils")
+    /** The sub-tabs of a network tab that hold pages (OA-19, OA-20, OA-61, OA-62; Statistiques: the totals, lot 3b). */
+    val NETWORK_SUBS = setOf("Réglages", "Outils", "Statistiques")
+
+    /**
+     * The places of the Recherche and Flux tabs a settings route opens since lot 3b (OA-23). The
+     * qBittorrent extensions (Sites › Extensions qBittorrent) move once the BitTorrent work on
+     * them is merged; until then they stay in Réglages.
+     */
+    val TAB_PAGES = setOf("Sites › Comptes", "Liste de souhaits", "Réglages de la recherche › Sources", "Gestion des flux et règles")
 
     /** Every page, in the order of the inventory of the cahier. */
     val pages: List<AppPage> = buildList {
@@ -83,7 +90,13 @@ object PageRegistry {
         add(tab("transfers", "Tous les transferts", Place(Host.HOME, "Tous les transferts")))
 
         // the app settings themselves
-        add(route("allnetworks", "Tous les réseaux", Place(S), keywords = listOf("réseaux", "i2p", "i2pd", "kad", "dht", "activer", "vérifier")))
+        // OA-23: « Réseaux et sources » (networks) is spread over its single places; its old route opens this page
+        add(
+            route(
+                "allnetworks", "Tous les réseaux", Place(S), aliases = setOf("networks"),
+                keywords = listOf("réseaux", "i2p", "i2pd", "kad", "dht", "activer", "vérifier", "réseaux et sources", "wi-fi uniquement", "connexion instable", "ipv6", "commun à tous les réseaux"),
+            ),
+        )
         add(route("app", "Application, batterie et stockage", Place(S), keywords = listOf("batterie", "chargeur", "démarrage", "dossier", "thème")))
         add(route("display", "Apparence et affichage", Place(S), keywords = listOf("police", "taille", "échelle", "compact", "accent", "thème")))
         add(route("protection", "Protection", Place(S), keywords = listOf("verrou", "empreinte", "vpn", "traces", "fuite", "chiffré")))
@@ -116,12 +129,18 @@ object PageRegistry {
         add(route("transfers", "Tous les transferts", Place(S), Place(Host.HOME, "Tous les transferts")))
 
         // pages that belong to a network or another tab (cahier OA, table de correspondance)
-        add(route("networks", "Réseaux et sources", Place(S), Place(S, "Tous les réseaux"), keywords = listOf("wi-fi uniquement", "connexion instable", "sources de recherche", "ipv6")))
         // titled « Réglages eMule », not « eMule » as its header: « eMule » is already the title of the eMule tab
         add(route("emule", "Réglages eMule", Place(S), Place(EM, "Réglages"), keywords = listOf("serveurs", "kad", "ports", "crédits", "id basse", "données mobiles", "serveurs secondaires", "liste de serveurs")))
         // OA-62: eMule › Outils, its health page and its assistant (dialogs of the sub-tab)
         add(route("emule-outils", "Outils eMule", Place(EM, "Outils"), keywords = listOf("état d'emule", "santé", "assistant emule", "revoir l'assistant", "correction")))
         add(route("privatetrackers", "Trackers privés", Place(S), Place(Host.SEARCH, "Sites › Comptes"), keywords = listOf("compte", "passkey", "clé api")))
+        // OA-23: the search sources of « Réseaux et sources », in the search settings (Tous les réseaux opens them)
+        add(
+            route(
+                "search-sources", "Sources de la recherche", Place(Host.SEARCH, "Réglages de la recherche › Sources"),
+                keywords = listOf("sources de recherche", "internet archive", "peertube", "sources publiques", "indexeur", "torznab", "jackett", "prowlarr", "bitmagnet", "flux rss de recherche"),
+            ),
+        )
         // LD-39: the qBittorrent search plugins, sites of the search like the others
         add(route("qbt-plugins", "Extensions de recherche qBittorrent", Place(S), Place(Host.SEARCH, "Sites › Extensions qBittorrent"), keywords = listOf("qbittorrent", "python", "plugin", "extension", "nova")))
         add(route("wishes", "Liste de souhaits et séries", Place(S), Place(Host.SEARCH, "Liste de souhaits"), keywords = listOf("souhait", "série", "épisode")))
@@ -165,24 +184,43 @@ object PageRegistry {
      */
     val FAMILIES = listOf("Profil", "Connexion", "Débits", "Sécurité", "Automatisation", "Avancé")
 
+    /**
+     * OA-22: the hosts that are networks. Each one has its tab, its Outils and its Réglages
+     * sub-tab (a page whose place is « Réglages » itself); a future network (IRC, Usenet, DDL,
+     * Soulseek…) is added here with them, and the tests refuse it without its Réglages.
+     */
+    val NETWORK_HOSTS = setOf(Host.BITTORRENT, Host.EMULE)
+
+    /** OA-22: the networks of [NETWORK_HOSTS] that have no Réglages sub-tab in the register (empty when the rule holds). */
+    fun networksWithoutSettings(): List<Host> = NETWORK_HOSTS.filter { h -> pages.none { it.target == Place(h, "Réglages") } || tabOf(h) == null }
+
     /** A network tab and the sub-tab a page opens in ([root]: the sub-tab itself, not a page in it). */
     data class NetworkPlace(val tab: String, val sub: String, val root: Boolean)
 
     private fun tabOf(h: Host) = when (h) {
         Host.BITTORRENT -> "torrents"
         Host.EMULE -> "emule"
+        Host.SEARCH -> "search"
+        Host.FEED -> "feed"
         else -> null
     }
 
-    private fun inNetworkTab(p: Place) = tabOf(p.host) != null && p.path.substringBefore(" › ") in NETWORK_SUBS
+    private fun inNetworkTab(p: Place) = when (p.host) {
+        Host.BITTORRENT, Host.EMULE -> p.path.substringBefore(" › ") in NETWORK_SUBS
+        Host.SEARCH, Host.FEED -> p.path in TAB_PAGES
+        else -> false
+    }
 
     /**
-     * OA-24, OA-90: where a settings route opens since lot 3: the network tab and its sub-tab, or
-     * null when the page stays in Réglages (or moves in a later lot).
+     * OA-23, OA-24, OA-90: where a settings route opens since lot 3: the network tab and its
+     * sub-tab, the Recherche or Flux tab and the place there, or null when the page stays in
+     * Réglages (or moves in a later lot).
      */
     fun networkPlace(route: String): NetworkPlace? {
         val p = resolve(route) ?: return null
         if (!inNetworkTab(p.target)) return null
+        // Recherche and Flux have no sub-tab of pages: the whole place names what to open there
+        if (p.target.host == Host.SEARCH || p.target.host == Host.FEED) return NetworkPlace(tabOf(p.target.host)!!, p.target.path, root = false)
         val sub = p.target.path.substringBefore(" › ")
         return NetworkPlace(tabOf(p.target.host)!!, sub, root = p.target.path == sub)
     }

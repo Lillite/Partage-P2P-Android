@@ -125,7 +125,7 @@ private fun StatusBanner(
     val (bg, title) = when {
         // EM-17: the health check's sentence once eMule runs (the cases above it keep their own words)
         health != null && enabled && state.running -> healthColor(health.level) to health.text + " · Voir l'état"
-        !enabled -> MaterialTheme.colorScheme.surfaceVariant to "eMule désactivé (Réglages › Réseaux et sources)"
+        !enabled -> MaterialTheme.colorScheme.surfaceVariant to "eMule désactivé (Réglages › Tous les réseaux)"
         mobileOff && !state.running -> MaterialTheme.colorScheme.surfaceVariant to "eMule en pause : il est coupé en données mobiles pour ménager ton forfait"
         paused != null && !state.running -> MaterialTheme.colorScheme.surfaceVariant to "eMule en pause : $paused"
         else -> when (state.reachability) {

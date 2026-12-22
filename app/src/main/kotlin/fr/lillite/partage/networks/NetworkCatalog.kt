@@ -11,7 +11,9 @@ import fr.lillite.partage.bittorrent.ProxyType
  * Pure Kotlin, no Android: the page only shows what this catalogue says. Each item reads and
  * writes a setting that already exists (same key, same format), so every other screen shows the
  * same value at once; nothing here is a new setting. A future network is one more [Family] and its
- * items (RX-21).
+ * items (RX-21). OA-23: [CONNECTION] holds the lines of « Réseaux et sources » shared by every
+ * network, set here and on no other page; every search source one by one, and the indexers added by
+ * hand, are in Recherche › Réglages de la recherche ([SEARCH] opens them).
  */
 enum class Family(val title: String, val summary: String, val page: String?) {
     // OA-24: BitTorrent › Réglages as a whole (the I2P line keeps its section, Sécurité)
@@ -20,9 +22,9 @@ enum class Family(val title: String, val summary: String, val page: String?) {
     EMULE("eMule", "Serveurs eD2k et réseau Kad", "emule"),
     LINKS("Entre applis Partage P2P", "Liens directs entre utilisateurs de l'appli", "emule"),
     COMMUNITY("Communauté", "Messagerie, annuaire, IRC", "emule"),
-    CONNECTION("Connexion", "Wi-Fi, box, VPN, réseau local", "networks"),
+    CONNECTION("Commun à tous les réseaux", "Connexion : Wi-Fi, box, VPN, réseau local", null),
     STARTUP("Démarrage", "Quand les réseaux se lancent", "app"),
-    SEARCH("Recherche", "Sites, catalogues et indexeurs interrogés", "networks"),
+    SEARCH("Recherche", "Sites, catalogues et indexeurs interrogés", "search-sources"),
     FLUX("Flux", "Lecture en direct des sources du Flux", null),
     SERVICES("Services", "Interface web et seedbox", "app"),
 }
@@ -263,7 +265,7 @@ private val fluxChoices = listOf(
 private val searchItems = listOf(
     NetItem("search.archive", Family.SEARCH, "Internet Archive", "Les collections libres d'Internet Archive.", listOf("internetArchive"), app({ it.internetArchive }, { s, v -> s.copy(internetArchive = v) }), check = Check.SEARCH_SOURCES),
     NetItem("search.peertube", Family.SEARCH, "PeerTube", "Les vidéos PeerTube, téléchargées par leur torrent.", listOf("peertube"), app({ it.peertube }, { s, v -> s.copy(peertube = v) })),
-    NetItem("search.public", Family.SEARCH, "Sites publics", "Les catalogues publics intégrés (réglés un par un dans Réseaux et sources).", listOf("disabledSources"),
+    NetItem("search.public", Family.SEARCH, "Sites publics", "Les catalogues publics intégrés (réglés un par un dans Recherche › Réglages de la recherche › Sources).", listOf("disabledSources"),
         Control.Info({ s -> if (s.disabledSources.isEmpty()) "tous actifs" else "${s.disabledSources.size} coupé(s)" }, { true }), check = Check.SEARCH_SOURCES,),
     NetItem("search.indexers", Family.SEARCH, "Indexeurs ajoutés", "Torznab, flux RSS, bitmagnet, PeerTube ou sites ajoutés à la main.", listOf("indexers"),
         Control.Info({ s -> "${s.indexers.count { it.enabled }} actif(s) sur ${s.indexers.size}" }, { s -> s.indexers.any { it.enabled } }),),

@@ -51,7 +51,7 @@ private data class IndexedSetting(val page: String, val section: String, val tit
 
 /** Main settings pages, by their title in the list. */
 internal val PAGES = listOf(
-    "Réseaux et sources" to "networks", "eMule" to "emule", "Application, batterie et stockage" to "app",
+    "Sources de la recherche" to "search-sources", "Tous les réseaux" to "allnetworks", "eMule" to "emule", "Application, batterie et stockage" to "app",
     "Apparence et affichage" to "display",
     "Créer un torrent" to "create", "Filtre IP et pairs bannis" to "ipfilter", "Vitesse réduite et planificateur" to "schedule",
     "Trackers publics" to SettingsPages.PUBLIC_TRACKERS, "Trackers privés" to SettingsPages.PRIVATE_TRACKERS,

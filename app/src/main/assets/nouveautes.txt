@@ -209,3 +209,6 @@
 - eMule a deux nouveaux sous-onglets : « Outils » (État d'eMule, assistant eMule) et « Réglages » (tous les réglages d'eMule).
 - Réglages ne garde que les réglages de l'appli ; « Tous les réseaux » reste en tête, avec un bouton « Réglages » sur chaque réseau.
 - Rien n'est perdu : chaque ancien lien et la recherche ouvrent la page à sa nouvelle place, et le retour ramène d'où tu venais.
+- « Réseaux et sources » est réparti à la place de chaque ligne : les réseaux, Wi-Fi uniquement, connexion instable et le pare-feu IPv6 dans « Tous les réseaux » (« Commun à tous les réseaux ») avec l'état des moteurs ; les sources de recherche et les indexeurs dans Recherche › Réglages de la recherche ; le chiffrement et le mode anonyme dans BitTorrent › Réglages › Sécurité ; le choix d'un serveur dans eMule › Serveurs.
+- La liste de souhaits s'ouvre depuis la Recherche, par le bouton à côté de l'étoile ; les comptes des trackers privés sont dans Recherche › Réglages de la recherche ; les flux RSS et leurs règles dans le Flux ; les statistiques, avec le détail de l'index DHT, dans BitTorrent › Statistiques.
+- Mes fichiers a un bouton « Réglages et outils » : fichiers terminés, empreintes, place occupée, corbeille.

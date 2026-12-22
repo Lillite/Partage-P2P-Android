@@ -113,8 +113,10 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
 @Composable
 internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (String?) -> Unit) {
     when (p) {
-        "networks" -> NetworksScreen(vm, Modifier.fillMaxSize())
-        "allnetworks" -> AllNetworksScreen(vm)
+        // OA-23: « Réseaux et sources » is spread over its single places; its old route opens Tous les réseaux
+        "allnetworks", "networks" -> AllNetworksScreen(vm)
+        // OA-23: the search sources (opened in Recherche › Réglages de la recherche; kept here for its route)
+        "search-sources" -> SearchSourcesPage(vm)
         // OA-63: the ports of every network, on « Tous les réseaux » (CX-55)
         "ports-tous-les-reseaux" -> AllNetworksScreen(vm, portsFirst = true)
         "bt-connexion-avancee" -> AdvancedConnectionScreen(vm, AdvancedNetwork.BITTORRENT)
@@ -190,8 +192,8 @@ internal fun settingsTitle(p: String): String =
 internal fun pageTitle(p: String) = when (p) {
     "bt-reglages" -> "Réglages BitTorrent"
     "emule-outils" -> "Outils eMule"
-    "networks" -> "Réseaux et sources"
-    "allnetworks" -> "Tous les réseaux"
+    "allnetworks", "networks" -> "Tous les réseaux"
+    "search-sources" -> "Sources de la recherche"
     "ports-tous-les-reseaux" -> "État des ports de chaque réseau"
     "bt-connexion-avancee" -> "Connexion avancée BitTorrent"
     "emule-connexion-avancee" -> "Connexion avancée eMule"
@@ -237,7 +239,7 @@ internal fun pageTitle(p: String) = when (p) {
 }
 
 private const val ALL_NETWORKS_TITLE = "Tous les réseaux"
-private const val ALL_NETWORKS_SUMMARY = "Chaque réseau et sous-réseau (BitTorrent, I2P et i2pd, eMule, Kad, IRC…), activé ou non, avec un test pour chacun"
+private const val ALL_NETWORKS_SUMMARY = "Chaque réseau et sous-réseau (BitTorrent, I2P et i2pd, eMule, Kad, IRC…), activé ou non, avec un test pour chacun ; état des moteurs, Wi-Fi uniquement, connexion instable"
 
 @Composable
 private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (String) -> Unit, open: (String) -> Unit) {
@@ -273,14 +275,13 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             return@LazyColumn
         }
         item { Entry(ALL_NETWORKS_TITLE, ALL_NETWORKS_SUMMARY) { open("allnetworks") } }
+        // OA-23, lot 3b: the private trackers (Recherche › Sites › Comptes), the RSS feeds (Flux), the
+        // wish list (Recherche), the statistics (BitTorrent) and « Réseaux et sources » (Tous les
+        // réseaux, Recherche) are at their single place; their routes and the search still open them
         item {
             Text("Outils", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Entry(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_resume)) { open(SettingsPages.QBT_PLUGINS) }
-            Entry("Trackers privés", "Ajouter tes comptes : connexion sur le site ou clé API / passkey, recherche prudente sans risque de bannissement") { open(SettingsPages.PRIVATE_TRACKERS) }
-            Entry("Flux RSS et téléchargement automatique", "Flux, lecteur, règles avec mots, regex et filtres d'épisodes") { open("rss") }
-            Entry("Liste de souhaits et séries", "Titres cherchés tout seuls et téléchargés dès qu'ils sortent ; chaque nouvel épisode des séries suivies") { open("wishes") }
             Entry("Protection", "Verrou par empreinte ou code, écran protégé, données chiffrées, effacer les traces, test de fuite, coupure si le VPN tombe, sécurité de l'interface web") { open("protection") }
-            Entry("Statistiques", "Totaux depuis toujours, session, pairs, nœuds DHT") { open("stats") }
             Entry("Trafic des deux réseaux", "Reçu et envoyé par jour, semaine, mois, année, en Wi-Fi et en données mobiles, avec graphiques et bilan du mois") { open("traffic") }
             Entry("Ce que j'ai changé", "Les réglages qui ne sont plus à leur valeur d'origine, et l'historique de chaque modification, avec retour en arrière") { open("changes") }
             Entry("Sauvegarde complète", "Tout en un fichier chiffré par mot de passe, à la main ou automatiquement chaque jour ou chaque semaine") { open("fullbackup") }
@@ -300,7 +301,6 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Text("Application", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Entry("Apparence et affichage", "Taille du texte, échelle, mode compact, boutons, thème noir, couleur d'accent, police, aperçu en direct") { open("display") }
             Entry("Application, batterie et stockage", "Thème, pause sur batterie faible, chargeur uniquement, démarrage avec le téléphone, dossier") { open("app") }
-            Entry("Réseaux et sources", "État des moteurs, eMule, Wi-Fi uniquement, connexion instable, sources de recherche") { open("networks") }
             // JD-1: one entry for the log, the crash reports, the app's health and bug reports
             val unseen by androidx.compose.runtime.produceState(0) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { vm.crashes.unseen() }.getOrDefault(0) } }
             Entry(DIAGNOSTIC_TITLE, diagnosticSummary(unseen)) { open("diagnostic") }

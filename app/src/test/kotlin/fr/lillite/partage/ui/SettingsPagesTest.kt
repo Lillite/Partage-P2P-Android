@@ -1,6 +1,7 @@
 package fr.lillite.partage.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -59,8 +60,10 @@ class SettingsPagesTest {
     }
 
     @Test fun theOutilsEntriesOpenTheirOwnPage() {
-        val privateEntry = source.lines().single { it.contains("Entry(\"Trackers privés\"") }
-        assertTrue(privateEntry, privateEntry.contains("open(SettingsPages.PRIVATE_TRACKERS)"))
+        // OA-23: the private trackers are in Recherche › Sites › Comptes, no longer an entry of Réglages
+        assertFalse(source.contains("open(SettingsPages.PRIVATE_TRACKERS)"))
+        val search = File("src/main/kotlin/fr/lillite/partage/ui/SearchScreen.kt").readText()
+        assertTrue(search.contains("if (showAccounts) SitesDialog(vm, accountsFirst = true) { showAccounts = false; askedDone() }"))
         // OA-19: the public trackers are a BitTorrent tool, listed once in BitTorrent › Outils
         assertEquals("Trackers publics", BT_TOOLS.single { it.page == SettingsPages.PUBLIC_TRACKERS }.title)
         // the private trackers page is the sites window, accounts first

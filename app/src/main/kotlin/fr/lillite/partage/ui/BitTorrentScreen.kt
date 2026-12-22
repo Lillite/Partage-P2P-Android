@@ -74,7 +74,8 @@ fun BitTorrentScreen(vm: MainViewModel, modifier: Modifier) {
 
                     "Pairs et envois" -> BtPeersTab(vm)
 
-                    "Statistiques" -> BtStatsTab(vm)
+                    // OA-23: the totals (route « stats ») live here; asked from elsewhere, back goes there
+                    "Statistiques" -> NetworkPageHost(vm, fr.lillite.partage.Tabs.TORRENTS, "Statistiques") { _, _ -> BtStatsTab(vm) }
 
                     "Journal" -> BtLogTab(vm)
 

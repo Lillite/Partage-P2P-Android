@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material.icons.filled.NewReleases
@@ -203,6 +204,28 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
     val suggestions = remember(text, worksMode, history) { vm.suggestSearches(text, worksMode) }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
 
+    // OA-23, OA-90: a page of Recherche asked by its old route (Réglages, Tous les réseaux, the
+    // universal search): the wish list, the accounts of the private trackers, the search sources.
+    // Closing it goes back to the tab it was asked from.
+    var showWishes by rememberSaveable { mutableStateOf(false) }
+    var showAccounts by rememberSaveable { mutableStateOf(false) }
+    var askedFrom by rememberSaveable { mutableStateOf<String?>(null) }
+    val asked by vm.networkPage.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(asked) {
+        val r = asked?.takeIf { it.tab == fr.lillite.partage.Tabs.SEARCH } ?: return@LaunchedEffect
+        askedFrom = r.from
+        when (r.route?.let { fr.lillite.partage.nav.PageRegistry.resolve(it)?.id }) {
+            "wishes" -> showWishes = true
+            SettingsPages.PRIVATE_TRACKERS -> showAccounts = true
+            else -> showOptions = true
+        }
+        vm.networkPageShown(r.serial)
+    }
+    fun askedDone() {
+        askedFrom?.let { vm.goBackTo(it) }
+        askedFrom = null
+    }
+
     fun run(newTab: Boolean = false) {
         if (text.isBlank()) return
         focus.clearFocus()
@@ -213,6 +236,13 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
     // CF-41: what is said is searched at once
     val voice = rememberVoiceSearch { said -> text = said; run() }
 
+    // OA-23: the wish list lives here; the star of the field adds to it, the button beside it opens it
+    if (showWishes) {
+        Column(modifier.fillMaxSize()) {
+            FullPage(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_liste_souhaits), { showWishes = false; askedDone() }) { WishlistScreen(vm) }
+        }
+        return
+    }
     Column(modifier.fillMaxSize()) {
         if (tabs.isNotEmpty()) SearchTabs(tabs, currentId, vm) { text = it.query.text; category = it.query.category }
         Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -233,6 +263,9 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             IconButton({ run(newTab = true) }, enabled = text.isNotBlank()) { Icon(Icons.Default.Add, "Chercher dans un nouvel onglet") }
             IconButton({ addLink = true }) { Icon(Icons.Default.AddLink, "Ajouter un lien") }
             IconButton({ wishing = true }, enabled = text.isNotBlank() && !worksMode) { Icon(Icons.Default.StarBorder, "Ajouter à ma liste de souhaits") }
+            IconButton({ showWishes = true }, Modifier.testTag("ouvrir-souhaits")) {
+                Icon(Icons.Default.Star, androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_ouvrir_souhaits))
+            }
         }
         val pastShown = suggestions.filterNot { it.text.equals(text.trim(), ignoreCase = true) && it.kind == (if (worksMode) fr.lillite.partage.core.SearchKind.WORKS else fr.lillite.partage.core.SearchKind.FILES) }
         if (focused && pastShown.isNotEmpty()) {
@@ -446,7 +479,9 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
         )
     }
     if (showSaved) SavedDialog(vm) { showSaved = false }
-    if (showOptions) SearchOptionsDialog(vm) { showOptions = false }
+    if (showOptions) SearchOptionsDialog(vm) { showOptions = false; askedDone() }
+    // OA-23: Recherche › Sites › Comptes, the single place of the private trackers' accounts
+    if (showAccounts) SitesDialog(vm, accountsFirst = true) { showAccounts = false; askedDone() }
     if (showFeed) LiveFeedDialog(vm) { showFeed = false }
     if (showHistory) SearchHistoryDialog(vm, onPick = { p ->
         showHistory = false
@@ -722,6 +757,8 @@ private fun SearchOptionsDialog(vm: MainViewModel, close: () -> Unit) {
                     Text("Trackers privés (tes comptes)", Modifier.weight(1f))
                     TextButton({ showAccounts = true }) { Text("Ajouter") }
                 }
+                // OA-23: the sources of « Réseaux et sources », one by one, and the indexers added by hand
+                SearchSourcesSection(vm)
                 OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), label = { Text("Mots interdits (séparés par des virgules)") })
                 Text("Un résultat dont le nom contient l'un de ces mots n'est jamais affiché, quel que soit le réseau.", style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {

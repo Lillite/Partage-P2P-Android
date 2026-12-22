@@ -40,18 +40,24 @@ internal data class BtTool(val page: String, val title: String, val summary: Str
 /**
  * The BitTorrent tools gathered in one place (LA-13, OA-61). The settings pages that were listed
  * here too (Filtre IP, Vitesse réduite, Éditeur brut) live in BitTorrent › Réglages since lot 3 of
- * the cahier OA, by family; the eight sections are there too, behind one link.
+ * the cahier OA, by family; the eight sections are there too, behind one link. The RSS feeds and
+ * the statistics are at their own place ([BT_TOOLS_ELSEWHERE]).
  */
 internal val BT_TOOLS = listOf(
     BtTool("create", "Créer un torrent", "Fabriquer un .torrent ou un magnet à partir de vos fichiers."),
     BtTool("trackers", "Trackers publics", "Catalogue des trackers publics ajoutés aux torrents publics."),
-    BtTool("rss", "Flux RSS et téléchargement automatique", "Abonnements et règles de téléchargement."),
-    BtTool("stats", "Statistiques de l'appli", "Totaux depuis l'installation, tous réseaux."),
     BtTool("seedbox", "Seedbox", "Envoyer des torrents à une seedbox."),
 )
 
 /** OA-19: the BitTorrent settings pages that left this list for BitTorrent › Réglages (still opened by their routes). */
 internal val BT_TOOLS_MOVED = listOf("ipfilter", "schedule", "raw")
+
+/**
+ * OA-23, lot 3b: the pages that left this list for their single place outside the Réglages
+ * sub-tab: the RSS feeds (Flux › Gestion des flux et règles) and the statistics (BitTorrent ›
+ * Statistiques). Their routes still open them there.
+ */
+internal val BT_TOOLS_ELSEWHERE = listOf("rss", "stats")
 
 @Composable
 fun BtToolsTab(vm: MainViewModel, open: (String) -> Unit, openSettings: () -> Unit) {
