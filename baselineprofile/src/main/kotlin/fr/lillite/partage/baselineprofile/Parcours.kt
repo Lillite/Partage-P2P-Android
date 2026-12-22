@@ -32,8 +32,7 @@ fun MacrobenchmarkScope.passerLAssistant() {
     val boutons = java.util.regex.Pattern.compile("Plus tard|Non merci|Passer")
     var fermees = 0
     while (fermees++ < FENETRES_MAX) {
-        val bouton = device.wait(Until.findObject(By.text(boutons)), ATTENTE_ASSISTANT_MS) ?: break
-        bouton.click()
+        if (!toucher(By.text(boutons), ATTENTE_ASSISTANT_MS)) break
         device.waitForIdle()
     }
     device.waitForIdle()
@@ -47,10 +46,27 @@ fun MacrobenchmarkScope.passerLAssistant() {
 fun MacrobenchmarkScope.parcourirLesOnglets() {
     passerLAssistant()
     listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Réglages", "Recherche").forEach { nom ->
-        device.wait(Until.findObject(By.text(nom)), ATTENTE_MS)?.click()
+        toucher(By.text(nom))
         device.waitForIdle()
         faireDefiler()
     }
+}
+
+/**
+ * Touche l'élément dès qu'il apparaît (au plus [attente] ms) ; faux s'il n'apparaît pas. Un élément
+ * recomposé entre sa recherche et le toucher (StaleObjectException) est cherché à nouveau, une fois.
+ */
+fun MacrobenchmarkScope.toucher(selecteur: androidx.test.uiautomator.BySelector, attente: Long = ATTENTE_MS): Boolean {
+    repeat(2) {
+        val objet = device.wait(Until.findObject(selecteur), attente) ?: return false
+        try {
+            objet.click()
+            return true
+        } catch (_: androidx.test.uiautomator.StaleObjectException) {
+            // recomposé : cherché à nouveau
+        }
+    }
+    return false
 }
 
 /** Ce qu'affiche l'écran (paquet au premier plan, textes et descriptions), pour nommer un échec du parcours. */
@@ -64,8 +80,10 @@ private const val TEXTES_MAX = 30
 
 /** Fait défiler la plus grande zone défilante de la page, s'il y en a une, aller et retour. */
 fun MacrobenchmarkScope.faireDefiler() {
-    val zone = device.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() } ?: return
+    // La page peut se recomposer entre la recherche de la zone et le geste (StaleObjectException) :
+    // sans zone, pas de défilement, le parcours continue.
     runCatching {
+        val zone = device.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() } ?: return
         zone.setGestureMargin(device.displayWidth / 10)
         zone.fling(Direction.DOWN)
         device.waitForIdle()
@@ -80,10 +98,8 @@ fun MacrobenchmarkScope.changerDOnglet() {
     // Les pages de la barre par défaut, avant comme après le lot 2 OA (Recherche hors de la barre).
     listOf("Accueil", "Flux", "Torrents", "eMule", "Accueil").forEach { nom ->
         // Un onglet introuvable ferait une mesure sans changement d'onglet : l'échec le nomme.
-        val onglet = device.wait(Until.findObject(By.text(nom)), ATTENTE_MS)
-            ?: device.findObject(By.desc(nom)) // libellés masqués (réglage d'affichage) : nom lu par TalkBack
-            ?: error("Onglet « $nom » introuvable dans la barre ; à l'écran : ${texteALEcran()}")
-        onglet.click()
+        // Libellés masqués (réglage d'affichage) : le nom lu par TalkBack.
+        if (!toucher(By.text(nom)) && !toucher(By.desc(nom), 0)) error("Onglet « $nom » introuvable dans la barre ; à l'écran : ${texteALEcran()}")
         device.waitForIdle()
     }
 }
@@ -96,7 +112,7 @@ fun MacrobenchmarkScope.chercher() {
     passerLAssistant()
     // L'onglet « Recherche » de la barre, ou, quand il n'y est pas (barre par défaut du lot 2 OA),
     // le bouton de l'Accueil.
-    device.wait(Until.findObject(By.text(java.util.regex.Pattern.compile("Recherche|Recherche de fichiers|File search"))), ATTENTE_MS)?.click()
+    toucher(By.text(java.util.regex.Pattern.compile("Recherche|Recherche de fichiers|File search")))
     device.waitForIdle()
     val champ = device.wait(Until.findObject(By.clazz("android.widget.EditText")), ATTENTE_MS) ?: return
     champ.click()
