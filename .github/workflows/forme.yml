@@ -42,9 +42,10 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          # renommés compris (R) ; un chemin qui contient « : » (séparateur de Detekt) ou que git cite
-          # entre guillemets (saut de ligne, « " ») est laissé de côté
-          fichiers=$(git -c core.quotePath=false diff --name-only --diff-filter=AMR "$BASE...HEAD" -- '*.kt' '*.kts' | grep -v -e ':' -e '^"' | paste -sd: - || true)
+          # renommés compris (R), limités au périmètre de « Qualité du code » (kotlinSources de
+          # build.gradle.kts : jamais les scripts Gradle ni third-party, que Detekt ne contrôle pas) ;
+          # un chemin qui contient « : » (séparateur de Detekt) ou un saut de ligne est laissé de côté
+          fichiers=$(python3 -I .github/scripts/forme.py fichiers --base "$BASE")
           echo "fichiers=$fichiers" >> "$GITHUB_OUTPUT"
           echo "Fichiers Kotlin ajoutés ou modifiés : ${fichiers:-aucun}"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
