@@ -61,6 +61,7 @@ jobs:
       # tout est réglé. Jamais dans la file de fusion (pas de PR à commenter).
       - name: Résumé des échecs sur la PR
         if: always() && steps.verdict.outputs.etat != '' && github.event.workflow_run.event != 'merge_group'
+        continue-on-error: true  # le statut est déjà posé : un résumé manqué ne rougit pas le verdict
         env:
           GH_TOKEN: ${{ github.token }}
           DEPOT: ${{ github.repository }}

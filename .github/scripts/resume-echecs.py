@@ -15,8 +15,8 @@ il est mis dans des blocs de code (aucune mention @ ni lien actif) et tronqué.
 
 Variables : GH_TOKEN, DEPOT, SHA, ETAT (success | failure | pending), GITHUB_RUN_ID.
 """
+import http.client
 import importlib.util
-import json
 import os
 import re
 import sys
@@ -38,13 +38,17 @@ MAX_JOBS = 6
 MAX_ANNOTATIONS = 5
 HORODATAGE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z ")
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+CONTROLE = re.compile(r"[\x00-\x1f\x7f\u2028\u2029]")
+AUTEUR = "github-actions[bot]"
 
 
 def nettoyer(ligne):
     """Une ligne de journal sûre dans un bloc de code : sans horodatage ni couleurs, ni ``` qui
     fermerait le bloc, tronquée."""
-    ligne = ANSI.sub("", HORODATAGE.sub("", ligne.rstrip("\r\n")))
-    ligne = ligne.replace("```", "'''").replace("\t", "    ")
+    ligne = ANSI.sub("", HORODATAGE.sub("", ligne.rstrip("\r\n"))).replace("\t", "    ")
+    # Un \r ou un autre caractère de contrôle au milieu couperait la ligne et ferait sortir la
+    # suite du bloc de code : remplacé par une espace.
+    ligne = CONTROLE.sub(" ", ligne).replace("```", "'''")
     if len(ligne) > MAX_LONGUEUR:
         ligne = ligne[:MAX_LONGUEUR - 1] + "…"
     return ligne
@@ -67,17 +71,26 @@ def lignes_erreur(journal, maximum=MAX_LIGNES):
     return out
 
 
+def nom_sur(nom):
+    """Nom de robot ou de job (choisi par le code de la PR) affiché en code en ligne : aucun lien,
+    image, HTML ni mention ne peut en sortir."""
+    nom = CONTROLE.sub(" ", nom).replace("`", "'")
+    if len(nom) > 120:
+        nom = nom[:119] + "…"
+    return "`" + nom + "`"
+
+
 def corps_echec(sha, robots, lien_verdict):
     """Texte du commentaire. robots : [{nom, conclusion, url, jobs: [{nom, url, lignes, annotations}]}]."""
     t = [MARQUE, f"### Robots en échec sur `{sha[:10]}`", ""]
     t.append(f"{len(robots)} robot(s) en échec. Le détail complet : `scripts/resultats-ci.sh <numéro de la PR>` "
              f"ou [le verdict]({lien_verdict}).")
     for r in robots:
-        t += ["", f"**[{r['nom']}]({r['url']})** : {r['conclusion']}"]
+        t += ["", f"**{nom_sur(r['nom'])}** : {nom_sur(r['conclusion'])} ([exécution]({r['url']}))"]
         if not r["jobs"]:
             t.append("- aucun job en échec lisible (exécution annulée ou tombée avant son premier job)")
         for j in r["jobs"][:MAX_JOBS]:
-            t.append(f"- [{j['nom']}]({j['url']})")
+            t.append(f"- {nom_sur(j['nom'])} ([journal]({j['url']}))")
             extrait = j["annotations"] + j["lignes"]
             if extrait:
                 t += ["  ```text"] + ["  " + nettoyer(x) for x in extrait] + ["  ```"]
@@ -123,36 +136,52 @@ def journal(depot, job_id):
             try:
                 with urllib.request.urlopen(e.headers["Location"], timeout=60) as r:
                     return r.read().decode("utf-8", "replace")
-            except (urllib.error.URLError, TimeoutError, ConnectionError):
+            except (OSError, http.client.HTTPException, ValueError):
                 return ""
         return ""
-    except (urllib.error.URLError, TimeoutError, ConnectionError):
+    except (OSError, http.client.HTTPException, ValueError):
         return ""
 
 
 def annotations(depot, job_id):
-    try:
-        lot = verdict.api("GET", f"repos/{depot}/check-runs/{job_id}/annotations?per_page=50")
-    except urllib.error.HTTPError:
-        return []
+    """Les annotations d'échec d'un job (les avertissements passent après : jusqu'à 3 pages lues)."""
     out = []
-    for a in lot:
-        if a.get("annotation_level") == "failure":
-            msg = (a.get("message") or "").split("\n")[0]
-            out.append(f"[{a.get('path', '')}:{a.get('start_line', '')}] {a.get('title') or ''} {msg}".strip())
-        if len(out) >= MAX_ANNOTATIONS:
-            break
+    for page in range(1, 4):
+        try:
+            lot = verdict.api("GET", f"repos/{depot}/check-runs/{job_id}/annotations?per_page=100&page={page}")
+        except urllib.error.HTTPError:
+            return out
+        for a in lot:
+            if a.get("annotation_level") == "failure":
+                msg = (a.get("message") or "").split("\n")[0]
+                out.append(f"[{a.get('path', '')}:{a.get('start_line', '')}] {a.get('title') or ''} {msg}".strip())
+            if len(out) >= MAX_ANNOTATIONS:
+                return out
+        if len(lot) < 100:
+            return out
     return out
 
 
+def jobs_du_run(depot, run_id):
+    jobs, page = [], 1
+    while True:
+        lot = verdict.api("GET", f"repos/{depot}/actions/runs/{run_id}/jobs?per_page=100&page={page}")["jobs"]
+        jobs += lot
+        if len(lot) < 100:
+            return jobs
+        page += 1
+
+
 def robots_rouges(depot, sha):
-    runs = verdict.executions(depot, sha, "pull_request")
+    # Mêmes exécutions que le verdict (pull_request_target seulement si un robot le déclare encore).
+    dossier = os.path.join(ICI, "..", "workflows")
+    runs = verdict.executions(depot, sha, "pull_request", verdict.declare_pull_request_target(dossier))
     rouges = []
     for nom, r in sorted(verdict.derniers(runs).items()):
         if r["status"] != "completed" or r["conclusion"] not in ROUGES:
             continue
         jobs = []
-        for j in verdict.api("GET", f"repos/{depot}/actions/runs/{r['id']}/jobs?per_page=100")["jobs"]:
+        for j in jobs_du_run(depot, r["id"]):
             if j.get("conclusion") in ROUGES:
                 jobs.append({"nom": j["name"], "url": j["html_url"], "annotations": annotations(depot, j["id"]),
                              "lignes": lignes_erreur(journal(depot, j["id"]))})
@@ -165,11 +194,43 @@ def commentaire_existant(depot, pr):
     while True:
         lot = verdict.api("GET", f"repos/{depot}/issues/{pr}/comments?per_page=100&page={page}")
         for c in lot:
-            if MARQUE in (c.get("body") or "") and c.get("user", {}).get("type") == "Bot":
+            if MARQUE in (c.get("body") or "") and c.get("user", {}).get("login") == AUTEUR:
                 return c
         if len(lot) < 100:
             return None
         page += 1
+
+
+def tete_de_pr(depot, sha):
+    """Les PR ouvertes dont ce commit est encore la tête."""
+    return [p for p in verdict.api("GET", f"repos/{depot}/commits/{sha}/pulls") if p.get("state") == "open"
+            and p.get("head", {}).get("sha") == sha]
+
+
+def encore_la_tete(depot, numero, sha):
+    """Relu juste avant d'écrire : le verdict plus lent d'un ancien commit n'écrase pas le résumé du nouveau."""
+    return verdict.api("GET", f"repos/{depot}/pulls/{numero}").get("head", {}).get("sha") == sha
+
+
+def publier(depot, sha, etat, pr, lien):
+    ancien = commentaire_existant(depot, pr)
+    if etat == "failure":
+        texte = corps_echec(sha, robots_rouges(depot, sha), lien)
+    elif ancien is None or not ancien["body"].replace(MARQUE, "").strip().startswith("### Robots en échec"):
+        print(f"PR {pr} : verte, aucun échec à lever.")
+        return
+    else:
+        texte = corps_vert(sha, ancien["body"])
+    texte = texte[:60000]
+    if not encore_la_tete(depot, pr, sha):
+        print(f"PR {pr} : un commit plus récent est arrivé, son propre verdict écrira le résumé.")
+        return
+    ancien = commentaire_existant(depot, pr) or ancien  # un autre verdict a pu le créer entre-temps
+    if ancien is None:
+        verdict.api("POST", f"repos/{depot}/issues/{pr}/comments", {"body": texte})
+    elif ancien["body"] != texte:
+        verdict.api("PATCH", f"repos/{depot}/issues/comments/{ancien['id']}", {"body": texte})
+    print(f"PR {pr} : résumé {'des échecs' if etat == 'failure' else 'vert'} publié.")
 
 
 def principal():
@@ -177,29 +238,17 @@ def principal():
     if etat not in ("success", "failure"):
         print(f"Verdict {etat or 'inconnu'} : résumé inchangé.")
         return 0
-    prs = [p for p in verdict.api("GET", f"repos/{depot}/commits/{sha}/pulls") if p.get("state") == "open"
-           and p.get("head", {}).get("sha") == sha]
-    if not prs:
-        print("Aucune PR ouverte dont ce commit est la tête : pas de résumé.")
-        return 0
     lien = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{depot}/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}"
-    for pr in prs:
-        ancien = commentaire_existant(depot, pr["number"])
-        if etat == "failure":
-            texte = corps_echec(sha, robots_rouges(depot, sha), lien)
-        elif ancien is None or not ancien["body"].replace(MARQUE, "").strip().startswith("### Robots en échec"):
-            print(f"PR {pr['number']} : verte, aucun échec à lever.")
-            continue
-        else:
-            texte = corps_vert(sha, ancien["body"])
-        texte = texte[:60000]
-        if ancien is None:
-            verdict.api("POST", f"repos/{depot}/issues/{pr['number']}/comments", {"body": texte})
-        elif ancien["body"] != texte:
-            verdict.api("PATCH", f"repos/{depot}/issues/comments/{ancien['id']}", {"body": texte})
-        print(f"PR {pr['number']} : résumé {'des échecs' if etat == 'failure' else 'vert'} publié.")
+    try:
+        prs = tete_de_pr(depot, sha)
+        if not prs:
+            print("Aucune PR ouverte dont ce commit est la tête : pas de résumé.")
+        for p in prs:
+            publier(depot, sha, etat, p["number"], lien)
+    except (OSError, http.client.HTTPException, ValueError, KeyError) as e:
+        # Le statut « Tous les robots » est déjà posé : un résumé manqué ne doit pas le rougir.
+        print(f"::warning::Résumé des échecs non publié : {e.__class__.__name__} : {e}")
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(principal())

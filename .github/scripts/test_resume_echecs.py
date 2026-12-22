@@ -59,8 +59,8 @@ class TestResumeEchecs(unittest.TestCase):
         corps = re_.corps_echec("0123456789abcdef", [robot()], "https://lien/verdict")
         self.assertTrue(corps.startswith(re_.MARQUE))
         self.assertIn("`0123456789`", corps)
-        self.assertIn("**[Compilation et tests](https://github.com/o/d/actions/runs/1)** : failure", corps)
-        self.assertIn("- [build](https://github.com/o/d/actions/runs/1/job/2)", corps)
+        self.assertIn("**`Compilation et tests`** : `failure` ([exécution](https://github.com/o/d/actions/runs/1))", corps)
+        self.assertIn("- `build` ([journal](https://github.com/o/d/actions/runs/1/job/2))", corps)
         self.assertIn("CatalogTest > lit une liste FAILED", corps)
         self.assertIn("scripts/resultats-ci.sh", corps)
 
@@ -81,7 +81,7 @@ class TestResumeEchecs(unittest.TestCase):
         jobs = [{"nom": f"j{i}", "url": "u", "annotations": [], "lignes": []} for i in range(9)]
         corps = re_.corps_echec("a" * 40, [robot(jobs=jobs)], "v")
         self.assertIn("et 3 autre(s) job(s)", corps)
-        self.assertNotIn("[j7]", corps)
+        self.assertNotIn("`j7`", corps)
 
     def test_vert_garde_le_dernier_resume_replie(self):
         ancien = re_.corps_echec("a" * 40, [robot()], "v")
@@ -103,13 +103,15 @@ class TestResumeEchecs(unittest.TestCase):
             self.assertEqual(re_.principal(), 0)
             api.assert_not_called()
 
-    def _lancer(self, etat, commentaires, rouges=None):
+    def _lancer(self, etat, commentaires, rouges=None, tete_a_l_ecriture="a" * 40):
         appels = []
 
         def api(methode, chemin, corps=None):
             appels.append((methode, chemin, corps))
             if chemin.endswith("/pulls"):
                 return [{"number": 7, "state": "open", "head": {"sha": "a" * 40}}]
+            if chemin == "repos/o/d/pulls/7":
+                return {"head": {"sha": tete_a_l_ecriture}}
             if "/comments?" in chemin:
                 return commentaires
             return {}
@@ -126,12 +128,12 @@ class TestResumeEchecs(unittest.TestCase):
         self.assertIn("Robots en échec", ecrits[0][2]["body"])
 
     def test_echec_suivant_met_a_jour_le_meme_commentaire(self):
-        ancien = {"id": 99, "body": re_.MARQUE + "\n### Robots en échec sur `x`", "user": {"type": "Bot"}}
+        ancien = {"id": 99, "body": re_.MARQUE + "\n### Robots en échec sur `x`", "user": {"login": "github-actions[bot]", "type": "Bot"}}
         ecrits = self._lancer("failure", [ancien])
         self.assertEqual(ecrits[0][:2], ("PATCH", "repos/o/d/issues/comments/99"))
 
     def test_commentaire_d_une_personne_avec_la_marque_n_est_pas_repris(self):
-        humain = {"id": 5, "body": re_.MARQUE, "user": {"type": "User"}}
+        humain = {"id": 5, "body": re_.MARQUE, "user": {"login": "quelquun", "type": "User"}}
         ecrits = self._lancer("failure", [humain])
         self.assertEqual(ecrits[0][0], "POST")
 
@@ -139,10 +141,98 @@ class TestResumeEchecs(unittest.TestCase):
         self.assertEqual(self._lancer("success", []), [])
 
     def test_vert_apres_echec_met_a_jour(self):
-        ancien = {"id": 99, "body": re_.corps_echec("a" * 40, [robot()], "v"), "user": {"type": "Bot"}}
+        ancien = {"id": 99, "body": re_.corps_echec("a" * 40, [robot()], "v"), "user": {"login": "github-actions[bot]", "type": "Bot"}}
         ecrits = self._lancer("success", [ancien])
         self.assertEqual(ecrits[0][0], "PATCH")
         self.assertIn("Tous les robots sont verts", ecrits[0][2]["body"])
+
+    def test_commentaire_d_un_autre_robot_avec_la_marque_n_est_pas_repris(self):
+        autre = {"id": 6, "body": re_.MARQUE, "user": {"login": "autre-app[bot]", "type": "Bot"}}
+        self.assertEqual(self._lancer("failure", [autre])[0][0], "POST")
+
+    def test_nom_de_robot_ou_de_job_ne_peut_rien_injecter(self):
+        # Une PR choisit les noms de ses workflows : lien, mention, image, HTML restent du code en ligne.
+        piege = "R](https://piege.invalid) @x ![i](https://piege.invalid/i.png) <b>`x`</b>\nligne"
+        corps = re_.corps_echec("a" * 40, [robot(nom=piege, jobs=[{"nom": piege, "url": "u", "annotations": [], "lignes": []}])], "v")
+        for ligne in corps.splitlines():
+            if "piege.invalid" in ligne:
+                self.assertRegex(ligne, r"^(\*\*|- )`[^`]*piege\.invalid[^`]*`")
+        self.assertNotIn("\nligne", corps.replace("\nligne`", ""))
+
+    def test_retour_chariot_au_milieu_ne_sort_pas_du_bloc(self):
+        l = re_.lignes_erreur("##[error]debut\r```\r[lien](https://piege.invalid)")
+        self.assertEqual(len(l), 1)
+        self.assertNotIn("\r", l[0])
+        self.assertNotIn("```", l[0])
+        corps = re_.corps_echec("a" * 40, [robot(jobs=[{"nom": "j", "url": "u", "annotations": ["a\rb"], "lignes": l}])], "v")
+        bloc = corps.split("```text", 1)[1].split("```", 1)[0]
+        dehors = corps.replace(bloc, "")
+        self.assertNotIn("piege.invalid", dehors)
+        self.assertTrue(all(x.startswith("  ") for x in bloc.strip("\n").splitlines()))
+
+    def test_ancien_commit_plus_lent_n_ecrase_pas_le_nouveau_resume(self):
+        ecrits = self._lancer("failure", [], tete_a_l_ecriture="b" * 40)
+        self.assertEqual(ecrits, [])
+
+    def test_panne_de_l_api_ne_fait_pas_echouer_le_verdict(self):
+        import urllib.error
+
+        def api(methode, chemin, corps=None):
+            raise urllib.error.HTTPError(chemin, 502, "Bad Gateway", {}, None)
+        with mock.patch.dict(os.environ, {"DEPOT": "o/d", "SHA": "a" * 40, "ETAT": "failure", "GH_TOKEN": "x"}), \
+                mock.patch.object(re_.verdict, "api", side_effect=api):
+            self.assertEqual(re_.principal(), 0)
+
+    def test_annotations_d_echec_seules_et_au_plus_cinq(self):
+        lot = [{"annotation_level": "warning", "message": "avertissement", "path": "a", "start_line": 1}] * 3 + \
+              [{"annotation_level": "failure", "message": f"échec {i}\nsuite", "path": "b.kt", "start_line": i, "title": "T"}
+               for i in range(8)]
+        with mock.patch.object(re_.verdict, "api", return_value=lot):
+            a = re_.annotations("o/d", 1)
+        self.assertEqual(len(a), re_.MAX_ANNOTATIONS)
+        self.assertEqual(a[0], "[b.kt:0] T échec 0")
+
+    def test_journal_lu_sans_le_jeton_apres_la_redirection(self):
+        import email.message
+        import urllib.error
+        entete = email.message.Message()
+        entete["Location"] = "https://stockage.invalid/journal?signature=1"
+        vus = []
+
+        class Reponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return "##[error]x".encode()
+
+        class Ouvreur:
+            def open(self, req, timeout=None):
+                vus.append(("api", req.get_header("Authorization")))
+                raise urllib.error.HTTPError(req.full_url, 302, "Found", entete, None)
+
+        def urlopen(url, timeout=None):
+            vus.append(("stockage", url))
+            return Reponse()
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "jeton"}), \
+                mock.patch.object(re_.urllib.request, "build_opener", return_value=Ouvreur()), \
+                mock.patch.object(re_.urllib.request, "urlopen", side_effect=urlopen):
+            self.assertEqual(re_.journal("o/d", 3), "##[error]x")
+        self.assertEqual(vus[0], ("api", "Bearer jeton"))
+        self.assertEqual(vus[1], ("stockage", "https://stockage.invalid/journal?signature=1"))  # une URL seule : aucun en-tête
+
+    def test_journal_disparu_donne_vide(self):
+        import urllib.error
+
+        class Ouvreur:
+            def open(self, req, timeout=None):
+                raise urllib.error.HTTPError(req.full_url, 410, "Gone", {}, None)
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "x"}), \
+                mock.patch.object(re_.urllib.request, "build_opener", return_value=Ouvreur()):
+            self.assertEqual(re_.journal("o/d", 3), "")
 
     def test_commit_qui_n_est_plus_la_tete_de_la_pr_ignore(self):
         def api(methode, chemin, corps=None):
