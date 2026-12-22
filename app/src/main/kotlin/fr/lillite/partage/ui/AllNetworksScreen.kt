@@ -116,7 +116,7 @@ fun AllNetworksScreen(vm: MainViewModel, portsFirst: Boolean = false) {
             Remedy.OPEN_EMULE -> vm.openSettings("emule")
             Remedy.OPEN_I2P -> vm.openSettings("SECURITY")
             Remedy.OPEN_PROTECTION -> vm.openSettings("protection")
-            Remedy.OPEN_WEB_UI -> vm.openSettings("app")
+            Remedy.OPEN_WEB_UI -> vm.openSettings("webui")
         }
     }
 

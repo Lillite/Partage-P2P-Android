@@ -137,6 +137,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             "traffic" -> TrafficScreen(vm)
             "commands" -> ExternalCommandScreen(vm)
             "remote" -> RemoteDevicesScreen(vm)
+            "webui" -> WebUiScreen(vm)
             "files" -> FilesSettingsScreen(vm)
             "library" -> LibraryScreen(vm)
             "transfers" -> AllTransfersScreen(vm)
@@ -193,6 +194,7 @@ internal fun pageTitle(p: String) = when (p) {
     "traffic" -> "Trafic des deux réseaux"
     "commands" -> "Commande externe"
     "remote" -> "Piloter un autre Partage P2P"
+    "webui" -> "Interface web"
     "files" -> "Fichiers terminés"
     "library" -> "Mes fichiers"
     "transfers" -> "Tous les transferts"
