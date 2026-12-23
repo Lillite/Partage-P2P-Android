@@ -17,12 +17,17 @@ timeout --kill-after=60 80m ./gradlew :app:connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class=fr.lillite.partage.MesuresActifsEmulateurTest \
   -Pandroid.testInstrumentationRunnerArguments.mesures=1 2>&1 | tee emulateur/banc.txt
 status=${PIPESTATUS[0]}
+sleep 2
 kill "$logcat" 2>/dev/null || true
 # Les lignes du tableau, écrites par le test sous l'étiquette PartageMesures.
 grep -E "PartageMesures" emulateur/logcat.txt | sed -E 's/^.*PartageMesures\( *[0-9]+\): ?//' > emulateur/actifs-android.md || true
 if [ -s emulateur/actifs-android.md ]; then
   cat emulateur/actifs-android.md
   [ -n "${GITHUB_STEP_SUMMARY:-}" ] && cat emulateur/actifs-android.md >> "$GITHUB_STEP_SUMMARY"
+  # un coût plus haut que celui retenu dans l'appli se voit dans la PR, sans faire échouer le banc
+  if grep -q "AU-DESSUS des valeurs retenues" emulateur/actifs-android.md; then
+    echo "::warning::RS-92 : sur Android, un torrent actif coûte plus que les valeurs retenues (ActiveLimits.MEASURED). Voir le tableau du banc."
+  fi
 else
   echo "::error::Le banc RS-92 n'a écrit aucun tableau (voir emulateur/banc.txt et logcat.txt)."
   status=1

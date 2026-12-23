@@ -22,8 +22,8 @@ import java.io.File
  * mesures-sources.yml, banc rs92): the usual emulator tests skip it.
  *
  * Offline: DHT, LSD, UPnP, NAT-PMP and trackers off, queueing off (every torrent active), in a
- * second engine of its own (the app's own engine is in the same process: the slope between the
- * first and the last step leaves it out). Steps of 50 to 1 000 torrents seeded from small files; at
+ * engine of its own (the app's engine object exists in the process but its session is not started
+ * under the tests; the slope between the first and the last step leaves out any constant baseline). Steps of 50 to 1 000 torrents seeded from small files; at
  * each step: resident memory (VmRSS), open descriptors, and the time to read every torrent.
  */
 @RunWith(AndroidJUnit4::class)
