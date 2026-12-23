@@ -329,7 +329,7 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
             }
         }
         if (fromCrashOffer && s.crash != null) Text(appText(R.string.diag_diagnostichub_rapport_dernier_plantage), style = MaterialTheme.typography.bodySmall)
-        Row(Modifier.fillMaxWidth().clickable { choose(clean = !s.clean) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().toggleable(s.clean, role = Role.Switch, onValueChange = { choose(clean = it) }).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(appText(R.string.diag_diagnostichub_nettoyer_donnees_personnelles))
                 Text(
@@ -338,14 +338,14 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(s.clean, { choose(clean = it) })
+            Switch(s.clean, null)
         }
-        Row(Modifier.fillMaxWidth().clickable { choose(gzip = !s.gzip) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().toggleable(s.gzip, role = Role.Switch, onValueChange = { choose(gzip = it) }).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(appText(R.string.diag_diagnostichub_compresser_fichier))
                 Text(appText(R.string.diag_diagnostichub_beaucoup_plus_petit), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Switch(s.gzip, { choose(gzip = it) })
+            Switch(s.gzip, null)
         }
 
         val r = s.ready

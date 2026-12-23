@@ -176,9 +176,9 @@ fun StartLaterDialog(t: TransferInfo, current: StartSchedules.Schedule?, save: (
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(t.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                 Text(appText(R.string.fichiers_ecran_transfert_attend_pause), Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
-                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(atTime, { atTime = it }); Text(appText(R.string.fichiers_ecran_heure_precise)) }
+                Row(Modifier.toggleable(atTime, role = Role.Checkbox, onValueChange = { atTime = it }), verticalAlignment = Alignment.CenterVertically) { Checkbox(atTime, null); Text(appText(R.string.fichiers_ecran_heure_precise)) }
                 if (atTime) TimePicker(time)
-                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(wifi, { wifi = it }); Text(appText(R.string.fichiers_ecran_seulement)) }
+                Row(Modifier.toggleable(wifi, role = Role.Checkbox, onValueChange = { wifi = it }), verticalAlignment = Alignment.CenterVertically) { Checkbox(wifi, null); Text(appText(R.string.fichiers_ecran_seulement)) }
                 if (current != null) Text(appText(R.string.fichiers_ecran_prevu) + StartSchedules.describe(current), color = MaterialTheme.colorScheme.primary)
             }
         },
@@ -693,7 +693,7 @@ private fun RulesDialog(current: List<NameRule>, save: (List<NameRule>) -> Unit,
                 }
                 OutlinedTextField(find, { find = it }, label = { Text(appText(R.string.fichiers_ecran_chercher)) }, singleLine = true)
                 OutlinedTextField(replace, { replace = it }, label = { Text(appText(R.string.fichiers_ecran_remplacer_vide_retirer)) }, singleLine = true)
-                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(regex, { regex = it }); Text(appText(R.string.fichiers_ecran_expression_reguliere)) }
+                Row(Modifier.toggleable(regex, role = Role.Checkbox, onValueChange = { regex = it }), verticalAlignment = Alignment.CenterVertically) { Checkbox(regex, null); Text(appText(R.string.fichiers_ecran_expression_reguliere)) }
                 TextButton({ if (find.isNotEmpty()) { list = list + NameRule(find, replace, regex); find = ""; replace = "" } }) { Text(appText(R.string.fichiers_ecran_ajouter_regle)) }
                 OutlinedTextField(sample, { sample = it }, label = { Text(appText(R.string.fichiers_ecran_essai)) }, singleLine = true)
                 Text(
