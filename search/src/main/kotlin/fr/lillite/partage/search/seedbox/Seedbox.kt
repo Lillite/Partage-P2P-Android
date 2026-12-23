@@ -80,7 +80,7 @@ sealed interface SendResult {
 }
 
 /** A refusal the user can act on (wrong password, address, banned address…), in plain French. */
-class SeedboxException(message: String) : IOException(message)
+class SeedboxException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 interface SeedboxClient {
     suspend fun test(): SeedboxInfo
@@ -146,7 +146,8 @@ object Seedboxes {
                 })
             }
         } catch (e: IOException) {
-            throw SeedboxException(Texts.get("search.seedbox.unreachable", request.url.host, e.message ?: e.javaClass.simpleName))
+            // the cause is kept: a refused certificate (LE-44) is read from it
+            throw SeedboxException(Texts.get("search.seedbox.unreachable", request.url.host, e.message ?: e.javaClass.simpleName), e)
         }
         return withContext(Dispatchers.IO) { r.use { resp ->
             if (resp.isRedirect) {
