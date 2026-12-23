@@ -54,12 +54,12 @@ class AppFindTest {
 
     @Test fun lotL3AnEnglishSettingKeepsItsFamilyItsIdAndItsValue() {
         fun row(vararg c: String) = c.joinToString("\t")
-        val fr = AppFind.parseSettings(row("emule", "Ports", "Port TCP", "reçu par les autres clients", "Ports", "Port TCP"))
-        val en = AppFind.parseSettings(row("emule", "Ports", "TCP port", "received by the other clients", "Ports", "Port TCP"))
+        val french = AppFind.parseSettings(row("emule", "Ports", "Port TCP", "reçu par les autres clients", "Ports", "Port TCP"))
+        val english = AppFind.parseSettings(row("emule", "Ports", "TCP port", "received by the other clients", "Ports", "Port TCP"))
         // an index of before lot L3 (4 columns) reads as before
         assertEquals(AppFind.IndexedSetting("emule", "Ports", "Port TCP", "x"), AppFind.parseSettings(row("emule", "Ports", "Port TCP", "x")).single())
-        val a = AppFind.settings(fr).single()
-        val b = AppFind.settings(en).single()
+        val a = AppFind.settings(french).single()
+        val b = AppFind.settings(english).single()
         assertEquals("TCP port", b.title)
         assertEquals("the same place in both languages", a.path, b.path)
         assertEquals(listOf("eMule", "Réglages", "Connexion", "Ports"), b.path)
