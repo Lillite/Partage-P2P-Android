@@ -705,9 +705,9 @@ Cahier performances et fluidité, PF-A1 à PF-I10, PF-C11 à PF-C15, PF-D10, PF-
 | PF-F4 | HTTP/2 et Brotli (okhttp-brotli) | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search | — | Réimplémentation | Prévu, lot 4 |
 | PF-F5 | Minutage par requête dans le Journal détaillé | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search/HttpTiming.kt | HttpTimingTest | Réimplémentation | En cours, lot 4b (PR 244) |
 | PF-F6 | Connexions réutilisées dans une recherche paginée | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search/HttpTiming.kt | HttpTimingTest | Réimplémentation | En cours, lot 4b (PR 244) |
-| PF-G1 | Widgets non redessinés écran éteint | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
+| PF-G1 | Widgets non redessinés écran éteint | Cahier PF (pratiques Android recommandées) | — | — | Android | — | TransferService.WidgetPace | LocksTest | Réimplémentation | En cours, lot 4b (PR 244) |
 | PF-G2 | Notification republiée seulement si elle change | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
-| PF-G3 | Verrous CPU et Wi-Fi : temps tenu dans le diagnostic | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
+| PF-G3 | Verrous CPU et Wi-Fi : temps tenu dans le diagnostic | Cahier PF (pratiques Android recommandées) | — | — | Android | — | diag/Locks.kt, DiagnosticSections | LocksTest | Réimplémentation | En cours, lot 4b (PR 244) |
 | PF-G4 | Veille profonde : le service survit | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
 | PF-G5 | Cadence des moteurs inchangée | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
 | PF-G6 | Script de mesure de consommation sur téléphone | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
