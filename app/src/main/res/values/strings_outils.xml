@@ -45,8 +45,8 @@
     <string name="outils_ecran_garder_liens_symboliques">Garder les liens symboliques comme liens</string>
     <string name="outils_ecran_sans_attributs_fichier">Sans attributs de fichier (exécutable, caché)</string>
     <string name="outils_ecran_aligner_fichiers_pieces">Aligner les fichiers sur les pièces (comme v2)</string>
-    <string name="outils_ecran_nuds_dht_hote">Nœuds DHT (hôte:port, un par ligne)</string>
-    <string name="outils_ecran_nuds_non_reconnus">Nœuds non reconnus</string>
+    <string name="outils_ecran_noeuds_dht_hote">Nœuds DHT (hôte:port, un par ligne)</string>
+    <string name="outils_ecran_noeuds_non_reconnus">Nœuds non reconnus</string>
     <string name="outils_ecran_torrents_similaires_empreinte">Torrents similaires (empreinte v1, un par ligne)</string>
     <string name="outils_ecran_empreintes_non_reconnues">Empreintes non reconnues (40 caractères hexadécimaux)</string>
     <string name="outils_ecran_collections_ligne">Collections (une par ligne)</string>
@@ -99,7 +99,7 @@
     <string name="outils_ecran_non">non</string>
     <string name="outils_ecran_reseau">Réseau</string>
     <string name="outils_ecran_pairs_connectes">Pairs connectés</string>
-    <string name="outils_ecran_nuds_dht">Nœuds DHT</string>
+    <string name="outils_ecran_noeuds_dht">Nœuds DHT</string>
     <string name="outils_ecran_torrents">Torrents</string>
     <string name="outils_ecran_actifs">%1$s (%2$s actifs)</string>
     <string name="outils_ecran_trafic_trackers_session">Trafic des trackers (session)</string>
@@ -115,10 +115,10 @@
     <string name="outils_ecran_rythme">Rythme</string>
     <string name="outils_ecran_pleine_puissance_secteur">pleine puissance (sur secteur)</string>
     <string name="outils_ecran_pleine_puissance_appli">pleine puissance (appli ouverte)</string>
-    <string name="outils_ecran_nuds_interroges_seconde">Nœuds interrogés par seconde</string>
+    <string name="outils_ecran_noeuds_interroges_seconde">Nœuds interrogés par seconde</string>
     <string name="outils_ecran_torrents_lus_fois">Torrents lus à la fois</string>
     <string name="outils_ecran_metadonnees_recues">Métadonnées reçues</string>
-    <string name="outils_ecran_nuds_attente">Nœuds en attente</string>
+    <string name="outils_ecran_noeuds_attente">Nœuds en attente</string>
     <string name="outils_ecran_torrents_attente_lecture">Torrents en attente de lecture</string>
     <string name="outils_ecran_entonnoir_index">Entonnoir de l\'index</string>
     <string name="outils_ecran_nouveaux_torrents_mis">Nouveaux torrents mis en file</string>
@@ -168,7 +168,6 @@
     <string name="fichiers_ecran_tous">Tous (%1$s)</string>
     <string name="fichiers_ecran_cours_seulement">En cours seulement</string>
     <string name="fichiers_ecran_aucun_transfert">Aucun transfert.</string>
-    <string name="fichiers_ecran_reste">" · reste "</string>
     <string name="fichiers_ecran_demarrera">"Démarrera "</string>
     <string name="fichiers_ecran_demarrer_plus_tard">Démarrer plus tard</string>
     <string name="fichiers_ecran_reprendre">Reprendre</string>
@@ -201,7 +200,7 @@
     <string name="fichiers_ecran_fichier_suspect">Fichier suspect</string>
     <string name="fichiers_ecran_attention">Attention</string>
     <string name="fichiers_ecran_ouvrir_quand_meme">Ouvrir quand même</string>
-    <string name="fichiers_ecran_ouvrir">Ne pas ouvrir</string>
+    <string name="fichiers_ecran_ne_pas_ouvrir">Ne pas ouvrir</string>
     <string name="fichiers_ecran_extrait_fichier">Extrait : %1$s fichier(s), %2$s, dans « %3$s ».</string>
     <string name="fichiers_ecran_mot_passe_demande">Mot de passe demandé (ou incorrect).</string>
     <string name="fichiers_ecran_non_extrait_ouvrir">Non extrait : %1$s. « Ouvrir » propose une autre appli.</string>
@@ -279,7 +278,6 @@
     <string name="fichiers_ecran_telechargement">Téléchargement : %1$s / %2$s</string>
     <string name="fichiers_ecran_verifiee_meme_cle">Vérifiée (même clé que l\'appli). Android demande ta confirmation pour l\'installer.</string>
     <string name="fichiers_ecran_extension_rar_installee2">Extension RAR installée.</string>
-    <string name="fichiers_ecran_mon_film_vostfr">Mon.Film.2020.VOSTFR.1080p.mkv</string>
     <string name="fichiers_ecran_regles_nettoyage">Règles de nettoyage</string>
     <string name="fichiers_ecran_appliquees_apres_nettoyage">Appliquées après le nettoyage automatique, dans l\'ordre.</string>
     <string name="fichiers_ecran_retirer">Retirer</string>
@@ -361,7 +359,6 @@
     <string name="auto_ecran_appareil_photo_copie">Pas d\'appareil photo ? Copie ce lien sur l\'autre appareil :</string>
     <string name="auto_ecran_fermer_code">Fermer le code</string>
     <string name="auto_ecran_coller_lien_recu">Coller un lien reçu</string>
-    <string name="auto_ecran_partagep_passage">partagep2p://passage?…</string>
     <string name="auto_ecran_continuer">Continuer</string>
     <string name="auto_ecran_erreur2">Erreur : %1$s</string>
     <string name="auto_ecran_remplacer_toutes_donnees">Remplacer toutes les données de ce téléphone ?</string>
@@ -369,7 +366,6 @@
     <string name="auto_ecran_remplacer">Remplacer</string>
     <string name="auto_ecran_profils">Profils</string>
     <string name="auto_ecran_profil_garde_partie">Un profil garde une partie des réglages (vitesses, eMule, BitTorrent…) tels qu\'ils sont au moment où tu le crées, pour les remettre d\'un coup.</string>
-    <string name="auto_ecran_main">à la main</string>
     <string name="auto_ecran_appliquer">Appliquer</string>
     <string name="auto_ecran_supprimer">Supprimer</string>
     <string name="auto_ecran_nouveau_profil_partir">Nouveau profil à partir des réglages actuels…</string>
@@ -440,7 +436,6 @@
     <string name="auto_ecran_aucun_appareil">Aucun appareil.</string>
     <string name="auto_ecran_ajouter_main">Ajouter à la main</string>
     <string name="auto_ecran_adresse_http">Adresse (http://192.168.1.20:8080)</string>
-    <string name="auto_ecran_refuse">Refusé</string>
     <string name="auto_ecran_cacher_code">Cacher le code</string>
     <string name="auto_ecran_montrer_code_piloter">Montrer le code pour piloter depuis un autre Partage P2P</string>
     <string name="auto_ecran_code_contient_adresse">Le code ne contient que l\'adresse : le mot de passe de l\'interface web reste demandé.</string>
@@ -458,4 +453,7 @@
     <string name="auto_ecran_si">Si…</string>
     <string name="outils_ecran_automatique_minuscule">automatique</string>
     <string name="outils_ecran_echec_injoignable">injoignable</string>
+    <string name="fichiers_ecran_reste_duree">" · reste %1$s"</string>
+    <string name="fichiers_ecran_nom_raison">%1$s : %2$s.</string>
+    <string name="outils_ecran_titre_valeurs">%1$s : %2$s</string>
 </resources>

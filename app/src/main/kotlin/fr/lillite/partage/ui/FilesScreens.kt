@@ -133,7 +133,7 @@ fun AllTransfersScreen(vm: MainViewModel) {
                             Text(
                                 "${t.network.label} · ${(t.progress * 100).toInt()} % · ${Format.size(t.doneBytes)} / ${Format.size(t.totalBytes)}" +
                                     (if (t.downRate > 0) " · ${Format.rate(t.downRate)}" else "") +
-                                    (t.etaSeconds?.takeIf { t.downRate > 0 }?.let { appText(R.string.fichiers_ecran_reste) + Format.eta(it) } ?: ""),
+                                    (t.etaSeconds?.takeIf { t.downRate > 0 }?.let { appText(R.string.fichiers_ecran_reste_duree, Format.eta(it)) } ?: ""),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             plan?.let { Text(appText(R.string.fichiers_ecran_demarrera) + StartSchedules.describe(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
@@ -203,7 +203,15 @@ fun StartLaterDialog(t: TransferInfo, current: StartSchedules.Schedule?, save: (
 // CF-46 and CF-47: « Mes fichiers », with « Annuler » after a deletion and the trash.
 // ---------------------------------------------------------------------------------------------
 
-private enum class LibrarySort(val label: String) { RECENT(appText(R.string.fichiers_ecran_plus_recents)), NAME(appText(R.string.fichiers_ecran_nom)), SIZE(appText(R.string.fichiers_ecran_taille)) }
+// CF-62: the words are read when shown, so a change of language shows at once (an enum is built once per process)
+private enum class LibrarySort(@androidx.annotation.StringRes private val text: Int) {
+    RECENT(R.string.fichiers_ecran_plus_recents),
+    NAME(R.string.fichiers_ecran_nom),
+    SIZE(R.string.fichiers_ecran_taille),
+    ;
+
+    val label: String get() = appText(text)
+}
 
 @Composable
 fun LibraryScreen(vm: MainViewModel) {
@@ -352,9 +360,9 @@ private fun FileActions(vm: MainViewModel, item: Library.Item, close: () -> Unit
         AlertDialog(
             onDismissRequest = { warn = null },
             title = { Text(if (v.level == Danger.Level.DANGER) appText(R.string.fichiers_ecran_fichier_suspect) else appText(R.string.fichiers_ecran_attention)) },
-            text = { Text("${item.name} : ${v.reason}.") },
+            text = { Text(appText(R.string.fichiers_ecran_nom_raison, item.name, v.reason)) },
             confirmButton = { TextButton({ warn = null; vm.openFile(item.file); close() }) { Text(appText(R.string.fichiers_ecran_ouvrir_quand_meme)) } },
-            dismissButton = { TextButton({ warn = null }) { Text(appText(R.string.fichiers_ecran_ouvrir)) } },
+            dismissButton = { TextButton({ warn = null }) { Text(appText(R.string.fichiers_ecran_ne_pas_ouvrir)) } },
         )
     }
     if (password) PasswordDialog(item.name, { pw ->
@@ -668,7 +676,7 @@ private fun RulesDialog(current: List<NameRule>, save: (List<NameRule>) -> Unit,
     var find by remember { mutableStateOf("") }
     var replace by remember { mutableStateOf("") }
     var regex by remember { mutableStateOf(false) }
-    var sample by remember { mutableStateOf(appText(R.string.fichiers_ecran_mon_film_vostfr)) }
+    var sample by remember { mutableStateOf("Mon.Film.2020.VOSTFR.1080p.mkv") }
     AlertDialog(
         onDismissRequest = close,
         title = { Text(appText(R.string.fichiers_ecran_regles_nettoyage)) },

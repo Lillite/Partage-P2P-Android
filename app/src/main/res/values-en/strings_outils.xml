@@ -33,7 +33,7 @@
     <string name="outils_ecran_etiquette_demandee_certains">A label some private trackers ask for: the same files then give a torrent of their own.</string>
     <string name="outils_ecran_torrent_prive_dht">Private torrent (DHT, PEX and LSD turned off for it)</string>
     <string name="outils_ecran_ajouter_tous_trackers">Add every working public tracker (one per tier)</string>
-    <string name="outils_ecran_partager_tout_suite">Share at once from this place</string>
+    <string name="outils_ecran_partager_tout_suite">Seed right away from this location</string>
     <string name="outils_ecran_super_seeding_envoi">Super-seeding (initial seeding: each piece goes to one peer at a time)</string>
     <string name="outils_ecran_categorie">Category</string>
     <string name="outils_ecran_etiquettes_virgules">Tags (commas)</string>
@@ -45,8 +45,8 @@
     <string name="outils_ecran_garder_liens_symboliques">Keep symbolic links as links</string>
     <string name="outils_ecran_sans_attributs_fichier">No file attributes (executable, hidden)</string>
     <string name="outils_ecran_aligner_fichiers_pieces">Align the files on the pieces (as in v2)</string>
-    <string name="outils_ecran_nuds_dht_hote">DHT nodes (host:port, one per line)</string>
-    <string name="outils_ecran_nuds_non_reconnus">Nodes not recognised</string>
+    <string name="outils_ecran_noeuds_dht_hote">DHT nodes (host:port, one per line)</string>
+    <string name="outils_ecran_noeuds_non_reconnus">Nodes not recognised</string>
     <string name="outils_ecran_torrents_similaires_empreinte">Similar torrents (v1 hash, one per line)</string>
     <string name="outils_ecran_empreintes_non_reconnues">Hashes not recognised (40 hexadecimal characters)</string>
     <string name="outils_ecran_collections_ligne">Collections (one per line)</string>
@@ -99,7 +99,7 @@
     <string name="outils_ecran_non">no</string>
     <string name="outils_ecran_reseau">Network</string>
     <string name="outils_ecran_pairs_connectes">Connected peers</string>
-    <string name="outils_ecran_nuds_dht">DHT nodes</string>
+    <string name="outils_ecran_noeuds_dht">DHT nodes</string>
     <string name="outils_ecran_torrents">Torrents</string>
     <string name="outils_ecran_actifs">%1$s (%2$s active)</string>
     <string name="outils_ecran_trafic_trackers_session">Tracker traffic (session)</string>
@@ -115,10 +115,10 @@
     <string name="outils_ecran_rythme">Pace</string>
     <string name="outils_ecran_pleine_puissance_secteur">full power (on mains)</string>
     <string name="outils_ecran_pleine_puissance_appli">full power (app open)</string>
-    <string name="outils_ecran_nuds_interroges_seconde">Nodes asked per second</string>
+    <string name="outils_ecran_noeuds_interroges_seconde">Nodes asked per second</string>
     <string name="outils_ecran_torrents_lus_fois">Torrents read at a time</string>
     <string name="outils_ecran_metadonnees_recues">Metadata received</string>
-    <string name="outils_ecran_nuds_attente">Nodes waiting</string>
+    <string name="outils_ecran_noeuds_attente">Nodes waiting</string>
     <string name="outils_ecran_torrents_attente_lecture">Torrents waiting to be read</string>
     <string name="outils_ecran_entonnoir_index">Index funnel</string>
     <string name="outils_ecran_nouveaux_torrents_mis">New torrents queued</string>
@@ -168,7 +168,6 @@
     <string name="fichiers_ecran_tous">All (%1$s)</string>
     <string name="fichiers_ecran_cours_seulement">In progress only</string>
     <string name="fichiers_ecran_aucun_transfert">No transfer.</string>
-    <string name="fichiers_ecran_reste">" · left "</string>
     <string name="fichiers_ecran_demarrera">"Will start "</string>
     <string name="fichiers_ecran_demarrer_plus_tard">Start later</string>
     <string name="fichiers_ecran_reprendre">Resume</string>
@@ -201,9 +200,9 @@
     <string name="fichiers_ecran_fichier_suspect">Suspicious file</string>
     <string name="fichiers_ecran_attention">Warning</string>
     <string name="fichiers_ecran_ouvrir_quand_meme">Open anyway</string>
-    <string name="fichiers_ecran_ouvrir">Do not open</string>
+    <string name="fichiers_ecran_ne_pas_ouvrir">Do not open</string>
     <string name="fichiers_ecran_extrait_fichier">Extracted: %1$s file(s), %2$s, in « %3$s ».</string>
-    <string name="fichiers_ecran_mot_passe_demande">Password asked (or wrong).</string>
+    <string name="fichiers_ecran_mot_passe_demande">Password required (or wrong).</string>
     <string name="fichiers_ecran_non_extrait_ouvrir">Not extracted: %1$s. « Open » offers another app.</string>
     <string name="fichiers_ecran_echec">Failed: %1$s.</string>
     <string name="fichiers_ecran_partie_suivante_extrais">This is a later part: extract the first one (.001 or part1).</string>
@@ -279,7 +278,6 @@
     <string name="fichiers_ecran_telechargement">Downloading: %1$s / %2$s</string>
     <string name="fichiers_ecran_verifiee_meme_cle">Checked (same key as the app). Android asks you to confirm the install.</string>
     <string name="fichiers_ecran_extension_rar_installee2">RAR extension installed.</string>
-    <string name="fichiers_ecran_mon_film_vostfr">Mon.Film.2020.VOSTFR.1080p.mkv</string>
     <string name="fichiers_ecran_regles_nettoyage">Cleaning rules</string>
     <string name="fichiers_ecran_appliquees_apres_nettoyage">Applied after the automatic cleaning, in order.</string>
     <string name="fichiers_ecran_retirer">Remove</string>
@@ -287,7 +285,7 @@
     <string name="fichiers_ecran_remplacer_vide_retirer">Replace by (empty: remove)</string>
     <string name="fichiers_ecran_expression_reguliere">Regular expression</string>
     <string name="fichiers_ecran_ajouter_regle">Add the rule</string>
-    <string name="fichiers_ecran_essai">Try</string>
+    <string name="fichiers_ecran_essai">Sample</string>
     <string name="fichiers_ecran_resultat">"Result: "</string>
     <string name="fichiers_ecran_enregistrer">Save</string>
     <string name="fichiers_ecran_cle_virustotal">VirusTotal key</string>
@@ -361,7 +359,6 @@
     <string name="auto_ecran_appareil_photo_copie">No camera? Copy this link on the other device:</string>
     <string name="auto_ecran_fermer_code">Close the code</string>
     <string name="auto_ecran_coller_lien_recu">Paste a received link</string>
-    <string name="auto_ecran_partagep_passage">partagep2p://passage?…</string>
     <string name="auto_ecran_continuer">Continue</string>
     <string name="auto_ecran_erreur2">Error: %1$s</string>
     <string name="auto_ecran_remplacer_toutes_donnees">Replace all the data of this phone?</string>
@@ -369,7 +366,6 @@
     <string name="auto_ecran_remplacer">Replace</string>
     <string name="auto_ecran_profils">Profiles</string>
     <string name="auto_ecran_profil_garde_partie">A profile keeps part of the settings (speeds, eMule, BitTorrent…) as they are when you create it, to put them back at once.</string>
-    <string name="auto_ecran_main">by hand</string>
     <string name="auto_ecran_appliquer">Apply</string>
     <string name="auto_ecran_supprimer">Delete</string>
     <string name="auto_ecran_nouveau_profil_partir">New profile from the current settings…</string>
@@ -440,7 +436,6 @@
     <string name="auto_ecran_aucun_appareil">No device.</string>
     <string name="auto_ecran_ajouter_main">Add by hand</string>
     <string name="auto_ecran_adresse_http">Address (http://192.168.1.20:8080)</string>
-    <string name="auto_ecran_refuse">Refused</string>
     <string name="auto_ecran_cacher_code">Hide the code</string>
     <string name="auto_ecran_montrer_code_piloter">Show the code to control from another Partage P2P</string>
     <string name="auto_ecran_code_contient_adresse">The code holds only the address: the web interface\'s password is still asked.</string>
@@ -458,4 +453,7 @@
     <string name="auto_ecran_si">If…</string>
     <string name="outils_ecran_automatique_minuscule">automatic</string>
     <string name="outils_ecran_echec_injoignable">unreachable</string>
+    <string name="fichiers_ecran_reste_duree">" · %1$s left"</string>
+    <string name="fichiers_ecran_nom_raison">%1$s: %2$s.</string>
+    <string name="outils_ecran_titre_valeurs">%1$s: %2$s</string>
 </resources>

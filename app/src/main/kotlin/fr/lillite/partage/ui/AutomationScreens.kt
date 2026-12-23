@@ -358,7 +358,7 @@ fun HandoverScreen(vm: MainViewModel) {
         }
         HorizontalDivider()
         ATitle(appText(R.string.auto_ecran_coller_lien_recu))
-        OutlinedTextField(pasted, { pasted = it.trim() }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text(appText(R.string.auto_ecran_partagep_passage)) }, singleLine = true)
+        OutlinedTextField(pasted, { pasted = it.trim() }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("partagep2p://passage?…") }, singleLine = true)
         TextButton({ Handovers.pendingLink.value = pasted; pasted = "" }, Modifier.padding(horizontal = 8.dp), enabled = pasted.startsWith("partagep2p://passage?")) { Text(appText(R.string.auto_ecran_continuer)) }
 
         progress?.let { p ->
@@ -395,7 +395,7 @@ fun NetworkProfilesScreen(vm: MainViewModel) {
         s.profiles.forEach { p ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(p.name, Modifier.weight(1f))
-                TextButton({ center.applyProfile(p.id, appText(R.string.auto_ecran_main)) }) { Text(appText(R.string.auto_ecran_appliquer)) }
+                TextButton({ center.applyProfile(p.id, "à la main") }) { Text(appText(R.string.auto_ecran_appliquer)) }
                 TextButton({
                     vm.update { it.copy(profiles = it.profiles.filterNot { x -> x.id == p.id }, networkRules = it.networkRules.map { r -> if (r.profile == p.id) r.copy(profile = "") else r }) }
                 }) { Text(appText(R.string.auto_ecran_supprimer)) }
@@ -811,7 +811,7 @@ private fun RemoteWebView(d: RemoteDevice, onClose: () -> Unit) {
 
                     // Scripts, images and requests too: nothing leaves the local network.
                     override fun shouldInterceptRequest(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? =
-                        if (remoteOk(request.url.toString())) null else android.webkit.WebResourceResponse("text/plain", "utf-8", 403, appText(R.string.auto_ecran_refuse), emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
+                        if (remoteOk(request.url.toString())) null else android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
                 }
                 if (remoteOk(d.url)) w.loadUrl(d.url)
                 w

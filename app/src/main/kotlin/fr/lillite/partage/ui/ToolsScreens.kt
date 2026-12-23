@@ -255,8 +255,8 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
             Check(appText(R.string.outils_ecran_sans_attributs_fichier), noAttributes) { noAttributes = it }
             if (version == TorrentVersion.V1) Check(appText(R.string.outils_ecran_aligner_fichiers_pieces), canonical) { canonical = it }
             if (!private) {
-                OutlinedTextField(nodes, { nodes = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.outils_ecran_nuds_dht_hote)) })
-                Invalid(appText(R.string.outils_ecran_nuds_non_reconnus), CreateRules.invalidNodes(nodes))
+                OutlinedTextField(nodes, { nodes = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.outils_ecran_noeuds_dht_hote)) })
+                Invalid(appText(R.string.outils_ecran_noeuds_non_reconnus), CreateRules.invalidNodes(nodes))
             }
             OutlinedTextField(similar, { similar = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.outils_ecran_torrents_similaires_empreinte)) })
             Invalid(appText(R.string.outils_ecran_empreintes_non_reconnues), CreateRules.invalidSimilar(similar))
@@ -369,7 +369,7 @@ private val NO_PATH: String get() = appText(R.string.outils_ecran_cet_emplacemen
 @Composable
 private fun Invalid(title: String, lines: List<String>) {
     if (lines.isEmpty()) return
-    Text(title + " : " + lines.take(5).joinToString(", ") + if (lines.size > 5) "…" else "", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    Text(appText(R.string.outils_ecran_titre_valeurs, title, lines.take(5).joinToString(", ") + if (lines.size > 5) "…" else ""), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
 }
 
 /**
@@ -536,7 +536,7 @@ fun StatsScreen(vm: MainViewModel) {
         HorizontalDivider()
         Text(appText(R.string.outils_ecran_reseau), style = MaterialTheme.typography.titleMedium)
         Stat(appText(R.string.outils_ecran_pairs_connectes), s.peers.toString())
-        Stat(appText(R.string.outils_ecran_nuds_dht), s.dhtNodes.toString())
+        Stat(appText(R.string.outils_ecran_noeuds_dht), s.dhtNodes.toString())
         Stat(appText(R.string.outils_ecran_torrents), appText(R.string.outils_ecran_actifs, torrents.size, torrents.count { it.isActive }))
         Stat(appText(R.string.outils_ecran_trafic_trackers_session), "↓ ${Format.size(s.trackerReceived)} · ↑ ${Format.size(s.trackerSent)}")
         HorizontalDivider()
@@ -565,10 +565,10 @@ internal fun DhtIndexDetails(vm: MainViewModel) {
             crawl.fullPower -> appText(R.string.outils_ecran_pleine_puissance_appli)
             else -> appText(R.string.outils_ecran_normal)
         })
-        Stat(appText(R.string.outils_ecran_nuds_interroges_seconde), crawl.rate.toString())
+        Stat(appText(R.string.outils_ecran_noeuds_interroges_seconde), crawl.rate.toString())
         Stat(appText(R.string.outils_ecran_torrents_lus_fois), crawl.workers.toString())
         Stat(appText(R.string.outils_ecran_metadonnees_recues), crawl.fetched.toString())
-        Stat(appText(R.string.outils_ecran_nuds_attente), crawl.nodes.toString())
+        Stat(appText(R.string.outils_ecran_noeuds_attente), crawl.nodes.toString())
         Stat(appText(R.string.outils_ecran_torrents_attente_lecture), crawl.waiting.toString())
         // RS-49: where the torrents heard are lost, step by step.
         val f = crawl.funnel
