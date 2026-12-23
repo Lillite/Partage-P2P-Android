@@ -141,7 +141,15 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
             )
         }
 
-        HomeCard("Réseaux", { openTab(Tabs.SETTINGS) }) {
+        // OA-18: the card opens the Centre de santé; OA-53: its last reading in one line
+        val health by vm.health.collectAsState()
+        HomeCard("Réseaux", { vm.openSettings("sante") }) {
+            health?.let { h ->
+                Text(
+                    h.summary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                    color = if (h.light == fr.lillite.partage.health.HealthCenter.Light.RED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                )
+            }
             // The engine's line already starts with « BitTorrent » (« BitTorrent actif · … »): not twice.
             Text("BitTorrent : " + if (settings.bittorrent) bt.headline.removePrefix("BitTorrent").trimStart(' ', ':', '·').ifBlank { bt.headline } else "désactivé", style = MaterialTheme.typography.bodyMedium)
             if (settings.ed2k || settings.kad) {

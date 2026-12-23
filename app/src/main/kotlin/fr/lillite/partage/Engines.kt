@@ -1250,7 +1250,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         errs[id]?.startsWith("En pause") == true && !st.running -> fr.lillite.partage.core.EngineStatus(false, "$name en pause",
             listOf(errs[id]!!.removePrefix("En pause : ").sentence()))
         errs[id] != null && !st.running -> fr.lillite.partage.core.EngineStatus(false, "$name n'a pas pu démarrer (nouvel essai chaque minute)",
-            listOf(errs[id]!!, "Rapport détaillé : Réglages › Journal, plantages et rapports"))
+            listOf(errs[id]!!, "Rapport détaillé : Réglages › Centre de santé › Journal, plantages et rapports"))
         !st.running && !enabled() -> fr.lillite.partage.core.EngineStatus(false, "$name est désactivé dans la section Réseaux ci-dessous")
         !st.running && started -> st
         // Nothing has asked for the networks yet in this run (or « Tout arrêter » was touched):

@@ -662,6 +662,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _message.value = "eMule autorisé en données mobiles (Réglages › eMule pour revenir en arrière ; quota mensuel ${app.prefs.settings.value.emule.mobileQuotaMb / 1024} Go)"
     }
 
+    /** OA-53: the last reading of the Centre de santé, for the Accueil's card and the mark on Réglages. */
+    data class HealthBrief(val light: fr.lillite.partage.health.HealthCenter.Light, val summary: String)
+
+    private val _health = MutableStateFlow<HealthBrief?>(null)
+    val health: StateFlow<HealthBrief?> = _health.asStateFlow()
+
+    fun setHealth(light: fr.lillite.partage.health.HealthCenter.Light, summary: String) {
+        _health.value = HealthBrief(light, summary)
+    }
+
+    /** OA-51: « Tout réparer », the list the user saw; each repair is one the app already has, no setting changes. */
+    fun runRepairs(list: List<fr.lillite.partage.health.HealthCenter.Repair>) {
+        fr.lillite.partage.core.Journal.action("Centre de santé : tout réparer (" + list.joinToString { it.name } + ")")
+        list.forEach { r ->
+            when (r) {
+                fr.lillite.partage.health.HealthCenter.Repair.START_NETWORKS -> startNetworks()
+                fr.lillite.partage.health.HealthCenter.Repair.EMULE_START -> emuleHealthAction(fr.lillite.partage.ed2k.HealthAction.START)
+                fr.lillite.partage.health.HealthCenter.Repair.EMULE_RETRY_PORTS -> emuleHealthAction(fr.lillite.partage.ed2k.HealthAction.RETRY_PORTS)
+                fr.lillite.partage.health.HealthCenter.Repair.EMULE_RECONNECT -> emuleHealthAction(fr.lillite.partage.ed2k.HealthAction.RECONNECT)
+                fr.lillite.partage.health.HealthCenter.Repair.EMULE_SERVER_LIST -> emuleHealthAction(fr.lillite.partage.ed2k.HealthAction.UPDATE_SERVER_LIST)
+                fr.lillite.partage.health.HealthCenter.Repair.EMULE_RELOAD_KAD -> emuleHealthAction(fr.lillite.partage.ed2k.HealthAction.RELOAD_KAD)
+                fr.lillite.partage.health.HealthCenter.Repair.EMULE_IP_FILTER -> emuleHealthAction(fr.lillite.partage.ed2k.HealthAction.UPDATE_IP_FILTER)
+            }
+        }
+    }
+
     /** OA-41: « Tous » or « Essentiels » for every settings page; eMule's own simple or expert mode follows. */
     fun setAllSettings(all: Boolean) {
         update { it.copy(allSettings = all, emule = it.emule.copy(expert = all)) }
@@ -1849,12 +1875,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         // Every message shown to the user goes to the log too (errors included).
         viewModelScope.launch { _message.collect { m -> if (m != null) fr.lillite.partage.core.Journal.i("Écran", m) } }
-        if (app.crashes.abnormalExit) _message.value = "L'appli s'est fermée brutalement la dernière fois : les torrents en cours sont remis en pause. Reprenez-les depuis l'onglet BitTorrent. Rapport dans Réglages › Journal, plantages et rapports"
+        if (app.crashes.abnormalExit) {
+            _message.value = "L'appli s'est fermée brutalement la dernière fois : les torrents en cours sont remis en pause. " +
+                "Reprenez-les depuis l'onglet BitTorrent. Rapport dans Réglages › Centre de santé › Journal, plantages et rapports"
+        }
         // The report folder is read off the main thread (PF-C15: it was the first disk read of the
         // screen, StrictMode); the message shows a moment later, unless another one came first.
         else viewModelScope.launch {
             val n = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.crashes.unseen() }.getOrDefault(0) }
-            if (n > 0) _message.compareAndSet(null, "L'appli s'est arrêtée la dernière fois : rapport dans Réglages › Journal, plantages et rapports")
+            if (n > 0) _message.compareAndSet(null, "L'appli s'est arrêtée la dernière fois : rapport dans Réglages › Centre de santé › Journal, plantages et rapports")
         }
     }
 
