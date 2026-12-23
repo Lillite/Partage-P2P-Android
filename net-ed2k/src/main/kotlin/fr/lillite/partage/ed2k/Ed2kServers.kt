@@ -664,6 +664,7 @@ internal class Ed2kServers(
         const val LOGIN_TIMEOUT = 20_000L
         /** Servers that failed this often are tried last. */
         const val BACKOFF_FAILS = 2
+
         /** RS-7: the servers silent this long after the last send of a global search get it once more. */
         const val RESEND_AFTER_MS = 8_000L
         const val PING_EVERY = 30 * 60_000L

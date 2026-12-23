@@ -553,7 +553,8 @@ class Ed2kEngine(
         val nodes = runCatching { k.routingTableSize.let { it.left + it.right } }.getOrDefault(0)
         if (nodes < 50) return@Rarity null
         val me = KadId(userHash())
-        kadAsk { l -> k.searchSources(Hash.fromString(md4.uppercase()), size, l) }.count { it.kid != me }
+        // a background search: each node's last allowed request of the minute stays the user's
+        kadAsk(background = true) { l -> k.searchSources(Hash.fromString(md4.uppercase()), size, l) }.count { it.kid != me }
     })
 
     val kadPublisher = KadPublisher(dataDir, { kad }, ::kadFiles, ::kadMe, media = mediaInfo::get)
@@ -853,7 +854,8 @@ class Ed2kEngine(
             // counted once the search is really open (globalSearch throws when it is off or without UDP)
             userGlobalOpen.incrementAndGet()
             // RS-7: the second send's answers too
-            launch { delay(GLOBAL_SEARCH_WAIT + Ed2kServers.globalSendSpan(srv.globalSearchTargets, resend)); channel.close() }
+            launch { delay(GLOBAL_SEARCH_WAIT + Ed2kServers.globalSendSpan(srv.globalSearchTargets, resend))
+                channel.close() }
             awaitClose {
                 handle.close()
                 userGlobalOpen.decrementAndGet()
@@ -991,6 +993,7 @@ class Ed2kEngine(
      */
     private suspend fun kadAsk(
         onPartial: ((List<KadSearchEntry>) -> Unit)? = null,
+        background: Boolean = false,
         start: (org.dkf.jed2k.kad.Listener) -> Unit,
     ): List<KadSearchEntry> {
         val done = kotlinx.coroutines.CompletableDeferred<List<KadSearchEntry>>()
@@ -1004,6 +1007,7 @@ class Ed2kEngine(
         // VF-20: each node's answer can be shown as it comes, the full list still ends the search
         val listener = object : org.dkf.jed2k.kad.PartialListener {
             override fun process(data: List<KadSearchEntry>?) { done.complete(data?.toList() ?: emptyList()) }
+            override fun isBackground() = background
             override fun partial(data: List<KadSearchEntry>?) {
                 if (done.isCompleted || data == null) return
                 came += data
@@ -2855,6 +2859,7 @@ class Ed2kEngine(
      * official client's pace: one search at a time and [SERVER_SEARCH_GAP_MS] between two on it.
      * Another search took the server since: started again and skipped back, as on the primary one.
      */
+
     /** A secondary server that fails or drops leaves the others and the primary one going: nothing from it. */
     private suspend fun secondaryPageOrNothing(s: org.dkf.jed2k.Session, id: String, query: SearchQuery, owner: Any, pages: Int): Pair<List<SearchHit>, Boolean> = try {
         secondaryPage(s, id, query, owner, pages)
@@ -2916,7 +2921,8 @@ class Ed2kEngine(
         if (!kadSearchSlots.tryAcquire()) return null
         try {
             val plan = kadQuery(SearchQuery(word)) ?: return emptyList()
-            val entries = withContext(Dispatchers.IO) { kadAsk { l -> k.searchKeywords(plan.keyword, plan.expression, 0, l) } }
+            // the harvest leaves each node's last allowed search of the minute to the user
+            val entries = withContext(Dispatchers.IO) { kadAsk(background = true) { l -> k.searchKeywords(plan.keyword, plan.expression, 0, l) } }
             // not in the local index nor in the Kad searches list: those stay the user's own
             return entries.map { hit(it, NetworkId.KAD, kadSearch.name) }.distinctBy { it.link }
         } finally {
@@ -2927,7 +2933,7 @@ class Ed2kEngine(
     /** RS-78: the name most Kad notes of [md4] give, null when none. */
     private suspend fun harvestNotesName(md4: String, size: Long): String? {
         val k = kad ?: return null
-        val notes = withContext(Dispatchers.IO) { kadAsk { l -> k.searchNotes(Hash.fromString(md4.uppercase()), size, l) } }
+        val notes = withContext(Dispatchers.IO) { kadAsk(background = true) { l -> k.searchNotes(Hash.fromString(md4.uppercase()), size, l) } }
         return notes.mapNotNull { noteName(it) }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
     }
 
@@ -3353,11 +3359,13 @@ class Ed2kEngine(
         /** A background directory search is skipped when the last one is younger (VF-23). */
         const val DIRECTORY_FRESH_MS = 10 * 60_000L
         private const val KAD_SEARCH_WAIT = 40_000L
+
         /** RS-1: a secondary server's answer is waited for this long (the primary one's: 25 s). */
         const val SECONDARY_ANSWER_MS = 15_000L
 
         /** RS-5: a Kad search still answering is listened to up to this, in all. */
         const val KAD_SEARCH_MAX = KadWait.MAX_MS
+
         /** RS-1: two searches on one secondary server are at least this far apart (the official client's pace). */
         const val SERVER_SEARCH_GAP_MS = 10_000L
 

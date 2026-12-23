@@ -72,6 +72,9 @@ public abstract class Direct extends Traversal {
         super.finished(o);
     }
 
+    @Override
+    public boolean isBackground() { return sink != null && sink.isBackground(); }
+
     /** RS-34: nodes of this step asked a second time. */
     private final java.util.Set<KadId> retried = new java.util.HashSet<>();
 

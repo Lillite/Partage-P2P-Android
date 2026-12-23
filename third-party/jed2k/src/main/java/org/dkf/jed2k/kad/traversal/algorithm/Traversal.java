@@ -107,6 +107,9 @@ public abstract class Traversal {
         }
     }
 
+    /** A background search: its requests leave each node's last allowed one to the user's searches. */
+    public boolean isBackground() { return false; }
+
     public String getName() {
         return "[ta]";
     }

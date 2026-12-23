@@ -28,6 +28,11 @@ public abstract class Observer {
     public boolean isExtra() { return extra; }
 
     public void setExtra(boolean extra) { this.extra = extra; }
+
+    /** Not sent: the node's per-minute limit for this request was reached (it is not dead). */
+    private boolean held = false;
+    public boolean isHeld() { return held; }
+    public void setHeld(boolean held) { this.held = held; }
     private static final Logger log = org.slf4j.LoggerFactory.getLogger(Observer.class);
 
     protected final Traversal algorithm;

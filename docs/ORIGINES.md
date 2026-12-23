@@ -1570,6 +1570,7 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accept
 | RS-90 |Verrou multicast d'Android tenu pour le LSD de BitTorrent (Wi-Fi, réseau local accordé, un torrent public actif) | Android WifiManager.MulticastLock | — | libtorrent | Android | BEP 14 | app | — | Réimplémentation | Fait, PR 139 |
 | RS-91 |Fichiers en cours (une partie complète au moins) publiés sur Kad, sources et mots-clés, comme eMule | eMule 0.72a SharedFileList.cpp, PartFile.cpp | eMule | — | — | Kad KADEMLIA2_PUBLISH_SOURCE_REQ, KADEMLIA2_PUBLISH_KEY_REQ | net-ed2k | — | Réimplémentation | Fait, PR 139 |
 | RS-92 |Torrents actifs en même temps : valeur sûre mesurée par téléphone par défaut, réglable jusqu'à 100 000, avertissement au-delà (réglages et diagnostic) | libtorrent settings_pack (active_downloads, active_seeds, active_limit) | — | libtorrent | — | — | net-bittorrent + app | — | Réimplémentation | Fait, PR 187 (ActiveLimitsTest, banc MesuresActifsTest) |
+| RS-93 |Requêtes Kad à un même nœud dans les limites anti-inondation d'eMule et aMule (recherche, mots-clés, sources, notes), dernière place de la minute laissée aux recherches de l'utilisateur | eMule 0.72a kademlia/net/PacketTracking.cpp | eMule | — | — | Kad KADEMLIA2_REQ, KADEMLIA2_SEARCH_KEY_REQ, _SOURCE_REQ, _NOTES_REQ | jed2k | — | Réimplémentation | En cours, lot 3 (garde-fou, hors banc) |
 
 ## OE
 

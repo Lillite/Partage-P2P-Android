@@ -91,6 +91,9 @@ public abstract class FindData extends Traversal {
         return new FindDataObserver(this, endpoint, id, portTcp, version);
     }
 
+    @Override
+    public boolean isBackground() { return sink != null && sink.isBackground(); }
+
     /** The lookup asks for values with KADEMLIA_FIND_VALUE (keywords, notes); jed2k source lookups ask with FIND_NODE and are left as before. */
     private boolean findsValue() {
         Kad2Req req = new Kad2Req();
@@ -184,8 +187,9 @@ public abstract class FindData extends Traversal {
             int added = 0;
             for(final Observer o: directNodes()) {
                 if (added >= maxDirectNodes()) break;
-                // do not request failed nodes now
-                if (!Utils.isBit(o.getFlags(), Observer.FLAG_FAILED)
+                // do not request failed nodes now (a node only held back by its lookup limit is not dead:
+                // its keyword search counter is apart)
+                if ((!Utils.isBit(o.getFlags(), Observer.FLAG_FAILED) || o.isHeld())
                         && (!directOnlyAlive() || Utils.isBit(o.getFlags(), Observer.FLAG_ALIVE))) {
                     d.addNode(o.getEndpoint(), o.getId(), o.getPortTcp(), o.getVersion());
                     added++;
