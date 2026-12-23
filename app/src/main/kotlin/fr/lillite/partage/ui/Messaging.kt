@@ -95,6 +95,8 @@ import java.util.Date
  */
 @Composable
 fun MessagesScreen(vm: MainViewModel, key: String) {
+    // GE-2: measured on the app's window, before the full-screen window opens (it has no size yet)
+    val wide = listDetailWide()
     Dialog(
         onDismissRequest = { vm.openChat(null) },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -104,7 +106,7 @@ fun MessagesScreen(vm: MainViewModel, key: String) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
                 val column = this
-                if (listDetailWide()) {
+                if (wide) {
                     // GE-2: on a wide screen the conversations stay on the left, the open one on the right
                     Row(Modifier.fillMaxSize()) {
                         Column(Modifier.weight(1f).fillMaxHeight()) { ConversationList(vm) }
