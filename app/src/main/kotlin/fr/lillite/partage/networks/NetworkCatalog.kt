@@ -367,7 +367,7 @@ object NetworkCatalog {
     /** Words of the Réglages search that lead to this page (RX-1). */
     fun pageMatches(query: String): Boolean {
         val q = fold(query)
-        return q.length >= 2 && (PAGE_WORDS.any { it.startsWith(q) || q.startsWith(it) } || (q.length >= 3 && items.any { fold(it.title).contains(q) }))
+        return q.length >= 2 && (PAGE_WORDS.any { it.startsWith(q) || q.startsWith(it) } || (q.length >= 3 && items.any { fold(it.title).contains(q) || fold(it.shownTitle).contains(q) }))
     }
 
     private val PAGE_WORDS = listOf("reseau", "reseaux", "i2p", "i2pd", "dht", "kad", "ed2k", "emule", "bittorrent", "irc", "webtorrent", "pex", "lsd", "utp", "upnp", "verifier", "tester")
