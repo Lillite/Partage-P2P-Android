@@ -34,6 +34,8 @@ public class NodeImpl implements ReqDispatcher {
     private final static int BUCKET_SIZE = 10;
     private static final Logger log = org.slf4j.LoggerFactory.getLogger(NodeImpl.class);
     private final RpcManager rpc;
+    /** Our requests to each node within eMule's per-IP limits (PacketTracking.cpp). */
+    private final KadRequestPace pace = new KadRequestPace();
     private DhtTracker tracker = null;
     private RoutingTable table = null;
     private Set<Traversal> runningRequests = new HashSet<>();
@@ -185,6 +187,10 @@ public class NodeImpl implements ReqDispatcher {
 
     public KadGuard getGuard() {
         return guard;
+    }
+
+    public KadRequestPace getPace() {
+        return pace;
     }
 
     public RoutingTable getTable() {
@@ -500,6 +506,15 @@ public class NodeImpl implements ReqDispatcher {
 
             // that shouldn't happen, but still
             if (tracker == null) throw new JED2KException(ErrorCode.INTERNAL_ERROR);
+
+            // never past the flood limits the node applies to our IP (it would drop, then ban)
+            final boolean background = o != null && o.getAlgorithm() != null && o.getAlgorithm().isBackground();
+            // a monotonic clock: a wall clock set back would freeze the counts
+            if (!pace.allow(s, ep.getIP(), System.nanoTime() / 1_000_000L, background)) {
+                log.debug("[node] {} held back: {} would pass its per-minute limit", s.getClass().getSimpleName(), ep);
+                if (o != null) o.setHeld(true);
+                return false;
+            }
 
             if (tracker.write(s, ep.toInetSocketAddress())) {
                 // register transaction if packet was sent

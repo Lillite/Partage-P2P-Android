@@ -398,6 +398,18 @@
     <string name="cpu_limite_taux">Processor limited (chosen share) · step %1$d/%2$d</string>
     <string name="cpu_etat">Now: %1$s</string>
     <string name="cpu_etat_libre">no limit</string>
+    <string name="notes_kad_titre">Kad ratings</string>
+    <string name="notes_kad_recherche">Looking for ratings in Kad… (up to 60 s)</string>
+    <string name="notes_kad_aucune">No rating published in Kad for this file.</string>
+    <plurals name="notes_kad_moyenne">
+        <item quantity="one">Average: %1$s / 5 from %2$d rating</item>
+        <item quantity="other">Average: %1$s / 5 from %2$d ratings</item>
+    </plurals>
+    <plurals name="notes_kad_faux">
+        <item quantity="one">%1$d person reports a fake.</item>
+        <item quantity="other">%1$d people report a fake.</item>
+    </plurals>
+    <string name="notes_kad_nomme">named “%1$s”</string>
     <string name="recherche_compter_sources">Count the results\' sources</string>
     <string name="recherche_compter_sources_aide">Many sites give only a magnet link, without sources. The app then asks the public trackers and the DHT, in batches, never for a private torrent nor through a proxy.</string>
 </resources>

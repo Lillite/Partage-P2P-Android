@@ -30,20 +30,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddLink
-import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material.icons.filled.NewReleases
+import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -57,30 +56,31 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import fr.lillite.partage.core.asMerged
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.core.Category
 import fr.lillite.partage.core.Classifier
 import fr.lillite.partage.core.ContentId
@@ -90,10 +90,13 @@ import fr.lillite.partage.core.HitMark
 import fr.lillite.partage.core.MergedHit
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.asMerged
 import fr.lillite.partage.core.search.ReleaseCriteria
 import fr.lillite.partage.core.search.ResultSort
 import fr.lillite.partage.wishes.SavedFilter
 import fr.lillite.partage.wishes.WishCriteria
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** How far ahead the sources are asked for more, in results. */
 private const val AHEAD = 20
@@ -716,6 +719,8 @@ private fun HitDialog(hit: MergedHit, vm: MainViewModel, onWork: (() -> Unit)? =
                 hit.check.dead?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
                 hit.check.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (md4 != null) {
+                    // RS-35: what Kad users say of this file (ratings, fakes), before downloading it
+                    ResultNotes(vm, md4, hit.size, hit.title)
                     Text("Empreinte eD2k : $md4", style = MaterialTheme.typography.bodySmall)
                     // AniDB: which anime, episode and group, only when asked, one request kept for good
                     val anidb by vm.aniDbIds.collectAsState()
@@ -736,6 +741,40 @@ private fun HitDialog(hit: MergedHit, vm: MainViewModel, onWork: (() -> Unit)? =
         confirmButton = { TextButton({ vm.download(hit); close() }) { Text("Télécharger") } },
         dismissButton = { TextButton(close) { Text("Fermer") } },
     )
+}
+
+/** RS-35: the Kad notes of a search result, asked once when its card opens (kept 29 min). */
+@Composable
+private fun ResultNotes(vm: MainViewModel, md4: String, size: Long, title: String) {
+    var notes by remember(md4) { mutableStateOf<List<fr.lillite.partage.ed2k.KadNote>?>(null) }
+    LaunchedEffect(md4) { notes = vm.resultNotes(md4, size) }
+    Text(stringResource(R.string.notes_kad_titre), Modifier.padding(top = 8.dp), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+    val list = notes
+    when {
+        list == null -> Text(stringResource(R.string.notes_kad_recherche), style = MaterialTheme.typography.bodySmall)
+
+        list.isEmpty() -> Text(stringResource(R.string.notes_kad_aucune), style = MaterialTheme.typography.bodySmall)
+
+        else -> {
+            val rated = list.filter { it.rating > 0 }
+            if (rated.isNotEmpty()) {
+                val average = "%.1f".format(rated.map { it.rating }.average())
+                Text(pluralStringResource(R.plurals.notes_kad_moyenne, rated.size, average, rated.size))
+            }
+            val fakes = list.count { it.rating == 1 }
+            if (fakes > 0) Text(pluralStringResource(R.plurals.notes_kad_faux, fakes, fakes), color = MaterialTheme.colorScheme.error)
+            list.forEach { n ->
+                Text(
+                    fr.lillite.partage.ed2k.KadNote.RATINGS.getOrElse(n.rating) { "?" } + if (n.comment.isNotBlank()) " : « ${n.comment} »" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (n.rating == 1) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                )
+                if (n.fileName.isNotBlank() && n.fileName != title) {
+                    Text(stringResource(R.string.notes_kad_nomme, n.fileName), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
 }
 
 @Composable
