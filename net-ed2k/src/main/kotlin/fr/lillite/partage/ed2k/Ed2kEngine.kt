@@ -1010,7 +1010,8 @@ class Ed2kEngine(
             override fun isBackground() = background
             override fun partial(data: List<KadSearchEntry>?) {
                 if (done.isCompleted || data == null) return
-                came += data
+                // kept only for RS-5 (what came before a search ran out of time)
+                if (adaptive) came += data
                 lastAt.set(System.currentTimeMillis())
                 onPartial?.let { f -> runCatching { f(data) } }
             }
