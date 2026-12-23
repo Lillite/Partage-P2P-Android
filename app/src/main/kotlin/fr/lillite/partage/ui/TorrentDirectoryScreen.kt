@@ -62,9 +62,9 @@ internal fun TorrentDirectoryScreen(vm: MainViewModel) {
     var name by rememberSaveable { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
     val lists = remember { mutableStateMapOf<String, List<ListedTorrent>?>() }
-    val count = bt.torrents.collectAsState().value.size
+    val shape = bt.torrents.collectAsState().value.map { Triple(it.id, it.v1Hash, it.isPrivate) }
     // as many as the list really holds (no private, I2P nor DHT-off torrent), asked off the main thread
-    val shown by produceState(0, count) { value = withContext(Dispatchers.IO) { bt.dhtShareableIds().size } }
+    val shown by produceState(0, shape) { value = withContext(Dispatchers.IO) { bt.dhtShareableIds().size } }
 
     fun copyText(text: String) = context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("lien", text))
 

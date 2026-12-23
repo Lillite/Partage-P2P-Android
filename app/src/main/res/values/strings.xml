@@ -444,7 +444,7 @@
     <string name="lf_mutable_dossier_suivi">Dossier partagé : %1$s</string>
     <string name="lf_mutable_dossier_absent">Le dossier n\'existe plus ou ne peut pas être lu : la dernière version reste partagée.</string>
     <string name="lf_mutable_dossier_vide">Le dossier est vide : la dernière version reste partagée.</string>
-    <string name="lf_mutable_dossier_trop">Plus de 100 000 fichiers : ce dossier n’est plus suivi, choisissez un dossier plus petit</string>
+    <string name="lf_mutable_dossier_trop">Plus de 100 000 fichiers : ce dossier n’est pas mis à jour, choisissez un dossier plus petit</string>
     <string name="lf_mutable_fermer">Fermer</string>
     <string name="lf_mutable_garder">Ajouter à côté</string>
     <string name="lf_mutable_hors_liste">Le torrent n\'est plus dans la liste.</string>

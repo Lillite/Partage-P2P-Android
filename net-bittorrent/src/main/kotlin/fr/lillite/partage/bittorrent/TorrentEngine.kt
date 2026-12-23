@@ -2062,7 +2062,8 @@ class TorrentEngine(
         if (opts.skipHashCheck) flags = flags.or_(TorrentFlags.SEED_MODE)
         if (opts.superSeeding) flags = flags.or_(TorrentFlags.SUPER_SEEDING)
         // LF-16: a torrent added in place never downloads a byte: not during its check, nor after
-        if (opts.inPlace) flags = flags.or_(TorrentFlags.UPLOAD_MODE)
+        // and not managed by the queue: libtorrent lets an auto-managed torrent out of upload mode after a while
+        if (opts.inPlace) flags = flags.or_(TorrentFlags.UPLOAD_MODE).and_(TorrentFlags.AUTO_MANAGED.inv())
         atp.flags = flags
         opts.filePriorities?.let { list ->
             atp.set_file_priorities(Vectors.bytes2byte_vector(ByteArray(list.size) { list[it].value.toByte() }))
@@ -2554,10 +2555,10 @@ class TorrentEngine(
         if (!changed) return
         val cfg = settings.organize
         if (!cfg.moveOnCategoryChange) return
-        val folder = CategoryFolders.folderFor(category.trim(), cfg.categoryFolders)?.takeUnless { keepsFiles(id) } ?: return
+        val folder = CategoryFolders.folderFor(category.trim(), cfg.categoryFolders) ?: return
         if (meta[id].finalPath.isNotBlank()) { meta.update(id) { it.copy(finalPath = folder) }; return }
         withHandle(id) { h ->
-            if (File(h.savePath()).absolutePath == File(folder).absolutePath) return@withHandle
+            if (File(h.savePath()).absolutePath == File(folder).absolutePath || keepsFiles(id)) return@withHandle
             if (collides(h, folder)) { torrentLog.add(id, "Des fichiers du même nom existent déjà dans $folder : rien n'est déplacé"); return@withHandle }
             File(folder).mkdirs()
             h.moveStorage(folder, org.libtorrent4j.MoveFlags.DONT_REPLACE)
@@ -2889,7 +2890,15 @@ class TorrentEngine(
     // Actions on one torrent hold sessionLock: a call racing with stop() would touch freed native memory.
     override fun pause(id: String) { synchronized(sessionLock) { handle(id)?.let { it.unsetFlags(TorrentFlags.AUTO_MANAGED); it.pause(); it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) } } }
 
-    override fun resume(id: String) { synchronized(sessionLock) { handle(id)?.let { it.setFlags(TorrentFlags.AUTO_MANAGED); it.resume() } } }
+    override fun resume(id: String) {
+        synchronized(sessionLock) {
+            handle(id)?.let {
+                // LF-12, LF-16: a torrent added in place stays out of the queue, so it never leaves upload mode
+                if (!meta[id].inPlace) it.setFlags(TorrentFlags.AUTO_MANAGED)
+                it.resume()
+            }
+        }
+    }
 
     override fun remove(id: String, deleteFiles: Boolean) { synchronized(sessionLock) { removeLocked(id, deleteFiles); names.remove(id) } }
 
@@ -3089,7 +3098,7 @@ class TorrentEngine(
     private val limitDone = ConcurrentHashMap.newKeySet<String>()
 
     /** Renames a folder of the torrent (LB-16): every file below it. */
-    fun renameFolder(id: String, folder: String, newName: String): Int = withHandle(id) { h ->
+    fun renameFolder(id: String, folder: String, newName: String): Int = if (keepsFiles(id)) 0 else withHandle(id) { h ->
         val fs = h.torrentFile()?.files() ?: return@withHandle 0
         val names = namesOf(h, fs)
         val paths = (0 until fs.numFiles()).associateWith { names.path(it) }
@@ -3100,7 +3109,7 @@ class TorrentEngine(
 
     /** Applies a batch rename plan (LB-23); nothing when the plan has a problem. */
     fun renameMany(id: String, plan: BtRename.Plan): Int {
-        if (plan.problem != null) return 0
+        if (plan.problem != null || keepsFiles(id)) return 0
         return withHandle(id) { h -> plan.changes.forEach { c -> BtRename.safePath(c.after)?.let { h.renameFile(c.index, it) } }; plan.changes.size } ?: 0
     }
 
@@ -3716,6 +3725,7 @@ class TorrentEngine(
             // LF-12, LF-16: added in place = sending only, always (and never released by the space coming back)
             if (meta[id].inPlace) {
                 if (!h.flags.and_(TorrentFlags.UPLOAD_MODE).non_zero()) h.setFlags(TorrentFlags.UPLOAD_MODE)
+                if (h.flags.and_(TorrentFlags.AUTO_MANAGED).non_zero()) h.unsetFlags(TorrentFlags.AUTO_MANAGED)
                 return@forEachHandle
             }
             val st = h.status()
@@ -4609,7 +4619,8 @@ class TorrentEngine(
             if (session.isRunning) runCatching { republishDue() }
             if (session.isRunning) folderJob = aside(folderJob) { shareFoldersDue() }
             if (session.isRunning && settings.swarmMerge) runCatching { mergeSwarmsOnce() }
-            if (session.isRunning && settings.crossSeed) crossJob = aside(crossJob) { crossSeedDue() }
+            // candidates already added are judged even once the setting is off
+            if (session.isRunning) crossJob = aside(crossJob) { if (settings.crossSeed) crossSeedDue() else crossPendingJudge() }
             if (session.isRunning) runCatching { reviewsDue() }
             if (session.isRunning && settings.torrentDirectory) runCatching { directoryDue() }
             kotlinx.coroutines.delay(MUTABLE_PACE_MS)
@@ -4618,7 +4629,7 @@ class TorrentEngine(
 
     /** [work] started beside the loop unless [running] still runs; the job that runs it now. */
     private fun kotlinx.coroutines.CoroutineScope.aside(running: kotlinx.coroutines.Job?, work: suspend () -> Unit): kotlinx.coroutines.Job =
-        running?.takeIf { it.isActive } ?: launch(Dispatchers.IO) { runCatching { work() } }
+        running?.takeIf { it.isActive } ?: launch(Dispatchers.IO) { runCatching { work() }.onFailure { Journal.w(TAG, "Tâche de fond des torrents mutables : ${it.message}") } }
 
     /** LF-11: every link published is put again before the DHT forgets it (BEP 44: about two hours). */
     private fun republishDue() {
@@ -4762,10 +4773,12 @@ class TorrentEngine(
      */
     private fun mergeJudged(h: TorrentHandle, key: String): Boolean {
         val before = mergeGiven[key] ?: return true
-        if (System.currentTimeMillis() - before.first < MERGE_SETTLE_MS) return false
-        // still hashing (a busy phone): judged at the next pass
-        if (h.status().state() == TorrentStatus.State.CHECKING_FILES) return false
-        val refused = before.second.any { !h.havePiece(it) }
+        val age = System.currentTimeMillis() - before.first
+        // still hashing (a busy phone, a busy disk): waited for, up to two minutes
+        val missing = before.second.any { !h.havePiece(it) }
+        val waiting = age < MERGE_SETTLE_MS || h.status().state() == TorrentStatus.State.CHECKING_FILES || (missing && age < MERGE_SETTLE_MAX_MS)
+        if (waiting) return false
+        val refused = missing
         mergeGiven.remove(key)
         if (refused) mergeBad += key
         return !refused
@@ -5021,11 +5034,12 @@ class TorrentEngine(
         crossPendingJudge()
         val now = System.currentTimeMillis()
         if (now - crossLastSearch < CROSS_PACE_MS) return
-        val id = synchronized(sessionLock) {
+        val ids = synchronized(sessionLock) {
             val out = ArrayList<String>()
-            if (session.isRunning) forEachHandle { h -> if (crossSearchable(h) && crossDueAgain(idOf(h), now)) out += idOf(h) }
-            out.minByOrNull { crossSeeds.searchedAt(it) }
-        } ?: return
+            if (session.isRunning) forEachHandle { h -> if (crossSearchable(h)) out += idOf(h) }
+            out
+        }
+        val id = ids.filter { crossDueAgain(it, now) }.minByOrNull { crossSeeds.searchedAt(it) } ?: return
         crossLastSearch = now
         crossSeedSearch(id)
     }
@@ -5098,9 +5112,14 @@ class TorrentEngine(
                 origin = TorrentOrigin.CROSS_SEED, originDetail = p.origin,
             )
             val r = addTorrentBytesEx(bytes, opts)
-            // already there (an earlier add not judged yet): waited for only while it is still checked
-            val ended = if (r.duplicate && !crossChecking(r.id)) true else kotlinx.coroutines.withTimeoutOrNull(crossCheckMs(p.size)) { wait.await() } != null
-            if (!ended && crossChecking(r.id)) return CrossSeedState.PROPOSED
+            // the user's own torrent added meanwhile: theirs, never judged nor removed here
+            if (r.duplicate && !meta[r.id].inPlace) return CrossSeedState.IGNORED
+            // an earlier add not judged yet: waited for only while it is still checked; the engine
+            // stopping ends the wait at once (judged at the next start)
+            if (!r.duplicate || crossChecking(r.id)) {
+                kotlinx.coroutines.withTimeoutOrNull(crossCheckMs(p.size)) { while (session.isRunning && !wait.isCompleted) kotlinx.coroutines.delay(CROSS_POLL_MS) }
+            }
+            if (!session.isRunning || withHandle(r.id) { true } != true || crossChecking(r.id)) return CrossSeedState.PROPOSED
             return crossJudge(r.id)
         } finally {
             crossChecks.remove(p.id)
@@ -5226,8 +5245,10 @@ class TorrentEngine(
 
     /** The published version of a folder pauses while the folder changes, and sends again when the change is undone. */
     private fun folderVersionFollows(id: String, look: FolderLook) {
-        val changing = look == FolderLook.Settling || look is FolderLook.Changed
-        if (changing && folderPaused.add(id)) pause(id)
+        val changing = look == FolderLook.Settling || look is FolderLook.Changed || look is FolderLook.Unusable
+        // one the user paused stays theirs: never sent again from here
+        val running = synchronized(sessionLock) { handle(id)?.status()?.flags()?.and_(TorrentFlags.PAUSED)?.non_zero() == false }
+        if (changing && running && folderPaused.add(id)) pause(id)
         if (look == FolderLook.Same && folderPaused.remove(id)) resume(id)
     }
 
@@ -5240,7 +5261,10 @@ class TorrentEngine(
         val id = preview(createTorrent(CreateRequest(File(f.path)), seed = true, inPlace = true)).id
         publish(id, f.name, f.saltHex)
         folders.published(f.saltHex, st)
-        if (old != null && !old.equals(id, ignoreCase = true)) remove(old, deleteFiles = false)
+        if (old != null && !old.equals(id, ignoreCase = true)) {
+            remove(old, deleteFiles = false)
+            folderPaused.remove(old)
+        }
     }
 
     /** LF-11: the link of a publication, shown and shared without putting anything in the DHT. */
@@ -5972,6 +5996,9 @@ private const val MUTABLE_RETRY_MS = 15 * 60_000L
 /** LF-15: bytes read for swarm merging at most a pass (one pass a minute). */
 private const val MERGE_BUDGET = 64L shl 20
 
+/** LF-15: the longest a piece given may stay unchecked before the pair is judged false. */
+private const val MERGE_SETTLE_MAX_MS = 2 * 60_000L
+
 /** LF-15: time libtorrent is given to check the pieces of a pair before they are judged. */
 private const val MERGE_SETTLE_MS = 10_000L
 
@@ -5991,6 +6018,9 @@ private const val CROSS_MAX_CANDIDATES = 10
 
 /** LF-16: seconds a magnet candidate gets to find its metadata. */
 private const val CROSS_METADATA_S = 60
+
+/** LF-16: how often a candidate's check is looked at while it is awaited. */
+private const val CROSS_POLL_MS = 500L
 
 /** LF-16: one automatic search at most every 5 minutes, each finished torrent searched again after a week, an hour after a failure. */
 private const val CROSS_PACE_MS = 5 * 60_000L

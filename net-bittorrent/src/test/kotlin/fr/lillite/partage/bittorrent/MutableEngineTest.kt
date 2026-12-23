@@ -62,6 +62,11 @@ class MutableEngineTest {
         val past = System.currentTimeMillis() - 120_000
         File(shared, "a.bin").apply { writeBytes(ByteArray(120_000) { 1 }) }.setLastModified(past)
         val (folderLink, _) = publisher.shareFolder(shared, "Dossier partagé")
+        // the same folder twice, or one whose files are still being written: refused
+        assertTrue(runCatching { publisher.shareFolder(shared, "Encore") }.isFailure)
+        val fresh = File(root, "en-cours").apply { mkdirs() }
+        File(fresh, "c.bin").writeBytes(ByteArray(1_000) { 3 })
+        assertTrue(runCatching { publisher.shareFolder(fresh, "En cours") }.isFailure)
         assertNotNull("dossier non lu", readSettled(reader, folderLink) { publisher.publications.list.value.last().let { publisher.publish(it.torrentId, "", it.saltHex) } })
         followSettled(reader, folderLink)
         val firstVersion = reader.mutables.subscriptions.value.first { it.key == folderLink.key }.infoHash
@@ -69,6 +74,11 @@ class MutableEngineTest {
         File(shared, "b.bin").apply { writeBytes(ByteArray(80_000) { 2 }) }.setLastModified(past)
         publisher.shareFoldersNow()
         assertTrue("l'ancienne version du dossier reste partagée", until(10_000) { publisher.torrents.value.count { it.name == "partage" } == 1 })
+        // the version is the user's folder itself: never moved, renamed nor deleted, the files as they were
+        val version = publisher.torrents.value.first { it.name == "partage" }.id
+        assertTrue(publisher.keepsFiles(version))
+        assertEquals(120_000L, File(shared, "a.bin").length())
+        assertEquals(80_000L, File(shared, "b.bin").length())
         assertTrue("nouvelle version du dossier pas vue", until(90_000) {
             runBlocking { reader.mutables.check(folderLink.key) }
             reader.mutables.subscriptions.value.first { it.key == folderLink.key }.infoHash != firstVersion

@@ -181,6 +181,12 @@ class CrossSeedEngineTest {
             assertEquals(true, privateOnly)
             val ids = e.crossSeeds.proposals.value.map { it.id }
             assertEquals(listOf(TorrentInfo(other).swig().info_hashes().get_best().to_hex()), ids)
+            // the user adds that torrent themselves meanwhile: theirs, never judged nor removed by the cross-seed
+            val otherId = ids.single()
+            e.addTorrentBytes(other, AddOptions(savePath = File(root, "a-moi").path, startPaused = true))
+            assertEquals(CrossSeedState.IGNORED, e.crossSeedAdd(otherId))
+            assertTrue(e.transfers.value.any { it.id == otherId })
+            assertTrue(!e.keepsFiles(otherId))
         } finally {
             server?.close()
             e.close()

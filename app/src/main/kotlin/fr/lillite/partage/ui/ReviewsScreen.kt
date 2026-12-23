@@ -56,14 +56,17 @@ internal fun ReviewsScreen(vm: MainViewModel) {
     val mine by bt.myReviews.list.collectAsState()
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     // the engine says which may be named in the DHT (public, on the DHT, v1): asked off the main thread
-    val shareable by produceState(emptySet<String>(), torrents.size) { value = withContext(Dispatchers.IO) { bt.dhtShareableIds() } }
-    val list = torrents.filter { it.id in shareable }.sortedBy { it.name.lowercase() }
+    // asked again when a torrent comes, leaves, gets its files (magnet) or turns private; null until known
+    val shape = torrents.map { Triple(it.id, it.v1Hash, it.isPrivate) }
+    val shareable by produceState<Set<String>?>(null, shape) { value = withContext(Dispatchers.IO) { bt.dhtShareableIds() } }
+    val list = shareable?.let { known -> torrents.filter { it.id in known }.sortedBy { it.name.lowercase() } }
     LazyColumn(Modifier.fillMaxWidth().testTag("avis"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Text(stringResource(R.string.lf_avis_intro), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
-        val t = list.firstOrNull { it.id == chosen }
+        // the torrent chosen stays open while the list is asked again (its text typed is kept)
+        val t = torrents.firstOrNull { it.id == chosen }
         if (t != null) {
             item { ReviewPanel(vm, t, mine.any { it.torrentId == t.id }) { chosen = null } }
-        } else {
+        } else if (list != null) {
             if (list.isEmpty()) item { Text(stringResource(R.string.lf_avis_aucun_torrent), Modifier.padding(horizontal = 16.dp)) }
             items(list, key = { it.id }) { x ->
                 Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable { chosen = x.id }.testTag("avis-torrent")) {

@@ -439,7 +439,7 @@
     <string name="lf_mutable_dossier_suivi">Shared folder: %1$s</string>
     <string name="lf_mutable_dossier_absent">The folder no longer exists or cannot be read: the last version stays shared.</string>
     <string name="lf_mutable_dossier_vide">The folder is empty: the last version stays shared.</string>
-    <string name="lf_mutable_dossier_trop">More than 100,000 files: this folder is no longer followed, choose a smaller one</string>
+    <string name="lf_mutable_dossier_trop">More than 100,000 files: this folder is not updated, choose a smaller one</string>
     <string name="lf_mutable_fermer">Close</string>
     <string name="lf_mutable_garder">Add beside it</string>
     <string name="lf_mutable_hors_liste">The torrent is no longer in the list.</string>
