@@ -68,12 +68,17 @@ site's behaviour.
 - The web page (LE-28 to LE-34) runs no inline script or style: the CSP is
   `script-src 'self'; style-src 'self'`, and no text coming from the phone (torrent, feed or file name)
   is read as HTML. A secret of the settings is never sent to the page.
-- Temporary link (LE-35, LE-36): a 128-bit random token in the address `/s/<token>`, valid until its date
-  (1 year at most) or its number of downloads, revocable; an unknown, revoked or expired link gets the same
-  404 answer. An address counts only when it starts a download (even by `Range`), then may resume it. A
-  link « open to every network » lets an address outside the allowed networks in for this link only: every
-  other route answers it 404, and once no such link is valid, those addresses are cut again before
-  anything is read.
+- Temporary link (LE-35, LE-36): a 128-bit random token in the address `/s/<token>`, compared in constant
+  time and never written to the log, valid until its date (366 days at most) or its number of downloads,
+  revocable; an unknown, revoked or expired link gets the same 404 answer. Only an account that may write
+  sees the links. The count goes by the bytes really sent: a download counts each time an address has
+  received as many bytes as the file holds, however they were asked; a HEAD, a messaging app's preview
+  or a refused range count nothing. Once the count is reached, only an address with a download in
+  progress may finish it.
+- Only the administrator opens a link "to every network". It lets an address outside the allowed
+  networks in for this link only: before any other check, any other address asked answers it 404 (never
+  405 or 421), those addresses have their own places (8 connections, 2 per address) and never take the
+  local network's; once no such link is valid, they are cut again before anything is read.
 
 ## Bug reports and diagnostics
 

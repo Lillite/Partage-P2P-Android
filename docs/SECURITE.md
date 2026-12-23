@@ -70,12 +70,18 @@ peuvent pas garantir le comportement de chaque site.
 - La page web (LE-28 à LE-34) n'exécute aucun script ni style en ligne : la CSP est
   `script-src 'self'; style-src 'self'`, et aucun texte venu du téléphone (nom de torrent, de flux, de
   fichier) n'est interprété comme du HTML. Un secret des réglages n'est jamais envoyé à la page.
-- Lien temporaire (LE-35, LE-36) : jeton aléatoire de 128 bits dans l'adresse `/s/<jeton>`, valable
-  jusqu'à sa date (1 an au plus) ou son nombre de téléchargements, révocable ; un lien inconnu, révoqué
-  ou expiré reçoit la même réponse 404. Une adresse ne compte qu'en commençant un téléchargement (même
-  par `Range`), puis peut le reprendre. Un lien « ouvert à tous les réseaux » laisse entrer une adresse
-  hors des réseaux permis pour ce lien seulement : toute autre route lui répond 404, et dès qu'aucun lien
-  de ce genre n'est valable, ces adresses sont de nouveau coupées avant toute lecture.
+- Lien temporaire (LE-35, LE-36) : jeton aléatoire de 128 bits dans l'adresse `/s/<jeton>`, comparé en
+  temps constant et jamais écrit au journal, valable jusqu'à sa date (366 jours au plus) ou son nombre de
+  téléchargements, révocable ; un lien inconnu, révoqué ou expiré reçoit la même réponse 404. Seul un
+  compte qui peut écrire voit les liens. Le compte se fait sur les octets réellement envoyés : un
+  téléchargement compte chaque fois qu'une adresse a reçu autant d'octets que le fichier en contient,
+  quelle que soit la façon de les demander ; un HEAD, l'aperçu d'une messagerie ou une plage refusée ne
+  comptent rien. Le nombre atteint, seule une adresse qui avait un téléchargement en cours peut le finir.
+- Seul l'administrateur ouvre un lien « à tous les réseaux ». Il laisse entrer une adresse hors des
+  réseaux permis pour ce lien seulement : avant toute autre vérification, toute autre adresse demandée
+  lui répond 404 (jamais 405 ni 421), ces adresses ont leurs propres places (8 connexions, 2 par
+  adresse) et ne prennent jamais celles du réseau local ; dès qu'aucun lien de ce genre n'est valable,
+  elles sont de nouveau coupées avant toute lecture.
 
 ## Rapports de bug et diagnostic
 

@@ -19,7 +19,10 @@ import java.util.concurrent.TimeUnit
 class WebUiBrowserTest {
     @Test fun thePageWorksInARealBrowser() {
         val tools = File(System.getProperty("webui.tests").orEmpty())
-        assumeTrue("Playwright absent (net-bittorrent/interop/webui-browser.sh)", File(tools, "node_modules/playwright").isDirectory)
+        val installed = File(tools, "node_modules/playwright").isDirectory
+        // in its CI job the tools must be there: a failed install fails the test instead of skipping it
+        check(installed || System.getProperty("webui.require") != "true") { "Playwright absent alors que le job page-web l'installe" }
+        assumeTrue("Playwright absent (net-bittorrent/interop/webui-browser.sh)", installed)
         val root = Files.createTempDirectory("webuibrowser").toFile()
         val captures = File(System.getProperty("webui.captures") ?: File(root, "captures").path)
         val engine = TorrentEngine(

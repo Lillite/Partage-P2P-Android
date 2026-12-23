@@ -106,6 +106,18 @@ class WebUiPageTest {
         assertEquals("nouveau-secret", secret.get(set))
         // left empty in the form: the secret on the phone is kept
         assertEquals("nouveau-secret", secret.get(WebUiPage.change(set, secret.key, "")))
+        // a rate is shown in KiB/s and stored in B/s: the bounds are the stored ones, never an overflow
+        val rate = BtSettingsCatalog.items.filterIsInstance<SettingItem.Number>().first { it.scale > 1 }
+        val top = rate.max / rate.scale
+        assertEquals(top * rate.scale, rate.get(WebUiPage.change(s, rate.key, top.toString())))
+        assertTrue(runCatching { WebUiPage.change(s, rate.key, (top + 1).toString()) }.isFailure)
+        assertTrue(runCatching { WebUiPage.change(s, rate.key, "3000000") }.isFailure)
+        val shown = json(WebUiPage.settings(s, "fr").body).jsonArray.flatMap { it.jsonObject["items"]!!.jsonArray }.first { it.jsonObject["key"]!!.jsonPrimitive.content == rate.key }.jsonObject
+        assertEquals(top, shown["max"]!!.jsonPrimitive.int)
+        // a yes or no is « true »/« 1 » or « false »/« 0 », nothing else
+        assertTrue(runCatching { WebUiPage.change(s, "upnp", "oui") }.isFailure)
+        assertFalse(webFlag("0"))
+        assertTrue(webFlag("1"))
         val choice = BtSettingsCatalog.items.filterIsInstance<SettingItem.Choice>().first()
         assertTrue(runCatching { WebUiPage.change(s, choice.key, choice.options.size.toString()) }.isFailure)
     }

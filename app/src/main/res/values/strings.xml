@@ -428,6 +428,7 @@
     <string name="partage_menu">Lien temporaire…</string>
     <plurals name="partage_telechargements">
         <item quantity="one">%1$d téléchargement</item>
+        <item quantity="many">%1$d téléchargements</item>
         <item quantity="other">%1$d téléchargements</item>
     </plurals>
 </resources>

@@ -7,6 +7,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 
@@ -30,19 +31,24 @@ data class WebShare(
     val anyNetwork: Boolean = false,
     /** The torrent the file belongs to, to show the link beside it (empty when made from elsewhere). */
     val torrentId: String = "",
+    /** The last downloads counted ([WebShares.MAX_LOG] at most), for the log. */
     val downloads: List<ShareDownload> = emptyList(),
+    /** Downloads counted: one each time an address has been sent as many bytes as the file holds. */
+    val used: Int = 0,
+    /** Bytes sent to each address that do not make a whole download yet (a download in progress). */
+    val partial: Map<String, Long> = emptyMap(),
 ) {
-    val used: Int get() = downloads.size
-
     fun open(now: Long): Boolean = now < expiresAt && (maxDownloads == 0 || used < maxDownloads)
 }
 
 /**
  * LE-35: the temporary links, kept sealed on the disk (a link is a key to a file). A link is a
  * random 128-bit token in the address « /s/<token> »; it works without signing in, until its date,
- * for its number of downloads, or until revoked. A download manager resumes with « Range »: an
- * address counts once when it starts (from the first byte, or from any byte when it never started),
- * then may resume its download, even after the count is reached, never after the date.
+ * for its number of downloads, or until revoked. What counts is what really leaves the phone: each
+ * time an address has been sent as many bytes as the file holds, one download is counted, however
+ * the bytes were asked (whole, by « Range », in pieces, cut and resumed). A HEAD, a link preview that
+ * reads a few bytes, a refused range count nothing. Once the count is reached, only an address with a
+ * download in progress may finish it, never past the file's size, never after the date.
  */
 class WebShares(
     private val file: File,
@@ -83,47 +89,54 @@ class WebShares(
 
     /** The answer to « GET /s/<token> »; [reachable]: the caller is inside the allowed networks (LE-6). */
     fun serve(req: HttpRequest, reachable: Boolean): HttpResponse {
-        val token = req.path.removePrefix(PREFIX)
+        val asked = req.path.removePrefix(PREFIX).toByteArray()
         // an unknown, revoked or expired link: the same answer, so that nothing is learnt by trying
-        val share = synchronized(this) { live().firstOrNull { it.token == token } }?.takeIf { reachable || it.anyNetwork } ?: return unknown()
+        val share = synchronized(this) { live().firstOrNull { MessageDigest.isEqual(it.token.toByteArray(), asked) } }
+            ?.takeIf { reachable || it.anyNetwork } ?: return unknown()
         val f = File(share.path).takeIf { it.isFile } ?: return HttpResponse.text(410, "Le fichier n'est plus sur l'appareil")
-        val range = req.headers["range"]
-        return when (val o = count(token, req.remote.hostAddress.orEmpty(), range?.let { startOf(it) }?.let { it > 0 } == true)) {
-            is Outcome.Refused -> o.answer
-
-            is Outcome.Counted -> {
-                runCatching { onDownload(share, o.download) }
-                HttpResponse.ranged("application/octet-stream", f, range, share.name)
-            }
-
-            Outcome.Resumed -> HttpResponse.ranged("application/octet-stream", f, range, share.name)
-        }
+        val address = req.remote.hostAddress.orEmpty()
+        refusal(share.token, address)?.let { return it }
+        return HttpResponse.ranged("application/octet-stream", f, req.headers["range"], share.name)
+            .onSent { n -> sent(share.token, address, n) }
     }
 
-    private sealed interface Outcome {
-        data class Refused(val answer: HttpResponse) : Outcome
-
-        data class Counted(val download: ShareDownload) : Outcome
-
-        data object Resumed : Outcome
-    }
-
-    @Synchronized private fun count(token: String, address: String, resuming: Boolean): Outcome {
+    /** Why [address] may not download now (date passed, count reached without a download in progress), null when it may. */
+    @Synchronized private fun refusal(token: String, address: String): HttpResponse? {
         val now = clock()
-        val current = _list.value.firstOrNull { it.token == token }?.takeIf { now < it.expiresAt } ?: return Outcome.Refused(unknown())
-        return when {
-            // the rest of a download already counted
-            resuming && current.downloads.any { it.address == address } -> Outcome.Resumed
+        val current = _list.value.firstOrNull { it.token == token }?.takeIf { now < it.expiresAt } ?: return unknown()
+        val inProgress = (current.partial[address] ?: 0) > 0
+        return if (current.maxDownloads != 0 && current.used >= current.maxDownloads && !inProgress) HttpResponse.text(410, "Nombre de téléchargements atteint") else null
+    }
 
-            current.maxDownloads != 0 && current.used >= current.maxDownloads -> Outcome.Refused(HttpResponse.text(410, "Nombre de téléchargements atteint"))
-
-            // a « Range » from an address that never started counts too: no download without a count
-            else -> {
-                val d = ShareDownload(now, address)
-                save(_list.value.map { if (it.token == token) it.copy(downloads = (it.downloads + d).takeLast(MAX_LOG)) else it })
-                Outcome.Counted(d)
+    /** [n] bytes of the file really left for [address]: counted, a download per file's worth. */
+    private fun sent(token: String, address: String, n: Long) {
+        val now = clock()
+        val counted = mutableListOf<ShareDownload>()
+        val share = synchronized(this) {
+            val current = _list.value.firstOrNull { it.token == token } ?: return
+            // an empty file: each request served is a download
+            if (current.size == 0L && n == 0L) counted += ShareDownload(now, address)
+            var carry = (current.partial[address] ?: 0) + n
+            var used = current.used
+            while (current.size > 0 && carry >= current.size) {
+                if (current.maxDownloads != 0 && used >= current.maxDownloads) {
+                    // the download in progress past the count is done: nothing more for this address
+                    carry = 0
+                    break
+                }
+                counted += ShareDownload(now, address)
+                used++
+                carry -= current.size
             }
+            used = current.used + counted.size
+            val partial = (current.partial - address).let { p -> if (carry > 0) p + (address to carry) else p }
+                // the addresses with the most bytes in progress are kept; a crowd of scanners cannot grow the file
+                .entries.sortedByDescending { it.value }.take(MAX_PARTIAL).associate { it.key to it.value }
+            val next = current.copy(used = used, partial = partial, downloads = (current.downloads + counted).takeLast(MAX_LOG))
+            save(_list.value.map { if (it.token == token) next else it })
+            next
         }
+        counted.forEach { d -> runCatching { onDownload(share, d) } }
     }
 
     private fun unknown() = HttpResponse.text(404, "Lien inconnu ou expiré")
@@ -149,9 +162,6 @@ class WebShares(
         const val MAX_DURATION_MS = 366L * 24 * 3_600_000
         const val MAX_DOWNLOADS = 1_000
         const val MAX_LOG = 50
-
-        /** The first byte a « Range » asks, null when it is not a single plain range. */
-        fun startOf(range: String): Long? = range.trim().takeIf { it.startsWith("bytes=") && ',' !in it }
-            ?.removePrefix("bytes=")?.substringBefore('-')?.trim()?.let { if (it.isEmpty()) null else it.toLongOrNull() }
+        const val MAX_PARTIAL = 64
     }
 }

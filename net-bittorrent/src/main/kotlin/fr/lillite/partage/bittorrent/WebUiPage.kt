@@ -108,8 +108,8 @@ internal object WebUiPage {
             is SettingItem.Number -> {
                 put("type", "number")
                 put("value", it.get(s) / it.scale)
-                put("min", it.min)
-                put("max", it.max)
+                put("min", it.min / it.scale)
+                put("max", it.max / it.scale)
                 put("unit", it.unitIn(lang))
             }
 
@@ -133,12 +133,14 @@ internal object WebUiPage {
     fun change(s: BtSettings, key: String, value: String): BtSettings {
         val item = requireNotNull(BtSettingsCatalog.items.firstOrNull { it.key == key }) { "Réglage inconnu : $key" }
         return when (item) {
-            is SettingItem.Bool -> item.set(s, value == "true" || value == "1")
+            is SettingItem.Bool -> item.set(s, webFlag(value))
 
             is SettingItem.Number -> {
                 val v = requireNotNull(value.trim().toIntOrNull()) { "Nombre attendu" }
-                require(v in item.min..item.max) { "Valeur de ${item.min} à ${item.max}" }
-                item.set(s, v * item.scale)
+                // the bounds are in stored units, the form in shown ones (Kio/s for a rate)
+                val stored = v.toLong() * item.scale
+                require(stored in item.min.toLong()..item.max.toLong()) { "Valeur de ${item.min / item.scale} à ${item.max / item.scale}" }
+                item.set(s, stored.toInt())
             }
 
             is SettingItem.Choice -> item.set(s, requireNotNull(value.toIntOrNull()?.takeIf { it in item.options.indices }) { "Choix inconnu" })
@@ -206,14 +208,18 @@ internal object WebUiPage {
                 settings(engine.settings, r.param("lang") ?: Texts.language)
             }
         },
-        shares?.let { sh -> Route(Router.GET, "/api/ui/shares", Right.READ) { _, _ -> shares(sh.list.value, System.currentTimeMillis()) } },
+        // a link is a key to a file: who may only read (guest, read-only key) never sees one
+        shares?.let { sh -> Route(Router.GET, "/api/ui/shares", Right.WRITE) { _, _ -> shares(sh.list.value, System.currentTimeMillis()) } },
         shares?.let { sh ->
-            Route(Router.POST, "/api/ui/shares/create", Right.WRITE) { r, _ ->
+            Route(Router.POST, "/api/ui/shares/create", Right.WRITE) { r, c ->
                 val id = r.param("hash").orEmpty()
-                val (f, name) = finishedFile(engine, id, r.param("file")?.toIntOrNull() ?: throw IllegalArgumentException("file attendu"))
+                val anyNetwork = webFlag(r.param("anyNetwork"))
+                // opening the phone to every network is the administrator's choice (LE-7)
+                if (anyNetwork && c?.allows(Right.ADMIN) != true) return@Route HttpResponse.text(403, "Seul l'administrateur ouvre un lien à tous les réseaux")
+                val (f, name) = finishedFile(engine, id, requireNotNull(r.param("file")?.toIntOrNull()) { "file attendu" })
+                val max = r.param("max")?.let { requireNotNull(it.trim().toIntOrNull()) { "max : un nombre de 0 à ${WebShares.MAX_DOWNLOADS}" } } ?: 0
                 val now = System.currentTimeMillis()
-                val made = sh.create(f, name, duration(r.param("duration"), now), r.param("max")?.toIntOrNull() ?: 0, r.param("anyNetwork") == "true", id)
-                shares(listOf(made), now)
+                shares(listOf(sh.create(f, name, duration(r.param("duration"), now), max, anyNetwork, id)), now)
             }
         },
         shares?.let { sh ->
@@ -225,4 +231,11 @@ internal object WebUiPage {
     )
 
     private const val HOUR = 3_600_000L
+}
+
+/** « true »/« 1 » or « false »/« 0 » from the page; anything else is refused rather than read as « no ». */
+internal fun webFlag(raw: String?): Boolean = when (raw?.trim()) {
+    null, "", "false", "0" -> false
+    "true", "1" -> true
+    else -> throw IllegalArgumentException("true ou false attendu")
 }

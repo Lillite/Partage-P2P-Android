@@ -12,8 +12,12 @@ class HttpResponse(
     val file: java.io.File? = null,
     /** LE-35: the part of [file] sent (a « Range » asked), the whole file when null. */
     val part: LongRange? = null,
+    /** LE-35: told how many bytes of [file] really left (a cut connection sends fewer; HEAD none). */
+    val onSent: ((Long) -> Unit)? = null,
 ) {
-    fun with(name: String, value: String) = HttpResponse(code, type, body, headers + (name to value), file, part)
+    fun with(name: String, value: String) = HttpResponse(code, type, body, headers + (name to value), file, part, onSent)
+
+    fun onSent(count: (Long) -> Unit) = HttpResponse(code, type, body, headers, file, part, count)
 
     companion object {
         fun text(code: Int, s: String) = HttpResponse(code, "text/plain; charset=utf-8", s.toByteArray())
@@ -33,18 +37,28 @@ class HttpResponse(
             val size = f.length()
             val disposition = "attachment; filename*=UTF-8''" + java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")
             val base = listOf("Accept-Ranges" to "bytes", "Content-Disposition" to disposition)
-            val asked = range?.trim()?.takeIf { it.startsWith("bytes=") && ',' !in it }?.removePrefix("bytes=")
-                ?: return HttpResponse(200, type, headers = base, file = f)
-            val a = asked.substringBefore('-').trim()
-            val b = asked.substringAfter('-', "").trim()
-            val part = when {
-                a.isEmpty() -> b.toLongOrNull()?.takeIf { it > 0 }?.let { n -> maxOf(0, size - n) until size }
-                else -> a.toLongOrNull()?.let { start -> start..minOf(size - 1, b.toLongOrNull() ?: (size - 1)) }
-            } ?: return HttpResponse(200, type, headers = base, file = f)
-            if (part.first >= size || part.isEmpty()) {
-                return HttpResponse(416, headers = base + ("Content-Range" to "bytes */$size"))
+            val part = partOf(range, size)
+            return when {
+                part == null -> HttpResponse(200, type, headers = base, file = f)
+                part.isEmpty() -> HttpResponse(416, headers = base + ("Content-Range" to "bytes */$size"))
+                else -> HttpResponse(206, type, headers = base + ("Content-Range" to "bytes ${part.first}-${part.last}/$size"), file = f, part = part)
             }
-            return HttpResponse(206, type, headers = base + ("Content-Range" to "bytes ${part.first}-${part.last}/$size"), file = f, part = part)
+        }
+
+        /** The part of a file of [size] bytes a « Range » asks: null for the whole file, empty when outside it. */
+        private fun partOf(range: String?, size: Long): LongRange? {
+            val asked = range?.trim()?.takeIf { it.startsWith("bytes=") && ',' !in it }?.removePrefix("bytes=")
+            // an empty file has no byte to range over: the whole of it
+            if (asked == null || size == 0L) return null
+            val a = asked.substringBefore('-').trim()
+            val end = asked.substringAfter('-', "").trim().toLongOrNull()
+            val part = when {
+                a.isEmpty() -> end?.takeIf { it > 0 }?.let { n -> maxOf(0, size - n) until size }
+
+                // RFC 9110 14.1.2: a range whose end comes before its start is invalid, and ignored
+                else -> a.toLongOrNull()?.takeIf { end == null || end >= it }?.let { start -> start..minOf(size - 1, end ?: (size - 1)) }
+            } ?: return null
+            return if (part.first >= size) LongRange.EMPTY else part
         }
 
         fun reason(code: Int): String = REASONS[code] ?: "Status"
@@ -65,8 +79,18 @@ class HttpResponse(
             // the length is read once: the file is sent from that many bytes, never more
             val length = r.part?.let { it.last - it.first + 1 } ?: r.file?.length() ?: r.body.size.toLong()
             out.write(head(r, length, keepAlive).toByteArray(Charsets.UTF_8))
-            if (!head) if (r.file != null) copy(r.file, r.part?.first ?: 0, length) else out.write(r.body)
-            out.flush()
+            if (head || r.file == null) {
+                if (!head) out.write(r.body)
+                out.flush()
+                return
+            }
+            var sent = 0L
+            try {
+                copy(r.file, r.part?.first ?: 0, length) { sent += it }
+                out.flush()
+            } finally {
+                r.onSent?.let { runCatching { it(sent) } }
+            }
         }
 
         private fun head(r: HttpResponse, length: Long, keepAlive: Boolean): String {
@@ -85,7 +109,7 @@ class HttpResponse(
             return sb.toString()
         }
 
-        private fun copy(f: java.io.File, start: Long, length: Long) = java.io.RandomAccessFile(f, "r").use { input ->
+        private fun copy(f: java.io.File, start: Long, length: Long, wrote: (Int) -> Unit) = java.io.RandomAccessFile(f, "r").use { input ->
             input.seek(start)
             val buf = ByteArray(64 * 1024)
             var left = length
@@ -93,6 +117,7 @@ class HttpResponse(
                 val n = input.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
                 if (n < 0) break
                 out.write(buf, 0, n)
+                wrote(n)
                 left -= n
             }
         }

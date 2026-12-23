@@ -112,8 +112,9 @@
     ['emule', 'tabEmule', () => S.session.emule],
     ['rss', 'tabRss', () => S.session.qbt],
     ['search', 'tabSearch', () => S.session.qbt],
-    ['create', 'tabCreate', () => S.session.qbt && S.session.write],
-    ['shares', 'tabShares', () => S.session.shares],
+    // the creator's routes are the administrator's, and a link is a key no reader may see
+    ['create', 'tabCreate', () => S.session.qbt && S.session.admin],
+    ['shares', 'tabShares', () => S.session.shares && S.session.write],
     ['settings', 'tabSettings', () => S.session.admin && S.session.qbt],
   ];
   const PANELS = {};
@@ -308,8 +309,12 @@
     const hashes = () => [...S.selected].join('|');
     const b = (key, fn, cls) => el('button', { type: 'button', class: cls || '', text: t(key), onclick: fn });
     const w = S.session.write;
+    // without the qBittorrent API: one action of the phone's own routes per transfer selected
+    const each = d => Promise.all([...S.selected].map(id => api('/api/action', { id, do: d }))).then(() => toast(t('saved')), e => toast(e.message, true)).then(sync);
+    const legacy = [['pause', 'emule_pause'], ['resume', 'emule_resume'], ['recheck', 'recheck'], ['remove', 'emule_remove']].map(([d, k]) => b(k, () => each(d)))
+      .concat(b('emule_delete', () => each('delete'), 'danger'));
     box.replaceChildren(el('strong', { text: t('selected', n) }),
-      w ? [
+      w && !S.session.qbt ? legacy : w ? [
         b('start', () => act('/api/v2/torrents/start', { hashes: hashes() })),
         b('stop', () => act('/api/v2/torrents/stop', { hashes: hashes() })),
         b('forceStart', () => act('/api/v2/torrents/setForceStart', { hashes: hashes(), value: 'true' })),
@@ -450,7 +455,25 @@
 
   // ---------- Détail (LE-29) ----------
   const DETAIL_TABS = ['general', 'trackers', 'peers', 'webseeds', 'files', 'pieces', 'speed'];
+  // a page address from a search engine: only http and https, never a « javascript: » or « data: » one
+  function webLink(u) {
+    try { const p = new URL(u, location.href).protocol; return p === 'http:' || p === 'https:' ? u : null; } catch (e) { return null; }
+  }
+
+  // without the qBittorrent API: the actions the phone's own routes give, as for eMule
+  function legacyDialog(id) {
+    const x = S.torrents[id] || {};
+    const go = d => act('/api/action', { id, do: d }).then(() => { $('#dlg').close(); });
+    const actions = S.session.write ? [['pause', 'emule_pause'], ['resume', 'emule_resume'], ['recheck', 'recheck'], ['remove', 'emule_remove'], ['delete', 'emule_delete']]
+      .map(([d, k]) => el('button', { type: 'button', class: d === 'delete' ? 'danger' : '', text: t(k), onclick: () => go(d) })) : [];
+    dialog(x.name || id, el('dl', { class: 'props' },
+      el('dt', { text: t('propState') }), el('dd', { text: t('state_' + x.state) }),
+      el('dt', { text: t('propProgress') }), el('dd', { text: pct(x.progress) }),
+      el('dt', { text: t('propSize') }), el('dd', { text: size(x.size) })), actions);
+  }
+
   function openDetail(hash) {
+    if (!S.session.qbt) { legacyDialog(hash); return; }
     S.detail = { hash, tab: store.get('detailTab', 'general'), peersRid: 0, peers: {} };
     const tabs = el('div', { role: 'tablist', class: 'sub', 'aria-label': t('detail') }, DETAIL_TABS.map(k => el('button', {
       role: 'tab', type: 'button', id: 'dt-' + k, 'aria-selected': String(S.detail.tab === k), 'aria-controls': 'detail-body', text: t('detail_' + k),
@@ -739,7 +762,7 @@
           el('tbody', {}, rows.map(x => el('tr', {}, el('td', { class: 'name', text: x.fileName }), el('td', { 'data-label': t('colSize'), text: size(x.fileSize) }),
             el('td', { 'data-label': t('colSeeds'), text: x.nbSeeders }), el('td', { 'data-label': t('colPeers'), text: x.nbLeechers }), el('td', { 'data-label': t('colSite'), text: x.engineName || hostOf(x.siteUrl) }),
             el('td', { 'data-label': t('colActions') }, S.session.write ? el('button', { type: 'button', text: t('download'), onclick: () => act('/api/v2/torrents/add', { urls: x.fileUrl }, t('added', 1)) }) : null,
-              x.descrLink ? el('a', { href: x.descrLink, target: '_blank', rel: 'noopener noreferrer', text: ' ' + t('page') }) : null)))))));
+              webLink(x.descrLink) ? el('a', { href: webLink(x.descrLink), target: '_blank', rel: 'noopener noreferrer', text: ' ' + t('page') }) : null)))))));
         if (r.status === 'Running') setTimeout(() => poll(id), 1500);
       } catch (e) { status.textContent = e.message; }
     };
@@ -811,8 +834,9 @@
     const d = dialog(t('shareTitle', file.name.split('/').pop()), el('div', {},
       el('p', { class: 'muted', text: t('shareHelp') }),
       el('div', { class: 'form-grid' }, el('label', { for: 'sh-dur' }, t('shareDuration'), dur, when), el('label', { for: 'sh-max' }, t('shareMax'), max),
-        el('label', { class: 'check' }, any, t('shareAny'))),
-      el('p', { class: 'muted', text: t('shareAnyHelp') }), out), [
+        // opening the phone to every network is the administrator's choice
+        S.session.admin ? el('label', { class: 'check' }, any, t('shareAny')) : null),
+      S.session.admin ? el('p', { class: 'muted', text: t('shareAnyHelp') }) : null, out), [
       el('button', { type: 'button', text: t('close'), onclick: () => d.close() }),
       el('button', {
         type: 'button', class: 'primary', id: 'sh-go', text: t('shareCreate'), onclick: async () => {
