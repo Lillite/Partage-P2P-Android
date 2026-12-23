@@ -125,6 +125,15 @@ public abstract class Traversal {
 
     public boolean isContinuation() { return continuation; }
 
+    /** #235: this search waits for its target (its listener may be told). */
+    public void queued() { }
+
+    /** #235: this search waited and starts now (before {@link #start()} runs again). */
+    public void resumed() { }
+
+    /** #235: a waiting background search given up for a user's copy of it: it ends with no result. */
+    public void dropped() { }
+
     public String getName() {
         return "[ta]";
     }

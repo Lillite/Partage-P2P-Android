@@ -180,17 +180,29 @@ public class NodeImpl implements ReqDispatcher {
             final Deque<Traversal> waiting = waitingForTarget.get(ta.getTarget());
             boolean queued = false;
             if (waiting != null) {
+                Traversal replaced = null;
                 for (final Traversal w : waiting) {
                     if (w == ta) queued = true;
-                    // a second copy of a waiting search is refused like a second copy of a running one
+                    // a user's copy of a waiting harvest search takes its place (and its user's turn)
+                    else if (w.equals(ta) && w.isBackground() && !ta.isBackground()) replaced = w;
+                    // any other second copy of a waiting search is refused like a copy of a running one
                     else if (w.equals(ta)) throw new JED2KException(ErrorCode.DHT_REQUEST_ALREADY_RUNNING);
+                }
+                if (replaced != null) {
+                    log.debug("[node] user's {} of {} replaces the waiting harvest one", ta.getName(), ta.getTarget());
+                    final Traversal gone = replaced;
+                    waiting.removeIf(w -> w == gone);
+                    replaced.dropped();
                 }
             }
             // the direct step of a lookup that just ended keeps the lookup's turn (FindData.done())
             final boolean myTurn = ta.isContinuation()
                     || (queued ? waiting.peekFirst() == ta : (waiting == null || waiting.isEmpty()));
             if (targetBusy(ta.getTarget()) || !myTurn) {
-                if (!queued) enqueue(ta);
+                if (!queued) {
+                    enqueue(ta);
+                    ta.queued();
+                }
                 log.debug("[node] {} waits: another search of {} is running", ta.getName(), ta.getTarget());
                 return false;
             }
@@ -249,6 +261,7 @@ public class NodeImpl implements ReqDispatcher {
             final Traversal next = waiting.peekFirst();
             try {
                 log.debug("[node] {} of {} starts after waiting", next.getName(), target);
+                next.resumed();
                 next.start();
             } catch (JED2KException e) {
                 log.error("[node] waiting search of {} could not start: {}", target, e.getMessage());

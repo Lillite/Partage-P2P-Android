@@ -45,8 +45,13 @@ public abstract class FindData extends Traversal {
         super(ni, t);
         this.size = size;
         this.sink = l;
+        fillFromTable();
+    }
 
-        List<NodeEntry> nodes = ni.getTable().forEach(new Filter<NodeEntry>() {
+    /** The 50 known nodes closest to the target (again when a search that waited starts, #235). */
+    private void fillFromTable() {
+        results.clear();
+        List<NodeEntry> nodes = nodeImpl.getTable().forEach(new Filter<NodeEntry>() {
             @Override
             public boolean allow(NodeEntry nodeEntry) {
                 return true;
@@ -65,7 +70,7 @@ public abstract class FindData extends Traversal {
             results.add(newObserver(e.getEndpoint(), e.getId(), e.getPortTcp(), e.getVersion()));
         }
 
-        boolean sorted = Utils.isSorted(results, new ObserverCompareRef(t));
+        boolean sorted = Utils.isSorted(results, new ObserverCompareRef(target));
 
         assert sorted;
 
@@ -93,6 +98,19 @@ public abstract class FindData extends Traversal {
 
     @Override
     public boolean isBackground() { return sink != null && sink.isBackground(); }
+
+    /** #235: the routing table changed while this search waited: start from today's closest nodes. */
+    @Override
+    public void resumed() {
+        fillFromTable();
+        if (sink != null) sink.started();
+    }
+
+    @Override
+    public void queued() { if (sink != null) sink.waiting(); }
+
+    @Override
+    public void dropped() { if (sink != null) sink.process(new java.util.ArrayList<>()); }
 
     /** The lookup asks for values with KADEMLIA_FIND_VALUE (keywords, notes); jed2k source lookups ask with FIND_NODE and are left as before. */
     private boolean findsValue() {
