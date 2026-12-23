@@ -2040,7 +2040,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // RS-92: the presets follow this phone's measured safe number of active torrents (set at the app's
         // start, before the settings are read; here again for a caller that came first)
         if (ActiveLimits.phone == null) ActiveLimits.phone = ActiveLimits.Phone(totalRam(), ActiveLimits.fdLimit())
-        val saved = prefs.settings.value.bt ?: return BtSettings.preset(BtProfile.recommended(totalRam())).copy(activeRev = 1).also { bt ->
+        // RS-41: « Chercher partout » is on from the start, whatever profile suits the phone
+        val saved = prefs.settings.value.bt ?: return fr.lillite.partage.networks.SearchEverywhere.firstLaunch(
+            BtSettings.preset(BtProfile.recommended(totalRam())).copy(activeRev = 1),
+        ).also { bt ->
             prefs.update { it.copy(bt = bt) }
         }
         return saved.withMeasuredActive().also { moved ->
@@ -2433,6 +2436,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** The searches typed (files and works), on the phone only; off when the user asks. */
     val searchHistory = fr.lillite.partage.core.SearchHistory(File(context.filesDir, "historique-recherches.tsv"))
+
+    /** RS-37: what each source of the search did (« Où je cherche »), names only. */
+    val searchReach = fr.lillite.partage.core.SearchReach(File(context.filesDir, "ou-je-cherche.json"))
 
     /** OA-33/OA-34: the recent searches of « Rechercher partout », in their own private file (never in the settings). */
     val findRecent = fr.lillite.partage.core.find.FindRecentList(File(context.filesDir, "recherches-partout.txt"))

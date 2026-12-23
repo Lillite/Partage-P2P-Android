@@ -1,0 +1,99 @@
+package fr.lillite.partage.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import kotlin.io.path.createTempDirectory
+
+class SearchReachTest {
+    private fun hit(title: String, vararg origins: String) = MergedHit(
+        key = title, title = title, size = 1, links = emptyList(), networks = setOf(NetworkId.BITTORRENT),
+        origins = origins.toSet(), sources = 1, completeSources = 0, score = 0.0,
+    )
+
+    private fun snap(sources: Map<String, SourceState>, vararg hits: MergedHit) = SearchSnapshot(SearchQuery("x"), hits.toList(), sources)
+
+    private fun line(r: SearchReach, name: String) = r.lines.value.first { it.name == name }
+
+    @Test fun rs37EachSourceSaysWhatItGaveAndWhatItAloneGave() {
+        val r = SearchReach(null)
+        r.record(
+            snap(
+                mapOf("A" to SourceState.Done(2), "B" to SourceState.Done(1), "C" to SourceState.Done(0)),
+                hit("1", "A", "B"), hit("2", "A"),
+            ),
+        )
+        assertEquals(2L, line(r, "A").hits)
+        assertEquals(1L, line(r, "A").onlyHere)
+        assertEquals(0L, line(r, "B").onlyHere)
+        assertEquals(Reach.ANSWERS, line(r, "C").reach)
+        // what helps most comes first
+        assertEquals("A", r.lines.value.first().name)
+    }
+
+    @Test fun rs37OneSilenceIsNotDeathThreeAre() {
+        val r = SearchReach(null)
+        r.record(snap(mapOf("S" to SourceState.Done(3))))
+        r.record(snap(mapOf("S" to SourceState.TimedOut)))
+        assertEquals(Reach.ANSWERS, line(r, "S").reach)
+        r.record(snap(mapOf("S" to SourceState.TimedOut)))
+        r.record(snap(mapOf("S" to SourceState.TimedOut)))
+        assertEquals(Reach.MUTE, line(r, "S").reach)
+        r.record(snap(mapOf("S" to SourceState.Failed("refusé"))))
+        assertEquals(Reach.FAILING, line(r, "S").reach)
+        r.record(snap(mapOf("S" to SourceState.Done(0))))
+        assertEquals(Reach.ANSWERS, line(r, "S").reach)
+        assertEquals(6, line(r, "S").asked)
+    }
+
+    @Test fun rs37ASiteThatWantsACheckIsBlocked() {
+        val r = SearchReach(null)
+        r.record(snap(mapOf("S" to SourceState.Failed("Cloudflare", verifyUrl = "https://site.example/"))))
+        assertEquals(Reach.BLOCKED, line(r, "S").reach)
+        r.record(snap(mapOf("K" to SourceState.Failed("clé", settingsFor = "K"))))
+        assertEquals(Reach.BLOCKED, line(r, "K").reach)
+    }
+
+    @Test fun rs37NoAddressIsKept() {
+        val r = SearchReach(null)
+        r.record(snap(mapOf("P" to SourceState.Failed("HTTP 403 de https://tracker.example/api?passkey=abc, aussi 10.0.0.2:8080 et site.i2p"))))
+        val m = line(r, "P").lastMessage!!
+        assertFalse(m, "example" in m || "passkey" in m || "10.0.0.2" in m || ".i2p" in m)
+        assertTrue(m.startsWith("HTTP 403"))
+        // an answer clears the old error
+        r.record(snap(mapOf("P" to SourceState.Done(1))))
+        assertNull(line(r, "P").lastMessage)
+    }
+
+    @Test fun rs37ASearchStillRunningCountsNothing() {
+        val r = SearchReach(null)
+        r.record(snap(mapOf("R" to SourceState.Running, "F" to SourceState.Fetching(3))))
+        assertTrue(r.lines.value.isEmpty())
+    }
+
+    @Test fun rs37ANetworksPartsCountTooAndTheSourceKeepsItsCount() {
+        val r = SearchReach(null)
+        // eMule's results carry the server's or Kad's name, not the source's
+        r.record(snap(mapOf("eMule" to SourceState.Done(2)), hit("1", "Kad"), hit("2", "Serveur X")))
+        assertEquals(2L, line(r, "eMule").hits)
+        assertEquals(1L, line(r, "Kad").onlyHere)
+        assertEquals(Reach.ANSWERS, line(r, "Kad").reach)
+    }
+
+    @Test fun rs37KeptBetweenLaunchesAndForgotten() {
+        val dir = createTempDirectory().toFile()
+        val f = File(dir, "ou.json")
+        SearchReach(f).record(snap(mapOf("A" to SourceState.Done(1)), hit("1", "A")))
+        val again = SearchReach(f)
+        assertEquals(1, line(again, "A").asked)
+        again.clear()
+        assertTrue(SearchReach(f).lines.value.isEmpty())
+        // a broken file is an empty list, never a crash
+        f.writeText("{pas du json")
+        assertTrue(SearchReach(f).lines.value.isEmpty())
+        dir.deleteRecursively()
+    }
+}

@@ -1007,7 +1007,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val live = kotlinx.coroutines.flow.combine(searchScreenOpen, _currentSearch, app.prefs.settings, app.link) { open, cur, st, link ->
                 if (!st.liveSearch || !open || cur != id || link == Link.NONE) 0 else if (link == Link.MOBILE) 3 else 1
             }.stateIn(this, kotlinx.coroutines.flow.SharingStarted.Eagerly, 0)
-            s.run(q, demand, live).collect { snap -> _searchTabs.update { tabs -> tabs.map { if (it.id == id) it.copy(snapshot = snap) else it } } }
+            var noted = false
+            s.run(q, demand, live).collect { snap ->
+                _searchTabs.update { tabs -> tabs.map { if (it.id == id) it.copy(snapshot = snap) else it } }
+                // RS-37: each search counts once in « Où je cherche », when its first round is over
+                if (!noted && snap.finished) {
+                    noted = true
+                    launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.searchReach.record(snap) } }
+                }
+            }
         }
     }
 

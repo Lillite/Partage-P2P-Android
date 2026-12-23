@@ -681,6 +681,8 @@ data class UserSettings(
      * ([maxed]); 2 once the DHT routers added that day were given to them.
      */
     val defaultsRev: Int = 0,
+    /** RS-41: the sources « Chercher partout » turned on, that were off before (to put back when it goes off). */
+    val everywhereBefore: Set<String> = emptySet(),
 ) {
     /** Message texts kept out of notifications, widgets and shortcuts: discreet lock screen, or the app lock on (CF-78). */
     val discreetMessages: Boolean get() = privateLockScreen || appLock != "OFF"

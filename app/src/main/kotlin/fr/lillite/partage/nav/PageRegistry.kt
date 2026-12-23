@@ -154,6 +154,8 @@ object PageRegistry {
                 keywords = listOf("sources de recherche", "internet archive", "peertube", "sources publiques", "indexeur", "torznab", "jackett", "prowlarr", "bitmagnet", "flux rss de recherche"),
             ),
         )
+        // RS-37: what each source of the search did (answers, mute, blocked, what it alone brings)
+        add(route("where", "Où je cherche", Place(Host.SEARCH, "Réglages de la recherche › Où je cherche"), keywords = listOf("sources mortes", "muet", "bloqué", "répond", "ce qu'apporte chaque site", "état des sites")))
         // LD-39: the qBittorrent search plugins, sites of the search like the others
         add(route("qbt-plugins", "Extensions de recherche qBittorrent", Place(S), Place(Host.SEARCH, "Sites › Extensions qBittorrent"), keywords = listOf("qbittorrent", "python", "plugin", "extension", "nova")))
         add(route("wishes", "Liste de souhaits et séries", Place(S), Place(Host.SEARCH, "Liste de souhaits"), keywords = listOf("souhait", "série", "épisode")))
