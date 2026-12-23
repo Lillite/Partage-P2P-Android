@@ -695,16 +695,16 @@ Cahier performances et fluidité, PF-A1 à PF-I10, PF-C11 à PF-C15, PF-D10, PF-
 | PF-D9 | Sections de trace des étapes du lancement | Cahier PF (pratiques Android recommandées) | — | — | Android, kotlinx | — | app | — | Réimplémentation | Fait, PR 51 |
 | PF-D10 | Grandes listes lues sans un objet par ligne (base des pays) et une à la fois avec le filtre IP : tas Java plein au démarrage en Wi-Fi (ticket #192) | Cahier PF (pratiques Android recommandées) | — | — | Kotlin, JVM | — | GeoIp.import, BigLists, IpFilter | GeoIpTest (fullSizeBaseIsReadIn56MbOfHeap, baseIsReadUnderTheBigListsLock, unsortedFileIsSortedAndFirstRangeWins, inPlaceMergeKeepsTheOldRules), IpFilterCacheTest.listIsReadUnderTheBigListsLock, singe graines 583 et 655 | Réimplémentation | Fait, PR 142 |
 | PF-E1 | Mémoire mesurée au démarrage, au parcours et au défilement | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
-| PF-E2 | onTrimMemory : caches d'affichage vidés, transferts intacts | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
-| PF-E3 | Caches bornés (LRU) | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
+| PF-E2 | onTrimMemory : caches d'affichage vidés, transferts intacts | Cahier PF (pratiques Android recommandées) | — | — | Android | — | diag/DisplayCaches.kt, PartageApp.onTrimMemory, Library | DisplayCachesTest, MemoireAffichageTest | Réimplémentation | En cours, lot 4b (PR 244) |
+| PF-E3 | Caches bornés (LRU) | Cahier PF (pratiques Android recommandées) | — | — | Android | — | ui/PosterCache.kt (octets, taille affichée), DisplayCaches.budget | DisplayCachesTest, MemoireAffichageTest | Réimplémentation | En cours, lot 4b (PR 244) |
 | PF-E4 | Test de fuite étendu à chaque écran | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
 | PF-E5 | Grand tas seulement si une mesure le justifie | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
 | PF-F1 | Cache disque OkHttp pour les métadonnées publiques | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search | — | Réimplémentation | Prévu, lot 4 |
 | PF-F2 | Jamais de cache pour recherches, RSS, trackers privés, requêtes à clé | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search | — | Réimplémentation | Prévu, lot 4 |
-| PF-F3 | Répartiteur 64 requêtes, 5 par site | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search | — | Réimplémentation | Prévu, lot 4 |
+| PF-F3 | Répartiteur 64 requêtes, 5 par site | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search/Http.kt | HttpTimingTest | Réimplémentation | En cours, lot 4b (PR 244) |
 | PF-F4 | HTTP/2 et Brotli (okhttp-brotli) | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search | — | Réimplémentation | Prévu, lot 4 |
-| PF-F5 | Minutage par requête dans le Journal détaillé | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search | — | Réimplémentation | Prévu, lot 4 |
-| PF-F6 | Connexions réutilisées dans une recherche paginée | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search | — | Réimplémentation | Prévu, lot 4 |
+| PF-F5 | Minutage par requête dans le Journal détaillé | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search/HttpTiming.kt | HttpTimingTest | Réimplémentation | En cours, lot 4b (PR 244) |
+| PF-F6 | Connexions réutilisées dans une recherche paginée | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search/HttpTiming.kt | HttpTimingTest | Réimplémentation | En cours, lot 4b (PR 244) |
 | PF-G1 | Widgets non redessinés écran éteint | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
 | PF-G2 | Notification republiée seulement si elle change | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
 | PF-G3 | Verrous CPU et Wi-Fi : temps tenu dans le diagnostic | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |

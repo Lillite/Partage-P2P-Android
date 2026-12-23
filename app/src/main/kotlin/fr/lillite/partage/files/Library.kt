@@ -7,6 +7,7 @@ import android.util.LruCache
 import android.util.Size
 import fr.lillite.partage.Engines
 import fr.lillite.partage.core.NetworkId
+import fr.lillite.partage.diag.trimmable
 import java.io.File
 
 /**
@@ -74,6 +75,9 @@ object Library {
 
     private val thumbs = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }.also {
+        // PF-E2: given back when Android asks for memory, read again from the file when shown.
+        fr.lillite.partage.diag.DisplayCaches.register("miniatures", it.trimmable())
     }
 
     /** A small picture of a video, an image or an album cover (Android 10 and later), or null. */

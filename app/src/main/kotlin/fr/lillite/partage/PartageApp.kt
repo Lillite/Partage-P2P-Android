@@ -57,6 +57,12 @@ class PartageApp : Application() {
         fr.lillite.partage.diag.Sections.trace(fr.lillite.partage.diag.Sections.LANCEMENT) { start() }
     }
 
+    // PF-E2: display caches (posters, thumbnails) shrink or empty; engines and transfers untouched.
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        fr.lillite.partage.diag.DisplayCaches.trim(level)
+    }
+
     /** Memory of the phone in bytes (0 when Android does not say). */
     fun totalRam(): Long = runCatching {
         android.app.ActivityManager.MemoryInfo().also { getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it) }.totalMem
