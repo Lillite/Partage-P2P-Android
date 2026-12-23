@@ -11,7 +11,8 @@
 # Code de sortie : 0 si tout est identique, 1 sinon, 2 en cas d'erreur.
 #
 # Ce qui vient de la release (APK, kit) n'est jamais exécuté : les scripts de comparaison sont ceux de
-# ce dépôt-ci (à côté de ce script), et le kit ne peut fournir que les 3 fichiers d'entrée connus.
+# ce dépôt-ci (à côté de ce script), et le kit ne peut fournir que les 5 fichiers d'entrée connus
+# (catalogue des trackers, server.met, nodes.dat, et les 2 fichiers du profil de démarrage).
 set -euo pipefail
 # Toute commande qui échoue sans être attendue = erreur technique (2), jamais « non reproductible » (1).
 trap 'echo "Erreur technique ligne $LINENO" >&2; exit 2' ERR
@@ -112,7 +113,7 @@ for cible in android-arm64 android-arm android-x86_64; do
   "$src/reproductible/compiler.sh" native/build-native.sh "$cible"
 done
 echo "APK…"
-"$src/reproductible/compiler.sh" ./gradlew --no-daemon --no-build-cache :app:assembleDebug :extension-rar:assembleDebug
+"$src/reproductible/compiler.sh" ./gradlew --no-daemon --no-build-cache :app:assembleDebug :extension-rar:assembleDebug :extension-python:assembleDebug
 if [ "$optimise" = oui ]; then
   echo "Version optimisée (publiée)…"
   "$src/reproductible/compiler.sh" ./gradlew --no-daemon --no-build-cache :app:assembleRelease

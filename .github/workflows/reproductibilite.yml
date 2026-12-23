@@ -37,6 +37,7 @@ on:
       - 'extension-rar/build.gradle.kts'
       - 'extension-python/build.gradle.kts'
       - 'app/build.gradle.kts'
+      - 'app/proguard-rules.pro'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle/**'

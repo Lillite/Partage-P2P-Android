@@ -33,7 +33,8 @@ jobs:
     needs: moteur
     runs-on: ubuntu-24.04
     # Large : la compilation et les tests durent ~20 min, les tests aMule relancés peuvent rallonger.
-    timeout-minutes: 90
+    # 120 : la version optimisée publiée (PF-A15, bornée à 30 min) s'ajoute sur main et les étiquettes.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -184,6 +185,8 @@ jobs:
       # le job optimisee, PF-A5 compris). En cas d'échec, la release part avec l'APK de débogage.
       - name: Version optimisée publiée
         id: optimisee
+        # Borné : un R8 trop long échoue cette étape (repli sur le débogage) au lieu de faire tomber le job.
+        timeout-minutes: 30
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         continue-on-error: true
         env:
@@ -191,7 +194,7 @@ jobs:
           PARTAGE_REPRO_IMAGES: ${{ runner.temp }}/repro-images
         shell: bash
         run: |
-          reproductible/compiler.sh ./gradlew --no-daemon --no-build-cache :app:assembleRelease
+          reproductible/compiler.sh ./gradlew --no-daemon --no-build-cache --rerun-tasks :app:assembleRelease
           python3 -I .github/scripts/verifier-release.py app/build/outputs/apk/debug app/build/outputs/apk/release app/build/outputs \
             | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Version optimisée absente
@@ -248,6 +251,7 @@ jobs:
             app/build/outputs/mapping/release/
             app/build/outputs/native-debug-symbols/release/
           retention-days: 90
+          if-no-files-found: error
       # Information seulement : jamais bloquant (continue-on-error), ne retire rien.
       - name: Taille de l'APK comparée à la dernière version publiée
         continue-on-error: true
