@@ -121,20 +121,92 @@ class WebSharesTest {
         assertEquals(410, s.serve(request(sh.token), true).code)
     }
 
+    /** The bytes of the file that left for one request (the connection is cut after a limited answer). */
+    private fun bodyOf(s: WebShares, token: String, from: String = "192.168.1.20", range: String? = null): Int {
+        val out = ByteArrayOutputStream()
+        val r = s.serve(request(token, from, range), true)
+        runCatching { deliver(r, out = out) }
+        if (r.file == null) return -r.code
+        val text = out.toString(Charsets.ISO_8859_1.name())
+        return text.length - text.indexOf("\r\n\r\n") - 4
+    }
+
     @Test fun repeatedRangesFromOneAddressCannotGetAroundTheCount() {
         val s = shares()
         val sh = s.create(data, "", 3_600_000, 2, false)
-        // « bytes=1- » again and again: each 999 bytes add up, and every 1000 is a download
-        repeat(2) { assertEquals(206, get(s, sh.token, range = "bytes=1-").code) }
+        // « bytes=1- » again and again: the address is sent only what its download still lacks
+        assertEquals(999, bodyOf(s, sh.token, range = "bytes=1-"))
+        assertEquals(0, used(s))
+        assertEquals(1, bodyOf(s, sh.token, range = "bytes=1-"))
         assertEquals(1, used(s))
-        assertEquals(998L, s.list.value.single().partial["192.168.1.20"])
-        // the second download is in progress: it may finish, then nothing more
-        assertEquals(206, get(s, sh.token, range = "bytes=1-").code)
+        assertEquals(999, bodyOf(s, sh.token, range = "bytes=1-"))
+        assertEquals(1, bodyOf(s, sh.token, range = "bytes=1-"))
         assertEquals(2, used(s))
-        assertEquals(206, get(s, sh.token, range = "bytes=1-").code)
+        assertEquals(-410, bodyOf(s, sh.token, range = "bytes=1-"))
+        assertEquals(-410, bodyOf(s, sh.token, "192.168.1.21"))
+    }
+
+    @Test fun aOneByteStartGetsOnlyTheRestOnceTheCountIsReached() {
+        val s = shares()
+        val sh = s.create(data, "", 3_600_000, 2, false)
+        // two addresses each start with one byte: both places are taken
+        assertEquals(1, bodyOf(s, sh.token, "192.168.1.20", "bytes=0-0"))
+        assertEquals(1, bodyOf(s, sh.token, "192.168.1.21", "bytes=0-0"))
+        assertEquals(-410, bodyOf(s, sh.token, "192.168.1.22"))
+        // a whole-file request from a started address: only the 999 bytes it lacks, then cut
+        assertEquals(999, bodyOf(s, sh.token, "192.168.1.20"))
+        assertEquals(1, used(s))
+        assertEquals(999, bodyOf(s, sh.token, "192.168.1.21", "bytes=1-"))
         assertEquals(2, used(s))
-        assertEquals(410, s.serve(request(sh.token, range = "bytes=1-"), true).code)
+        // the count is reached: nobody gets a byte more, the started ones neither
+        listOf("192.168.1.20", "192.168.1.21", "192.168.1.22").forEach { assertEquals(-410, bodyOf(s, sh.token, it)) }
+        assertEquals(2000, s.list.value.single().downloads.size * 1000)
+    }
+
+    @Test fun simultaneousRequestsShareThePlacesWithoutGoingPastTheCount() {
+        val s = shares()
+        val sh = s.create(data, "", 3_600_000, 1, false)
+        // answers made but not yet written: the bytes are booked before they leave
+        val a = s.serve(request(sh.token, "192.168.1.20"), true)
         assertEquals(410, s.serve(request(sh.token, "192.168.1.21"), true).code)
+        // the same address asking again at once: its download is wholly booked
+        assertEquals(429, s.serve(request(sh.token, "192.168.1.20"), true).code)
+        deliver(a)
+        assertEquals(1, used(s))
+        assertEquals(410, s.serve(request(sh.token, "192.168.1.20"), true).code)
+    }
+
+    @Test fun parallelPiecesFromOneAddressShareItsRest() {
+        val s = shares()
+        val sh = s.create(data, "", 3_600_000, 1, false)
+        // a download manager asks two halves at once: both are served, and make one download
+        val first = s.serve(request(sh.token, range = "bytes=0-499"), true)
+        val second = s.serve(request(sh.token, range = "bytes=500-"), true)
+        assertEquals(206, first.code)
+        assertEquals(206, second.code)
+        deliver(second)
+        deliver(first)
+        assertEquals(1, used(s))
+    }
+
+    @Test fun aCutAnswerGivesItsBookingBack() {
+        val s = shares()
+        val big = File(dir, "gros2.bin").apply { writeBytes(ByteArray(300_000)) }
+        val sh = s.create(big, "", 3_600_000, 1, false)
+        assertTrue(runCatching { deliver(s.serve(request(sh.token), true), out = cutAfter(65_536)) }.isFailure)
+        // only what left counts: the rest may be asked again, by that address alone
+        assertEquals(65_536L, s.list.value.single().partial["192.168.1.20"])
+        assertEquals(410, s.serve(request(sh.token, "192.168.1.21"), true).code)
+        assertEquals(206, get(s, sh.token, range = "bytes=65536-").code)
+        assertEquals(1, used(s))
+    }
+
+    @Test fun aFileThatChangedIsNoLongerServed() {
+        val s = shares()
+        val f = File(dir, "change.bin").apply { writeBytes(ByteArray(0)) }
+        val sh = s.create(f, "", 3_600_000, 1, false)
+        f.writeBytes(ByteArray(500))
+        assertEquals(410, s.serve(request(sh.token), true).code)
     }
 
     @Test fun anExpiredRevokedOrUnknownLinkGivesTheSameAnswer() {

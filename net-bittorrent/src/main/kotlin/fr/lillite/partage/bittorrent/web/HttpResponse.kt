@@ -14,10 +14,20 @@ class HttpResponse(
     val part: LongRange? = null,
     /** LE-35: told how many bytes of [file] really left (a cut connection sends fewer; HEAD none). */
     val onSent: ((Long) -> Unit)? = null,
+    /**
+     * LE-35: at most this many bytes of [file] are sent, then the connection is cut (the length
+     * announced stays the whole part: the client sees a cut download and resumes it with a « Range »).
+     */
+    val limit: Long? = null,
 ) {
-    fun with(name: String, value: String) = HttpResponse(code, type, body, headers + (name to value), file, part, onSent)
+    fun with(name: String, value: String) = HttpResponse(code, type, body, headers + (name to value), file, part, onSent, limit)
 
-    fun onSent(count: (Long) -> Unit) = HttpResponse(code, type, body, headers, file, part, count)
+    fun onSent(count: (Long) -> Unit) = HttpResponse(code, type, body, headers, file, part, count, limit)
+
+    fun limited(bytes: Long) = HttpResponse(code, type, body, headers, file, part, onSent, bytes)
+
+    /** The bytes of [file] this answer would send without [limit]. */
+    fun fileLength(): Long = part?.let { it.last - it.first + 1 } ?: file?.length() ?: 0
 
     companion object {
         fun text(code: Int, s: String) = HttpResponse(code, "text/plain; charset=utf-8", s.toByteArray())
@@ -77,20 +87,25 @@ class HttpResponse(
     class Writer(private val out: OutputStream, private val secure: Boolean) {
         fun write(r: HttpResponse, keepAlive: Boolean, head: Boolean = false) {
             // the length is read once: the file is sent from that many bytes, never more
-            val length = r.part?.let { it.last - it.first + 1 } ?: r.file?.length() ?: r.body.size.toLong()
-            out.write(head(r, length, keepAlive).toByteArray(Charsets.UTF_8))
+            val length = if (r.file != null) r.fileLength() else r.body.size.toLong()
             if (head || r.file == null) {
+                out.write(head(r, length, keepAlive).toByteArray(Charsets.UTF_8))
                 if (!head) out.write(r.body)
                 out.flush()
                 return
             }
             var sent = 0L
+            val allowed = minOf(length, r.limit ?: length)
             try {
-                copy(r.file, r.part?.first ?: 0, length) { sent += it }
+                // the head is inside: told even when the client left before any byte
+                out.write(head(r, length, keepAlive && allowed == length).toByteArray(Charsets.UTF_8))
+                copy(r.file, r.part?.first ?: 0, allowed) { sent += it }
                 out.flush()
             } finally {
                 r.onSent?.let { runCatching { it(sent) } }
             }
+            // fewer bytes than announced: the connection cannot carry anything more
+            if (allowed < length) throw java.io.EOFException("envoi limité à $allowed octets")
         }
 
         private fun head(r: HttpResponse, length: Long, keepAlive: Boolean): String {

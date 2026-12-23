@@ -291,7 +291,7 @@ class WebServer(
             is Gate.Refused -> return r
             is Gate.Open -> r.route
         }
-        if (route.outside) return Gate.Open(route, null)
+        if (route.outside && route.right == Right.PUBLIC) return Gate.Open(route, null)
         val caller = when (val id = auth.identify(req)) {
             is WebAuth.Identity.Signed -> id.caller
             WebAuth.Identity.Anonymous -> null

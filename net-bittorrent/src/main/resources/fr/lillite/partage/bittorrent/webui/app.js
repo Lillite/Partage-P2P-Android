@@ -312,7 +312,8 @@
     // without the qBittorrent API: one action of the phone's own routes per transfer selected
     const each = d => Promise.all([...S.selected].map(id => api('/api/action', { id, do: d }))).then(() => toast(t('saved')), e => toast(e.message, true)).then(sync);
     const legacy = [['pause', 'emule_pause'], ['resume', 'emule_resume'], ['recheck', 'recheck'], ['remove', 'emule_remove']].map(([d, k]) => b(k, () => each(d)))
-      .concat(b('emule_delete', () => each('delete'), 'danger'));
+      // erasing the files is never one tap: asked first, as in the eMule list
+      .concat(b('emule_delete', () => confirmDialog(t('emule_delete'), t('deleteText'), 'delete', () => each('delete'), true), 'danger'));
     box.replaceChildren(el('strong', { text: t('selected', n) }),
       w && !S.session.qbt ? legacy : w ? [
         b('start', () => act('/api/v2/torrents/start', { hashes: hashes() })),
@@ -463,7 +464,8 @@
   // without the qBittorrent API: the actions the phone's own routes give, as for eMule
   function legacyDialog(id) {
     const x = S.torrents[id] || {};
-    const go = d => act('/api/action', { id, do: d }).then(() => { $('#dlg').close(); });
+    const run = d => act('/api/action', { id, do: d }).then(() => { $('#dlg').close(); }).catch(() => {});
+    const go = d => d === 'delete' ? confirmDialog(t('emule_delete'), t('deleteText'), 'delete', () => run(d), true) : run(d);
     const actions = S.session.write ? [['pause', 'emule_pause'], ['resume', 'emule_resume'], ['recheck', 'recheck'], ['remove', 'emule_remove'], ['delete', 'emule_delete']]
       .map(([d, k]) => el('button', { type: 'button', class: d === 'delete' ? 'danger' : '', text: t(k), onclick: () => go(d) })) : [];
     dialog(x.name || id, el('dl', { class: 'props' },

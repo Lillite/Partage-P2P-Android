@@ -76,7 +76,12 @@ peuvent pas garantir le comportement de chaque site.
   compte qui peut écrire voit les liens. Le compte se fait sur les octets réellement envoyés : un
   téléchargement compte chaque fois qu'une adresse a reçu autant d'octets que le fichier en contient,
   quelle que soit la façon de les demander ; un HEAD, l'aperçu d'une messagerie ou une plage refusée ne
-  comptent rien. Le nombre atteint, seule une adresse qui avait un téléchargement en cours peut le finir.
+  comptent rien. Un lien limité est un nombre de places : une adresse qui a commencé un téléchargement
+  en garde une jusqu'à ce qu'il soit entier (au plus jusqu'à la date du lien) et ne reçoit jamais plus
+  que ce qui lui manque ; les octets d'une réponse sont réservés avant de partir, donc ni des requêtes
+  simultanées ni un début d'un octet ne donnent plus de copies entières que le nombre. Une nouvelle
+  adresse n'entre que si une place est libre. Un fichier modifié depuis la création du lien n'est plus
+  servi (410).
 - Seul l'administrateur ouvre un lien « à tous les réseaux ». Il laisse entrer une adresse hors des
   réseaux permis pour ce lien seulement : avant toute autre vérification, toute autre adresse demandée
   lui répond 404 (jamais 405 ni 421), ces adresses ont leurs propres places (8 connexions, 2 par
