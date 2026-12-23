@@ -393,26 +393,37 @@ internal class Merger(
     /** RS-15: a group merged into another by a proof → that other group. */
     private val moved = HashMap<String, String>()
 
-    /** RS-16: groups that hold a private result (never hinted). */
+    /** RS-15, RS-16: groups that hold a private result (never fused, never hinted). */
     private val privateKeys = HashSet<String>()
+
+    /** RS-15: groups that hold reports of both networks joined by a proof. */
+    private val crossKeys = HashSet<String>()
+
+    /** RS-15: groups of several versions (RS-62, the local index): never fused by a proof. */
+    private val versionKeys = HashSet<String>()
 
     /** RS-16: the words of each title, computed once. */
     private val wordsCache = HashMap<String, Set<String>>()
 
     /**
-     * True when the results changed. [private]: the result comes from a site with an account; it is
-     * never fused with another network's result nor hinted (RS-15, RS-16).
+     * True when the results changed. [private]: the result comes from a site with an account; like
+     * a magnet naming a private tracker, it is never fused with another network's result nor hinted
+     * (RS-15, RS-16).
      */
     fun add(hit: SearchHit, live: Boolean = false, private: Boolean = false): Boolean {
         val own = hit.id?.key
         val group = hit.groupKey
         val joined = noteVersion(own, group)
         val first = group ?: own?.let { alias[it] ?: it } ?: ("link:" + hit.link)
-        val key = if (private) first.also { privateKeys += it } else proveInto(first, own, SearchProofs.proofKeys(hit))
+        if (group != null) versionKeys += first
+        val key = if (private || SearchProofs.privateMagnet(hit)) privateKeyFor(first)
+        else proveInto(first, own, SearchProofs.proofKeys(hit))
         val fused = key != first
         val list = groups[key]
         if (list == null) {
             if (groups.size >= maxHits) return false
+            // a group listed again under a key that once moved: that move is over
+            moved.remove(key)
             groups[key] = mutableListOf(hit)
             if (epoch > 0 && !live) waves[key] = epoch
         } else if (list.none { it.origin == hit.origin && it.link == hit.link }) {
@@ -427,19 +438,31 @@ internal class Merger(
      * results already under [key] move there too), else [key]; its hashes are noted for the next.
      */
     private fun proveInto(key: String, own: String?, proofs: List<String>): String {
-        // a group holding a private result is never fused, nor fused into
-        if (key in privateKeys) return key
+        // a group holding a private result is never fused, nor fused into; nor a group of versions
+        if (key in privateKeys || key in versionKeys) return key
         val target = (listOf(key) + proofs).firstNotNullOfOrNull { k ->
-            proven[k]?.let(::resolve)?.takeIf { it != key && it in groups && it !in privateKeys }
+            // a group of versions only takes the reports of a proof it already holds
+            proven[k]?.let(::resolve)?.takeIf { it != key && it in groups && it !in privateKeys && (it !in versionKeys || it in crossKeys) }
         }
-        if (target != null && groups.containsKey(key)) {
-            joinGroup(key, target)
-            moved[key] = target
-        }
+        if (target != null && groups.containsKey(key)) joinGroup(key, target)
         val into = target ?: key
-        if (target != null) proven[key] = target
+        if (target != null) {
+            proven[key] = target
+            crossKeys += target
+        }
         (proofs + into + listOfNotNull(own)).forEach { proven.putIfAbsent(it, into) }
         return into
+    }
+
+    /**
+     * RS-15: the group of a private result. Its own group as before (other catalogues of the same
+     * hash), but never a group fused across the networks: then a group of its own.
+     */
+    private fun privateKeyFor(first: String): String {
+        val fusedInto = proven[first]?.let(::resolve)
+        val key = if (first in crossKeys || moved.containsKey(first) || (fusedInto != null && fusedInto in crossKeys)) "private:$first" else first
+        privateKeys += key
+        return key
     }
 
     /** RS-15: where a group's results are now, after the proofs that moved it. */
@@ -477,6 +500,11 @@ internal class Merger(
         }
         merged.remove(own)
         merged.remove(group)
+        // the marks follow the results; a proof naming the old key finds the new one
+        if (own in privateKeys) privateKeys += group
+        if (own in crossKeys) crossKeys += group
+        if (own in versionKeys) versionKeys += group
+        moved[own] = group
         return true
     }
 

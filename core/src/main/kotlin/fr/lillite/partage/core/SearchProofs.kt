@@ -30,6 +30,10 @@ object SearchProofs {
         return (keys + listOfNotNull(aich)).distinct().filter { it != hit.id.key }
     }
 
+    /** A magnet naming a private tracker: like a site with an account, never fused nor hinted. */
+    fun privateMagnet(hit: SearchHit): Boolean = hit.link.startsWith("magnet:", ignoreCase = true) &&
+        Links.parseMagnet(hit.link)?.let { PrivateTrackers.isPrivate(false, it.trackers) } == true
+
     /** A magnet's hashes; null when it names a private tracker or contradicts the result's id. */
     private fun magnetProofs(id: ContentId, link: String): List<String>? {
         val m = Links.parseMagnet(link) ?: return null
@@ -97,24 +101,28 @@ object CrossHints {
      * size and a close name, if one is listed. [private]: keys never hinted; [words]: cached words.
      */
     fun hints(hits: List<MergedHit>, private: Set<String>, words: (MergedHit) -> Set<String>): Map<String, MaybeAlso> {
-        val candidates = hits.filter { it.size >= HINT_MIN_SIZE && it.key !in private && it.swarms().size == 1 }
-        val bySize = candidates.groupBy { it.size }
+        // the swarm of each result seen on one swarm only, computed once
+        val swarmOf = HashMap<String, NetworkId>()
+        for (h in hits) {
+            if (h.size < HINT_MIN_SIZE || h.key in private) continue
+            val swarms = h.networks.mapTo(HashSet()) { SearchProofs.swarm(it) }
+            if (swarms.size == 1) swarmOf[h.key] = swarms.first()
+        }
+        val bySize = hits.filter { it.key in swarmOf }.groupBy { it.size }
         val out = HashMap<String, MaybeAlso>()
         for ((_, same) in bySize) {
             if (same.size < 2) continue
             for (h in same) {
-                val mine = h.swarms().first()
-                val other = same.asSequence().filter { it.swarms().first() != mine }
+                val mine = swarmOf.getValue(h.key)
+                val other = same.asSequence().filter { swarmOf.getValue(it.key) != mine }
                     .map { it to similarity(words(h), words(it)) }
                     .filter { it.second >= HINT_MIN_SIMILARITY }
                     .maxByOrNull { it.second }?.first ?: continue
-                out[h.key] = MaybeAlso(other.key, other.swarms().first())
+                out[h.key] = MaybeAlso(other.key, swarmOf.getValue(other.key))
             }
         }
         return out
     }
-
-    private fun MergedHit.swarms(): Set<NetworkId> = networks.mapTo(HashSet()) { SearchProofs.swarm(it) }
 }
 
 /** RS-16: the result of the other network that may be the same file (same size, close name). */

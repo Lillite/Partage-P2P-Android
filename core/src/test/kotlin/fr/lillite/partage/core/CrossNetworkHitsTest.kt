@@ -130,6 +130,63 @@ class CrossNetworkHitsTest {
         assertEquals(2, n.sorted().size)
     }
 
+    @Test fun rs15APrivateTrackerMagnetIsKeptApartAndNeverHinted() {
+        val tracker = java.net.URLEncoder.encode("https://tracker.example/announce?passkey=0123456789abcdef0123456789abcdef", "UTF-8")
+        val m = merger()
+        // a public site giving a private tracker's torrent, then the same hash proven public with eMule
+        m.add(bt(5, "magnet:?xt=urn:btih:$btih&tr=$tracker"))
+        m.add(ed2k(4))
+        m.add(bt(10, multi, origin = "Autre site"))
+        val all = m.sorted()
+        assertTrue(all.none { it.networks.size > 1 })
+        assertTrue(all.none { it.maybeAlso != null })
+    }
+
+    @Test fun rs15APrivateResultNeverEntersAFusedResult() {
+        val m = merger()
+        m.add(bt(10, multi))
+        m.add(ed2k(4))
+        // after the fusion: a site with an account reports either hash
+        m.add(bt(7, origin = "Site privé"), private = true)
+        m.add(ed2k(3, origin = "Site privé"), private = true)
+        // and the public reports still join the fused result
+        m.add(bt(2, origin = "Autre site"))
+        val all = m.sorted()
+        val fused = all.single { it.networks.size > 1 }
+        assertTrue(fused.origins.none { it == "Site privé" })
+        assertEquals(3, fused.links.size)
+        val others = all.filter { it.key != fused.key }
+        assertEquals(2, others.size)
+        assertTrue(others.all { it.origins == setOf("Site privé") && it.maybeAlso == null })
+    }
+
+    @Test fun rs15AVersionGroupMovedKeepsItsMarks() {
+        // RS-62: a private report of version O, then the index groups O under G
+        val m = merger()
+        val g = Links.btih("%040x".format(9))!!.key
+        m.add(bt(5, origin = "Site privé"), private = true)
+        m.add(bt(6, origin = "Index DHT local").copy(groupKey = g))
+        m.add(ed2k(4))
+        m.add(bt(10, multi, origin = "Autre site"))
+        val all = m.sorted()
+        // the private report, now in the group of versions, is never fused nor hinted
+        val withPrivate = all.single { "Site privé" in it.origins }
+        assertEquals(setOf(NetworkId.BITTORRENT), withPrivate.networks)
+        assertNull(withPrivate.maybeAlso)
+    }
+
+    @Test fun rs15ARenamedGroupIsFoundByItsProofs() {
+        val m = merger()
+        m.add(bt(10, multi))
+        m.add(ed2k(4))
+        // RS-62 then names the content's group: the fused result moves under it
+        val g = Links.btih("%040x".format(9))!!.key
+        m.add(bt(6, origin = "Index DHT local").copy(groupKey = g))
+        // a later eMule report of the proven hash finds the moved result, not a new one
+        m.add(ed2k(8, NetworkId.KAD, origin = "Kad"))
+        assertEquals(1, m.sorted().size)
+    }
+
     @Test fun rs16SameSizeAndCloseNameIsAHintNotAMerge() {
         val m = merger()
         m.add(bt(10))
