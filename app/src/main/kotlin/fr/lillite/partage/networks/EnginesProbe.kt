@@ -49,7 +49,7 @@ class EnginesProbe(private val vm: MainViewModel) : NetworkProbe {
             ircError = irc?.error,
             // read from the server itself: the error of an earlier try stays until a start succeeds
             webUiListening = webUiOn,
-            webUiError = if (webUiOn) null else engines.webUiError ?: if (s.webUi && s.webUiPassword.length < WEB_UI_MIN_PASSWORD) "mot de passe de $WEB_UI_MIN_PASSWORD caractères au moins à choisir" else null,
+            webUiError = if (webUiOn) null else engines.webUiError ?: if (s.webUi && !engines.webUiPasswordSet && s.webUiPassword.length < WEB_UI_MIN_PASSWORD) "mot de passe de $WEB_UI_MIN_PASSWORD caractères au moins à choisir" else null,
         )
     }
 

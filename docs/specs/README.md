@@ -34,6 +34,8 @@ lire notre code. Chaque spécification est écrite depuis le code et ses tests, 
 | Opcode `0xE7` (`OP_SHAREDINDEX`) | recherche dans l'index d'un autre utilisateur | protocole étendu eMule `0xC5`, TCP | [PP-04](PP-04-echange-index.md) |
 | Octet de tête `0xA9` | traversée de NAT par UDP | UDP, port dédié | [PP-05](PP-05-traversee-nat-udp.md) |
 | Signature `PPLAN` | annonce sur le réseau local | UDP multicast `239.255.77.84:4673` | [PP-06](PP-06-reseau-local.md) |
+| Port UDP tiré une fois (`vuze-dht-port.txt`) | DHT de Vuze et BiglyBT (protocole existant) | UDP | [PP-07](PP-07-dht-vuze.md) |
+| Chemins `/api/v2/` | API compatible qBittorrent (protocole existant, écarts) | HTTP ou HTTPS, port de l'interface web | [PP-08](PP-08-api-qbittorrent.md) |
 
 Les opcodes `0xE7` et `0xE8` ne sont utilisés ni par eMule 0.50 ni par aMule 2.3.3 ; `0x8E` est
 laissé à ICS (`OP_FILEINCSTATUS`) et `0xAA` au NAT-T d'eMuleAI (`OP_NATT_ENDPOINT_HINT`). Les tags

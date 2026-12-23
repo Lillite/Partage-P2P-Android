@@ -508,6 +508,23 @@ data class UserSettings(
     val webUiTotp: Boolean = false,
     /** Web interface (CF-84): a notification on the phone at each sign-in, and after failed attempts. */
     val webUiLoginAlert: Boolean = true,
+    /** LE-3: HTTPS on the web interface's port (certificate made in the Keystore, or imported); off: HTTP as before. */
+    val webUiHttps: Boolean = false,
+    /** LE-4: with HTTPS, a browser that comes in plain HTTP is sent to HTTPS on the same port. */
+    val webUiHttpsRedirect: Boolean = true,
+    /** LE-6: the networks allowed to reach the web interface (CIDR, one per line); others are cut before anything is read. */
+    val webUiAllowed: String = WEB_UI_LOCAL_NETWORKS,
+    /** LE-7: networks signed in without a password, read and write but never the administration (empty: none). */
+    val webUiTrusted: String = "",
+    /**
+     * LE-6: names the browser or client may use besides IP addresses, localhost and « .local », one per
+     * line, « *.lan » for a whole suffix; by default the private suffixes of home networks and Tailscale.
+     */
+    val webUiHosts: String = WEB_UI_HOST_NAMES,
+    /** LE-12: the web interface announced on the local network (mDNS « Partage P2P »). */
+    val webUiMdns: Boolean = true,
+    /** LE-14: the qBittorrent-compatible API under /api/v2 (Sonarr, Radarr, nzb360, LunaSea…). */
+    val webUiQbtApi: Boolean = true,
     /** Every BitTorrent engine setting; null until first launch picks the profile that suits the phone. */
     val bt: BtSettings? = null,
     val bittorrent: Boolean = true,
@@ -1025,3 +1042,23 @@ data class BtTabSettings(
     /** LA-8: the graphs are saved and survive a restart (30 days); off, they only cover the current run and the saved file is deleted. */
     val keepGraphs: Boolean = true,
 )
+
+/** LE-6: suffixes that only a home network or a mesh VPN gives (RFC 8375 home.arpa, « .lan », « .internal », Tailscale MagicDNS). */
+const val WEB_UI_HOST_NAMES = """*.lan
+*.home.arpa
+*.internal
+*.ts.net"""
+
+/**
+ * LE-6: the local networks (RFC 1918, link-local, loopback, IPv6 ULA and link-local) and 100.64/10,
+ * the shared address space that mesh VPNs such as Tailscale give their devices.
+ */
+const val WEB_UI_LOCAL_NETWORKS = """127.0.0.0/8
+10.0.0.0/8
+172.16.0.0/12
+192.168.0.0/16
+169.254.0.0/16
+100.64.0.0/10
+::1/128
+fc00::/7
+fe80::/10"""
