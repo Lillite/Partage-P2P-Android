@@ -144,7 +144,7 @@ class WebServerTest {
         for (a in listOf(send(srv.port, get("/rien")), send(srv.port, get("/public")))) {
             assertEquals("DENY", a.headers["x-frame-options"])
             assertEquals("nosniff", a.headers["x-content-type-options"])
-            assertEquals("no-referrer", a.headers["referrer-policy"])
+            assertEquals("same-origin", a.headers["referrer-policy"])
             assertTrue(a.headers.getValue("content-security-policy").contains("frame-ancestors 'none'"))
             assertEquals("no-store", a.headers["cache-control"])
         }

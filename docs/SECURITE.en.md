@@ -61,7 +61,7 @@ site's behaviour.
   prefer the `Authorization: Bearer` or `X-Api-Key` header.
 - Writes by cookie or Basic need `Origin` or `Referer` equal to `Host` (CSRF, LE-10).
 - Headers: Content-Security-Policy with no outside source, `X-Frame-Options: DENY`, `nosniff`,
-  `no-referrer`, `no-store` for the API, HSTS over HTTPS (LE-9).
+  `same-origin` (no referrer to another site; `no-referrer` would make the sign-in form send `Origin: null`, refused), `no-store` for the API, HSTS over HTTPS (LE-9).
 - Optional HTTPS on the same port, TLS 1.2 and 1.3 only, SHA-256 fingerprint of the certificate shown in
   the app to check it in the browser (LE-3). The address of a private RSS feed is never returned by the
   API ([PP-08](specs/PP-08-api-qbittorrent.en.md)).

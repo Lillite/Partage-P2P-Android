@@ -143,7 +143,9 @@ class HttpResponse(
                 "Content-Security-Policy" to "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
                 "X-Frame-Options" to "DENY",
                 "X-Content-Type-Options" to "nosniff",
-                "Referrer-Policy" to "no-referrer",
+                // « same-origin », not « no-referrer »: a browser sends « Origin: null » with a form posted under
+                // « no-referrer », and the sign-in form would be refused as coming from elsewhere; nothing leaves for another site
+                "Referrer-Policy" to "same-origin",
             )
         }
     }

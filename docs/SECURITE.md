@@ -63,7 +63,7 @@ peuvent pas garantir le comportement de chaque site.
   Une clé ne passe jamais par une adresse : préférer l'en-tête `Authorization: Bearer` ou `X-Api-Key`.
 - Les écritures par cookie ou par Basic exigent `Origin` ou `Referer` identique à `Host` (CSRF, LE-10).
 - En-têtes : Content-Security-Policy sans source externe, `X-Frame-Options: DENY`, `nosniff`,
-  `no-referrer`, `no-store` pour l'API, HSTS en HTTPS (LE-9).
+  `same-origin` (aucun référent vers un autre site ; `no-referrer` ferait envoyer `Origin: null` au formulaire de connexion, refusé), `no-store` pour l'API, HSTS en HTTPS (LE-9).
 - HTTPS facultatif sur le même port, TLS 1.2 et 1.3 seulement, empreinte SHA-256 du certificat affichée
   dans l'appli pour la vérifier dans le navigateur (LE-3). L'adresse d'un flux RSS privé n'est jamais
   rendue par l'API ([PP-08](specs/PP-08-api-qbittorrent.md)).
