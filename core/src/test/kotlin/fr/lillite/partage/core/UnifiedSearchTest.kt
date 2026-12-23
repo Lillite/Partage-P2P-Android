@@ -47,27 +47,29 @@ class UnifiedSearchTest {
 
     /** PF-I5: with the processor limited, at most [parallel] sources at once, and every source still answers. */
     @Test fun limitedParallelismStillAsksEverySource() = runTest {
-        var running = 0
-        var most = 0
+        // the sources run on Dispatchers.Default (several threads, real time): atomic counters,
+        // a plain Int loses updates there and once read 1 for 2 (seen on the CI)
+        val running = java.util.concurrent.atomic.AtomicInteger()
+        val most = java.util.concurrent.atomic.AtomicInteger()
         val sources = (1..6).map { i ->
             source("s$i") {
-                running++
-                most = maxOf(most, running)
+                val now = running.incrementAndGet()
+                most.accumulateAndGet(now) { a, b -> maxOf(a, b) }
                 delay(1_000)
-                running--
+                running.decrementAndGet()
                 // a content of its own per source: the merger would join same-titled hits without one
                 listOf(hit("s$i", "debian $i", i, ContentId.BtInfoHash("%040x".format(i))))
             }
         }
         val last = UnifiedSearch(sources, timeoutMillis = 1_500, parallel = 2).run(SearchQuery("debian")).last()
-        assertEquals("deux sources à la fois au plus", 2, most)
+        assertEquals("deux sources à la fois au plus", 2, most.get())
         assertEquals("un résultat par source", 6, last.hits.size)
         assertTrue(last.sources.values.all { it is SourceState.Done })
         // without a limit: all at once, as before
-        running = 0
-        most = 0
+        running.set(0)
+        most.set(0)
         UnifiedSearch(sources, timeoutMillis = 1_500).run(SearchQuery("debian")).last()
-        assertEquals("sans limite, toutes à la fois", 6, most)
+        assertEquals("sans limite, toutes à la fois", 6, most.get())
     }
 
     @Test fun failingAndSlowSourcesDoNotBlockOthers() = runTest {
