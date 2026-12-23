@@ -218,3 +218,4 @@
 - In All networks, the state of each network and the result of its “Check” button, and the items of the Health center, show in English too.
 - The bottom bar and the More page, eMule's scheduler and IRC, a torrent's file tools, a feed's connection settings, the charts, the Feed alerts, the lock screen and the widgets show in English too.
 - The messages of updates and extensions, of added feeds and of the BitTorrent mobile data quota show in English too.
+- The lines of All networks, their families, choices and values show in English too; the page's search finds the words of both languages.

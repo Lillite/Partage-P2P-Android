@@ -176,9 +176,9 @@ class NetworkChecker(
                     val items = NetworkCatalog.of(f)
                     if (items.isEmpty()) return@forEach
                     appendLine()
-                    appendLine("== ${f.title}")
+                    appendLine("== ${f.shownTitle}")
                     items.forEach { item ->
-                        append("- " + item.title + appText(R.string.rx_deux_points) + "${item.valueText(s)} · ${states[item.id]?.text}")
+                        append("- " + item.shownTitle + appText(R.string.rx_deux_points) + "${item.shownValueText(s)} · ${states[item.id]?.text}")
                         byItem[item.id]?.let { append(appText(R.string.rx_networkchecks_verification, it.text)) }
                         appendLine()
                     }

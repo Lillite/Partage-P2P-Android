@@ -192,7 +192,7 @@ fun AllNetworksScreen(vm: MainViewModel, portsFirst: Boolean = false) {
     if (i2pAsk) AlertDialog(
         onDismissRequest = { i2pAsk = false },
         title = { Text(appText(R.string.ui_allnetworksscreen_allumer_routeur_integre)) },
-        text = { Text(NetworkCatalog.item("i2p.router")!!.help + appText(R.string.ui_allnetworksscreen_relaie_aussi_donnees)) },
+        text = { Text(NetworkCatalog.item("i2p.router")!!.shownHelp + appText(R.string.ui_allnetworksscreen_relaie_aussi_donnees)) },
         confirmButton = {
             TextButton({
                 i2pAsk = false
@@ -244,12 +244,12 @@ private fun FamilyHeader(f: Family, items: List<NetItem>, s: UserSettings, expan
     Column(Modifier.fillMaxWidth().clickable(onClick = onToggle).rowPadding(16.dp, 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(f.title, style = MaterialTheme.typography.titleLarge)
-                Text(appText(R.string.ui_allnetworksscreen_active, items.count { it.isOn(s) }, items.size, f.summary), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(f.shownTitle, style = MaterialTheme.typography.titleLarge)
+                Text(appText(R.string.ui_allnetworksscreen_active, items.count { it.isOn(s) }, items.size, f.shownSummary), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             // OA-24: a « Réglages » button on every network line, folded or not: it opens the network's own settings
             f.page?.let { p ->
-                val described = androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_reglages_de, f.title)
+                val described = androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_reglages_de, f.shownTitle)
                 TextButton({ onPage(p) }, Modifier.semantics { contentDescription = described }) { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_reglages)) }
             }
             Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, if (expanded) appText(R.string.ui_allnetworksscreen_replier) else appText(R.string.ui_allnetworksscreen_deplier))
@@ -259,8 +259,8 @@ private fun FamilyHeader(f: Family, items: List<NetItem>, s: UserSettings, expan
                 Text(
                     when {
                         checking -> appText(R.string.ui_allnetworksscreen_verification)
-                        wait > 0 -> appText(R.string.ui_allnetworksscreen_verifier, f.title, (wait + 999) / 1000)
-                        else -> appText(R.string.ui_allnetworksscreen_verifier2, f.title)
+                        wait > 0 -> appText(R.string.ui_allnetworksscreen_verifier, f.shownTitle, (wait + 999) / 1000)
+                        else -> appText(R.string.ui_allnetworksscreen_verifier2, f.shownTitle)
                     },
                 )
             }
@@ -279,17 +279,17 @@ private fun ItemRow(item: NetItem, s: UserSettings, st: ItemState, result: Check
         is Control.Switch -> base.toggleable(c.get(s), role = Role.Switch, onValueChange = onSwitch)
         is Control.Pick -> base.clickable(onClickLabel = appText(R.string.ui_allnetworksscreen_choisir), role = Role.Button, onClick = onPick)
         is Control.Info -> base.semantics(mergeDescendants = true) {}
-    }.semantics { stateDescription = item.valueText(s) + ", " + st.text }
+    }.semantics { stateDescription = item.shownValueText(s) + ", " + st.text }
     Column(row.rowPadding(16.dp, 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(item.title, style = MaterialTheme.typography.titleMedium)
-                Display.summary(LocalDisplay.current, item.help)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Text(item.shownTitle, style = MaterialTheme.typography.titleMedium)
+                Display.summary(LocalDisplay.current, item.shownHelp)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             when (c) {
                 is Control.Switch -> Switch(c.get(s), null)
-                is Control.Pick -> Text(item.valueText(s), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                is Control.Info -> Text(item.valueText(s), style = MaterialTheme.typography.labelLarge)
+                is Control.Pick -> Text(item.shownValueText(s), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                is Control.Info -> Text(item.shownValueText(s), style = MaterialTheme.typography.labelLarge)
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -300,7 +300,7 @@ private fun ItemRow(item: NetItem, s: UserSettings, st: ItemState, result: Check
         // RX-10: said on the item itself, as well as in the card above
         if (item.restart) Text(appText(R.string.ui_allnetworksscreen_pris_compte_prochain), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
-            appText(R.string.ui_allnetworksscreen_defaut) + item.valueText(defaults) + (if (changed) appText(R.string.ui_allnetworksscreen_modifie) else ""),
+            appText(R.string.ui_allnetworksscreen_defaut) + item.shownValueText(defaults) + (if (changed) appText(R.string.ui_allnetworksscreen_modifie) else ""),
             style = MaterialTheme.typography.labelSmall, color = if (changed) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
         // RX-14: one « Vérifier » per item that has something to measure
@@ -337,15 +337,15 @@ private fun PickDialog(item: NetItem, s: UserSettings, onDismiss: () -> Unit, on
     val cur = p.get(s)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(item.title) },
+        title = { Text(item.shownTitle) },
         text = {
             Column {
                 p.choices.forEach { ch ->
                     Row(Modifier.fillMaxWidth().selectable(ch.value == cur, role = Role.RadioButton) { onChoose(ch.value) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(ch.value == cur, null)
                         Column(Modifier.padding(start = 8.dp)) {
-                            Text(ch.label, style = MaterialTheme.typography.bodyLarge)
-                            Text(ch.help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(ch.shownLabel, style = MaterialTheme.typography.bodyLarge)
+                            Text(ch.shownHelp, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }

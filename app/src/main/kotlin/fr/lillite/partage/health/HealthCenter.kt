@@ -137,7 +137,7 @@ object HealthCenter {
 /** The lines of [HealthCenter], one function each. */
 private object HealthLines {
     fun networks(i: Input): Line {
-        val titles = NetworkCatalog.items.associate { it.id to it.title }
+        val titles = NetworkCatalog.items.associate { it.id to it.shownTitle }
         val errors = i.networks.filter { it.value.kind == StateKind.ERROR }
         val waiting = i.networks.filter { it.value.kind == StateKind.NO_EFFECT }
         fun list(m: Map<String, ItemState>) = m.entries.take(3).joinToString(" ; ") { (id, s) -> (titles[id] ?: id) + appText(R.string.rx_deux_points) + (s.reason ?: s.kind.label) }
@@ -168,7 +168,7 @@ private object HealthLines {
             HealthLevel.INFO -> Light.ORANGE
             HealthLevel.FIX -> Light.RED
         }
-        val why = i.emulePoints.filter { it.level != HealthLevel.GOOD }.take(3).joinToString(" ; ") { it.title + " : " + it.simple }
+        val why = i.emulePoints.filter { it.level != HealthLevel.GOOD }.take(3).joinToString(" ; ") { it.title + appText(R.string.rx_deux_points) + it.simple }
         return Line("emule", light, "eMule", s.text, why, "emule")
     }
 

@@ -153,7 +153,7 @@ object NetworkStates {
         val all = item.parents.mapNotNull { NetworkCatalog.item(it) }.firstNotNullOfOrNull { p ->
             val ps = stateOf(p, s, c, memo)
             when (ps.kind) {
-                StateKind.OFF -> appText(R.string.rx_networkstates_coupe2, p.title)
+                StateKind.OFF -> appText(R.string.rx_networkstates_coupe2, p.shownTitle)
                 StateKind.NO_EFFECT -> ps.reason
                 else -> null
             }
@@ -165,7 +165,7 @@ object NetworkStates {
         if (item.anyParent.isEmpty()) return null
         val ps = item.anyParent.mapNotNull { NetworkCatalog.item(it) }
         if (ps.none { it.isOn(s) }) {
-            val names = ps.joinToString(appText(R.string.rx_networkstates_et)) { appText(R.string.rx_networkstates_citation, it.title) }
+            val names = ps.joinToString(appText(R.string.rx_networkstates_et)) { appText(R.string.rx_networkstates_citation, it.shownTitle) }
             return names + if (ps.size > 1) appText(R.string.rx_networkstates_sont_coupes) else appText(R.string.rx_networkstates_coupe3)
         }
         val live = ps.filter { it.isOn(s) }.map { stateOf(it, s, c, memo) }
