@@ -728,6 +728,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // CF-83: the sites' requests wait for the VPN too, even before the networks start, and a
         // missed VPN event is caught within 30 s.
         fr.lillite.partage.search.Http.KillSwitch.blocked = ::killSwitchReason
+        // LF-11: the key the mutable torrents are published with, sealed by the app
+        torrent.mutableSeed = { fr.lillite.partage.mutable.MutableKey.seed(context) }
         // LD-41: « .i2p » search sites go through the I2P router's HTTP proxy, never the Internet
         fr.lillite.partage.search.I2pSites.proxy = ::i2pHttpProxy
         scope.launch { while (true) { kotlinx.coroutines.delay(30_000); runCatching { applyKillSwitch() } } }

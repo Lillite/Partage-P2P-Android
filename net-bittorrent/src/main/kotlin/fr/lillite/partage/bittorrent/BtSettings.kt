@@ -295,6 +295,11 @@ data class BtSettings(
     val vuzeDhtIpv6: Boolean = true,
     // ---- fin LD-40
 
+    // ---- LF-10 : torrents mutables (BEP 46)
+    /** Minutes between two readings of each BEP 46 link followed (BEP 44 items live about two hours in the DHT). */
+    val mutableCheckMinutes: Int = 30,
+    // ---- fin LF-10
+
     // Rates
     val downloadLimit: Int = 0,
     val uploadLimit: Int = 0,

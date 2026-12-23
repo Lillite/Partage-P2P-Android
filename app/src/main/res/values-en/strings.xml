@@ -423,4 +423,43 @@
         <item quantity="other">%1$d people report a fake.</item>
     </plurals>
     <string name="notes_kad_nomme">named “%1$s”</string>
+    <!-- LF-10, LF-11 : torrents mutables (BEP 46) -->
+    <string name="lf_mutable_annuler">Cancel</string>
+    <string name="lf_mutable_arreter">Stop publishing</string>
+    <string name="lf_mutable_attente">Link followed: the DHT has not answered yet, it will be read again by itself.</string>
+    <string name="lf_mutable_aucun_suivi">No link followed. Paste a « magnet:?xs=urn:btpk: » link above, or open it like any magnet.</string>
+    <string name="lf_mutable_aucun_torrent">No public torrent in the list.</string>
+    <string name="lf_mutable_changer">Point at another torrent</string>
+    <string name="lf_mutable_cle_perdue">The publishing key can no longer be opened (the phone\'s keystore was reset). Your published links can no longer be updated: make a new key, then publish new links.</string>
+    <string name="lf_mutable_copier">Copy link</string>
+    <string name="lf_mutable_demander">Ask me</string>
+    <string name="lf_mutable_fermer">Close</string>
+    <string name="lf_mutable_garder">Add beside it</string>
+    <string name="lf_mutable_hors_liste">The torrent is no longer in the list.</string>
+    <string name="lf_mutable_intro">A mutable torrent (BEP 46) is a link its author can point at a new version, signed with their key: a folder, a series or a growing collection. The app reads every followed link again in the DHT and applies the new version as you choose. Nothing goes through a server.</string>
+    <string name="lf_mutable_lien">Mutable torrent link (btpk)</string>
+    <string name="lf_mutable_ne_plus_suivre">Stop following</string>
+    <string name="lf_mutable_nom">Name shown for the link</string>
+    <string name="lf_mutable_nouvelle_cle">Make a new key</string>
+    <string name="lf_mutable_nouvelle_version">When a new version comes out:</string>
+    <string name="lf_mutable_partager">Share</string>
+    <string name="lf_mutable_pas_encore">Not in the DHT yet.</string>
+    <string name="lf_mutable_pas_un_lien">This is not a mutable torrent link (it must contain « xs=urn:btpk: »).</string>
+    <string name="lf_mutable_pointe">Points at « %1$s » (version %2$d)</string>
+    <string name="lf_mutable_pointe_vers">Points at « %1$s »</string>
+    <string name="lf_mutable_prives_exclus">Private torrents are never published in the DHT.</string>
+    <string name="lf_mutable_publie_le">Put in the DHT %1$s, put again every hour</string>
+    <string name="lf_mutable_publie_ok">Published: the link is copied.</string>
+    <string name="lf_mutable_publier">Publish a torrent</string>
+    <string name="lf_mutable_publier_ok">Publish</string>
+    <string name="lf_mutable_publies">My publications</string>
+    <string name="lf_mutable_publies_aide">Publish one of your torrents under this phone\'s key: those who follow the link get each new version you choose. The key is sealed by the phone\'s keystore and kept by the backups.</string>
+    <string name="lf_mutable_qr">QR code</string>
+    <string name="lf_mutable_relire">Read again now</string>
+    <string name="lf_mutable_remplacer">Replace the old one</string>
+    <string name="lf_mutable_rien_lu">Nothing valid read from the DHT at the last reading.</string>
+    <string name="lf_mutable_suivi_ok">Link followed: its torrent is added.</string>
+    <string name="lf_mutable_suivis">Links followed</string>
+    <string name="lf_mutable_suivre">Follow this link</string>
+    <string name="lf_mutable_version_attend">A new version waits for your choice (version %1$d).</string>
 </resources>

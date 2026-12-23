@@ -39,6 +39,7 @@ peuvent pas garantir le comportement de chaque site.
 | Clés de sites, de bases de médias, de VirusTotal, adresses de flux RSS privés, accès seedbox | scellées par `KeystoreSealer` (AES-256-GCM, clé créée dans le coffre Android, jamais exportable) |
 | Mots de passe de l'interface web et clés de son API | scellés par `KeystoreSealer` dans `webui-secrets.bin` ; l'ancien champ des réglages n'est vidé qu'une fois le scellé relu à l'identique (LE-8) |
 | Clé du certificat HTTPS de l'interface web | clé EC P-256 créée dans le coffre Android, jamais exportable ; un certificat importé (PKCS#12) est scellé dans `webui-cert-importe.bin` (LE-3) |
+| Clé de publication des torrents mutables (BEP 46) | graine ed25519 de 32 octets scellée par `KeystoreSealer` dans `mutable-cle.bin`, gardée par les sauvegardes ; chaque lien publié est signé par cette clé, et chaque valeur lue dans la DHT voit sa signature vérifiée par l'appli avant usage ; un torrent privé n'est jamais publié (LF-10, LF-11) |
 | Clé API d'un indexeur Torznab, mots de passe de proxy | **en clair** dans les préférences privées de l'appli (problème ouvert, voir [PROBLEMES-OUVERTS.md](PROBLEMES-OUVERTS.md)) |
 | Journal | les secrets reconnus (clés, passkeys, mots de passe) sont masqués à l'écriture |
 

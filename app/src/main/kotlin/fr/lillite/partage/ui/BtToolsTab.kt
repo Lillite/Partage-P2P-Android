@@ -48,6 +48,7 @@ internal val BT_TOOLS = listOf(
     BtTool("trackers", "Trackers publics", "Catalogue des trackers publics ajoutés aux torrents publics."),
     BtTool(INDEX_PAGE, "Index des torrents", "Contenu, protection, fraîcheur, parcourir, exporter et importer l'index local."),
     BtTool("seedbox", "Seedbox", "Envoyer des torrents à une seedbox."),
+    BtTool("bt-mutable", "Torrents mutables", "Suivre les liens qui changent de version (BEP 46) et publier les vôtres."),
 )
 
 /** OA-19: the BitTorrent settings pages that left this list for BitTorrent › Réglages (still opened by their routes). */

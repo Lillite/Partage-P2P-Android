@@ -3,6 +3,14 @@ package fr.lillite.partage.bittorrent
 import fr.lillite.partage.bittorrent.i2p.I2pDhtService
 import fr.lillite.partage.bittorrent.i2p.I2pUdpTracker
 import fr.lillite.partage.bittorrent.i2p.I2pUdpTrackers
+import fr.lillite.partage.bittorrent.mutable.Bep44
+import fr.lillite.partage.bittorrent.mutable.MutableHost
+import fr.lillite.partage.bittorrent.mutable.MutableLink
+import fr.lillite.partage.bittorrent.mutable.MutablePublication
+import fr.lillite.partage.bittorrent.mutable.MutablePublications
+import fr.lillite.partage.bittorrent.mutable.MutableRead
+import fr.lillite.partage.bittorrent.mutable.MutableTorrents
+import fr.lillite.partage.bittorrent.mutable.MutableValue
 import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Journal
@@ -443,6 +451,8 @@ class TorrentEngine(
         applyUtpClass()
         if (!automationStarted) { automationStarted = true; scope.launch(Dispatchers.IO) { automationLoop() } }
         if (!crawlerStarted) { crawlerStarted = true; startCrawler(); startScraper() }
+        // LF-10: the BEP 46 links followed, read again while the session runs (never cancelled: it waits while stopped)
+        if (!mutableStarted) { mutableStarted = true; scope.launch(Dispatchers.IO) { mutableLoop() } }
         // Loading the index parses the whole file: done here in the background, not by the first search.
         if (File(dataDir, "dht-index.jsonl").isFile) scope.launch(Dispatchers.IO) { runCatching { dhtIndex.size } }
     }
@@ -951,6 +961,12 @@ class TorrentEngine(
     /** Adds a magnet link with the add screen's choices. */
     suspend fun addMagnet(uri: String, opts: AddOptions = AddOptions()): AddResult = withContext(Dispatchers.IO) {
         check(session.isRunning) { "BitTorrent n'est pas démarré" }
+        // LF-10: a BEP 46 link is followed, wherever a magnet is accepted; the torrent it points to is added
+        MutableLink.parse(uri)?.let { link ->
+            val sub = mutables.subscribe(link)
+            if (sub.torrentId.isEmpty()) throw MutableWaiting()
+            return@withContext AddResult(sub.torrentId, duplicate = false)
+        }
         val ec = error_code()
         val atp = libtorrent.parse_magnet_uri(uri, ec)
         if (ec.value() != 0) error("Lien magnet invalide : " + ec.message())
@@ -4469,6 +4485,118 @@ class TorrentEngine(
         error("Trop de redirections")
     }
 
+    // ---- Lot 5b : torrents mutables BEP 46 (LF-10, LF-11) ----
+
+    @Volatile private var mutableStarted = false
+
+    /** LF-10: the links followed; LF-11: [MutableFeeds] for the sources (RS-24). */
+    val mutables: MutableTorrents by lazy { MutableTorrents(File(dataDir, "mutable.json"), mutableHost) }
+
+    private val mutableHost = object : MutableHost {
+        override fun read(link: MutableLink): MutableRead? = readMutable(link)
+
+        override suspend fun add(infoHash: String, name: String, savePath: String?): String {
+            val dn = if (name.isBlank()) "" else "&dn=" + java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+            return addMagnet("magnet:?xt=urn:btih:$infoHash$dn", AddOptions(savePath = savePath, origin = TorrentOrigin.MUTABLE)).id
+        }
+
+        override fun removeKeepingFiles(id: String) = remove(id, deleteFiles = false)
+
+        override fun savePathOf(id: String): String? = withHandle(id) { it.savePath() }
+
+        override fun inList(id: String): Boolean = withHandle(id) { true } ?: false
+    }
+
+    /** LF-11: the links this phone publishes (their key is sealed by the app, given by [mutableSeed]). */
+    val publications: MutablePublications by lazy { MutablePublications(File(dataDir, "mutable-publies.json")) }
+
+    /** LF-11: the 32-byte seed of this phone's publishing key, opened by the app; null while none was made. */
+    @Volatile var mutableSeed: (() -> ByteArray?)? = null
+
+    private suspend fun mutableLoop() {
+        while (true) {
+            if (session.isRunning && mutables.subscriptions.value.isNotEmpty()) runCatching { mutables.checkDue(settings.mutableCheckMinutes) }
+            if (session.isRunning) republishDue()
+            kotlinx.coroutines.delay(MUTABLE_PACE_MS)
+        }
+    }
+
+    /** LF-11: every link published is put again before the DHT forgets it (BEP 44: about two hours). */
+    private fun republishDue() {
+        val due = publications.due(MUTABLE_REPUBLISH_MS)
+        if (due.isEmpty()) return
+        val seed = runCatching { mutableSeed?.invoke() }.getOrNull() ?: return
+        for (p in due) putPublication(seed, p)
+    }
+
+    private fun putPublication(seed: ByteArray, p: MutablePublication): MutableLink? {
+        val salt = Bep44.unhex(p.saltHex) ?: ByteArray(0)
+        val r = runCatching { publishMutable(seed, salt, p.torrentId, p.name) }
+        publications.done(p.saltHex, r.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }.orEmpty())
+        return r.getOrNull()
+    }
+
+    /**
+     * LF-11: publishes [torrentId] under this phone's key, as a new link or as [saltHex]'s new
+     * version (its followers get it at their next reading). The link to give out.
+     */
+    fun publish(torrentId: String, name: String, saltHex: String? = null): MutableLink {
+        val seed = mutableSeed?.invoke() ?: error(fr.lillite.partage.core.i18n.Texts.get("bt.mutable.noKey"))
+        require(!isPrivate(torrentId)) { fr.lillite.partage.core.i18n.Texts.get("bt.mutable.private") }
+        require(withHandle(torrentId) { true } == true) { fr.lillite.partage.core.i18n.Texts.get("bt.mutable.notInList") }
+        val pub = publications.put(name, torrentId, saltHex)
+        return putPublication(seed, pub) ?: error(publications.list.value.firstOrNull { it.saltHex == pub.saltHex }?.problem.orEmpty())
+    }
+
+    /** LF-11: the link of a publication, shown and shared without putting anything in the DHT. */
+    fun publicationLink(p: MutablePublication): MutableLink? {
+        val seed = runCatching { mutableSeed?.invoke() }.getOrNull() ?: return null
+        return MutableLink(mutablePublicKey(seed), Bep44.unhex(p.saltHex) ?: ByteArray(0), p.name)
+    }
+
+    /**
+     * LF-10: the BEP 44 item of [link] from the DHT (at most [timeoutS] s), its ed25519 signature and
+     * value checked here again; null when nothing valid came.
+     */
+    fun readMutable(link: MutableLink, timeoutS: Int = MUTABLE_TIMEOUT_S): MutableRead? {
+        if (!session.isRunning) return null
+        val item = runCatching { session.dhtGetItem(link.publicKey, link.salt, timeoutS) }.getOrNull()
+        val ih = item?.let { verifiedValue(it, link) }?.let { MutableValue.infoHash(it) }
+        return if (item != null && ih != null) MutableRead(Bep44.hex(ih), item.seq) else null
+    }
+
+    /** The bencoded value of [item] when its size and its ed25519 signature are right (BEP 44). */
+    private fun verifiedValue(item: SessionManager.MutableItem, link: MutableLink): ByteArray? {
+        val value = item.item?.let { e -> runCatching { e.bencode() }.getOrNull() }
+        val sig = item.signature
+        val ok = value != null && value.size <= Bep44.MAX_VALUE && sig?.size == Bep44.SIGNATURE_SIZE &&
+            runCatching { org.libtorrent4j.Ed25519.verify(sig, Bep44.signedBuffer(value, item.seq, link.salt), link.publicKey) }.getOrDefault(false)
+        return value.takeIf { ok }
+    }
+
+    /**
+     * LF-11: [id] published under the key of [seed] (32 bytes, kept sealed by the app) and [salt].
+     * Never a private torrent (LF-23). The link, or an error the page shows.
+     */
+    fun publishMutable(seed: ByteArray, salt: ByteArray, id: String, name: String = ""): MutableLink {
+        require(seed.size == org.libtorrent4j.Ed25519.SEED_SIZE)
+        require(!isPrivate(id)) { fr.lillite.partage.core.i18n.Texts.get("bt.mutable.private") }
+        val ih = withHandle(id) { h -> h.swig().info_hashes().get_best().to_bytes() } ?: error(fr.lillite.partage.core.i18n.Texts.get("bt.mutable.notInList"))
+        val keys = org.libtorrent4j.Ed25519.createKeypair(seed)
+        val value = org.libtorrent4j.Entry.bdecode(MutableValue.encode(Vectors.byte_vector2bytes(ih)))
+        synchronized(sessionLock) {
+            check(session.isRunning) { "BitTorrent n'est pas démarré" }
+            session.dhtPutItem(keys.first, keys.second, value, salt)
+        }
+        return MutableLink(keys.first, salt, name)
+    }
+
+    /** The public key of [seed], for the link shown before anything is published. */
+    fun mutablePublicKey(seed: ByteArray): ByteArray = org.libtorrent4j.Ed25519.createKeypair(seed).first
+
+    /** LF-10: the link is followed, but the DHT has not answered yet: it is read again by itself. */
+    class MutableWaiting : IllegalStateException(fr.lillite.partage.core.i18n.Texts.get("bt.mutable.waiting"))
+
     // ---- Lot 3b : trackers, débits, planification, sécurité (LD-1 à LD-38) ----
 
     /** LD-14 to LD-18: the state of the phone, given by the app at each change. */
@@ -5069,6 +5197,11 @@ private val WANTING = setOf(
 
 /** LC-14: the largest .torrent taken from a magnet's « xs= » link. */
 private const val EXACT_SOURCE_MAX = 10 * 1024 * 1024
+
+/** LF-10: how often the loop looks for links due, and how long a DHT reading may take. */
+private const val MUTABLE_PACE_MS = 60_000L
+private const val MUTABLE_TIMEOUT_S = 20
+private const val MUTABLE_REPUBLISH_MS = 60 * 60_000L
 
 /** Flags of a private torrent: no DHT, local discovery or PEX (and no hole punching, patch 0005). */
 private val PRIVATE_FLAGS = TorrentFlags.DISABLE_DHT.or_(TorrentFlags.DISABLE_LSD).or_(TorrentFlags.DISABLE_PEX)

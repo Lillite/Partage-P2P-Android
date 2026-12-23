@@ -41,6 +41,7 @@ object Backups {
         "rss-cles.bin" to "partage-flux-prives",
         "webui-totp.bin" to "partage-webui-totp",
         "commande-code.bin" to "partage-commande",
+        fr.lillite.partage.mutable.MutableKey.FILE to fr.lillite.partage.mutable.MutableKey.ALIAS,
     )
 
     /** Not saved: downloads, logs, crash reports, the I2P router, caches, the eMule key (its own part), the seedboxes (their own part). */
