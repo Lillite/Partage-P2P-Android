@@ -1229,6 +1229,7 @@ class Community(
         when {
             r.connectedAt == 0L && t - r.askedAt > connectWait ->
                 fail(r, if (r.lowId) Msg("ed2k.community.lowIdUnreachable") else Msg("ed2k.community.noConnection", (connectWait / 1000).toString()), unreachable = true)
+
             r.connectedAt > 0L && t - r.connectedAt > answerWait && (quiet >= minOf(QUIET_WAIT, answerWait) || t - r.connectedAt > 4 * answerWait) ->
                 fail(r, Msg("ed2k.community.noAnswer", ((t - r.connectedAt) / 1000).toString()))
         }
