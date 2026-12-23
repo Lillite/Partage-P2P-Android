@@ -1,0 +1,86 @@
+package fr.lillite.partage.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
+import fr.lillite.partage.bittorrent.SIMILAR_DHT
+import fr.lillite.partage.bittorrent.SIMILAR_HISTORY
+import fr.lillite.partage.bittorrent.SIMILAR_LIST
+import fr.lillite.partage.bittorrent.SimilarTorrents
+import fr.lillite.partage.core.Format
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** LF-8: the « Semblables » tab of a torrent's detail, each line saying why it is there. */
+@Composable
+fun SimilarTab(vm: MainViewModel, id: String) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val matches by produceState<List<SimilarTorrents.Match>?>(null, id) {
+        value = withContext(Dispatchers.Default) { runCatching { vm.bt.similarTo(id) }.getOrDefault(emptyList()) }
+    }
+    val list = matches
+    if (list == null) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
+    if (list.isEmpty()) {
+        Text(stringResource(R.string.lf_semblables_vide), Modifier.padding(16.dp).testTag("semblables-vide"))
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize().testTag("semblables")) {
+        items(list, key = { it.facts.where + it.facts.id }) { m ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(m.facts.name, style = MaterialTheme.typography.bodyMedium)
+                    val why = when (m.why) {
+                        SimilarTorrents.Why.SAME_CONTENT -> stringResource(R.string.lf_pourquoi_contenu)
+                        SimilarTorrents.Why.SAME_FILES -> stringResource(R.string.lf_pourquoi_fichiers, m.sharedFiles)
+                        SimilarTorrents.Why.SAME_NAME -> stringResource(R.string.lf_pourquoi_nom)
+                    }
+                    val where = when (m.facts.where) {
+                        SIMILAR_HISTORY -> stringResource(R.string.lf_ou_historique)
+                        SIMILAR_DHT -> stringResource(R.string.lf_ou_dht)
+                        else -> stringResource(R.string.lf_ou_liste)
+                    }
+                    val size = if (m.facts.size > 0) Format.size(m.facts.size) + " · " else ""
+                    Text(size + why + " · " + where, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (m.facts.where != SIMILAR_LIST) {
+                    TextButton({
+                        scope.launch {
+                            val r = runCatching {
+                                if (m.facts.where == SIMILAR_HISTORY) vm.bt.addFromHistory(m.facts.id)
+                                else vm.bt.addMagnet("magnet:?xt=urn:btih:" + (m.facts.v1Hash ?: m.facts.id) + "&dn=" + java.net.URLEncoder.encode(m.facts.name, "UTF-8"))
+                            }
+                            vm.copyMessage(r.fold({ ctx.getString(R.string.lf_ajoute) }, { ctx.getString(R.string.lf_erreur, it.message ?: "") }))
+                        }
+                    }) { Text(stringResource(R.string.lf_ajouter)) }
+                }
+            }
+            HorizontalDivider()
+        }
+    }
+}

@@ -72,6 +72,8 @@ data class CreateTorrentMemory(
     val superSeeding: Boolean = false,
     val category: String = "",
     val tags: String = "",
+    /** LF-7: name patterns left out, one per line, kept for the next creation. */
+    val excludePatterns: String = "",
 ) {
     fun toJson(): String = json.encodeToString(serializer(), this)
 
