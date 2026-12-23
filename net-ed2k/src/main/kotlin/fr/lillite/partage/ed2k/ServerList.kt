@@ -2,6 +2,7 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.writeTextAtomically
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.readUpTo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -386,22 +387,23 @@ class ServerList(
          */
         fun download(url: String, max: Int): ByteArray {
             val uri = URI(url)
-            require(uri.scheme == "http" || uri.scheme == "https") { "Adresse non prise en charge" }
+            require(uri.scheme == "http" || uri.scheme == "https") { Texts.get("ed2k.serverList.adresseNonPrise") }
             if (uri.scheme == "https") return fetch(url, max)
             val secure = runCatching { fetch("https" + url.substring(4), max) }
             secure.getOrNull()?.let { return it }
             return try {
                 fetch(url, max)
             } catch (e: Exception) {
-                if (e.message.orEmpty().let { it.contains("Cleartext", ignoreCase = true) || it.contains("non chiffré") })
-                    throw java.io.IOException("HTTP non chiffré refusé pour ${uri.host} et le site ne répond pas en https : donne une adresse https", e)
+                val plain = generateSequence<Throwable>(e) { it.cause }.any { it is fr.lillite.partage.core.LocalHosts.PlainHttpRefused }
+                if (plain || e.message.orEmpty().let { it.contains("Cleartext", ignoreCase = true) || it.contains("non chiffré") })
+                    throw java.io.IOException(Texts.get("ed2k.serverList.httpNonChiffre", uri.host), e)
                 throw e
             }
         }
 
         private fun fetch(url: String, max: Int): ByteArray {
             val uri = URI(url)
-            require(uri.scheme == "http" || uri.scheme == "https") { "Adresse non prise en charge" }
+            require(uri.scheme == "http" || uri.scheme == "https") { Texts.get("ed2k.serverList.adresseNonPrise") }
             var target = uri.toURL()
             repeat(4) {
                 fr.lillite.partage.core.LocalHosts.requireSecure(target.toURI())
@@ -414,22 +416,22 @@ class ServerList(
                     when (c.responseCode) {
                         200 -> return c.inputStream.use { s ->
                             val b = s.readUpTo(max + 1)
-                            if (b.size > max) error("Fichier trop gros")
+                            if (b.size > max) error(Texts.get("ed2k.serverList.fichierTropGros"))
                             b
                         }
                         301, 302, 303, 307, 308 -> {
-                            val next = c.getHeaderField("Location") ?: error("Redirection sans adresse")
+                            val next = c.getHeaderField("Location") ?: error(Texts.get("ed2k.serverList.redirectionSansAdresse"))
                             val u = target.toURI().resolve(next)
-                            require(u.scheme == "http" || u.scheme == "https") { "Redirection refusée" }
+                            require(u.scheme == "http" || u.scheme == "https") { Texts.get("ed2k.serverList.redirectionRefusee") }
                             target = u.toURL()
                         }
-                        else -> error("Réponse ${c.responseCode}")
+                        else -> error(Texts.get("ed2k.serverList.reponse", c.responseCode))
                     }
                 } finally {
                     c.disconnect()
                 }
             }
-            error("Trop de redirections")
+            error(Texts.get("ed2k.serverList.tropRedirections"))
         }
 
         private const val MAX_MET = 1 shl 20

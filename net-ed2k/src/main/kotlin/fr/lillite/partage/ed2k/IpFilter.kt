@@ -3,6 +3,7 @@ package fr.lillite.partage.ed2k
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.writeAtomically
 import fr.lillite.partage.core.files.writeTextAtomically
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.readUpTo
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -89,7 +90,7 @@ class IpFilter(private val dir: File) {
         // empty the filter in use.
         val usedLevel = level
         val parsed = parse(text, usedLevel)
-        require(parsed.isNotEmpty()) { "Aucune plage reconnue" }
+        require(parsed.isNotEmpty()) { Texts.get("ed2k.ipFilter.aucunePlageReconnue") }
         val n = apply(parsed)
         dir.mkdirs()
         val tmp = File(dir, "ipfilter.dat.tmp")
@@ -113,7 +114,7 @@ class IpFilter(private val dir: File) {
             runCatching { return replace(ServerList.download(u, MAX_DOWNLOAD), u) }
                 .onFailure { last = it; if (u != tries.last()) Journal.w(TAG, "Filtre IP non lu depuis $u : ${it.message}") }
         }
-        throw last ?: IllegalStateException("Aucune adresse")
+        throw last ?: IllegalStateException(Texts.get("ed2k.ipFilter.aucuneAdresse"))
     }
 
     /** Applies the current level again (the raw list is kept on disk). */
@@ -213,7 +214,7 @@ class IpFilter(private val dir: File) {
                         if (n.endsWith(".dat") || n.endsWith(".p2p") || n.endsWith(".txt")) best = data
                     }
                 }
-                best ?: first ?: error("Archive vide")
+                best ?: first ?: error(Texts.get("ed2k.ipFilter.archiveVide"))
             }
             else -> bytes
         }

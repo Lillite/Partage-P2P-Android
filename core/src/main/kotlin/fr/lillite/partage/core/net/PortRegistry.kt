@@ -1,5 +1,7 @@
 package fr.lillite.partage.core.net
 
+import fr.lillite.partage.core.i18n.Texts
+
 /**
  * CX-45: one port a network listens on, declared once. The [PortRegistry] opens it on the box
  * (IPv4), in the box's IPv6 firewall, checks it, renews it and closes it, for every network alike.
@@ -180,7 +182,7 @@ class PortRegistry(
                 // CX-57: two networks on one port, only one can listen there
                 val clash = all.firstOrNull { it.owner != d.owner && it.protocol == d.protocol && it.port == d.port }
                 when {
-                    clash != null -> PortState(d, own ?: m?.externalPort, if (own != null) d.owner else m?.method?.label, m?.confirmed == true, "même port que ${clash.owner}")
+                    clash != null -> PortState(d, own ?: m?.externalPort, if (own != null) d.owner else m?.method?.label, m?.confirmed == true, Texts.get("ports.row.sameAs", clash.owner))
 
                     own != null -> PortState(d, own, d.owner)
 
@@ -192,7 +194,7 @@ class PortRegistry(
 
                     else -> PortState(d, null, null, note = notes[d.key])
                 }
-            } + o.refused.map { PortState(it, null, null, note = "jamais ouvert sur la box : même port que ${localOnly.why(it.protocol, it.port)}") }
+            } + o.refused.map { PortState(it, null, null, note = Texts.get("ports.row.localOnly", localOnly.why(it.protocol, it.port))) }
         }
     }
 
