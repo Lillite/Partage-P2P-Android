@@ -359,7 +359,8 @@ class Ed2kEngine(
     private val results = MutableSharedFlow<SearchResultAlert>(extraBufferCapacity = 32)
     private val serverSearchLock = Mutex()
     /** Kad searches at the same time: each has its own answer listener, so they can overlap. */
-    internal val kadSearchSlots = kotlinx.coroutines.sync.Semaphore(kadConfig().parallelSearches.coerceIn(1, 10))
+    private val kadSlotCount = kadConfig().parallelSearches.coerceIn(1, 10)
+    internal val kadSearchSlots = kotlinx.coroutines.sync.Semaphore(kadSlotCount)
     /** Our recent keyword and notes searches, for the Kad screen. */
     private val kadSearches = java.util.ArrayDeque<KadSearchInfo>()
     /** Contacts once a minute over 24 h. */
@@ -2767,6 +2768,8 @@ class Ed2kEngine(
         connectedServer = { srv.primary?.takeIf { it.loggedIn }?.entry?.id },
         onKad = { h -> onKadSeen?.let { f -> runCatching { f(h) } } },
         onServer = { h -> onServerSeen?.let { f -> runCatching { f(h) } } },
+        // RS-74: the semaphore keeps the slot count it was made with; the user keeps 3 of them
+        kadInFlightMax = { kadSlotCount - Ed2kHarvest.USER_KAD_SLOTS },
     )
     private var harvestJob: Job? = null
 

@@ -3,7 +3,12 @@ package fr.lillite.partage.ed2k
 import fr.lillite.partage.core.ContentId
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.SearchHit
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -243,6 +248,100 @@ class Ed2kHarvestTest {
         now += Ed2kHarvest.TICK_MS
         h.step()
         assertEquals(1, kadWords.size)
+    }
+
+    /** RS-74: a Kad search waiting 40 s for its answers no longer stretches the gap (14 searches in 15 min on the bench). */
+    @Test fun slowKadSearchesStillStartEvery20sTwoAtMostAndLeaveTheServersFree() = runTest {
+        val started = mutableListOf<Long>()
+        var inFlight = 0
+        var most = 0
+        val h = Ed2kHarvest(
+            config = { HarvestConfig() }, words = HarvestWords(year = 2026),
+            kadSearch = { w ->
+                started += currentTime
+                inFlight++
+                most = maxOf(most, inFlight)
+                delay(40_000)
+                inFlight--
+                listOf(hit(started.size)).also { kadWords += w }
+            },
+            notesName = { _, _ -> null },
+            serverSearch = { w ->
+                serverWords += w
+                emptyList()
+            },
+            globalSearch = { emptyList() },
+            serverMessages = { emptyList() }, connectedServer = { "srv1" }, onKad = { kadSeen += it }, onServer = {},
+            pace = HarvestPace { currentTime }, clock = { currentTime },
+        )
+        val job = launch { h.run() }
+        advanceTimeBy(15 * 60_000L)
+        job.cancel()
+        // 15 minutes: one start every 20 s (45), never two within 20 s, two waiting at most
+        assertEquals(45, started.size)
+        assertTrue(started.zipWithNext().all { (a, b) -> b - a >= HarvestPace.KAD_GAP_MS })
+        assertEquals(2, most)
+        // the servers kept their own pace: one TCP search a minute
+        assertEquals(15, serverWords.size)
+        assertEquals(kadWords.size.toLong(), h.status().kadSearches)
+    }
+
+    private fun slowHarvest(searchMs: Long, started: MutableList<Long>, most: IntArray, inFlightMax: Int = 2, fail: (Int) -> Boolean = { false }, clock: () -> Long) =
+        Ed2kHarvest(
+            config = { HarvestConfig(servers = false) }, words = HarvestWords(year = 2026),
+            kadSearch = { w ->
+                started += clock()
+                most[1]++
+                most[0] = maxOf(most[0], most[1])
+                try {
+                    delay(searchMs)
+                    check(!fail(started.size)) { "panne" }
+                    listOf(hit(started.size)).also { kadWords += w }
+                } finally {
+                    most[1]--
+                }
+            },
+            notesName = { _, _ -> null }, serverSearch = { null }, globalSearch = { null },
+            serverMessages = { emptyList() }, connectedServer = { null }, onKad = {}, onServer = {},
+            pace = HarvestPace(clock), clock = clock, kadInFlightMax = { inFlightMax },
+        )
+
+    /** RS-74: searches longer than two gaps: never more than 2 at once, the next start waits for a free one. */
+    @Test fun noMoreThanTwoKadSearchesWaitAtOnce() = runTest {
+        val started = mutableListOf<Long>()
+        val most = IntArray(2)
+        val h = slowHarvest(70_000, started, most) { currentTime }
+        val job = launch { h.run() }
+        advanceTimeBy(5 * 60_000L)
+        job.cancel()
+        assertEquals(2, most[0])
+        // 0 and 20 s start; the third waits for the first to end (70 s), not 40 s
+        assertEquals(0L, started[0])
+        assertEquals(20_000L, started[1])
+        assertTrue(started[2] >= 70_000L)
+    }
+
+    /** RS-74: with 3 Kad slots or fewer (eMule profiles with 3), the harvest keeps one search, as before. */
+    @Test fun withFewSlotsTheHarvestKeepsOneKadSearch() = runTest {
+        val started = mutableListOf<Long>()
+        val most = IntArray(2)
+        val h = slowHarvest(40_000, started, most, inFlightMax = 5 - 3 - 1) { currentTime }
+        val job = launch { h.run() }
+        advanceTimeBy(5 * 60_000L)
+        job.cancel()
+        assertEquals(1, most[0])
+    }
+
+    /** RS-74: a Kad search that fails ends neither the harvest nor the app: the next words are still searched. */
+    @Test fun aFailingKadSearchStopsNothingElse() = runTest {
+        val started = mutableListOf<Long>()
+        val most = IntArray(2)
+        val h = slowHarvest(1_000, started, most, fail = { it == 1 }) { currentTime }
+        val job = launch { h.run() }
+        advanceTimeBy(2 * 60_000L)
+        job.cancel()
+        assertEquals(6, started.size)
+        assertEquals(5, kadWords.size)
     }
 
     @Test fun anotherServerIsHarvestedAfterAMuteOne() {
