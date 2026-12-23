@@ -25,6 +25,12 @@ on:
       - Notes et ordre des releases
       - Dépendances
       - Mesures des sources (banc RS)
+      - Parité de la version optimisée
+      - Interopérabilité
+      - Compilations reproductibles
+      - Tests des scripts
+      - Veille des bases de médias
+      - Vitrine du site
     types: [completed]
   # Règles de Detekt changées sur main : chaque PR ouverte testée avant est revue (verdict.py,
   # revoir_ouvertes) et prévenue par un commentaire, sinon elle resterait verte sur l'ancienne règle.

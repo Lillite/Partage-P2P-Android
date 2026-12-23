@@ -492,5 +492,45 @@ class RobotDeForme(unittest.TestCase):
             self.assertIn("name: Corrections de forme\n", fh.read())
 
 
+
+class ListeDesRobotsEcoutes(unittest.TestCase):
+    """Chaque robot compté par le verdict doit, à sa fin, le recalculer (PR 222 : « Parité de la
+    version optimisée » absent de la liste, verdict resté en attente alors que tout était vert)."""
+
+    DOSSIER = os.path.join(ICI, "..", "workflows")
+
+    def test_tout_robot_de_pr_est_ecoute_par_le_verdict(self):
+        manquants = verdict.robots_de_pr(self.DOSSIER) - verdict.ecoutes(os.path.join(self.DOSSIER, "verdict.yml"))
+        self.assertEqual(manquants, set(), "à ajouter sous workflow_run.workflows de verdict.yml : %s"
+                         % ", ".join(sorted(manquants)))
+
+    def test_la_liste_ne_nomme_que_des_robots_existants(self):
+        noms = set()
+        for f in os.listdir(self.DOSSIER):
+            if f.endswith((".yml", ".yaml")):
+                with open(os.path.join(self.DOSSIER, f), encoding="utf-8") as fh:
+                    m = re.search(r"^name:\s*(.+?)\s*$", fh.read(), flags=re.M)
+                if m:
+                    noms.add(m.group(1).strip("'\""))
+        inconnus = verdict.ecoutes(os.path.join(self.DOSSIER, "verdict.yml")) - noms
+        self.assertEqual(inconnus, set(), "noms sans robot (faute de frappe ?) : %s" % ", ".join(sorted(inconnus)))
+
+    def test_le_controle_repere_un_robot_oublie(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "a.yml"), "w", encoding="utf-8") as fh:
+                fh.write("name: Robot A\non:\n  pull_request:\n")
+            with open(os.path.join(d, "b.yml"), "w", encoding="utf-8") as fh:
+                fh.write("name: Robot B\non: pull_request\n")
+            with open(os.path.join(d, "c.yml"), "w", encoding="utf-8") as fh:
+                fh.write("name: Robot C\non:\n  merge_group:\n")
+            with open(os.path.join(d, "d.yml"), "w", encoding="utf-8") as fh:
+                fh.write("name: Robot D\non:\n  push:\n    branches: [main]\n")
+            with open(os.path.join(d, "verdict.yml"), "w", encoding="utf-8") as fh:
+                fh.write("name: Verdict des robots\non:\n  workflow_run:\n    workflows:\n      - Robot A\n"
+                         "    types: [completed]\n")
+            self.assertEqual(verdict.robots_de_pr(d) - verdict.ecoutes(os.path.join(d, "verdict.yml")),
+                             {"Robot B", "Robot C"})
+
+
 if __name__ == "__main__":
     unittest.main()
