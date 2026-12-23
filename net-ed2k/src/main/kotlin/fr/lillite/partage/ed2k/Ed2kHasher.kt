@@ -48,6 +48,7 @@ object Ed2kHasher {
                 val md4 = MD4()
                 while (pos < partEnd) {
                     if (cancelled()) throw HashCancelledException()
+                    waitWhilePaused(cancelled)
                     val n = minOf(EMBLOCK_SIZE, partEnd - pos).toInt()
                     readBlock(ch, buf, pos, n)
                     md4.update(buf.duplicate())
@@ -127,6 +128,18 @@ object Ed2kHasher {
         } else {
             pooled.decrementAndGet()
         }
+    }
+
+    /**
+     * PF-I5: true while the processor limit asks hashing to wait (phone hot). Checked between two
+     * 180 KiB blocks: the file being hashed resumes where it stopped, nothing is lost or redone.
+     */
+    @Volatile var paused: () -> Boolean = { false }
+
+    private const val PAUSE_STEP_MS = 500L
+
+    private fun waitWhilePaused(cancelled: () -> Boolean) {
+        while (paused() && !cancelled()) Thread.sleep(PAUSE_STEP_MS)
     }
 
     /** Buffers waiting to be reused, for the tests. */

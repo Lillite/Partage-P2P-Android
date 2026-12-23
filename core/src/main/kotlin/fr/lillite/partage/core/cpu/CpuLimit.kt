@@ -9,6 +9,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class CpuLimitSettings(
+    /** Off, automatic (the heat decides, default), always held at the target, or held at the target only while hot. */
     val mode: CpuLimitMode = CpuLimitMode.AUTO,
     /** Target share of the whole processor (all cores) for [CpuLimitMode.ALWAYS] and [CpuLimitMode.AUTO_CAPPED], 10 to 100 %. */
     val targetPercent: Int = 30,

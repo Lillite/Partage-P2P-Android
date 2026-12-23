@@ -45,6 +45,30 @@ class UnifiedSearchTest {
         assertEquals("Debian netinst", last.hits.first().title)
     }
 
+    /** PF-I5: with the processor limited, at most [parallel] sources at once, and every source still answers. */
+    @Test fun limitedParallelismStillAsksEverySource() = runTest {
+        var running = 0
+        var most = 0
+        val sources = (1..6).map { i ->
+            source("s$i") {
+                running++
+                most = maxOf(most, running)
+                delay(1_000)
+                running--
+                listOf(hit("s$i", "debian $i", i, null))
+            }
+        }
+        val last = UnifiedSearch(sources, timeoutMillis = 1_500, parallel = 2).run(SearchQuery("debian")).last()
+        assertEquals(2, most)
+        assertEquals(6, last.hits.size)
+        assertTrue(last.sources.values.all { it is SourceState.Done })
+        // without a limit: all at once, as before
+        running = 0
+        most = 0
+        UnifiedSearch(sources, timeoutMillis = 1_500).run(SearchQuery("debian")).last()
+        assertEquals(6, most)
+    }
+
     @Test fun failingAndSlowSourcesDoNotBlockOthers() = runTest {
         val search = UnifiedSearch(listOf(
             source("ok") { listOf(hit("ok", "debian", 1)) },

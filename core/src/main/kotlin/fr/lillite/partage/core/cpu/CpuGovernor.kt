@@ -8,33 +8,26 @@ package fr.lillite.partage.core.cpu
  */
 data class Heat(val status: Int? = null, val headroom: Float? = null, val batteryCelsius: Float? = null) {
     /** The step the heat alone asks for: none while the phone is cold. */
-    fun step(): CpuStep {
-        val byStatus = when (status) {
-            null, STATUS_NONE -> 0
-            STATUS_LIGHT -> 1
-            STATUS_MODERATE -> 2
-            STATUS_SEVERE -> 3
-            STATUS_CRITICAL -> 4
-            else -> 5 // emergency, shutdown
-        }
-        val h = headroom?.takeIf { !it.isNaN() }
-        val byHeadroom = when {
-            h == null -> 0
-            h >= 1.0f -> 3
-            h >= 0.95f -> 2
-            h >= 0.85f -> 1
-            else -> 0
-        }
-        val t = batteryCelsius
-        val byBattery = when {
-            t == null -> 0
-            t >= 48f -> 4
-            t >= 45f -> 3
-            t >= 42f -> 2
-            t >= 40f -> 1
-            else -> 0
-        }
-        return CpuStep.of(maxOf(byStatus, byHeadroom, byBattery))
+    fun step(): CpuStep = CpuStep.of(maxOf(byStatus(), byHeadroom(), byBattery()))
+
+    private fun byStatus(): Int = when (status) {
+        null, STATUS_NONE -> 0
+        STATUS_LIGHT -> 1
+        STATUS_MODERATE -> 2
+        STATUS_SEVERE -> 3
+        STATUS_CRITICAL -> 4
+        else -> 5 // emergency, shutdown
+    }
+
+    /** Headroom 1.0 = Android starts slowing the phone down: the step rises just before. */
+    private fun byHeadroom(): Int {
+        val h = headroom?.takeIf { !it.isNaN() } ?: return 0
+        return HEADROOM_STEPS.indexOfLast { h >= it } + 1
+    }
+
+    private fun byBattery(): Int {
+        val t = batteryCelsius ?: return 0
+        return BATTERY_STEPS.indexOfLast { t >= it } + 1
     }
 
     val hot: Boolean get() = step() != CpuStep.NONE
@@ -45,6 +38,12 @@ data class Heat(val status: Int? = null, val headroom: Float? = null, val batter
         const val STATUS_MODERATE = 2
         const val STATUS_SEVERE = 3
         const val STATUS_CRITICAL = 4
+
+        /** Headroom from which steps 1, 2 and 3 apply. */
+        private val HEADROOM_STEPS = floatArrayOf(0.85f, 0.95f, 1.0f)
+
+        /** Battery temperature (°C) from which steps 1 to 4 apply (Android 9, no thermal status). */
+        private val BATTERY_STEPS = floatArrayOf(40f, 42f, 45f, 48f)
     }
 }
 
@@ -150,20 +149,26 @@ class CpuGovernor {
 
     val current: CpuState get() = state
 
-    fun next(settings: CpuLimitSettings, heat: Heat, load: Double?, nanos: Long): CpuState {
-        val heatStep = heat.step()
-        val step = when (settings.mode) {
-            CpuLimitMode.OFF -> CpuStep.NONE
-            CpuLimitMode.AUTO -> heatStep
-            CpuLimitMode.ALWAYS -> load?.let { regulator.next(it, settings.target) } ?: regulator.step
-            CpuLimitMode.AUTO_CAPPED -> if (heatStep == CpuStep.NONE) {
-                regulator.reset()
-                CpuStep.NONE
-            } else {
-                load?.let { regulator.next(it, settings.target) } ?: regulator.step
-            }
+    private fun regulated(load: Double?, target: Int): CpuStep = load?.let { regulator.next(it, target) } ?: regulator.step
+
+    private fun stepFor(settings: CpuLimitSettings, heatStep: CpuStep, load: Double?): CpuStep = when (settings.mode) {
+        CpuLimitMode.OFF, CpuLimitMode.AUTO -> {
+            regulator.reset()
+            if (settings.mode == CpuLimitMode.AUTO) heatStep else CpuStep.NONE
         }
-        if (settings.mode == CpuLimitMode.OFF || settings.mode == CpuLimitMode.AUTO) regulator.reset()
+
+        CpuLimitMode.ALWAYS -> regulated(load, settings.target)
+
+        CpuLimitMode.AUTO_CAPPED -> if (heatStep == CpuStep.NONE) {
+            regulator.reset()
+            CpuStep.NONE
+        } else {
+            regulated(load, settings.target)
+        }
+    }
+
+    fun next(settings: CpuLimitSettings, heat: Heat, load: Double?, nanos: Long): CpuState {
+        val step = stepFor(settings, heat.step(), load)
         val since = lastNanos
         val add = if (since != null && state.limited) (nanos - since).coerceAtLeast(0) / 1_000_000 else 0
         lastNanos = nanos
