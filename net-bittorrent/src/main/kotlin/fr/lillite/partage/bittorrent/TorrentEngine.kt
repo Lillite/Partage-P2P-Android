@@ -671,6 +671,9 @@ class TorrentEngine(
 
     fun bannedPeers(): List<String> = synchronized(bansLock) { if (bansFile.isFile) bansFile.readLines().filter { it.isNotBlank() } else emptyList() }
 
+    /** When the ban list last changed (log/peers of the qBittorrent API, LE-22); 0 = never. */
+    fun bansSince(): Long = if (bansFile.isFile) bansFile.lastModified() else 0L
+
     fun unbanPeer(ip: String) {
         // read, filter and rewrite in one turn: a ban added at the same time is never lost
         synchronized(bansLock) { bansFile.writeTextAtomically(bannedPeers().filter { it != ip }.joinToString("") { it + "\n" }) }
@@ -1979,6 +1982,17 @@ class TorrentEngine(
     }
 
     fun setCategory(id: String, category: String) = meta.update(id) { it.copy(category = category.trim()) }
+
+    /** LE-21: the category and tags as saved now, before the next refresh of [torrents] carries them. */
+    fun labelsOf(id: String): Pair<String, Set<String>> = meta[id].let { it.category to it.tags }
+
+    /** LE-20: shows the torrent under [name] everywhere; blank = its own name again. Files are not renamed. */
+    fun setDisplayName(id: String, name: String) = meta.update(id) { it.copy(displayName = name.trim()) }
+
+    /** LE-20: the app's own comment for a torrent (the .torrent's stays as it is); blank = the torrent's own again. */
+    fun setComment(id: String, comment: String) = meta.update(id) { it.copy(comment = comment.trim()) }
+
+    fun userComment(id: String): String = meta[id].comment
     fun setTags(id: String, tags: Set<String>) = meta.update(id) { it.copy(tags = tags.map { t -> t.trim() }.filter { t -> t.isNotEmpty() }.toSet()) }
 
     private fun addParamsRaw(atp: add_torrent_params, opts: AddOptions): AddResult {
@@ -3153,6 +3167,24 @@ class TorrentEngine(
         PieceStrip.squeeze(n, cells.coerceIn(1, n)) { p -> p < have.size() && have.getBit(p) }
     }
 
+    /** LE-18: each piece, as qBittorrent's pieceStates gives it: 0 missing, 1 being downloaded, 2 done. */
+    fun pieceStates(id: String): IntArray? = withHandle(id) { h ->
+        val n = runCatching { h.torrentFile()?.numPieces() }.getOrNull() ?: return@withHandle null
+        val have = runCatching { h.status(TorrentHandle.QUERY_PIECES).pieces() }.getOrNull() ?: return@withHandle null
+        val out = IntArray(n) { p -> if (p < have.size() && have.getBit(p)) 2 else 0 }
+        runCatching { h.downloadQueue }.getOrNull()?.forEach { q -> q.pieceIndex().takeIf { it in 0 until n && out[it] == 0 }?.let { out[it] = 1 } }
+        out
+    }
+
+    /** LE-18: how many peers have each piece (torrents/pieceAvailability). */
+    fun pieceAvailability(id: String): IntArray? = withHandle(id) { h -> runCatching { h.pieceAvailability() }.getOrNull() }
+
+    /** LE-18: the SHA-1 of each piece (v1 torrents), as qBittorrent's pieceHashes gives them. */
+    fun pieceHashes(id: String): List<String>? = withHandle(id) { h ->
+        val ti = runCatching { h.torrentFile() }.getOrNull() ?: return@withHandle null
+        (0 until ti.numPieces()).map { runCatching { ti.hashForPiece(it).toHex() }.getOrDefault("") }
+    }
+
     /** Runs [f] on a torrent under sessionLock, so stop() cannot free the session in the middle. */
     private inline fun <T> withHandle(id: String, f: (TorrentHandle) -> T): T? = synchronized(sessionLock) { handle(id)?.let(f) }
 
@@ -3241,6 +3273,7 @@ class TorrentEngine(
      */
     private val names = ConcurrentHashMap<String, String>()
     private fun nameOf(h: TorrentHandle, id: String): String {
+        meta[id].displayName.takeIf { it.isNotBlank() }?.let { return it }
         names[id]?.let { return it }
         val fromMeta = runCatching { h.torrentFile()?.name() }.getOrNull()?.takeIf { it.isNotBlank() }
         if (fromMeta != null) { names[id] = fromMeta; return fromMeta }
@@ -3248,61 +3281,63 @@ class TorrentEngine(
     }
 
     private fun row(h: TorrentHandle, boost: Boolean, detailed: MutableList<BtTorrent>): TransferInfo {
-            // QUERY_SAVE_PATH: without it libtorrent leaves save_path empty (the « Dossier » of a torrent, the library)
-            val s = h.status(TorrentHandle.QUERY_SAVE_PATH)
-            val id = idOf(h)
-            if (boost) boostIfStarving(id, h, s)
-            val m = meta[id]
-            val state = stateOf(s, id)
-            if (s.isFinished && m.completedAt == 0L && s.totalWanted() > 0) meta.update(id) { it.copy(completedAt = System.currentTimeMillis()) }
-            // LC-8: a download seen running in this run; finishing again later re-arms its end action
-            val downloading = !s.isFinished && state in WANTING
-            if (downloading) { sawIncomplete.add(id); if (m.endDone) meta.update(id) { it.copy(endDone = false) } }
-            detailed += BtTorrent(
-                id = id,
-                name = nameOf(h, id),
-                state = state,
-                progress = if (s.totalWanted() <= 0) 0f else (s.totalWantedDone().toFloat() / s.totalWanted()).coerceIn(0f, 1f),
-                totalWanted = s.totalWanted(),
-                wantedDone = s.totalWantedDone(),
-                totalSize = s.total(),
-                downRate = s.downloadPayloadRate().toLong(),
-                upRate = s.uploadPayloadRate().toLong(),
-                peers = s.numPeers(),
-                seeds = s.numSeeds(),
-                totalPeersInSwarm = s.listPeers(),
-                totalSeedsInSwarm = s.listSeeds(),
-                uploadedTotal = s.allTimeUpload(),
-                downloadedTotal = s.allTimeDownload(),
-                etaSeconds = s.downloadPayloadRate().takeIf { it > 0 }?.let { (s.totalWanted() - s.totalWantedDone()) / it },
-                queuePosition = runCatching { h.swig().queue_position_ex() }.getOrDefault(-1),
-                savePath = s.swig().getSave_path(),
-                sequential = s.flags().and_(TorrentFlags.SEQUENTIAL_DOWNLOAD).non_zero(),
-                autoManaged = s.flags().and_(TorrentFlags.AUTO_MANAGED).non_zero(),
-                isPrivate = privateFlagOrTracker(h),
-                trackerHosts = trackerHosts(h),
-                category = m.category,
-                tags = m.tags,
-                addedAt = m.addedAt,
-                completedAt = m.completedAt,
-                activeSeconds = s.activeDuration(),
-                seedingSeconds = s.seedingDuration(),
-                error = errors[id],
-            )
-            return TransferInfo(
-                id = id,
-                network = NetworkId.BITTORRENT,
-                name = nameOf(h, id),
-                state = stateOf(s, id),
-                totalBytes = s.totalWanted(),
-                doneBytes = s.totalWantedDone(),
-                downRate = s.downloadPayloadRate().toLong(),
-                upRate = s.uploadPayloadRate().toLong(),
-                peers = s.numPeers(),
-                seeds = s.numSeeds(),
-                etaSeconds = s.downloadPayloadRate().takeIf { it > 0 }?.let { (s.totalWanted() - s.totalWantedDone()) / it },
-                error = errors[id],
-            )
+        // QUERY_SAVE_PATH: without it libtorrent leaves save_path empty (the « Dossier » of a torrent, the library)
+        val s = h.status(TorrentHandle.QUERY_SAVE_PATH)
+        val id = idOf(h)
+        if (boost) boostIfStarving(id, h, s)
+        val m = meta[id]
+        val state = stateOf(s, id)
+        if (s.isFinished && m.completedAt == 0L && s.totalWanted() > 0) meta.update(id) { it.copy(completedAt = System.currentTimeMillis()) }
+        // LC-8: a download seen running in this run; finishing again later re-arms its end action
+        val downloading = !s.isFinished && state in WANTING
+        if (downloading) { sawIncomplete.add(id)
+            if (m.endDone) meta.update(id) { it.copy(endDone = false) } }
+        detailed += BtTorrent(
+            id = id,
+            name = nameOf(h, id),
+            state = state,
+            progress = if (s.totalWanted() <= 0) 0f else (s.totalWantedDone().toFloat() / s.totalWanted()).coerceIn(0f, 1f),
+            totalWanted = s.totalWanted(),
+            wantedDone = s.totalWantedDone(),
+            totalSize = s.total(),
+            downRate = s.downloadPayloadRate().toLong(),
+            upRate = s.uploadPayloadRate().toLong(),
+            peers = s.numPeers(),
+            seeds = s.numSeeds(),
+            totalPeersInSwarm = s.listPeers(),
+            totalSeedsInSwarm = s.listSeeds(),
+            uploadedTotal = s.allTimeUpload(),
+            downloadedTotal = s.allTimeDownload(),
+            etaSeconds = s.downloadPayloadRate().takeIf { it > 0 }?.let { (s.totalWanted() - s.totalWantedDone()) / it },
+            queuePosition = runCatching { h.swig().queue_position_ex() }.getOrDefault(-1),
+            savePath = s.swig().getSave_path(),
+            sequential = s.flags().and_(TorrentFlags.SEQUENTIAL_DOWNLOAD).non_zero(),
+            autoManaged = s.flags().and_(TorrentFlags.AUTO_MANAGED).non_zero(),
+            isPrivate = privateFlagOrTracker(h),
+            trackerHosts = trackerHosts(h),
+            category = m.category,
+            tags = m.tags,
+            addedAt = m.addedAt,
+            completedAt = m.completedAt,
+            activeSeconds = s.activeDuration(),
+            seedingSeconds = s.seedingDuration(),
+            error = errors[id],
+            v1Hash = runCatching { h.swig().info_hashes().let { if (it.has_v1()) it.getV1().to_hex() else null } }.getOrNull(),
+        )
+        return TransferInfo(
+            id = id,
+            network = NetworkId.BITTORRENT,
+            name = nameOf(h, id),
+            state = stateOf(s, id),
+            totalBytes = s.totalWanted(),
+            doneBytes = s.totalWantedDone(),
+            downRate = s.downloadPayloadRate().toLong(),
+            upRate = s.uploadPayloadRate().toLong(),
+            peers = s.numPeers(),
+            seeds = s.numSeeds(),
+            etaSeconds = s.downloadPayloadRate().takeIf { it > 0 }?.let { (s.totalWanted() - s.totalWantedDone()) / it },
+            error = errors[id],
+        )
     }
 
     private fun publishStatus() {

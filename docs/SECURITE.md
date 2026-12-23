@@ -37,8 +37,36 @@ peuvent pas garantir le comportement de chaque site.
 | Donnée | Stockage |
 |---|---|
 | Clés de sites, de bases de médias, de VirusTotal, adresses de flux RSS privés, accès seedbox | scellées par `KeystoreSealer` (AES-256-GCM, clé créée dans le coffre Android, jamais exportable) |
-| Clé API d'un indexeur Torznab, mots de passe de proxy et de l'interface web | **en clair** dans les préférences privées de l'appli (problème ouvert, voir [PROBLEMES-OUVERTS.md](PROBLEMES-OUVERTS.md)) |
+| Mots de passe de l'interface web et clés de son API | scellés par `KeystoreSealer` dans `webui-secrets.bin` ; l'ancien champ des réglages n'est vidé qu'une fois le scellé relu à l'identique (LE-8) |
+| Clé du certificat HTTPS de l'interface web | clé EC P-256 créée dans le coffre Android, jamais exportable ; un certificat importé (PKCS#12) est scellé dans `webui-cert-importe.bin` (LE-3) |
+| Clé API d'un indexeur Torznab, mots de passe de proxy | **en clair** dans les préférences privées de l'appli (problème ouvert, voir [PROBLEMES-OUVERTS.md](PROBLEMES-OUVERTS.md)) |
 | Journal | les secrets reconnus (clés, passkeys, mots de passe) sont masqués à l'écriture |
+
+## Interface web et API compatible qBittorrent
+
+- Coupée par défaut. Ouverte, elle n'accepte que les réseaux autorisés (par défaut : réseaux locaux,
+  boucle locale, `100.64.0.0/10`) ; toute autre adresse voit sa connexion coupée avant toute lecture (LE-6).
+- Le nom d'hôte demandé doit être une adresse IP, `localhost`, un nom `.local` ou un nom de la liste
+  réglable (par défaut `*.lan`, `*.home.arpa`, `*.internal`, `*.ts.net`) : une page d'un autre site qui
+  joindrait le téléphone par DNS rebinding arrive sous son propre nom et reçoit 421.
+- 64 connexions au plus, 16 par adresse ; une tête de requête doit arriver en 10 s ; le corps n'est lu
+  qu'une fois l'appelant identifié et ses droits vérifiés (64 Kio au plus sans session, 16 Mio sinon).
+- Tout chemin donné par l'API (dossier d'enregistrement, catégorie, règle RSS, renommage, fichier servi,
+  source d'une création) reste hors des données privées de l'appli ; un nom dans un torrent ne peut pas
+  en sortir (`..` refusé).
+- Un compte en lecture seule (invité, clé en lecture seule) ne voit jamais un passkey : les adresses de
+  trackers, de flux et de liens ne gardent que leur schéma et leur hôte, un aimant son empreinte et son
+  nom ; le .torrent d'un torrent privé lui est refusé.
+- Comptes administrateur et invité (lecture seule), code à usage unique facultatif, blocage progressif
+  après 5 échecs (1 min doublée jusqu'à 60 min), journal des connexions (LE-11).
+- Clés d'API de 32 octets aléatoires, montrées une seule fois, complètes ou en lecture seule (LE-5).
+  Une clé ne passe jamais par une adresse : préférer l'en-tête `Authorization: Bearer` ou `X-Api-Key`.
+- Les écritures par cookie ou par Basic exigent `Origin` ou `Referer` identique à `Host` (CSRF, LE-10).
+- En-têtes : Content-Security-Policy sans source externe, `X-Frame-Options: DENY`, `nosniff`,
+  `no-referrer`, `no-store` pour l'API, HSTS en HTTPS (LE-9).
+- HTTPS facultatif sur le même port, TLS 1.2 et 1.3 seulement, empreinte SHA-256 du certificat affichée
+  dans l'appli pour la vérifier dans le navigateur (LE-3). L'adresse d'un flux RSS privé n'est jamais
+  rendue par l'API ([PP-08](specs/PP-08-api-qbittorrent.md)).
 
 ## Rapports de bug et diagnostic
 

@@ -119,6 +119,10 @@ abstract class IndexReglages : DefaultTask() {
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val sources: ConfigurableFileCollection
 
+    /** Lot L3: the texts of the app (values/strings*.xml, values-en/strings*.xml) a translated screen reads by key. */
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val texts: ConfigurableFileCollection
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
@@ -128,29 +132,64 @@ abstract class IndexReglages : DefaultTask() {
             "EmuleSettingsScreen.kt" to "emule", "NetworksScreen.kt" to "search-sources", "SettingsScreen.kt" to "app",
             "ToolsScreens.kt" to "app", "SitesScreen.kt" to "privatetrackers", "AppearanceScreen.kt" to "display",
         )
-        val str = "\"((?:[^\"\\\\]|\\\\.)*)\""
+        // A text is a literal or, once its screen is translated (lot L3), appText(R.string.key[, args]) or
+        // stringResource(R.string.key[, args]); an argument may hold one level of parentheses.
+        val str = "(?:\"((?:[^\"\\\\]|\\\\.)*)\"|(?:appText|stringResource)\\(\\s*R\\.string\\.(\\w+)(?:[^()]|\\([^()]*\\))*\\))"
         val call = Regex("\\b(Heading|Switch2|Clickable|Count|Toggle|Entry)\\(\\s*" + str + "(?:\\s*,\\s*" + str + ")?")
         fun clean(t: String) = t.replace(Regex("\\$\\{[^}]*\\}"), "…").replace(Regex("\\$[A-Za-z_][A-Za-z0-9_.]*"), "…")
             .replace("\\n", " ").replace("\\\"", "\"").replace('\t', ' ').trim()
-        val out = StringBuilder()
-        sources.files.sortedBy { it.name }.forEach { f ->
-            val page = pages[f.name] ?: return@forEach
-            var section = ""
-            call.findAll(f.readText()).forEach { m ->
-                val title = clean(m.groupValues[2])
-                if (title.isEmpty() || title.startsWith("…")) return@forEach
-                if (m.groupValues[1] == "Heading") section = title
-                else out.append(page).append('\t').append(section).append('\t').append(title).append('\t').append(clean(m.groupValues[3])).append('\n')
+        // The texts of one language: values/ is French, values-en/ English (a key English lacks stays French, as on screen).
+        // Read as XML (entities, CDATA, inline tags, comments), then unescaped as Android does.
+        fun table(dir: String): Map<String, String> = texts.files.filter { it.parentFile.name == dir }.sortedBy { it.name }
+            .flatMap { f ->
+                val nodes = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(f)
+                    .getElementsByTagName("string")
+                (0 until nodes.length).map { nodes.item(it) as org.w3c.dom.Element }.map { it.getAttribute("name") to it.textContent }
+            }.toMap()
+        fun xmlText(t: String) = t.trim().removeSurrounding("\"").replace(Regex("\\s+"), " ").replace("\\'", "'")
+            .replace("\\\"", "\"").replace("\\n", " ").replace("\\t", " ")
+            .replace(Regex("%(\\d+\\$)?[-#+ 0,(]*\\d*(\\.\\d+)?[sdf]"), "…").replace("%%", "%").trim()
+        val french = table("values")
+        fun index(language: Map<String, String>): String {
+            val out = StringBuilder()
+            fun text(table: Map<String, String>, literal: String, key: String): String = when {
+                key.isEmpty() -> clean(literal)
+                else -> xmlText(table[key] ?: french[key] ?: error("indexReglages: R.string.$key is in no values*/strings*.xml"))
             }
+            sources.files.sortedBy { it.name }.forEach { f ->
+                val page = pages[f.name] ?: return@forEach
+                var section = ""
+                call.findAll(f.readText()).forEach { m ->
+                    // Kept or left out by its French text, so both files always hold the same settings.
+                    val kept = text(french, m.groupValues[2], m.groupValues[3])
+                    if (kept.isEmpty() || kept.startsWith("…")) return@forEach
+                    val title = text(language, m.groupValues[2], m.groupValues[3])
+                    if (m.groupValues[1] == "Heading") section = title
+                    else out.append(page).append('\t').append(section).append('\t').append(title).append('\t')
+                        .append(text(language, m.groupValues[4], m.groupValues[5])).append('\n')
+                }
+            }
+            return out.toString()
         }
+        val fr = index(french)
+        check(fr.isNotEmpty()) { "indexReglages: no setting found, the search would find none" }
         val dir = outputDir.get().asFile
         dir.mkdirs()
-        dir.resolve("reglages.tsv").writeText(out.toString())
+        dir.resolve("reglages.tsv").writeText(fr)
+        dir.resolve("reglages-en.tsv").writeText(index(french + table("values-en")))
     }
 }
 
 val indexReglages = tasks.register<IndexReglages>("indexReglages") {
     sources.from(fileTree("src/main/kotlin/fr/lillite/partage/ui") { include("*.kt") })
+    texts.from(fileTree("src/main/res") { include("values/strings*.xml", "values-en/strings*.xml") })
+}
+
+// Lot L3: the unit tests read the index the task really made (ReglagesIndexTest), in both languages.
+tasks.withType<Test>().configureEach {
+    val index = indexReglages.flatMap { it.outputDir }
+    inputs.dir(index).withPropertyName("indexReglages").withPathSensitivity(PathSensitivity.RELATIVE)
+    doFirst { (this as Test).systemProperty("partage.indexReglages", index.get().asFile.absolutePath) }
 }
 
 // « Origines, projets et licences » (DOC-16): the documents of the repository, copied as they are

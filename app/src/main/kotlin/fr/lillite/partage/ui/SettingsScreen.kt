@@ -164,6 +164,9 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "traffic" -> TrafficScreen(vm)
         "commands" -> ExternalCommandScreen(vm)
         "remote" -> RemoteDevicesScreen(vm)
+
+        "webui" -> WebUiScreen(vm)
+
         "files" -> FilesSettingsScreen(vm)
         "library" -> LibraryScreen(vm)
         "transfers" -> AllTransfersScreen(vm)
@@ -227,6 +230,7 @@ internal fun pageTitle(p: String) = when (p) {
     "traffic" -> "Trafic des deux réseaux"
     "commands" -> "Commande externe"
     "remote" -> "Piloter un autre Partage P2P"
+    "webui" -> "Interface web"
     "files" -> "Fichiers terminés"
     "library" -> "Mes fichiers"
     "transfers" -> "Tous les transferts"
@@ -316,6 +320,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Règles automatiques", "Si… alors… (chargeur, batterie, téléchargement fini, heure…), et arrêter l'appli quand tout est fini") { open("rules") }
             Entry("Commande externe", "Tasker, Automate : pause, reprise, ajout d'un lien, profil, état des transferts") { open("commands") }
             Entry("Piloter un autre Partage P2P", "Une tablette ou un second téléphone, par son interface web") { open("remote") }
+            Entry(stringResource(R.string.webui_titre), stringResource(R.string.webui_resume)) { open("webui") }
             HorizontalDivider()
             // OA-26: the files settings, settings of the app; Mes fichiers and Tous les transferts are on the Accueil
             Text("Fichiers", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -703,40 +708,8 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
                 "Notifications sans son ni vibration pendant ces heures, puis un résumé de ce qui est arrivé",
             ) { quietDialog = true }
             HorizontalDivider()
-            HorizontalDivider()
-            Toggle("Interface web", "Pilote les torrents depuis un ordinateur du même réseau (HTTP, à réserver à un réseau de confiance)", s.webUi) { v ->
-                vm.update { it.copy(webUi = v) }
-            }
-            var pass by remember { mutableStateOf(s.webUiPassword) }
-            var port by remember { mutableStateOf(s.webUiPort.toString()) }
-            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(pass, { pass = it }, Modifier.weight(1f), label = { Text("Mot de passe (8 caractères min.)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, Modifier.padding(start = 8.dp).weight(0.5f), label = { Text("Port") }, singleLine = true)
-            }
-            var guest by remember { mutableStateOf(s.webUiGuestPassword) }
-            OutlinedTextField(
-                guest, { guest = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                label = { Text("Mot de passe invité (lecture seule, facultatif)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                supportingText = { Text("L'invité voit les transferts et les vitesses, sans rien pouvoir changer. 5 erreurs : blocage d'une minute, puis de plus en plus long") },
-            )
-            TextButton({ vm.update { it.copy(webUiPassword = pass, webUiGuestPassword = guest, webUiPort = (port.toIntOrNull() ?: 8080).coerceIn(1024, 65535)) } },
-                Modifier.padding(horizontal = 8.dp), enabled = pass.length >= 8 && (guest.isEmpty() || (guest.length >= 8 && guest != pass))) { Text("Enregistrer") }
-            if (s.webUi) {
-                val err = vm.engines.webUiError
-                Text(
-                    when {
-                        s.webUiPassword.length < 8 -> "Choisis un mot de passe pour l'activer."
-                        err != null -> "Erreur : $err"
-                        else -> "Adresse : " + vm.engines.webUiAddresses().joinToString(", ").ifEmpty { "aucun réseau" }
-                    },
-                    Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
-                )
-                if (err == null && s.webUiPassword.length >= 8) PilotQr(vm.engines.webUiAddresses())
-                Text(
-                    "Code à usage unique, alerte et journal des connexions : Réglages › Outils › Protection.",
-                    Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            // LE-13: everything of the web interface is on its own page (passwords sealed, HTTPS, keys, networks)
+            Entry(stringResource(R.string.webui_titre), stringResource(R.string.webui_resume)) { vm.openSettings("webui") }
             HorizontalDivider()
             Column(Modifier.padding(horizontal = 16.dp)) {
                 FolderField(
