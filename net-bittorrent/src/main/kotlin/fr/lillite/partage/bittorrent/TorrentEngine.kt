@@ -2238,19 +2238,30 @@ class TorrentEngine(
         val ti = h.torrentFile() ?: return
         val trackers = h.trackers().map { it.url() }
         val have = h.urlSeeds().toList()
-        WebMirrors.seedsFor(trackers, ti.name(), have, ti.numFiles()).forEach { h.swig().add_url_seed(it) }
+        val id = idOf(h)
+        WebMirrors.seedsFor(trackers, ti.name(), have, ti.numFiles()).forEach {
+            h.swig().add_url_seed(it)
+            mirrorSeedsAdded.getOrPut(id) { ConcurrentHashMap.newKeySet() } += it
+        }
         val hashes = h.swig().info_hashes()
         // Academic Torrents knows its torrents by their v1 hash
         if (!WebMirrors.isAcademic(trackers) || have.any { it.startsWith("http") } || !hashes.has_v1()) return
-        val id = idOf(h)
         val hex = hashes.getV1().to_hex()
         scope.launch(Dispatchers.IO) {
             val seeds = runCatching { academicSeeds(hex) }.onFailure { Journal.w(TAG, "Academic Torrents : ${it.message}") }.getOrNull().orEmpty()
             if (seeds.isEmpty()) return@launch
-            withHandle(id) { hh -> seeds.forEach { hh.swig().add_url_seed(it) } }
+            withHandle(id) { hh ->
+                // marked I2P meanwhile: nothing added
+                if (hh.flags.and_(TorrentFlags.I2P_TORRENT).non_zero()) return@withHandle
+                seeds.forEach { hh.swig().add_url_seed(it) }
+                mirrorSeedsAdded.getOrPut(id) { ConcurrentHashMap.newKeySet() } += seeds
+            }
             Journal.i(TAG, "Academic Torrents : ${seeds.size} miroir(s) web ajouté(s)")
         }
     }
+
+    /** RS-29: the archive web seeds the app added, by torrent (taken back if the torrent is later kept on I2P). */
+    private val mirrorSeedsAdded = ConcurrentHashMap<String, MutableSet<String>>()
 
     /** RS-29: the url-list of Academic Torrents' own .torrent of [hex], through the BitTorrent proxy (none: nothing asked). */
     private fun academicSeeds(hex: String): List<String> {
@@ -2925,6 +2936,8 @@ class TorrentEngine(
         val allI2p = h.trackers().let { tr -> tr.isNotEmpty() && tr.all { NetBadge.host(it.url()).endsWith(".i2p") } }
         if (!on && allI2p) return@withHandle false
         if (on) h.setFlags(TorrentFlags.I2P_TORRENT) else h.unsetFlags(TorrentFlags.I2P_TORRENT)
+        // RS-29: the archive mirrors added by the app are clearnet: they go with the mark
+        if (on) (mirrorSeedsAdded.remove(id).orEmpty()).forEach { h.removeUrlSeed(it) }
         torrentLog.add(id, if (on) "Marqué torrent I2P" else "Réseaux du réglage général")
         true
     } ?: false

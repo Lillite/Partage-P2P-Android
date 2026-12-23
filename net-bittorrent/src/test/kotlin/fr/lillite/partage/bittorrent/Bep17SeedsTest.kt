@@ -137,6 +137,35 @@ class Bep17SeedsTest {
         seeds.stopAll()
     }
 
+    @Test fun aPausedTorrentFreesItsSlotsForAnotherOne() = runTest {
+        val a = Bep17Seeds.Target("a", hash, List(Bep17Seeds.MAX_WORKERS) { "http://a$it.example/s" }, pieceLength = 16, totalSize = 16 * 10)
+        val b = Bep17Seeds.Target("b", hash, listOf("http://b.example/s"), pieceLength = 16, totalSize = 16 * 10)
+        var targets = listOf(a, b)
+        val asked = Collections.synchronizedList(mutableListOf<String>())
+        val host = object : Bep17Seeds.Host {
+            override fun seededTorrents() = targets
+            override fun piecesToFetch(id: String) = (0 until 10).toList()
+            override fun deliver(id: String, piece: Int, data: ByteArray) = Unit
+            override fun proxy(): Proxy = Proxy.NO_PROXY
+        }
+        val seeds = Bep17Seeds(this, host, { u, _, _ ->
+            asked += u.host
+            Bep17Seeds.Answer(503, "60".toByteArray())
+        }, StandardTestDispatcher(testScheduler))
+        seeds.step()
+        runCurrent()
+        // the cap is taken by a: b waits
+        assertTrue(asked.none { it == "b.example" })
+        // a is paused: its workers stop, b gets a slot
+        targets = listOf(b)
+        seeds.step()
+        runCurrent()
+        asked.clear()
+        advanceTimeBy(61_000)
+        assertEquals(listOf("b.example"), asked.toSet().toList())
+        seeds.stopAll()
+    }
+
     @Test fun aSeedThatKeepsFailingIsLeftAlone() = runTest {
         val target = Bep17Seeds.Target("t", hash, listOf("http://seed.example/s"), pieceLength = 16, totalSize = 32)
         val host = FakeHost(target, listOf(0, 1))

@@ -52,7 +52,7 @@ class Bep17Seeds(
     class Answer(val code: Int, val body: ByteArray)
 
     /** What one request gave: how long to wait before the next one, and whether it counts as a failure. */
-    private class Outcome(val waitMs: Long, val failed: Boolean)
+    private class Outcome(val waitMs: Long, val failed: Boolean, val busy: Boolean = false)
 
     private val workers = ConcurrentHashMap<String, Job>()
     private val taken = ConcurrentHashMap.newKeySet<String>()
@@ -64,20 +64,21 @@ class Bep17Seeds(
     /** Starts a worker for each new (torrent, seed); those of torrents gone end. */
     fun step() {
         val now = host.seededTorrents()
+        // first the workers of torrents paused or gone: their slots are free for the others
+        val alive = now.flatMap { t -> t.urls.map { "${t.id} $it" } }.toSet()
+        for ((k, j) in workers) {
+            if (k !in alive || !j.isActive) {
+                j.cancel()
+                workers.remove(k)
+            }
+        }
         for (t in now) {
             for (url in t.urls) {
                 val key = "${t.id} $url"
-                if (given.containsKey(key) || workers[key]?.isActive == true) continue
+                if (given.containsKey(key) || workers.containsKey(key)) continue
                 // each worker holds a piece in memory: a few at once for the whole app
-                if (workers.values.count { it.isActive } >= MAX_WORKERS) return
+                if (workers.size >= MAX_WORKERS) return
                 workers[key] = scope.launch(io) { work(t, url, key) }
-            }
-        }
-        val alive = now.flatMap { t -> t.urls.map { "${t.id} $it" } }.toSet()
-        for ((k, j) in workers) {
-            if (k !in alive) {
-                j.cancel()
-                workers.remove(k)
             }
         }
     }
@@ -90,8 +91,10 @@ class Bep17Seeds(
 
     private suspend fun work(t: Target, url: String, key: String) {
         var failures = 0
-        // the worker's own job: stopped as soon as its torrent is paused or removed (step), even between quick answers
-        while (currentCoroutineContext().isActive && failures < MAX_FAILURES) {
+        var busy = 0
+        // the worker's own job: stopped as soon as its torrent is paused or removed (step), even between quick answers;
+        // a seed that keeps saying « busy » gives its slot back to the others (and gets one again later)
+        while (currentCoroutineContext().isActive && failures < MAX_FAILURES && busy < MAX_BUSY) {
             val proxy = host.proxy() ?: return
             val piece = host.piecesToFetch(t.id).firstOrNull { taken.add("${t.id} $it") } ?: return
             val o = try {
@@ -101,6 +104,7 @@ class Bep17Seeds(
             }
             // a 503 is the seed's normal way to pace us (BEP 17): waited, never a failure
             failures = if (o.failed) failures + 1 else 0
+            busy = if (o.busy) busy + 1 else 0
             if (o.waitMs > 0) delay(o.waitMs) else yield()
         }
         if (failures >= MAX_FAILURES) {
@@ -129,7 +133,7 @@ class Bep17Seeds(
 
             // BEP 17: « 503 » and the seconds to wait as the body
             a.code == HttpURLConnection.HTTP_UNAVAILABLE ->
-                Outcome((a.body.toString(Charsets.US_ASCII).trim().toLongOrNull() ?: 60L).coerceIn(1, 3_600) * 1_000, failed = false)
+                Outcome((a.body.toString(Charsets.US_ASCII).trim().toLongOrNull() ?: 60L).coerceIn(1, 3_600) * 1_000, failed = false, busy = true)
 
             else -> Outcome(RETRY_MS, failed = true)
         }
@@ -145,6 +149,9 @@ class Bep17Seeds(
 
         /** Workers at once for the whole app (each holds one piece in memory). */
         const val MAX_WORKERS = 4
+
+        /** « Busy » answers in a row after which a worker leaves its slot to another seed. */
+        const val MAX_BUSY = 10
 
         /** The « httpseeds » of a .torrent (http and https only), or nothing. */
         fun httpSeedsOf(torrent: ByteArray): List<String> = runCatching {
