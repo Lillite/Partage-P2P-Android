@@ -382,7 +382,7 @@ private fun SelectionBar(vm: MainViewModel, model: FeedModel, chosen: List<FeedI
             done()
         }) { Icon(Icons.Default.Download, null); Text(appText(R.string.flux_ecran_telecharger)) }
         TextButton({ model.markRead(keys); done() }) { Text(appText(R.string.flux_ecran_lu)) }
-        TextButton({ model.markRead(keys, false); done() }) { Text(appText(R.string.flux_ecran_non)) }
+        TextButton({ model.markRead(keys, false); done() }) { Text(appText(R.string.flux_ecran_non_lu)) }
         TextButton({ model.setFavorite(keys, true); done() }) { Text(appText(R.string.flux_ecran_favori)) }
         TextButton({ model.setLater(keys, true); done() }) { Text(appText(R.string.flux_ecran_plus_tard)) }
         TextButton({ model.setHidden(keys, true); done() }) { Text(appText(R.string.flux_ecran_masquer)) }
@@ -426,11 +426,11 @@ private fun FilterBar(model: FeedModel) {
                 DropdownMenuItem({ Text(appText(R.string.flux_ecran_regrouper) + groupingLabel(settings.grouping)) }, { menu = false; dialog = "grouping" })
                 DropdownMenuItem({ Text(appText(R.string.flux_ecran_mots_surlignes, settings.highlights.size)) }, { menu = false; dialog = "highlights" })
                 DropdownMenuItem(
-                    { Text(if (settings.readOnScroll) appText(R.string.flux_ecran_plus_marquer_defilant) else appText(R.string.flux_ecran_marquer_defilant)) },
+                    { Text(if (settings.readOnScroll) appText(R.string.flux_ecran_ne_plus_marquer_defilant) else appText(R.string.flux_ecran_marquer_defilant)) },
                     { menu = false; model.updateSettings { it.copy(readOnScroll = !it.readOnScroll) } },
                 )
                 DropdownMenuItem(
-                    { Text(appText(R.string.flux_ecran_afficher_elements_masques) + if (f.withHidden) appText(R.string.flux_ecran_oui) else appText(R.string.flux_ecran_non2)) },
+                    { Text(appText(R.string.flux_ecran_afficher_elements_masques) + if (f.withHidden) appText(R.string.flux_ecran_oui) else appText(R.string.flux_ecran_non)) },
                     { menu = false; model.setFilter(f.copy(withHidden = !f.withHidden)) },
                 )
             }
@@ -444,9 +444,9 @@ private fun FilterBar(model: FeedModel) {
             appText(R.string.flux_ecran_arrives_depuis),
             listOf(
                 0 to appText(R.string.flux_ecran_toujours),
-                1 to appText(R.string.flux_ecran_heures),
-                7 to appText(R.string.flux_ecran_jours),
-                30 to appText(R.string.flux_ecran_jours2),
+                1 to appText(R.string.flux_ecran_24_heures),
+                7 to appText(R.string.flux_ecran_7_jours),
+                30 to appText(R.string.flux_ecran_30_jours),
                 365 to appText(R.string.flux_ecran_un_an),
             ),
             { d -> model.setFilter(f.copy(since = if (d == 0) 0 else System.currentTimeMillis() - d * 86_400_000L)) },
@@ -503,8 +503,8 @@ private fun SizeDialog(min: Long, max: Long, save: (Long, Long) -> Unit, close: 
         title = { Text(appText(R.string.flux_ecran_taille)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(a, { a = it.filter(Char::isDigit) }, label = { Text(appText(R.string.flux_ecran_moins)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
-                OutlinedTextField(b, { b = it.filter(Char::isDigit) }, label = { Text(appText(R.string.flux_ecran_plus)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+                OutlinedTextField(a, { a = it.filter(Char::isDigit) }, label = { Text(appText(R.string.flux_ecran_au_moins_mo)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+                OutlinedTextField(b, { b = it.filter(Char::isDigit) }, label = { Text(appText(R.string.flux_ecran_au_plus_mo)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
             }
         },
         confirmButton = { TextButton({ save((a.toLongOrNull() ?: 0) * mb, (b.toLongOrNull() ?: 0) * mb); close() }) { Text(appText(R.string.flux_ecran_appliquer)) } },
@@ -582,9 +582,9 @@ private fun ItemSheet(vm: MainViewModel, model: FeedModel, item: FeedItem, downl
                 if (downloaded) appText(R.string.flux_ecran_deja_vos_telechargements2) else null,
             )
             facts.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-            Text(appText(R.string.flux_ecran_text) + item.seen.joinToString(", ") { it.sourceName + " (" + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it.at)) + ")" }, style = MaterialTheme.typography.bodySmall)
+            Text(appText(R.string.flux_ecran_vu_sur) + item.seen.joinToString(", ") { it.sourceName + " (" + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it.at)) + ")" }, style = MaterialTheme.typography.bodySmall)
             item.attrs.filterKeys { it != "group" }.takeIf { it.isNotEmpty() }?.let { a ->
-                Text(a.entries.joinToString(" · ") { "${it.key} : ${it.value}" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(a.entries.joinToString(" · ") { appText(R.string.flux_ecran_attribut, it.key, it.value) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (item.description.isNotBlank()) Text(item.description.take(4_000), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             HorizontalDivider()
@@ -609,10 +609,10 @@ private fun ItemSheet(vm: MainViewModel, model: FeedModel, item: FeedItem, downl
                 OutlinedButton({ model.setFavorite(listOf(item.key), !item.favorite); close() }) {
                     Icon(if (item.favorite) Icons.Default.Star else Icons.Default.StarBorder, null); Text(if (item.favorite) appText(R.string.flux_ecran_retirer_favoris) else appText(R.string.flux_ecran_favori2))
                 }
-                OutlinedButton({ model.setLater(listOf(item.key), !item.later); close() }) { Text(if (item.later) appText(R.string.flux_ecran_plus_voir_plus) else appText(R.string.flux_ecran_voir_plus_tard)) }
+                OutlinedButton({ model.setLater(listOf(item.key), !item.later); close() }) { Text(if (item.later) appText(R.string.flux_ecran_plus_a_voir_plus_tard) else appText(R.string.flux_ecran_voir_plus_tard)) }
                 OutlinedButton({ model.markRead(listOf(item.key), !item.read); close() }) { Text(if (item.read) appText(R.string.flux_ecran_marquer_non) else appText(R.string.flux_ecran_marquer)) }
                 OutlinedButton({ model.setHidden(listOf(item.key), !item.hidden); close() }) {
-                    Icon(Icons.Default.VisibilityOff, null); Text(if (item.hidden) appText(R.string.flux_ecran_plus_masquer) else appText(R.string.flux_ecran_masquer2))
+                    Icon(Icons.Default.VisibilityOff, null); Text(if (item.hidden) appText(R.string.flux_ecran_ne_plus_masquer) else appText(R.string.flux_ecran_masquer2))
                 }
             }
             // FX-10: save or share the .torrent, copy the magnet, send to the seedbox (shared with the other screens)
@@ -861,7 +861,7 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                 Text(appText(R.string.flux_ecran_historique), style = MaterialTheme.typography.titleSmall)
                 Text(appText(R.string.flux_ecran_element_garde_telephone, stats.first, Format.size(stats.second)), style = MaterialTheme.typography.bodySmall)
                 TextButton({ dialog = "retention" }) {
-                    Text(appText(R.string.flux_ecran_conserver) + if (settings.retentionDays == 0) appText(R.string.flux_ecran_toujours2) else appText(R.string.flux_ecran_jours3, settings.retentionDays))
+                    Text(appText(R.string.flux_ecran_conserver) + if (settings.retentionDays == 0) appText(R.string.flux_ecran_pour_toujours) else appText(R.string.flux_ecran_n_jours, settings.retentionDays))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(appText(R.string.flux_ecran_pastille_non_lus), Modifier.weight(1f))
@@ -885,7 +885,7 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
         }
         "retention" -> ChoiceDialog(
             appText(R.string.flux_ecran_conserver_historique),
-            listOf(0 to appText(R.string.flux_ecran_toujours_recommande), 7 to appText(R.string.flux_ecran_jours), 30 to appText(R.string.flux_ecran_jours2), 90 to appText(R.string.flux_ecran_jours4), 365 to appText(R.string.flux_ecran_un_an)),
+            listOf(0 to appText(R.string.flux_ecran_toujours_recommande), 7 to appText(R.string.flux_ecran_7_jours), 30 to appText(R.string.flux_ecran_30_jours), 90 to appText(R.string.flux_ecran_90_jours), 365 to appText(R.string.flux_ecran_un_an)),
             { d -> model.updateSettings { it.copy(retentionDays = d) } },
         ) { dialog = null }
         "rythme" -> ChoiceDialog(

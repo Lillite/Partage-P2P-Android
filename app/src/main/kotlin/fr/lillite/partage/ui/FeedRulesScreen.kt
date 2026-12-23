@@ -202,8 +202,8 @@ private fun RuleEditor(vm: MainViewModel, model: FeedModel, start: FluxRule) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(appText(R.string.flux_regles_doublon))
-                Text(appText(R.string.flux_regles_reprend_episode_film), style = MaterialTheme.typography.labelSmall)
+                Text(appText(R.string.flux_regles_pas_de_doublon))
+                Text(appText(R.string.flux_regles_ne_reprend_pas_episode), style = MaterialTheme.typography.labelSmall)
             }
             Switch(r.skipDuplicates, { r = r.copy(skipDuplicates = it) })
         }

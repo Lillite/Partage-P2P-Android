@@ -237,7 +237,7 @@ private fun Rules(vm: MainViewModel, version: Int, changed: () -> Unit) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     OutlinedTextField(r.name, { r = r.copy(name = it) }, label = { Text(appText(R.string.flux_rss_nom)) }, singleLine = true, enabled = isNew)
                     OutlinedTextField(r.mustContain, { r = r.copy(mustContain = it) }, label = { Text(appText(R.string.flux_rss_doit_contenir_mots)) })
-                    OutlinedTextField(r.mustNotContain, { r = r.copy(mustNotContain = it) }, label = { Text(appText(R.string.flux_rss_doit_contenir)) })
+                    OutlinedTextField(r.mustNotContain, { r = r.copy(mustNotContain = it) }, label = { Text(appText(R.string.flux_rss_ne_doit_pas_contenir)) })
                     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(r.regex, { r = r.copy(regex = it) }); Text(appText(R.string.flux_rss_expressions_regulieres)) }
                     OutlinedTextField(r.episodeFilter, { r = r.copy(episodeFilter = it) }, label = { Text(appText(R.string.flux_rss_episodes2)) })
                     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(r.smartEpisodes, { r = r.copy(smartEpisodes = it) }); Text(appText(R.string.flux_rss_chaque_episode_seule)) }

@@ -14,6 +14,10 @@ import androidx.annotation.StringRes
  * resources keeps its shape. It reads the resources of the last screen created, put in the app's language by
  * [AppLanguage.wrap]; a change of language rebuilds the screen, which hands over the new resources.
  * Before any screen exists (a notification at start), the application's own resources are used.
+ *
+ * [appText] is not a Compose state: a screen shows a new language because Android rebuilds the activity when the
+ * language changes (the manifest declares no `configChanges` for the locale). Adding `locale` to `configChanges`
+ * would leave the texts in the old language until the next start.
  */
 object AppText {
     @Volatile

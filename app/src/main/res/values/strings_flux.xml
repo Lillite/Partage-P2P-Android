@@ -43,7 +43,7 @@
     <string name="flux_rss_episodes">épisodes %1$s</string>
     <string name="flux_rss_regle">Règle</string>
     <string name="flux_rss_doit_contenir_mots">Doit contenir (mots, * ? ; | = ou)</string>
-    <string name="flux_rss_doit_contenir">Ne doit pas contenir</string>
+    <string name="flux_rss_ne_doit_pas_contenir">Ne doit pas contenir</string>
     <string name="flux_rss_expressions_regulieres">Expressions régulières</string>
     <string name="flux_rss_episodes2">Épisodes (ex. 1x05-;2x01-2x08)</string>
     <string name="flux_rss_chaque_episode_seule">Chaque épisode une seule fois</string>
@@ -93,8 +93,8 @@
     <string name="flux_regles_profil_qualite">Profil de qualité</string>
     <string name="flux_regles_aucun">Aucun</string>
     <string name="flux_regles_quota_sans_limite">Quota (0 : sans limite)</string>
-    <string name="flux_regles_doublon">Pas de doublon</string>
-    <string name="flux_regles_reprend_episode_film">Ne reprend pas un épisode ou un film déjà pris, téléchargé ou en cours, même sur un autre réseau.</string>
+    <string name="flux_regles_pas_de_doublon">Pas de doublon</string>
+    <string name="flux_regles_ne_reprend_pas_episode">Ne reprend pas un épisode ou un film déjà pris, téléchargé ou en cours, même sur un autre réseau.</string>
     <string name="flux_regles_action">Action</string>
     <string name="flux_regles_sans_mots_flux">Sans mots, flux, catégorie, équipe, résolution ni profil, cette règle prendrait tout : elle te préviendra seulement, rien ne se téléchargera.</string>
     <string name="flux_regles_nouveautes_vues_dht">Les nouveautés vues par la DHT et Kad, et les flux privés non autorisés, ne se téléchargent jamais seuls : tu es prévenu à la place.</string>
@@ -158,7 +158,7 @@
     <string name="flux_ecran_fin_selection">Fin de la sélection</string>
     <string name="flux_ecran_choisi">%1$s choisi(s)</string>
     <string name="flux_ecran_telecharger">" Télécharger"</string>
-    <string name="flux_ecran_non">Non lu</string>
+    <string name="flux_ecran_non_lu">Non lu</string>
     <string name="flux_ecran_plus_tard">Plus tard</string>
     <string name="flux_ecran_masquer">Masquer</string>
     <string name="flux_ecran_non_lus">Non lus</string>
@@ -179,16 +179,16 @@
     <string name="flux_ecran_affichage_compact">Affichage compact</string>
     <string name="flux_ecran_regrouper">"Regrouper : "</string>
     <string name="flux_ecran_mots_surlignes">Mots surlignés (%1$s)</string>
-    <string name="flux_ecran_plus_marquer_defilant">Ne plus marquer lu en défilant</string>
+    <string name="flux_ecran_ne_plus_marquer_defilant">Ne plus marquer lu en défilant</string>
     <string name="flux_ecran_marquer_defilant">Marquer lu en défilant</string>
     <string name="flux_ecran_afficher_elements_masques">"Afficher les éléments masqués : "</string>
-    <string name="flux_ecran_non2">non</string>
+    <string name="flux_ecran_non">non</string>
     <string name="flux_ecran_flux_affiches">Flux affichés</string>
     <string name="flux_ecran_arrives_depuis">Arrivés depuis</string>
     <string name="flux_ecran_toujours">Toujours</string>
-    <string name="flux_ecran_heures">24 heures</string>
-    <string name="flux_ecran_jours">7 jours</string>
-    <string name="flux_ecran_jours2">30 jours</string>
+    <string name="flux_ecran_24_heures">24 heures</string>
+    <string name="flux_ecran_7_jours">7 jours</string>
+    <string name="flux_ecran_30_jours">30 jours</string>
     <string name="flux_ecran_trier">Trier par</string>
     <string name="flux_ecran_regrouper2">Regrouper</string>
     <string name="flux_ecran_flux2">par flux</string>
@@ -198,8 +198,8 @@
     <string name="flux_ecran_appliquer">Appliquer</string>
     <string name="flux_ecran_tous">Tous</string>
     <string name="flux_ecran_fermer">Fermer</string>
-    <string name="flux_ecran_moins">Au moins (Mo)</string>
-    <string name="flux_ecran_plus">Au plus (Mo)</string>
+    <string name="flux_ecran_au_moins_mo">Au moins (Mo)</string>
+    <string name="flux_ecran_au_plus_mo">Au plus (Mo)</string>
     <string name="flux_ecran_sans_limite">Sans limite</string>
     <string name="flux_ecran_mots_surlignes2">Mots surlignés</string>
     <string name="flux_ecran_ces_mots_sont">Ces mots sont mis en couleur dans les titres (par exemple votre série, 2160p, FRENCH).</string>
@@ -216,7 +216,7 @@
     <string name="flux_ecran_categorie2">Catégorie : %1$s</string>
     <string name="flux_ecran_reseau">Réseau : %1$s</string>
     <string name="flux_ecran_deja_vos_telechargements2">Déjà dans vos téléchargements</string>
-    <string name="flux_ecran_text">"Vu sur : "</string>
+    <string name="flux_ecran_vu_sur">"Vu sur : "</string>
     <string name="flux_ecran_lien">lien</string>
     <string name="flux_ecran_lien_copie">Lien copié</string>
     <string name="flux_ecran_copier_lien">Copier le lien</string>
@@ -227,10 +227,10 @@
     <string name="flux_ecran_regle_flux_avancee">Règle du Flux avancée</string>
     <string name="flux_ecran_retirer_favoris">" Retirer des favoris"</string>
     <string name="flux_ecran_favori2">" Favori"</string>
-    <string name="flux_ecran_plus_voir_plus">Plus « à voir plus tard »</string>
+    <string name="flux_ecran_plus_a_voir_plus_tard">Plus « à voir plus tard »</string>
     <string name="flux_ecran_marquer_non">Marquer non lu</string>
     <string name="flux_ecran_marquer">Marquer lu</string>
-    <string name="flux_ecran_plus_masquer">" Ne plus masquer"</string>
+    <string name="flux_ecran_ne_plus_masquer">" Ne plus masquer"</string>
     <string name="flux_ecran_masquer2">" Masquer"</string>
     <string name="flux_ecran_alerte_vous_previent">Une alerte vous prévient dès qu\'un élément du Flux correspond, sans rien télécharger (jamais sur un tracker privé). Pour télécharger tout seul, créez une règle.</string>
     <string name="flux_ecran_nouvelle_alerte">" Nouvelle alerte"</string>
@@ -277,14 +277,14 @@
     <string name="flux_ecran_historique">Historique</string>
     <string name="flux_ecran_element_garde_telephone">%1$s élément(s) gardé(s), %2$s sur le téléphone.</string>
     <string name="flux_ecran_conserver">"Conserver : "</string>
-    <string name="flux_ecran_toujours2">pour toujours</string>
-    <string name="flux_ecran_jours3">%1$s jours</string>
+    <string name="flux_ecran_pour_toujours">pour toujours</string>
+    <string name="flux_ecran_n_jours">%1$s jours</string>
     <string name="flux_ecran_pastille_non_lus">Pastille des non-lus sur l\'onglet Flux</string>
     <string name="flux_ecran_effacer_historique_flux">Effacer l\'historique du Flux</string>
     <string name="flux_ecran_creer">Créer</string>
     <string name="flux_ecran_conserver_historique">Conserver l\'historique</string>
     <string name="flux_ecran_toujours_recommande">Pour toujours (recommandé)</string>
-    <string name="flux_ecran_jours4">90 jours</string>
+    <string name="flux_ecran_90_jours">90 jours</string>
     <string name="flux_ecran_lire_chaque_site">Lire chaque site toutes les</string>
     <string name="flux_ecran_min">%1$s min</string>
     <string name="flux_ecran_recommande">" (recommandé)"</string>
@@ -320,4 +320,5 @@
     <string name="flux_ecran_en_duree">en %1$s</string>
     <string name="flux_ecran_il_y_a">il y a %1$s</string>
     <string name="flux_ecran_jours_court">%1$s j</string>
+    <string name="flux_ecran_attribut">%1$s : %2$s</string>
 </resources>
