@@ -30,7 +30,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: native/out
-          key: natif-${{ matrix.cible }}-${{ hashFiles('native/versions.properties', 'native/build-native.sh', 'native/patches/**', 'native/i2pd/**', 'third-party/libtorrent4j/swig/**', 'reproductible/Dockerfile', 'reproductible/compiler.sh') }}
+          key: natif-${{ matrix.cible }}-${{ hashFiles('native/versions.properties', 'native/build-native.sh', 'native/patches/**', 'native/i2pd/**', 'native/tests/**', 'third-party/libtorrent4j/swig/**', 'reproductible/Dockerfile', 'reproductible/compiler.sh') }}
       # Cibles Android (dans l'APK) : compilées dans l'environnement figé (reproductible/, cahier RP-2),
       # pour que n'importe qui obtienne les mêmes octets. Linux (tests JVM seulement) : sur la machine.
       # Image de l'environnement figé gardée d'une exécution à l'autre (reproductible/compiler.sh) :
@@ -50,6 +50,12 @@ jobs:
             android-*) reproductible/compiler.sh native/build-native.sh "$CIBLE" ;;
             *) native/build-native.sh "$CIBLE" ;;
           esac
+      # Correctif libtorrent 0012 (ticket #199, docs/CORRECTIFS.md) : banc du hachage v2 du cache
+      # disque pread, contre les bibliothèques statiques que la compilation vient de laisser.
+      - name: Banc du hachage v2 (correctif 0012)
+        if: matrix.cible == 'linux-x86_64' && steps.cache.outputs.cache-hit != 'true'
+        timeout-minutes: 30
+        run: native/tests/banc-hachage-v2.sh 300 4
       # Le hachage des pièces (SHA-1, SHA-256) doit passer par les instructions ARMv8 :
       # OpenSSL les choisit à l'exécution, encore faut-il qu'elles soient compilées.
       - name: Hachage matériel ARMv8 présent

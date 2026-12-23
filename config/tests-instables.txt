@@ -8,4 +8,3 @@
 # Une ligne par test : <classe complète>.<méthode> #<ticket de la cause> <raison courte>
 # Le ticket est obligatoire et doit suivre la recherche de la cause : un test inscrit reste un
 # défaut à corriger. Retirer la ligne une fois la cause corrigée (le test redevient strict).
-fr.lillite.partage.bittorrent.StartTest.firstDataComesQuicklyDespiteDeadPeers #199 torrent hybride mis en erreur « v1 and v2 hashes do not describe the same data », environ 1 fois sur 100
