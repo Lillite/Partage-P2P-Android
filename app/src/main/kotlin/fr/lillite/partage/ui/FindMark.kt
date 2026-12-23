@@ -76,7 +76,9 @@ object FindMark {
     fun matches(title: String, t: Target): Boolean {
         val shown = normalize(title.trim())
         val asked = t.title.substringBefore('…').trim()
-        return if ('…' in t.title) asked.isNotEmpty() && shown.startsWith(normalize(asked)) else shown == normalize(asked)
+        val start = normalize(asked)
+        // a whole word: « Thème : … » finds « Thème : Clair », never « Thèmes »
+        return if ('…' in t.title) start.isNotEmpty() && (shown == start || shown.startsWith("$start ")) else shown == start
     }
 }
 
