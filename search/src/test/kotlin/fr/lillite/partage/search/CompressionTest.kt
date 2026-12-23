@@ -26,4 +26,19 @@ class CompressionTest {
             assertNull(server.takeRequest().headers["Accept-Encoding"])
         }
     }
+
+    @Test fun gzipStillDecodedAndACallersEncodingKept() {
+        MockWebServer().use { server ->
+            val gz = Buffer().also { b -> okio.GzipSink(b).use { it.write(Buffer().writeUtf8("bonjour gzip"), 12) } }
+            server.enqueue(MockResponse.Builder().body(gz).addHeader("Content-Encoding", "gzip").build())
+            server.enqueue(MockResponse.Builder().body("brut").build())
+            server.start()
+            val text = Http.client.newCall(Request.Builder().url(server.url("/g")).build()).execute().use { it.body.string() }
+            assertEquals("bonjour gzip", text)
+            server.takeRequest()
+            val raw = Http.client.newCall(Request.Builder().url(server.url("/i")).header("Accept-Encoding", "identity").build()).execute().use { it.body.string() }
+            assertEquals("brut", raw)
+            assertEquals("identity", server.takeRequest().headers["Accept-Encoding"])
+        }
+    }
 }

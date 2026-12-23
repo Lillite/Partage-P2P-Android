@@ -118,6 +118,7 @@ jobs:
         run: |
           mkdir -p mesures-main
           if ls mesures-main/*.json >/dev/null 2>&1; then mkdir -p mesures-main/0-ancienne && mv mesures-main/*.json mesures-main/0-ancienne/; fi
+          rm -rf "mesures-main/$RUN"
           cp -r mesures "mesures-main/$RUN"
           ls -1d mesures-main/*/ | sort -t/ -k2 -n | head -n -5 | xargs -r rm -rf
       - if: github.ref == 'refs/heads/main' && hashFiles('mesures/*.json') != ''

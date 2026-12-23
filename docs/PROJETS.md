@@ -84,7 +84,7 @@ Versions fixées dans `gradle/libs.versions.toml`.
 | AndroidX Biometric | androidx.biometric:biometric | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.4.0 | Apache-2.0 | app (verrou par empreinte, visage ou code, CF-78) |
 | AndroidX Core | androidx.core:core-ktx | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.20.0 | Apache-2.0 | app |
 | AndroidX DataStore | androidx.datastore:datastore-preferences | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.3.0 | Apache-2.0 | déclarée dans le catalogue de versions seulement, non utilisée aujourd'hui (absente de l'appli) |
-| OkHttp | com.squareup.okhttp3:okhttp, okhttp-brotli, mockwebserver3 | [github.com/square/okhttp](https://github.com/square/okhttp) | 5.5.1 | Apache-2.0 | search, core (HTTP) ; okhttp-brotli : réponses Brotli (PF-F4) ; mockwebserver3 pour les tests |
+| OkHttp | com.squareup.okhttp3:okhttp, okhttp-brotli, mockwebserver3 | [github.com/square/okhttp](https://github.com/square/okhttp) | 5.5.1 | Apache-2.0 | search, core (HTTP) ; okhttp-brotli : réponses Brotli (PF-F4), avec le décodeur Brotli de Google org.brotli:dec 0.1.2 (MIT) ; mockwebserver3 pour les tests |
 | jsoup | org.jsoup:jsoup | [github.com/jhy/jsoup](https://github.com/jhy/jsoup) | 1.24.1 | MIT | search (pages HTML, sélecteurs Cardigann) |
 | Apache Commons Compress | org.apache.commons:commons-compress | [github.com/apache/commons-compress](https://github.com/apache/commons-compress) | 1.28.0 | Apache-2.0 | core/files (extraction : zip, 7z, tar…) |
 | XZ for Java | org.tukaani:xz | [github.com/tukaani-project/xz-java](https://github.com/tukaani-project/xz-java) | 1.12 | 0BSD | core/files (xz, 7z LZMA) |

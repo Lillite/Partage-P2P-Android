@@ -69,6 +69,7 @@ class TransferService : LifecycleService() {
                 val t = System.currentTimeMillis()
                 runCatching { update(app) }.onFailure { if (updates % 30 == 0) fr.lillite.partage.core.Journal.e("Service", "Mise à jour", it) }
                 updates++
+                TURNS.incrementAndGet()
                 if (t - lastRetry >= 60_000) { lastRetry = t; launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.engines.retryFailed() }; runCatching { app.engines.syncIpv6Firewall() } } }
                 if (t - lastRss >= 60_000 && rssRunning.compareAndSet(false, true)) { lastRss = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkRss() } } finally { rssRunning.set(false) } } } // each feed keeps its own interval
                 if (t - lastSaved >= 60_000 && savedRunning.compareAndSet(false, true)) { lastSaved = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkSavedSearches() }; runCatching { app.engines.checkWishes() } } finally { savedRunning.set(false) } } } // each saved search keeps its own interval
@@ -304,6 +305,9 @@ class TransferService : LifecycleService() {
         /** The service is up (so « Tout arrêter » goes through it). */
         @Volatile var running = false
             private set
+
+        /** Turns of the service loop since the app started (PF-G4: the loop goes on in deep sleep). */
+        internal val TURNS = java.util.concurrent.atomic.AtomicLong()
 
         /** Transfers paused by a hold (Wi-Fi only, charger, battery): « arrêter quand tout est fini » counts them as unfinished (CF-88). */
         val AUTO_PAUSED: MutableSet<Pair<fr.lillite.partage.core.NetworkId, String>> = java.util.concurrent.ConcurrentHashMap.newKeySet()

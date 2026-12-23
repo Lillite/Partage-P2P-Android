@@ -52,7 +52,14 @@ class HttpTimingTest {
         val t = HttpTiming.Timing { now }
         now = 12_000_000
         t.firstByteMs = 12
+        t.acquired = true
         val line = t.line("example.org", null)
         assertEquals("Minutage example.org : premier octet 12 ms · total 12 ms · connexion réutilisée", line)
+    }
+
+    /** A call that fails before any connection (name unknown, kill switch) is not called « reused ». */
+    @Test fun failureBeforeAnyConnection() {
+        val t = HttpTiming.Timing { 0L }
+        assertEquals("Minutage x.invalid : total 0 ms · aucune connexion · échec IOException", t.line("x.invalid", java.io.IOException("x")))
     }
 }

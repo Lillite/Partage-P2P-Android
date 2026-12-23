@@ -134,7 +134,7 @@ class NavigationTest {
         assertLibereApresRotation("l'ouverture")
     }
 
-    /** PF-E4 : même contrôle de fuite, page par page (chaque onglet, puis les pages de « Plus »). */
+    /** PF-E4 : même contrôle de fuite, page par page : chaque onglet, Réglages (par « Plus ») et la recherche de fichiers. */
     @Test
     fun chaquePageEstLibereeApresUneRotation() {
         ONGLETS.forEach { nom ->
@@ -149,6 +149,12 @@ class NavigationTest {
             compose.waitForIdle()
             assertLibereApresRotation("la page $nom")
         }
+        // la recherche de fichiers, ouverte depuis l'Accueil (page à part)
+        onglet("Accueil").performClick()
+        compose.waitForIdle()
+        compose.onNode(hasTestTag("accueil-fichiers")).performClick()
+        compose.waitForIdle()
+        assertLibereApresRotation("la recherche de fichiers")
     }
 
     @Suppress("ExplicitGarbageCollectionCall") // voulu : on force le ramasse-miettes pour voir si l'écran est libéré

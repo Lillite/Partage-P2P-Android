@@ -71,7 +71,8 @@ internal object PosterSize {
         var sample = 1
         while (sample * 2 * scale <= 1.0) sample *= 2
         val sampled = width / sample
-        val target = ceil(width * scale).toInt()
+        // the decoder rounds the height from the sampled one: the width is chosen so that both sides cover
+        val target = maxOf(ceil(width * scale).toInt(), ceil(shownHeight.toDouble() * sampled / (height / sample)).toInt())
         return if (sampled > target) Plan(sample, sampled, target) else Plan(sample, sampled, 0)
     }
 }

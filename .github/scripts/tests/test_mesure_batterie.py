@@ -34,6 +34,11 @@ class MesureBatterie(unittest.TestCase):
         self.assertIn("partage:transferts", r)
         self.assertIn("aucune ligne", mb.resume(None, None, 30, []))
 
+    def test_sur_cable_usb(self):
+        r = mb.resume(None, None, 30, ["Wake lock x: 1m"], simule=True)
+        self.assertIn("simulé, niveau de batterie non mesuré", r)
+        self.assertNotIn("Batterie :", r)
+
 
 if __name__ == "__main__":
     unittest.main()

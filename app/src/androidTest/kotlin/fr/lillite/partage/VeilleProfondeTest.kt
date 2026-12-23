@@ -51,15 +51,22 @@ class VeilleProfondeTest {
         TransferService.start(app)
         assertTrue("service lancé", attendre(30_000) { TransferService.running && app.engines.started })
         shell("dumpsys battery unplug")
-        val etat = shell("dumpsys deviceidle force-idle")
+        shell("dumpsys deviceidle enable deep")
+        val etat = shell("dumpsys deviceidle force-idle deep")
         android.util.Log.i("PartageEssai", "Essai : veille profonde forcée : ${etat.trim()}")
-        // 20 s en veille profonde : rien ne doit s'arrêter
-        val fin = System.currentTimeMillis() + 20_000
+        assertTrue("veille profonde non atteinte : $etat", shell("dumpsys deviceidle get deep").trim() == "IDLE")
+        val tours = TransferService.TURNS.get()
+        // Écran allumé, la boucle tourne toutes les 2 s ; éteint et sans transfert, une fois par minute.
+        val allume = app.getSystemService(android.os.PowerManager::class.java).isInteractive
+        val (duree, attendus) = if (allume) 20_000L to 3 else 65_000L to 1
+        // En veille profonde : rien ne s'arrête, et la boucle du service continue de tourner
+        val fin = System.currentTimeMillis() + duree
         while (System.currentTimeMillis() < fin) {
             assertTrue("service arrêté pendant la veille profonde", TransferService.running)
             assertTrue("moteurs arrêtés pendant la veille profonde", app.engines.started)
             Thread.sleep(500)
         }
+        assertTrue("boucle du service arrêtée en veille profonde (${TransferService.TURNS.get() - tours} tours)", TransferService.TURNS.get() - tours >= attendus)
         android.util.Log.i("PartageEssai", "Essai : veille profonde RÉUSSI (service et moteurs en marche)")
     }
 }

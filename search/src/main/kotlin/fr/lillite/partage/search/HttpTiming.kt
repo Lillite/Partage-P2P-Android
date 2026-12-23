@@ -27,30 +27,47 @@ object HttpTiming : EventListener.Factory {
     @Suppress("TooManyFunctions")
     internal class Timing(private val clock: () -> Long = System::nanoTime) : EventListener() {
         private val start = clock()
-        private var dnsAt = 0L
-        private var connectAt = 0L
-        private var tlsAt = 0L
-        var dnsMs: Long? = null
-        var connectMs: Long? = null
-        var tlsMs: Long? = null
-        var firstByteMs: Long? = null
-        var reused = true
-        var protocol: Protocol? = null
+
+        // With fastFallback, several addresses are raced on several threads: volatile, first start kept.
+        @Volatile private var dnsAt = 0L
+
+        @Volatile private var connectAt = 0L
+
+        @Volatile private var tlsAt = 0L
+
+        @Volatile var dnsMs: Long? = null
+
+        @Volatile var connectMs: Long? = null
+
+        @Volatile var tlsMs: Long? = null
+
+        @Volatile var firstByteMs: Long? = null
+
+        /** A connection was opened for this call. */
+        @Volatile var opened = false
+
+        /** The call got a connection (opened or reused); false when it failed before. */
+        @Volatile var acquired = false
+
+        @Volatile var protocol: Protocol? = null
 
         private fun ms(since: Long) = (clock() - since) / 1_000_000
 
         override fun dnsStart(call: Call, domainName: String) { dnsAt = clock() }
         override fun dnsEnd(call: Call, domainName: String, inetAddressList: List<java.net.InetAddress>) { dnsMs = ms(dnsAt) }
         override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) {
-            reused = false
-            connectAt = clock()
+            if (!opened) connectAt = clock()
+            opened = true
         }
         override fun secureConnectStart(call: Call) { tlsAt = clock() }
         override fun secureConnectEnd(call: Call, handshake: Handshake?) { tlsMs = ms(tlsAt) }
         override fun connectEnd(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy, protocol: Protocol?) {
             connectMs = ms(connectAt)
         }
-        override fun connectionAcquired(call: Call, connection: Connection) { protocol = connection.protocol() }
+        override fun connectionAcquired(call: Call, connection: Connection) {
+            acquired = true
+            protocol = connection.protocol()
+        }
         override fun responseHeadersEnd(call: Call, response: Response) { if (firstByteMs == null) firstByteMs = ms(start) }
         override fun callEnd(call: Call) = write(call, null)
         override fun callFailed(call: Call, ioe: IOException) = write(call, ioe)
@@ -62,7 +79,11 @@ object HttpTiming : EventListener.Factory {
             tlsMs?.let { append(" TLS ").append(it).append(" ms ·") }
             firstByteMs?.let { append(" premier octet ").append(it).append(" ms ·") }
             append(" total ").append(ms(start)).append(" ms")
-            append(if (reused) " · connexion réutilisée" else " · nouvelle connexion")
+            when {
+                opened -> append(" · nouvelle connexion")
+                acquired -> append(" · connexion réutilisée")
+                else -> append(" · aucune connexion")
+            }
             protocol?.let { append(" · ").append(it) }
             failed?.let { append(" · échec ").append(it.javaClass.simpleName) }
         }

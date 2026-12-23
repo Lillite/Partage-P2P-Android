@@ -15,7 +15,7 @@ object DisplayCaches {
     private const val MIN_BUDGET = 16L * MIB
     private const val MAX_BUDGET = 96L * MIB
 
-    /** A cache that can shrink to a share of its size (0 = emptied). */
+    /** A cache that can shrink to a share of its limit (0 = emptied); a cache already below it keeps everything. */
     fun interface Trimmable {
         fun trimTo(share: Float)
     }
