@@ -236,6 +236,12 @@ object BtSettingsCatalog {
                 "Se coupe seule avec un proxy ou le mode anonyme, suit l'interface choisie (VPN).",
             { it.vuzeDht }, { b, v -> b.copy(vuzeDht = v) },
         )
+        bool(
+            "vuzeChat", S.DISCOVERY, "Chat BiglyBT",
+            "Salons de discussion de BiglyBT sur la DHT Vuze : un salon par torrent public et les salons généraux, " +
+                "rejoints seulement quand vous les ouvrez. Jamais pour un torrent privé ou I2P. Suit la DHT Vuze.",
+            { it.vuzeChat }, { b, v -> b.copy(vuzeChat = v) },
+        )
         bool("vuzeDhtIpv6", S.DISCOVERY, "DHT Vuze en IPv6", "Rejoint aussi le réseau IPv6 de la DHT Vuze (si le téléphone a une adresse IPv6).", { it.vuzeDhtIpv6 }, { b, v -> b.copy(vuzeDhtIpv6 = v) })
         bool("webtorrent", S.DISCOVERY, "WebTorrent (pairs des navigateurs)", "Échange aussi avec les essaims WebTorrent des navigateurs (WebRTC), par les trackers wss://.", { it.webtorrent }, { b, v -> b.copy(webtorrent = v) })
         bool("addWebTorrentTrackers", S.DISCOVERY, "Trackers WebTorrent publics", "Ajoute aux torrents publics les trackers WebTorrent en service (liste vérifiée chaque jour) pour rencontrer les pairs des navigateurs. Jamais aux torrents privés.", { it.addWebTorrentTrackers }, { b, v -> b.copy(addWebTorrentTrackers = v) })

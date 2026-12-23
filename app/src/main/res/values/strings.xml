@@ -428,4 +428,38 @@
         <item quantity="other">%1$d personnes signalent un faux.</item>
     </plurals>
     <string name="notes_kad_nomme">nommé « %1$s »</string>
+    <!-- LF-18 à LF-23 : chat BiglyBT -->
+    <string name="chat_bt_off">Chat BiglyBT coupé dans les réglages (BitTorrent › Découverte de pairs).</string>
+    <string name="chat_bt_starting">Le chat démarre avec la DHT Vuze…</string>
+    <string name="chat_bt_aucun_salon">Pas de salon pour ce torrent : un torrent privé ou I2P n\'en a jamais (rien n\'en part), ni un torrent dont les métadonnées ne sont pas encore là ou sans empreinte v1.</string>
+    <string name="chat_bt_etat">Nœuds joignables : %1$d sur %2$d connus · messages : %3$d</string>
+    <string name="chat_bt_public">Salon public de BiglyBT : tout le monde lit ce qui s\'écrit ici, et votre adresse IP est vue des autres nœuds.</string>
+    <string name="chat_bt_vide">Aucun message pour l\'instant. Les messages des 128 derniers arrivent quand un autre nœud du salon répond.</string>
+    <string name="chat_bt_cacher">Cacher les messages masqués</string>
+    <plurals name="chat_bt_masques">
+        <item quantity="one">Afficher %1$d message masqué (auteur bloqué ou mot indésirable)</item>
+        <item quantity="other">Afficher %1$d messages masqués (auteurs bloqués ou mots indésirables)</item>
+    </plurals>
+    <string name="chat_bt_pseudo">Pseudonyme dans ce salon</string>
+    <string name="chat_bt_pseudo_aide">Propre à ce salon : rien ne relie deux salons. Vide : BiglyBT montre un nom tiré de votre clé.</string>
+    <string name="chat_bt_ecrire">Message (600 octets au plus)</string>
+    <string name="chat_bt_envoyer">Envoyer</string>
+    <string name="chat_bt_trop_vite">Trop de messages en une minute : BiglyBT bannit les nœuds qui inondent un salon. Réessayez dans un instant.</string>
+    <string name="chat_bt_trop_long">Message trop long : 600 octets au plus (les lettres accentuées en comptent deux).</string>
+    <string name="chat_bt_lecture_seule">Salon en lecture seule : seul son gérant y écrit.</string>
+    <string name="chat_bt_anonyme">Anonyme %1$s</string>
+    <string name="chat_bt_moi">%1$s (moi) · %2$s</string>
+    <string name="chat_bt_copier">Copier le texte</string>
+    <string name="chat_bt_bloquer">Bloquer l\'auteur</string>
+    <string name="chat_bt_debloquer">Débloquer l\'auteur</string>
+    <string name="chat_bt_signaler">Signaler et bloquer</string>
+    <string name="chat_bt_salons">Salons</string>
+    <string name="chat_bt_quitter">Quitter ce salon</string>
+    <string name="chat_bt_salons_aide">Les salons de discussion de BiglyBT, sur la DHT Vuze. Un salon rejoint est rouvert à chaque démarrage. Chaque torrent public a aussi le sien, dans l\'onglet Chat de son détail.</string>
+    <string name="chat_bt_rejoints">Salons rejoints</string>
+    <string name="chat_bt_generaux">Salons généraux de BiglyBT</string>
+    <string name="chat_bt_autre">Autre salon, par son nom exact</string>
+    <string name="chat_bt_ouvrir">Ouvrir</string>
+    <string name="chat_bt_onglet">Chat</string>
+    <string name="chat_bt_titre">Salons de discussion BiglyBT</string>
 </resources>

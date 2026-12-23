@@ -1397,6 +1397,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val why = vuzeDhtBlocked(binds)
         val running = vuze
         if (running != null && (why != null || binds != vuzeOn)) {
+            // LF-18: the chat runs on the DHT's socket: it stops first
+            closeChat()
             runCatching { running.close() }
             vuze = null
             vuzeOn = emptyList()
@@ -1404,6 +1406,66 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (why != null && why.text != vuzeBlock?.text) Journal.i("BitTorrent", "DHT Vuze à l'arrêt : ${why.text}")
         vuzeBlock = why
         if (why == null && vuze == null) startVuzeDht(binds)
+        applyChat()
+    }
+
+    // ---- LF-18 and LF-20: BiglyBT's chat rooms, on the Vuze DHT's IPv4 node ----
+
+    /** Identities, nicknames, rooms joined and blocked authors, sealed by the keystore. */
+    val chatStore by lazy { fr.lillite.partage.chat.BtChatStore(File(context.filesDir, "chat-biglybt.bin"), KeystoreSealer("partage-chat-biglybt")) }
+
+    @Volatile private var chat: fr.lillite.partage.bittorrent.vuze.chat.VuzeChat? = null
+    private val _chatChanges = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /** Changes at each message received, so that an open room follows. */
+    val chatChanges: StateFlow<Int> = _chatChanges
+
+    /** The chat while it runs (the Vuze DHT runs and the setting allows it), or null. */
+    fun chat(): fr.lillite.partage.bittorrent.vuze.chat.VuzeChat? = chat
+
+    /** Why the chat does not run now (its setting, or the Vuze DHT's reason), or null while it runs. */
+    fun chatWhy(): String? = when {
+        !btSettings().vuzeChat -> context.getString(R.string.chat_bt_off)
+        chat == null -> vuzeBlock?.text ?: context.getString(R.string.chat_bt_starting)
+        else -> null
+    }
+
+    /** The room of torrent [id], or null: a private or I2P torrent never has one (LF-23). */
+    fun chatRoomOf(id: String): String? = runCatching { torrent.chatRoom(id) }.getOrNull()
+
+    /** Opens [room] and keeps it among the rooms joined (opened again at the next start). */
+    fun joinChat(room: String): Boolean {
+        val c = chat ?: return false
+        if (!c.open(room)) return false
+        chatStore.join(room)
+        return true
+    }
+
+    fun leaveChat(room: String) {
+        chatStore.leave(room)
+        chat?.close(room)
+    }
+
+    @Synchronized private fun applyChat() {
+        val service = vuze
+        if (service == null || !btSettings().vuzeChat) {
+            closeChat()
+            return
+        }
+        if (chat != null) return
+        val dht = service.mainDht ?: return
+        chat = fr.lillite.partage.bittorrent.vuze.chat.VuzeChat(dht, chatStore, log = { Journal.i("BitTorrent", it) }).also { c ->
+            c.onMessage = { _ -> _chatChanges.value++ }
+            chatStore.rooms().forEach { c.open(it) }
+        }
+        Journal.i("BitTorrent", "Chat BiglyBT démarré")
+    }
+
+    @Synchronized private fun closeChat() {
+        val c = chat ?: return
+        chat = null
+        runCatching { c.close() }
+        Journal.i("BitTorrent", "Chat BiglyBT arrêté")
     }
 
     /** Why the Vuze DHT must not run now, or null. */

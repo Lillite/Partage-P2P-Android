@@ -505,6 +505,8 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `vuzeDht` | `Boolean` | `true` | — | Looks up and announces the public torrents on the Vuze/BiglyBT DHT too (LD-40): peers that only BiglyBT and Vuze users announce there. Never a private or I2P torrent; off by itself with a proxy or the anonymous mode (its UDP would leave beside them), bound to the chosen interface. |
 | **Découverte de pairs** | | | | |
 | `vuzeDhtIpv6` | `Boolean` | `true` | DHT Vuze en IPv6 | Rejoint aussi le réseau IPv6 de la DHT Vuze (si le téléphone a une adresse IPv6). |
+| **LF-18 (chat BiglyBT) : salons de discussion d'azmsgsync sur la DHT Vuze.** | | | | |
+| `vuzeChat` | `Boolean` | `true` | — | BiglyBT's chat rooms on the Vuze DHT (LF-18): a room per public torrent and BiglyBT's general rooms, joined only when opened. Never for a private or I2P torrent; off with the Vuze DHT. |
 | **Débits** | | | | |
 | `downloadLimit` | `Int` | `0` | Réception max. | 0 = illimité. |
 | `uploadLimit` | `Int` | `0` | Envoi max. | 0 = illimité. |
@@ -584,7 +586,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `i2pOutboundLength` | `Int` | `3` | I2P : sauts des tunnels sortants | — |
 | **Avancé** | | | | |
 | `alertQueueSize` | `Int` | `5000` | File d'alertes du moteur | — |
-| **Fin LD-40** | | | | |
+| **Fin LF-18** | | | | |
 | `activeRev` | `Int` | `0` | — | 1 once the active limits were moved to this phone's measured safe value (RS-92, [withMeasuredActive]). |
 | `rawOverrides` | `Map<String, String>` | `emptyMap()` | — | Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. |
 | `organize` | `BtOrganizeSettings` | `BtOrganizeSettings()` | — | Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). |

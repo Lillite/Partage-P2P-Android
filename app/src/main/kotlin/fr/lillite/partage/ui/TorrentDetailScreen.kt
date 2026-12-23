@@ -77,7 +77,8 @@ import java.text.DateFormat
 import java.util.Date
 
 // Lot 1b (LB-30): Graphique, Journal and Avancé come after the five tabs of before.
-private val tabs = listOf("Infos", "Fichiers", "Pairs", "Trackers", "Pièces", "Graphique", "Journal", "Avancé")
+// LF-20: the torrent's BiglyBT chat room comes last
+private val tabs = listOf("Infos", "Fichiers", "Pairs", "Trackers", "Pièces", "Graphique", "Journal", "Avancé", "Chat")
 
 /** Full-screen detail of one torrent: Infos, Files, Peers, Trackers, Pieces. Refreshed every second. */
 @Composable
@@ -169,7 +170,8 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
                         4 -> PiecesTab(d) { PiecesExtras(vm, id, d) }
                         5 -> GraphTab(vm, id)
                         6 -> JournalTab(vm, id)
-                        else -> AdvancedTab(adv)
+                        7 -> AdvancedTab(adv)
+                        else -> BtChatTab(vm, id)
                     }
                 }
             }

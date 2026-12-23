@@ -41,6 +41,8 @@ object Backups {
         "rss-cles.bin" to "partage-flux-prives",
         "webui-totp.bin" to "partage-webui-totp",
         "commande-code.bin" to "partage-commande",
+        // LF-20: the chat's identities, nicknames, rooms and blocked authors
+        "chat-biglybt.bin" to "partage-chat-biglybt",
     )
 
     /** Not saved: downloads, logs, crash reports, the I2P router, caches, the eMule key (its own part), the seedboxes (their own part). */

@@ -99,7 +99,7 @@ class DetailTorrentTest {
                 }
             }
             compose.waitUntil(20_000) { compose.onAllNodesWithText("Infos").fetchSemanticsNodes().isNotEmpty() }
-            listOf("Infos", "Fichiers", "Pairs", "Trackers", "Pièces", "Graphique", "Journal", "Avancé").forEachIndexed { i, o ->
+            listOf("Infos", "Fichiers", "Pairs", "Trackers", "Pièces", "Graphique", "Journal", "Avancé", "Chat").forEachIndexed { i, o ->
                 onglet(o).performScrollTo().performClick()
                 compose.waitForIdle()
                 onglet(o).assertIsSelected()

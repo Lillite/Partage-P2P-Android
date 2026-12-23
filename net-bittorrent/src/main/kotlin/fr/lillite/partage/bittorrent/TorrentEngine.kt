@@ -3090,6 +3090,20 @@ class TorrentEngine(
      * with a v1 infohash, never private (LD-42), never an I2P torrent (its swarm stays on I2P), never
      * one whose DHT the user turned off.
      */
+    /**
+     * LF-20 and LF-23: the BiglyBT chat room of torrent [id] (BuddyPluginUtils.getChatKey: « Download: »,
+     * the info dictionary's name, the v1 info-hash in upper-case hex), or null: a private or I2P torrent
+     * never has one, nor one without metadata yet or without a v1 hash (BiglyBT's key for those is not proven).
+     */
+    fun chatRoom(id: String): String? = synchronized(sessionLock) {
+        val h = handle(id) ?: return null
+        val ti = h.torrentFile() ?: return null
+        val hashes = h.swig().info_hashes()
+        if (!hashes.has_v1() || isPrivate(h) || h.flags.and_(TorrentFlags.I2P_TORRENT).non_zero()) return null
+        val v1 = hexBytes(hashes.getV1().to_hex()) ?: return null
+        fr.lillite.partage.bittorrent.vuze.chat.VuzeChat.downloadRoom(ti.name(), v1)
+    }
+
     fun vuzeTorrents(): List<fr.lillite.partage.bittorrent.vuze.VuzeTorrent> = synchronized(sessionLock) {
         if (!session.isRunning) return emptyList()
         val out = ArrayList<fr.lillite.partage.bittorrent.vuze.VuzeTorrent>()

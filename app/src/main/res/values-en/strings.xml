@@ -423,4 +423,38 @@
         <item quantity="other">%1$d people report a fake.</item>
     </plurals>
     <string name="notes_kad_nomme">named “%1$s”</string>
+    <!-- LF-18 à LF-23 : chat BiglyBT -->
+    <string name="chat_bt_off">BiglyBT chat turned off in the settings (BitTorrent › Peer discovery).</string>
+    <string name="chat_bt_starting">The chat starts with the Vuze DHT…</string>
+    <string name="chat_bt_aucun_salon">No room for this torrent: a private or I2P torrent never has one (nothing of it leaves), nor a torrent whose metadata is not there yet or without a v1 hash.</string>
+    <string name="chat_bt_etat">Reachable nodes: %1$d of %2$d known · messages: %3$d</string>
+    <string name="chat_bt_public">Public BiglyBT room: anyone reads what is written here, and the other nodes see your IP address.</string>
+    <string name="chat_bt_vide">No message yet. The last 128 arrive when another node of the room answers.</string>
+    <string name="chat_bt_cacher">Hide the hidden messages</string>
+    <plurals name="chat_bt_masques">
+        <item quantity="one">Show %1$d hidden message (blocked author or unwanted word)</item>
+        <item quantity="other">Show %1$d hidden messages (blocked authors or unwanted words)</item>
+    </plurals>
+    <string name="chat_bt_pseudo">Nickname in this room</string>
+    <string name="chat_bt_pseudo_aide">This room\'s own: nothing links two rooms. Empty: BiglyBT shows a name drawn from your key.</string>
+    <string name="chat_bt_ecrire">Message (600 bytes at most)</string>
+    <string name="chat_bt_envoyer">Send</string>
+    <string name="chat_bt_trop_vite">Too many messages in a minute: BiglyBT bans nodes that flood a room. Try again in a moment.</string>
+    <string name="chat_bt_trop_long">Message too long: 600 bytes at most (accented letters count twice).</string>
+    <string name="chat_bt_lecture_seule">Read-only room: only its manager writes in it.</string>
+    <string name="chat_bt_anonyme">Anonymous %1$s</string>
+    <string name="chat_bt_moi">%1$s (me) · %2$s</string>
+    <string name="chat_bt_copier">Copy the text</string>
+    <string name="chat_bt_bloquer">Block the author</string>
+    <string name="chat_bt_debloquer">Unblock the author</string>
+    <string name="chat_bt_signaler">Report and block</string>
+    <string name="chat_bt_salons">Rooms</string>
+    <string name="chat_bt_quitter">Leave this room</string>
+    <string name="chat_bt_salons_aide">BiglyBT\'s chat rooms, on the Vuze DHT. A room joined opens again at each start. Each public torrent also has its own, in the Chat tab of its details.</string>
+    <string name="chat_bt_rejoints">Rooms joined</string>
+    <string name="chat_bt_generaux">BiglyBT\'s general rooms</string>
+    <string name="chat_bt_autre">Another room, by its exact name</string>
+    <string name="chat_bt_ouvrir">Open</string>
+    <string name="chat_bt_onglet">Chat</string>
+    <string name="chat_bt_titre">BiglyBT chat rooms</string>
 </resources>
