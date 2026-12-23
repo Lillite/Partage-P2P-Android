@@ -220,6 +220,8 @@
 - Accents, majuscules, pluriels et une faute de frappe par mot sont acceptés, ainsi que les synonymes en français et en anglais (port, NAT, UPnP ; VPN, tunnel ; limite, débit, vitesse ; ID basse, pare-feu…).
 - Résultats rangés par type, pages et réglages d'abord, avec des filtres rapides (Pages, Réglages, Transferts, Fichiers, Messages, Flux, Aide) et tes recherches récentes, à effacer ou à ne pas garder.
 - Quand la messagerie est verrouillée, le texte des messages n'est ni cherché ni montré. Tout reste sur le téléphone.
+- Un appui sur un réglage trouvé ouvre sa page, va jusqu'à lui et le met en évidence deux secondes ; le geste retour ramène à la recherche, avec ce que tu avais tapé.
+- « Rechercher partout » s'ouvre aussi en haut des Réglages, en haut du sous-onglet Réglages de BitTorrent et d'eMule (limitée à ce réseau, « Chercher dans toute l'appli » l'élargit) et par un appui long sur l'icône de l'appli.
 
 # Flux en anglais
 - Le Flux, ses règles, ses profils de qualité et les flux RSS s'affichent en anglais quand l'appli est en anglais (Réglages › Apparence › Langue). Les noms des flux, des règles et des dossiers restent ceux que tu as choisis.

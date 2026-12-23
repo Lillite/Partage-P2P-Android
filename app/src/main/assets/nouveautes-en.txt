@@ -191,6 +191,8 @@
 - Accents, capitals, plurals and one typo per word are accepted, and so are synonyms in French and English (port, NAT, UPnP; VPN, tunnel; limit, rate, speed; low ID, firewall…).
 - Results grouped by type, pages and settings first, with quick filters (Pages, Settings, Transfers, Files, Messages, Feed, Help) and your recent searches, which you can clear or not keep.
 - When the messaging is locked, the text of the messages is neither searched nor shown. Everything stays on the phone.
+- A tap on a setting found opens its page, scrolls to it and highlights it for two seconds; the back gesture returns to the search, with what you had typed.
+- "Search everywhere" also opens at the top of Settings, at the top of the Settings sub-tab of BitTorrent and eMule (limited to that network, "Search the whole app" widens it) and by a long press on the app icon.
 
 # The Feed in English
 - The Feed, its rules, its quality profiles and the RSS feeds show in English when the app is in English (Settings › Appearance › Language). The names of your feeds, rules and folders stay the ones you chose.
