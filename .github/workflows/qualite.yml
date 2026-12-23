@@ -14,6 +14,9 @@ on:
   push:
     branches: [main]
   pull_request:
+    # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
+    # en prête (ready_for_review), et le verdict reste « en attente » tant que la PR est en brouillon.
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
   workflow_dispatch:
 permissions:
@@ -24,9 +27,11 @@ concurrency:
 jobs:
   # libtorrent compilé par nos soins (native/), en cache : le même que build.yml.
   moteur:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     uses: ./.github/workflows/moteur-natif.yml
 
   detekt:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Detekt et ktlint
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -73,6 +78,7 @@ jobs:
           retention-days: 14
 
   couverture:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     needs: moteur
     name: Couverture des tests
     runs-on: ubuntu-24.04
@@ -146,6 +152,7 @@ jobs:
           if-no-files-found: ignore
 
   pages-16ko:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     needs: moteur
     name: Pages mémoire de 16 Ko
     runs-on: ubuntu-24.04

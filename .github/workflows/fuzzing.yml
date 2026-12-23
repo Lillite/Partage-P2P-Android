@@ -18,6 +18,9 @@ on:
     - cron: '41 3 * * 1'
   workflow_dispatch:
   pull_request:
+    # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
+    # en prête (ready_for_review), et le verdict reste « en attente » tant que la PR est en brouillon.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: ['fuzz/**', '.github/workflows/fuzzing.yml']
 permissions:
   contents: read
@@ -26,6 +29,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   fuzz:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Fuzzing (${{ matrix.target }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30

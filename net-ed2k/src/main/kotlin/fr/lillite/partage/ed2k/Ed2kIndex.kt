@@ -61,6 +61,23 @@ class Ed2kIndex(private val file: File, private val maxEntries: Int = 100_000) {
         }
     }
 
+    /**
+     * RS-74: the [limit] words most often found in the names of the index (accents and case left
+     * out, 3 letters at least, numbers of fewer than 4 digits and words common to every language
+     * left out): what the Kad harvest asks for first.
+     */
+    fun frequentWords(limit: Int = 200): List<String> {
+        if (!enabled) return emptyList()
+        ensureLoaded()
+        val counts = HashMap<String, Int>()
+        for ((_, t) in entries.values) {
+            t.split(' ').toSet().filter(::harvestWord).forEach { w -> counts.merge(w, 1, Int::plus) }
+        }
+        return counts.entries.sortedByDescending { it.value }.take(limit).map { it.key }
+    }
+
+    private fun harvestWord(w: String): Boolean = w.length >= 3 && w !in COMMON && !(w.all(Char::isDigit) && w.length < 4)
+
     /** Every term must appear in the name; accents and case are ignored. */
     fun search(text: String, limit: Int = 500, offset: Int = 0): List<Ed2kIndexEntry> {
         val terms = norm(text).split(' ').filter { it.isNotEmpty() }
@@ -125,6 +142,9 @@ class Ed2kIndex(private val file: File, private val maxEntries: Int = 100_000) {
         val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
     }
 }
+
+/** RS-74: words of every name, useless as Kad keywords (they match everything or nothing). */
+private val COMMON = setOf("the", "and", "les", "des", "une", "pour", "with", "for", "from", "dans", "sur", "par", "aux", "est", "qui", "que", "www", "com", "net", "org")
 
 /** The local index as a search source: answers at once, even without network; pages of 500. */
 class Ed2kIndexSource(private val index: Ed2kIndex) : fr.lillite.partage.core.PagedSearchSource {

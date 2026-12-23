@@ -11,6 +11,9 @@ on:
   push:
     branches: [main]
   pull_request:
+    # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
+    # en prête (ready_for_review), et le verdict reste « en attente » tant que la PR est en brouillon.
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
   workflow_dispatch:
 permissions:
@@ -20,9 +23,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   moteur:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     uses: ./.github/workflows/moteur-natif.yml
 
   parite:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     needs: moteur
     name: Android ${{ matrix.nom }} (API ${{ matrix.api }})
     runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}

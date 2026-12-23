@@ -19,6 +19,9 @@ on:
         default: tous
         required: false
   pull_request:
+    # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
+    # en prête (ready_for_review), et le verdict reste « en attente » tant que la PR est en brouillon.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/interop/**'
       - 'net-bittorrent/interop/**'
@@ -34,9 +37,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   moteur:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     uses: ./.github/workflows/moteur-natif.yml
 
   bittorrent:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: BitTorrent contre 6 clients
     needs: moteur
     runs-on: ubuntu-24.04
@@ -96,6 +101,7 @@ jobs:
           if-no-files-found: warn
 
   amule:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: eD2k contre aMule
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -132,6 +138,7 @@ jobs:
           retention-days: 30
 
   emuleai:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: eD2k contre eMuleAI (${{ matrix.version }})
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -190,6 +197,7 @@ jobs:
           retention-days: 30
 
   i2psnark:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: I2P contre i2psnark
     needs: moteur
     runs-on: ubuntu-24.04
@@ -229,6 +237,7 @@ jobs:
           retention-days: 30
 
   biglybt-dht:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: DHT Vuze contre BiglyBT
     needs: moteur
     runs-on: ubuntu-24.04
@@ -271,6 +280,7 @@ jobs:
   qbittorrent-api:
     name: API qBittorrent contre qbittorrent-api
     needs: moteur
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -310,7 +320,7 @@ jobs:
   matrice:
     name: Matrice et publication
     needs: [bittorrent, amule, emuleai, i2psnark, biglybt-dht, qbittorrent-api]
-    if: always()
+    if: (always()) && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -373,7 +383,7 @@ jobs:
 
   pages:
     needs: matrice
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (inputs.clients || 'tous') == 'tous' && always() && needs.matrice.result == 'success'
+    if: (github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (inputs.clients || 'tous') == 'tous' && always() && needs.matrice.result == 'success') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     permissions:
       contents: read
       pages: write
