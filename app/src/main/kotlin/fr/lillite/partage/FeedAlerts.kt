@@ -39,7 +39,7 @@ object FeedAlerts {
                     .setStyle(NotificationCompat.InboxStyle().also { st -> items.take(5).forEach { st.addLine(it.title) } })
                     .setContentIntent(pi)
                     .setAutoCancel(true)
-                if (settings != null) QuietHours.apply(context, settings, b, appText(R.string.ux_feedalerts_alerte_flux))
+                if (settings != null) QuietHours.apply(context, settings, b, "alerte(s) du Flux")
                 nm.notify("flux-alerte-" + alert.id, NOTIFY_ID, b.build())
             }
         }.onFailure { Journal.w("Flux", "Notification impossible : ${it.message}") }
@@ -75,7 +75,7 @@ object FeedAlerts {
                 .setContentText(t.item.title)
                 .setContentIntent(pi)
                 .setAutoCancel(true)
-            if (settings != null) QuietHours.apply(context, settings, b, appText(R.string.ux_feedalerts_regle_flux))
+            if (settings != null) QuietHours.apply(context, settings, b, "règle(s) du Flux")
             nm.notify("flux-regle-" + t.rule.id, RULES_ID, b.build())
         }.onFailure { Journal.w("Flux", "Notification impossible : ${it.message}") }
     }

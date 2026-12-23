@@ -112,7 +112,6 @@
     <string name="ux_chartseries_recu_dont_donnees">%1$s : reçu %2$s dont %3$s en données mobiles, envoyé %4$s dont %5$s en données mobiles</string>
     <string name="ux_feedalerts_alertes_flux">Alertes du Flux</string>
     <string name="ux_feedalerts_sorti">« %1$s » est sorti</string>
-    <string name="ux_feedalerts_alerte_flux">alerte(s) du Flux</string>
     <string name="ux_feedalerts_regles_flux">Règles du Flux</string>
     <string name="ux_feedalerts_voir">à voir : %1$s</string>
     <string name="ux_feedalerts_meilleure_version_telechargee">meilleure version téléchargée</string>
@@ -122,7 +121,6 @@
     <string name="ux_feedalerts_telecharger_toi_meme">à télécharger toi-même (flux privé)</string>
     <string name="ux_feedalerts_vient_arriver">vient d\'arriver</string>
     <string name="ux_feedalerts_regle">Règle « %1$s » : %2$s</string>
-    <string name="ux_feedalerts_regle_flux">règle(s) du Flux</string>
     <string name="ux_applockui_telephone_empreinte_visage">Le téléphone n\'a ni empreinte, ni visage, ni code de verrouillage : ajoute-en un dans les réglages d\'Android pour que le verrou fonctionne.</string>
     <string name="ux_applockui_partage_verrouillee">Partage P2P est verrouillée</string>
     <string name="ux_applockui_empreinte_visage_code">Empreinte, visage ou code du téléphone</string>
@@ -141,4 +139,16 @@
     <string name="ux_widgets_rien_recu_instant">Rien de reçu pour l\'instant</string>
     <string name="ux_widgets_non_lus">%1$s non lus</string>
     <string name="ux_widgets_flux_non_lus">Flux · %1$s non lus</string>
+    <string name="ux_emuleschedule_lundi">L</string>
+    <string name="ux_emuleschedule_mardi">Ma</string>
+    <string name="ux_emuleschedule_mercredi">Me</string>
+    <string name="ux_emuleschedule_jeudi">J</string>
+    <string name="ux_emuleschedule_vendredi">V</string>
+    <string name="ux_emuleschedule_samedi">S</string>
+    <string name="ux_emuleschedule_dimanche">D</string>
+    <string name="ux_emuleschedule_de">De</string>
+    <string name="ux_emuleschedule_a">À</string>
+    <string name="ux_rssfeedextras_scelle">scellé</string>
+    <string name="ux_chartseries_il_y_a">il y a %1$s</string>
+    <string name="ux_widgets_de">De %1$s</string>
 </resources>

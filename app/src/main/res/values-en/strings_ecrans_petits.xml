@@ -34,7 +34,7 @@
     <string name="ux_rssfeedextras_flux_donne_page">For a feed that gives the page of each torrent: a regular expression on the page address, and the .torrent address ($1, $2… reuse the groups).</string>
     <string name="ux_rssfeedextras_motif_torrent">Pattern (e.g. /torrent/(\\d+)/.*)</string>
     <string name="ux_rssfeedextras_adresse_torrent_download">.torrent address (e.g. /download/$1.torrent)</string>
-    <string name="ux_rssfeedextras_apercu_derniers_elements">Preview on the latest items:</string>
+    <string name="ux_rssfeedextras_apercu_derniers_elements">Preview with the latest items:</string>
     <string name="ux_rssfeedextras_correspond">no match</string>
     <string name="ux_rssfeedextras_ajouter">Add</string>
     <string name="ux_filetool_voir_texte">View the text</string>
@@ -42,7 +42,7 @@
     <string name="ux_filetool_deplacer_fichier">Move this file…</string>
     <string name="ux_filetool_deplacer">Move “%1$s”</string>
     <string name="ux_filetool_deplacement_demande_journal">Move requested: the torrent\'s log will say if it failed</string>
-    <string name="ux_filetool_deplacement_impossible">Move not possible</string>
+    <string name="ux_filetool_deplacement_impossible">Could not move</string>
     <string name="ux_filetool_dossier_sont_deja">Folder where the data already is</string>
     <string name="ux_filetool_verification_donnees">Checking the data in %1$s</string>
     <string name="ux_filetool_lecture_impossible">Cannot read: %1$s</string>
@@ -108,11 +108,10 @@
     <string name="ux_chartseries_rien_encore_volumes">Nothing yet: volumes are counted as soon as a torrent exchanges data.</string>
     <string name="ux_chartseries_recu">Received</string>
     <string name="ux_chartseries_envoye">Sent</string>
-    <string name="ux_chartseries_partie_claire_donnees">light part: mobile data</string>
+    <string name="ux_chartseries_partie_claire_donnees">lighter part: mobile data</string>
     <string name="ux_chartseries_recu_dont_donnees">%1$s: received %2$s, %3$s of it on mobile data, sent %4$s, %5$s of it on mobile data</string>
     <string name="ux_feedalerts_alertes_flux">Feed alerts</string>
     <string name="ux_feedalerts_sorti">“%1$s” is out</string>
-    <string name="ux_feedalerts_alerte_flux">Feed alert(s)</string>
     <string name="ux_feedalerts_regles_flux">Feed rules</string>
     <string name="ux_feedalerts_voir">to check: %1$s</string>
     <string name="ux_feedalerts_meilleure_version_telechargee">better version downloaded</string>
@@ -122,10 +121,9 @@
     <string name="ux_feedalerts_telecharger_toi_meme">to download yourself (private feed)</string>
     <string name="ux_feedalerts_vient_arriver">just arrived</string>
     <string name="ux_feedalerts_regle">Rule “%1$s”: %2$s</string>
-    <string name="ux_feedalerts_regle_flux">Feed rule(s)</string>
     <string name="ux_applockui_telephone_empreinte_visage">The phone has no fingerprint, face or screen lock code: add one in Android\'s settings for the lock to work.</string>
     <string name="ux_applockui_partage_verrouillee">Partage P2P is locked</string>
-    <string name="ux_applockui_empreinte_visage_code">Fingerprint, face or phone code</string>
+    <string name="ux_applockui_empreinte_visage_code">Fingerprint, face or screen lock</string>
     <string name="ux_applockui_messages_verrouilles">Messages locked</string>
     <string name="ux_applockui_transferts_continuent_arriere">Transfers go on in the background.</string>
     <string name="ux_applockui_deverrouiller">Unlock</string>
@@ -141,4 +139,16 @@
     <string name="ux_widgets_rien_recu_instant">Nothing received yet</string>
     <string name="ux_widgets_non_lus">%1$s unread</string>
     <string name="ux_widgets_flux_non_lus">Feed · %1$s unread</string>
+    <string name="ux_emuleschedule_lundi">M</string>
+    <string name="ux_emuleschedule_mardi">Tu</string>
+    <string name="ux_emuleschedule_mercredi">W</string>
+    <string name="ux_emuleschedule_jeudi">Th</string>
+    <string name="ux_emuleschedule_vendredi">F</string>
+    <string name="ux_emuleschedule_samedi">Sa</string>
+    <string name="ux_emuleschedule_dimanche">Su</string>
+    <string name="ux_emuleschedule_de">From</string>
+    <string name="ux_emuleschedule_a">To</string>
+    <string name="ux_rssfeedextras_scelle">sealed</string>
+    <string name="ux_chartseries_il_y_a">%1$s ago</string>
+    <string name="ux_widgets_de">From %1$s</string>
 </resources>

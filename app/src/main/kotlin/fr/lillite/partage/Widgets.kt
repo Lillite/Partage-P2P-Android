@@ -82,7 +82,7 @@ class MessagesWidget : AppWidgetProvider() {
             v.setTextViewText(R.id.detail, when {
                 latest == null -> appText(R.string.ux_widgets_messagerie_partage)
                 discreet -> appText(R.string.ux_widgets_nouveau_message)
-                else -> "De ${latest.name}"
+                else -> appText(R.string.ux_widgets_de, latest.name)
             })
             v.setOnClickPendingIntent(R.id.widget_racine, Widgets.open(context, 7102) {
                 if (latest != null) putExtra(MessageActions.EXTRA_CHAT, latest.key) else putExtra(TransferNotifications.EXTRA_TAB, Tabs.EMULE)

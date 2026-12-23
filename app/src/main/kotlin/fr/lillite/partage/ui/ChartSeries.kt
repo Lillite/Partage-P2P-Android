@@ -43,7 +43,7 @@ internal fun TimeChart(series: List<ChartSeries>, spanMs: Long, now: Long, forma
         series.forEach { s ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Canvas(Modifier.padding(end = 4.dp).size(10.dp)) { drawCircle(s.color) }
-                Text("${s.name} : " + format(s.points.lastOrNull()?.second ?: 0), style = MaterialTheme.typography.labelSmall)
+                Text(appText(R.string.em_libelle_valeur, s.name, format(s.points.lastOrNull()?.second ?: 0)), style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -72,7 +72,7 @@ internal fun TimeChart(series: List<ChartSeries>, spanMs: Long, now: Long, forma
         }
     }
     Row(Modifier.fillMaxWidth()) {
-        Text("il y a " + spanLabel(spanMs), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(appText(R.string.ux_chartseries_il_y_a, spanLabel(spanMs)), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(appText(R.string.ux_chartseries_maintenant), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

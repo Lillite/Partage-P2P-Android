@@ -59,7 +59,7 @@ object RssFeedExtras {
             f.headers.keys.sorted().forEach { k ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // the stored value is a sealed reference: only its name is shown, never the value
-                    Text("$k : ${FeedAuth.shown(k, "scellé")}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    Text(appText(R.string.em_libelle_valeur, k, FeedAuth.shown(k, appText(R.string.ux_rssfeedextras_scelle))), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                     TextButton({ edit { it.copy(headers = it.headers - k) } }) { Text(appText(R.string.ux_rssfeedextras_retirer)) }
                 }
             }

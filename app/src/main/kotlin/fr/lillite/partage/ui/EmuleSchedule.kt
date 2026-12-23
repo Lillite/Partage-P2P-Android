@@ -75,7 +75,12 @@ fun ScheduleDialog(lines: List<String>, close: () -> Unit, save: (List<String>) 
     )
 }
 
-private val DAY_NAMES = listOf("L", "Ma", "Me", "J", "V", "S", "D")
+/** Lot L3: the day letters, read in the app's language when shown. */
+private val DAY_NAMES: List<String>
+    get() = listOf(
+        R.string.ux_emuleschedule_lundi, R.string.ux_emuleschedule_mardi, R.string.ux_emuleschedule_mercredi, R.string.ux_emuleschedule_jeudi,
+        R.string.ux_emuleschedule_vendredi, R.string.ux_emuleschedule_samedi, R.string.ux_emuleschedule_dimanche,
+    ).map { appText(it) }
 
 private fun hm(v: Int) = "%02d:%02d".format(v / 60 % 24, v % 60)
 
@@ -121,8 +126,8 @@ private fun RuleEditor(rule: ScheduleRule, onCancel: () -> Unit, onDelete: (() -
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(start, { start = it }, Modifier.weight(1f), label = { Text("De") }, singleLine = true, isError = s == null)
-                    OutlinedTextField(end, { end = it }, Modifier.weight(1f), label = { Text("À") }, singleLine = true, isError = en == null)
+                    OutlinedTextField(start, { start = it }, Modifier.weight(1f), label = { Text(appText(R.string.ux_emuleschedule_de)) }, singleLine = true, isError = s == null)
+                    OutlinedTextField(end, { end = it }, Modifier.weight(1f), label = { Text(appText(R.string.ux_emuleschedule_a)) }, singleLine = true, isError = en == null)
                 }
                 Text(appText(R.string.ux_emuleschedule_meme_heure_debut), style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically) {
