@@ -62,8 +62,15 @@ class AppFindTest {
         ))
         assertEquals(listOf("eMule", "Réglages", "Connexion", "Ports"), found[0].path)
         assertEquals(listOf("eMule", "Réglages", "Automatisation", "Chat IRC"), found[1].path)
-        assertEquals(AppFind.placeOf("display") + "Texte", found[2].path)
+        assertEquals((AppFind.placeOf("display") + "Apparence et affichage" + "Texte").distinct(), found[2].path)
+        assertEquals("Apparence et affichage", found[2].path[found[2].path.size - 2])
         assertEquals(3, found.size)
+        // two lines of the same title on one page are both found
+        val twice = AppFind.settings(listOf(
+            AppFind.IndexedSetting("emule", "Envoi", "Filtre IP", ""),
+            AppFind.IndexedSetting("emule", "Sécurité", "Filtre IP", ""),
+        ))
+        assertEquals(2, twice.size)
         // values: a BitTorrent setting shows its value, a secret one never
         val s = fr.lillite.partage.bittorrent.BtSettings()
         val shown = BtSettingsCatalog.items.first { it !is fr.lillite.partage.bittorrent.SettingItem.Text }
@@ -99,11 +106,13 @@ class AppFindTest {
         // a quick filter per group, a title per group, the recent searches erasable and switched off
         assertTrue(ui.contains("FindGroup.entries.forEach { g ->") && ui.contains("testTag(\"partout-filtre-\" + g.name.lowercase())"))
         assertTrue(ui.contains("vm::clearFindRecent") && ui.contains("vm.setFindRecentOff(!it)") && ui.contains("vm.addFindRecent(typed)"))
-        val vm = src("MainViewModel.kt").substringAfter("fun addFindRecent(").substringBefore("\n    }\n")
-        assertTrue(vm.contains("if (it.findRecentOff) it else"))
-        val d = fr.lillite.partage.UserSettings()
-        assertFalse(d.findRecentOff)
-        assertTrue(d.findRecent.isEmpty())
+        val vm = src("MainViewModel.kt")
+        assertTrue(vm.contains("if (!settings.value.findRecentOff) engines.findRecent.add(q)"))
+        // OA-34: kept in their own private file, never in the settings (diagnostic, backup, history of the settings)
+        assertTrue(src("Engines.kt").contains("""FindRecentList(File(context.filesDir, "recherches-partout.txt"))"""))
+        assertTrue(vm.substringAfter("fun wipeTraces(").substringBefore("var moved").contains("engines.findRecent.clear()"))
+        assertFalse(fr.lillite.partage.UserSettings::class.java.declaredFields.any { it.name == "findRecent" })
+        assertFalse(fr.lillite.partage.UserSettings().findRecentOff)
     }
 
     @Test fun oa34LockedMessagesAndPrivateCommunitiesStayOut() {

@@ -562,8 +562,6 @@ data class UserSettings(
     val searchHistoryOff: Boolean = false,
     /** OA-33: the universal search keeps no recent searches; what was kept stays until cleared. */
     val findRecentOff: Boolean = false,
-    /** OA-33: the recent searches of the universal search, newest first (on the phone only). */
-    val findRecent: List<String> = emptyList(),
     /** Media databases (works search) the user switched off; the others are asked when they have their key. */
     val mediaDbsOff: Set<String> = emptySet(),
     /** IMDb's own files, kept on the phone: an option, off by default, fetched on Wi-Fi only. */

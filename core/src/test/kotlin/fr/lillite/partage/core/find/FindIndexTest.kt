@@ -70,6 +70,27 @@ class FindIndexTest {
         assertEquals(listOf("b", "a"), both.search("limite").map { it.entry.id })
     }
 
+    @Test fun oa32AFileIsFoundByAPieceInTheMiddleOfItsName() {
+        val index = FindIndex.EMPTY.withPart("p", listOf(
+            FindEntry("f", FindKind.FILE, "Show.S01E02.mkv"),
+            FindEntry("s", FindKind.SETTING, "Débit maximal"),
+        ))
+        assertEquals(listOf("f"), index.search("e02").map { it.entry.id })
+        // not for a setting or a page: « bit » does not find « Débit »
+        assertTrue(index.search("bit").isEmpty())
+    }
+
+    @Test fun oa33RecentSearchesInTheirOwnFile() {
+        val f = java.io.File.createTempFile("recentes", ".txt").also { it.delete() }
+        val list = FindRecentList(f)
+        list.add("port")
+        list.add("vpn\nlimite")
+        assertEquals(listOf("vpn limite", "port"), FindRecentList(f).items.value)
+        list.clear()
+        assertTrue(FindRecentList(f).items.value.isEmpty())
+        f.delete()
+    }
+
     @Test fun oa33GroupedPagesAndSettingsFirstAndFiltered() {
         val all = FindIndex.EMPTY.withPart("x", listOf(
             FindEntry("t", FindKind.TRANSFER, "Réseau lent.iso"),

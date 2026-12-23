@@ -54,7 +54,9 @@ import fr.lillite.partage.core.find.FindKind
 import fr.lillite.partage.find.AppFind
 import fr.lillite.partage.find.FindModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 
 /** Main settings pages, by their title in the list. */
 internal val PAGES = listOf(
@@ -111,9 +113,18 @@ fun UniversalSearch(vm: MainViewModel, openTab: (String) -> Unit, close: () -> U
     val typed = q.trim()
 
     // OA-35: searched off the main thread, at each letter typed, the last search only
-    val shown by produceState(emptyList<Shown>(), typed, groups, index, messagesLocked, settings) {
-        value = if (fr.lillite.partage.core.find.FindText.tokens(typed).joinToString("").length < 2) emptyList() else withContext(Dispatchers.Default) {
-            find(vm, index, typed, groups, messagesLocked, settings)
+    val net by model.net.collectAsState()
+    val recent by vm.findRecent.collectAsState()
+    val enough = enough(typed)
+    val shown by produceState(emptyList<Shown>(), typed, groups, index, messagesLocked, settings, net) {
+        if (!enough) {
+            value = emptyList()
+            return@produceState
+        }
+        // a short pause: a letter typed meanwhile starts again without searching for nothing
+        delay(SEARCH_PAUSE_MS)
+        value = withContext(Dispatchers.Default) {
+            find(vm, index, typed, groups, messagesLocked, settings, net)
         }
     }
 
@@ -147,9 +158,9 @@ fun UniversalSearch(vm: MainViewModel, openTab: (String) -> Unit, close: () -> U
                     }
                 }
                 LazyColumn(Modifier.fillMaxSize().testTag("partout-resultats")) {
-                    if (typed.length < 2) {
+                    if (!enough) {
                         item { Text(stringResource(R.string.find_intro), Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall) }
-                        item { RecentSearches(vm, settings.findRecent, settings.findRecentOff) { q = it } }
+                        item { RecentSearches(vm, recent, settings.findRecentOff) { q = it } }
                     } else if (shown.isEmpty()) {
                         item { Text(stringResource(if (ready) R.string.find_nothing else R.string.find_reading), Modifier.padding(16.dp)) }
                     }
@@ -197,21 +208,28 @@ private fun RecentSearches(vm: MainViewModel, recent: List<String>, off: Boolean
  * The lines for [typed]: the index, plus the pages that answer whole subjects (Apparence,
  * Journal…), the messages (unless locked) and the items of the Flux, each with its value or state.
  */
-private fun find(
+private suspend fun find(
     vm: MainViewModel, index: fr.lillite.partage.core.find.FindIndex, typed: String, groups: Set<FindGroup>,
-    messagesLocked: Boolean, settings: fr.lillite.partage.UserSettings,
+    messagesLocked: Boolean, settings: fr.lillite.partage.UserSettings, net: fr.lillite.partage.networks.NetContext?,
 ): List<Shown> {
-    val extra = asked(vm, typed, groups, messagesLocked)
     val found = index.search(typed, groups).map { it.entry }
+    yield()
+    val extra = asked(vm, typed, groups, messagesLocked)
+    yield()
     val all = (extra.filter { it.kind == FindKind.PAGE } + found + extra.filter { it.kind != FindKind.PAGE }).distinctBy { it.id }
         .sortedBy { it.kind.group.ordinal }
-    val bt = settings.bt ?: runCatching { vm.btSettings() }.getOrNull()
-    val nets = lazy { runCatching { fr.lillite.partage.networks.NetworkStates.all(settings, fr.lillite.partage.networks.EnginesProbe(vm).quick()) }.getOrDefault(emptyMap()) }
+    // read only: the search never writes a setting (settings.bt is null until BitTorrent's are saved once)
+    val bt = settings.bt
+    val emule = lazy { fr.lillite.partage.EmuleSettingsCatalog.values(settings.emule) }
+    // the full state once read (never the quick guess, which leaves VPN, I2P, IRC and the web interface unknown)
+    val nets = lazy { net?.let { runCatching { fr.lillite.partage.networks.NetworkStates.all(settings, it) }.getOrNull() }.orEmpty() }
+    val transfers = lazy { vm.transfers.value.associateBy { it.id } }
     return all.map { en ->
         val now = when {
             en.id.startsWith("bt:") && bt != null -> AppFind.btValue(en.id.removePrefix("bt:"), bt)
-            en.id.startsWith("set:emule:") -> AppFind.emuleValue(en.title, settings.emule)
+            en.id.startsWith("set:emule:") -> AppFind.emuleValue(en.title, emule.value)
             en.id.startsWith("net:") -> nets.value[en.id.removePrefix("net:")]?.text
+            en.id.startsWith("tr:") -> transfers.value[en.id.substringAfter(':').substringAfter(':')]?.let { "${(it.progress * 100).toInt()} %" }
             en.id.startsWith("conv:") && messagesLocked -> null
             en.id.startsWith("conv:") -> vm.conversations.value.firstOrNull { "conv:" + it.key == en.id }?.messages?.lastOrNull()?.text
             else -> null
@@ -239,6 +257,12 @@ private fun asked(vm: MainViewModel, typed: String, groups: Set<FindGroup>, mess
         }
     }.filter { wanted(it.kind) }
 }
+
+/** At least two letters or digits once folded (the same rule for the intro and the search). */
+private fun enough(typed: String) = fr.lillite.partage.core.find.FindText.tokens(typed).joinToString("").length >= 2
+
+/** OA-35: the pause before searching, so fast typing searches only once. */
+private const val SEARCH_PAUSE_MS = 60L
 
 /** The bottom-bar page of a line that opens a tab. */
 private fun tabOf(kind: String, rest: String): String? = when (kind) {
@@ -271,7 +295,9 @@ private fun open(vm: MainViewModel, e: FindEntry, openTab: (String) -> Unit) {
         kind == "set" -> vm.openSettings(rest.substringBefore(':'))
 
         kind == "friend" -> {
-            val conv = vm.conversations.value.firstOrNull { it.host + ":" + it.port == rest }
+            val key = rest.substringBefore('|')
+            val address = rest.substringAfter('|')
+            val conv = vm.conversations.value.firstOrNull { it.key == key || it.host + ":" + it.port == address }
             if (conv != null) vm.openChat(conv.key) else openTab(Tabs.EMULE)
         }
 

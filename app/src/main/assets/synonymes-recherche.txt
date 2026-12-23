@@ -25,7 +25,6 @@ souhait, wishlist, envie
 liste noire, blocage, ban, bannis, blacklist
 filtre ip, ipfilter, ip filter
 dossier, folder, répertoire, directory
-fichier, file
 torrent, bittorrent
 emule, ed2k, edonkey
 kad, kademlia

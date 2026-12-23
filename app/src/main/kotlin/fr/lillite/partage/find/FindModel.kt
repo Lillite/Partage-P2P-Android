@@ -33,6 +33,10 @@ class FindModel(application: Application) : AndroidViewModel(application) {
     private val _ready = MutableStateFlow(false)
     val ready: StateFlow<Boolean> = _ready.asStateFlow()
 
+    /** OA-31: the full state of the machine for the lines of « Tous les réseaux » (null until read). */
+    private val _net = MutableStateFlow<fr.lillite.partage.networks.NetContext?>(null)
+    val net: StateFlow<fr.lillite.partage.networks.NetContext?> = _net.asStateFlow()
+
     private var started = false
 
     private fun put(part: String, entries: List<FindEntry>) = _index.update { it.withPart(part, entries) }
@@ -70,7 +74,13 @@ class FindModel(application: Application) : AndroidViewModel(application) {
                 list.map { f -> FindEntry("shared:" + f.known.name, FindKind.SHARED, f.known.name, listOf("eMule", "Fichiers partagés"), Format.size(f.known.size)) }
             }
             follow(vm.friends, "friends") { list ->
-                list.map { f -> FindEntry("friend:" + f.host + ":" + f.port, FindKind.FRIEND, f.shown, listOf("eMule", "Amis"), f.group, listOf(f.name, f.alias, f.group)) }
+                // the user hash first: a friend whose address changed still opens their conversation
+                list.map { f ->
+                    FindEntry(
+                        "friend:" + f.key + "|" + f.host + ":" + f.port, FindKind.FRIEND, f.shown, listOf("eMule", "Amis"),
+                        f.group.ifBlank { f.host + ":" + f.port }, listOf(f.name, f.alias, f.group),
+                    )
+                }
             }
             // OA-34: only the names of the conversations: their texts are searched when asked, unless locked (CF-78)
             follow(vm.conversations, "conversations") { list ->
@@ -83,7 +93,10 @@ class FindModel(application: Application) : AndroidViewModel(application) {
                 list.map { s -> FindEntry("saved:" + s.id, FindKind.SAVED_SEARCH, s.text, listOf("Recherche", "Recherches enregistrées")) }
             }
         }
-        viewModelScope.launch(Dispatchers.Default) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _net.value = runCatching { fr.lillite.partage.networks.EnginesProbe(vm).context(vm.settings.value) }.getOrNull()
+        }
+        viewModelScope.launch(Dispatchers.IO) {
             put("rules", runCatching { vm.engines.fluxRules.settings.rules }.getOrDefault(emptyList()).map { r ->
                 FindEntry("rule:" + r.id, FindKind.FEED_RULE, r.name, listOf("Flux", "Gestion des flux et règles"), r.accept)
             })

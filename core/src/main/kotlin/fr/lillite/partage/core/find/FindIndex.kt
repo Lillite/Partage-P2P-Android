@@ -8,20 +8,24 @@ import fr.lillite.partage.core.normalize
  */
 enum class FindGroup { PAGES, SETTINGS, TRANSFERS, FILES, MESSAGES, FLUX, HELP }
 
-/** OA-30: what a line found is; its group says where it is listed and which filter keeps it. */
-enum class FindKind(val group: FindGroup) {
+/**
+ * OA-30: what a line found is; its group says where it is listed and which filter keeps it.
+ * [inside]: a name of the user's own (a file, a transfer, a friend) is also found by a piece in
+ * the middle of a word (« e02 » finds « Show.S01E02.mkv »), as before the index.
+ */
+enum class FindKind(val group: FindGroup, val inside: Boolean = false) {
     PAGE(FindGroup.PAGES),
     TOOL(FindGroup.PAGES),
     NETWORK(FindGroup.PAGES),
     SETTING(FindGroup.SETTINGS),
-    TRANSFER(FindGroup.TRANSFERS),
-    HISTORY(FindGroup.TRANSFERS),
-    FILE(FindGroup.FILES),
-    SHARED(FindGroup.FILES),
-    FRIEND(FindGroup.MESSAGES),
+    TRANSFER(FindGroup.TRANSFERS, inside = true),
+    HISTORY(FindGroup.TRANSFERS, inside = true),
+    FILE(FindGroup.FILES, inside = true),
+    SHARED(FindGroup.FILES, inside = true),
+    FRIEND(FindGroup.MESSAGES, inside = true),
     CONVERSATION(FindGroup.MESSAGES),
     MESSAGE(FindGroup.MESSAGES),
-    FEED_ITEM(FindGroup.FLUX),
+    FEED_ITEM(FindGroup.FLUX, inside = true),
     FEED_RULE(FindGroup.FLUX),
     SAVED_SEARCH(FindGroup.FLUX),
     WISH(FindGroup.FLUX),
@@ -180,15 +184,7 @@ class FindIndex private constructor(
         for (alts in slots) {
             var best = 0
             for ((n, alt) in alts.withIndex()) {
-                var s = 0
-                for (w in alt) {
-                    val t = maxOf(WEIGHT_TITLE * word(w, p.title), word(w, p.rest))
-                    if (t == 0) {
-                        s = 0
-                        break
-                    }
-                    s += t
-                }
+                var s = altScore(p, alt)
                 // the words typed (first) count a little more than their synonyms
                 if (n > 0 && s > 1) s -= 1
                 if (s > best) best = s
@@ -199,8 +195,20 @@ class FindIndex private constructor(
         return total
     }
 
+    /** Every word of [alt] found in [p] (0 when one is missing), the title's counting more. */
+    private fun altScore(p: Prepared, alt: List<String>): Int {
+        var s = 0
+        val inside = p.entry.kind.inside
+        for (w in alt) {
+            val t = maxOf(WEIGHT_TITLE * word(w, p.title, inside), word(w, p.rest, false))
+            if (t == 0) return 0
+            s += t
+        }
+        return s
+    }
+
     /** 3: the same word; 2: the start of a word (typed in part); 1: one letter wrong. */
-    private fun word(q: String, words: Array<String>): Int {
+    private fun word(q: String, words: Array<String>, inside: Boolean): Int {
         var best = 0
         for (t in words) {
             val s = when {
@@ -210,6 +218,8 @@ class FindIndex private constructor(
 
                 // a whole word only: a letter wrong in the start of a longer word finds too much (« port » would find « protection »)
                 q.length >= TYPO_MIN && FindText.oneEdit(q, t) -> 1
+
+                inside && q.length >= INSIDE_MIN && t.contains(q) -> 1
 
                 else -> 0
             }
@@ -232,6 +242,9 @@ class FindIndex private constructor(
         /** Below 4 letters, a letter wrong finds too much (« vpn » would find « vpm », « upn »…). */
         private const val TYPO_MIN = 4
 
+        /** A piece in the middle of a word, for the user's own names (FindKind.inside). */
+        private const val INSIDE_MIN = 3
+
         val EMPTY = FindIndex(emptyMap(), FindSynonyms.NONE)
     }
 }
@@ -246,4 +259,31 @@ object FindRecent {
         val key = normalize(q)
         return (listOf(q) + recent.filterNot { normalize(it) == key }).take(MAX)
     }
+}
+
+/**
+ * OA-33/OA-34: the recent searches of « Rechercher partout », in their own private file on the
+ * phone (like the search history): never in the settings, so never in a diagnostic, a report,
+ * the settings history or « Ce que j'ai changé ».
+ */
+class FindRecentList(private val file: java.io.File?) {
+    private val _items = kotlinx.coroutines.flow.MutableStateFlow(load())
+    val items: kotlinx.coroutines.flow.StateFlow<List<String>> get() = _items
+
+    fun add(query: String) = change { FindRecent.add(it, query.replace(Regex("[\\r\\n]+"), " ")) }
+
+    fun clear() = change { emptyList() }
+
+    private fun change(f: (List<String>) -> List<String>) = synchronized(this) {
+        val next = f(_items.value)
+        if (next == _items.value) return@synchronized
+        _items.value = next
+        val out = file ?: return@synchronized
+        runCatching { fr.lillite.partage.core.security.PrivateStore.writeText(out, next.joinToString("") { it + "\n" }) }
+            .onFailure { fr.lillite.partage.core.Journal.w("Recherche", "Recherches récentes non enregistrées : ${it.message}") }
+    }
+
+    private fun load(): List<String> = runCatching {
+        file?.takeIf { it.exists() }?.let { fr.lillite.partage.core.security.PrivateStore.readLines(it) }.orEmpty().filter { it.isNotBlank() }
+    }.getOrDefault(emptyList()).take(FindRecent.MAX)
 }

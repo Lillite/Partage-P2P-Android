@@ -15,7 +15,7 @@ import fr.lillite.partage.ui.Glossary
  * the register, every setting of the app, of BitTorrent and of eMule, every line of « Tous les
  * réseaux », the glossary and the Nouveautés), as entries of the index, each with its full place
  * (OA-31). The [FindEntry.id] says where a tap leads: « route:x » a page, « bt:key » a BitTorrent
- * setting, « set:route:title » a setting of a page, « net:id » a line of Tous les réseaux,
+ * setting, « set:route:section:title » a setting of a page, « net:id » a line of Tous les réseaux,
  * « glo:word » a word of the glossary, « news:n » a line of the Nouveautés.
  */
 object AppFind {
@@ -54,9 +54,11 @@ object AppFind {
             val family = EMULE_FAMILIES.firstOrNull { (_, sections) -> i.section in sections }?.first
             listOfNotNull("eMule", "Réglages", family, i.section.ifBlank { null })
         } else {
-            placeOf(i.page) + listOfNotNull(i.section.ifBlank { null })
+            // the page itself is part of the place: « Réglages › Apparence et affichage › Texte »
+            placeOf(i.page) + listOfNotNull(PageRegistry.resolve(i.page)?.title, i.section.ifBlank { null })
         }
-        FindEntry("set:" + i.page + ":" + i.title, FindKind.SETTING, i.title, path.distinct(), i.summary)
+        // the section is part of the id: one page can hold two lines of the same title (« Filtre IP »…)
+        FindEntry("set:" + i.page + ":" + i.section + ":" + i.title, FindKind.SETTING, i.title, path.distinct(), i.summary)
     }.distinctBy { it.id }
 
     /** Every setting of the BitTorrent catalogue, in its family and section (« BitTorrent › Réglages › Connexion › … »). */
@@ -82,8 +84,11 @@ object AppFind {
     }
 
     /** OA-31: the value of an eMule setting found by its title on the page, or null when the line holds none. */
-    fun emuleValue(title: String, e: fr.lillite.partage.EmuleSettings): String? =
-        EmuleSettingsCatalog.forScreen(title).firstOrNull()?.let { EmuleSettingsCatalog.value(it.key, e) }?.takeIf { it.isNotBlank() }
+    fun emuleValue(title: String, e: fr.lillite.partage.EmuleSettings): String? = emuleValue(title, EmuleSettingsCatalog.values(e))
+
+    /** The same, [values] read once for all the lines of a search. */
+    fun emuleValue(title: String, values: (String) -> String): String? =
+        EmuleSettingsCatalog.forScreen(title).firstOrNull()?.let { values(it.key) }?.takeIf { it.isNotBlank() }
 
     /** OA-31: the value of a BitTorrent setting (a secret one is never shown). */
     fun btValue(key: String, s: fr.lillite.partage.bittorrent.BtSettings): String? {
