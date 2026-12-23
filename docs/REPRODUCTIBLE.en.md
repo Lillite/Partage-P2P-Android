@@ -52,7 +52,7 @@ A few inputs change from one build to the next and are therefore published with 
 
 - Releases published before this was set up (without a reproduction kit) cannot be verified.
 - The Android platform and build-tools are chosen by AGP at their exact version; Google does not republish a revision already published, but this is not checked by a sum.
-- The current debug APKs are the ones published during development; the final version will be verified the same way.
+- Since the PF switch (PF-A15), the APK published under the usual names is the optimized (R8) build, and the debug APK is published next to it as “-debug.apk”. Both are built in the frozen environment and rebuilt bit for bit by `scripts/verifier-reproductible.sh`; the startup profile that goes into the optimized build is part of the kit. A release from before the switch (no “-release” APK in its kit) is checked as before, with the debug APK under the usual names.
 
 ## F-Droid
 

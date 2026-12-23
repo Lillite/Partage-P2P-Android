@@ -150,6 +150,26 @@ jobs:
         with:
           path: ${{ runner.temp }}/repro-images
           key: repro-image-${{ hashFiles('reproductible/Dockerfile') }}
+      # Profil de démarrage produit par performances.yml sur main (branche donnees-profil), contrôlé
+      # avant usage : sans lui, la version optimisée se compile simplement sans profil (cahier PF-B12).
+      # Ici pour la version publiée (PF-A15) ; les fichiers du profil entrent dans le kit de reproduction.
+      - name: Profil de démarrage du dernier passage de main
+        # Seulement quand une release peut partir (push sur main ou v*) : sur une PR, le job optimisee
+        # compile et vérifie déjà la version optimisée.
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: |
+          d="$RUNNER_TEMP/profil"; mkdir -p "$d"
+          if git fetch -q --depth 1 origin donnees-profil 2>/dev/null \
+            && git show FETCH_HEAD:baseline-prof.txt > "$d/baseline-prof.txt" \
+            && python3 -I .github/scripts/profil-valide.py "$d/baseline-prof.txt"; then
+            mkdir -p app/src/release/generated/baselineProfiles
+            cp "$d/baseline-prof.txt" app/src/release/generated/baselineProfiles/
+            if git show FETCH_HEAD:startup-prof.txt > "$d/startup-prof.txt" && python3 -I .github/scripts/profil-valide.py "$d/startup-prof.txt"; then
+              cp "$d/startup-prof.txt" app/src/release/generated/baselineProfiles/
+            fi
+          else
+            echo "Pas encore de profil publié : version optimisée compilée sans profil."
+          fi
       - name: APK de débogage
         env:
           # Adresse du relais des rapports de bug (variable du dépôt, vide tant qu'il n'est pas déployé).
@@ -159,6 +179,26 @@ jobs:
         # recompiler cet APK au bit près (scripts/verifier-reproductible.sh). --rerun-tasks : rien de ce que
         # la compilation des tests ci-dessus a produit hors de l'environnement figé n'est réutilisé.
         run: reproductible/compiler.sh ./gradlew --no-daemon --no-build-cache --rerun-tasks :app:assembleDebug :extension-rar:assembleDebug :extension-python:assembleDebug
+      # PF-A15 : la version optimisée (R8) est l'APK publié. Compilée dans le même environnement figé,
+      # donc recompilable au bit près elle aussi, et vérifiée contre le débogage (mêmes contrôles que
+      # le job optimisee, PF-A5 compris). En cas d'échec, la release part avec l'APK de débogage.
+      - name: Version optimisée publiée
+        id: optimisee
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        env:
+          PARTAGE_RELAIS_URL: ${{ vars.PARTAGE_RELAIS_URL }}
+          PARTAGE_REPRO_IMAGES: ${{ runner.temp }}/repro-images
+        shell: bash
+        run: |
+          reproductible/compiler.sh ./gradlew --no-daemon --no-build-cache :app:assembleRelease
+          python3 -I .github/scripts/verifier-release.py app/build/outputs/apk/debug app/build/outputs/apk/release app/build/outputs \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Version optimisée absente
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.optimisee.outcome != 'success'
+        run: |
+          echo "::warning::Version optimisée en échec sur ce passage : la release publiera l'APK de débogage sous les noms habituels."
+          rm -rf app/build/outputs/apk/release
       # Kit de reproduction (RP-6) : tout ce qui, en plus du commit, est entré dans cet APK.
       - name: Kit de reproduction
         env:
@@ -166,7 +206,9 @@ jobs:
         run: |
           k="$RUNNER_TEMP/reproduction"
           rm -rf "$k" && mkdir -p "$k/fichiers"
-          for f in core/src/main/resources/fr/lillite/partage/core/trackers/catalogue.json app/src/main/assets/server.met app/src/main/assets/nodes.dat; do
+          for f in core/src/main/resources/fr/lillite/partage/core/trackers/catalogue.json app/src/main/assets/server.met app/src/main/assets/nodes.dat \
+            app/src/release/generated/baselineProfiles/baseline-prof.txt app/src/release/generated/baselineProfiles/startup-prof.txt; do
+            [ -f "$f" ] || continue
             mkdir -p "$k/fichiers/$(dirname "$f")" && cp "$f" "$k/fichiers/$f"
           done
           # L'image de l'environnement figé qui a compilé cet APK : sans elle, le kit ne dirait pas tout.
@@ -174,7 +216,7 @@ jobs:
           [ -n "$image" ] || { echo "::error::Image partage-repro introuvable : l'APK n'a pas été compilé dans l'environnement figé ?"; exit 1; }
           python3 -I .github/scripts/kit-reproduction.py --sortie "$k/manifeste.json" --commit "$GITHUB_SHA" \
             --build "$GITHUB_RUN_NUMBER" --relais "${PARTAGE_RELAIS_URL:-}" --fichiers "$k/fichiers" \
-            --apk app/build/outputs/apk/debug extension-rar/build/outputs/apk/debug extension-python/build/outputs/apk/debug --natif native/out/jniLibs \
+            --apk app/build/outputs/apk/debug app/build/outputs/apk/release extension-rar/build/outputs/apk/debug extension-python/build/outputs/apk/debug --natif native/out/jniLibs \
             --image "$image"
           cat "$k/manifeste.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -190,6 +232,22 @@ jobs:
           name: apk-debug
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.optimisee.outcome == 'success'
+        with:
+          name: apk-publie-optimise
+          path: app/build/outputs/apk/release/*.apk
+          retention-days: 14
+      # Correspondance R8 et symboles natifs de l'APK PUBLIÉ (scripts/retrace.sh sur un rapport d'un
+      # utilisateur), gardés 90 jours comme ceux du job optimisee (PF-A6, PF-A8).
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.optimisee.outcome == 'success'
+        with:
+          name: r8-correspondance-publie
+          path: |
+            app/build/outputs/mapping/release/
+            app/build/outputs/native-debug-symbols/release/
+          retention-days: 90
       # Information seulement : jamais bloquant (continue-on-error), ne retire rien.
       - name: Taille de l'APK comparée à la dernière version publiée
         continue-on-error: true
@@ -201,7 +259,12 @@ jobs:
           # Dernière version publiée, pré-versions comprises.
           # (la liste de GitHub n'est pas triée par date de publication : on trie nous-mêmes)
           last=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq 'sort_by(.published_at) | last | .tag_name // empty' 2>/dev/null || true)
-          [ -n "$last" ] && gh release download "$last" -R "$GITHUB_REPOSITORY" --pattern '*arm64-v8a.apk' -D "$RUNNER_TEMP/ref" 2>/dev/null || true
+          # Même genre d'APK que $new (débogage) : depuis PF-A15, il est publié en « -debug.apk » ;
+          # une release d'avant la bascule le publiait sous le nom habituel.
+          if [ -n "$last" ]; then
+            gh release download "$last" -R "$GITHUB_REPOSITORY" --pattern '*arm64-v8a-debug.apk' -D "$RUNNER_TEMP/ref" 2>/dev/null \
+              || gh release download "$last" -R "$GITHUB_REPOSITORY" --pattern '*arm64-v8a.apk' -D "$RUNNER_TEMP/ref" 2>/dev/null || true
+          fi
           python3 .github/scripts/taille-apk.py "$new" "$(ls "$RUNNER_TEMP"/ref/*.apk 2>/dev/null | head -1)" | tee -a "$GITHUB_STEP_SUMMARY"
           # Ce qui pèse le plus dans le code (paquets Kotlin/Java), pour expliquer un écart de taille.
           for apk in "$new" "$RUNNER_TEMP"/ref/*.apk; do
@@ -354,6 +417,8 @@ jobs:
   # Publie l'APK dans les Releases GitHub : une pré-version à chaque fusion sur main,
   # une version à chaque étiquette v* (par ex. v1.0.0).
   release:
+    # PF-A15 : l'APK publié est la version optimisée compilée par build dans l'environnement figé ;
+    # si elle manque (R8 en échec), la release part avec l'APK de débogage sous les noms habituels.
     needs: build
     # Les étiquettes « -build. » sont celles des pré-versions (posées par cette CI ou par releases.yml lors
     # d'une remise en ordre) : elles ne republient jamais d'APK.
@@ -372,6 +437,12 @@ jobs:
         with:
           name: apk-debug
           path: apk
+      - name: Version optimisée (PF-A15), absente si R8 a échoué sur ce passage
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apk-publie-optimise
+          path: apk-optimise
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -397,7 +468,7 @@ jobs:
               apply<CyclonedxPlugin>()
               project(":app") {
                   tasks.withType<CyclonedxDirectTask>().configureEach {
-                      includeConfigs = listOf("debugRuntimeClasspath")
+                      includeConfigs = listOf("releaseRuntimeClasspath", "debugRuntimeClasspath")
                       failOnUnresolvedDependencies = true
                   }
               }
@@ -420,10 +491,9 @@ jobs:
           # Même étiquette que « Publier la release » (5 chiffres, RL-1) : les noms des fichiers la reprennent.
           tag=$(bash .github/scripts/etiquette-release.sh "$version" "$GITHUB_RUN_NUMBER" "$GITHUB_REF")
           mkdir -p dist
-          for f in apk/*.apk; do
-            suffix=$(basename "$f" .apk | sed -e 's/^app-//' -e 's/-debug$//' -e 's/^debug$//')
-            cp "$f" "dist/PartageP2P-${tag}${suffix:+-$suffix}.apk"
-          done
+          # PF-A15 : la version optimisée (R8) prend les noms habituels, ceux que la mise à jour
+          # intégrée télécharge ; l'APK de débogage reste publié à côté, en « -debug.apk ».
+          python3 -I .github/scripts/noms-release.py "$tag" apk apk-optimise dist
           [ -f sbom.cdx.json ] && cp sbom.cdx.json "dist/PartageP2P-${tag}-sbom.cdx.json"
           # Extension RAR (appli séparée, UnRAR) : un seul APK pour tous les téléphones. Son nom commence par
           # « ExtensionRAR- » : la mise à jour intégrée ne la prend jamais pour une nouvelle version de l'appli.
@@ -449,7 +519,7 @@ jobs:
         continue-on-error: true
         uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
         with:
-          # Le SBOM décrit l'appli (debugRuntimeClasspath de :app), pas l'extension RAR.
+          # Le SBOM décrit l'appli (releaseRuntimeClasspath et debugRuntimeClasspath de :app), pas les extensions.
           subject-path: dist/PartageP2P-*.apk
           sbom-path: sbom.cdx.json
       # Kit de reproduction publié avec la release (RP-6) : scripts/verifier-reproductible.sh le lit.

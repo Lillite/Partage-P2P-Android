@@ -78,7 +78,10 @@ python3 -I - "$travail/kit" <<'PY' || { echo "Kit de reproduction refusé." >&2;
 import hashlib, json, pathlib, sys
 kit = pathlib.Path(sys.argv[1])
 permis = {"core/src/main/resources/fr/lillite/partage/core/trackers/catalogue.json",
-          "app/src/main/assets/server.met", "app/src/main/assets/nodes.dat"}
+          "app/src/main/assets/server.met", "app/src/main/assets/nodes.dat",
+          # PF-A15 : profil de démarrage entré dans la version optimisée publiée
+          "app/src/release/generated/baselineProfiles/baseline-prof.txt",
+          "app/src/release/generated/baselineProfiles/startup-prof.txt"}
 attendus = json.loads((kit / "manifeste.json").read_text(encoding="utf-8")).get("fichiers", {})
 racine = kit / "fichiers"
 trouves = {str(f.relative_to(racine)) for f in racine.rglob("*") if f.is_file() or f.is_symlink()} if racine.is_dir() else set()
@@ -93,9 +96,13 @@ for e in erreurs:
     print(e, file=sys.stderr)
 sys.exit(1 if erreurs else 0)
 PY
-for f in core/src/main/resources/fr/lillite/partage/core/trackers/catalogue.json app/src/main/assets/server.met app/src/main/assets/nodes.dat; do
-  if [ -f "$travail/kit/fichiers/$f" ]; then cp "$travail/kit/fichiers/$f" "$src/$f"; fi
+for f in core/src/main/resources/fr/lillite/partage/core/trackers/catalogue.json app/src/main/assets/server.met app/src/main/assets/nodes.dat \
+  app/src/release/generated/baselineProfiles/baseline-prof.txt app/src/release/generated/baselineProfiles/startup-prof.txt; do
+  if [ -f "$travail/kit/fichiers/$f" ]; then mkdir -p "$(dirname "$src/$f")" && cp "$travail/kit/fichiers/$f" "$src/$f"; fi
 done
+# PF-A15 : depuis la bascule, les noms habituels sont la version optimisée, le débogage est « -debug.apk ».
+# Une release d'avant la bascule (aucun « -release.apk » dans le kit) publiait le débogage sous ces noms.
+optimise=$(python3 -I -c "import json,sys; print('oui' if any(n.endswith('-release.apk') for n in json.load(open(sys.argv[1])).get('apk', {})) else 'non')" "$travail/kit/manifeste.json")
 
 # 3. Recompilation dans l'environnement figé de ce commit (son propre reproductible/Dockerfile).
 export GITHUB_RUN_NUMBER=$build PARTAGE_RELAIS_URL=$relais
@@ -106,6 +113,10 @@ for cible in android-arm64 android-arm android-x86_64; do
 done
 echo "APK…"
 "$src/reproductible/compiler.sh" ./gradlew --no-daemon --no-build-cache :app:assembleDebug :extension-rar:assembleDebug
+if [ "$optimise" = oui ]; then
+  echo "Version optimisée (publiée)…"
+  "$src/reproductible/compiler.sh" ./gradlew --no-daemon --no-build-cache :app:assembleRelease
+fi
 
 # 4. Comparaison, APK par APK.
 resultat="$travail/resultat.json"
@@ -118,10 +129,14 @@ for pub in "$travail/publie/"*.apk; do
   nom=$(basename "$pub")
   case "$nom" in
     ExtensionRAR-*) ext=("$src"/extension-rar/build/outputs/apk/debug/*.apk); fait=${ext[0]:-"$src/extension-rar (aucun APK)"} ;;
-    *-arm64-v8a.apk) fait="$src/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk" ;;
-    *-armeabi-v7a.apk) fait="$src/app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk" ;;
-    *-x86_64.apk) fait="$src/app/build/outputs/apk/debug/app-x86_64-debug.apk" ;;
-    *-universal.apk) fait="$src/app/build/outputs/apk/debug/app-universal-debug.apk" ;;
+    ExtensionPython-*) ext=("$src"/extension-python/build/outputs/apk/debug/*.apk); fait=${ext[0]:-"$src/extension-python (aucun APK)"} ;;
+    *-arm64-v8a-debug.apk|*-armeabi-v7a-debug.apk|*-x86_64-debug.apk|*-universal-debug.apk)
+      abi=${nom%-debug.apk}; for a in arm64-v8a armeabi-v7a x86_64 universal; do case "$abi" in *-"$a") abi=$a ;; esac; done
+      fait="$src/app/build/outputs/apk/debug/app-${abi}-debug.apk" ;;
+    *-arm64-v8a.apk|*-armeabi-v7a.apk|*-x86_64.apk|*-universal.apk)
+      abi=${nom%.apk}; for a in arm64-v8a armeabi-v7a x86_64 universal; do case "$abi" in *-"$a") abi=$a ;; esac; done
+      if [ "$optimise" = oui ]; then fait="$src/app/build/outputs/apk/release/app-${abi}-release.apk"
+      else fait="$src/app/build/outputs/apk/debug/app-${abi}-debug.apk"; fi ;;
     *) echo "APK publié de nom inattendu : $nom (aucun APK recompilé correspondant)" >&2; exit 2 ;;
   esac
   [ -f "$fait" ] || { echo "APK recompilé absent : $fait" >&2; exit 2; }

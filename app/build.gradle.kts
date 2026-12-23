@@ -79,7 +79,21 @@ android {
             buildConfigField("boolean", "OPTIMISEE", "true")
             ciBuild?.let { versionNameSuffix = "+build.$it" }
         }
+        // PF-A4 : les tests Android sur la version optimisée (R8, non débogable), lancés par
+        // parite-optimisee.yml avec -Ppartage.testsOptimises. Copie exacte de release, plus une seule
+        // règle : le code de l'appli que les tests appellent directement reste en place (R8 ne voit
+        // pas les tests et retirerait ces fonctions). Les bibliothèques, elles, sont réduites et
+        // optimisées comme dans l'APK publié. Créé seulement avec la propriété : aucune autre
+        // compilation n'a de variante en plus.
+        if (providers.gradleProperty("partage.testsOptimises").isPresent) {
+            create("optimiseeTests") {
+                initWith(getByName("release"))
+                matchingFallbacks += "release"
+                proguardFile("proguard-tests-android.pro")
+            }
+        }
     }
+    if (providers.gradleProperty("partage.testsOptimises").isPresent) testBuildType = "optimiseeTests"
 
     // One APK per processor family keeps each download small.
     splits {
