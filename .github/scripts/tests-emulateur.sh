@@ -121,6 +121,13 @@ print(f"Tests passés sans rien vérifier : {len(vus)}")
 ' app/build/outputs/androidTest-results/connected 2>/dev/null || true
 # Ce que les essais disent d'eux-mêmes (étiquette PartageEssai du logcat) : façon retenue, résultat.
 grep -E " PartageEssai *:" emulateur/logcat.txt | sed -E 's/^.* PartageEssai *: /Essai : /' | tail -40 || true
+# PF-E4 : un écran resté en mémoire (fuite) laisse son tas ; on écrit ici qui le garde, champ par champ.
+for f in $(find app/build/outputs/connected_android_test_additional_output -name 'fuite-*.hprof' 2>/dev/null); do
+  echo "::group::Fuite : qui garde l'écran ($(basename "$f"))"
+  timeout 600 python3 .github/scripts/resume-tas-gardiens.py --chemins fr.lillite.partage.MainActivity "$f" 2>&1 | tail -20 || true
+  echo "::endgroup::"
+  gzip -f "$f" || true
+done
 if [ "${n:-0}" -gt 0 ] && [ "${n:-0}" -lt "$attendus" ]; then
   echo "::error::Seulement ${n} tests sur ${attendus} ont tourné sur l'émulateur : la série s'est arrêtée en route."
   status=1

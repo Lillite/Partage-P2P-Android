@@ -169,6 +169,17 @@ class NavigationTest {
             Runtime.getRuntime().runFinalization()
             Thread.sleep(200)
         }
+        if (ancien?.get() != null) {
+            // Ce qui garde l'ancien écran : le tas va à la CI, qui écrit le chemin dans le journal
+            // (tests-emulateur.sh, resume-tas-gardiens.py --chemins).
+            runCatching {
+                val f = java.io.File(compose.activity.cacheDir, "fuite.hprof")
+                android.os.Debug.dumpHprofData(f.path)
+                androidx.test.services.storage.TestStorage().openOutputFile("fuites/fuite-${ou.replace(Regex("[^A-Za-z0-9]+"), "-")}.hprof")
+                    .use { out -> f.inputStream().use { it.copyTo(out) } }
+                f.delete()
+            }
+        }
         org.junit.Assert.assertNull("L'ancien écran est resté en mémoire après une rotation sur $ou (fuite)", ancien?.get())
     }
 
