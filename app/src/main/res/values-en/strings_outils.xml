@@ -456,4 +456,8 @@
     <string name="fichiers_ecran_reste_duree">" · %1$s left"</string>
     <string name="fichiers_ecran_nom_raison">%1$s: %2$s.</string>
     <string name="outils_ecran_titre_valeurs">%1$s: %2$s</string>
+    <string name="outils_emule_etat">eMule status</string>
+    <string name="outils_emule_etat_resume">What works, what does not, and the fix in one tap</string>
+    <string name="outils_emule_assistant">Run the eMule assistant again</string>
+    <string name="outils_emule_assistant_resume">eMule in three sentences, the chosen profile, the direct connection and mobile data</string>
 </resources>

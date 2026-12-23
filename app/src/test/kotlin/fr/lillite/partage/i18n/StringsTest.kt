@@ -1,6 +1,7 @@
 package fr.lillite.partage.i18n
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -52,6 +53,18 @@ class StringsTest {
         val en = texts("values-en")
         // the Tasker commands are data: the same words in both languages
         assertTrue(en.getValue("auto_ecran_tasker_action_envoyer").contains("commande:<pause | reprise | lien | profil | etat>"))
+    }
+
+    @Test
+    fun theEmuleToolsAreTranslated() {
+        val source = File("src/main/kotlin/fr/lillite/partage/ui/NetworkPages.kt").readText().substringAfter("internal fun EmuleToolsTab(")
+        val fr = texts("values")
+        val en = texts("values-en")
+        for (key in listOf("outils_emule_etat", "outils_emule_etat_resume", "outils_emule_assistant", "outils_emule_assistant_resume")) {
+            assertTrue(key, "R.string.$key" in source && key in fr && key in en)
+        }
+        assertFalse("texte resté en français", """"État d'eMule"""" in source || """"Revoir l'assistant eMule"""" in source)
+        assertEquals("""État d\'eMule""", fr.getValue("outils_emule_etat"))
     }
 
     private fun assertTranslated(vararg names: String) {

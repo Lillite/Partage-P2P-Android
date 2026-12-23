@@ -456,4 +456,8 @@
     <string name="fichiers_ecran_reste_duree">" · reste %1$s"</string>
     <string name="fichiers_ecran_nom_raison">%1$s : %2$s.</string>
     <string name="outils_ecran_titre_valeurs">%1$s : %2$s</string>
+    <string name="outils_emule_etat">État d\'eMule</string>
+    <string name="outils_emule_etat_resume">Ce qui marche, ce qui ne marche pas, et la correction en un appui</string>
+    <string name="outils_emule_assistant">Revoir l\'assistant eMule</string>
+    <string name="outils_emule_assistant_resume">eMule en trois phrases, le profil choisi, la connexion en direct et les données mobiles</string>
 </resources>
