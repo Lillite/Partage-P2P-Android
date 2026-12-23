@@ -1,0 +1,256 @@
+--- a/include/libtorrent/aux_/rtc_signaling.hpp
++++ b/include/libtorrent/aux_/rtc_signaling.hpp
+@@ -106,6 +106,20 @@
+ private:
+ 	using description_handler = std::function<void(error_code const&, std::string const& description)>;
+ 
++	struct offer_batch
++	{
++		offer_batch(int count, offers_handler handler);
++
++		void add(error_code const& ec, rtc_offer offer);
++		void abort();
++		bool is_complete() const;
++
++	private:
++		int m_count;
++		offers_handler m_handler;
++		std::vector<rtc_offer> m_offers;
++	};
++
+ 	struct connection
+ 	{
+ 		explicit connection(io_context& ioc) : timer(ioc) {}
+@@ -118,6 +132,10 @@
+ 		sha1_hash info_hash;
+ 		bool incoming = false;
+ 
++		// set on an outgoing connection until its local offer has been
++		// reported to the batch
++		std::shared_ptr<offer_batch> batch;
++
+ 		deadline_timer timer;
+ 	};
+ 
+@@ -135,21 +153,6 @@
+ 	std::unordered_map<rtc_offer_id, connection, boost::hash<rtc_offer_id>> m_connections;
+ 	int m_num_incoming_connections = 0;
+ 	std::queue<rtc_offer_id> m_queue;
+-
+-	struct offer_batch
+-	{
+-		offer_batch(int count, offers_handler handler);
+-
+-		void add(error_code const& ec, rtc_offer offer);
+-		bool is_complete() const;
+-
+-	private:
+-		int m_count;
+-		offers_handler m_handler;
+-		std::vector<rtc_offer> m_offers;
+-	};
+-
+-	std::queue<offer_batch> m_offer_batches;
+ };
+ 
+ }
+--- a/src/peer_list.cpp
++++ b/src/peer_list.cpp
+@@ -280,9 +280,10 @@
+ 		TORRENT_ASSERT(m_locked_peer != p);
+ 
+ 		auto const range = std::equal_range(m_peers.begin(), m_peers.end(), p, peer_address_compare{});
+-		auto const iter = std::find_if(range.first, range.second, [&](torrent_peer const* needle) {
+-			return torrent_peer_equal(needle, p);
+-		});
++		// by pointer: with several connections per IP, entries of one address
++		// can share a port (0 for WebRTC peers), and erasing another one would
++		// free the entry of a peer still connected
++		auto const iter = std::find(range.first, range.second, p);
+ 		if (iter == range.second) return;
+ 		erase_peer(iter, state);
+ 	}
+--- a/src/rtc_signaling.cpp
++++ b/src/rtc_signaling.cpp
+@@ -116,7 +116,8 @@
+ 
+ rtc_signaling::~rtc_signaling()
+ {
+-	close();
++	// not close(), the offer handlers may refer to objects already destroyed
++	m_connections.clear();
+ 
+ #if DEBUG_RTC
+ 	appender.unset_session(&m_torrent->session());
+@@ -130,8 +131,18 @@
+ 
+ void rtc_signaling::close()
+ {
++	// collected first since the handlers may re-enter
++	std::vector<std::shared_ptr<offer_batch>> batches;
++	for (auto& c : m_connections)
++	{
++		if (c.second.batch)
++			batches.push_back(std::move(c.second.batch));
++	}
+ 	m_connections.clear();
+ 	m_num_incoming_connections = 0;
++
++	for (auto const& b : batches)
++		b->abort();
+ }
+ 
+ rtc_offer_id rtc_signaling::generate_offer_id() const
+@@ -146,7 +157,7 @@
+ #ifndef TORRENT_DISABLE_LOGGING
+ 	debug_log("*** RTC signaling generating %d offers", count);
+ #endif
+-	m_offer_batches.emplace(count, std::move(handler));
++	auto const batch = std::make_shared<offer_batch>(count, std::move(handler));
+ 	while (count--)
+ 	{
+ 		rtc_offer_id offer_id = generate_offer_id();
+@@ -167,6 +178,8 @@
+ 			));
+ 		});
+ 
++		conn.batch = batch;
++
+ 		auto dc = conn.peer_connection->createDataChannel("webtorrent");
+ 		dc->onOpen([weak_this = weak_from_this(), offer_id, weak_dc = make_weak_ptr(dc)]()
+ 		{
+@@ -386,14 +399,17 @@
+ 
+ void rtc_signaling::on_generated_offer(error_code const& ec, rtc_offer offer)
+ {
++	// the connection failed, timed out or was closed and its batch has
++	// already been told. After close() m_torrent may be destroyed too
++	auto const it = m_connections.find(offer.id);
++	if (it == m_connections.end() || !it->second.batch)
++		return;
++
+ #ifndef TORRENT_DISABLE_LOGGING
+ 	debug_log("*** RTC signaling generated offer");
+ #endif
+-	while (!m_offer_batches.empty() && m_offer_batches.front().is_complete())
+-		m_offer_batches.pop();
+-
+-	if (!m_offer_batches.empty())
+-		m_offer_batches.front().add(ec, std::forward<rtc_offer>(offer));
++	auto const batch = std::move(it->second.batch);
++	batch->add(ec, std::move(offer));
+ }
+ 
+ void rtc_signaling::on_generated_answer(error_code const& ec, rtc_answer answer, rtc_offer offer)
+@@ -429,6 +445,11 @@
+ 	connection conn = std::move(it->second);
+ 	m_connections.erase(it);
+ 
++	// the local offer was never generated, e.g. ICE gathering outlasted the
++	// connection timeout. Without this the batch would never complete
++	if (conn.batch)
++		conn.batch->add(ec ? ec : error_code(boost::asio::error::connection_aborted), {});
++
+ 	if (ec)
+ 	{
+ #ifndef TORRENT_DISABLE_LOGGING
+@@ -462,6 +483,15 @@
+ 		m_handler(m_offers.empty() ? ec : error_code(), m_offers);
+ }
+ 
++void rtc_signaling::offer_batch::abort()
++{
++	if (is_complete())
++		return;
++	m_offers.clear();
++	m_count = 0;
++	m_handler(boost::asio::error::operation_aborted, {});
++}
++
+ bool rtc_signaling::offer_batch::is_complete() const
+ {
+ 	return int(m_offers.size()) == m_count;
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -5524,8 +5524,11 @@
+ 		}
+ 
+ #if TORRENT_USE_RTC
+-		if(m_rtc_signaling)
++		if (m_rtc_signaling)
++		{
+ 			m_rtc_signaling->close();
++			m_rtc_signaling.reset();
++		}
+ #endif
+ 	}
+ 
+@@ -6649,6 +6652,13 @@
+ 			return;
+ 		}
+ 
++		// abort() released m_rtc_signaling, don't recreate it
++		if (m_abort)
++		{
++			handler(boost::asio::error::operation_aborted, {});
++			return;
++		}
++
+ 		// rtc_signaling is created lazily
+ 		if (!m_rtc_signaling)
+ 		{
+@@ -6676,6 +6686,8 @@
+ 	{
+ 		if (!rtc_allowed())
+ 			return;
++		if (m_abort)
++			return;
+ 		TORRENT_ASSERT(m_rtc_signaling);
+ 		if(m_rtc_signaling) m_rtc_signaling->process_offer(offer);
+ 	}
+@@ -6684,12 +6696,17 @@
+ 	{
+ 		if (!rtc_allowed())
+ 			return;
++		if (m_abort)
++			return;
+ 		TORRENT_ASSERT(m_rtc_signaling);
+ 		if(m_rtc_signaling) m_rtc_signaling->process_answer(answer);
+ 	}
+ 
+ 	void torrent::on_rtc_stream(aux::rtc_stream_init stream_init)
+ 	{
++		// the data channel opened after abort(): no connection on this torrent
++		if (m_abort)
++			return;
+ 		aux::socket_type s(aux::rtc_stream(m_ses.get_context(), stream_init));
+ 
+ 		error_code ec;
+@@ -6716,7 +6733,11 @@
+ 
+ 		need_peer_list();
+ 		torrent_state st = get_peer_list_state();
+-		if(torrent_peer* peerinfo = m_peer_list->add_rtc_peer(endpoint, peer_source_flags_t{}, {}, &st))
++		torrent_peer* const peerinfo = m_peer_list->add_rtc_peer(endpoint, peer_source_flags_t{}, {}, &st);
++		// a full peer list erased peers to make room: the piece picker and the
++		// smart ban plugin must forget them before their memory is reused
++		peers_erased(st.erased);
++		if (peerinfo)
+ 		{
+ 			// Both ends of a WebRTC connection send their handshake at once,
+ 			// so it must carry the info-hash of the swarm the remote peer met
+--- a/src/tracker_manager.cpp
++++ b/src/tracker_manager.cpp
+@@ -408,8 +408,10 @@
+ 					};
+ 
+ 					// the torrent refused to create RTC peers, connecting to the
+-					// tracker anyway would bypass that policy
+-					if (ec == boost::asio::error::operation_not_supported)
++					// tracker anyway would bypass that policy. operation_aborted
++					// means the torrent was removed while generating offers
++					if (ec == boost::asio::error::operation_not_supported
++						|| ec == boost::asio::error::operation_aborted)
+ 						return fail(ec);
+ 
+ 					// a proxy may have been enabled while the offers were being

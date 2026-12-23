@@ -20,6 +20,15 @@ data class Indexer(
     val kind: String = "torznab",
 )
 
+/**
+ * RS-18: the indexers of an imported instance not in [have] yet (same address), each a Torznab
+ * source named « indexer (Prowlarr) », with the instance's key, switched on.
+ */
+fun importedIndexers(have: List<Indexer>, found: List<fr.lillite.partage.search.IndexerImport.Found>, label: String, apiKey: String): List<Indexer> {
+    val urls = have.mapTo(HashSet()) { it.url }
+    return found.filter { urls.add(it.torznabUrl) }.map { Indexer("${it.name} ($label)", it.torznabUrl, apiKey) }
+}
+
 /** Another Partage P2P whose web interface this one opens (CF-89). */
 @Serializable
 data class RemoteDevice(val name: String, val url: String)

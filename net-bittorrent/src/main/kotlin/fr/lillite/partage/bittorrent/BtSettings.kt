@@ -230,6 +230,21 @@ data class BtSettings(
     /** STUN server (host:port) WebRTC uses to cross NATs. */
     val webtorrentStunServer: String = "stun.l.google.com:19302",
     val maxWebSeedConnections: Int = 3,
+    /**
+     * RS-47: libtorrent settings left unused before, now adjustable; their defaults stay libtorrent's
+     * (no bench showed a gain in changing them). Seconds between two scrapes of a queued torrent
+     * (the queue uses its swarm to choose), and the shortest a tracker is scraped again.
+     */
+    val autoScrapeIntervalSeconds: Int = 1800,
+    val autoScrapeMinIntervalSeconds: Int = 300,
+    /** RS-47: seconds between two local network announces (LSD, BEP 14) of a torrent. */
+    val lsdIntervalSeconds: Int = 300,
+    /** RS-47: the DHT keeps the nodes whose id matches their address (BEP 42) first. */
+    val dhtPreferVerifiedNodeIds: Boolean = true,
+    /** RS-47: BEP 42 enforced: a node whose id does not match its address is not kept at all. */
+    val dhtEnforceNodeId: Boolean = false,
+    /** RS-47: nodes on addresses no one should use (« dark internet ») are left out of the DHT. */
+    val dhtIgnoreDarkInternet: Boolean = true,
     val maxConcurrentHttpAnnounces: Int = 50,
     val stopTrackerTimeout: Int = 2,
     val pex: Boolean = true,
@@ -549,6 +564,14 @@ data class BtSettings(
         i(int_types.webtorrent_connection_timeout, webtorrentTimeoutSeconds.coerceIn(5, 3600))
         s(string_types.webtorrent_stun_server, webtorrentStunServer.trim())
         i(int_types.max_web_seed_connections, maxWebSeedConnections.coerceIn(0, 100))
+        // RS-47: scrape of the queued torrents (BEP 48), never below one minute
+        i(int_types.auto_scrape_interval, autoScrapeIntervalSeconds.coerceIn(60, 86_400))
+        i(int_types.auto_scrape_min_interval, autoScrapeMinIntervalSeconds.coerceIn(60, 86_400))
+        // BEP 14: at most one local announce per minute per torrent
+        i(int_types.local_service_announce_interval, lsdIntervalSeconds.coerceIn(60, 3_600))
+        b(bool_types.dht_prefer_verified_node_ids, dhtPreferVerifiedNodeIds)
+        b(bool_types.dht_enforce_node_id, dhtEnforceNodeId)
+        b(bool_types.dht_ignore_dark_internet, dhtIgnoreDarkInternet)
         i(int_types.dht_announce_interval, 10 * 60)
         b(bool_types.dht_restrict_routing_ips, true)
         b(bool_types.dht_restrict_search_ips, true)

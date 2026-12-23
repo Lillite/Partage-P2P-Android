@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lot L3, « Rechercher partout » : textes de la recherche dans l'appli (français, langue de référence). -->
+<resources>
+    <!-- Fichier de l'index des réglages dans cette langue (assets générés par la tâche indexReglages). -->
+    <string name="partout_index_reglages">reglages.tsv</string>
+</resources>

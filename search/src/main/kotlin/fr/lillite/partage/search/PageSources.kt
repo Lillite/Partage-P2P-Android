@@ -34,6 +34,8 @@ class MagnetPageSource(
     private val pages: Int = 1,
     private val firstPage: Int = 1,
     private val client: OkHttpClient = Http.client,
+    /** RS-26: false for a page the user added (its address may hold a personal key): never counted publicly. */
+    override val countable: Boolean = true,
 ) : PagedSearchSource {
     override val network = NetworkId.BITTORRENT
 

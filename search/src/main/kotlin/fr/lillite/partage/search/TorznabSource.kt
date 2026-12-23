@@ -12,6 +12,7 @@ import fr.lillite.partage.core.SearchPager
 import fr.lillite.partage.core.SearchSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.sync.withLock
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.jsoup.Jsoup
@@ -19,14 +20,16 @@ import org.jsoup.parser.Parser
 
 /**
  * Any Torznab endpoint: Jackett and Prowlarr expose hundreds of public and private
- * sites this way, each with its own login handled on the indexer side. Pages of 100 through
- * `offset`, as far as the indexer goes (many sites behind Jackett have a single page).
+ * sites this way, each with its own login handled on the indexer side. Pages through `offset`,
+ * as far as the indexer goes (many sites behind Jackett have a single page): of the size the
+ * indexer announces in its capabilities (RS-17), 100 when it announces none.
  */
 class TorznabSource(
     override val name: String,
     private val apiUrl: String,
     private val apiKey: String,
     private val client: OkHttpClient = Http.client,
+    private val capsCache: TorznabCapsCache = TorznabCapsCache.shared,
 ) : PagedSearchSource {
     override val network = NetworkId.BITTORRENT
 
@@ -37,16 +40,46 @@ class TorznabSource(
     // RS-26: an indexer may front private sites: its hashes are never counted on public trackers or the DHT
     override val countable = false
 
+    /** One `t=caps` request at a time from this source (its pagers can start together). */
+    private val capsLock = kotlinx.coroutines.sync.Mutex()
+
     override fun pager(query: SearchQuery): SearchPager = NumberedPager { page ->
-        val url = apiUrl.toHttpUrl().newBuilder()
-            .addQueryParameter("t", "search")
-            .addQueryParameter("q", query.text)
+        val caps = caps()
+        val plan = caps?.plan(query) ?: TorznabCaps.Plan("search", mapOf("q" to query.text))
+        parse(Http.get(client, pageUrl(plan, caps, query.category, page)))
+    }
+
+    private fun pageUrl(plan: TorznabCaps.Plan, caps: TorznabCaps?, category: Category, page: Int): String {
+        val size = caps?.pageSize() ?: PAGE
+        return apiUrl.toHttpUrl().newBuilder()
+            .addQueryParameter("t", plan.t)
+            .apply { plan.args.forEach { (k, v) -> addQueryParameter(k, v) } }
             .apply { if (apiKey.isNotBlank()) addQueryParameter("apikey", apiKey) }
-            .apply { categoryIds(query.category)?.let { addQueryParameter("cat", it) } }
-            .addQueryParameter("limit", PAGE.toString())
-            .apply { if (page > 0) addQueryParameter("offset", (page * PAGE).toString()) }
-            .build()
-        parse(Http.get(client, url.toString()))
+            .apply { (caps?.categoryIds(category, plan.t) ?: categoryIds(category))?.let { addQueryParameter("cat", it) } }
+            .addQueryParameter("limit", size.toString())
+            .apply { if (page > 0) addQueryParameter("offset", (page * size).toString()) }
+            .build().toString()
+    }
+
+    /**
+     * RS-17: the indexer's capabilities, read once a day ([capsCache]); null when it does not
+     * give them (an old Jackett, a bare RSS), and the search then reads as before.
+     */
+    suspend fun caps(): TorznabCaps? = capsLock.withLock { readCaps() }
+
+    private suspend fun readCaps(): TorznabCaps? {
+        val key = apiUrl + "\u0000" + apiKey
+        capsCache.cached(key).let { (known, caps) -> if (known) return caps }
+        val url = apiUrl.toHttpUrl().newBuilder().addQueryParameter("t", "caps")
+            .apply { if (apiKey.isNotBlank()) addQueryParameter("apikey", apiKey) }.build()
+        val caps = try {
+            TorznabCaps.parse(Http.get(client, url.toString()))
+        } catch (e: java.io.IOException) {
+            System.err.println("Torznab $name : capacités illisibles (${e.message})")
+            null
+        }
+        capsCache.put(key, caps)
+        return caps
     }
 
     fun parse(xml: String): List<SearchHit> {
