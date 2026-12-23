@@ -655,6 +655,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _message.value = "eMule autorisé en données mobiles (Réglages › eMule pour revenir en arrière ; quota mensuel ${app.prefs.settings.value.emule.mobileQuotaMb / 1024} Go)"
     }
 
+    /** OA-41: « Tous » or « Essentiels » for every settings page; eMule's own simple or expert mode follows. */
+    fun setAllSettings(all: Boolean) {
+        update { it.copy(allSettings = all, emule = it.emule.copy(expert = all)) }
+    }
+
     fun updateEmule(change: (EmuleSettings) -> EmuleSettings) {
         app.prefs.update { it.copy(emule = change(it.emule)) }
         background { engines.applySettings() }

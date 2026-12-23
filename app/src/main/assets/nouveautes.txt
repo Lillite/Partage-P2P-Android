@@ -223,5 +223,11 @@
 - Un appui sur un réglage trouvé ouvre sa page, va jusqu'à lui et le met en évidence deux secondes ; le geste retour ramène à la recherche, avec ce que tu avais tapé.
 - « Rechercher partout » s'ouvre aussi en haut des Réglages, en haut du sous-onglet Réglages de BitTorrent et d'eMule (limitée à ce réseau, « Chercher dans toute l'appli » l'élargit) et par un appui long sur l'icône de l'appli.
 
+# Réglages essentiels ou tous
+- Réglages › Apparence et affichage › « Afficher tous les réglages » : sinon seuls les essentiels sont montrés, une vingtaine par réseau. Les téléphones qui avaient déjà l'appli gardent tous les réglages en vue.
+- En mode essentiels, chaque section de BitTorrent finit par « Afficher les N réglages avancés », qui les déplie sur place ; la page simple d'eMule fait de même.
+- Un réglage avancé que tu as changé reste toujours visible, marqué « modifié », avec de quoi revenir à sa valeur par défaut.
+- « Rechercher partout » trouve tous les réglages, avancés compris, et ouvre la page dépliée.
+
 # Flux en anglais
 - Le Flux, ses règles, ses profils de qualité et les flux RSS s'affichent en anglais quand l'appli est en anglais (Réglages › Apparence › Langue). Les noms des flux, des règles et des dossiers restent ceux que tu as choisis.

@@ -6,19 +6,29 @@ import fr.lillite.partage.core.i18n.Texts
  * Connections to the web interface (CF-84): who, when, with what outcome. The last [max] are
  * kept, in memory and in a file the app keeps private.
  */
-data class LoginEvent(val at: Long, val address: String, val outcome: Outcome, val guest: Boolean = false) {
+data class LoginEvent(
+    val at: Long,
+    val address: String,
+    val outcome: Outcome,
+    val guest: Boolean = false,
+    /** LE-11: how the caller signed in (password, password and code, API key, trusted network); empty in old logs. */
+    val method: String = "",
+) {
     enum class Outcome(private val labelKey: String) {
         OK("login.outcome.ok"),
         BAD_PASSWORD("login.outcome.bad_password"),
         BAD_CODE("login.outcome.bad_code"),
         LOCKED("login.outcome.locked"),
+
+        /** LE-5: a wrong API key. */
+        BAD_KEY("login.outcome.bad_key"),
         ;
 
         /** In the user's language (CF-62). */
         val label: String get() = Texts.get(labelKey)
     }
 
-    fun line() = "$at\t$address\t${outcome.name}\t${if (guest) 1 else 0}"
+    fun line() = listOf(at, address, outcome.name, if (guest) 1 else 0, method).joinToString("\t")
 
     companion object {
         fun parse(l: String): LoginEvent? {
@@ -26,7 +36,7 @@ data class LoginEvent(val at: Long, val address: String, val outcome: Outcome, v
             if (p.size < 3) return null
             return LoginEvent(
                 p[0].toLongOrNull() ?: return null, p[1],
-                runCatching { Outcome.valueOf(p[2]) }.getOrNull() ?: return null, p.getOrNull(3) == "1",
+                runCatching { Outcome.valueOf(p[2]) }.getOrNull() ?: return null, p.getOrNull(3) == "1", p.getOrNull(4).orEmpty(),
             )
         }
     }

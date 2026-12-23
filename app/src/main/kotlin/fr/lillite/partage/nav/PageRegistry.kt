@@ -112,6 +112,7 @@ object PageRegistry {
         add(route("rules", "Règles automatiques", Place(S), keywords = listOf("si", "alors", "chargeur", "heure")))
         add(route("traffic", "Trafic des deux réseaux", Place(S), keywords = listOf("données", "consommation", "mois")))
         add(route("commands", "Commande externe", Place(S), keywords = listOf("tasker", "automate", "intent")))
+        add(route("webui", "Interface web", Place(S), keywords = listOf("navigateur", "sonarr", "radarr", "nzb360", "qbittorrent", "api", "https", "clé")))
         add(route("remote", "Piloter un autre Partage P2P", Place(S), keywords = listOf("tablette", "interface web", "distance")))
         add(route("files", "Fichiers terminés", Place(S), Place(S, "Fichiers"), keywords = listOf("renommer", "rangement", "extraction", "virustotal")))
         add(route("fingerprint", "Empreintes d'un fichier", Place(S), Place(S, "Fichiers"), keywords = listOf("ed2k", "sha-1", "sha-256", "hash")))
