@@ -1834,9 +1834,6 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** The web interface has a password (sealed, LE-8): it can be turned on. */
     val webUiPasswordSet: Boolean get() = webUiSecrets.state.value.let { it.passwordSet || it.password.length >= fr.lillite.partage.bittorrent.web.WebAccess.MIN_PASSWORD }
 
-    /** The guest account exists (its password can only be replaced or removed, never shown). */
-    val webUiGuestSet: Boolean get() = webUiSecrets.state.value.guestSet
-
     /** LE-8: saves the passwords' hashes sealed (an empty field keeps its password), then restarts the interface with them. */
     fun setWebUiPasswords(password: String, guest: String, removeGuest: Boolean = false) {
         webUiSecrets.setPasswords(password, guest, removeGuest)

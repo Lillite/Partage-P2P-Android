@@ -183,7 +183,14 @@ object Backups {
         for ((name, bytes) in parts) {
             runCatching {
                 when {
-                    name.startsWith("fichiers/") -> target(name.removePrefix("fichiers/")).let { f -> f.parentFile?.mkdirs(); atomic(f, bytes) }
+                    name.startsWith("fichiers/") -> {
+                        val rel = name.removePrefix("fichiers/")
+                        // an older backup may hold a file sealed by another phone's key: written only if this phone opens it
+                        val alias = SEALED[rel]
+                        if (alias == null || runCatching { KeystoreSealer(alias).open(bytes) }.isSuccess) {
+                            target(rel).let { f -> f.parentFile?.mkdirs(); atomic(f, bytes) }
+                        }
+                    }
 
                     name.startsWith("prives/") -> PrivateStore.writeBytes(target(name.removePrefix("prives/")), bytes)
 

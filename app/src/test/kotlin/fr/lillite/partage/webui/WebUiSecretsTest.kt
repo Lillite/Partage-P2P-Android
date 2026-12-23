@@ -65,6 +65,24 @@ class WebUiSecretsTest {
         assertTrue(runCatching { WebUiSecrets(File(dir, "vide"), seal, open).setPasswords("", "") }.isFailure)
     }
 
+    @Test fun migratingTheSamePasswordAgainKeepsItsHash() {
+        val s = WebUiSecrets(dir, seal, open)
+        assertTrue(s.migrate("motdepasse", "invite123"))
+        val first = s.state.value
+        // the same values again (fields not emptied yet): same hashes, so the interface does not restart
+        assertTrue(s.migrate("motdepasse", "invite123"))
+        assertEquals(first.hash, s.state.value.hash)
+        assertEquals(first.guestHash, s.state.value.guestHash)
+    }
+
+    @Test fun anEarlierFileThatCannotBeRewrittenKeepsItsPasswords() {
+        File(dir, "webui-secrets.bin").writeBytes(seal("""{"password":"motdepasse","guest":"","keys":[]}""".encodeToByteArray()))
+        val s = WebUiSecrets(dir, { error("Keystore plein") }, open)
+        // nothing lost: the clear value stays usable until it can be hashed
+        assertEquals("motdepasse", s.state.value.password)
+        assertFalse(s.state.value.passwordSet)
+    }
+
     @Test fun anEarlierFileIsHashedOnFirstRead() {
         // as written by the version that sealed the passwords themselves
         File(dir, "webui-secrets.bin").writeBytes(seal("""{"password":"motdepasse","guest":"invite123","keys":[]}""".encodeToByteArray()))

@@ -6,7 +6,7 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Basic sends the password with every request, and a slow hash costs about 0.1 s on a phone: a
+ * Basic sends the password with every request, and a slow hash takes a noticeable part of a second on a phone: a
  * password already checked is remembered by its HMAC under a key that lives only in memory, never
  * in clear and never on disk (at most [MAX] of them). Only right passwords are kept: a wrong one
  * is checked again, and counted, each time.

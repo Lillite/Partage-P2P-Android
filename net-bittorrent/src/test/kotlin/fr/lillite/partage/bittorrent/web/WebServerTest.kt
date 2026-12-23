@@ -118,6 +118,8 @@ class WebServerTest {
             repeat(3) { assertEquals(200, send(srv.port, post("/write", "", basic("motdepasse"))).code) }
             assertEquals(403, send(srv.port, post("/write", "", basic("invite123"))).code)
             repeat(2) { assertEquals(401, send(srv.port, get("/read", basic("faux-mdp"))).code) }
+            // an empty password is a wrong one: 401, never a dropped connection
+            assertEquals(401, send(srv.port, get("/read", basic(""))).code)
         }
     }
 

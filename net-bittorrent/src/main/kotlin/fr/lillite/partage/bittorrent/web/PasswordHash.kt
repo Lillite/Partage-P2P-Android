@@ -3,6 +3,7 @@ package fr.lillite.partage.bittorrent.web
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.concurrent.Semaphore
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
@@ -16,8 +17,11 @@ class PasswordHash private constructor(private val salt: ByteArray, private val 
     /** « salt:hash », both in base 64, as qBittorrent writes it. */
     val encoded: String get() = b64.encodeToString(salt) + ":" + b64.encodeToString(hash)
 
-    /** Compares in constant time. */
-    fun matches(password: String): Boolean = MessageDigest.isEqual(derive(password, salt), hash)
+    /**
+     * Compares in constant time. An empty password is never right, and is hashed all the same
+     * (Android's provider refuses an empty one), so that it takes as long as any other.
+     */
+    fun matches(password: String): Boolean = MessageDigest.isEqual(derive(password.ifEmpty { "\u0000" }, salt), hash) && password.isNotEmpty()
 
     override fun equals(other: Any?): Boolean = other is PasswordHash && encoded == other.encoded
 
@@ -31,6 +35,9 @@ class PasswordHash private constructor(private val salt: ByteArray, private val 
         private const val SALT_BYTES = 16
         private const val HASH_BYTES = 64
         private val b64 = Base64.getEncoder()
+
+        /** At most two hashes at a time: a burst of wrong passwords cannot hold every core of the phone. */
+        private val gate = Semaphore(2, true)
 
         /** A new hash of [password], with a fresh salt. */
         fun of(password: String, random: SecureRandom = SecureRandom()): PasswordHash {
@@ -50,9 +57,11 @@ class PasswordHash private constructor(private val salt: ByteArray, private val 
 
         private fun derive(password: String, salt: ByteArray): ByteArray {
             val spec = PBEKeySpec(password.toCharArray(), salt, ROUNDS, HASH_BYTES * Byte.SIZE_BITS)
+            gate.acquireUninterruptibly()
             return try {
                 SecretKeyFactory.getInstance("PBKDF2WithHmacSHA512").generateSecret(spec).encoded
             } finally {
+                gate.release()
                 spec.clearPassword()
             }
         }

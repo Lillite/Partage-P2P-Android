@@ -322,6 +322,8 @@
     <string name="webui_mdp_invite_garde">Guest account on: leave empty to keep its password, or type a new one</string>
     <string name="webui_retirer_invite">Remove the guest account</string>
     <string name="webui_invite_retire">Guest account removed</string>
+    <string name="webui_retirer_invite_question">Remove the guest account? Browsers and apps using it will no longer sign in.</string>
+    <string name="webui_annuler_invite">Cancel</string>
     <string name="webui_mdp_scelle">Password saved as a slow salted hash (PBKDF2, like qBittorrent), sealed by the phone\'s key store: never in clear</string>
     <string name="webui_port">Port</string>
     <string name="webui_enregistrer">Save</string>

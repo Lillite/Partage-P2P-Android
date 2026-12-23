@@ -171,6 +171,12 @@ class InterfaceWebTest {
             // only the hash is kept (PBKDF2, like qBittorrent), never the password, even sealed
             assertEquals("", e.webUiSecrets.state.value.password)
             assertTrue(e.webUiSecrets.state.value.passwordHash()!!.matches("motdepasse"))
+            // Android's own provider gives qBittorrent's value (reference computed outside the app), and refuses nothing
+            val reference = fr.lillite.partage.bittorrent.web.PasswordHash.parse(
+                "AAECAwQFBgcICQoLDA0ODw==:UC4grCR8uxnR4Gzyoule02IP9X8mRb7SaEfCylvs19kyzc76Vdb/0xQlSKu43sz2Dl4vz2SIZymUO3PvTxIfVQ==",
+            )!!
+            assertTrue(reference.matches("adminadmin"))
+            assertFalse(reference.matches(""))
             val sealed = File(app.filesDir, "webui-secrets.bin").readBytes().decodeToString(throwOnInvalidSequence = false)
             assertFalse("mot de passe en clair sur le disque", sealed.contains("motdepasse"))
 

@@ -45,6 +45,16 @@ class PasswordHashTest {
         assertTrue(auth.login(ip, "nouveaumdp", null) is WebAuth.Login.Ok)
     }
 
+    @Test fun anEmptyPasswordIsWrongNeverAnError() {
+        val h = PasswordHash.of("motdepasse")
+        assertFalse(h.matches(""))
+        val auth = WebAuth(WebAccess(passwordHash = h))
+        val ip = InetAddress.getLoopbackAddress()
+        // wrong, and counted towards the lockout like any other
+        repeat(5) { assertEquals(WebAuth.Login.Wrong, auth.login(ip, "", null)) }
+        assertTrue(auth.login(ip, "motdepasse", null) is WebAuth.Login.Locked)
+    }
+
     @Test fun noPasswordAtAllIsRefused() {
         assertTrue(runCatching { WebAccess() }.isFailure)
     }

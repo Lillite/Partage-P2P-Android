@@ -73,8 +73,12 @@ class WebUiSecrets(dir: File, private val seal: (ByteArray) -> ByteArray, privat
             hash = read.password.takeIf { it.length >= WebAccess.MIN_PASSWORD }?.let { PasswordHash.of(it).encoded } ?: read.hash,
             guestHash = read.guest.takeIf { it.length >= WebAccess.MIN_PASSWORD && it != read.password }?.let { PasswordHash.of(it).encoded } ?: read.guestHash,
         )
-        // kept as read (with its clear fields) if it cannot be written: nothing is lost
-        return runCatching { write(next) }.map { next }.getOrDefault(read)
+        // kept as read (with its clear fields) if it cannot be written or read back the same: nothing is lost
+        return runCatching {
+            write(next)
+            val back = json.decodeFromString(State.serializer(), open(file.readBytes()).decodeToString())
+            check(back.hash == next.hash && back.guestHash == next.guestHash && back.password.isEmpty())
+        }.map { next }.getOrDefault(read)
     }
 
     private fun write(next: State) {
@@ -143,10 +147,13 @@ class WebUiSecrets(dir: File, private val seal: (ByteArray) -> ByteArray, privat
         if (password.isEmpty() && guest.isEmpty()) return true
         // the clear fields are emptied once sealed: a clear value seen again was written after, so it wins
         val cur = _state.value
-        val hash = password.takeIf { it.length >= WebAccess.MIN_PASSWORD }?.let { PasswordHash.of(it).encoded } ?: cur.hash
-        val guestHash = guest.takeIf { it.length >= WebAccess.MIN_PASSWORD && it != password }?.let { PasswordHash.of(it).encoded }.orEmpty()
+        // the same password keeps its hash (a fresh salt each call would restart the interface every time)
+        val hash = password.takeIf { it.length >= WebAccess.MIN_PASSWORD }?.let { sameOr(cur.hash, it) } ?: cur.hash
+        val guestHash = guest.takeIf { it.length >= WebAccess.MIN_PASSWORD && it != password }?.let { sameOr(cur.guestHash, it) }.orEmpty()
+        val next = cur.copy(password = "", guest = "", hash = hash, guestHash = guestHash)
+        if (next == cur && file.isFile) return true
         return runCatching {
-            save(cur.copy(password = "", guest = "", hash = hash, guestHash = guestHash))
+            save(next)
             val back = json.decodeFromString(State.serializer(), open(file.readBytes()).decodeToString())
             back.hash == hash && back.guestHash == guestHash && back.password.isEmpty()
         }.getOrDefault(false)
@@ -159,3 +166,7 @@ private fun differ(password: String, guest: String, full: PasswordHash?, keptGue
     password.isNotEmpty() -> guest != password
     else -> full?.matches(guest) == false
 }
+
+/** [encoded] when it is already the hash of [password], else a new hash. */
+private fun sameOr(encoded: String, password: String): String =
+    PasswordHash.parse(encoded)?.takeIf { it.matches(password) }?.encoded ?: PasswordHash.of(password).encoded

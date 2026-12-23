@@ -324,6 +324,8 @@
     <string name="webui_mdp_invite_garde">Compte invité actif : laisse vide pour garder son mot de passe, ou écris-en un nouveau</string>
     <string name="webui_retirer_invite">Supprimer le compte invité</string>
     <string name="webui_invite_retire">Compte invité supprimé</string>
+    <string name="webui_retirer_invite_question">Supprimer le compte invité ? Les navigateurs et applis qui l\'utilisent ne pourront plus se connecter.</string>
+    <string name="webui_annuler_invite">Annuler</string>
     <string name="webui_mdp_scelle">Mot de passe enregistré sous forme d\'empreinte salée et lente (PBKDF2, comme qBittorrent), scellée par le coffre de clés du téléphone : jamais en clair</string>
     <string name="webui_port">Port</string>
     <string name="webui_enregistrer">Enregistrer</string>
