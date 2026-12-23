@@ -416,8 +416,7 @@ internal class Merger(
         val joined = noteVersion(own, group)
         val first = group ?: own?.let { alias[it] ?: it } ?: ("link:" + hit.link)
         if (group != null) versionKeys += first
-        val key = if (private || SearchProofs.privateMagnet(hit)) privateKeyFor(first)
-        else proveInto(first, own, SearchProofs.proofKeys(hit))
+        val key = keyFor(hit, first, own, private)
         val fused = key != first
         val list = groups[key]
         if (list == null) {
@@ -440,10 +439,9 @@ internal class Merger(
     private fun proveInto(key: String, own: String?, proofs: List<String>): String {
         // a group holding a private result is never fused, nor fused into; nor a group of versions
         if (key in privateKeys || key in versionKeys) return key
-        val target = (listOf(key) + proofs).firstNotNullOfOrNull { k ->
-            // a group of versions only takes the reports of a proof it already holds
-            proven[k]?.let(::resolve)?.takeIf { it != key && it in groups && it !in privateKeys && (it !in versionKeys || it in crossKeys) }
-        }
+        // a listed public group; a group of versions only takes the reports of a proof it already holds
+        val canTake = { t: String -> t in groups && t !in privateKeys && (t !in versionKeys || t in crossKeys) }
+        val target = (listOf(key) + proofs).firstNotNullOfOrNull { k -> proven[k]?.let(::resolve)?.takeIf { it != key && canTake(it) } }
         if (target != null && groups.containsKey(key)) joinGroup(key, target)
         val into = target ?: key
         if (target != null) {
@@ -454,13 +452,18 @@ internal class Merger(
         return into
     }
 
+    /** RS-15: the group [hit] goes in, private ([private], or a private tracker's magnet) or public. */
+    private fun keyFor(hit: SearchHit, first: String, own: String?, private: Boolean): String =
+        if (private || SearchProofs.privateMagnet(hit)) privateKeyFor(first) else proveInto(first, own, SearchProofs.proofKeys(hit))
+
     /**
      * RS-15: the group of a private result. Its own group as before (other catalogues of the same
      * hash), but never a group fused across the networks: then a group of its own.
      */
     private fun privateKeyFor(first: String): String {
         val fusedInto = proven[first]?.let(::resolve)
-        val key = if (first in crossKeys || moved.containsKey(first) || (fusedInto != null && fusedInto in crossKeys)) "private:$first" else first
+        val nearFused = first in crossKeys || (fusedInto != null && fusedInto in crossKeys)
+        val key = if (nearFused || moved.containsKey(first)) "private:$first" else first
         privateKeys += key
         return key
     }
