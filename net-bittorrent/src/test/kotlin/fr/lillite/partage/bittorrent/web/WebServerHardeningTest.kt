@@ -68,7 +68,8 @@ class WebServerHardeningTest {
     /** LE-4: an HTTPS that fails before or during the handshake is always said, whatever the read error. */
     @Test fun aTlsSetupErrorIsAlwaysSaid() {
         val ctx = WebTestKit.testTls()
-        val errors = mutableListOf<Throwable>()
+        // filled by the server's threads, read here
+        val errors = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
         server(tls = WebTls(ctx, peek = { _, _ -> throw java.io.IOException("poll refusé") }), errors = errors).use { srv ->
             Socket("127.0.0.1", srv.port).use { s ->
                 s.soTimeout = 10_000
