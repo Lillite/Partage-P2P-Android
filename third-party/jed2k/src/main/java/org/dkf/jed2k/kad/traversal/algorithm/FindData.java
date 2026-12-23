@@ -196,6 +196,8 @@ public abstract class FindData extends Traversal {
                 }
             }
 
+            // the step keeps this lookup's turn on the target (#235)
+            d.setContinuation();
             d.start();
             log.debug("[find data] direct search started {}", target);
         } catch(JED2KException e) {
