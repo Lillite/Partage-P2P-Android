@@ -20,7 +20,28 @@ logcat=$!
 
 apk=$(ls app/build/outputs/apk/release/*x86_64*-release.apk | head -1)
 echo "Version optimisée installée : $(basename "$apk")"
-adb install -r "$apk" || { echo "::error::Installation de la version optimisée impossible"; exit 1; }
+# `adb install` peut rester bloqué sans fin (vu le 23 déc. sur Android 9 : 68 min sans réponse,
+# job coupé par son délai, ce qui ressemblait à un échec de l'appli). Chaque essai est borné à
+# 5 min ; un blocage relance le serveur adb et retente une fois, puis échoue avec un message clair.
+installer_apk() {
+  local essai code
+  for essai in 1 2; do
+    timeout 300 adb install -r "$1"
+    code=$?
+    [ "$code" -eq 0 ] && return 0
+    if [ "$code" -eq 124 ]; then
+      echo "::warning::adb install bloqué plus de 5 min (essai $essai sur 2) : panne de l'émulateur ou d'adb, pas de l'appli."
+      adb kill-server >/dev/null 2>&1 || true
+      adb start-server >/dev/null 2>&1 || true
+      .github/scripts/attendre-android.sh || return 1
+    else
+      return "$code"
+    fi
+  done
+  echo "::error::adb install bloqué deux fois 5 min : panne de l'émulateur ou d'adb, l'appli n'a pas été lancée."
+  return 1
+}
+installer_apk "$apk" || { echo "::error::Installation de la version optimisée impossible"; exit 1; }
 autoriser() {
   for p in android.permission.POST_NOTIFICATIONS android.permission.ACCESS_LOCAL_NETWORK \
            android.permission.WRITE_EXTERNAL_STORAGE; do
