@@ -212,3 +212,4 @@
 - The tools (create a torrent, IP filter, statistics, trackers), My files (trash, space used, hashes, RAR extension) and the automation (backups, moving to a new phone, profiles and rules, traffic summary, Tasker) show in English too.
 - Settings › Appearance and display and the eMule settings show in English too, and "Search everywhere" finds the settings in the language of the app.
 - The help of each eMule setting, the profiles, the icon's shortcuts, the Journal and diagnostic page, "Keep the app active", the Health centre and Protection show in English too.
+- The eMule tab (transfers, shared, uploads, servers, Kad, clients, directory), the eMule state page and its assistant show in English too.

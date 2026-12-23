@@ -49,17 +49,32 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.ed2k.Ed2kState
 import fr.lillite.partage.ed2k.Reachability
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.launch
 
 private val SUB_TABS = listOf("Transferts", "Partagés", "Envois", "Serveurs", "Kad", "Clients", "Statistiques")
 
 /** OA-20, OA-62: the two sub-tabs of pages, the same in every network tab (OA-6). */
 internal val EMULE_PAGE_TABS = listOf("Outils", "Réglages")
+
+/** Lot L3: a sub-tab's name (French, its id) in the app's language. */
+internal fun emuleTabLabel(name: String): String = when (name) {
+    "Transferts" -> appText(R.string.em_emulescreen_transferts)
+    "Partagés" -> appText(R.string.em_emulescreen_partages)
+    "Envois" -> appText(R.string.em_emulescreen_envois)
+    "Serveurs" -> appText(R.string.em_emulescreen_serveurs)
+    "Clients" -> appText(R.string.em_emulescreen_clients)
+    "Statistiques" -> appText(R.string.em_emulescreen_statistiques)
+    "Outils" -> appText(R.string.em_emulescreen_outils)
+    "Réglages" -> appText(R.string.em_emulescreen_reglages)
+    else -> name
+}
 
 /** The eMule tab: a status banner always visible, then seven sub-tabs (IRC when on), Outils and Réglages. */
 @Composable
@@ -93,7 +108,7 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
             asked?.takeIf { it.tab == fr.lillite.partage.Tabs.EMULE }?.let { r -> if (r.sub in tabs) shownName = r.sub }
         }
         PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
-            tabs.forEachIndexed { i, name -> Tab(tab == i, { shownName = name }, text = { Text(name) }) }
+            tabs.forEachIndexed { i, name -> Tab(tab == i, { shownName = name }, text = { Text(emuleTabLabel(name)) }) }
         }
         Box(Modifier.weight(1f)) {
             // each sub-tab comes back where it was left (KeptPages)
@@ -124,16 +139,16 @@ private fun StatusBanner(
 ) {
     val (bg, title) = when {
         // EM-17: the health check's sentence once eMule runs (the cases above it keep their own words)
-        health != null && enabled && state.running -> healthColor(health.level) to health.text + " · Voir l'état"
-        !enabled -> MaterialTheme.colorScheme.surfaceVariant to "eMule désactivé (Réglages › Tous les réseaux)"
-        mobileOff && !state.running -> MaterialTheme.colorScheme.surfaceVariant to "eMule en pause : il est coupé en données mobiles pour ménager ton forfait"
-        paused != null && !state.running -> MaterialTheme.colorScheme.surfaceVariant to "eMule en pause : $paused"
+        health != null && enabled && state.running -> healthColor(health.level) to health.text + appText(R.string.em_emulescreen_voir_etat)
+        !enabled -> MaterialTheme.colorScheme.surfaceVariant to appText(R.string.em_emulescreen_emule_desactive_reglages)
+        mobileOff && !state.running -> MaterialTheme.colorScheme.surfaceVariant to appText(R.string.em_emulescreen_emule_pause_coupe)
+        paused != null && !state.running -> MaterialTheme.colorScheme.surfaceVariant to appText(R.string.em_emulescreen_emule_pause, paused)
         else -> when (state.reachability) {
-            Reachability.STOPPED -> MaterialTheme.colorScheme.surfaceVariant to "eMule arrêté"
-            Reachability.OFFLINE -> MaterialTheme.colorScheme.surfaceVariant to "Connexion en cours…"
-            Reachability.OPEN -> MaterialTheme.colorScheme.primaryContainer to "Joignable : ID haute et Kad ouvert"
-            Reachability.PARTIAL -> MaterialTheme.colorScheme.tertiaryContainer to "Joignable en partie"
-            Reachability.FIREWALLED -> MaterialTheme.colorScheme.errorContainer to "ID basse : moins de sources (appuyer pour les solutions)"
+            Reachability.STOPPED -> MaterialTheme.colorScheme.surfaceVariant to appText(R.string.em_emulescreen_emule_arrete)
+            Reachability.OFFLINE -> MaterialTheme.colorScheme.surfaceVariant to appText(R.string.em_emulescreen_connexion_cours)
+            Reachability.OPEN -> MaterialTheme.colorScheme.primaryContainer to appText(R.string.em_emulescreen_joignable_haute_kad)
+            Reachability.PARTIAL -> MaterialTheme.colorScheme.tertiaryContainer to appText(R.string.em_emulescreen_joignable_partie)
+            Reachability.FIREWALLED -> MaterialTheme.colorScheme.errorContainer to appText(R.string.em_emulescreen_basse_moins_sources)
         }
     }
     Surface(color = bg, modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
@@ -141,7 +156,7 @@ private fun StatusBanner(
             Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
             if (enabled && mobileOff && !state.running) {
                 androidx.compose.material3.TextButton(allowMobile, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                    Text("Autoriser eMule en données mobiles")
+                    Text(appText(R.string.em_emulescreen_autoriser_emule_donnees))
                 }
             }
             if (enabled && state.running) {
@@ -164,30 +179,41 @@ fun ConnectionDetails(state: Ed2kState) {
     Column {
         Text(state.serverLine())
         Text(state.kadLine())
-        Text("Ports : TCP ${state.ports.tcp} · UDP ${state.ports.udp}" + (state.ports.kad?.let { " · Kad $it" } ?: ""))
+        Text(appText(R.string.em_emulescreen_ports_tcp_udp, state.ports.tcp, state.ports.udp) + (state.ports.kad?.let { appText(R.string.em_emulescreen_kad2, it) } ?: ""))
         state.portMapping?.let { Text(it) }
-        state.externalAddress?.let { Text("Adresse publique vue par la box : $it") }
+        state.externalAddress?.let { Text(appText(R.string.em_emulescreen_adresse_publique_vue, it)) }
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        Text("ID haute ou basse ?", fontWeight = FontWeight.SemiBold)
+        Text(appText(R.string.em_emulescreen_haute_basse), fontWeight = FontWeight.SemiBold)
         Text(
-            "Avec une ID haute, les autres clients peuvent te joindre directement : plus de sources et un meilleur rang dans les files. " +
-                "Avec une ID basse, seuls les clients que tu contactes toi-même peuvent t'envoyer, et deux ID basses ne peuvent pas échanger.",
+            appText(R.string.em_emulescreen_haute_autres_clients),
             style = MaterialTheme.typography.bodySmall,
         )
-        Text("Solutions", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+        Text(appText(R.string.em_emulescreen_solutions), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
         Text(
-            "• En Wi-Fi à la maison : laisser l'appli ouvrir les ports (UPnP, NAT-PMP ou PCP activé sur la box), ou rediriger à la main les ports ci-dessus vers ce téléphone.\n" +
-                "• En 4G/5G : les opérateurs partagent une même adresse entre des milliers de clients (CGNAT), aucun port ne peut s'ouvrir. " +
-                "Seul un VPN avec redirection de port (Proton VPN par NAT-PMP, AirVPN par port fixe) donne une ID haute.\n" +
-                "• Kad reste utilisable avec une ID basse grâce à un « buddy » (onglet Kad).",
+            appText(R.string.em_emulescreen_maison_laisser_appli),
             style = MaterialTheme.typography.bodySmall,
         )
     }
 }
 
-private enum class Period(val label: String) { HOUR("1 h"), DAY("24 h"), MONTH("30 j") }
-private enum class Metric(val label: String) { RATES("Débits"), CONNECTIONS("Connexions"), SOURCES("Sources"), QUEUE("File d'attente") }
-private val LOG_CATEGORIES = listOf("Tout" to "", "Serveurs" to "eMule serveur", "Kad" to "eMule Kad", "Clients" to "eMule client", "Sécurité" to "eMule sécurité")
+private enum class Period(@androidx.annotation.StringRes private val labelRes: Int) {
+    HOUR(R.string.em_emulescreen_periode_heure), DAY(R.string.em_emulescreen_periode_jour), MONTH(R.string.em_emulescreen_periode_mois),
+    ;
+
+    val label: String get() = appText(labelRes)
+}
+private enum class Metric(@androidx.annotation.StringRes private val labelRes: Int) {
+    RATES(R.string.em_emulescreen_debits), CONNECTIONS(R.string.em_emulescreen_connexions), SOURCES(R.string.em_emulescreen_sources), QUEUE(R.string.em_emulescreen_file_attente);
+
+    val label: String get() = appText(labelRes)
+}
+
+// lot L3: the label in the app's language, the tag of the journal in French (data)
+private val LOG_CATEGORIES: List<Pair<String, String>>
+    get() = listOf(
+        appText(R.string.em_emulescreen_tout) to "", appText(R.string.em_emulescreen_serveurs) to "eMule serveur", appText(R.string.em_emulescreen_kad) to "eMule Kad",
+        appText(R.string.em_emulescreen_clients) to "eMule client", appText(R.string.em_emulescreen_securite) to "eMule sécurité",
+    )
 
 /** Statistics (ED-69), graphs (ED-70) and the eMule log by category (ED-71). */
 @Composable
@@ -203,20 +229,20 @@ private fun StatsTab(vm: MainViewModel, state: Ed2kState) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text("En ce moment", fontWeight = FontWeight.SemiBold)
-        Text("Réception ${Format.rate(state.downRate)} · envoi ${Format.rate(state.upRate)} · ${state.transfers} téléchargement(s)", style = MaterialTheme.typography.bodySmall)
-        Text("Ports : TCP ${state.ports.tcp} · UDP ${state.ports.udp}" + (state.ports.kad?.let { " · Kad $it" } ?: ""), style = MaterialTheme.typography.bodySmall)
+        Text(appText(R.string.em_emulescreen_moment), fontWeight = FontWeight.SemiBold)
+        Text(appText(R.string.em_emulescreen_reception_envoi_telechargement, Format.rate(state.downRate), Format.rate(state.upRate), state.transfers), style = MaterialTheme.typography.bodySmall)
+        Text(appText(R.string.em_emulescreen_ports_tcp_udp, state.ports.tcp, state.ports.udp) + (state.ports.kad?.let { appText(R.string.em_emulescreen_kad2, it) } ?: ""), style = MaterialTheme.typography.bodySmall)
         val load = remember(tick) { runCatching { vm.appLoad() }.getOrNull() }
-        load?.let { (mem, cpu) -> Text("Appli : $mem Mo de mémoire · processeur $cpu % d'un cœur", style = MaterialTheme.typography.bodySmall) }
+        load?.let { (mem, cpu) -> Text(appText(R.string.em_emulescreen_appli_memoire_processeur, mem, cpu), style = MaterialTheme.typography.bodySmall) }
         if (snap != null) {
-            Totals("Cette session", snap.session, showSessions = false)
-            Totals("Depuis toujours", snap.total, showSessions = true)
+            Totals(appText(R.string.em_emulescreen_cette_session), snap.session, showSessions = false)
+            Totals(appText(R.string.em_emulescreen_depuis_toujours), snap.total, showSessions = true)
             Text(
-                "La surcharge du protocole (octets hors données) n'est pas encore mesurée : les chiffres ci-dessus sont les données des fichiers.",
+                appText(R.string.em_emulescreen_surcharge_protocole_octets),
                 Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            Text("Graphique", Modifier.padding(top = 16.dp), fontWeight = FontWeight.SemiBold)
+            Text(appText(R.string.em_emulescreen_graphique), Modifier.padding(top = 16.dp), fontWeight = FontWeight.SemiBold)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Period.entries.forEach { p -> FilterChip(period == p, { period = p }, label = { Text(p.label) }) }
             }
@@ -225,31 +251,31 @@ private fun StatsTab(vm: MainViewModel, state: Ed2kState) {
             }
             val points = when (period) { Period.HOUR -> snap.hour; Period.DAY -> snap.day; Period.MONTH -> snap.month }
             val series: List<Pair<String, List<Long>>> = when (metric) {
-                Metric.RATES -> listOf("Réception" to points.map { it.down }, "Envoi" to points.map { it.up })
-                Metric.CONNECTIONS -> listOf("Connexions" to points.map { it.connections.toLong() })
-                Metric.SOURCES -> listOf("Sources" to points.map { it.sources.toLong() })
-                Metric.QUEUE -> listOf("Clients en file" to points.map { it.queue.toLong() })
+                Metric.RATES -> listOf(appText(R.string.em_emulescreen_reception) to points.map { it.down }, appText(R.string.em_emulescreen_envoi) to points.map { it.up })
+                Metric.CONNECTIONS -> listOf(appText(R.string.em_emulescreen_connexions) to points.map { it.connections.toLong() })
+                Metric.SOURCES -> listOf(appText(R.string.em_emulescreen_sources) to points.map { it.sources.toLong() })
+                Metric.QUEUE -> listOf(appText(R.string.em_emulescreen_clients_file) to points.map { it.queue.toLong() })
             }
             LineChart(series, if (metric == Metric.RATES) { v -> Format.rate(v) } else { v -> v.toString() })
         }
 
-        Text("Clients par logiciel", Modifier.padding(top = 16.dp), fontWeight = FontWeight.SemiBold)
+        Text(appText(R.string.em_emulescreen_clients_logiciel), Modifier.padding(top = 16.dp), fontWeight = FontWeight.SemiBold)
         val sw = software
-        if (sw == null) TextButton({ scope.launch { software = vm.clientSoftware(); traffic = vm.softwareTraffic() } }) { Text("Compter les sources et la file") }
-        else if (sw.isEmpty()) Text("Aucun client pour l'instant.", style = MaterialTheme.typography.bodySmall)
+        if (sw == null) TextButton({ scope.launch { software = vm.clientSoftware(); traffic = vm.softwareTraffic() } }) { Text(appText(R.string.em_emulescreen_compter_sources_file)) }
+        else if (sw.isEmpty()) Text(appText(R.string.em_emulescreen_aucun_client_instant), style = MaterialTheme.typography.bodySmall)
         else {
             val total = sw.values.sum()
             sw.entries.take(20).forEach { (k, n) -> Text("$k : $n (${n * 100 / total.coerceAtLeast(1)} %)", style = MaterialTheme.typography.bodySmall) }
-            TextButton({ scope.launch { software = vm.clientSoftware(); traffic = vm.softwareTraffic() } }) { Text("Actualiser") }
+            TextButton({ scope.launch { software = vm.clientSoftware(); traffic = vm.softwareTraffic() } }) { Text(appText(R.string.em_emulescreen_actualiser)) }
         }
         traffic?.takeIf { it.isNotEmpty() }?.let { list ->
-            Text("Échanges par logiciel (clients rencontrés cette session)", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
+            Text(appText(R.string.em_emulescreen_echanges_logiciel_clients), Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
             list.take(20).forEach { t ->
-                Text("${t.software} : ${t.clients} client(s) · envoyé ${Format.size(t.uploaded)} · reçu ${Format.size(t.downloaded)}", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.em_emulescreen_client_envoye_recu, t.software, t.clients, Format.size(t.uploaded), Format.size(t.downloaded)), style = MaterialTheme.typography.bodySmall)
             }
         }
 
-        Text("Journal eMule", Modifier.padding(top = 16.dp), fontWeight = FontWeight.SemiBold)
+        Text(appText(R.string.em_emulescreen_journal_emule), Modifier.padding(top = 16.dp), fontWeight = FontWeight.SemiBold)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             LOG_CATEGORIES.forEachIndexed { i, (label, _) -> FilterChip(logCat == i, { logCat = i }, label = { Text(label) }) }
         }
@@ -257,10 +283,10 @@ private fun StatsTab(vm: MainViewModel, state: Ed2kState) {
         val lines = remember(tick, logCat) {
             vm.emuleLog().filter { l -> tag.isEmpty() || l.contains("] $tag:") || (tag == "eMule Kad" && l.contains("] eMule:") && l.contains("Kad")) }.takeLast(80).reversed()
         }
-        if (lines.isEmpty()) Text("Rien dans cette catégorie depuis le démarrage.", style = MaterialTheme.typography.bodySmall)
+        if (lines.isEmpty()) Text(appText(R.string.em_emulescreen_rien_cette_categorie), style = MaterialTheme.typography.bodySmall)
         lines.forEach { Text(it.substringAfter("] "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 1.dp)) }
         Text(
-            "Le journal complet, toutes catégories, se partage depuis Réglages › Centre de santé › Journal, plantages et rapports.",
+            appText(R.string.em_emulescreen_journal_complet_toutes),
             Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -270,10 +296,10 @@ private fun StatsTab(vm: MainViewModel, state: Ed2kState) {
 private fun Totals(title: String, t: fr.lillite.partage.ed2k.StatTotals, showSessions: Boolean) {
     Text(title, Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
     val ratio = if (t.downloaded > 0) "%.2f".format(t.uploaded.toDouble() / t.downloaded) else "–"
-    Text("Reçu ${Format.size(t.downloaded)} · envoyé ${Format.size(t.uploaded)} · ratio $ratio", style = MaterialTheme.typography.bodySmall)
-    Text("Pointes : ${Format.rate(t.peakDown)} en réception, ${Format.rate(t.peakUp)} en envoi", style = MaterialTheme.typography.bodySmall)
+    Text(appText(R.string.em_emulescreen_recu_envoye_ratio, Format.size(t.downloaded), Format.size(t.uploaded), ratio), style = MaterialTheme.typography.bodySmall)
+    Text(appText(R.string.em_emulescreen_pointes_reception_envoi, Format.rate(t.peakDown), Format.rate(t.peakUp)), style = MaterialTheme.typography.bodySmall)
     Text(
-        "Durée ${t.runtimeSec / 3600} h ${t.runtimeSec % 3600 / 60} min · ${t.finished} fichier(s) terminé(s)" + if (showSessions) " · ${t.sessions} session(s)" else "",
+        appText(R.string.em_emulescreen_duree_min_fichier, t.runtimeSec / 3600, t.runtimeSec % 3600 / 60, t.finished) + if (showSessions) appText(R.string.em_emulescreen_session, t.sessions) else "",
         style = MaterialTheme.typography.bodySmall,
     )
 }
@@ -296,8 +322,8 @@ private fun LineChart(series: List<Pair<String, List<Long>>>, format: (Long) -> 
             }
         }
     }
-    if (n < 2) { Text("Pas encore assez de mesures pour tracer.", style = MaterialTheme.typography.bodySmall); return }
-    Text("max " + format(max), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (n < 2) { Text(appText(R.string.em_emulescreen_encore_assez_mesures), style = MaterialTheme.typography.bodySmall); return }
+    Text(appText(R.string.em_emulescreen_max) + format(max), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(140.dp).padding(vertical = 4.dp)) {
         for (k in 0..4) {
             val y = size.height * k / 4
@@ -320,6 +346,6 @@ private fun Upcoming(title: String, what: String, step: String) {
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text(title, fontWeight = FontWeight.SemiBold)
         Text(what, style = MaterialTheme.typography.bodyMedium)
-        Text("Arrive à l'$step du cahier des charges eMule.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+        Text(appText(R.string.em_emulescreen_arrive_cahier_charges, step), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
     }
 }

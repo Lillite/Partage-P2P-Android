@@ -115,6 +115,24 @@ class StringsTest {
         assertEquals("Default display", en["raccourci_affichage"])
     }
 
+    /** Lot L3g: the eMule tab (transfers, shares, uploads, servers, Kad, clients, directory, state, assistant) reads its texts in both languages. */
+    @Test
+    fun theEmuleTabIsTranslated() {
+        // the sub-tab names and the journal tags are ids (the tab is kept by name, the journal is sorted by tag): shown through their keys
+        assertTranslated("EmuleScreen", "EmuleDownloads", "EmuleClientsTab", "EmuleSharingTabs", "EmuleServersTab", "EmuleKadTab", "EmuleDirectory")
+        val fr = texts("values")
+        val en = texts("values-en")
+        for (name in listOf("EmuleHealthScreen", "EmuleOnboarding")) {
+            val source = File("src/main/kotlin/fr/lillite/partage/ui/$name.kt").readText()
+            val used = Regex("""R\.string\.(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+            assertTrue(name, used.size >= 10)
+            for (key in used) assertTrue("$name : $key", key in fr && key in en)
+        }
+        // one sentence with its value in place, so that English can put "ago" after it
+        assertTrue(en.getValue("em_emuleclientstab_liste_recue").contains("(list received %1\$s ago)"))
+        assertEquals("Less safe", en["em_emuleserverstab_confiance_moins_surs"])
+    }
+
     /** [data]: literals that are identifiers or data, not texts shown as they are (the families of eMule…). */
     private fun assertTranslated(vararg names: String, data: Set<String> = emptySet()) {
         val fr = texts("values")

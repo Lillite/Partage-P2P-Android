@@ -36,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import fr.lillite.partage.R
+import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.security.findActivity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,58 +76,58 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton({ adding = true }) { Text("Ajouter un ami") }
+                TextButton({ adding = true }) { Text(appText(R.string.em_emuleclientstab_ajouter_ami)) }
                 val ext = state.externalAddress
                 if (ext != null && state.ports.tcp > 0) TextButton({
                     copy(ctx, Links.friendLink("Partage P2P", ext, state.ports.tcp))
-                    vm.copyMessage("Ton lien ami est copié")
-                }) { Text("Copier mon lien ami") }
+                    vm.copyMessage(appText(R.string.em_emuleclientstab_ton_lien_ami))
+                }) { Text(appText(R.string.em_emuleclientstab_copier_mon_lien)) }
                 if (ext != null && state.ports.tcp > 0) TextButton({ myQr = true }) { Text("QR") }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton({ vm.openChat("") }) { Text("Messagerie") }
-                TextButton({ lists = true }) { Text("Bloqués et confiance") }
+                TextButton({ vm.openChat("") }) { Text(appText(R.string.em_emuleclientstab_messagerie)) }
+                TextButton({ lists = true }) { Text(appText(R.string.em_emuleclientstab_bloques_confiance)) }
             }
         }
-        item { SectionTitle("Messages") }
+        item { SectionTitle(appText(R.string.em_emuleclientstab_messages)) }
         if (chats.isEmpty()) item {
             Text(
-                "Aucune conversation. Les messages des inconnus qui contiennent un lien ou des mots de spam vont dans le dossier Spam, plus bas : tu peux les lire et y répondre.",
+                appText(R.string.em_emuleclientstab_aucune_conversation_messages),
                 Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
             )
         }
         items(chats, key = { "c" + it.key }) { c ->
             Column(Modifier.fillMaxWidth().clickable { chatWith = c.key }.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text(c.name + if (c.unread > 0) " · ${c.unread} non lu(s)" else "", fontWeight = if (c.unread > 0) FontWeight.Bold else FontWeight.Normal)
-                c.messages.lastOrNull()?.let { Text((if (it.incoming) "" else "Toi : ") + it.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
+                Text(c.name + if (c.unread > 0) appText(R.string.em_emuleclientstab_non, c.unread) else "", fontWeight = if (c.unread > 0) FontWeight.Bold else FontWeight.Normal)
+                c.messages.lastOrNull()?.let { Text((if (it.incoming) "" else appText(R.string.em_emuleclientstab_toi)) + it.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
             }
             HorizontalDivider()
         }
         item {
             Row(Modifier.fillMaxWidth().clickable { spamOpen = !spamOpen }, verticalAlignment = Alignment.CenterVertically) {
-                SectionTitle("Spam (${spam.size})" + if (spamOpen) "" else " ▸")
+                SectionTitle(appText(R.string.em_emuleclientstab_spam, spam.size) + if (spamOpen) "" else " ▸")
             }
         }
         if (spamOpen) {
             if (spam.isEmpty()) item {
                 Text(
-                    "Rien ici. Les messages que les filtres retiennent (liens d'inconnus, mots de spam, captcha, amis seulement) arrivent ici au lieu d'être jetés.",
+                    appText(R.string.em_emuleclientstab_rien_ici_messages),
                     Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
                 )
             } else item {
-                TextButton({ vm.clearSpam() }, Modifier.padding(horizontal = 8.dp)) { Text("Tout effacer") }
+                TextButton({ vm.clearSpam() }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.em_emuledownloads_tout_effacer)) }
             }
             items(spam, key = { "s" + it.key + it.time }) { m -> SpamRow(m, onReply = { spamReply = m }, onNotSpam = { vm.notSpam(m.key) }, onDelete = { vm.deleteSpam(m.key, m.time) }) }
         }
-        item { SectionTitle("Amis") }
+        item { SectionTitle(appText(R.string.em_emuleclientstab_amis)) }
         if (friends.isEmpty()) item {
             Text(
-                "Aucun ami. Un ami garde un slot d'envoi rien que pour lui si tu l'actives, et peut voir tes fichiers partagés (Réglages › eMule › Communauté).",
+                appText(R.string.em_emuleclientstab_aucun_ami_ami),
                 Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
             )
         }
         if (friends.size > 8) item {
-            OutlinedTextField(friendFilter, { friendFilter = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("Chercher un ami ou un groupe") }, singleLine = true)
+            OutlinedTextField(friendFilter, { friendFilter = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text(appText(R.string.em_emuleclientstab_chercher_ami_groupe)) }, singleLine = true)
         }
         val fq = friendFilter.trim().lowercase()
         val now = System.currentTimeMillis()
@@ -134,20 +136,20 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
             .filter { fq.isEmpty() || it.shown.lowercase().contains(fq) || it.name.lowercase().contains(fq) || it.group.lowercase().contains(fq) }
             .sortedWith(compareByDescending<Friend> { it.favorite }.thenByDescending { it.online(now) }.thenBy { it.group.lowercase() }.thenBy { it.shown.lowercase() })
         items(sortedFriends, key = { "f" + it.key }) { f ->
-            FriendRow(vm, f, onChat = { newChat = f }, onEdit = { editFriend = f }) { copy(ctx, Links.friendLink(f.name, f.host, f.port)); vm.copyMessage("Lien ami copié") }
+            FriendRow(vm, f, onChat = { newChat = f }, onEdit = { editFriend = f }) { copy(ctx, Links.friendLink(f.name, f.host, f.port)); vm.copyMessage(appText(R.string.em_emuledownloads_lien_ami_copie)) }
         }
-        item { SectionTitle("Annuaire Partage P2P") }
+        item { SectionTitle(appText(R.string.em_emuleclientstab_annuaire_partage)) }
         item { DirectoryCard(vm) { m -> newChat = Friend(m.pseudo, m.host, m.port, userHash = m.userHash) } }
         item {
             Row(Modifier.fillMaxWidth().clickable { metOpen = !metOpen }, verticalAlignment = Alignment.CenterVertically) {
-                SectionTitle("Clients rencontrés (${met.size}, ${met.count { it.connected }} connectés)" + if (metOpen) "" else " ▸")
+                SectionTitle(appText(R.string.em_emuleclientstab_clients_rencontres_connectes, met.size, met.count { it.connected }) + if (metOpen) "" else " ▸")
             }
         }
         if (metOpen) {
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(metFilter, { metFilter = it }, Modifier.weight(1f), label = { Text("Pseudo, logiciel, IP ou note") }, singleLine = true)
-                    TextButton({ vm.clearMetClients() }) { Text("Vider") }
+                    OutlinedTextField(metFilter, { metFilter = it }, Modifier.weight(1f), label = { Text(appText(R.string.em_emuleclientstab_pseudo_logiciel_note)) }, singleLine = true)
+                    TextButton({ vm.clearMetClients() }) { Text(appText(R.string.em_emuleclientstab_vider)) }
                 }
             }
             val q = metFilter.trim().lowercase()
@@ -157,7 +159,7 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
             }
             if (shown.isEmpty()) item {
                 Text(
-                    if (met.isEmpty()) "Personne pour l'instant : chaque client qui se connecte à toi ou à qui tu te connectes apparaît ici (sources, envois, file d'attente), avec tes notes privées." else "Aucun client ne correspond.",
+                    if (met.isEmpty()) appText(R.string.em_emuleclientstab_personne_instant_chaque) else appText(R.string.em_emuleclientstab_aucun_client_correspond),
                     Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -165,7 +167,7 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
                 MetClientRow(vm, c, notes[c.key], onChat = { newChat = Friend(c.name.ifBlank { c.host }, c.host, c.port, userHash = c.key.takeIf { k -> k.length == 32 }) }, onNote = { noting = c })
             }
             if (shown.size > MET_SHOWN) item {
-                Text("… et ${shown.size - MET_SHOWN} autres : affine la recherche.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.em_emuleclientstab_autres_affine_recherche, shown.size - MET_SHOWN), Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -201,14 +203,14 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
     if (myQr) state.externalAddress?.let { ext ->
         AlertDialog(
             onDismissRequest = { myQr = false },
-            title = { Text("Mon lien ami") },
+            title = { Text(appText(R.string.em_emuleclientstab_mon_lien_ami)) },
             text = {
                 Column {
                     QrCode(Links.friendLink(prefs.emule.nickname, ext, state.ports.tcp), Modifier.fillMaxWidth().heightIn(max = 300.dp))
-                    Text("Ton ami le lit avec l'appareil photo de son téléphone : Partage P2P s'ouvre et propose de t'ajouter.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+                    Text(appText(R.string.em_emuleclientstab_ton_ami_lit), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
                 }
             },
-            confirmButton = { TextButton({ myQr = false }) { Text("Fermer") } },
+            confirmButton = { TextButton({ myQr = false }) { Text(appText(R.string.em_emuledownloads_fermer)) } },
         )
     }
 }
@@ -221,31 +223,31 @@ private fun SpamListsDialog(vm: MainViewModel, close: () -> Unit) {
     val stats by vm.spamStats.collectAsState()
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Bloqués et confiance") },
+        title = { Text(appText(R.string.em_emuleclientstab_bloques_confiance)) },
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                Text("Bloqués (${blocked.size})", fontWeight = FontWeight.SemiBold)
-                if (blocked.isEmpty()) Text("Personne. « Bloquer » dans une conversation : ses messages vont au dossier Spam, sans notification.", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.em_emuleclientstab_bloques, blocked.size), fontWeight = FontWeight.SemiBold)
+                if (blocked.isEmpty()) Text(appText(R.string.em_emuleclientstab_personne_bloquer_conversation), style = MaterialTheme.typography.bodySmall)
                 blocked.forEach { k ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(k, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                        TextButton({ vm.unblock(k) }) { Text("Débloquer") }
+                        TextButton({ vm.unblock(k) }) { Text(appText(R.string.em_emuleclientstab_debloquer)) }
                     }
                 }
-                Text("De confiance (${trusted.size})", Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
-                if (trusted.isEmpty()) Text("Personne. « Pas un spam » ou une réponse de ta part met l'expéditeur en confiance : plus de filtre ni de captcha.", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.em_emuleclientstab_confiance, trusted.size), Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
+                if (trusted.isEmpty()) Text(appText(R.string.em_emuleclientstab_personne_spam_reponse), style = MaterialTheme.typography.bodySmall)
                 trusted.forEach { k ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(k, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                        TextButton({ vm.setTrusted(k, false) }) { Text("Retirer") }
+                        TextButton({ vm.setTrusted(k, false) }) { Text(appText(R.string.em_emuledownloads_retirer)) }
                     }
                 }
-                Text("Ce que les filtres ont retenu", Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
-                if (stats.isEmpty()) Text("Rien pour l'instant.", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.em_emuleclientstab_filtres_ont_retenu), Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
+                if (stats.isEmpty()) Text(appText(R.string.em_emuleclientstab_rien_instant), style = MaterialTheme.typography.bodySmall)
                 stats.entries.sortedByDescending { it.value }.forEach { (reason, n) -> Text("$reason : $n", style = MaterialTheme.typography.bodySmall) }
             }
         },
-        confirmButton = { TextButton(close) { Text("Fermer") } },
+        confirmButton = { TextButton(close) { Text(appText(R.string.em_emuledownloads_fermer)) } },
     )
 }
 
@@ -262,20 +264,20 @@ private fun FriendEditDialog(vm: MainViewModel, f: Friend, close: () -> Unit) {
         title = { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         text = {
             Column {
-                OutlinedTextField(alias, { alias = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Nom affiché (vide : son pseudo)") }, singleLine = true)
-                OutlinedTextField(group, { group = it.take(30) }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Groupe (famille, travail…)") }, singleLine = true)
-                Row(verticalAlignment = Alignment.CenterVertically) { Text("Favori", Modifier.weight(1f)); Switch(favorite, { favorite = it }) }
-                Row(verticalAlignment = Alignment.CenterVertically) { Text("Prévenir quand il se connecte", Modifier.weight(1f)); Switch(notify, { notify = it }) }
-                Row(verticalAlignment = Alignment.CenterVertically) { Text("Signaler ses nouveaux fichiers", Modifier.weight(1f)); Switch(watch, { watch = it }) }
+                OutlinedTextField(alias, { alias = it.take(40) }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.em_emuleclientstab_nom_affiche_vide)) }, singleLine = true)
+                OutlinedTextField(group, { group = it.take(30) }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text(appText(R.string.em_emuleclientstab_groupe_famille_travail)) }, singleLine = true)
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(appText(R.string.em_emuleclientstab_favori), Modifier.weight(1f)); Switch(favorite, { favorite = it }) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(appText(R.string.em_emuleclientstab_prevenir_quand_connecte), Modifier.weight(1f)); Switch(notify, { notify = it }) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(appText(R.string.em_emuleclientstab_signaler_ses_nouveaux), Modifier.weight(1f)); Switch(watch, { watch = it }) }
             }
         },
         confirmButton = {
             TextButton({
                 vm.editFriend(f.key) { it.copy(alias = alias.trim(), group = group.trim(), favorite = favorite, notifyOnline = notify, watchFiles = watch) }
                 close()
-            }) { Text("Enregistrer") }
+            }) { Text(appText(R.string.em_emuledownloads_enregistrer)) }
         },
-        dismissButton = { TextButton(close) { Text("Annuler") } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.em_emuledownloads_annuler)) } },
     )
 }
 
@@ -290,28 +292,28 @@ private fun MetClientRow(vm: MainViewModel, c: fr.lillite.partage.ed2k.MetClient
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().clickable { menu = !menu }.padding(horizontal = 16.dp, vertical = 6.dp)) {
         Text(
-            (if (c.connected) "● " else "") + vm.flag(c.host) + c.name.ifBlank { "(sans pseudo)" },
+            (if (c.connected) "● " else "") + vm.flag(c.host) + c.name.ifBlank { appText(R.string.em_emuleclientstab_sans_pseudo) },
             fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Text(
-            listOfNotNull(c.software, "${c.host}:${c.port}", c.downloadFile?.let { "source de $it" }, "vu " + android.text.format.DateUtils.getRelativeTimeSpanString(c.lastSeen))
+            listOfNotNull(c.software, "${c.host}:${c.port}", c.downloadFile?.let { appText(R.string.em_emuleclientstab_source, it) }, "vu " + android.text.format.DateUtils.getRelativeTimeSpanString(c.lastSeen))
                 .joinToString(" · "),
             style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
-        if (!note.isNullOrBlank()) Text("Note : $note", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+        if (!note.isNullOrBlank()) Text(appText(R.string.em_emuleclientstab_note, note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
         if (menu) {
             if (c.key.length == 32) {
                 val cr = vm.clientCredit(c.key)
                 if (cr.uploaded > 0 || cr.downloaded > 0) Text(
-                    "Tu lui as envoyé ${Format.size(cr.uploaded)}, reçu ${Format.size(cr.downloaded)} (toutes sessions)",
+                    appText(R.string.em_emuleclientstab_lui_envoye_recu, Format.size(cr.uploaded), Format.size(cr.downloaded)),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
             Row {
-                TextButton(onChat) { Text("Message") }
-                TextButton({ vm.askShared(c.host, c.port, c.name, c.key) }) { Text("Ses fichiers") }
-                TextButton({ vm.addFriend(c.name.ifBlank { c.host }, c.host, c.port) }) { Text("Ami") }
-                TextButton(onNote) { Text("Note") }
+                TextButton(onChat) { Text(appText(R.string.em_emuleclientstab_message)) }
+                TextButton({ vm.askShared(c.host, c.port, c.name, c.key) }) { Text(appText(R.string.em_emuleclientstab_ses_fichiers)) }
+                TextButton({ vm.addFriend(c.name.ifBlank { c.host }, c.host, c.port) }) { Text(appText(R.string.em_emuleclientstab_ami)) }
+                TextButton(onNote) { Text(appText(R.string.em_emuleclientstab_note2)) }
             }
         }
     }
@@ -324,18 +326,18 @@ internal fun ClientNoteDialog(name: String, current: String, save: (String) -> U
     var text by rememberSaveable { mutableStateOf(current) }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Note sur $name", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        title = { Text(appText(R.string.em_emuleclientstab_note3, name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         text = {
             Column {
-                Text("Note privée : elle reste sur ton téléphone, personne d'autre ne la voit.", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(text, { text = it.take(fr.lillite.partage.ed2k.MetClients.MAX_NOTE) }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Note") })
+                Text(appText(R.string.em_emuleclientstab_note_privee_elle), style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(text, { text = it.take(fr.lillite.partage.ed2k.MetClients.MAX_NOTE) }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text(appText(R.string.em_emuleclientstab_note2)) })
             }
         },
-        confirmButton = { TextButton({ save(text); close() }) { Text("Enregistrer") } },
+        confirmButton = { TextButton({ save(text); close() }) { Text(appText(R.string.em_emuledownloads_enregistrer)) } },
         dismissButton = {
             Row {
-                if (current.isNotEmpty()) TextButton({ save(""); close() }) { Text("Effacer") }
-                TextButton(close) { Text("Annuler") }
+                if (current.isNotEmpty()) TextButton({ save(""); close() }) { Text(appText(R.string.em_emuledownloads_effacer)) }
+                TextButton(close) { Text(appText(R.string.em_emuledownloads_annuler)) }
             }
         },
     )
@@ -355,19 +357,19 @@ private fun FriendRow(vm: MainViewModel, f: Friend, onChat: () -> Unit, onEdit: 
                     color = if (online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    "${f.host}:${f.port} · " + if (f.lastSeen > 0) "vu " + android.text.format.DateUtils.getRelativeTimeSpanString(f.lastSeen) else "jamais vu",
+                    "${f.host}:${f.port} · " + if (f.lastSeen > 0) "vu " + android.text.format.DateUtils.getRelativeTimeSpanString(f.lastSeen) else appText(R.string.em_emuleclientstab_jamais),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            Text("Slot ami", style = MaterialTheme.typography.labelSmall)
+            Text(appText(R.string.em_emuleclientstab_slot_ami), style = MaterialTheme.typography.labelSmall)
             Switch(f.friendSlot, { vm.setFriendSlot(f.key, it) }, Modifier.padding(start = 4.dp))
         }
         if (menu) Row {
-            TextButton(onChat) { Text("Message") }
-            TextButton({ vm.askShared(f.host, f.port, f.name, f.userHash) }) { Text("Ses fichiers") }
-            TextButton(onCopy) { Text("Lien") }
-            TextButton(onEdit) { Text("Modifier") }
-            TextButton({ vm.removeFriend(f.key) }) { Text("Retirer") }
+            TextButton(onChat) { Text(appText(R.string.em_emuleclientstab_message)) }
+            TextButton({ vm.askShared(f.host, f.port, f.name, f.userHash) }) { Text(appText(R.string.em_emuleclientstab_ses_fichiers)) }
+            TextButton(onCopy) { Text(appText(R.string.em_emuleclientstab_lien)) }
+            TextButton(onEdit) { Text(appText(R.string.em_emuleclientstab_modifier)) }
+            TextButton({ vm.removeFriend(f.key) }) { Text(appText(R.string.em_emuledownloads_retirer)) }
         }
     }
     HorizontalDivider()
@@ -379,12 +381,12 @@ private fun AddFriendDialog(vm: MainViewModel, close: () -> Unit) {
     var address by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Ajouter un ami") },
+        title = { Text(appText(R.string.em_emuleclientstab_ajouter_ami)) },
         text = {
             Column {
-                OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("IP:port ou lien ed2k://|friend|…") }, singleLine = true)
-                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Nom (facultatif)") }, singleLine = true)
-                Text("Il faut que ton ami ait une ID haute pour que tu le joignes ; il te retrouve ensuite par ton empreinte d'utilisateur.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.em_emuleclientstab_port_lien_friend)) }, singleLine = true)
+                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text(appText(R.string.em_emuleclientstab_nom_facultatif)) }, singleLine = true)
+                Text(appText(R.string.em_emuleclientstab_faut_ton_ami), style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {
@@ -395,12 +397,12 @@ private fun AddFriendDialog(vm: MainViewModel, close: () -> Unit) {
                 else {
                     val host = t.substringBeforeLast(':').trim('[', ']')
                     val port = t.substringAfterLast(':', "").toIntOrNull()
-                    if (host.isNotBlank() && port != null && port in 1..65535) vm.addFriend(name, host, port) else vm.copyMessage("Écris IP:port ou colle un lien ami")
+                    if (host.isNotBlank() && port != null && port in 1..65535) vm.addFriend(name, host, port) else vm.copyMessage(appText(R.string.em_emuleclientstab_ecris_port_colle))
                 }
                 close()
-            }, enabled = address.isNotBlank()) { Text("Ajouter") }
+            }, enabled = address.isNotBlank()) { Text(appText(R.string.em_emuledownloads_ajouter)) }
         },
-        dismissButton = { TextButton(close) { Text("Annuler") } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.em_emuledownloads_annuler)) } },
     )
 }
 
@@ -418,10 +420,10 @@ internal fun ChatDialog(
         val activity = remember(ctx) { ctx.findActivity() }
         AlertDialog(
             onDismissRequest = close,
-            title = { Text("Messages verrouillés") },
-            text = { Text("Déverrouille avec ton empreinte, ton visage ou le code du téléphone.") },
-            confirmButton = { TextButton({ activity?.let { fr.lillite.partage.security.askUnlock(it) {} } }) { Text("Déverrouiller") } },
-            dismissButton = { TextButton(close) { Text("Fermer") } },
+            title = { Text(appText(R.string.em_emuleclientstab_messages_verrouilles)) },
+            text = { Text(appText(R.string.em_emuleclientstab_deverrouille_ton_empreinte)) },
+            confirmButton = { TextButton({ activity?.let { fr.lillite.partage.security.askUnlock(it) {} } }) { Text(appText(R.string.em_emuleclientstab_deverrouiller)) } },
+            dismissButton = { TextButton(close) { Text(appText(R.string.em_emuledownloads_fermer)) } },
         )
         return
     }
@@ -437,10 +439,10 @@ internal fun ChatDialog(
         text = {
             Column {
                 Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState(), reverseScrolling = true)) {
-                    if (messages.isEmpty()) Text("Aucun message.", style = MaterialTheme.typography.bodySmall)
+                    if (messages.isEmpty()) Text(appText(R.string.em_emuleclientstab_aucun_message), style = MaterialTheme.typography.bodySmall)
                     messages.forEach { m ->
                         Text(
-                            (if (m.incoming) "$name : " else "Toi : ") + m.text,
+                            (if (m.incoming) "$name : " else appText(R.string.em_emuleclientstab_toi)) + m.text,
                             Modifier.fillMaxWidth().padding(vertical = 2.dp),
                             color = if (m.incoming) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                         )
@@ -448,30 +450,30 @@ internal fun ChatDialog(
                 }
                 conversation?.captchaNote?.let { Text(it, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
                 if (picture != null && onCaptcha != null) {
-                    Text("$name demande de recopier ces lettres avant de lire ton message :", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+                    Text(appText(R.string.em_emuleclientstab_demande_recopier_ces, name), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
                     androidx.compose.foundation.Image(
-                        picture, "Lettres à recopier",
+                        picture, appText(R.string.em_emuleclientstab_lettres_recopier),
                         Modifier.padding(vertical = 4.dp).height(80.dp).background(androidx.compose.ui.graphics.Color.White),
                         filterQuality = androidx.compose.ui.graphics.FilterQuality.None,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(answer, { answer = it.take(8) }, Modifier.weight(1f), label = { Text("Lettres") }, singleLine = true)
-                        TextButton({ onCaptcha(answer); answer = "" }, enabled = answer.isNotBlank()) { Text("Valider") }
+                        OutlinedTextField(answer, { answer = it.take(8) }, Modifier.weight(1f), label = { Text(appText(R.string.em_emuleclientstab_lettres)) }, singleLine = true)
+                        TextButton({ onCaptcha(answer); answer = "" }, enabled = answer.isNotBlank()) { Text(appText(R.string.em_emuleclientstab_valider)) }
                     }
                 }
                 OutlinedTextField(
                     text, { text = it.take(fr.lillite.partage.ed2k.Community.MAX_MESSAGE) }, Modifier.fillMaxWidth().padding(top = 8.dp),
-                    label = { Text("Message") },
+                    label = { Text(appText(R.string.em_emuleclientstab_message)) },
                 )
             }
         },
-        confirmButton = { TextButton({ onSend(text); text = "" }, enabled = text.isNotBlank()) { Text("Envoyer") } },
+        confirmButton = { TextButton({ onSend(text); text = "" }, enabled = text.isNotBlank()) { Text(appText(R.string.em_emuleclientstab_envoyer)) } },
         dismissButton = {
             Row {
-                if (onForget != null) TextButton(onForget) { Text("Effacer") }
+                if (onForget != null) TextButton(onForget) { Text(appText(R.string.em_emuledownloads_effacer)) }
                 // the full messenger: bubbles, send time, receipts, attachments
-                if (onExpand != null) TextButton(onExpand) { Text("Agrandir") }
-                TextButton(close) { Text("Fermer") }
+                if (onExpand != null) TextButton(onExpand) { Text(appText(R.string.em_emuleclientstab_agrandir)) }
+                TextButton(close) { Text(appText(R.string.em_emuledownloads_fermer)) }
             }
         },
     )
@@ -502,7 +504,7 @@ internal fun RemoteFilesDialog(vm: MainViewModel, b: RemoteFiles, close: () -> U
     }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Fichiers de ${b.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        title = { Text(appText(R.string.em_emuleclientstab_fichiers, b.name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         text = {
             Column {
                 Text(remoteFilesStatus(b, clock), style = MaterialTheme.typography.bodySmall)
@@ -510,8 +512,8 @@ internal fun RemoteFilesDialog(vm: MainViewModel, b: RemoteFiles, close: () -> U
                     Text(it, style = MaterialTheme.typography.bodySmall, color = if (b.state == RemoteFiles.State.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary)
                 }
                 if (b.files.size > 8) {
-                    OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth().padding(top = 4.dp), label = { Text("Chercher dans sa liste") }, singleLine = true)
-                    TextButton({ sort = (sort + 1) % FILE_SORTS.size }) { Text("Tri : " + FILE_SORTS[sort]) }
+                    OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth().padding(top = 4.dp), label = { Text(appText(R.string.em_emuleclientstab_chercher_liste)) }, singleLine = true)
+                    TextButton({ sort = (sort + 1) % FILE_SORTS.size }) { Text(appText(R.string.em_emuleclientstab_tri) + FILE_SORTS[sort]) }
                 }
                 LazyColumn(Modifier.heightIn(max = 480.dp)) {
                     items(shown) { f ->
@@ -520,37 +522,39 @@ internal fun RemoteFilesDialog(vm: MainViewModel, b: RemoteFiles, close: () -> U
                                 Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(Format.size(f.size), style = MaterialTheme.typography.bodySmall)
                             }
-                            TextButton({ vm.download(Links.ed2kLink(f.name, f.size, f.md4), f.name) }) { Text("Télécharger") }
+                            TextButton({ vm.download(Links.ed2kLink(f.name, f.size, f.md4), f.name) }) { Text(appText(R.string.em_emuleclientstab_telecharger)) }
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(close) { Text("Fermer") } },
+        confirmButton = { TextButton(close) { Text(appText(R.string.em_emuledownloads_fermer)) } },
         dismissButton = {
             // VF-15: ask again after a failure or a refusal, or refresh a list received
-            if (b.state != RemoteFiles.State.ASKING) TextButton({ vm.retryRemoteFiles() }) { Text(if (b.state == RemoteFiles.State.DONE) "Actualiser" else "Réessayer") }
+            if (b.state != RemoteFiles.State.ASKING) TextButton({ vm.retryRemoteFiles() }) { Text(if (b.state == RemoteFiles.State.DONE) appText(R.string.em_emulescreen_actualiser) else appText(R.string.em_emuleclientstab_reessayer)) }
         },
     )
 }
 
-private val FILE_SORTS = listOf("nom", "plus gros", "plus petits")
+private val FILE_SORTS: List<String>
+    get() = listOf(appText(R.string.em_emuleclientstab_tri_nom), appText(R.string.em_emuleclientstab_plus_gros), appText(R.string.em_emuleclientstab_plus_petits))
 
 /** One line on the request: its step and time, or how many files and how old the list is. */
 internal fun remoteFilesStatus(b: RemoteFiles, now: Long): String {
-    val age = if (b.receivedAt > 0) " (liste reçue il y a " + ago(now - b.receivedAt) + ")" else ""
+    val age = if (b.receivedAt > 0) appText(R.string.em_emuleclientstab_liste_recue, ago(now - b.receivedAt)) else ""
     return when (b.state) {
         RemoteFiles.State.ASKING -> {
-            val step = b.phase.label + if (b.askedAt > 0) " depuis ${((now - b.askedAt).coerceAtLeast(0) / 1000)} s" else ""
+            val step = b.phase.label + if (b.askedAt > 0) appText(R.string.em_emuleclientstab_depuis, ((now - b.askedAt).coerceAtLeast(0) / 1000)) else ""
             // the words shown before VF stay: « Demande en cours », then the step (VF-14)
-            if (b.refreshing) "${b.files.size} fichier(s)$age. Mise à jour en cours : $step" else "Demande en cours : $step"
+            if (b.refreshing) appText(R.string.em_emuleclientstab_fichier_mise_jour, b.files.size, age, step) else appText(R.string.em_emuleclientstab_demande_cours, step)
         }
 
-        RemoteFiles.State.DONE -> "${b.files.size} fichier(s)"
+        RemoteFiles.State.DONE -> appText(R.string.em_emuleclientstab_fichier, b.files.size)
 
-        RemoteFiles.State.DENIED -> "Refusé par le client : il ne montre pas sa liste" + if (b.files.isNotEmpty()) ". Dernière liste reçue$age" else ""
+        RemoteFiles.State.DENIED -> appText(R.string.em_emuleclientstab_refuse_client_montre) + if (b.files.isNotEmpty()) appText(R.string.em_emuleclientstab_derniere_liste, age) else ""
 
-        RemoteFiles.State.FAILED -> (if (b.unreachable || unreachable(b.reason)) "Client injoignable" else "Échec de la demande") + if (b.files.isNotEmpty()) ". Dernière liste reçue$age" else ""
+        RemoteFiles.State.FAILED -> (if (b.unreachable || unreachable(b.reason)) appText(R.string.em_emuleclientstab_client_injoignable) else appText(R.string.em_emuleclientstab_echec_demande)) +
+            if (b.files.isNotEmpty()) appText(R.string.em_emuleclientstab_derniere_liste, age) else ""
     }
 }
 
@@ -560,7 +564,7 @@ private fun unreachable(reason: String?): Boolean =
 
 private fun ago(ms: Long): String {
     val m = (ms.coerceAtLeast(0) / 60_000).toInt()
-    return if (m < 1) "moins d'une minute" else "$m min"
+    return if (m < 1) appText(R.string.em_emuleclientstab_moins_minute) else appText(R.string.em_emuledownloads_min, m)
 }
 
 private fun copy(ctx: Context, text: String) =
@@ -576,11 +580,11 @@ private fun SpamRow(m: fr.lillite.partage.ed2k.SpamMessage, onReply: () -> Unit,
             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
         )
         Text(m.text, style = MaterialTheme.typography.bodyMedium)
-        Text("Retenu : " + m.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(appText(R.string.em_emuleclientstab_retenu) + m.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row {
-            TextButton(onReply) { Text("Répondre") }
-            TextButton(onNotSpam) { Text("Pas un spam") }
-            TextButton(onDelete) { Text("Effacer") }
+            TextButton(onReply) { Text(appText(R.string.em_emuleclientstab_repondre)) }
+            TextButton(onNotSpam) { Text(appText(R.string.em_emuleclientstab_spam2)) }
+            TextButton(onDelete) { Text(appText(R.string.em_emuledownloads_effacer)) }
         }
     }
     HorizontalDivider()

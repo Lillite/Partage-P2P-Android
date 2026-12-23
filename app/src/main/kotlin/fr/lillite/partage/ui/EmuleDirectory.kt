@@ -27,7 +27,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.ed2k.DirectoryEntry
+import fr.lillite.partage.i18n.appText
 
 /**
  * The Partage P2P directory: sign-up (each field of the profile is the user's choice) and the
@@ -54,30 +56,29 @@ internal fun DirectoryCard(vm: MainViewModel, onChat: (DirectoryEntry) -> Unit) 
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         if (!e.directoryEnabled) {
             Text(
-                "L'annuaire réunit les utilisateurs de Partage P2P qui le veulent bien, sans serveur : chacun publie une petite fiche dans Kad. " +
-                    "Tu peux le parcourir sans t'inscrire.",
+                appText(R.string.em_emuledirectory_annuaire_reunit_utilisateurs),
                 style = MaterialTheme.typography.bodySmall,
             )
         } else {
             Text(
-                "Tu es inscrit sous « ${e.directoryPseudo.ifBlank { e.nickname }} ». " + when {
-                    st.publishedAt > 0 -> "Fiche gardée par ${st.storedOn} nœud(s) Kad, publiée " + android.text.format.DateUtils.getRelativeTimeSpanString(st.publishedAt) + "."
-                    else -> st.note ?: "Publication de ta fiche dès que Kad est prêt."
+                appText(R.string.em_emuledirectory_inscrit_sous, e.directoryPseudo.ifBlank { e.nickname }) + when {
+                    st.publishedAt > 0 -> appText(R.string.em_emuledirectory_fiche_gardee_nud, st.storedOn) + android.text.format.DateUtils.getRelativeTimeSpanString(st.publishedAt) + "."
+                    else -> st.note ?: appText(R.string.em_emuledirectory_publication_fiche_kad)
                 },
                 style = MaterialTheme.typography.bodySmall,
             )
         }
         Row {
-            TextButton({ editing = true }) { Text(if (e.directoryEnabled) "Ma fiche" else "M'inscrire") }
+            TextButton({ editing = true }) { Text(if (e.directoryEnabled) appText(R.string.em_emuledirectory_fiche) else appText(R.string.em_emuledirectory_inscrire)) }
             // VF-24: the members found so far show on the button while it searches
-            TextButton({ vm.directoryRefresh() }, enabled = !st.searching) { Text(if (st.searching) "Recherche… ${st.found} trouvé(s)" else "Actualiser") }
-            TextButton({ picked = vm.directoryRandom() ?: run { vm.copyMessage("Actualise d'abord la liste"); null } }, enabled = members.isNotEmpty()) { Text("Au hasard") }
+            TextButton({ vm.directoryRefresh() }, enabled = !st.searching) { Text(if (st.searching) appText(R.string.em_emuledirectory_recherche_trouve, st.found) else appText(R.string.em_emulescreen_actualiser)) }
+            TextButton({ picked = vm.directoryRandom() ?: run { vm.copyMessage(appText(R.string.em_emuledirectory_actualise_abord_liste)); null } }, enabled = members.isNotEmpty()) { Text(appText(R.string.em_emuledirectory_hasard)) }
         }
-        if (members.size > 8) OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth(), label = { Text("Pseudo, pays, intérêt ou présentation") }, singleLine = true)
+        if (members.size > 8) OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.em_emuledirectory_pseudo_pays_interet)) }, singleLine = true)
         if (members.size > 1) Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ sort = (sort + 1) % SORTS.size }) { Text("Tri : " + SORTS[sort]) }
+            TextButton({ sort = (sort + 1) % SORTS.size }) { Text(appText(R.string.em_emuleclientstab_tri) + SORTS[sort]) }
             if (e.directoryHidden.isNotEmpty()) TextButton({ showHidden = !showHidden }) {
-                Text(if (showHidden) "Cacher les masqués" else "Masqués (${e.directoryHidden.size})")
+                Text(if (showHidden) appText(R.string.em_emuledirectory_cacher_masques) else appText(R.string.em_emuledirectory_masques, e.directoryHidden.size))
             }
         }
     }
@@ -106,8 +107,8 @@ internal fun DirectoryCard(vm: MainViewModel, onChat: (DirectoryEntry) -> Unit) 
             }
     }
     shown.take(SHOWN).forEach { m -> MemberRow(vm, m) { picked = m } }
-    if (shown.size > SHOWN) Text("… et ${shown.size - SHOWN} autres : affine la recherche.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
-    if (members.isEmpty() && st.lastSearch > 0) Text("Personne trouvé à la dernière recherche.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+    if (shown.size > SHOWN) Text(appText(R.string.em_emuleclientstab_autres_affine_recherche, shown.size - SHOWN), Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
+    if (members.isEmpty() && st.lastSearch > 0) Text(appText(R.string.em_emuledirectory_personne_trouve_derniere), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
     }
 
     if (editing) ProfileDialog(vm) { editing = false }
@@ -115,7 +116,11 @@ internal fun DirectoryCard(vm: MainViewModel, onChat: (DirectoryEntry) -> Unit) 
 }
 
 private const val SHOWN = 200
-private val SORTS = listOf("trouvés", "pseudo", "fichiers", "pays", "intérêts communs", "vus récemment")
+private val SORTS: List<String>
+    get() = listOf(
+        appText(R.string.em_emuledirectory_trouves), appText(R.string.em_emuledirectory_tri_pseudo), appText(R.string.em_emuledirectory_tri_fichiers), appText(R.string.em_emuledirectory_tri_pays),
+        appText(R.string.em_emuledirectory_interets_communs), appText(R.string.em_emuledirectory_vus_recemment),
+    )
 
 /** The directory refreshes itself on opening when its last search is older than this (VF-23). */
 private const val AUTO_REFRESH_MS = 10 * 60_000L
@@ -126,12 +131,12 @@ private fun MemberRow(vm: MainViewModel, m: DirectoryEntry, open: () -> Unit) {
         Text(vm.flagOf(m.country) + m.pseudo, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
             listOfNotNull(
-                m.fileCount?.let { "$it fichier(s)" },
-                if (m.openList) "liste ouverte" else null,
-                if (m.firewalled) "derrière un pare-feu" else null,
+                m.fileCount?.let { appText(R.string.em_emuleclientstab_fichier, it) },
+                if (m.openList) appText(R.string.em_emuledirectory_liste_ouverte) else null,
+                if (m.firewalled) appText(R.string.em_emulekadtab_derriere_pare_feu) else null,
                 // VF-25: how fresh the profile is
                 if (m.lastSeen > 0) "vu " + android.text.format.DateUtils.getRelativeTimeSpanString(m.lastSeen) else null,
-            ).joinToString(" · ").ifEmpty { "fiche discrète" },
+            ).joinToString(" · ").ifEmpty { appText(R.string.em_emuledirectory_fiche_discrete) },
             style = MaterialTheme.typography.bodySmall,
         )
         if (m.bio.isNotBlank()) Text(m.bio, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -148,27 +153,27 @@ private fun MemberDialog(vm: MainViewModel, m: DirectoryEntry, onChat: () -> Uni
         text = {
             Column {
                 listOfNotNull(
-                    m.fileCount?.let { "Partage $it fichier(s)" },
-                    if (m.openList) "Sa liste de fichiers est ouverte aux membres" else "Sa liste n'est ouverte qu'à ses amis",
-                    if (m.firewalled) "Derrière un pare-feu : un message ou une demande peut ne pas lui arriver" else null,
+                    m.fileCount?.let { appText(R.string.em_emuledirectory_partage_fichier, it) },
+                    if (m.openList) appText(R.string.em_emuledirectory_liste_fichiers_ouverte) else appText(R.string.em_emuledirectory_liste_ouverte_ses),
+                    if (m.firewalled) appText(R.string.em_emuledirectory_derriere_pare_feu) else null,
                 ).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (m.bio.isNotBlank()) Text(m.bio, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium)
-                if (m.interests.isNotEmpty()) Text("Intérêts : " + m.interests.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+                if (m.interests.isNotEmpty()) Text(appText(R.string.em_emuledirectory_interets) + m.interests.joinToString(", "), style = MaterialTheme.typography.bodySmall)
                 if (m.rooms.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Salons : " + m.rooms.joinToString(", "), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                    TextButton({ close(); vm.joinRoom(m.rooms.first()) }) { Text("Rejoindre") }
+                    Text(appText(R.string.em_emuledirectory_salons) + m.rooms.joinToString(", "), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    TextButton({ close(); vm.joinRoom(m.rooms.first()) }) { Text(appText(R.string.em_emulekadtab_rejoindre)) }
                 }
-                TextButton(onChat) { Text("Envoyer un message") }
-                TextButton({ vm.askShared(m.host, m.port, m.pseudo, m.userHash) }) { Text("Voir ses fichiers") }
-                TextButton({ vm.addFriend(m.pseudo, m.host, m.port); vm.copyMessage("${m.pseudo} ajouté à tes amis") }) { Text("Ajouter en ami") }
+                TextButton(onChat) { Text(appText(R.string.em_emuledownloads_envoyer_message)) }
+                TextButton({ vm.askShared(m.host, m.port, m.pseudo, m.userHash) }) { Text(appText(R.string.em_emuledirectory_voir_ses_fichiers)) }
+                TextButton({ vm.addFriend(m.pseudo, m.host, m.port); vm.copyMessage(appText(R.string.em_emuledownloads_ajoute_tes_amis, m.pseudo)) }) { Text(appText(R.string.em_emuledownloads_ajouter_ami)) }
                 val hiddenNow = m.userHash in vm.settings.collectAsState().value.emule.directoryHidden
                 Row {
-                    TextButton({ if (hiddenNow) vm.unhideMember(m.userHash) else vm.hideMember(m.userHash); close() }) { Text(if (hiddenNow) "Ne plus masquer" else "Masquer") }
-                    TextButton({ vm.reportMember(m.userHash); close() }) { Text("Signaler un spammeur") }
+                    TextButton({ if (hiddenNow) vm.unhideMember(m.userHash) else vm.hideMember(m.userHash); close() }) { Text(if (hiddenNow) appText(R.string.em_emuledirectory_plus_masquer) else appText(R.string.em_emuledirectory_masquer)) }
+                    TextButton({ vm.reportMember(m.userHash); close() }) { Text(appText(R.string.em_emuledirectory_signaler_spammeur)) }
                 }
             }
         },
-        confirmButton = { TextButton(close) { Text("Fermer") } },
+        confirmButton = { TextButton(close) { Text(appText(R.string.em_emuledownloads_fermer)) } },
     )
     // the list itself opens from the Clients tab around this card (it was drawn twice, one window over the other)
 }
@@ -187,26 +192,23 @@ private fun ProfileDialog(vm: MainViewModel, close: () -> Unit) {
     var interests by rememberSaveable { mutableStateOf(e.directoryInterests.joinToString(", ")) }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Ma fiche d'annuaire") },
+        title = { Text(appText(R.string.em_emuledirectory_fiche_annuaire)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(pseudo, { pseudo = it.take(fr.lillite.partage.ed2k.Directory.MAX_PSEUDO) }, Modifier.fillMaxWidth(), label = { Text("Pseudo") }, singleLine = true)
-                OutlinedTextField(bio, { bio = it.take(fr.lillite.partage.ed2k.Directory.MAX_BIO) }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Présentation (facultatif)") })
-                OutlinedTextField(interests, { interests = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Intérêts, séparés par des virgules") }, singleLine = true)
-                Text("Choisis ce que ta fiche montre :", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
-                Toggle("Nombre de fichiers partagés", files) { files = it }
-                Toggle("Pays", country) { country = it }
-                Toggle("Liste de mes fichiers consultable par les membres, sans me demander", open) { open = it }
-                Toggle("Partager mon index DHT (recherche BitTorrent des autres membres)", index) { index = it }
+                OutlinedTextField(pseudo, { pseudo = it.take(fr.lillite.partage.ed2k.Directory.MAX_PSEUDO) }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.em_emuledirectory_pseudo)) }, singleLine = true)
+                OutlinedTextField(bio, { bio = it.take(fr.lillite.partage.ed2k.Directory.MAX_BIO) }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text(appText(R.string.em_emuledirectory_presentation_facultatif)) })
+                OutlinedTextField(interests, { interests = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text(appText(R.string.em_emuledirectory_interets_separes_virgules)) }, singleLine = true)
+                Text(appText(R.string.em_emuledirectory_choisis_fiche_montre), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+                Toggle(appText(R.string.em_emuledirectory_nombre_fichiers_partages), files) { files = it }
+                Toggle(appText(R.string.em_emuledirectory_pays), country) { country = it }
+                Toggle(appText(R.string.em_emuledirectory_liste_mes_fichiers), open) { open = it }
+                Toggle(appText(R.string.em_emuledirectory_partager_mon_index), index) { index = it }
                 if (index) Text(
-                    "Les membres peuvent chercher dans les torrents que ton téléphone a repérés sur la DHT (nom, taille, empreinte). " +
-                        "20 recherches par minute et par membre au plus ; rien n'est publié en masse.",
+                    appText(R.string.em_emuledirectory_membres_peuvent_chercher),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
-                    "Ta fiche contient aussi ton adresse IP et ton port : sans eux, personne ne pourrait te joindre. " +
-                        "Ils sont déjà vus par chaque client eMule avec qui tu échanges. " +
-                        "Si tu quittes l'annuaire, ta fiche disparaît de Kad en 24 h au plus.",
+                    appText(R.string.em_emuledirectory_fiche_contient_aussi),
                     Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -222,12 +224,12 @@ private fun ProfileDialog(vm: MainViewModel, close: () -> Unit) {
                     )
                 }
                 close()
-            }, enabled = pseudo.isNotBlank()) { Text(if (e.directoryEnabled) "Enregistrer" else "M'inscrire") }
+            }, enabled = pseudo.isNotBlank()) { Text(if (e.directoryEnabled) appText(R.string.em_emuledownloads_enregistrer) else appText(R.string.em_emuledirectory_inscrire)) }
         },
         dismissButton = {
             Row {
-                if (e.directoryEnabled) TextButton({ vm.updateEmule { it.copy(directoryEnabled = false) }; close() }) { Text("Quitter l'annuaire") }
-                TextButton(close) { Text("Annuler") }
+                if (e.directoryEnabled) TextButton({ vm.updateEmule { it.copy(directoryEnabled = false) }; close() }) { Text(appText(R.string.em_emuledirectory_quitter_annuaire)) }
+                TextButton(close) { Text(appText(R.string.em_emuledownloads_annuler)) }
             }
         },
     )

@@ -1,5 +1,6 @@
 package fr.lillite.partage.ui
 
+import fr.lillite.partage.R
 import fr.lillite.partage.core.readUpTo
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -53,12 +54,18 @@ import fr.lillite.partage.ed2k.SafetyVerdict
 import fr.lillite.partage.ed2k.ServerSafety
 import fr.lillite.partage.ed2k.ServerTrust
 import androidx.compose.runtime.produceState
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
-private enum class ServerSort(val label: String) { USERS("Utilisateurs"), FILES("Fichiers"), PING("Ping"), NAME("Nom"), PRIORITY("Priorité") }
+private enum class ServerSort(@androidx.annotation.StringRes private val labelRes: Int) {
+    USERS(R.string.em_emuleserverstab_utilisateurs), FILES(R.string.em_emuleserverstab_fichiers), PING(R.string.em_emuleserverstab_ping), NAME(R.string.em_emuledownloads_nom), PRIORITY(R.string.em_emuledownloads_priorite);
+
+    /** Lot L3: read in the app's language when shown. */
+    val label: String get() = appText(labelRes)
+}
 
 /** eMule's server window: links in use, the whole list with every figure, and its upkeep. */
 @Composable
@@ -87,18 +94,18 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
         val bytes = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readUpTo(1 shl 20) } }.getOrNull()
-        if (bytes != null) vm.importServerMet(bytes) else vm.copyMessage("Fichier illisible")
+        if (bytes != null) vm.importServerMet(bytes) else vm.copyMessage(appText(R.string.em_emuleserverstab_fichier_illisible))
     }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         uri ?: return@rememberLauncherForActivityResult
         runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(vm.exportServerMet()) } }
-            .fold({ vm.copyMessage("server.met exporté") }, { vm.copyMessage("Export impossible : ${it.message}") })
+            .fold({ vm.copyMessage(appText(R.string.em_emuleserverstab_server_met_exporte)) }, { vm.copyMessage(appText(R.string.em_emuleserverstab_export_impossible, it.message)) })
     }
 
     val inUse = buildMap {
         state.server?.let { put(it.server.id, "principal") }
         state.secondary.forEach { put(it.server.id, "secondaire") }
-        state.connecting?.let { put(it.id, "connexion…") }
+        state.connecting?.let { put(it.id, appText(R.string.em_emuleserverstab_connexion)) }
     }
     val shown = servers
         .filter { filter.isBlank() || it.name.contains(filter, true) || it.id.contains(filter, true) || it.description.contains(filter, true) }
@@ -125,19 +132,19 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
                 Column(Modifier.padding(12.dp)) {
                     val p = state.server
                     when {
-                        !state.running -> Text("eMule n'est pas démarré")
-                        !e.servers -> Text("Serveurs désactivés : Kad seul (Réglages › eMule)")
-                        p == null -> Text(state.connecting?.let { "Connexion à ${it.name}…" } ?: "Aucun serveur connecté")
-                        else -> LinkLine("Principal", p)
+                        !state.running -> Text(appText(R.string.em_emuleserverstab_emule_demarre))
+                        !e.servers -> Text(appText(R.string.em_emuleserverstab_serveurs_desactives_kad))
+                        p == null -> Text(state.connecting?.let { appText(R.string.em_emuleserverstab_connexion2, it.name) } ?: appText(R.string.em_emuleserverstab_aucun_serveur_connecte))
+                        else -> LinkLine(appText(R.string.em_emuleserverstab_principal), p)
                     }
-                    state.secondary.forEach { LinkLine("Secondaire", it) }
+                    state.secondary.forEach { LinkLine(appText(R.string.em_emuleserverstab_secondaire), it) }
                     // SV-17: a less safe server in use is always said, in red, with its reason.
                     (listOfNotNull(p) + state.secondary).map { it.server.id }.distinct()
                         .mapNotNull { id -> servers.firstOrNull { it.id == id } }
                         .filter { verdict(it).level == ServerSafety.RISKY }
                         .forEach { s ->
                             Text(
-                                "Connecté à un serveur moins sûr : ${s.name} (${verdict(s).reason ?: "raison inconnue"}). À tes risques et périls.",
+                                appText(R.string.em_emuleserverstab_connecte_serveur_moins, s.name, verdict(s).reason ?: appText(R.string.em_emuleserverstab_raison_inconnue)),
                                 Modifier.padding(top = 4.dp),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
@@ -146,14 +153,14 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
                         }
                     if (state.running && e.servers) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (p != null || state.connecting != null) TextButton({ vm.disconnectEd2kServers() }) { Text("Se déconnecter") }
+                            if (p != null || state.connecting != null) TextButton({ vm.disconnectEd2kServers() }) { Text(appText(R.string.em_emuleserverstab_deconnecter)) }
                             else {
                                 // never a less safe or unchecked server on its own (SV-11)
                                 val first = (if (e.serversTable) tableRows.map { it.entry } else shown)
                                     .firstOrNull { ServerTrust.quarantine(it, servers) == null && verdict(it).level != ServerSafety.RISKY }
-                                TextButton({ first?.let { vm.connectEd2k(it) } }, enabled = first != null) { Text("Se connecter") }
+                                TextButton({ first?.let { vm.connectEd2k(it) } }, enabled = first != null) { Text(appText(R.string.em_emuleserverstab_connecter)) }
                             }
-                            if (e.showServerMessages && state.messages.isNotEmpty()) TextButton({ showMessages = true }) { Text("Messages (${state.messages.size})") }
+                            if (e.showServerMessages && state.messages.isNotEmpty()) TextButton({ showMessages = true }) { Text(appText(R.string.em_emuleserverstab_messages, state.messages.size)) }
                         }
                     }
                 }
@@ -161,30 +168,30 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
         }
         item {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip({ vm.updateServerList() }, label = { Text("Mettre à jour") })
-                AssistChip({ adding = true }, label = { Text("Ajouter") })
-                AssistChip({ importer.launch("*/*") }, label = { Text("Importer server.met") })
-                AssistChip({ exporter.launch("server.met") }, label = { Text("Exporter") })
+                AssistChip({ vm.updateServerList() }, label = { Text(appText(R.string.em_emuleserverstab_mettre_jour)) })
+                AssistChip({ adding = true }, label = { Text(appText(R.string.em_emuledownloads_ajouter)) })
+                AssistChip({ importer.launch("*/*") }, label = { Text(appText(R.string.em_emuleserverstab_importer_server_met)) })
+                AssistChip({ exporter.launch("server.met") }, label = { Text(appText(R.string.em_emuleserverstab_exporter)) })
                 // SV-18, SV-24
-                FilterChip(e.serversTable, { vm.updateEmule { it.copy(serversTable = !it.serversTable) } }, label = { Text("Tableau") })
-                FilterChip(e.showRiskyServers, { vm.updateEmule { it.copy(showRiskyServers = !it.showRiskyServers) } }, label = { Text("Moins sûrs visibles") })
+                FilterChip(e.serversTable, { vm.updateEmule { it.copy(serversTable = !it.serversTable) } }, label = { Text(appText(R.string.em_emuleserverstab_tableau)) })
+                FilterChip(e.showRiskyServers, { vm.updateEmule { it.copy(showRiskyServers = !it.showRiskyServers) } }, label = { Text(appText(R.string.em_emuleserverstab_moins_surs_visibles)) })
             }
             val alive = servers.count { it.lastSeen > 0 && it.fails == 0 }
             val riskyAll = servers.count { verdict(it).level == ServerSafety.RISKY }
             val waiting = servers.count { verdict(it).level != ServerSafety.RISKY && ServerTrust.quarantine(it, servers) != null }
             Text(
-                "${servers.size} serveurs · $alive répondent" +
-                    (if (waiting > 0) " · $waiting en quarantaine" else "") +
-                    (if (riskyAll > 0) " · $riskyAll moins sûrs" else "") +
-                    (if (e.lastListUpdate > 0) " · liste mise à jour le " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(e.lastListUpdate)) else "") +
-                    (if (e.globalSearch) " · recherche globale active" else ""),
+                appText(R.string.em_emuleserverstab_serveurs_repondent, servers.size, alive) +
+                    (if (waiting > 0) appText(R.string.em_emuleserverstab_quarantaine, waiting) else "") +
+                    (if (riskyAll > 0) appText(R.string.em_emuleserverstab_moins_surs, riskyAll) else "") +
+                    (if (e.lastListUpdate > 0) appText(R.string.em_emuleserverstab_liste_mise_jour) + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(e.lastListUpdate)) else "") +
+                    (if (e.globalSearch) appText(R.string.em_emuleserverstab_recherche_globale_active) else ""),
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 style = MaterialTheme.typography.bodySmall,
             )
-            OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), singleLine = true, placeholder = { Text("Filtrer (nom, adresse, description)") })
+            OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), singleLine = true, placeholder = { Text(appText(R.string.em_emuleserverstab_filtrer_nom_adresse)) })
             // SV-23: by trust level.
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TrustFilter.entries.forEach { t -> FilterChip(trust == t, { trust = t }, label = { Text(t.label) }) }
+                TrustFilter.entries.forEach { t -> FilterChip(trust == t, { trust = t }, label = { Text(trustLabel(t)) }) }
             }
             // The list's sorts; the table sorts by its headers (every column, SV-20).
             if (!e.serversTable) {
@@ -219,28 +226,28 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
         var text by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { adding = false },
-            title = { Text("Ajouter un serveur") },
+            title = { Text(appText(R.string.em_emuleserverstab_ajouter_serveur)) },
             text = {
                 Column {
-                    Text("Adresse:port, ou lien ed2k://|server|…|/ ; plusieurs liens ou lignes collés d'un coup sont tous ajoutés ; un lien ed2k://|serverlist|…|/ ajoute toute une liste.", style = MaterialTheme.typography.bodySmall)
+                    Text(appText(R.string.em_emuleserverstab_adresse_port_lien), style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().padding(top = 8.dp), maxLines = 6, placeholder = { Text("176.123.5.89:4725") })
                 }
             },
             confirmButton = {
                 TextButton({
-                    if (text.contains("|serverlist|", true)) vm.download(text.trim(), "liste de serveurs") else vm.addServer(text)
+                    if (text.contains("|serverlist|", true)) vm.download(text.trim(), appText(R.string.em_emuleserverstab_liste_serveurs)) else vm.addServer(text)
                     adding = false
-                }, enabled = text.isNotBlank()) { Text("Ajouter") }
+                }, enabled = text.isNotBlank()) { Text(appText(R.string.em_emuledownloads_ajouter)) }
             },
-            dismissButton = { TextButton({ adding = false }) { Text("Annuler") } },
+            dismissButton = { TextButton({ adding = false }) { Text(appText(R.string.em_emuledownloads_annuler)) } },
         )
     }
     if (showMessages) {
         AlertDialog(
             onDismissRequest = { showMessages = false },
-            title = { Text("Messages des serveurs") },
+            title = { Text(appText(R.string.em_emuleserverstab_messages_serveurs)) },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) { state.messages.reversed().forEach { Text(it, Modifier.padding(bottom = 6.dp)) } } },
-            confirmButton = { TextButton({ showMessages = false }) { Text("Fermer") } },
+            confirmButton = { TextButton({ showMessages = false }) { Text(appText(R.string.em_emuledownloads_fermer)) } },
         )
     }
 }
@@ -249,10 +256,25 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
 private fun LinkLine(kind: String, l: ServerLink) {
     Text("$kind : ${l.server.name}", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Text(
-        "${l.server.id} · " + (if (l.highId) "ID haute" else "ID basse (${l.clientId.toLong() and 0xFFFFFFFFL})") +
-            " · ${Format.count(l.users.toLong())} utilisateurs · ${Format.count(l.files.toLong())} fichiers",
+        "${l.server.id} · " + (if (l.highId) appText(R.string.em_emuleserverstab_haute) else appText(R.string.em_emuleserverstab_basse, l.clientId.toLong() and 0xFFFFFFFFL)) +
+            appText(R.string.em_emuleserverstab_utilisateurs_fichiers, Format.count(l.users.toLong()), Format.count(l.files.toLong())),
         style = MaterialTheme.typography.bodySmall,
     )
+}
+
+/** SV-23: the trust chip in the app's language (TrustFilter keeps its French label for the JVM tests of the table). */
+private fun trustLabel(t: TrustFilter): String = when (t) {
+    TrustFilter.ALL -> appText(R.string.em_emuleserverstab_confiance_tous)
+    TrustFilter.SAFE -> appText(R.string.em_emuleserverstab_confiance_surs)
+    TrustFilter.CHECKING -> appText(R.string.em_emuleserverstab_confiance_verification)
+    TrustFilter.RISKY -> appText(R.string.em_emuleserverstab_confiance_moins_surs)
+}
+
+/** The link in use, in the app's language: "principal" and "secondaire" are the ids the dialog compares (lot L3). */
+private fun serverUseLabel(use: String): String = when (use) {
+    "principal" -> appText(R.string.em_emuleserverstab_lien_principal)
+    "secondaire" -> appText(R.string.em_emuleserverstab_lien_secondaire)
+    else -> use
 }
 
 @Composable
@@ -260,7 +282,7 @@ private fun ServerRow(s: ServerEntry, flag: String, use: String?, wifiFav: Boole
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (s.static) Icon(Icons.Default.Star, "Statique", Modifier.padding(end = 4.dp), tint = MaterialTheme.colorScheme.primary)
+                if (s.static) Icon(Icons.Default.Star, appText(R.string.em_emuleserverstab_statique), Modifier.padding(end = 4.dp), tint = MaterialTheme.colorScheme.primary)
                 // SV-26: the level beside the name
                 SafetyBadge(safety.level, Modifier.padding(end = 6.dp))
                 Text(flag + s.name, fontWeight = if (use != null) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -268,32 +290,32 @@ private fun ServerRow(s: ServerEntry, flag: String, use: String?, wifiFav: Boole
             Text(
                 listOfNotNull(
                     s.id,
-                    if (s.users > 0) "${Format.count(s.users)} util." else null,
-                    if (s.files > 0) "${Format.count(s.files)} fichiers" else null,
+                    if (s.users > 0) appText(R.string.em_emuleserverstab_util, Format.count(s.users)) else null,
+                    if (s.files > 0) appText(R.string.em_emuleserverstab_fichiers2, Format.count(s.files)) else null,
                     if (s.pingMs > 0) "${s.pingMs} ms" else null,
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
                 listOfNotNull(
-                    "priorité ${s.priority.label}",
-                    if (s.fails > 0) "${s.fails} échec(s)" else if (s.lastSeen > 0) "répond" else "jamais vérifié",
+                    appText(R.string.em_emuleserverstab_priorite, s.priority.label),
+                    if (s.fails > 0) appText(R.string.em_emuleserverstab_echec, s.fails) else if (s.lastSeen > 0) appText(R.string.em_emuleserverstab_repond) else appText(R.string.em_emuleserverstab_jamais_verifie),
                     if (s.supportsObfuscation) "obfuscation" else null,
-                    if (s.udpFlags and ServerEntry.UDP_FLAG_LARGEFILES != 0L) "fichiers > 4 Gio" else null,
-                    if (wifiFav) "favori Wi-Fi" else null,
-                    if (mobileFav) "favori mobile" else null,
-                    if (s.forced) "utilisé malgré la quarantaine" else null,
+                    if (s.udpFlags and ServerEntry.UDP_FLAG_LARGEFILES != 0L) appText(R.string.em_emuleserverstab_fichiers_gio) else null,
+                    if (wifiFav) appText(R.string.em_emuleserverstab_favori) else null,
+                    if (mobileFav) appText(R.string.em_emuleserverstab_favori_mobile) else null,
+                    if (s.forced) appText(R.string.em_emuleserverstab_utilise_malgre_quarantaine) else null,
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (quarantine != null) Text("Non utilisé : $quarantine", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            else if (safety.level == ServerSafety.RISKY) Text("Moins sûr : ${safety.reason}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            if (quarantine != null) Text(appText(R.string.em_emuleserverstab_non_utilise, quarantine), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            else if (safety.level == ServerSafety.RISKY) Text(appText(R.string.em_emuleserverstab_moins, safety.reason), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             if (safety.signals.isNotEmpty()) {
-                Text("Prudence : " + safety.signals.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = safetyColor(ServerSafety.CHECKING))
+                Text(appText(R.string.em_emuleserverstab_prudence) + safety.signals.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = safetyColor(ServerSafety.CHECKING))
             }
         }
-        if (use != null) Text(use, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        if (use != null) Text(serverUseLabel(use), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -313,72 +335,72 @@ private fun ServerDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 // SV-27: level, reason, source and signals
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Confiance : ", style = MaterialTheme.typography.bodyMedium)
+                    Text(appText(R.string.em_emuleserverstab_confiance), style = MaterialTheme.typography.bodyMedium)
                     SafetyBadge(safety.level)
                 }
-                safety.reason?.let { Text("Raison : $it", style = MaterialTheme.typography.bodySmall, color = if (isRisky) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
-                safety.source?.let { Text("Source : $it", style = MaterialTheme.typography.bodySmall) }
-                safety.signals.forEach { Text("Prudence : $it", style = MaterialTheme.typography.bodySmall, color = safetyColor(ServerSafety.CHECKING)) }
+                safety.reason?.let { Text(appText(R.string.em_emuleserverstab_raison, it), style = MaterialTheme.typography.bodySmall, color = if (isRisky) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
+                safety.source?.let { Text(appText(R.string.em_emuleserverstab_source, it), style = MaterialTheme.typography.bodySmall) }
+                safety.signals.forEach { Text(appText(R.string.em_emuleserverstab_prudence2, it), style = MaterialTheme.typography.bodySmall, color = safetyColor(ServerSafety.CHECKING)) }
                 if (isRisky) Text(ServerTableModel.RISKS, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
                 if (s.description.isNotEmpty() && s.description != safety.reason) Text(s.description, style = MaterialTheme.typography.bodySmall)
                 Text(
                     listOfNotNull(
-                        "Adresse : ${s.id} (UDP ${s.port + 4})",
-                        "Utilisateurs : ${Format.count(s.users)}" + (if (s.maxUsers > 0) " / ${Format.count(s.maxUsers)}" else "") +
-                            (if (s.lowIdUsers > 0) " (dont ${Format.count(s.lowIdUsers)} ID basses)" else ""),
-                        "Fichiers : ${Format.count(s.files)}",
-                        if (s.softFiles > 0 || s.hardFiles > 0) "Limites de fichiers partagés : ${s.softFiles} (douce) / ${s.hardFiles} (dure)" else null,
-                        if (s.version.isNotEmpty()) "Version : ${s.version}" else null,
-                        if (s.pingMs > 0) "Ping : ${s.pingMs} ms" else null,
-                        "Origine : ${s.origin.label}",
-                        quarantine?.let { "Non utilisé pour l'instant : $it" },
-                        "Échecs de suite : ${s.fails}",
-                        if (s.lastSeen > 0) "Dernière réponse : " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.lastSeen * 1000)) else null,
+                        appText(R.string.em_emuleserverstab_adresse_udp, s.id, s.port + 4),
+                        appText(R.string.em_emuleserverstab_utilisateurs2, Format.count(s.users)) + (if (s.maxUsers > 0) " / ${Format.count(s.maxUsers)}" else "") +
+                            (if (s.lowIdUsers > 0) appText(R.string.em_emuleserverstab_dont_basses, Format.count(s.lowIdUsers)) else ""),
+                        appText(R.string.em_emuleserverstab_fichiers3, Format.count(s.files)),
+                        if (s.softFiles > 0 || s.hardFiles > 0) appText(R.string.em_emuleserverstab_limites_fichiers_partages, s.softFiles, s.hardFiles) else null,
+                        if (s.version.isNotEmpty()) appText(R.string.em_emuleserverstab_version, s.version) else null,
+                        if (s.pingMs > 0) appText(R.string.em_emuleserverstab_ping2, s.pingMs) else null,
+                        appText(R.string.em_emuleserverstab_origine, s.origin.label),
+                        quarantine?.let { appText(R.string.em_emuleserverstab_non_utilise_instant, it) },
+                        appText(R.string.em_emuleserverstab_echecs_suite, s.fails),
+                        if (s.lastSeen > 0) appText(R.string.em_emuleserverstab_derniere_reponse) + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.lastSeen * 1000)) else null,
                     ).joinToString("\n"),
                     Modifier.padding(vertical = 8.dp),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 if (use != "principal") {
-                    if (isRisky) TextButton({ risky = RiskyAction.CONNECT }) { Text("Se connecter à mes risques et périls", color = MaterialTheme.colorScheme.error) }
-                    else TextButton({ vm.connectEd2k(s); close() }) { Text("Se connecter (serveur principal)") }
+                    if (isRisky) TextButton({ risky = RiskyAction.CONNECT }) { Text(appText(R.string.em_emuleserverstab_connecter_mes_risques), color = MaterialTheme.colorScheme.error) }
+                    else TextButton({ vm.connectEd2k(s); close() }) { Text(appText(R.string.em_emuleserverstab_connecter_serveur_principal)) }
                 }
                 // SV-16: users and files now, whatever the level
-                TextButton({ vm.askServerStatus(s.id); vm.copyMessage("Statut demandé à ${s.name}") }) { Text("Actualiser le statut") }
+                TextButton({ vm.askServerStatus(s.id); vm.copyMessage(appText(R.string.em_emuleserverstab_statut_demande, s.name)) }) { Text(appText(R.string.em_emuleserverstab_actualiser_statut)) }
                 val chosen = s.origin == fr.lillite.partage.ed2k.ServerOrigin.USER || s.static
                 if (isRisky && chosen) {
-                    Text("Tu l'as choisi : il est utilisé comme tes autres serveurs.", style = MaterialTheme.typography.bodySmall)
+                    Text(appText(R.string.em_emuleserverstab_choisi_utilise_comme), style = MaterialTheme.typography.bodySmall)
                 } else if (isRisky && !s.forced) {
                     TextButton({ risky = RiskyAction.FORCE }) { Text(RiskyAction.FORCE.button, color = MaterialTheme.colorScheme.error) }
                 } else if (isRisky) {
-                    TextButton({ vm.setServerForced(s.id, false) }) { Text("Ne plus l'utiliser automatiquement") }
+                    TextButton({ vm.setServerForced(s.id, false) }) { Text(appText(R.string.em_emuleserverstab_plus_utiliser_automatiquement)) }
                 } else if (quarantine != null && !s.forced) {
                     Text(
-                        "Les serveurs appris d'un autre serveur, d'un lien ou d'une liste secondaire attendent d'avoir répondu deux fois, d'indexer des fichiers et de ne pas emprunter le nom d'un autre serveur : de faux serveurs espions ont existé sur eD2k.",
+                        appText(R.string.em_emuleserverstab_serveurs_appris_autre),
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    TextButton({ vm.setServerForced(s.id, true) }) { Text("L'utiliser quand même") }
+                    TextButton({ vm.setServerForced(s.id, true) }) { Text(appText(R.string.em_emuleserverstab_utiliser_quand_meme)) }
                 } else if (s.forced) {
-                    TextButton({ vm.setServerForced(s.id, false) }) { Text("Remettre en quarantaine") }
+                    TextButton({ vm.setServerForced(s.id, false) }) { Text(appText(R.string.em_emuleserverstab_remettre_quarantaine)) }
                 }
-                Text("Priorité", style = MaterialTheme.typography.labelLarge)
+                Text(appText(R.string.em_emuledownloads_priorite), style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ServerPriority.entries.forEach { p -> FilterChip(s.priority == p, { vm.setServerPriority(s.id, p) }, label = { Text(p.label) }) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(s.static, { vm.setServerStatic(s.id, !s.static) }, label = { Text("Statique") })
-                    FilterChip(wifiFav, { vm.setNetworkFavorite(s.id, mobile = false, on = !wifiFav) }, label = { Text("Favori Wi-Fi") })
-                    FilterChip(mobileFav, { vm.setNetworkFavorite(s.id, mobile = true, on = !mobileFav) }, label = { Text("Favori mobile") })
+                    FilterChip(s.static, { vm.setServerStatic(s.id, !s.static) }, label = { Text(appText(R.string.em_emuleserverstab_statique)) })
+                    FilterChip(wifiFav, { vm.setNetworkFavorite(s.id, mobile = false, on = !wifiFav) }, label = { Text(appText(R.string.em_emuleserverstab_favori2)) })
+                    FilterChip(mobileFav, { vm.setNetworkFavorite(s.id, mobile = true, on = !mobileFav) }, label = { Text(appText(R.string.em_emuleserverstab_favori_mobile2)) })
                 }
                 TextButton({
                     ctx.getSystemService(ClipboardManager::class.java)
                         ?.setPrimaryClip(ClipData.newPlainText("ed2k", "ed2k://|server|${s.host}|${s.port}|/"))
-                    vm.copyMessage("Lien du serveur copié")
-                }) { Text("Copier le lien ed2k") }
-                TextButton({ vm.blockServer(s); close() }) { Text("Bloquer ce serveur") }
-                TextButton({ confirmRemove = true }) { Text("Retirer de la liste") }
+                    vm.copyMessage(appText(R.string.em_emuleserverstab_lien_serveur_copie))
+                }) { Text(appText(R.string.em_emulesharingtabs_copier_lien2)) }
+                TextButton({ vm.blockServer(s); close() }) { Text(appText(R.string.em_emuleserverstab_bloquer_serveur)) }
+                TextButton({ confirmRemove = true }) { Text(appText(R.string.em_emuleserverstab_retirer_liste)) }
             }
         },
-        confirmButton = { TextButton(close) { Text("Fermer") } },
+        confirmButton = { TextButton(close) { Text(appText(R.string.em_emuledownloads_fermer)) } },
     )
     risky?.let { a ->
         RiskyServerDialog(s.name, safety, a, protectShares, onConfirm = {
@@ -391,10 +413,10 @@ private fun ServerDialog(
     if (confirmRemove) {
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
-            title = { Text("Retirer ${s.name} ?") },
-            text = { Text("Il pourra revenir par une mise à jour de la liste ; pour l'écarter pour de bon, bloque-le.") },
-            confirmButton = { TextButton({ vm.removeServer(s.id); confirmRemove = false; close() }) { Text("Retirer") } },
-            dismissButton = { TextButton({ confirmRemove = false }) { Text("Annuler") } },
+            title = { Text(appText(R.string.em_emuleserverstab_retirer, s.name)) },
+            text = { Text(appText(R.string.em_emuleserverstab_pourra_revenir_mise)) },
+            confirmButton = { TextButton({ vm.removeServer(s.id); confirmRemove = false; close() }) { Text(appText(R.string.em_emuledownloads_retirer)) } },
+            dismissButton = { TextButton({ confirmRemove = false }) { Text(appText(R.string.em_emuledownloads_annuler)) } },
         )
     }
 }
