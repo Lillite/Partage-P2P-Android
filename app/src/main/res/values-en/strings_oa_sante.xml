@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cahier OA, lot 6: Health centre (OA-50 to OA-53). -->
+<resources>
+    <string name="oa_sante_tout_reparer">Repair everything</string>
+    <string name="oa_sante_lecture">Reading how the app stands…</string>
+    <string name="oa_sante_rien_a_reparer">Nothing to repair for now: what is left needs a step from you, explained line by line.</string>
+    <string name="oa_sante_liste">This is what will be done:</string>
+    <string name="oa_sante_aucun_reglage">No setting is changed. Each repair can be done again safely.</string>
+    <string name="oa_sante_reparer">Repair</string>
+    <string name="oa_sante_annuler">Cancel</string>
+    <string name="oa_sante_pourquoi">Why</string>
+    <string name="oa_sante_ouvrir">Open</string>
+    <string name="oa_sante_diagnostic">Diagnostic</string>
+</resources>

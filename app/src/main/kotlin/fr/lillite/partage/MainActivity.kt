@@ -397,11 +397,15 @@ private fun Root(vm: MainViewModel) {
     val feedModel: FeedModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val feedUnread by feedModel.unread.collectAsState()
     val feedSettings by feedModel.settings.collectAsState()
+    val health by vm.health.collectAsState()
+    fr.lillite.partage.ui.HealthWatch(vm)
     val badge: (String) -> Int = { id ->
         when (id) {
             Tabs.EMULE -> unread + ed2kErrors
             Tabs.TORRENTS -> btErrors
             Tabs.FEED -> if (feedSettings.badge) feedUnread else 0 // FX-25
+            // OA-53: a red line in the Centre de santé marks Réglages
+            Tabs.SETTINGS -> if (health?.light == fr.lillite.partage.health.HealthCenter.Light.RED) 1 else 0
             else -> 0
         }
     }
