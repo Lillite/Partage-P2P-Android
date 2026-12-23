@@ -8,6 +8,9 @@ on:
   push:
     branches: [main]
   pull_request:
+    # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
+    # en prête (ready_for_review), et le verdict reste « en attente » tant que la PR est en brouillon.
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
   schedule:
     - cron: '17 4 * * 1'
@@ -19,6 +22,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   analyse:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Analyse (${{ matrix.language }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60

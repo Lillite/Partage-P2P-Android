@@ -31,6 +31,9 @@ on:
         options: [tout, lot1, lot2, lot11, lot13, lot14, lot15]
   # Une PR qui change le banc ou ce fichier le lance une fois (la mesure accompagne la PR).
   pull_request:
+    # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
+    # en prête (ready_for_review), et le verdict reste « en attente » tant que la PR est en brouillon.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresDhtTest.kt'
       - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresActifsTest.kt'
@@ -44,10 +47,11 @@ concurrency:
 jobs:
   moteur:
     # Le banc eMule (lot 15) n'a pas besoin du moteur BitTorrent.
-    if: (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'claude/rs-lot15')) && github.event.inputs.banc != 'lot15'
+    if: ((github.event_name != 'pull_request' || !startsWith(github.head_ref, 'claude/rs-lot15')) && github.event.inputs.banc != 'lot15') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     uses: ./.github/workflows/moteur-natif.yml
 
   dht:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     needs: moteur
     runs-on: ubuntu-24.04
     timeout-minutes: 300
@@ -89,9 +93,10 @@ jobs:
   emule:
     # À la main : « tout » ou « lot15 » ; sur une PR : seulement celle du lot 15 (le banc dure jusqu'à une heure).
     if: >-
-      (github.event_name == 'schedule') ||
+      ((github.event_name == 'schedule') ||
       (github.event_name == 'workflow_dispatch' && (github.event.inputs.banc == 'tout' || github.event.inputs.banc == 'lot15')) ||
-      (github.event_name == 'pull_request' && startsWith(github.head_ref, 'claude/rs-lot15'))
+      (github.event_name == 'pull_request' && startsWith(github.head_ref, 'claude/rs-lot15')))
+      && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:

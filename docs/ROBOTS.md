@@ -120,7 +120,9 @@ La mesure uTP de `PerformanceTest` dépend du plafond des tampons de socket du s
 
 Tous les robots sont dans `.github/workflows/`. Règles du projet : un robot doit réellement
 servir ; une vérification n'est jamais allégée ni un test coupé pour obtenir du vert ; une panne
-passagère d'infrastructure peut être relancée, jamais un vrai échec.
+passagère d'infrastructure peut être relancée, jamais un vrai échec. Les 12 robots lourds ne
+tournent que sur les PR prêtes, pas en brouillon (voir « Robots lourds seulement sur les PR
+prêtes ») ; la colonne « Déclenchement » vaut pour une PR prête.
 
 | Robot | Fichier | Déclenchement | Ce qu'il vérifie ou produit |
 |---|---|---|---|
@@ -203,6 +205,33 @@ réussit qu'à la relance fait échouer la tâche. Un nom de test qui contient u
 Kotlin entre accents graves) ne peut pas être inscrit : il reste strict. Une
 ligne de la liste se retire dès que la cause est corrigée : le test redevient strict. Inscrire un
 test demande un ticket ouvert qui cherche la cause, jamais une raison du type « instable ».
+
+### Robots lourds seulement sur les PR prêtes
+
+Choix du mainteneur (22 déc. 2026) : sur une PR en **brouillon**, seuls les robots légers tournent
+(origines, confidentialité, Android Lint, scripts Python, sécurité CI, site…). Les robots lourds
+sautent tous leurs jobs : Compilation et tests, Tests sur Android, Qualité du code, Performances,
+CodeQL, Parité de la version optimisée, Interopérabilité, Interopérabilité eMuleAI, Compilations
+reproductibles, Mesures des sources (banc RS), Audit de l'APK, Fuzzing. Ils se lancent quand la PR passe en **prête**
+(`ready_for_review`), puis à chaque nouveau commit, comme avant. La liste exacte est lue dans les
+workflows : est lourd tout robot dont les jobs portent la garde
+`github.event_name != 'pull_request' || !github.event.pull_request.draft` (un test vérifie que
+chaque job en a une et que le robot écoute `ready_for_review`).
+
+Rien n'est perdu avant une fusion : « Tous les robots » reste **en attente** (« PR en brouillon :
+robots lourds lancés au passage en prête ») tant que la PR est en brouillon, même si tout le reste
+est vert. Une fois la PR prête, une exécution « skipped » d'un robot lourd datant du brouillon ne
+compte pas comme verte : le verdict attend sa nouvelle exécution complète. Un état brouillon
+illisible laisse aussi le verdict en attente, jamais vert. La file de fusion, les pushes sur main
+et les exécutions planifiées ne sont pas concernés. Pour un fil : vérifier en local pendant le
+brouillon (`python3 scripts/verifier-local.py`), puis passer la PR en prête pour la suite complète.
+
+Deux cas restent « en attente » sans se débloquer seuls. (1) Une branche ouverte avant ce
+changement garde ses anciens workflows, qui n'écoutent pas `ready_for_review` : la passer en prête
+ne relance rien ; reprendre main dans la branche (ou pousser un commit) avant ou après. (2) Relancer
+à la main une exécution « skipped » ne sert à rien : la relance reprend l'événement d'origine, où la
+PR était en brouillon, et saute de nouveau ; repasser la PR en brouillon puis en prête, ou pousser
+un commit.
 
 ### Verdict « en attente » après la fin du dernier robot
 
