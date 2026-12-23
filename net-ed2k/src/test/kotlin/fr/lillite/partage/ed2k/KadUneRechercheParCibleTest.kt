@@ -11,10 +11,11 @@ import org.dkf.jed2k.kad.traversal.algorithm.Traversal
 import org.dkf.jed2k.protocol.Endpoint
 import org.dkf.jed2k.protocol.Hash
 import org.dkf.jed2k.protocol.Serializable
-import org.dkf.jed2k.protocol.kad.Kad2Req
 import org.dkf.jed2k.protocol.kad.Kad2PublishSourcesReq
+import org.dkf.jed2k.protocol.kad.Kad2Req
 import org.dkf.jed2k.protocol.kad.KadId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetSocketAddress
@@ -149,9 +150,7 @@ class KadUneRechercheParCibleTest {
         assertEquals("la moisson remplacée finit sans résultat", emptyList<Any>(), moisson.resultats)
         assertEquals(1, utilisateur.attente)
         // a second user's copy is refused, as before
-        var refusee = false
-        try { n.searchNotes(fichier, 1000L, Fond(false)) } catch (e: JED2KException) { refusee = true }
-        assertTrue(refusee)
+        assertThrows(JED2KException::class.java) { n.searchNotes(fichier, 1000L, Fond(false)) }
     }
 
     /** A search that waited starts from the nodes known when it starts, not when it was queued. */
@@ -176,13 +175,7 @@ class KadUneRechercheParCibleTest {
         val (_, n) = noeud()
         n.searchNotes(fichier, 1000L, Fond(true))
         n.searchSources(fichier, 1000L, Fond(false))
-        var refusee = false
-        try {
-            n.searchSources(fichier, 1000L, Fond(false))
-        } catch (e: JED2KException) {
-            refusee = true
-        }
-        assertTrue(refusee)
+        assertThrows(JED2KException::class.java) { n.searchSources(fichier, 1000L, Fond(false)) }
         assertEquals(1, n.waitingSearchesCount())
     }
 }
