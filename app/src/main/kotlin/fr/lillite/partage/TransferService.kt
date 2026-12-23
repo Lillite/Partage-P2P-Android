@@ -75,7 +75,11 @@ class TransferService : LifecycleService() {
                 // PF-I5: the « affichage » step refreshes the widgets (and the notifications, in update) less often;
                 // the loop itself keeps its pace (holds, Wi-Fi only, retries). The limit is read by the engines.
                 val slower = app.engines.cpu.state.value.overlay.refreshFactor
-                if (t - lastWidget >= 10_000L * slower) { lastWidget = t; runCatching { SpeedWidget.refresh(this@TransferService) }; Widgets.refreshAll(this@TransferService) }
+                if (t - lastWidget >= 10_000L * slower) {
+                    lastWidget = t
+                    runCatching { SpeedWidget.refresh(this@TransferService) }
+                    Widgets.refreshAll(this@TransferService)
+                }
                 val pause = if (!lastBusy && !screenOn()) 60_000L else 2_000L
                 kotlinx.coroutines.withTimeoutOrNull(pause) { poke.receive() }
             }

@@ -49,8 +49,8 @@ class CpuWatch(private val context: Context, private val settings: () -> CpuLimi
             now.becauseHot -> "téléphone chaud"
             else -> "taux choisi de ${settings().target} %"
         }
-        Journal.i(
-            "Processeur", "Limite du processeur : palier ${before.level} → ${now.step.level} ($why) · " + CpuText.line(now),
+        Journal.event(
+            Journal.Level.INFO, "Processeur", "Limite du processeur : palier ${before.level} → ${now.step.level} ($why) · " + CpuText.line(now),
             "palier" to now.step.level, "thermique" to (now.heat.status ?: -1),
         )
     }
