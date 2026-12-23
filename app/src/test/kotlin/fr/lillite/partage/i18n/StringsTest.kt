@@ -56,6 +56,13 @@ class StringsTest {
     }
 
     @Test
+    fun theAppearancePageIsTranslated() {
+        assertTranslated("AppearanceScreen")
+        // the language note still says the English translation is not complete
+        assertTrue(texts("values-en").getValue("apparence_ecran_automatique_suit_langue").contains("in progress"))
+    }
+
+    @Test
     fun theEmuleToolsAreTranslated() {
         val source = File("src/main/kotlin/fr/lillite/partage/ui/NetworkPages.kt").readText().substringAfter("internal fun EmuleToolsTab(")
         val fr = texts("values")

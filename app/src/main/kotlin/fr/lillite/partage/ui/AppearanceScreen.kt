@@ -80,6 +80,8 @@ import fr.lillite.partage.Display
 import fr.lillite.partage.Display.normalized
 import fr.lillite.partage.DisplaySettings
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -118,7 +120,7 @@ fun AppearanceScreen(vm: MainViewModel) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             val c = withContext(Dispatchers.IO) { imageColor(ctx, uri) }
-            if (c != null) set { it.copy(accent = c) } else vm.copyMessage("Impossible de lire une couleur dans cette image")
+            if (c != null) set { it.copy(accent = c) } else vm.copyMessage(appText(R.string.apparence_ecran_impossible_lire_couleur))
         }
     }
 
@@ -132,7 +134,7 @@ fun AppearanceScreen(vm: MainViewModel) {
         LazyColumn(Modifier.weight(1f), state = list) {
             item {
                 // CF-62 (LG-1): the language of the app alone
-                Heading("Langue")
+                Heading(appText(R.string.apparence_ecran_langue))
                 val activity = remember(ctx) {
                     generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }.firstNotNullOfOrNull { it as? android.app.Activity }
                 }
@@ -144,30 +146,27 @@ fun AppearanceScreen(vm: MainViewModel) {
                     }
                 }
                 Text(
-                    "« Automatique » suit la langue du téléphone dès que sa traduction est complète, le français sinon. " +
-                        "La traduction anglaise est en cours : certains textes restent en français. " +
-                        "Les notifications et les widgets changent de langue au prochain démarrage de l'appli.",
+                    appText(R.string.apparence_ecran_automatique_suit_langue),
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 // OA-41: Essentiels or Tous, for every settings page (eMule's simple mode follows)
-                Heading("Réglages affichés")
+                Heading(appText(R.string.apparence_ecran_reglages_affiches))
                 Toggle(
-                    "Afficher tous les réglages",
-                    "Sinon seulement les essentiels : les autres se déplient d'un appui en bas de chaque section, un réglage modifié reste toujours visible, " +
-                        "et la recherche les trouve tous. eMule suit ce choix quand tu le changes, et garde sinon son propre mode simple ou expert",
+                    appText(R.string.apparence_ecran_afficher_tous_reglages),
+                    appText(R.string.apparence_ecran_sinon_seulement_essentiels),
                     prefs.allSettings,
                 ) { v -> vm.setAllSettings(v) }
-                Heading("Taille et densité")
-                Label("Préréglages")
+                Heading(appText(R.string.apparence_ecran_taille_densite))
+                Label(appText(R.string.apparence_ecran_prereglages))
                 Chips(Display.Preset.entries.map { it to it.label }, Display.presetOf(s)) { p -> set { p.settings(it) } }
                 Percent(
-                    "Taille du texte", if (dragKey == "text") dragValue ?: s.textScale else s.textScale, Display.TEXT_RANGE,
+                    appText(R.string.apparence_ecran_taille_texte), if (dragKey == "text") dragValue ?: s.textScale else s.textScale, Display.TEXT_RANGE,
                     { dragKey = "text"; dragValue = it }, { v -> dragKey = null; dragValue = null; set { it.copy(textScale = v) } },
                 )
-                Toggle("Texte indépendant du téléphone", "La taille ne dépend plus de celle choisie dans les réglages d'Android", s.textIndependent) { v -> set { it.copy(textIndependent = v) } }
+                Toggle(appText(R.string.apparence_ecran_texte_independant_telephone), appText(R.string.apparence_ecran_taille_depend_plus), s.textIndependent) { v -> set { it.copy(textIndependent = v) } }
                 Percent(
-                    "Échelle de l'interface", if (dragKey == "ui") dragValue ?: s.uiScale else s.uiScale, Display.UI_RANGE,
+                    appText(R.string.apparence_ecran_echelle_interface), if (dragKey == "ui") dragValue ?: s.uiScale else s.uiScale, Display.UI_RANGE,
                     { dragKey = "ui"; dragValue = it }, { v -> dragKey = null; dragValue = null; set { it.copy(uiScale = v) } },
                 )
                 // AF-5: say when the width guard applies
@@ -175,57 +174,57 @@ fun AppearanceScreen(vm: MainViewModel) {
                 val max = Display.maxUiPercent(widthDp)
                 if (s.uiScale > max) {
                     Text(
-                        "Limitée à $max % sur cet écran, pour garder assez de place à l'affichage",
+                        appText(R.string.apparence_ecran_limitee_cet_ecran, max),
                         Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
                     )
                 }
-                Label("Taille des boutons")
+                Label(appText(R.string.apparence_ecran_taille_boutons))
                 Segmented(Display.BUTTONS, s.buttons) { v -> set { it.copy(buttons = v) } }
-                Label("Hauteur des lignes des listes")
+                Label(appText(R.string.apparence_ecran_hauteur_lignes_listes))
                 Segmented(Display.ROWS, s.rows) { v -> set { it.copy(rows = v) } }
-                Label("Libellés de la barre du bas")
+                Label(appText(R.string.apparence_ecran_libelles_barre_bas))
                 Segmented(Display.BAR_LABELS, s.barLabels) { v -> set { it.copy(barLabels = v) } }
-                Toggle("Masquer les descriptions", "Les textes d'explication sous chaque réglage disparaissent ; le bouton d'aide reste", s.hideSummaries) { v -> set { it.copy(hideSummaries = v) } }
+                Toggle(appText(R.string.apparence_ecran_masquer_descriptions), appText(R.string.apparence_ecran_textes_explication_sous), s.hideSummaries) { v -> set { it.copy(hideSummaries = v) } }
 
-                Heading("Thème et couleurs")
-                Label("Thème")
-                Segmented(listOf("system" to "Téléphone", "light" to "Clair", "dark" to "Sombre"), prefs.theme) { v -> vm.update { it.copy(theme = v) } }
-                Toggle("Noir pur en mode sombre", "Fond noir pour les écrans AMOLED : plus reposant la nuit et plus économe", s.pureBlack) { v -> set { it.copy(pureBlack = v) } }
+                Heading(appText(R.string.apparence_ecran_theme_couleurs))
+                Label(appText(R.string.apparence_ecran_theme))
+                Segmented(listOf("system" to appText(R.string.apparence_ecran_telephone), "light" to appText(R.string.apparence_ecran_clair), "dark" to appText(R.string.apparence_ecran_sombre)), prefs.theme) { v -> vm.update { it.copy(theme = v) } }
+                Toggle(appText(R.string.apparence_ecran_noir_pur_mode), appText(R.string.apparence_ecran_fond_noir_ecrans), s.pureBlack) { v -> set { it.copy(pureBlack = v) } }
                 Toggle(
-                    "Couleurs du fond d'écran",
-                    if (Display.usesAccent(s)) "Remplacées par la couleur d'accent ; choisis « Aucune » pour les retrouver" else "Material You (Android 12 et plus)",
+                    appText(R.string.apparence_ecran_couleurs_fond_ecran),
+                    if (Display.usesAccent(s)) appText(R.string.apparence_ecran_remplacees_couleur_accent) else appText(R.string.apparence_ecran_material_you_android),
                     prefs.dynamicColor,
                 ) { v -> vm.update { it.copy(dynamicColor = v) } }
-                Label("Couleur d'accent")
+                Label(appText(R.string.apparence_ecran_couleur_accent))
                 Swatches(s.accent) { c -> set { it.copy(accent = c) } }
                 HueSlider(s.accent) { c -> set { it.copy(accent = c) } }
                 Row(Modifier.padding(horizontal = 16.dp)) {
-                    OutlinedButton({ picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Couleur tirée d'une image") }
+                    OutlinedButton({ picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text(appText(R.string.apparence_ecran_couleur_tiree_image)) }
                 }
                 val accent = Display.usesAccent(s)
-                Label("Style de la palette" + if (accent) "" else " (avec une couleur d'accent)")
+                Label(appText(R.string.apparence_ecran_style_palette) + if (accent) "" else appText(R.string.apparence_ecran_couleur_accent2))
                 Chips(Display.STYLES, s.paletteStyle, enabled = accent) { v -> set { it.copy(paletteStyle = v) } }
-                Label("Contraste" + if (accent) "" else " (avec une couleur d'accent)")
+                Label(appText(R.string.apparence_ecran_contraste) + if (accent) "" else appText(R.string.apparence_ecran_couleur_accent2))
                 Chips(Display.CONTRASTS, s.contrast, enabled = accent) { v -> set { it.copy(contrast = v) } }
-                Label("Génération des couleurs" + if (accent) "" else " (avec une couleur d'accent)")
+                Label(appText(R.string.apparence_ecran_generation_couleurs) + if (accent) "" else appText(R.string.apparence_ecran_couleur_accent2))
                 Chips(Display.SPECS, s.colorSpec, enabled = accent) { v -> set { it.copy(colorSpec = v) } }
 
-                Heading("Texte et formes")
-                Label("Police")
+                Heading(appText(R.string.apparence_ecran_texte_formes))
+                Label(appText(R.string.apparence_ecran_police))
                 Chips(Display.FONTS, s.font) { v -> set { it.copy(font = v) } }
-                Toggle("Texte plus gras", "Chaque texte gagne un cran de graisse, plus lisible en plein soleil", s.bold) { v -> set { it.copy(bold = v) } }
-                Label("Coins")
+                Toggle(appText(R.string.apparence_ecran_texte_plus_gras), appText(R.string.apparence_ecran_chaque_texte_gagne), s.bold) { v -> set { it.copy(bold = v) } }
+                Label(appText(R.string.apparence_ecran_coins))
                 Segmented(Display.CORNERS, s.corners) { v -> set { it.copy(corners = v) } }
 
-                Heading("Revenir en arrière")
+                Heading(appText(R.string.apparence_ecran_revenir_arriere))
                 val now = Display.Look(prefs.theme, prefs.dynamicColor, prefs.display)
-                Entry("Annuler les changements", "Revenir à l'affichage qu'il y avait en ouvrant cette page", enabled = Display.canUndo(now, opening)) {
+                Entry(appText(R.string.apparence_ecran_annuler_changements), appText(R.string.apparence_ecran_revenir_affichage_avait), enabled = Display.canUndo(now, opening)) {
                     vm.forgetKeepDisplay()
                     vm.update { it.copy(theme = opening.theme, dynamicColor = opening.dynamicColor, display = opening.display) }
                 }
-                Entry("Réinitialiser l'affichage", "Tout revient comme à l'installation : taille, échelle, couleurs, thème et police", enabled = Display.canReset(now)) { resetAsk = true }
+                Entry(appText(R.string.apparence_ecran_reinitialiser_affichage), appText(R.string.apparence_ecran_tout_revient_comme), enabled = Display.canReset(now)) { resetAsk = true }
                 Text(
-                    "Si l'appli devient difficile à lire : appui long sur son icône, puis « Affichage par défaut ».",
+                    appText(R.string.apparence_ecran_appli_devient_difficile),
                     Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -244,26 +243,26 @@ fun AppearanceScreen(vm: MainViewModel) {
         }
         AlertDialog(
             onDismissRequest = {},
-            title = { Text("Garder cet affichage ?") },
-            text = { Text("Sans réponse, l'affichage d'avant revient dans ${Display.secondsLeft(start, nowMs)} s.") },
-            confirmButton = { TextButton({ vm.keepDisplay(true) }) { Text("Garder") } },
-            dismissButton = { TextButton({ vm.keepDisplay(false) }) { Text("Revenir") } },
+            title = { Text(appText(R.string.apparence_ecran_garder_cet_affichage)) },
+            text = { Text(appText(R.string.apparence_ecran_sans_reponse_affichage, Display.secondsLeft(start, nowMs))) },
+            confirmButton = { TextButton({ vm.keepDisplay(true) }) { Text(appText(R.string.apparence_ecran_garder)) } },
+            dismissButton = { TextButton({ vm.keepDisplay(false) }) { Text(appText(R.string.apparence_ecran_revenir)) } },
         )
     }
     if (resetAsk) {
         AlertDialog(
             onDismissRequest = { resetAsk = false },
-            title = { Text("Réinitialiser l'affichage ?") },
-            text = { Text("Taille du texte, échelle, boutons, lignes, couleurs, thème et police reviennent comme à l'installation. Tes autres réglages ne changent pas.") },
+            title = { Text(appText(R.string.apparence_ecran_reinitialiser_affichage2)) },
+            text = { Text(appText(R.string.apparence_ecran_taille_texte_echelle)) },
             confirmButton = {
                 TextButton({
                     val d = Display.DEFAULT_LOOK
                     vm.forgetKeepDisplay()
                     vm.update { it.copy(theme = d.theme, dynamicColor = d.dynamicColor, display = d.display) }
                     resetAsk = false
-                }) { Text("Réinitialiser") }
+                }) { Text(appText(R.string.apparence_ecran_reinitialiser)) }
             },
-            dismissButton = { TextButton({ resetAsk = false }) { Text("Annuler") } },
+            dismissButton = { TextButton({ resetAsk = false }) { Text(appText(R.string.apparence_ecran_annuler)) } },
         )
     }
 }
@@ -273,19 +272,19 @@ fun AppearanceScreen(vm: MainViewModel) {
 private fun Preview(p: DisplaySettings) {
     DisplaySizes(p) {
         MaterialTheme(colorScheme = MaterialTheme.colorScheme, typography = displayTypography(p), shapes = displayShapes(p)) {
-            Card(Modifier.fillMaxWidth().padding(8.dp).semantics { contentDescription = "Aperçu de l'affichage" }) {
-                Text("Aperçu", Modifier.padding(start = 12.dp, top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Card(Modifier.fillMaxWidth().padding(8.dp).semantics { contentDescription = appText(R.string.apparence_ecran_apercu_affichage) }) {
+                Text(appText(R.string.apparence_ecran_apercu), Modifier.padding(start = 12.dp, top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 Row(Modifier.fillMaxWidth().rowPadding(12.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Exemple de fichier.mkv", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        Text(appText(R.string.apparence_ecran_exemple_fichier_mkv), style = MaterialTheme.typography.titleMedium, maxLines = 1)
                         LinearProgressIndicator({ 0.6f }, Modifier.fillMaxWidth().padding(vertical = 4.dp))
-                        Display.summary(p, "60 % · 2,4 Mo/s · 12 sources")?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Display.summary(p, appText(R.string.apparence_ecran_sources))?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
-                    IconButton({}) { Icon(Icons.Default.Pause, "Pause") }
+                    IconButton({}) { Icon(Icons.Default.Pause, appText(R.string.apparence_ecran_pause)) }
                 }
                 Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button({}) { Text("Télécharger") }
-                    OutlinedButton({}) { Text("Annuler") }
+                    Button({}) { Text(appText(R.string.apparence_ecran_telecharger)) }
+                    OutlinedButton({}) { Text(appText(R.string.apparence_ecran_annuler)) }
                     Switch(true, {})
                 }
                 Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -294,7 +293,12 @@ private fun Preview(p: DisplaySettings) {
                 }
                 // no system inset inside the card: the real bottom bar takes it
                 NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
-                    listOf(Icons.Default.Home to "Accueil", Icons.Default.Search to "Recherche", Icons.Default.Download to "Torrents", Icons.Default.Settings to "Réglages")
+                    listOf(
+                        Icons.Default.Home to appText(R.string.apparence_ecran_accueil),
+                        Icons.Default.Search to appText(R.string.apparence_ecran_recherche),
+                        Icons.Default.Download to appText(R.string.apparence_ecran_torrents),
+                        Icons.Default.Settings to appText(R.string.apparence_ecran_reglages),
+                    )
                         .forEachIndexed { i, (icon, label) ->
                             NavigationBarItem(
                                 i == 1, {}, { Icon(icon, if (Display.showLabel(p, selected = true)) null else label) },
@@ -328,7 +332,7 @@ private fun Percent(title: String, value: Int, range: IntRange, moving: (Int) ->
 @Composable
 private fun Swatches(current: Int, pick: (Int) -> Unit) {
     FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        FilterChip(current == 0, { pick(0) }, { Text("Aucune") })
+        FilterChip(current == 0, { pick(0) }, { Text(appText(R.string.apparence_ecran_aucune)) })
         Display.SWATCHES.forEach { (c, name) ->
             val selected = current == c
             Box(
@@ -351,11 +355,11 @@ private fun Swatches(current: Int, pick: (Int) -> Unit) {
 private fun HueSlider(accent: Int, pick: (Int) -> Unit) {
     var hue by remember(accent) { mutableIntStateOf(if (accent == 0) 0 else Display.hueOf(accent)) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Teinte libre", style = MaterialTheme.typography.bodyMedium)
+        Text(appText(R.string.apparence_ecran_teinte_libre), style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.width(8.dp))
         Slider(
             hue.toFloat(), { hue = it.roundToInt() },
-            Modifier.weight(1f).semantics { contentDescription = "Teinte libre"; stateDescription = "$hue degrés" },
+            Modifier.weight(1f).semantics { contentDescription = appText(R.string.apparence_ecran_teinte_libre); stateDescription = appText(R.string.apparence_ecran_degres, hue) },
             valueRange = 0f..359f,
             onValueChangeFinished = { pick(Display.hueColor(hue)) },
         )
