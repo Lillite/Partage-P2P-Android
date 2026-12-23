@@ -38,6 +38,18 @@ class FermetureWebRtcTest {
     @Test fun uneSessionWebRtcSeFermePendantLeTransfert() = repeat(3) { scenario(pendantLeTransfert = true) }
 
     /**
+     * #110, #114 (correctif 0013) : avec plusieurs connexions par IP (le préréglage de l'appli), les
+     * deux sessions s'offrent chacune une connexion WebRTC ; l'une est fermée (même peer id) et
+     * son entrée de pair effacée. libtorrent 2.1.3 la cherchait par adresse et port (0 pour un pair
+     * WebRTC) et pouvait libérer l'entrée de la connexion restante : écriture après libération à sa
+     * fermeture, puis pool de pairs corrompu (SIGSEGV). Le transfert et la fermeture des deux
+     * sessions doivent se passer normalement, plusieurs fois de suite.
+     */
+    @Test fun deuxConnexionsWebRtcEntreLesMemesSessionsSeFermentSansErreur() = repeat(3) {
+        scenarioAvecReleve(pendantLeTransfert = true, plusieursParIp = true)
+    }
+
+    /**
      * #166 : un torrent hybride (v1 + v2, ce que fait TorrentBuilder) est annoncé sous ses deux
      * empreintes. Les deux bouts d'une connexion WebRTC envoient leur poignée de main en même
      * temps ; chacun doit y mettre l'empreinte de l'essaim où l'autre l'a trouvé. Avant le
@@ -182,6 +194,7 @@ class FermetureWebRtcTest {
         pendantLeTransfert: Boolean,
         empreinte: Empreinte = Empreinte.V2_TRONQUEE,
         fichierAbime: Boolean = false,
+        plusieursParIp: Boolean = false,
     ): kotlin.Pair<Double, String> {
         val tracker = TrackerWebTorrent()
         val root = Files.createTempDirectory("fermeture-rtc").toFile()
@@ -193,6 +206,7 @@ class FermetureWebRtcTest {
             listenPort = TestPorts.free(), dht = false, lsd = false, upnp = false, natpmp = false,
             addFallbackTrackers = false, addWebTorrentTrackers = false, harvestTrackers = false,
             webtorrent = true, webtorrentStunServer = "", utpOutgoing = false, utpIncoming = false,
+            multipleConnectionsPerIp = plusieursParIp,
             rawOverrides = mapOf("enable_outgoing_tcp" to "false", "enable_incoming_tcp" to "false"),
         )
         val seeder = TorrentEngine(File(root, "seed/data"), seedDir, reglages())
