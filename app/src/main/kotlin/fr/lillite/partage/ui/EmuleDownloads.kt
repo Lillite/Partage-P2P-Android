@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,6 +47,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -118,7 +120,8 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
     var state by rememberSaveable { mutableStateOf(Ed2kStateFilter.ALL) }
     var sort by rememberSaveable { mutableStateOf(Sort.ADDED) }
     var selected by remember { mutableStateOf(setOf<String>()) }
-    var detail by remember { mutableStateOf<String?>(null) }
+    // GE-3/GE-5: the open download is kept across a rotation or a fold
+    var detail by rememberSaveable { mutableStateOf<String?>(null) }
     var dialog by remember { mutableStateOf<String?>(null) }
     var sortMenu by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -126,110 +129,121 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
     val list = all.filter { (category < 0 || it.category == category) && state.accepts(it) }.sortedWith(sort.comparator)
     val selecting = selected.isNotEmpty()
 
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            if (selecting) {
-                Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton({ selected = emptySet() }) { Icon(Icons.Default.Close, appText(R.string.em_emuledownloads_fin_selection)) }
-                        Text(appText(R.string.em_emuledownloads_choisi, selected.size), Modifier.weight(1f))
-                        IconButton({ vm.ed2kResume(selected) }) { Icon(Icons.Default.PlayArrow, appText(R.string.em_emuledownloads_reprendre)) }
-                        IconButton({ vm.ed2kPause(selected) }) { Icon(Icons.Default.Pause, appText(R.string.em_emuledownloads_pause2)) }
-                        IconButton({ dialog = "delete" }) { Icon(Icons.Default.Delete, appText(R.string.em_emuledownloads_retirer)) }
-                        Box {
-                            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, appText(R.string.em_emuledownloads_plus_actions)) }
-                            DropdownMenu(menu, { menu = false }) {
-                                DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_tout_selectionner)) }, { selected = list.map { it.id }.toSet(); menu = false })
-                                DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_arreter_oublie_sources)) }, { vm.ed2kStop(selected); menu = false })
-                                DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_priorite_automatique)) }, { vm.ed2kPriority(selected, null); menu = false })
-                                Ed2kPriority.entries.reversed().forEach { p ->
-                                    DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_priorite2, p.label.lowercase())) }, { vm.ed2kPriority(selected, p); menu = false })
+    // GE-2: on a wide screen the detail of the touched download opens beside the list
+    val wide = listDetailWide()
+    Row(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxHeight()) {
+            Column(Modifier.fillMaxSize()) {
+                if (selecting) {
+                    Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton({ selected = emptySet() }) { Icon(Icons.Default.Close, appText(R.string.em_emuledownloads_fin_selection)) }
+                            Text(appText(R.string.em_emuledownloads_choisi, selected.size), Modifier.weight(1f))
+                            IconButton({ vm.ed2kResume(selected) }) { Icon(Icons.Default.PlayArrow, appText(R.string.em_emuledownloads_reprendre)) }
+                            IconButton({ vm.ed2kPause(selected) }) { Icon(Icons.Default.Pause, appText(R.string.em_emuledownloads_pause2)) }
+                            IconButton({ dialog = "delete" }) { Icon(Icons.Default.Delete, appText(R.string.em_emuledownloads_retirer)) }
+                            Box {
+                                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, appText(R.string.em_emuledownloads_plus_actions)) }
+                                DropdownMenu(menu, { menu = false }) {
+                                    DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_tout_selectionner)) }, { selected = list.map { it.id }.toSet(); menu = false })
+                                    DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_arreter_oublie_sources)) }, { vm.ed2kStop(selected); menu = false })
+                                    DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_priorite_automatique)) }, { vm.ed2kPriority(selected, null); menu = false })
+                                    Ed2kPriority.entries.reversed().forEach { p ->
+                                        DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_priorite2, p.label.lowercase())) }, { vm.ed2kPriority(selected, p); menu = false })
+                                    }
+                                    DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_categorie)) }, { dialog = "category"; menu = false })
+                                    DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_renommer_serie)) }, { dialog = "rename"; menu = false })
                                 }
-                                DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_categorie)) }, { dialog = "category"; menu = false })
-                                DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_renommer_serie)) }, { dialog = "rename"; menu = false })
                             }
                         }
                     }
                 }
-            }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(category < 0, { category = -1 }, label = { Text(appText(R.string.em_emuledownloads_toutes_categories)) })
-                categories.filter { it.id != 0 }.forEach { c ->
-                    FilterChip(category == c.id, { category = if (category == c.id) -1 else c.id }, label = { Text(c.name) })
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Ed2kStateFilter.entries.forEach { f ->
-                        val n = all.count { (category < 0 || it.category == category) && f.accepts(it) }
-                        FilterChip(state == f, { state = f }, label = { Text("${f.label} ($n)") })
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(category < 0, { category = -1 }, label = { Text(appText(R.string.em_emuledownloads_toutes_categories)) })
+                    categories.filter { it.id != 0 }.forEach { c ->
+                        FilterChip(category == c.id, { category = if (category == c.id) -1 else c.id }, label = { Text(c.name) })
                     }
                 }
-                Box {
-                    IconButton({ sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, appText(R.string.em_emuledownloads_trier)) }
-                    DropdownMenu(sortMenu, { sortMenu = false }) {
-                        Sort.entries.forEach { s ->
-                            DropdownMenuItem({ Text((if (s == sort) "✓ " else "") + s.label) }, { sort = s; sortMenu = false })
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Ed2kStateFilter.entries.forEach { f ->
+                            val n = all.count { (category < 0 || it.category == category) && f.accepts(it) }
+                            FilterChip(state == f, { state = f }, label = { Text("${f.label} ($n)") })
                         }
-                        HorizontalDivider()
-                        DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_historique)) }, { dialog = "history"; sortMenu = false })
-                        DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_categories)) }, { dialog = "categories"; sortMenu = false })
-                        DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_retirer_termines_liste)) }, { vm.ed2kClearFinished(); sortMenu = false })
                     }
-                }
-            }
-            // EM-25: one bubble, at the first eMule download, never again
-            val tipSeen by vm.settings.collectAsState()
-            if (all.isNotEmpty() && !tipSeen.emuleFirstDownloadTip) {
-                Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth().padding(8.dp), shape = MaterialTheme.shapes.medium) {
-                    Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(appText(R.string.em_emuledownloads_fichiers_emule_demarrent), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                        TextButton({ vm.update { it.copy(emuleFirstDownloadTip = true) } }) { Text(appText(R.string.em_emuledownloads_compris)) }
-                    }
-                }
-            }
-            if (list.isEmpty()) {
-                Text(
-                    if (all.isEmpty()) appText(R.string.em_emuledownloads_aucun_telechargement_emule)
-                    else appText(R.string.em_emuledownloads_aucun_telechargement_ces),
-                    Modifier.padding(16.dp),
-                )
-                // EM-24: three ways to start, while there is no eMule download at all
-                if (all.isEmpty()) EmuleFirstSteps(vm)
-            } else {
-                LazyColumn(Modifier.fillMaxSize()) {
-                    items(list, key = { it.id }) { d ->
-                        val isSel = d.id in selected
-                        val paused = d.status == fr.lillite.partage.ed2k.DownloadStatus.PAUSED || d.status == fr.lillite.partage.ed2k.DownloadStatus.STOPPED
-                        // swipe sideways: pause or resume (CF-33)
-                        SwipeToToggle(paused, onSwipe = { if (!d.finished) { if (paused) vm.ed2kResume(listOf(d.id)) else vm.ed2kPause(listOf(d.id)) } }) {
-                            Box(
-                                Modifier.fillMaxWidth()
-                                    .background(if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
-                                    .combinedClickable(
-                                        // AC-3: TalkBack says what a tap and a long press do, and offers pause and selection
-                                        onClickLabel = appText(if (!selecting) R.string.ac_ouvrir else if (isSel) R.string.ac_deselectionner else R.string.ac_selectionner),
-                                        onLongClickLabel = appText(R.string.ac_selectionner),
-                                        onClick = { if (selecting) selected = if (isSel) selected - d.id else selected + d.id else detail = d.id },
-                                        onLongClick = { selected = selected + d.id },
-                                    )
-                                    .rowActions(
-                                        if (d.finished) null
-                                        else appText(if (paused) R.string.em_emuledownloads_reprendre else R.string.em_emuledownloads_pause2) to {
-                                            if (paused) vm.ed2kResume(listOf(d.id)) else vm.ed2kPause(listOf(d.id))
-                                        },
-                                        appText(if (isSel) R.string.ac_action_deselectionner else R.string.ac_action_selectionner) to { selected = if (isSel) selected - d.id else selected + d.id },
-                                    ),
-                            ) { DownloadRow(d, categories) }
+                    Box {
+                        IconButton({ sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, appText(R.string.em_emuledownloads_trier)) }
+                        DropdownMenu(sortMenu, { sortMenu = false }) {
+                            Sort.entries.forEach { s ->
+                                DropdownMenuItem({ Text((if (s == sort) "✓ " else "") + s.label) }, { sort = s; sortMenu = false })
+                            }
+                            HorizontalDivider()
+                            DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_historique)) }, { dialog = "history"; sortMenu = false })
+                            DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_categories)) }, { dialog = "categories"; sortMenu = false })
+                            DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_retirer_termines_liste)) }, { vm.ed2kClearFinished(); sortMenu = false })
                         }
-                        HorizontalDivider()
                     }
+                }
+                // EM-25: one bubble, at the first eMule download, never again
+                val tipSeen by vm.settings.collectAsState()
+                if (all.isNotEmpty() && !tipSeen.emuleFirstDownloadTip) {
+                    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth().padding(8.dp), shape = MaterialTheme.shapes.medium) {
+                        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(appText(R.string.em_emuledownloads_fichiers_emule_demarrent), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                            TextButton({ vm.update { it.copy(emuleFirstDownloadTip = true) } }) { Text(appText(R.string.em_emuledownloads_compris)) }
+                        }
+                    }
+                }
+                if (list.isEmpty()) {
+                    Text(
+                        if (all.isEmpty()) appText(R.string.em_emuledownloads_aucun_telechargement_emule)
+                        else appText(R.string.em_emuledownloads_aucun_telechargement_ces),
+                        Modifier.padding(16.dp),
+                    )
+                    // EM-24: three ways to start, while there is no eMule download at all
+                    if (all.isEmpty()) EmuleFirstSteps(vm)
+                } else {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        items(list, key = { it.id }) { d ->
+                            val isSel = d.id in selected
+                            val paused = d.status == fr.lillite.partage.ed2k.DownloadStatus.PAUSED || d.status == fr.lillite.partage.ed2k.DownloadStatus.STOPPED
+                            // swipe sideways: pause or resume (CF-33)
+                            SwipeToToggle(paused, onSwipe = { if (!d.finished) { if (paused) vm.ed2kResume(listOf(d.id)) else vm.ed2kPause(listOf(d.id)) } }) {
+                                Box(
+                                    Modifier.fillMaxWidth()
+                                        .background(if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+                                        .combinedClickable(
+                                            // AC-3: TalkBack says what a tap and a long press do, and offers pause and selection
+                                            onClickLabel = appText(if (!selecting) R.string.ac_ouvrir else if (isSel) R.string.ac_deselectionner else R.string.ac_selectionner),
+                                            onLongClickLabel = appText(R.string.ac_selectionner),
+                                            onClick = { if (selecting) selected = if (isSel) selected - d.id else selected + d.id else detail = d.id },
+                                            onLongClick = { selected = selected + d.id },
+                                        )
+                                        .rowActions(
+                                            if (d.finished) null
+                                            else appText(if (paused) R.string.em_emuledownloads_reprendre else R.string.em_emuledownloads_pause2) to {
+                                                if (paused) vm.ed2kResume(listOf(d.id)) else vm.ed2kPause(listOf(d.id))
+                                            },
+                                            appText(if (isSel) R.string.ac_action_deselectionner else R.string.ac_action_selectionner) to { selected = if (isSel) selected - d.id else selected + d.id },
+                                        ),
+                                ) { DownloadRow(d, categories) }
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                }
+            }
+            if (!selecting) {
+                FloatingActionButton({ dialog = "add" }, Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+                    Icon(Icons.Default.Add, appText(R.string.em_emuledownloads_ajouter_liens))
                 }
             }
         }
-        if (!selecting) {
-            FloatingActionButton({ dialog = "add" }, Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-                Icon(Icons.Default.Add, appText(R.string.em_emuledownloads_ajouter_liens))
+        detail?.takeIf { wide }?.let { id ->
+            VerticalDivider()
+            Box(Modifier.weight(1.3f).fillMaxHeight()) {
+                // keyed by id: another download starts on its own first tab
+                androidx.compose.runtime.key(id) { Ed2kDetailScreen(vm, id, inline = true) { detail = null } }
             }
         }
     }
@@ -249,7 +263,7 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
         "history" -> HistoryScreen(vm) { dialog = null }
         "categories" -> CategoriesScreen(vm) { dialog = null }
     }
-    detail?.let { id -> Ed2kDetailScreen(vm, id) { detail = null } }
+    detail?.takeIf { !wide }?.let { id -> androidx.compose.runtime.key(id) { Ed2kDetailScreen(vm, id) { detail = null } } }
 }
 
 @Composable
@@ -517,7 +531,7 @@ private val DETAIL_TABS: List<String>
 
 /** Full-screen detail of one eMule download: Infos, Sources, Parties, Notes, Liens. */
 @Composable
-fun Ed2kDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit) {
+fun Ed2kDetailScreen(vm: MainViewModel, id: String, inline: Boolean = false, onClose: () -> Unit) {
     val all by vm.ed2kDownloads.collectAsState()
     val categories by vm.ed2kCategories.collectAsState()
     val d = all.firstOrNull { it.id == id }
@@ -525,7 +539,8 @@ fun Ed2kDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<String?>(null) }
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    // GE-2: on a wide screen the detail sits beside the list (inline); elsewhere it covers the screen, as before
+    val page: @Composable () -> Unit = {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -574,6 +589,13 @@ fun Ed2kDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit) {
                 }
             }
         }
+    }
+    if (inline) {
+        // the back gesture closes the detail first
+        androidx.activity.compose.BackHandler(onBack = onClose)
+        page()
+    } else {
+        Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) { page() }
     }
 
     when (dialog) {

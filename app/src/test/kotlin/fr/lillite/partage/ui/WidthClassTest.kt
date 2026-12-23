@@ -21,4 +21,11 @@ class WidthClassTest {
         // the full-screen window stays for phones, the back gesture closes the side detail
         assertTrue("inline: Boolean = false" in detail && "BackHandler(onBack = onClose)" in detail && "DialogProperties(usePlatformDefaultWidth = false)" in detail)
     }
+
+    @Test fun theEmuleDownloadsPutTheDetailBesideTheList() {
+        val screen = File("src/main/kotlin/fr/lillite/partage/ui/EmuleDownloads.kt").readText()
+        assertTrue("listDetailWide()" in screen && "Ed2kDetailScreen(vm, id, inline = true)" in screen && "detail?.takeIf { !wide }" in screen)
+        assertTrue("fun Ed2kDetailScreen(vm: MainViewModel, id: String, inline: Boolean = false, onClose: () -> Unit)" in screen)
+        assertTrue("var detail by rememberSaveable" in screen && "BackHandler(onBack = onClose)" in screen)
+    }
 }
