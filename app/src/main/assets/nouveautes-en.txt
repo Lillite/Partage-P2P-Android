@@ -200,6 +200,13 @@
 - An advanced setting you changed always stays in sight, marked "changed", with a way back to its default value.
 - "Search everywhere" finds every setting, advanced ones included, and opens the page unfolded.
 
+# Health centre
+- Settings › Health centre, at the top of the list: one table for how each network, BitTorrent, eMule, the ports and NAT, the VPN, the free space, the battery, the permissions, the app's health and the crashes stand.
+- Each line says in words whether it is fine, to look at or to fix, with "Why" and a button to the page that solves it.
+- "Repair everything" first shows the list of what it will do (start a stopped network, reopen eMule's ports, reconnect to a server, reload the lists) and changes no setting.
+- Its Diagnostic part gathers the log, the crashes and reports, and "Keep the app alive".
+- The Home "Networks" card opens the Centre and shows its summary; a point to fix marks Settings.
+
 # The Feed in English
 - The Feed, its rules, its quality profiles and the RSS feeds show in English when the app is in English (Settings › Appearance › Language). The names of your feeds, rules and folders stay the ones you chose.
 - The tools (create a torrent, IP filter, statistics, trackers), My files (trash, space used, hashes, RAR extension) and the automation (backups, moving to a new phone, profiles and rules, traffic summary, Tasker) show in English too.

@@ -44,6 +44,7 @@ tasks.withType<Test>().configureEach {
             excludeClasses.add("fr.lillite.partage.ed2k.Amule*")
             // le banc sur les vrais réseaux (RS-83) n'est jamais relancé : une heure par passage
             excludeClasses.add("fr.lillite.partage.ed2k.MesuresEmuleTest")
+            excludeClasses.add("fr.lillite.partage.ed2k.MesuresRechercheEmuleTest")
         }
     }
     // Le message complet d'un échec (assertion, journal d'aMule joint au message) dans le journal

@@ -270,7 +270,7 @@ public class ServerConnection extends Connection {
             }
         }
 
-        session.pushAlert(new SearchResultAlert(entries, value.hasMoreResults()));
+        session.pushAlert(new SearchResultAlert(entries, value.hasMoreResults(), identifier));
     }
 
     @Override

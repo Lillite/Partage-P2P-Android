@@ -26,6 +26,8 @@ class FakeEd2kServer(
     /** Keyword searches: this many pages of [searchPageSize] files, the next one on OP_QUERY_MORE_RESULT. */
     private val searchPages: Int = 0,
     private val searchPageSize: Int = 20,
+    /** First number of the files it finds (two servers with other numbers have other files). */
+    private val fileBase: Int = 0,
     /** OP_GETSOURCES answered from [sources] too (by default it gives 10.1.2.3:4662 only). */
     private val plainSources: Boolean = false,
 ) : AutoCloseable {
@@ -75,7 +77,7 @@ class FakeEd2kServer(
         val n = if (page < searchPages) searchPageSize else 0
         putInt(n)
         for (i in 0 until n) {
-            val k = page * searchPageSize + i
+            val k = fileBase + page * searchPageSize + i
             put(ByteBuffer.allocate(16).putInt(0x5EA4C000 + k).putInt(k).putLong(0x0123456789L).array()) // file hash
             putInt(0x0A0A0A0A).putShort(4662) // client ID and port
             putInt(2) // tags
