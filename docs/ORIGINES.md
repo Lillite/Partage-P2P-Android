@@ -1576,8 +1576,8 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accept
 | RS-36 |Sources croisées eMule et BitTorrent | Cahier RS | eMule | libtorrent | — | — | core | — | Réimplémentation | Prévu, lot 5+ |
 | RS-37 |Écran « Où je cherche » | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 9 |
 | RS-38 |Nœuds d'amorçage morts sautés | Cahier RS | — | libtorrent | — | BEP 5 | net-bittorrent | — | Réimplémentation | Prévu, lot 7 |
-| RS-39 |Robot de veille des réseaux | Cahier RS | — | — | GitHub Actions | — | CI | — | Réimplémentation | Prévu, lot 9 |
-| RS-40 |Banc IPv6 | Cahier RS | — | — | GitHub Actions | IPv6 | CI | — | Réimplémentation | Prévu, lot 9 |
+| RS-39 |Robot de veille des réseaux | Cahier RS | — | — | GitHub Actions | — | CI (veille-reseaux, veille_reseaux.py) | — | Réimplémentation | Fait, lot 9 (deuxième partie) |
+| RS-40 |Banc IPv6 | Cahier RS | — | — | GitHub Actions | IPv6 | CI | — | Réimplémentation | Partiel, lot 9 : la veille des réseaux (RS-39) mesure chaque lundi la part des nœuds DHT IPv6 annoncés (BEP 32) ; un banc de pairs IPv6 réels attend une machine qui joint l'IPv6 (aucune chez GitHub) |
 | RS-41 |Interrupteur « Chercher partout » | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 9 |
 | RS-42 |Indexeurs comme flux | Torznab | — | — | Jackett, Prowlarr | Torznab | search + app | — | Réimplémentation | Prévu, lot 8 |
 | RS-43 |Entrées de Flux enrichies | Cahier RS | — | — | — | RSS | app | — | Réimplémentation | Prévu, lot 8 |
