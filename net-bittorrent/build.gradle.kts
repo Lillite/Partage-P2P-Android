@@ -37,6 +37,9 @@ android.testOptions.unitTests.all {
     it.systemProperty("i2psnark.classes", rootProject.file("build/i2psnark/classes").absolutePath)
     it.systemProperty("biglybt.classes", rootProject.file("build/biglybt/classes").absolutePath)
     it.systemProperty("qbtapi.python", rootProject.file("build/qbittorrent-api/venv/bin/python").absolutePath)
+    // LE-28..LE-34: Playwright and axe-core from interop/webui-browser.sh; the captures where CI collects them
+    it.systemProperty("webui.tests", project.file("webui-tests").absolutePath)
+    it.systemProperty("webui.captures", (findProperty("webui.captures") as String?) ?: layout.buildDirectory.dir("captures-page-web").get().asFile.absolutePath)
     // If the native library crashes, say which test was running and keep the JVM crash report.
     it.jvmArgs("-XX:ErrorFile=${rootDir}/build/hs_err/hs_err_pid%p.log")
     // libtorrent (try_signal, for its memory-mapped disk I/O) installs a SIGSEGV/SIGBUS handler

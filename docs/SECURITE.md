@@ -67,6 +67,15 @@ peuvent pas garantir le comportement de chaque site.
 - HTTPS facultatif sur le même port, TLS 1.2 et 1.3 seulement, empreinte SHA-256 du certificat affichée
   dans l'appli pour la vérifier dans le navigateur (LE-3). L'adresse d'un flux RSS privé n'est jamais
   rendue par l'API ([PP-08](specs/PP-08-api-qbittorrent.md)).
+- La page web (LE-28 à LE-34) n'exécute aucun script ni style en ligne : la CSP est
+  `script-src 'self'; style-src 'self'`, et aucun texte venu du téléphone (nom de torrent, de flux, de
+  fichier) n'est interprété comme du HTML. Un secret des réglages n'est jamais envoyé à la page.
+- Lien temporaire (LE-35, LE-36) : jeton aléatoire de 128 bits dans l'adresse `/s/<jeton>`, valable
+  jusqu'à sa date (1 an au plus) ou son nombre de téléchargements, révocable ; un lien inconnu, révoqué
+  ou expiré reçoit la même réponse 404. Une adresse ne compte qu'en commençant un téléchargement (même
+  par `Range`), puis peut le reprendre. Un lien « ouvert à tous les réseaux » laisse entrer une adresse
+  hors des réseaux permis pour ce lien seulement : toute autre route lui répond 404, et dès qu'aucun lien
+  de ce genre n'est valable, ces adresses sont de nouveau coupées avant toute lecture.
 
 ## Rapports de bug et diagnostic
 

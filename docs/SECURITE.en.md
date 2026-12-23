@@ -65,6 +65,15 @@ site's behaviour.
 - Optional HTTPS on the same port, TLS 1.2 and 1.3 only, SHA-256 fingerprint of the certificate shown in
   the app to check it in the browser (LE-3). The address of a private RSS feed is never returned by the
   API ([PP-08](specs/PP-08-api-qbittorrent.en.md)).
+- The web page (LE-28 to LE-34) runs no inline script or style: the CSP is
+  `script-src 'self'; style-src 'self'`, and no text coming from the phone (torrent, feed or file name)
+  is read as HTML. A secret of the settings is never sent to the page.
+- Temporary link (LE-35, LE-36): a 128-bit random token in the address `/s/<token>`, valid until its date
+  (1 year at most) or its number of downloads, revocable; an unknown, revoked or expired link gets the same
+  404 answer. An address counts only when it starts a download (even by `Range`), then may resume it. A
+  link « open to every network » lets an address outside the allowed networks in for this link only: every
+  other route answers it 404, and once no such link is valid, those addresses are cut again before
+  anything is read.
 
 ## Bug reports and diagnostics
 

@@ -79,6 +79,7 @@ private fun WebUiPage(vm: MainViewModel, store: WebUiSecrets) {
         WebUiNetworks(vm)
         WToggle(stringResource(R.string.webui_mdns), stringResource(R.string.webui_mdns_resume), s.webUiMdns, "webui-mdns") { v -> vm.update { it.copy(webUiMdns = v) } }
         WSmall(stringResource(R.string.webui_protection))
+        WebSharesSection(vm)
     }
     message?.takeIf { it.isNotBlank() }?.let { m ->
         AlertDialog(onDismissRequest = { message = null }, text = { Text(m) }, confirmButton = { TextButton({ message = null }) { Text(stringResource(R.string.webui_fermer)) } })

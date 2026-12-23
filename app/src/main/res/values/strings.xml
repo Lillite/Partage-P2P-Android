@@ -400,4 +400,34 @@
     <string name="cpu_limite_taux">Processeur limité (taux choisi) · palier %1$d/%2$d</string>
     <string name="cpu_etat">Maintenant : %1$s</string>
     <string name="cpu_etat_libre">aucune limite</string>
+    <!-- LE-36 : liens temporaires -->
+    <string name="partage_titre">Lien temporaire pour « %1$s »</string>
+    <string name="partage_interface_arretee">Le lien passe par l\'interface web : activez-la d\'abord dans Réglages › Interface web, avec un mot de passe.</string>
+    <string name="partage_aide">Qui a le lien télécharge ce fichier depuis un navigateur, sans compte, jusqu\'à la date choisie ou au nombre de téléchargements. Un téléchargement coupé reprend où il en était.</string>
+    <string name="partage_duree">Valable</string>
+    <string name="partage_duree_1h">1 heure</string>
+    <string name="partage_duree_24h">24 heures</string>
+    <string name="partage_duree_7j">7 jours</string>
+    <string name="partage_max">Téléchargements au plus (0 : sans limite)</string>
+    <string name="partage_tout_reseau">Ouvert à tous les réseaux</string>
+    <string name="partage_tout_reseau_aide">Le téléphone acceptera ce lien, et rien d\'autre, depuis n\'importe quelle adresse. À activer seulement pour envoyer le lien hors de chez vous : le port de l\'interface web doit aussi être joignable depuis Internet (box, VPN ou Tailscale).</string>
+    <string name="partage_creer">Créer le lien</string>
+    <string name="partage_sans_reseau">Lien créé, mais le téléphone n\'est sur aucun réseau : il marchera dès qu\'il en aura un. Il est listé dans Réglages › Interface web.</string>
+    <string name="partage_dehors_aide">Cette adresse est celle du réseau local. Hors de chez vous, remplacez le début par l\'adresse publique ou celle de votre VPN, en gardant la fin « /s/… ».</string>
+    <string name="partage_copier">Copier</string>
+    <string name="partage_envoyer">Envoyer</string>
+    <string name="partage_expire">Valable jusqu\'au %1$s</string>
+    <string name="partage_section">Liens temporaires</string>
+    <string name="partage_section_aide">Les liens encore valables, créés depuis le menu d\'un fichier fini ou depuis la page web. Un lien révoqué ne marche plus, même déjà envoyé.</string>
+    <string name="partage_aucun">Aucun lien temporaire.</string>
+    <string name="partage_telechargements_sur">%1$d téléchargement(s) sur %2$d</string>
+    <string name="partage_ligne">Jusqu\'au %1$s · %2$s</string>
+    <string name="partage_tous_reseaux">Ouvert à tous les réseaux</string>
+    <string name="partage_dernier">Dernier : %1$s depuis %2$s</string>
+    <string name="partage_revoquer">Révoquer</string>
+    <string name="partage_menu">Lien temporaire…</string>
+    <plurals name="partage_telechargements">
+        <item quantity="one">%1$d téléchargement</item>
+        <item quantity="other">%1$d téléchargements</item>
+    </plurals>
 </resources>

@@ -1,0 +1,54 @@
+package fr.lillite.partage.bittorrent
+
+import fr.lillite.partage.bittorrent.qbtapi.QbtHooks
+import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+import java.util.concurrent.TimeUnit
+
+/**
+ * LE-28..LE-34: the web page in a real browser (Chromium driven by Playwright), against the real
+ * server and engine: sign-in, no CSP violation nor script error, no accessibility fault found by
+ * axe-core (WCAG 2.2 A and AA), a magnet added with its options, the detail, a setting changed and
+ * read back, the language, signing out; captures light and dark in three sizes. The tools come from
+ * net-bittorrent/interop/webui-browser.sh; without them the test is skipped (never failed). CI only:
+ * needs the native engine.
+ */
+class WebUiBrowserTest {
+    @Test fun thePageWorksInARealBrowser() {
+        val tools = File(System.getProperty("webui.tests").orEmpty())
+        assumeTrue("Playwright absent (net-bittorrent/interop/webui-browser.sh)", File(tools, "node_modules/playwright").isDirectory)
+        val root = Files.createTempDirectory("webuibrowser").toFile()
+        val captures = File(System.getProperty("webui.captures") ?: File(root, "captures").path)
+        val engine = TorrentEngine(
+            File(root, "data"),
+            File(root, "dl"),
+            BtSettings(listenPort = TestPorts.free(), dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false),
+        )
+        try {
+            engine.start()
+            WebUiServer(engine, 0, "motdepasse", bindAll = false, qbt = QbtSetup(object : QbtHooks {}, File(root, "qbt"))).use { srv ->
+                val p = ProcessBuilder("node", File(tools, "run.js").path, "http://127.0.0.1:${srv.port}", "motdepasse", captures.path)
+                    .directory(tools).redirectErrorStream(true).start()
+                // read on its own thread: a browser that hangs is stopped after 10 minutes instead of holding the build
+                var out = ""
+                val reader = Thread { out = p.inputStream.bufferedReader().readText() }.apply { start() }
+                if (!p.waitFor(10, TimeUnit.MINUTES)) {
+                    p.destroyForcibly()
+                    reader.join(10_000)
+                    throw AssertionError("la page n'a pas fini en 10 minutes :\n$out")
+                }
+                reader.join(10_000)
+                println(out)
+                assertEquals(out, 0, p.exitValue())
+                assertEquals(out, "OK", out.trim().lines().last())
+                // LE-31: the change made in the browser reached the engine itself
+                assertEquals(51413, engine.settings.listenPort)
+            }
+        } finally {
+            engine.close()
+        }
+    }
+}

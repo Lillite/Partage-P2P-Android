@@ -1,5 +1,7 @@
 /* LE-28..LE-35 : page web de Partage P2P. Thèmes clair et sombre (celui du système par défaut),
    téléphone, tablette et ordinateur. Contrastes au moins AA (axe-core en CI). */
+/* « hidden » always wins over a rule that sets « display » (labels, buttons) */
+[hidden] { display: none !important; }
 :root {
   --bg: #f6f7f9; --panel: #ffffff; --fg: #15181d; --muted: #4a5260; --line: #d5d9e0;
   --accent: #1f5fae; --accent-fg: #ffffff; --danger: #b3261e; --ok: #1b6e35; --warn: #8a5300;
