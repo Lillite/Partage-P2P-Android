@@ -256,6 +256,16 @@ object BtSettingsCatalog {
             "Octets d'écart permis entre deux tailles (0 : exactement la même taille).",
             "octets", 0, 1 shl 20, { it.swarmMergeTolerance }, { b, v -> b.copy(swarmMergeTolerance = v) },
         )
+        bool(
+            "crossSeed", S.DISK, "Cross-seed",
+            "Pour chaque torrent fini, les sources de recherche (Torznab, recherche intégrée) sont interrogées une fois : un torrent aux mêmes fichiers est partagé à partir des fichiers déjà là, sans rien télécharger.",
+            { it.crossSeed }, { b, v -> b.copy(crossSeed = v) },
+        )
+        bool(
+            "crossSeedAuto", S.DISK, "Cross-seed : ajouter sans demander",
+            "Un torrent trouvé est ajouté sans demander et gardé seulement si toutes ses pièces sont vérifiées ; coupé, il reste proposé dans la page Cross-seed.",
+            { it.crossSeedAuto }, { b, v -> b.copy(crossSeedAuto = v) },
+        )
         num(
             "mutableCheckMinutes", S.DISCOVERY, "Torrents mutables : relire toutes les",
             "Chaque lien « btpk » suivi (BEP 46) est relu dans la DHT à ce rythme ; une nouvelle version est appliquée selon le choix fait pour ce lien.",

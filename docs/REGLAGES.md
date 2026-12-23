@@ -512,6 +512,9 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `swarmMergeAllCopies` | `Boolean` | `false` | — | Fills the copies of the file a torrent does not download too (priority « skip »), so that every copy is complete. |
 | `swarmMergeSameName` | `Boolean` | `false` | — | Same name as well as same size (v2 files always match by their file root). |
 | `swarmMergeTolerance` | `Int` | `0` | — | Bytes two sizes may differ by and still be taken for the same file (0: exactly the same size). |
+| **LF-16 : cross-seed** | | | | |
+| `crossSeed` | `Boolean` | `true` | — | For each finished torrent, the sources are searched once for torrents with the same files. |
+| `crossSeedAuto` | `Boolean` | `true` | — | A torrent found with the same files is added for seeding (after a full check) without asking. |
 | **Débits** | | | | |
 | `downloadLimit` | `Int` | `0` | Réception max. | 0 = illimité. |
 | `uploadLimit` | `Int` | `0` | Envoi max. | 0 = illimité. |
@@ -591,7 +594,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `i2pOutboundLength` | `Int` | `3` | I2P : sauts des tunnels sortants | — |
 | **Avancé** | | | | |
 | `alertQueueSize` | `Int` | `5000` | File d'alertes du moteur | — |
-| **Fin LF-15** | | | | |
+| **Fin LF-16** | | | | |
 | `activeRev` | `Int` | `0` | — | 1 once the active limits were moved to this phone's measured safe value (RS-92, [withMeasuredActive]). |
 | `rawOverrides` | `Map<String, String>` | `emptyMap()` | — | Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. |
 | `organize` | `BtOrganizeSettings` | `BtOrganizeSettings()` | — | Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). |

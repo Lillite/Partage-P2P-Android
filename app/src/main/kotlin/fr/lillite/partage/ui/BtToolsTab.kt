@@ -49,6 +49,7 @@ internal val BT_TOOLS = listOf(
     BtTool(INDEX_PAGE, "Index des torrents", "Contenu, protection, fraîcheur, parcourir, exporter et importer l'index local."),
     BtTool("seedbox", "Seedbox", "Envoyer des torrents à une seedbox."),
     BtTool("bt-mutable", "Torrents mutables", "Suivre les liens qui changent de version (BEP 46) et publier les vôtres."),
+    BtTool("bt-crossseed", "Cross-seed", "Partager aussi les torrents d'autres sites qui ont les mêmes fichiers, sans rien télécharger."),
 )
 
 /** OA-19: the BitTorrent settings pages that left this list for BitTorrent › Réglages (still opened by their routes). */

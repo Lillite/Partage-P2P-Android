@@ -447,6 +447,27 @@
     <string name="lf_mutable_fermer">Fermer</string>
     <string name="lf_mutable_garder">Ajouter à côté</string>
     <string name="lf_mutable_hors_liste">Le torrent n\'est plus dans la liste.</string>
+    <string name="lf_cross_intro">Le cross-seed partage aussi les torrents d’autres sites qui contiennent exactement les mêmes fichiers qu’un torrent fini (même taille pour chaque fichier, noms proches). Les fichiers restent où ils sont : seul le .torrent est ajouté, toutes ses pièces sont vérifiées, et il n’est gardé que si rien ne manque. Rien n’est jamais téléchargé. Les torrents privés sont pris en charge.</string>
+    <string name="lf_cross_auto">Mode automatique : chaque torrent fini est cherché une fois dans vos sources, et un torrent trouvé est ajouté seul dès qu’il est vérifié.</string>
+    <string name="lf_cross_manuel">Mode manuel : chaque torrent fini est cherché une fois dans vos sources, et les torrents trouvés attendent votre choix ci-dessous.</string>
+    <string name="lf_cross_coupe">Le cross-seed est coupé dans les réglages BitTorrent : rien n’est cherché seul, la recherche ci-dessous reste possible.</string>
+    <string name="lf_cross_chercher">Chercher pour tous les torrents finis</string>
+    <string name="lf_cross_recherche">Recherche en cours…</string>
+    <string name="lf_cross_sans_source">Aucune source de recherche n’est prête : démarrez BitTorrent et ajoutez un indexeur Torznab ou activez la recherche intégrée.</string>
+    <plurals name="lf_cross_trouves">
+        <item quantity="one">%d torrent trouvé avec les mêmes fichiers.</item>
+        <item quantity="other">%d torrents trouvés avec les mêmes fichiers.</item>
+    </plurals>
+    <string name="lf_cross_aucun">Aucun torrent trouvé pour l’instant.</string>
+    <string name="lf_cross_detail">%1$s · %2$s · mêmes fichiers que « %3$s »</string>
+    <string name="lf_cross_etat_propose">Proposé : pas encore ajouté</string>
+    <string name="lf_cross_etat_ajoute">Ajouté : partagé à partir de vos fichiers</string>
+    <string name="lf_cross_etat_incomplet">Écarté : une pièce ne correspondait pas, rien n’a été écrit</string>
+    <string name="lf_cross_etat_ignore">Ignoré</string>
+    <string name="lf_cross_ajouter">Ajouter</string>
+    <string name="lf_cross_ignorer">Ignorer</string>
+    <string name="lf_cross_ajoute">Toutes les pièces sont vérifiées : le torrent est partagé à partir de vos fichiers.</string>
+    <string name="lf_cross_incomplet">Une pièce ne correspondait pas : le torrent a été retiré, vos fichiers n’ont pas été touchés.</string>
     <string name="lf_mutable_intro">Un torrent mutable (BEP 46) est un lien que son auteur peut faire pointer vers une nouvelle version, signé par sa clé : un dossier, une série ou une collection qui grandit. L\'appli relit chaque lien suivi dans la DHT et applique la nouvelle version selon votre choix. Rien ne passe par un serveur.</string>
     <string name="lf_mutable_lien">Lien de torrent mutable (btpk)</string>
     <string name="lf_mutable_ne_plus_suivre">Ne plus suivre</string>

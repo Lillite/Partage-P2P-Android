@@ -27,6 +27,7 @@ enum class TorrentOrigin(private val labelKey: String) {
 
     /** LF-10: a BEP 46 link followed (« magnet:?xs=urn:btpk:… »). */
     MUTABLE("bt.torrentOrigin.mutable.label"),
+    CROSS_SEED("bt.torrentOrigin.crossSeed.label"),
     HISTORY("bt.torrentOrigin.history.label"),
     UNKNOWN("bt.torrentHistory.inconnue"),
     ;

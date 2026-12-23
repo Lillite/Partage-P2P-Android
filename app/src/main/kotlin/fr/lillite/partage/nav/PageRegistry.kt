@@ -162,6 +162,7 @@ object PageRegistry {
         add(route("trackers", "Trackers publics", Place(S), Place(BT, "Outils"), keywords = listOf("trackers", "annonces", "listes publiques", "vérifiées chaque jour")))
         add(route("seedbox", "Seedbox", Place(S), Place(BT, "Outils"), keywords = listOf("qbittorrent", "transmission", "deluge", "rtorrent", "flood", "aria2", "synology")))
         // LF-10, LF-11: BEP 46 links followed and published
+        add(route("bt-crossseed", "Cross-seed", Place(S), Place(BT, "Outils"), keywords = listOf("cross-seed", "crossseed", "mêmes fichiers", "tracker privé", "ratio", "partager sans télécharger")))
         add(route("bt-mutable", "Torrents mutables", Place(S), Place(BT, "Outils"), keywords = listOf("bep 46", "btpk", "mutable", "publier", "nouvelle version", "suivre un lien")))
         add(route("stats", "Statistiques", Place(S), Place(BT, "Statistiques"), keywords = listOf("totaux", "ratio", "depuis toujours")))
         // RS-72: the torrents index as a whole (contents, protection, freshness, browse, export)

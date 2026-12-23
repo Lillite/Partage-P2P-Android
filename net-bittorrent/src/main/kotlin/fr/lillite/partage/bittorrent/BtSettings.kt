@@ -311,6 +311,13 @@ data class BtSettings(
     val swarmMergeTolerance: Int = 0,
     // ---- fin LF-15
 
+    // ---- LF-16 : cross-seed
+    /** For each finished torrent, the sources are searched once for torrents with the same files. */
+    val crossSeed: Boolean = true,
+    /** A torrent found with the same files is added for seeding (after a full check) without asking. */
+    val crossSeedAuto: Boolean = true,
+    // ---- fin LF-16
+
     // Rates
     val downloadLimit: Int = 0,
     val uploadLimit: Int = 0,

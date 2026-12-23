@@ -51,6 +51,11 @@ data class AddOptions(
     val stopCondition: StopCondition? = null,
     /** LC-8, LC-9: what happens once complete, null = the general setting. */
     val endAction: EndAction? = null,
+    /**
+     * LF-16: the files are already in [savePath] (cross-seed): no rule, category or incomplete folder,
+     * no « .!pp » suffix, so that libtorrent checks the files where they are.
+     */
+    val inPlace: Boolean = false,
 )
 
 data class TorrentFileEntry(val index: Int, val path: String, val size: Long, val padding: Boolean)

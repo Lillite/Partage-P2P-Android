@@ -389,6 +389,8 @@ class TorrentEngine(
                 is org.libtorrent4j.alerts.TorrentCheckedAlert -> {
                     val h = alert.handle()
                     if (h.isValid && idOf(h) !in fetching && meta[idOf(h)].stopCondition == StopCondition.CHECKED) stopNow(h, idOf(h), "Arrêt demandé après la vérification des fichiers")
+                    // LF-16: a cross-seed candidate waits for this check to be judged
+                    if (h.isValid) crossChecks[idOf(h)]?.complete(Unit)
                 }
                 is org.libtorrent4j.alerts.DhtDirectResponseAlert -> if (scraper.owns(alert.userdata())) onScrapeAnswer(alert) else onPingAnswer(alert)
                 is TrackerReplyAlert -> onTrackerReply(alert)
@@ -2042,6 +2044,8 @@ class TorrentEngine(
         if (opts.sequential) flags = flags.or_(TorrentFlags.SEQUENTIAL_DOWNLOAD)
         if (opts.skipHashCheck) flags = flags.or_(TorrentFlags.SEED_MODE)
         if (opts.superSeeding) flags = flags.or_(TorrentFlags.SUPER_SEEDING)
+        // LF-16: a torrent added in place never downloads a byte: not during its check, nor after
+        if (opts.inPlace) flags = flags.or_(TorrentFlags.UPLOAD_MODE)
         atp.flags = flags
         opts.filePriorities?.let { list ->
             atp.set_file_priorities(Vectors.bytes2byte_vector(ByteArray(list.size) { list[it].value.toByte() }))
@@ -2107,6 +2111,8 @@ class TorrentEngine(
      */
     @Suppress("CyclomaticComplexMethod") // each step only applies when its setting is on
     private fun organizeAdd(atp: add_torrent_params, given: AddOptions): Organized {
+        // LF-16: the files are where they are, nothing may move or rename them
+        if (given.inPlace) return Organized(given, "", false)
         val cfg = settings.organize
         val ti = atp.ti_ptr()
         val name = ti?.name()?.takeIf { it.isNotBlank() } ?: atp.name.orEmpty()
@@ -4539,6 +4545,7 @@ class TorrentEngine(
             if (session.isRunning) runCatching { republishDue() }
             if (session.isRunning) runCatching { shareFoldersDue() }
             if (session.isRunning && settings.swarmMerge) runCatching { mergeSwarmsOnce() }
+            if (session.isRunning && settings.crossSeed) runCatching { crossSeedDue() }
             kotlinx.coroutines.delay(MUTABLE_PACE_MS)
         }
     }
@@ -4675,6 +4682,148 @@ class TorrentEngine(
             src.seek(at)
             src.readFully(it)
         }
+    }
+
+    // ---- LF-16: cross-seed ----
+
+    /** A search result offered for cross-seed: its title, size, link (.torrent address or magnet) and source. */
+    data class CrossSeedCandidate(val title: String, val size: Long, val link: String, val origin: String)
+
+    /**
+     * Asks the configured sources (Torznab, built-in search) for [query]; set by the app. Null: no
+     * source, nothing searched.
+     */
+    @Volatile var crossSeedFinder: (suspend (query: String) -> List<CrossSeedCandidate>)? = null
+
+    /** Candidates found and finished torrents already searched (« cross-seed.json »). */
+    val crossSeeds: CrossSeedStore by lazy { CrossSeedStore(dataDir) }
+
+    /** Checks of candidates being judged, by id: completed by the « torrent checked » alert. */
+    private val crossChecks = ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<Unit>>()
+
+    /** The finished torrents (all their files there) never searched yet: searched one per pass, oldest first. */
+    private suspend fun crossSeedDue() {
+        val id = synchronized(sessionLock) {
+            val out = ArrayList<String>()
+            if (session.isRunning) forEachHandle { h -> if (h.torrentFile() != null && h.status().isFinished && crossSeeds.searchedAt(idOf(h)) == 0L) out += idOf(h) }
+            out.firstOrNull { it !in fetching }
+        } ?: return
+        crossSeedSearch(id)
+    }
+
+    /**
+     * Searches the sources for torrents with the same files as [ownedId]; each match is added (automatic
+     * mode) or proposed. Returns how many matches were found.
+     */
+    suspend fun crossSeedSearch(ownedId: String): Int {
+        val finder = crossSeedFinder ?: return 0
+        val owned = crossOwned(ownedId) ?: return 0
+        crossSeeds.searched(ownedId)
+        val found = runCatching { finder(CrossSeed.query(owned.name)) }.getOrDefault(emptyList())
+        return found.filter { CrossSeed.sizeFits(it.size, owned.total) }.distinctBy { it.link }.take(CROSS_MAX_CANDIDATES)
+            .count { crossTry(ownedId, it) }
+    }
+
+    /** Fetches candidate [c]; a new one whose files all match is proposed, and added in automatic mode. */
+    private suspend fun crossTry(ownedId: String, c: CrossSeedCandidate): Boolean {
+        val bytes = runCatching { crossFetch(c.link) }.getOrNull() ?: return false
+        val id = runCatching { crossIdOf(bytes) }.getOrNull() ?: return false
+        val known = id == ownedId || crossSeeds.known(id) || withHandle(id) { true } == true
+        if (known || crossRenames(ownedId, bytes) == null) return false
+        crossSeeds.put(CrossSeedProposal(id, ownedId, c.title, c.origin, c.size), bytes)
+        if (settings.crossSeedAuto) crossSeedAdd(id)
+        return true
+    }
+
+    /**
+     * Adds proposal [id] for seeding only: its files are pointed at those of the finished torrent,
+     * libtorrent checks every piece, and the torrent stays only when all of them are there; otherwise
+     * it leaves the list, its files untouched. Nothing is ever downloaded.
+     */
+    suspend fun crossSeedAdd(id: String): CrossSeedState {
+        val p = crossSeeds.proposals.value.firstOrNull { it.id == id } ?: return CrossSeedState.IGNORED
+        val bytes = crossSeeds.torrent(id) ?: return p.state
+        val state = crossAddChecked(p, bytes)
+        crossSeeds.state(id, state)
+        return state
+    }
+
+    /** The add itself, its check awaited, then judged by [crossJudge]. */
+    private suspend fun crossAddChecked(p: CrossSeedProposal, bytes: ByteArray): CrossSeedState {
+        val renames = crossRenames(p.ownedId, bytes)
+        val save = withHandle(p.ownedId) { it.savePath() }
+        if (renames == null || save == null) return CrossSeedState.INCOMPLETE
+        val wait = kotlinx.coroutines.CompletableDeferred<Unit>()
+        crossChecks[p.id] = wait
+        try {
+            val opts = AddOptions(
+                savePath = save, renames = renames, inPlace = true, stopCondition = StopCondition.CHECKED,
+                origin = TorrentOrigin.CROSS_SEED, originDetail = p.origin,
+            )
+            val r = addTorrentBytesEx(bytes, opts)
+            if (r.duplicate) return CrossSeedState.ADDED
+            kotlinx.coroutines.withTimeoutOrNull(crossCheckMs(p.size)) { wait.await() }
+            return crossJudge(r.id)
+        } finally {
+            crossChecks.remove(p.id)
+        }
+    }
+
+    /** After the check: complete, it seeds; anything missing, it leaves the list (files kept). */
+    private fun crossJudge(id: String): CrossSeedState {
+        val done = withHandle(id) { h -> h.status().let { it.totalWanted() > 0 && it.totalWantedDone() == it.totalWanted() } } == true
+        if (done) {
+            resume(id)
+            torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.crossSeed.added"))
+            return CrossSeedState.ADDED
+        }
+        remove(id, deleteFiles = false)
+        return CrossSeedState.INCOMPLETE
+    }
+
+    /** The page's « search now »: every finished torrent, one after the other. Returns the matches found. */
+    suspend fun crossSeedSearchAll(): Int {
+        val ids = synchronized(sessionLock) {
+            val out = ArrayList<String>()
+            if (session.isRunning) forEachHandle { h -> if (h.torrentFile() != null && h.status().isFinished && idOf(h) !in fetching) out += idOf(h) }
+            out
+        }
+        return ids.sumOf { crossSeedSearch(it) }
+    }
+
+    /** Ignores proposal [id]: it is not proposed again. */
+    fun crossSeedIgnore(id: String) = crossSeeds.state(id, CrossSeedState.IGNORED)
+
+    private class CrossOwned(val name: String, val total: Long, val files: List<SeedEntry?>, val paths: List<String>)
+
+    /** [ownedId]'s files when they are all there (a cross-seed never fills a gap). */
+    private fun crossOwned(ownedId: String): CrossOwned? = withHandle(ownedId) { h ->
+        val ti = h.torrentFile() ?: return@withHandle null
+        val fs = ti.files()
+        val progress = h.fileProgress()
+        val entries = (0 until fs.numFiles()).map { i ->
+            if (fs.padFileAt(i)) null else SeedEntry(fs.filePath(i), fs.fileSize(i)).takeIf { progress.getOrElse(i) { 0L } >= fs.fileSize(i) }
+        }
+        CrossOwned(ti.name(), ti.totalSize(), entries, (0 until fs.numFiles()).map { fs.filePath(it) })
+    }
+
+    /** The renames that put each file of [bytes] on its partner of [ownedId], or null when one has none. */
+    internal fun crossRenames(ownedId: String, bytes: ByteArray): Map<Int, String>? {
+        val owned = crossOwned(ownedId) ?: return null
+        val fs = TorrentInfo(bytes).files()
+        val cand = (0 until fs.numFiles()).map { i -> if (fs.padFileAt(i)) null else SeedEntry(fs.filePath(i), fs.fileSize(i)) }
+        val m = CrossSeed.match(owned.files, cand) ?: return null
+        return m.entries.filter { (i, j) -> cand[i]!!.path != owned.paths[j] }.associate { (i, j) -> i to owned.paths[j] }
+    }
+
+    private fun crossIdOf(bytes: ByteArray): String = TorrentInfo(bytes).swig().info_hashes().get_best().to_hex()
+
+    /** The candidate's .torrent: downloaded from its address, or its metadata asked of peers for a magnet. */
+    private suspend fun crossFetch(link: String): ByteArray? = when {
+        link.startsWith("magnet:", ignoreCase = true) -> fetchMetadata(link, CROSS_METADATA_S)?.torrentBytes
+        link.startsWith("http://", ignoreCase = true) || link.startsWith("https://", ignoreCase = true) ->
+            withContext(Dispatchers.IO) { fetchTorrent(link) }
+        else -> null
     }
 
     /** LF-12: the folders shared as mutable torrents. */
@@ -5435,6 +5584,16 @@ private const val MERGE_BUDGET = 64L shl 20
 
 /** LF-15: time libtorrent is given to check the pieces of a pair before they are judged. */
 private const val MERGE_SETTLE_MS = 10_000L
+
+/** LF-16: candidates fetched at most per finished torrent searched. */
+private const val CROSS_MAX_CANDIDATES = 10
+
+/** LF-16: seconds a magnet candidate gets to find its metadata. */
+private const val CROSS_METADATA_S = 60
+
+/** LF-16: time a candidate's check gets: a minute, plus 20 MB/s of data. */
+private fun crossCheckMs(size: Long): Long = 60_000L + size / 20_000L
+
 
 /** Flags of a private torrent: no DHT, local discovery or PEX (and no hole punching, patch 0005). */
 private val PRIVATE_FLAGS = TorrentFlags.DISABLE_DHT.or_(TorrentFlags.DISABLE_LSD).or_(TorrentFlags.DISABLE_PEX)
