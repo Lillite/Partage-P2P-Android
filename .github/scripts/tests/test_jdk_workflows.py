@@ -10,7 +10,7 @@ import re
 import unittest
 
 RACINE = pathlib.Path(__file__).resolve().parents[3]
-MOTIF = re.compile(r"java-version:\s*['\"]?(\d+)")
+MOTIF = re.compile(r"java-version:[ \t]*['\"]?(\d+)")
 
 
 def versions(dossier: pathlib.Path) -> dict[str, set[str]]:
