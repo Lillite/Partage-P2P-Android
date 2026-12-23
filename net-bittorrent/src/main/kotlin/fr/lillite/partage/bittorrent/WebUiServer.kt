@@ -85,6 +85,9 @@ class WebUiServer(
     val port: Int get() = server.port
     val secure: Boolean get() = server.secure
 
+    /** How the last connections ended, for a diagnostic. */
+    val recentConnections: List<String> get() = server.recentConnections
+
     /** LE-3: SHA-256 of the certificate served, empty in plain HTTP. */
     val fingerprint: String get() = server.fingerprint
 

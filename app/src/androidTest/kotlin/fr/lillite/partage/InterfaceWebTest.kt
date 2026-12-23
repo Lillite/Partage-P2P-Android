@@ -111,6 +111,9 @@ class InterfaceWebTest {
         return seen!!
     }
 
+    /** How the server's last connections ended, set once the engines are known. */
+    private var connexions: () -> String = { "inconnues" }
+
     /** A TLS failure seen by the client only says « connection reset »: the server's own error is joined from the Journal. */
     private fun <T> avecJournal(appel: () -> T): T = try {
         appel()
@@ -119,7 +122,7 @@ class InterfaceWebTest {
         val serveur = fr.lillite.partage.core.Journal.recent().filter { "Interface web" in it }.takeLast(4).joinToString(" || ") { entry ->
             entry.lines().filter { !it.trimStart().startsWith("at ") && !it.trimStart().startsWith("...") }.joinToString(" | ") { it.trim() }
         }
-        throw AssertionError("HTTPS refusé, serveur : ${serveur.ifEmpty { "rien au journal" }}", e)
+        throw AssertionError("HTTPS refusé, connexions vues par le serveur : ${connexions()} ; journal : ${serveur.ifEmpty { "rien" }}", e)
     }
 
     private fun https(port: Int, cert: X509Certificate, path: String, body: String? = null, headers: Map<String, String> = emptyMap()): Pair<Int, String> {
@@ -152,6 +155,7 @@ class InterfaceWebTest {
         var engines: Engines? = null
         compose.runOnUiThread { engines = vm.engines }
         val e = engines!!
+        connexions = { e.webUiConnections.joinToString(" / ").ifEmpty { "aucune" } }
         val clesAvant = e.webUiSecrets.state.value.keys.map { it.secret }.toSet()
         // a port free on this device now, never a fixed one that another app may hold
         val port = java.net.ServerSocket(0).use { it.localPort }

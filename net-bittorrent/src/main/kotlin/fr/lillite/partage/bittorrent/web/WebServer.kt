@@ -84,6 +84,16 @@ class WebServer(
 
     @Volatile private var open = true
 
+    /** How the last connections ended (refused, nothing received, TLS error, served…), for a diagnostic. */
+    private val outcomes = java.util.concurrent.ConcurrentLinkedDeque<String>()
+    private val note: (String) -> Unit = { o ->
+        outcomes.addLast(o)
+        while (outcomes.size > MAX_OUTCOMES) outcomes.pollFirst()
+    }
+
+    /** The last connections, oldest first, each told in a few words. */
+    val recentConnections: List<String> get() = outcomes.toList()
+
     val port: Int get() = server.localPort
     val secure: Boolean get() = tls != null
 
@@ -113,6 +123,7 @@ class WebServer(
                 }
             } else {
                 val a = s.inetAddress
+                note("refusée : ${a.hostAddress}")
                 if (open && refusedSeen.size < MAX_REFUSED_SAID && refusedSeen.add(a)) {
                     val why = if (auth.reachable(a)) "trop de connexions" else "hors des réseaux permis"
                     onError("connexion refusée", WebRefused("${a.hostAddress} : $why"))
@@ -130,11 +141,14 @@ class WebServer(
             s.use { connection(it) }
         } catch (e: javax.net.ssl.SSLHandshakeException) {
             // said, so that an HTTPS that never works can be understood from the Journal
+            note("poignée de main : $e")
             if (open) onError("poignée de main TLS", e)
-        } catch (_: java.io.IOException) {
+        } catch (e: java.io.IOException) {
             // the client went away
+            note("coupée : $e")
         } catch (@Suppress("TooGenericExceptionCaught") e: Throwable) {
             // never let a connection's error reach the thread's handler: on Android it kills the app
+            note("erreur : $e")
             if (open) onError("connexion", e)
         } finally {
             sockets -= s
@@ -156,15 +170,20 @@ class WebServer(
             step = "poignée de main TLS"
             b to if (b == TLS_HANDSHAKE) handshake(t, raw, peeker != null, b) else null
         } catch (e: java.io.IOException) {
+            note("$step : $e")
             if (open) onError(step, e)
             -1 to null
         }
         when {
-            ssl != null -> serveAll(ssl, ssl.inputStream, secure = true)
+            ssl != null -> {
+                note("TLS ${ssl.session.protocol} établi")
+                serveAll(ssl, ssl.inputStream, secure = true)
+            }
 
-            first < 0 -> Unit
+            first < 0 -> note("rien reçu")
 
             else -> {
+                note("HTTP en clair (premier octet $first)")
                 if (peeker == null) peek.unread(first)
                 plainOnTls(raw, peek, t)
             }
@@ -288,6 +307,7 @@ class WebServer(
         const val READ_TIMEOUT_MS = 30_000
         const val TLS_HANDSHAKE = 0x16
         const val MAX_REFUSED_SAID = 64
+        const val MAX_OUTCOMES = 8
     }
 }
 

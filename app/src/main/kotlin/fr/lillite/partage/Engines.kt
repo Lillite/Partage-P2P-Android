@@ -1803,6 +1803,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** The web interface's server listens now (RX: read from the server itself, not from the settings). */
     val webUiRunning: Boolean get() = webUi != null
 
+    /** How the web interface's last connections ended (refused, TLS error, served…), for a diagnostic. */
+    val webUiConnections: List<String> get() = webUi?.recentConnections.orEmpty()
+
     /** LE-3: SHA-256 of the certificate served, empty in HTTP or when stopped. */
     val webUiFingerprint: String get() = webUi?.fingerprint.orEmpty()
 

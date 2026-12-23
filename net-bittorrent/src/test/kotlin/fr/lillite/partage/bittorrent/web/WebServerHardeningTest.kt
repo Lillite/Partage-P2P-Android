@@ -41,6 +41,8 @@ class WebServerHardeningTest {
             val plain = send(srv.port, get("/public"))
             assertEquals(308, plain.code)
             assertEquals("https://127.0.0.1/public", plain.headers["location"])
+            // the diagnostic tells how the connection ended
+            assertEquals(listOf("HTTP en clair (premier octet 71)"), srv.recentConnections)
         }
         server(tls = WebTls(ctx, peek = { _, _ -> 0x16 }), errors = errors).use { srv ->
             val trustAll = arrayOf<javax.net.ssl.TrustManager>(object : javax.net.ssl.X509TrustManager {
