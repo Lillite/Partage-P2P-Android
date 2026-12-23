@@ -34,7 +34,10 @@ class MesuresActifsEmulateurTest {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue("banc RS-92 sur Android : seulement avec l'argument mesures=1", args.getString("mesures") == "1")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val root = File(context.cacheDir, "mesure-actifs").apply { deleteRecursively(); mkdirs() }
+        val root = File(context.cacheDir, "mesure-actifs").apply {
+            deleteRecursively()
+            mkdirs()
+        }
         val s = BtSettings(
             listenPort = 20_000 + (System.nanoTime() % 30_000).toInt(), upnp = false, natpmp = false, lsd = false, dht = false,
             addFallbackTrackers = false, addWebTorrentTrackers = false, queueing = false, dhtIndexer = false,
