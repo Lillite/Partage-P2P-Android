@@ -420,7 +420,7 @@
     <string name="partage_section">Liens temporaires</string>
     <string name="partage_section_aide">Les liens encore valables, créés depuis le menu d\'un fichier fini ou depuis la page web. Un lien révoqué ne marche plus, même déjà envoyé.</string>
     <string name="partage_aucun">Aucun lien temporaire.</string>
-    <string name="partage_telechargements_sur">%1$d téléchargement(s) sur %2$d</string>
+    <string name="partage_telechargements_sur">Téléchargements : %1$d sur %2$d</string>
     <string name="partage_ligne">Jusqu\'au %1$s · %2$s</string>
     <string name="partage_tous_reseaux">Ouvert à tous les réseaux</string>
     <string name="partage_dernier">Dernier : %1$s depuis %2$s</string>

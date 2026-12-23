@@ -26,6 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -70,7 +71,7 @@ fun WebShareDialog(vm: MainViewModel, file: File, torrentId: String, onDismiss: 
     val ctx = LocalContext.current
     val e = vm.engines
     val scope = rememberCoroutineScope()
-    var duration by remember { mutableStateOf(DURATIONS[1].first) }
+    var duration by remember { mutableLongStateOf(DURATIONS[1].first) }
     var max by remember { mutableStateOf("0") }
     var anyNetwork by remember { mutableStateOf(false) }
     var made by remember { mutableStateOf<Pair<WebShare, String?>?>(null) }
