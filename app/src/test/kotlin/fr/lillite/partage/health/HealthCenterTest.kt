@@ -11,10 +11,12 @@ import fr.lillite.partage.nav.PageRegistry
 import fr.lillite.partage.networks.ItemState
 import fr.lillite.partage.networks.NetworkCatalog
 import fr.lillite.partage.networks.StateKind
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import java.io.File
 
@@ -24,7 +26,15 @@ import java.io.File
  * routes (OA-52), refreshed only when shown, the Accueil's card and the mark on Réglages (OA-53, OA-18).
  */
 class HealthCenterTest {
+    // lot L3: the sentences are read from the strings files; the test checks the French ones
+    @Before fun french() = fr.lillite.partage.i18n.SourceTexts.useFrench()
+
+    @After fun done() {
+        fr.lillite.partage.i18n.AppText.forTests = null
+    }
+
     private val main = File("src/main/kotlin/fr/lillite/partage")
+
     // CF-62 (lot L3): the texts moved to the strings files are read back in place, in French
     private fun src(name: String) = fr.lillite.partage.i18n.SourceTexts.resolve(File(main, name).readText())
 

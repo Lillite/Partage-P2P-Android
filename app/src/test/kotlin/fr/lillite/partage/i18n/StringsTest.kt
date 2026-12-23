@@ -168,6 +168,26 @@ class StringsTest {
         assertEquals("%1\$s selected", en["ui_searchextras_selectionnes"])
     }
 
+    @Test
+    fun theNetworkStatesAndTheHealthCenterAreTranslated() {
+        val fr = texts("values")
+        val en = texts("values-en")
+        val literal = Regex(""""(?:[^"\\\n]|\\.)*"""")
+        val word = Regex("""\b(le|la|les|des|une|pour|avec|dans|aucun|aucune|sans)\b""")
+        for (name in listOf("networks/Verdicts", "networks/NetworkStates", "networks/NetworkChecks", "health/HealthCenter")) {
+            val source = File("src/main/kotlin/fr/lillite/partage/$name.kt").readText()
+            val used = Regex("""R\.string\.(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+            assertTrue(name, used.size >= 20)
+            for (key in used) assertTrue("$name : $key", key in fr && key in en)
+            // page ids (« ports-tous-les-reseaux ») are not texts
+            val french = source.lines().filterNot { it.trimStart().startsWith("//") || it.trimStart().startsWith("*") }
+                .flatMap { line -> literal.findAll(line).map { it.value }.filter { word.containsMatchIn(it) && it != "\"ports-tous-les-reseaux\"" }.toList() }
+            assertEquals("$name : textes français restés dans le code", emptyList<String>(), french)
+        }
+        assertEquals("Passed", en["rx_networkchecks_reussi"])
+        assertEquals("Health center: %1\$s item(s) to fix", en["rx_healthcenter_centre_sante_point"])
+    }
+
     /** [data]: literals that are identifiers or data, not texts shown as they are (the families of eMule…). */
     private fun assertTranslated(vararg names: String, data: Set<String> = emptySet()) {
         val fr = texts("values")

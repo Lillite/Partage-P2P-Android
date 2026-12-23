@@ -244,3 +244,4 @@
 - L'onglet eMule (transferts, partagés, envois, serveurs, Kad, clients, annuaire), l'état d'eMule et son assistant s'affichent aussi en anglais.
 - L'onglet BitTorrent (liste, détail d'un torrent, ajout, statistiques, DHT, automatisation, seedbox) s'affiche aussi en anglais.
 - L'Accueil, Tous les réseaux, l'assistant du premier lancement, la page Mises à jour, la messagerie, l'organisation des téléchargements, l'explorateur de dossiers, les sites de recherche, la liste de souhaits et Origines s'affichent aussi en anglais.
+- Dans Tous les réseaux, l'état et le résultat de « Vérifier » de chaque réseau, et les points du Centre de santé, s'affichent aussi en anglais.

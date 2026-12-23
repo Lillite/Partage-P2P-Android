@@ -1,5 +1,6 @@
 package fr.lillite.partage.health
 
+import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.BtReach
 import fr.lillite.partage.ed2k.HealthAction
 import fr.lillite.partage.ed2k.HealthLevel
@@ -8,6 +9,7 @@ import fr.lillite.partage.ed2k.HealthSummary
 import fr.lillite.partage.health.HealthCenter.Input
 import fr.lillite.partage.health.HealthCenter.Light
 import fr.lillite.partage.health.HealthCenter.Line
+import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.networks.ItemState
 import fr.lillite.partage.networks.NetworkCatalog
 import fr.lillite.partage.networks.StateKind
@@ -22,7 +24,12 @@ import fr.lillite.partage.networks.StateKind
  * tested on the JVM.
  */
 object HealthCenter {
-    enum class Light(val label: String) { GREEN("Bon"), ORANGE("À voir"), RED("À corriger") }
+    enum class Light(@androidx.annotation.StringRes private val labelRes: Int) {
+        GREEN(R.string.rx_healthcenter_bon), ORANGE(R.string.rx_healthcenter_voir), RED(R.string.rx_healthcenter_corriger);
+
+        /** Lot L3: read in the app's language when shown. */
+        val label: String get() = appText(labelRes)
+    }
 
     /** One line of the table: [route] opens the page concerned (`MainViewModel.openSettings`), null: none. */
     data class Line(val id: String, val light: Light, val title: String, val text: String, val why: String, val route: String?)
@@ -63,14 +70,18 @@ object HealthCenter {
     )
 
     /** The safe repairs of « Tout réparer » (OA-51): none changes a setting, each can be done again. */
-    enum class Repair(val label: String) {
-        START_NETWORKS("Démarrer les réseaux arrêtés"),
-        EMULE_START("Démarrer eMule"),
-        EMULE_RETRY_PORTS("Redemander l'ouverture des ports d'eMule à la box (UPnP, NAT-PMP, PCP)"),
-        EMULE_RECONNECT("Se reconnecter à un serveur eMule"),
-        EMULE_SERVER_LIST("Recharger la liste des serveurs eMule"),
-        EMULE_RELOAD_KAD("Recharger les contacts Kad (nodes.dat)"),
-        EMULE_IP_FILTER("Recharger la liste du filtre IP"),
+    enum class Repair(@androidx.annotation.StringRes private val labelRes: Int) {
+        START_NETWORKS(R.string.rx_healthcenter_demarrer_reseaux_arretes),
+        EMULE_START(R.string.rx_healthcenter_demarrer_emule),
+        EMULE_RETRY_PORTS(R.string.rx_healthcenter_redemander_ouverture_ports),
+        EMULE_RECONNECT(R.string.rx_healthcenter_reconnecter_serveur_emule),
+        EMULE_SERVER_LIST(R.string.rx_healthcenter_recharger_liste_serveurs),
+        EMULE_RELOAD_KAD(R.string.rx_healthcenter_recharger_contacts_kad),
+        EMULE_IP_FILTER(R.string.rx_healthcenter_recharger_liste_filtre),
+        ;
+
+        /** Lot L3: read in the app's language when shown. */
+        val label: String get() = appText(labelRes)
     }
 
     /** eMule's one-tap fixes that are repairs (no setting changed, no service asked to test us). */
@@ -99,9 +110,9 @@ object HealthCenter {
         val red = lines.count { it.light == Light.RED }
         val orange = lines.count { it.light == Light.ORANGE }
         return when {
-            red > 0 -> "Centre de santé : $red point(s) à corriger" + if (orange > 0) ", $orange à voir" else ""
-            orange > 0 -> "Centre de santé : $orange point(s) à voir"
-            else -> "Centre de santé : tout va bien"
+            red > 0 -> appText(R.string.rx_healthcenter_centre_sante_point, red) + if (orange > 0) appText(R.string.rx_healthcenter_voir2, orange) else ""
+            orange > 0 -> appText(R.string.rx_healthcenter_centre_sante_point2, orange)
+            else -> appText(R.string.rx_healthcenter_centre_sante_tout)
         }
     }
 
@@ -131,27 +142,27 @@ private object HealthLines {
         val waiting = i.networks.filter { it.value.kind == StateKind.NO_EFFECT }
         fun list(m: Map<String, ItemState>) = m.entries.take(3).joinToString(" ; ") { (id, s) -> (titles[id] ?: id) + " : " + (s.reason ?: s.kind.label) }
         return when {
-            errors.isNotEmpty() -> Line("networks", Light.RED, "Réseaux", "${errors.size} élément(s) en erreur", list(errors), "allnetworks")
-            waiting.isNotEmpty() -> Line("networks", Light.ORANGE, "Réseaux", "${waiting.size} élément(s) activé(s) mais sans effet", list(waiting), "allnetworks")
-            else -> Line("networks", Light.GREEN, "Réseaux", "Chaque réseau activé marche ou attend son tour", "État de chaque réseau dans « Tous les réseaux »", "allnetworks")
+            errors.isNotEmpty() -> Line("networks", Light.RED, appText(R.string.rx_healthcenter_reseaux), appText(R.string.rx_healthcenter_element_erreur, errors.size), list(errors), "allnetworks")
+            waiting.isNotEmpty() -> Line("networks", Light.ORANGE, appText(R.string.rx_healthcenter_reseaux), appText(R.string.rx_healthcenter_element_active_mais, waiting.size), list(waiting), "allnetworks")
+            else -> Line("networks", Light.GREEN, appText(R.string.rx_healthcenter_reseaux), appText(R.string.rx_healthcenter_chaque_reseau_active), appText(R.string.rx_healthcenter_etat_chaque_reseau), "allnetworks")
         }
     }
 
     fun bittorrent(i: Input): Line {
-        if (!i.btOn) return Line("bittorrent", Light.GREEN, "BitTorrent", "Désactivé", "Activable dans BitTorrent › Réglages", "bt-reglages")
-        val level = i.bt ?: return Line("bittorrent", Light.ORANGE, "BitTorrent", "État en cours de lecture", "", "bt-reglages")
+        if (!i.btOn) return Line("bittorrent", Light.GREEN, "BitTorrent", appText(R.string.rx_healthcenter_desactive), appText(R.string.rx_healthcenter_activable_bittorrent_reglages), "bt-reglages")
+        val level = i.bt ?: return Line("bittorrent", Light.ORANGE, "BitTorrent", appText(R.string.rx_healthcenter_etat_cours_lecture), "", "bt-reglages")
         val light = when (level) {
             BtReach.Level.OPEN -> Light.GREEN
             BtReach.Level.STOPPED -> if (i.networksStarted) Light.RED else Light.ORANGE
             else -> Light.ORANGE
         }
-        val why = i.btAdvice.ifBlank { if (level == BtReach.Level.STOPPED) "Les réseaux ne sont pas démarrés" else "" }
+        val why = i.btAdvice.ifBlank { if (level == BtReach.Level.STOPPED) appText(R.string.rx_healthcenter_reseaux_sont_demarres) else "" }
         return Line("bittorrent", light, "BitTorrent", level.label, why, "bt-reglages")
     }
 
     fun emule(i: Input): Line {
-        if (!i.emuleOn) return Line("emule", Light.GREEN, "eMule", "Désactivé", "Activable dans eMule › Réglages", "emule")
-        val s = i.emule ?: return Line("emule", Light.ORANGE, "eMule", "État en cours de lecture", "", "emule")
+        if (!i.emuleOn) return Line("emule", Light.GREEN, "eMule", appText(R.string.rx_healthcenter_desactive), appText(R.string.rx_healthcenter_activable_emule_reglages), "emule")
+        val s = i.emule ?: return Line("emule", Light.ORANGE, "eMule", appText(R.string.rx_healthcenter_etat_cours_lecture), "", "emule")
         val light = when (s.level) {
             HealthLevel.GOOD -> Light.GREEN
             HealthLevel.INFO -> Light.ORANGE
@@ -164,45 +175,45 @@ private object HealthLines {
     fun ports(i: Input): Line? {
         if (!i.btOn && !i.emuleOn) return null
         val text = listOfNotNull(
-            if (i.btOn) "BitTorrent : " + (if (i.btPort > 0) "port ${i.btPort}" else "port pas encore ouvert") else null,
-            if (i.emuleOn && i.emulePorts.isNotBlank()) "eMule : ${i.emulePorts}" else null,
+            if (i.btOn) appText(R.string.rx_healthcenter_bittorrent) + (if (i.btPort > 0) appText(R.string.rx_healthcenter_port, i.btPort) else appText(R.string.rx_healthcenter_port_encore_ouvert)) else null,
+            if (i.emuleOn && i.emulePorts.isNotBlank()) appText(R.string.rx_healthcenter_emule, i.emulePorts) else null,
         ).joinToString(" · ")
         return when {
             i.cgnat -> Line(
-                "ports", Light.ORANGE, "Ports et NAT", text,
-                "Ton opérateur partage ton adresse publique (CGNAT) : personne ne peut te joindre de l'extérieur, la box n'y peut rien. Un VPN avec redirection de port le contourne",
+                "ports", Light.ORANGE, appText(R.string.rx_healthcenter_ports_nat), text,
+                appText(R.string.rx_healthcenter_ton_operateur_partage),
                 "ports-tous-les-reseaux",
             )
 
             i.btOn && i.bt == BtReach.Level.CLOSED -> Line(
-                "ports", Light.ORANGE, "Ports et NAT", text, "Le port de BitTorrent semble fermé : moins de pairs te contactent", "ports-tous-les-reseaux",
+                "ports", Light.ORANGE, appText(R.string.rx_healthcenter_ports_nat), text, appText(R.string.rx_healthcenter_port_bittorrent_semble), "ports-tous-les-reseaux",
             )
 
-            else -> Line("ports", Light.GREEN, "Ports et NAT", text, "Test des ports sur appui, dans « Tous les réseaux »", "ports-tous-les-reseaux")
+            else -> Line("ports", Light.GREEN, appText(R.string.rx_healthcenter_ports_nat), text, appText(R.string.rx_healthcenter_test_ports_appui), "ports-tous-les-reseaux")
         }
     }
 
     fun vpn(i: Input): Line = when {
-        i.vpn -> Line("vpn", Light.GREEN, "VPN", "VPN actif", "", "protection")
+        i.vpn -> Line("vpn", Light.GREEN, "VPN", appText(R.string.rx_healthcenter_vpn_actif), "", "protection")
 
         !i.vpnKnown && i.vpnRequired -> Line(
-            "vpn", Light.ORANGE, "VPN", "État du VPN inconnu pour l'instant",
-            "Un réglage demande un VPN et l'appli n'a pas pu lire l'état du réseau : nouvel essai dans quelques secondes", "protection",
+            "vpn", Light.ORANGE, "VPN", appText(R.string.rx_healthcenter_etat_vpn_inconnu),
+            appText(R.string.rx_healthcenter_reglage_demande_vpn), "protection",
         )
 
-        i.vpnRequired -> Line("vpn", Light.RED, "VPN", "VPN exigé mais absent", "Un réglage demande un VPN : les réseaux concernés restent coupés tant qu'il n'est pas en marche", "protection")
+        i.vpnRequired -> Line("vpn", Light.RED, "VPN", appText(R.string.rx_healthcenter_vpn_exige_mais), appText(R.string.rx_healthcenter_reglage_demande_vpn2), "protection")
 
-        else -> Line("vpn", Light.GREEN, "VPN", "Pas de VPN", "Aucun réglage n'exige de VPN (coupure si le VPN tombe : Réglages › Protection)", "protection")
+        else -> Line("vpn", Light.GREEN, "VPN", appText(R.string.rx_healthcenter_vpn), appText(R.string.rx_healthcenter_aucun_reglage_exige), "protection")
     }
 
     fun space(i: Input): Line? {
         if (i.freeBytes == Long.MAX_VALUE || i.freeBytes < 0) return null
         val low = maxOf(i.minFreeBytes * 2, 1L shl 30)
-        val text = "${i.freeBytes / (1L shl 20)} Mo libres"
+        val text = appText(R.string.rx_healthcenter_libres, i.freeBytes / (1L shl 20))
         return when {
-            i.minFreeBytes > 0 && i.freeBytes < i.minFreeBytes -> Line("space", Light.RED, "Espace libre", text, "Sous le seuil choisi : les téléchargements eMule sont en pause", "space")
-            i.freeBytes < low -> Line("space", Light.ORANGE, "Espace libre", text, "Peu de place : « Place occupée » montre ce qui en prend", "space")
-            else -> Line("space", Light.GREEN, "Espace libre", text, "", "space")
+            i.minFreeBytes > 0 && i.freeBytes < i.minFreeBytes -> Line("space", Light.RED, appText(R.string.rx_healthcenter_espace_libre), text, appText(R.string.rx_healthcenter_sous_seuil_choisi), "space")
+            i.freeBytes < low -> Line("space", Light.ORANGE, appText(R.string.rx_healthcenter_espace_libre), text, appText(R.string.rx_healthcenter_peu_place_place), "space")
+            else -> Line("space", Light.GREEN, appText(R.string.rx_healthcenter_espace_libre), text, "", "space")
         }
     }
 
@@ -210,29 +221,29 @@ private object HealthLines {
         null -> null
 
         true -> Line(
-            "battery", Light.ORANGE, "Batterie", "Optimisation de la batterie active",
-            "Android peut arrêter l'appli écran éteint : « Garder l'appli active » dit quoi changer, pas à pas", "keepalive",
+            "battery", Light.ORANGE, appText(R.string.rx_healthcenter_batterie), appText(R.string.rx_healthcenter_optimisation_batterie_active),
+            appText(R.string.rx_healthcenter_android_peut_arreter), "keepalive",
         )
 
-        false -> Line("battery", Light.GREEN, "Batterie", "L'appli peut tourner écran éteint", "", "keepalive")
+        false -> Line("battery", Light.GREEN, appText(R.string.rx_healthcenter_batterie), appText(R.string.rx_healthcenter_appli_peut_tourner), "", "keepalive")
     }
 
     fun permissions(i: Input): Line? = when (i.notificationsAllowed) {
         null -> null
 
         false -> Line(
-            "permissions", Light.ORANGE, "Autorisations", "Notifications refusées",
-            "Sans elles, pas d'avis de fin de téléchargement ni de message, et Android arrête plus vite l'appli en arrière-plan", null,
+            "permissions", Light.ORANGE, appText(R.string.rx_healthcenter_autorisations), appText(R.string.rx_healthcenter_notifications_refusees),
+            appText(R.string.rx_healthcenter_sans_elles_avis), null,
         )
 
-        true -> Line("permissions", Light.GREEN, "Autorisations", "Notifications autorisées", "", null)
+        true -> Line("permissions", Light.GREEN, appText(R.string.rx_healthcenter_autorisations), appText(R.string.rx_healthcenter_notifications_autorisees), "", null)
     }
 
     fun app(i: Input): Line =
-        if (i.anomalies > 0) Line("app", Light.ORANGE, "Santé de l'appli", "${i.anomalies} anomalie(s) notée(s) depuis le démarrage", "Le détail est dans « Santé de l'appli »", "health")
-        else Line("app", Light.GREEN, "Santé de l'appli", "Aucune anomalie depuis le démarrage", "", "health")
+        if (i.anomalies > 0) Line("app", Light.ORANGE, appText(R.string.rx_healthcenter_sante_appli), appText(R.string.rx_healthcenter_anomalie_notee_depuis, i.anomalies), appText(R.string.rx_healthcenter_detail_sante_appli), "health")
+        else Line("app", Light.GREEN, appText(R.string.rx_healthcenter_sante_appli), appText(R.string.rx_healthcenter_aucune_anomalie_depuis), "", "health")
 
     fun crashes(i: Input): Line =
-        if (i.unseenCrashes > 0) Line("crashes", Light.RED, "Plantages", "${i.unseenCrashes} rapport(s) de plantage non lu(s)", "Les envoyer aide à corriger la cause", "crashes")
-        else Line("crashes", Light.GREEN, "Plantages", "Aucun plantage non lu", "", "crashes")
+        if (i.unseenCrashes > 0) Line("crashes", Light.RED, appText(R.string.rx_healthcenter_plantages), appText(R.string.rx_healthcenter_rapport_plantage_non, i.unseenCrashes), appText(R.string.rx_healthcenter_envoyer_aide_corriger), "crashes")
+        else Line("crashes", Light.GREEN, appText(R.string.rx_healthcenter_plantages), appText(R.string.rx_healthcenter_aucun_plantage_non), "", "crashes")
 }

@@ -215,3 +215,4 @@
 - The eMule tab (transfers, shared, uploads, servers, Kad, clients, directory), the eMule state page and its assistant show in English too.
 - The BitTorrent tab (list, torrent detail, adding, statistics, DHT, automation, seedbox) shows in English too.
 - Home, All networks, the first-start assistant, the Updates page, messages, organizing downloads, the folder browser, the search sites, the wish list and Origins show in English too.
+- In All networks, the state of each network and the result of its “Check” button, and the items of the Health center, show in English too.

@@ -2,8 +2,10 @@ package fr.lillite.partage.networks
 
 import fr.lillite.partage.Link
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.UserSettings
 import fr.lillite.partage.bittorrent.DhtRoutersCheck
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.Inet6Address
@@ -49,7 +51,7 @@ class EnginesProbe(private val vm: MainViewModel) : NetworkProbe {
             ircError = irc?.error,
             // read from the server itself: the error of an earlier try stays until a start succeeds
             webUiListening = webUiOn,
-            webUiError = if (webUiOn) null else engines.webUiError ?: if (s.webUi && !engines.webUiPasswordSet && s.webUiPassword.length < WEB_UI_MIN_PASSWORD) "mot de passe de $WEB_UI_MIN_PASSWORD caractères au moins à choisir" else null,
+            webUiError = if (webUiOn) null else engines.webUiError ?: if (s.webUi && !engines.webUiPasswordSet && s.webUiPassword.length < WEB_UI_MIN_PASSWORD) appText(R.string.rx_enginesprobe_mot_passe_caracteres, WEB_UI_MIN_PASSWORD) else null,
         )
     }
 
