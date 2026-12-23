@@ -463,7 +463,7 @@ private fun ItemList(vm: MainViewModel, bt: BtSettings, list: List<SettingItem>,
     var unfolded by rememberSaveable { mutableStateOf(false) }
     val base = BtSettings.preset(bt.profile)
     val shown = fr.lillite.partage.nav.SettingLevels.section(list, bt, base, all.allSettings, unfolded)
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize().testTag("reglages-section")) {
         if (advanced != null) item(key = "advanced") {
             Entry(pageTitle(advanced), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.cx_advanced_entry)) { open(advanced) }
             HorizontalDivider()

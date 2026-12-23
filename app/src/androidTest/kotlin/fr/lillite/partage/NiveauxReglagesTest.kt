@@ -74,17 +74,22 @@ class NiveauxReglagesTest {
             // BitTorrent › Réglages › Connexion: the essential lines and the folding line
             compose.runOnUiThread { vm.openSettings("CONNECTION") }
             attendre("Connexion de BitTorrent", hasText("Port d'écoute"))
+            // the folding line ends the list: built once scrolled to
+            compose.onNodeWithTag("reglages-section").performScrollToNode(hasTestTag("niveaux-deplier"))
             attendre("ligne « Afficher les réglages avancés »", hasTestTag("niveaux-deplier"))
             assertTrue("un réglage avancé est replié", absent("Port aléatoire à chaque démarrage"))
             deuxThemes("niveaux-bittorrent-essentiels")
             // unfolded on the spot
             compose.onNodeWithTag("niveaux-deplier").performClick()
+            compose.onNodeWithTag("reglages-section").performScrollToNode(hasText("Port aléatoire à chaque démarrage"))
             attendre("réglage avancé déplié", hasText("Port aléatoire à chaque démarrage"))
             deuxThemes("niveaux-bittorrent-deplies")
             // folded again from the top of the section, an advanced setting changed stays in sight with its mark
+            compose.onNodeWithTag("reglages-section").performScrollToNode(hasTestTag("niveaux-replier-haut"))
             compose.onNodeWithTag("niveaux-replier-haut").performClick()
             compose.waitUntil(10_000) { absent("Port aléatoire à chaque démarrage") }
             compose.runOnUiThread { vm.updateBt { it.copy(randomPortOnStart = !it.randomPortOnStart) } }
+            compose.waitUntil(10_000) { runCatching { compose.onNodeWithTag("reglages-section").performScrollToNode(hasText("Port aléatoire à chaque démarrage")) }.isSuccess }
             attendre("réglage avancé modifié", hasText("Port aléatoire à chaque démarrage"))
             attendre("marque « modifié »", hasText(compose.activity.getString(R.string.oa_niveaux_modifie)))
             // eMule's simple page ends with the same line
