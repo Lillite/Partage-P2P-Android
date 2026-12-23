@@ -9,4 +9,10 @@ import java.util.List;
  */
 public interface Listener {
     public void process(final List<KadSearchEntry> data);
+
+    /**
+     * A background search (the application's harvest), not one a user waits for: it never takes
+     * the last request a node allows us in its minute (see {@link KadRequestPace}).
+     */
+    default boolean isBackground() { return false; }
 }
