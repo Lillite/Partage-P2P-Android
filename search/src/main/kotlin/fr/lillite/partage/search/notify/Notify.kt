@@ -38,11 +38,15 @@ data class NotifyRules(val kinds: Set<NotifyKind> = NotifyKind.entries.toSet(), 
 object NotifyText {
     private val url = Regex("""(?i)\b(?:https?|udp|wss?)://\S+""")
 
-    // passkeys, keys and tokens: long runs of letters and digits, hexadecimal or base 64
-    private val secret = Regex("""\b[0-9A-Za-z_\-]{24,}\b""")
+    // passkeys and keys: 24+ letters and digits mixed (hexadecimal, base 32/58/62)
+    private val secret = Regex("""\b(?=[0-9A-Za-z]*[0-9])(?=[0-9A-Za-z]*[A-Za-z])[0-9A-Za-z]{24,}\b""")
+
+    // base 64 tokens (with « - » and « _ »): 32+ long with 8 digits or more; a name such as
+    // « Mon_Film_Version_Longue_2024 » stays as it is
+    private val token = Regex("""(?<![0-9A-Za-z_\-])(?=(?:[A-Za-z_\-]*[0-9]){8})[0-9A-Za-z_\-]{32,}(?![0-9A-Za-z_\-])""")
 
     /** Anything that could be a tracker address or a passkey, out. */
-    fun scrub(text: String): String = secret.replace(url.replace(text, "…"), "…")
+    fun scrub(text: String): String = secret.replace(token.replace(url.replace(text, "…"), "…"), "…")
 
     fun line(e: NotifyEvent, rules: NotifyRules): String {
         val name = if (rules.names) e.name?.let(::scrub)?.take(MAX_NAME) else null

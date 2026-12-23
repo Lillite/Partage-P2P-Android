@@ -1,42 +1,34 @@
 package fr.lillite.partage.notify
 
-import fr.lillite.partage.KeystoreSealer
 import fr.lillite.partage.PartageApp
 import fr.lillite.partage.UserSettings
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.TransferState
-import fr.lillite.partage.search.notify.NotifyChannel
 import fr.lillite.partage.search.notify.NotifyEvent
-import fr.lillite.partage.search.notify.NotifyHub
 import fr.lillite.partage.search.notify.NotifyKind
-import fr.lillite.partage.search.notify.NotifyRules
 import fr.lillite.partage.search.notify.OnceUntilBack
-import fr.lillite.partage.search.notify.SmtpAccount
-import fr.lillite.partage.search.notify.SmtpClient
-import fr.lillite.partage.search.notify.SmtpSecurity
-import fr.lillite.partage.search.notify.TelegramBot
 import fr.lillite.partage.search.notify.TelegramCommands
 import fr.lillite.partage.search.notify.TransferWatch
 import fr.lillite.partage.search.notify.listen
 import fr.lillite.partage.update.Updater
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
+import java.io.File
 
 /** LE-46..LE-48: what [RemoteNotify] watches, each in its own coroutine, and the bot's long call. */
 internal object RemoteNotifyWatch {
 
     suspend fun transfers(app: PartageApp) {
-        val w = TransferWatch()
+        var w = TransferWatch()
         while (true) {
-            if (RemoteNotify.channels().isNotEmpty()) {
+            if (RemoteNotify.channels().isEmpty()) {
+                // turned off: what happens meanwhile is not told in a burst when it is turned on again
+                w = TransferWatch()
+            } else {
                 val now = app.engines.transfers.value.map {
                     TransferWatch.Seen(it.network.name + it.id, it.name, it.state == TransferState.SEEDING || it.state == TransferState.FINISHED, it.state == TransferState.ERROR)
                 }
@@ -50,7 +42,7 @@ internal object RemoteNotifyWatch {
         val space = OnceUntilBack<String>()
         val trackers = OnceUntilBack<String>()
         while (true) {
-            val s = settings()
+            val s = RemoteNotify.settings()
             if (s != null && RemoteNotify.channels().isNotEmpty()) {
                 runCatching { checkSpace(app, s, space) }
                 runCatching { checkTrackers(app, trackers) }
@@ -60,9 +52,10 @@ internal object RemoteNotifyWatch {
     }
 
     private fun checkSpace(app: PartageApp, s: UserSettings, once: OnceUntilBack<String>) {
-        listOf(app.engines.btDownloadDir).distinctBy { it.absolutePath }.forEach { dir ->
+        listOf(app.engines.btDownloadDir).filter { it.isDirectory }.forEach { dir ->
             val free = dir.usableSpace
-            if (once.bad(dir.absolutePath, free in 1 until s.remoteNotifyDiskMiB * MIB)) {
+            // 0 is a full disk, the worst case: told too
+            if (once.bad(dir.absolutePath, free < s.remoteNotifyDiskMiB * MIB)) {
                 RemoteNotify.post(NotifyEvent(NotifyKind.DISK_LOW, detail = Format.size(free)))
             }
         }
@@ -81,11 +74,14 @@ internal object RemoteNotifyWatch {
         once.keep(active.map { it.id }.toSet())
     }
 
+    /** Each new version told once, also across restarts (the last one told is kept in a file). */
     suspend fun updates(app: PartageApp) {
-        var told: String? = null
+        val file = File(app.filesDir, TOLD_FILE)
+        var told: String? = runCatching { file.readText().trim() }.getOrNull()
         app.updater.state.collect { st ->
             if (st is Updater.State.Available && st.release.tag != told) {
                 told = st.release.tag
+                runCatching { file.writeText(st.release.tag) }
                 RemoteNotify.post(NotifyEvent(NotifyKind.UPDATE, detail = st.release.tag))
             }
         }
@@ -93,14 +89,20 @@ internal object RemoteNotifyWatch {
 
     /** LE-48: the long call to Telegram only while the commands are on, with a saved conversation. */
     suspend fun bot(app: PartageApp) {
-        combine(app.prefs.settings.map { Triple(it.telegramOn && it.telegramCommands, it.telegramChat, Unit) }.distinctUntilChanged(), RemoteNotify.secrets.state) { a, b -> a to b.telegramToken }
+        val wanted = app.prefs.settings.map { (it.telegramOn && it.telegramCommands) to it.telegramChat }.distinctUntilChanged()
+        combine(wanted, RemoteNotify.secrets.state, RemoteNotify.finding) { (on, chat), secrets, finding -> Triple(on && !finding, chat, secrets.telegramToken) }
             .distinctUntilChanged()
-            .collectLatest { (s, _) ->
-                val (on, chat, _) = s
+            .collectLatest { (on, chat, _) ->
                 val bot = RemoteNotify.bot()
-                if (!on || chat == 0L || bot == null) return@collectLatest
+                if (!on || chat <= 0L || bot == null) return@collectLatest
+                val strangers = HashMap<Long, Long>()
                 val commands = TelegramCommands(chat, RemoteBotHost(app)) { u ->
-                    Journal.w(TAG, "Commande Telegram ignorée : conversation ${u.chat} (${u.from.ifEmpty { "?" }}) n'est pas la tienne")
+                    // one line per conversation and per hour: a stranger cannot fill the log
+                    val now = System.currentTimeMillis()
+                    if (now - (strangers[u.chat] ?: 0L) >= STRANGER_LOG_MS && strangers.size < MAX_STRANGERS) {
+                        strangers[u.chat] = now
+                        Journal.w(TAG, "Commande Telegram ignorée : conversation ${u.chat} (${u.from.ifEmpty { "?" }}) n'est pas la tienne")
+                    }
                 }
                 Journal.i(TAG, "Bot Telegram à l'écoute")
                 bot.listen(commands, on = { RemoteNotify.settings()?.let { it.telegramOn && it.telegramCommands } == true }) { e ->
@@ -113,6 +115,9 @@ internal object RemoteNotifyWatch {
     private const val TRANSFERS_MS = 15_000L
     private const val SLOW_MS = 300_000L
     private const val MIB = 1024L * 1024
+    private const val TOLD_FILE = "notify-update-told.txt"
+    private const val STRANGER_LOG_MS = 3_600_000L
+    private const val MAX_STRANGERS = 1_000
     private const val MAX_TRACKED = 30
     private const val FAILS = 2
 }

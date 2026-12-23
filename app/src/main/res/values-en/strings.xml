@@ -437,7 +437,7 @@
     <string name="rn_verifier_jeton">Save and check</string>
     <string name="rn_trouver">Find my conversation</string>
     <string name="rn_enregistre">Saved</string>
-    <string name="rn_aucune_conversation">The bot received no message: write to it in Telegram first, then try again.</string>
+    <string name="rn_aucune_conversation">The bot received no new message in a private conversation: write it a new message in Telegram, then try again.</string>
     <string name="rn_conversation_aucune">No conversation chosen</string>
     <string name="rn_conversation">Chosen conversation: %1$s</string>
     <string name="rn_choisir">Choose your conversation</string>
@@ -460,4 +460,8 @@
     <string name="rn_enregistrer_mdp">Save the password</string>
     <string name="rn_essai">Test message</string>
     <string name="rn_essai_envoye">Test message sent</string>
+    <string name="rn_oublier_jeton">Forget the token</string>
+    <string name="rn_oublier_mdp">Forget the password</string>
+    <string name="rn_oublier_question">Erase this secret from the phone? Notices through this channel stop until you set a new one.</string>
+    <string name="rn_oublie">Erased</string>
 </resources>

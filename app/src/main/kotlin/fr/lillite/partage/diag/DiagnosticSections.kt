@@ -146,8 +146,12 @@ internal class DiagnosticSections(private val app: PartageApp) {
             (if (h.serverRefused != null) " · moisson des serveurs arrêtée (refus ou serveur muet, voir le journal)" else ""))
     }
 
+    private fun mask(v: String) = if (v.isBlank()) v else "***"
+
     private fun writeSettings(w: (String) -> Unit) {
-        w(Journal.redact(settingsJson.encodeToString(UserSettings.serializer(), app.prefs.settings.value)))
+        // the e-mail addresses and the Telegram conversation of the remote notifications stay out (LE-51)
+        val s = app.prefs.settings.value.let { it.copy(smtpUser = mask(it.smtpUser), mailFrom = mask(it.mailFrom), mailTo = mask(it.mailTo), telegramChat = if (it.telegramChat != 0L) 1L else 0L) }
+        w(Journal.redact(settingsJson.encodeToString(UserSettings.serializer(), s)))
         w("Sources publiques : " + app.engines.publicSources().joinToString { it.name })
     }
 

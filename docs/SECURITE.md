@@ -78,13 +78,18 @@ peuvent pas garantir le comportement de chaque site.
 - Les messages ne contiennent ni adresse de tracker, ni passkey, ni lien : les adresses et toute suite
   de 24 caractères alphanumériques ou plus sont retirées ; les noms de torrents ne sont envoyés que si
   l'utilisateur l'active (coupé par défaut) (LE-51).
-- Le bot n'obéit qu'à la conversation choisie ; un message d'ailleurs est ignoré et noté au journal.
-  `/ajouter` n'accepte qu'un lien magnet (LE-48).
+- Le bot n'obéit qu'à la conversation privée choisie (jamais un groupe, dont tous les membres
+  pourraient commander) ; un message d'ailleurs est ignoré et noté au journal, une ligne par conversation
+  et par heure. Les messages envoyés pendant que l'appli était fermée ne sont jamais exécutés.
+  `/ajouter` n'accepte qu'un lien magnet. `/liste` donne les noms des torrents même si l'option des noms
+  est coupée : c'est une demande explicite, depuis ta seule conversation (LE-48).
 - E-mail : STARTTLS obligatoire quand il est choisi (un serveur qui ne le propose pas est refusé, jamais
   de repli en clair), nom du certificat vérifié, adresses refusées si elles contiennent un retour à la
   ligne (injection de commandes SMTP) (LE-49).
-- Tout passe par le client HTTP de l'appli et respecte la coupure VPN : pendant une coupure rien ne
-  sort, la coupure est racontée au retour du VPN (LE-50).
+- Telegram passe par le client HTTP de l'appli ; l'e-mail ouvre sa propre connexion (DNS du système)
+  après avoir vérifié la coupure VPN. Pendant une coupure rien ne sort : les avis attendent (6 h au
+  plus) sans compter d'essai, et la coupure est racontée au retour du VPN (LE-50).
+- Le rapport de diagnostic ne contient ni les adresses e-mail ni la conversation Telegram.
 
 ## Rapports de bug et diagnostic
 

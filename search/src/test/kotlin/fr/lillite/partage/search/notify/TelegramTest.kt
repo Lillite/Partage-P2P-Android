@@ -64,8 +64,8 @@ class TelegramTest {
             val sent = Json.parseToJsonElement(api.sent.single()).jsonObject
             assertEquals("555", sent["chat_id"]!!.jsonPrimitive.content)
             assertEquals("essai", sent["text"]!!.jsonPrimitive.content)
-            // newest first, one line per conversation
-            assertEquals(listOf(-100L to "Groupe", 555L to "Moi"), b.chats().map { it.chat to it.chatTitle })
+            // private conversations only (a group's members could all command), newest first
+            assertEquals(listOf(555L to "Moi"), b.chats().map { it.chat to it.chatTitle })
         }
     }
 
@@ -92,12 +92,13 @@ class TelegramTest {
 
         override fun turtle(): Boolean = (!turtle).also { turtle = it }
 
-        override fun add(magnet: String): String = "Debian".also { done += "ajout" }
+        override suspend fun add(magnet: String): String = "Debian".also { done += "ajout" }
     }
 
     private fun u(chat: Long, text: String) = TelegramBot.Update(1, chat, "", "x", text)
 
-    @Test fun le48CommandsFromTheSavedConversationOnly() {
+    @Test fun le48CommandsFromTheSavedConversationOnly() = runBlocking {
+        // runBlocking on the test's own thread
         val host = Host()
         val strangers = ArrayList<Long>()
         val c = TelegramCommands(555, host) { strangers += it.chat }
@@ -116,5 +117,57 @@ class TelegramTest {
         assertEquals(listOf("pause null", "reprise 2", "ajout"), host.done)
         // not set up yet: obeys nobody
         assertNull(TelegramCommands(0, host).answer(u(0, "/liste")))
+        // a group chosen by hand (negative id): obeys nobody either
+        assertNull(TelegramCommands(-100, host).answer(u(-100, "/liste")))
+    }
+
+    @Test fun le47UnreachableSaysNoToken() = runBlocking {
+        // runBlocking on the test's own thread
+        val s = MockWebServer().apply { start() }
+        val base = s.url("/").toString().trimEnd('/')
+        s.close()
+        val e = runCatching { TelegramBot(token, base).me() }.exceptionOrNull()!!
+        assertFalse(e.message, e.message.orEmpty().contains("AAEhBP0av28") || e.cause?.message.orEmpty().contains("AAEhBP0av28"))
+    }
+
+    /** getUpdates: the first call (offset -1) fails twice, then gives an old message; then a new one. */
+    private class ListenApi : Dispatcher() {
+        val offsets: MutableList<String> = Collections.synchronizedList(ArrayList())
+        val sent: MutableList<String> = Collections.synchronizedList(ArrayList())
+        private var skipFails = 2
+
+        override fun dispatch(request: RecordedRequest): MockResponse {
+            val body = request.body?.utf8().orEmpty()
+            val path = request.url.encodedPath
+            if (path.endsWith("/sendMessage")) {
+                sent += body
+                return MockResponse.Builder().body("""{"ok":true,"result":{}}""").build()
+            }
+            val offset = Json.parseToJsonElement(body).jsonObject["offset"]!!.jsonPrimitive.content
+            offsets += offset
+            val result = when {
+                offset == "-1" && skipFails-- > 0 -> return MockResponse.Builder().code(502).body("bad gateway").build()
+                offset == "-1" -> """[{"update_id":40,"message":{"chat":{"id":555},"from":{"username":"moi"},"text":"/pause tous"}}]"""
+                offset == "41" -> """[{"update_id":41,"message":{"chat":{"id":555},"from":{"username":"moi"},"text":"/liste"}}]"""
+                else -> "[]"
+            }
+            return MockResponse.Builder().body("""{"ok":true,"result":$result}""").build()
+        }
+    }
+
+    @Test fun le48OldMessagesNeverObeyedEvenAfterAFailedStart() = runBlocking {
+        // runBlocking on the test's own thread
+        val api = ListenApi()
+        serve(api).use { s ->
+            val host = Host()
+            val c = TelegramCommands(555, host)
+            var calls = 0
+            kotlinx.coroutines.withTimeout(60_000) {
+                bot(s).listen(c, on = { api.offsets.count { it == "42" } == 0 && calls++ < 1_000 })
+            }
+            assertTrue("l'ancien /pause n'est jamais exécuté", host.done.none { it.startsWith("pause") })
+            assertEquals(listOf("-1", "-1", "-1", "41", "42"), api.offsets.take(5))
+            assertEquals("seul /liste a reçu une réponse", 1, api.sent.size)
+        }
     }
 }

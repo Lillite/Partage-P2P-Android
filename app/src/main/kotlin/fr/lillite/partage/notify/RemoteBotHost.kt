@@ -5,8 +5,8 @@ import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.search.notify.BotHost
-import kotlinx.coroutines.runBlocking
 
 /**
  * LE-48: what the Telegram bot may do, over the app's engines. The numbers of /liste are those
@@ -44,20 +44,20 @@ internal class RemoteBotHost(private val app: PartageApp) : BotHost {
         return on
     }
 
-    override fun add(magnet: String): String {
-        val link = Links.parseMagnet(magnet) ?: error("lien magnet illisible")
-        // the bot's own thread (its listening loop), never the main one; the same way as a link opened in the app
-        val name = runBlocking { app.engines.download(magnet) }
+    override suspend fun add(magnet: String): String {
+        val link = Links.parseMagnet(magnet) ?: error(Texts.get("search.notify.bot.badMagnet"))
+        // the same way as a link opened in the app
+        val name = app.engines.download(magnet)
         return link.name ?: name
     }
 
     private fun state(s: TransferState): String = when (s) {
-        TransferState.DOWNLOADING, TransferState.METADATA, TransferState.CHECKING -> "en cours"
-        TransferState.STALLED -> "bloqué"
-        TransferState.SEEDING, TransferState.FINISHED -> "fini"
-        TransferState.PAUSED -> "en pause"
-        TransferState.ERROR -> "erreur"
-        TransferState.QUEUED -> "en file"
+        TransferState.DOWNLOADING, TransferState.METADATA, TransferState.CHECKING -> Texts.get("search.notify.state.running")
+        TransferState.STALLED -> Texts.get("search.notify.state.stalled")
+        TransferState.SEEDING, TransferState.FINISHED -> Texts.get("search.notify.state.done")
+        TransferState.PAUSED -> Texts.get("search.notify.state.paused")
+        TransferState.ERROR -> Texts.get("search.notify.state.error")
+        TransferState.QUEUED -> Texts.get("search.notify.state.queued")
     }
 
     private companion object {

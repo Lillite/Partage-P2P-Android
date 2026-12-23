@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
@@ -84,7 +85,7 @@ class NotificationsDistanceTest {
             compose.runOnUiThread { vm.openSettings("remote-notify") }
             attendre("page Notifications à distance", hasTestTag("remote-notify"))
             attendre("sorte « terminé »", hasTestTag("rn-sorte-finished"))
-            attendre("conversation choisie", hasTestTag("rn-conversation"))
+            attendre("conversation choisie", hasTestTag("rn-conversation") and hasText("424242", substring = true), 20_000)
             deuxThemes("notifications-distance")
 
             // LE-46: an event kind turned off is kept in the settings

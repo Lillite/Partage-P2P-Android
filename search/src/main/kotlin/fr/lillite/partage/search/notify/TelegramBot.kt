@@ -3,6 +3,7 @@ package fr.lillite.partage.search.notify
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.search.Http
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -15,12 +16,16 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resumeWithException
 
 /**
  * LE-47, LE-48: a private Telegram bot, through the official Bot API (https://core.telegram.org/bots/api).
@@ -66,8 +71,11 @@ class TelegramBot(
         return r.jsonArray.mapNotNull { u -> update(u.jsonObject) }
     }
 
-    /** LE-47 « trouver ma conversation »: the conversations that wrote to the bot lately, newest first. */
-    suspend fun chats(): List<Update> = updates(0, 0).reversed().distinctBy { it.chat }
+    /**
+     * LE-47 « trouver ma conversation »: the private conversations that wrote to the bot lately,
+     * newest first. Groups are left out: every member of one could command the bot.
+     */
+    suspend fun chats(): List<Update> = updates(0, 0).filter { it.chat > 0 }.reversed().distinctBy { it.chat }
 
     private fun update(u: JsonObject): Update? {
         val id = u["update_id"]?.jsonPrimitive?.longOrNull ?: return null
@@ -92,13 +100,15 @@ class TelegramBot(
             .build()
         // the address holds the token: an error of the connection itself is said without it
         val res = try {
-            http.newCall(req).execute()
+            execute(req)
         } catch (@Suppress("SwallowedException") e: IOException) {
             // its message and cause may hold the address, so the token: only the kind of failure is kept
             throw IOException(Texts.get("search.notify.telegram.unreachable", e.javaClass.simpleName), null)
         }
         res.use {
-            val text = it.body.string().take(MAX_ANSWER)
+            val source = it.body.source()
+            source.request(MAX_ANSWER + 1L)
+            val text = source.buffer.readUtf8(minOf(source.buffer.size, MAX_ANSWER.toLong()))
             val o = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
                 ?: throw IOException(Texts.get("search.notify.telegram.http", it.code))
             if (o["ok"]?.jsonPrimitive?.booleanOrNull != true) {
@@ -106,6 +116,18 @@ class TelegramBot(
                 throw IOException(Texts.get("search.notify.telegram.refused", it.code, why))
             }
             o["result"] ?: JsonObject(emptyMap())
+        }
+    }
+
+    /** Cancellable: a bot stopped or restarted ends its long call at once, not 50 s later. */
+    private suspend fun execute(req: Request): Response {
+        val call = http.newCall(req)
+        return suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) = cont.resumeWithException(e)
+                override fun onResponse(call: Call, response: Response) = cont.resume(response) { _, r, _ -> r.close() }
+            })
         }
     }
 

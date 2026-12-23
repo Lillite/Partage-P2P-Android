@@ -55,10 +55,11 @@ class SmtpClient(
         Http.KillSwitch.blocked?.invoke()?.let { throw IOException(it) }
         val a = account
         val raw = Socket()
-        raw.soTimeout = timeoutMs
-        raw.connect(InetSocketAddress(a.host, a.port), timeoutMs)
-        var s: Socket = if (a.security == SmtpSecurity.TLS) wrap(raw) else raw
+        var s: Socket = raw
         try {
+            raw.soTimeout = timeoutMs
+            raw.connect(InetSocketAddress(a.host, a.port), timeoutMs)
+            if (a.security == SmtpSecurity.TLS) s = wrap(raw)
             var c = Conv(s)
             c.expect(SERVICE_READY)
             var caps = c.ehlo()

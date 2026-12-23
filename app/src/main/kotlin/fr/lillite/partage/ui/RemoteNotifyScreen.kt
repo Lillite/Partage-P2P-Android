@@ -56,7 +56,7 @@ const val REMOTE_NOTIFY_PAGE = "remote-notify"
 fun RemoteNotifyScreen(vm: MainViewModel) {
     // the sealed file is opened by the Keystore: never on the main thread
     val store by produceState<NotifySecrets?>(null) { value = withContext(Dispatchers.IO) { RemoteNotify.secrets } }
-    store?.let { RemoteNotifyPage(vm, it) } ?: WSmall(stringResource(R.string.webui_chargement), REMOTE_NOTIFY_PAGE)
+    store?.let { RemoteNotifyPage(vm, it) } ?: WSmall(stringResource(R.string.webui_chargement), "rn-chargement")
 }
 
 @Composable
@@ -108,6 +108,7 @@ private fun TelegramPart(vm: MainViewModel, store: NotifySecrets, say: (String) 
     val uri = LocalUriHandler.current
     var token by remember { mutableStateOf("") }
     var chats by remember { mutableStateOf<List<TelegramBot.Update>?>(null) }
+    var busy by remember { mutableStateOf(false) }
     val saved = TelegramBot.TOKEN.matches(secrets.telegramToken)
     WToggle(stringResource(R.string.rn_telegram), stringResource(R.string.rn_telegram_resume), s.telegramOn, "rn-telegram") { v -> vm.update { it.copy(telegramOn = v) } }
     WSmall(stringResource(R.string.rn_telegram_aide))
@@ -130,30 +131,45 @@ private fun TelegramPart(vm: MainViewModel, store: NotifySecrets, say: (String) 
     Row(Modifier.padding(horizontal = 8.dp)) {
         TextButton(
             {
+                val t = token
+                busy = true
                 scope.launch {
+                    // checked first: a wrong token never replaces the good one already saved
                     val r = withContext(Dispatchers.IO) {
-                        runCatching {
-                            store.save(telegramToken = token)
-                            requireNotNull(RemoteNotify.bot()).me()
-                        }
+                        runCatching { TelegramBot(t).me().also { store.save(telegramToken = t) } }
                     }
-                    r.onSuccess { token = "" }
+                    busy = false
+                    if (r.isSuccess && token == t) token = ""
                     say(r.fold({ "$ok (@$it)" }, { it.message ?: it.javaClass.simpleName }))
                 }
             },
             Modifier.testTag("rn-jeton-enregistrer"),
-            enabled = TelegramBot.TOKEN.matches(token),
+            enabled = TelegramBot.TOKEN.matches(token) && !busy,
         ) { Text(stringResource(R.string.rn_verifier_jeton)) }
         TextButton(
             {
+                busy = true
                 scope.launch {
-                    val r = withContext(Dispatchers.IO) { runCatching { requireNotNull(RemoteNotify.bot()).chats() } }
+                    // the bot's own long call pauses meanwhile: Telegram serves one reader at a time
+                    RemoteNotify.finding.value = true
+                    val r = try {
+                        withContext(Dispatchers.IO) { runCatching { requireNotNull(RemoteNotify.bot()).chats() } }
+                    } finally {
+                        RemoteNotify.finding.value = false
+                    }
+                    busy = false
                     r.onSuccess { if (it.isEmpty()) say(noChat) else chats = it }.onFailure { say(it.message ?: it.javaClass.simpleName) }
                 }
             },
             Modifier.testTag("rn-trouver"),
-            enabled = saved,
+            enabled = saved && !busy,
         ) { Text(stringResource(R.string.rn_trouver)) }
+    }
+    if (saved) {
+        Forget(R.string.rn_oublier_jeton, "rn-oublier-jeton", say) {
+            store.save(telegramToken = "")
+            vm.update { it.copy(telegramChat = 0L) }
+        }
     }
     WSmall(
         if (s.telegramChat == 0L) stringResource(R.string.rn_conversation_aucune) else stringResource(R.string.rn_conversation, s.telegramChat.toString()),
@@ -199,6 +215,7 @@ private fun MailPart(vm: MainViewModel, store: NotifySecrets, say: (String) -> U
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
     var password by remember { mutableStateOf("") }
+    var port by remember(s.smtpPort) { mutableStateOf(s.smtpPort.toString()) }
     var picked by remember { mutableStateOf(PROVIDERS.firstOrNull { it.host == s.smtpHost }) }
     WToggle(stringResource(R.string.rn_mail), stringResource(R.string.rn_mail_resume), s.mailOn, "rn-mail") { v -> vm.update { it.copy(mailOn = v) } }
     FlowRow(Modifier.padding(horizontal = 16.dp)) {
@@ -216,8 +233,13 @@ private fun MailPart(vm: MainViewModel, store: NotifySecrets, say: (String) -> U
     MailField(s.smtpHost, R.string.rn_serveur, "rn-serveur") { v -> vm.update { it.copy(smtpHost = v.trim()) } }
     Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
-            s.smtpPort.toString(), { v -> v.filter(Char::isDigit).take(5).toIntOrNull()?.let { p -> vm.update { it.copy(smtpPort = p) } } },
-            Modifier.weight(0.4f), label = { Text(stringResource(R.string.rn_port)) }, singleLine = true,
+            port,
+            { v ->
+                port = v.filter(Char::isDigit).take(5)
+                port.toIntOrNull()?.takeIf { it in 1..MAX_PORT }?.let { p -> vm.update { it.copy(smtpPort = p) } }
+            },
+            Modifier.weight(0.4f).testTag("rn-port"), label = { Text(stringResource(R.string.rn_port)) }, singleLine = true,
+            isError = port.toIntOrNull() !in 1..MAX_PORT,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
         FilterChip(!s.smtpTls, { vm.update { it.copy(smtpTls = false) } }, { Text("STARTTLS") }, Modifier.padding(start = 8.dp))
@@ -229,7 +251,8 @@ private fun MailPart(vm: MainViewModel, store: NotifySecrets, say: (String) -> U
         label = { Text(stringResource(R.string.rn_mdp_appli)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
         supportingText = { Text(stringResource(if (secrets.smtpPassword.isNotEmpty()) R.string.rn_mdp_garde else R.string.rn_mdp_aide)) },
     )
-    MailField(s.mailFrom, R.string.rn_expediteur, "rn-de") { v -> vm.update { it.copy(mailFrom = v.trim()) } }
+    // « Nom <adresse> » is allowed: not trimmed while typed (it is when sent)
+    MailField(s.mailFrom, R.string.rn_expediteur, "rn-de") { v -> vm.update { it.copy(mailFrom = v) } }
     MailField(s.mailTo, R.string.rn_destinataire, "rn-a") { v -> vm.update { it.copy(mailTo = v) } }
     val ok = stringResource(R.string.rn_enregistre)
     TextButton(
@@ -244,8 +267,36 @@ private fun MailPart(vm: MainViewModel, store: NotifySecrets, say: (String) -> U
         Modifier.padding(horizontal = 8.dp).testTag("rn-mdp-enregistrer"),
         enabled = password.isNotEmpty(),
     ) { Text(stringResource(R.string.rn_enregistrer_mdp)) }
+    if (secrets.smtpPassword.isNotEmpty()) Forget(R.string.rn_oublier_mdp, "rn-oublier-mdp", say) { store.save(smtpPassword = "") }
     TestButton(enabled = secrets.smtpPassword.isNotEmpty() && s.smtpHost.isNotBlank() && s.mailTo.isNotBlank(), tag = "rn-mail-essai", say = say) { RemoteNotify.testMail(s) }
 }
+
+/** « Oublier… »: the sealed secret erased (off the main thread), after a confirmation. */
+@Composable
+private fun Forget(label: Int, tag: String, say: (String) -> Unit, forget: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var asking by remember { mutableStateOf(false) }
+    val done = stringResource(R.string.rn_oublie)
+    TextButton({ asking = true }, Modifier.padding(horizontal = 8.dp).testTag(tag)) { Text(stringResource(label)) }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            text = { Text(stringResource(R.string.rn_oublier_question)) },
+            confirmButton = {
+                TextButton({
+                    asking = false
+                    scope.launch {
+                        val r = withContext(Dispatchers.IO) { runCatching(forget) }
+                        say(r.fold({ done }, { it.message ?: it.javaClass.simpleName }))
+                    }
+                }, Modifier.testTag("$tag-oui")) { Text(stringResource(label)) }
+            },
+            dismissButton = { TextButton({ asking = false }) { Text(stringResource(R.string.rn_annuler)) } },
+        )
+    }
+}
+
+private const val MAX_PORT = 65_535
 
 @Composable
 private fun MailField(value: String, label: Int, tag: String, onChange: (String) -> Unit) {

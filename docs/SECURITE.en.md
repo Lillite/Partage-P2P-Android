@@ -76,13 +76,18 @@ site's behaviour.
 - Messages hold no tracker address, no passkey, no link: addresses and any run of 24 or more
   alphanumeric characters are removed; torrent names are only sent if the user turns it on (off by
   default) (LE-51).
-- The bot only obeys the chosen conversation; a message from anywhere else is ignored and logged.
-  `/add` only accepts a magnet link (LE-48).
+- The bot only obeys the chosen private conversation (never a group, whose members could all
+  command); a message from anywhere else is ignored and logged, one line per conversation and per hour.
+  Messages sent while the app was closed are never run. `/add` only accepts a magnet link. `/list`
+  gives the torrent names even with the names option off: it is an explicit request, from your own
+  conversation only (LE-48).
 - E-mail: STARTTLS is required when chosen (a server that does not offer it is refused, never a fallback
   to plain text), the certificate name is checked, addresses holding a line break are refused (SMTP
   command injection) (LE-49).
-- Everything goes through the app's HTTP client and obeys the VPN kill switch: nothing leaves during a
-  cut, and the cut is told once the VPN is back (LE-50).
+- Telegram goes through the app's HTTP client; e-mail opens its own connection (system DNS) after
+  checking the VPN kill switch. Nothing leaves during a cut: notices wait (6 h at most) without spending
+  a try, and the cut is told once the VPN is back (LE-50).
+- The diagnostic report holds neither the e-mail addresses nor the Telegram conversation.
 
 ## Bug reports and diagnostics
 

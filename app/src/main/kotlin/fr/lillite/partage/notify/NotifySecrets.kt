@@ -19,23 +19,34 @@ class NotifySecrets(dir: File, private val seal: (ByteArray) -> ByteArray, priva
 
     private val file = File(dir, FILE)
     private val json = Json { ignoreUnknownKeys = true }
-    private val _state = MutableStateFlow(read())
-    val state: StateFlow<State> = _state
 
-    private fun read(): State = if (!file.isFile) State() else {
-        runCatching { json.decodeFromString(State.serializer(), open(file.readBytes()).decodeToString()) }.getOrDefault(State())
+    // null: the file is there but could not be opened now (a Keystore hiccup): nothing is saved
+    // over it then, or the other secret would be lost
+    private fun readOrNull(): State? = if (!file.isFile) State() else {
+        runCatching { json.decodeFromString(State.serializer(), open(file.readBytes()).decodeToString()) }.getOrNull()
     }
+
+    @Volatile private var readable = false
+    private val _state = MutableStateFlow(readOrNull()?.also { readable = true } ?: State())
+    val state: StateFlow<State> = _state
 
     /** null keeps the value already saved (a field left empty on the screen). */
     @Synchronized fun save(telegramToken: String? = null, smtpPassword: String? = null) {
-        val next = _state.value.let { it.copy(telegramToken = telegramToken ?: it.telegramToken, smtpPassword = smtpPassword ?: it.smtpPassword) }
+        val base = if (readable) _state.value else checkNotNull(readOrNull()) { "notify-secrets.bin : $UNREADABLE" }.also { readable = true }
+        val next = base.copy(telegramToken = telegramToken ?: base.telegramToken, smtpPassword = smtpPassword ?: base.smtpPassword)
         file.parentFile?.mkdirs()
         val tmp = File(file.path + ".tmp")
-        tmp.writeBytes(seal(json.encodeToString(State.serializer(), next).encodeToByteArray()))
-        check(json.decodeFromString(State.serializer(), open(tmp.readBytes()).decodeToString()) == next) { "secrets relus différents" }
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            tmp.renameTo(file)
+        var done = false
+        try {
+            tmp.writeBytes(seal(json.encodeToString(State.serializer(), next).encodeToByteArray()))
+            check(json.decodeFromString(State.serializer(), open(tmp.readBytes()).decodeToString()) == next) { "notify-secrets.bin : $UNREADABLE" }
+            if (!tmp.renameTo(file)) {
+                file.delete()
+                check(tmp.renameTo(file)) { "notify-secrets.bin : $UNREADABLE" }
+            }
+            done = true
+        } finally {
+            if (!done) tmp.delete()
         }
         _state.value = next
     }
@@ -43,5 +54,6 @@ class NotifySecrets(dir: File, private val seal: (ByteArray) -> ByteArray, priva
     companion object {
         const val FILE = "notify-secrets.bin"
         const val ALIAS = "partage-notify-secrets"
+        private const val UNREADABLE = "scellé illisible (sealed file unreadable)"
     }
 }

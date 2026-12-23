@@ -76,12 +76,99 @@ class NotifyRulesTest {
     }
 
     @Test fun nothingGatheredWithoutAChannel() {
-        var asked = 0
-        val hub = NotifyHub(scope, { NotifyRules() }, { emptyList<Pair<String, NotifyChannel>>().also { asked++ } })
-        hub.post(NotifyEvent(NotifyKind.ADDED))
+        var on = false
+        val got = ArrayList<String>()
+        val hub = NotifyHub(scope, { NotifyRules() }, { if (on) listOf("t" to NotifyChannel { got += it }) else emptyList() })
+        hub.post(NotifyEvent(NotifyKind.ADDED, "avant"))
         scope.advanceTimeBy(120_000)
         scope.runCurrent()
-        assertEquals(1, asked)
+        on = true
+        hub.post(NotifyEvent(NotifyKind.FINISHED, "après"))
+        scope.advanceTimeBy(61_000)
+        scope.runCurrent()
+        assertEquals(1, got.size)
+        assertFalse("rien de gardé d'avant le canal", got.single().contains("avant"))
+    }
+
+    @Test fun anEventPostedDuringASendIsNotLeftBehind() {
+        val got = ArrayList<String>()
+        var hub: NotifyHub? = null
+        var once = true
+        hub = NotifyHub(scope, { NotifyRules(names = true) }, {
+            listOf("t" to NotifyChannel { m ->
+                got += m
+                // posted while the previous batch is being sent
+                if (once) {
+                    once = false
+                    hub!!.post(NotifyEvent(NotifyKind.FINISHED, "pendant"))
+                }
+            })
+        })
+        hub.post(NotifyEvent(NotifyKind.ADDED, "premier"))
+        scope.advanceTimeBy(61_000)
+        scope.runCurrent()
+        scope.advanceTimeBy(61_000)
+        scope.runCurrent()
+        assertEquals(2, got.size)
+        assertTrue(got[1], got[1].contains("pendant"))
+    }
+
+    @Test fun le50ARetryGoesWhereTheChannelIsNowOrNowhere() {
+        val old = ArrayList<String>()
+        val new = ArrayList<String>()
+        var which = 0
+        val hub = NotifyHub(scope, { NotifyRules() }, {
+            when (which) {
+                0 -> listOf(
+                    "Telegram" to NotifyChannel {
+                        old += it
+                        throw IOException("coupé")
+                    },
+                )
+
+                1 -> listOf("Telegram" to NotifyChannel { new += it })
+
+                else -> emptyList()
+            }
+        })
+        hub.post(NotifyEvent(NotifyKind.ADDED))
+        scope.advanceTimeBy(61_000)
+        scope.runCurrent()
+        assertEquals(1, old.size)
+        // the user moved to another conversation before the retry
+        which = 1
+        scope.advanceTimeBy(61_000)
+        scope.runCurrent()
+        assertEquals(1, old.size)
+        assertEquals(1, new.size)
+    }
+
+    @Test fun le50AKillSwitchCutSpendsNoTry() {
+        var blocked: String? = "VPN coupé"
+        var tries = 0
+        val got = ArrayList<String>()
+        val hub = NotifyHub(scope, { NotifyRules() }, {
+            listOf(
+                "t" to NotifyChannel {
+                    tries++
+                    got += it
+                },
+            )
+        }, blocked = { blocked })
+        hub.post(NotifyEvent(NotifyKind.ADDED))
+        scope.advanceTimeBy(3_600_000)
+        scope.runCurrent()
+        assertEquals("rien ne sort pendant la coupure", 0, tries)
+        blocked = null
+        scope.advanceTimeBy(31_000)
+        scope.runCurrent()
+        assertEquals(1, got.size)
+    }
+
+    @Test fun le51ANameWithUnderscoresStays() {
+        assertEquals("Mon_Film_Version_Longue_2024", NotifyText.scrub("Mon_Film_Version_Longue_2024"))
+        assertEquals("passkey=…", NotifyText.scrub("passkey=0123456789abcdef0123456789abcdef"))
+        assertEquals("…", NotifyText.scrub("AAH-abc1d2e3f4g5h6i7j8k9l0mnopqrstuv"))
     }
 }
 

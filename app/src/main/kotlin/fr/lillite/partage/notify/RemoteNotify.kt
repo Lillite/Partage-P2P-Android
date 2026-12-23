@@ -3,32 +3,21 @@ package fr.lillite.partage.notify
 import fr.lillite.partage.KeystoreSealer
 import fr.lillite.partage.PartageApp
 import fr.lillite.partage.UserSettings
-import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Journal
-import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.search.notify.NotifyChannel
 import fr.lillite.partage.search.notify.NotifyEvent
 import fr.lillite.partage.search.notify.NotifyHub
 import fr.lillite.partage.search.notify.NotifyKind
 import fr.lillite.partage.search.notify.NotifyRules
-import fr.lillite.partage.search.notify.OnceUntilBack
 import fr.lillite.partage.search.notify.SmtpAccount
 import fr.lillite.partage.search.notify.SmtpClient
 import fr.lillite.partage.search.notify.SmtpSecurity
 import fr.lillite.partage.search.notify.TelegramBot
-import fr.lillite.partage.search.notify.TelegramCommands
-import fr.lillite.partage.search.notify.TransferWatch
-import fr.lillite.partage.search.notify.listen
-import fr.lillite.partage.update.Updater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -55,8 +44,17 @@ object RemoteNotify {
 
     private fun rules(): NotifyRules = settings()?.let { s -> NotifyRules(s.remoteNotifyKinds.mapNotNull(NotifyKind::of).toSet(), s.remoteNotifyNames) } ?: NotifyRules(emptySet())
 
-    /** The bot, when its token is saved and valid. */
-    fun bot(): TelegramBot? = secrets.state.value.telegramToken.takeIf { TelegramBot.TOKEN.matches(it) }?.let { TelegramBot(it) }
+    @Volatile private var cached: Pair<String, TelegramBot>? = null
+
+    /** The bot, when its token is saved and valid; one client per token, not one per call. */
+    fun bot(): TelegramBot? {
+        val token = secrets.state.value.telegramToken.takeIf { TelegramBot.TOKEN.matches(it) } ?: return null
+        cached?.takeIf { it.first == token }?.let { return it.second }
+        return TelegramBot(token).also { cached = token to it }
+    }
+
+    /** True while the page looks for the conversation: the bot's own long call must not compete (Telegram answers 409). */
+    internal val finding = MutableStateFlow(false)
 
     /** The mail account, when complete. */
     fun mail(s: UserSettings): SmtpClient? {
@@ -91,13 +89,15 @@ object RemoteNotify {
     fun vpnBack() {
         val at = cutAt.takeIf { it != 0L } ?: return
         cutAt = 0
-        val f = java.text.SimpleDateFormat("HH:mm", java.util.Locale.FRANCE)
+        val f = java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT)
         post(NotifyEvent(NotifyKind.VPN_CUT, detail = f.format(java.util.Date(at)) + " → " + f.format(java.util.Date())))
     }
 
     fun install(app: PartageApp) {
         if (this.app != null) return
         this.app = app
+        // the sealed file is opened here, on IO, before anything may ask for it
+        scope.launch { secrets }
         scope.launch { RemoteNotifyWatch.transfers(app) }
         scope.launch { RemoteNotifyWatch.spaceAndTrackers(app) }
         scope.launch { RemoteNotifyWatch.updates(app) }
@@ -106,9 +106,10 @@ object RemoteNotify {
 
     // ---- The page's buttons (LE-47, LE-49): errors come back to the screen ----
 
-    suspend fun testTelegram(chat: Long) = requireNotNull(bot()) { "jeton absent ou invalide" }.send(chat, Texts.get("search.notify.test"))
+    suspend fun testTelegram(chat: Long) = requireNotNull(bot()) { Texts.get("search.notify.telegram.badToken") }.send(chat, Texts.get("search.notify.test"))
 
-    suspend fun testMail(s: UserSettings) = requireNotNull(mail(s)) { "compte incomplet" }.send("Partage P2P : essai", Texts.get("search.notify.test"))
+    suspend fun testMail(s: UserSettings) = requireNotNull(mail(s)) { Texts.get("search.notify.smtp.incomplete") }
+        .send(Texts.get("search.notify.testSubject"), Texts.get("search.notify.test"))
 
     internal const val TAG = "Notifications à distance"
 }

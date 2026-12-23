@@ -23,7 +23,7 @@ interface BotHost {
     fun turtle(): Boolean
 
     /** Adds a magnet; returns the name, or throws with a reason. */
-    fun add(magnet: String): String
+    suspend fun add(magnet: String): String
 }
 
 /**
@@ -33,18 +33,22 @@ interface BotHost {
  */
 class TelegramCommands(private val chat: Long, private val host: BotHost, private val onStranger: (TelegramBot.Update) -> Unit = {}) {
     /** The answer to [u], or null when nothing is to be said (a stranger, or not a command). */
-    fun answer(u: TelegramBot.Update): String? {
-        if (u.chat != chat || chat == 0L) {
+    suspend fun answer(u: TelegramBot.Update): String? {
+        // a private conversation only (its id is positive): in a group, any member could command
+        if (u.chat != chat || chat <= 0L) {
             onStranger(u)
             return null
         }
         val words = u.text.trim().split(Regex("""\s+"""), limit = 2)
         val cmd = words[0].substringBefore('@').lowercase()
         val arg = words.getOrNull(1)?.trim().orEmpty()
-        return runCatching { run(cmd, arg) }.getOrElse { Texts.get("search.notify.bot.failed", it.message ?: it.javaClass.simpleName) }
+        return runCatching { run(cmd, arg) }.getOrElse {
+            if (it is CancellationException) throw it
+            Texts.get("search.notify.bot.failed", it.message ?: it.javaClass.simpleName)
+        }
     }
 
-    private fun run(cmd: String, arg: String): String? = when (cmd) {
+    private suspend fun run(cmd: String, arg: String): String? = when (cmd) {
         "/liste", "/list" -> host.list().ifEmpty { listOf(Texts.get("search.notify.bot.empty")) }.joinToString("\n").take(MAX)
 
         "/vitesse", "/speed" -> host.speeds()
@@ -85,8 +89,17 @@ class TelegramCommands(private val chat: Long, private val host: BotHost, privat
 suspend fun TelegramBot.listen(commands: TelegramCommands, on: () -> Boolean, onError: (Throwable) -> Unit = {}) {
     var offset = 0L
     var pause = FIRST_PAUSE_MS
-    // the messages sent while the app was closed are not obeyed: only what comes after
-    runCatching { updates(-1, 0).lastOrNull()?.let { offset = it.id + 1 } }
+    // the messages sent while the app was closed are not obeyed: only what comes after. Until
+    // that skip succeeds (no network yet, VPN not up), nothing is obeyed at all.
+    while (true) {
+        val skipped = runCatching { updates(-1, 0).lastOrNull()?.let { offset = it.id + 1 } }
+        val error = skipped.exceptionOrNull() ?: break
+        if (error is CancellationException) throw error
+        onError(error)
+        delay(pause)
+        pause = (pause * 2).coerceAtMost(MAX_PAUSE_MS)
+    }
+    pause = FIRST_PAUSE_MS
     while (coroutineContext.isActive && on()) {
         val got = runCatching { updates(offset, TelegramBot.LONG_POLL_S.toInt()) }
         val error = got.exceptionOrNull()

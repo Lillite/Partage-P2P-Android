@@ -2009,7 +2009,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // LE-46: told by Telegram or e-mail too, when chosen (a success, a lockout, the 3rd failure in a row)
         if (e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.OK || e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.LOCKED || failuresInARow == 3) {
             fr.lillite.partage.notify.RemoteNotify.post(
-                fr.lillite.partage.search.notify.NotifyEvent(fr.lillite.partage.search.notify.NotifyKind.WEB_LOGIN, detail = (if (e.guest) "invité, " else "") + e.outcome.label + ", " + e.address),
+                fr.lillite.partage.search.notify.NotifyEvent(
+                    fr.lillite.partage.search.notify.NotifyKind.WEB_LOGIN,
+                    detail = (if (e.guest) fr.lillite.partage.core.i18n.Texts.get("search.notify.guest") + ", " else "") + e.outcome.label + ", " + e.address,
+                ),
             )
         }
         if (!prefs.settings.value.webUiLoginAlert) return

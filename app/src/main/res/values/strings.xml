@@ -441,7 +441,7 @@
     <string name="rn_verifier_jeton">Enregistrer et vérifier</string>
     <string name="rn_trouver">Trouver ma conversation</string>
     <string name="rn_enregistre">Enregistré</string>
-    <string name="rn_aucune_conversation">Aucun message reçu par le bot : écris-lui d\'abord dans Telegram, puis réessaie.</string>
+    <string name="rn_aucune_conversation">Aucun nouveau message reçu par le bot dans une conversation privée : écris-lui un nouveau message dans Telegram, puis réessaie.</string>
     <string name="rn_conversation_aucune">Aucune conversation choisie</string>
     <string name="rn_conversation">Conversation choisie : %1$s</string>
     <string name="rn_choisir">Choisis ta conversation</string>
@@ -464,4 +464,8 @@
     <string name="rn_enregistrer_mdp">Enregistrer le mot de passe</string>
     <string name="rn_essai">Message d\'essai</string>
     <string name="rn_essai_envoye">Message d\'essai envoyé</string>
+    <string name="rn_oublier_jeton">Oublier le jeton</string>
+    <string name="rn_oublier_mdp">Oublier le mot de passe</string>
+    <string name="rn_oublier_question">Effacer ce secret du téléphone ? Les avis par ce canal s\'arrêtent jusqu\'à ce que tu en mettes un nouveau.</string>
+    <string name="rn_oublie">Effacé</string>
 </resources>
