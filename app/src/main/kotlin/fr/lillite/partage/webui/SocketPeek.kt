@@ -1,5 +1,6 @@
 package fr.lillite.partage.webui
 
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.system.ErrnoException
 import android.system.Os
@@ -14,21 +15,31 @@ import java.net.Socket
  * descriptor and cannot use a socket that gives a byte back. -1 at the end or after [timeoutMs].
  */
 internal fun peekFirstByte(s: Socket, timeoutMs: Int): Int = try {
-    ParcelFileDescriptor.fromSocket(s).use { pfd ->
-        val fd = pfd.fileDescriptor
-        val poll = StructPollfd().apply {
-            this.fd = fd
-            events = OsConstants.POLLIN.toShort()
-        }
-        if (!readable(s, poll, timeoutMs)) {
-            -1
-        } else {
-            val b = ByteArray(1)
-            if (Os.recvfrom(fd, b, 0, 1, OsConstants.MSG_PEEK, null) <= 0) -1 else b[0].toInt() and BYTE
-        }
+    val pfd = ParcelFileDescriptor.fromSocket(s)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        // a copy of the socket's descriptor since Android 10: closed here
+        pfd.use { peekOn(s, it.fileDescriptor, timeoutMs) }
+    } else {
+        // Up to Android 9 it wraps the socket's OWN descriptor: closing it (or letting the collector
+        // finalize it) would close the connection before TLS. It is kept as long as the socket lives;
+        // once the socket is closed its descriptor is -1 and the late finalize closes nothing.
+        synchronized(kept) { kept[s] = pfd }
+        peekOn(s, pfd.fileDescriptor, timeoutMs)
     }
 } catch (e: ErrnoException) {
     throw IOException("lecture du premier octet impossible", e)
+}
+
+private val kept = java.util.WeakHashMap<Socket, ParcelFileDescriptor>()
+
+private fun peekOn(s: Socket, fd: java.io.FileDescriptor, timeoutMs: Int): Int {
+    val poll = StructPollfd().apply {
+        this.fd = fd
+        events = OsConstants.POLLIN.toShort()
+    }
+    if (!readable(s, poll, timeoutMs)) return -1
+    val b = ByteArray(1)
+    return if (Os.recvfrom(fd, b, 0, 1, OsConstants.MSG_PEEK, null) <= 0) -1 else b[0].toInt() and BYTE
 }
 
 /**
