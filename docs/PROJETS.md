@@ -103,6 +103,7 @@ Versions fixées dans `gradle/libs.versions.toml`.
 | AndroidX Test (runner, rules, ext.junit, orchestrator, services) | androidx.test:runner, androidx.test:rules, androidx.test.ext:junit, androidx.test:orchestrator, androidx.test.services:test-services, androidx.test.services:storage | [github.com/android/android-test](https://github.com/android/android-test) | 1.7.0 (runner, rules), 1.3.0 (ext.junit), 1.6.1 (orchestrator), 1.6.0 (services) | Apache-2.0 | tests sur émulateur (`app/src/androidTest`), appli neuve pour chaque test, captures d'écran rapatriées (TestStorage, AF-30) |
 | UI Automator | androidx.test.uiautomator:uiautomator | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 2.4.1 | Apache-2.0 | parcours du profil de référence et des mesures |
 | Compose UI Test | androidx.compose.ui:ui-test-junit4 | [github.com/androidx/androidx](https://github.com/androidx/androidx) | version du BOM Compose | Apache-2.0 | tests d'interface sur émulateur |
+| Compose UI Test Accessibility | androidx.compose.ui:ui-test-junit4-accessibility | [github.com/androidx/androidx](https://github.com/androidx/androidx) | version du BOM Compose | Apache-2.0 | contrôles d'accessibilité (Accessibility Test Framework) des tests sur émulateur (AC-5) |
 | Règles ktlint pour Detekt | dev.detekt:detekt-rules-ktlint-wrapper | [github.com/detekt/detekt](https://github.com/detekt/detekt) | 2.0.0-alpha.8 | Apache-2.0 | mise en forme du code vérifiée par Detekt (outil, jamais dans l'APK) |
 
 ### Versions minimales forcées
