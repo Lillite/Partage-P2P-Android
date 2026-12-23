@@ -19,7 +19,7 @@ On parle du développement de Partage P2P : le code, l'architecture, les tests, 
 
 ## Où poster
 
-- Un bug : décrivez-le dans le salon « bugs » pour une première aide, puis ouvrez un ticket avec le [formulaire de bug](https://github.com/Lillite/Partage-P2P-Android/issues/new/choose) (le journal de l'appli aide beaucoup : Réglages › Journal, plantages et rapports).
+- Un bug : décrivez-le dans le salon « bugs » pour une première aide, puis ouvrez un ticket avec le [formulaire de bug](https://github.com/Lillite/Partage-P2P-Android/issues/new/choose) (le journal de l'appli aide beaucoup : Réglages › Centre de santé › Journal, plantages et rapports).
 - Une idée : le salon « idées », puis un ticket ou une Discussion GitHub, où l'historique est gardé.
 - Une faille de sécurité : jamais en public. Utilisez [le signalement privé de GitHub](https://github.com/Lillite/Partage-P2P-Android/security/advisories/new) ([SECURITE.md](SECURITE.md)).
 - En anglais : le salon « english ».

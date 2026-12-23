@@ -95,8 +95,9 @@ Sub-tabs: **Transferts** (transfers), **Partagés** (shared), **Envois** (upload
 all networks (every network and sub-network: BitTorrent, I2P and the i2pd router, eMule, Kad, IRC, directory…, on or off, its real state and a check for each, family RX), BitTorrent profile, networks and sources, eMule, finished files, public and private trackers, IP
 filter and banned peers, RSS feeds, wish list and series, seedbox, create a torrent, file hashes,
 my files, all transfers, space used, trash, backup, statistics, app, battery and storage (theme,
-opening tab, tab order, battery optimisation), keep the app alive, log, crashes and reports (a single
-page: diagnostic file with chosen contents, saved to Downloads or shared, crash reports, app health,
+opening tab, tab order, battery optimisation), health centre (one table of how each network, the ports,
+the VPN, the space, the battery and the permissions stand, "repair everything", and its Diagnostic part:
+keep the app alive, log, crashes and reports, a single page: diagnostic file with chosen contents, saved to Downloads or shared, crash reports, app health,
 bug report, live log), updates, what's new, help and glossary, origins, projects and licences
 (read from [ORIGINES.md](ORIGINES.md) and [PROJETS.md](PROJETS.md), copied into the app at build
 time), replay the start-up assistant.

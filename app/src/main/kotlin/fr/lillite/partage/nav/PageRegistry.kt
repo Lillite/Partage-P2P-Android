@@ -118,11 +118,18 @@ object PageRegistry {
         add(route("fingerprint", "Empreintes d'un fichier", Place(S), Place(S, "Fichiers"), keywords = listOf("ed2k", "sha-1", "sha-256", "hash")))
         add(route("space", "Place occupée", Place(S), Place(S, "Fichiers"), keywords = listOf("stockage", "restes")))
         add(route("trash", "Corbeille", Place(S), Place(S, "Fichiers"), keywords = listOf("restaurer", "supprimés")))
-        add(route("keepalive", "Garder l'appli active", Place(S), Place(Host.HEALTH, "Diagnostic"), keywords = listOf("écran éteint", "optimisation", "batterie")))
+        // OA-50: the Centre de santé, at the top of Réglages; OA-52: its « Diagnostic » part holds the four pages below
+        add(
+            route(
+                "sante", "Centre de santé", Place(S),
+                keywords = listOf("santé", "état", "réparer", "tout réparer", "ports", "vpn", "batterie", "autorisations", "problème", "ça marche pas"),
+            ),
+        )
+        add(route("keepalive", "Garder l'appli active", Place(Host.HEALTH, "Diagnostic"), keywords = listOf("écran éteint", "optimisation", "batterie")))
         // JD-2: one page, opened by its own key and by the keys of the four pages it gathers
         add(
             route(
-                "diagnostic", "Journal, plantages et rapports", Place(S), Place(Host.HEALTH, "Diagnostic"),
+                "diagnostic", "Journal, plantages et rapports", Place(Host.HEALTH, "Diagnostic"),
                 aliases = setOf("journal", "crashes", "health", "bug"), keywords = listOf("journal", "plantage", "bug", "santé", "rapport", "logs"),
             ),
         )

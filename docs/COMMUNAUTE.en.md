@@ -19,7 +19,7 @@ We talk about developing Partage P2P: code, architecture, tests, interface, tran
 
 ## Where to post
 
-- A bug: describe it in the "bugs" channel for first help, then open an issue with the [bug form](https://github.com/Lillite/Partage-P2P-Android/issues/new/choose) (the app's log helps a lot: Réglages › Journal, plantages et rapports, the app's "Settings › Log, crashes and reports" page).
+- A bug: describe it in the "bugs" channel for first help, then open an issue with the [bug form](https://github.com/Lillite/Partage-P2P-Android/issues/new/choose) (the app's log helps a lot: Réglages › Centre de santé › Journal, plantages et rapports, the app's "Settings › Health centre › Log, crashes and reports" page).
 - An idea: the "idées" channel, then an issue or a GitHub Discussion, where the history is kept.
 - A security flaw: never in public. Use [GitHub private reporting](https://github.com/Lillite/Partage-P2P-Android/security/advisories/new) ([SECURITE.en.md](SECURITE.en.md)).
 - In English: the "english" channel.
