@@ -27,6 +27,15 @@ class DefaultsTest {
         assertEquals(3, EmuleProfile.MAX_SPEED.applyTo(e).secondaryMobile)
     }
 
+    /** RS-74: the Kad harvest of the Flux stays off until a bench shows 10 % (PR 220: +7 %); the server harvest stays on. */
+    @Test fun theKadHarvestIsOffUntilItsBenchShows10Percent() {
+        val e = UserSettings().emule
+        assertFalse(e.kadHarvest)
+        assertTrue(e.serverHarvest)
+        assertTrue(e.harvestMobile)
+        assertFalse(EmuleProfile.MAX_SPEED.applyTo(e).kadHarvest)
+    }
+
     @Test fun savedSettingsMoveToTheNewDefaults() {
         val old = UserSettings(
             lowBatteryPercent = 15, startOnBoot = false,

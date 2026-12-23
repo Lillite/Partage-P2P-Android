@@ -330,7 +330,7 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `kadParallel` | `Int` | `5` | technique | Recherches Kad simultanées | Recherches Kad menées en même temps. |
 | `kadPerSubnet` | `Int` | `2` | technique | Contacts max. par sous-réseau /24 | Protège la table Kad contre l'empoisonnement (eMule : 2). |
 | `kadNodesUrls` | `List<String>` | `fr.lillite.partage.ed2k.Ed2kEngine.DEFAULT_NODES_URLS` | personnel | Amorçage : nodes.dat | Adresses d'où l'appli prend des contacts Kad pour démarrer. La liste livrée avec l'appli sert en attendant. |
-| `kadHarvest` | `Boolean` | `true` | personnel | Moisson Kad du Flux | Une recherche Kad de mot fréquent toutes les 20 s au plus, pour remplir le Flux en direct (jamais plus de 3 par minute vers un même nœud, la limite d'eMule). |
+| `kadHarvest` | `Boolean` | `false` | personnel | Moisson Kad du Flux | Une recherche Kad de mot fréquent toutes les 20 s au plus, pour remplir le Flux en direct (jamais plus de 3 par minute vers un même nœud, la limite d'eMule). |
 | `serverHarvest` | `Boolean` | `true` | personnel | Moisson des serveurs du Flux | Une recherche de mot fréquent par minute au plus sur le serveur connecté, et une recherche UDP aux serveurs toutes les 3 min ; arrêtée jusqu'au prochain lancement au premier refus d'un serveur. |
 | `harvestMobile` | `Boolean` | `true` | personnel | Moisson aussi en données mobiles | Coupé : la moisson Kad et serveurs attend le Wi-Fi. |
 | `offeredNodesUrls` | `List<String>` | `emptyList()` | interne | Adresses nodes.dat déjà proposées | Adresses par défaut déjà ajoutées à cette installation. |
