@@ -9,6 +9,8 @@ name: Mesures des sources (banc RS)
 # d'où la valeur sûre par défaut du nombre de torrents actifs selon la mémoire du téléphone.
 # Lot 15 (RS-83) : Flux eMule sur les vrais réseaux Kad et eD2k, sans moisson (A) puis avec (B) :
 # fichiers distincts arrivés au Flux (une recherche Kad toutes les 20 s au plus, serveurs 1 par minute).
+# Lot 4b (RS-26, RS-27) : part des résultats sans sources qui en reçoivent par le scrape UDP des trackers
+# publics (B1) puis aussi par le scrape DHT (B2), sur des empreintes publiques entendues sur la DHT.
 # Charge minimale : un seul nœud DHT à la fois, rythme normal d'un client. Chaque semaine et à la main.
 on:
   schedule:
@@ -28,7 +30,7 @@ on:
         required: false
         default: 'tout'
         type: choice
-        options: [tout, lot1, lot2, lot11, lot13, lot14, lot15]
+        options: [tout, lot1, lot2, lot11, lot13, lot14, lot15, lot4b]
   # Une PR qui change le banc ou ce fichier le lance une fois (la mesure accompagne la PR).
   pull_request:
     # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
@@ -37,6 +39,7 @@ on:
     paths:
       - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresDhtTest.kt'
       - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresActifsTest.kt'
+      - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresComptageTest.kt'
       - 'net-ed2k/src/test/kotlin/fr/lillite/partage/ed2k/MesuresEmuleTest.kt'
       - '.github/workflows/mesures-sources.yml'
 permissions:
@@ -82,8 +85,8 @@ jobs:
           MESURES_MINUTES: ${{ github.event.inputs.minutes || '15' }}
           MESURES_TOURS: ${{ github.event.inputs.tours || '2' }}
           # Une PR mesure le lot en cours ; la passe hebdomadaire mesure tout.
-          MESURES_BANC: ${{ github.event.inputs.banc || (github.event_name == 'pull_request' && 'lot14') || 'tout' }}
-        run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*MesuresDhtTest*' --tests '*MesuresActifsTest*' --rerun --no-build-cache
+          MESURES_BANC: ${{ github.event.inputs.banc || (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'claude/rs-lot4b') && 'lot4b' || 'lot14')) || 'tout' }}
+        run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*MesuresDhtTest*' --tests '*MesuresActifsTest*' --tests '*MesuresComptageTest*' --rerun --no-build-cache
       - name: Résultats
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

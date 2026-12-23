@@ -112,6 +112,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `blockedWords` | `List<String>` | `emptyList()` | Results whose name holds one of these words are never shown (ED-25). |
 | `hideFakes` | `Boolean` | `false` | Hide fakes and suspects instead of showing them in red. |
 | `liveSearch` | `Boolean` | `true` | The open search keeps asking its sources for files published since, at a careful rhythm. |
+| `countSearchSources` | `Boolean` | `true` | RS-26, RS-27: the public BitTorrent results without sources get theirs from the public trackers and the DHT. |
 | `showOrigins` | `Boolean` | `true` | Each result shows the sites and networks that gave it (« Trouvé sur »). |
 | `searchHistoryOff` | `Boolean` | `false` | The searches typed are not kept (history off); what was kept stays until cleared. |
 | `findRecentOff` | `Boolean` | `false` | OA-33: the universal search keeps no recent searches; what was kept stays until cleared. |

@@ -34,6 +34,9 @@ class TorznabSource(
     override val maxTitles = fr.lillite.partage.core.SearchSource.CAREFUL_TITLES
     override val variantPages = false
 
+    // RS-26: an indexer may front private sites: its hashes are never counted on public trackers or the DHT
+    override val countable = false
+
     override fun pager(query: SearchQuery): SearchPager = NumberedPager { page ->
         val url = apiUrl.toHttpUrl().newBuilder()
             .addQueryParameter("t", "search")

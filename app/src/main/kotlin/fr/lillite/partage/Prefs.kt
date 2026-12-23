@@ -582,6 +582,8 @@ data class UserSettings(
     val hideFakes: Boolean = false,
     /** The open search keeps asking its sources for files published since, at a careful rhythm. */
     val liveSearch: Boolean = true,
+    /** RS-26, RS-27: the public BitTorrent results without sources get theirs from the public trackers and the DHT. */
+    val countSearchSources: Boolean = true,
     /** Each result shows the sites and networks that gave it (« Trouvé sur »). */
     val showOrigins: Boolean = true,
     /** The searches typed are not kept (history off); what was kept stays until cleared. */

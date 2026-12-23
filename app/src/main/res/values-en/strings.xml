@@ -398,4 +398,6 @@
     <string name="cpu_limite_taux">Processor limited (chosen share) · step %1$d/%2$d</string>
     <string name="cpu_etat">Now: %1$s</string>
     <string name="cpu_etat_libre">no limit</string>
+    <string name="recherche_compter_sources">Count the results\' sources</string>
+    <string name="recherche_compter_sources_aide">Many sites give only a magnet link, without sources. The app then asks the public trackers and the DHT, in batches, never for a private torrent nor through a proxy.</string>
 </resources>

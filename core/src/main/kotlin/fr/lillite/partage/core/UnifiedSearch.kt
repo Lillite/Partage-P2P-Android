@@ -108,6 +108,8 @@ class UnifiedSearch(
      * processor limit lowers it while the phone is hot; every source is still asked, in turn.
      */
     private val parallel: Int = 0,
+    /** RS-26, RS-27: counts the sources of the public results that came without any; null: never. */
+    private val counter: SourceCounter? = null,
 ) {
     private val carefulTitles = carefulTitles.coerceIn(1, SearchSource.CAREFUL_TITLES_MAX)
 
@@ -133,6 +135,9 @@ class UnifiedSearch(
 
         publish()
         if (sources.isEmpty()) close()
+        // RS-26, RS-27: hashes waiting to be counted (with the result they belong to), and those asked
+        val toCount = LinkedHashMap<String, SearchHit>()
+        val counted = HashSet<String>()
         val ticker = launch {
             while (true) {
                 kotlinx.coroutines.delay(publishEveryMillis)
@@ -140,6 +145,15 @@ class UnifiedSearch(
             }
         }
         var remaining = sources.size
+        if (counter != null && sources.isNotEmpty()) {
+            // the counting ends after the sources (and their pages), with nothing left to count
+            remaining++
+            launch { countSources(counter, lock, toCount, counted, merger, { remaining }) { found ->
+                if (found) dirty = true
+            }
+                lock.withLock { if (--remaining == 0 && live == null) { ticker.cancel(); close() } }
+            }
+        }
         val gate = if (parallel in 1 until sources.size) kotlinx.coroutines.sync.Semaphore(parallel) else null
         Journal.i("Recherche", "« ${query.text} » (${query.category}) sur ${sources.size} sources" + (gate?.let { ", $parallel à la fois (processeur limité)" } ?: ""))
         val t0 = System.currentTimeMillis()
@@ -171,14 +185,22 @@ class UnifiedSearch(
             fun acceptFor(by: SearchQuery): suspend (SearchHit) -> Unit = accept@{ hit ->
                 if (!keep(hit, by)) return@accept
                 count++
-                lock.withLock { if (merger.add(hit)) { dirty = true; have.value = merger.size } }
+                val hex = if (counter != null) SourceCounting.countable(hit, source) else null
+                lock.withLock {
+                    if (merger.add(hit)) { dirty = true; have.value = merger.size }
+                    if (hex != null && hex !in counted && toCount.size + counted.size < SourceCounting.MAX_PER_SEARCH) toCount.putIfAbsent(hex, hit)
+                }
             }
             val accept = acceptFor(query)
             var fresh = 0
             // Files published since: in their place by relevance, not after the pages already loaded.
             val acceptLive: suspend (SearchHit) -> Unit = accept@{ hit ->
                 if (!keep(hit, query)) return@accept
-                lock.withLock { if (merger.add(hit, live = true)) { fresh++; dirty = true; have.value = merger.size } }
+                val hex = if (counter != null) SourceCounting.countable(hit, source) else null
+                lock.withLock {
+                    if (merger.add(hit, live = true)) { fresh++; dirty = true; have.value = merger.size }
+                    if (hex != null && hex !in counted && toCount.size + counted.size < SourceCounting.MAX_PER_SEARCH) toCount.putIfAbsent(hex, hit)
+                }
             }
             // the wait for a turn (processor limited) is not counted in the source's own time limit
             gate?.acquire()
@@ -317,6 +339,58 @@ class UnifiedSearch(
         }
         awaitClose()
     }.conflate().flowOn(kotlinx.coroutines.Dispatchers.Default) // merging and sorting never run on the screen's thread
+
+    /**
+     * RS-26, RS-27: counts the waiting hashes, [SourceCounting.BATCH] at a time, every
+     * [SourceCounting.ROUND_MS], and adds what is found as one more report of each result. Goes on
+     * while sources still run ([remaining] counts this job too) or hashes wait; a failed round is
+     * logged and its hashes are not asked again.
+     */
+    private suspend fun countSources(
+        counter: SourceCounter,
+        lock: Mutex,
+        toCount: LinkedHashMap<String, SearchHit>,
+        counted: HashSet<String>,
+        merger: Merger,
+        remaining: () -> Int,
+        changed: (Boolean) -> Unit,
+    ) {
+        var done = false
+        while (!done) {
+            kotlinx.coroutines.delay(SourceCounting.ROUND_MS)
+            val batch = lock.withLock {
+                val b = toCount.entries.take(SourceCounting.BATCH).map { it.key to it.value }
+                b.forEach { (k, _) ->
+                    toCount.remove(k)
+                    counted += k
+                }
+                b
+            }
+            if (batch.isEmpty()) {
+                done = lock.withLock { remaining() <= 1 && toCount.isEmpty() }
+            } else {
+                val found = countRound(counter, batch.map { it.first })
+                lock.withLock {
+                    val reports = batch.mapNotNull { (hex, hit) -> found[hex]?.takeIf { it.peers > 0 || it.seeds > 0 }?.let { SourceCounting.report(hit, hex, it) } }
+                    changed(reports.count { merger.add(it, live = true) } > 0)
+                }
+            }
+        }
+    }
+
+    /** One round of counting: what the counter found, nothing when it failed (logged). */
+    private suspend fun countRound(counter: SourceCounter, hashes: List<String>): Map<String, Counted> {
+        val found = try {
+            counter.count(hashes)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Journal.d("Recherche", "Comptage des sources sans succès · ${e.message ?: e.javaClass.simpleName}")
+            emptyMap()
+        }
+        if (found.isNotEmpty()) Journal.d("Recherche", "Sources comptées : ${found.size} sur ${hashes.size}")
+        return found
+    }
 
     companion object {
         /** Merged results kept per search at most. */

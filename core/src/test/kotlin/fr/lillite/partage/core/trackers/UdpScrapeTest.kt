@@ -1,0 +1,103 @@
+package fr.lillite.partage.core.trackers
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.nio.ByteBuffer
+import java.util.Collections
+import kotlin.concurrent.thread
+
+/** RS-27: the UDP scrape (BEP 15) against a fake tracker that answers as the BEP says. */
+class UdpScrapeTest {
+    private fun hex(i: Int) = "%040x".format(i + 1)
+
+    /** A fake UDP tracker on the loopback: [known] torrents, every packet received kept. */
+    private class FakeTracker(val known: Map<String, Triple<Int, Int, Int>>, val error: Boolean = false, val mute: Boolean = false) : AutoCloseable {
+        val socket = DatagramSocket(0, InetAddress.getLoopbackAddress())
+        val received: MutableList<ByteArray> = Collections.synchronizedList(mutableListOf())
+        private val t = thread(isDaemon = true) {
+            val buf = ByteArray(2048)
+            while (!socket.isClosed) {
+                val p = DatagramPacket(buf, buf.size)
+                if (runCatching { socket.receive(p) }.isFailure) break
+                val m = buf.copyOf(p.length)
+                received += m
+                val answer = if (mute) null else answer(m)
+                if (answer != null) socket.send(DatagramPacket(answer, answer.size, p.socketAddress))
+            }
+        }
+
+        private fun answer(m: ByteArray): ByteArray? {
+            val b = ByteBuffer.wrap(m)
+            val first = b.long
+            val action = b.int
+            val tx = b.int
+            return when {
+                action == 0 && first == 0x41727101980L -> ByteBuffer.allocate(16).putInt(0).putInt(tx).putLong(0x1234L).array()
+
+                action == 2 && error -> ByteBuffer.allocate(8 + 6).putInt(3).putInt(tx).put("refusé".toByteArray()).array()
+
+                action == 2 && first == 0x1234L -> {
+                    val n = (m.size - 16) / 20
+                    val out = ByteBuffer.allocate(8 + 12 * n).putInt(2).putInt(tx)
+                    repeat(n) { i ->
+                        val h = m.copyOfRange(16 + 20 * i, 36 + 20 * i).joinToString("") { "%02x".format(it) }
+                        val c = known[h] ?: Triple(0, 0, 0)
+                        out.putInt(c.first).putInt(c.second).putInt(c.third)
+                    }
+                    out.array()
+                }
+
+                else -> null
+            }
+        }
+
+        val url get() = "udp://127.0.0.1:${socket.localPort}/announce"
+        override fun close() = socket.close()
+    }
+
+    private fun scrape(f: FakeTracker, hashes: List<String>) =
+        UdpScrape.scrape(f.url, hashes, timeoutMs = 500, tries = 2, resolve = { listOf(InetAddress.getLoopbackAddress()) }, allow = { true })
+
+    @Test fun seedsCompletedAndLeechersOfAPageInOnePacket() {
+        FakeTracker(mapOf(hex(0) to Triple(10, 99, 4), hex(2) to Triple(0, 5, 1))).use { f ->
+            val got = scrape(f, listOf(hex(0), hex(1), hex(2)))
+            assertEquals(UdpScrape.Counts(10, 99, 4), got[hex(0)])
+            assertEquals(UdpScrape.Counts(0, 5, 1), got[hex(2)])
+            // unknown torrent (all zeros): nothing learned
+            assertTrue(hex(1) !in got)
+            // one connect, one scrape
+            assertEquals(2, f.received.size)
+            assertEquals(16 + 3 * 20, f.received[1].size)
+        }
+    }
+
+    @Test fun moreThan74HashesTakeOnePacketPer74() {
+        FakeTracker(List(100) { hex(it) to Triple(1, 1, 1) }.toMap()).use { f ->
+            assertEquals(100, scrape(f, List(100) { hex(it) }).size)
+            assertEquals(listOf(16, 16 + 74 * 20, 16 + 26 * 20), f.received.map { it.size })
+        }
+    }
+
+    @Test fun aRefusalOrASilentTrackerGivesNothing() {
+        FakeTracker(emptyMap(), error = true).use { f -> assertTrue(scrape(f, listOf(hex(0))).isEmpty()) }
+        FakeTracker(emptyMap(), mute = true).use { f ->
+            assertTrue(scrape(f, listOf(hex(0))).isEmpty())
+            // the connect is tried twice, no more
+            assertEquals(2, f.received.size)
+        }
+    }
+
+    @Test fun neverALocalAddressNorAnotherScheme() {
+        FakeTracker(mapOf(hex(0) to Triple(1, 1, 1))).use { f ->
+            // the default rule refuses the loopback: a public tracker never resolves there
+            assertTrue(UdpScrape.scrape(f.url, listOf(hex(0)), timeoutMs = 300, resolve = { listOf(InetAddress.getLoopbackAddress()) }).isEmpty())
+            assertTrue(f.received.isEmpty())
+        }
+        assertTrue(UdpScrape.scrape("https://tracker.example/announce", listOf(hex(0))).isEmpty())
+        assertTrue(UdpScrape.scrape("udp://tracker.example:1337", listOf("pas une empreinte")).isEmpty())
+    }
+}
