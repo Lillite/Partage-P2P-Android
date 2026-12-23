@@ -231,6 +231,34 @@ class ComparerMesures(unittest.TestCase):
                                     capture_output=True, text=True, check=True)
             self.assertIn("(dégradé)", sortie.stdout)
 
+    def test_ecart_juge(self):
+        # démarrages : l'écart corrigé décide, comme le démarrage de l'étalon
+        self.assertEqual(0.25, comparer.ecart_juge("demarrageTiede", "timeToInitialDisplayMs", -0.02, 0.25))
+        # images et onglets : brut et corrigé doivent aller dans le même sens, le plus petit compte
+        self.assertEqual(0.0, comparer.ecart_juge("ongletLePlusLent", "Partage.ongletMaxMs", -0.02, 0.21))
+        self.assertEqual(0.0, comparer.ecart_juge("fluiditeDesOnglets", "frameDurationCpuMs", 0.40, -0.05))
+        self.assertEqual(0.30, comparer.ecart_juge("changementOnglet", "frameDurationCpuMs", 0.35, 0.30))
+        self.assertEqual(-0.25, comparer.ecart_juge("fluiditeRecherche", "frameDurationCpuMs", -0.33, -0.25))
+
+    def test_onglet_sur_machine_rapide_pas_degrade(self):
+        """Cas réel du 22 déc. (800f2c32) : machine ×0,81, onglet le plus lent 41,2 → 40,3 ms."""
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            def ecrire(d, etalon, onglet):
+                pathlib.Path(d, "m.json").write_text(json.dumps({"benchmarks": [
+                    {"name": "etalonMachine", "metrics": {"timeToInitialDisplayMs": {"median": etalon}}},
+                    {"name": "ongletLePlusLent", "metrics": {"Partage.ongletMaxMs": {"median": onglet}}},
+                ]}))
+            ecrire(a, 759.8, 40.3)
+            ecrire(b, 942.9, 41.2)
+            sortie = subprocess.run([sys.executable, str(ICI / "comparer-mesures.py"), a, b],
+                                    capture_output=True, text=True, check=True)
+            self.assertNotIn("(dégradé)", sortie.stdout)
+            # une vraie lenteur de l'onglet, même machine : toujours vue
+            ecrire(a, 942.9, 55.0)
+            sortie = subprocess.run([sys.executable, str(ICI / "comparer-mesures.py"), a, b],
+                                    capture_output=True, text=True, check=True)
+            self.assertIn("(dégradé)", sortie.stdout)
+
     def test_lecture(self):
         with tempfile.TemporaryDirectory() as d:
             pathlib.Path(d, "a.json").write_text(json.dumps({"benchmarks": [

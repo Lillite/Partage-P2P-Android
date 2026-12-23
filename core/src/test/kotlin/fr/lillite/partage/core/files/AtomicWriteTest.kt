@@ -66,4 +66,21 @@ class AtomicWriteTest {
         assertTrue(got.contentEquals(a) || got.contentEquals(b))
         assertEquals(listOf("ipfilter.cache"), dir.list()!!.toList())
     }
+
+    /** A name close to the 255-byte limit (a long torrent name) is still written: the temporary name is short. */
+    @Test fun aNameAtTheLimitIsWritten() {
+        val f = File(dir, "a".repeat(242) + ".torrent") // 250 bytes: the old "name.NNN.tmp" did not fit
+        f.writeBytesAtomically(byteArrayOf(1, 2, 3))
+        assertArrayEquals(byteArrayOf(1, 2, 3), f.readBytes())
+        assertEquals(listOf(f.name), dir.list()!!.toList())
+    }
+
+    /** A large text is written whole and in UTF-8, encoded while it is written. */
+    @Test fun aLargeTextIsWrittenWholeInUtf8() {
+        val f = File(dir, "liste.p2p")
+        val text = buildString { repeat(200_000) { append("plage é $it\n") } }
+        f.writeTextAtomically(text)
+        assertEquals(text, f.readText(Charsets.UTF_8))
+        assertEquals(text.toByteArray(Charsets.UTF_8).size.toLong(), f.length())
+    }
 }

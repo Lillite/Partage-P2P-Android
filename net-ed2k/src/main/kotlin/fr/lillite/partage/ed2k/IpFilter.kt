@@ -2,6 +2,7 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.writeAtomically
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.readUpTo
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -95,7 +96,7 @@ class IpFilter(private val dir: File) {
         tmp.writeBytes(text)
         if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
         cache.write(file, usedLevel, starts, ends, reasons)
-        File(dir, "ipfilter.source").writeText(from ?: "")
+        File(dir, "ipfilter.source").writeTextAtomically(from ?: "")
         updated = System.currentTimeMillis(); source = from
         return n
     }

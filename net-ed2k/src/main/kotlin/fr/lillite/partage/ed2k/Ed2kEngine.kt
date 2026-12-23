@@ -1,13 +1,11 @@
 package fr.lillite.partage.ed2k
 
-import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.Category
+import fr.lillite.partage.core.Chrono
 import fr.lillite.partage.core.ContentId
 import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.core.Format
-import fr.lillite.partage.core.Chrono
 import fr.lillite.partage.core.Journal
-import fr.lillite.partage.core.files.writeAtomically
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.ParsedLink
@@ -17,19 +15,29 @@ import fr.lillite.partage.core.SearchSource
 import fr.lillite.partage.core.TransferEngine
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.writeAtomically
+import fr.lillite.partage.core.files.writeBytesAtomically
+import fr.lillite.partage.core.files.writeTextAtomically
+import fr.lillite.partage.core.net.MapMethod
+import fr.lillite.partage.core.net.MapProtocol
+import fr.lillite.partage.core.net.MapResult
+import fr.lillite.partage.core.net.MethodMemory
+import fr.lillite.partage.core.net.PortMapper
+import fr.lillite.partage.core.net.PortMapping
+import fr.lillite.partage.core.readUpTo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -41,26 +49,20 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import fr.lillite.partage.core.net.MapMethod
-import fr.lillite.partage.core.net.MapProtocol
-import fr.lillite.partage.core.net.MapResult
-import fr.lillite.partage.core.net.MethodMemory
-import fr.lillite.partage.core.net.PortMapper
-import fr.lillite.partage.core.net.PortMapping
 import org.dkf.jed2k.AddTransferParams
-import org.dkf.jed2k.PeerInfo
 import org.dkf.jed2k.DhtInitialData
+import org.dkf.jed2k.PeerInfo
 import org.dkf.jed2k.Session
 import org.dkf.jed2k.Settings
 import org.dkf.jed2k.TransferHandle
 import org.dkf.jed2k.Utils
 import org.dkf.jed2k.alert.Alert
-import org.dkf.jed2k.disk.DesktopFileHandler
 import org.dkf.jed2k.alert.SearchResultAlert
 import org.dkf.jed2k.alert.ServerAlert
 import org.dkf.jed2k.alert.ServerConnectionAlert
 import org.dkf.jed2k.alert.TransferDiskIOErrorAlert
 import org.dkf.jed2k.alert.TransferResumeDataAlert
+import org.dkf.jed2k.disk.DesktopFileHandler
 import org.dkf.jed2k.kad.DhtTracker
 import org.dkf.jed2k.protocol.Endpoint
 import org.dkf.jed2k.protocol.Hash
@@ -226,7 +228,7 @@ class Ed2kEngine(
     fun rememberFolder(f: File) {
         val known = previousFolders().map { it.absolutePath }
         if (f.absolutePath in known || f.absolutePath == downloadDir.absolutePath) return
-        runCatching { dataDir.mkdirs(); foldersFile.writeText((known + f.absolutePath).takeLast(20).joinToString("\n", postfix = "\n")) }
+        runCatching { foldersFile.writeTextAtomically((known + f.absolutePath).takeLast(20).joinToString("\n", postfix = "\n")) }
     }
 
     private fun previousFolders(): List<File> =
@@ -2149,7 +2151,7 @@ class Ed2kEngine(
             RsaKey.fromCryptKeyDat(raw) // refuses a damaged key before anything is replaced
             identityStore.write(raw)
         }
-        hashFile.writeText(hash.uppercase())
+        hashFile.writeTextAtomically(hash.uppercase())
         cachedHash = null
         kadPublisher.reset()
         Journal.i(TAG, "Identité eMule importée (effective au prochain démarrage)")
@@ -2198,7 +2200,11 @@ class Ed2kEngine(
                 RsaKey.fromCryptKeyDat(key) // refuses a damaged key before anything is replaced
                 identityStore.write(key)
             }
-            if (hash != null) { hashFile.writeText(hash.uppercase()); cachedHash = null; kadPublisher.reset() }
+            if (hash != null) {
+                hashFile.writeTextAtomically(hash.uppercase())
+                cachedHash = null
+                kadPublisher.reset()
+            }
             identity = true
             when {
                 key != null && hash != null -> "hash utilisateur et clé RSA repris : tes crédits chez les autres te suivent"
@@ -2909,7 +2915,7 @@ class Ed2kEngine(
             .onFailure { throw IllegalArgumentException("Ce fichier n'est pas un nodes.dat") }
         val all = nodes.contacts + (nodes.bootstrapEntries?.list ?: emptyList())
         require(all.isNotEmpty()) { "Aucun contact Kad dans ce fichier" }
-        runCatching { dataDir.mkdirs(); userNodesFile.writeBytes(bytes) }
+        runCatching { userNodesFile.writeBytesAtomically(bytes) }
         kad?.let { t -> runCatching { t.addKadEntries(all) } }
         Journal.i(TAG, "nodes.dat importé : ${all.size} contacts")
         return all.size
@@ -3100,7 +3106,7 @@ class Ed2kEngine(
         cachedHash?.let { return it }
         runCatching { if (hashFile.isFile) return Hash.fromString(hashFile.readText().trim()).also { cachedHash = it } }
         val h = Hash.random(true)
-        hashFile.writeText(h.toString())
+        hashFile.writeTextAtomically(h.toString())
         return h
     }
 

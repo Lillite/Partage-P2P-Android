@@ -14,18 +14,23 @@ private val locks = ConcurrentHashMap<String, Any>()
  * half-written mix (CX-12): the bytes go to a temporary file of its own beside it, are flushed to
  * the disk (fsync), then the temporary file is renamed over the old one. An app killed by Android,
  * a crash or a full disk during the write leaves the previous file untouched.
+ *
+ * [sync] false skips the fsync, for a small file rewritten very often (a counter per message):
+ * the rename still protects it from a killed app, only a power cut may lose the last change.
  */
-fun File.writeAtomically(write: (OutputStream) -> Unit) {
+fun File.writeAtomically(sync: Boolean = true, write: (OutputStream) -> Unit) {
     val target = absoluteFile
     synchronized(locks.computeIfAbsent(target.path) { Any() }) {
         target.parentFile?.mkdirs()
-        // a name of its own: a temporary file left by a kill, or another process, is never shared
-        val tmp = File.createTempFile(target.name + ".", ".tmp", target.parentFile)
+        // A short name of its own (".~a1234….tmp"), never derived from the target's: a target whose
+        // name is close to the 255-byte limit (a long torrent name) must still be writable, and a
+        // temporary file left by a kill, or another process, is never shared. Hidden by the dot.
+        val tmp = File.createTempFile(TMP_PREFIX, TMP_SUFFIX, target.parentFile)
         try {
             FileOutputStream(tmp).use { out ->
                 write(out)
                 out.flush()
-                runCatching { out.fd.sync() }
+                if (sync) runCatching { out.fd.sync() }
             }
             // On a file system where rename does not replace (rare), the old file goes first.
             if (!tmp.renameTo(target)) {
@@ -40,4 +45,16 @@ fun File.writeAtomically(write: (OutputStream) -> Unit) {
 
 fun File.writeBytesAtomically(bytes: ByteArray) = writeAtomically { it.write(bytes) }
 
-fun File.writeTextAtomically(text: String) = writeBytesAtomically(text.toByteArray(Charsets.UTF_8))
+/**
+ * The text is encoded while it is written, by chunks: no second copy of a large text (a blocklist
+ * of several hundred MB) is made in memory, as a whole byte array would.
+ */
+fun File.writeTextAtomically(text: String, sync: Boolean = true) = writeAtomically(sync) { out ->
+    val writer = java.io.OutputStreamWriter(out, Charsets.UTF_8)
+    writer.write(text)
+    writer.flush() // not closed here: writeAtomically still syncs the stream to the disk
+}
+
+/** Start and end of the temporary files of [writeAtomically], for a folder cleaner. */
+const val TMP_PREFIX = ".~a"
+const val TMP_SUFFIX = ".tmp"

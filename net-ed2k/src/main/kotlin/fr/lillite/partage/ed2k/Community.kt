@@ -1,6 +1,14 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.chat.Attachment
+import fr.lillite.partage.core.chat.ChatCodec
+import fr.lillite.partage.core.chat.MessageIds
+import fr.lillite.partage.core.chat.MessageState
+import fr.lillite.partage.core.chat.Outbox
+import fr.lillite.partage.core.chat.SpamLearner
+import fr.lillite.partage.core.chat.SpamTraps
+import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -10,13 +18,6 @@ import org.dkf.jed2k.PeerConnection
 import org.dkf.jed2k.Session
 import org.dkf.jed2k.protocol.Endpoint
 import org.dkf.jed2k.protocol.RawPacket
-import fr.lillite.partage.core.chat.Attachment
-import fr.lillite.partage.core.chat.ChatCodec
-import fr.lillite.partage.core.chat.MessageIds
-import fr.lillite.partage.core.chat.MessageState
-import fr.lillite.partage.core.chat.Outbox
-import fr.lillite.partage.core.chat.SpamLearner
-import fr.lillite.partage.core.chat.SpamTraps
 import java.io.File
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer
@@ -858,7 +859,8 @@ class Community(
     private fun count(reason: String) {
         val k = statKey(reason)
         _spamStats.update { it + (k to ((it[k] ?: 0) + 1)) }
-        runCatching { statsFile.writeText(_spamStats.value.entries.joinToString("") { "${it.key.replace('\t', ' ')}\t${it.value}\n" }) }
+        // Once per held message, on the network thread: no fsync, like spam.tsv beside it.
+        runCatching { statsFile.writeTextAtomically(_spamStats.value.entries.joinToString("") { "${it.key.replace('\t', ' ')}\t${it.value}\n" }, sync = false) }
     }
 
     /** The statistic of a reason; the traps' reasons follow the language, their statistic does not. */
@@ -899,7 +901,7 @@ class Community(
 
     private fun saveTrusted() {
         _trustedList.value = trusted.toSet()
-        runCatching { trustedFile.writeText(trusted.joinToString("\n", postfix = "\n")) }
+        runCatching { trustedFile.writeTextAtomically(trusted.joinToString("\n", postfix = "\n")) }
     }
 
     private fun saveChats() = store.saveSoon { _chats.value }
@@ -911,7 +913,7 @@ class Community(
     private fun unesc(s: String) = fr.lillite.partage.core.chat.TextEscape.unesc(s)
 
     private fun readSet(f: File): Set<String> = runCatching { if (f.isFile) f.readLines().map { it.trim() }.filter { it.isNotEmpty() }.toSet() else emptySet() }.getOrDefault(emptySet())
-    private fun writeSet(f: File, s: Set<String>) = runCatching { f.writeText(s.joinToString("\n", postfix = "\n")) }
+    private fun writeSet(f: File, s: Set<String>) = runCatching { f.writeTextAtomically(s.joinToString("\n", postfix = "\n")) }
 
     private fun userKey(host: String, port: Int) =
         _friends.value.firstOrNull { it.host == host && it.port == port }?.userHash
@@ -1346,7 +1348,7 @@ class Community(
         runCatching { if (watchFile.isFile) watchFile.readLines().forEach { l -> val p = l.split('\t'); if (p.size == 2) put(p[0], p[1].split(',').filter { it.length == 32 }.toSet()) } }
     }
 
-    private fun saveWatched() = runCatching { watchFile.writeText(watched.entries.joinToString("") { "${it.key}\t${it.value.joinToString(",")}\n" }) }
+    private fun saveWatched() = runCatching { watchFile.writeTextAtomically(watched.entries.joinToString("") { "${it.key}\t${it.value.joinToString(",")}\n" }) }
 
     private fun answerShared(c: PeerConnection) {
         val u = user(c)

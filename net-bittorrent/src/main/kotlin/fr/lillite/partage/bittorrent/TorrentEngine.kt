@@ -1,19 +1,23 @@
 package fr.lillite.partage.bittorrent
 
-import fr.lillite.partage.core.readUpTo
-import fr.lillite.partage.core.files.writeTextAtomically
-import fr.lillite.partage.core.EngineStatus
-import fr.lillite.partage.core.Format
-import fr.lillite.partage.core.Journal
-import fr.lillite.partage.core.PrivateTrackers
 import fr.lillite.partage.bittorrent.i2p.I2pDhtService
 import fr.lillite.partage.bittorrent.i2p.I2pUdpTracker
 import fr.lillite.partage.bittorrent.i2p.I2pUdpTrackers
+import fr.lillite.partage.core.EngineStatus
+import fr.lillite.partage.core.Format
+import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.ParsedLink
+import fr.lillite.partage.core.PrivateTrackers
 import fr.lillite.partage.core.TransferEngine
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.writeBytesAtomically
+import fr.lillite.partage.core.files.writeTextAtomically
+import fr.lillite.partage.core.readUpTo
+import fr.lillite.partage.core.trackers.FamilyChoice
+import fr.lillite.partage.core.trackers.NetworkContext
+import fr.lillite.partage.core.trackers.TrackerUrl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,14 +49,11 @@ import org.libtorrent4j.alerts.SaveResumeDataAlert
 import org.libtorrent4j.alerts.TorrentErrorAlert
 import org.libtorrent4j.alerts.TrackerErrorAlert
 import org.libtorrent4j.alerts.TrackerReplyAlert
-import fr.lillite.partage.core.trackers.FamilyChoice
-import fr.lillite.partage.core.trackers.NetworkContext
-import fr.lillite.partage.core.trackers.TrackerUrl
 import org.libtorrent4j.swig.add_torrent_params
 import org.libtorrent4j.swig.error_code
 import org.libtorrent4j.swig.libtorrent
-import org.libtorrent4j.swig.torrent_flags_t
 import org.libtorrent4j.swig.session_handle
+import org.libtorrent4j.swig.torrent_flags_t
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
@@ -92,7 +93,7 @@ class TorrentEngine(
         runCatching { if (f.isFile) f.readLines().filter { it.isNotBlank() }.forEach { heldForSpace += it.trim() } }
     }
     private fun saveHeld() {
-        runCatching { heldFile.writeText(heldForSpace.joinToString("\n")) }.onFailure { Journal.w(TAG, "Liste des téléchargements suspendus non enregistrée", it) }
+        runCatching { heldFile.writeTextAtomically(heldForSpace.joinToString("\n")) }.onFailure { Journal.w(TAG, "Liste des téléchargements suspendus non enregistrée", it) }
     }
     private val _lowSpace = MutableStateFlow(false)
     /** True while downloads are held because free space is under the threshold. */
@@ -634,7 +635,7 @@ class TorrentEngine(
     /** Replaces the block list with [text] (any supported format) and applies it. Returns the number of ranges. */
     fun setIpFilter(text: String): Int {
         val parsed = IpFilterParser.parse(text)
-        ipFilterFile.writeText(text)
+        ipFilterFile.writeTextAtomically(text)
         ipRanges = parsed
         reapplyIpFilter()
         return parsed.size
@@ -663,17 +664,21 @@ class TorrentEngine(
     /** Blocks one address for good, whatever the filter setting. */
     fun banPeer(ip: String): Boolean {
         val r = IpFilterParser.parseLine(ip) ?: return false
-        bansFile.appendText(r.first.hostAddress + "\n")
+        synchronized(bansLock) { bansFile.appendText(r.first.hostAddress + "\n") }
         reapplyIpFilter()
         return true
     }
 
-    fun bannedPeers(): List<String> = if (bansFile.isFile) bansFile.readLines().filter { it.isNotBlank() } else emptyList()
+    fun bannedPeers(): List<String> = synchronized(bansLock) { if (bansFile.isFile) bansFile.readLines().filter { it.isNotBlank() } else emptyList() }
 
     fun unbanPeer(ip: String) {
-        bansFile.writeText(bannedPeers().filter { it != ip }.joinToString("") { it + "\n" })
+        // read, filter and rewrite in one turn: a ban added at the same time is never lost
+        synchronized(bansLock) { bansFile.writeTextAtomically(bannedPeers().filter { it != ip }.joinToString("") { it + "\n" }) }
         reapplyIpFilter()
     }
+
+    /** Bans and unbans of bans.txt take turns. */
+    private val bansLock = Any()
 
     /** Whether the running session refuses [ip]. */
     fun isBlocked(ip: String): Boolean = runCatching {
@@ -935,7 +940,7 @@ class TorrentEngine(
         check(session.isRunning) { "BitTorrent n'est pas démarré" }
         addParams(loadTorrent(data), opts, data).also {
             Journal.i(TAG, "Fichier .torrent ajouté : ${it.id}" + if (it.duplicate) " (déjà présent)" else "")
-            if (!it.duplicate) File(torrentsDir, it.id + ".torrent").writeBytes(data)
+            if (!it.duplicate) File(torrentsDir, it.id + ".torrent").writeBytesAtomically(data)
         }
     }
 
@@ -967,7 +972,7 @@ class TorrentEngine(
         }
         return addParams(atp, opts, bytes).also {
             Journal.i(TAG, "Magnet ajouté depuis son lien xs= : ${it.id}" + if (it.duplicate) " (déjà présent)" else "")
-            if (!it.duplicate) File(torrentsDir, it.id + ".torrent").writeBytes(bytes)
+            if (!it.duplicate) File(torrentsDir, it.id + ".torrent").writeBytesAtomically(bytes)
         }
     }
 
@@ -2423,7 +2428,7 @@ class TorrentEngine(
             val data = bytes ?: exportTorrent(id) ?: return
             val name = BtRename.clean(names[id] ?: runCatching { TorrentInfo(data).name() }.getOrDefault(id)).ifBlank { id }
             File(dir).mkdirs()
-            File(dir, "$name.torrent").writeBytes(data)
+            File(dir, "$name.torrent").writeBytesAtomically(data)
         }.onFailure { Journal.w(TAG, "Copie du .torrent de $id non écrite : ${it.message}") }
     }
 
@@ -4844,7 +4849,7 @@ class TorrentEngine(
         val merged = Blocklists.merge(got)
         blocklist = merged
         blocklistsAt = System.currentTimeMillis()
-        runCatching { blocklistFile.writeText(merged.joinToString("\n") { "${it.first.hostAddress} - ${it.last.hostAddress}" }) }
+        runCatching { blocklistFile.writeTextAtomically(merged.joinToString("\n") { "${it.first.hostAddress} - ${it.last.hostAddress}" }) }
         reapplyIpFilter()
     }
 

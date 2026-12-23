@@ -6,6 +6,7 @@ import fr.lillite.partage.Prefs
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.backup.BackupArchive
 import fr.lillite.partage.core.backup.Handover
+import fr.lillite.partage.core.files.writeBytesAtomically
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.builtins.serializer
@@ -150,7 +151,7 @@ object Handovers {
     /** A transfer file that came inside a backup (small ones only). */
     fun placeTransfer(context: Context, engines: Engines, name: String, bytes: ByteArray) {
         val f = transferTarget(engines, name) ?: return
-        f.parentFile?.mkdirs(); f.writeBytes(bytes)
+        f.writeBytesAtomically(bytes)
     }
 }
 
@@ -172,8 +173,12 @@ object Syncs {
 
     private val DATES = kotlinx.serialization.builtins.MapSerializer(String.serializer(), Long.serializer())
 
+    /** PF-D4: each Json is built once. */
+    private val writeJson = kotlinx.serialization.json.Json { encodeDefaults = true }
+    private val readJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
     fun collect(engines: Engines, prefs: Prefs): Map<String, ByteArray> {
-        val json = kotlinx.serialization.json.Json { encodeDefaults = true }
+        val json = writeJson
         val out = LinkedHashMap<String, ByteArray>()
         val app = engines.automation
         val all = prefs.toJson(prefs.settings.value)
@@ -190,7 +195,7 @@ object Syncs {
     }
 
     fun apply(engines: Engines, prefs: Prefs, parts: Map<String, ByteArray>) {
-        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val json = readJson
         parts["amis.tsv"]?.let { b ->
             val mine = engines.ed2k.community.friends.value
             String(b).lines().filter { it.isNotBlank() }.forEach { l ->
