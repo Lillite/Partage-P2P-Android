@@ -16,7 +16,7 @@ import java.nio.file.Files
 /**
  * Bench of the lot 3 eMule searches (RS-1 to RS-7, RS-34) on the real networks, run only by the
  * workflow mesures-sources.yml (MESURES=1, MESURES_BANC lot3): the usual tests never touch the
- * Internet. A is the search of before ([SearchTuning.BEFORE]), B the search of lot 3 (defaults).
+ * Internet. A is the search of before ([SearchTuning.BEFORE]), B every addition of lot 3 ([SearchTuning.ALL]).
  * Each variant gets the same 20 legal queries (free software, public domain, free licences), each
  * one through the servers (2 pages), Kad (1 page) and the UDP global search together, after
  * MESURES_CHAUFFE minutes (3 by default) so that Kad and the servers are up. A then B, B then A.
@@ -54,7 +54,7 @@ class MesuresRechercheEmuleTest {
     private fun run(after: Boolean, warmUp: Int): Row {
         val root = Files.createTempDirectory("mesure-recherche").toFile()
         val list = ServerList(File(root, "server.met"), { ServerMet.read(File(assets, "server.met").readBytes(), ServerOrigin.BUNDLED) })
-        val tuning = if (after) SearchTuning() else SearchTuning.BEFORE
+        val tuning = if (after) SearchTuning.ALL else SearchTuning.BEFORE
         val e = Ed2kEngine(
             File(root, "data"), File(root, "dl"), serverList = list,
             bundledNodes = { File(assets, "nodes.dat").readBytes() },

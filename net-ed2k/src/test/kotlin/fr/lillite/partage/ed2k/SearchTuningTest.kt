@@ -37,7 +37,7 @@ class SearchTuningTest {
     /** RS-2, RS-6: the plans of a query; a spelling variant sends its own spelling in the expression. */
     @Test fun kadPlansCoverEveryWordAndSpelling() {
         val q = SearchQuery("concert été")
-        val plans = Ed2kEngine.kadPlans(q, SearchTuning()) { null }
+        val plans = Ed2kEngine.kadPlans(q, SearchTuning.ALL) { null }
         // « été » as typed (the search of before asked for « ete » only), then « ete »
         assertEquals(listOf("concert", "été", "ete"), plans.map { it.keyword })
         assertEquals("été", plans.last().variant)
@@ -56,7 +56,7 @@ class SearchTuningTest {
 
     /** RS-6: the variant changes its own word only; RS-2, RS-6: 4 Kad lookups a page at most. */
     @Test fun aVariantChangesItsWordOnlyAndPlansAreCapped() {
-        val plans = Ed2kEngine.kadPlans(SearchQuery("ete complete"), SearchTuning()) { if (it == "ete") "été" else null }
+        val plans = Ed2kEngine.kadPlans(SearchQuery("ete complete"), SearchTuning.ALL) { if (it == "ete") "été" else null }
         val v = plans.first { it.keyword == "été" }
         val e = v.expression!!
         val b = java.nio.ByteBuffer.allocate(e.bytesCount()).order(java.nio.ByteOrder.LITTLE_ENDIAN)
@@ -64,17 +64,23 @@ class SearchTuningTest {
         val text = String(b.array(), Charsets.UTF_8)
         assertTrue(text.contains("complete"))
         assertTrue(!text.contains("complété"))
-        val many = Ed2kEngine.kadPlans(SearchQuery("concerts été hiver noël"), SearchTuning()) { null }
+        val many = Ed2kEngine.kadPlans(SearchQuery("concerts été hiver noël"), SearchTuning.ALL) { null }
         assertEquals(SearchTuning.MAX_KAD_PLANS, many.size)
         // the search of before stays first and is never cut, even when its word has accents
         listOf("noël été télé", "été", "film télé été noël").forEach { text ->
             val q = SearchQuery(text)
-            val p = Ed2kEngine.kadPlans(q, SearchTuning()) { null }
+            val p = Ed2kEngine.kadPlans(q, SearchTuning.ALL) { null }
             assertEquals(text, Ed2kEngine.kadQuery(q)!!.keyword, p.first().keyword)
             assertTrue(text, p.size <= SearchTuning.MAX_KAD_PLANS)
         }
         // « été » typed: the plain « ete » (the search of before) then « été » as its other spelling
-        assertEquals(listOf("ete" to null, "été" to "ete"), Ed2kEngine.kadPlans(SearchQuery("été"), SearchTuning()) { null }.map { it.keyword to it.variant })
+        assertEquals(listOf("ete" to null, "été" to "ete"), Ed2kEngine.kadPlans(SearchQuery("été"), SearchTuning.ALL) { null }.map { it.keyword to it.variant })
+    }
+
+    /** The defaults are the bench's verdict: RS-1 and RS-4 on (their 10 % shown), the others off. */
+    @Test fun onByDefaultOnlyWhatTheBenchKept() {
+        assertEquals(SearchTuning.BEFORE.copy(allServers = true, directTolerance = true), SearchTuning())
+        assertEquals(KadConfig().search, SearchTuning())
     }
 
     /** RS-5: answers still coming: listened to on up to 60 s in all; then the caller keeps what came. */

@@ -3,27 +3,31 @@ package fr.lillite.partage.ed2k
 import org.dkf.jed2k.kad.KadTuning
 
 /**
- * RS-1 to RS-7, RS-34: what the eMule searches do to reach more files, all on by default (the
- * official client's own rules, nothing past them). The bench (MesuresRechercheEmuleTest) turns
- * them off to measure them against the searches of before.
+ * RS-1 to RS-7, RS-34: what the eMule searches do to reach more files (the official client's own
+ * rules, nothing past them). On by default only what the bench (MesuresRechercheEmuleTest, 23 Dec.
+ * 2026, run 51288587006, 20 legal searches, 2 rounds) showed bringing at least 10 % more distinct
+ * files: RS-1 (+58 %, files only the secondary servers had) and RS-4 (Kad found 0 to 30 files
+ * before, about 5 600 with it: the direct step no longer waits on far nodes past the 40 s). The
+ * others stay coded and switchable, off until a bench shows their 10 %: RS-6 +9 %, RS-2 +0.5 %,
+ * RS-5 and RS-7 under 0.1 %, RS-3 and RS-34 not apart from the rest.
  */
 data class SearchTuning(
     /** RS-1: the server search goes to every logged-in server (primary and secondary), each with its « Plus » pages. */
     val allServers: Boolean = true,
     /** RS-2: Kad looks up every word of the query (3 at most), not only the longest one. */
-    val everyKeyword: Boolean = true,
+    val everyKeyword: Boolean = false,
     /** RS-3: KADEMLIA_FIND_VALUE_MORE when the 2 closest nodes are dead. */
-    val findValueMore: Boolean = true,
+    val findValueMore: Boolean = false,
     /** RS-4: the direct step of a Kad search within eMule's SEARCHTOLERANCE. */
     val directTolerance: Boolean = true,
     /** RS-5: a Kad search listens while answers still come (60 s at most) and keeps what came on time out. */
-    val adaptiveWait: Boolean = true,
+    val adaptiveWait: Boolean = false,
     /** RS-6: a Kad word is also looked up in its other spelling (accents or none), one variant per word. */
-    val accentVariants: Boolean = true,
+    val accentVariants: Boolean = false,
     /** RS-7: one more UDP send, 8 s later, to the servers that did not answer the global search. */
-    val udpResend: Boolean = true,
+    val udpResend: Boolean = false,
     /** RS-34: a close Kad node that stayed mute is asked once more. */
-    val retryMute: Boolean = true,
+    val retryMute: Boolean = false,
 ) {
     /** The switches of the Kad lookups themselves (jed2k), set before each search. */
     fun applyToKad() {
@@ -35,6 +39,9 @@ data class SearchTuning(
     companion object {
         /** The searches of before lot 3 (bench variant A). */
         val BEFORE = SearchTuning(false, false, false, false, false, false, false, false)
+
+        /** Every addition of lot 3 on (bench variant B, and to try one again). */
+        val ALL = SearchTuning(true, true, true, true, true, true, true, true)
 
         /** RS-2: Kad words looked up for one query, at most (each is one search on other nodes). */
         const val MAX_KAD_WORDS = 3
