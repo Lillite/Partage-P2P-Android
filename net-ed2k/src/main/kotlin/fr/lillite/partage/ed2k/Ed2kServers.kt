@@ -590,21 +590,44 @@ internal class Ed2kServers(
         if (files.isNotEmpty()) u.getSources(e, files)
     }
 
-    /** Global search: the request goes to every server of the list; results arrive as they come. */
-    fun globalSearch(request: SearchRequest, onResults: (String, List<SearchEntry>) -> Unit): AutoCloseable {
+    /**
+     * Global search: the request goes to every server of the list; results arrive as they come.
+     * RS-7 ([resend]): [RESEND_AFTER_MS] after the last send, the servers that did not answer get it
+     * once more (a lost UDP packet), never more than 2 sends per server and search; [onLateServer]
+     * is told of each server that answered only then.
+     */
+    fun globalSearch(
+        request: SearchRequest,
+        resend: Boolean = false,
+        onLateServer: () -> Unit = {},
+        onResults: (String, List<SearchEntry>) -> Unit,
+    ): AutoCloseable {
         if (!policy().globalSearch) error(Texts.get("ed2k.ed2kServers.rechercheGlobaleDesactivee"))
         val u = udp ?: error(Texts.get("ed2k.ed2kServers.canalUdpServeurs"))
-        searchListeners += onResults
+        val answered = ConcurrentHashMap.newKeySet<String>()
+        val resent = ConcurrentHashMap.newKeySet<String>()
+        val listener: (String, List<SearchEntry>) -> Unit = { id, entries ->
+            if (answered.add(id) && id in resent) onLateServer()
+            onResults(id, entries)
+        }
+        searchListeners += listener
         val targets = list.candidates().filter { it.fails < BACKOFF_FAILS }
+        val open = java.util.concurrent.atomic.AtomicBoolean(true)
+        val since = now() - UDP_ANSWERER_KEEP
+        // RS-7: a second send only to the servers seen answering UDP searches lately (silence from the
+        // others may just mean « no file »: they are never asked twice)
+        val answerer = { e: ServerEntry -> (udpSearchAnswerers[e.id] ?: 0L) >= since }
         Thread({
-            for (e in targets) {
-                if (udp == null) break
-                u.search(e, request)
-                Thread.sleep(40) // about 25 servers a second: no burst on the phone's link
-            }
+            globalSends(targets, { udp != null && open.get() }, { e -> u.search(e, request) }, answered, resent, resend, Thread::sleep, answerer)
         }, "ed2k-global-search").apply { isDaemon = true; start() }
-        return AutoCloseable { searchListeners -= onResults }
+        return AutoCloseable {
+            open.set(false)
+            searchListeners -= listener
+        }
     }
+
+    /** RS-7: when each server last answered a UDP search (any search, harvest included). */
+    private val udpSearchAnswerers = ConcurrentHashMap<String, Long>()
 
     val globalSearchTargets: Int get() = list.candidates().count { it.fails < BACKOFF_FAILS }
 
@@ -619,6 +642,7 @@ internal class Ed2kServers(
         }
 
         override fun onSearchResults(serverId: String, entries: List<SearchEntry>) {
+            udpSearchAnswerers[serverId] = now()
             searchListeners.forEach { it(serverId, entries) }
         }
 
@@ -640,6 +664,9 @@ internal class Ed2kServers(
         const val LOGIN_TIMEOUT = 20_000L
         /** Servers that failed this often are tried last. */
         const val BACKOFF_FAILS = 2
+
+        /** RS-7: the servers silent this long after the last send of a global search get it once more. */
+        const val RESEND_AFTER_MS = 8_000L
         const val PING_EVERY = 30 * 60_000L
         /** Status requests to a server in quarantine, until it answered [ServerTrust.ANSWERS_NEEDED] times. */
         const val QUARANTINE_PING_EVERY = 3 * 60_000L
@@ -651,6 +678,46 @@ internal class Ed2kServers(
         const val NETWORK_RESUME_GAP = 60_000L
         /** The last high-ID server goes first only if it gave that ID within this time (CX-14). */
         const val LAST_HIGH_MAX_AGE = 7 * 24 * 3_600_000L
+
+        /** Between two UDP sends of a global search: about 25 servers a second, no burst on the phone's link. */
+        const val GLOBAL_SEND_GAP_MS = 40L
+
+        /** RS-7: a server that answered a UDP search within this time may get a second send. */
+        const val UDP_ANSWERER_KEEP = 60 * 60_000L
+
+        /** RS-7: how long the sends of a global search to [targets] servers last, the second ones included. */
+        fun globalSendSpan(targets: Int, resend: Boolean): Long =
+            if (resend) 2 * targets * GLOBAL_SEND_GAP_MS + RESEND_AFTER_MS else 0L
+
+        /**
+         * The sends of one global search: every server of [targets]; RS-7 ([resend]): after
+         * [RESEND_AFTER_MS], those not in [answered] that [eligible] keeps once more (put in [resent]),
+         * 2 sends per server at most.
+         */
+        fun globalSends(
+            targets: List<ServerEntry>,
+            open: () -> Boolean,
+            send: (ServerEntry) -> Unit,
+            answered: Set<String>,
+            resent: MutableSet<String>,
+            resend: Boolean,
+            sleep: (Long) -> Unit,
+            eligible: (ServerEntry) -> Boolean = { true },
+        ) {
+            for (e in targets) {
+                if (!open()) return
+                send(e)
+                sleep(GLOBAL_SEND_GAP_MS)
+            }
+            if (!resend || !open()) return
+            sleep(RESEND_AFTER_MS)
+            for (e in targets) {
+                if (!open()) return
+                if (e.id in answered || !eligible(e) || !resent.add(e.id)) continue
+                send(e)
+                sleep(GLOBAL_SEND_GAP_MS)
+            }
+        }
 
         fun hashBytes(h: Hash): ByteArray {
             val hex = h.toString()
