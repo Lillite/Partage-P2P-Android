@@ -240,3 +240,4 @@
 - Le Flux, ses règles, ses profils de qualité et les flux RSS s'affichent en anglais quand l'appli est en anglais (Réglages › Apparence › Langue). Les noms des flux, des règles et des dossiers restent ceux que tu as choisis.
 - Les outils (créer un torrent, filtre IP, statistiques, trackers), Mes fichiers (corbeille, place occupée, empreintes, extension RAR) et l'automatisation (sauvegardes, passage à un nouveau téléphone, profils et règles, bilan du trafic, Tasker) s'affichent aussi en anglais.
 - Réglages › Apparence et affichage et les réglages d'eMule s'affichent aussi en anglais, et « Rechercher partout » trouve les réglages dans la langue de l'appli.
+- L'aide de chaque réglage d'eMule, les profils, les raccourcis de l'icône, la page Journal et diagnostic, « Garder l'appli active », le Centre de santé et Protection s'affichent aussi en anglais.

@@ -32,29 +32,56 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.i18n.appText
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /** What each anomaly means, in simple words, and what the user can do (JR-46). */
 private fun advice(kind: String): String = when (kind) {
-    "débit nul" -> "Des sources sont connectées mais rien n'arrive. Essaie de mettre en pause puis de reprendre. Si cela dure, signale-le : c'est peut-être un bug."
-    "état figé" -> "Le transfert reste bloqué au même endroit. Une pause puis une reprise suffit souvent ; sinon, signale-le."
-    "boucle de reconnexion" -> "L'appli se reconnecte sans arrêt au même endroit, ce qui use la batterie. Vérifie ta connexion ; si elle est bonne, signale-le."
-    "erreurs répétées" -> "La même erreur revient très souvent. Ce n'est pas grave tout de suite, mais c'est sûrement un bug : signale-le."
-    "parties corrompues" -> "Des morceaux reçus sont abîmés. Cela vient d'une source qui envoie de mauvaises données ou d'un stockage qui fatigue. L'appli les retélécharge seule."
-    "DHT vide", "Kad vide" -> "L'appli ne trouve personne sur ce réseau. Vérifie que ta connexion fonctionne et que le port est ouvert (assistant de démarrage, test du port)."
-    "VPN coupé" -> "Ton VPN s'est arrêté pendant un téléchargement. Relance-le si tu veux que tout passe par lui."
-    "file disque saturée", "erreurs disque", "espace qui baisse vite" -> "Le stockage ne suit pas ou se remplit vite. Libère de la place ou choisis un dossier plus rapide."
-    "téléphone chaud" -> "Le téléphone chauffe et Android peut le ralentir. Laisse-le refroidir ou baisse les débits."
-    "mémoire qui monte", "mémoire presque pleine" -> "L'appli utilise de plus en plus de mémoire. Redémarre-la si elle ralentit, et signale-le : c'est peut-être une fuite."
-    "écran figé" -> "L'écran n'a pas répondu pendant un moment. Si cela revient, signale-le avec ce que tu faisais."
-    "lenteur", "démarrage lent" -> "Une opération a pris beaucoup plus de temps que d'habitude."
-    "arrière-plan restreint" -> "Android empêche l'appli de travailler écran éteint. Dans les réglages Android de l'appli, choisis « Batterie : sans restriction »."
-    "service sans transfert" -> "Les réseaux tournent sans rien transférer. Tu peux les arrêter pour économiser la batterie."
-    else -> "Comportement inhabituel noté par l'appli. Si tu constates un problème, signale-le : ce détail y sera joint."
+    "débit nul" -> appText(R.string.diag_diagnostics_sources_sont_connectees)
+    "état figé" -> appText(R.string.diag_diagnostics_transfert_reste_bloque)
+    "boucle de reconnexion" -> appText(R.string.diag_diagnostics_appli_reconnecte_sans)
+    "erreurs répétées" -> appText(R.string.diag_diagnostics_meme_erreur_revient)
+    "parties corrompues" -> appText(R.string.diag_diagnostics_morceaux_recus_sont)
+    "DHT vide", "Kad vide" -> appText(R.string.diag_diagnostics_appli_trouve_personne)
+    "VPN coupé" -> appText(R.string.diag_diagnostics_ton_vpn_arrete)
+    "file disque saturée", "erreurs disque", "espace qui baisse vite" -> appText(R.string.diag_diagnostics_stockage_suit_remplit)
+    "téléphone chaud" -> appText(R.string.diag_diagnostics_telephone_chauffe_android)
+    "mémoire qui monte", "mémoire presque pleine" -> appText(R.string.diag_diagnostics_appli_utilise_plus)
+    "écran figé" -> appText(R.string.diag_diagnostics_ecran_repondu_pendant)
+    "lenteur", "démarrage lent" -> appText(R.string.diag_diagnostics_operation_pris_beaucoup)
+    "arrière-plan restreint" -> appText(R.string.diag_diagnostics_android_empeche_appli)
+    "service sans transfert" -> appText(R.string.diag_diagnostics_reseaux_tournent_sans)
+    else -> appText(R.string.diag_diagnostics_comportement_inhabituel_note)
 }
+
+/** Lot L3: the names of the anomalies in the app's language; an anomaly keeps its French name (journal, [advice]). */
+private val KIND_LABELS: Map<String, Int> = mapOf(
+    "débit nul" to R.string.diag_anomalie_debit_nul,
+    "état figé" to R.string.diag_anomalie_etat_fige,
+    "boucle de reconnexion" to R.string.diag_anomalie_boucle_reconnexion,
+    "erreurs répétées" to R.string.diag_anomalie_erreurs_repetees,
+    "parties corrompues" to R.string.diag_anomalie_parties_corrompues,
+    "DHT vide" to R.string.diag_anomalie_dht_vide,
+    "Kad vide" to R.string.diag_anomalie_kad_vide,
+    "VPN coupé" to R.string.diag_anomalie_vpn_coupe,
+    "file disque saturée" to R.string.diag_anomalie_file_disque,
+    "erreurs disque" to R.string.diag_anomalie_erreurs_disque,
+    "espace qui baisse vite" to R.string.diag_anomalie_espace_baisse,
+    "téléphone chaud" to R.string.diag_anomalie_telephone_chaud,
+    "mémoire qui monte" to R.string.diag_anomalie_memoire_monte,
+    "mémoire presque pleine" to R.string.diag_anomalie_memoire_pleine,
+    "écran figé" to R.string.diag_anomalie_ecran_fige,
+    "lenteur" to R.string.diag_anomalie_lenteur,
+    "démarrage lent" to R.string.diag_anomalie_demarrage_lent,
+    "arrière-plan restreint" to R.string.diag_anomalie_arriere_plan,
+    "service sans transfert" to R.string.diag_anomalie_service_sans_transfert,
+)
+
+private fun kindLabel(kind: String): String = KIND_LABELS[kind]?.let { appText(it) } ?: kind
 
 /**
  * Recent anomalies, explained, with hourly counters and measured durations (JR-45, 46), as the
@@ -65,27 +92,26 @@ fun LazyListScope.healthContent(anomalies: List<Journal.Anomaly>, report: () -> 
     item(key = "health-top") {
         Column(Modifier.padding(16.dp)) {
             Text(
-                "L'appli surveille seule ce qui marche mal sans planter : téléchargement qui n'avance pas, reconnexions en boucle, " +
-                    "erreurs répétées, écran figé, mémoire, stockage, batterie. Rien n'est envoyé sans ton accord.",
+                appText(R.string.diag_diagnostics_appli_surveille_seule),
                 style = MaterialTheme.typography.bodyMedium,
             )
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(report) { Text("Signaler un bug") }
+                Button(report) { Text(appText(R.string.diag_diagnostichub_signaler_bug)) }
                 TextButton({ Journal.clearAnomalies() }, enabled = anomalies.isNotEmpty()) { Text("Tout effacer") }
             }
         }
         HorizontalDivider()
-        if (anomalies.isEmpty()) Text("Aucune anomalie récente. Tout va bien.", Modifier.padding(16.dp))
+        if (anomalies.isEmpty()) Text(appText(R.string.diag_diagnostics_aucune_anomalie_recente), Modifier.padding(16.dp))
     }
     items(anomalies.asReversed()) { a ->
         val fmt = remember { SimpleDateFormat("dd/MM HH:mm", Locale.FRANCE) }
         Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
             Column(Modifier.padding(12.dp)) {
-                Text(a.kind.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.titleSmall)
+                Text(kindLabel(a.kind).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.titleSmall)
                 Text(a.detail, style = MaterialTheme.typography.bodyMedium)
                 Text(advice(a.kind), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    (if (a.count > 1) "${a.count} fois · première le ${fmt.format(Date(a.first))} · " else "") + "dernière le ${fmt.format(Date(a.last))}",
+                    (if (a.count > 1) appText(R.string.diag_diagnostics_fois_premiere, a.count, fmt.format(Date(a.first))) else "") + appText(R.string.diag_diagnostics_derniere, fmt.format(Date(a.last))),
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
@@ -95,14 +121,14 @@ fun LazyListScope.healthContent(anomalies: List<Journal.Anomaly>, report: () -> 
         val counters = remember(anomalies) { Journal.counters() }
         val total = counters.values.flatMap { it.entries }.groupBy({ it.key }, { it.value }).mapValues { it.value.sum() }
         if (total.isNotEmpty()) {
-            Text("Sur les dernières 48 h", Modifier.padding(start = 16.dp, top = 16.dp), style = MaterialTheme.typography.labelLarge)
+            Text(appText(R.string.diag_diagnostics_dernieres), Modifier.padding(start = 16.dp, top = 16.dp), style = MaterialTheme.typography.labelLarge)
             total.entries.sortedByDescending { it.value }.forEach { (k, v) -> Text("$k : $v", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall) }
         }
         val spans = remember(anomalies) { Journal.spans() }
         if (spans.isNotEmpty()) {
-            Text("Durées mesurées", Modifier.padding(start = 16.dp, top = 16.dp), style = MaterialTheme.typography.labelLarge)
+            Text(appText(R.string.diag_diagnostics_durees_mesurees), Modifier.padding(start = 16.dp, top = 16.dp), style = MaterialTheme.typography.labelLarge)
             spans.forEach { s ->
-                Text("${s.name} : ${s.count} fois, moyenne ${if (s.count > 0) s.totalMs / s.count else 0} ms, max ${s.maxMs} ms" + if (s.slow > 0) ", ${s.slow} lentes" else "",
+                Text(appText(R.string.diag_diagnostics_fois_moyenne_max, s.name, s.count, if (s.count > 0) s.totalMs / s.count else 0, s.maxMs) + if (s.slow > 0) appText(R.string.diag_diagnostics_lentes, s.slow) else "",
                     Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -117,10 +143,10 @@ fun CrashOfferDialog(vm: MainViewModel) {
     if (shown) {
         AlertDialog(
             onDismissRequest = { shown = false; vm.crashes.reportHandled() },
-            title = { Text("L'appli s'est arrêtée") },
-            text = { Text("La dernière fois, l'appli s'est arrêtée à cause d'un bug. Tu peux envoyer le rapport pour qu'il soit corrigé : il est nettoyé de tout ce qui est personnel, et tu le verras avant.") },
-            confirmButton = { TextButton({ shown = false; report = true }) { Text("Voir le rapport") } },
-            dismissButton = { TextButton({ shown = false; vm.crashes.reportHandled() }) { Text("Non merci") } },
+            title = { Text(appText(R.string.diag_diagnostics_appli_arretee)) },
+            text = { Text(appText(R.string.diag_diagnostics_derniere_fois_appli)) },
+            confirmButton = { TextButton({ shown = false; report = true }) { Text(appText(R.string.diag_diagnostics_voir_rapport)) } },
+            dismissButton = { TextButton({ shown = false; vm.crashes.reportHandled() }) { Text(appText(R.string.diag_diagnostics_non_merci)) } },
         )
     }
     // JD-26: the same « Créer le fichier » as the page, in a full-screen window, with the last crash joined.
@@ -133,23 +159,23 @@ fun DetailLevelDialog(close: () -> Unit) {
     var cat by remember { mutableStateOf(Journal.Category.APP) }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Journal en détail, pour un temps") },
+        title = { Text(appText(R.string.diag_diagnostics_journal_detail_temps)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Choisis la partie de l'appli à suivre de près. Le journal reviendra seul à la normale, pour ne pas remplir le téléphone.", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.diag_diagnostics_choisis_partie_appli), style = MaterialTheme.typography.bodySmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Journal.Category.entries.forEach { c -> FilterChip(cat == c, { cat = c }, { Text(c.label) }) }
                 }
                 val active = Journal.levels()
                 if (active.isNotEmpty()) {
                     val fmt = SimpleDateFormat("HH:mm", Locale.FRANCE)
-                    Text("En cours : " + active.entries.joinToString { "${it.key.label} jusqu'à ${fmt.format(Date(it.value.second))}" }, Modifier.padding(top = 8.dp))
+                    Text(appText(R.string.diag_diagnostics_cours) + active.entries.joinToString { appText(R.string.diag_diagnostics_jusqu, it.key.label, fmt.format(Date(it.value.second))) }, Modifier.padding(top = 8.dp))
                 }
             }
         },
         confirmButton = {
             Row {
-                listOf("15 min" to 15L, "1 h" to 60L, "6 h" to 360L).forEach { (l, m) ->
+                listOf(appText(R.string.diag_diagnostics_min) to 15L, "1 h" to 60L, "6 h" to 360L).forEach { (l, m) ->
                     TextButton({ Journal.setLevel(cat, Journal.Level.TRACE, m * 60_000); Journal.action("détail ${cat.label} $l"); close() }) { Text(l) }
                 }
             }
@@ -185,11 +211,11 @@ fun JournalFilters(onChange: (List<Journal.Event>?) -> Unit) {
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(cat == null, { cat = null }, { Text("Toutes catégories") })
+            FilterChip(cat == null, { cat = null }, { Text(appText(R.string.diag_diagnostics_toutes_categories)) })
             Journal.Category.entries.forEach { c -> FilterChip(cat == c, { cat = if (cat == c) null else c }, { Text(c.label) }) }
         }
-        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Chercher dans le journal") })
-        TextButton({ detail = true }) { Text("Journal en détail pour un temps…") }
+        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.diag_diagnostics_chercher_journal)) })
+        TextButton({ detail = true }) { Text(appText(R.string.diag_diagnostics_journal_detail_temps2)) }
     }
     if (detail) DetailLevelDialog { detail = false }
 }
@@ -208,14 +234,14 @@ fun EventDetailDialog(e: Journal.Event, close: () -> Unit) {
             SelectionContainer {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(e.text(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                    Text("Session ${e.session} · ligne ${e.seq} · ${e.mono} ms depuis le lancement · fil ${e.thread}", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelSmall)
+                    Text(appText(R.string.diag_diagnostics_session_ligne_depuis, e.session, e.seq, e.mono, e.thread), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelSmall)
                     if (related.isNotEmpty()) {
-                        Text("Lignes liées", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge)
+                        Text(appText(R.string.diag_diagnostics_lignes_liees), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge)
                         related.forEach { Text(it.text(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(close) { Text("Fermer") } },
+        confirmButton = { TextButton(close) { Text(appText(R.string.diag_diagnostichub_fermer)) } },
     )
 }

@@ -12,7 +12,8 @@ import java.io.File
  * (DiagnosticCapturesTest).
  */
 class DiagnosticPageTest {
-    private fun src(p: String) = File("src/main/kotlin/fr/lillite/partage/$p").readText()
+    // lot L3: the screens read their texts from strings*.xml; the French is put back for the checks below
+    private fun src(p: String) = fr.lillite.partage.i18n.SourceTexts.resolve(File("src/main/kotlin/fr/lillite/partage/$p").readText())
     private val hub get() = src("ui/DiagnosticHub.kt")
     private val settings get() = src("ui/SettingsScreen.kt")
 

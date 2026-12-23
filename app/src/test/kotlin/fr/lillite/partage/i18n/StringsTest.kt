@@ -83,6 +83,21 @@ class StringsTest {
     }
 
     @Test
+    fun theDiagnosticScreensAreTranslated() {
+        // the names of the anomalies are data (the journal and the advice read them); they are shown through their keys
+        assertTranslated("DiagnosticHub", "Diagnostics", "ProtectionScreen", data = setOf("\"service sans transfert\""))
+        val fr = texts("values")
+        val en = texts("values-en")
+        for (name in listOf("KeepAlive", "DiagnosticCrashes", "HealthCenterScreen")) {
+            val source = File("src/main/kotlin/fr/lillite/partage/ui/$name.kt").readText()
+            val used = Regex("""R\.string\.(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+            assertTrue(name, used.size >= 10)
+            for (key in used) assertTrue("$name : $key", key in fr && key in en)
+        }
+        assertEquals("empty DHT", en["diag_anomalie_dht_vide"])
+    }
+
+    @Test
     fun theEmuleHelpAndTheIconShortcutsAreTranslated() {
         val fr = texts("values")
         val en = texts("values-en")

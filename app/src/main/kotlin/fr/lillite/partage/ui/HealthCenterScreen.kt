@@ -45,6 +45,7 @@ import fr.lillite.partage.core.Journal
 import fr.lillite.partage.ed2k.EmuleHealth
 import fr.lillite.partage.health.HealthCenter
 import fr.lillite.partage.health.HealthCenter.Light
+import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.networks.EnginesProbe
 import fr.lillite.partage.networks.NetworkStates
 import kotlinx.coroutines.Dispatchers
@@ -101,7 +102,7 @@ internal suspend fun readHealth(vm: MainViewModel, ctx: android.content.Context,
                 emuleOn = s.ed2k || s.kad,
                 emule = input?.let { runCatching { EmuleHealth.summary(it, points) }.getOrNull() },
                 emulePoints = points,
-                emulePorts = "TCP ${s.emule.tcpPort} · UDP " + (if (s.emule.udpPort == 0) s.emule.tcpPort + 10 else s.emule.udpPort),
+                emulePorts = appText(R.string.diag_healthcenterscreen_tcp_udp, s.emule.tcpPort) + (if (s.emule.udpPort == 0) s.emule.tcpPort + 10 else s.emule.udpPort),
                 networks = runCatching { NetworkStates.all(s, net) }.getOrDefault(emptyMap()),
                 networksStarted = vm.networksStarted,
                 vpn = net.vpn || bt.vpn,
@@ -195,7 +196,7 @@ fun HealthCenterScreen(vm: MainViewModel, open: (String) -> Unit) {
             )
             // OA-52, JD-1: one entry for the log, the crash reports, the app's health and bug reports
             Entry(DIAGNOSTIC_TITLE, diagnosticSummary(unseen)) { open("diagnostic") }
-            Entry("Garder l'appli active", "L'appli s'arrête écran éteint ? Les réglages du téléphone à changer, étape par étape") { open("keepalive") }
+            Entry(appText(R.string.diag_healthcenterscreen_garder_appli_active), appText(R.string.diag_healthcenterscreen_appli_arrete_ecran)) { open("keepalive") }
         }
     }
 }
