@@ -307,8 +307,12 @@ data class EmuleSettings(
     /** Contacts of one /24 per bucket of the Kad table (eMule: 2). */
     val kadPerSubnet: Int = 2,
     val kadNodesUrls: List<String> = fr.lillite.partage.ed2k.Ed2kEngine.DEFAULT_NODES_URLS,
-    /** RS-74: rotating keyword searches on Kad for the live feed (one every 20 s at most). */
-    val kadHarvest: Boolean = true,
+    /**
+     * RS-74: rotating keyword searches on Kad for the live feed (one every 20 s at most). Off by
+     * default: the bench of PR 220 measured +7 % of distinct files over the server harvest alone,
+     * under the 10 % gate (to turn back on once a bench shows 10 %).
+     */
+    val kadHarvest: Boolean = false,
     /** RS-76: gentle searches on the servers for the live feed (one a minute at most, stopped at the first refusal). */
     val serverHarvest: Boolean = true,
     /** RS-74, RS-76: the harvest goes on on mobile data too (full power by default, RS-55). */
