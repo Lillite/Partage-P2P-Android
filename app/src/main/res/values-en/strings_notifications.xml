@@ -51,5 +51,10 @@
     <string name="nt_rar_arretee">the RAR extension stopped (out of memory?)</string>
     <string name="nt_rar_erreur">the RAR extension ran into an error</string>
     <string name="nt_creer_torrent_fichiers">Create a torrent with these files</string>
-    <string name="nt_creation_cours">Creating</string>
+    <string name="nt_creation_cours">Creating…</string>
+    <string name="nt_fichier_suspect">Suspicious file</string>
+    <string name="nt_fichier_dangereux">Dangerous file</string>
+    <string name="nt_fichier_douteux">Doubtful file</string>
+    <string name="nt_antivirus_texte">%1$s: %2$s of %3$s antivirus engines flag it. Do not open it.</string>
+    <string name="nt_pourcent">%1$s%%</string>
 </resources>

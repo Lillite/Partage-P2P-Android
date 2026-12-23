@@ -52,4 +52,9 @@
     <string name="nt_rar_erreur">l\'extension RAR a rencontré une erreur</string>
     <string name="nt_creer_torrent_fichiers">Créer un torrent avec ces fichiers</string>
     <string name="nt_creation_cours">Création en cours</string>
+    <string name="nt_fichier_suspect">Fichier suspect</string>
+    <string name="nt_fichier_dangereux">Fichier dangereux</string>
+    <string name="nt_fichier_douteux">Fichier douteux</string>
+    <string name="nt_antivirus_texte">%1$s : %2$s antivirus sur %3$s le signalent. Ne l\'ouvre pas.</string>
+    <string name="nt_pourcent">%1$s %%</string>
 </resources>

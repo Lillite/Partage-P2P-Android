@@ -18,7 +18,7 @@ class CreateTorrentEntriesTest {
         assertTrue(menu.contains("Coller un lien magnet ou .torrent"))
         assertTrue(menu.contains("Ouvrir un fichier .torrent"))
         assertTrue(menu.contains("Reprendre depuis l'historique"))
-        assertTrue(menu.contains("CreateTorrentWindow.Entry.TORRENTS_MENU.label") && menu.contains("vm.openCreateTorrent()"))
+        assertTrue(menu.contains("CreateTorrentWindow.Entry.TORRENTS_MENU.shownLabel") && menu.contains("vm.openCreateTorrent()"))
     }
 
     @Test fun ct2TheWindowIsHostedOnceAboveEveryTab() {

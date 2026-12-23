@@ -223,7 +223,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
     private fun check(f: File) {
         val s = settings
         val v = Danger.check(f.name)
-        if (s.warnDangerous && v.level == Danger.Level.DANGER) notify("Fichier suspect", "${f.name} : ${v.reason}", f.name)
+        if (s.warnDangerous && v.level == Danger.Level.DANGER) notify(appText(R.string.nt_fichier_suspect), appText(R.string.em_libelle_valeur, f.name, v.reason), f.name)
         val worth = v.level != Danger.Level.NONE || Extractor.kindOf(f) != null
         if (s.virusTotal && s.virusTotalAuto && worth) scope.launch { scan(f) }
     }
@@ -235,7 +235,8 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
         _verdicts.value = _verdicts.value + (f.path to r)
         if (r is VirusTotal.Verdict.Known && (r.dangerous || r.doubtful)) {
             Journal.w(TAG, "VirusTotal : ${f.name} signalé par ${r.malicious}/${r.total} antivirus")
-            notify(if (r.dangerous) "Fichier dangereux" else "Fichier douteux", "${f.name} : ${r.malicious} antivirus sur ${r.total} le signalent. Ne l'ouvre pas.", f.name)
+            val title = appText(if (r.dangerous) R.string.nt_fichier_dangereux else R.string.nt_fichier_douteux)
+            notify(title, appText(R.string.nt_antivirus_texte, f.name, r.malicious.toString(), r.total.toString()), f.name)
         }
         return r
     }

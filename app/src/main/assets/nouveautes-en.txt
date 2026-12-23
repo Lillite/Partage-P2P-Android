@@ -220,4 +220,4 @@
 - The messages of updates and extensions, of added feeds and of the BitTorrent mobile data quota show in English too.
 - The lines of All networks, their families, choices and values show in English too; the page's search finds the words of both languages.
 - The glossary (Settings › Help and glossary) and the “?” buttons of the settings show in English too, and find the English words of the settings.
-- Notifications (downloads, BitTorrent, finished files, archives, wishes, saved searches, quiet hours summary) follow the app's language.
+- Download notifications (progress, BitTorrent, finished files, archives, wishes, saved searches, quiet hours summary) follow the app's language.

@@ -249,4 +249,4 @@
 - Les messages des mises à jour et des extensions, des ajouts de flux et du quota BitTorrent sur données mobiles s'affichent aussi en anglais.
 - Les lignes de Tous les réseaux, leurs familles, leurs choix et leurs valeurs s'affichent aussi en anglais ; la recherche de la page trouve les mots des deux langues.
 - Le glossaire (Réglages › Aide et glossaire) et les boutons « ? » des réglages s'affichent aussi en anglais, et trouvent les mots anglais des réglages.
-- Les notifications (téléchargements, BitTorrent, fichiers terminés, archives, souhaits, recherches enregistrées, résumé des heures calmes) suivent la langue de l'appli.
+- Les notifications des téléchargements (progression, BitTorrent, fichiers terminés, archives, souhaits, recherches enregistrées, résumé des heures calmes) suivent la langue de l'appli.

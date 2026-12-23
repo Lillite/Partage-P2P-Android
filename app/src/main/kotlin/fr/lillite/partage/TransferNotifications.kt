@@ -81,12 +81,12 @@ object TransferNotifications {
         if (s.privateLockScreen) {
             b.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             b.setPublicVersion(NotificationCompat.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle(label).setContentText("$pct %").setProgress(100, pct, false).build())
+                .setContentTitle(label).setContentText(appText(R.string.nt_pourcent, pct.toString())).setProgress(100, pct, false).build())
         }
         // Android 16+: a live update (promoted ongoing notification) with a short text in the status bar.
         if (s.liveUpdates && android.os.Build.VERSION.SDK_INT >= 36 && t.state == TransferState.DOWNLOADING) {
             b.setRequestPromotedOngoing(true)
-            b.setShortCriticalText("$pct %")
+            b.setShortCriticalText(appText(R.string.nt_pourcent, pct.toString()))
         }
         return b.build()
     }
