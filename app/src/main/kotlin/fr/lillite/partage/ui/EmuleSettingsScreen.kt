@@ -1001,7 +1001,7 @@ private fun Heading(text: String) {
 private fun Switch2(title: String, summary: String, value: Boolean, onChange: (Boolean) -> Unit) {
     val help = settingHelp(title)
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onClick = { onChange(!value) }, onLongClick = help.open).rowPadding(16.dp, 10.dp),
+        Modifier.fillMaxWidth().findMark(title).combinedClickable(onClick = { onChange(!value) }, onLongClick = help.open).rowPadding(16.dp, 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -1018,7 +1018,7 @@ private fun Switch2(title: String, summary: String, value: Boolean, onChange: (B
 @Composable
 private fun Clickable(title: String, summary: String, onClick: () -> Unit) {
     val help = settingHelp(title)
-    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = help.open).rowPadding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().findMark(title).combinedClickable(onClick = onClick, onLongClick = help.open).rowPadding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             TitleWithMark(title, help.marked)
             Display.summary(LocalDisplay.current, summary)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -1032,7 +1032,7 @@ private fun Clickable(title: String, summary: String, onClick: () -> Unit) {
 private fun Count(title: String, summary: String, value: Int, max: Int = 10, unit: String = "", onChange: (Int) -> Unit) {
     var v by remember(value) { mutableFloatStateOf(value.toFloat()) }
     val help = settingHelp(title)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().findMark(title).padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(Modifier.combinedClickable(onClick = {}, onLongClick = help.open), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { TitleWithMark(title, help.marked) }
             HelpButton("$title $summary")

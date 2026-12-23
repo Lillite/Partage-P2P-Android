@@ -21,6 +21,9 @@ object Shortcuts {
      */
     const val EXTRA_DEFAULT_DISPLAY = "affichage-par-defaut"
 
+    /** OA-36: opens « Rechercher partout ». */
+    const val EXTRA_FIND = "rechercher-partout"
+
     /** Opens the « Créer un torrent » window (CT-5). */
     const val EXTRA_CREATE = "creer-torrent"
 
@@ -81,6 +84,15 @@ object Shortcuts {
                     .setShortLabel(CreateTorrentWindow.Entry.ICON_SHORTCUT.label)
                     .setIcon(IconCompat.createWithResource(context, android.R.drawable.ic_menu_add))
                     .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_CREATE, true))
+                    .build(),
+            )
+            // OA-36: the whole app, after the existing ones (none of them pushed out), before the BitTorrent actions
+            add(
+                ShortcutInfoCompat.Builder(context, "rechercher-partout")
+                    .setShortLabel(context.getString(R.string.find_shortcut))
+                    .setLongLabel(context.getString(R.string.find_shortcut_long))
+                    .setIcon(IconCompat.createWithResource(context, android.R.drawable.ic_menu_search))
+                    .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_FIND, true))
                     .build(),
             )
             // LA-20: last, so that they never push out the ones above

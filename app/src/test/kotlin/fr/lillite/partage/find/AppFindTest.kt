@@ -134,6 +134,6 @@ class AppFindTest {
         assertTrue(model.contains("if (!started)") && model.contains("viewModelScope.launch(Dispatchers.Default)"))
         assertTrue(model.contains("_index.update { it.withPart(part, entries) }"))
         val ui = src("ui/UniversalSearch.kt")
-        assertTrue(ui.contains("withContext(Dispatchers.Default) {\n            find(vm, index, typed, groups, messagesLocked, settings, net)"))
+        assertTrue(ui.contains("withContext(Dispatchers.Default) {\n            find(vm, index, typed, groups, messagesLocked, settings, net, "))
     }
 }

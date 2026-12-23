@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,19 +74,56 @@ internal fun NetworkPageHost(vm: MainViewModel, tab: String, sub: String, root: 
     val page = stack.lastOrNull()
     Column(Modifier.fillMaxSize()) {
         if (page == null) {
-            root(query) { open(it) }
+            // OA-36: at the top of a network's Réglages, « Rechercher partout » limited to that network
+            NETWORK_SCOPE[tab]?.takeIf { sub == "Réglages" }?.let { network -> FindInNetwork(vm, network) }
+            // OA-31: the root of eMule's Réglages is its settings page (« emule »), BitTorrent's its catalogue (« bt »)
+            androidx.compose.runtime.CompositionLocalProvider(LocalFindPage provides FIND_ROOTS["$tab/$sub"]) {
+                root(query) {
+                    vm.findReturnUsed()
+                    open(it)
+                }
+            }
         } else {
             LaunchedEffect(page) { fr.lillite.partage.core.Journal.action("$sub $tab : $page") }
             Row(Modifier.fillMaxWidth().padding(4.dp).testTag("page-$sub-$tab"), verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_retour)) }
+                IconButton({
+                    vm.findReturnUsed()
+                    back()
+                }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_retour)) }
                 Text(settingsTitle(page), style = MaterialTheme.typography.titleLarge)
             }
             val prefs by vm.settings.collectAsState()
             val bt = prefs.bt ?: vm.btSettings()
             KeptPages(page, forget = { true }) { _ ->
-                SettingsPage(vm, bt, page) { next -> if (next == null) back() else open(next) }
+                androidx.compose.runtime.CompositionLocalProvider(LocalFindPage provides page) {
+                    SettingsPage(vm, bt, page) { next ->
+                        vm.findReturnUsed()
+                        if (next == null) back() else open(next)
+                    }
+                }
             }
         }
+    }
+}
+
+/** The first part of the places of a network's lines in « Rechercher partout » (« BitTorrent › Réglages › … »). */
+internal val NETWORK_SCOPE = mapOf(fr.lillite.partage.Tabs.TORRENTS to "BitTorrent", fr.lillite.partage.Tabs.EMULE to "eMule")
+
+/** The page of the roots of the network sub-tabs, for the targets of « Rechercher partout » (OA-31). */
+private val FIND_ROOTS = mapOf(
+    fr.lillite.partage.Tabs.EMULE + "/Réglages" to "emule",
+    fr.lillite.partage.Tabs.TORRENTS + "/Réglages" to "bt",
+)
+
+/** OA-36: opens « Rechercher partout » on [network]'s lines only (« Chercher dans toute l'appli » widens it). */
+@Composable
+private fun FindInNetwork(vm: MainViewModel, network: String) {
+    androidx.compose.material3.OutlinedButton(
+        { vm.openFind(scope = network) },
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("chercher-dans-reseau"),
+    ) {
+        Icon(Icons.Default.Search, null)
+        Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.find_in_network, network), Modifier.padding(start = 8.dp))
     }
 }
 

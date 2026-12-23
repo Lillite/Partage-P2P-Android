@@ -126,7 +126,10 @@ fun AppearanceScreen(vm: MainViewModel) {
         // AF-21: the preview stays on top while the settings scroll under it
         Preview(Display.preview(s, dragKey, dragValue))
         HorizontalDivider()
-        LazyColumn(Modifier.weight(1f)) {
+        // OA-31: a line found by « Rechercher partout » is scrolled to and highlighted
+        val list = androidx.compose.foundation.lazy.rememberLazyListState()
+        FindSeek(list, "display")
+        LazyColumn(Modifier.weight(1f), state = list) {
             item {
                 // CF-62 (LG-1): the language of the app alone
                 Heading("Langue")
@@ -381,7 +384,7 @@ private fun Label(text: String) {
 
 @Composable
 private fun Toggle(title: String, summary: String, value: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onChange(!value) }.rowPadding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().findMark(title).clickable { onChange(!value) }.rowPadding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Display.summary(LocalDisplay.current, summary)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -393,7 +396,7 @@ private fun Toggle(title: String, summary: String, value: Boolean, onChange: (Bo
 @Composable
 private fun Entry(title: String, summary: String, enabled: Boolean = true, onClick: () -> Unit) {
     val color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-    Column(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).rowPadding(16.dp, 12.dp)) {
+    Column(Modifier.fillMaxWidth().findMark(title).clickable(enabled = enabled, onClick = onClick).rowPadding(16.dp, 12.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium, color = color)
         Display.summary(LocalDisplay.current, summary)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
