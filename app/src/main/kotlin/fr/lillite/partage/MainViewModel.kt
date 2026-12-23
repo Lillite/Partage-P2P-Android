@@ -997,7 +997,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun wipeTraces(files: Boolean) {
         app.io.launch {
             val done = ArrayList<String>()
-            runCatching { engines.searchHistory.clear(); engines.feed.clear(); engines.findRecent.clear() }.onSuccess { done += "recherches" }
+            runCatching {
+                engines.searchHistory.clear()
+                engines.feed.clear()
+                engines.findRecent.clear()
+            }.onSuccess { done += "recherches" }
             runCatching { engines.ed2k.community.conversations.value.map { it.key }.forEach(engines.ed2k.community::forget) }.onSuccess { done += "conversations" }
             runCatching { engines.downloadLog.clear(); engines.torrent.history.clear() }.onSuccess { done += "historiques" }
             runCatching { engines.clearWebLogins() }

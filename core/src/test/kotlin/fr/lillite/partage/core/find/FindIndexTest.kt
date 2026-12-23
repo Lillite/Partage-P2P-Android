@@ -3,10 +3,14 @@ package fr.lillite.partage.core.find
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /** Cahier OA, lot 4: the engine of the universal search (OA-32, OA-33, OA-35). */
 class FindIndexTest {
+    @get:Rule val tmp = TemporaryFolder()
+
     private val port = FindEntry("emule:tcpPort", FindKind.SETTING, "Port TCP", listOf("eMule", "Réglages", "Connexion", "Ports"), "Reçu par les autres clients")
     private val vpn = FindEntry("vpn", FindKind.PAGE, "VPN et coupure", listOf("Réglages", "Protection"))
     private val rates = FindEntry("rates", FindKind.SETTING, "Limite de réception en Wi-Fi", listOf("eMule", "Réglages", "Débits"))
@@ -81,14 +85,13 @@ class FindIndexTest {
     }
 
     @Test fun oa33RecentSearchesInTheirOwnFile() {
-        val f = java.io.File.createTempFile("recentes", ".txt").also { it.delete() }
+        val f = java.io.File(tmp.root, "recherches-partout.txt")
         val list = FindRecentList(f)
         list.add("port")
         list.add("vpn\nlimite")
         assertEquals(listOf("vpn limite", "port"), FindRecentList(f).items.value)
         list.clear()
         assertTrue(FindRecentList(f).items.value.isEmpty())
-        f.delete()
     }
 
     @Test fun oa33GroupedPagesAndSettingsFirstAndFiltered() {
