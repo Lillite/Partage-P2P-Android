@@ -230,6 +230,16 @@ bring main into the branch (or push a commit) before or after. (2) Re-running a 
 hand does nothing: the re-run replays the original event, where the PR was a draft, and skips
 again; mark the PR draft then ready again, or push a commit.
 
+A commit pushed while drafting just before marking the PR ready (PR 216: 4 s apart) creates, for
+the same commit and sometimes in the same second, a skipped run and a real one. The heavy robots
+therefore put a draft PR in a separate concurrency group (suffix `brouillon` / `pret`): a skipped
+run never cancels the run of a ready PR, and a ready PR still cancels its own stale run (once
+back to draft, its running run finishes or is cancelled at the next ready: machine time only,
+never a false green). The
+verdict ranks a skipped run after any real run of the same robot, then by date and, for the same
+date, by run number. On a PR opened before this fix the workaround still holds: mark it draft, then
+ready again.
+
 ### Verdict "pending" after the last robot has finished
 
 "Tous les robots" is recomputed at the end of each robot, but that computation is itself a job that

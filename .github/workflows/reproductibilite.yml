@@ -46,7 +46,9 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: reproductible-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  # Groupe à part pour une PR en brouillon : son exécution sautée n'annule jamais celle d'une PR
+  # prête (commit poussé juste avant le passage en prête, vu sur la PR 216).
+  group: reproductible-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}-${{ github.event.pull_request.draft && 'brouillon' || 'pret' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   wrapper:
