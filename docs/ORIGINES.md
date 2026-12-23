@@ -1553,9 +1553,9 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accept
 | RS-14 |Robot DHT en IPv6 (amorçage selon l'adresse du téléphone) | Cahier RS | — | libtorrent | — | BEP 32, BEP 51 | net-bittorrent | — | Réimplémentation | Fait, PR 48 (DhtHarvestTest) |
 | RS-15 |Fusion des résultats eMule et BitTorrent sur preuve d'empreinte | Idée acceptée du téléchargement croisé | eMule | — | — | Magnet xt multiples, AICH | core | — | Réimplémentation | Prévu, lot 5 |
 | RS-16 |Indice « peut-être aussi sur l'autre réseau » (taille exacte) | Cahier RS | — | — | — | — | core | — | Réimplémentation | Prévu, lot 5 |
-| RS-17 |Torznab : capacités de l'indexeur, recherches tvsearch / movie | Spécification Torznab / Newznab | — | — | Jackett, Prowlarr | Torznab | search | — | Réimplémentation | Prévu, lot 4 |
-| RS-18 |Import des indexeurs d'une instance Prowlarr ou Jackett | API Prowlarr v1, Torznab t=indexers | — | — | Prowlarr, Jackett | Torznab | search | — | Réimplémentation | Prévu, lot 4 |
-| RS-19 |Recherche par les greffons de la seedbox qBittorrent | API WebUI qBittorrent v2 | — | qBittorrent | — | HTTP | search | — | Réimplémentation | Prévu, lot 4 |
+| RS-17 |Torznab : capacités de l'indexeur, recherches tvsearch / movie | Spécification Torznab / Newznab | — | — | Jackett, Prowlarr | Torznab | search | — | Réimplémentation | Fait, PR 248 |
+| RS-18 |Import des indexeurs d'une instance Prowlarr ou Jackett | API Prowlarr v1, Torznab t=indexers | — | — | Prowlarr, Jackett | Torznab | search | — | Réimplémentation | Fait, PR 248 |
+| RS-19 |Recherche par les greffons de la seedbox qBittorrent | API WebUI qBittorrent v2 | — | qBittorrent | — | HTTP | search | — | Réimplémentation | Fait, PR 248 |
 | RS-20 |Contrôle et diagnostic IPv6 BitTorrent | Cahier RS | — | libtorrent | — | IPv6, BEP 7, BEP 32 | net-bittorrent + app | — | Réimplémentation | Prévu, lot 6 |
 | RS-21 |IPv6 côté clients eMule (reste de SE-18) | Spécification IPv6 d'emule-qt | emule-qt, eMuleAI | — | — | eD2k, Kad IPv6 | net-ed2k + jed2k | — | Réimplémentation | Prévu, lot 6 |
 | RS-22 |Stockage DHT élargi (torrents, pairs et éléments gardés pour les autres nœuds) | Cahier RS (chapitre « Chercher partout ») | — | libtorrent | — | BEP 5 | net-bittorrent | — | Réimplémentation | Prévu, lot 7 |

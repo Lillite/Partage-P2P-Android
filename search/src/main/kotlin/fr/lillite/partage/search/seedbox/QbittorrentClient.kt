@@ -94,6 +94,9 @@ internal class QbittorrentClient(
 
     private class DuplicateSignal : RuntimeException()
 
+    /** RS-19: the seedbox's own search, through the same login. */
+    val search = QbtSearchApi { path, body -> request(path, body) }
+
     override suspend fun test(): SeedboxInfo {
         val version = request("app/version").trim()
         val folder = runCatching { request("app/defaultSavePath").trim() }.getOrDefault("")
