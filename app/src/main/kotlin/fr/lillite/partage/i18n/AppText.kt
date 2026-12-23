@@ -13,7 +13,8 @@ import androidx.annotation.StringRes
  * [appText] can be called from anywhere (a composable, a click, a helper that builds a label), so a screen moved to
  * resources keeps its shape. It reads the resources of the last screen created, put in the app's language by
  * [AppLanguage.wrap]; a change of language rebuilds the screen, which hands over the new resources.
- * Before any screen exists (a notification at start), the application's own resources are used.
+ * Before any screen exists (a notification or the icon's shortcuts at start), the application's resources are used,
+ * put in the app's language too.
  *
  * [appText] is not a Compose state: a screen shows a new language because Android rebuilds the activity when the
  * language changes (the manifest declares no `configChanges` for the locale). Adding `locale` to `configChanges`
@@ -25,7 +26,7 @@ object AppText {
 
     /** Called once by the application: its resources first, then those of each screen as it is created. */
     fun install(app: Application) {
-        if (resources == null) resources = app.resources
+        if (resources == null) resources = AppLanguage.wrap(app).resources
         app.registerActivityLifecycleCallbacks(
             object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityCreated(activity: Activity, state: Bundle?) {

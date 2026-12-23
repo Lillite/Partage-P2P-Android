@@ -951,7 +951,7 @@ private fun ChangedAdvanced(vm: MainViewModel, e: fr.lillite.partage.EmuleSettin
     changed.forEach { c ->
         Row(Modifier.fillMaxWidth().findMark(c.screen).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(c.label, style = MaterialTheme.typography.bodyLarge)
+                Text(c.shownLabel, style = MaterialTheme.typography.bodyLarge)
                 Text(
                     androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_niveaux_modifie_valeur, values(c.key), base(c.key)),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,

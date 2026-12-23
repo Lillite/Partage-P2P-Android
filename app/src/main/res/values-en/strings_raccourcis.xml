@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lot L3: shortcuts of the app icon (Shortcuts.kt). -->
+<resources>
+    <string name="raccourci_affichage">Default display</string>
+    <string name="raccourci_affichage_long">Put the default display back</string>
+    <string name="raccourci_rechercher">Search</string>
+    <string name="raccourci_flux">Feed</string>
+    <string name="raccourci_conversation">Conversation</string>
+    <string name="raccourci_ecrire">Write to %1$s</string>
+    <string name="raccourci_bt_long">%1$s (BitTorrent)</string>
+    <string name="raccourci_bt_magnet">Add a magnet</string>
+    <string name="raccourci_bt_pause">Pause all</string>
+    <string name="raccourci_bt_reprendre">Resume all</string>
+</resources>

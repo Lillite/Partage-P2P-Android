@@ -83,6 +83,24 @@ class StringsTest {
     }
 
     /** [data]: literals that are identifiers or data, not texts shown as they are (the families of eMule…). */
+    @Test
+    fun theEmuleHelpAndTheIconShortcutsAreTranslated() {
+        val fr = texts("values")
+        val en = texts("values-en")
+        for (path in listOf("ui/EmuleSettingHelp.kt", "Shortcuts.kt")) {
+            val source = File("src/main/kotlin/fr/lillite/partage/$path").readText()
+            val used = Regex("""R\.string\.(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+            assertTrue(path, used.size >= 10)
+            for (key in used) assertTrue("$path : $key", key in fr && key in en)
+            // what the dialogs and the icon show: no French sentence left in a literal (the journal line apart)
+            val literal = Regex(""""(?:[^"\\\n]|\\.)*"""")
+            val shown = source.lines().filterNot { it.trimStart().startsWith("//") || it.trimStart().startsWith("*") || "Journal." in it }
+                .flatMap { line -> literal.findAll(line).map { it.value }.filter { Regex("""[a-zé] [a-zé]""").containsMatchIn(it) }.toList() }
+            assertEquals("$path : textes français restés dans le code", emptyList<String>(), shown)
+        }
+        assertEquals("Default display", en["raccourci_affichage"])
+    }
+
     private fun assertTranslated(vararg names: String, data: Set<String> = emptySet()) {
         val fr = texts("values")
         val en = texts("values-en")

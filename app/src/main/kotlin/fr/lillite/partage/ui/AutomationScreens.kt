@@ -405,7 +405,7 @@ fun NetworkProfilesScreen(vm: MainViewModel) {
         HorizontalDivider()
         ATitle(appText(R.string.auto_ecran_selon_reseau))
         val now by center.network.collectAsState()
-        ASmall(appText(R.string.auto_ecran_reseau_actuel) + center.label(now) + if (now.vpn) appText(R.string.auto_ecran_vpn_actif) else "")
+        ASmall(appText(R.string.auto_ecran_reseau_actuel) + center.shownLabel(now) + if (now.vpn) appText(R.string.auto_ecran_vpn_actif) else "")
         s.networkRules.forEach { r ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
