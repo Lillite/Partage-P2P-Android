@@ -85,7 +85,7 @@ class WebServerHardeningTest {
                 s.getOutputStream().write(byteArrayOf(0x16, 0x03, 0x03, 0x00, 0x05, 0x01, 0x00, 0x00, 0x01, 0x7F))
                 s.getOutputStream().flush()
                 // nothing more comes: a server still waiting for bytes sees the end at once, never its 30 s timeout
-                s.shutdownOutput()
+                runCatching { s.shutdownOutput() }
                 runCatching { while (s.getInputStream().read() >= 0) Unit }
             }
             // waited with the server still open: a stopping server keeps quiet the errors of the sockets it
