@@ -89,18 +89,36 @@ class LimiteProcesseurTest {
      * le test, pour que l'essai tourne toujours. Rend la façon retenue, écrite dans le journal.
      */
     private fun chauffer(statut: Int): String {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && app.engines.cpu.heatSource == null) {
+        if (reel) {
             shell("cmd thermalservice override-status $statut")
             val lu = app.engines.cpu.heat()
-            if (lu.status == statut && lu.step() == Heat(status = statut).step()) return "chaleur d'Android simulée (état $statut lu : $lu)"
+            // jugé avec le palier le plus haut d'avant (marges de redescente) : ce que le relevé décidera
+            if (lu.status == statut && lu.step(CpuStep.MAX) == Heat(status = statut).step()) {
+                // la chaleur lue d'Android, gardée pour le relevé (une 2e lecture de la marge en 1 s rend NaN)
+                app.engines.cpu.heatSource = { lu }
+                return "chaleur d'Android simulée (état $statut lu : $lu)"
+            }
+            reel = false
             noter("chaleur d'Android non utilisable (état $statut demandé, lu : $lu) : chaleur posée par le test")
         }
         app.engines.cpu.heatSource = { Heat(status = statut) }
         return "chaleur posée par le test (état $statut)"
     }
 
+    /** La chaleur d'Android sert tant qu'elle répond (Android 10+) ; ensuite, celle du test jusqu'au bout. */
+    private var reel = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+
     @Test
     fun chauffeSimuleePuisRetourAuFroid() {
+        try {
+            essaiDeChauffe()
+        } catch (e: Throwable) {
+            noter("ÉCHEC · ${e.javaClass.simpleName} : ${e.message}")
+            throw e
+        }
+    }
+
+    private fun essaiDeChauffe() {
         // départ froid, quelle que soit la machine : la chaleur d'Android si elle est froide, sinon posée par le test
         val depart = chauffer(0)
         app.prefs.update { it.copy(cpuLimit = CpuLimitSettings(CpuLimitMode.AUTO)) }

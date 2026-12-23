@@ -77,6 +77,7 @@ if systeme_tombe; then
   diagnostic_systeme
   .github/scripts/attendre-android.sh || exit 1
   rm -rf app/build/outputs/androidTest-results/connected
+  echo "--- seconde tentative ---" >> emulateur/logcat.txt
   lancer_tests
   if systeme_tombe; then
     diagnostic_systeme
@@ -110,7 +111,8 @@ for f in pathlib.Path(sys.argv[1]).rglob("TEST-*.xml"):
         for c in ET.parse(f).getroot().iter("testcase"):
             s = c.find("skipped")
             if s is not None:
-                vus[(c.get("classname"), c.get("name"))] = (s.get("message") or s.text or "sans raison").strip().splitlines()[0][:300]
+                lignes = (s.get("message") or s.text or "").strip().splitlines()
+                vus[(c.get("classname"), c.get("name"))] = (lignes[0] if lignes else "sans raison")[:300]
     except ET.ParseError:
         pass
 for (cls, name), why in sorted(vus.items()):
