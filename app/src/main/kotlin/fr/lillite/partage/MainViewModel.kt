@@ -1747,15 +1747,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun importIndexers(kind: String, url: String, apiKey: String): Result<Pair<Int, Int>> {
         val k = if (kind == "jackett") fr.lillite.partage.search.IndexerImport.Kind.JACKETT else fr.lillite.partage.search.IndexerImport.Kind.PROWLARR
         val label = if (k == fr.lillite.partage.search.IndexerImport.Kind.JACKETT) "Jackett" else "Prowlarr"
-        val found = try {
+        // any answer or address the import cannot read (key with a line break, odd JSON…) is shown
+        // in the window, never a crash
+        val found = runCatching {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fr.lillite.partage.search.IndexerImport.list(k, url, apiKey) }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: java.io.IOException) {
-            return Result.failure(e)
-        } catch (e: IllegalStateException) {
-            return Result.failure(e)
-        } catch (e: kotlinx.serialization.SerializationException) {
+        }.getOrElse { e ->
+            if (e is kotlinx.coroutines.CancellationException) throw e
             return Result.failure(e)
         }
         var added = 0

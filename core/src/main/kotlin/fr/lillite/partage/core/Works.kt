@@ -52,7 +52,18 @@ data class Work(
         season = season,
         episode = episode,
         variants = variants,
+        series = isSeries(),
     )
+
+    /** RS-17: series, film, or not known (an anime is a series with seasons or several episodes, a film with one). */
+    private fun isSeries(): Boolean? = when {
+        kind == WorkKind.SERIES -> true
+        kind == WorkKind.MOVIE -> false
+        kind != WorkKind.ANIME -> null
+        seasons > 0 || episodes > 1 -> true
+        episodes == 1 -> false
+        else -> null
+    }
 
     /** Every title known for this work, as language-less titles (the original first, then the others). */
     fun knownTitles(): List<LangTitle> = (listOfNotNull(originalTitle) + altTitles).map { LangTitle(it) }

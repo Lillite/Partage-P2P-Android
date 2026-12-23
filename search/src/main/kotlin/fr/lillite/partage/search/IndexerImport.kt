@@ -5,9 +5,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
@@ -27,11 +29,17 @@ object IndexerImport {
 
     enum class Kind { PROWLARR, JACKETT }
 
-    /** The instance's address as typed: without the paths a user may have copied with it. */
+    /**
+     * The instance's address as typed: without the API path a user may have copied with it (cut
+     * at the first « api » segment of the path, never in the host), nor its query.
+     */
     fun base(url: String): String {
-        val u = url.trim().trimEnd('/')
-        val cut = listOf("/api/v2.0", "/api/v1", "/api").map { u.indexOf(it) }.filter { it > 0 }.minOrNull()
-        return if (cut != null) u.substring(0, cut) else u
+        val u = url.trim().toHttpUrlOrNull() ?: error(Texts.get("search.import.reponseIllisible"))
+        val segs = u.pathSegments.filter { it.isNotEmpty() }
+        val keep = segs.indexOfFirst { it.equals("api", ignoreCase = true) }.let { if (it < 0) segs else segs.take(it) }
+        val b = u.newBuilder().query(null).fragment(null).encodedPath("/")
+        keep.forEach { b.addPathSegment(it) }
+        return b.build().toString().trimEnd('/')
     }
 
     suspend fun list(kind: Kind, url: String, apiKey: String, client: OkHttpClient = Http.client): List<Found> {
@@ -53,11 +61,11 @@ object IndexerImport {
         return arr.mapNotNull { e ->
             val o = e as? JsonObject ?: return@mapNotNull null
             val id = o["id"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
-            val name = o["name"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val name = o["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val enabled = o["enable"]?.jsonPrimitive?.booleanOrNull ?: true
-            val torrent = o["protocol"]?.jsonPrimitive?.content?.equals("torrent", ignoreCase = true) ?: true
+            val torrent = o["protocol"]?.jsonPrimitive?.contentOrNull?.equals("torrent", ignoreCase = true) ?: true
             if (!enabled || !torrent) return@mapNotNull null
-            val privacy = o["privacy"]?.jsonPrimitive?.content?.lowercase()
+            val privacy = o["privacy"]?.jsonPrimitive?.contentOrNull?.lowercase()
             Found(id.toString(), name, "$base/$id/api", privacy == "private" || privacy == "semiprivate")
         }
     }

@@ -101,19 +101,43 @@ class TorznabCapsTest {
 
     @Test fun filmsGoThroughMovieSearchOnlyWithAnIdItTakes() {
         val c = TorznabCaps.parse(caps)!!
-        assertEquals(TorznabCaps.Plan("movie", mapOf("imdbid" to "0111161")), c.plan(SearchQuery("Film", ids = WorkIds(imdb = "tt0111161"))))
+        val film = WorkIds(imdb = "tt0111161")
+        assertEquals(TorznabCaps.Plan("movie", mapOf("imdbid" to "0111161")), c.plan(SearchQuery("Film", ids = film, series = false)))
         // tmdbid alone: this indexer's movie-search does not take it, plain words then
-        assertEquals(TorznabCaps.Plan("search", mapOf("q" to "Film")), c.plan(SearchQuery("Film", ids = WorkIds(tmdb = 278))))
-        // an IMDb id alone is not taken for a series, even though tv-search takes imdbid
-        assertEquals("movie", c.plan(SearchQuery("Film", ids = WorkIds(imdb = "tt0111161", tmdb = 278))).t)
-        val seriesOnly = TorznabCaps(modes = mapOf("tv-search" to setOf("q", "imdbid")))
-        assertEquals("search", seriesOnly.plan(SearchQuery("Film", ids = WorkIds(imdb = "tt0111161"))).t)
-        assertEquals(TorznabCaps.Plan("tvsearch", mapOf("imdbid" to "0944947")), seriesOnly.plan(SearchQuery("S", ids = WorkIds(imdb = "tt0944947", tvdb = 1))))
-        // a series whose ids the tv-search does not take: plain words, never the film search
-        val filmsOnly = TorznabCaps(modes = mapOf("movie-search" to setOf("q", "imdbid")))
-        assertEquals("search", filmsOnly.plan(SearchQuery("S", ids = WorkIds(imdb = "tt0944947", tvdb = 1))).t)
+        assertEquals(TorznabCaps.Plan("search", mapOf("q" to "Film")), c.plan(SearchQuery("Film", ids = WorkIds(tmdb = 278), series = false)))
         // without caps modes, always the plain search
-        assertEquals("search", TorznabCaps().plan(SearchQuery("Film", ids = WorkIds(imdb = "tt1"), season = 1)).t)
+        assertEquals("search", TorznabCaps().plan(SearchQuery("Film", ids = film, series = false)).t)
+    }
+
+    @Test fun aWorkOfUnknownKindIsNeverSearchedByAnAmbiguousId() {
+        val c = TorznabCaps.parse(caps)!!
+        // an IMDb or TMDB id alone may be a film or a series: words, as before
+        assertEquals(TorznabCaps.Plan("search", mapOf("q" to "Œuvre")), c.plan(SearchQuery("Œuvre", ids = WorkIds(imdb = "tt0111161", tmdb = 278))))
+        // a series-only id says it is a series
+        assertEquals("tvsearch", c.plan(SearchQuery("S", ids = WorkIds(tvdb = 1))).t)
+    }
+
+    @Test fun aSeriesIsNeverSentToTheFilmSearch() {
+        // the media database's kind goes with the search of a work
+        assertEquals(true, fr.lillite.partage.core.Work("S", fr.lillite.partage.core.WorkKind.SERIES).query().series)
+        assertEquals(false, fr.lillite.partage.core.Work("F", fr.lillite.partage.core.WorkKind.MOVIE).query().series)
+        assertEquals(null, fr.lillite.partage.core.Work("A", fr.lillite.partage.core.WorkKind.ANIME).query().series)
+        assertEquals(true, fr.lillite.partage.core.Work("A", fr.lillite.partage.core.WorkKind.ANIME, episodes = 12).query().series)
+        val c = TorznabCaps.parse(caps)!!
+        // a TMDB series id (another number range than films): tv-search does not take tmdbid here, words then
+        assertEquals(TorznabCaps.Plan("search", mapOf("q" to "Une série")), c.plan(SearchQuery("Une série", ids = WorkIds(tmdb = 1399), series = true)))
+        val filmsOnly = TorznabCaps(modes = mapOf("movie-search" to setOf("q", "imdbid", "tmdbid")))
+        assertEquals("search", filmsOnly.plan(SearchQuery("S", ids = WorkIds(imdb = "tt0944947", tmdb = 1399), series = true)).t)
+        val seriesOnly = TorznabCaps(modes = mapOf("tv-search" to setOf("q", "imdbid")))
+        assertEquals(TorznabCaps.Plan("tvsearch", mapOf("imdbid" to "0944947")), seriesOnly.plan(SearchQuery("S", ids = WorkIds(imdb = "tt0944947"), series = true)))
+    }
+
+    @Test fun aSeasonTheIndexerCannotTakeStaysInTheWords() {
+        val noSeason = TorznabCaps(modes = mapOf("tv-search" to setOf("q", "tvdbid")))
+        val q = SearchQuery("Une série", ids = WorkIds(tvdb = 121361), season = 2, episode = 5, series = true)
+        assertEquals(TorznabCaps.Plan("search", mapOf("q" to "Une série S02E05")), noSeason.plan(q))
+        assertEquals(TorznabCaps.Plan("search", mapOf("q" to "Une série S02")), TorznabCaps().plan(SearchQuery("Une série", season = 2, series = true)))
+        assertEquals("Une série S02E05", TorznabCaps().plan(SearchQuery("Une série S02E05", season = 2, episode = 5, series = true)).args["q"])
     }
 
     @Test fun categoriesAreTheIndexersOwn() {
@@ -124,6 +148,10 @@ class TorznabCapsTest {
         // none of ours listed: the standard ids, as before
         assertEquals("3000", onlyFilms.categoryIds(Category.AUDIO))
         assertNull(c.categoryIds(Category.ALL))
+        // a film search asks the film range only, a series search the series one
+        assertEquals("2000", c.categoryIds(Category.VIDEO, "movie"))
+        assertEquals("5000", c.categoryIds(Category.VIDEO, "tvsearch"))
+        assertEquals("2000,5000", TorznabCaps().categoryIds(Category.VIDEO))
     }
 
     @Test fun capsAreAskedOnceADayAndAgainAfterAnHourWhenMissing() = runTest {
@@ -156,28 +184,28 @@ class TorznabCapsTest {
         val (srv, seen) = server(caps) { rss(0, 0) }
         srv.use {
             TorznabSource("J", srv.url("/api").toString(), "k", capsCache = TorznabCapsCache())
-                .search(SearchQuery("Film", category = Category.VIDEO, ids = WorkIds(imdb = "tt0111161"))).toList()
+                .search(SearchQuery("Film", category = Category.VIDEO, ids = WorkIds(imdb = "tt0111161"), series = false)).toList()
             val r = seen.single { it.url.queryParameter("t") != "caps" }.url
             assertEquals("movie", r.queryParameter("t"))
             assertEquals("0111161", r.queryParameter("imdbid"))
             assertNull(r.queryParameter("q"))
-            assertEquals("2000,5000", r.queryParameter("cat"))
+            assertEquals("2000", r.queryParameter("cat"))
             assertEquals("k", r.queryParameter("apikey"))
         }
     }
 
-    @Test fun anIdSearchIsSentOnceForAllTheTitlesOfAWork() = runTest {
+    @Test fun anIdSearchIsAskedAgainByTheLiveSearch() = runTest {
         val (srv, seen) = server(caps) { rss(0, 3) }
         srv.use {
             val src = TorznabSource("J", srv.url("/api").toString(), "k", capsCache = TorznabCapsCache())
-            val ids = WorkIds(imdb = "tt0111161")
-            assertEquals(3, src.search(SearchQuery("Les Évadés", ids = ids)).toList().size)
-            assertEquals(0, src.search(SearchQuery("The Shawshank Redemption", ids = ids)).toList().size)
-            assertEquals(1, seen.count { it.url.queryParameter("t") == "movie" })
-            // words searches are still sent for each title
-            src.search(SearchQuery("a")).toList()
-            src.search(SearchQuery("b")).toList()
-            assertEquals(2, seen.count { it.url.queryParameter("t") == "search" })
+            val q = SearchQuery("Les Évadés", ids = WorkIds(imdb = "tt0111161"), series = false)
+            var n = 0
+            src.pager(q).next { n++ }
+            // the live search asks the same source again with the same query
+            src.pager(q).next { n++ }
+            assertEquals(6, n)
+            assertEquals(2, seen.count { it.url.queryParameter("t") == "movie" })
+            assertEquals(1, seen.count { it.url.queryParameter("t") == "caps" })
         }
     }
 }

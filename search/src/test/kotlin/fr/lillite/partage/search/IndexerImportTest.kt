@@ -14,7 +14,8 @@ class IndexerImportTest {
         {"id":2,"name":"Site privé","enable":true,"protocol":"torrent","privacy":"private"},
         {"id":3,"name":"Usenet","enable":true,"protocol":"usenet","privacy":"private"},
         {"id":4,"name":"Coupé","enable":false,"protocol":"torrent","privacy":"public"},
-        {"name":"Sans id"}
+        {"name":"Sans id"},
+        {"id":5,"name":null,"enable":true,"protocol":"torrent"}
     ]"""
 
     private val jackett = """<?xml version="1.0" encoding="UTF-8"?>
@@ -50,6 +51,9 @@ class IndexerImportTest {
         assertEquals("http://nas:9117", IndexerImport.base("http://nas:9117/api/v2.0/indexers/all/results/torznab/api/"))
         assertEquals("https://p.example/prowlarr", IndexerImport.base("https://p.example/prowlarr/api/v1/indexer"))
         assertEquals("http://nas:9696", IndexerImport.base(" http://nas:9696/ "))
+        // « api » in the host name is not a path
+        assertEquals("http://api.lan:9696", IndexerImport.base("http://api.lan:9696"))
+        assertEquals("https://apibox.example", IndexerImport.base("https://apibox.example/api/v1/indexer?x=1"))
     }
 
     @Test fun theKeyGoesInTheWayEachInstanceAsks() = runTest {

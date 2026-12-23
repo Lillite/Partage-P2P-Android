@@ -12,6 +12,7 @@ import fr.lillite.partage.core.SearchPager
 import fr.lillite.partage.core.SearchSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.sync.withLock
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.jsoup.Jsoup
@@ -36,14 +37,12 @@ class TorznabSource(
     override val maxTitles = fr.lillite.partage.core.SearchSource.CAREFUL_TITLES
     override val variantPages = false
 
-    /** Id searches already sent by this search (the other titles of a work carry the same ids). */
-    private val idPlans = java.util.Collections.synchronizedSet(HashSet<TorznabCaps.Plan>())
+    /** One `t=caps` request at a time from this source (its pagers can start together). */
+    private val capsLock = kotlinx.coroutines.sync.Mutex()
 
     override fun pager(query: SearchQuery): SearchPager = NumberedPager { page ->
         val caps = caps()
         val plan = caps?.plan(query) ?: TorznabCaps.Plan("search", mapOf("q" to query.text))
-        // an id search has no words: the same request for every title of the work, sent once
-        if (page == 0 && "q" !in plan.args && !idPlans.add(plan)) return@NumberedPager emptyList()
         parse(Http.get(client, pageUrl(plan, caps, query.category, page)))
     }
 
@@ -53,7 +52,7 @@ class TorznabSource(
             .addQueryParameter("t", plan.t)
             .apply { plan.args.forEach { (k, v) -> addQueryParameter(k, v) } }
             .apply { if (apiKey.isNotBlank()) addQueryParameter("apikey", apiKey) }
-            .apply { (caps?.categoryIds(category) ?: categoryIds(category))?.let { addQueryParameter("cat", it) } }
+            .apply { (caps?.categoryIds(category, plan.t) ?: categoryIds(category))?.let { addQueryParameter("cat", it) } }
             .addQueryParameter("limit", size.toString())
             .apply { if (page > 0) addQueryParameter("offset", (page * size).toString()) }
             .build().toString()
@@ -63,7 +62,9 @@ class TorznabSource(
      * RS-17: the indexer's capabilities, read once a day ([capsCache]); null when it does not
      * give them (an old Jackett, a bare RSS), and the search then reads as before.
      */
-    suspend fun caps(): TorznabCaps? {
+    suspend fun caps(): TorznabCaps? = capsLock.withLock { readCaps() }
+
+    private suspend fun readCaps(): TorznabCaps? {
         val key = apiUrl + "\u0000" + apiKey
         capsCache.cached(key).let { (known, caps) -> if (known) return caps }
         val url = apiUrl.toHttpUrl().newBuilder().addQueryParameter("t", "caps")

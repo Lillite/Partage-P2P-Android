@@ -399,7 +399,8 @@
     <string name="cpu_etat">Now: %1$s</string>
     <string name="cpu_etat_libre">no limit</string>
     <!-- RS-18 : import d'une instance Prowlarr ou Jackett entière -->
-    <string name="sources_import_choix">A whole Prowlarr or Jackett (one source per indexer)</string>
+    <string name="sources_import_prowlarr">A whole Prowlarr (one source per indexer)</string>
+    <string name="sources_import_jackett">A whole Jackett (one source per indexer)</string>
     <string name="sources_import_adresse">Address of Prowlarr or Jackett (http://192.168.x.x:9696…)</string>
     <string name="sources_import_aide">Each enabled indexer becomes a source of its own, with its own pages, state and switch: a slow site no longer holds the others back. API key: Prowlarr shows it in Settings › General › Security › API Key, Jackett at the top of its dashboard (« API Key »). It is kept sealed on the phone.</string>
     <string name="sources_import_bouton">Import</string>

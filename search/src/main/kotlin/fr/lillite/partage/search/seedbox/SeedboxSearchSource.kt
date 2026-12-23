@@ -12,8 +12,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -47,6 +48,7 @@ class SeedboxSearchSource internal constructor(
     private val client: () -> QbittorrentClient,
     private val pollMs: Long = POLL_MS,
     private val maxResults: Int = MAX_RESULTS,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : SearchSource {
     override val name = "qBittorrent (${config.name})"
     override val network = NetworkId.BITTORRENT
@@ -58,8 +60,14 @@ class SeedboxSearchSource internal constructor(
     override fun search(query: SearchQuery): Flow<SearchHit> = flow {
         if (query.recent || query.text.isBlank()) return@flow
         val qb = client()
-        lockOf(config.id).withLock {
-            val id = qb.search.searchStart(query.text, category(query.category))
+        // a seedbox without search plugins (or without Python) has nothing to search: no error each time
+        if (!hasPlugins(qb)) return@flow
+        val lock = lockOf(config.id)
+        // another search still runs there: wait a little, then leave this one to it, quietly
+        withTimeoutOrNull(LOCK_WAIT_MS) { lock.lock() } ?: return@flow
+        try {
+            // started out of reach of a cancellation, so its id is always known and the search removed
+            val id = withContext(NonCancellable) { withTimeout(START_MS) { qb.search.searchStart(query.text, category(query.category)) } }
             try {
                 var offset = 0
                 while (offset < maxResults) {
@@ -73,12 +81,24 @@ class SeedboxSearchSource internal constructor(
             } finally {
                 withContext(NonCancellable) { qb.search.searchEnd(id) }
             }
+        } finally {
+            lock.unlock()
         }
+    }
+
+    /** Whether the seedbox has search plugins switched on, asked once an hour. */
+    private suspend fun hasPlugins(qb: QbittorrentClient): Boolean {
+        val now = clock()
+        plugins[config.id]?.let { (until, has) -> if (now < until) return has }
+        val has = qb.search.searchPlugins().isNotEmpty()
+        plugins[config.id] = (now + PLUGINS_KEEP_MS) to has
+        return has
     }
 
     private fun hit(r: JsonObject): SearchHit? {
         val title = r.s("fileName")?.takeIf { it.isNotBlank() } ?: return null
-        val link = r.s("fileUrl")?.takeIf { it.isNotBlank() } ?: return null
+        // a magnet, or a .torrent the phone can fetch itself (HTTPS); a plain-HTTP link of a site is refused anyway
+        val link = r.s("fileUrl")?.takeIf { it.startsWith("magnet:", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) } ?: return null
         val parsed = Links.parse(link) ?: return null
         val seeds = r.n("nbSeeders")?.toInt()?.coerceAtLeast(0) ?: 0
         val leech = r.n("nbLeechers")?.toInt()?.coerceAtLeast(0) ?: 0
@@ -106,7 +126,11 @@ class SeedboxSearchSource internal constructor(
 
         /** Results read from one search, at most (a plugin that loops cannot keep it going forever). */
         const val MAX_RESULTS = 2_000
+        const val LOCK_WAIT_MS = 10_000L
+        const val START_MS = 15_000L
+        const val PLUGINS_KEEP_MS = 60 * 60_000L
         private val locks = ConcurrentHashMap<String, Mutex>()
+        private val plugins = ConcurrentHashMap<String, Pair<Long, Boolean>>()
         private fun lockOf(id: String) = locks.getOrPut(id) { Mutex() }
 
         /** A source for [config] when it is a qBittorrent seedbox (the only client with a search API). */

@@ -33,7 +33,10 @@ class SeedboxSearchTest {
         "engineName":"Site exemple","pubDate":1700000000}"""
 
     /** A fake qBittorrent: [batches] of results come one after the other, then the search stops. */
-    private class FakeQbt(val batches: List<List<String>>) : Dispatcher() {
+    private class FakeQbt(
+        val batches: List<List<String>>,
+        val plugins: String = """[{"name":"a","fullName":"Site A","enabled":true},{"name":"b","fullName":"Site B","enabled":false}]""",
+    ) : Dispatcher() {
         val seen: MutableList<RecordedRequest> = Collections.synchronizedList(mutableListOf())
         val running = AtomicInteger(0)
         var maxRunning = 0
@@ -64,7 +67,7 @@ class SeedboxSearchTest {
                     ok()
                 }
 
-                "/api/v2/search/plugins" -> ok("""[{"name":"a","fullName":"Site A","enabled":true},{"name":"b","fullName":"Site B","enabled":false}]""")
+                "/api/v2/search/plugins" -> ok(plugins)
 
                 else -> MockResponse.Builder().code(404).build()
             }
@@ -73,8 +76,8 @@ class SeedboxSearchTest {
         private fun ok(body: String = "") = MockResponse.Builder().code(200).body(body).build()
     }
 
-    private fun source(s: MockWebServer, poll: Long = 10, max: Int = SeedboxSearchSource.MAX_RESULTS): SeedboxSearchSource {
-        val cfg = SeedboxConfig("sb1", "Ma seedbox", SeedboxKind.QBITTORRENT, s.url("/").toString(), "", key)
+    private fun source(s: MockWebServer, poll: Long = 10, max: Int = SeedboxSearchSource.MAX_RESULTS, id: String = "sb1"): SeedboxSearchSource {
+        val cfg = SeedboxConfig(id, "Ma seedbox", SeedboxKind.QBITTORRENT, s.url("/").toString(), "", key)
         return SeedboxSearchSource(cfg, { QbittorrentClient(cfg, Seedboxes.baseUrl(cfg.url), http) }, poll, max)
     }
 
@@ -160,6 +163,29 @@ class SeedboxSearchTest {
             s.start()
             val cfg = SeedboxConfig("sb1", "Ma seedbox", SeedboxKind.QBITTORRENT, s.url("/").toString(), "", key)
             assertEquals(listOf("Site A"), QbittorrentClient(cfg, Seedboxes.baseUrl(cfg.url), http).search.searchPlugins())
+        }
+    }
+
+    @Test fun aSeedboxWithoutPluginsSearchesNothingAndSaysNothing() = runBlocking {
+        val fake = FakeQbt(listOf(listOf(result(0))), plugins = "[]")
+        MockWebServer().use { s ->
+            s.dispatcher = fake
+            s.start()
+            val src = source(s, id = "sans-extensions")
+            assertTrue(src.search(SearchQuery("doc")).toList().isEmpty())
+            assertTrue(src.search(SearchQuery("doc")).toList().isEmpty())
+            // asked once an hour, never a search started
+            assertEquals(listOf("search/plugins"), paths(fake))
+        }
+    }
+
+    @Test fun aPlainHttpLinkOfASiteIsLeftOut() = runBlocking {
+        val http = result(1, magnet = false).replace("https://site.example/dl/", "http://site.example/dl/")
+        val fake = FakeQbt(listOf(listOf(result(0), http)))
+        MockWebServer().use { s ->
+            s.dispatcher = fake
+            s.start()
+            assertEquals(listOf("Doc 0"), source(s, id = "http").search(SearchQuery("doc")).toList().map { it.title })
         }
     }
 }

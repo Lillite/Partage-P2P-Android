@@ -157,11 +157,14 @@ fun SearchSourcesSection(vm: MainViewModel) {
                         "torznab" to "API Torznab", "bitmagnet" to "Serveur bitmagnet (chez toi)",
                         "rss" to "Flux RSS de recherche", "page" to "Page de résultats avec liens magnet",
                         "peertube" to "Serveur PeerTube",
-                        "prowlarr" to androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.sources_import_choix) + " : Prowlarr",
-                        "jackett" to androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.sources_import_choix) + " : Jackett",
+                        "prowlarr" to androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.sources_import_prowlarr),
+                        "jackett" to androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.sources_import_jackett),
                     ).forEach { (k, label) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(kind == k, { kind = k })
+                            RadioButton(kind == k, {
+                                kind = k
+                                importState = null
+                            })
                             Text(label)
                         }
                     }

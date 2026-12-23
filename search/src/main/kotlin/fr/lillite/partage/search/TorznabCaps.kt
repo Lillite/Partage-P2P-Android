@@ -28,40 +28,62 @@ data class TorznabCaps(
     /**
      * Our category as the indexer's own ids: the standard Newznab ranges of [c] that it lists,
      * so a site that has only 2000 and 2040 is asked for those. Null (no filter) for « all »; the
-     * standard ids when the indexer lists none of them (the request then reads as before).
+     * standard ids when the indexer lists none of them (the request then reads as before). A film
+     * search keeps the film range only (2000), a series search the series one (5000).
      */
-    fun categoryIds(c: Category): String? {
+    fun categoryIds(c: Category, t: String = "search"): String? {
         val standard = TorznabSource.categoryIds(c) ?: return null
-        if (categories.isEmpty()) return standard
-        val tops = standard.split(',').map { it.toInt() }
+        val tops = standard.split(',').map { it.toInt() }.filter {
+            when (t) {
+                "movie" -> it / 1000 == 2
+                "tvsearch" -> it / 1000 == 5
+                else -> true
+            }
+        }.ifEmpty { standard.split(',').map { it.toInt() } }
+        if (categories.isEmpty()) return tops.joinToString(",")
         val listed = tops.filter { it in categories }
         return (listed.ifEmpty { tops }).joinToString(",")
     }
 
     /**
-     * The request for [q]: `tvsearch` for a series (a season, an episode, or a TVDB or TVmaze id)
-     * when the indexer has it, `movie` for an id its film search takes, else `search`. Ids go only where the indexer says it
-     * takes them; when one does, the words are left out (the id is exact, the title may be in
-     * another language), as Sonarr and Radarr do.
+     * The request for [q]: `tvsearch` for a series, `movie` for a film, else `search`. A series is
+     * what the media database said ([SearchQuery.series]), or, for a search without that, one with
+     * a season, an episode or a series-only id (TVDB, TVmaze). Ids go only where the indexer says it
+     * takes them; with one, the words are left out (the id is exact, the title may be in another
+     * language), as Sonarr and Radarr do. A season or an episode the series search cannot take
+     * falls back to the words with « S01E02 » added, so it is never lost.
      */
     fun plan(q: SearchQuery): Plan {
-        // a series: a season, an episode or a series-only id (an IMDb id alone may be a film);
-        // never sent to the film search, whose id would find the wrong work
-        val series = q.season > 0 || q.episode > 0 || q.ids.tvdb != null || q.ids.tvmaze != null
-        val exact = if (series) tvPlan(q) else moviePlan(q)
-        return exact ?: Plan("search", mapOf("q" to q.text))
+        val series = q.series ?: if (seriesSigns(q)) true else null
+        // not known: no id search (a TMDB or IMDb id may be a film or a series)
+        val exact = series?.let { if (it) tvPlan(q) else moviePlan(q) }
+        return exact ?: Plan("search", mapOf("q" to wordsOf(q, series == true)))
+    }
+
+    private fun seriesSigns(q: SearchQuery): Boolean = q.season > 0 || q.episode > 0 || q.ids.tvdb != null || q.ids.tvmaze != null
+
+    private fun wordsOf(q: SearchQuery, series: Boolean): String {
+        if (!series || (q.season <= 0 && q.episode <= 0)) return q.text
+        val code = buildString {
+            if (q.season > 0) append("S%02d".format(q.season))
+            if (q.episode > 0) append("E%02d".format(q.episode))
+        }
+        return if (q.text.contains(code, ignoreCase = true)) q.text else "${q.text} $code"
     }
 
     private fun tvPlan(q: SearchQuery): Plan? {
         val p = params("tv-search") ?: return null
+        // a season or an episode it cannot take: plain words with the code (never the whole series)
+        val seasonLost = q.season > 0 && "season" !in p
+        val episodeLost = q.episode > 0 && "ep" !in p
+        if (seasonLost || episodeLost) return null
         val ids = idParams(q, p, TV_IDS)
+        if (ids.isEmpty() && q.season <= 0 && q.episode <= 0) return null
         val args = LinkedHashMap<String, String>()
         if (ids.isEmpty()) args["q"] = q.text
         args.putAll(ids)
-        if (q.season > 0 && "season" in p) args["season"] = q.season.toString()
-        if (q.episode > 0 && "ep" in p) args["ep"] = q.episode.toString()
-        // a season or an episode the indexer cannot take: plain words, which keep them (S01E02)
-        if (ids.isEmpty() && args.size == 1) return null
+        if (q.season > 0) args["season"] = q.season.toString()
+        if (q.episode > 0) args["ep"] = q.episode.toString()
         return Plan("tvsearch", args)
     }
 
