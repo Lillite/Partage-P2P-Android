@@ -35,4 +35,9 @@ class WidthClassTest {
         // the phone keeps its pages, the list remembered where it was left
         assertTrue("KeptPages(key, forget = { it.isNotEmpty() })" in screen)
     }
+
+    @Test fun allTransfersPutTheDetailBesideTheList() {
+        val screen = File("src/main/kotlin/fr/lillite/partage/ui/FilesScreens.kt").readText().substringAfter("fun AllTransfersScreen(").substringBefore("\nfun StartLaterDialog(")
+        assertTrue("listDetailWide()" in screen && "open?.takeIf { !wide }" in screen && "Ed2kDetailScreen(vm, t.id, inline = true)" in screen && "inline = true," in screen)
+    }
 }

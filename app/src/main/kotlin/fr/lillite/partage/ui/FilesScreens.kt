@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -44,6 +45,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -112,48 +114,66 @@ fun AllTransfersScreen(vm: MainViewModel) {
     var open by remember { mutableStateOf<TransferInfo?>(null) }
     var planFor by remember { mutableStateOf<TransferInfo?>(null) }
 
-    Column(Modifier.fillMaxSize()) {
-        FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-            FilterChip(filter == null, { filter = null }, { Text(appText(R.string.fichiers_ecran_tous, list.size)) })
-            NetworkId.entries.filter { n -> list.any { it.network == n } }.forEach { n ->
-                FilterChip(filter == n, { filter = n }, { Text("${n.label} (${list.count { it.network == n }})") })
-            }
-            FilterChip(active, { active = !active }, { Text(appText(R.string.fichiers_ecran_cours_seulement)) })
-        }
-        val shown = list.distinctBy { it.network.name + it.id }
-            .filter { filter == null || it.network == filter }
-            .filter { !active || it.state !in setOf(TransferState.FINISHED, TransferState.SEEDING, TransferState.PAUSED) }
-            .sortedWith(compareByDescending<TransferInfo> { it.downRate }.thenBy { it.state.ordinal }.thenBy { it.name.lowercase() })
-        if (shown.isEmpty()) Text(appText(R.string.fichiers_ecran_aucun_transfert), Modifier.padding(16.dp))
-        LazyColumn(Modifier.fillMaxSize()) {
-            items(shown, key = { it.network.name + it.id }) { t ->
-                val plan = plans.firstOrNull { it.network == t.network && it.id == t.id }
-                Column(Modifier.fillMaxWidth().clickable { open = t }.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(t.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                "${t.network.label} · ${(t.progress * 100).toInt()} % · ${Format.size(t.doneBytes)} / ${Format.size(t.totalBytes)}" +
-                                    (if (t.downRate > 0) " · ${Format.rate(t.downRate)}" else "") +
-                                    (t.etaSeconds?.takeIf { t.downRate > 0 }?.let { appText(R.string.fichiers_ecran_reste_duree, Format.eta(it)) } ?: ""),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                            plan?.let { Text(appText(R.string.fichiers_ecran_demarrera) + StartSchedules.describe(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
-                        }
-                        if (t.state != TransferState.FINISHED && t.state != TransferState.SEEDING) {
-                            IconButton({ planFor = t }) { Icon(Icons.Default.Schedule, appText(R.string.fichiers_ecran_demarrer_plus_tard)) }
-                        }
-                        if (t.state == TransferState.PAUSED) IconButton({ vm.resume(t) }) { Icon(Icons.Default.PlayArrow, appText(R.string.fichiers_ecran_reprendre)) }
-                        else if (t.state != TransferState.FINISHED) IconButton({ vm.pause(t) }) { Icon(Icons.Default.Pause, appText(R.string.fichiers_ecran_pause)) }
-                    }
-                    LinearProgressIndicator({ t.progress }, Modifier.fillMaxWidth().padding(top = 4.dp))
-                    t.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    // GE-2: on a wide screen the detail of the touched transfer opens beside the list
+    val wide = listDetailWide()
+    Row(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                FilterChip(filter == null, { filter = null }, { Text(appText(R.string.fichiers_ecran_tous, list.size)) })
+                NetworkId.entries.filter { n -> list.any { it.network == n } }.forEach { n ->
+                    FilterChip(filter == n, { filter = n }, { Text("${n.label} (${list.count { it.network == n }})") })
                 }
-                HorizontalDivider()
+                FilterChip(active, { active = !active }, { Text(appText(R.string.fichiers_ecran_cours_seulement)) })
+            }
+            val shown = list.distinctBy { it.network.name + it.id }
+                .filter { filter == null || it.network == filter }
+                .filter { !active || it.state !in setOf(TransferState.FINISHED, TransferState.SEEDING, TransferState.PAUSED) }
+                .sortedWith(compareByDescending<TransferInfo> { it.downRate }.thenBy { it.state.ordinal }.thenBy { it.name.lowercase() })
+            if (shown.isEmpty()) Text(appText(R.string.fichiers_ecran_aucun_transfert), Modifier.padding(16.dp))
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(shown, key = { it.network.name + it.id }) { t ->
+                    val plan = plans.firstOrNull { it.network == t.network && it.id == t.id }
+                    Column(Modifier.fillMaxWidth().clickable { open = t }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(t.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "${t.network.label} · ${(t.progress * 100).toInt()} % · ${Format.size(t.doneBytes)} / ${Format.size(t.totalBytes)}" +
+                                        (if (t.downRate > 0) " · ${Format.rate(t.downRate)}" else "") +
+                                        (t.etaSeconds?.takeIf { t.downRate > 0 }?.let { appText(R.string.fichiers_ecran_reste_duree, Format.eta(it)) } ?: ""),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                plan?.let { Text(appText(R.string.fichiers_ecran_demarrera) + StartSchedules.describe(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                            }
+                            if (t.state != TransferState.FINISHED && t.state != TransferState.SEEDING) {
+                                IconButton({ planFor = t }) { Icon(Icons.Default.Schedule, appText(R.string.fichiers_ecran_demarrer_plus_tard)) }
+                            }
+                            if (t.state == TransferState.PAUSED) IconButton({ vm.resume(t) }) { Icon(Icons.Default.PlayArrow, appText(R.string.fichiers_ecran_reprendre)) }
+                            else if (t.state != TransferState.FINISHED) IconButton({ vm.pause(t) }) { Icon(Icons.Default.Pause, appText(R.string.fichiers_ecran_pause)) }
+                        }
+                        LinearProgressIndicator({ t.progress }, Modifier.fillMaxWidth().padding(top = 4.dp))
+                        t.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    }
+                    HorizontalDivider()
+                }
+            }
+        }
+        open?.takeIf { wide }?.let { t ->
+            VerticalDivider()
+            Box(Modifier.weight(1.3f).fillMaxHeight()) {
+                androidx.compose.runtime.key(t.network.name + t.id) {
+                    when (t.network) {
+                        NetworkId.BITTORRENT -> TorrentDetailScreen(
+                            vm, t.id, onClose = { open = null }, onDelete = { open = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) },
+                            onCategory = { open = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) }, inline = true,
+                        )
+                        else -> Ed2kDetailScreen(vm, t.id, inline = true) { open = null }
+                    }
+                }
             }
         }
     }
-    open?.let { t ->
+    open?.takeIf { !wide }?.let { t ->
         when (t.network) {
             NetworkId.BITTORRENT -> TorrentDetailScreen(vm, t.id, onClose = { open = null }, onDelete = { open = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) }, onCategory = { open = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) })
             else -> Ed2kDetailScreen(vm, t.id) { open = null }
