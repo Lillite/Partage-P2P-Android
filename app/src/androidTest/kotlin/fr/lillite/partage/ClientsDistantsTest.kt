@@ -10,7 +10,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -110,9 +110,10 @@ class ClientsDistantsTest {
         // the row may be cut by the bottom of a small screen (Android 17 emulator): brought into view
         // first, then tapped again if the tap fell while the list was being drawn again (every 2 s)
         val menu = hasText(app.getString(R.string.distants_arreter))
-        compose.onNode(hasTestTag("distant-liste")).performScrollToNode(hasTestTag("distant-aa"))
         repeat(3) {
             if (compose.onAllNodes(menu, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) return@repeat
+            // the row itself is brought into view (it is composed: found above), at each try since the list is drawn again
+            runCatching { compose.onNode(hasTestTag("distant-aa")).performScrollTo() }
             compose.onNode(hasTestTag("distant-aa")).performClick()
             runCatching { compose.waitUntil(5_000) { compose.onAllNodes(menu, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
         }
