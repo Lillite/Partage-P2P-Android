@@ -276,7 +276,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
                 DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_coller_lien_magnet)) }, { pasteLink = true; addMenu = false })
                 DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_ouvrir_fichier_torrent)) }, { picker.launch(arrayOf("application/x-bittorrent", "application/octet-stream", "*/*")); addMenu = false })
                 // CT-1: create one from the phone's files, as eMule's « + » shares a file
-                DropdownMenuItem({ Text(fr.lillite.partage.CreateTorrentWindow.Entry.TORRENTS_MENU.label) }, { vm.openCreateTorrent(); addMenu = false })
+                DropdownMenuItem({ Text(fr.lillite.partage.CreateTorrentWindow.Entry.TORRENTS_MENU.shownLabel) }, { vm.openCreateTorrent(); addMenu = false })
                 DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_reprendre_depuis_historique)) }, { history = true; addMenu = false })
             }
         }

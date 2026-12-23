@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- CF-62 (lot L3) : textes de cette zone de l’appli, en français (langue de référence). -->
+<resources>
+    <string name="nt_souhait_trouve">Souhait trouvé : %1$s</string>
+    <string name="nt_souhaits_canal">Liste de souhaits et séries</string>
+    <string name="nt_telechargement_lance">Téléchargement lancé : %1$s</string>
+    <string name="nt_archive_extraite">Archive extraite</string>
+    <string name="nt_archive_extraite_texte">%1$s : %2$s fichier(s) dans « %3$s »</string>
+    <string name="nt_mot_passe_demande">Mot de passe demandé</string>
+    <string name="nt_mot_passe_demande_texte">%1$s est protégée : ouvre « Mes fichiers » pour l\'extraire avec son mot de passe</string>
+    <string name="nt_extraction_impossible">Extraction impossible</string>
+    <string name="nt_archive_rar">Archive RAR terminée</string>
+    <string name="nt_archive_rar_texte">%1$s : installe l\'extension RAR (Réglages › Fichiers terminés) pour l\'extraire, même protégée par un mot de passe</string>
+    <string name="nt_fichiers_canal">Fichiers terminés</string>
+    <string name="nt_telechargement_termine">Téléchargement terminé</string>
+    <string name="nt_torrent_erreur">Torrent en erreur</string>
+    <string name="nt_stockage_plein">Stockage presque plein</string>
+    <string name="nt_stockage_plein_texte">Les téléchargements BitTorrent sont suspendus (le partage continue) : libère de la place ou change de dossier.</string>
+    <string name="nt_bt_canal">Événements BitTorrent</string>
+    <string name="nt_ouvrir">Ouvrir</string>
+    <string name="nt_progression_canal">Progression des téléchargements</string>
+    <string name="nt_recherche_infos">Recherche des informations du torrent…</string>
+    <string name="nt_verification">Vérification · %1$s %%</string>
+    <string name="nt_progression">%1$s %% · %2$s sur %3$s · ↓ %4$s</string>
+    <string name="nt_reste">" · reste %1$s"</string>
+    <string name="nt_telechargement_de">%1$s · téléchargement</string>
+    <string name="nt_pause">Pause</string>
+    <string name="nt_duree_s">%1$s s</string>
+    <string name="nt_duree_min">%1$s min</string>
+    <string name="nt_duree_h_min">%1$s h %2$s min</string>
+    <string name="nt_duree_j">%1$s j</string>
+    <string name="nt_calme_canal">Résumé des heures calmes</string>
+    <string name="nt_calme_titre">Pendant les heures calmes</string>
+    <string name="nt_calme_messages">%1$s message(s)</string>
+    <string name="nt_calme_amis">%1$s ami(s) connecté(s)</string>
+    <string name="nt_calme_emule">%1$s événement(s) eMule</string>
+    <string name="nt_calme_bt">%1$s événement(s) BitTorrent</string>
+    <string name="nt_calme_flux_alertes">%1$s alerte(s) du Flux</string>
+    <string name="nt_calme_flux_regles">%1$s règle(s) du Flux</string>
+    <string name="nt_calme_recherches">%1$s alerte(s) de recherche</string>
+    <string name="nt_calme_fichiers">%1$s fichier</string>
+    <string name="nt_calme_souhaits">%1$s souhait(s) trouvé(s)</string>
+    <string name="nt_recherches_canal">Recherches enregistrées</string>
+    <string name="nt_nouveaux_resultats">« %1$s » : %2$s nouveau(x) résultat(s)</string>
+    <string name="nt_programme_a">à %1$s</string>
+    <string name="nt_programme_wifi">en Wi-Fi</string>
+    <string name="nt_programme_asap">dès que possible</string>
+    <string name="nt_rar_ne_repond_pas">l\'extension RAR ne répond pas</string>
+    <string name="nt_rar_annulee">extraction annulée</string>
+    <string name="nt_rar_ne_repond_plus">l\'extension RAR ne répond plus</string>
+    <string name="nt_rar_arretee">l\'extension RAR s\'est arrêtée (manque de mémoire ?)</string>
+    <string name="nt_rar_erreur">l\'extension RAR a rencontré une erreur</string>
+    <string name="nt_creer_torrent_fichiers">Créer un torrent avec ces fichiers</string>
+    <string name="nt_creation_cours">Création en cours</string>
+</resources>

@@ -11,6 +11,7 @@ import androidx.core.content.edit
 import fr.lillite.partage.Engines
 import fr.lillite.partage.FinishedFiles
 import fr.lillite.partage.MainActivity
+import fr.lillite.partage.R
 import fr.lillite.partage.core.Classifier
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.Danger
@@ -18,6 +19,7 @@ import fr.lillite.partage.core.files.Extractor
 import fr.lillite.partage.core.files.Fingerprint
 import fr.lillite.partage.core.files.NameCleaner
 import fr.lillite.partage.core.files.Organizer
+import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.search.VirusTotal
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -167,11 +169,11 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
     private suspend fun extractQuietly(f: File) {
         if (Extractor.kindOf(f) == null && !Regex("(?i)\\.7z\\.001$").containsMatchIn(f.name)) return
         when (val r = extract(f, null)) {
-            is Extractor.Result.Done -> notify("Archive extraite", "${f.name} : ${r.files} fichier(s) dans « ${r.dir.name} »", f.name)
-            Extractor.Result.NeedsPassword -> notify("Mot de passe demandé", "${f.name} est protégée : ouvre « Mes fichiers » pour l'extraire avec son mot de passe", f.name)
-            is Extractor.Result.Failed -> notify("Extraction impossible", "${f.name} : ${r.reason}", f.name)
+            is Extractor.Result.Done -> notify(appText(R.string.nt_archive_extraite), appText(R.string.nt_archive_extraite_texte, f.name, r.files.toString(), r.dir.name), f.name)
+            Extractor.Result.NeedsPassword -> notify(appText(R.string.nt_mot_passe_demande), appText(R.string.nt_mot_passe_demande_texte, f.name), f.name)
+            is Extractor.Result.Failed -> notify(appText(R.string.nt_extraction_impossible), appText(R.string.em_libelle_valeur, f.name, r.reason), f.name)
             is Extractor.Result.Unsupported ->
-                if (r.rarExtensionMissing) notify("Archive RAR terminée", "${f.name} : installe l'extension RAR (Réglages › Fichiers terminés) pour l'extraire, même protégée par un mot de passe", f.name)
+                if (r.rarExtensionMissing) notify(appText(R.string.nt_archive_rar), appText(R.string.nt_archive_rar_texte, f.name), f.name)
             Extractor.Result.LaterVolume -> Unit
         }
     }
@@ -258,7 +260,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
 
     private fun notify(title: String, text: String, key: String) = runCatching {
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Fichiers terminés", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, appText(R.string.nt_fichiers_canal), NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(
             context, 7600, Intent(context, MainActivity::class.java).putExtra(EXTRA_LIBRARY, true)
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),

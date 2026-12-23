@@ -184,6 +184,31 @@ class StringsTest {
     }
 
     @Test
+    fun theNotificationsAreTranslated() {
+        val fr = texts("values")
+        val en = texts("values-en")
+        // the journal lines stay in French (LG-9 apart), and so do the quiet-hours counter names (stored)
+        val names = listOf(
+            "wishes/Wishes", "files/FilePipeline", "BtMonitor", "TransferNotifications", "SavedSearches", "files/StartSchedules",
+            "files/RarExtension", "CreateTorrentWindow",
+        )
+        for (name in names) {
+            val source = File("src/main/kotlin/fr/lillite/partage/$name.kt").readText()
+            val used = Regex("""R\.string\.(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+            assertTrue(name, used.size >= 2)
+            for (key in used) assertTrue("$name : $key", key in fr && key in en)
+            assertFalse(name, Regex("""NotificationChannel\([^,]+, "[^"]*"""").containsMatchIn(source))
+        }
+        val quiet = File("src/main/kotlin/fr/lillite/partage/TransferNotifications.kt").readText()
+        val callers = File("src/main/kotlin/fr/lillite/partage").walk().filter { it.extension == "kt" }.map { it.readText() }.filter { "QuietHours.apply(" in it }
+        val kinds = callers.flatMap { src -> Regex("""(?:\bb|\))\s*,\s*"([^"]+)"\)""").findAll(src).map { it.groupValues[1] } }.toSet()
+        val listed = Regex(""""([^"]+)" to R\.string\.nt_calme_""").findAll(quiet).map { it.groupValues[1] }.toSet()
+        assertEquals(9, listed.size)
+        for (kind in listed) assertTrue("compteur introuvable : $kind", kind in kinds)
+        assertEquals("%1\$s wish(es) found", en["nt_calme_souhaits"])
+    }
+
+    @Test
     fun theSmallScreensAreTranslated() {
         val fr = texts("values")
         val en = texts("values-en")

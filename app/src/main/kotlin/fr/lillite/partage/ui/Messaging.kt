@@ -472,7 +472,7 @@ fun ShareToFriendDialog(vm: MainViewModel, uris: List<Uri>) {
         },
         confirmButton = { TextButton({ vm.cancelShare() }) { Text(appText(R.string.ui_searchextras_annuler)) } },
         // CT-6: the same files can become a torrent instead
-        dismissButton = { TextButton({ vm.createFromShared(uris) }) { Text(fr.lillite.partage.CreateTorrentWindow.Entry.SHARE_SHEET.label) } },
+        dismissButton = { TextButton({ vm.createFromShared(uris) }) { Text(fr.lillite.partage.CreateTorrentWindow.Entry.SHARE_SHEET.shownLabel) } },
     )
 }
 
