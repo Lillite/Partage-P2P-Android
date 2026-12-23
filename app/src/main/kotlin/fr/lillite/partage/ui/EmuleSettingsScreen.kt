@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -69,12 +70,20 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
 
     // EM-34, EM-35: long press on a line shows its help and recommended value; marks in expert mode
     val recommended = remember(e) { vm.emuleRecommended() }
-    val helpContext = remember(e, recommended) { EmuleHelp(e, recommended, e.expert) }
+    // OA-42, OA-43: the simple mode unfolds on the spot (without changing the eMule switch), and a
+    // setting found by « Rechercher partout » opens the page unfolded
+    var unfolded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val target by FindMark.target.collectAsState()
+    val asked = target?.let { it.page == "emule" && FindMark.fresh(it) } == true
+    LaunchedEffect(asked) { if (asked) unfolded = true }
+    val full = e.expert || unfolded
+    // the marks of the settings that differ from the recommended value go with the whole list (EM-35)
+    val helpContext = remember(e, recommended, full) { EmuleHelp(e, recommended, full) }
     CompositionLocalProvider(LocalEmuleHelp provides helpContext) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         // EM-15, EM-23: « État d'eMule » and the eMule assistant are in eMule › Outils (OA-62)
         // OA-60: in expert mode the families start here; in simple mode the page keeps its look (no family titles)
-        if (e.expert) {
+        if (full) {
             FamilyTitle("Profil")
         } else {
             // CX-43: in simple mode, first of the lines
@@ -98,7 +107,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             "Remet les réglages techniques d'eMule dans l'état conseillé pour ce téléphone et ce réseau. Garde tout ce qui est à toi : dossiers, ports, pseudo, amis, listes, filtres, VPN, forfait, messagerie",
         ) { editing = "recommended" }
         Text(
-            "Appui long sur un réglage : à quoi il sert et sa valeur conseillée." + if (e.expert) " Un point marque les réglages différents de la valeur conseillée." else "",
+            "Appui long sur un réglage : à quoi il sert et sa valeur conseillée." + if (full) " Un point marque les réglages différents de la valeur conseillée." else "",
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(Modifier.padding(horizontal = 8.dp)) {
@@ -118,8 +127,12 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             "Choisis les fichiers de son dossier de configuration (ou un .zip) : server.met, nodes.dat, clients.met, cryptkey.dat + preferences.dat (identité et crédits), known.met, ipfilter.dat, preferences.ini ou amule.conf",
         ) { configImport.launch(arrayOf("*/*")) }
         Switch2("Mode expert", "Montre tous les réglages ; sinon seulement l'essentiel", e.expert) { v -> vm.updateEmule { it.copy(expert = v) } }
-        if (!e.expert) {
+        if (!e.expert && unfolded) FoldLine(0, unfolded = true, tag = "niveaux-replier-haut") { unfolded = false }
+        if (!full) {
             SimpleEmuleSettings(vm, e, prefs, open = { if (it == "serverList") serverList = true else editing = it }, addFolder = { picker.launch(null) }, finishedFolder = { finishedPicker.launch(null) })
+            // OA-42: the advanced settings changed from the recommended value stay in sight
+            ChangedAdvanced(vm, e, recommended)
+            FoldLine(fr.lillite.partage.nav.SettingLevels.emuleFolded(), unfolded = false) { unfolded = true }
         } else {
         // OA-60: the sections by family (Connexion, Débits, Sécurité, Automatisation, Avancé), in the order of EMULE_FAMILIES;
         // the states several sections read are taken here, before the first one
@@ -909,6 +922,37 @@ private fun networkModeLabel(m: Int) = when (m) {
     1 -> "Wi-Fi seulement"
     2 -> "Données mobiles seulement"
     else -> "Wi-Fi, et données mobiles si autorisées"
+}
+
+/**
+ * OA-42: under the simple mode, the advanced technical settings that differ from the recommended
+ * value, each with its value, the « modifié » mark and « Revenir au défaut ».
+ */
+@Composable
+private fun ChangedAdvanced(vm: MainViewModel, e: fr.lillite.partage.EmuleSettings, recommended: fr.lillite.partage.EmuleSettings) {
+    val changed = remember(e, recommended) { fr.lillite.partage.nav.SettingLevels.emuleChanged(e, recommended) }
+    if (changed.isEmpty()) return
+    val values = remember(e) { fr.lillite.partage.EmuleSettingsCatalog.values(e) }
+    val base = remember(recommended) { fr.lillite.partage.EmuleSettingsCatalog.values(recommended) }
+    HorizontalDivider()
+    Text(
+        androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_niveaux_avances_modifies),
+        Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall,
+    )
+    changed.forEach { c ->
+        Row(Modifier.fillMaxWidth().findMark(c.screen).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(c.label, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_niveaux_modifie_valeur, values(c.key), base(c.key)),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
+            TextButton({ vm.updateEmule { now -> fr.lillite.partage.EmuleSettingsCatalog.revert(c.key, now, recommended) } }) {
+                Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_niveaux_revenir))
+            }
+        }
+    }
 }
 
 /** Simple mode: only the lines the specification marks "(simple)". */

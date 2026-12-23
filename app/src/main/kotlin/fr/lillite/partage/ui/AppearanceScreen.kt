@@ -150,6 +150,14 @@ fun AppearanceScreen(vm: MainViewModel) {
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                // OA-41: Essentiels or Tous, for every settings page (eMule's simple mode follows)
+                Heading("Réglages affichés")
+                Toggle(
+                    "Afficher tous les réglages",
+                    "Sinon seulement les essentiels : les autres se déplient d'un appui en bas de chaque section, un réglage modifié reste toujours visible, " +
+                        "et la recherche les trouve tous. eMule suit ce choix quand tu le changes, et garde sinon son propre mode simple ou expert",
+                    prefs.allSettings,
+                ) { v -> vm.setAllSettings(v) }
                 Heading("Taille et densité")
                 Label("Préréglages")
                 Chips(Display.Preset.entries.map { it to it.label }, Display.presetOf(s)) { p -> set { p.settings(it) } }
