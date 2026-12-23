@@ -19,6 +19,7 @@ import fr.lillite.partage.search.qbt.QbtPluginSource
 import fr.lillite.partage.webui.WebUiSecrets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+// runBlocking here: only on the web server's own thread for each connection, never the main one
 import kotlinx.coroutines.runBlocking
 import java.io.File
 
@@ -82,6 +83,7 @@ class QbtAppHooks(
             )
         }
 
+        // the API answers on the web server's own thread for this connection
         override fun install(sources: List<String>) = runBlocking {
             sources.forEach { url ->
                 if (!url.startsWith("https://")) throw HttpError(400, "Seules les adresses https:// sont acceptées : $url")
@@ -103,6 +105,7 @@ class QbtAppHooks(
             engines.prefs.update { it.copy(disabledSources = if (on) it.disabledSources - names.toSet() else it.disabledSources + names) }
         }
 
+        // the API answers on the web server's own thread for this connection
         override fun update() = runBlocking {
             val catalog = runCatching { QbtCatalog.fetchOfficial() }.getOrDefault(emptyList()) + runCatching { QbtCatalog.fetchUnofficial() }.getOrDefault(emptyList())
             plugins.updates(catalog).forEach { (file, e) ->

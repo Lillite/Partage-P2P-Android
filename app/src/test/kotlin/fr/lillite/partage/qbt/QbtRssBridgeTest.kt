@@ -49,7 +49,8 @@ class QbtRssBridgeTest {
         assertEquals("https://site.example/rss", site["url"]!!.jsonPrimitive.content)
         assertTrue(site["uid"]!!.jsonPrimitive.content.startsWith("{"))
         assertEquals(2, site["articles"]!!.jsonArray.size)
-        assertTrue(tree.containsKey("https://autre.example/feed"))
+        // a feed added without a name is named after its site, as qBittorrent shows it
+        assertTrue(tree.toString(), tree.containsKey("autre.example"))
         // without data: uid and url only
         assertFalse(bridge.items(false).obj("Séries").obj("Site").containsKey("articles"))
         assertEquals(409, errorCode { bridge.addFeed("https://site.example/rss", "Double") })
