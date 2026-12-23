@@ -55,18 +55,19 @@ class UnifiedSearchTest {
                 most = maxOf(most, running)
                 delay(1_000)
                 running--
-                listOf(hit("s$i", "debian $i", i, null))
+                // a content of its own per source: the merger would join same-titled hits without one
+                listOf(hit("s$i", "debian $i", i, ContentId.BtInfoHash("%040x".format(i))))
             }
         }
         val last = UnifiedSearch(sources, timeoutMillis = 1_500, parallel = 2).run(SearchQuery("debian")).last()
-        assertEquals(2, most)
-        assertEquals(6, last.hits.size)
+        assertEquals("deux sources à la fois au plus", 2, most)
+        assertEquals("un résultat par source", 6, last.hits.size)
         assertTrue(last.sources.values.all { it is SourceState.Done })
         // without a limit: all at once, as before
         running = 0
         most = 0
         UnifiedSearch(sources, timeoutMillis = 1_500).run(SearchQuery("debian")).last()
-        assertEquals(6, most)
+        assertEquals("sans limite, toutes à la fois", 6, most)
     }
 
     @Test fun failingAndSlowSourcesDoNotBlockOthers() = runTest {
