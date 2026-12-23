@@ -92,14 +92,14 @@ class LimiteProcesseurTest {
         if (reel) {
             shell("cmd thermalservice override-status $statut")
             val lu = app.engines.cpu.heat()
-            // jugé avec le palier le plus haut d'avant (marges de redescente) : ce que le relevé décidera
-            if (lu.status == statut && lu.step(CpuStep.MAX) == Heat(status = statut).step()) {
-                // la chaleur lue d'Android, gardée pour le relevé (une 2e lecture de la marge en 1 s rend NaN)
-                app.engines.cpu.heatSource = { lu }
-                return "chaleur d'Android simulée (état $statut lu : $lu)"
+            if (lu.status == statut) {
+                // l'état thermique simulé, lu d'Android par l'appli ; la marge (non simulable, celle
+                // de la machine de la CI, souvent tiède) et la batterie sont laissées de côté
+                app.engines.cpu.heatSource = { Heat(status = lu.status) }
+                return "état thermique d'Android simulé et lu par l'appli (état $statut ; marge de la machine ignorée : ${lu.headroom})"
             }
             reel = false
-            noter("chaleur d'Android non utilisable (état $statut demandé, lu : $lu) : chaleur posée par le test")
+            noter("état thermique d'Android non utilisable (état $statut demandé, lu : $lu) : chaleur posée par le test")
         }
         app.engines.cpu.heatSource = { Heat(status = statut) }
         return "chaleur posée par le test (état $statut)"
