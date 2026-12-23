@@ -251,3 +251,4 @@
 - Le glossaire (Réglages › Aide et glossaire) et les boutons « ? » des réglages s'affichent aussi en anglais, et trouvent les mots anglais des réglages.
 - Les notifications des téléchargements (progression, BitTorrent, fichiers terminés, archives, souhaits, recherches enregistrées, résumé des heures calmes) suivent la langue de l'appli.
 - TalkBack : les titres de sections se parcourent comme des titres, les réglages à interrupteur d'Apparence, d'eMule, des fichiers, de Protection, des mises à jour et de l'interface web sont lus d'un bloc avec leur état, les lignes des torrents et des téléchargements eMule proposent pause, reprise et sélection dans le menu d'actions, et celles du Flux la sélection, sans appui long.
+- Sur tablette ou téléphone déplié, le détail d'un torrent s'ouvre à côté de la liste au lieu de la couvrir ; le geste retour le ferme. Sur téléphone, rien ne change.

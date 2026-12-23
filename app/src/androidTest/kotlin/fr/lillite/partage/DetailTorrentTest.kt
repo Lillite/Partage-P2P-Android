@@ -2,11 +2,18 @@ package fr.lillite.partage
 
 import android.graphics.Bitmap
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
@@ -140,6 +147,28 @@ class DetailTorrentTest {
             compose.onAllNodes(hasTestTag("qr-magnet"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
         capturer("detail-torrent-qr")
+    }
+
+    /** GE-2: on a wide screen the detail sits beside the list (no window over it), and the back gesture closes it first. */
+    @Test
+    fun ge2DetailACoteDeLaListe() {
+        val id = torrentLocal()
+        var ferme = false
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                MaterialTheme {
+                    Row(Modifier.fillMaxSize()) {
+                        Box(Modifier.weight(1f).fillMaxHeight()) { Text("Liste à gauche") }
+                        Box(Modifier.weight(1.3f).fillMaxHeight()) { TorrentDetailScreen(vm, id, onClose = { ferme = true }, onDelete = {}, onCategory = {}, inline = true) }
+                    }
+                }
+            }
+        }
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Commentaire du lot 1b").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Liste à gauche").assertIsDisplayed()
+        capturer("detail-torrent-a-cote")
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil(5_000) { ferme }
     }
 
     @Test

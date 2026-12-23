@@ -87,7 +87,7 @@ private val tabs: List<String>
 
 /** Full-screen detail of one torrent: Infos, Files, Peers, Trackers, Pieces. Refreshed every second. */
 @Composable
-fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDelete: () -> Unit, onCategory: () -> Unit) {
+fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDelete: () -> Unit, onCategory: () -> Unit, inline: Boolean = false) {
     val torrents by vm.torrents.collectAsState()
     val t = torrents.firstOrNull { it.id == id }
     var detail by remember { mutableStateOf<BtDetail?>(null) }
@@ -107,7 +107,8 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
         }
     }
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    // GE-2: on a wide screen the detail sits beside the list (inline); elsewhere it covers the screen, as before
+    val page: @Composable () -> Unit = {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -181,6 +182,13 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
                 }
             }
         }
+    }
+    if (inline) {
+        // the back gesture closes the detail first
+        androidx.activity.compose.BackHandler(onBack = onClose)
+        page()
+    } else {
+        Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) { page() }
     }
 
     when (dialog) {
