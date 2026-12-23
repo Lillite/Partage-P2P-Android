@@ -24,6 +24,9 @@ on:
     # Pas de filtre de branche : une compilation lancée par une étiquette v* (vraie release) a
     # l'étiquette pour branche ; le job « release » vérifie l'événement (push) et le dépôt.
   pull_request:
+    # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
+    # en prête (ready_for_review), et le verdict reste « en attente » tant que la PR est en brouillon.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'reproductible/**'
       - 'scripts/verifier-reproductible.sh'
@@ -48,7 +51,7 @@ concurrency:
 jobs:
   wrapper:
     name: Distribution Gradle vérifiée (sha256)
-    if: github.event_name != 'workflow_run'
+    if: (github.event_name != 'workflow_run') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -71,7 +74,7 @@ jobs:
 
   natif:
     name: Natif ${{ matrix.cible }}, passe ${{ matrix.passe }}
-    if: github.event_name != 'workflow_run' && (github.event_name != 'workflow_dispatch' || inputs.etiquette == '')
+    if: (github.event_name != 'workflow_run' && (github.event_name != 'workflow_dispatch' || inputs.etiquette == '')) && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ${{ matrix.passe == 1 && 'ubuntu-24.04' || 'ubuntu-26.04' }}
     timeout-minutes: 180
     strategy:
@@ -115,6 +118,7 @@ jobs:
           if-no-files-found: error
 
   apk:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: APK, passe ${{ matrix.passe }}
     needs: natif
     runs-on: ${{ matrix.passe == 1 && 'ubuntu-24.04' || 'ubuntu-26.04' }}
@@ -165,7 +169,7 @@ jobs:
     name: Comparaison des deux compilations
     needs: apk
     # Seulement si les deux passes ont compilé : un échec de compilation n'est pas un écart.
-    if: needs.apk.result == 'success'
+    if: (needs.apk.result == 'success') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -222,9 +226,10 @@ jobs:
   release:
     name: Release recompilée et comparée
     if: >-
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
-       && github.event.workflow_run.head_repository.full_name == github.repository)
-      || (github.event_name == 'workflow_dispatch' && inputs.etiquette != '')
+      ((github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_repository.full_name == github.repository)
+      || (github.event_name == 'workflow_dispatch' && inputs.etiquette != ''))
+      && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     permissions:
@@ -294,7 +299,7 @@ jobs:
   pages:
     needs: [comparer, release]
     # Pages rafraîchies aussi quand le résultat est mauvais (le job échoue APRÈS avoir publié).
-    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (needs.comparer.result == 'success' || needs.comparer.result == 'failure' || needs.release.result == 'success' || needs.release.result == 'failure')
+    if: (always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (needs.comparer.result == 'success' || needs.comparer.result == 'failure' || needs.release.result == 'success' || needs.release.result == 'failure')) && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     permissions:
       contents: read
       pages: write

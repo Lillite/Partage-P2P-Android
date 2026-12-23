@@ -13,6 +13,9 @@ on:
   push:
     branches: [main]
   pull_request:
+    # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
+    # en prête (ready_for_review), et le verdict reste « en attente » tant que la PR est en brouillon.
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
   schedule:
     - cron: '7 5 * * 1'
@@ -25,9 +28,11 @@ concurrency:
 jobs:
   # libtorrent compilé par nos soins (native/), en cache : le même que build.yml.
   moteur:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     uses: ./.github/workflows/moteur-natif.yml
 
   mesures:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     needs: moteur
     runs-on: ubuntu-24.04
     # 10 passages par mesure et 5 mesures de démarrage (cahier PF-H2) : ~3 fois la durée d'avant.
@@ -125,7 +130,7 @@ jobs:
   # remplacé à chaque fois) ; build.yml l'intègre à la version optimisée (cahier PF-B12).
   publier-profil:
     needs: mesures
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -173,6 +178,7 @@ jobs:
   # Tableau public des performances (TP-2) : débits BitTorrent mesurés par PerformanceTest
   # (TCP pread et mono-fil, uTP, vérification des pièces), seuils du test inchangés.
   debits:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     needs: moteur
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -228,7 +234,7 @@ jobs:
   # avec les tailles de tous les APK publiés. Depuis une PR : affiché seulement, rien n'est publié.
   tableau:
     needs: [mesures, debits]
-    if: always() && needs.mesures.result != 'cancelled'
+    if: (always() && needs.mesures.result != 'cancelled') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -283,7 +289,7 @@ jobs:
 
   pages:
     needs: tableau
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && always() && needs.tableau.result == 'success'
+    if: (github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && always() && needs.tableau.result == 'success') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     permissions:
       contents: read
       pages: write
