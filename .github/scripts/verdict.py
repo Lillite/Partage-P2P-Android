@@ -79,13 +79,20 @@ def lourds(dossier):
     return noms - IGNORES
 
 
+def rang(r):
+    """Ordre des exécutions d'un même robot pour un commit : une exécution sautée vient après toute
+    exécution réelle (un commit poussé juste avant le passage en prête crée une exécution sautée,
+    parfois à la même seconde que la vraie), puis la plus récente, à date égale le plus grand id."""
+    return (r.get("conclusion") != "skipped", r["created_at"], r.get("id", 0))
+
+
 def derniers(runs):
     """La dernière exécution de chaque robot (une PR rouverte peut en avoir deux pour un commit)."""
     par = {}
     for r in runs:
         if r["name"] in IGNORES:
             continue
-        if r["name"] not in par or r["created_at"] > par[r["name"]]["created_at"]:
+        if r["name"] not in par or rang(r) > rang(par[r["name"]]):
             par[r["name"]] = r
     return par
 

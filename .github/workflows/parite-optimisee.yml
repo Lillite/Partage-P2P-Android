@@ -19,7 +19,9 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: parite-optimisee-${{ github.ref }}
+  # Groupe à part pour une PR en brouillon : son exécution sautée n'annule jamais celle d'une PR
+  # prête (commit poussé juste avant le passage en prête, vu sur la PR 216).
+  group: parite-optimisee-${{ github.ref }}-${{ github.event.pull_request.draft && 'brouillon' || 'pret' }}
   cancel-in-progress: true
 jobs:
   moteur:
