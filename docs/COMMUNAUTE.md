@@ -52,9 +52,10 @@ accès). Tout le reste est déjà dans le dépôt.
    s'appliquerait plus. Les descriptions peuvent être changées librement. Les commentaires du site
    (Giscus, [SITE.md](SITE.md)) utilisent aussi les Discussions.
 2. **Soutien financier (facultatif)** : ouvrir un compte sur une plateforme (GitHub Sponsors,
-   Liberapay, Open Collective, Ko-fi), puis retirer le « # » de sa ligne dans
-   [.github/FUNDING.yml](../.github/FUNDING.yml) avec son identifiant. Le bouton « Sponsor » du dépôt
-   et la page Communauté du site apparaissent alors seuls. Tant qu'aucune ligne n'est active, rien
+   Liberapay, Open Collective, Ko-fi), retirer le « # » de sa ligne dans
+   [.github/FUNDING.yml](../.github/FUNDING.yml) avec son identifiant, puis cocher Settings ›
+   General › Features › « Sponsorships ». Le bouton « Sponsor » du dépôt et le lien de la page
+   Communauté du site apparaissent alors. Tant qu'aucune ligne n'est active, rien
    ne s'affiche.
 3. **Traduction sur Weblate (facultatif)** : étapes dans [TRADUIRE.md](TRADUIRE.md).
 4. **Badge OpenSSF Best Practices (facultatif)** : réponses préparées dans [OPENSSF.md](OPENSSF.md).

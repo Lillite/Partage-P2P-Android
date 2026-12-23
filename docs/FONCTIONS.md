@@ -40,12 +40,14 @@ Messages, Tous les transferts, Mes fichiers, Espace libre. Familles : CF (lot S)
 
 ### Flux
 
+Sous-onglets : **Tout**, **Alertes**, **Flux**, **Règles**.
+
 | Fonction | Où | Familles |
 |---|---|---|
-| Liste unifiée et dédoublonnée de tout ce qui arrive (flux RSS torrent, nouveautés DHT, Kad et sites), recherche plein texte, filtres enregistrés en vues, tri, lu / non lu, favoris | onglet Flux | FX |
+| Liste unifiée et dédoublonnée de tout ce qui arrive (flux RSS torrent, nouveautés DHT, Kad et sites), recherche plein texte, filtres enregistrés en vues, tri, lu / non lu, favoris | Flux › Tout | FX |
 | Fiche d'un élément et ses actions (télécharger, enregistrer ou partager le `.torrent`, chercher ailleurs) | appui sur un élément | FX, BU |
 | Alertes « Me prévenir quand ça sort » | Flux › Alertes | FX |
-| Flux (ajout avec détection et aperçu, dossiers, pause, OPML, santé), règles de téléchargement automatique (aperçu en direct, profils de qualité, quotas, journal des décisions ; coupées pour les flux privés) | Flux › Gestion des flux et règles | FX, RE |
+| Flux (ajout avec détection et aperçu, dossiers, pause, OPML, santé), règles de téléchargement automatique (aperçu en direct, profils de qualité, quotas, journal des décisions ; coupées pour les flux privés) | Flux › Flux et Flux › Règles ; bouton « Gérer les flux et les règles » | FX, RE |
 
 ### Torrents
 

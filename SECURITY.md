@@ -46,7 +46,7 @@ reporting: **Security › Report a vulnerability** tab
 
 If possible, give the app version (APK name), the phone and the steps to reproduce. An answer
 usually comes within a few days, and at the latest within 14 days. The fix is published in a new
-version, and the vulnerability described in a security advisory once fixed (with your consent,
+version, and the vulnerability is described in a security advisory once fixed (with your consent,
 your name can be credited).
 
 ## Supported versions

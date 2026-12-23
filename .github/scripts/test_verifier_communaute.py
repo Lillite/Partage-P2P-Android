@@ -29,7 +29,7 @@ COPIES = [
     ".github/pull_request_template.md", ".github/FUNDING.yml", ".github/CONTRIBUTING.md",
     ".github/CODE_OF_CONDUCT.md", ".github/SUPPORT.md",
 ]
-DOSSIERS = [".github/ISSUE_TEMPLATE", ".github/DISCUSSION_TEMPLATE", ".github/workflows", "docs", "site"]
+DOSSIERS = [".github/ISSUE_TEMPLATE", ".github/DISCUSSION_TEMPLATE", ".github/workflows", "docs"]
 
 
 class DepotFactice(unittest.TestCase):
@@ -200,6 +200,96 @@ class TestDepotFactice(DepotFactice):
         code, sortie = self.erreurs()
         self.assertEqual(code, 1)
         self.assertIn("docs/OPENSSF.md : critère OpenSSF « crypto_random » sans réponse", sortie)
+
+    def test_robot_cite_hors_du_tableau_ne_suffit_pas(self):
+        texte = self.lire("docs/ROBOTS.en.md")
+        lignes = [l for l in texte.splitlines() if "`etiquettes.yml`" not in l]
+        self.ecrire("docs/ROBOTS.en.md", "\n".join(lignes) + "\nSee also `etiquettes.yml`.\n")
+        code, sortie = self.erreurs()
+        self.assertEqual(code, 1)
+        self.assertIn("etiquettes.yml non décrit dans docs/ROBOTS.en.md", sortie)
+        self.assertNotIn("etiquettes.yml non décrit dans docs/ROBOTS.md ", sortie + " ")
+
+    def test_lien_discussions_du_choix_du_ticket_exige(self):
+        texte = self.lire(".github/ISSUE_TEMPLATE/config.yml").replace("/discussions", "/wiki")
+        self.ecrire(".github/ISSUE_TEMPLATE/config.yml", texte)
+        code, sortie = self.erreurs()
+        self.assertEqual(code, 1)
+        self.assertIn("lien vers les Discussions absent", sortie)
+
+    def test_cases_rien_retire_et_tracker_prive_exigees(self):
+        texte = self.lire(".github/pull_request_template.md")
+        lignes = [l for l in texte.splitlines() if not (l.startswith("- [ ]") and ("retiré" in l or "tracker privé" in l))]
+        self.ecrire(".github/pull_request_template.md", "\n".join(lignes) + "\n")
+        code, sortie = self.erreurs()
+        self.assertEqual(code, 1)
+        self.assertIn("ne cite « retiré »", sortie)
+        self.assertIn("ne cite « tracker privé »", sortie)
+
+    def test_fichier_de_communaute_sans_renvoi(self):
+        self.remplacer(".github/CONTRIBUTING.md", "docs/CONTRIBUER.md", "docs/AUTRE.md")
+        code, sortie = self.erreurs()
+        self.assertEqual(code, 1)
+        self.assertIn(".github/CONTRIBUTING.md ne cite pas docs/CONTRIBUER.md", sortie)
+
+    def test_formulaire_sans_body(self):
+        self.ecrire(".github/ISSUE_TEMPLATE/9-vide.yml", "name: Vide\ndescription: x\n")
+        code, sortie = self.erreurs()
+        self.assertEqual(code, 1)
+        self.assertIn("9-vide.yml : pas de rubrique body", sortie)
+
+    def test_formulaire_yaml_refuse(self):
+        shutil.copy(os.path.join(self.r, ".github/ISSUE_TEMPLATE/3-idee.yml"), os.path.join(self.r, ".github/ISSUE_TEMPLATE/9-idee.yaml"))
+        code, sortie = self.erreurs()
+        self.assertEqual(code, 1)
+        self.assertIn("9-idee.yaml : extension .yaml", sortie)
+
+    @unittest.skipIf(vc.yaml is None, "PyYAML absent")
+    def test_yaml_invalide_bloque(self):
+        self.ecrire(".github/ISSUE_TEMPLATE/9-casse.yml", self.lire(".github/ISSUE_TEMPLATE/3-idee.yml") + "  - type: [\n")
+        code, sortie = self.erreurs()
+        self.assertEqual(code, 1)
+        self.assertIn("9-casse.yml : YAML invalide", sortie)
+
+    def test_case_anglaise_et_required_plus_bas_acceptees(self):
+        self.ecrire(".github/DISCUSSION_TEMPLATE/general.yml", """body:
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Rules
+      options:
+        - label: >
+            I named no private tracker.
+          required: true
+""")
+        self.assertEqual(vc.formulaires_incomplets(self.r), [])
+
+    def test_required_d_une_autre_option_ne_compte_pas(self):
+        self.ecrire(".github/DISCUSSION_TEMPLATE/general.yml", """body:
+  - type: checkboxes
+    id: regles
+    attributes:
+      label: Règles
+      options:
+        - label: Aucun tracker privé.
+        - label: J'accepte.
+          required: true
+""")
+        self.assertIn("general.yml : case de confidentialité", "".join(vc.formulaires_incomplets(self.r)))
+
+    def test_funding_liste_en_bloc_acceptee(self):
+        self.ecrire(".github/FUNDING.yml", "custom:\n  - https://example.org/don\n  - https://example.org/autre\n")
+        self.assertEqual(vc.financement_inconnu(self.r), [])
+
+    def test_lien_avec_ancre_et_casse(self):
+        self.remplacer("README.md", "(docs/DEMARRER.md)", "(docs/DEMARRER.md#1-installer)")
+        self.assertEqual(vc.readme_incomplet(self.r), [])
+        self.remplacer("README.md", "(docs/DEMARRER.md#1-installer)", "(docs/demarrer.md)")
+        self.assertIn("README.md : lien vers docs/demarrer.md, fichier absent du dépôt", vc.readme_incomplet(self.r))
+
+    def test_liens_des_fichiers_de_github_verifies(self):
+        self.remplacer(".github/SUPPORT.md", "(../docs/DEMARRER.md)", "(../docs/ABSENT.md)")
+        self.assertIn(".github/SUPPORT.md : lien vers ../docs/ABSENT.md, fichier absent du dépôt", vc.readme_incomplet(self.r))
 
     def test_annotations_en_ci(self):
         os.remove(os.path.join(self.r, ".github/SUPPORT.md"))

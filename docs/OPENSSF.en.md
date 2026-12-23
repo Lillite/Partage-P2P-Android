@@ -59,13 +59,13 @@ nobody else can answer them. "Unmet": to be fixed before asking for the badge, w
 | `report_archive` | MUST | met | issues and Discussions kept and searchable |
 | `vulnerability_report_process` | MUST | met | [SECURITY.md](../SECURITY.md) |
 | `vulnerability_report_private` | MUST | met | GitHub private reporting (Security › Report a vulnerability) |
-| `vulnerability_report_response` | MUST | met | first answer within 14 days at the latest ([SECURITY.md](../SECURITY.md)) |
+| `vulnerability_report_response` | MUST | to be confirmed by the maintainer | commitment to a first answer within 14 days at the latest ([SECURITY.md](../SECURITY.md)); about the actual delays |
 | `build` | MUST | met | Gradle (`./gradlew :app:assembleDebug`), [ROBOTS.en.md](ROBOTS.en.md) |
 | `build_common_tools` | SUGGESTED | met | Gradle, CMake, b2 (Boost) |
 | `build_floss_tools` | SHOULD | met | free tools only ([PROJETS.md](PROJETS.md), section 5) |
 | `test` | MUST | met | `./gradlew test`, Android tests, interoperability |
 | `test_invocation` | SHOULD | met | standard Gradle command |
-| `test_most` | SUGGESTED | met | coverage measured by Kover (`qualite.yml`) |
+| `test_most` | SUGGESTED | met | coverage measured by Kover (`qualite.yml`, report per module in the robot's log); to be put in figures in the answer |
 | `test_continuous_integration` | SUGGESTED | met | GitHub Actions on every PR and in the merge queue ([ROBOTS.en.md](ROBOTS.en.md)) |
 | `test_policy` | MUST | met | rule 3 of [CONTRIBUER.en.md](CONTRIBUER.en.md): one real test per behaviour |
 | `tests_are_added` | MUST | met | "line / test / result" table of every PR |
@@ -78,9 +78,9 @@ nobody else can answer them. "Unmet": to be fixed before asking for the badge, w
 | `crypto_published` | MUST | met | AES-GCM, PBKDF2, TLS, SHA-256; no home-made algorithm |
 | `crypto_call` | SHOULD | met | Android Keystore, JCA, OpenSSL |
 | `crypto_floss` | MUST | met | OpenSSL, free Java and Android libraries |
-| `crypto_keylength` | MUST | met | AES-256, EC P-256 |
-| `crypto_working` | MUST | met (protocol exception) | SHA-1 and MD4 only where the protocol requires them (BitTorrent v1 infohash, eD2k hashes); CodeQL alerts explained in [SECURITE.en.md](SECURITE.en.md) |
-| `crypto_weaknesses` | SHOULD | met (protocol exception) | same remark; BitTorrent v2 (SHA-256) supported |
+| `crypto_keylength` | MUST | met (protocol exception) | AES-256, EC P-256 for our own secrets; the only short key is eMule's secure identification (RSA 384 bits, required by the protocol, `SecureIdent.kt`), which can be turned off (`secureIdent` setting) |
+| `crypto_working` | MUST | met (protocol exception) | SHA-1, MD4, MD5 and RC4 only where the protocol requires them (BitTorrent v1 infohash, eD2k hashes, BitTorrent MSE encryption and eD2k obfuscation, RSA-384/SHA-1 signatures of eMule identification); never for our own secrets; CodeQL alerts explained in [SECURITE.en.md](SECURITE.en.md) |
+| `crypto_weaknesses` | SHOULD | met (protocol exception) | same remark; BitTorrent v2 (SHA-256) supported; obfuscation and MSE encryption hide the traffic without claiming to protect it |
 | `crypto_pfs` | SHOULD | met | platform and OpenSSL TLS (ephemeral key exchange suites) |
 | `crypto_password_storage` | MUST | unmet | web interface passwords encrypted, not hashed: [open problem](PROBLEMES-OUVERTS.en.md#security) |
 | `crypto_random` | MUST | met | `SecureRandom` and Android Keystore keys |
@@ -88,7 +88,7 @@ nobody else can answer them. "Unmet": to be fixed before asking for the badge, w
 | `delivery_unsigned` | MUST | met | fingerprint and signed attestation checked, never a checksum fetched over HTTP |
 | `vulnerabilities_fixed_60_days` | MUST | met | daily Dependabot, alerts handled ([ROBOTS.en.md](ROBOTS.en.md)) |
 | `vulnerabilities_critical_fixed` | SHOULD | met | security fixes merged with no cooling-off delay |
-| `no_leaked_credentials` | MUST | met | Gitleaks and GitHub secret scanning (`securite-ci.yml`); no token in the APK |
+| `no_leaked_credentials` | MUST | met | Gitleaks (`securite-ci.yml`) and GitHub secret scanning (repository setting); no token in the APK |
 | `static_analysis` | MUST | met | CodeQL, Detekt, Android Lint, MobSF, zizmor |
 | `static_analysis_common_vulnerabilities` | SUGGESTED | met | CodeQL (security queries), MobSF |
 | `static_analysis_fixed` | MUST | met | alerts fixed or explained ([SECURITE.en.md](SECURITE.en.md)) |

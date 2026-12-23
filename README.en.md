@@ -34,11 +34,11 @@ are French, and the names of screens are quoted in French with their English mea
 
 | Network / source | Engine | What is supported (summary) |
 |---|---|---|
-| BitTorrent | libtorrent-rasterbar 2.1 through libtorrent4j, with in-house patches ([CORRECTIFS.en.md](docs/CORRECTIFS.en.md)) | Magnets, v1, v2 and hybrid `.torrent` files, DHT, PEX, LSD, UPnP / NAT-PMP, uTP, encryption, WebRTC (WebTorrent), web seeds, torrent creation, file selection, sequential mode, queues, rates, scheduler, IP filter, seedbox, Vuze DHT (BiglyBT), local DHT index |
+| BitTorrent | libtorrent-rasterbar 2.1 through libtorrent4j, with in-house patches ([CORRECTIFS.en.md](docs/CORRECTIFS.en.md)) | Magnets, v1, v2 and hybrid `.torrent` files, DHT, PEX, LSD, UPnP / NAT-PMP, uTP, encryption, WebRTC (WebTorrent), web seeds, torrent creation, file selection, sequential mode, queues, speed limits, scheduler, IP filter, seedbox, Vuze DHT (BiglyBT), local DHT index |
 | eD2k (servers) and Kad | jed2k, integrated as source code and heavily extended | TCP and UDP server search, Kad, sources, upload queue and credits, source exchange, AICH, obfuscation, sharing one's own files, mod features (anti-leecher, notes, messaging, friends, directory of Partage P2P users…), NAT-T |
 | I2P | i2pd built into the app | Built-in router, BitTorrent over I2P (I2P DHT, I2P trackers), search on I2P sites |
 | Search sites | Cardigann engine (public Prowlarr and Jackett definitions), Torznab, qBittorrent Python search plugins (separate extension) | Public sites, indexers, private trackers for **search only** (never any automatic download), Internet Archive, PeerTube |
-| Works | media databases (TVmaze, AniList, Kitsu, MusicBrainz, Open Library, Wikidata…) | Work sheet, search under every title and every language |
+| Works | media databases (TVmaze, AniList, Kitsu, MusicBrainz, Open Library, Wikidata…) | Work page, search under every title and every language |
 | Feeds | RSS and Torznab, new items from DHT, Kad and sites | Unified list, alerts, automatic download rules (off for private feeds) |
 
 Every feature, with its origin (client, mod, protocol, library) and the PR that delivered it, is
@@ -48,11 +48,24 @@ values in [docs/REGLAGES.md](docs/REGLAGES.md) ([reader's guide](docs/REGLAGES.e
 app, Réglages › Origines, projets et licences (Settings › Origins, projects and licences) shows
 the same list, readable offline.
 
+## Not there yet
+
+- **Other networks**, each as a module of the same app, once eMule and BitTorrent are judged
+  complete: Direct Connect, Gnutella, Soulseek, IPFS, Hyphanet, then IRC, Usenet and direct
+  download.
+- **Desktop version** (Windows, macOS, Linux): the engines do not depend on Android for that
+  reason.
+- **Stable 1.0.0 version**, after a final pass over all the code and all the components.
+
+Planned or ongoing features have the "À faire" (to do) or "En cours" (in progress) status in
+[docs/ORIGINES.md](docs/ORIGINES.md); the site's [roadmap](https://lillite.github.io/Partage-P2P-Android/en/feuille-de-route.html)
+gives the overview.
+
 ## In the app
 
 - **Accueil** (Home): real state of each network, transfers, rates, messages, free space.
-- **Bottom bar** of 1 to 5 pages of your choice, plus a **Plus** (More) button for all the
-  others; each network has its **Outils** (Tools) and its **Réglages** (Settings) grouped by
+- **Bottom bar** of 1 to 5 pages of your choice, plus a **Plus** (More) button for the others
+  (Search, My files and All transfers are also opened by the Home cards); each network has its **Outils** (Tools) and its **Réglages** (Settings) grouped by
   family; a universal search finds any page or any setting.
 - **Settings at their most useful by default**: nothing to change to get started, real
   safeguards only (memory, sockets, anti-ban).
@@ -60,7 +73,7 @@ the same list, readable offline.
   hashes, trash, used space.
 - **Remote control**: HTTPS web interface and qBittorrent-compatible API (for Sonarr, Radarr,
   nzb360…), off by default.
-- **Protection**: app lock, cut-off if the VPN drops, log cleaned of every sensitive data,
+- **Protection**: app lock, cut-off if the VPN drops, log cleaned of all sensitive data,
   encrypted backup.
 - **Languages**: French and English (translation in progress, see
   [docs/TRADUIRE.en.md](docs/TRADUIRE.en.md)).
@@ -70,8 +83,9 @@ the same list, readable offline.
 - Nothing starts on its own: a link or a `.torrent` file opened from another app always asks for
   confirmation.
 - Received file names are sanitised: writing outside the download folder is impossible.
-- Web traffic over HTTPS, except towards a local indexer. `.torrent` files are downloaded with a
-  size limit and without redirection to another protocol.
+- Web traffic over HTTPS, except towards a local indexer and towards the eMule list sites
+  (server.met, nodes.dat, IP filter) that only serve HTTP: HTTPS is always tried first there.
+  `.torrent` files are downloaded with a size limit and without redirection to another protocol.
 - Private torrents respected (no tracker added, neither DHT nor PEX); private trackers for search
   only, at a pace that never overloads them.
 - Passkeys of private feeds, site accounts and web interface credentials sealed by the Android
@@ -110,7 +124,7 @@ The detailed map of the code is in [docs/ARCHITECTURE.en.md](docs/ARCHITECTURE.e
 
 ## Building
 
-Requirements: JDK 25 (the CI one; 21 also works), the Android SDK (platform given by
+Requirements: JDK 25 (the CI one; 21 also works), the Android SDK (platform 37.2, given by
 `compileSdk`), Linux x86-64 for the native and interoperability tests.
 
 ```sh
@@ -121,7 +135,7 @@ python3 scripts/verifier-local.py     # quick check of the changed modules, with
 ```
 
 One APK per architecture (arm64-v8a, armeabi-v7a, x86_64), plus a universal APK. All the details
-(Android targets of the native engine, interoperability adversaries, every CI robot):
+(Android targets of the native engine, counterpart clients for interoperability, every CI robot):
 [docs/ROBOTS.en.md](docs/ROBOTS.en.md).
 
 ### Reproducible builds

@@ -44,10 +44,24 @@ est dans [docs/ORIGINES.md](docs/ORIGINES.md) ; la carte par écran est dans
 [docs/REGLAGES.md](docs/REGLAGES.md). Dans l'appli, Réglages › Origines, projets et licences
 montre la même liste, consultable hors ligne.
 
+## Pas encore là
+
+- **Autres réseaux**, chacun comme un module de la même appli, une fois eMule et BitTorrent jugés
+  complets : Direct Connect, Gnutella, Soulseek, IPFS, Hyphanet, puis IRC, Usenet et le
+  téléchargement direct.
+- **Version pour ordinateur** (Windows, macOS, Linux) : les moteurs ne dépendent pas d'Android pour
+  cela.
+- **Version 1.0.0 stable**, après une passe finale sur tout le code et tous les composants.
+
+Les fonctions prévues ou en cours ont le statut « À faire » ou « En cours » dans
+[docs/ORIGINES.md](docs/ORIGINES.md) ; la [feuille de route](https://lillite.github.io/Partage-P2P-Android/feuille-de-route.html)
+du site en donne la vue d'ensemble.
+
 ## Dans l'appli
 
 - **Accueil** : état réel de chaque réseau, transferts, débits, messages, espace libre.
-- **Barre du bas** de 1 à 5 pages au choix, plus un bouton **Plus** pour toutes les autres ;
+- **Barre du bas** de 1 à 5 pages au choix, plus un bouton **Plus** pour les autres (Recherche,
+  Mes fichiers et Tous les transferts restent aussi ouverts par les cartes de l'Accueil) ;
   chaque réseau a ses **Outils** et ses **Réglages** rangés par familles ; une recherche
   universelle trouve n'importe quelle page ou n'importe quel réglage.
 - **Réglages au maximum utile par défaut** : rien à toucher pour commencer, garde-fous réels
@@ -65,8 +79,9 @@ montre la même liste, consultable hors ligne.
 - Rien ne démarre seul : un lien ou un fichier `.torrent` ouvert depuis une autre application
   demande toujours une confirmation.
 - Les noms de fichiers reçus sont assainis : impossible d'écrire hors du dossier de téléchargement.
-- Trafic web en HTTPS, sauf vers un indexeur local. Les `.torrent` sont téléchargés avec une limite
-  de taille et sans redirection vers un autre protocole.
+- Trafic web en HTTPS, sauf vers un indexeur local et vers les sites de listes eMule (server.met,
+  nodes.dat, filtre IP) qui ne servent que du HTTP : HTTPS y est toujours essayé d'abord. Les
+  `.torrent` sont téléchargés avec une limite de taille et sans redirection vers un autre protocole.
 - Torrents privés respectés (aucun tracker ajouté, ni DHT ni PEX) ; trackers privés en recherche
   seulement, à un rythme qui ne les surcharge jamais.
 - Passkeys des flux privés, comptes des sites et accès à l'interface web scellés par le Keystore
@@ -106,8 +121,8 @@ La carte détaillée du code est dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.m
 
 ## Compiler
 
-Prérequis : JDK 25 (celui de la CI ; 21 convient aussi), le SDK Android (plateforme indiquée par
-`compileSdk`), Linux x86-64 pour les tests natifs et d'interopérabilité.
+Prérequis : JDK 25 (celui de la CI ; 21 convient aussi), le SDK Android (plateforme 37.2, indiquée
+par `compileSdk`), Linux x86-64 pour les tests natifs et d'interopérabilité.
 
 ```sh
 native/build-native.sh linux-x86_64   # moteur natif pour les tests (une fois)

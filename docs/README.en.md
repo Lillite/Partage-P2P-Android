@@ -38,8 +38,8 @@ Index of the repository's documentation. It is written first for advanced develo
 ## Community files (outside docs/)
 
 - [README.md](../README.md) and [README.en.md](../README.en.md): project presentation.
-- [Pull request template](../.github/pull_request_template.md) with the mandatory "contribution
-  complies with INTERDITS.md" checkbox, the "nothing removed" checkbox and a reminder of the update
+- [Pull request template](../.github/pull_request_template.md) with the "contribution
+  complies with INTERDITS.md" checkbox (checked at review), the "nothing removed" checkbox and a reminder of the update
   rules below.
 - [Issue forms](../.github/ISSUE_TEMPLATE/) (eight, each with its confidentiality checkbox; blank
   issues disabled) and [discussion forms](../.github/DISCUSSION_TEMPLATE/).

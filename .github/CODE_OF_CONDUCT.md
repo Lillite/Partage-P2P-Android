@@ -15,8 +15,8 @@ or personal data, no advertising. Forbidden contributions and their sanction are
 [docs/INTERDITS.md](../docs/INTERDITS.md).
 
 Signaler un comportement / Reporting behaviour: le bouton « Report content » de GitHub sur le
-message concerné, ou le salon de modération du serveur Discord. Les sanctions sont graduées :
+message concerné, ou la modération du serveur Discord une fois celui-ci ouvert ([docs/DISCORD.md](../docs/DISCORD.md)). Les sanctions sont graduées :
 rappel de la règle, mise en sourdine, exclusion ; une contribution interdite conduit au blocage
-définitif. / GitHub's "Report content" button on the message, or the moderation channel of the
-Discord server. Sanctions are graduated: reminder, mute, exclusion; a forbidden contribution leads
+définitif. / GitHub's "Report content" button on the message, or the
+moderation of the Discord server once it is open. Sanctions are graduated: reminder, mute, exclusion; a forbidden contribution leads
 to a permanent block.

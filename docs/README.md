@@ -42,8 +42,8 @@ REGLAGES), qui ont un guide de lecture en anglais, et les deux documents déjà 
 ## Fichiers de la communauté (hors de docs/)
 
 - [README.md](../README.md) et [README.en.md](../README.en.md) : présentation du projet.
-- [Modèle de pull request](../.github/pull_request_template.md) avec la case obligatoire
-  « contribution conforme à INTERDITS.md », la case « rien retiré » et le rappel des règles de mise
+- [Modèle de pull request](../.github/pull_request_template.md) avec la case
+  « contribution conforme à INTERDITS.md » (vérifiée à la relecture), la case « rien retiré » et le rappel des règles de mise
   à jour ci-dessous.
 - [Formulaires de ticket](../.github/ISSUE_TEMPLATE/) (huit, chacun avec sa case de
   confidentialité ; ticket libre désactivé) et [formulaires de discussion](../.github/DISCUSSION_TEMPLATE/).

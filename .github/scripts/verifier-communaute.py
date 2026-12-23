@@ -34,8 +34,10 @@ RUBRIQUES_PR = ("## Ce qui change", "## Comment c'est vérifié", "## Captures d
                 "## Documentation mise à jour", "## Règles (obligatoire)", "## À savoir")
 # Mots qui doivent figurer dans une case de la rubrique « Règles » du modèle de PR.
 CASES_PR = ("INTERDITS.md", "retiré", "tracker privé")
-# Une case de confidentialité : obligatoire et qui nomme les trackers privés.
-CONFIDENTIALITE = re.compile(r"-\s+label:[^\n]*tracker privé[^\n]*\n\s+required:\s*true")
+# Une case de confidentialité : une option de cases à cocher qui nomme les trackers privés
+# (français ou anglais) et porte « required: true » avant l'option suivante.
+OPTION = re.compile(r"^(\s*)-\s+label:", re.M)
+CONFIDENTIALITE = re.compile(r"tracker privé|private tracker", re.I)
 FICHIERS_COMMUNAUTE = {
     ".github/CONTRIBUTING.md": "docs/CONTRIBUER.md",
     ".github/CODE_OF_CONDUCT.md": "docs/COMMUNAUTE.md",
@@ -67,7 +69,14 @@ CRITERES_OPENSSF = (
     "dynamic_analysis_enable_assertions", "dynamic_analysis_fixed",
 )
 EXCLUS = {".git", "build", ".gradle", "node_modules", ".idea", "work", "out"}
-LIEN = re.compile(r"\]\(\s*<?([^)\s>]+)>?\s*\)")
+LIEN = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)|^\s{0,3}\[[^\]]+\]:\s*<?([^\s>]+)>?|href=\"([^\"]+)\"", re.M)
+# Fichiers dont chaque lien relatif doit mener à un fichier du dépôt (casse comprise).
+FICHIERS_A_LIENS = ("README.md", "README.en.md", "SECURITY.md", MODELE_PR, ".github/CONTRIBUTING.md",
+                    ".github/CODE_OF_CONDUCT.md", ".github/SUPPORT.md")
+try:  # PyYAML est présent sur les machines de GitHub ; sans lui, seuls les contrôles de texte tournent
+    import yaml
+except ImportError:  # pragma: no cover - dépend de la machine
+    yaml = None
 
 
 def lire(racine, chemin):
@@ -88,8 +97,9 @@ def robots_non_decrits(racine):
         if texte is None:
             erreurs.append("%s manquant" % doc)
             continue
+        lignes = [l for l in texte.splitlines() if l.lstrip().startswith("|")]
         for f in sorted(os.listdir(dossier)):
-            if f.endswith((".yml", ".yaml")) and "`%s`" % f not in texte:
+            if f.endswith((".yml", ".yaml")) and not any("`%s`" % f in l for l in lignes):
                 erreurs.append("Robot .github/workflows/%s non décrit dans %s (tableau « Les robots »)" % (f, doc))
     return erreurs
 
@@ -139,6 +149,17 @@ def choix_du_ticket_incomplet(racine):
     return erreurs
 
 
+def case_obligatoire(texte):
+    """Vrai si une option de cases à cocher nomme les trackers privés et porte required: true."""
+    debuts = [m.start() for m in OPTION.finditer(texte)] + [len(texte)]
+    for a, b in zip(debuts, debuts[1:]):
+        option = texte[a:b]
+        option = re.split(r"\n\s*-\s+type:", option, maxsplit=1)[0]
+        if CONFIDENTIALITE.search(option) and re.search(r"^\s+required:\s*true\s*$", option, re.M):
+            return True
+    return False
+
+
 def formulaires_incomplets(racine):
     erreurs = []
     for dossier, discussion in ((FORMULAIRES, False), (DISCUSSIONS, True)):
@@ -147,6 +168,9 @@ def formulaires_incomplets(racine):
             erreurs.append("%s manquant" % dossier)
             continue
         for f in sorted(os.listdir(d)):
+            if f.endswith(".yaml"):
+                erreurs.append("%s/%s : extension .yaml, écrire .yml (même règle pour tous les formulaires)" % (dossier, f))
+                continue
             if not f.endswith(".yml") or f == "config.yml":
                 continue
             texte = lire(racine, os.path.join(dossier, f))
@@ -154,12 +178,45 @@ def formulaires_incomplets(racine):
             if discussion and f[:-4] not in CATEGORIES_DISCUSSIONS:
                 erreurs.append("%s : aucune catégorie de Discussions « %s » (catégories créées par GitHub : %s)"
                                % (nom, f[:-4], ", ".join(sorted(CATEGORIES_DISCUSSIONS))))
+            if yaml is not None:
+                try:
+                    yaml.safe_load(texte)
+                except yaml.YAMLError as e:
+                    erreurs.append("%s : YAML invalide (%s)" % (nom, str(e).splitlines()[0]))
             if not re.search(r"^body:", texte, re.M):
                 erreurs.append("%s : pas de rubrique body" % nom)
-            if not CONFIDENTIALITE.search(texte):
+            if not case_obligatoire(texte):
                 erreurs.append("%s : case de confidentialité obligatoire absente (tracker privé, passkey, adresse IP)" % nom)
             if re.search(r"options:\s*\[", texte):
                 erreurs.append("%s : options en liste à tirets seulement (« [a, b] » coupe une option à la virgule)" % nom)
+    return erreurs
+
+
+def existe_casse_comprise(racine, chemin):
+    """Comme os.path.exists, mais chaque élément du chemin doit avoir la même casse (Windows, macOS)."""
+    courant = racine
+    for morceau in os.path.normpath(chemin).replace(os.sep, "/").split("/"):
+        if morceau in ("", "."):
+            continue
+        if morceau == "..":
+            courant = os.path.dirname(courant)
+            continue
+        if not os.path.isdir(courant) or morceau not in os.listdir(courant):
+            return False
+        courant = os.path.join(courant, morceau)
+    return True
+
+
+def liens_casses(racine, fichier, texte):
+    erreurs = []
+    dossier = os.path.dirname(fichier)
+    for groupes in LIEN.findall(texte):
+        cible = next(g for g in groupes if g)
+        if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:|#", cible):
+            continue
+        chemin = cible.split("#", 1)[0]
+        if chemin and not existe_casse_comprise(racine, os.path.join(dossier, chemin)):
+            erreurs.append("%s : lien vers %s, fichier absent du dépôt" % (fichier, cible))
     return erreurs
 
 
@@ -174,12 +231,10 @@ def readme_incomplet(racine):
             erreurs.append("%s ne renvoie pas à %s" % (f, autre))
         if "api.scorecard.dev/projects/github.com/" not in texte:
             erreurs.append("%s : badge OpenSSF Scorecard absent" % f)
-        for cible in LIEN.findall(texte):
-            if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:|#", cible):
-                continue
-            chemin = cible.split("#", 1)[0]
-            if chemin and not os.path.exists(os.path.join(racine, chemin)):
-                erreurs.append("%s : lien vers %s, fichier absent du dépôt" % (f, cible))
+    for f in FICHIERS_A_LIENS:
+        texte = lire(racine, f)
+        if texte is not None:
+            erreurs += liens_casses(racine, f, texte)
     return erreurs
 
 
@@ -203,6 +258,9 @@ def financement_inconnu(racine):
         return [".github/FUNDING.yml manquant"]
     erreurs = []
     for ligne in texte.splitlines():
+        # suite d'une liste en bloc (« custom: » puis « - https://… ») : pas une clé
+        if ligne[:1].isspace() or ligne.lstrip().startswith("-"):
+            continue
         ligne = ligne.split("#", 1)[0].strip()
         if not ligne:
             continue
@@ -227,13 +285,15 @@ def modules_traduisibles(racine):
 
 def traduction_incomplete(racine):
     erreurs = []
+    modules = modules_traduisibles(racine)
     for doc in ("docs/TRADUIRE.md", "docs/TRADUIRE.en.md"):
         texte = lire(racine, doc)
         if texte is None:
             erreurs.append("%s manquant" % doc)
             continue
-        for m in modules_traduisibles(racine):
-            if not re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(m), texte):
+        for m in modules:
+            # le module doit être cité comme dossier : « app/src/… », « `core` », « extension-rar/… »
+            if not re.search(r"(?<![\w/-])%s(?:/src/|`)" % re.escape(m), texte):
                 erreurs.append("%s : le module %s a des textes à traduire mais n'est pas cité" % (doc, m))
     return erreurs
 

@@ -98,11 +98,15 @@ Weblate hosts free software projects for free (Hosted Weblate "Libre" offer). St
    | Rule | Expression | Base file | Format |
    |---|---|---|---|
    | App areas | `app/src/main/res/values-(?P<language>[^/]*)/strings_(?P<component>[^/]*)\.xml` | `app/src/main/res/values/strings_{{ component }}.xml` | Android String Resource |
-   | Engines | `(?P<component>core\|search\|net-ed2k\|net-bittorrent)/src/main/resources/fr/lillite/partage/[a-z0-9]*/i18n/messages_(?P<language>[^/.]*)\.properties` | path of the `messages.properties` in the same folder | Java Properties (UTF-8) |
+   | Engines | `(?P<component>core\|search\|net-ed2k\|net-bittorrent)/src/main/resources/fr/lillite/partage/(?P<paquet>[a-z0-9]+)/i18n/messages_(?P<language>[^/.]+)\.properties` | `{{ component }}/src/main/resources/fr/lillite/partage/{{ paquet }}/i18n/messages.properties` (also the template for a new language) | Java Properties (UTF-8) |
 
-   For the engines, the package folder is not the module name (`ed2k` for `net-ed2k`,
-   `bittorrent` for `net-bittorrent`): if the single rule does not find the base file, create
-   one component per engine by hand (4 in all), same format.
+   The `paquet` group is needed because the package folder is not always the module name
+   (`ed2k` for `net-ed2k`, `bittorrent` for `net-bittorrent`).
+   The two extensions (separate APKs) are translated through two more components, created by
+   hand like the first one: masks `extension-python/src/main/res/values-*/strings.xml` and
+   `extension-rar/src/main/res/values-*/strings.xml`, base file `values/strings.xml` of the same
+   module. The RAR extension has no translation yet (no `values-en`), and no CI test compares the
+   extensions' texts yet.
 5. In the GitHub repository: Settings › Webhooks › Add webhook, URL
    `https://hosted.weblate.org/hooks/github/`, content type `application/json`, "push" event
    only. Weblate then re-reads the repository at every merge.

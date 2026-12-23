@@ -59,13 +59,13 @@ de demander le badge, avec sa piste dans [PROBLEMES-OUVERTS.md](PROBLEMES-OUVERT
 | `report_archive` | obligatoire | atteint | tickets et Discussions gardés et consultables |
 | `vulnerability_report_process` | obligatoire | atteint | [SECURITY.md](../SECURITY.md) |
 | `vulnerability_report_private` | obligatoire | atteint | signalement privé de GitHub (Security › Report a vulnerability) |
-| `vulnerability_report_response` | obligatoire | atteint | première réponse sous 14 jours au plus ([SECURITY.md](../SECURITY.md)) |
+| `vulnerability_report_response` | obligatoire | à confirmer par le mainteneur | engagement de première réponse sous 14 jours au plus ([SECURITY.md](../SECURITY.md)) ; porte sur les délais réels |
 | `build` | obligatoire | atteint | Gradle (`./gradlew :app:assembleDebug`), [ROBOTS.md](ROBOTS.md) |
 | `build_common_tools` | suggéré | atteint | Gradle, CMake, b2 (Boost) |
 | `build_floss_tools` | recommandé | atteint | outils libres uniquement ([PROJETS.md](PROJETS.md), section 5) |
 | `test` | obligatoire | atteint | `./gradlew test`, tests Android, interopérabilité |
 | `test_invocation` | recommandé | atteint | commande standard de Gradle |
-| `test_most` | suggéré | atteint | couverture mesurée par Kover (`qualite.yml`) |
+| `test_most` | suggéré | atteint | couverture mesurée par Kover (`qualite.yml`, rapport par module dans le journal du robot) ; à chiffrer dans la réponse |
 | `test_continuous_integration` | suggéré | atteint | GitHub Actions sur chaque PR et dans la file de fusion ([ROBOTS.md](ROBOTS.md)) |
 | `test_policy` | obligatoire | atteint | règle 3 de [CONTRIBUER.md](CONTRIBUER.md) : un vrai test par comportement |
 | `tests_are_added` | obligatoire | atteint | tableau « ligne / test / résultat » de chaque PR |
@@ -78,9 +78,9 @@ de demander le badge, avec sa piste dans [PROBLEMES-OUVERTS.md](PROBLEMES-OUVERT
 | `crypto_published` | obligatoire | atteint | AES-GCM, PBKDF2, TLS, SHA-256 ; aucun algorithme maison |
 | `crypto_call` | recommandé | atteint | coffre Android (Keystore), JCA, OpenSSL |
 | `crypto_floss` | obligatoire | atteint | OpenSSL, bibliothèques Java et Android libres |
-| `crypto_keylength` | obligatoire | atteint | AES-256, EC P-256 |
-| `crypto_working` | obligatoire | atteint (exception de protocole) | SHA-1 et MD4 seulement là où le protocole les impose (infohash BitTorrent v1, empreintes eD2k) ; alertes CodeQL expliquées dans [SECURITE.md](SECURITE.md) |
-| `crypto_weaknesses` | recommandé | atteint (exception de protocole) | même remarque ; BitTorrent v2 (SHA-256) pris en charge |
+| `crypto_keylength` | obligatoire | atteint (exception de protocole) | AES-256, EC P-256 pour nos propres secrets ; la seule clé courte est celle de l'identification sécurisée d'eMule (RSA 384 bits, imposée par le protocole, `SecureIdent.kt`), qui se coupe (réglage `secureIdent`) |
+| `crypto_working` | obligatoire | atteint (exception de protocole) | SHA-1, MD4, MD5 et RC4 seulement là où le protocole les impose (infohash BitTorrent v1, empreintes eD2k, chiffrement MSE de BitTorrent et obfuscation eD2k, signatures RSA-384/SHA-1 de l'identification eMule) ; jamais pour nos propres secrets ; alertes CodeQL expliquées dans [SECURITE.md](SECURITE.md) |
+| `crypto_weaknesses` | recommandé | atteint (exception de protocole) | même remarque ; BitTorrent v2 (SHA-256) pris en charge ; l'obfuscation et le chiffrement MSE masquent le trafic sans prétendre le protéger |
 | `crypto_pfs` | recommandé | atteint | TLS de la plateforme et d'OpenSSL (suites à échange de clés éphémère) |
 | `crypto_password_storage` | obligatoire | non atteint | mots de passe de l'interface web chiffrés, pas hachés : [problème ouvert](PROBLEMES-OUVERTS.md#sécurité) |
 | `crypto_random` | obligatoire | atteint | `SecureRandom` et clés du coffre Android |
@@ -88,7 +88,7 @@ de demander le badge, avec sa piste dans [PROBLEMES-OUVERTS.md](PROBLEMES-OUVERT
 | `delivery_unsigned` | obligatoire | atteint | empreinte et attestation signée vérifiées, jamais une somme téléchargée en HTTP |
 | `vulnerabilities_fixed_60_days` | obligatoire | atteint | Dependabot quotidien, alertes traitées ([ROBOTS.md](ROBOTS.md)) |
 | `vulnerabilities_critical_fixed` | recommandé | atteint | correctifs de sécurité fusionnés sans délai de prudence |
-| `no_leaked_credentials` | obligatoire | atteint | Gitleaks et analyse des secrets de GitHub (`securite-ci.yml`) ; aucun jeton dans l'APK |
+| `no_leaked_credentials` | obligatoire | atteint | Gitleaks (`securite-ci.yml`) et analyse des secrets de GitHub (réglage du dépôt) ; aucun jeton dans l'APK |
 | `static_analysis` | obligatoire | atteint | CodeQL, Detekt, Android Lint, MobSF, zizmor |
 | `static_analysis_common_vulnerabilities` | suggéré | atteint | CodeQL (requêtes de sécurité), MobSF |
 | `static_analysis_fixed` | obligatoire | atteint | alertes corrigées ou expliquées ([SECURITE.md](SECURITE.md)) |

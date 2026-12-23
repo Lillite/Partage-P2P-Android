@@ -2,15 +2,15 @@
 # informations utiles et la case de confidentialité. Les questions vont dans les Discussions.
 blank_issues_enabled: false
 contact_links:
-  - name: Faille de sécurité
+  - name: Faille de sécurité / Security vulnerability
     url: https://github.com/Lillite/Partage-P2P-Android/security/advisories/new
     about: Une faille de sécurité se signale en privé, jamais dans un ticket public.
   - name: Question ou aide / Question or help
     url: https://github.com/Lillite/Partage-P2P-Android/discussions/categories/q-a
     about: Une question sur l'appli, un réglage, un réseau ? Les Discussions sont faites pour ça.
-  - name: Discussions (idées, échanges, montrer son usage)
+  - name: Discussions (idées, échanges, montrer son usage / ideas, talk, show and tell)
     url: https://github.com/Lillite/Partage-P2P-Android/discussions
     about: Le lieu de référence pour échanger, gardé pour toujours et lisible sans compte.
-  - name: Documentation
+  - name: Documentation (français et anglais / French and English)
     url: https://github.com/Lillite/Partage-P2P-Android/blob/main/docs/README.md
     about: Démarrer, fonctions, réglages, architecture, protocoles, contribuer, traduire.

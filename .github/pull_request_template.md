@@ -21,8 +21,8 @@
 
 ## Documentation mise à jour
 
-<!-- Cocher ce qui s'applique ; les contrôles de origines.yml bloquent un oubli (docs/README.md,
-     « Règles de mise à jour »). Tick what applies; the CI blocks what is forgotten. -->
+<!-- Cocher ce qui s'applique ; les contrôles de origines.yml bloquent la plupart des oublis, releases.py
+     prévient pour nouveautes-en.txt (docs/README.md, « Règles de mise à jour »). Tick what applies. -->
 
 - [ ] Nouvelle fonction ou fonction changée : sa ligne dans `docs/ORIGINES.md` (identifiant, origine, statut)
 - [ ] Dépendance, action GitHub, outil ou image ajouté ou mis à jour : `docs/PROJETS.md`
@@ -33,6 +33,9 @@
 - [ ] Changement visible : section datée dans `app/src/main/assets/nouveautes.txt` et `nouveautes-en.txt`
 
 ## Règles (obligatoire)
+
+<!-- Les trois cases sont vérifiées à la relecture ; une PR qui ne peut pas les cocher n'est pas fusionnée.
+     The three boxes are checked at review; a PR that cannot tick them is not merged. -->
 
 - [ ] Cette contribution ne contient aucune fonction de triche, d'usurpation ni rien qui nuise à un réseau ou à une communauté ([docs/INTERDITS.md](https://github.com/Lillite/Partage-P2P-Android/blob/main/docs/INTERDITS.md)). Une telle proposition conduit au blocage définitif de son auteur. / This contribution contains no cheating, no impersonation and nothing that harms a network or a community; proposing one leads to a permanent block.
 - [ ] Rien n'est retiré ni remplacé par une version plus pauvre (un renommage est justifié ci-dessus). / Nothing is removed or replaced by a poorer version.

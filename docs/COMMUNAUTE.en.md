@@ -52,9 +52,10 @@ no access to them). Everything else is already in the repository.
    longer apply. Descriptions can be changed freely. The site comments (Giscus,
    [SITE.en.md](SITE.en.md)) also use Discussions.
 2. **Financial support (optional)**: open an account on a platform (GitHub Sponsors, Liberapay,
-   Open Collective, Ko-fi), then remove the "#" of its line in
-   [.github/FUNDING.yml](../.github/FUNDING.yml) with the account name. The repository's "Sponsor"
-   button and the site's Community page then appear by themselves. As long as no line is active,
+   Open Collective, Ko-fi), remove the "#" of its line in
+   [.github/FUNDING.yml](../.github/FUNDING.yml) with the account name, then tick Settings ›
+   General › Features › "Sponsorships". The repository's "Sponsor" button and the link on the
+   site's Community page then appear. As long as no line is active,
    nothing is shown.
 3. **Translation on Weblate (optional)**: steps in [TRADUIRE.en.md](TRADUIRE.en.md).
 4. **OpenSSF Best Practices badge (optional)**: answers prepared in [OPENSSF.en.md](OPENSSF.en.md).
