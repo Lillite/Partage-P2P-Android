@@ -100,14 +100,17 @@ class CrossNetworkHitsTest {
         m.add(bt(10, multi), private = true)
         m.add(ed2k(4))
         assertEquals(2, m.sorted().size)
-        // a public proof does not pull a private result into the other network's result
+        // a public proof fuses the public reports; the private one, listed first, stays apart
         val n = merger()
-        n.add(bt(5), private = true)
+        n.add(bt(5, origin = "Site privé"), private = true)
         n.add(ed2k(4))
         n.add(bt(10, multi))
         val all = n.sorted()
         assertEquals(2, all.size)
-        assertTrue(all.none { it.networks.size > 1 })
+        val fused = all.single { it.networks.size > 1 }
+        assertTrue("Site privé" !in fused.origins)
+        assertEquals(14, fused.sources)
+        assertEquals(setOf("Site privé"), all.single { it.key != fused.key }.origins)
         // a magnet naming a private tracker proves nothing
         val p = merger()
         p.add(ed2k(4))
@@ -138,8 +141,12 @@ class CrossNetworkHitsTest {
         m.add(ed2k(4))
         m.add(bt(10, multi, origin = "Autre site"))
         val all = m.sorted()
-        assertTrue(all.none { it.networks.size > 1 })
-        assertTrue(all.none { it.maybeAlso != null })
+        val fused = all.single { it.networks.size > 1 }
+        // the private tracker's copy is never inside the fused result, nor hinted
+        assertTrue(fused.links.none { "passkey" in it.link })
+        val apart = all.single { it.key != fused.key }
+        assertTrue(apart.links.all { "passkey" in it.link })
+        assertNull(apart.maybeAlso)
     }
 
     @Test fun rs15APrivateResultNeverEntersAFusedResult() {
@@ -172,6 +179,7 @@ class CrossNetworkHitsTest {
         // the private report, now in the group of versions, is never fused nor hinted
         val withPrivate = all.single { "Site privé" in it.origins }
         assertEquals(setOf(NetworkId.BITTORRENT), withPrivate.networks)
+        assertEquals(setOf("Site privé"), withPrivate.origins)
         assertNull(withPrivate.maybeAlso)
     }
 
@@ -185,6 +193,30 @@ class CrossNetworkHitsTest {
         // a later eMule report of the proven hash finds the moved result, not a new one
         m.add(ed2k(8, NetworkId.KAD, origin = "Kad"))
         assertEquals(1, m.sorted().size)
+    }
+
+    @Test fun rs15AGroupOfSeveralVersionsIsNotFused() {
+        // RS-62: two versions (two hashes) of one content, one of them proven on eMule
+        val g = Links.btih(btih)!!.key
+        val v2 = "%040x".format(9)
+        val m = merger()
+        m.add(bt(6, origin = "Index DHT local").copy(groupKey = g))
+        m.add(SearchHit("Sintel 2010 720p", size, "magnet:?xt=urn:btih:$v2", NetworkId.BITTORRENT, "Index DHT local", Links.btih(v2), sources = 3, groupKey = g))
+        m.add(ed2k(4))
+        m.add(bt(10, multi, origin = "Autre site"))
+        // its sources are not one file's: the eMule result stays apart
+        assertEquals(2, m.sorted().size)
+    }
+
+    @Test fun rs15APrivateReportAfterTheFusionKeepsItFused() {
+        val m = merger()
+        m.add(bt(10, multi))
+        m.add(ed2k(4))
+        m.add(bt(20, origin = "Site privé"), private = true)
+        val all = m.sorted()
+        val fused = all.single { it.networks.size > 1 }
+        assertEquals(14, fused.sources)
+        assertEquals(2, all.size)
     }
 
     @Test fun rs16SameSizeAndCloseNameIsAHintNotAMerge() {

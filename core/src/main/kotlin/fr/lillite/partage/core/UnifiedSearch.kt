@@ -387,92 +387,49 @@ internal class Merger(
     /** RS-62: the key of a version (its own hash) → the key of the group of its content. */
     private val alias = HashMap<String, String>()
 
-    /** RS-15: a proven hash (own id or one a link carries) → the key of the group it was listed in. */
-    private val proven = HashMap<String, String>()
-
-    /** RS-15: a group merged into another by a proof → that other group. */
-    private val moved = HashMap<String, String>()
-
-    /** RS-15, RS-16: groups that hold a private result (never fused, never hinted). */
+    /** RS-15, RS-16: groups that hold a private result (a site with an account, a private tracker's magnet). */
     private val privateKeys = HashSet<String>()
 
-    /** RS-15: groups that hold reports of both networks joined by a proof. */
-    private val crossKeys = HashSet<String>()
+    /** RS-15: the private results themselves (origin and link): never shown inside a fused result. */
+    private val privateLinks = HashSet<Pair<String, String>>()
 
-    /** RS-15: groups of several versions (RS-62, the local index): never fused by a proof. */
-    private val versionKeys = HashSet<String>()
+    /** RS-15: the hashes the public results of each group prove (their ids, what their links carry). */
+    private val proofs = HashMap<String, MutableSet<String>>()
+
+    /** RS-15: each fused result with the results it was built from, rebuilt only when one changed. */
+    private val fusedCache = HashMap<String, Pair<List<MergedHit>, MergedHit>>()
 
     /** RS-16: the words of each title, computed once. */
     private val wordsCache = HashMap<String, Set<String>>()
 
     /**
      * True when the results changed. [private]: the result comes from a site with an account; like
-     * a magnet naming a private tracker, it is never fused with another network's result nor hinted
-     * (RS-15, RS-16).
+     * a magnet naming a private tracker, its group is never fused with the other network's results
+     * nor hinted (RS-15, RS-16).
      */
     fun add(hit: SearchHit, live: Boolean = false, private: Boolean = false): Boolean {
         val own = hit.id?.key
         val group = hit.groupKey
         val joined = noteVersion(own, group)
-        val first = group ?: own?.let { alias[it] ?: it } ?: ("link:" + hit.link)
-        if (group != null) versionKeys += first
-        val key = keyFor(hit, first, own, private)
-        val fused = key != first
+        val key = group ?: own?.let { alias[it] ?: it } ?: ("link:" + hit.link)
         val list = groups[key]
         if (list == null) {
             if (groups.size >= maxHits) return false
-            // a group listed again under a key that once moved: that move is over
-            moved.remove(key)
             groups[key] = mutableListOf(hit)
             if (epoch > 0 && !live) waves[key] = epoch
         } else if (list.none { it.origin == hit.origin && it.link == hit.link }) {
             list += hit
-        } else return joined || fused
+        } else return joined
+        if (private || SearchProofs.privateMagnet(hit)) {
+            privateKeys += key
+            privateLinks += hit.origin to hit.link
+        } else {
+            val mine = proofs.getOrPut(key) { HashSet() }
+            own?.let { mine += it }
+            mine += SearchProofs.proofKeys(hit)
+        }
         merged.remove(key)
         return true
-    }
-
-    /**
-     * RS-15: the group a public result goes in: the one a hash it proves was listed in, if any (the
-     * results already under [key] move there too), else [key]; its hashes are noted for the next.
-     */
-    private fun proveInto(key: String, own: String?, proofs: List<String>): String {
-        // a group holding a private result is never fused, nor fused into; nor a group of versions
-        if (key in privateKeys || key in versionKeys) return key
-        // a listed public group; a group of versions only takes the reports of a proof it already holds
-        val canTake = { t: String -> t in groups && t !in privateKeys && (t !in versionKeys || t in crossKeys) }
-        val target = (listOf(key) + proofs).firstNotNullOfOrNull { k -> proven[k]?.let(::resolve)?.takeIf { it != key && canTake(it) } }
-        if (target != null && groups.containsKey(key)) joinGroup(key, target)
-        val into = target ?: key
-        if (target != null) {
-            proven[key] = target
-            crossKeys += target
-        }
-        (proofs + into + listOfNotNull(own)).forEach { proven.putIfAbsent(it, into) }
-        return into
-    }
-
-    /** RS-15: the group [hit] goes in, private ([private], or a private tracker's magnet) or public. */
-    private fun keyFor(hit: SearchHit, first: String, own: String?, private: Boolean): String =
-        if (private || SearchProofs.privateMagnet(hit)) privateKeyFor(first) else proveInto(first, own, SearchProofs.proofKeys(hit))
-
-    /**
-     * RS-15: the group of a private result. Its own group as before (other catalogues of the same
-     * hash), but never a group fused across the networks: then a group of its own.
-     */
-    private fun privateKeyFor(first: String): String {
-        val fusedInto = proven[first]?.let(::resolve)
-        val nearFused = first in crossKeys || (fusedInto != null && fusedInto in crossKeys)
-        val key = if (nearFused || moved.containsKey(first)) "private:$first" else first
-        privateKeys += key
-        return key
-    }
-
-    /** RS-15: where a group's results are now, after the proofs that moved it. */
-    private fun resolve(key: String): String {
-        var k = key
-        repeat(MAX_MOVES) { k = moved[k] ?: return k }
-        return k
     }
 
     /**
@@ -503,21 +460,86 @@ internal class Merger(
         }
         merged.remove(own)
         merged.remove(group)
-        // the marks follow the results; a proof naming the old key finds the new one
-        if (own in privateKeys) privateKeys += group
-        if (own in crossKeys) crossKeys += group
-        if (own in versionKeys) versionKeys += group
-        moved[own] = group
+        // RS-15: what the moved results were and proved follows them
+        if (privateKeys.remove(own)) privateKeys += group
+        proofs.remove(own)?.let { proofs.getOrPut(group) { HashSet() }.addAll(it) }
         return true
     }
 
     fun sorted(): List<MergedHit> {
-        val all = groups.map { (key, list) -> merged.getOrPut(key) { build(key, list) } }
-            .filter { !hideFakes || (HitMark.FAKE !in it.check.marks && HitMark.SUSPECT !in it.check.marks) }
-        // RS-16: a hint only, the two results stay apart
-        val hints = CrossHints.hints(all, privateKeys) { h -> wordsCache.getOrPut(h.title) { CrossHints.words(h.title) } }
-        return all.map { h -> hints[h.key]?.let { h.copy(maybeAlso = it) } ?: h }
-            .sortedWith(compareBy<MergedHit> { waves[it.key] ?: 0 }.thenByDescending { it.score })
+        val built = groups.map { (key, list) -> merged.getOrPut(key) { build(key, list) } }
+        val (all, wave) = fuse(built)
+        val shown = all.filter { !hideFakes || (HitMark.FAKE !in it.check.marks && HitMark.SUSPECT !in it.check.marks) }
+        // RS-16: a hint only, the two results stay apart; never for a result holding a private one
+        val noHint = privateKeys + shown.filter { it.links.any { l -> (l.origin to l.link) in privateLinks } }.map { it.key }
+        val hints = CrossHints.hints(shown, noHint) { h -> wordsCache.getOrPut(h.title) { CrossHints.words(h.title) } }
+        return shown.map { h -> hints[h.key]?.let { h.copy(maybeAlso = it) } ?: h }
+            .sortedWith(compareBy<MergedHit> { wave[it.key] ?: 0 }.thenByDescending { it.score })
+    }
+
+    /**
+     * RS-15: the results that share a proven hash shown as one, under the key of the first; each
+     * result's wave (the earliest of what it was built from). Done when shown, so the groups
+     * themselves (RS-62 versions, catalogues) stay as they are. The proofs come from public
+     * results only; the private results of a fused group are shown apart, under their own key,
+     * never inside the fused one. A group of several versions is not fused (its sources are not one
+     * file's).
+     */
+    private fun fuse(built: List<MergedHit>): Pair<List<MergedHit>, Map<String, Int>> {
+        val wave = HashMap<String, Int>()
+        val out = ArrayList<MergedHit>(built.size)
+        val isPrivate = { l: SearchHit -> (l.origin to l.link) in privateLinks }
+        for ((root, list) in components(built)) {
+            wave[root] = list.minOf { waves[it.key] ?: 0 }
+            if (list.size == 1) {
+                out += list[0]
+                continue
+            }
+            fusedHit(root, list) { !isPrivate(it) }?.let { out += it }
+            // a private result stays out of the fused one, under its own key
+            for (m in list.filter { it.links.any(isPrivate) }) {
+                val key = "private:" + m.key
+                wave[key] = waves[m.key] ?: 0
+                fusedHit(key, listOf(m), isPrivate)?.let { out += it }
+            }
+        }
+        fusedCache.keys.retainAll(out.mapTo(HashSet()) { it.key })
+        return out to wave
+    }
+
+    /** RS-15: the results joined by their proofs (union of the groups sharing a hash), by the key of the first. */
+    private fun components(built: List<MergedHit>): Map<String, List<MergedHit>> {
+        val parent = HashMap<String, String>()
+        fun find(k: String): String {
+            var r = k
+            while (true) r = parent[r]?.takeIf { it != r } ?: return r
+        }
+        val byProof = HashMap<String, String>()
+        val members = LinkedHashMap<String, MutableList<MergedHit>>()
+        for (h in built) {
+            val oneVersion = h.links.mapNotNull { it.id as? ContentId.BtInfoHash }.distinct().size <= 1
+            val mine = if (oneVersion) proofs[h.key].orEmpty() else emptySet()
+            val reached = mine.mapNotNullTo(LinkedHashSet()) { byProof[it]?.let(::find) }
+            val root = reached.firstOrNull() ?: h.key
+            for (other in reached.filter { it != root }) {
+                members.remove(other)?.let { members.getValue(root) += it }
+                parent[other] = root
+            }
+            if (root != h.key) parent[h.key] = root
+            members.getOrPut(root) { ArrayList() } += h
+            mine.forEach { byProof.putIfAbsent(it, root) }
+        }
+        return members
+    }
+
+    /** RS-15: one result built from the links of [list] that [keep] takes, kept while none of them changed. */
+    private fun fusedHit(root: String, list: List<MergedHit>, keep: (SearchHit) -> Boolean): MergedHit? {
+        val cached = fusedCache[root]
+        if (cached != null && cached.first.size == list.size && cached.first.indices.all { cached.first[it] === list[it] }) return cached.second
+        val hits = ArrayList<SearchHit>()
+        list.forEach { m -> m.links.forEach { l -> if (keep(l) && hits.none { it.origin == l.origin && it.link == l.link }) hits += l } }
+        if (hits.isEmpty()) return null
+        return build(root, hits).also { fusedCache[root] = list to it }
     }
 
     private fun rel(title: String) = relevanceCache.getOrPut(title) { relevance(title) }
@@ -582,6 +604,3 @@ internal class Merger(
 
 /** RS-63: how far a dead result sinks in the merged list (below the living, above the fakes). */
 private const val DEAD_PENALTY = 20.0
-
-/** RS-15: most groups followed to find where a proven group went (a chain is short; this is a bound). */
-private const val MAX_MOVES = 64
