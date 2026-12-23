@@ -68,8 +68,8 @@ class TorznabSource(
         parse(Http.get(client, pageUrl(plan, caps, query.category, page)))
     }
 
-    private fun pageUrl(plan: TorznabCaps.Plan, caps: TorznabCaps?, category: Category, page: Int, size: Int = caps?.pageSize() ?: PAGE): String {
-        return apiUrl.toHttpUrl().newBuilder()
+    private fun pageUrl(plan: TorznabCaps.Plan, caps: TorznabCaps?, category: Category, page: Int, size: Int = caps?.pageSize() ?: PAGE): String =
+        apiUrl.toHttpUrl().newBuilder()
             .addQueryParameter("t", plan.t)
             .apply { plan.args.forEach { (k, v) -> addQueryParameter(k, v) } }
             .apply { if (apiKey.isNotBlank()) addQueryParameter("apikey", apiKey) }
@@ -77,7 +77,6 @@ class TorznabSource(
             .addQueryParameter("limit", size.toString())
             .apply { if (page > 0) addQueryParameter("offset", (page * size).toString()) }
             .build().toString()
-    }
 
     /**
      * RS-17: the indexer's capabilities, read once a day ([capsCache]); null when it does not

@@ -9,6 +9,7 @@ package fr.lillite.partage.core
  */
 class LiveFeedFilter(words: String = "", val category: Category = Category.ALL) {
     private val terms = words.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+
     // « spider-man » is two words, as in the name once normalized
     private val wanted = terms.filterNot { it.startsWith("-") }.flatMap { normalize(it).split(' ') }.filter { it.isNotBlank() }
 
