@@ -1537,13 +1537,13 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accept
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
 | RS-0 |Banc de mesure A/B sur les vrais réseaux (workflow mesures-sources.yml) | Cahier RS | — | — | GitHub Actions | — | net-bittorrent (tests) | — | Réimplémentation | Fait, PR 48 |
-| RS-1 |Recherche TCP sur chaque serveur eD2k connecté, pages « Plus » | eMule (recherche serveur) | eMule | — | — | eD2k OP_SEARCHREQUEST, OP_QUERY_MORE_RESULT | net-ed2k + jed2k | — | Réimplémentation | Prévu, lot 3 |
-| RS-2 |Recherche Kad sur chaque mot-clé, union refiltrée | eMule Kad | eMule | — | — | Kad KADEMLIA2_SEARCH_KEY_REQ | net-ed2k + jed2k | — | Réimplémentation | Prévu, lot 3 |
-| RS-3 |Relance Kad « plus de contacts » (KADEMLIA_FIND_VALUE_MORE) | eMule Search.cpp | eMule | — | — | Kad | jed2k | — | Réimplémentation | Prévu, lot 3 |
-| RS-4 |Phase directe Kad dans la tolérance de recherche d'eMule | eMule Defines.h SEARCHTOLERANCE | eMule | — | — | Kad | jed2k | — | Réimplémentation | Prévu, lot 3 |
-| RS-5 |Durée d'écoute Kad adaptative | eMule SEARCHKEYWORD_LIFETIME | eMule | — | — | Kad | net-ed2k | — | Réimplémentation | Prévu, lot 3 |
-| RS-6 |Variantes d'accents des mots-clés Kad | Cahier RS | — | — | — | Kad | net-ed2k | — | Réimplémentation | Prévu, lot 3 |
-| RS-7 |Second envoi de la recherche globale UDP aux serveurs muets | eMule (recherche globale) | eMule | — | — | eD2k OP_GLOBSEARCHREQ | net-ed2k | — | Réimplémentation | Prévu, lot 3 |
+| RS-1 |Recherche TCP sur chaque serveur eD2k connecté, pages « Plus » | eMule (recherche serveur) | eMule | — | — | eD2k OP_SEARCHREQUEST, OP_QUERY_MORE_RESULT | net-ed2k + jed2k | — | Réimplémentation | Fait, PR 230 (banc : +58 % de fichiers distincts) |
+| RS-2 |Recherche Kad sur chaque mot-clé, union refiltrée | eMule Kad | eMule | — | — | Kad KADEMLIA2_SEARCH_KEY_REQ | net-ed2k + jed2k | — | Réimplémentation | Partiel, PR 230 : codé, coupé par défaut (banc : +0,5 %) |
+| RS-3 |Relance Kad « plus de contacts » (KADEMLIA_FIND_VALUE_MORE) | eMule Search.cpp | eMule | — | — | Kad | jed2k | — | Réimplémentation | Partiel, PR 230 : codé, coupé par défaut (gain non isolé au banc) |
+| RS-4 |Phase directe Kad dans la tolérance de recherche d'eMule | eMule Defines.h SEARCHTOLERANCE | eMule | — | — | Kad | jed2k | — | Réimplémentation | Fait, PR 230 (banc : Kad 0 à 30 fichiers avant, environ 5 600 après) |
+| RS-5 |Durée d'écoute Kad adaptative | eMule SEARCHKEYWORD_LIFETIME | eMule | — | — | Kad | net-ed2k | — | Réimplémentation | Partiel, PR 230 : codé, coupé par défaut (banc : moins de 0,1 %) |
+| RS-6 |Variantes d'accents des mots-clés Kad | Cahier RS | — | — | — | Kad | net-ed2k | — | Réimplémentation | Partiel, PR 230 : codé, coupé par défaut (banc : +9 %) |
+| RS-7 |Second envoi de la recherche globale UDP aux serveurs muets | eMule (recherche globale) | eMule | — | — | eD2k OP_GLOBSEARCHREQ | net-ed2k | — | Réimplémentation | Partiel, PR 230 : codé, coupé par défaut (banc : moins de 0,1 %) |
 | RS-8 |Index DHT : récolte passive des empreintes demandées ou annoncées par d'autres nœuds | Cahier RS ; alertes dht_get_peers / dht_announce de libtorrent | — | libtorrent | — | BEP 5, BEP 9 | net-bittorrent | — | Réimplémentation | Fait, PR 48 (DhtHarvestTest) |
 | RS-9 |Index DHT : récupérations de métadonnées parallèles sur secteur | Cahier RS | — | libtorrent | — | BEP 9 | net-bittorrent | — | Réimplémentation | Fait, PR 48 (DhtHarvestTest) |
 | RS-10 |Scrape DHT côté client (BEP 33) : recherche get_peers scrape=1 par dht_direct_request, filtres BFsd/BFpe fusionnés, sources affichées dans les résultats de l'index (réglage dhtScrape) | BEP 33 ; libtorrent répond mais n'envoie pas | — | libtorrent | — | BEP 33 | net-bittorrent + liaison bdecode_string_bytes_ex (libtorrent4j) | — | Réimplémentation | Fait, PR 76 (DhtScrapeTest, DhtScrapeAnswerTest, DhtIndexTest) ; magnets des sites sans sources : lot 4 |
@@ -1570,8 +1570,8 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accept
 | RS-31 |Échange d'index BitTorrent entre utilisateurs de l'appli, avec popularité | Tribler (popularité), SharedIndex | — | Tribler | — | — | core + net-bittorrent | — | Réimplémentation | Fait, PR 84 (SharedIndexTest.rs31 : version 2 avec popularité, plus faible valeur gardée) |
 | RS-32 |Flux des nouveautés de l'index DHT | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 8 |
 | RS-33 |Flux légaux par défaut | Cahier RS | — | — | — | RSS | app | — | Réimplémentation | Prévu, lot 8 |
-| RS-34 |Recherche de sources Kad relancée sur les nœuds muets | eMule Kad | eMule | — | — | Kad | jed2k | — | Réimplémentation | Prévu, lot 3+ |
-| RS-35 |Notes Kad dans les résultats | eMule Kad | eMule | — | — | Kad | net-ed2k | — | Réimplémentation | Prévu, lot 3+ |
+| RS-34 |Recherche de sources Kad relancée sur les nœuds muets | eMule Kad | eMule | — | — | Kad | jed2k | — | Réimplémentation | Partiel, PR 230 : codé, coupé par défaut (gain non isolé au banc) |
+| RS-35 |Notes Kad dans les résultats | eMule Kad | eMule | — | — | Kad | net-ed2k | — | Réimplémentation | Fait, PR 230 |
 | RS-36 |Sources croisées eMule et BitTorrent | Cahier RS | eMule | libtorrent | — | — | core | — | Réimplémentation | Prévu, lot 5+ |
 | RS-37 |Écran « Où je cherche » | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 9 |
 | RS-38 |Nœuds d'amorçage morts sautés | Cahier RS | — | libtorrent | — | BEP 5 | net-bittorrent | — | Réimplémentation | Prévu, lot 7 |
@@ -1629,6 +1629,7 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accept
 | RS-90 |Verrou multicast d'Android tenu pour le LSD de BitTorrent (Wi-Fi, réseau local accordé, un torrent public actif) | Android WifiManager.MulticastLock | — | libtorrent | Android | BEP 14 | app | — | Réimplémentation | Fait, PR 139 |
 | RS-91 |Fichiers en cours (une partie complète au moins) publiés sur Kad, sources et mots-clés, comme eMule | eMule 0.72a SharedFileList.cpp, PartFile.cpp | eMule | — | — | Kad KADEMLIA2_PUBLISH_SOURCE_REQ, KADEMLIA2_PUBLISH_KEY_REQ | net-ed2k | — | Réimplémentation | Fait, PR 139 |
 | RS-92 |Torrents actifs en même temps : valeur sûre mesurée par téléphone par défaut, réglable jusqu'à 100 000, avertissement au-delà (réglages et diagnostic) | libtorrent settings_pack (active_downloads, active_seeds, active_limit) | — | libtorrent | — | — | net-bittorrent + app | — | Réimplémentation | Fait, PR 187 (ActiveLimitsTest, banc MesuresActifsTest) |
+| RS-93 |Requêtes Kad à un même nœud dans les limites anti-inondation d'eMule et aMule (recherche, mots-clés, sources, notes), dernière place de la minute laissée aux recherches de l'utilisateur | eMule 0.72a kademlia/net/PacketTracking.cpp | eMule | — | — | Kad KADEMLIA2_REQ, KADEMLIA2_SEARCH_KEY_REQ, _SOURCE_REQ, _NOTES_REQ | jed2k | — | Réimplémentation | Fait, PR 230 (garde-fou, hors banc) |
 
 ## OE
 
@@ -1857,10 +1858,10 @@ Cahier « Organisation de l'appli », OA-1 à OA-92 (accepté d'avance le 15 dé
 | OA-34 |Verrou des messages et confidentialité des communautés privées respectés | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (ui/UniversalSearch.kt, find/FindModel.kt) | — | Réimplémentation | Fait, lot 4a (AppFindTest.oa34LockedMessagesAndPrivateCommunitiesStayOut) |
 | OA-35 |Moins de 100 ms par frappe pour 10 000 entrées | Demande du mainteneur (15 déc. 2026) | — | — | — | — | core (find/FindIndex.kt), app (find/FindModel.kt) | — | Réimplémentation | Fait, lot 4a (FindIndexTest.oa35…, AppFindTest.oa35BuiltOnceOffTheMainThreadAndSearchedThere) |
 | OA-36 |Recherche depuis l'Accueil, Réglages, chaque réseau, raccourci d'icône | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (ui/FindMark.kt, ui/NetworkPages.kt, ui/SettingsScreen.kt, Shortcuts.kt) | — | Réimplémentation | Fait, lot 4b (FindPlacesTest.oa36FromANetworkAndFromTheIcon, RechercherPartoutTest.oa36…) |
-| OA-40 |Niveau Essentiel ou Avancé pour chaque réglage | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 5) |
-| OA-41 |Choix global Essentiels / Tous, « Tous » pour l'existant | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 5) |
-| OA-42 |Réglages avancés dépliables, avancé modifié toujours visible | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 5) |
-| OA-43 |Recherche qui trouve et déplie les réglages avancés | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 5) |
+| OA-40 |Niveau Essentiel ou Avancé pour chaque réglage | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Fait, lot 5 (nav/SettingLevels.kt, SettingLevelsTest) |
+| OA-41 |Choix global Essentiels / Tous, « Tous » pour l'existant | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Fait, lot 5 (UserSettings.allSettings, migrate, SettingLevelsTest) |
+| OA-42 |Réglages avancés dépliables, avancé modifié toujours visible | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Fait, lot 5 (FoldLine, ChangedAdvanced, NiveauxReglagesTest) |
+| OA-43 |Recherche qui trouve et déplie les réglages avancés | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Fait, lot 5 (SettingLevelsTest.oa43) |
 | OA-50 |Centre de santé : un tableau de l'état de chaque réseau, ports, VPN, espace, batterie | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 6) |
 | OA-51 |« Tout réparer » : réparations sûres seulement, montrées avant | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 6) |
 | OA-52 |Journal, plantages, santé, garder actif, signaler un bug dans le Centre de santé | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Prévu (lot 6) |

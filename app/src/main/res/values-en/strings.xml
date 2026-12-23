@@ -411,4 +411,16 @@
         <item quantity="one">%1$d indexer added out of %2$d found (those already there are kept as they are).</item>
         <item quantity="other">%1$d indexers added out of %2$d found (those already there are kept as they are).</item>
     </plurals>
+    <string name="notes_kad_titre">Kad ratings</string>
+    <string name="notes_kad_recherche">Looking for ratings in Kad… (up to 60 s)</string>
+    <string name="notes_kad_aucune">No rating published in Kad for this file.</string>
+    <plurals name="notes_kad_moyenne">
+        <item quantity="one">Average: %1$s / 5 from %2$d rating</item>
+        <item quantity="other">Average: %1$s / 5 from %2$d ratings</item>
+    </plurals>
+    <plurals name="notes_kad_faux">
+        <item quantity="one">%1$d person reports a fake.</item>
+        <item quantity="other">%1$d people report a fake.</item>
+    </plurals>
+    <string name="notes_kad_nomme">named “%1$s”</string>
 </resources>

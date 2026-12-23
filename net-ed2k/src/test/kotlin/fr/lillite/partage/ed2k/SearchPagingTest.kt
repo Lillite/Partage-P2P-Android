@@ -21,10 +21,12 @@ class SearchPagingTest {
     private val root: File = Files.createTempDirectory("pages").toFile()
     private var engine: Ed2kEngine? = null
     private var fake: FakeEd2kServer? = null
+    private val fakes = ArrayList<FakeEd2kServer>()
 
     @After fun tearDown() {
         engine?.close()
         fake?.close()
+        fakes.forEach { it.close() }
         root.deleteRecursively()
     }
 
@@ -58,6 +60,54 @@ class SearchPagingTest {
         assertEquals(175, got.map { it.link }.toSet().size)
         assertEquals(3, srv.searches.get())
         assertEquals(5 + 5 + 1, srv.moreRequests.get())
+    }
+
+    private fun twoServers(allServers: Boolean): Pair<Ed2kEngine, List<FakeEd2kServer>> {
+        val a = FakeEd2kServer("A", searchPages = 2, searchPageSize = 25)
+        val b = FakeEd2kServer("B", searchPages = 2, searchPageSize = 25, fileBase = 1_000)
+        fakes += a
+        fakes += b
+        val list = ServerList(File(root, "data/server.met"), { emptyList() })
+        list.load()
+        list.add(ServerEntry("Serveur A", "127.0.0.1", a.port, priority = ServerPriority.HIGH))
+        list.add(ServerEntry("Serveur B", "127.0.0.1", b.port, priority = ServerPriority.HIGH))
+        val e = Ed2kEngine(
+            File(root, "data"), File(root, "dl"), serverList = list, bundledNodes = { null },
+            options = Ed2kOptions(tcpPort = ServerSocket(0).use { it.localPort }, kad = false, portMapping = false),
+            serverPolicy = { ServerPolicy(secondary = 1, udpSources = false, globalSearch = false) },
+            kadConfig = { KadConfig(harvest = HarvestConfig(kad = false, servers = false), search = SearchTuning(allServers = allServers)) },
+        )
+        engine = e
+        e.start()
+        val until = System.currentTimeMillis() + 30_000
+        while (e.state.value.secondary.isEmpty() && System.currentTimeMillis() < until) Thread.sleep(100)
+        assertTrue("serveur secondaire connecté", e.state.value.secondary.isNotEmpty())
+        return e to listOf(a, b)
+    }
+
+    /** RS-1: the secondary server is searched too, with its own « Plus » pages, its files added to the primary's. */
+    @Test fun everyConnectedServerIsSearchedWithItsOwnPages() = runBlocking {
+        val (e, servers) = twoServers(allServers = true)
+        val got = ArrayList<SearchHit>()
+        val pager = (e.serverSearch as PagedSearchSource).pager(SearchQuery("film"))
+        assertTrue(pager.next { h -> got += h })
+        // page 1 of both servers: 25 files each, none twice
+        assertEquals(50, got.map { it.link }.toSet().size)
+        assertEquals(listOf(1, 1), servers.map { it.searches.get() })
+        // page 2: each server's « Plus » (the secondary one 10 s after its first search at least)
+        assertFalse(pager.next { h -> got += h })
+        assertEquals(100, got.map { it.link }.toSet().size)
+        assertEquals(listOf(1, 1), servers.map { it.moreRequests.get() })
+        assertEquals(50L, e.searchGains.secondaryServers.get())
+    }
+
+    /** RS-1 off (the search of before): the primary server alone. */
+    @Test fun withoutAllServersOnlyThePrimaryOneIsSearched() = runBlocking {
+        val (e, servers) = twoServers(allServers = false)
+        val got = ArrayList<SearchHit>()
+        (e.serverSearch as PagedSearchSource).pager(SearchQuery("film")).next { h -> got += h }
+        assertEquals(25, got.size)
+        assertEquals(1, servers.sumOf { it.searches.get() })
     }
 
     /** Kad's next page: the start position goes in the request, with the expression flag on top. */

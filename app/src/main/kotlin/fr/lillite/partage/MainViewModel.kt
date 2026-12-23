@@ -24,6 +24,10 @@ import kotlinx.coroutines.launch
 /** Most titles of a work one search takes (OE-7: setting from 1 to 30). */
 const val MAX_WORK_TITLES = 30
 
+
+/** RS-35: the notes of a search result are asked of Kad again after this (eMule: one notes search per file and 29 min). */
+internal const val NOTES_KEEP_MS = 29 * 60_000L
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as PartageApp
     val engines get() = app.engines
@@ -653,6 +657,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun allowEmuleOnMobile() {
         updateEmule { it.copy(onMobile = true, networkMode = 0) }
         _message.value = "eMule autorisé en données mobiles (Réglages › eMule pour revenir en arrière ; quota mensuel ${app.prefs.settings.value.emule.mobileQuotaMb / 1024} Go)"
+    }
+
+    /** OA-41: « Tous » or « Essentiels » for every settings page; eMule's own simple or expert mode follows. */
+    fun setAllSettings(all: Boolean) {
+        update { it.copy(allSettings = all, emule = it.emule.copy(expert = all)) }
     }
 
     fun updateEmule(change: (EmuleSettings) -> EmuleSettings) {
@@ -1698,6 +1707,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Notes other users published on Kad for a file (waits up to 40 s). */
     suspend fun kadNotes(md4Hex: String, size: Long): List<fr.lillite.partage.ed2k.KadNote> =
         engines.ed2k.kadNotes(md4Hex, size)
+
+    /** RS-35: the Kad notes of search results, kept [NOTES_KEEP_MS] so that a result opened again asks Kad no more. */
+    private val resultNotes = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<fr.lillite.partage.ed2k.KadNote>>>()
+
+    /** RS-35: the notes of a search result, one Kad search per file in [NOTES_KEEP_MS] at most (eMule's pace). */
+    suspend fun resultNotes(md4Hex: String, size: Long): List<fr.lillite.partage.ed2k.KadNote> {
+        val key = md4Hex.lowercase()
+        resultNotes[key]?.takeIf { System.currentTimeMillis() - it.first < NOTES_KEEP_MS }?.let { return it.second }
+        val kadUp = engines.ed2k.state.value.kad != null
+        val notes = try {
+            kadNotes(key, size)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // the card closed before the end: nothing is kept, the next opening asks again
+            throw e
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // not kept either: the next opening asks again
+            fr.lillite.partage.core.Journal.d("Recherche", "Notes Kad de $key : ${e.message}")
+            return emptyList()
+        }
+        // « none » is kept only when Kad really searched (not when it was not running yet)
+        if (notes.isNotEmpty() || kadUp) resultNotes[key] = System.currentTimeMillis() to notes
+        return notes
+    }
 
     /** Runs an engine action on the app's IO scope; a failure is shown instead of crashing. */
     fun background(action: () -> Unit) {
