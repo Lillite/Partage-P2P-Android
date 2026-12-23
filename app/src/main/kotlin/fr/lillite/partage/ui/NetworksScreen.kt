@@ -146,7 +146,7 @@ fun SearchSourcesSection(vm: MainViewModel) {
         var importState by remember { mutableStateOf<String?>(null) }
         var busy by remember { mutableStateOf(false) }
         val scope = androidx.compose.runtime.rememberCoroutineScope()
-        val res = androidx.compose.ui.platform.LocalContext.current.resources
+        val res = androidx.compose.ui.platform.LocalResources.current
         val valid = (importing || name.isNotBlank()) && fr.lillite.partage.core.LocalHosts.allowedUrl(url) && (!templated || url.contains("{q}")) && !busy
         AlertDialog(
             onDismissRequest = { addIndexer = false },
