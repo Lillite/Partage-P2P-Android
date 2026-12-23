@@ -966,6 +966,8 @@ class TorrentEngine(
             val known = mutables.subscriptions.value.any { it.key == link.key }
             val sub = mutables.subscribe(link)
             if (sub.torrentId.isEmpty()) throw MutableWaiting()
+            // followed before, its torrent taken out of the list by the user: it comes back with a new version only
+            check(withHandle(sub.torrentId) { true } == true) { fr.lillite.partage.core.i18n.Texts.get("bt.mutable.removed") }
             return@withContext AddResult(sub.torrentId, duplicate = known)
         }
         val ec = error_code()
@@ -4510,6 +4512,8 @@ class TorrentEngine(
         override fun hasFiles(id: String): Boolean = withHandle(id) { it.status().hasMetadata() } ?: false
 
         override fun currentId(id: String): String? = withHandle(id) { idOf(it) }
+
+        override fun running(): Boolean = session.isRunning
     }
 
     /** LF-11: the links this phone publishes (their key is sealed by the app, given by [mutableSeed]). */
@@ -4538,8 +4542,10 @@ class TorrentEngine(
     private fun republishDue() {
         val due = publications.due(MUTABLE_REPUBLISH_MS)
         if (due.isEmpty()) return
-        val seed = seed(create = false) ?: return
-        for (p in due) putPublication(seed, p)
+        val seed = seed(create = false)
+        // no key that opens: said on the page, tried again 15 min later rather than every minute
+        if (seed == null) due.forEach { publications.done(it.saltHex, fr.lillite.partage.core.i18n.Texts.get("bt.mutable.noKey")) }
+        else for (p in due) putPublication(seed, p)
     }
 
     /** Puts [p] in the DHT; what went wrong, or an empty text. */
@@ -4575,7 +4581,9 @@ class TorrentEngine(
      * LF-10: the BEP 44 item of [link] from the DHT, waited for at most [timeoutS] s. Every answer
      * has its size and its ed25519 signature checked here again; the highest sequence number is
      * kept until libtorrent says the lookup is over (« authoritative »), so that a late node never
-     * wins. Null when nothing valid came.
+     * wins. Null when nothing valid came. Two readings of the same link at once may end together
+     * (libtorrent tells the end of either to both): the sequence numbers it gives only grow, so the
+     * earlier end only loses a later answer, read again at the next pass.
      */
     fun readMutable(link: MutableLink, timeoutS: Int = MUTABLE_TIMEOUT_S): MutableRead? {
         val best = java.util.concurrent.atomic.AtomicReference<MutableRead?>(null)
@@ -4622,6 +4630,8 @@ class TorrentEngine(
      */
     private fun publishable(id: String): ByteArray {
         val t = fr.lillite.partage.core.i18n.Texts
+        // stopped is not « left the list »: the publication is kept and tried again
+        check(session.isRunning) { t.get("bt.mutable.stopped") }
         val why = withHandle(id) { h ->
             val flags = h.flags
             when {
@@ -4648,6 +4658,7 @@ class TorrentEngine(
         val value = org.libtorrent4j.Entry.bdecode(MutableValue.encode(ih))
         synchronized(sessionLock) {
             check(session.isRunning) { fr.lillite.partage.core.i18n.Texts.get("bt.mutable.stopped") }
+            check(settings.dht) { fr.lillite.partage.core.i18n.Texts.get("bt.mutable.dhtOff") }
             check(session.dhtNodes() > 0) { fr.lillite.partage.core.i18n.Texts.get("bt.mutable.noDht") }
             session.dhtPutItem(keys.first, keys.second, value, salt)
         }

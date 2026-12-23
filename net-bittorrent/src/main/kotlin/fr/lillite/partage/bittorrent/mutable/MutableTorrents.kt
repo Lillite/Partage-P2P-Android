@@ -73,6 +73,9 @@ interface MutableHost {
      * v2 one once its files are known), null when it is not in the list.
      */
     fun currentId(id: String): String? = id.takeIf { inList(it) }
+
+    /** Whether BitTorrent runs: while it is stopped, nothing is taken for « left the list ». */
+    fun running(): Boolean = true
 }
 
 /**
@@ -132,7 +135,8 @@ class MutableTorrents(private val file: File, private val host: MutableHost, pri
         return state.value.first { it.key == link.key }
     }
 
-    fun unsubscribe(key: String) = synchronized(lock) { save(state.value.filterNot { it.key == key }) }
+    /** Stops following [key] (never while it is being read: a reading under way finishes first). */
+    suspend fun unsubscribe(key: String) = busy.withLock { synchronized(lock) { save(state.value.filterNot { it.key == key }) } }
 
     fun setPolicy(key: String, policy: MutableUpdate) = update(key) { it.copy(policy = policy) }
 
@@ -146,6 +150,7 @@ class MutableTorrents(private val file: File, private val host: MutableHost, pri
     suspend fun check(key: String) = busy.withLock {
         val sub = state.value.firstOrNull { it.key == key } ?: return@withLock
         val link = MutableLink.parse(sub.magnet) ?: return@withLock
+        if (!host.running()) return@withLock
         val r = runCatching { host.read(link) }.getOrNull()
         val failed = runCatching { if (r == null) noted(key, NOTHING) else follow(sub, r) }.exceptionOrNull()
         if (failed != null) noted(key, failed.message ?: failed.javaClass.simpleName)
@@ -155,6 +160,7 @@ class MutableTorrents(private val file: File, private val host: MutableHost, pri
 
     private suspend fun follow(sub: MutableSubscription, r: MutableRead) {
         val newer = r.seq > sub.seq && !r.infoHash.equals(sub.infoHash, ignoreCase = true)
+        if (!host.running()) return
         // the torrent the user took out of the list is not put back for the same version
         val removed = sub.torrentId.isNotEmpty() && !host.inList(sub.torrentId)
         when {
@@ -184,26 +190,50 @@ class MutableTorrents(private val file: File, private val host: MutableHost, pri
     private suspend fun apply(sub: MutableSubscription, infoHash: String, seq: Long, how: MutableUpdate) {
         val old = sub.torrentId
         val replace = how == MutableUpdate.REPLACE && old.isNotEmpty() && host.inList(old)
-        val id = host.add(infoHash, sub.name, if (replace) host.savePathOf(old) else null)
-        val leaves = if (replace && id != old) old else ""
+        // a version that came while the one before had no files yet: that one, never complete, leaves
+        // now; the torrent the user had (still waiting to leave) is the one replaced, in its folder
+        val waiting = sub.replaces.takeIf { it.isNotEmpty() && host.inList(it) }
+        val first = if (replace && waiting != null) waiting else old
+        val id = host.add(infoHash, sub.name, if (replace) host.savePathOf(first) else null)
+        val middle = waiting != null && old != id && old != waiting
+        if (replace && middle) host.removeKeepingFiles(old)
+        val leaves = when {
+            replace && id != first -> first
+            else -> waiting.orEmpty()
+        }
         update(sub.key) { it.copy(infoHash = infoHash, seq = seq, torrentId = id, checkedAt = clock(), problem = "", pending = "", pendingSeq = -1, replaces = leaves) }
-        settle()
+        settleLocked()
     }
 
     /**
      * The old torrents a [MutableUpdate.REPLACE] waits to take out of the list, once their new
      * version has its files (called every minute by the engine). Their files stay.
      */
-    fun settle() {
+    suspend fun settle() = busy.withLock { settleLocked() }
+
+    private fun settleLocked() {
+        if (!host.running()) return
+        renumber()
+        release()
+    }
+
+    /** The ids the list shows now (a hybrid torrent's changes once its files are known). */
+    private fun renumber() {
         for (s in state.value.filter { it.torrentId.isNotEmpty() }) {
             val now = host.currentId(s.torrentId)
-            if (now != null && now != s.torrentId) update(s.key) { it.copy(torrentId = now) }
+            if (now != null && now != s.torrentId) update(s.key) { if (it.torrentId == s.torrentId) it.copy(torrentId = now) else it }
         }
+    }
+
+    /** The old torrents whose new version has its files leave the list (their files stay). */
+    private fun release() {
         for (s in state.value.filter { it.replaces.isNotEmpty() }) {
             val ready = s.torrentId.isNotEmpty() && host.inList(s.torrentId) && host.hasFiles(s.torrentId)
             val gone = !host.inList(s.torrentId)
-            if (ready) host.removeKeepingFiles(s.replaces)
-            if (ready || gone) update(s.key) { it.copy(replaces = "") }
+            // never a torrent another link still points at
+            val shared = state.value.any { it.key != s.key && it.torrentId.equals(s.replaces, ignoreCase = true) }
+            if (ready && !shared) host.removeKeepingFiles(s.replaces)
+            if (ready || gone) update(s.key) { if (it.replaces == s.replaces) it.copy(replaces = "") else it }
         }
     }
 

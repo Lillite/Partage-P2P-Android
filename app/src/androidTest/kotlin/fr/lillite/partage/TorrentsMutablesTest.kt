@@ -117,7 +117,7 @@ class TorrentsMutablesTest {
             assertEquals(link, MutableLink.parse(e.torrent.mutables.subscriptions.value.single().magnet))
             deuxThemes("torrents-mutables-suivi")
         } finally {
-            e.torrent.mutables.subscriptions.value.forEach { e.torrent.mutables.unsubscribe(it.key) }
+            e.torrent.mutables.subscriptions.value.forEach { runBlocking { e.torrent.mutables.unsubscribe(it.key) } }
             e.torrent.publications.list.value.forEach { e.torrent.publications.remove(it.saltHex) }
             if (id.isNotEmpty()) runCatching { e.torrent.remove(id, deleteFiles = false) }
             dir.deleteRecursively()

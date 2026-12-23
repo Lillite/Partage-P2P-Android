@@ -115,7 +115,7 @@ class MutableEngineTest {
                 reader.mutables.subscriptions.value.single().infoHash.equals(v2, ignoreCase = true)
             })
             assertTrue("ancienne version encore dans la liste", until(90_000) {
-                reader.mutables.settle()
+                runBlocking { reader.mutables.settle() }
                 reader.torrents.value.any { it.name == "version2" && it.totalSize > 0 } && reader.torrents.value.none { it.name == "version1" }
             })
         } finally {

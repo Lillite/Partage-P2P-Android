@@ -2933,13 +2933,21 @@ class Engines(private val context: Context, val prefs: Prefs) {
             fr.lillite.partage.search.RssSources.all() + fr.lillite.partage.search.MagnetPageSource.all()
     }
 
+    /** LF-10: a BEP 46 link followed; what to tell (its torrent added, or the DHT still silent). */
+    private suspend fun followMutable(raw: String): String {
+        val r = kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { torrent.addMagnet(raw.trim()) } }
+        val failed = r.exceptionOrNull()
+        return when {
+            failed == null -> context.getString(R.string.lf_mutable_suivi_ok)
+            failed is fr.lillite.partage.bittorrent.TorrentEngine.MutableWaiting -> context.getString(R.string.lf_mutable_attente)
+            else -> throw failed
+        }
+    }
+
     /** Sends a link to the engine that understands it. */
     suspend fun download(raw: String): String {
         // LF-10: a BEP 46 link is followed; its torrent comes once the DHT answers
-        fr.lillite.partage.bittorrent.mutable.MutableLink.parse(raw)?.let { m ->
-            val sub = kotlinx.coroutines.withContext(Dispatchers.IO) { torrent.mutables.subscribe(m) }
-            return context.getString(if (sub.torrentId.isEmpty()) R.string.lf_mutable_attente else R.string.lf_mutable_suivi_ok)
-        }
+        if (fr.lillite.partage.bittorrent.mutable.MutableLink.isMutable(raw)) return followMutable(raw)
         val link = Links.parse(raw) ?: error("Lien non reconnu")
         Journal.i("Réseaux", "Téléchargement demandé : ${link.javaClass.simpleName}")
         // Server links feed the eMule server list (eMule does the same), whether eMule runs or not.

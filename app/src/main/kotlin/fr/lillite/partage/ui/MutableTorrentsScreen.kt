@@ -77,8 +77,11 @@ internal fun MutableTorrentsScreen(vm: MainViewModel) {
     val app = context.applicationContext
     androidx.compose.runtime.LaunchedEffect(Unit) { keyLost = withContext(Dispatchers.IO) { MutableKey.unreadable(app) } }
 
-    fun write(action: () -> Unit) {
-        scope.launch(Dispatchers.IO) { runCatching(action) }
+    fun write(action: suspend () -> Unit) {
+        scope.launch {
+            val failed = runCatching { withContext(Dispatchers.IO) { action() } }.exceptionOrNull()
+            if (failed != null) message = failed.message ?: failed.javaClass.simpleName
+        }
     }
 
     fun run(action: suspend () -> String?) {
@@ -148,7 +151,7 @@ internal fun MutableTorrentsScreen(vm: MainViewModel) {
 
     if (publishing || picking != null) {
         val editing = picking
-        PublishDialog(torrents.filter { !it.isPrivate }, editing, onDismiss = {
+        PublishDialog(torrents.filter { !it.isPrivate && it.totalSize > 0 }, editing, onDismiss = {
             publishing = false
             picking = null
         }) { id, name ->

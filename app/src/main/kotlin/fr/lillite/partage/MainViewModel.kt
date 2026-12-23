@@ -902,11 +902,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ensureRunning()
         openSettings("bt-mutable")
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val r = runCatching { bt.mutables.subscribe(link) }
-            _message.value = r.fold(
-                { if (it.torrentId.isEmpty()) app.getString(R.string.lf_mutable_attente) else app.getString(R.string.lf_mutable_suivi_ok) },
-                { it.message ?: it.javaClass.simpleName },
-            )
+            val r = runCatching { bt.addMagnet(link.toMagnet()) }
+            val failed = r.exceptionOrNull()
+            _message.value = when {
+                failed == null -> app.getString(R.string.lf_mutable_suivi_ok)
+                failed is fr.lillite.partage.bittorrent.TorrentEngine.MutableWaiting -> app.getString(R.string.lf_mutable_attente)
+                else -> failed.message ?: failed.javaClass.simpleName
+            }
         }
     }
 

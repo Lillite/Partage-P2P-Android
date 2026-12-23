@@ -29,6 +29,8 @@ class MutableTorrentsTest {
         override fun inList(id: String) = id in list
         var withFiles = true
         override fun hasFiles(id: String) = withFiles
+        var up = true
+        override fun running() = up
     }
 
     @Test fun aLinkIsFollowedUpdatedAndNeverGoesBack() = runBlocking {
@@ -67,6 +69,27 @@ class MutableTorrentsTest {
         m.subscribe(link)
         assertEquals(MutableUpdate.ASK, m.subscriptions.value.single().policy)
 
+        // kept on disk, read back by a new instance; nothing read = the reason is said
+        host.item = null
+        m.check(link.key)
+        val again = MutableTorrents(file, host)
+        assertEquals(MutableTorrents.NOTHING, again.subscriptions.value.single().problem)
+        assertEquals(3L, again.subscriptions.value.single().seq)
+        again.unsubscribe(link.key)
+        assertTrue(MutableTorrents(file, host).subscriptions.value.isEmpty())
+    }
+
+    /** A followed link already on version 3, torrent « d » in the list (helper of the tests below). */
+    private suspend fun following(host: Host): MutableTorrents {
+        val m = MutableTorrents(File(tmp.root, "mutable.json"), host)
+        host.item = MutableRead("d".repeat(40), 3)
+        m.subscribe(link)
+        return m
+    }
+
+    @Test fun replacingWaitsForTheFilesAndNeverRemovesTwice() = runBlocking {
+        val host = Host()
+        val m = following(host)
         // « replace » takes the old one out only once the new version has its files
         m.setPolicy(link.key, MutableUpdate.REPLACE)
         host.withFiles = false
@@ -79,15 +102,40 @@ class MutableTorrentsTest {
         assertFalse("d".repeat(40) in host.list)
         assertEquals("", m.subscriptions.value.single().replaces)
 
-        // taken out of the list by the user: not put back for the same version, only for a newer one
-        host.list.remove("e".repeat(40))
+        // two versions before the first one has its files: the one never complete leaves at once,
+        // the torrent the user had is the one replaced, in its folder
+        host.withFiles = false
+        host.list["e".repeat(40)] = "/sdcard/Serie"
+        host.item = MutableRead("7".repeat(40), 10)
         m.check(link.key)
+        host.item = MutableRead("8".repeat(40), 11)
+        m.check(link.key)
+        assertFalse("7".repeat(40) in host.list)
+        assertEquals("/sdcard/Serie", host.list["8".repeat(40)])
+        assertEquals("e".repeat(40), m.subscriptions.value.single().replaces)
+        host.withFiles = true
+        m.settle()
         assertFalse("e".repeat(40) in host.list)
+
+        // BitTorrent stopped: nothing is taken for « left the list »
+        host.up = false
+        m.check(link.key)
+        m.settle()
+        assertEquals("", m.subscriptions.value.single().problem)
+        host.up = true
+
+        // taken out of the list by the user: not put back for the same version, only for a newer one
+        host.list.remove("8".repeat(40))
+        m.check(link.key)
+        assertFalse("8".repeat(40) in host.list)
         assertEquals(MutableTorrents.REMOVED, m.subscriptions.value.single().problem)
-        host.item = MutableRead("f".repeat(40), 5)
+        host.item = MutableRead("f".repeat(40), 12)
         m.check(link.key)
         assertTrue("f".repeat(40) in host.list)
+    }
 
+    @Test fun engineErrorsAreSaid() = runBlocking {
+        val host = Host()
         // an engine error is said on the page, the reading noted
         val failing = object : MutableHost by host {
             override suspend fun add(infoHash: String, name: String, savePath: String?): String = error("BitTorrent arrêté")
@@ -97,14 +145,5 @@ class MutableTorrentsTest {
         m2.subscribe(link)
         assertEquals("BitTorrent arrêté", m2.subscriptions.value.single().problem)
         assertTrue(m2.subscriptions.value.single().checkedAt > 0)
-
-        // kept on disk, read back by a new instance; nothing read = the reason is said
-        host.item = null
-        m.check(link.key)
-        val again = MutableTorrents(file, host)
-        assertEquals(MutableTorrents.NOTHING, again.subscriptions.value.single().problem)
-        assertEquals(5L, again.subscriptions.value.single().seq)
-        again.unsubscribe(link.key)
-        assertTrue(MutableTorrents(file, host).subscriptions.value.isEmpty())
     }
 }
