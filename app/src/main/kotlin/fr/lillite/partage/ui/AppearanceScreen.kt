@@ -159,7 +159,7 @@ fun AppearanceScreen(vm: MainViewModel) {
                 ) { v -> vm.setAllSettings(v) }
                 Heading(appText(R.string.apparence_ecran_taille_densite))
                 Label(appText(R.string.apparence_ecran_prereglages))
-                Chips(Display.Preset.entries.map { it to it.label }, Display.presetOf(s)) { p -> set { p.settings(it) } }
+                Chips(Display.Preset.entries.map { it to choice(it.label) }, Display.presetOf(s)) { p -> set { p.settings(it) } }
                 Percent(
                     appText(R.string.apparence_ecran_taille_texte), if (dragKey == "text") dragValue ?: s.textScale else s.textScale, Display.TEXT_RANGE,
                     { dragKey = "text"; dragValue = it }, { v -> dragKey = null; dragValue = null; set { it.copy(textScale = v) } },
@@ -179,11 +179,11 @@ fun AppearanceScreen(vm: MainViewModel) {
                     )
                 }
                 Label(appText(R.string.apparence_ecran_taille_boutons))
-                Segmented(Display.BUTTONS, s.buttons) { v -> set { it.copy(buttons = v) } }
+                Segmented(shown(Display.BUTTONS), s.buttons) { v -> set { it.copy(buttons = v) } }
                 Label(appText(R.string.apparence_ecran_hauteur_lignes_listes))
-                Segmented(Display.ROWS, s.rows) { v -> set { it.copy(rows = v) } }
+                Segmented(shown(Display.ROWS), s.rows) { v -> set { it.copy(rows = v) } }
                 Label(appText(R.string.apparence_ecran_libelles_barre_bas))
-                Segmented(Display.BAR_LABELS, s.barLabels) { v -> set { it.copy(barLabels = v) } }
+                Segmented(shown(Display.BAR_LABELS), s.barLabels) { v -> set { it.copy(barLabels = v) } }
                 Toggle(appText(R.string.apparence_ecran_masquer_descriptions), appText(R.string.apparence_ecran_textes_explication_sous), s.hideSummaries) { v -> set { it.copy(hideSummaries = v) } }
 
                 Heading(appText(R.string.apparence_ecran_theme_couleurs))
@@ -203,18 +203,18 @@ fun AppearanceScreen(vm: MainViewModel) {
                 }
                 val accent = Display.usesAccent(s)
                 Label(appText(R.string.apparence_ecran_style_palette) + if (accent) "" else appText(R.string.apparence_ecran_couleur_accent2))
-                Chips(Display.STYLES, s.paletteStyle, enabled = accent) { v -> set { it.copy(paletteStyle = v) } }
+                Chips(shown(Display.STYLES), s.paletteStyle, enabled = accent) { v -> set { it.copy(paletteStyle = v) } }
                 Label(appText(R.string.apparence_ecran_contraste) + if (accent) "" else appText(R.string.apparence_ecran_couleur_accent2))
-                Chips(Display.CONTRASTS, s.contrast, enabled = accent) { v -> set { it.copy(contrast = v) } }
+                Chips(shown(Display.CONTRASTS), s.contrast, enabled = accent) { v -> set { it.copy(contrast = v) } }
                 Label(appText(R.string.apparence_ecran_generation_couleurs) + if (accent) "" else appText(R.string.apparence_ecran_couleur_accent2))
                 Chips(Display.SPECS, s.colorSpec, enabled = accent) { v -> set { it.copy(colorSpec = v) } }
 
                 Heading(appText(R.string.apparence_ecran_texte_formes))
                 Label(appText(R.string.apparence_ecran_police))
-                Chips(Display.FONTS, s.font) { v -> set { it.copy(font = v) } }
+                Chips(shown(Display.FONTS), s.font) { v -> set { it.copy(font = v) } }
                 Toggle(appText(R.string.apparence_ecran_texte_plus_gras), appText(R.string.apparence_ecran_chaque_texte_gagne), s.bold) { v -> set { it.copy(bold = v) } }
                 Label(appText(R.string.apparence_ecran_coins))
-                Segmented(Display.CORNERS, s.corners) { v -> set { it.copy(corners = v) } }
+                Segmented(shown(Display.CORNERS), s.corners) { v -> set { it.copy(corners = v) } }
 
                 Heading(appText(R.string.apparence_ecran_revenir_arriere))
                 val now = Display.Look(prefs.theme, prefs.dynamicColor, prefs.display)
@@ -317,7 +317,7 @@ private fun Preview(p: DisplaySettings) {
 private fun Percent(title: String, value: Int, range: IntRange, moving: (Int) -> Unit, done: (Int) -> Unit) {
     var v by remember(value) { mutableIntStateOf(value) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        Text("$title : ${Display.percentLabel(v)}", style = MaterialTheme.typography.titleMedium)
+        Text(appText(R.string.flux_ecran_attribut, title, Display.percentLabel(v)), style = MaterialTheme.typography.titleMedium)
         Slider(
             v.toFloat(), { f -> v = (f / Display.STEP).roundToInt() * Display.STEP; moving(v) },
             Modifier.semantics { contentDescription = title; stateDescription = Display.percentLabel(v) },
@@ -333,7 +333,8 @@ private fun Percent(title: String, value: Int, range: IntRange, moving: (Int) ->
 private fun Swatches(current: Int, pick: (Int) -> Unit) {
     FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         FilterChip(current == 0, { pick(0) }, { Text(appText(R.string.apparence_ecran_aucune)) })
-        Display.SWATCHES.forEach { (c, name) ->
+        Display.SWATCHES.forEach { (c, frenchName) ->
+            val name = choice(frenchName)
             val selected = current == c
             Box(
                 Modifier.minimumInteractiveComponentSize()
@@ -432,3 +433,55 @@ private fun decodeSmall(context: Context, uri: Uri): android.graphics.Bitmap =
         if (f < 1f) decoder.setTargetSize((w * f).toInt().coerceAtLeast(1), (h * f).toInt().coerceAtLeast(1))
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
     }
+
+/** Lot L3: the French labels of the choices of [Display] (data of its lists and tests), shown in the language of the app. */
+private val CHOICE_LABELS = mapOf(
+    "Petits" to R.string.apparence_choix_petits,
+    "Normaux" to R.string.apparence_choix_normaux,
+    "Grands" to R.string.apparence_choix_grands,
+    "Serrées" to R.string.apparence_choix_serrees,
+    "Normales" to R.string.apparence_choix_normales,
+    "Aérées" to R.string.apparence_choix_aerees,
+    "Toujours" to R.string.apparence_choix_toujours,
+    "Onglet ouvert" to R.string.apparence_choix_onglet_ouvert,
+    "Jamais" to R.string.apparence_choix_jamais,
+    "Comme le téléphone" to R.string.apparence_choix_comme_le_telephone,
+    "Standard" to R.string.apparence_choix_standard,
+    "Moyen" to R.string.apparence_choix_moyen,
+    "Élevé" to R.string.apparence_choix_eleve,
+    "Réduit" to R.string.apparence_choix_reduit,
+    "Carrés" to R.string.apparence_choix_carres,
+    "Arrondis" to R.string.apparence_choix_arrondis,
+    "Celle du téléphone" to R.string.apparence_choix_celle_du_telephone,
+    "Sans empattement" to R.string.apparence_choix_sans_empattement,
+    "Avec empattement" to R.string.apparence_choix_avec_empattement,
+    "Chasse fixe" to R.string.apparence_choix_chasse_fixe,
+    "Tonal" to R.string.apparence_choix_tonal,
+    "Neutre" to R.string.apparence_choix_neutre,
+    "Vibrant" to R.string.apparence_choix_vibrant,
+    "Expressif" to R.string.apparence_choix_expressif,
+    "Fidélité" to R.string.apparence_choix_fidelite,
+    "Contenu" to R.string.apparence_choix_contenu,
+    "Arc-en-ciel" to R.string.apparence_choix_arc_en_ciel,
+    "Salade de fruits" to R.string.apparence_choix_salade_de_fruits,
+    "Monochrome" to R.string.apparence_choix_monochrome,
+    "Violet" to R.string.apparence_choix_violet,
+    "Bleu" to R.string.apparence_choix_bleu,
+    "Sarcelle" to R.string.apparence_choix_sarcelle,
+    "Vert" to R.string.apparence_choix_vert,
+    "Vert pomme" to R.string.apparence_choix_vert_pomme,
+    "Jaune" to R.string.apparence_choix_jaune,
+    "Orange" to R.string.apparence_choix_orange,
+    "Rouge" to R.string.apparence_choix_rouge,
+    "Rose" to R.string.apparence_choix_rose,
+    "Mauve" to R.string.apparence_choix_mauve,
+    "Brun" to R.string.apparence_choix_brun,
+    "Gris bleu" to R.string.apparence_choix_gris_bleu,
+    "Compact" to R.string.apparence_choix_compact,
+    "Très compact" to R.string.apparence_choix_tres_compact,
+    "Grand confort" to R.string.apparence_choix_grand_confort,
+)
+
+private fun choice(label: String): String = CHOICE_LABELS[label]?.let { appText(it) } ?: label
+
+private fun shown(list: List<Pair<String, String>>): List<Pair<String, String>> = list.map { (id, label) -> id to choice(label) }

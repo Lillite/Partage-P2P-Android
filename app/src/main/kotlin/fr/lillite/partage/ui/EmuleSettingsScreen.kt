@@ -640,7 +640,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
                 Clickable(appText(R.string.emr_repartir_zero), appText(R.string.emr_appris_spams_messages, counts.first, counts.second)) { vm.resetLearning() }
             }
             Switch2(appText(R.string.emr_pieges_spammeurs), appText(R.string.emr_lettres_deguisees_caracteres), e.spamTraps) { v -> vm.updateEmule { it.copy(spamTraps = v) } }
-            Count(appText(R.string.emr_garder_dossier_spam), appText(R.string.emr_messages_retenus_sont, e.spamDays), e.spamDays, max = 365, unit = " j") { v -> vm.updateEmule { it.copy(spamDays = v.coerceAtLeast(1)) } }
+            Count(appText(R.string.emr_garder_dossier_spam), appText(R.string.emr_messages_retenus_sont, e.spamDays), e.spamDays, max = 365, unit = appText(R.string.emr_unite_jours)) { v -> vm.updateEmule { it.copy(spamDays = v.coerceAtLeast(1)) } }
             Switch2(appText(R.string.emr_liste_spammeurs_partagee), appText(R.string.emr_spammeurs_signales_sont), e.sharedSpamList) { v -> vm.updateEmule { it.copy(sharedSpamList = v) } }
             Switch2(appText(R.string.emr_resume_dossier_spam), appText(R.string.emr_notification_jour_plus), e.spamDigest) { v -> vm.updateEmule { it.copy(spamDigest = v) } }
             Switch2(appText(R.string.emr_message_absence), appText(R.string.emr_reponse_automatique_fois), e.away) { v -> vm.updateEmule { it.copy(away = v) } }
@@ -795,7 +795,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             text = {
                 Column {
                     Column(Modifier.fillMaxWidth().clickable { vm.applyEmuleAuto(); editing = null }.padding(vertical = 8.dp)) {
-                        Text(appText(R.string.emr_automatique_conseille) + if (e.profileAuto) " (actuel)" else "", style = MaterialTheme.typography.titleMedium)
+                        Text(appText(R.string.emr_automatique_conseille) + if (e.profileAuto) appText(R.string.emr_actuel) else "", style = MaterialTheme.typography.titleMedium)
                         Text(
                             appText(R.string.emr_appli_choisit_telephone) +
                                 vm.emuleAutoChoice().let { "${it.profile.label}. ${it.reason}" },
@@ -804,7 +804,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
                     }
                     fr.lillite.partage.EmuleProfile.entries.forEach { p ->
                         Column(Modifier.fillMaxWidth().clickable { vm.applyEmuleProfile(p); editing = null }.padding(vertical = 8.dp)) {
-                            Text(p.label + if (p.name == e.profile && !e.profileAuto) " (actuel)" else "", style = MaterialTheme.typography.titleMedium)
+                            Text(p.label + if (p.name == e.profile && !e.profileAuto) appText(R.string.emr_actuel) else "", style = MaterialTheme.typography.titleMedium)
                             Text(p.help, style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -817,18 +817,18 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         "udpPort" -> NumberEditor(appText(R.string.emr_port_udp), appText(R.string.emr_tcp3), e.udpPort, { editing = null }) { v -> if (v == 0 || v in 1024..65_535) vm.updateEmule { it.copy(udpPort = v) } }
         "maxConn" -> NumberEditor(appText(R.string.emr_connexions_max), appText(R.string.emr_seul_vrai_garde), e.maxConnections, { editing = null }) { v -> vm.updateEmule { it.copy(maxConnections = v.coerceIn(20, 10_000)) } }
         "newConn" -> NumberEditor(appText(R.string.emr_nouvelles_connexions), appText(R.string.emr_trop_coup_sature), e.newConnectionsPer5s, { editing = null }) { v -> vm.updateEmule { it.copy(newConnectionsPer5s = v.coerceIn(5, 1_000)) } }
-        "halfOpen" -> NumberEditor(appText(R.string.emr_connexions_semi_ouvertes), "5 à 1000", e.halfOpen, { editing = null }) { v -> vm.updateEmule { it.copy(halfOpen = v.coerceIn(5, 1_000)) } }
+        "halfOpen" -> NumberEditor(appText(R.string.emr_connexions_semi_ouvertes), appText(R.string.emr_cinq_a_mille), e.halfOpen, { editing = null }) { v -> vm.updateEmule { it.copy(halfOpen = v.coerceIn(5, 1_000)) } }
         "timeouts" -> NumberEditor(appText(R.string.emr_delai_ouverture_connexion), appText(R.string.emr_secondes_delai_inactivite), e.connectTimeout, { editing = null }) { v ->
             vm.updateEmule { it.copy(connectTimeout = v.coerceIn(5, 120), idleTimeout = (v + 10).coerceIn(10, 600)) }
         }
-        "altPct" -> NumberEditor(appText(R.string.emr_part_debits_alternatifs), "1 à 100 %", e.altPercent, { editing = null }) { v -> vm.updateEmule { it.copy(altPercent = v.coerceIn(1, 100)) } }
+        "altPct" -> NumberEditor(appText(R.string.emr_part_debits_alternatifs), appText(R.string.emr_un_a_cent), e.altPercent, { editing = null }) { v -> vm.updateEmule { it.copy(altPercent = v.coerceIn(1, 100)) } }
         "roaming" -> NumberEditor(appText(R.string.emr_limite_reception_itinerance), appText(R.string.emr_sans_limite_envoi), e.downloadLimitRoaming, { editing = null }) { v ->
             vm.updateEmule { it.copy(downloadLimitRoaming = v.coerceAtLeast(0), uploadLimitRoaming = if (v <= 0) 0 else (v / 20).coerceAtLeast(1)) }
         }
         "quota" -> NumberEditor(appText(R.string.emr_quota_donnees_mobiles), appText(R.string.emr_mois_aucun_quota), e.mobileQuotaMb, { editing = null }) { v -> vm.updateEmule { it.copy(mobileQuotaMb = v.coerceAtLeast(0)) } }
         "minFree" -> NumberEditor(appText(R.string.emr_espace_libre_minimal), appText(R.string.emr_jamais_pause), e.minFreeMb, { editing = null }) { v -> vm.updateEmule { it.copy(minFreeMb = v.coerceAtLeast(0)) } }
         "partMet" -> NumberEditor(appText(R.string.emr_sauvegarde_part_met), appText(R.string.emr_minutes), e.partMetMinutes, { editing = null }) { v -> vm.updateEmule { it.copy(partMetMinutes = v.coerceIn(1, 60)) } }
-        "diskBuf" -> NumberEditor(appText(R.string.emr_tampon_ecriture_disque), "Mo, 4 à 256", e.diskBufferMb, { editing = null }) { v -> vm.updateEmule { it.copy(diskBufferMb = v.coerceIn(4, 256)) } }
+        "diskBuf" -> NumberEditor(appText(R.string.emr_tampon_ecriture_disque), appText(R.string.emr_mo_quatre_a), e.diskBufferMb, { editing = null }) { v -> vm.updateEmule { it.copy(diskBufferMb = v.coerceIn(4, 256)) } }
         "udpPacket" -> NumberEditor(appText(R.string.emr_taille_max_paquets), appText(R.string.emr_octets), e.udpPacketSize, { editing = null }) { v -> vm.updateEmule { it.copy(udpPacketSize = v.coerceIn(576, 1_472)) } }
         "srvSrc" -> NumberEditor(appText(R.string.emr_demande_sources_serveurs), appText(R.string.emr_minutes_moins), e.serverSourcesMinutes, { editing = null }) { v -> vm.updateEmule { it.copy(serverSourcesMinutes = v.coerceAtLeast(14)) } }
         "cliSrc" -> NumberEditor(appText(R.string.emr_echange_sources_client), appText(R.string.emr_minutes_moins2), e.clientSourcesMinutes, { editing = null }) { v -> vm.updateEmule { it.copy(clientSourcesMinutes = v.coerceAtLeast(40)) } }
@@ -1148,7 +1148,7 @@ private fun TextEditor(
     )
 }
 
-private fun rateLabel(kib: Int) = if (kib <= 0) appText(R.string.emr_sans_limite2) else "$kib Ko/s"
+private fun rateLabel(kib: Int) = if (kib <= 0) appText(R.string.emr_sans_limite2) else appText(R.string.emr_debit_kio, kib)
 
 private fun lineLabel(vm: MainViewModel, e: fr.lillite.partage.EmuleSettings): String {
     val down = vm.lineCapacity(false); val up = vm.lineCapacity(true)
@@ -1189,7 +1189,7 @@ private fun NumberEditor(title: String, help: String, current: Int, close: () ->
     )
 }
 
-private const val SERVER_LIST_HELP =
+private val SERVER_LIST_HELP: String get() =
     appText(R.string.emr_tous_serveurs_connus)
 
 /** Réglages › eMule › Liste des serveurs: the eMule tab's server window, full screen. */

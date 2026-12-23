@@ -567,4 +567,10 @@
     <string name="emr_partage_section">Partage</string>
     <string name="emr_pseudo_irc_aide">Lettres, chiffres et _-[]{}|^` ; vide = ton pseudo eMule</string>
     <string name="emr_lance_test_port">. Lance le test de port ci-dessous : il doit dire « ouvert ».</string>
+    <string name="emr_actuel">" (actuel)"</string>
+    <string name="emr_cinq_a_mille">5 à 1000</string>
+    <string name="emr_un_a_cent" formatted="false">1 à 100 %</string>
+    <string name="emr_mo_quatre_a">Mo, 4 à 256</string>
+    <string name="emr_unite_jours">" j"</string>
+    <string name="emr_debit_kio">%1$s Ko/s</string>
 </resources>

@@ -567,4 +567,10 @@
     <string name="emr_partage_section">Sharing</string>
     <string name="emr_pseudo_irc_aide">Letters, digits and _-[]{}|^`; empty = your eMule nickname</string>
     <string name="emr_lance_test_port">. Run the port test below: it must say \"open\".</string>
+    <string name="emr_actuel">" (current)"</string>
+    <string name="emr_cinq_a_mille">5 to 1000</string>
+    <string name="emr_un_a_cent" formatted="false">1 to 100 %</string>
+    <string name="emr_mo_quatre_a">MB, 4 to 256</string>
+    <string name="emr_unite_jours">" d"</string>
+    <string name="emr_debit_kio">%1$s KB/s</string>
 </resources>
