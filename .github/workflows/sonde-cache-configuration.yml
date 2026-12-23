@@ -1,0 +1,91 @@
+# Sonde du cache de configuration Gradle (cahier CI, point 4). Brouillon jamais fusionné :
+# il mesure seulement si chaque commande Gradle de la CI peut garder sa configuration en
+# cache (aucun problème signalé), et combien de temps la configuration coûte avec et sans.
+name: Sonde du cache de configuration
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/sonde-cache-configuration.yml'
+permissions:
+  contents: read
+concurrency:
+  group: sonde-cc-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  sonde:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+      - name: NDK de l'extension RAR (plusieurs essais)
+        uses: ./.github/actions/ndk
+      - name: Commandes Gradle de la CI, à blanc, avec et sans cache de configuration
+        run: |
+          set -u
+          lots=(
+            ":app:assembleDebug :app:assembleDebugAndroidTest :extension-python:assembleDebug"
+            "test"
+            "detekt"
+            ":app:assembleRelease"
+            ":app:lintDebug :extension-rar:lintDebug :extension-python:lintDebug"
+            "-Pcouverture koverXmlReport koverHtmlReport"
+            ":app:assembleNonMinifiedRelease :app:assembleBenchmarkRelease :baselineprofile:assemble"
+          )
+          for lot in "${lots[@]}"; do
+            echo "::group::$lot"
+            read -ra t <<< "$lot"
+            debut=$(date +%s)
+            ./gradlew --dry-run "${t[@]}" > sans.txt 2>&1; c0=$?
+            sans=$(( $(date +%s) - debut ))
+            ./gradlew --stop >/dev/null 2>&1
+            debut=$(date +%s)
+            ./gradlew --dry-run --configuration-cache --configuration-cache-problems=warn "${t[@]}" > avec1.txt 2>&1; c1=$?
+            stocke=$(( $(date +%s) - debut ))
+            debut=$(date +%s)
+            ./gradlew --dry-run --configuration-cache --configuration-cache-problems=warn "${t[@]}" > avec2.txt 2>&1; c2=$?
+            reutilise=$(( $(date +%s) - debut ))
+            pb=$(grep -oE '[0-9]+ problems? (was|were) found[^.]*' avec1.txt | head -1)
+            grep -E '^- |problem|Configuration cache entry|Reusing configuration cache|incompatible' avec1.txt | head -40
+            grep -E 'Reusing configuration cache|Configuration cache entry' avec2.txt | head -3
+            echo "::endgroup::"
+            echo "| \`$lot\` | $c0 | ${sans} s | $c1 | ${stocke} s | $c2 | ${reutilise} s | ${pb:-aucun problème} |" >> resume.md
+          done
+          {
+            echo "## Sonde du cache de configuration"
+            echo
+            echo "| Commande | code sans | durée sans | code 1er (stockage) | durée | code 2e (réutilisation) | durée | problèmes |"
+            echo "|---|---|---|---|---|---|---|---|"
+            cat resume.md
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Rapports du cache de configuration (détail des problèmes)
+        if: always()
+        run: |
+          for f in $(find build -path '*configuration-cache*' -name '*.html' 2>/dev/null | head -5); do
+            echo "== $f"
+            python3 - "$f" <<'PY'
+          import json, re, sys
+          s = open(sys.argv[1], encoding="utf-8").read()
+          m = re.search(r"// begin-report-data\s*(.*?)\s*// end-report-data", s, re.S)
+          if not m:
+              print("données du rapport introuvables"); sys.exit()
+          d = json.loads(m.group(1))
+          vus = {}
+          for p in d.get("diagnostics", []):
+              txt = "".join(x.get("text", "") + x.get("name", "") for x in p.get("problem", []))
+              trace = " > ".join(str(x.get("name", x.get("location", ""))) for x in p.get("trace", [])[:3])
+              cle = txt[:160]
+              vus.setdefault(cle, [0, trace]); vus[cle][0] += 1
+          for cle, (n, trace) in sorted(vus.items(), key=lambda x: -x[1][0])[:40]:
+              print(f"{n:4d}  {cle}  [{trace}]")
+          PY
+          done
