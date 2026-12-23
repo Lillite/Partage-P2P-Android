@@ -138,6 +138,8 @@ class TorznabCapsTest {
         assertEquals(TorznabCaps.Plan("search", mapOf("q" to "Une série S02E05")), noSeason.plan(q))
         assertEquals(TorznabCaps.Plan("search", mapOf("q" to "Une série S02")), TorznabCaps().plan(SearchQuery("Une série", season = 2, series = true)))
         assertEquals("Une série S02E05", TorznabCaps().plan(SearchQuery("Une série S02E05", season = 2, episode = 5, series = true)).args["q"])
+        // an anime episode without season: its bare number, as anime releases are named
+        assertEquals("Un animé 05", TorznabCaps().plan(SearchQuery("Un animé", episode = 5, series = true)).args["q"])
     }
 
     @Test fun categoriesAreTheIndexersOwn() {

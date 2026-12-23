@@ -64,9 +64,10 @@ data class TorznabCaps(
 
     private fun wordsOf(q: SearchQuery, series: Boolean): String {
         if (!series || (q.season <= 0 && q.episode <= 0)) return q.text
+        // « S02E05 », « S02 », or the bare number for an episode without season (anime: « Titre 05 »)
         val code = buildString {
-            if (q.season > 0) append("S%02d".format(q.season))
-            if (q.episode > 0) append("E%02d".format(q.episode))
+            if (q.season > 0) append(String.format(java.util.Locale.ROOT, "S%02d", q.season))
+            if (q.episode > 0) append(String.format(java.util.Locale.ROOT, if (q.season > 0) "E%02d" else "%02d", q.episode))
         }
         return if (q.text.contains(code, ignoreCase = true)) q.text else "${q.text} $code"
     }

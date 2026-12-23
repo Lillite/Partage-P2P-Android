@@ -7,13 +7,13 @@ import fr.lillite.partage.core.ParsedLink
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.SearchSource
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -60,14 +60,23 @@ class SeedboxSearchSource internal constructor(
     override fun search(query: SearchQuery): Flow<SearchHit> = flow {
         if (query.recent || query.text.isBlank()) return@flow
         val qb = client()
-        // a seedbox without search plugins (or without Python) has nothing to search: no error each time
+        // a seedbox without search plugins has nothing to search: no error each time
         if (!hasPlugins(qb)) return@flow
         val lock = lockOf(config.id)
         // another search still runs there: wait a little, then leave this one to it, quietly
-        withTimeoutOrNull(LOCK_WAIT_MS) { lock.lock() } ?: return@flow
+        // got is set inside the block: a timeout that comes once the lock is taken (withTimeoutOrNull
+        // may then give null) still leaves got true, and the lock is released below
+        var got = false
+        withTimeoutOrNull(LOCK_WAIT_MS) {
+            lock.lock()
+            got = true
+        }
+        if (!got) return@flow
         try {
             // started out of reach of a cancellation, so its id is always known and the search removed
-            val id = withContext(NonCancellable) { withTimeout(START_MS) { qb.search.searchStart(query.text, category(query.category)) } }
+            val id = withContext(NonCancellable) {
+                withTimeoutOrNull(START_MS) { qb.search.searchStart(query.text, category(query.category)) }
+            } ?: throw SeedboxException(Texts.get("search.seedbox.qb.searchStart", Texts.get("search.seedbox.qb.noAnswer")))
             try {
                 var offset = 0
                 while (offset < maxResults) {
@@ -86,12 +95,16 @@ class SeedboxSearchSource internal constructor(
         }
     }
 
-    /** Whether the seedbox has search plugins switched on, asked once an hour. */
+    /**
+     * Whether the seedbox lists search plugins switched on: asked once an hour, again 5 min after
+     * « none » (plugins just installed), for this address and account (an edited seedbox asks again).
+     */
     private suspend fun hasPlugins(qb: QbittorrentClient): Boolean {
         val now = clock()
-        plugins[config.id]?.let { (until, has) -> if (now < until) return has }
+        val key = "${config.id}\u0000${config.url}\u0000${config.username}"
+        plugins[key]?.let { (until, has) -> if (now < until) return has }
         val has = qb.search.searchPlugins().isNotEmpty()
-        plugins[config.id] = (now + PLUGINS_KEEP_MS) to has
+        plugins[key] = (now + if (has) PLUGINS_KEEP_MS else NO_PLUGINS_KEEP_MS) to has
         return has
     }
 
@@ -129,6 +142,7 @@ class SeedboxSearchSource internal constructor(
         const val LOCK_WAIT_MS = 10_000L
         const val START_MS = 15_000L
         const val PLUGINS_KEEP_MS = 60 * 60_000L
+        const val NO_PLUGINS_KEEP_MS = 5 * 60_000L
         private val locks = ConcurrentHashMap<String, Mutex>()
         private val plugins = ConcurrentHashMap<String, Pair<Long, Boolean>>()
         private fun lockOf(id: String) = locks.getOrPut(id) { Mutex() }

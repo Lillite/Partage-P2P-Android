@@ -55,13 +55,12 @@ data class Work(
         series = isSeries(),
     )
 
-    /** RS-17: series, film, or not known (an anime is a series with seasons or several episodes, a film with one). */
+    /** RS-17: series, film, or not known (an anime is a series with seasons or several episodes; one episode may be a film or a special). */
     private fun isSeries(): Boolean? = when {
         kind == WorkKind.SERIES -> true
         kind == WorkKind.MOVIE -> false
         kind != WorkKind.ANIME -> null
         seasons > 0 || episodes > 1 -> true
-        episodes == 1 -> false
         else -> null
     }
 

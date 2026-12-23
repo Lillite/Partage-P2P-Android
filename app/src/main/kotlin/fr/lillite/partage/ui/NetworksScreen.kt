@@ -161,10 +161,11 @@ fun SearchSourcesSection(vm: MainViewModel) {
                         "jackett" to androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.sources_import_jackett),
                     ).forEach { (k, label) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            // not during an import: its result belongs to the kind it was started for
                             RadioButton(kind == k, {
                                 kind = k
                                 importState = null
-                            })
+                            }, enabled = !busy)
                             Text(label)
                         }
                     }
