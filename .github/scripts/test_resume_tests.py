@@ -80,6 +80,23 @@ class TestResumeTests(unittest.TestCase):
         self.assertIn("::group::Pile de NavigationTest.x ::warning::pwn", lignes)
         self.assertNotIn("::warning::pwn", lignes)
 
+    def test_rapport_illisible_signale_avec_l_endroit_et_ses_echecs_gardes(self):
+        # PR 270 : un caractère 0x16 dans un rapport de l'émulateur le rendait illisible, et ses
+        # échecs disparaissaient en silence
+        xml = ('<testsuite>\n<testcase classname="fr.x.VitrineTest" name="parcoursFilme"/>\n'
+               '<testcase classname="fr.x.CarteTest" name="titre">'
+               '<failure message="attendu \x16 ici">pile\x16</failure></testcase>\n</testsuite>')
+        sortie = "\n".join(self.lance(xml))
+        self.assertIn("::error title=Rapport de tests illisible::", sortie)
+        self.assertIn("ligne 3", sortie)
+        self.assertIn("dans le test CarteTest.titre", sortie)
+        self.assertIn("attendu \\x16 ici", sortie)
+        self.assertIn("Test en échec %3A CarteTest.titre", sortie)
+
+    def test_rapport_vraiment_casse_reste_signale(self):
+        sortie = "\n".join(self.lance('<testsuite><testcase name="a"'))
+        self.assertIn("Rapport de tests illisible", sortie)
+
     def test_sans_pile_pas_de_groupe(self):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "TEST-x.xml"), "w", encoding="utf-8") as f:

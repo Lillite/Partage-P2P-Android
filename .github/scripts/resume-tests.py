@@ -7,6 +7,7 @@ Usage : resume-tests.py <dossier>…  (cherche tous les TEST-*.xml en dessous)
 """
 import os
 import pathlib
+import re
 import secrets
 import sys
 import xml.etree.ElementTree as ET
@@ -42,6 +43,39 @@ def imprime_pile(nom: str, texte: str) -> None:
     print("::endgroup::")
 
 
+# Caractères interdits en XML 1.0 (contrôles sauf tabulation, saut de ligne, retour chariot) : un
+# seul, venu d'un message d'échec ou d'une sortie de test, rend tout le rapport illisible.
+INTERDITS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+
+
+def visible(texte: str) -> str:
+    """Le texte avec chaque caractère interdit écrit en clair (« \\x16 »)."""
+    return INTERDITS.sub(lambda m: "\\x%02x" % ord(m.group()), texte)
+
+
+def rapport_illisible(f: pathlib.Path, erreur: ET.ParseError) -> ET.Element | None:
+    """Un rapport illisible n'est jamais passé sous silence : erreur dans la PR avec l'endroit
+    exact, le test qui l'entoure et la ligne fautive en clair. Puis on le relit avec les seuls
+    caractères interdits écrits en clair, pour que ses échecs restent tous signalés."""
+    texte = f.read_text(encoding="utf-8", errors="replace")
+    ligne, colonne = erreur.position
+    lignes = texte.splitlines()
+    fautive = lignes[ligne - 1] if 0 < ligne <= len(lignes) else ""
+    debut = max(0, colonne - 150)
+    autour = "?"
+    balises = re.findall(r"<testcase\b[^>]*>", "\n".join(lignes[:ligne - 1] + [fautive[:colonne]]))
+    if balises:
+        attributs = dict(re.findall(r'\b(name|classname)="([^"]*)"', balises[-1]))
+        autour = f"{attributs.get('classname', '?').rsplit('.', 1)[-1]}.{attributs.get('name', '?')}"
+    print(f"::error title={echappe('Rapport de tests illisible', True)}::"
+          + echappe(f"{f.name}, ligne {ligne}, colonne {colonne}, dans le test {autour} : {erreur}. "
+                    f"Ligne fautive (caractères interdits en clair) : {visible(fautive[debut:colonne + 150])[:400]}"))
+    try:
+        return ET.fromstring(visible(texte))
+    except ET.ParseError:
+        return None
+
+
 def main() -> None:
     total = echecs = 0
     lignes = []
@@ -49,8 +83,10 @@ def main() -> None:
         for f in pathlib.Path(dossier).rglob("TEST-*.xml"):
             try:
                 racine = ET.parse(f).getroot()
-            except ET.ParseError:
-                continue
+            except ET.ParseError as erreur:
+                racine = rapport_illisible(f, erreur)
+                if racine is None:
+                    continue
             for cas in racine.iter("testcase"):
                 total += 1
                 probleme = cas.find("failure")
