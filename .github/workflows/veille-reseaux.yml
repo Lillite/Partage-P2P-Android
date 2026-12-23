@@ -17,6 +17,7 @@ on:
       - '.github/scripts/veille_reseaux.py'
       - '.github/veille/beps-connus.txt'
       - 'net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/Trackers.kt'
+      - 'net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtSettings.kt'
 permissions:
   contents: read
 jobs:

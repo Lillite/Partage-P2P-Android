@@ -16,6 +16,8 @@ nouveau sont des informations pour le ticket, pas un échec du robot. `selftest`
 décodage et les calculs sans réseau.
 """
 import base64
+import contextlib
+import ipaddress
 import json
 import os
 import random
@@ -49,27 +51,60 @@ def read(path):
 
 # ---------------------------------------------------------------- bencode (lecture et écriture)
 
-def bdecode(data, i=0):
+PROFONDEUR_MAX = 32
+
+
+def bdecode(data, i=0, depth=0):
+    """Décode une valeur bencode ; toute donnée mal formée lève ValueError (jamais de boucle)."""
+    if depth > PROFONDEUR_MAX or i >= len(data):
+        raise ValueError("bencode trop profond ou tronqué")
     c = data[i:i + 1]
     if c == b"i":
         j = data.index(b"e", i)
         return int(data[i + 1:j]), j + 1
-    if c == b"l":
-        out, i = [], i + 1
+    if c in (b"l", b"d"):
+        out_l, out_d, i = [], {}, i + 1
         while data[i:i + 1] != b"e":
-            v, i = bdecode(data, i)
-            out.append(v)
-        return out, i + 1
-    if c == b"d":
-        out, i = {}, i + 1
-        while data[i:i + 1] != b"e":
-            k, i = bdecode(data, i)
-            v, i = bdecode(data, i)
-            out[k] = v
-        return out, i + 1
+            if i >= len(data):
+                raise ValueError("bencode tronqué")
+            k, i = bdecode(data, i, depth + 1)
+            if c == b"l":
+                out_l.append(k)
+                continue
+            if not isinstance(k, bytes):
+                raise ValueError("clé non textuelle")
+            out_d[k], i = bdecode(data, i, depth + 1)
+        return (out_l if c == b"l" else out_d), i + 1
     j = data.index(b":", i)
-    n = int(data[i:j])
+    digits = data[i:j]
+    if not digits.isdigit():
+        raise ValueError("longueur illisible")
+    n = int(digits)
+    if j + 1 + n > len(data):
+        raise ValueError("chaîne tronquée")
     return data[j + 1:j + 1 + n], j + 1 + n
+
+
+def reply_nodes(data, tids):
+    """D'une réponse find_node : (id du nœud qui répond, nœuds IPv4 publics, nœuds IPv6 ou None).
+
+    None si la réponse est mal formée ou ne répond à aucune de nos requêtes ([tids]).
+    """
+    try:
+        msg, _ = bdecode(data)
+    except (ValueError, IndexError, TypeError, RecursionError):
+        return None
+    if not isinstance(msg, dict) or msg.get(b"t") not in tids or msg.get(b"y") != b"r":
+        return None
+    r = msg.get(b"r")
+    if not isinstance(r, dict) or not isinstance(r.get(b"id"), bytes) or len(r[b"id"]) != 20:
+        return None
+    n4 = r.get(b"nodes", b"")
+    n6 = r.get(b"nodes6")
+    if not isinstance(n4, bytes) or (n6 is not None and not isinstance(n6, bytes)):
+        return None
+    public = [n for n in nodes4(n4) if ipaddress.ip_address(n[1]).is_global]
+    return r[b"id"], public, (count6(n6) if n6 is not None else None)
 
 
 def bencode(v):
@@ -136,66 +171,79 @@ def dht_survey():
     s.settimeout(0.4)
     my_id = os.urandom(20)
     sent = 0
+    tids = set()
     seen4 = {}
-    total4 = total6 = 0
-    estimates = []
+    answered = {}
+    with6 = []
 
     def ask(addr, target):
         nonlocal sent
         if sent >= REQUETES_DHT_MAX:
             return
         sent += 1
-        try:
-            s.sendto(find_node(my_id, target, os.urandom(2)), addr)
-        except OSError:
-            pass
+        tid = os.urandom(2)
+        tids.add(tid)
+        with contextlib.suppress(OSError):
+            s.sendto(find_node(my_id, target, tid), addr)
         time.sleep(ECART_DHT)
 
     def drain(until):
-        nonlocal total4, total6
         while time.time() < until:
             try:
-                data, _ = s.recvfrom(4096)
-            except (socket.timeout, OSError):
+                data, addr = s.recvfrom(4096)
+            except (TimeoutError, OSError):
                 return
-            try:
-                msg, _ = bdecode(data)
-                r = msg.get(b"r", {})
-            except (ValueError, IndexError, AttributeError):
+            got = reply_nodes(data, tids)
+            if got is None:
                 continue
-            n4 = nodes4(r.get(b"nodes", b""))
-            n6 = count6(r.get(b"nodes6", b""))
-            total4 += len(n4)
-            total6 += n6
-            for nid, ip, port in n4:
-                seen4[nid] = (ip, port)
+            nid, n4, n6 = got
+            # l'estimation ne croit que les nœuds qui ont répondu eux-mêmes, pas les listes reçues
+            answered[nid] = addr
+            if n6 is not None:
+                with6.append((len(n4), n6))
+            for nid4, ip, port in n4:
+                seen4.setdefault(nid4, (ip, port))
 
     start = []
     for host, port in routers():
-        try:
+        with contextlib.suppress(OSError):
             start.append((socket.gethostbyname(host), port))
-        except OSError:
-            continue
+    estimates = []
     for _ in range(CIBLES):
+        if sent >= REQUETES_DHT_MAX:
+            break
         target = os.urandom(20)
+        asked = set()
         for addr in start:
             ask(addr, target)
         drain(time.time() + 1.5)
-        # trois tours vers les plus proches connus, comme une recherche de client
-        for _round in range(3):
+        # recherche de client : les plus proches pas encore interrogés, jusqu'à ce que les K plus
+        # proches ne changent plus (ou que le budget de requêtes soit épuisé)
+        best = None
+        for _round in range(12):
             near = sorted(seen4.items(), key=lambda kv: distance(kv[0], target))[:K]
-            for _nid, addr in near:
+            fresh = [(nid, addr) for nid, addr in near if nid not in asked]
+            if not fresh or sent >= REQUETES_DHT_MAX:
+                break
+            for nid, addr in fresh:
+                asked.add(nid)
                 ask(addr, target)
             drain(time.time() + 1.5)
-        near = sorted(seen4, key=lambda nid: distance(nid, target))[:K]
-        e = estimate_size([distance(n, target) for n in near])
+            now = sorted(answered, key=lambda nid: distance(nid, target))[:K]
+            if now == best:
+                break
+            best = now
+        e = estimate_size([distance(n, target) for n in sorted(answered, key=lambda nid: distance(nid, target))[:K]])
         if e:
             estimates.append(e)
     s.close()
     estimates.sort()
     size = estimates[len(estimates) // 2] if estimates else None
-    share6 = total6 / (total4 + total6) if total4 + total6 else None
-    return {"requetes": sent, "noeuds": len(seen4), "taille": size, "part6": share6}
+    # part IPv6 : seulement dans les réponses qui disent leurs nœuds IPv6 (BEP 32)
+    v4 = sum(a for a, _ in with6)
+    v6 = sum(b for _, b in with6)
+    share6 = v6 / (v4 + v6) if v4 + v6 else None
+    return {"requetes": sent, "noeuds": len(answered), "taille": size, "part6": share6, "bep32": len(with6)}
 
 
 # ---------------------------------------------------------------- trackers WebTorrent
@@ -203,6 +251,12 @@ def dht_survey():
 def wss_list(text):
     m = re.search(r"val builtInWebTorrent = listOf\((.*?)\)", text, re.S)
     return re.findall(r'"(wss://[^"]+)"', m.group(1)) if m else []
+
+
+def same_tracker(url):
+    """Une adresse wss:// sans le port par défaut ni la barre finale, en minuscules."""
+    u = url.strip().lower().rstrip("/")
+    return re.sub(r"^(wss://[^/:]+):443(?=/|$)", r"\1", u)
 
 
 def upgrade_request(host, path, key):
@@ -225,7 +279,7 @@ def wss_check(url, timeout=8.0):
         ctx = ssl.create_default_context()
         with socket.create_connection((host, port), timeout=timeout) as raw, ctx.wrap_socket(raw, server_hostname=host) as s:
             s.settimeout(timeout)
-            s.sendall(upgrade_request(host, path, key))
+            s.sendall(upgrade_request(host if port == 443 else "%s:%d" % (host, port), path, key))
             answer = s.recv(1024)
         return "répond" if upgraded(answer) else "refuse : " + answer.split(b"\r\n", 1)[0].decode("latin-1")[:60]
     except (OSError, ssl.SSLError) as e:
@@ -261,6 +315,11 @@ def tribler(text):
 
 # ---------------------------------------------------------------- rapport
 
+def md(text):
+    """Texte venu d'ailleurs, sans effet dans le ticket : en code, sans | ni accent grave."""
+    return "`" + str(text).replace("`", "'").replace("|", "/") + "`"
+
+
 def human(n):
     if n is None:
         return "non mesurée"
@@ -283,26 +342,29 @@ def main():
     out += ["### DHT BitTorrent", ""]
     d = safely("DHT", dht_survey, out)
     if d:
-        out.append("- Taille estimée : %s de nœuds (%d nœuds vus, %d requêtes)" % (human(d["taille"]), d["noeuds"], d["requetes"]))
-        out.append("- Part des nœuds IPv6 annoncés : %s" % ("non mesurée" if d["part6"] is None else "%.1f %%" % (100 * d["part6"])))
+        out.append("- Taille estimée : %s de nœuds (%d nœuds ont répondu, %d requêtes)" % (human(d["taille"]), d["noeuds"], d["requetes"]))
+        out.append("- Part des nœuds IPv6 dans les listes reçues : %s (%d réponses avec BEP 32)" % (
+            "non mesurée" if d["part6"] is None else "%.1f %%" % (100 * d["part6"]), d.get("bep32", 0)))
     out += ["", "### Trackers WebTorrent de l'appli", "", "| Tracker | État |", "|---|---|"]
     ours = wss_list(read(TRACKERS))
     for url in ours:
-        out.append("| %s | %s |" % (url, wss_check(url)))
+        out.append("| %s | %s |" % (md(url), md(wss_check(url))))
     community = safely("liste communautaire", lambda: [ln.strip() for ln in fetch(WS_LISTE).splitlines() if ln.strip().startswith("wss://")], out)
     if community is not None:
-        missing = [u for u in community if u not in ours]
+        mine = {same_tracker(u) for u in ours}
+        missing = [u for u in community if same_tracker(u) not in mine]
         out.append("")
         out.append("Liste communautaire : %d trackers, dont %d absents de l'appli%s" % (
-            len(community), len(missing), (" : " + ", ".join(missing)) if missing else ""))
+            len(community), len(missing), (" : " + ", ".join(md(u) for u in missing)) if missing else ""))
     out += ["", "### Tribler", ""]
     t = safely("Tribler", lambda: tribler(fetch(TRIBLER)), out)
     if t:
-        out.append("- Dernière version : %s (%s)" % t)
+        out.append("- Dernière version : %s (%s)" % (md(t[0]), md(t[1])))
     out += ["", "### BEP", ""]
     published = safely("index des BEP", lambda: beps(fetch(BEP_INDEX)), out)
     if published is not None:
-        new = [n for n in published if n not in known_beps()]
+        known = known_beps()
+        new = [n for n in published if n not in known]
         out.append("- %d BEP publiés ; nouveaux depuis la dernière revue : %s" % (
             len(published), ", ".join("BEP %d" % n for n in new) if new else "aucun"))
         if new:
@@ -345,6 +407,15 @@ def selftest():
     k = known_beps()
     assert {3, 5, 9, 52} <= k, k
     assert human(None) == "non mesurée" and human(25_000_000) == "25.0 millions"
+    # réponses hostiles : jamais de boucle, d'exception ni de nœud privé
+    tids = {b"tt"}
+    for bad in (b"d-3:", b"l-3:", b"d1:ri5ee", b"dli1eei1ee", b"l" * 3000, b"d1:rd5:nodesi5eee", b"5:abc", b"d1:t2:tt1:y1:r1:rd2:id3:abcee"):
+        assert reply_nodes(bad, tids) is None, bad
+    good = bencode({b"t": b"tt", b"y": b"r", b"r": {b"id": b"c" * 20, b"nodes": node + b"z" * 20 + socket.inet_aton("10.0.0.1") + b"\x1a\xe1"}})
+    assert reply_nodes(good, tids) == (b"c" * 20, [(b"x" * 20, "1.2.3.4", 6881)], None)
+    assert reply_nodes(good, {b"zz"}) is None
+    assert same_tracker("wss://A.example:443/announce/") == same_tracker("wss://a.example/announce")
+    assert md("a|b`@c") == "`a/b'@c`"
     print("auto-test réussi")
 
 

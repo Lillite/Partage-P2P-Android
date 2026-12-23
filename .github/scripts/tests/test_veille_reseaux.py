@@ -39,10 +39,18 @@ class VeilleReseaux(unittest.TestCase):
         self.assertIn("injoignable : OSError", rapport)
         self.assertIn("index des BEP : non lu", rapport)
 
+    def test_rs39_une_reponse_hostile_ne_bloque_rien(self):
+        # chaque paquet mal formé est écarté vite (jamais de boucle, d'exception ni de nœud privé)
+        import time
+        for bad in (b"d-3:", b"l-3:", b"d1:ri5ee", b"dli1eei1ee", b"l" * 5000, b"d1:rd5:nodesi5eee"):
+            t = time.time()
+            self.assertIsNone(V.reply_nodes(bad, {b"tt"}))
+            self.assertLess(time.time() - t, 1.0)
+
     def test_rs39_un_bep_nouveau_est_signale(self):
         sortie = []
         page = '<a href="bep_0003.html">3</a><a href="bep_0099.html">99</a>'
-        with mock.patch.object(V, "dht_survey", return_value={"requetes": 10, "noeuds": 50, "taille": 2.5e7, "part6": 0.12}), \
+        with mock.patch.object(V, "dht_survey", return_value={"requetes": 10, "noeuds": 50, "taille": 2.5e7, "part6": 0.12, "bep32": 7}), \
                 mock.patch.object(V, "fetch", side_effect=lambda url, timeout=20: page if "bep" in url else (
                     '{"tag_name": "v8.1.0", "published_at": "2026-11-02T10:00:00Z"}' if "tribler" in url else "wss://nouveau.example/announce\n")), \
                 mock.patch.object(V, "wss_check", return_value="répond"), \
@@ -51,8 +59,8 @@ class VeilleReseaux(unittest.TestCase):
         rapport = "\n".join(sortie)
         self.assertIn("nouveaux depuis la dernière revue : BEP 99", rapport)
         self.assertIn("25.0 millions", rapport)
-        self.assertIn("12.0 %", rapport)
-        self.assertIn("v8.1.0 (2026-11-02)", rapport)
+        self.assertIn("12.0 % (7 réponses avec BEP 32)", rapport)
+        self.assertIn("`v8.1.0` (`2026-11-02`)", rapport)
         self.assertIn("wss://nouveau.example/announce", rapport)
 
 
