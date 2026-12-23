@@ -91,6 +91,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import fr.lillite.partage.FeedModel
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.Tabs
 import fr.lillite.partage.core.Category
 import fr.lillite.partage.core.Format
@@ -99,6 +100,7 @@ import fr.lillite.partage.core.feed.FeedItem
 import fr.lillite.partage.core.feed.FeedSearch
 import fr.lillite.partage.core.feed.FeedSort
 import fr.lillite.partage.core.feed.ReleaseInfo
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.flow.debounce
 import java.text.DateFormat
 import java.util.Calendar
@@ -129,7 +131,7 @@ fun FeedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     }
     if (manage) {
         Column(modifier.fillMaxSize()) {
-            FullPage("Flux RSS et règles", {
+            FullPage(appText(R.string.flux_ecran_flux_rss_regles), {
                 manage = false
                 askedFrom?.let { vm.goBackTo(it) }
                 askedFrom = null
@@ -139,11 +141,11 @@ fun FeedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     }
     Column(modifier.fillMaxSize()) {
         PrimaryTabRow(tab) {
-            Tab(tab == 0, { tab = 0 }, text = { Text(if (unread > 0) "Tout ($unread)" else "Tout") })
+            Tab(tab == 0, { tab = 0 }, text = { Text(if (unread > 0) appText(R.string.flux_ecran_tout, unread) else appText(R.string.flux_ecran_tout2)) })
             val fresh = settings.alerts.sumOf { it.fresh.size }
-            Tab(tab == 1, { tab = 1 }, text = { Text(if (fresh > 0) "Alertes ($fresh)" else "Alertes") })
-            Tab(tab == 2, { tab = 2 }, text = { Text("Flux") })
-            Tab(tab == 3, { tab = 3 }, text = { Text("Règles") })
+            Tab(tab == 1, { tab = 1 }, text = { Text(if (fresh > 0) appText(R.string.flux_ecran_alertes, fresh) else appText(R.string.flux_ecran_alertes2)) })
+            Tab(tab == 2, { tab = 2 }, text = { Text(appText(R.string.flux_rss_flux)) })
+            Tab(tab == 3, { tab = 3 }, text = { Text(appText(R.string.flux_rss_regles)) })
         }
         // « Créer une règle du Flux » from an item opens the editor in the Règles sub-tab
         val draft by model.ruleDraft.collectAsState()
@@ -184,16 +186,16 @@ private fun FeedList(vm: MainViewModel, model: FeedModel, showSources: () -> Uni
         else OutlinedTextField(
             text, { text = it },
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-            placeholder = { Text("Chercher dans tout ce qui est arrivé") },
+            placeholder = { Text(appText(R.string.flux_ecran_chercher_tout_arrive)) },
             leadingIcon = { Icon(Icons.Default.Search, null) },
             trailingIcon = {
                 Row {
                     if (text.isNotBlank()) {
                         // FX-3: the search becomes an alert
-                        IconButton({ model.addAlert(text.trim()); vm.copyMessage("Alerte créée : vous serez prévenu dès que « ${text.trim()} » sort") }) {
-                            Icon(Icons.Default.NotificationsActive, "Me prévenir quand ça sort")
+                        IconButton({ model.addAlert(text.trim()); vm.copyMessage(appText(R.string.flux_ecran_alerte_creee_vous, text.trim())) }) {
+                            Icon(Icons.Default.NotificationsActive, appText(R.string.flux_ecran_prevenir_quand_sort))
                         }
-                        IconButton({ text = "" }) { Icon(Icons.Default.Clear, "Effacer") }
+                        IconButton({ text = "" }) { Icon(Icons.Default.Clear, appText(R.string.flux_ecran_effacer)) }
                     }
                 }
             },
@@ -204,11 +206,11 @@ private fun FeedList(vm: MainViewModel, model: FeedModel, showSources: () -> Uni
         FilterBar(model)
         val list = all
         when {
-            list == null -> Text("Lecture de l'historique…", Modifier.padding(16.dp))
+            list == null -> Text(appText(R.string.flux_ecran_lecture_historique), Modifier.padding(16.dp))
             // DG-20: an empty Flux says why and offers the ready-made feeds in one touch
             list.isEmpty() && filter.isEmpty -> EmptyFlux(vm, model, showSources)
             list.isEmpty() -> Text(
-                "Aucun élément ne correspond. Touchez la cloche pour être prévenu dès que ça sort.",
+                appText(R.string.flux_ecran_aucun_element_correspond),
                 Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             else -> {
@@ -259,24 +261,23 @@ private fun EmptyFlux(vm: MainViewModel, model: FeedModel, showSources: () -> Un
     var busy by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (sources.isEmpty()) {
-            Text("Ton Flux est vide : aucun flux n'est suivi pour l'instant.", style = MaterialTheme.typography.titleSmall)
+            Text(appText(R.string.flux_ecran_ton_flux_vide), style = MaterialTheme.typography.titleSmall)
             Text(
-                "Le Flux montre tout seul les nouveautés des flux que tu suis. Ajoute d'un geste les flux de contenu libre " +
-                    "(logiciels libres, données scientifiques, Internet Archive), ou choisis parmi les sites publics que la Recherche interroge déjà.",
+                appText(R.string.flux_ecran_flux_montre_tout),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button({ busy = true; model.addRecommended(emptyList()) { busy = false; vm.copyMessage(it) } }, enabled = !busy) {
-                    Icon(Icons.Default.Add, null); Text(if (busy) " Ajout en cours…" else " Ajouter les flux recommandés")
+                    Icon(Icons.Default.Add, null); Text(if (busy) appText(R.string.flux_ecran_ajout_cours) else appText(R.string.flux_ecran_ajouter_flux_recommandes))
                 }
-                OutlinedButton(showSources) { Text("Choisir des flux") }
+                OutlinedButton(showSources) { Text(appText(R.string.flux_ecran_choisir_flux)) }
             }
         } else {
             Text(
-                "Rien n'est encore arrivé. Tes ${sources.size} flux sont lus à leur rythme ; « Actualiser » dans le sous-onglet « Flux » les lit tout de suite.",
+                appText(R.string.flux_ecran_rien_encore_arrive, sources.size),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedButton(showSources) { Text("Voir mes flux") }
+            OutlinedButton(showSources) { Text(appText(R.string.flux_ecran_voir_mes_flux)) }
         }
     }
 }
@@ -297,7 +298,7 @@ private fun rows(list: List<FeedItem>, grouping: String): List<ListRow> {
     // by feed: each feed's items together (in the chosen order within it), one header each
     val ordered = if (grouping == "source") list.sortedBy { it.firstSource.lowercase() } else list
     ordered.forEach { i ->
-        val g = if (grouping == "source") i.firstSource.ifEmpty { "Autre" } else dayLabel(i.published)
+        val g = if (grouping == "source") i.firstSource.ifEmpty { appText(R.string.flux_ecran_autre) } else dayLabel(i.published)
         if (g != last) { out += ListRow.Header(g, out.size); last = g }
         out += ListRow.Item(i)
     }
@@ -308,8 +309,8 @@ private fun dayLabel(t: Long): String {
     val c = Calendar.getInstance()
     val today = c.apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
     return when {
-        t >= today -> "Aujourd'hui"
-        t >= today - 86_400_000L -> "Hier"
+        t >= today -> appText(R.string.flux_ecran_aujourd_hui)
+        t >= today - 86_400_000L -> appText(R.string.flux_ecran_hier)
         else -> DateFormat.getDateInstance(DateFormat.FULL).format(Date(t)).replaceFirstChar { it.uppercase() }
     }
 }
@@ -350,15 +351,15 @@ private fun ItemRow(
                     fontWeight = if (item.read) FontWeight.Normal else FontWeight.SemiBold,
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                if (item.favorite) Icon(Icons.Default.Star, "Favori", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                if (item.later) Icon(Icons.Default.WatchLater, "À voir plus tard", Modifier.size(16.dp))
+                if (item.favorite) Icon(Icons.Default.Star, appText(R.string.flux_ecran_favori), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                if (item.later) Icon(Icons.Default.WatchLater, appText(R.string.flux_ecran_voir_plus_tard), Modifier.size(16.dp))
             }
             val meta = listOfNotNull(
                 item.size.takeIf { it > 0 }?.let { Format.size(it) },
-                item.seeders.takeIf { it >= 0 }?.let { "$it sources" },
+                item.seeders.takeIf { it >= 0 }?.let { appText(R.string.flux_rss_sources, it) },
                 item.seen.joinToString(", ") { it.sourceName }.takeIf { it.isNotEmpty() },
                 timeLabel(item.published),
-                if (downloaded) "déjà dans vos téléchargements" else null,
+                if (downloaded) appText(R.string.flux_ecran_deja_vos_telechargements) else null,
             ).joinToString(" · ")
             Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!compact) {
@@ -374,17 +375,17 @@ private fun ItemRow(
 private fun SelectionBar(vm: MainViewModel, model: FeedModel, chosen: List<FeedItem>, done: () -> Unit) {
     val keys = chosen.map { it.key }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(done) { Icon(Icons.Default.Close, "Fin de la sélection") }
-        Text("${chosen.size} choisi(s)", style = MaterialTheme.typography.titleSmall)
+        IconButton(done) { Icon(Icons.Default.Close, appText(R.string.flux_ecran_fin_selection)) }
+        Text(appText(R.string.flux_ecran_choisi, chosen.size), style = MaterialTheme.typography.titleSmall)
         TextButton({
             chosen.forEach { i -> linkOf(i)?.let { vm.openAddLink(it, i.title, fr.lillite.partage.bittorrent.TorrentOrigin.RSS, i.firstSource) } }
             done()
-        }) { Icon(Icons.Default.Download, null); Text(" Télécharger") }
-        TextButton({ model.markRead(keys); done() }) { Text("Lu") }
-        TextButton({ model.markRead(keys, false); done() }) { Text("Non lu") }
-        TextButton({ model.setFavorite(keys, true); done() }) { Text("Favori") }
-        TextButton({ model.setLater(keys, true); done() }) { Text("Plus tard") }
-        TextButton({ model.setHidden(keys, true); done() }) { Text("Masquer") }
+        }) { Icon(Icons.Default.Download, null); Text(appText(R.string.flux_ecran_telecharger)) }
+        TextButton({ model.markRead(keys); done() }) { Text(appText(R.string.flux_ecran_lu)) }
+        TextButton({ model.markRead(keys, false); done() }) { Text(appText(R.string.flux_ecran_non)) }
+        TextButton({ model.setFavorite(keys, true); done() }) { Text(appText(R.string.flux_ecran_favori)) }
+        TextButton({ model.setLater(keys, true); done() }) { Text(appText(R.string.flux_ecran_plus_tard)) }
+        TextButton({ model.setHidden(keys, true); done() }) { Text(appText(R.string.flux_ecran_masquer)) }
     }
 }
 
@@ -401,50 +402,63 @@ private fun FilterBar(model: FeedModel) {
     var dialog by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        FilterChip(f.unreadOnly, { model.setFilter(f.copy(unreadOnly = !f.unreadOnly)) }, { Text("Non lus") })
-        FilterChip(f.favoritesOnly, { model.setFilter(f.copy(favoritesOnly = !f.favoritesOnly)) }, { Text("Favoris") })
-        FilterChip(f.laterOnly, { model.setFilter(f.copy(laterOnly = !f.laterOnly)) }, { Text("Plus tard") })
+        FilterChip(f.unreadOnly, { model.setFilter(f.copy(unreadOnly = !f.unreadOnly)) }, { Text(appText(R.string.flux_ecran_non_lus)) })
+        FilterChip(f.favoritesOnly, { model.setFilter(f.copy(favoritesOnly = !f.favoritesOnly)) }, { Text(appText(R.string.flux_ecran_favoris)) })
+        FilterChip(f.laterOnly, { model.setFilter(f.copy(laterOnly = !f.laterOnly)) }, { Text(appText(R.string.flux_ecran_plus_tard)) })
         val networks = sources.map { it.network }.distinct()
         if (networks.size > 1) networks.forEach { n ->
             FilterChip(n in f.networks, { model.setFilter(f.copy(networks = if (n in f.networks) f.networks - n else f.networks + n)) }, { Text(n.label) })
         }
-        FilterChip(f.sources.isNotEmpty(), { dialog = "sources" }, { Text(if (f.sources.isEmpty()) "Flux" else "Flux (${f.sources.size})") })
-        if (categories.isNotEmpty()) FilterChip(f.categories.isNotEmpty(), { dialog = "categories" }, { Text(if (f.categories.isEmpty()) "Catégorie" else "Catégorie (${f.categories.size})") })
-        FilterChip(f.minSize > 0 || f.maxSize > 0, { dialog = "size" }, { Text("Taille") })
-        FilterChip(f.since > 0, { dialog = "date" }, { Text("Date") })
-        AssistChip({ dialog = "sort" }, { Text("Tri : " + sort.label) })
-        AssistChip({ dialog = "views" }, { Text(if (settings.views.isEmpty()) "Vues" else "Vues (${settings.views.size})") })
-        if (!f.copy(text = "").isEmpty) TextButton({ model.setFilter(FeedFilter(text = f.text)) }) { Text("Tout effacer") }
+        FilterChip(f.sources.isNotEmpty(), { dialog = "sources" }, { Text(if (f.sources.isEmpty()) appText(R.string.flux_rss_flux) else appText(R.string.flux_ecran_flux, f.sources.size)) })
+        if (categories.isNotEmpty()) FilterChip(f.categories.isNotEmpty(), { dialog = "categories" }, { Text(if (f.categories.isEmpty()) appText(R.string.flux_rss_categorie) else appText(R.string.flux_ecran_categorie, f.categories.size)) })
+        FilterChip(f.minSize > 0 || f.maxSize > 0, { dialog = "size" }, { Text(appText(R.string.flux_ecran_taille)) })
+        FilterChip(f.since > 0, { dialog = "date" }, { Text(appText(R.string.flux_ecran_date)) })
+        AssistChip({ dialog = "sort" }, { Text(appText(R.string.flux_ecran_tri) + sort.label) })
+        AssistChip({ dialog = "views" }, { Text(if (settings.views.isEmpty()) appText(R.string.flux_ecran_vues) else appText(R.string.flux_ecran_vues2, settings.views.size)) })
+        if (!f.copy(text = "").isEmpty) TextButton({ model.setFilter(FeedFilter(text = f.text)) }) { Text(appText(R.string.flux_ecran_tout_effacer)) }
         Box {
-            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Plus d'actions") }
+            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, appText(R.string.flux_ecran_plus_actions)) }
             DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem({ Text("Tout marquer lu") }, { menu = false; model.markAllRead() }, leadingIcon = { Icon(Icons.Default.DoneAll, null) })
-                DropdownMenuItem({ Text("Marquer lu ce qui a plus de 7 jours") }, { menu = false; model.markAllRead(7) })
-                DropdownMenuItem({ Text("Actualiser les flux") }, { menu = false; model.refresh() }, leadingIcon = { Icon(Icons.Default.Refresh, null) })
-                DropdownMenuItem({ Text(if (settings.compact) "Affichage détaillé" else "Affichage compact") }, { menu = false; model.updateSettings { it.copy(compact = !it.compact) } })
-                DropdownMenuItem({ Text("Regrouper : " + groupingLabel(settings.grouping)) }, { menu = false; dialog = "grouping" })
-                DropdownMenuItem({ Text("Mots surlignés (${settings.highlights.size})") }, { menu = false; dialog = "highlights" })
-                DropdownMenuItem({ Text(if (settings.readOnScroll) "Ne plus marquer lu en défilant" else "Marquer lu en défilant") }, { menu = false; model.updateSettings { it.copy(readOnScroll = !it.readOnScroll) } })
-                DropdownMenuItem({ Text("Afficher les éléments masqués : " + if (f.withHidden) "oui" else "non") }, { menu = false; model.setFilter(f.copy(withHidden = !f.withHidden)) })
+                DropdownMenuItem({ Text(appText(R.string.flux_ecran_tout_marquer)) }, { menu = false; model.markAllRead() }, leadingIcon = { Icon(Icons.Default.DoneAll, null) })
+                DropdownMenuItem({ Text(appText(R.string.flux_ecran_marquer_plus_jours)) }, { menu = false; model.markAllRead(7) })
+                DropdownMenuItem({ Text(appText(R.string.flux_ecran_actualiser_flux)) }, { menu = false; model.refresh() }, leadingIcon = { Icon(Icons.Default.Refresh, null) })
+                DropdownMenuItem({ Text(if (settings.compact) appText(R.string.flux_ecran_affichage_detaille) else appText(R.string.flux_ecran_affichage_compact)) }, { menu = false; model.updateSettings { it.copy(compact = !it.compact) } })
+                DropdownMenuItem({ Text(appText(R.string.flux_ecran_regrouper) + groupingLabel(settings.grouping)) }, { menu = false; dialog = "grouping" })
+                DropdownMenuItem({ Text(appText(R.string.flux_ecran_mots_surlignes, settings.highlights.size)) }, { menu = false; dialog = "highlights" })
+                DropdownMenuItem(
+                    { Text(if (settings.readOnScroll) appText(R.string.flux_ecran_plus_marquer_defilant) else appText(R.string.flux_ecran_marquer_defilant)) },
+                    { menu = false; model.updateSettings { it.copy(readOnScroll = !it.readOnScroll) } },
+                )
+                DropdownMenuItem(
+                    { Text(appText(R.string.flux_ecran_afficher_elements_masques) + if (f.withHidden) appText(R.string.flux_ecran_oui) else appText(R.string.flux_ecran_non2)) },
+                    { menu = false; model.setFilter(f.copy(withHidden = !f.withHidden)) },
+                )
             }
         }
     }
     when (dialog) {
-        "sources" -> MultiChoice("Flux affichés", sources.map { it.id to it.name }, f.sources, { model.setFilter(f.copy(sources = it)) }) { dialog = null }
-        "categories" -> MultiChoice("Catégories", categories.map { it to it }, f.categories, { model.setFilter(f.copy(categories = it)) }) { dialog = null }
+        "sources" -> MultiChoice(appText(R.string.flux_ecran_flux_affiches), sources.map { it.id to it.name }, f.sources, { model.setFilter(f.copy(sources = it)) }) { dialog = null }
+        "categories" -> MultiChoice(appText(R.string.flux_regles_categories), categories.map { it to it }, f.categories, { model.setFilter(f.copy(categories = it)) }) { dialog = null }
         "size" -> SizeDialog(f.minSize, f.maxSize, { a, b -> model.setFilter(f.copy(minSize = a, maxSize = b)) }) { dialog = null }
         "date" -> ChoiceDialog(
-            "Arrivés depuis", listOf(0 to "Toujours", 1 to "24 heures", 7 to "7 jours", 30 to "30 jours", 365 to "1 an"),
+            appText(R.string.flux_ecran_arrives_depuis),
+            listOf(
+                0 to appText(R.string.flux_ecran_toujours),
+                1 to appText(R.string.flux_ecran_heures),
+                7 to appText(R.string.flux_ecran_jours),
+                30 to appText(R.string.flux_ecran_jours2),
+                365 to appText(R.string.flux_ecran_un_an),
+            ),
             { d -> model.setFilter(f.copy(since = if (d == 0) 0 else System.currentTimeMillis() - d * 86_400_000L)) },
         ) { dialog = null }
-        "sort" -> ChoiceDialog("Trier par", FeedSort.entries.map { it to it.label }, { model.setSort(it) }) { dialog = null }
-        "grouping" -> ChoiceDialog("Regrouper", listOf("day", "source", "none").map { it to groupingLabel(it) }, { g -> model.updateSettings { it.copy(grouping = g) } }) { dialog = null }
+        "sort" -> ChoiceDialog(appText(R.string.flux_ecran_trier), FeedSort.entries.map { it to it.label }, { model.setSort(it) }) { dialog = null }
+        "grouping" -> ChoiceDialog(appText(R.string.flux_ecran_regrouper2), listOf("day", "source", "none").map { it to groupingLabel(it) }, { g -> model.updateSettings { it.copy(grouping = g) } }) { dialog = null }
         "highlights" -> HighlightsDialog(settings.highlights, { l -> model.updateSettings { it.copy(highlights = l) } }) { dialog = null }
         "views" -> ViewsDialog(model) { dialog = null }
     }
 }
 
-private fun groupingLabel(g: String) = when (g) { "source" -> "par flux"; "none" -> "sans"; else -> "par jour" }
+private fun groupingLabel(g: String) = when (g) { "source" -> appText(R.string.flux_ecran_flux2); "none" -> appText(R.string.flux_ecran_sans); else -> appText(R.string.flux_ecran_jour) }
 
 @Composable
 private fun MultiChoice(title: String, options: List<Pair<String, String>>, chosen: Set<String>, save: (Set<String>) -> Unit, close: () -> Unit) {
@@ -454,7 +468,7 @@ private fun MultiChoice(title: String, options: List<Pair<String, String>>, chos
         title = { Text(title) },
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                if (options.isEmpty()) Text("Aucun pour l'instant.")
+                if (options.isEmpty()) Text(appText(R.string.flux_ecran_aucun_instant))
                 options.forEach { (id, label) ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(id in set, { set = if (it) set + id else set - id })
@@ -463,8 +477,8 @@ private fun MultiChoice(title: String, options: List<Pair<String, String>>, chos
                 }
             }
         },
-        confirmButton = { TextButton({ save(set); close() }) { Text("Appliquer") } },
-        dismissButton = { TextButton({ save(emptySet()); close() }) { Text("Tous") } },
+        confirmButton = { TextButton({ save(set); close() }) { Text(appText(R.string.flux_ecran_appliquer)) } },
+        dismissButton = { TextButton({ save(emptySet()); close() }) { Text(appText(R.string.flux_ecran_tous)) } },
     )
 }
 
@@ -475,7 +489,7 @@ private fun <T> ChoiceDialog(title: String, options: List<Pair<T, String>>, pick
         title = { Text(title) },
         text = { Column { options.forEach { (v, label) -> TextButton({ pick(v); close() }, Modifier.fillMaxWidth()) { Text(label, Modifier.fillMaxWidth()) } } } },
         confirmButton = {},
-        dismissButton = { TextButton(close) { Text("Fermer") } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.flux_ecran_fermer)) } },
     )
 }
 
@@ -486,15 +500,15 @@ private fun SizeDialog(min: Long, max: Long, save: (Long, Long) -> Unit, close: 
     var b by remember { mutableStateOf(if (max > 0) (max / mb).toString() else "") }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Taille") },
+        title = { Text(appText(R.string.flux_ecran_taille)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(a, { a = it.filter(Char::isDigit) }, label = { Text("Au moins (Mo)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
-                OutlinedTextField(b, { b = it.filter(Char::isDigit) }, label = { Text("Au plus (Mo)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+                OutlinedTextField(a, { a = it.filter(Char::isDigit) }, label = { Text(appText(R.string.flux_ecran_moins)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+                OutlinedTextField(b, { b = it.filter(Char::isDigit) }, label = { Text(appText(R.string.flux_ecran_plus)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
             }
         },
-        confirmButton = { TextButton({ save((a.toLongOrNull() ?: 0) * mb, (b.toLongOrNull() ?: 0) * mb); close() }) { Text("Appliquer") } },
-        dismissButton = { TextButton({ save(0, 0); close() }) { Text("Sans limite") } },
+        confirmButton = { TextButton({ save((a.toLongOrNull() ?: 0) * mb, (b.toLongOrNull() ?: 0) * mb); close() }) { Text(appText(R.string.flux_ecran_appliquer)) } },
+        dismissButton = { TextButton({ save(0, 0); close() }) { Text(appText(R.string.flux_ecran_sans_limite)) } },
     )
 }
 
@@ -504,21 +518,21 @@ private fun HighlightsDialog(words: List<String>, save: (List<String>) -> Unit, 
     var word by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Mots surlignés") },
+        title = { Text(appText(R.string.flux_ecran_mots_surlignes2)) },
         text = {
             Column {
-                Text("Ces mots sont mis en couleur dans les titres (par exemple votre série, 2160p, FRENCH).", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.flux_ecran_ces_mots_sont), style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(word, { word = it }, Modifier.weight(1f), singleLine = true, label = { Text("Mot") })
-                    TextButton({ if (word.isNotBlank()) { list = (list + word.trim()).distinct(); word = "" } }) { Text("Ajouter") }
+                    OutlinedTextField(word, { word = it }, Modifier.weight(1f), singleLine = true, label = { Text(appText(R.string.flux_ecran_mot)) })
+                    TextButton({ if (word.isNotBlank()) { list = (list + word.trim()).distinct(); word = "" } }) { Text(appText(R.string.flux_rss_ajouter)) }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    list.forEach { w -> AssistChip({ list = list - w }, { Text(w) }, trailingIcon = { Icon(Icons.Default.Close, "Retirer", Modifier.size(16.dp)) }) }
+                    list.forEach { w -> AssistChip({ list = list - w }, { Text(w) }, trailingIcon = { Icon(Icons.Default.Close, appText(R.string.flux_ecran_retirer), Modifier.size(16.dp)) }) }
                 }
             }
         },
-        confirmButton = { TextButton({ save(list); close() }) { Text("Enregistrer") } },
-        dismissButton = { TextButton(close) { Text("Annuler") } },
+        confirmButton = { TextButton({ save(list); close() }) { Text(appText(R.string.flux_rss_enregistrer)) } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.flux_rss_annuler)) } },
     )
 }
 
@@ -528,22 +542,22 @@ private fun ViewsDialog(model: FeedModel, close: () -> Unit) {
     var name by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Vues enregistrées") },
+        title = { Text(appText(R.string.flux_ecran_vues_enregistrees)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 settings.views.forEach { v ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton({ model.openView(v); close() }, Modifier.weight(1f)) { Text(v.name, Modifier.fillMaxWidth()) }
-                        IconButton({ model.removeView(v.name) }) { Icon(Icons.Default.Delete, "Supprimer") }
+                        IconButton({ model.removeView(v.name) }) { Icon(Icons.Default.Delete, appText(R.string.flux_rss_supprimer)) }
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                Text("Enregistrer la recherche, les filtres et le tri actuels :", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Nom de la vue") })
+                Text(appText(R.string.flux_ecran_enregistrer_recherche_filtres), style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(appText(R.string.flux_ecran_nom_vue)) })
             }
         },
-        confirmButton = { TextButton({ if (name.isNotBlank()) { model.saveView(name.trim()); close() } }, enabled = name.isNotBlank()) { Text("Enregistrer") } },
-        dismissButton = { TextButton(close) { Text("Fermer") } },
+        confirmButton = { TextButton({ if (name.isNotBlank()) { model.saveView(name.trim()); close() } }, enabled = name.isNotBlank()) { Text(appText(R.string.flux_rss_enregistrer)) } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.flux_ecran_fermer)) } },
     )
 }
 
@@ -557,18 +571,18 @@ private fun ItemSheet(vm: MainViewModel, model: FeedModel, item: FeedItem, downl
     ModalBottomSheet(onDismissRequest = close) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(item.title, style = MaterialTheme.typography.titleMedium)
-            val tags = info.tags() + listOfNotNull(info.group?.let { "groupe $it" }, info.year?.toString())
+            val tags = info.tags() + listOfNotNull(info.group?.let { appText(R.string.flux_ecran_groupe, it) }, info.year?.toString())
             if (tags.isNotEmpty()) Text(tags.joinToString("  ·  "), color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelMedium)
             val facts = listOfNotNull(
-                item.size.takeIf { it > 0 }?.let { "Taille : " + Format.size(it) },
-                item.seeders.takeIf { it >= 0 }?.let { "Sources : $it" + (item.peers.takeIf { p -> p >= 0 }?.let { p -> " · Clients : $p" } ?: "") },
-                "Publié : " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(item.published)),
-                item.category.takeIf { it.isNotBlank() }?.let { "Catégorie : $it" },
-                item.network.label.let { "Réseau : $it" },
-                if (downloaded) "Déjà dans vos téléchargements" else null,
+                item.size.takeIf { it > 0 }?.let { appText(R.string.flux_ecran_taille2) + Format.size(it) },
+                item.seeders.takeIf { it >= 0 }?.let { appText(R.string.flux_ecran_sources, it) + (item.peers.takeIf { p -> p >= 0 }?.let { p -> appText(R.string.flux_ecran_clients, p) } ?: "") },
+                appText(R.string.flux_ecran_publie) + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(item.published)),
+                item.category.takeIf { it.isNotBlank() }?.let { appText(R.string.flux_ecran_categorie2, it) },
+                item.network.label.let { appText(R.string.flux_ecran_reseau, it) },
+                if (downloaded) appText(R.string.flux_ecran_deja_vos_telechargements2) else null,
             )
             facts.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-            Text("Vu sur : " + item.seen.joinToString(", ") { it.sourceName + " (" + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it.at)) + ")" }, style = MaterialTheme.typography.bodySmall)
+            Text(appText(R.string.flux_ecran_text) + item.seen.joinToString(", ") { it.sourceName + " (" + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it.at)) + ")" }, style = MaterialTheme.typography.bodySmall)
             item.attrs.filterKeys { it != "group" }.takeIf { it.isNotEmpty() }?.let { a ->
                 Text(a.entries.joinToString(" · ") { "${it.key} : ${it.value}" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -576,29 +590,29 @@ private fun ItemSheet(vm: MainViewModel, model: FeedModel, item: FeedItem, downl
             HorizontalDivider()
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (link != null) OutlinedButton({ vm.openAddLink(link, item.title, fr.lillite.partage.bittorrent.TorrentOrigin.RSS, item.firstSource); close() }) {
-                    Icon(Icons.Default.Download, null); Text(" Télécharger")
+                    Icon(Icons.Default.Download, null); Text(appText(R.string.flux_ecran_telecharger))
                 }
                 if (link != null) OutlinedButton({
-                    ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("lien", link))
-                    vm.copyMessage("Lien copié")
-                }) { Text("Copier le lien") }
+                    ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(appText(R.string.flux_ecran_lien), link))
+                    vm.copyMessage(appText(R.string.flux_ecran_lien_copie))
+                }) { Text(appText(R.string.flux_ecran_copier_lien)) }
                 item.page?.let { p ->
-                    OutlinedButton({ vm.confirmWebLink(p, runCatching { java.net.URI(p).host }.getOrNull() ?: p) }) { Text("Ouvrir la page") }
+                    OutlinedButton({ vm.confirmWebLink(p, runCatching { java.net.URI(p).host }.getOrNull() ?: p) }) { Text(appText(R.string.flux_ecran_ouvrir_page)) }
                 }
                 OutlinedButton({
                     vm.search(FeedModel.baseTitle(item.title).ifBlank { item.title }, Category.ALL)
                     vm.goTo(Tabs.SEARCH); close()
-                }) { Text("Chercher ailleurs") }
-                OutlinedButton({ val n = model.ruleFrom(item); vm.copyMessage("Règle « $n » créée : Flux › Gérer les flux et les règles pour l'ajuster") }) { Text("Créer une règle") }
+                }) { Text(appText(R.string.flux_ecran_chercher_ailleurs)) }
+                OutlinedButton({ val n = model.ruleFrom(item); vm.copyMessage(appText(R.string.flux_ecran_regle_creee_flux, n)) }) { Text(appText(R.string.flux_ecran_creer_regle)) }
                 // lot 3: a rule of the Flux, with the conditions, the profiles and the preview
-                OutlinedButton({ model.editRule(model.draftFrom(item)); close() }) { Text("Règle du Flux avancée") }
+                OutlinedButton({ model.editRule(model.draftFrom(item)); close() }) { Text(appText(R.string.flux_ecran_regle_flux_avancee)) }
                 OutlinedButton({ model.setFavorite(listOf(item.key), !item.favorite); close() }) {
-                    Icon(if (item.favorite) Icons.Default.Star else Icons.Default.StarBorder, null); Text(if (item.favorite) " Retirer des favoris" else " Favori")
+                    Icon(if (item.favorite) Icons.Default.Star else Icons.Default.StarBorder, null); Text(if (item.favorite) appText(R.string.flux_ecran_retirer_favoris) else appText(R.string.flux_ecran_favori2))
                 }
-                OutlinedButton({ model.setLater(listOf(item.key), !item.later); close() }) { Text(if (item.later) "Plus « à voir plus tard »" else "À voir plus tard") }
-                OutlinedButton({ model.markRead(listOf(item.key), !item.read); close() }) { Text(if (item.read) "Marquer non lu" else "Marquer lu") }
+                OutlinedButton({ model.setLater(listOf(item.key), !item.later); close() }) { Text(if (item.later) appText(R.string.flux_ecran_plus_voir_plus) else appText(R.string.flux_ecran_voir_plus_tard)) }
+                OutlinedButton({ model.markRead(listOf(item.key), !item.read); close() }) { Text(if (item.read) appText(R.string.flux_ecran_marquer_non) else appText(R.string.flux_ecran_marquer)) }
                 OutlinedButton({ model.setHidden(listOf(item.key), !item.hidden); close() }) {
-                    Icon(Icons.Default.VisibilityOff, null); Text(if (item.hidden) " Ne plus masquer" else " Masquer")
+                    Icon(Icons.Default.VisibilityOff, null); Text(if (item.hidden) appText(R.string.flux_ecran_plus_masquer) else appText(R.string.flux_ecran_masquer2))
                 }
             }
             // FX-10: save or share the .torrent, copy the magnet, send to the seedbox (shared with the other screens)
@@ -619,13 +633,12 @@ private fun FeedAlertsTab(vm: MainViewModel, model: FeedModel, showList: () -> U
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Text(
-                "Une alerte vous prévient dès qu'un élément du Flux correspond, sans rien télécharger (jamais sur un tracker privé). " +
-                    "Pour télécharger tout seul, créez une règle.",
+                appText(R.string.flux_ecran_alerte_vous_previent),
                 Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedButton({ adding = true }, Modifier.padding(horizontal = 16.dp)) { Icon(Icons.Default.NotificationsActive, null); Text(" Nouvelle alerte") }
-            Text("Alertes du Flux", Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleSmall)
-            if (settings.alerts.isEmpty()) Text("Aucune. Cherchez dans « Tout » puis touchez la cloche.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+            OutlinedButton({ adding = true }, Modifier.padding(horizontal = 16.dp)) { Icon(Icons.Default.NotificationsActive, null); Text(appText(R.string.flux_ecran_nouvelle_alerte)) }
+            Text(appText(R.string.flux_ecran_alertes_flux), Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleSmall)
+            if (settings.alerts.isEmpty()) Text(appText(R.string.flux_ecran_aucune_cherchez_tout), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
         }
         items(settings.alerts, key = { "a" + it.id }) { a ->
             Row(Modifier.fillMaxWidth().combinedClickableCompat { model.openAlert(a.id); showList() }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -633,25 +646,25 @@ private fun FeedAlertsTab(vm: MainViewModel, model: FeedModel, showList: () -> U
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(a.name, style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        "« ${a.text} »" + if (a.lastHit > 0) " · dernière sortie " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(a.lastHit)) else "",
+                        "« ${a.text} »" + if (a.lastHit > 0) appText(R.string.flux_ecran_derniere_sortie) + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(a.lastHit)) else "",
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
                 Switch(a.enabled, { model.setAlert(a.id, it) })
-                IconButton({ model.removeAlert(a.id) }) { Icon(Icons.Default.Delete, "Supprimer") }
+                IconButton({ model.removeAlert(a.id) }) { Icon(Icons.Default.Delete, appText(R.string.flux_rss_supprimer)) }
             }
         }
         item {
             HorizontalDivider(Modifier.padding(top = 8.dp))
-            Text("Recherches enregistrées (tous les réseaux)", Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleSmall)
-            if (saved.isEmpty()) Text("Aucune. Dans la Recherche, « Enregistrer » une recherche la fait apparaître ici.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+            Text(appText(R.string.flux_ecran_recherches_enregistrees_tous), Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleSmall)
+            if (saved.isEmpty()) Text(appText(R.string.flux_ecran_aucune_recherche_enregistrer), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
         }
         items(saved, key = { "s" + it.id }) { s ->
             Row(Modifier.fillMaxWidth().combinedClickableCompat { vm.openSaved(s.id); vm.goTo(Tabs.SEARCH) }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 BadgedBox(badge = { if (s.fresh.isNotEmpty()) Badge { Text(s.fresh.size.toString()) } }) { Icon(Icons.Default.Search, null) }
                 Text(s.text, Modifier.weight(1f).padding(start = 12.dp))
                 Switch(s.alert, { vm.setSavedAlert(s.id, it) })
-                IconButton({ vm.removeSavedSearch(s.id) }) { Icon(Icons.Default.Delete, "Supprimer") }
+                IconButton({ vm.removeSavedSearch(s.id) }) { Icon(Icons.Default.Delete, appText(R.string.flux_rss_supprimer)) }
             }
         }
     }
@@ -659,15 +672,15 @@ private fun FeedAlertsTab(vm: MainViewModel, model: FeedModel, showList: () -> U
         var text by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { adding = false },
-            title = { Text("Me prévenir quand ça sort") },
+            title = { Text(appText(R.string.flux_ecran_prevenir_quand_sort)) },
             text = {
                 Column {
-                    Text("Les mots à attendre, par exemple « dune 2160p -cam ». Guillemets pour une expression, signe moins pour exclure.", style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(text, { text = it }, singleLine = true, label = { Text("Recherche") })
+                    Text(appText(R.string.flux_ecran_mots_attendre_exemple), style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(text, { text = it }, singleLine = true, label = { Text(appText(R.string.flux_ecran_recherche)) })
                 }
             },
-            confirmButton = { TextButton({ model.addAlert(text.trim()); adding = false }, enabled = text.isNotBlank()) { Text("Créer l'alerte") } },
-            dismissButton = { TextButton({ adding = false }) { Text("Annuler") } },
+            confirmButton = { TextButton({ model.addAlert(text.trim()); adding = false }, enabled = text.isNotBlank()) { Text(appText(R.string.flux_ecran_creer_alerte)) } },
+            dismissButton = { TextButton({ adding = false }) { Text(appText(R.string.flux_rss_annuler)) } },
         )
     }
 }
@@ -703,10 +716,10 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                 Text(s.name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
                 Text(
                     listOfNotNull(
-                        if (!s.enabled) "en pause" else null,
-                        if (muted) "masqué de la liste" else null,
-                        if (s.account) "à compte, lecture seule" else null,
-                        "${s.itemCount} élément(s) au dernier relevé",
+                        if (!s.enabled) appText(R.string.flux_ecran_pause) else null,
+                        if (muted) appText(R.string.flux_ecran_masque_liste) else null,
+                        if (s.account) appText(R.string.flux_ecran_compte_lecture_seule) else null,
+                        appText(R.string.flux_ecran_element_dernier_releve, s.itemCount),
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
                 )
@@ -714,28 +727,28 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                 val now = System.currentTimeMillis()
                 Text(
                     listOfNotNull(
-                        if (s.lastRead > 0) "lu ${ago(s.lastRead, now)}" else if (!s.id.startsWith("direct:")) "jamais lu" else null,
-                        s.lastMillis.takeIf { it > 0 }?.let { "en ${if (it < 1_000) "$it ms" else "${it / 1_000} s"}" },
-                        if (s.enabled && s.nextRead > now + 60_000) "prochain relevé dans ${durationLabel(s.nextRead - now)}" else if (s.enabled && s.nextRead > 0) "relevé au prochain passage" else null,
+                        if (s.lastRead > 0) appText(R.string.flux_ecran_lu_quand, ago(s.lastRead, now)) else if (!s.id.startsWith("direct:")) appText(R.string.flux_ecran_jamais) else null,
+                        s.lastMillis.takeIf { it > 0 }?.let { appText(R.string.flux_ecran_en_duree, if (it < 1_000) "$it ms" else "${it / 1_000} s") },
+                        if (s.enabled && s.nextRead > now + 60_000) appText(R.string.flux_ecran_prochain_releve, durationLabel(s.nextRead - now)) else if (s.enabled && s.nextRead > 0) appText(R.string.flux_ecran_releve_prochain_passage) else null,
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (s.pausedUntil > now) Text(
-                    "Le site a demandé de ralentir : pause encore ${durationLabel(s.pausedUntil - now)}, par prudence",
+                    appText(R.string.flux_ecran_site_demande_ralentir, durationLabel(s.pausedUntil - now)),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary,
                 )
-                s.error?.let { Text("Dernière erreur : $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                s.error?.let { Text(appText(R.string.flux_ecran_derniere_erreur, it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
             var menu by remember { mutableStateOf(false) }
             Box {
-                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Actions du flux") }
+                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, appText(R.string.flux_ecran_actions_flux)) }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text("Voir ses éléments") }, { menu = false; open(s.id) })
-                    DropdownMenuItem({ Text("Tout marquer lu") }, { menu = false; model.setFilter(FeedFilter(sources = setOf(s.id))); model.markAllRead() })
-                    DropdownMenuItem({ Text(if (muted) "Afficher dans la liste" else "Masquer de la liste") }, { menu = false; model.mute(s.id, !muted) })
-                    DropdownMenuItem({ Text("Ranger dans un dossier") }, { menu = false; folderFor = s.id })
-                    DropdownMenuItem({ Text("Mettre en pause, modifier ou supprimer") }, { menu = false; manage() })
+                    DropdownMenuItem({ Text(appText(R.string.flux_ecran_voir_ses_elements)) }, { menu = false; open(s.id) })
+                    DropdownMenuItem({ Text(appText(R.string.flux_ecran_tout_marquer)) }, { menu = false; model.setFilter(FeedFilter(sources = setOf(s.id))); model.markAllRead() })
+                    DropdownMenuItem({ Text(if (muted) appText(R.string.flux_ecran_afficher_liste) else appText(R.string.flux_ecran_masquer_liste)) }, { menu = false; model.mute(s.id, !muted) })
+                    DropdownMenuItem({ Text(appText(R.string.flux_ecran_ranger_dossier)) }, { menu = false; folderFor = s.id })
+                    DropdownMenuItem({ Text(appText(R.string.flux_ecran_mettre_pause_modifier)) }, { menu = false; manage() })
                 }
             }
         }
@@ -744,17 +757,16 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             FlowRow(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button({ dialog = "add" }) { Icon(Icons.Default.Add, null); Text(" Ajouter un flux") }
-                OutlinedButton(manage) { Text("Gérer les flux et les règles") }
-                OutlinedButton({ model.refresh() }) { Icon(Icons.Default.Refresh, null); Text(" Actualiser") }
-                OutlinedButton({ importer.launch(arrayOf("text/x-opml", "text/xml", "application/xml", "*/*")) }) { Text("Importer OPML") }
-                OutlinedButton({ exporter.launch("flux-partage-p2p.opml") }) { Text("Exporter OPML") }
-                OutlinedButton({ dialog = "folder" }) { Text("Nouveau dossier") }
+                Button({ dialog = "add" }) { Icon(Icons.Default.Add, null); Text(appText(R.string.flux_ecran_ajouter_flux)) }
+                OutlinedButton(manage) { Text(appText(R.string.flux_ecran_gerer_flux_regles)) }
+                OutlinedButton({ model.refresh() }) { Icon(Icons.Default.Refresh, null); Text(appText(R.string.flux_ecran_actualiser)) }
+                OutlinedButton({ importer.launch(arrayOf("text/x-opml", "text/xml", "application/xml", "*/*")) }) { Text(appText(R.string.flux_ecran_importer_opml)) }
+                OutlinedButton({ exporter.launch("flux-partage-p2p.opml") }) { Text(appText(R.string.flux_ecran_exporter_opml)) }
+                OutlinedButton({ dialog = "folder" }) { Text(appText(R.string.flux_ecran_nouveau_dossier)) }
             }
             if (sources.isEmpty()) {
                 Text(
-                    "Aucun flux pour l'instant. « Ajouter un flux » en ajoute un, « Importer OPML » en importe plusieurs, " +
-                        "et les flux prêts à l'emploi ci-dessous s'ajoutent d'un geste.",
+                    appText(R.string.flux_ecran_aucun_flux_instant),
                     Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -768,27 +780,25 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                     Text(folder.name + if (unread > 0) " ($unread)" else "", Modifier.weight(1f).combinedClickableCompat {
                         model.setFilter(FeedFilter(sources = folder.sources.toSet())); showList()
                     }, style = MaterialTheme.typography.titleSmall)
-                    IconButton({ model.moveFolder(folder.name, -1) }, enabled = i > 0) { Icon(Icons.Default.KeyboardArrowUp, "Monter") }
-                    IconButton({ model.moveFolder(folder.name, 1) }, enabled = i < settings.folders.size - 1) { Icon(Icons.Default.KeyboardArrowDown, "Descendre") }
-                    IconButton({ model.removeFolder(folder.name) }) { Icon(Icons.Default.Delete, "Supprimer le dossier (les flux restent)") }
+                    IconButton({ model.moveFolder(folder.name, -1) }, enabled = i > 0) { Icon(Icons.Default.KeyboardArrowUp, appText(R.string.flux_regles_monter)) }
+                    IconButton({ model.moveFolder(folder.name, 1) }, enabled = i < settings.folders.size - 1) { Icon(Icons.Default.KeyboardArrowDown, appText(R.string.flux_regles_descendre)) }
+                    IconButton({ model.removeFolder(folder.name) }) { Icon(Icons.Default.Delete, appText(R.string.flux_ecran_supprimer_dossier_flux)) }
                 }
             }
             items(folder.sources.filter { id -> sources.any { it.id == id } }, key = { "fs:" + folder.name + it }) { SourceRow(it) }
         }
         val loose = sources.filter { s -> settings.folders.none { s.id in it.sources } }
         if (settings.folders.isNotEmpty() && loose.isNotEmpty()) item {
-            Text("Hors dossier", Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp, 10.dp), style = MaterialTheme.typography.titleSmall)
+            Text(appText(R.string.flux_ecran_hors_dossier), Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp, 10.dp), style = MaterialTheme.typography.titleSmall)
         }
         items(loose, key = { "s:" + it.id }) { SourceRow(it.id) }
         item {
             // FX-26: the live feed of the search, origin by origin, in the Flux
             HorizontalDivider(Modifier.padding(top = 8.dp))
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("En direct dans le Flux", style = MaterialTheme.typography.titleSmall)
+                Text(appText(R.string.flux_ecran_direct_flux), style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "Les nouveautés que le téléphone voit passer sur les réseaux, gardées avec le reste du Flux. " +
-                        "Coupé par défaut : la DHT seule apporte des milliers de noms par heure. Les sites sont lus à un rythme poli " +
-                        "(jamais plus d'une fois par quart d'heure par site, plus lentement en données mobiles, pause longue si un site demande de ralentir).",
+                    appText(R.string.flux_ecran_nouveautes_telephone_voit),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 // DG-33: what each origin brought, and why it may be empty
@@ -824,11 +834,11 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                     }
                 }
                 // DG-31: how the sites are read (a setting: continuous by default)
-                Text("Lecture des sites", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                Text(appText(R.string.flux_ecran_lecture_sites), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                 val modes = listOf(
-                    fr.lillite.partage.core.feed.FeedBackground.CONTINUOUS to "En continu, même écran fermé",
-                    fr.lillite.partage.core.feed.FeedBackground.SCREEN to "Seulement écran « En direct » ouvert",
-                    fr.lillite.partage.core.feed.FeedBackground.OFF to "Coupée (Flux et écran « En direct »)",
+                    fr.lillite.partage.core.feed.FeedBackground.CONTINUOUS to appText(R.string.flux_ecran_continu_meme_ecran),
+                    fr.lillite.partage.core.feed.FeedBackground.SCREEN to appText(R.string.flux_ecran_seulement_ecran_direct),
+                    fr.lillite.partage.core.feed.FeedBackground.OFF to appText(R.string.flux_ecran_coupee_flux_ecran),
                 )
                 modes.forEach { (value, label) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -837,10 +847,9 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                     }
                 }
                 if (fr.lillite.partage.core.feed.FeedBackground.mode(app.fluxLiveMode) == fr.lillite.partage.core.feed.FeedBackground.CONTINUOUS) {
-                    TextButton({ dialog = "rythme" }) { Text("Rythme : toutes les ${app.fluxLiveMinutes} min par site au moins") }
+                    TextButton({ dialog = "rythme" }) { Text(appText(R.string.flux_ecran_rythme_toutes_min, app.fluxLiveMinutes)) }
                     Text(
-                        "En pause hors ligne, quand les transferts sont en pause (Wi-Fi uniquement, chargeur, batterie) " +
-                            "et pendant que l'écran « En direct » lit à sa place ; trois fois plus lent en données mobiles.",
+                        appText(R.string.flux_ecran_pause_hors_ligne),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -849,16 +858,16 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
         item {
             HorizontalDivider(Modifier.padding(top = 8.dp))
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Historique", style = MaterialTheme.typography.titleSmall)
-                Text("${stats.first} élément(s) gardé(s), ${Format.size(stats.second)} sur le téléphone.", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.flux_ecran_historique), style = MaterialTheme.typography.titleSmall)
+                Text(appText(R.string.flux_ecran_element_garde_telephone, stats.first, Format.size(stats.second)), style = MaterialTheme.typography.bodySmall)
                 TextButton({ dialog = "retention" }) {
-                    Text("Conserver : " + if (settings.retentionDays == 0) "pour toujours" else "${settings.retentionDays} jours")
+                    Text(appText(R.string.flux_ecran_conserver) + if (settings.retentionDays == 0) appText(R.string.flux_ecran_toujours2) else appText(R.string.flux_ecran_jours3, settings.retentionDays))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Pastille des non-lus sur l'onglet Flux", Modifier.weight(1f))
+                    Text(appText(R.string.flux_ecran_pastille_non_lus), Modifier.weight(1f))
                     Switch(settings.badge, { v -> model.updateSettings { it.copy(badge = v) } })
                 }
-                TextButton({ dialog = "clear" }) { Text("Effacer l'historique du Flux", color = MaterialTheme.colorScheme.error) }
+                TextButton({ dialog = "clear" }) { Text(appText(R.string.flux_ecran_effacer_historique_flux), color = MaterialTheme.colorScheme.error) }
             }
         }
     }
@@ -868,34 +877,34 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
             var name by remember { mutableStateOf("") }
             AlertDialog(
                 onDismissRequest = { dialog = null },
-                title = { Text("Nouveau dossier") },
-                text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Nom") }) },
-                confirmButton = { TextButton({ model.addFolder(name); dialog = null }, enabled = name.isNotBlank()) { Text("Créer") } },
-                dismissButton = { TextButton({ dialog = null }) { Text("Annuler") } },
+                title = { Text(appText(R.string.flux_ecran_nouveau_dossier)) },
+                text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(appText(R.string.flux_rss_nom)) }) },
+                confirmButton = { TextButton({ model.addFolder(name); dialog = null }, enabled = name.isNotBlank()) { Text(appText(R.string.flux_ecran_creer)) } },
+                dismissButton = { TextButton({ dialog = null }) { Text(appText(R.string.flux_rss_annuler)) } },
             )
         }
         "retention" -> ChoiceDialog(
-            "Conserver l'historique",
-            listOf(0 to "Pour toujours (recommandé)", 7 to "7 jours", 30 to "30 jours", 90 to "90 jours", 365 to "1 an"),
+            appText(R.string.flux_ecran_conserver_historique),
+            listOf(0 to appText(R.string.flux_ecran_toujours_recommande), 7 to appText(R.string.flux_ecran_jours), 30 to appText(R.string.flux_ecran_jours2), 90 to appText(R.string.flux_ecran_jours4), 365 to appText(R.string.flux_ecran_un_an)),
             { d -> model.updateSettings { it.copy(retentionDays = d) } },
         ) { dialog = null }
         "rythme" -> ChoiceDialog(
-            "Lire chaque site toutes les",
-            fr.lillite.partage.core.feed.FeedBackground.MINUTES.map { m -> m to (if (m < 60) "$m min" else "${m / 60} h") + if (m == 15) " (recommandé)" else "" },
+            appText(R.string.flux_ecran_lire_chaque_site),
+            fr.lillite.partage.core.feed.FeedBackground.MINUTES.map { m -> m to (if (m < 60) appText(R.string.flux_ecran_min, m) else "${m / 60} h") + if (m == 15) appText(R.string.flux_ecran_recommande) else "" },
             { m -> vm.update { it.copy(fluxLiveMinutes = m) } },
         ) { dialog = null }
         "clear" -> AlertDialog(
             onDismissRequest = { dialog = null },
-            title = { Text("Effacer l'historique du Flux ?") },
-            text = { Text("Tous les éléments reçus sont oubliés, favoris compris. Les flux, les alertes et les règles restent.") },
-            confirmButton = { TextButton({ model.clearHistory(); dialog = null }) { Text("Effacer", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton({ dialog = null }) { Text("Annuler") } },
+            title = { Text(appText(R.string.flux_ecran_effacer_historique_flux2)) },
+            text = { Text(appText(R.string.flux_ecran_tous_elements_recus)) },
+            confirmButton = { TextButton({ model.clearHistory(); dialog = null }) { Text(appText(R.string.flux_ecran_effacer), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton({ dialog = null }) { Text(appText(R.string.flux_rss_annuler)) } },
         )
     }
     folderFor?.let { id ->
         ChoiceDialog(
-            "Ranger dans",
-            listOf<String?>(null).plus(settings.folders.map { it.name }).map { it to (it ?: "Aucun dossier") },
+            appText(R.string.flux_ecran_ranger),
+            listOf<String?>(null).plus(settings.folders.map { it.name }).map { it to (it ?: appText(R.string.flux_ecran_aucun_dossier)) },
             { f -> model.setFolder(id, f) },
         ) { folderFor = null }
     }
@@ -905,8 +914,8 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
 private fun ago(t: Long, now: Long): String {
     val d = (now - t).coerceAtLeast(0)
     return when {
-        d < 60_000 -> "à l'instant"
-        else -> "il y a " + durationLabel(d)
+        d < 60_000 -> appText(R.string.flux_ecran_instant)
+        else -> appText(R.string.flux_ecran_il_y_a, durationLabel(d))
     }
 }
 
@@ -914,9 +923,9 @@ private fun ago(t: Long, now: Long): String {
 private fun durationLabel(ms: Long): String {
     val min = (ms + 59_999) / 60_000
     return when {
-        min < 60 -> "$min min"
+        min < 60 -> appText(R.string.flux_ecran_min, min)
         min < 48 * 60 -> "${min / 60} h" + if (min % 60 > 0) " ${(min % 60).toString().padStart(2, '0')}" else ""
-        else -> "${min / (24 * 60)} j"
+        else -> appText(R.string.flux_ecran_jours_court, min / (24 * 60))
     }
 }
 
@@ -939,62 +948,62 @@ private fun AddFeedDialog(model: FeedModel, folders: List<String>, message: (Str
     val keyed = valid && fr.lillite.partage.search.RssAutomation.looksPrivate(url.trim())
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Ajouter un flux") },
+        title = { Text(appText(R.string.flux_rss_ajouter_flux)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Colle l'adresse du flux : sur le site, cherche « RSS » (souvent une icône orange ou une page « Flux RSS » de ton profil) et copie le lien. Les adresses Torznab de Jackett ou Prowlarr marchent aussi.",
+                    appText(R.string.flux_ecran_colle_adresse_flux),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 OutlinedTextField(
-                    url, { url = it; preview = null; error = null }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Adresse du flux") },
-                    trailingIcon = { TextButton({ clipboard.getText()?.text?.let { url = it.trim(); preview = null; error = null } }) { Text("Coller") } },
+                    url, { url = it; preview = null; error = null }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.flux_rss_adresse_flux)) },
+                    trailingIcon = { TextButton({ clipboard.getText()?.text?.let { url = it.trim(); preview = null; error = null } }) { Text(appText(R.string.flux_ecran_coller)) } },
                 )
                 if (keyed || account) Text(
-                    "Cette adresse contient ta clé personnelle : elle sera chiffrée sur le téléphone, jamais exportée, lue au plus toutes les 30 minutes, et rien ne se téléchargera tout seul depuis ce flux (activable flux par flux).",
+                    appText(R.string.flux_ecran_cette_adresse_contient),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(account || keyed, { account = it }, enabled = !keyed)
-                    Text("Site à compte (tracker privé)", style = MaterialTheme.typography.bodyMedium)
+                    Text(appText(R.string.flux_ecran_site_compte_tracker), style = MaterialTheme.typography.bodyMedium)
                 }
                 OutlinedButton({
                     busy = true; error = null
                     model.preview(url.trim(), account) { r ->
                         busy = false
-                        r.onSuccess { p -> preview = p; if (name.isBlank()) name = p.title.orEmpty() }.onFailure { error = it.message ?: "lecture impossible" }
+                        r.onSuccess { p -> preview = p; if (name.isBlank()) name = p.title.orEmpty() }.onFailure { error = it.message ?: appText(R.string.flux_ecran_lecture_impossible) }
                     }
-                }, enabled = valid && !busy && preview == null) { Text(if (busy) "Lecture…" else "Aperçu") }
-                error?.let { Text("Lecture impossible : $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }, enabled = valid && !busy && preview == null) { Text(if (busy) appText(R.string.flux_ecran_lecture) else appText(R.string.flux_ecran_apercu)) }
+                error?.let { Text(appText(R.string.flux_ecran_lecture_impossible2, it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 preview?.let { p ->
-                    Text("Type : ${p.kind.label}" + (p.ttlMinutes?.let { " · le site demande une lecture toutes les $it min au plus" } ?: ""), style = MaterialTheme.typography.labelMedium)
+                    Text(appText(R.string.flux_ecran_type, p.kind.label) + (p.ttlMinutes?.let { appText(R.string.flux_ecran_site_demande_lecture, it) } ?: ""), style = MaterialTheme.typography.labelMedium)
                     if (p.kind == fr.lillite.partage.search.FeedProbe.Kind.NOT_A_FEED) Text(
-                        "Cette adresse ne donne pas un flux (page de connexion ou page web ?). Vérifie le lien copié.",
+                        appText(R.string.flux_ecran_cette_adresse_donne),
                         color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
                     )
                     if (p.kind == fr.lillite.partage.search.FeedProbe.Kind.NEWZNAB) Text(
-                        "Flux Usenet : ses éléments s'afficheront dans le Flux ; leur téléchargement arrivera avec le module Usenet.",
+                        appText(R.string.flux_ecran_flux_usenet_ses),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     p.items.forEach { i ->
                         Text("• " + i.title + if (i.size > 0) " (${Format.size(i.size)})" else "", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    if (p.items.isEmpty()) Text("Aucun élément pour l'instant.", style = MaterialTheme.typography.bodySmall)
+                    if (p.items.isEmpty()) Text(appText(R.string.flux_ecran_aucun_element_instant), style = MaterialTheme.typography.bodySmall)
                 }
-                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Nom") })
+                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.flux_rss_nom)) })
                 if (folders.isNotEmpty()) {
-                    Text("Dossier", style = MaterialTheme.typography.labelMedium)
+                    Text(appText(R.string.flux_rss_dossier), style = MaterialTheme.typography.labelMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(folder == null, { folder = null }, { Text("Aucun") })
+                        FilterChip(folder == null, { folder = null }, { Text(appText(R.string.flux_regles_aucun)) })
                         folders.forEach { f -> FilterChip(folder == f, { folder = f }, { Text(f) }) }
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton({ model.addFeed(url.trim(), name.trim(), account, folder, message); close() }, enabled = valid) { Text("Ajouter") }
+            TextButton({ model.addFeed(url.trim(), name.trim(), account, folder, message); close() }, enabled = valid) { Text(appText(R.string.flux_rss_ajouter)) }
         },
-        dismissButton = { TextButton(close) { Text("Annuler") } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.flux_rss_annuler)) } },
     )
 }
 
@@ -1013,27 +1022,27 @@ private fun RecommendedFeeds(vm: MainViewModel, model: FeedModel, followed: Set<
         HorizontalDivider()
         Row(Modifier.fillMaxWidth().combinedClickableCompat { open = !open }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Flux prêts à l'emploi", style = MaterialTheme.typography.titleSmall)
+                Text(appText(R.string.flux_ecran_flux_prets_emploi), style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "Les dernières mises en ligne des sites publics que la Recherche interroge déjà, lues toutes les 30 minutes. Aucun site à compte.",
+                    appText(R.string.flux_ecran_dernieres_mises_ligne),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Icon(if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, if (open) "Replier" else "Déplier")
+            Icon(if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, if (open) appText(R.string.flux_ecran_replier) else appText(R.string.flux_ecran_deplier))
         }
         if (!open) return@Column
-        if (catalog.isEmpty()) Text("Aucun site public activé dans la Recherche.", style = MaterialTheme.typography.bodySmall)
+        if (catalog.isEmpty()) Text(appText(R.string.flux_ecran_aucun_site_public), style = MaterialTheme.typography.bodySmall)
         catalog.groupBy { it.theme }.forEach { (theme, entries) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(theme.label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 val missing = entries.filter { it.url !in followed }
-                if (missing.size > 1) TextButton({ model.addRecommended(missing, vm::copyMessage) }) { Text("Tout ajouter (${missing.size})") }
+                if (missing.size > 1) TextButton({ model.addRecommended(missing, vm::copyMessage) }) { Text(appText(R.string.flux_ecran_tout_ajouter, missing.size)) }
             }
             entries.forEach { e ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(e.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (e.url in followed) Text("Ajouté", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else TextButton({ model.addRecommended(listOf(e), vm::copyMessage) }) { Text("Ajouter") }
+                    if (e.url in followed) Text(appText(R.string.flux_ecran_ajoute), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else TextButton({ model.addRecommended(listOf(e), vm::copyMessage) }) { Text(appText(R.string.flux_rss_ajouter)) }
                 }
             }
         }
