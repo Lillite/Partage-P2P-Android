@@ -53,10 +53,14 @@ class SourcesTest {
 
     @Test fun torznabSendsQueryOverHttp() = runTest {
         MockWebServer().use { server ->
+            // RS-17: the capabilities are asked first; an indexer without them is searched as before
+            server.enqueue(MockResponse.Builder().code(404).build())
             server.enqueue(MockResponse.Builder().body(torznab).build())
             server.start()
-            val hits = TorznabSource("Jackett", server.url("/api").toString(), "secret").search(SearchQuery("debian netinst")).toList()
+            val hits = TorznabSource("Jackett", server.url("/api").toString(), "secret", capsCache = TorznabCapsCache())
+                .search(SearchQuery("debian netinst")).toList()
             assertEquals(1, hits.size)
+            assertEquals("caps", server.takeRequest().url.queryParameter("t"))
             val req = server.takeRequest()
             assertEquals("search", req.url.queryParameter("t"))
             assertEquals("debian netinst", req.url.queryParameter("q"))

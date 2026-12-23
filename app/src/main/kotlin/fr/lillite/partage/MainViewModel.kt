@@ -1739,6 +1739,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** AF-23, AF-24: the display goes elsewhere; nothing left to confirm. */
     fun forgetKeepDisplay() { displayKeepJob?.cancel(); _displayKeep.value = null }
 
+    /**
+     * RS-18: every enabled torrent indexer of a Prowlarr or Jackett ([kind] "prowlarr" or
+     * "jackett") added as its own Torznab source, named « indexer (Prowlarr) »; an address
+     * already in the list is kept as it is. Gives (added, found).
+     */
+    suspend fun importIndexers(kind: String, url: String, apiKey: String): Result<Pair<Int, Int>> {
+        val k = if (kind == "jackett") fr.lillite.partage.search.IndexerImport.Kind.JACKETT else fr.lillite.partage.search.IndexerImport.Kind.PROWLARR
+        val label = if (k == fr.lillite.partage.search.IndexerImport.Kind.JACKETT) "Jackett" else "Prowlarr"
+        val found = try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fr.lillite.partage.search.IndexerImport.list(k, url, apiKey) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: java.io.IOException) {
+            return Result.failure(e)
+        } catch (e: IllegalStateException) {
+            return Result.failure(e)
+        } catch (e: kotlinx.serialization.SerializationException) {
+            return Result.failure(e)
+        }
+        var added = 0
+        update { s ->
+            val fresh = importedIndexers(s.indexers, found, label, apiKey)
+            added = fresh.size
+            s.copy(indexers = s.indexers + fresh)
+        }
+        return Result.success(added to found.size)
+    }
+
     fun update(change: (UserSettings) -> UserSettings) {
         app.prefs.update(change)
         app.io.launch { runCatching { engines.applySettings() }.onFailure { fr.lillite.partage.core.Journal.e("Réglages", "Application des réglages", it) } }
