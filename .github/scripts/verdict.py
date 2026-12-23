@@ -70,7 +70,10 @@ def robots_de_pr(dossier):
     Le verdict les compte tous : chacun doit figurer dans workflow_run.workflows de verdict.yml,
     sinon sa fin (relance comprise) ne recalcule jamais « Tous les robots » (PR 222)."""
     noms = set()
-    motif = re.compile(r"^(?:  (?:%s):|on:\s*\[?[^\n]*\b(?:%s)\b)" % ("|".join(DECLENCHEURS_PR), "|".join(DECLENCHEURS_PR)),
+    # Toute indentation et « on » entre guillemets : un faux positif rend le test plus strict,
+    # jamais plus laxiste.
+    alt = "|".join(DECLENCHEURS_PR)
+    motif = re.compile(r"^(?:[ \t]+(?:%s)[ \t]*:|[\"']?on[\"']?:[ \t]*\[?[^\n]*\b(?:%s)\b)" % (alt, alt),
                        flags=re.M)
     for f in sorted(os.listdir(dossier)):
         if not f.endswith((".yml", ".yaml")):

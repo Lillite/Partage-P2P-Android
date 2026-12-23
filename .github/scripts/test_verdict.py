@@ -525,11 +525,13 @@ class ListeDesRobotsEcoutes(unittest.TestCase):
                 fh.write("name: Robot C\non:\n  merge_group:\n")
             with open(os.path.join(d, "d.yml"), "w", encoding="utf-8") as fh:
                 fh.write("name: Robot D\non:\n  push:\n    branches: [main]\n")
+            with open(os.path.join(d, "e.yml"), "w", encoding="utf-8") as fh:
+                fh.write("name: Robot E\n\"on\":\n    pull_request :\n")
             with open(os.path.join(d, "verdict.yml"), "w", encoding="utf-8") as fh:
                 fh.write("name: Verdict des robots\non:\n  workflow_run:\n    workflows:\n      - Robot A\n"
                          "    types: [completed]\n")
             self.assertEqual(verdict.robots_de_pr(d) - verdict.ecoutes(os.path.join(d, "verdict.yml")),
-                             {"Robot B", "Robot C"})
+                             {"Robot B", "Robot C", "Robot E"})
 
 
 if __name__ == "__main__":
