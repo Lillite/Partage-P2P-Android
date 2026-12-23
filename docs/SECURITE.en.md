@@ -73,11 +73,12 @@ site's behaviour.
   revocable; an unknown, revoked or expired link gets the same 404 answer. Only an account that may write
   sees the links. The count goes by the bytes really sent: a download counts each time an address has
   received as many bytes as the file holds, however they were asked; a HEAD, a messaging app's preview
-  or a refused range count nothing. A limited link is a number of places: an address that has started a
-  download keeps one until that download is whole (at most until the link's date) and is never sent
-  more than it still lacks; an answer's bytes are booked before they leave, so neither simultaneous
-  requests nor a one-byte start yield more whole copies than the count. A new address gets in only
-  while a place is free. A file changed since the link was made is no longer served (410).
+  or a refused range count nothing. A limited link has a budget of bytes for everyone together: its
+  number of downloads times the file's size, plus a margin for resumes that is always under one file.
+  Each answer books its bytes, and the booking is written to the disk before they leave: neither
+  simultaneous requests, nor a crash, nor a restart yield more whole copies than the count. What a cut
+  answer did not send goes back to the budget. A preview spends only its bytes and blocks nobody. A
+  file changed since the link was made is no longer served (410).
 - Only the administrator opens a link "to every network". It lets an address outside the allowed
   networks in for this link only: before any other check, any other address asked answers it 404 (never
   405 or 421), those addresses have their own places (8 connections, 2 per address) and never take the

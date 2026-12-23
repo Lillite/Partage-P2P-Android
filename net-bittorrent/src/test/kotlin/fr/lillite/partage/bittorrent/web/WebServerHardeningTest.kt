@@ -86,9 +86,10 @@ class WebServerHardeningTest {
                 s.getOutputStream().flush()
                 runCatching { while (s.getInputStream().read() >= 0) Unit }
             }
+            // waited with the server still open: a stopped server says nothing (it is being closed)
+            val start = System.currentTimeMillis()
+            while (errors.size < 2 && System.currentTimeMillis() - start < 10_000) Thread.sleep(20)
         }
-        val start = System.currentTimeMillis()
-        while (errors.size < 2 && System.currentTimeMillis() - start < 10_000) Thread.sleep(20)
         assertEquals(errors.toString(), "poll refusé", errors.first().message)
         assertTrue(errors.toString(), errors.drop(1).any { it is java.io.IOException })
     }

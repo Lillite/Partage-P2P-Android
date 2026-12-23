@@ -37,8 +37,10 @@ data class WebShare(
     val used: Int = 0,
     /** Bytes sent to each address that do not make a whole download yet (a download in progress). */
     val partial: Map<String, Long> = emptyMap(),
+    /** Bytes of the budget spent by a limited link (see [budget]): booked before they leave. */
+    val spent: Long = 0,
 ) {
-    fun open(now: Long): Boolean = now < expiresAt && (maxDownloads == 0 || used < maxDownloads)
+    fun open(now: Long): Boolean = now < expiresAt && hasRoom()
 }
 
 /**
@@ -47,12 +49,11 @@ data class WebShare(
  * for its number of downloads, or until revoked. What counts is what really leaves the phone: each
  * time an address has been sent as many bytes as the file holds, one download is counted, however
  * the bytes were asked (whole, by « Range », in pieces, cut and resumed). A HEAD, a link preview that
- * reads a few bytes, a refused range count nothing. A limited link is a number of places: an address
- * that has started a download holds one until that download is whole, and is never sent more than
- * what it still lacks (several requests at once share that rest, the bytes in flight are booked
- * before they leave). A new address gets a place only while one is free, so that neither parallel
- * requests nor a one-byte start can yield more whole copies than the count. A started download keeps
- * its place until the link's date. Never anything after the date.
+ * reads a few bytes, a refused range count nothing. A limited link has a budget of bytes for everyone
+ * together, its number of downloads times the file's size plus a margin always under one file; each
+ * answer books its bytes and the booking is written to the disk before they leave, so that neither
+ * simultaneous requests, nor a crash, nor a restart give more than the count of whole copies. What
+ * an answer did not send goes back to the budget. Never anything after the date.
  */
 class WebShares(
     private val file: File,
@@ -64,8 +65,6 @@ class WebShares(
     private val random = SecureRandom()
     private val _list = MutableStateFlow(load())
 
-    /** Bytes booked for answers still being sent (memory only: lost with the app, as those answers). */
-    private val flight = ShareFlight()
 
     /** The links still open, newest first. */
     val list: StateFlow<List<WebShare>> = _list
@@ -114,29 +113,30 @@ class WebShares(
         }
         // a HEAD and a refused range send no byte of the file: nothing to book or count
         val dry = req.method == "HEAD" || answer.file == null
-        return when (val b = book(share.token, address, answer.fileLength(), dry)) {
+        return when (val b = book(share.token, answer.fileLength(), dry)) {
             is Booking.Refused -> b.answer
             is Booking.Granted -> if (dry) answer else answer.limited(b.bytes).onSent { n -> sent(share.token, address, n, b.bytes) }
         }
     }
 
-    /** Books what may be sent to [address] now; [dry]: only whether it may (nothing will be sent). */
-    @Synchronized private fun book(token: String, address: String, length: Long, dry: Boolean): Booking {
+    /** Books what may be sent now; [dry]: only whether it may (nothing will be sent). */
+    @Synchronized private fun book(token: String, length: Long, dry: Boolean): Booking {
         val current = _list.value.firstOrNull { it.token == token }?.takeIf { clock() < it.expiresAt } ?: return Booking.Refused(shareUnknown())
-        if (!dry) return flight.book(current, address, length)
-        val closed = current.maxDownloads != 0 && current.size > 0 && flight.room(current, address) == null
-        return if (closed) Booking.Refused(shareFull()) else Booking.Granted(0)
+        if (dry) return if (current.hasRoom()) Booking.Granted(0) else Booking.Refused(shareFull())
+        val b = book(current, length)
+        // spent on the disk before a byte leaves: a crash counts too much, never too little
+        if (b is Booking.Granted && b.share != null) save(_list.value.map { if (it.token == token) b.share else it })
+        return b
     }
 
     /** [n] of the [booked] bytes really left for [address]: counted, a download per file's worth. */
     private fun sent(token: String, address: String, n: Long, booked: Long) {
         val (share, counted) = synchronized(this) {
-            flight.release(token, address, booked)
             val current = _list.value.firstOrNull { it.token == token } ?: return
-            val (next, counted) = countSent(current, address, n, clock())
+            val (next, counted) = countSent(current, address, n, booked, clock())
             val list = _list.value.map { if (it.token == token) next else it }
-            // written when a download is counted or a place taken or freed, not at each piece sent
-            if (next.used != current.used || next.partial.keys != current.partial.keys) save(list) else _list.value = list
+            // written when the budget, the count or the addresses in progress change, not for nothing
+            if (next.spent != current.spent || next.used != current.used || next.partial.keys != current.partial.keys) save(list) else _list.value = list
             next to counted
         }
         counted.forEach { d -> runCatching { onDownload(share, d) } }
@@ -164,5 +164,9 @@ class WebShares(
         const val MAX_DOWNLOADS = 1_000
         const val MAX_LOG = 50
         const val MAX_PARTIAL = 64
+
+        /** The margin of a limited link: at least 4 MiB, else a tenth of the file, always under one file. */
+        const val MARGIN_MIN = 4L * 1024 * 1024
+        const val MARGIN_PART = 10
     }
 }
