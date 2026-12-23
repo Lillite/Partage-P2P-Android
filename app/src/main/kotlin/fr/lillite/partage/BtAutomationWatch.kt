@@ -49,7 +49,7 @@ class BtAutomationWatch(private val context: Context, private val engines: Engin
         val t = engines.torrent
         t.knownCountries = { engines.ed2k.geoIp.codes() }
         t.countryRanges = { codes -> engines.ed2k.geoIp.ranges(codes).mapNotNull { IpFilterParser.parseLine(it) } }
-        t.onSuperseded = { id, why -> notify(ID_SUPERSEDED + (id.hashCode() and 0xFFF), appText(R.string.uy_btautomationwatch_nouvelle_version_torrent), "${nameOf(id)} : $why") }
+        t.onSuperseded = { id, why -> notify(ID_SUPERSEDED + (id.hashCode() and 0xFFF), appText(R.string.uy_btautomationwatch_nouvelle_version_torrent), appText(R.string.em_libelle_valeur, nameOf(id), why)) }
         scope.launch { loop() }
     }
 

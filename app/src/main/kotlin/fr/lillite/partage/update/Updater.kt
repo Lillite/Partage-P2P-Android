@@ -227,7 +227,7 @@ class Updater(private val app: PartageApp) {
     fun install(file: File) {
         _state.value = State.Installing
         runCatching { installPackage(file, app.packageName, extension = null) }
-            .onFailure { _state.value = State.Failed("Installation impossible : ${it.message}"); Journal.w("Mises à jour", "Installation", it) }
+            .onFailure { _state.value = State.Failed(appText(R.string.uy_updater_installation_impossible_detail, it.message)); Journal.w("Mises à jour", "Installation", it) }
     }
 
     private fun installPackage(file: File, packageName: String, extension: Extension?) {

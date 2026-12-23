@@ -43,4 +43,5 @@
     <string name="uy_btautomationwatch_bittorrent_pause_donnees">BitTorrent est en pause sur les données mobiles jusqu\'au %1$s. Le Wi-Fi n\'est pas compté.</string>
     <string name="uy_btautomationwatch_automatisation_bittorrent">Automatisation BitTorrent</string>
     <string name="uy_updater_erreur_seule">erreur</string>
+    <string name="uy_updater_installation_impossible_detail">Installation impossible : %1$s</string>
 </resources>

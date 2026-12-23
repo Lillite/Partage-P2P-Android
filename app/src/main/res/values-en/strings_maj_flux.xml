@@ -6,14 +6,14 @@
     <string name="uy_updater_fichier_appli_android">The file is not a valid Android app</string>
     <string name="uy_updater_fichier_autre_appli">This file is another app: refused</string>
     <string name="uy_updater_fichier_plus_recent">This file is not newer than the installed version</string>
-    <string name="uy_updater_nouvelle_version_signee">The new version is not signed with the same key as the installed app. Android would refuse to install it over it: this happens with a version built elsewhere. Install it from the releases page if you know where it comes from.</string>
+    <string name="uy_updater_nouvelle_version_signee">The new version is not signed with the same key as the installed app. Android would not install it over the current one: this happens with a version built elsewhere. Install it from the releases page if you know where it comes from.</string>
     <string name="uy_updater_github_repondu_http">GitHub answered HTTP %1$s</string>
     <string name="uy_updater_telechargement_refuse_http">Download refused (HTTP %1$s)</string>
     <string name="uy_updater_fichier_telecharge_correspond">The downloaded file does not match the published one (different checksum): it was deleted</string>
     <string name="uy_updater_extension_encore_publiee">The %1$s extension is not published in the project\'s releases yet</string>
     <string name="uy_updater_installation_impossible">Could not install</string>
     <string name="uy_updater_fichier_extension_refuse">This file is not the %1$s extension: refused</string>
-    <string name="uy_updater_cette_extension_signee">This extension is not signed with the same key as the installed app: it would refuse to talk to it. This happens if the app comes from elsewhere (F-Droid, home build).</string>
+    <string name="uy_updater_cette_extension_signee">This extension is not signed with the same key as the installed app: it would refuse to talk to it. This happens if the app comes from elsewhere (F-Droid, self-built).</string>
     <string name="uy_updater_android_refuse_installation">Android refused the installation: %1$s</string>
     <string name="uy_updater_mises_jour_appli">App updates</string>
     <string name="uy_updater_nouvelle_version_partage">New version of Partage P2P</string>
@@ -43,4 +43,5 @@
     <string name="uy_btautomationwatch_bittorrent_pause_donnees">BitTorrent is paused on mobile data until %1$s. Wi-Fi is not counted.</string>
     <string name="uy_btautomationwatch_automatisation_bittorrent">BitTorrent automation</string>
     <string name="uy_updater_erreur_seule">error</string>
+    <string name="uy_updater_installation_impossible_detail">Could not install: %1$s</string>
 </resources>
