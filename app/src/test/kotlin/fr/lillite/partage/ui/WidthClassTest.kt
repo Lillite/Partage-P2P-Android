@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** GE-1, GE-2 (lot L): the width classes, and the Torrents tab's list and detail side by side on a wide screen. */
+/** GE-1, GE-2 (lot L): the width classes, and the Torrents tab's and the eMule downloads' list and detail side by side on a wide screen. */
 class WidthClassTest {
     @Test fun phoneInPortraitIsUnchangedAndATabletShowsBoth() {
         assertFalse(WidthClass.listDetail(411)) // phone in portrait
