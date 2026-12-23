@@ -60,7 +60,8 @@ object RemoteNotify {
     fun mail(s: UserSettings): SmtpClient? {
         val password = secrets.state.value.smtpPassword
         if (s.smtpHost.isBlank() || s.mailTo.isBlank() || password.isEmpty()) return null
-        val user = s.smtpUser.ifBlank { s.mailFrom }
+        // « Nom <a@b> » as sender: only « a@b » can be the user name
+        val user = s.smtpUser.ifBlank { runCatching { SmtpClient.address(s.mailFrom) }.getOrDefault(s.mailFrom) }
         val account = SmtpAccount(s.smtpHost.trim(), s.smtpPort, if (s.smtpTls) SmtpSecurity.TLS else SmtpSecurity.STARTTLS, user.trim(), password, s.mailFrom.ifBlank { user }.trim(), s.mailTo.trim())
         return SmtpClient(account)
     }
@@ -69,7 +70,7 @@ object RemoteNotify {
     internal fun channels(): List<Pair<String, NotifyChannel>> {
         val s = settings() ?: return emptyList()
         return listOfNotNull(
-            bot()?.takeIf { s.telegramOn && s.telegramChat != 0L }?.let { b -> "Telegram" to NotifyChannel { b.send(s.telegramChat, it) } },
+            bot()?.takeIf { s.telegramOn && s.telegramChat > 0L }?.let { b -> "Telegram" to NotifyChannel { b.send(s.telegramChat, it) } },
             mail(s)?.takeIf { s.mailOn }?.let { m -> "E-mail" to NotifyChannel { m.send(it.lineSequence().first(), it) } },
         )
     }

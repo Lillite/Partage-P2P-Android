@@ -464,4 +464,6 @@
     <string name="rn_oublier_mdp">Forget the password</string>
     <string name="rn_oublier_question">Erase this secret from the phone? Notices through this channel stop until you set a new one.</string>
     <string name="rn_oublie">Erased</string>
+    <string name="rn_illisible">The saved token and password can no longer be opened (the phone\'s key store key changed). Erase them, then give them again.</string>
+    <string name="rn_effacer_illisibles">Erase the unreadable secrets</string>
 </resources>

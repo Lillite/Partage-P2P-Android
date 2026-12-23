@@ -93,18 +93,19 @@ class NotifyRulesTest {
     @Test fun anEventPostedDuringASendIsNotLeftBehind() {
         val got = ArrayList<String>()
         var hub: NotifyHub? = null
+        var flushing = false
         var once = true
         hub = NotifyHub(scope, { NotifyRules(names = true) }, {
-            listOf("t" to NotifyChannel { m ->
-                got += m
-                // posted while the previous batch is being sent
-                if (once) {
-                    once = false
-                    hub!!.post(NotifyEvent(NotifyKind.FINISHED, "pendant"))
-                }
-            })
+            // posted inside the window's own end (flush asks for the channels after taking the batch)
+            if (flushing && once) {
+                once = false
+                hub!!.post(NotifyEvent(NotifyKind.FINISHED, "pendant"))
+            }
+            listOf("t" to NotifyChannel { m -> got += m })
         })
         hub.post(NotifyEvent(NotifyKind.ADDED, "premier"))
+        scope.runCurrent()
+        flushing = true
         scope.advanceTimeBy(61_000)
         scope.runCurrent()
         scope.advanceTimeBy(61_000)

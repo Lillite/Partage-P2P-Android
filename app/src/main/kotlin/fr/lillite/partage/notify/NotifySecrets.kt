@@ -9,7 +9,8 @@ import java.io.File
 /**
  * LE-47, LE-49: the Telegram bot token and the mail application password, in one file sealed by
  * the Android Keystore ([seal], [open]), never in the settings file. Read back before it replaces
- * the previous file. An unreadable file (Keystore reset) leaves both empty: nothing is sent.
+ * the previous file. An unreadable file (Keystore reset) leaves both empty: nothing is sent, nothing
+ * is saved over it until the user erases it ([reset], « Effacer les secrets illisibles »).
  */
 class NotifySecrets(dir: File, private val seal: (ByteArray) -> ByteArray, private val open: (ByteArray) -> ByteArray) {
     @Serializable
@@ -29,6 +30,22 @@ class NotifySecrets(dir: File, private val seal: (ByteArray) -> ByteArray, priva
     @Volatile private var readable = false
     private val _state = MutableStateFlow(readOrNull()?.also { readable = true } ?: State())
     val state: StateFlow<State> = _state
+
+    /** The file is there and could not be opened, even on a new try: only [reset] gets out of it. */
+    @Synchronized fun unreadable(): Boolean {
+        if (!file.isFile || readable) return false
+        val again = readOrNull() ?: return true
+        _state.value = again
+        readable = true
+        return false
+    }
+
+    /** Erases the sealed file (its key is lost): both secrets are to be given again. */
+    @Synchronized fun reset() {
+        file.delete()
+        readable = true
+        _state.value = State()
+    }
 
     /** null keeps the value already saved (a field left empty on the screen). */
     @Synchronized fun save(telegramToken: String? = null, smtpPassword: String? = null) {

@@ -51,4 +51,16 @@ class NotifySecretsTest {
         assertEquals("gardé", NotifySecrets(dir, seal, open).state.value.smtpPassword)
         assertTrue(File(dir, NotifySecrets.FILE).isFile)
     }
+
+    @Test fun aFileThatCannotBeOpenedIsNeverOverwrittenUntilErased() {
+        NotifySecrets(dir, seal, open).save(telegramToken = token, smtpPassword = "un")
+        // the Keystore key was replaced: the old file can no longer be opened
+        val lost = NotifySecrets(dir, seal) { throw javax.crypto.AEADBadTagException("clé perdue") }
+        assertTrue(lost.unreadable())
+        assertThrows(Exception::class.java) { lost.save(smtpPassword = "deux") }
+        lost.reset()
+        assertFalse(lost.unreadable())
+        assertEquals("", lost.state.value.telegramToken)
+        assertFalse(File(dir, NotifySecrets.FILE).exists())
+    }
 }

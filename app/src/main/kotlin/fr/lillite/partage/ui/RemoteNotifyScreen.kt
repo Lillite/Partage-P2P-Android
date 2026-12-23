@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,8 +63,14 @@ fun RemoteNotifyScreen(vm: MainViewModel) {
 @Composable
 private fun RemoteNotifyPage(vm: MainViewModel, store: NotifySecrets) {
     var message by remember { mutableStateOf<String?>(null) }
+    var broken by remember { mutableStateOf(false) }
+    LaunchedEffect(store) { broken = withContext(Dispatchers.IO) { store.unreadable() } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag(REMOTE_NOTIFY_PAGE)) {
         WSmall(stringResource(R.string.rn_intro))
+        if (broken) {
+            WSmall(stringResource(R.string.rn_illisible), "rn-illisible")
+            Forget(R.string.rn_effacer_illisibles, "rn-effacer-illisibles", { message = it }, then = { broken = false }) { store.reset() }
+        }
         WHeading(stringResource(R.string.rn_section_evenements))
         Kinds(vm)
         WHeading(stringResource(R.string.rn_section_telegram))
@@ -166,9 +173,8 @@ private fun TelegramPart(vm: MainViewModel, store: NotifySecrets, say: (String) 
         ) { Text(stringResource(R.string.rn_trouver)) }
     }
     if (saved) {
-        Forget(R.string.rn_oublier_jeton, "rn-oublier-jeton", say) {
+        Forget(R.string.rn_oublier_jeton, "rn-oublier-jeton", say, then = { vm.update { it.copy(telegramChat = 0L) } }) {
             store.save(telegramToken = "")
-            vm.update { it.copy(telegramChat = 0L) }
         }
     }
     WSmall(
@@ -273,7 +279,7 @@ private fun MailPart(vm: MainViewModel, store: NotifySecrets, say: (String) -> U
 
 /** « Oublier… »: the sealed secret erased (off the main thread), after a confirmation. */
 @Composable
-private fun Forget(label: Int, tag: String, say: (String) -> Unit, forget: () -> Unit) {
+private fun Forget(label: Int, tag: String, say: (String) -> Unit, then: () -> Unit = {}, forget: () -> Unit) {
     val scope = rememberCoroutineScope()
     var asking by remember { mutableStateOf(false) }
     val done = stringResource(R.string.rn_oublie)
@@ -287,6 +293,8 @@ private fun Forget(label: Int, tag: String, say: (String) -> Unit, forget: () ->
                     asking = false
                     scope.launch {
                         val r = withContext(Dispatchers.IO) { runCatching(forget) }
+                        // the settings are changed back here, on the main thread, like every other change of the page
+                        if (r.isSuccess) then()
                         say(r.fold({ done }, { it.message ?: it.javaClass.simpleName }))
                     }
                 }, Modifier.testTag("$tag-oui")) { Text(stringResource(label)) }

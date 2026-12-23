@@ -163,7 +163,7 @@ class TelegramTest {
             val c = TelegramCommands(555, host)
             var calls = 0
             kotlinx.coroutines.withTimeout(60_000) {
-                bot(s).listen(c, on = { api.offsets.count { it == "42" } == 0 && calls++ < 1_000 })
+                bot(s).listen(c, on = { api.offsets.count { it == "42" } == 0 && calls++ < 1_000 }, firstPauseMs = 10)
             }
             assertTrue("l'ancien /pause n'est jamais exécuté", host.done.none { it.startsWith("pause") })
             assertEquals(listOf("-1", "-1", "-1", "41", "42"), api.offsets.take(5))

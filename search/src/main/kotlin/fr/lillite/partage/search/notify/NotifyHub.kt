@@ -73,7 +73,9 @@ class NotifyHub(
         var attempt = 1
         var waited = 0L
         while (true) {
-            if (blocked() != null && waited < blockedMaxMs) {
+            if (blocked() != null) {
+                // a cut longer than that: dropped, no try spent in vain while it still holds
+                if (waited >= blockedMaxMs) return
                 delay(blockedPollMs)
                 waited += blockedPollMs
                 continue

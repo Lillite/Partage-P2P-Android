@@ -80,9 +80,13 @@ internal object RemoteNotifyWatch {
         var told: String? = runCatching { file.readText().trim() }.getOrNull()
         app.updater.state.collect { st ->
             if (st is Updater.State.Available && st.release.tag != told) {
-                told = st.release.tag
-                runCatching { file.writeText(st.release.tag) }
-                RemoteNotify.post(NotifyEvent(NotifyKind.UPDATE, detail = st.release.tag))
+                // kept as told only when it really goes out, so a channel set up later still hears of it
+                val s = RemoteNotify.settings()
+                if (s != null && NotifyKind.UPDATE.key in s.remoteNotifyKinds && RemoteNotify.channels().isNotEmpty()) {
+                    told = st.release.tag
+                    runCatching { file.writeText(st.release.tag) }
+                    RemoteNotify.post(NotifyEvent(NotifyKind.UPDATE, detail = st.release.tag))
+                }
             }
         }
     }
@@ -99,7 +103,7 @@ internal object RemoteNotifyWatch {
                 val commands = TelegramCommands(chat, RemoteBotHost(app)) { u ->
                     // one line per conversation and per hour: a stranger cannot fill the log
                     val now = System.currentTimeMillis()
-                    if (now - (strangers[u.chat] ?: 0L) >= STRANGER_LOG_MS && strangers.size < MAX_STRANGERS) {
+                    if (now - (strangers[u.chat] ?: 0L) >= STRANGER_LOG_MS && (strangers.size < MAX_STRANGERS || u.chat in strangers)) {
                         strangers[u.chat] = now
                         Journal.w(TAG, "Commande Telegram ignorée : conversation ${u.chat} (${u.from.ifEmpty { "?" }}) n'est pas la tienne")
                     }

@@ -468,4 +468,6 @@
     <string name="rn_oublier_mdp">Oublier le mot de passe</string>
     <string name="rn_oublier_question">Effacer ce secret du téléphone ? Les avis par ce canal s\'arrêtent jusqu\'à ce que tu en mettes un nouveau.</string>
     <string name="rn_oublie">Effacé</string>
+    <string name="rn_illisible">Le jeton et le mot de passe enregistrés ne peuvent plus être ouverts (la clé du coffre du téléphone a changé). Efface-les, puis redonne-les.</string>
+    <string name="rn_effacer_illisibles">Effacer les secrets illisibles</string>
 </resources>

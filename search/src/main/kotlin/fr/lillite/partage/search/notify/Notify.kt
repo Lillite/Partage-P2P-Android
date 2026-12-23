@@ -41,9 +41,9 @@ object NotifyText {
     // passkeys and keys: 24+ letters and digits mixed (hexadecimal, base 32/58/62)
     private val secret = Regex("""\b(?=[0-9A-Za-z]*[0-9])(?=[0-9A-Za-z]*[A-Za-z])[0-9A-Za-z]{24,}\b""")
 
-    // base 64 tokens (with « - » and « _ »): 32+ long with 8 digits or more; a name such as
+    // base 64 tokens (with « - » and « _ »): 32+ long with 5 digits or more; a name such as
     // « Mon_Film_Version_Longue_2024 » stays as it is
-    private val token = Regex("""(?<![0-9A-Za-z_\-])(?=(?:[A-Za-z_\-]*[0-9]){8})[0-9A-Za-z_\-]{32,}(?![0-9A-Za-z_\-])""")
+    private val token = Regex("""(?<![0-9A-Za-z_\-])(?=(?:[A-Za-z_\-]*[0-9]){5})[0-9A-Za-z_\-]{32,}(?![0-9A-Za-z_\-])""")
 
     /** Anything that could be a tracker address or a passkey, out. */
     fun scrub(text: String): String = secret.replace(token.replace(url.replace(text, "…"), "…"), "…")

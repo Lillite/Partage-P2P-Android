@@ -86,9 +86,14 @@ class TelegramCommands(private val chat: Long, private val host: BotHost, privat
  * LE-48: the long call of getUpdates, only while [on] says so. Every update is confirmed (its
  * offset), so a command is never run twice; on errors, a growing pause (5 s to 5 min).
  */
-suspend fun TelegramBot.listen(commands: TelegramCommands, on: () -> Boolean, onError: (Throwable) -> Unit = {}) {
+suspend fun TelegramBot.listen(
+    commands: TelegramCommands,
+    on: () -> Boolean,
+    firstPauseMs: Long = FIRST_PAUSE_MS,
+    onError: (Throwable) -> Unit = {},
+) {
     var offset = 0L
-    var pause = FIRST_PAUSE_MS
+    var pause = firstPauseMs
     // the messages sent while the app was closed are not obeyed: only what comes after. Until
     // that skip succeeds (no network yet, VPN not up), nothing is obeyed at all.
     while (true) {
@@ -99,7 +104,7 @@ suspend fun TelegramBot.listen(commands: TelegramCommands, on: () -> Boolean, on
         delay(pause)
         pause = (pause * 2).coerceAtMost(MAX_PAUSE_MS)
     }
-    pause = FIRST_PAUSE_MS
+    pause = firstPauseMs
     while (coroutineContext.isActive && on()) {
         val got = runCatching { updates(offset, TelegramBot.LONG_POLL_S.toInt()) }
         val error = got.exceptionOrNull()
@@ -110,7 +115,7 @@ suspend fun TelegramBot.listen(commands: TelegramCommands, on: () -> Boolean, on
             pause = (pause * 2).coerceAtMost(MAX_PAUSE_MS)
             continue
         }
-        pause = FIRST_PAUSE_MS
+        pause = firstPauseMs
         for (u in got.getOrThrow()) {
             offset = maxOf(offset, u.id + 1)
             commands.answer(u)?.let { reply -> runCatching { send(u.chat, reply) }.onFailure(onError) }
