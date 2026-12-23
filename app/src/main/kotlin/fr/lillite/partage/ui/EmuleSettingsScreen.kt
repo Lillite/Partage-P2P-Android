@@ -345,6 +345,8 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             e.kadPerSubnet, max = 10,
         ) { v -> vm.updateEmule { it.copy(kadPerSubnet = v.coerceAtLeast(1)) } }
         Clickable("Amorçage : nodes.dat", e.kadNodesUrls.joinToString("\n").ifEmpty { "Aucune adresse" }) { editing = "kadNodes" }
+        // RS-74, RS-76: the harvest of the live feed
+        HarvestSwitches(e) { f -> vm.updateEmule(f) }
         Switch2("Index Kad local", "Garde les réponses des recherches eMule sur le téléphone : une recherche les retrouve ensuite, même hors ligne", e.localIndex) { v -> vm.updateEmule { it.copy(localIndex = v) } }
         if (e.localIndex) {
             var indexGen by remember { mutableStateOf(0) }
@@ -1146,4 +1148,16 @@ internal fun nextMapMethods(e: fr.lillite.partage.EmuleSettings): fr.lillite.par
     val i = sets.indexOf(Triple(e.mapPcp, e.mapNatPmp, e.mapUpnp))
     val n = sets[(i + 1) % sets.size]
     return e.copy(mapPcp = n.first, mapNatPmp = n.second, mapUpnp = n.third)
+}
+
+/** RS-74, RS-76: the three switches of the eMule harvest of the live feed (texts in strings.xml). */
+@Composable
+private fun HarvestSwitches(e: fr.lillite.partage.EmuleSettings, update: ((fr.lillite.partage.EmuleSettings) -> fr.lillite.partage.EmuleSettings) -> Unit) {
+    Switch2(stringResource(R.string.moisson_kad), stringResource(R.string.moisson_kad_aide), e.kadHarvest) { v -> update { it.copy(kadHarvest = v) } }
+    Switch2(stringResource(R.string.moisson_serveurs), stringResource(R.string.moisson_serveurs_aide), e.serverHarvest) { v ->
+        update { it.copy(serverHarvest = v) }
+    }
+    Switch2(stringResource(R.string.moisson_mobile), stringResource(R.string.moisson_mobile_aide), e.harvestMobile) { v ->
+        update { it.copy(harvestMobile = v) }
+    }
 }

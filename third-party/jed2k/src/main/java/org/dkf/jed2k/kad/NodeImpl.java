@@ -721,6 +721,10 @@ public class NodeImpl implements ReqDispatcher {
         if (index != null && address != null) {
             index.addSource(p.getFileId(), p.getSource(), Time.currentTime());
             tracker.write(new Kad2PublishRes(p.getFileId(), 1), address);
+            java.util.function.BiConsumer<KadId, Long> listener = tracker.publishSourceListener;
+            if (listener != null) {
+                try { listener.accept(p.getFileId(), p.getSource().getFileSize()); } catch (RuntimeException e) { log.debug("[node] publish source listener {}", e.toString()); }
+            }
         } else {
             log.trace("[node] not indexed source {}", p.getSource());
         }
@@ -735,6 +739,10 @@ public class NodeImpl implements ReqDispatcher {
         addSourceIp(p.getNote(), Endpoint.fromInet(address));
         int load = index.addNote(p.getFileId(), p.getNote(), Time.currentTime());
         if (load < 100) tracker.write(new Kad2PublishRes(p.getFileId(), Math.max(1, load)), address);
+        java.util.function.BiConsumer<KadId, KadSearchEntry> listener = tracker.publishNoteListener;
+        if (listener != null) {
+            try { listener.accept(p.getFileId(), p.getNote()); } catch (RuntimeException e) { log.debug("[node] publish note listener {}", e.toString()); }
+        }
     }
 
     @Override

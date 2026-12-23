@@ -12,6 +12,9 @@ on:
     - cron: '13 2 * * 2'
   workflow_dispatch:
   pull_request:
+    # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
+    # en prête (ready_for_review), et le verdict reste « en attente » tant que la PR est en brouillon.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'net-ed2k/src/main/kotlin/fr/lillite/partage/ed2k/EmuleAiNatT.kt'
       - 'net-ed2k/src/main/kotlin/fr/lillite/partage/ed2k/Utp.kt'
@@ -26,6 +29,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   emuleai:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:

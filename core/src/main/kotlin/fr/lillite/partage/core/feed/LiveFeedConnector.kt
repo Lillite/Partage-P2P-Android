@@ -38,7 +38,7 @@ class LiveFeedConnector(
     companion object {
         fun sourceId(o: FeedOrigin): String = "direct:${o.name}"
 
-        private fun networkOf(o: FeedOrigin): FeedNetwork = if (o == FeedOrigin.KAD) FeedNetwork.ED2K else FeedNetwork.TORRENT
+        private fun networkOf(o: FeedOrigin): FeedNetwork = if (o == FeedOrigin.KAD || o == FeedOrigin.ED2K) FeedNetwork.ED2K else FeedNetwork.TORRENT
 
         fun toItem(i: fr.lillite.partage.core.FeedItem): FeedItem {
             val h = i.hit
