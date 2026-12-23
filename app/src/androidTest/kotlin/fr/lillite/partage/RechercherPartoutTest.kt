@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -60,8 +61,8 @@ class RechercherPartoutTest {
         }.joinToString(" | ")
     }
 
-    private fun capturer(nom: String) {
-        compose.waitForIdle()
+    private fun capturer(nom: String, attendre: Boolean = true) {
+        if (attendre) compose.waitForIdle()
         val image = compose.onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap()
         assertTrue("capture vide : $nom", image.width > 0 && image.height > 0)
         TestStorage().openOutputFile("captures/$nom.png").use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -84,7 +85,8 @@ class RechercherPartoutTest {
         compose.waitUntil(15_000) { compose.onAllNodes(marque).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(marque).assertExists()
         assertTrue(compose.onAllNodes(marque and hasText("Noir pur en mode sombre")).fetchSemanticsNodes().isNotEmpty())
-        capturer("rechercher-partout-mise-en-evidence")
+        // at once: waiting for the app to be idle would let the two seconds of the mark go by
+        capturer("rechercher-partout-mise-en-evidence", attendre = false)
         // two seconds later the mark goes away
         compose.waitUntil(10_000) { compose.onAllNodes(marque).fetchSemanticsNodes().isEmpty() }
         // « Retour »: the search again, with the same input
@@ -104,7 +106,11 @@ class RechercherPartoutTest {
         lignes().forEach { assertTrue(it, it.contains("eMule")) }
         capturer("rechercher-partout-limitee-emule")
         compose.onNodeWithTag("partout-toute-appli").performClick()
-        compose.waitUntil(15_000) { lignes().any { it.contains("BitTorrent") } }
+        // the BitTorrent lines may be further down the list, built as it scrolls
+        compose.waitUntil(15_000) {
+            runCatching { compose.onNodeWithTag("partout-resultats").performScrollToNode(hasText("BitTorrent", substring = true)) }.isSuccess
+        }
+        assertTrue(lignes().any { it.contains("BitTorrent") })
         assertEquals(0, compose.onAllNodesWithTag("partout-toute-appli").fetchSemanticsNodes().size)
     }
 }

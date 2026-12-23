@@ -94,17 +94,24 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
     Column(modifier.fillMaxSize()) {
         if (page != null) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
+                IconButton({ vm.findReturnUsed(); back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
                 // LD-39: the new pages take their title from the strings (French and English)
                 Text(settingsTitle(page!!), style = MaterialTheme.typography.titleLarge)
             }
         }
         // the settings list comes back where it was left; a sub-page opens at its top (KeptPages)
         KeptPages(page ?: "", forget = { it.isNotEmpty() }) { _ ->
+        // OA-31: the lines of this page only take a target of « Rechercher partout » for it; a page
+        // opened by the user (not by a result) forgets the way back to the search
+        androidx.compose.runtime.CompositionLocalProvider(LocalFindPage provides (page ?: "")) {
         when (val p = page) {
             // OA-19, OA-20: a page of a network found from here opens in its tab (one place)
-            null -> Home(vm, bt, query, { query = it }) { r -> if (fr.lillite.partage.nav.PageRegistry.networkPlace(r) != null) vm.openSettings(r) else page = r }
-            else -> SettingsPage(vm, bt, p) { go(it) }
+            null -> Home(vm, bt, query, { query = it }) { r ->
+                vm.findReturnUsed()
+                if (fr.lillite.partage.nav.PageRegistry.networkPlace(r) != null) vm.openSettings(r) else page = r
+            }
+            else -> SettingsPage(vm, bt, p) { vm.findReturnUsed(); go(it) }
+        }
         }
         }
     }
@@ -463,7 +470,7 @@ private fun ItemRow(vm: MainViewModel, bt: BtSettings, item: SettingItem, showSe
     val base = BtSettings.preset(bt.profile)
     val changed = !item.isDefault(bt, base)
     Row(
-        Modifier.fillMaxWidth().clickable {
+        Modifier.fillMaxWidth().findMark(item.label).clickable {
             if (item is SettingItem.Bool) vm.updateBt { item.set(it, !item.get(it)) } else editing = true
         }.padding(start = 16.dp, end = 4.dp).rowPadding(0.dp, 8.dp),
         verticalAlignment = Alignment.CenterVertically,

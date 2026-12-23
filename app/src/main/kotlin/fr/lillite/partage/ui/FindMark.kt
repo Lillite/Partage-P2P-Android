@@ -25,7 +25,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 /**
  * OA-31: the setting a line of « Rechercher partout » leads to. The page opens at its single
@@ -34,7 +33,7 @@ import kotlinx.coroutines.launch
  * must scroll until the line is built ([FindSeek]).
  */
 object FindMark {
-    data class Target(val title: String, val page: String, val serial: Long)
+    data class Target(val title: String, val page: String, val serial: Long, val at: Long = System.currentTimeMillis())
 
     private val _target = MutableStateFlow<Target?>(null)
     val target: StateFlow<Target?> = _target.asStateFlow()
@@ -52,6 +51,9 @@ object FindMark {
     /** A long list gives up after this many screens without the line (a title the page does not show). */
     const val MAX_SCREENS = 60
 
+    /** A target no line took in this time is forgotten (a line hidden, in expert mode only…). */
+    const val EXPIRE_MS = 8_000L
+
     fun ask(title: String, page: String) {
         _target.value = Target(title, page, ++serial)
     }
@@ -64,9 +66,25 @@ object FindMark {
         if (_target.value?.serial == t.serial) _target.value = null
     }
 
-    /** The same title, whatever its accents, case and spaces. */
-    fun matches(title: String, t: Target): Boolean = normalize(title.trim()) == normalize(t.title.trim())
+    /** Still waiting for its line. */
+    fun fresh(t: Target, now: Long = System.currentTimeMillis()): Boolean = now - t.at < EXPIRE_MS
+
+    /**
+     * The same title, whatever its accents, case and spaces. A title of the index that holds a
+     * value (« Thème : … ») is matched by what comes before it (« Thème : Clair »).
+     */
+    fun matches(title: String, t: Target): Boolean {
+        val shown = normalize(title.trim())
+        val asked = t.title.substringBefore('…').trim()
+        return if ('…' in t.title) asked.isNotEmpty() && shown.startsWith(normalize(asked)) else shown == normalize(asked)
+    }
 }
+
+/**
+ * The route of the page shown (« emule », « display »…), given by the page hosts: a line marks
+ * itself only for a target of its own page (a title can be on two pages). Null: any page.
+ */
+val LocalFindPage = androidx.compose.runtime.staticCompositionLocalOf<String?> { null }
 
 /** Set on the line highlighted by [findMark], for the tests and TalkBack. */
 val FindMarked = SemanticsPropertyKey<Boolean>("FindMarked")
@@ -79,7 +97,8 @@ var SemanticsPropertyReceiver.findMarked by FindMarked
 @OptIn(ExperimentalFoundationApi::class)
 fun Modifier.findMark(title: String): Modifier = composed {
     val t by FindMark.target.collectAsState()
-    val mine = t?.takeIf { FindMark.matches(title, it) }
+    val page = LocalFindPage.current
+    val mine = t?.takeIf { (page == null || page == it.page) && FindMark.fresh(it) && FindMark.matches(title, it) }
     if (mine == null) {
         Modifier
     } else {
@@ -90,7 +109,7 @@ fun Modifier.findMark(title: String): Modifier = composed {
             FindMark.seen(mine)
             // once laid out: the lists around it scroll so that it shows whole
             withFrameNanos { }
-            runCatching { request.bringIntoView() }
+            request.bringIntoView()
             delay(FindMark.SHOW_MS)
             alpha.animateTo(0f, tween(FindMark.FADE_MS))
             FindMark.done(mine)
@@ -107,17 +126,21 @@ fun Modifier.findMark(title: String): Modifier = composed {
 @Composable
 fun FindSeek(state: LazyListState, page: String) {
     val t by FindMark.target.collectAsState()
-    val mine = t?.takeIf { it.page == page } ?: return
+    val mine = t?.takeIf { it.page == page && FindMark.fresh(it) } ?: return
     LaunchedEffect(mine.serial) {
         withFrameNanos { }
         if (FindMark.found.value == mine.serial) return@LaunchedEffect
         state.scrollToItem(0)
-        repeat(FindMark.MAX_SCREENS) {
+        var screens = 0
+        while (FindMark.found.value != mine.serial && state.canScrollForward && screens < FindMark.MAX_SCREENS) {
             withFrameNanos { }
-            if (FindMark.found.value == mine.serial || !state.canScrollForward) return@LaunchedEffect
-            val screen = state.layoutInfo.viewportSize.height.coerceAtLeast(1)
-            state.scrollBy(screen * SEEK_STEP)
+            if (FindMark.found.value == mine.serial) break
+            state.scrollBy(state.layoutInfo.viewportSize.height.coerceAtLeast(1) * SEEK_STEP)
+            screens++
         }
+        withFrameNanos { }
+        // no line of that title here: forgotten, so it never takes the list again nor marks another page
+        if (FindMark.found.value != mine.serial) FindMark.done(mine)
     }
 }
 
@@ -125,46 +148,45 @@ fun FindSeek(state: LazyListState, page: String) {
 private const val SEEK_STEP = 0.8f
 
 /**
- * OA-31, OA-36: « Rechercher partout » for the whole app, opened from the Accueil, the top of the
- * Réglages, a network's Réglages (limited to it) or the icon; and « Retour » on the page a result
- * opened, which comes back to the search with the same input.
- *
- * The return is the first « Retour » after the page is built: its callback is added once that
- * page's own ones are (they would be called first otherwise). A sub-page opened from there adds
- * its own after it, and goes back to the page first. Changing page by the bar forgets it.
+ * OA-31, OA-36: « Rechercher partout » for the whole app, opened from the top of the Réglages, a
+ * network's Réglages (limited to it), the icon, or again by « Retour » (the Accueil keeps its own).
+ * Shown once the app has [started] (never over the first windows).
  */
 @Composable
-fun FindHost(vm: fr.lillite.partage.MainViewModel, openTab: (String) -> Unit) {
+fun FindHost(vm: fr.lillite.partage.MainViewModel, started: Boolean, openTab: (String) -> Unit) {
     val ask by vm.findAsk.collectAsState()
-    ask?.let { a ->
+    ask?.takeIf { started }?.let { a ->
         androidx.compose.runtime.key(a.serial) {
-            UniversalSearch(vm, openTab, a.query, a.scope) { vm.findClosed() }
+            UniversalSearch(vm, openTab, a.query, a.scope, a.filters) { vm.findClosed() }
         }
     }
     val back by vm.findReturn.collectAsState()
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val dispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher ?: return
-    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    val r = back ?: return
-    androidx.compose.runtime.DisposableEffect(r.serial) {
-        val callback = object : androidx.activity.OnBackPressedCallback(false) {
-            override fun handleOnBackPressed() {
-                vm.findReturnUsed()
-                vm.openFind(r.query, r.scope)
-            }
-        }
-        val added = scope.launch {
-            // the page opened is built over two frames (PF-C11), then its own « Retour » are in place
-            delay(RETURN_AFTER_MS)
-            dispatcher.addCallback(owner, callback)
-            callback.isEnabled = true
-        }
-        onDispose {
-            added.cancel()
-            callback.remove()
+    back?.let { r ->
+        // the tab the result opened, once it is shown: leaving it forgets the return (FindBack)
+        LaunchedEffect(r.serial) {
+            delay(RETURN_AT_MS)
+            vm.findReturnAt(vm.tabNow)
         }
     }
 }
 
-/** After this, the page a result opened has added its own « Retour » (two frames are about 35 ms). */
-private const val RETURN_AFTER_MS = 300L
+/**
+ * OA-31: « Retour » on the page a result opened comes back to the search, with the same input.
+ * Composed after the page ([page]): its callback comes after the page's own ones, so it is the one
+ * called; a page changed by the user (another page, another tab, a sub-page) forgets it.
+ */
+@Composable
+fun FindBack(vm: fr.lillite.partage.MainViewModel, page: String) {
+    val back by vm.findReturn.collectAsState()
+    back?.let { r ->
+        androidx.compose.runtime.key(r.serial, page) {
+            androidx.activity.compose.BackHandler {
+                vm.findReturnUsed()
+                vm.openFind(r.query, r.scope, r.filters)
+            }
+        }
+    }
+}
+
+/** By then the result's tab is the one shown (its page is built over two frames, PF-C11). */
+private const val RETURN_AT_MS = 300L

@@ -295,6 +295,8 @@ private fun Root(vm: MainViewModel) {
     // JR-9: which screen the user is on, for the « last actions » of a report (never what they type).
     LaunchedEffect(tab) {
         vm.tabNow = tab
+        // OA-31: another tab shown (bar, « Plus », a link, « Retour ») forgets the way back to the search
+        vm.findPageChanged(tab)
         fr.lillite.partage.core.Journal.action("onglet " + Tabs.label(tab))
     }
     // PF-C11: the tab touched shows as chosen at the next frame, and its page is built at the frame
@@ -315,13 +317,13 @@ private fun Root(vm: MainViewModel) {
             if (undone) undo?.invoke()
         }
     }
-    // OA-31, OA-36: « Rechercher partout », from anywhere; « Retour » on a result's page comes back to it
-    fr.lillite.partage.ui.FindHost(vm, ::show)
     val pending by vm.pending.collectAsState()
     val goSearch by vm.goSearch.collectAsState()
     LaunchedEffect(goSearch) { if (goSearch > 0) show(Tabs.SEARCH) }
     // The windows below (dialogs) wait until the app has started: see startupDone().
     val started = startupDone()
+    // OA-31, OA-36: « Rechercher partout », from anywhere; « Retour » on a result's page comes back to it
+    fr.lillite.partage.ui.FindHost(vm, started, ::show)
     // « Fully drawn » for Android and the CI's measures (timeToFullDisplay, cahier PF-B2): the first
     // screen is drawn and the main thread has gone idle, so the app answers at once.
     androidx.activity.compose.ReportDrawnWhen { started }
@@ -445,6 +447,8 @@ private fun Root(vm: MainViewModel) {
                     else -> SettingsScreen(vm, m)
                 }
             }
+            // after the page: its « Retour » to the search is the one called (OA-31)
+            fr.lillite.partage.ui.FindBack(vm, page)
         }
     }
 }

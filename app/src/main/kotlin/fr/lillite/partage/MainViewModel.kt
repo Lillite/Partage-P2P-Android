@@ -2369,21 +2369,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun settingsPageShown() { _settingsPage.value = null }
 
     /** « Rechercher partout » asked open (OA-36): [query] typed in, [scope] the network it is limited to (null: the whole app). */
-    data class FindAsk(val query: String, val scope: String?, val serial: Long)
+    data class FindAsk(val query: String, val scope: String?, val serial: Long, val filters: List<String> = emptyList(), val tab: String? = null)
     private var findSerial = 0L
     private val _findAsk = MutableStateFlow<FindAsk?>(null)
     val findAsk: StateFlow<FindAsk?> = _findAsk.asStateFlow()
-    fun openFind(query: String = "", scope: String? = null) {
+    fun openFind(query: String = "", scope: String? = null, filters: List<String> = emptyList()) {
         _findReturn.value = null
-        _findAsk.value = FindAsk(query, scope, ++findSerial)
+        _findAsk.value = FindAsk(query, scope, ++findSerial, filters)
     }
     fun findClosed() { _findAsk.value = null }
 
     private val _findReturn = MutableStateFlow<FindAsk?>(null)
     /** OA-31: the search a result was opened from; « Retour » on its page opens it again, with the same input. */
     val findReturn: StateFlow<FindAsk?> = _findReturn.asStateFlow()
-    fun findOpened(query: String, scope: String?) { _findReturn.value = FindAsk(query, scope, ++findSerial) }
+    fun findOpened(query: String, scope: String?, filters: List<String>) { _findReturn.value = FindAsk(query, scope, ++findSerial, filters) }
     fun findReturnUsed() { _findReturn.value = null }
+    /** The tab the result opened: another tab shown later forgets the return. */
+    fun findReturnAt(tab: String) { _findReturn.value = _findReturn.value?.copy(tab = tab) }
+    /** The page changed by the user (another tab, page or sub-page): « Retour » no longer leads to the search. */
+    fun findPageChanged(tab: String) { _findReturn.value?.tab?.let { if (it != tab) _findReturn.value = null } }
 
     /** A page asked in a network tab (OA-19, OA-20): [route] null for the sub-tab itself; [from] the tab to go back to. */
     data class NetworkPage(val tab: String, val sub: String, val route: String?, val query: String, val from: String?, val serial: Long)

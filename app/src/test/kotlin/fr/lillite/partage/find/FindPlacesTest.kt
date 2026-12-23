@@ -29,6 +29,15 @@ class FindPlacesTest {
         FindMark.done(next)
         assertNull(FindMark.target.value)
         assertEquals(2_000L, FindMark.SHOW_MS)
+        // a title holding a value (« Thème : … » in the index) is matched by what comes before it
+        FindMark.ask("Thème : …", "app")
+        val theme = FindMark.target.value!!
+        assertTrue(FindMark.matches("Thème : Clair", theme))
+        assertFalse(FindMark.matches("Thèmes", theme))
+        // a target no line took is forgotten after a while
+        assertTrue(FindMark.fresh(theme, theme.at + 1_000))
+        assertFalse(FindMark.fresh(theme, theme.at + FindMark.EXPIRE_MS))
+        FindMark.done(theme)
     }
 
     @Test fun oa31TheLinesOfTheSettingsCarryTheMark() {
@@ -47,6 +56,14 @@ class FindPlacesTest {
             assertTrue(f, settings.substringAfter(f).substringBefore("\n}\n").contains(".findMark(title)"))
         }
         assertTrue(src("ui/NetworksScreen.kt").substringAfter("private fun Toggle(").substringBefore("\n}\n").contains(".findMark(label)"))
+        // the BitTorrent lines too, and a line only marks itself for a target of its own page
+        assertTrue(settings.substringAfter("private fun ItemRow(").substringBefore("\n}\n").contains(".findMark(item.label)"))
+        val mark = src("ui/FindMark.kt")
+        assertTrue(mark.contains("(page == null || page == it.page) && FindMark.fresh(it) && FindMark.matches(title, it)"))
+        assertTrue(settings.contains("CompositionLocalProvider(LocalFindPage provides (page ?: \"\"))"))
+        assertTrue(src("ui/NetworkPages.kt").contains("CompositionLocalProvider(LocalFindPage provides page)"))
+        // a list that never finds the line forgets the target
+        assertTrue(mark.contains("if (FindMark.found.value != mine.serial) FindMark.done(mine)"))
         // a tap on a setting asks for its mark on its page
         val ui = src("ui/UniversalSearch.kt")
         assertTrue(ui.contains("FindMark.ask(e.title, rest.substringBefore(':'))") && ui.contains("FindMark.ask(e.title, \"bt\")"))
@@ -54,15 +71,21 @@ class FindPlacesTest {
 
     @Test fun oa31BackComesBackToTheSearchWithTheSameInput() {
         val ui = src("ui/UniversalSearch.kt")
-        assertTrue(ui.contains("vm.findOpened(typed, limited)"))
-        assertTrue(ui.contains("var q by rememberSaveable { mutableStateOf(initial) }"))
-        val host = src("ui/FindMark.kt").substringAfter("fun FindHost(")
-        assertTrue(host.contains("vm.findReturnUsed()\n                vm.openFind(r.query, r.scope)"))
-        assertTrue(host.contains("dispatcher.addCallback(owner, callback)") && host.contains("callback.remove()"))
-        // changing page by the bar or the rail forgets it
+        assertTrue(ui.contains("vm.findOpened(typed, limited, filters)"))
+        assertTrue(ui.contains("var q by rememberSaveable { mutableStateOf(initial) }") && ui.contains("var filters by rememberSaveable { mutableStateOf(initialFilters) }"))
+        val back = src("ui/FindMark.kt").substringAfter("fun FindBack(")
+        assertTrue(back.contains("key(r.serial, page)") && back.contains("vm.findReturnUsed()\n                vm.openFind(r.query, r.scope, r.filters)"))
+        // composed after the page, so its « Retour » is the one called
         val activity = src("MainActivity.kt")
+        assertTrue(activity.indexOf("fr.lillite.partage.ui.FindBack(vm, page)") > activity.indexOf("fr.lillite.partage.ui.KeptPages(page)"))
+        assertTrue(activity.contains("fr.lillite.partage.ui.FindHost(vm, started, ::show)"))
+        // another tab shown, or a page opened by the user, forgets it
         assertEquals(2, Regex("""\{ vm\.findReturnUsed\(\); tab = it }""").findAll(activity).count())
-        assertTrue(activity.contains("fr.lillite.partage.ui.FindHost(vm, ::show)"))
+        assertTrue(activity.contains("vm.findPageChanged(tab)"))
+        val vm = src("MainViewModel.kt")
+        assertTrue(vm.contains("fun findPageChanged(tab: String) { _findReturn.value?.tab?.let { if (it != tab) _findReturn.value = null } }"))
+        assertTrue(src("ui/NetworkPages.kt").contains("root(query) {\n                    vm.findReturnUsed()\n                    open(it)"))
+        assertTrue(src("ui/SettingsScreen.kt").contains("SettingsPage(vm, bt, p) { vm.findReturnUsed(); go(it) }"))
     }
 
     @Test fun oa36FromANetworkAndFromTheIcon() {
@@ -80,7 +103,9 @@ class FindPlacesTest {
         // the icon's shortcut, opened by the main activity
         val shortcuts = src("Shortcuts.kt")
         assertTrue(shortcuts.contains("ShortcutInfoCompat.Builder(context, \"rechercher-partout\")") && shortcuts.contains("putExtra(EXTRA_FIND, true)"))
-        assertTrue(shortcuts.indexOf("\"rechercher-partout\"") < shortcuts.indexOf("add(tab(context, Tabs.SEARCH"))
+        // after the four pages: none of them is pushed out of the places a launcher shows
+        assertTrue(shortcuts.indexOf("Builder(context, \"rechercher-partout\")") > shortcuts.indexOf("add(tab(context, Tabs.FEED"))
+        assertTrue(shortcuts.indexOf("Builder(context, \"rechercher-partout\")") < shortcuts.indexOf("chats.forEach"))
         assertTrue(src("MainActivity.kt").contains("if (intent?.getBooleanExtra(Shortcuts.EXTRA_FIND, false) == true) { vm.openFind(); return }"))
     }
 }
