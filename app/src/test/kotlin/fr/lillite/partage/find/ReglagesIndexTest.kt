@@ -20,8 +20,12 @@ class ReglagesIndexTest {
     private fun englishTexts(): Set<String> = File("src/main/res/values-en").listFiles().orEmpty()
         .filter { it.name.startsWith("strings") && it.name.endsWith(".xml") }
         .flatMap { f -> Regex("""<string\s+name="\w+"[^>]*>(.*?)</string>""", RegexOption.DOT_MATCHES_ALL).findAll(f.readText()).map { it.groupValues[1] } }
-        .map { it.trim().removeSurrounding("\"").replace("\\'", "'").replace("\\\"", "\"").replace("\\n", " ")
-            .replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").replace(Regex("%(\\d+\\$)?[sd]"), "…") }
+        // the same unescaping as the task indexReglages
+        .map {
+            it.trim().removeSurrounding("\"").replace(Regex("\\s+"), " ").replace("\\'", "'").replace("\\\"", "\"")
+                .replace("\\n", " ").replace("\\t", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+                .replace("%%", "\u0000").replace(Regex("""%(\d+\$)?[-#+ 0,(]*\d*(\.\d+)?[sdf]"""), "…").replace("\u0000", "%").trim()
+        }
         .toSet()
 
     @Test
