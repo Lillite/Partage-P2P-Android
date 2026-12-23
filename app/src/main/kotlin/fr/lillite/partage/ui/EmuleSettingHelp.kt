@@ -41,7 +41,8 @@ class LineHelp(val open: (() -> Unit)?, val marked: Boolean)
 @Composable
 fun settingHelp(title: String): LineHelp {
     val ctx = LocalEmuleHelp.current ?: return LineHelp(null, false)
-    val entries = remember(title) { EmuleSettingsCatalog.forScreen(title) }
+    // lot L3: a line shown in English finds its entries by its French title
+    val entries = remember(title) { EmuleSettingsCatalog.forScreen(EmuleScreenTitles.french(title)) }
     if (entries.isEmpty()) return LineHelp(null, false)
     var shown by remember { mutableStateOf(false) }
     if (shown) SettingHelpDialog(title, entries, ctx) { shown = false }

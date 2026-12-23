@@ -56,6 +56,14 @@ class StringsTest {
     }
 
     @Test
+    fun theEmuleSettingsAreTranslated() {
+        // the families stay the French words of the register (data: places, families of the search)
+        assertTranslated("EmuleSettingsScreen", data = setOf(""""Envoi : fonctions des mods""""))
+        val source = File("src/main/kotlin/fr/lillite/partage/ui/EmuleSettingsScreen.kt").readText()
+        assertTrue(source.contains(""""Connexion" to listOf("Connexion", "Serveurs", "Kad""""))
+    }
+
+    @Test
     fun theAppearancePageIsTranslated() {
         assertTranslated("AppearanceScreen")
         // the language note still says the English translation is not complete
@@ -74,7 +82,8 @@ class StringsTest {
         assertEquals("""État d\'eMule""", fr.getValue("outils_emule_etat"))
     }
 
-    private fun assertTranslated(vararg names: String) {
+    /** [data]: literals that are identifiers or data, not texts shown as they are (the families of eMule…). */
+    private fun assertTranslated(vararg names: String, data: Set<String> = emptySet()) {
         val fr = texts("values")
         val en = texts("values-en")
         for (name in names) {
@@ -86,7 +95,7 @@ class StringsTest {
             val literal = Regex(""""(?:[^"\\\n]|\\.)*"""")
             val word = Regex("""\b(le|la|les|des|une|pour|avec|dans|aucun|aucune|sans)\b""")
             val french = source.lines().filterNot { it.trimStart().startsWith("//") || it.trimStart().startsWith("*") }
-                .flatMap { line -> literal.findAll(line).map { it.value }.filter { word.containsMatchIn(it) }.toList() }
+                .flatMap { line -> literal.findAll(line).map { it.value }.filter { word.containsMatchIn(it) && it !in data }.toList() }
             assertEquals("$name : textes français restés dans le code", emptyList<String>(), french)
         }
     }
