@@ -18,18 +18,18 @@ class Ed2kHasherPauseTest {
     @get:Rule val tmp = TemporaryFolder()
 
     @After fun resume() {
-        Ed2kHasher.paused = { false }
+        Ed2kHasher.sharingPaused = { false }
     }
 
     @Test fun hashingWaitsWhilePausedThenFinishesTheSame() {
         val f = tmp.newFile("f").apply { writeBytes(Random(7).nextBytes(2_000_000)) }
-        fun hash(progress: (Long) -> Unit = {}) = FileChannel.open(f.toPath()).use { Ed2kHasher.hash(it, f.length(), progress = progress) }
+        fun hash(paused: () -> Boolean = { false }, progress: (Long) -> Unit = {}) =
+            FileChannel.open(f.toPath()).use { Ed2kHasher.hash(it, f.length(), paused = paused, progress = progress) }
         val expected = hash()
         val pause = AtomicBoolean(true)
-        Ed2kHasher.paused = { pause.get() }
         val done = AtomicLong(0)
         val exec = Executors.newSingleThreadExecutor()
-        val result = exec.submit<FileHashes> { hash { done.set(it) } }
+        val result = exec.submit<FileHashes> { hash({ pause.get() }) { done.set(it) } }
         Thread.sleep(1_200)
         assertTrue("en pause : rien n'est lu (${done.get()} octets)", done.get() == 0L && !result.isDone)
         pause.set(false)
@@ -42,13 +42,24 @@ class Ed2kHasherPauseTest {
     /** A cancelled hash is not held by the pause. */
     @Test fun cancelEndsAPausedHash() {
         val f = tmp.newFile("g").apply { writeBytes(Random(8).nextBytes(500_000)) }
-        Ed2kHasher.paused = { true }
         val cancel = AtomicBoolean(false)
         val exec = Executors.newSingleThreadExecutor()
-        val result = exec.submit<Any?> { runCatching { FileChannel.open(f.toPath()).use { Ed2kHasher.hash(it, f.length(), cancelled = { cancel.get() }) } }.exceptionOrNull() }
+        val result = exec.submit<Any?> {
+            runCatching { FileChannel.open(f.toPath()).use { Ed2kHasher.hash(it, f.length(), cancelled = { cancel.get() }, paused = { true }) } }.exceptionOrNull()
+        }
         Thread.sleep(700)
         cancel.set(true)
         assertTrue(result.get(10, TimeUnit.SECONDS) is HashCancelledException)
+        exec.shutdown()
+    }
+
+    /** A hash someone waits for (chat attachment, fingerprint) never waits for the shared files' pause. */
+    @Test fun onlySharedFilesWait() {
+        val f = tmp.newFile("h").apply { writeBytes(Random(9).nextBytes(400_000)) }
+        Ed2kHasher.sharingPaused = { true }
+        val exec = Executors.newSingleThreadExecutor()
+        val result = exec.submit<FileHashes> { FileChannel.open(f.toPath()).use { Ed2kHasher.hash(it, f.length()) } }
+        result.get(5, TimeUnit.SECONDS)
         exec.shutdown()
     }
 }

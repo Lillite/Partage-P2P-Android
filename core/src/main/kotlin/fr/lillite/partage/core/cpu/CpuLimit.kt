@@ -109,12 +109,16 @@ fun scaled(value: Int, share: Double): Int = if (value <= 0 || share >= 1.0) val
 const val CPU_RATE_FLOOR = 64 * 1024L
 
 /**
- * PF-I5: the strongest step's temporary rate limit (bytes/s) laid over the user's [limit] (0 = none):
- * a share of the rate measured when the step began ([base]), never above the user's own limit,
- * never under [CPU_RATE_FLOOR]. Unchanged when the step adds no rate limit.
+ * PF-I5: the strongest step's temporary rate cap of one network (bytes/s, 0 = none): a share of
+ * that network's rate measured when the step began ([base]), never under [CPU_RATE_FLOOR]. No cap
+ * while nothing was measured (nothing moved yet): the base is measured again at the next reading.
  */
-fun cpuRateLimit(limit: Long, base: Long, share: Double): Long {
-    if (share >= 1.0) return limit
-    val cap = maxOf(CPU_RATE_FLOOR, (base * share).toLong())
-    return if (limit <= 0) cap else minOf(limit, cap)
+fun cpuRateCap(base: Long, share: Double): Long =
+    if (share >= 1.0 || base <= 0) 0 else maxOf(CPU_RATE_FLOOR, (base * share).toLong())
+
+/** A user's [limit] (0 = none) under a [cap] (0 = none): never above either. */
+fun underCap(limit: Long, cap: Long): Long = when {
+    cap <= 0 -> limit
+    limit <= 0 -> cap
+    else -> minOf(limit, cap)
 }

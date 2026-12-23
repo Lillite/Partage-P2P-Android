@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -58,35 +59,84 @@ class Engines(private val context: Context, val prefs: Prefs) {
     val cpu = fr.lillite.partage.diag.CpuWatch(context) { prefs.settings.value.cpuLimit }
 
     init {
-        // PF-I5: eMule's hashing (and its AICH) waits between two blocks while the step asks it to
-        fr.lillite.partage.ed2k.Ed2kHasher.paused = { cpu.state.value.overlay.hashingPaused }
+        // PF-I5: eMule's background hashing of shared files waits between two blocks while the step asks it to
+        fr.lillite.partage.ed2k.Ed2kHasher.sharingPaused = { cpu.state.value.overlay.hashingPaused }
     }
 
-    /** Rates measured when the « débit » step began (bytes/s, 0 = none): the temporary limit is a share of them. */
-    @Volatile private var cpuRateBase = 0L to 0L
+    /**
+     * PF-I5: each network's rates (down, up; bytes/s) measured when the « débit » step began; the
+     * temporary caps are a share of them. A network that moved nothing yet is measured again.
+     */
+    private val cpuBases = java.util.concurrent.ConcurrentHashMap<fr.lillite.partage.core.NetworkId, Pair<Long, Long>>()
 
     private val cpuOverlay: fr.lillite.partage.core.cpu.CpuOverlay get() = cpu.state.value.overlay
 
-    /** PF-I5: the temporary rate limit of the strongest step (bytes/s), laid over the user's [limit] (0 = none). */
-    private fun cpuRate(limit: Long, up: Boolean): Long =
-        fr.lillite.partage.core.cpu.cpuRateLimit(limit, if (up) cpuRateBase.second else cpuRateBase.first, cpuOverlay.rateShare)
+    /** PF-I5: the temporary rate cap of one network (bytes/s, 0 = none). eMule's transfers count Kad's too. */
+    private fun cpuCap(net: fr.lillite.partage.core.NetworkId, up: Boolean): Long {
+        val share = cpuOverlay.rateShare
+        if (share >= 1.0) return 0
+        val base = cpuBases[net] ?: return 0
+        return fr.lillite.partage.core.cpu.cpuRateCap(if (up) base.second else base.first, share)
+    }
+
+    private fun networkOf(t: TransferInfo) =
+        if (t.network == fr.lillite.partage.core.NetworkId.KAD) fr.lillite.partage.core.NetworkId.ED2K else t.network
+
+    /** Measures the networks without a base yet; true when one was found (its cap is new). */
+    private fun measureCpuBases(): Boolean {
+        var found = false
+        val list = transfers.value
+        for (net in listOf(fr.lillite.partage.core.NetworkId.BITTORRENT, fr.lillite.partage.core.NetworkId.ED2K)) {
+            val b = cpuBases[net]
+            if (b != null && (b.first > 0 || b.second > 0)) continue
+            val mine = list.filter { networkOf(it) == net }
+            val now = mine.sumOf { it.downRate } to mine.sumOf { it.upRate }
+            cpuBases[net] = now
+            if (now.first > 0 || now.second > 0) found = true
+        }
+        return found
+    }
+
+    /**
+     * PF-I1 to PF-I5: one reading of the processor limit (every 5 s, on its own thread, whatever
+     * the screens and the service do); a new step, or a rate base measured at last, goes to the
+     * engines at once.
+     */
+    fun cpuTick(force: Boolean = false) {
+        val changed = cpu.sampleIfDue(force)
+        val rates = cpuOverlay.rateShare < 1.0
+        if (!rates) cpuBases.clear()
+        val measured = rates && measureCpuBases()
+        if (changed || measured) applyCpuStep()
+    }
+
+    private val cpuLoop = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Started with the engines (every property is built by then), once, for the app's life. */
+    private fun startCpuLoop() {
+        if (!cpuLoop.compareAndSet(false, true)) return
+        scope.launch(Dispatchers.IO) {
+            while (isActive) {
+                runCatching { cpuTick() }.onFailure { Journal.w("Processeur", "Relevé : ${it.message}") }
+                kotlinx.coroutines.delay(fr.lillite.partage.diag.CpuWatch.EVERY_MS)
+            }
+        }
+    }
 
     /**
      * PF-I5, PF-I6: a new step of the processor limit, applied to the running engines over their
      * settings (which are not touched). Transfers, peers and sources stay as they are (PF-I7).
      */
     fun applyCpuStep() {
-        val o = cpuOverlay
-        if (o.rateShare < 1.0 && cpuRateBase == (0L to 0L)) {
-            val list = transfers.value
-            cpuRateBase = list.sumOf { it.downRate } to list.sumOf { it.upRate }
-        } else if (o.rateShare >= 1.0) {
-            cpuRateBase = 0L to 0L
+        // its own lock, not the engines' one: start() can hold that for long, and no engine thread waits on this one
+        synchronized(cpuApply) {
+            if (!started) return
+            runCatching { torrent.apply(torrentSettings(link)) }.onFailure { Journal.w("Processeur", "Palier BitTorrent : ${it.message}") }
+            runCatching { ed2k.reconfigure(ed2kOptions()) }.onFailure { Journal.w("Processeur", "Palier eMule : ${it.message}") }
         }
-        if (!started) return
-        runCatching { torrent.apply(torrentSettings(link)) }.onFailure { Journal.w("Processeur", "Palier BitTorrent : ${it.message}") }
-        runCatching { ed2k.reconfigure(ed2kOptions()) }.onFailure { Journal.w("Processeur", "Palier eMule : ${it.message}") }
     }
+
+    private val cpuApply = Any()
 
     /**
      * The app's own folder on shared storage (Android/data/…): where downloads went before
@@ -377,12 +427,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
         // « 80 % de la capacité mesurée »: no limit until the line is known (USS still guards it).
         val base = if (raw == AUTO_LIMIT) (lineCapacity(up) * 80 / 100 / 1024).let { if (it > 0) it.coerceAtLeast(3) else 0 } else raw.coerceAtLeast(0).toLong()
-        if (!e.altRates) return cpuRate(base * 1024L, up)
+        if (!e.altRates) return base * 1024L
         // Alternative rates on an unlimited link: a share of the best rate seen this session.
         val pct = e.altPercent.coerceIn(1, 100)
-        if (base > 0) return cpuRate((base * pct / 100).coerceAtLeast(1) * 1024L, up)
+        if (base > 0) return (base * pct / 100).coerceAtLeast(1) * 1024L
         val peak = ed2k.stats.peak(up).takeIf { it > 0 } ?: (1_024 * 1024L)
-        return cpuRate((peak * pct / 100).coerceAtLeast(1024L), up)
+        return (peak * pct / 100).coerceAtLeast(1024L)
     }
 
     private fun rateConfig(): fr.lillite.partage.ed2k.RateConfig = prefs.settings.value.emule.let { e ->
@@ -394,6 +444,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
             pingTolerance = e.pingTolerance.coerceIn(10, 2_000),
             maxUpload = lineCapacity(up = true).takeIf { it > 0 && link != Link.MOBILE } ?: (2 * 1024 * 1024L),
             enforceRatio = e.enforceRatio.coerceIn(0, 100),
+            cpuDownCap = cpuCap(fr.lillite.partage.core.NetworkId.ED2K, up = false),
+            cpuUpCap = cpuCap(fr.lillite.partage.core.NetworkId.ED2K, up = true),
         )
     }
 
@@ -815,6 +867,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
      * and never keeps the other from starting.
      */
     @Synchronized fun start() {
+        startCpuLoop()
         if (started) return
         startingThread = Thread.currentThread(); startingSince = System.currentTimeMillis()
         try {
@@ -2770,7 +2823,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     /** PF-I5, PF-I6: the processor limit's step laid over BitTorrent's settings (the saved ones are not touched). */
-    private fun withCpuOverlay(bt: BtSettings): BtSettings = bt.underCpuLimit(cpuOverlay, cpuRateBase.first, cpuRateBase.second)
+    private fun withCpuOverlay(bt: BtSettings): BtSettings = bt.underCpuLimit(
+        cpuOverlay,
+        cpuCap(fr.lillite.partage.core.NetworkId.BITTORRENT, up = false),
+        cpuCap(fr.lillite.partage.core.NetworkId.BITTORRENT, up = true),
+    )
 
     /**
      * The DHT indexer fetches metadata of unknown torrents all day: on Wi-Fi only, unless

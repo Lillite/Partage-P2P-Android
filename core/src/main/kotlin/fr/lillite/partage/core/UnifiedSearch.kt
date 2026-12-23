@@ -182,6 +182,8 @@ class UnifiedSearch(
             }
             // the wait for a turn (processor limited) is not counted in the source's own time limit
             gate?.acquire()
+            // its own time, from its turn (the wait for a turn would make a fast source look slow)
+            val since = if (gate != null) System.currentTimeMillis() else t0
             val first: SourceState = try {
                 withTimeout(timeoutMillis) {
                     if (pager != null) more = pager.next(accept)
@@ -201,7 +203,7 @@ class UnifiedSearch(
             } finally {
                 gate?.release()
             }
-            val ms = System.currentTimeMillis() - t0
+            val ms = System.currentTimeMillis() - since
             when (first) {
                 is SourceState.Failed -> Journal.w("Recherche", "${source.name} : échec en $ms ms · ${first.message}")
                 SourceState.TimedOut -> Journal.w("Recherche", "${source.name} : délai dépassé ($count résultats reçus)")

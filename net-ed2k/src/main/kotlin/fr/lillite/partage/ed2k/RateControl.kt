@@ -138,6 +138,12 @@ data class RateConfig(
      * times what we really send (0 = off). Fair, but never imposed: the user's choice only.
      */
     val enforceRatio: Int = 0,
+    /**
+     * PF-I5: the processor limit's temporary caps, bytes/s (0 = none), laid over everything else,
+     * schedules and alternative rates included. Never written in the user's settings.
+     */
+    val cpuDownCap: Long = 0,
+    val cpuUpCap: Long = 0,
 )
 
 /** What the rates are now and why, for the screens. */

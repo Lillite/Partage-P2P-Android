@@ -55,14 +55,16 @@ class CpuWatch(private val context: Context, private val settings: () -> CpuLimi
         )
     }
 
-    /** The heat now: thermal status (Android 10+), headroom (Android 11+), battery temperature (Android 9). */
+    /** The heat now: thermal status (Android 10+), headroom (Android 11+), battery temperature (Android 9, or no headroom). */
     fun heat(): Heat {
         val pm = context.getSystemService(PowerManager::class.java)
         val status = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) pm?.currentThermalStatus else null
         // getThermalHeadroom answers NaN when asked more than once a second: read every [EVERY_MS]
         val headroom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) runCatching { pm?.getThermalHeadroom(HEADROOM_SECONDS) }.getOrNull() else null
-        val battery = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) batteryCelsius() else null
-        return Heat(status, headroom?.takeIf { !it.isNaN() }, battery)
+        val h = headroom?.takeIf { !it.isNaN() }
+        // Android 9, or a phone without headroom: the battery's temperature (a sticky broadcast, no wake-up)
+        val battery = if (h == null) batteryCelsius() else null
+        return Heat(status, h, battery)
     }
 
     private fun batteryCelsius(): Float? = runCatching {

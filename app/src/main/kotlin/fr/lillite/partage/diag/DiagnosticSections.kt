@@ -56,8 +56,9 @@ internal class DiagnosticSections(private val app: PartageApp) {
         // PF-I9: heat, the app's load and the processor limit's step, read now
         runCatching {
             val cpu = app.engines.cpu
-            // the last reading (every 5 s), with the heat read again now; no new sample (it would move the regulator)
-            val st = cpu.state.value.copy(heat = cpu.heat())
+            // the last reading (every 5 s, at most 5 s old); never read again here: a second headroom
+            // read within a second gives NaN, and a new sample would move the regulator
+            val st = cpu.state.value
             w("Limite du processeur : ${st.mode} (réglage ${app.prefs.settings.value.cpuLimit.target} %) · " + CpuText.line(st))
         }
     }

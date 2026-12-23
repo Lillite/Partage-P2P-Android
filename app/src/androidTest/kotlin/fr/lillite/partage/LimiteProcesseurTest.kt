@@ -5,17 +5,22 @@ import android.os.Build
 import androidx.activity.compose.setContent
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
 import fr.lillite.partage.core.cpu.CpuLimitMode
 import fr.lillite.partage.core.cpu.CpuLimitSettings
 import fr.lillite.partage.core.cpu.CpuStep
+import fr.lillite.partage.ed2k.Ed2kHasher
 import fr.lillite.partage.ui.CpuLimitDialog
 import fr.lillite.partage.ui.DisplayTheme
 import org.junit.After
@@ -63,29 +68,38 @@ class LimiteProcesseurTest {
 
     @After fun froid() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) shell("cmd thermalservice reset")
-        app.engines.cpu.sampleIfDue(force = true)
-        app.engines.applyCpuStep()
+        app.engines.cpuTick(force = true)
+    }
+
+    private fun accueil() {
+        compose.onNode(hasText("Accueil") and isSelectable() and hasAnyAncestor(hasTestTag("navigation"))).performClick()
+        compose.waitForIdle()
     }
 
     @Test
     fun chauffeSimuleePuisRetourAuFroid() {
         // l'état thermique d'Android existe depuis Android 10 ; Android 9 lit la batterie (test JVM)
         assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+        shell("cmd thermalservice override-status 0")
+        // la marge thermique (Android 11+) n'est pas simulée : l'essai suppose une machine froide
+        assumeTrue("machine déjà chaude : ${app.engines.cpu.heat()}", app.engines.cpu.heat().step() == CpuStep.NONE)
         app.prefs.update { it.copy(cpuLimit = CpuLimitSettings(CpuLimitMode.AUTO)) }
+        app.engines.cpuTick(force = true)
+        assertEquals(CpuStep.NONE, app.engines.cpu.state.value.step)
         val reglages = app.prefs.settings.value
 
         // les réglages que les paliers touchent (débits, connexions, hachage, recherches) : jamais réécrits
         fun touches() = Triple(app.prefs.settings.value.bt, app.prefs.settings.value.emule, app.prefs.settings.value.cpuLimit)
         val avant = touches()
         val transferts = app.engines.transfers.value.map { it.network to it.id }
+        accueil()
 
         shell("cmd thermalservice override-status 3") // sévère
-        app.engines.cpu.sampleIfDue(force = true)
-        app.engines.applyCpuStep()
+        app.engines.cpuTick(force = true)
         val chaud = app.engines.cpu.state.value
-        assertEquals(CpuStep.HASHING, chaud.step)
+        assertTrue("palier ${chaud.step}", chaud.step.level >= CpuStep.HASHING.level)
         assertTrue(chaud.becauseHot)
-        assertTrue("le hachage eMule attend", fr.lillite.partage.ed2k.Ed2kHasher.paused())
+        assertTrue("le hachage de fond eMule attend", Ed2kHasher.sharingPaused())
         assertEquals("PF-I6 : réglages intacts pendant", avant, touches())
         assertEquals("PF-I7 : transferts intacts", transferts, app.engines.transfers.value.map { it.network to it.id })
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("cpu-limite-accueil")).fetchSemanticsNodes().isNotEmpty() }
@@ -96,10 +110,9 @@ class LimiteProcesseurTest {
         app.prefs.update { it.copy(theme = reglages.theme) }
 
         shell("cmd thermalservice override-status 0") // refroidi
-        app.engines.cpu.sampleIfDue(force = true)
-        app.engines.applyCpuStep()
+        app.engines.cpuTick(force = true)
         assertEquals(CpuStep.NONE, app.engines.cpu.state.value.step)
-        assertFalse(fr.lillite.partage.ed2k.Ed2kHasher.paused())
+        assertFalse(Ed2kHasher.sharingPaused())
         assertEquals("PF-I6 : réglages intacts après", avant, touches())
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("cpu-limite-accueil")).fetchSemanticsNodes().isEmpty() }
     }

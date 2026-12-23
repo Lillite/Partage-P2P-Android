@@ -285,7 +285,7 @@ class SharedFiles(
                 val size = src.size
                 val modified = src.modified
                 val h = src.open().use { ch ->
-                    Ed2kHasher.hash(ch, size, cancelled = { !running || !hashAllowed() }) { done ->
+                    Ed2kHasher.hash(ch, size, cancelled = { !running || !hashAllowed() }, paused = { Ed2kHasher.sharingPaused() }) { done ->
                         _hashing.value = HashingState(src.name, done, size, queue.size, paused = false)
                     }
                 }

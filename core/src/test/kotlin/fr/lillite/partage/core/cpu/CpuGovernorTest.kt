@@ -50,6 +50,22 @@ class CpuGovernorTest {
         assertEquals(CpuStep.HASHING, Heat(status = 1, headroom = 1.0f, batteryCelsius = 30f).step())
     }
 
+    /** PF-I4: a headroom or a temperature hovering on a threshold does not swing the step every 5 s. */
+    @Test fun heatOnAThresholdHoldsTheStep() {
+        val up = Heat(headroom = 0.86f).step()
+        assertEquals(CpuStep.DISPLAY, up)
+        assertEquals(CpuStep.DISPLAY, Heat(headroom = 0.84f).step(up))
+        assertEquals(CpuStep.DISPLAY, Heat(headroom = 0.81f).step(up))
+        assertEquals(CpuStep.NONE, Heat(headroom = 0.79f).step(up))
+        assertEquals(CpuStep.SEARCHES, Heat(batteryCelsius = 41.5f).step(CpuStep.SEARCHES))
+        assertEquals(CpuStep.DISPLAY, Heat(batteryCelsius = 40.9f).step(CpuStep.SEARCHES))
+        // with a headroom, the battery is not used (Android 11+ knows better)
+        assertEquals(CpuStep.NONE, Heat(headroom = 0.5f, batteryCelsius = 46f).step())
+        val g = CpuGovernor()
+        val seq = listOf(0.86f, 0.84f, 0.86f, 0.83f, 0.85f, 0.84f).map { g.next(CpuLimitSettings(), Heat(headroom = it), null, s).step }
+        assertEquals(List(6) { CpuStep.DISPLAY }, seq)
+    }
+
     /** PF-I3: utime + stime read after the process name, even one with spaces and parentheses. */
     @Test fun procStatIsRead() {
         val line = "4242 (fr.lillite.partage (x) y) S 1 4242 0 0 -1 4194624 9000 0 3 0 1200 345 0 0 20 0 80 0 900 0 0"

@@ -426,7 +426,7 @@ class Ed2kEngine(
             rc.speedSense == SpeedSenseMode.LATENCY && ourRate == 0L && !latencyFresh -> speedSense.limit
             else -> speedSense.step(rc.speedSense, rc, userUp, ourRate, measuredLatency, deviceUpRate).also { latencyFresh = false }
         }
-        val up = minLimit(userUp, sensed)
+        val up = minLimit(minLimit(userUp, sensed), rc.cpuUpCap)
         val pause = rule?.pause == true
         uploads.config = base.copy(
             enabled = base.enabled && !pause,
@@ -438,7 +438,7 @@ class Ed2kEngine(
         val cross = if (rc.crossLimits && base.enabled) CrossLimit.downCap(userUp) else 0
         val userDown = rule?.downKiB?.let { it * 1024L } ?: rc.downLimit
         val ratioCap = if (rc.enforceRatio > 0) maxOf(ourRate * rc.enforceRatio, ENFORCE_FLOOR) else 0L
-        val down = if (pause) 1L else minLimit(minLimit(userDown, cross), ratioCap)
+        val down = if (pause) 1L else minLimit(minLimit(minLimit(userDown, cross), ratioCap), rc.cpuDownCap)
         s.downloadRateLimit = down
         val conns = rule?.connections ?: options.connections
         val o = options

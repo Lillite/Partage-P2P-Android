@@ -34,9 +34,16 @@ object Ed2kHasher {
 
     /**
      * Hashes [size] bytes of [ch] from position 0. [cancelled] is checked between blocks;
-     * [progress] receives the bytes done. Reads 184 320 bytes at a time.
+     * [progress] receives the bytes done. Reads 184 320 bytes at a time. While [paused] is true
+     * (PF-I5, only for the shared files' background hashing), it waits between two blocks.
      */
-    fun hash(ch: FileChannel, size: Long, cancelled: () -> Boolean = { false }, progress: (Long) -> Unit = {}): FileHashes {
+    fun hash(
+        ch: FileChannel,
+        size: Long,
+        cancelled: () -> Boolean = { false },
+        paused: () -> Boolean = { false },
+        progress: (Long) -> Unit = {},
+    ): FileHashes {
         val partHashes = ArrayList<ByteArray>()
         val blockHashes = ArrayList<ByteArray>() // SHA-1 of every 180 KiB block, in order (blocks never cross parts)
         val sha = MessageDigest.getInstance("SHA-1")
@@ -48,7 +55,7 @@ object Ed2kHasher {
                 val md4 = MD4()
                 while (pos < partEnd) {
                     if (cancelled()) throw HashCancelledException()
-                    waitWhilePaused(cancelled)
+                    while (paused() && !cancelled()) Thread.sleep(PAUSE_STEP_MS)
                     val n = minOf(EMBLOCK_SIZE, partEnd - pos).toInt()
                     readBlock(ch, buf, pos, n)
                     md4.update(buf.duplicate())
@@ -131,16 +138,13 @@ object Ed2kHasher {
     }
 
     /**
-     * PF-I5: true while the processor limit asks hashing to wait (phone hot). Checked between two
-     * 180 KiB blocks: the file being hashed resumes where it stopped, nothing is lost or redone.
+     * PF-I5: true while the processor limit asks the shared files' background hashing to wait
+     * (phone hot). Checked between two 180 KiB blocks: the file resumes where it stopped, nothing
+     * is lost or redone. Hashes someone waits for (chat attachments, fingerprints) never wait.
      */
-    @Volatile var paused: () -> Boolean = { false }
+    @Volatile var sharingPaused: () -> Boolean = { false }
 
     private const val PAUSE_STEP_MS = 500L
-
-    private fun waitWhilePaused(cancelled: () -> Boolean) {
-        while (paused() && !cancelled()) Thread.sleep(PAUSE_STEP_MS)
-    }
 
     /** Buffers waiting to be reused, for the tests. */
     internal val pooledBuffers: Int get() = pool.size
