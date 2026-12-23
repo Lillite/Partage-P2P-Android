@@ -48,7 +48,7 @@ class WebUiCert(
     @Synchronized fun tls(redirect: Boolean, addresses: () -> List<InetAddress>): WebTls {
         val (key, chain) = if (imported) importedKey() else madeKey(addresses)
         current = chain.first()
-        return WebTls.of(key, chain, redirect, SelfSignedCert.fingerprint(chain.first()))
+        return WebTls.of(key, chain, redirect, SelfSignedCert.fingerprint(chain.first()), peek = ::peekFirstByte)
     }
 
     /** A new certificate on a new key (the browser will ask again to trust it). */

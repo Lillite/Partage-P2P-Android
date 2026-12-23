@@ -33,6 +33,38 @@ class WebServerHardeningTest {
         }
     }
 
+    @Test fun aPeekedFirstByteLeavesTheSocketWhole() {
+        val ctx = WebTestKit.testTls()
+        val errors = mutableListOf<Throwable>()
+        // the phone peeks (MSG_PEEK) and layers TLS on the socket itself; here the peek is told the answer
+        server(tls = WebTls(ctx, peek = { _, _ -> 'G'.code }), errors = errors).use { srv ->
+            val plain = send(srv.port, get("/public"))
+            assertEquals(308, plain.code)
+            assertEquals("https://127.0.0.1/public", plain.headers["location"])
+        }
+        server(tls = WebTls(ctx, peek = { _, _ -> 0x16 }), errors = errors).use { srv ->
+            val trustAll = arrayOf<javax.net.ssl.TrustManager>(object : javax.net.ssl.X509TrustManager {
+                override fun checkClientTrusted(c: Array<java.security.cert.X509Certificate>, a: String) = Unit
+                override fun checkServerTrusted(c: Array<java.security.cert.X509Certificate>, a: String) = Unit
+                override fun getAcceptedIssuers() = arrayOf<java.security.cert.X509Certificate>()
+            })
+            val client = javax.net.ssl.SSLContext.getInstance("TLS").apply { init(null, trustAll, null) }
+            (client.socketFactory.createSocket("127.0.0.1", srv.port) as javax.net.ssl.SSLSocket).use { s ->
+                s.soTimeout = 10_000
+                s.getOutputStream().write(get("/public").toByteArray())
+                assertEquals(200, WebTestKit.read(s.inputStream).code)
+            }
+        }
+        // nothing came before the delay: the connection is closed without an answer
+        server(tls = WebTls(ctx, peek = { _, _ -> -1 }), errors = errors).use { srv ->
+            Socket("127.0.0.1", srv.port).use { s ->
+                s.soTimeout = 10_000
+                assertEquals(-1, s.getInputStream().read())
+            }
+        }
+        assertTrue(errors.toString(), errors.isEmpty())
+    }
+
     @Test fun theBodyIsReadOnlyAfterTheCallerIsKnown() = server().use { srv ->
         Socket("127.0.0.1", srv.port).use { s ->
             s.soTimeout = 10_000

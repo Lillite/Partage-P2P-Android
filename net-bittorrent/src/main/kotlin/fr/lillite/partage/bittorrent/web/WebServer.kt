@@ -15,16 +15,32 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 
-/** LE-3/LE-4: HTTPS on the same port; plain HTTP is sent to HTTPS ([redirect]) or refused. */
-class WebTls(val context: SSLContext, val redirect: Boolean = true, val fingerprint: String = "") {
+/**
+ * LE-3/LE-4: HTTPS on the same port; plain HTTP is sent to HTTPS ([redirect]) or refused.
+ * [peek], when given, reads the first byte of a connection without taking it (MSG_PEEK on the phone),
+ * -1 at the end or after the delay: TLS is then layered on the socket itself. Without it the byte is
+ * read and given back by a socket of ours, which an old Conscrypt (Android 9) cannot layer on.
+ */
+class WebTls(
+    val context: SSLContext,
+    val redirect: Boolean = true,
+    val fingerprint: String = "",
+    val peek: ((Socket, Int) -> Int)? = null,
+) {
     companion object {
         /**
          * A server context on one key and its chain, the key kept where it is (the Android Keystore
          * gives a key that cannot be exported: no key store file is ever written).
          */
-        fun of(key: java.security.PrivateKey, chain: List<java.security.cert.X509Certificate>, redirect: Boolean = true, fingerprint: String = ""): WebTls {
+        fun of(
+            key: java.security.PrivateKey,
+            chain: List<java.security.cert.X509Certificate>,
+            redirect: Boolean = true,
+            fingerprint: String = "",
+            peek: ((Socket, Int) -> Int)? = null,
+        ): WebTls {
             val km = OneKey(key, chain.toTypedArray())
-            return WebTls(SSLContext.getInstance("TLS").apply { init(arrayOf(km), null, null) }, redirect, fingerprint)
+            return WebTls(SSLContext.getInstance("TLS").apply { init(arrayOf(km), null, null) }, redirect, fingerprint, peek)
         }
 
         private const val ALIAS = "partage-web"
@@ -120,11 +136,12 @@ class WebServer(
         val t = tls
         if (t == null) return serveAll(raw, raw.getInputStream(), secure = false)
         // LE-4: a TLS record starts with 0x16 (handshake); anything else is plain HTTP
+        val peeker = t.peek
         val peek = PushbackInputStream(raw.getInputStream(), 1)
-        val first = peek.read()
+        val first = if (peeker != null) peeker(raw, READ_TIMEOUT_MS) else peek.read()
         if (first < 0) return
         if (first == TLS_HANDSHAKE) {
-            val ssl = tlsOver(t, raw, first)
+            val ssl = if (peeker != null) tlsOn(t, raw) else tlsOver(t, raw, first)
             ssl.useClientMode = false
             ssl.sslParameters = ssl.sslParameters.apply {
                 protocols = ssl.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
@@ -136,7 +153,7 @@ class WebServer(
             ssl.startHandshake()
             return serveAll(ssl, ssl.inputStream, secure = true)
         }
-        peek.unread(first)
+        if (peeker == null) peek.unread(first)
         plainOnTls(raw, peek, t)
     }
 
@@ -312,10 +329,14 @@ object WebHosts {
     }
 }
 
+/** The TLS socket over [raw] itself, whose first byte was only peeked at. */
+private fun tlsOn(t: WebTls, raw: Socket): SSLSocket =
+    t.context.socketFactory.createSocket(raw, raw.inetAddress.hostAddress, raw.port, true) as SSLSocket
+
 /**
  * The TLS socket over [raw], whose first byte [first] was already read. Android's SSLSocketFactory has
  * no createSocket(Socket, InputStream, Boolean), so the byte is given back by a socket that reads it
- * again first; Conscrypt and Java both layer TLS over that socket's streams.
+ * again first; Java layers TLS over that socket's streams (the tests, a computer).
  */
 private fun tlsOver(t: WebTls, raw: Socket, first: Int): SSLSocket =
     t.context.socketFactory.createSocket(Replay(raw, first), raw.inetAddress.hostAddress, raw.port, true) as SSLSocket
