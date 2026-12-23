@@ -31,13 +31,19 @@ class CpuWatch(private val context: Context, private val settings: () -> CpuLimi
     val state: StateFlow<CpuState> = _state.asStateFlow()
     private var lastAt = 0L
 
+    /**
+     * PF-I10: the heat the readings use; Android's own ([heat]) unless a test lays another one,
+     * so the steps can be tried on any machine, cold or hot. Null = Android's.
+     */
+    @Volatile var heatSource: (() -> Heat)? = null
+
     /** One reading if [EVERY_MS] went by (or [force]); true when the step changed. */
     @Synchronized fun sampleIfDue(force: Boolean = false, nanos: Long = System.nanoTime()): Boolean {
         if (!force && lastAt != 0L && nanos - lastAt < EVERY_MS * 1_000_000) return false
         lastAt = nanos
         val before = _state.value
         val l = runCatching { load.sample(stat.readText(), nanos) }.getOrNull()
-        val next = governor.next(settings(), heat(), l, nanos)
+        val next = governor.next(settings(), heatSource?.invoke() ?: heat(), l, nanos)
         _state.value = next
         if (next.step != before.step) log(before.step, next)
         return next.step != before.step

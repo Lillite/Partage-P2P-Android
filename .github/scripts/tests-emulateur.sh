@@ -99,6 +99,26 @@ print(len(vus))
 # Nombre de tests attendus : les @Test des sources androidTest (l'orchestrateur les lance tous).
 attendus=$(grep -rhoE '^\s*@Test\b' app/src/androidTest | wc -l)
 echo "Tests exécutés sur l'émulateur : ${n:-0} sur ${attendus}"
+# Tests qui ont passé leur tour (hypothèse non remplie) : vert pour Gradle, mais rien n'a été
+# vérifié ; on le dit dans le journal du job, avec la raison (les rapports XML ne sont pas lisibles
+# hors de l'artefact).
+python3 -c '
+import pathlib, sys, xml.etree.ElementTree as ET
+vus = {}
+for f in pathlib.Path(sys.argv[1]).rglob("TEST-*.xml"):
+    try:
+        for c in ET.parse(f).getroot().iter("testcase"):
+            s = c.find("skipped")
+            if s is not None:
+                vus[(c.get("classname"), c.get("name"))] = (s.get("message") or s.text or "sans raison").strip().splitlines()[0][:300]
+    except ET.ParseError:
+        pass
+for (cls, name), why in sorted(vus.items()):
+    print(f"::warning::Test passé sans rien vérifier : {cls}.{name} : {why}")
+print(f"Tests passés sans rien vérifier : {len(vus)}")
+' app/build/outputs/androidTest-results/connected 2>/dev/null || true
+# Ce que les essais disent d'eux-mêmes (étiquette PartageEssai du logcat) : façon retenue, résultat.
+grep -E " PartageEssai *:" emulateur/logcat.txt | sed -E 's/^.* PartageEssai *: /Essai : /' | tail -40 || true
 if [ "${n:-0}" -gt 0 ] && [ "${n:-0}" -lt "$attendus" ]; then
   echo "::error::Seulement ${n} tests sur ${attendus} ont tourné sur l'émulateur : la série s'est arrêtée en route."
   status=1

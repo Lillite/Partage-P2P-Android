@@ -2,6 +2,7 @@ package fr.lillite.partage
 
 import android.graphics.Bitmap
 import android.os.Build
+import android.util.Log
 import androidx.activity.compose.setContent
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
@@ -20,6 +21,7 @@ import androidx.test.services.storage.TestStorage
 import fr.lillite.partage.core.cpu.CpuLimitMode
 import fr.lillite.partage.core.cpu.CpuLimitSettings
 import fr.lillite.partage.core.cpu.CpuStep
+import fr.lillite.partage.core.cpu.Heat
 import fr.lillite.partage.ed2k.Ed2kHasher
 import fr.lillite.partage.ui.CpuLimitDialog
 import fr.lillite.partage.ui.DisplayTheme
@@ -27,7 +29,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -67,6 +68,7 @@ class LimiteProcesseurTest {
     }
 
     @After fun froid() {
+        app.engines.cpu.heatSource = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) shell("cmd thermalservice reset")
         app.engines.cpuTick(force = true)
     }
@@ -76,16 +78,34 @@ class LimiteProcesseurTest {
         compose.waitForIdle()
     }
 
+    /** Écrit dans le journal du job (tests-emulateur.sh relève l'étiquette « PartageEssai » du logcat). */
+    private fun noter(texte: String) {
+        Log.i(ETIQUETTE, "LimiteProcesseurTest (API ${Build.VERSION.SDK_INT}) : $texte")
+    }
+
+    /**
+     * La chaleur pour l'essai : celle d'Android, simulée par `cmd thermalservice override-status`,
+     * quand elle répond (Android 10+, machine froide, état appliqué) ; sinon une chaleur posée par
+     * le test, pour que l'essai tourne toujours. Rend la façon retenue, écrite dans le journal.
+     */
+    private fun chauffer(statut: Int): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && app.engines.cpu.heatSource == null) {
+            shell("cmd thermalservice override-status $statut")
+            val lu = app.engines.cpu.heat()
+            if (lu.status == statut && lu.step() == Heat(status = statut).step()) return "chaleur d'Android simulée (état $statut lu : $lu)"
+            noter("chaleur d'Android non utilisable (état $statut demandé, lu : $lu) : chaleur posée par le test")
+        }
+        app.engines.cpu.heatSource = { Heat(status = statut) }
+        return "chaleur posée par le test (état $statut)"
+    }
+
     @Test
     fun chauffeSimuleePuisRetourAuFroid() {
-        // l'état thermique d'Android existe depuis Android 10 ; Android 9 lit la batterie (test JVM)
-        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-        shell("cmd thermalservice override-status 0")
-        // la marge thermique (Android 11+) n'est pas simulée : l'essai suppose une machine froide
-        assumeTrue("machine déjà chaude : ${app.engines.cpu.heat()}", app.engines.cpu.heat().step() == CpuStep.NONE)
+        // départ froid, quelle que soit la machine : la chaleur d'Android si elle est froide, sinon posée par le test
+        val depart = chauffer(0)
         app.prefs.update { it.copy(cpuLimit = CpuLimitSettings(CpuLimitMode.AUTO)) }
         app.engines.cpuTick(force = true)
-        assertEquals(CpuStep.NONE, app.engines.cpu.state.value.step)
+        assertEquals("froid ($depart)", CpuStep.NONE, app.engines.cpu.state.value.step)
         val reglages = app.prefs.settings.value
 
         // les réglages que les paliers touchent (débits, connexions, hachage, recherches) : jamais réécrits
@@ -94,10 +114,10 @@ class LimiteProcesseurTest {
         val transferts = app.engines.transfers.value.map { it.network to it.id }
         accueil()
 
-        shell("cmd thermalservice override-status 3") // sévère
+        val chauffe = chauffer(Heat.STATUS_SEVERE)
         app.engines.cpuTick(force = true)
         val chaud = app.engines.cpu.state.value
-        assertTrue("palier ${chaud.step}", chaud.step.level >= CpuStep.HASHING.level)
+        assertTrue("palier ${chaud.step} ($chauffe)", chaud.step.level >= CpuStep.HASHING.level)
         assertTrue(chaud.becauseHot)
         assertTrue("le hachage de fond eMule attend", Ed2kHasher.sharingPaused())
         assertEquals("PF-I6 : réglages intacts pendant", avant, touches())
@@ -109,12 +129,13 @@ class LimiteProcesseurTest {
         capturer("limite-processeur-accueil-sombre")
         app.prefs.update { it.copy(theme = reglages.theme) }
 
-        shell("cmd thermalservice override-status 0") // refroidi
+        val retour = chauffer(0) // refroidi
         app.engines.cpuTick(force = true)
-        assertEquals(CpuStep.NONE, app.engines.cpu.state.value.step)
+        assertEquals("refroidi ($retour)", CpuStep.NONE, app.engines.cpu.state.value.step)
         assertFalse(Ed2kHasher.sharingPaused())
         assertEquals("PF-I6 : réglages intacts après", avant, touches())
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("cpu-limite-accueil")).fetchSemanticsNodes().isEmpty() }
+        noter("RÉUSSI · chauffe : $chauffe · palier ${chaud.step.level}/${CpuStep.MAX.level} · retour au froid : $retour")
     }
 
     /** PF-I1 : la fenêtre des réglages, claire et sombre, avec le taux visible. */
@@ -134,5 +155,9 @@ class LimiteProcesseurTest {
             compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("cpu-taux"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
             capturer("limite-processeur-reglage-" + if (mode == "light") "clair" else "sombre", fenetre = true)
         }
+    }
+
+    private companion object {
+        const val ETIQUETTE = "PartageEssai"
     }
 }
