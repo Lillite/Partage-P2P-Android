@@ -32,7 +32,7 @@ class TalkBackTest {
     @Test fun switchRowsAreReadAsOneSwitch() {
         val rows = listOf(
             "AppearanceScreen" to "Toggle", "EmuleDirectory" to "Toggle", "FilesScreens" to "Line", "ProtectionScreen" to "ProtToggle", "UpdateScreen" to "Line",
-            "WebUiParts" to "WToggle",
+            "WebUiParts" to "WToggle", "AddTorrentScreen" to "Option", "EmuleClientsTab" to "DialogSwitch",
         )
         for ((file, name) in rows) {
             val f = function(source(file), name)
@@ -41,6 +41,11 @@ class TalkBackTest {
         val emule = function(source("EmuleSettingsScreen"), "Switch2")
         // the long press still opens the help
         assertTrue("role = Role.Switch" in emule && "onLongClick = help.open" in emule && "ToggleableState(value)" in emule && "Switch(value, null)" in emule)
+        val step = function(source("Onboarding"), "StepSwitch")
+        assertTrue("toggleable(on, role = Role.Switch" in step && "Switch(on, null)" in step)
+        val detail = function(source("TorrentDetailExtras"), "SwitchLine")
+        assertTrue("toggleable(shown, enabled = enabled, role = Role.Switch" in detail && "Switch(shown, null, enabled = enabled)" in detail)
+        for (file in listOf("DiagnosticHub", "SearchSitesDialog")) assertTrue(file, "role = Role.Checkbox" in source(file))
         val check = function(source("ToolsScreens"), "Check")
         assertTrue("toggleable(value, role = Role.Checkbox" in check && "Checkbox(value, null)" in check)
         assertFalse(""""activé"""" in source("OrganizeParts"))

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -36,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -268,9 +270,9 @@ private fun FriendEditDialog(vm: MainViewModel, f: Friend, close: () -> Unit) {
             Column {
                 OutlinedTextField(alias, { alias = it.take(40) }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.em_emuleclientstab_nom_affiche_vide)) }, singleLine = true)
                 OutlinedTextField(group, { group = it.take(30) }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text(appText(R.string.em_emuleclientstab_groupe_famille_travail)) }, singleLine = true)
-                Row(verticalAlignment = Alignment.CenterVertically) { Text(appText(R.string.em_emuleclientstab_favori), Modifier.weight(1f)); Switch(favorite, { favorite = it }) }
-                Row(verticalAlignment = Alignment.CenterVertically) { Text(appText(R.string.em_emuleclientstab_prevenir_quand_connecte), Modifier.weight(1f)); Switch(notify, { notify = it }) }
-                Row(verticalAlignment = Alignment.CenterVertically) { Text(appText(R.string.em_emuleclientstab_signaler_ses_nouveaux), Modifier.weight(1f)); Switch(watch, { watch = it }) }
+                DialogSwitch(appText(R.string.em_emuleclientstab_favori), favorite) { favorite = it }
+                DialogSwitch(appText(R.string.em_emuleclientstab_prevenir_quand_connecte), notify) { notify = it }
+                DialogSwitch(appText(R.string.em_emuleclientstab_signaler_ses_nouveaux), watch) { watch = it }
             }
         },
         confirmButton = {
@@ -281,6 +283,15 @@ private fun FriendEditDialog(vm: MainViewModel, f: Friend, close: () -> Unit) {
         },
         dismissButton = { TextButton(close) { Text(appText(R.string.em_emuledownloads_annuler)) } },
     )
+}
+
+/** AC-4: a switch of the friend window, read with its label and state as one item. */
+@Composable
+private fun DialogSwitch(label: String, value: Boolean, set: (Boolean) -> Unit) {
+    Row(Modifier.toggleable(value, role = Role.Switch, onValueChange = set), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Switch(value, null)
+    }
 }
 
 @Composable
