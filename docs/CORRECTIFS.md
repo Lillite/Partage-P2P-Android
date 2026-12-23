@@ -34,6 +34,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0009-websocket-tracker-no-restart-after-close | +47 / −1 | `aux_/websocket_tracker_connection.hpp`, `aux_/tracker_manager.hpp`, `websocket_tracker_connection.cpp`, `tracker_manager.cpp`, `websocket_stream.cpp` | fonction : `FermetureWebRtcTest` |
 | libtorrent 0010-webrtc-handshake-swarm-info-hash | +33 / −1 | `aux_/rtc_signaling.hpp`, `aux_/rtc_stream.hpp`, `rtc_signaling.cpp`, `websocket_tracker_connection.cpp`, `torrent.cpp` | fonction : `FermetureWebRtcTest.unPairWebRtcDUnTorrentHybrideSeConnecteDesLaPremiereOffre` |
 | libtorrent 0011-request-allowed-fast-after-files-checked | +7 / −1 | `torrent.cpp` | fonction : `FermetureWebRtcTest.desPiecesAllowedFastRecuesPendantLaVerificationSontDemandeesEnsuite` |
+| libtorrent 0013-webrtc-after-torrent-abort | +78 / −24 | `aux_/rtc_signaling.hpp`, `rtc_signaling.cpp`, `torrent.cpp` | reprise de libtorrent RC_2_1 ; non-régression : `FermetureWebRtcTest`, `SignalisationWebRtcFermeeTest` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
 
@@ -252,6 +253,36 @@ compilée pour `linux-x86_64`.
   correctif (30,0 et 30,1 s, 2 fois sur 2), 1,0 s avec (5 fois sur 5, métadonnées et vérification comprises).
   Le test hybride de 0010 passe 30 fois sur 30 avec 0011 (10 lents sur 82 avant).
 - **Amont.** Non proposé (à proposer avec l'accord du mainteneur).
+
+### 0013-webrtc-after-torrent-abort
+
+- **Problème** (tickets #110 et #114 : plantages natifs SIGSEGV en CI pendant des tests où deux
+  sessions se croisent en WebRTC par les trackers WebTorrent publics). Le relevé lisible du 22 déc.
+  (`PerformanceTest.utpIsNotHeldBackByTheUdpBuffer`) montre une écriture dans une entrée de pair
+  WebRTC déjà libérée (`prev_amount_download` écrit par `torrent::remove_peer`), puis une liste
+  libre du pool `rtc_peer` corrompue (`torrent_peer_allocator::allocate_peer_entry`). Dans
+  libtorrent 2.1.3, plusieurs chemins WebRTC continuent après la fermeture d'un torrent :
+  `torrent::abort()` ferme la signalisation mais la garde ; une offre ou une réponse arrivée
+  ensuite est encore traitée ; un canal de données ouvert ensuite crée une entrée de pair et une
+  connexion sur le torrent en cours de fermeture ; une demande d'offres recrée la signalisation ;
+  une offre générée après `close()` lit `m_torrent` (pointeur brut) et appelle le rappel du lot
+  d'offres, déjà parti. Enfin `torrent::on_rtc_stream()` n'appelle pas `peers_erased()` quand
+  `add_rtc_peer()` a effacé des pairs pour faire de la place : le sélecteur de pièces et le
+  module smart ban gardent alors des pointeurs vers des entrées libérées.
+- **Correctif.** Reprise des correctifs de la branche RC_2_1 de libtorrent (vérifiée le 23 déc.),
+  rien d'autre : `abort()` ferme puis libère la signalisation ; `generate_rtc_offers()`,
+  `on_rtc_offer()`, `on_rtc_answer()` et `on_rtc_stream()` ne font plus rien après `abort()` ;
+  `peers_erased()` après `add_rtc_peer()` ; chaque connexion sortante porte son lot d'offres
+  (`offer_batch` partagé), une offre arrivée après la fermeture de sa connexion est ignorée,
+  `close()` prévient les lots en attente (`operation_aborted`), le destructeur ne les rappelle
+  plus, et une connexion fermée avant que son offre soit prête compte comme échec dans son lot.
+  L'empreinte de l'essaim de 0010 est gardée.
+- **Vérification.** Le défaut dépend d'une course entre la fermeture d'un torrent et la
+  signalisation WebRTC venue des trackers publics, injoignables depuis le poste local : il n'a pas
+  été reproduit à la demande. Non-régression en local avec 0013 : `FermetureWebRtcTest` (6 tests)
+  et `SignalisationWebRtcFermeeTest` verts, `PerformanceTest` vert. Les tickets restent ouverts
+  tant que la CI n'a pas tourné assez longtemps sans rechute.
+- **Amont.** Déjà corrigé dans libtorrent RC_2_1 (correctif repris tel quel).
 
 ## i2pd
 

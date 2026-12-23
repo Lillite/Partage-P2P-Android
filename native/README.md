@@ -68,6 +68,10 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   étouffe encore. Avant, rien ne partait jusqu'à son déblocage optimiste, jusqu'à 30 s plus tard
   (ticket #166, seconde cause). Test :
   `FermetureWebRtcTest.desPiecesAllowedFastRecuesPendantLaVerificationSontDemandeesEnsuite`.
+  `0013-webrtc-after-torrent-abort.patch` : reprise des correctifs WebRTC de libtorrent RC_2_1 :
+  plus aucune signalisation, offre ni connexion WebRTC sur un torrent fermé, et les pairs effacés
+  pour faire de la place sont oubliés par le sélecteur de pièces (tickets #110 et #114). Tests de
+  non-régression : `FermetureWebRtcTest`, `SignalisationWebRtcFermeeTest`.
   Note : `announce_entry::verified` n'est jamais mis à vrai par libtorrent 2.1 ; « a répondu »
   = un point d'annonce sans échec qui a reçu une réponse. Tests : PublicTrackersEngineTest.
   Proposer un correctif à libtorrent : seulement avec l'accord du mainteneur, un par un.

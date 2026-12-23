@@ -36,6 +36,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | libtorrent 0009-websocket-tracker-no-restart-after-close | +47 / −1 | `aux_/websocket_tracker_connection.hpp`, `aux_/tracker_manager.hpp`, `websocket_tracker_connection.cpp`, `tracker_manager.cpp`, `websocket_stream.cpp` | function: `FermetureWebRtcTest` |
 | libtorrent 0010-webrtc-handshake-swarm-info-hash | +33 / −1 | `aux_/rtc_signaling.hpp`, `aux_/rtc_stream.hpp`, `rtc_signaling.cpp`, `websocket_tracker_connection.cpp`, `torrent.cpp` | function: `FermetureWebRtcTest.unPairWebRtcDUnTorrentHybrideSeConnecteDesLaPremiereOffre` |
 | libtorrent 0011-request-allowed-fast-after-files-checked | +7 / −1 | `torrent.cpp` | function: `FermetureWebRtcTest.desPiecesAllowedFastRecuesPendantLaVerificationSontDemandeesEnsuite` |
+| libtorrent 0013-webrtc-after-torrent-abort | +78 / −24 | `aux_/rtc_signaling.hpp`, `rtc_signaling.cpp`, `torrent.cpp` | taken from libtorrent RC_2_1; non-regression: `FermetureWebRtcTest`, `SignalisationWebRtcFermeeTest` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | start never held: `I2pReseedTimeoutTest` |
 
@@ -247,6 +248,34 @@ The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittor
   (5 times out of 5, metadata and check included). The 0010 hybrid test passes 30 times out of 30
   with 0011 (10 slow in 82 before).
 - **Upstream.** Not proposed (to be proposed with the maintainer's agreement).
+
+### 0013-webrtc-after-torrent-abort
+
+- **Problem** (issues #110 and #114: native SIGSEGV crashes in CI during tests where two sessions
+  meet over WebRTC through the public WebTorrent trackers). The readable capture of 22 Dec.
+  (`PerformanceTest.utpIsNotHeldBackByTheUdpBuffer`) shows a write into a WebRTC peer entry that
+  was already freed (`prev_amount_download` written by `torrent::remove_peer`), then a corrupted
+  free list in the `rtc_peer` pool (`torrent_peer_allocator::allocate_peer_entry`). In libtorrent
+  2.1.3 several WebRTC paths go on after a torrent is closed: `torrent::abort()` closes the
+  signalling but keeps it; an offer or answer arriving later is still handled; a data channel
+  opening later creates a peer entry and a connection on the closing torrent; a request for offers
+  creates the signalling again; an offer generated after `close()` reads `m_torrent` (a raw
+  pointer) and calls the offer batch's handler, already gone. Last, `torrent::on_rtc_stream()`
+  does not call `peers_erased()` when `add_rtc_peer()` erased peers to make room: the piece picker
+  and the smart ban plugin then keep pointers to freed entries.
+- **Fix.** The fixes of libtorrent's RC_2_1 branch (checked on 23 Dec.), nothing else: `abort()`
+  closes then releases the signalling; `generate_rtc_offers()`, `on_rtc_offer()`,
+  `on_rtc_answer()` and `on_rtc_stream()` do nothing after `abort()`; `peers_erased()` after
+  `add_rtc_peer()`; each outgoing connection holds its offer batch (a shared `offer_batch`), an
+  offer arriving after its connection was closed is ignored, `close()` tells the waiting batches
+  (`operation_aborted`), the destructor no longer calls them, and a connection closed before its
+  offer was ready counts as a failure in its batch. The swarm info-hash of 0010 is kept.
+- **Verification.** The defect depends on a race between closing a torrent and WebRTC signalling
+  from the public trackers, which the local machine cannot reach: it was not reproduced on demand.
+  Non-regression locally with 0013: `FermetureWebRtcTest` (6 tests) and
+  `SignalisationWebRtcFermeeTest` green, `PerformanceTest` green. The issues stay open until CI has
+  run long enough without a relapse.
+- **Upstream.** Already fixed in libtorrent RC_2_1 (fix taken as is).
 
 ## i2pd
 
