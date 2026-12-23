@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,6 +47,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -102,9 +104,25 @@ fun MessagesScreen(vm: MainViewModel, key: String) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
                 val column = this
-                // the conversation list comes back where it was left; a conversation opens afresh (KeptPages)
-                KeptPages(key, forget = { it.isNotEmpty() }) { shown ->
-                    if (shown.isEmpty()) ConversationList(vm) else with(column) { ChatView(vm, shown) }
+                if (listDetailWide()) {
+                    // GE-2: on a wide screen the conversations stay on the left, the open one on the right
+                    Row(Modifier.fillMaxSize()) {
+                        Column(Modifier.weight(1f).fillMaxHeight()) { ConversationList(vm) }
+                        VerticalDivider()
+                        Column(Modifier.weight(1.4f).fillMaxHeight()) {
+                            if (key.isEmpty()) {
+                                Text(appText(R.string.ge_messagerie_choisir), Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                // keyed: another conversation opens afresh, as on a phone
+                                androidx.compose.runtime.key(key) { ChatView(vm, key) }
+                            }
+                        }
+                    }
+                } else {
+                    // the conversation list comes back where it was left; a conversation opens afresh (KeptPages)
+                    KeptPages(key, forget = { it.isNotEmpty() }) { shown ->
+                        if (shown.isEmpty()) ConversationList(vm) else with(column) { ChatView(vm, shown) }
+                    }
                 }
             }
         }

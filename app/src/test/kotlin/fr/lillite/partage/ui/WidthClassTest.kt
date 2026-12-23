@@ -28,4 +28,11 @@ class WidthClassTest {
         assertTrue("fun Ed2kDetailScreen(vm: MainViewModel, id: String, inline: Boolean = false, onClose: () -> Unit)" in screen)
         assertTrue("var detail by rememberSaveable" in screen && "BackHandler(onBack = onClose)" in screen)
     }
+
+    @Test fun theMessagesShowTheConversationsAndTheOpenOneSideBySide() {
+        val screen = File("src/main/kotlin/fr/lillite/partage/ui/Messaging.kt").readText()
+        assertTrue("if (listDetailWide())" in screen && "key(key) { ChatView(vm, key) }" in screen && "R.string.ge_messagerie_choisir" in screen)
+        // the phone keeps its pages, the list remembered where it was left
+        assertTrue("KeptPages(key, forget = { it.isNotEmpty() })" in screen)
+    }
 }

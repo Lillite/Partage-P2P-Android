@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- CF-62 (lot L3) : textes de cette zone de l’appli, en français (langue de référence). -->
+<resources>
+    <string name="ge_messagerie_choisir">Choisis une conversation dans la liste.</string>
+</resources>
