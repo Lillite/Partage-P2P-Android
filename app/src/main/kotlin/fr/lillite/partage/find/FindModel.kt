@@ -42,18 +42,23 @@ class FindModel(application: Application) : AndroidViewModel(application) {
     private var started = false
 
     /** Lot L3: the file of the settings index last read, in the language of the app (reglages-en.tsv in English). */
-    private val settingsFile = java.util.concurrent.atomic.AtomicReference("")
+    private var settingsFile = ""
+    private val settingsLock = Any()
 
     private fun settingsFileNow(): String =
         AppLanguage.wrap(getApplication()).resources.getString(R.string.partout_index_reglages)
 
-    /** The settings of the app in its language; read again only when the language changed since the last read. */
-    private fun putSettings() {
+    /**
+     * The settings of the app in its language; read again only when the language changed since the
+     * last read. One read at a time, so two quick changes of language cannot leave the older file.
+     */
+    private fun putSettings() = synchronized(settingsLock) {
         val name = settingsFileNow()
-        if (settingsFile.getAndSet(name) != name) put("settings", AppFind.settings(AppFind.parseSettings(asset(name))))
+        if (name != settingsFile) {
+            put("settings", AppFind.settings(AppFind.parseSettings(asset(name))))
+            settingsFile = name
+        }
     }
-
-    private fun put(part: String, entries: List<FindEntry>) = _index.update { it.withPart(part, entries) }
 
     private fun asset(name: String): String =
         runCatching { getApplication<Application>().assets.open(name).bufferedReader().use { it.readText() } }.getOrDefault("")

@@ -31,8 +31,8 @@ class ReglagesIndexTest {
         assertTrue("index vide", fr.size > 100)
         assertEquals("même nombre de réglages dans les deux langues", fr.size, en.size)
         for ((a, b) in fr.zip(en)) {
+            assertTrue("ligne incomplète : $a / $b", a.size >= 3 && b.size >= 3 && a[2].isNotBlank() && b[2].isNotBlank())
             assertEquals("page de ${a[2]}", a[0], b[0])
-            assertTrue("ligne incomplète : $a", a.size >= 3 && a[2].isNotBlank() && b[2].isNotBlank())
         }
     }
 
@@ -48,6 +48,22 @@ class ReglagesIndexTest {
             }
         }
     }
+
+    @Test
+    fun aSettingWrittenWithAKeyIsIndexedInBothLanguages() {
+        // EmuleSettingsScreen writes these with stringResource(R.string.…): they were missing from the index.
+        val fr = rows("reglages.tsv").map { it[2] }
+        val en = rows("reglages-en.tsv").map { it[2] }
+        for (key in listOf("moisson_kad", "cx_vpn_for_title")) {
+            assertTrue("$key absent de l'index français", text("values", key) in fr)
+            assertTrue("$key absent de l'index anglais", text("values-en", key) in en)
+        }
+    }
+
+    private fun text(folder: String, key: String): String = File("src/main/res/$folder").listFiles().orEmpty()
+        .filter { it.name.startsWith("strings") && it.name.endsWith(".xml") }
+        .firstNotNullOfOrNull { f -> Regex("""<string\s+name="$key"[^>]*>(.*?)</string>""").find(f.readText())?.groupValues?.get(1) }
+        ?.trim()?.removeSurrounding("\"")?.replace("\\'", "'") ?: error("$key introuvable dans $folder")
 
     @Test
     fun theFrenchIndexStillHoldsTheSettingsOfEachPage() {
