@@ -24,6 +24,10 @@ import kotlinx.coroutines.launch
 /** Most titles of a work one search takes (OE-7: setting from 1 to 30). */
 const val MAX_WORK_TITLES = 30
 
+
+/** RS-35: the notes of a search result are asked of Kad again after this (eMule: one notes search per file and 29 min). */
+internal const val NOTES_KEEP_MS = 29 * 60_000L
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as PartageApp
     val engines get() = app.engines
@@ -653,6 +657,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun allowEmuleOnMobile() {
         updateEmule { it.copy(onMobile = true, networkMode = 0) }
         _message.value = "eMule autorisé en données mobiles (Réglages › eMule pour revenir en arrière ; quota mensuel ${app.prefs.settings.value.emule.mobileQuotaMb / 1024} Go)"
+    }
+
+    /** OA-53: the last reading of the Centre de santé, for the Accueil's card and the mark on Réglages. */
+    data class HealthBrief(val light: fr.lillite.partage.health.HealthCenter.Light, val summary: String)
+
+    private val _health = MutableStateFlow<HealthBrief?>(null)
+    val health: StateFlow<HealthBrief?> = _health.asStateFlow()
+
+    fun setHealth(light: fr.lillite.partage.health.HealthCenter.Light, summary: String) {
+        _health.value = HealthBrief(light, summary)
+    }
+
+    /** OA-51: « Tout réparer », the list the user saw; each repair is one the app already has, no setting changes. */
+    fun runRepairs(list: List<fr.lillite.partage.health.HealthCenter.Repair>) {
+        fr.lillite.partage.core.Journal.action("Centre de santé : tout réparer (" + list.joinToString { it.name } + ")")
+        list.forEach { r ->
+            when (r) {
+                fr.lillite.partage.health.HealthCenter.Repair.START_NETWORKS -> startNetworks()
+                fr.lillite.partage.health.HealthCenter.Repair.EMULE_START -> emuleHealthAction(fr.lillite.partage.ed2k.HealthAction.START)
+                fr.lillite.partage.health.HealthCenter.Repair.EMULE_RETRY_PORTS -> emuleHealthAction(fr.lillite.partage.ed2k.HealthAction.RETRY_PORTS)
+                fr.lillite.partage.health.HealthCenter.Repair.EMULE_RECONNECT -> emuleHealthAction(fr.lillite.partage.ed2k.HealthAction.RECONNECT)
+                fr.lillite.partage.health.HealthCenter.Repair.EMULE_SERVER_LIST -> emuleHealthAction(fr.lillite.partage.ed2k.HealthAction.UPDATE_SERVER_LIST)
+                fr.lillite.partage.health.HealthCenter.Repair.EMULE_RELOAD_KAD -> emuleHealthAction(fr.lillite.partage.ed2k.HealthAction.RELOAD_KAD)
+                fr.lillite.partage.health.HealthCenter.Repair.EMULE_IP_FILTER -> emuleHealthAction(fr.lillite.partage.ed2k.HealthAction.UPDATE_IP_FILTER)
+            }
+        }
     }
 
     /** OA-41: « Tous » or « Essentiels » for every settings page; eMule's own simple or expert mode follows. */
@@ -1704,6 +1734,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun kadNotes(md4Hex: String, size: Long): List<fr.lillite.partage.ed2k.KadNote> =
         engines.ed2k.kadNotes(md4Hex, size)
 
+    /** RS-35: the Kad notes of search results, kept [NOTES_KEEP_MS] so that a result opened again asks Kad no more. */
+    private val resultNotes = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<fr.lillite.partage.ed2k.KadNote>>>()
+
+    /** RS-35: the notes of a search result, one Kad search per file in [NOTES_KEEP_MS] at most (eMule's pace). */
+    suspend fun resultNotes(md4Hex: String, size: Long): List<fr.lillite.partage.ed2k.KadNote> {
+        val key = md4Hex.lowercase()
+        resultNotes[key]?.takeIf { System.currentTimeMillis() - it.first < NOTES_KEEP_MS }?.let { return it.second }
+        val kadUp = engines.ed2k.state.value.kad != null
+        val notes = try {
+            kadNotes(key, size)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // the card closed before the end: nothing is kept, the next opening asks again
+            throw e
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // not kept either: the next opening asks again
+            fr.lillite.partage.core.Journal.d("Recherche", "Notes Kad de $key : ${e.message}")
+            return emptyList()
+        }
+        // « none » is kept only when Kad really searched (not when it was not running yet)
+        if (notes.isNotEmpty() || kadUp) resultNotes[key] = System.currentTimeMillis() to notes
+        return notes
+    }
+
     /** Runs an engine action on the app's IO scope; a failure is shown instead of crashing. */
     fun background(action: () -> Unit) {
         app.io.launch { runCatching(action).onFailure { _message.value = "Échec : " + (it.message ?: "erreur") } }
@@ -1793,12 +1846,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         // Every message shown to the user goes to the log too (errors included).
         viewModelScope.launch { _message.collect { m -> if (m != null) fr.lillite.partage.core.Journal.i("Écran", m) } }
-        if (app.crashes.abnormalExit) _message.value = "L'appli s'est fermée brutalement la dernière fois : les torrents en cours sont remis en pause. Reprenez-les depuis l'onglet BitTorrent. Rapport dans Réglages › Journal, plantages et rapports"
+        if (app.crashes.abnormalExit) {
+            _message.value = "L'appli s'est fermée brutalement la dernière fois : les torrents en cours sont remis en pause. " +
+                "Reprenez-les depuis l'onglet BitTorrent. Rapport dans Réglages › Centre de santé › Journal, plantages et rapports"
+        }
         // The report folder is read off the main thread (PF-C15: it was the first disk read of the
         // screen, StrictMode); the message shows a moment later, unless another one came first.
         else viewModelScope.launch {
             val n = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.crashes.unseen() }.getOrDefault(0) }
-            if (n > 0) _message.compareAndSet(null, "L'appli s'est arrêtée la dernière fois : rapport dans Réglages › Journal, plantages et rapports")
+            if (n > 0) _message.compareAndSet(null, "L'appli s'est arrêtée la dernière fois : rapport dans Réglages › Centre de santé › Journal, plantages et rapports")
         }
     }
 

@@ -68,9 +68,26 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   étouffe encore. Avant, rien ne partait jusqu'à son déblocage optimiste, jusqu'à 30 s plus tard
   (ticket #166, seconde cause). Test :
   `FermetureWebRtcTest.desPiecesAllowedFastRecuesPendantLaVerificationSontDemandeesEnsuite`.
+  `0012-pin-v2-rehash-buffers.patch` : dans le cache disque pread, le SHA-256 d'un bloc recalculé
+  depuis le cache (empreinte v2 pas encore rangée) est lu dans un tampon gardé vivant. Avant, ce
+  tampon pouvait être libéré par l'écriture sur disque pendant la lecture et réutilisé par un
+  autre bloc : SHA-256 faux, torrent hybride arrêté sur « v1 and v2 hashes do not describe the
+  same data » (ticket #199). Test : banc C++ `tests/banc-hachage-v2.sh`.
+  `0013-webrtc-after-torrent-abort.patch` : reprise de correctifs de libtorrent RC_2_1 : une
+  entrée de pair est effacée par pointeur (avant, par adresse et port, celle d'une autre connexion
+  WebRTC de même adresse pouvait être libérée), plus aucune signalisation, offre ni connexion
+  WebRTC sur un torrent fermé, et les pairs effacés pour faire de la place sont oubliés par le
+  sélecteur de pièces (tickets #110 et #114). Tests de non-régression : `FermetureWebRtcTest`,
+  `SignalisationWebRtcFermeeTest`.
   Note : `announce_entry::verified` n'est jamais mis à vrai par libtorrent 2.1 ; « a répondu »
   = un point d'annonce sans échec qui a reçu une réponse. Tests : PublicTrackersEngineTest.
   Proposer un correctif à libtorrent : seulement avec l'accord du mainteneur, un par un.
+- `tests/` : bancs C++ des correctifs qu'un test JVM ne sait pas déclencher, compilés contre les
+  bibliothèques statiques de `build-native.sh linux-x86_64` (`$WORK/bin/linux-x86_64`) et lancés
+  par `moteur-natif.yml` à chaque compilation du moteur Linux. `banc-hachage-v2.sh [passages]
+  [copies]` : correctif 0012, 4 copies de 300 passages par défaut en CI ; échoue sur une seule
+  incohérence v1/v2, ou si plus d'un passage sur 10 échoue pour une autre raison (banc qui ne
+  teste plus rien).
 - `i2pd/` : routeur I2P intégré (i2pd, BSD-3, PurpleI2P) et son pont JNI `jni.cpp`, compilés par
   le même script en `libi2pd4j.so` avec les mêmes Boost et OpenSSL. Côté Kotlin : module `:net-i2p`.
   Correctif `patches/i2pd/0001-sam-subsession-datagram-version.patch` : dans une session MASTER,

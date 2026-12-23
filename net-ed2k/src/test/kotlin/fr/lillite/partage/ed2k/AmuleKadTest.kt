@@ -230,10 +230,10 @@ class AmuleKadTest {
         assertTrue("B trouve le fichier par Kad : $hits", hits.any { it.link.contains(known.md4Hex, ignoreCase = true) })
 
         // The search expression and our own filter: a missing word or the wrong type finds nothing.
-        // aMule answers 3 keyword searches a minute per IP (PacketTracking.cpp): hence the pause.
+        // aMule answers 3 keyword searches a minute per IP (PacketTracking.cpp), and ours keep 22 s apart: hence the pause.
         assertTrue(b.kadSearch.search(SearchQuery("publication beta")).toList().isEmpty())
         assertTrue(b.kadSearch.search(SearchQuery("publication", category = Category.VIDEO)).toList().isEmpty())
-        Thread.sleep(65_000)
+        Thread.sleep(70_000)
         assertTrue(b.kadSearch.search(SearchQuery("alpha", extension = "bin", minSize = 1_000_000)).toList().isNotEmpty())
         assertTrue(b.kadSearch.search(SearchQuery("alpha NOT beta")).toList().isNotEmpty())
 
