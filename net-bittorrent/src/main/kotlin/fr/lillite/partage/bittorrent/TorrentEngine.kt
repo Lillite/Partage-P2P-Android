@@ -2088,6 +2088,7 @@ class TorrentEngine(
      */
     @Suppress("CyclomaticComplexMethod") // each step only applies when its setting is on
     private fun organizeAdd(atp: add_torrent_params, given: AddOptions): Organized {
+        if (given.keepPlace) return Organized(given, "", false)
         val cfg = settings.organize
         val ti = atp.ti_ptr()
         val name = ti?.name()?.takeIf { it.isNotBlank() } ?: atp.name.orEmpty()
@@ -4474,6 +4475,9 @@ class TorrentEngine(
 
     // ---- Lot 5a : import et export de la liste (LF-1 à LF-5) ----
 
+    private val exportWaitMs = 30_000L
+    private val exportPollMs = 50L
+
     /**
      * LF-1 to LF-4: adds a torrent kept by another client, its files at [savePath]. With libtorrent
      * resume data (qBittorrent) and without [recheck], the pieces it had are taken over; otherwise
@@ -4502,6 +4506,7 @@ class TorrentEngine(
             firstLast = t.firstLast,
             ratioTarget = t.ratioLimit,
             seedMinutes = t.seedMinutes,
+            keepPlace = true,
         )
         val r = addParams(atp, opts, t.torrentBytes)
         if (!r.duplicate) {
@@ -4521,18 +4526,24 @@ class TorrentEngine(
 
     private fun importParams(t: ImportedTorrent, recheck: Boolean): add_torrent_params {
         val fromTorrent = loadTorrent(t.torrentBytes)
-        val resume = t.libtorrentResume?.takeIf { !recheck } ?: return fromTorrent.also { importTotals(it, t) }
+        val resume = t.libtorrentResume ?: return fromTorrent.also { importTotals(it, t) }
         val ec = error_code()
         val atp = libtorrent.read_resume_data_ex(Vectors.bytes2byte_vector(resume), ec)
-        if (ec.value() != 0) error("Données de reprise illisibles : " + ec.message())
+        if (ec.value() != 0) error(fr.lillite.partage.core.i18n.Texts.get("bt.import.badResume", ec.message()))
         val ti = fromTorrent.ti_ptr()
         val mine = atp.info_hashes
         val theirs = ti.info_hashes()
         // the resume data must be this torrent's (qBittorrent checks the same)
         val v1Differs = mine.has_v1() && mine.getV1().to_hex() != theirs.getV1().to_hex()
         val v2Differs = mine.has_v2() && mine.getV2().to_hex() != theirs.getV2().to_hex()
-        if (v1Differs || v2Differs) error("Données de reprise d'un autre torrent")
+        if (v1Differs || v2Differs) error(fr.lillite.partage.core.i18n.Texts.get("bt.import.otherResume"))
         atp.set_ti(ti)
+        // « revérifier »: the renamed files and priorities stay, the pieces it had are checked again
+        if (recheck) {
+            atp.set_have_pieces(org.libtorrent4j.swig.bitfield())
+            atp.set_verified_pieces(org.libtorrent4j.swig.bitfield())
+            atp.set_unfinished_pieces(org.libtorrent4j.swig.int_bitfield_map())
+        }
         val trackers = fromTorrent.trackers
         if (atp.trackers.size == 0) for (i in 0 until trackers.size) atp.trackers.add(trackers.get(i))
         if (!isPrivate(atp)) t.extraTrackers.filter { Trackers.valid(it) }.forEach { atp.trackers.add(it) }
@@ -4552,42 +4563,63 @@ class TorrentEngine(
 
     /**
      * LF-5: one torrent in qBittorrent's « BT_backup » form (« <id>.torrent », « <id>.fastresume »),
-     * or null when its resume data is not written yet.
+     * or null when it has no metadata yet or its resume data is not written.
      */
     fun exportForQbittorrent(id: String): Pair<ByteArray, ByteArray>? {
         val torrent = exportTorrent(id) ?: return null
         val resume = File(resumeDir, "$id.resume").takeIf { it.isFile }?.readBytes() ?: return null
         val m = meta[id]
-        val stopped = withHandle(id) { h ->
+        val (stopped, path) = withHandle(id) { h ->
             val f = h.status().flags()
-            f.and_(TorrentFlags.PAUSED).non_zero() && !f.and_(TorrentFlags.AUTO_MANAGED).non_zero()
-        } ?: false
+            (f.and_(TorrentFlags.PAUSED).non_zero() && !f.and_(TorrentFlags.AUTO_MANAGED).non_zero()) to h.savePath()
+        } ?: (false to "")
         val labels = QbtBackup.Labels(
             name = m.displayName, comment = m.comment, category = m.category, tags = m.tags,
+            // written, so that qBittorrent keeps the files where they are (an empty one turns on its automatic mode)
+            savePath = path,
             ratioLimit = m.ratioTarget, seedMinutes = m.seedMinutes, firstLast = m.firstLast == true,
             finished = m.completedAt > 0, stopped = stopped,
         )
         return torrent to QbtBackup.fastresume(resume, labels)
     }
 
-    /** LF-5: every torrent of the list as a « BT_backup » folder (file name to bytes), queue order kept. */
-    fun exportAllForQbittorrent(): Map<String, ByteArray> {
-        saveAllResume()
+    /** LF-5: what [exportAllForQbittorrent] wrote, and the torrents it could not (no metadata yet, no resume data). */
+    class QbtExport(val files: Map<String, ByteArray>, val exported: Int, val skipped: List<String>)
+
+    /**
+     * LF-5: every torrent of the list as a « BT_backup » folder (file name to bytes), queue order
+     * kept. Fresh resume data is asked of every torrent first, and waited for (at most [waitMs]).
+     */
+    fun exportAllForQbittorrent(waitMs: Long = exportWaitMs): QbtExport {
         val ids = synchronized(sessionLock) {
             val list = ArrayList<Pair<Int, String>>()
-            forEachHandle { h -> list += h.swig().queue_position_ex() to idOf(h) }
+            forEachHandle { h ->
+                val id = idOf(h)
+                list += h.swig().queue_position_ex() to id
+                if (h.status().hasMetadata()) {
+                    awaitingResume += id
+                    h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
+                }
+            }
             list.sortedWith(compareBy({ if (it.first < 0) Int.MAX_VALUE else it.first }, { it.second })).map { it.second }
         }
+        val deadline = System.currentTimeMillis() + waitMs
+        while (ids.any { it in awaitingResume } && System.currentTimeMillis() < deadline) Thread.sleep(exportPollMs)
         val out = linkedMapOf<String, ByteArray>()
         val done = ArrayList<String>()
+        val skipped = ArrayList<String>()
         ids.forEach { id ->
-            val (torrent, fast) = exportForQbittorrent(id) ?: return@forEach
-            out["$id.torrent"] = torrent
-            out["$id.fastresume"] = fast
+            val pair = exportForQbittorrent(id)
+            if (pair == null) {
+                skipped += id
+                return@forEach
+            }
+            out["$id.torrent"] = pair.first
+            out["$id.fastresume"] = pair.second
             done += id
         }
         out["queue"] = QbtBackup.queueFile(done)
-        return out
+        return QbtExport(out, done.size, skipped)
     }
 
     /**
@@ -4600,17 +4632,27 @@ class TorrentEngine(
         }
         h.replaceTrackers(entries)
         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
+        // the kept .torrent too, so that the editor and « Enregistrer le .torrent » show the new ones
+        File(torrentsDir, "$id.torrent").takeIf { it.isFile }?.let { f ->
+            runCatching {
+                val now = fr.lillite.partage.core.TorrentEditor.read(f.readBytes())
+                f.writeBytesAtomically(fr.lillite.partage.core.TorrentEditor.apply(f.readBytes(), now.copy(tiers = entries.groupBy { it.tier().toInt() }.toSortedMap().values.map { l -> l.map { it.url() } })).bytes)
+            }
+        }
         true
     } ?: false
 
     /** LF-8: torrents like [id] in the list, the history and the DHT index, the surest first. */
     fun similarTo(id: String, max: Int = 100): List<SimilarTorrents.Match> {
-        val (me, list) = synchronized(sessionLock) {
-            val mine = handle(id)?.let { factsOf(it, SIMILAR_LIST) } ?: return emptyList()
-            val l = ArrayList<SimilarTorrents.Facts>()
-            forEachHandle { h -> factsOf(h, SIMILAR_LIST)?.let(l::add) }
-            mine to l
+        // the handles under the lock, their file lists read after it (each one copies a torrent_info)
+        val (mine, all) = synchronized(sessionLock) {
+            val h = handle(id) ?: return emptyList()
+            val l = ArrayList<TorrentHandle>()
+            forEachHandle { l += it }
+            h to l
         }
+        val me = factsOf(mine, SIMILAR_LIST) ?: return emptyList()
+        val list = all.mapNotNull { h -> runCatching { factsOf(h, SIMILAR_LIST) }.getOrNull() }
         val known = list.mapTo(HashSet()) { it.id }
         val past = history.entries.value.filter { it.id !in known }.map {
             SimilarTorrents.Facts(it.id, it.name, it.v1Hash, it.v2Hash, size = it.size, where = SIMILAR_HISTORY)

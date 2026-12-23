@@ -42,7 +42,7 @@ class ImportEngineTest {
             first.setDisplayName(a, "Mon album")
             // resume data written for both before the export
             waitFor(30) { first.exportForQbittorrent(a) != null && first.exportForQbittorrent(b) != null }
-            first.exportAllForQbittorrent().forEach { (name, bytes) -> File(backup, name).writeBytes(bytes) }
+            first.exportAllForQbittorrent().files.forEach { (name, bytes) -> File(backup, name).writeBytes(bytes) }
         } finally { first.stop() }
         assertTrue(File(backup, "queue").readText().lines().filter { it.isNotBlank() }.containsAll(ids))
 

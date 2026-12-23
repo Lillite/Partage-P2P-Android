@@ -501,4 +501,12 @@
         <item quantity="other">%1$d fichiers laissés de côté par les motifs</item>
     </plurals>
     <string name="lf_separation">Séparation entre la liste et le détail : glisser pour changer les largeurs</string>
+    <string name="lf_chemin_absent">dossier introuvable sur le téléphone (%1$s) : touchez « Choisir » à côté de ce chemin pour dire où sont les fichiers</string>
+    <plurals name="lf_export_ignores">
+        <item quantity="one">%1$d torrent laissé de côté : son fichier .torrent ou ses données de reprise ne sont pas encore là (lien magnet en attente)</item>
+        <item quantity="many">%1$d torrents laissés de côté : leur fichier .torrent ou leurs données de reprise ne sont pas encore là (liens magnet en attente)</item>
+        <item quantity="other">%1$d torrents laissés de côté : leur fichier .torrent ou leurs données de reprise ne sont pas encore là (liens magnet en attente)</item>
+    </plurals>
+    <string name="lf_editer_absent">Ce torrent n\'est plus dans la liste : rien n\'a été changé.</string>
+    <string name="lf_editer_sans_fichier">Ce torrent n\'a pas encore sa liste de fichiers (lien magnet en attente) : il n\'y a pas encore de .torrent à modifier.</string>
 </resources>

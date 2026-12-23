@@ -178,9 +178,13 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
             label = { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lf_motifs)) },
             supportingText = {
                 val root = source?.trimEnd('/')
-                val left = remember(listing, patterns) {
-                    val rel = listing?.files.orEmpty().map { it.first.removePrefix("$root/") }
-                    fr.lillite.partage.bittorrent.CreateRules.excludedByPatterns(rel, patterns.lines()).size
+                // counted off the main thread, a short moment after the last key (50 000 files at most)
+                val left by androidx.compose.runtime.produceState(0, listing, patterns, root) {
+                    kotlinx.coroutines.delay(PATTERNS_PAUSE_MS)
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        val rel = listing?.files.orEmpty().map { it.first.removePrefix("$root/") }
+                        fr.lillite.partage.bittorrent.CreateRules.excludedByPatterns(rel, patterns.lines()).size
+                    }
                 }
                 Text(
                     if (patterns.isBlank()) androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lf_motifs_aide)
@@ -702,3 +706,6 @@ fun PublicTrackersScreen(vm: MainViewModel) {
         )
     }
 }
+
+/** LF-7: the pause after the last key before the patterns are counted again. */
+private const val PATTERNS_PAUSE_MS = 300L

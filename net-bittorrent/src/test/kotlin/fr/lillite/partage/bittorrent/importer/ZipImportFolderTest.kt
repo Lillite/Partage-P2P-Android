@@ -3,6 +3,7 @@ package fr.lillite.partage.bittorrent.importer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -22,14 +23,24 @@ class ZipImportFolderTest {
 
         val bad = ByteArrayOutputStream()
         ZipOutputStream(bad).use { z ->
-            listOf("../evil", "/abs", "ok/x.torrent", "ok/y.torrent").forEach { n ->
+            listOf("../evil.torrent", "/abs.torrent", "__MACOSX/ok/._x.fastresume", "ok/x.fastresume", "ok/x.torrent", "ok/y.torrent", "ok/notes.txt").forEach { n ->
                 z.putNextEntry(ZipEntry(n))
                 z.write(1)
                 z.closeEntry()
             }
         }
         val g = ZipImportFolder.read(ByteArrayInputStream(bad.toByteArray()))
-        assertEquals(listOf("x.torrent", "y.torrent"), g.list())
+        assertEquals(listOf("x.fastresume", "x.torrent", "y.torrent"), g.list())
         assertTrue(g.list("..").isEmpty())
+    }
+
+    @Test fun anEntryPastTheTorrentLimitStopsTheReading() {
+        val big = ByteArrayOutputStream()
+        ZipOutputStream(big).use { z ->
+            z.putNextEntry(ZipEntry("BT_backup/huge.torrent"))
+            z.write(ByteArray(fr.lillite.partage.core.TorrentFiles.MAX_SIZE + 1))
+            z.closeEntry()
+        }
+        assertThrows(ZipImportFolder.TooBig::class.java) { ZipImportFolder.read(ByteArrayInputStream(big.toByteArray())) }
     }
 }

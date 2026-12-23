@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -34,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -80,7 +82,12 @@ fun BtEditScreen(vm: MainViewModel) {
 @Composable
 fun TorrentEditDialog(vm: MainViewModel, id: String, onClose: () -> Unit) {
     var bytes by remember(id) { mutableStateOf<ByteArray?>(null) }
-    LaunchedEffect(id) { bytes = withContext(Dispatchers.IO) { vm.bt.exportTorrent(id) } }
+    var none by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(id) {
+        val b = withContext(Dispatchers.IO) { vm.bt.exportTorrent(id) }
+        bytes = b
+        none = b == null
+    }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
@@ -89,6 +96,8 @@ fun TorrentEditDialog(vm: MainViewModel, id: String, onClose: () -> Unit) {
                     Text(stringResource(R.string.lf_editer_titre), style = MaterialTheme.typography.titleMedium)
                 }
                 bytes?.let { TorrentEditorForm(vm, it, id) }
+                // a magnet whose file list has not come yet has no .torrent to edit
+                if (none) Text(stringResource(R.string.lf_editer_sans_fichier), Modifier.padding(16.dp).testTag("editeur-sans-fichier"))
             }
         }
     }
@@ -96,9 +105,22 @@ fun TorrentEditDialog(vm: MainViewModel, id: String, onClose: () -> Unit) {
 
 @Composable
 private fun TorrentEditorForm(vm: MainViewModel, original: ByteArray, id: String?) {
+// read once, off the main thread (a .torrent can weigh 10 MB)
+    val parsed by androidx.compose.runtime.produceState<Pair<TorrentEditor.Fields, String>?>(null, original) {
+        value = withContext(Dispatchers.Default) { runCatching { TorrentEditor.read(original) to TorrentFiles.inspect(original).name }.getOrNull() }
+    }
+    val p = parsed
+    if (p == null) {
+        androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
+    EditorFields(vm, original, id, p.first, p.second)
+}
+
+@Composable
+private fun EditorFields(vm: MainViewModel, original: ByteArray, id: String?, first: TorrentEditor.Fields, name: String) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val first = remember(original) { TorrentEditor.read(original) }
     var trackers by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.tiers.joinToString("\n\n") { it.joinToString("\n") }) }
     var seeds by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.webSeeds.joinToString("\n")) }
     var nodes by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.nodes.joinToString("\n")) }
@@ -125,7 +147,7 @@ private fun TorrentEditorForm(vm: MainViewModel, original: ByteArray, id: String
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).testTag("editeur-torrent"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(TorrentFiles.inspect(original).name, style = MaterialTheme.typography.titleSmall)
+        Text(name, style = MaterialTheme.typography.titleSmall)
         OutlinedTextField(trackers, { trackers = it }, Modifier.fillMaxWidth().testTag("editeur-trackers"), label = { Text(stringResource(R.string.lf_editer_trackers)) }, minLines = 3)
         OutlinedTextField(seeds, { seeds = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.lf_editer_graines)) }, minLines = 2)
         if (!private) OutlinedTextField(nodes, { nodes = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.lf_editer_noeuds)) }, minLines = 2)
@@ -142,12 +164,12 @@ private fun TorrentEditorForm(vm: MainViewModel, original: ByteArray, id: String
             style = MaterialTheme.typography.bodySmall,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ save.launch(TorrentFiles.fileNameFor(TorrentFiles.inspect(original).name)) }) { Text(stringResource(R.string.lf_editer_enregistrer)) }
+            Button({ save.launch(TorrentFiles.fileNameFor(name)) }) { Text(stringResource(R.string.lf_editer_enregistrer)) }
             if (id != null && !changesIdentity) {
                 OutlinedButton({
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) { vm.bt.replaceTrackers(id, tiers) }
-                        done = ctx.getString(if (ok) R.string.lf_editer_applique else R.string.lf_erreur, id)
+                        done = ctx.getString(if (ok) R.string.lf_editer_applique else R.string.lf_editer_absent)
                     }
                 }) { Text(stringResource(R.string.lf_editer_appliquer)) }
             }
@@ -158,9 +180,13 @@ private fun TorrentEditorForm(vm: MainViewModel, original: ByteArray, id: String
 
 @Composable
 private fun SwitchLine(text: String, checked: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    // the whole line switches, as TalkBack reads it: one control
+    Row(
+        modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(text, Modifier.weight(1f))
-        Switch(checked, onChange)
+        Switch(checked, null)
     }
 }
 
@@ -171,7 +197,7 @@ internal fun java.io.InputStream.readBytesAtMost(max: Int): ByteArray {
     while (true) {
         val n = read(buf)
         if (n < 0) break
-        if (out.size() + n > max) throw IllegalArgumentException(TorrentFiles.MAX_SIZE.toString())
+        if (out.size() + n > max) throw IllegalArgumentException(fr.lillite.partage.core.i18n.Texts.get("bt.import.fileTooBig", max / (1024 * 1024)))
         out.write(buf, 0, n)
     }
     return out.toByteArray()

@@ -492,4 +492,11 @@
         <item quantity="other">%1$d files left out by the patterns</item>
     </plurals>
     <string name="lf_separation">Divider between list and detail: drag to change the widths</string>
+    <string name="lf_chemin_absent">folder not found on the phone (%1$s): tap « Choose » next to this path to say where the files are</string>
+    <plurals name="lf_export_ignores">
+        <item quantity="one">%1$d torrent left out: its .torrent file or resume data is not there yet (magnet link waiting)</item>
+        <item quantity="other">%1$d torrents left out: their .torrent file or resume data is not there yet (magnet links waiting)</item>
+    </plurals>
+    <string name="lf_editer_absent">This torrent is no longer in the list: nothing was changed.</string>
+    <string name="lf_editer_sans_fichier">This torrent does not have its file list yet (magnet link waiting): there is no .torrent to edit yet.</string>
 </resources>

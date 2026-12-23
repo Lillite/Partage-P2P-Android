@@ -11,9 +11,12 @@ object ImportLayout {
     fun priorities(given: List<FilePriority>?, count: Int, pads: Set<Int>): List<FilePriority>? {
         given ?: return null
         if (given.size == count) return given
-        if (given.size != count - pads.size) return null
-        val it = given.iterator()
-        return List(count) { i -> if (i in pads) FilePriority.SKIP else it.next() }
+        if (given.size == count - pads.size) {
+            val it = given.iterator()
+            return List(count) { i -> if (i in pads) FilePriority.SKIP else it.next() }
+        }
+        // libtorrent's own rule: a shorter list leaves the files after it at the normal priority
+        return List(count) { i -> given.getOrNull(i) ?: if (i in pads) FilePriority.SKIP else FilePriority.NORMAL }
     }
 
     /**

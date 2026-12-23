@@ -31,7 +31,8 @@ object TransmissionImport {
                 .onSuccess { torrents += it }
                 .onFailure { problems += ImportProblem("resume/$name", it.message ?: it.javaClass.simpleName) }
         }
-        return ImportScan(torrents.sortedBy { it.addedAt }, problems)
+        // Transmission's own queue order first, then the date it was added
+        return ImportScan(torrents.sortedWith(compareBy({ if (it.queuePosition < 0) Int.MAX_VALUE else it.queuePosition }, { it.addedAt })), problems)
     }
 
     private fun read(folder: ImportFolder, resumePath: String, torrentPath: String): ImportedTorrent {
@@ -98,12 +99,12 @@ object TransmissionImport {
         else -> null
     }
 
-    /** « speed-Bps » when « use-speed-limit » is on (older files: « speed-limit » in KiB/s). */
+    /** « speed-Bps » when « use-speed-limit » is on (older files: « speed-limit » in kB/s, Transmission's speed_K = 1000). */
     private fun rate(d: Map<String, Any>?): Int {
         d ?: return 0
         if (d.long("use-speed-limit") != 1L) return 0
         d.long("speed-Bps")?.let { return it.coerceIn(0, Int.MAX_VALUE.toLong()).toInt() }
-        return d.long("speed-limit")?.let { (it * 1024).coerceIn(0, Int.MAX_VALUE.toLong()).toInt() } ?: 0
+        return d.long("speed-limit")?.let { (it * 1000).coerceIn(0, Int.MAX_VALUE.toLong()).toInt() } ?: 0
     }
 
     /** Files of the torrent in libtorrent's order (v1 list, single file, or v2 file tree). */

@@ -47,7 +47,8 @@ class ImportFormatsTest {
         val scan = QbtBackup.scan(DiskImportFolder(dir))
         assertEquals(listOf(id(b), id(a)), scan.torrents.map { id(it.torrentBytes) })
         val alpha = scan.torrents[1]
-        assertEquals("C:\\Downloads", alpha.savePath)
+        // libtorrent's « save_path » is where the data is now, not qBittorrent's final folder
+        assertEquals("/lt/path", alpha.savePath)
         assertEquals("Films", alpha.category)
         assertEquals(setOf("hd", "fr"), alpha.tags)
         assertEquals("Mon alpha", alpha.name)
@@ -190,7 +191,8 @@ class ImportFormatsTest {
         assertEquals(listOf("/a", "/b"), PathMapping.commonRoots(listOf("/a", "/a/", "/b", "/a")))
         val p = ImportLayout.priorities(listOf(FilePriority.HIGH, FilePriority.SKIP), 3, setOf(1))
         assertEquals(listOf(FilePriority.HIGH, FilePriority.SKIP, FilePriority.SKIP), p)
-        assertNull(ImportLayout.priorities(listOf(FilePriority.HIGH), 3, setOf(1)))
+        // a shorter list leaves the files after it at the normal priority, as libtorrent does
+        assertEquals(listOf(FilePriority.HIGH, FilePriority.SKIP, FilePriority.NORMAL), ImportLayout.priorities(listOf(FilePriority.HIGH), 3, setOf(1)))
         assertEquals(mapOf(0 to "Nouveau/a.mkv", 2 to "Nouveau/b/c.srt"), ImportLayout.renames("Nouveau", listOf("Album/a.mkv", ".pad/1", "Album/b/c.srt"), setOf(1)))
         assertEquals(mapOf(0 to "autre.mkv"), ImportLayout.renames("autre.mkv", listOf("film.mkv"), emptySet()))
         assertEquals(emptyMap<Int, String>(), ImportLayout.renames("../x", listOf("a/b"), emptySet()))

@@ -53,7 +53,7 @@ object TorrentEditor {
             createdBy = top.values.bText("created by").orEmpty(),
             creationDate = top.values.bLong("creation date"),
             isPrivate = info.bLong("private") == 1L,
-            source = info.bText("source").orEmpty(),
+            source = info.bText("source").orEmpty().trim(),
         )
     }
 

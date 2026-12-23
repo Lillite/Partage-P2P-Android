@@ -1,5 +1,7 @@
 package fr.lillite.partage.bittorrent.importer
 
+import fr.lillite.partage.core.TorrentFiles
+import fr.lillite.partage.core.i18n.Texts
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.zip.ZipEntry
@@ -19,11 +21,14 @@ class ZipImportFolder private constructor(private val files: Map<String, ByteArr
 
     override fun read(path: String, max: Int): ByteArray? = files[path]?.takeIf { it.size <= max }
 
-    class TooBig : IllegalArgumentException("archive trop grande")
+    class TooBig : IllegalArgumentException(Texts.get("bt.import.zipTooBig"))
 
     companion object {
         const val MAX_ENTRIES = 50_000
-        const val MAX_TOTAL = 256L * 1024 * 1024
+        const val MAX_TOTAL = 64L * 1024 * 1024
+
+        /** Only what a « BT_backup » holds is kept in memory; the rest is read past. */
+        private fun wanted(name: String) = name.endsWith(".torrent") || name.endsWith(".fastresume") || name.substringAfterLast('/') == "queue"
 
         fun read(input: InputStream): ZipImportFolder {
             val raw = LinkedHashMap<String, ByteArray>()
@@ -32,21 +37,21 @@ class ZipImportFolder private constructor(private val files: Map<String, ByteArr
                 var e: ZipEntry? = zip.nextEntry
                 while (e != null) {
                     val name = e.name.replace('\\', '/')
-                    // never a path that climbs out, never an absolute one
-                    val safe = !e.isDirectory && !name.startsWith("/") && name.split('/').none { it == ".." }
-                    if (safe) {
+                    // never a path that climbs out, never an absolute one, never macOS's « __MACOSX » copies
+                    val safe = !e.isDirectory && !name.startsWith("/") && name.split('/').none { it == ".." || it == "__MACOSX" }
+                    if (safe && wanted(name)) {
                         if (raw.size >= MAX_ENTRIES) throw TooBig()
-                        val bytes = entry(zip, MAX_TOTAL - total)
+                        val bytes = entry(zip, minOf(MAX_TOTAL - total, TorrentFiles.MAX_SIZE.toLong()))
                         total += bytes.size
                         raw[name] = bytes
                     }
                     e = zip.nextEntry
                 }
             }
-            // « BT_backup/x.fastresume » and « x.fastresume » are read the same way
-            val top = raw.keys.mapNotNull { it.substringBefore('/', "").takeIf { d -> d.isNotEmpty() } }.toSet()
-            val strip = top.singleOrNull()?.takeIf { d -> raw.keys.all { it.startsWith("$d/") } }
-            return ZipImportFolder(if (strip == null) raw else raw.mapKeys { it.key.removePrefix("$strip/") })
+            // the folder that holds the « .fastresume » files is the BT_backup, wherever it is in the archive
+            val dir = raw.keys.filter { it.endsWith(".fastresume") }.map { it.substringBeforeLast('/', "") }.distinct().singleOrNull().orEmpty()
+            if (dir.isEmpty()) return ZipImportFolder(raw)
+            return ZipImportFolder(raw.filterKeys { it.startsWith("$dir/") }.mapKeys { it.key.removePrefix("$dir/") })
         }
 
         /** One entry, refused past [room] bytes (a zip bomb stops there, not at the end). */

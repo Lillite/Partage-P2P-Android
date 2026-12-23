@@ -23,12 +23,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,6 +35,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewModelScope
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.importer.DiskImportFolder
@@ -61,135 +59,212 @@ internal const val BT_IMPORT_PAGE = "bt-import"
 /** What an import did, for the report (LF-4). */
 internal data class ImportReport(val imported: Int, val already: Int, val missingFiles: Int, val errors: List<String>)
 
-/** LF-1 to LF-5: take over another client's list, or export ours in qBittorrent's format. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun BtImportScreen(vm: MainViewModel) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var client by rememberSaveable { mutableStateOf(ImportClient.QBITTORRENT) }
-    var folderPath by rememberSaveable { mutableStateOf<String?>(null) }
-    var zip by remember { mutableStateOf<ImportFolder?>(null) }
-    var unreadable by remember { mutableStateOf(false) }
-    var scan by remember { mutableStateOf<ImportScan?>(null) }
-    var reading by remember { mutableStateOf(false) }
-    var recheck by rememberSaveable { mutableStateOf(false) }
-    val targets = remember { mutableStateMapOf<String, String>() }
-    var pickingFor by remember { mutableStateOf<String?>(null) }
-    var progress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var report by remember { mutableStateOf<ImportReport?>(null) }
-    var exported by remember { mutableStateOf<Int?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+/**
+ * LF-4, LF-5: the page's state and work, kept by a ViewModel so that turning the phone or leaving
+ * the page neither loses the list read nor stops an import halfway.
+ */
+class BtImportModel : androidx.lifecycle.ViewModel() {
+    var client by mutableStateOf(ImportClient.QBITTORRENT)
+        private set
+    var folderPath by mutableStateOf<String?>(null)
+        private set
+    var zip by mutableStateOf<ImportFolder?>(null)
+        private set
+    var unreadable by mutableStateOf(false)
+    var scan by mutableStateOf<ImportScan?>(null)
+        private set
 
-    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        vm.resolvePath(uri) { p ->
-            unreadable = p == null
-            zip = null
-            folderPath = p
-        }
+    /** Shown name of each torrent read (by its origin), worked out with the scan, off the main thread. */
+    var names by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+    var reading by mutableStateOf(false)
+        private set
+    var recheck by mutableStateOf(false)
+    val targets = mutableStateMapOf<String, String>()
+    var progress by mutableStateOf<Pair<Int, Int>?>(null)
+        private set
+    var report by mutableStateOf<ImportReport?>(null)
+        private set
+    var exported by mutableStateOf<fr.lillite.partage.bittorrent.TorrentEngine.QbtExport?>(null)
+        private set
+    var error by mutableStateOf<String?>(null)
+
+    fun choose(c: ImportClient) {
+        if (c == client) return
+        client = c
+        // a .zip is only ever a qBittorrent BT_backup
+        if (c != ImportClient.QBITTORRENT) zip = null
+        rescan()
     }
-    val pickZip = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        scope.launch {
-            reading = true
-            val f = withContext(Dispatchers.IO) { runCatching { ctx.contentResolver.openInputStream(uri)!!.use { ZipImportFolder.read(it) } } }
+
+    fun folder(path: String?) {
+        error = null
+        unreadable = path == null
+        zip = null
+        folderPath = path
+        rescan()
+    }
+
+    fun zipFrom(open: () -> java.io.InputStream?) {
+        error = null
+        unreadable = false
+        reading = true
+        viewModelScope.launch {
+            val f = withContext(Dispatchers.IO) { runCatching { open()!!.use { ZipImportFolder.read(it) } } }
             reading = false
             f.onSuccess {
                 folderPath = null
                 client = ImportClient.QBITTORRENT
                 zip = it
+                rescan()
             }.onFailure { error = it.message ?: it.javaClass.simpleName }
         }
+    }
+
+    /** Each reading has its number: only the last one asked shows its result. */
+    private var generation = 0
+
+    private fun rescan() {
+        val g = ++generation
+        scan = null
+        report = null
+        targets.clear()
+        val source = zip ?: folderPath?.let { DiskImportFolder(File(it)) }
+        if (source == null) {
+            reading = false
+            return
+        }
+        val c = client
+        reading = true
+        viewModelScope.launch {
+            val (read, shown) = withContext(Dispatchers.IO) {
+                val r = runCatching {
+                    when (c) {
+                        ImportClient.QBITTORRENT -> QbtBackup.scan(source)
+                        ImportClient.TRANSMISSION -> TransmissionImport.scan(source)
+                        ImportClient.UTORRENT -> UTorrentImport.scan(source)
+                    }
+                }.getOrElse { ImportScan(emptyList(), listOf(fr.lillite.partage.bittorrent.importer.ImportProblem("", it.message ?: it.javaClass.simpleName))) }
+                r to r.torrents.associate { t -> t.origin to t.name.ifBlank { runCatching { TorrentFiles.inspect(t.torrentBytes).name }.getOrDefault(t.origin) } }
+            }
+            // a later choice already started its own reading
+            if (g == generation) {
+                names = shown
+                scan = read
+                reading = false
+            }
+        }
+    }
+
+    fun import(vm: MainViewModel, unknownFolder: (String) -> String) {
+        val s = scan ?: return
+        if (progress != null) return
+        val maps = targets.map { (from, to) -> PathMapping(from, to) }
+        val again = recheck
+        progress = 0 to s.torrents.size
+        viewModelScope.launch {
+            report = runImport(vm, s, maps, again, unknownFolder) { done -> progress = done to s.torrents.size }
+            progress = null
+        }
+    }
+
+    fun export(vm: MainViewModel, out: () -> java.io.OutputStream?) {
+        error = null
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val e = vm.bt.exportAllForQbittorrent()
+                    out()!!.use { ZipImportFolder.write(e.files, it) }
+                    e
+                }
+            }.onSuccess { exported = it }.onFailure { error = it.message ?: it.javaClass.simpleName }
+        }
+    }
+}
+
+/** LF-1 to LF-5: take over another client's list, or export ours in qBittorrent's format. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BtImportScreen(vm: MainViewModel) {
+    val ctx = LocalContext.current
+    val m: BtImportModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    var pickingFor by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        vm.resolvePath(uri) { p -> m.folder(p) }
+    }
+    val pickZip = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        m.zipFrom { ctx.contentResolver.openInputStream(uri) }
     }
     val pickTarget = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val root = pickingFor
         pickingFor = null
         if (uri == null || root == null) return@rememberLauncherForActivityResult
-        vm.resolvePath(uri) { p -> if (p != null) targets[root] = p else unreadable = true }
+        vm.resolvePath(uri) { p ->
+            if (p != null) {
+                m.targets[root] = p
+                m.unreadable = false
+            } else {
+                m.unreadable = true
+            }
+        }
     }
     val exportTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         uri ?: return@rememberLauncherForActivityResult
-        scope.launch {
-            val r = withContext(Dispatchers.IO) {
-                runCatching {
-                    val entries = vm.bt.exportAllForQbittorrent()
-                    ctx.contentResolver.openOutputStream(uri, "wt")!!.use { ZipImportFolder.write(entries, it) }
-                    entries.keys.count { it.endsWith(".fastresume") }
-                }
-            }
-            r.onSuccess { exported = it }.onFailure { error = it.message ?: it.javaClass.simpleName }
-        }
-    }
-
-    LaunchedEffect(folderPath, zip, client) {
-        scan = null
-        report = null
-        val source = zip ?: folderPath?.let { DiskImportFolder(File(it)) } ?: return@LaunchedEffect
-        reading = true
-        scan = withContext(Dispatchers.IO) {
-            runCatching {
-                when (client) {
-                    ImportClient.QBITTORRENT -> QbtBackup.scan(source)
-                    ImportClient.TRANSMISSION -> TransmissionImport.scan(source)
-                    ImportClient.UTORRENT -> UTorrentImport.scan(source)
-                }
-            }.getOrElse { ImportScan(emptyList(), listOf(fr.lillite.partage.bittorrent.importer.ImportProblem("", it.message ?: it.javaClass.simpleName))) }
-        }
-        reading = false
-        targets.clear()
+        m.export(vm) { ctx.contentResolver.openOutputStream(uri, "wt") }
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).testTag("bt-import"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.lf_import_intro), style = MaterialTheme.typography.bodyMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ImportClient.entries.forEach { c ->
-                FilterChip(client == c, { client = c }, label = { Text(stringResource(clientName(c))) }, modifier = Modifier.testTag("import-client-${c.name.lowercase()}"))
+                FilterChip(m.client == c, { m.choose(c) }, label = { Text(stringResource(clientName(c))) }, modifier = Modifier.testTag("import-client-${c.name.lowercase()}"))
             }
         }
-        Text(stringResource(clientHint(client)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(clientHint(m.client)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button({ pickFolder.launch(null) }) { Text(stringResource(R.string.lf_choisir_dossier)) }
-            if (client == ImportClient.QBITTORRENT) OutlinedButton({ pickZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*")) }) { Text(stringResource(R.string.lf_choisir_zip)) }
+            if (m.client == ImportClient.QBITTORRENT) OutlinedButton({ pickZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*")) }) { Text(stringResource(R.string.lf_choisir_zip)) }
         }
-        if (unreadable) Text(stringResource(R.string.lf_dossier_illisible), color = MaterialTheme.colorScheme.error)
-        folderPath?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
-        if (reading) {
+        if (m.unreadable) Text(stringResource(R.string.lf_dossier_illisible), color = MaterialTheme.colorScheme.error)
+        m.folderPath?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
+        if (m.reading) {
             Text(stringResource(R.string.lf_lecture))
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
-        scan?.let { s ->
-            ScanCard(s, targets, recheck, { recheck = it }) { root ->
+        m.scan?.let { s ->
+            ScanCard(s, m.names, m.targets, m.recheck, { m.recheck = it }) { root ->
                 pickingFor = root
                 pickTarget.launch(null)
             }
-            val p = progress
+            val p = m.progress
             if (p != null) {
                 Text(stringResource(R.string.lf_import_en_cours, p.first, p.second))
                 LinearProgressIndicator({ if (p.second == 0) 0f else p.first.toFloat() / p.second }, Modifier.fillMaxWidth())
             } else if (s.torrents.isNotEmpty()) {
-                Button({
-                    scope.launch {
-                        val maps = targets.map { (from, to) -> PathMapping(from, to) }
-                        report = runImport(vm, s, maps, recheck) { done -> progress = done to s.torrents.size }
-                        progress = null
-                    }
-                }, Modifier.testTag("import-lancer")) { Text(stringResource(R.string.lf_importer_tout) + " (" + s.torrents.size + ")") }
+                Button({ m.import(vm) { path -> ctx.getString(R.string.lf_chemin_absent, path) } }, Modifier.testTag("import-lancer")) {
+                    Text(stringResource(R.string.lf_importer_tout) + " (" + s.torrents.size + ")")
+                }
             }
         }
-        report?.let { ReportCard(it) }
-        error?.let { Text(stringResource(R.string.lf_erreur, it), color = MaterialTheme.colorScheme.error) }
+        m.report?.let { ReportCard(it) }
+        m.error?.let { Text(stringResource(R.string.lf_erreur, it), color = MaterialTheme.colorScheme.error) }
 
         HorizontalDivider()
         Text(stringResource(R.string.lf_exporter_titre), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.lf_exporter_aide), style = MaterialTheme.typography.bodySmall)
         OutlinedButton({ exportTo.launch("BT_backup.zip") }, Modifier.testTag("export-qbt")) { Text(stringResource(R.string.lf_exporter)) }
-        exported?.let { Text(pluralStringResource(R.plurals.lf_exporte, it, it)) }
+        m.exported?.let { e ->
+            Text(pluralStringResource(R.plurals.lf_exporte, e.exported, e.exported))
+            if (e.skipped.isNotEmpty()) Text(pluralStringResource(R.plurals.lf_export_ignores, e.skipped.size, e.skipped.size), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
 @Composable
-private fun ScanCard(s: ImportScan, targets: MutableMap<String, String>, recheck: Boolean, setRecheck: (Boolean) -> Unit, pick: (String) -> Unit) {
+private fun ScanCard(s: ImportScan, names: Map<String, String>, targets: MutableMap<String, String>, recheck: Boolean, setRecheck: (Boolean) -> Unit, pick: (String) -> Unit) {
     Card(Modifier.fillMaxWidth().testTag("import-apercu")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val roots = PathMapping.commonRoots(s.torrents.map { it.savePath })
@@ -215,7 +290,7 @@ private fun ScanCard(s: ImportScan, targets: MutableMap<String, String>, recheck
             }
             HorizontalDivider()
             s.torrents.take(PREVIEW_MAX).forEach { t ->
-                val name = t.name.ifBlank { runCatching { TorrentFiles.inspect(t.torrentBytes).name }.getOrDefault(t.origin) }
+                val name = names[t.origin] ?: t.origin
                 Text(name + if (t.paused) " · " + stringResource(R.string.lf_en_pause) else "", style = MaterialTheme.typography.bodyMedium)
                 Text(listOf(t.category, t.savePath).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -243,7 +318,7 @@ private fun ReportCard(r: ImportReport) {
 }
 
 /** Adds every torrent one after the other, in the other client's order; nothing already there is replaced. */
-private suspend fun runImport(vm: MainViewModel, s: ImportScan, maps: List<PathMapping>, recheck: Boolean, progress: (Int) -> Unit): ImportReport {
+private suspend fun runImport(vm: MainViewModel, s: ImportScan, maps: List<PathMapping>, recheck: Boolean, unknownFolder: (String) -> String, progress: (Int) -> Unit): ImportReport {
     var imported = 0
     var already = 0
     var missing = 0
@@ -251,6 +326,12 @@ private suspend fun runImport(vm: MainViewModel, s: ImportScan, maps: List<PathM
     s.torrents.forEachIndexed { i, t ->
         progress(i)
         val target = PathMapping.apply(t.savePath, maps)
+        // a folder of the other computer (« C:/… », « /home/… ») that no choice led to a folder of the phone
+        val there = withContext(Dispatchers.IO) { File(target).let { it.isAbsolute && it.isDirectory } }
+        if (!there) {
+            errors += t.origin + " : " + unknownFolder(target)
+            return@forEachIndexed
+        }
         runCatching {
             val absent = withContext(Dispatchers.IO) { !File(target, t.rootName.ifBlank { TorrentFiles.inspect(t.torrentBytes).name }).exists() }
             if (absent) missing++

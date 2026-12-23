@@ -39,7 +39,7 @@ fun SimilarTab(vm: MainViewModel, id: String) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val matches by produceState<List<SimilarTorrents.Match>?>(null, id) {
-        value = withContext(Dispatchers.Default) { runCatching { vm.bt.similarTo(id) }.getOrDefault(emptyList()) }
+        value = withContext(Dispatchers.IO) { runCatching { vm.bt.similarTo(id) }.getOrDefault(emptyList()) }
     }
     val list = matches
     if (list == null) {
@@ -73,7 +73,7 @@ fun SimilarTab(vm: MainViewModel, id: String) {
                         scope.launch {
                             val r = runCatching {
                                 if (m.facts.where == SIMILAR_HISTORY) vm.bt.addFromHistory(m.facts.id)
-                                else vm.bt.addMagnet("magnet:?xt=urn:btih:" + (m.facts.v1Hash ?: m.facts.id) + "&dn=" + java.net.URLEncoder.encode(m.facts.name, "UTF-8"))
+                                else vm.bt.addMagnet(similarMagnet(m.facts))
                             }
                             vm.copyMessage(r.fold({ ctx.getString(R.string.lf_ajoute) }, { ctx.getString(R.string.lf_erreur, it.message ?: "") }))
                         }
@@ -83,4 +83,16 @@ fun SimilarTab(vm: MainViewModel, id: String) {
             HorizontalDivider()
         }
     }
+}
+
+/**
+ * The magnet of a torrent seen in the DHT index: « btih » for a v1 hash (40 hex), « btmh » with
+ * the multihash prefix 1220 for a v2 one (64 hex, BEP 52); the name with « %20 », never « + ».
+ */
+internal fun similarMagnet(f: SimilarTorrents.Facts): String {
+    val v1 = f.v1Hash ?: f.id.takeIf { it.length == 40 }
+    val v2 = f.v2Hash ?: f.id.takeIf { it.length == 64 }
+    val xt = listOfNotNull(v1?.let { "xt=urn:btih:$it" }, v2?.let { "xt=urn:btmh:1220$it" })
+    val dn = java.net.URLEncoder.encode(f.name, "UTF-8").replace("+", "%20")
+    return "magnet:?" + (xt + "dn=$dn").joinToString("&")
 }

@@ -18,6 +18,7 @@ object QbtBackup {
     private const val USE_GLOBAL = -2L
     private const val NO_LIMIT = -1L
     const val MAX_FILE = TorrentFiles.MAX_SIZE
+    private const val MIN_RATIO = 0.001f
 
     fun scan(folder: ImportFolder): ImportScan {
         val names = folder.list()
@@ -44,7 +45,9 @@ object QbtBackup {
         TorrentFiles.inspect(torrent)
         val flags = m.bLong("paused") == 1L
         val autoManaged = m.bLong("auto_managed") == 1L
-        val savePath = m.bText("qBt-savePath").orEmpty().ifBlank { m.bText("save_path").orEmpty() }
+        // libtorrent's « save_path » is where the data is now (qBittorrent's temporary folder while
+        // it downloads); « qBt-savePath » is only the folder it moves to at the end
+        val savePath = m.bText("save_path").orEmpty().ifBlank { m.bText("qBt-downloadPath").orEmpty() }.ifBlank { m.bText("qBt-savePath").orEmpty() }
         return ImportedTorrent(
             client = ImportClient.QBITTORRENT,
             torrentBytes = torrent,
@@ -88,7 +91,12 @@ object QbtBackup {
         }
         return when {
             r <= USE_GLOBAL + 0.0005 -> null
+
             r < 0 -> 0f
+
+            // a limit of 0 in qBittorrent stops at once: the smallest ratio here, never « no limit »
+            r == 0.0 -> MIN_RATIO
+
             else -> r.toFloat()
         }
     }
@@ -127,7 +135,7 @@ object QbtBackup {
             out["paused"] = 1L
             out["auto_managed"] = 0L
         }
-        out["qBt-ratioLimit"] = l.ratioLimit?.let { if (it <= 0f) NO_LIMIT * 1000 else (it * 1000).toLong() } ?: (USE_GLOBAL * 1000)
+        out["qBt-ratioLimit"] = l.ratioLimit?.let { if (it <= 0f) NO_LIMIT * 1000 else kotlin.math.round(it * 1000.0).toLong() } ?: (USE_GLOBAL * 1000)
         out["qBt-seedingTimeLimit"] = l.seedMinutes?.let { if (it <= 0) NO_LIMIT else it.toLong() } ?: USE_GLOBAL
         out["qBt-inactiveSeedingTimeLimit"] = USE_GLOBAL
         out["qBt-shareLimitsMode"] = "Default"

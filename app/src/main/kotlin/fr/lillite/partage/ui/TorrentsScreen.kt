@@ -56,6 +56,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -159,20 +160,22 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
     val torrentFiles: fr.lillite.partage.TorrentFilesModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val selecting = ids.isNotEmpty()
     // LF-9: on a wide screen (tablet, unfolded phone) the detail stays beside the list
-    val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    // the width this screen really gets (a navigation rail takes its own), the screen's until measured
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    var measuredPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val widthDp = if (measuredPx > 0) (measuredPx / density).toInt() else androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val wide = widthDp >= WIDE_DP
     var paneId by rememberSaveable { mutableStateOf<String?>(null) }
     val pane = paneId?.takeIf { wide && torrents.any { t -> t.id == it } }
     // the share of the width the list keeps: moved by the handle between both, kept on rotation
     var split by rememberSaveable { androidx.compose.runtime.mutableFloatStateOf(0.5f) }
     val paneWidth = (widthDp * (1 - split)).dp
-    val density = androidx.compose.ui.platform.LocalDensity.current.density
     val sepLabel = androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lf_separation)
     val dragSplit = androidx.compose.foundation.gestures.rememberDraggableState { px ->
         split = (split + px / density / widthDp).coerceIn(SPLIT_MIN, SPLIT_MAX)
     }
 
-    Box(modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize().onSizeChanged { measuredPx = it.width }) {
         Column(Modifier.fillMaxSize().padding(end = if (pane != null) paneWidth else 0.dp).testTag("liste-torrents")) {
             HeldBanner(vm)
             CreationBanner(vm)

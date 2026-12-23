@@ -13,6 +13,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.services.storage.TestStorage
@@ -103,7 +105,7 @@ class ImportEditeurTest {
     @Test
     fun lf1PageDImportEtDExport() {
         deuxThemes("importer-exporter", "bt-import") { BtImportScreen(vm) }
-        compose.onNode(hasTestTag("import-client-qbt"), useUnmergedTree = true).assertExists()
+        compose.onNode(hasTestTag("import-client-qbittorrent"), useUnmergedTree = true).assertExists()
         compose.onNode(hasTestTag("export-qbt"), useUnmergedTree = true).performScrollTo().assertExists()
     }
 
@@ -128,9 +130,13 @@ class ImportEditeurTest {
     @Test
     fun lf9ListeEtDetailCoteACote() {
         val (id, _) = deuxTorrents("lf9")
-        val large = Configuration(ctx.resources.configuration).apply { screenWidthDp = 1000 }
+        // a tablet's width in dp on the test phone: a smaller density (the screen is drawn as on 900 dp)
+        val dp = ctx.resources.displayMetrics.widthPixels / ctx.resources.displayMetrics.density
+        val echelle = (dp / 900f).coerceAtMost(1f)
+        val large = Configuration(ctx.resources.configuration).apply { screenWidthDp = 900 }
         deuxThemes("tablette-liste", "liste-torrents") {
-            CompositionLocalProvider(LocalConfiguration provides large) { TorrentsScreen(vm, Modifier) }
+            val d = LocalDensity.current
+            CompositionLocalProvider(LocalConfiguration provides large, LocalDensity provides Density(d.density * echelle, d.fontScale)) { TorrentsScreen(vm, Modifier) }
         }
         compose.onAllNodes(hasText("Album de test")).onFirst().performClick()
         attendre("détail à côté de la liste") { present("detail-cote") }
