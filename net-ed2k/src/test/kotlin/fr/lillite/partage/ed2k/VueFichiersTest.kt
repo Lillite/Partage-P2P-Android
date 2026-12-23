@@ -127,7 +127,8 @@ class VueFichiersTest {
         assertTrue(b.community.browse.value!!.unreachable)
         fr.lillite.partage.core.i18n.Texts.locale = java.util.Locale.ENGLISH
         try {
-            b.community.askShared("0.0.12.1", 4662, "basse")
+            // 0.0.13.0 is a low ID too (eD2k reads the address backwards: 0x000D0000 < 2^24); 0.0.12.1 would not be
+            b.community.askShared("0.0.13.0", 4662, "basse")
             waitFor("ID basse refusée en anglais", 5_000) { b.community.browse.value?.let { it.state == RemoteFiles.State.FAILED && it.name == "basse" && it.reason != Community.LOW_ID_UNREACHABLE } == true }
             assertTrue(b.community.browse.value!!.reason!!.startsWith("Low ID"))
             assertTrue(b.community.browse.value!!.unreachable)
