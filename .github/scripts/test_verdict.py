@@ -42,6 +42,14 @@ class TestVerdict(unittest.TestCase):
         _, _, attente = verdict.decider([run("A", conclusion="failure", fini_il_y_a=30)], set(), MAINTENANT)
         self.assertGreater(attente, 500)
 
+    def test_annule_ou_hors_delai_recent_est_final_sans_attendre(self):
+        # relance.yml ne relance qu'un « failure » : attendre une exécution annulée garderait une
+        # machine jusqu'à 10 min pour rien (chaque commit remplacé d'une PR)
+        for conclusion in ("cancelled", "timed_out", "startup_failure"):
+            etat, desc, attente = verdict.decider([run("A"), run("B", conclusion=conclusion, fini_il_y_a=10)], set(), MAINTENANT)
+            self.assertEqual((etat, attente), ("failure", 0), conclusion)
+            self.assertIn("B (%s)" % conclusion, desc)
+
     def test_echec_recent_deja_relance_deux_fois_est_final(self):
         etat, _, attente = verdict.decider([run("A", conclusion="failure", tentative=3, fini_il_y_a=10)], set(), MAINTENANT)
         self.assertEqual((etat, attente), ("failure", 0))
