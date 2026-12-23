@@ -162,7 +162,7 @@ object PageRegistry {
         add(route("trackers", "Trackers publics", Place(S), Place(BT, "Outils"), keywords = listOf("trackers", "annonces", "listes publiques", "vérifiées chaque jour")))
         add(route("seedbox", "Seedbox", Place(S), Place(BT, "Outils"), keywords = listOf("qbittorrent", "transmission", "deluge", "rtorrent", "flood", "aria2", "synology")))
         // LF-20: BiglyBT's chat rooms (the room of each torrent is in its details)
-        add(route("bt-chat", "Salons de discussion BiglyBT", Place(S), Place(BT, "Outils"), keywords = listOf("chat", "discussion", "biglybt", "vuze", "salon", "azmsgsync")))
+        add(route("bt-chat", "Salons de discussion BiglyBT", Place(BT, "Outils"), keywords = listOf("chat", "discussion", "biglybt", "vuze", "salon", "azmsgsync")))
         add(route("stats", "Statistiques", Place(S), Place(BT, "Statistiques"), keywords = listOf("totaux", "ratio", "depuis toujours")))
         // RS-72: the torrents index as a whole (contents, protection, freshness, browse, export)
         add(route("index", "Index des torrents", Place(S), Place(BT, "Outils"), keywords = listOf("index", "dht", "hors ligne", "exporter", "importer", "morts", "suspects")))
