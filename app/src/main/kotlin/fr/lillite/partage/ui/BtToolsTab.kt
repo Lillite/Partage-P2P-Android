@@ -69,6 +69,8 @@ fun BtToolsTab(vm: MainViewModel, open: (String) -> Unit, openSettings: () -> Un
         ToolEntry("Historique des téléchargements", "Tous les torrents terminés ou retirés, avec leur magnet.") { history = true }
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
         BT_TOOLS.forEach { t -> ToolEntry(t.title, t.summary) { open(t.page) } }
+        // LE-37: next to the Seedbox, whose qBittorrent and Transmission clients it drives
+        ToolEntry(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.distants_titre), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.distants_resume)) { open(REMOTES_PAGE) }
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
         // OA-19: one link to the Réglages sub-tab, instead of the eight sections listed again
         ToolEntry(pageTitle("bt-reglages"), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_bt_reglages_resume), openSettings)

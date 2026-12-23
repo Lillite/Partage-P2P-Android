@@ -182,6 +182,7 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "help" -> GlossaryScreen()
         "origins" -> OriginsScreen()
         "seedbox" -> SeedboxSettings(androidx.lifecycle.viewmodel.compose.viewModel())
+        REMOTES_PAGE -> RemoteClientsScreen(androidx.lifecycle.viewmodel.compose.viewModel()) { go("seedbox") }
         SettingsPages.QBT_PLUGINS -> QbtPluginsScreen(androidx.lifecycle.viewmodel.compose.viewModel(), androidx.lifecycle.viewmodel.compose.viewModel())
         // OA-19: the BitTorrent settings as a whole (the sub-tab opens them itself)
         "bt-reglages" -> BtSettingsHome(vm, bt) { go(it) }
@@ -205,7 +206,11 @@ internal object SettingsPages {
 /** The title shown above a settings page (LD-39: the newer pages take theirs from the strings). */
 @Composable
 internal fun settingsTitle(p: String): String =
-    if (p == SettingsPages.QBT_PLUGINS) androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre) else pageTitle(p)
+    when (p) {
+        SettingsPages.QBT_PLUGINS -> androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre)
+        REMOTES_PAGE -> androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.distants_titre)
+        else -> pageTitle(p)
+    }
 
 internal fun pageTitle(p: String) = when (p) {
     "bt-reglages" -> "Réglages BitTorrent"
@@ -254,6 +259,7 @@ internal fun pageTitle(p: String) = when (p) {
     "help" -> "Aide et glossaire"
     "origins" -> "Origines, projets et licences"
     "seedbox" -> "Seedbox"
+    REMOTES_PAGE -> "Clients distants"
     SettingsPages.QBT_PLUGINS -> "Extensions de recherche qBittorrent"
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
 }

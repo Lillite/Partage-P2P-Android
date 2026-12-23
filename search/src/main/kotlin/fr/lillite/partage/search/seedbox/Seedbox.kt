@@ -52,6 +52,10 @@ data class SeedboxConfig(
     val secret: String = "",
     /** Defaults used for each send, changeable in « Options d'envoi ». */
     val defaults: SendOptions = SendOptions(),
+    /** LE-44: the SHA-256 of the certificate the user trusted for this client (empty = the trust store only). */
+    val certPin: String = "",
+    /** LE-45: notify when a torrent of this client finishes (off by default, spaced polling). */
+    val notifyFinished: Boolean = false,
 )
 
 /** Where and how the seedbox adds the torrent. Empty values = the seedbox's own defaults. */
@@ -89,8 +93,10 @@ interface SeedboxClient {
 }
 
 object Seedboxes {
-    fun client(config: SeedboxConfig, http: OkHttpClient = defaultHttp): SeedboxClient {
+    fun client(config: SeedboxConfig, http0: OkHttpClient = defaultHttp): SeedboxClient {
         val base = baseUrl(config.url)
+        // LE-44: a certificate trusted on the page « Clients distants » is trusted for sending too
+        val http = if (config.certPin.isNotEmpty()) fr.lillite.partage.search.seedbox.remote.RemoteTls.pinned(http0, config.certPin) else http0
         return when (config.kind) {
             SeedboxKind.QBITTORRENT -> QbittorrentClient(config, base, http)
             SeedboxKind.TRANSMISSION -> TransmissionClient(config, base, http)

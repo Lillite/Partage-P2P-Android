@@ -106,7 +106,7 @@ object Remotes {
      * certificate the user trusted (LE-44); the connection goes through the app's proxy and VPN cut
      * like every other request ([Seedboxes.defaultHttp]).
      */
-    fun client(config: SeedboxConfig, pin: String = "", http: OkHttpClient = Seedboxes.defaultHttp): RemoteClient? {
+    fun client(config: SeedboxConfig, pin: String = config.certPin, http: OkHttpClient = Seedboxes.defaultHttp): RemoteClient? {
         val base = Seedboxes.baseUrl(config.url)
         val h = RemoteTls.pinned(http, pin)
         return when (config.kind) {

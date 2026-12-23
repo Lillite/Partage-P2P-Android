@@ -134,6 +134,7 @@ class PartageApp : Application() {
         EmuleAutoProfile.install(this)
         // EM-18: start time of eMule for « État d'eMule », and the gentle self-repair
         EmuleHealthWatch.install(this)
+        fr.lillite.partage.remote.RemoteFinishWatch.install(this)
         watchNetwork()
         // Lot A: settings history, network profiles, rules, stop when done, traffic, scheduled backups.
         io.launch { runCatching { engines.automation.start() }.onFailure { Journal.w("Automatisation", "Démarrage impossible", it) } }

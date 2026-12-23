@@ -1,0 +1,161 @@
+package fr.lillite.partage
+
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.services.storage.TestStorage
+import fr.lillite.partage.core.security.SelfSignedCert
+import fr.lillite.partage.search.seedbox.SeedboxConfig
+import fr.lillite.partage.search.seedbox.SeedboxKind
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+import java.net.InetAddress
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.Signature
+import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+
+/**
+ * Lot 4c on the phone: the page « Clients distants » (LE-37) shows a qBittorrent's state and its
+ * torrents, read again every 2 s while on screen (LE-38), light and dark; over HTTPS with a
+ * self-signed certificate it asks once to trust it, shows its fingerprint, then works (LE-44).
+ * The client is a fake qBittorrent answering as the Web API does (the real one runs in interop.yml).
+ */
+@RunWith(AndroidJUnit4::class)
+class ClientsDistantsTest {
+    private val compose = createAndroidComposeRule<MainActivity>()
+
+    @get:Rule
+    val rules: RuleChain = RuleChain.outerRule(AutorisationsAccordees()).around(AssistantDejaVu()).around(compose)
+
+    private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as PartageApp
+    private val vm get() = ViewModelProvider(compose.activity)[MainViewModel::class.java]
+    private val store get() = SeedboxStore.shared(app)
+    private val servers = mutableListOf<MockWebServer>()
+    private val lists = AtomicInteger()
+
+    @After fun down() {
+        listOf("test-qbt", "test-qbt-tls").forEach(store::remove)
+        servers.forEach { runCatching { it.close() } }
+    }
+
+    private fun fake(): Dispatcher = object : Dispatcher() {
+        override fun dispatch(request: RecordedRequest): MockResponse {
+            val path = request.url.encodedPath.removePrefix("/api/v2/")
+            if (path == "auth/login") return MockResponse.Builder().body("Ok.").addHeader("Set-Cookie", "SID=essai; path=/").build()
+            if (path == "torrents/info") lists.incrementAndGet()
+            return MockResponse.Builder().body(ANSWERS[path].orEmpty()).build()
+        }
+    }
+
+    private fun serveur(https: SSLContext?): MockWebServer = MockWebServer().apply {
+        dispatcher = fake()
+        https?.let { useHttps(it.socketFactory) }
+        start(InetAddress.getByName("127.0.0.1"), 0)
+    }.also { servers += it }
+
+    private fun attendre(etape: String, attendu: SemanticsMatcher, ms: Long = 20_000) {
+        runCatching { compose.waitUntil(ms) { compose.onAllNodes(attendu, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
+            .onFailure { throw AssertionError("$etape : ${attendu.description} absent après ${ms / 1000} s", it) }
+        compose.waitForIdle()
+    }
+
+    private fun capturer(nom: String) {
+        compose.waitForIdle()
+        val image = compose.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap()
+        assertTrue("capture vide : $nom", image.width > 0 && image.height > 0)
+        TestStorage().openOutputFile("captures/$nom.png").use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun deuxThemes(nom: String) {
+        app.prefs.update { it.copy(theme = "light") }
+        capturer("$nom-clair")
+        app.prefs.update { it.copy(theme = "dark") }
+        capturer("$nom-sombre")
+        app.prefs.update { it.copy(theme = "system") }
+    }
+
+    @Test fun le37Le38EtatEtListeRafraichie() {
+        val s = serveur(https = null)
+        store.save(SeedboxConfig("test-qbt", "NAS du salon", SeedboxKind.QBITTORRENT, "http://127.0.0.1:${s.port}", "admin", "motdepasse"))
+        compose.runOnUiThread { vm.openSettings("remotes") }
+        attendre("état du client", hasTestTag("distant-etat"))
+        attendre("torrent du client", hasTestTag("distant-aa"))
+        attendre("nom du torrent", hasText("Film de vacances"))
+        // LE-38: read again while the page is shown (every 2 s)
+        val before = lists.get()
+        compose.waitUntil(10_000) { lists.get() >= before + 2 }
+        deuxThemes("clients-distants")
+        compose.onNode(hasTestTag("distant-aa")).performClick()
+        attendre("menu du torrent", hasText(app.getString(R.string.distants_arreter)))
+        capturer("clients-distants-menu")
+    }
+
+    @Test fun le44CertificatInconnuPuisAccepte() {
+        val (ctx, fingerprint) = selfSigned()
+        val s = serveur(https = ctx)
+        store.save(SeedboxConfig("test-qbt-tls", "Ordinateur", SeedboxKind.QBITTORRENT, "https://127.0.0.1:${s.port}", "admin", "motdepasse"))
+        compose.runOnUiThread { vm.openSettings("remotes") }
+        attendre("question du certificat", hasTestTag("distant-certificat"))
+        attendre("empreinte montrée", hasText(fingerprint, substring = true))
+        deuxThemes("clients-distants-certificat")
+        compose.onNode(hasText(app.getString(R.string.distants_cert_confiance))).performClick()
+        attendre("état après confiance", hasTestTag("distant-etat"))
+        assertTrue(store.list.value.first { it.id == "test-qbt-tls" }.certPin == fingerprint)
+    }
+
+    /** A self-signed certificate for 127.0.0.1, its key made by the JDK provider. */
+    private fun selfSigned(): Pair<SSLContext, String> {
+        val kp = KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
+        val now = System.currentTimeMillis()
+        val cert = SelfSignedCert.build(
+            kp.public, SelfSignedCert.Alg.ECDSA_SHA256, "nas.example", listOf("nas.example"), emptyList(), now - DAY, now + DAY, SelfSignedCert.randomSerial(),
+        ) { data -> signer(kp.private, data) }
+        val ks = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+            load(null, null)
+            setKeyEntry("k", kp.private, CharArray(0), arrayOf(cert))
+        }
+        val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(ks, CharArray(0)) }
+        return SSLContext.getInstance("TLS").apply { init(kmf.keyManagers, null, null) } to SelfSignedCert.fingerprint(cert)
+    }
+
+    private fun signer(key: java.security.PrivateKey, data: ByteArray): ByteArray = Signature.getInstance("SHA256withECDSA").run {
+        initSign(key)
+        update(data)
+        sign()
+    }
+
+    private companion object {
+        const val DAY = 86_400_000L
+        val ANSWERS = mapOf(
+            "app/webapiVersion" to "2.11.4",
+            "app/version" to "v5.1.2",
+            "transfer/info" to """{"dl_info_speed":2400000,"up_info_speed":350000,"dl_rate_limit":0,"up_rate_limit":1048576}""",
+            "transfer/speedLimitsMode" to "0",
+            "sync/maindata" to """{"server_state":{"free_space_on_disk":812000000000}}""",
+            "torrents/info" to """[{"hash":"aa","name":"Film de vacances","size":4200000000,"progress":0.62,"dlspeed":2400000,"upspeed":120000,"state":"downloading","eta":540,"num_leechs":4,"num_seeds":31,"ratio":0.12,"added_on":1766400000,"category":"films"},
+                {"hash":"bb","name":"Distribution Linux 64 bits","size":2900000000,"progress":1,"dlspeed":0,"upspeed":230000,"state":"uploading","eta":8640000,"num_leechs":12,"num_seeds":80,"ratio":3.4,"added_on":1766300000},
+                {"hash":"cc","name":"Concert enregistré","size":800000000,"progress":0.05,"dlspeed":0,"upspeed":0,"state":"stoppedDL","eta":8640000,"added_on":1766200000}]""",
+        )
+    }
+}

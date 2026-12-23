@@ -187,7 +187,7 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
 
     // ---- Seedbox ----
 
-    val seedboxes: SeedboxStore by lazy { SeedboxStore(app) }
+    val seedboxes: SeedboxStore by lazy { SeedboxStore.shared(app) }
 
     /** Sends the torrent of the current step to the ticked seedboxes; one message per seedbox. */
     fun sendToSeedboxes(targets: List<fr.lillite.partage.search.seedbox.SeedboxConfig>, options: (fr.lillite.partage.search.seedbox.SeedboxConfig) -> fr.lillite.partage.search.seedbox.SendOptions) {

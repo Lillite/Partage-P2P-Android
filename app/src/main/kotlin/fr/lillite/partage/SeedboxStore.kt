@@ -18,7 +18,14 @@ import java.io.File
  * API key is sealed with a key that never leaves the Android Keystore (AES-256-GCM), as the eMule
  * identity is. A backup copy of the file therefore never holds a usable secret.
  */
-class SeedboxStore(context: Context) {
+class SeedboxStore private constructor(context: Context) {
+    companion object {
+        @Volatile private var one: SeedboxStore? = null
+
+        /** One store per process: the Seedbox page, the sending dialog and « Clients distants » see the same list. */
+        fun shared(context: Context): SeedboxStore = one ?: synchronized(this) { one ?: SeedboxStore(context.applicationContext).also { one = it } }
+    }
+
     private val file = File(context.filesDir, "seedbox.json")
     private val sealer = KeystoreSealer("partage-seedbox")
     /**
@@ -84,6 +91,8 @@ class SeedboxStore(context: Context) {
                         paused = o.optBoolean("paused"),
                         sequential = o.optBoolean("sequential"),
                     ),
+                    certPin = o.optString("pin"),
+                    notifyFinished = o.optBoolean("notify"),
                 )
             }.onFailure { Journal.w("Seedbox", "Seedbox illisible ignorée : ${it.javaClass.simpleName}") }.getOrNull()
         }
@@ -100,7 +109,8 @@ class SeedboxStore(context: Context) {
                     .put("username", c.username)
                     .put("secret", sealedSecret(c))
                     .put("folder", c.defaults.folder).put("label", c.defaults.label)
-                    .put("paused", c.defaults.paused).put("sequential", c.defaults.sequential),
+                    .put("paused", c.defaults.paused).put("sequential", c.defaults.sequential)
+                    .put("pin", c.certPin).put("notify", c.notifyFinished),
             )
         }
         val tmp = File(file.path + ".tmp")
