@@ -78,7 +78,7 @@ class InterfaceWebTest {
     }
 
     private fun jusqua(etape: String, ms: Long, detail: () -> String = { "" }, ok: () -> Boolean) {
-        runCatching { compose.waitUntil(ms) { ok() } }.onFailure { throw AssertionError("$etape : pas après ${ms / 1000} s${detail()}", it) }
+        runCatching { compose.waitUntil(ms) { ok() } }.onFailure { throw AssertionError(lisible("$etape : pas après ${ms / 1000} s${detail()}"), it) }
     }
 
     private fun capturer(nom: String) {
@@ -111,6 +111,13 @@ class InterfaceWebTest {
         return seen!!
     }
 
+    /**
+     * A message the test report can hold: the server's journal may quote the first bytes of a
+     * connection (0x16 for a TLS hello), which the XML of the results refuses, and then no result
+     * is read at all. Control characters are written « \uXXXX ».
+     */
+    private fun lisible(s: String) = s.map { c -> if (c < ' ' && c != '\n' && c != '\t') "\\u%04x".format(c.code) else c.toString() }.joinToString("")
+
     /** How the server's last connections ended, set once the engines are known. */
     private var connexions: () -> String = { "inconnues" }
 
@@ -122,7 +129,7 @@ class InterfaceWebTest {
         val serveur = fr.lillite.partage.core.Journal.recent().filter { "Interface web" in it }.takeLast(4).joinToString(" || ") { entry ->
             entry.lines().filter { !it.trimStart().startsWith("at ") && !it.trimStart().startsWith("...") }.joinToString(" | ") { it.trim() }
         }
-        throw AssertionError("HTTPS refusé, connexions vues par le serveur : ${connexions()} ; journal : ${serveur.ifEmpty { "rien" }}", e)
+        throw AssertionError(lisible("HTTPS refusé, connexions vues par le serveur : ${connexions()} ; journal : ${serveur.ifEmpty { "rien" }}"), e)
     }
 
     private fun https(port: Int, cert: X509Certificate, path: String, body: String? = null, headers: Map<String, String> = emptyMap()): Pair<Int, String> {
