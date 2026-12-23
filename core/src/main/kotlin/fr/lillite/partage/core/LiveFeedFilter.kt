@@ -9,21 +9,33 @@ package fr.lillite.partage.core
  */
 class LiveFeedFilter(words: String = "", val category: Category = Category.ALL) {
     private val terms = words.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-    private val wanted = terms.filterNot { it.startsWith("-") }.map(::normalize).filter { it.isNotBlank() }
+    // « spider-man » is two words, as in the name once normalized
+    private val wanted = terms.filterNot { it.startsWith("-") }.flatMap { normalize(it).split(' ') }.filter { it.isNotBlank() }
+
+    // « -x-men » leaves out the names that hold « x men », words in that order
     private val unwanted = terms.filter { it.startsWith("-") }.map { normalize(it.drop(1)) }.filter { it.isNotBlank() }
 
     /** No word and every category: everything is shown. */
     val empty: Boolean get() = wanted.isEmpty() && unwanted.isEmpty() && category == Category.ALL
 
-    fun matches(hit: SearchHit): Boolean {
+    /** [names]: the words of the normalized name, when the caller keeps them (20 000 names, filtered at each key). */
+    fun matches(hit: SearchHit, names: List<String>? = null): Boolean {
         if (empty) return true
         if (category != Category.ALL) {
             val c = UnifiedSearch.categoryOf(hit.title) ?: Classifier.classify(hit.title).kind.category.takeIf { it != Category.ALL }
             if (c != null && c != category) return false
         }
         if (wanted.isEmpty() && unwanted.isEmpty()) return true
-        val names = normalize(hit.title).split(' ')
-        val has = { t: String -> names.any { it.startsWith(t) } }
-        return wanted.all(has) && unwanted.none(has)
+        val words = names ?: wordsOf(hit.title)
+        val has = { t: String -> words.any { it.startsWith(t) } }
+        val joined = " " + words.joinToString(" ")
+        // an exclusion of several words is that phrase, each word begun as for the wanted words
+        val holds = { t: String -> if (' ' in t) joined.contains(" $t") else has(t) }
+        return wanted.all(has) && unwanted.none(holds)
+    }
+
+    companion object {
+        /** The words of a name, as the filter reads them. */
+        fun wordsOf(title: String): List<String> = normalize(title).split(' ')
     }
 }

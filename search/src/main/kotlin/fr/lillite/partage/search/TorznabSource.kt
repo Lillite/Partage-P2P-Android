@@ -47,11 +47,12 @@ class TorznabSource(
 
     /**
      * RS-42: the indexer's latest uploads, a search without words, as Prowlarr's RSS sync and
-     * Sonarr ask for them (one page, of the size the indexer announces).
+     * Sonarr ask for them (one page, of the indexer's default size).
      */
     override suspend fun recent(): List<SearchHit> {
         val caps = caps()
-        return parse(Http.get(client, pageUrl(TorznabCaps.Plan("search", emptyMap()), caps, Category.ALL, 0)))
+        val size = caps?.recentPageSize() ?: PAGE
+        return parse(Http.get(client, pageUrl(TorznabCaps.Plan("search", emptyMap()), caps, Category.ALL, 0, size)))
     }
 
     // Jackett and Prowlarr often front private trackers: as careful as a site with an account (OE-8).
@@ -67,8 +68,7 @@ class TorznabSource(
         parse(Http.get(client, pageUrl(plan, caps, query.category, page)))
     }
 
-    private fun pageUrl(plan: TorznabCaps.Plan, caps: TorznabCaps?, category: Category, page: Int): String {
-        val size = caps?.pageSize() ?: PAGE
+    private fun pageUrl(plan: TorznabCaps.Plan, caps: TorznabCaps?, category: Category, page: Int, size: Int = caps?.pageSize() ?: PAGE): String {
         return apiUrl.toHttpUrl().newBuilder()
             .addQueryParameter("t", plan.t)
             .apply { plan.args.forEach { (k, v) -> addQueryParameter(k, v) } }

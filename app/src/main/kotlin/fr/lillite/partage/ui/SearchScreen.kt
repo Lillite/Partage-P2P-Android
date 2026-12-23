@@ -121,6 +121,9 @@ private val categories = listOf(
     Category.DOCUMENT to "Documents", Category.ARCHIVE to "Archives", Category.PROGRAM to "Logiciels", Category.IMAGE to "Images",
 )
 
+/** RS-32: the live feed is filtered this long after the last key typed. */
+private const val FILTER_DEBOUNCE_MS = 200L
+
 private val emuleModes = listOf("all" to "Tous", "server" to "Serveur", "global" to "Global", "kad" to "Kad")
 
 /** Filters typed in the panel, as text (empty = no filter). Sizes in Mo, duration in minutes. */
@@ -945,8 +948,17 @@ private fun LiveFeedDialog(vm: MainViewModel, close: () -> Unit) {
     var words by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf(Category.ALL) }
     val filter = remember(words, category) { fr.lillite.partage.core.LiveFeedFilter(words, category) }
-    val shown = remember(items, hidden, site, filter) {
-        items.filter { it.origin.name !in hidden && (site == null || it.hit.origin == site) && filter.matches(it.hit) }
+    // filtered away from the main thread, a moment after the last key; each name read once
+    val names = remember { java.util.concurrent.ConcurrentHashMap<String, List<String>>() }
+    val shown by androidx.compose.runtime.produceState(items, items, hidden, site, filter) {
+        if (!filter.empty) delay(FILTER_DEBOUNCE_MS)
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            items.filter {
+                it.origin.name !in hidden && (site == null || it.hit.origin == site) &&
+                    (filter.empty || filter.matches(it.hit, names.getOrPut(it.hit.title) { fr.lillite.partage.core.LiveFeedFilter.wordsOf(it.hit.title) }))
+            }
+        }
+        if (names.size > 2 * fr.lillite.partage.core.LIVE_FEED_MAX) names.clear()
     }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()

@@ -429,5 +429,5 @@
     </plurals>
     <string name="notes_kad_nomme">nommé « %1$s »</string>
     <string name="flux_direct_mots">Filtrer par mots</string>
-    <string name="flux_direct_mots_aide">Tous les mots doivent être dans le nom ; « -mot » écarte les noms qui le contiennent.</string>
+    <string name="flux_direct_mots_aide">Chaque mot doit commencer un mot du nom ; « -mot » écarte les noms qui le contiennent.</string>
 </resources>

@@ -50,12 +50,13 @@ class TorznabRecentTest {
         }
     }
 
-    @Test fun rs42ThePageIsTheSizeTheIndexerAnnounces() = runTest {
+    @Test fun rs42ThePageIsTheIndexersDefaultSize() = runTest {
         val (srv, seen) = server("""<caps><limits default="50" max="300"/><searching><search available="yes" supportedParams="q"/></searching></caps>""")
         srv.use {
             TorznabSource("Jackett", srv.url("/api").toString(), "", capsCache = TorznabCapsCache()).recent()
             val ask = seen.single { it.url.queryParameter("t") == "search" }.url
-            assertEquals("300", ask.queryParameter("limit"))
+            // its default page, as an RSS sync asks it, not the largest it allows
+            assertEquals("50", ask.queryParameter("limit"))
             assertNull(ask.queryParameter("apikey"))
         }
     }

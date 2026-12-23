@@ -2092,7 +2092,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // RS-42: each Torznab indexer of the user (Jackett, Prowlarr, bitmagnet) gives its latest
         // uploads too; never one reached through I2P, which the feed would ask in the clear
         if (s.bittorrent) {
-            s.indexers.filter { it.enabled && it.kind !in NOT_TORZNAB && !fr.lillite.partage.search.I2pSites.isI2pUrl(it.url) }
+            // nor Jackett's « all » indexer, which asks every tracker behind it at once
+            s.indexers.filter { it.enabled && it.kind !in NOT_TORZNAB && !fr.lillite.partage.search.I2pSites.isI2pUrl(it.url) && !jackettAll(it.url) }
                 .forEach { list += torznabOf(it) }
         }
         return list
@@ -2706,7 +2707,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                     )
                     // Rebuilt when the choice, the rhythm or a site's settings (keys, mirror, session) change.
                     val key = listOf(want, s.fluxLiveMinutes, s.internetArchive, s.peertube, s.bittorrent, s.disabledSources,
-                        s.indexers.filter { it.kind == "peertube" }, sites.state.value, sites.secrets.value.hashCode())
+                        s.indexers.filter { it.kind !in setOf("rss", "page") }, sites.state.value, sites.secrets.value.hashCode())
                     if (key != running) {
                         job?.cancel(); running = key
                         val sources = if (want.isEmpty()) emptyList() else feedSources().filter { it.feedOrigin in want }
@@ -3352,6 +3353,9 @@ private const val LSD_PORT = 6771
 
 /** CX-56: how long after a network change I2P's peer test still speaks of the previous network. */
 private const val I2P_RETEST_MS = 10 * 60_000L
+
+/** RS-42: Jackett's aggregate indexer (/api/v2.0/indexers/all/…), which fans out to every tracker it fronts. */
+private fun jackettAll(url: String): Boolean = url.contains("/indexers/all/", ignoreCase = true)
 
 /** RS-42: the kinds of indexer that are not Torznab (every other kind is read as Torznab, as in the search). */
 private val NOT_TORZNAB = setOf("rss", "peertube", "page")
