@@ -161,7 +161,12 @@ jobs:
     needs: moteur
     name: Android 17 (RS-92)
     # Le même émulateur que tests-android.yml pour Android 17 (voir ses notes sur ubuntu-26.04).
-    runs-on: ubuntu-26.04
+    # Comme dans tests-android.yml, l'étiquette passe par la matrice : actionlint 1.7.12 ne connaît
+    # pas encore ubuntu-26.04 et refuserait une étiquette écrite en clair.
+    strategy:
+      matrix:
+        runner: [ubuntu-26.04]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
