@@ -66,6 +66,15 @@ class SearchTuningTest {
         assertTrue(!text.contains("complété"))
         val many = Ed2kEngine.kadPlans(SearchQuery("concerts été hiver noël"), SearchTuning()) { null }
         assertEquals(SearchTuning.MAX_KAD_PLANS, many.size)
+        // the search of before stays first and is never cut, even when its word has accents
+        listOf("noël été télé", "été", "film télé été noël").forEach { text ->
+            val q = SearchQuery(text)
+            val p = Ed2kEngine.kadPlans(q, SearchTuning()) { null }
+            assertEquals(text, Ed2kEngine.kadQuery(q)!!.keyword, p.first().keyword)
+            assertTrue(text, p.size <= SearchTuning.MAX_KAD_PLANS)
+        }
+        // « été » typed: the plain « ete » (the search of before) then « été » as its other spelling
+        assertEquals(listOf("ete" to null, "été" to "ete"), Ed2kEngine.kadPlans(SearchQuery("été"), SearchTuning()) { null }.map { it.keyword to it.variant })
     }
 
     /** RS-5: answers still coming: listened to on up to 60 s in all; then the caller keeps what came. */

@@ -89,7 +89,7 @@ public abstract class Direct extends Traversal {
             Observer again = newObserver(o.getEndpoint(), o.getId(), o.getPortTcp(), o.getVersion());
             again.setExtra(true);
             results.add(again);
-            // one request more than planned, not every node of the list (the step's cap stays)
+            // one request more than planned (addNode already plans every node of the step)
             numTargetNodes++;
             KadTuning.muteRetried.incrementAndGet();
         }

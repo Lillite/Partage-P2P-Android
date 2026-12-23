@@ -3407,13 +3407,17 @@ class Ed2kEngine(
             // the words as typed (kadQuery's are without accents, and Kad hashes the word as published)
             val required = fr.lillite.partage.core.SearchExpr.requiredTerms(q.expr).toSet()
             val typed = KadPublisher.words(q.plainText).filter { required.isEmpty() || fr.lillite.partage.core.normalize(it) in required }
-            val words = SearchTuning.kadWords(typed.joinToString(" "), t.everyKeyword).ifEmpty { listOf(base.keyword) }
-            val plans = ArrayList<KadPlan>()
-            words.forEach { w -> plans += if (w == base.keyword) base else KadPlan(w, base.expression) }
-            // the search of before first (its gains are counted against it)
-            plans.indexOfFirst { it.keyword == base.keyword }.takeIf { it > 0 }?.let { plans.add(0, plans.removeAt(it)) }
+            val words = if (t.everyKeyword) SearchTuning.kadWords(typed.joinToString(" "), every = true) else emptyList()
+            // the search of before always first, never cut (the gains are counted against it)
+            val plans = arrayListOf(base)
+            for (w in words) {
+                if (w == base.keyword) continue
+                // a typed accented word whose plain spelling is the search of before is its other spelling
+                val spelling = base.keyword.takeIf { fr.lillite.partage.core.normalize(w) == it }
+                plans += KadPlan(w, base.expression, variant = spelling)
+            }
             if (t.accentVariants) {
-                val variants = words.mapNotNull { w -> SearchTuning.accentVariant(w, accented)?.let { w to it } }
+                val variants = (listOf(base.keyword) + words).distinct().mapNotNull { w -> SearchTuning.accentVariant(w, accented)?.let { w to it } }
                 for ((w, v) in variants) {
                     if (plans.any { it.keyword == v }) continue
                     // the whole word only: « ete » in « ete complete » leaves « complete » as typed
