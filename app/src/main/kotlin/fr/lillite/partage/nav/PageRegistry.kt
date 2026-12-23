@@ -77,11 +77,10 @@ object PageRegistry {
     const val BT_STATS = "Statistiques"
 
     /**
-     * The places of the Recherche and Flux tabs a settings route opens since lot 3b (OA-23). The
-     * qBittorrent extensions (Sites › Extensions qBittorrent) move once the BitTorrent work on
-     * them is merged; until then they stay in Réglages.
+     * The places of the Recherche and Flux tabs a settings route opens since lot 3 (OA-23); the
+     * qBittorrent extensions (Sites › Extensions qBittorrent) since lot 3c, from the window of the sites.
      */
-    val TAB_PAGES = setOf("Sites › Comptes", "Liste de souhaits", "Réglages de la recherche › Sources", "Gestion des flux et règles")
+    val TAB_PAGES = setOf("Sites › Comptes", "Sites › Extensions qBittorrent", "Liste de souhaits", "Réglages de la recherche › Sources", "Gestion des flux et règles")
 
     /** Every page, in the order of the inventory of the cahier. */
     val pages: List<AppPage> = buildList {

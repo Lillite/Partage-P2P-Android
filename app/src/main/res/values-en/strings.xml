@@ -188,6 +188,7 @@
     <string name="oa_liste_souhaits">Wish list and series</string>
     <string name="oa_ouvrir_souhaits">Open my wish list</string>
     <string name="oa_fichiers_outils">Settings and tools</string>
+    <string name="oa_gerer">Manage</string>
     <!-- LD-39: qBittorrent search plugins -->
     <string name="permission_python_label">Run search plugins</string>
     <string name="permission_python_description">Lets Partage P2P hand a qBittorrent search plugin to its Python extension.</string>
