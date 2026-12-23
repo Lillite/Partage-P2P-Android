@@ -76,6 +76,8 @@ class WebServer(
     private val limits: HttpLimits = HttpLimits(),
     /** A route's failure, for the app's log; the client gets a 500 without the details. */
     private val onError: (String, Throwable) -> Unit = { _, _ -> },
+    /** LE-35: a link open to every network exists: an outside address is let in, for such a route only. */
+    private val openToAll: () -> Boolean = { false },
 ) : AutoCloseable {
     private val server = ServerSocket(port, BACKLOG, if (bindAll) null else InetAddress.getLoopbackAddress())
     private val slots = Slots(MAX_CONNECTIONS, MAX_PER_ADDRESS)
@@ -114,7 +116,7 @@ class WebServer(
         while (open) {
             val s = try { server.accept() } catch (_: SocketException) { break }
             // LE-6: an address outside the allowed networks is dropped before anything is read
-            if (auth.reachable(s.inetAddress) && slots.take(s.inetAddress)) {
+            if ((auth.reachable(s.inetAddress) || runCatching(openToAll).getOrDefault(false)) && slots.take(s.inetAddress)) {
                 sockets += s
                 runCatching { pool.execute { serve(s) } }.onFailure {
                     sockets -= s
@@ -279,6 +281,8 @@ class WebServer(
             is Gate.Refused -> return r
             is Gate.Open -> r.route
         }
+        // LE-6: let in for a link open to every network, an outside address gets nothing else
+        if (!route.outside && !auth.reachable(req.remote)) return refuse(404, "Introuvable")
         val caller = when (val id = auth.identify(req)) {
             is WebAuth.Identity.Signed -> id.caller
             WebAuth.Identity.Anonymous -> null

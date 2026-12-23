@@ -10,8 +10,10 @@ class HttpResponse(
     val headers: List<Pair<String, String>> = emptyList(),
     /** A file sent from the disk in pieces instead of [body] (torrents/downloadFile, big files). */
     val file: java.io.File? = null,
+    /** LE-35: the part of [file] sent (a « Range » asked), the whole file when null. */
+    val part: LongRange? = null,
 ) {
-    fun with(name: String, value: String) = HttpResponse(code, type, body, headers + (name to value), file)
+    fun with(name: String, value: String) = HttpResponse(code, type, body, headers + (name to value), file, part)
 
     companion object {
         fun text(code: Int, s: String) = HttpResponse(code, "text/plain; charset=utf-8", s.toByteArray())
@@ -21,6 +23,29 @@ class HttpResponse(
         fun empty(code: Int) = HttpResponse(code)
         fun file(type: String, f: java.io.File) = HttpResponse(200, type, headers = listOf("Content-Disposition" to "attachment"), file = f)
         fun redirect(to: String, code: Int = 303) = HttpResponse(code, headers = listOf("Location" to to))
+
+        /**
+         * LE-35: a file that a download manager can resume: one « bytes=a-b », « bytes=a- » or « bytes=-n »
+         * range gives 206 with that part, a range outside the file 416, anything else (several ranges, a
+         * malformed one, none) the whole file. [name] is the name the browser saves it under.
+         */
+        fun ranged(type: String, f: java.io.File, range: String?, name: String): HttpResponse {
+            val size = f.length()
+            val disposition = "attachment; filename*=UTF-8''" + java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+            val base = listOf("Accept-Ranges" to "bytes", "Content-Disposition" to disposition)
+            val asked = range?.trim()?.takeIf { it.startsWith("bytes=") && ',' !in it }?.removePrefix("bytes=")
+                ?: return HttpResponse(200, type, headers = base, file = f)
+            val a = asked.substringBefore('-').trim()
+            val b = asked.substringAfter('-', "").trim()
+            val part = when {
+                a.isEmpty() -> b.toLongOrNull()?.takeIf { it > 0 }?.let { n -> maxOf(0, size - n) until size }
+                else -> a.toLongOrNull()?.let { start -> start..minOf(size - 1, b.toLongOrNull() ?: (size - 1)) }
+            } ?: return HttpResponse(200, type, headers = base, file = f)
+            if (part.first >= size || part.isEmpty()) {
+                return HttpResponse(416, headers = base + ("Content-Range" to "bytes */$size"))
+            }
+            return HttpResponse(206, type, headers = base + ("Content-Range" to "bytes ${part.first}-${part.last}/$size"), file = f, part = part)
+        }
 
         fun reason(code: Int): String = REASONS[code] ?: "Status"
 
@@ -37,10 +62,16 @@ class HttpResponse(
     /** Writes responses on one connection, with the headers every answer carries. */
     class Writer(private val out: OutputStream, private val secure: Boolean) {
         fun write(r: HttpResponse, keepAlive: Boolean, head: Boolean = false) {
+            // the length is read once: the file is sent from that many bytes, never more
+            val length = r.part?.let { it.last - it.first + 1 } ?: r.file?.length() ?: r.body.size.toLong()
+            out.write(head(r, length, keepAlive).toByteArray(Charsets.UTF_8))
+            if (!head) if (r.file != null) copy(r.file, r.part?.first ?: 0, length) else out.write(r.body)
+            out.flush()
+        }
+
+        private fun head(r: HttpResponse, length: Long, keepAlive: Boolean): String {
             val sb = StringBuilder("HTTP/1.1 ${r.code} ${reason(r.code)}\r\n")
             r.type?.let { sb.append("Content-Type: ").append(it).append("\r\n") }
-            // the length is read once: the file is sent from that many bytes, never more
-            val length = r.file?.length() ?: r.body.size.toLong()
             sb.append("Content-Length: ").append(length).append("\r\n")
             val own = r.headers.map { it.first.lowercase() }.toSet()
             for ((k, v) in SECURITY) if (k.lowercase() !in own) sb.append(k).append(": ").append(v).append("\r\n")
@@ -51,12 +82,11 @@ class HttpResponse(
                 sb.append(k).append(": ").append(v).append("\r\n")
             }
             sb.append("Connection: ").append(if (keepAlive) "keep-alive" else "close").append("\r\n\r\n")
-            out.write(sb.toString().toByteArray(Charsets.UTF_8))
-            if (!head) if (r.file != null) copy(r.file, length) else out.write(r.body)
-            out.flush()
+            return sb.toString()
         }
 
-        private fun copy(f: java.io.File, length: Long) = f.inputStream().use { input ->
+        private fun copy(f: java.io.File, start: Long, length: Long) = java.io.RandomAccessFile(f, "r").use { input ->
+            input.seek(start)
             val buf = ByteArray(64 * 1024)
             var left = length
             while (left > 0) {
@@ -70,7 +100,7 @@ class HttpResponse(
         private companion object {
             /** LE-9: no outside source, never framed, no type guessing, no referrer leak. */
             val SECURITY = listOf(
-                "Content-Security-Policy" to "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+                "Content-Security-Policy" to "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
                 "X-Frame-Options" to "DENY",
                 "X-Content-Type-Options" to "nosniff",
                 "Referrer-Policy" to "no-referrer",
