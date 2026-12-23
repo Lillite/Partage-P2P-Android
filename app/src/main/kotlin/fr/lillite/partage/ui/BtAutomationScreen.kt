@@ -44,7 +44,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-
 private fun kib(v: Int) = if (v <= 0) 0 else (v / 1024).coerceAtLeast(1)
 
 private typealias SetAuto = ((BtAutomationSettings) -> BtAutomationSettings) -> Unit

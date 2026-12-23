@@ -13,7 +13,7 @@
     <string name="bt_addtorrentscreen_fichier_torrent_sera">The .torrent file will be ready as soon as the file list has been received from peers</string>
     <string name="bt_addtorrentscreen_selectionnes_fichiers_torrent">%1$s of %2$s selected · %3$s files · torrent %4$s</string>
     <string name="bt_addtorrentscreen_prive">" · private"</string>
-    <string name="bt_addtorrentscreen_pieces_empreinte">%1$s pieces of %2$s · hash %3$s</string>
+    <string name="bt_addtorrentscreen_pieces_empreinte">%1$s pieces of %2$s · info hash %3$s</string>
     <string name="bt_addtorrentscreen_lecture_fichier_torrent">Reading .torrent file…</string>
     <string name="bt_addtorrentscreen_recherche_liste_fichiers">Fetching the file list from peers…</string>
     <string name="bt_addtorrentscreen_dossier_destination">Save location</string>
@@ -76,7 +76,7 @@
     <string name="bt_bittorrentscreen_service_public_ifconfig">A public service (ifconfig.co, the same one used for eMule) tries to connect to port %1$s: it sees your public address, nothing else. Nothing is sent until you tap.</string>
     <string name="bt_bittorrentscreen_port_ouvert">Port open</string>
     <string name="bt_bittorrentscreen_port_ferme">Port closed</string>
-    <string name="bt_bittorrentscreen_test_impossible">Test failed</string>
+    <string name="bt_bittorrentscreen_test_impossible">Couldn\'t run the test</string>
     <string name="bt_bittorrentscreen_depuis">" · seen from %1$s"</string>
     <string name="bt_bittorrentscreen_test_cours">Testing…</string>
     <string name="bt_bittorrentscreen_tester_port">Test port</string>
@@ -133,8 +133,6 @@
     <string name="bt_btautomationparts_mesurer_debit">Measure speed</string>
     <string name="bt_btautomationparts_appliquer_ces_limites">Apply these limits</string>
     <string name="bt_btautomationparts_mesure_impossible">Measurement failed: %1$s</string>
-    <string name="bt_btautomationparts_user_agent">User-Agent</string>
-    <string name="bt_btautomationparts_partagep">PartageP2P</string>
     <string name="bt_btautomationparts_quota_mensuel_donnees">Monthly mobile data quota (LD-16)</string>
     <string name="bt_btautomationparts_quota_bittorrent_mois">BitTorrent quota per month (MiB, 0 = none)</string>
     <string name="bt_btautomationparts_jour_compte_repart">Day the count resets</string>
@@ -228,7 +226,7 @@
     <string name="bt_btdhttab_donnees_mobiles_seulement">on mobile data only</string>
     <string name="bt_btdhttab_non">no</string>
     <string name="bt_btdhttab_nuds_connus">Known nodes</string>
-    <string name="bt_btdhttab_nuds_reserve">Cached nodes</string>
+    <string name="bt_btdhttab_nuds_reserve">Nodes in reserve</string>
     <string name="bt_btdhttab_torrents_annonces_chez">Torrents announced to us</string>
     <string name="bt_btdhttab_pairs_stockes_autres">Peers stored for others</string>
     <string name="bt_btdhttab_elements_fixes_modifiables">Immutable / mutable items (BEP 44)</string>
@@ -300,9 +298,9 @@
     <string name="bt_bthistoryscreen_effacer_cette_ligne">Clear this entry from history?</string>
     <string name="bt_bthistoryscreen_torrent_ses_fichiers">“%1$s”: the torrent and its files are left untouched; only the entry (and its .torrent copy) is cleared.</string>
     <string name="bt_bthistoryscreen_effacer_tout_historique">Clear all BitTorrent history?</string>
-    <string name="bt_bthistoryscreen_ligne_torrents_cours">%1$s entry(ies). Active torrents and files stay; only the list (and the .torrent copies) is cleared.</string>
-    <string name="bt_bthistoryscreen_empreinte">v1 hash: %1$s</string>
-    <string name="bt_bthistoryscreen_empreinte2">v2 hash: %1$s</string>
+    <string name="bt_bthistoryscreen_ligne_torrents_cours">%1$s entries. Active torrents and files stay; only the list (and the .torrent copies) is cleared.</string>
+    <string name="bt_bthistoryscreen_empreinte">Info hash (v1): %1$s</string>
+    <string name="bt_bthistoryscreen_empreinte2">Info hash (v2): %1$s</string>
     <string name="bt_bthistoryscreen_empreinte3">Hash: %1$s</string>
     <string name="bt_bthistoryscreen_fichiers">Files: %1$s</string>
     <string name="bt_bthistoryscreen_ajoute">"Added "</string>
@@ -320,7 +318,7 @@
     <string name="bt_bthistoryscreen_sources_web">Web seeds (%1$s)</string>
     <string name="bt_btlistautomation_trackers_tous">Trackers: all</string>
     <string name="bt_btlistautomation_priorite_debit">Bandwidth priority: %1$s</string>
-    <string name="bt_btlistautomation_priorite_debit2">Bandwidth priority %1$s</string>
+    <string name="bt_btlistautomation_priorite_debit2">Bandwidth priority: %1$s</string>
     <string name="bt_btlistautomation_remplace_version_plus">Replaced by a newer version: %1$s</string>
     <string name="bt_btlistautomation_ignorer">Ignore</string>
     <string name="bt_btlogtab_chercher_journal_bittorrent">Search the BitTorrent log</string>
@@ -446,8 +444,8 @@
     <string name="bt_torrentdetailextras_tous_trackers">All trackers</string>
     <string name="bt_torrentdetailextras_lien_court_tient">The short link fits better in a readable code; the full one carries every tracker.</string>
     <string name="bt_torrentdetailextras_copier">Copy: %1$s</string>
-    <string name="bt_torrentdetailextras_empreinte">v1 info hash</string>
-    <string name="bt_torrentdetailextras_empreinte2">v2 info hash</string>
+    <string name="bt_torrentdetailextras_empreinte">Info hash (v1)</string>
+    <string name="bt_torrentdetailextras_empreinte2">Info hash (v2)</string>
     <string name="bt_torrentdetailextras_commentaire">Comment</string>
     <string name="bt_torrentdetailextras_ouvrir">Open %1$s</string>
     <string name="bt_torrentdetailextras_cree">Created with</string>
@@ -525,14 +523,14 @@
     <string name="bt_torrentdetailscreen_jamais">never</string>
     <string name="bt_torrentdetailscreen_version">Version</string>
     <string name="bt_torrentdetailscreen_hybride">hybrid (v1 + v2)</string>
-    <string name="bt_torrentdetailscreen_empreinte">Info hash v1</string>
-    <string name="bt_torrentdetailscreen_empreinte2">Info hash v2</string>
+    <string name="bt_torrentdetailscreen_empreinte">Info hash (v1)</string>
+    <string name="bt_torrentdetailscreen_empreinte2">Info hash (v2)</string>
     <string name="bt_torrentdetailscreen_prive">Private</string>
     <string name="bt_torrentdetailscreen_oui_dht_pex">yes (DHT, PEX, and LSD off)</string>
     <string name="bt_torrentdetailscreen_dossier">Folder</string>
     <string name="bt_torrentdetailscreen_file_attente">Queue</string>
     <string name="bt_torrentdetailscreen_hors_file">not queued</string>
-    <string name="bt_torrentdetailscreen_etiquettes">Labels</string>
+    <string name="bt_torrentdetailscreen_etiquettes">Tags</string>
     <string name="bt_torrentdetailscreen_ajoute">Added on</string>
     <string name="bt_torrentdetailscreen_termine2">Completed on</string>
     <string name="bt_torrentdetailscreen_erreur">Error</string>
@@ -633,7 +631,7 @@
     <string name="bt_torrentsscreen_filtrer">Filter</string>
     <string name="bt_torrentsscreen_aucun_filtre">No filter</string>
     <string name="bt_torrentsscreen_categorie">Category: %1$s</string>
-    <string name="bt_torrentsscreen_etiquette">Label: %1$s</string>
+    <string name="bt_torrentsscreen_etiquette">Tag: %1$s</string>
     <string name="bt_torrentsscreen_tracker">Tracker: %1$s</string>
     <string name="bt_torrentsscreen_trier">Sort</string>
     <string name="bt_torrentsscreen_plus_options_liste">More list options</string>
@@ -655,7 +653,7 @@
     <string name="bt_torrentsscreen_supprimer_torrents">Delete %1$s torrents?</string>
     <string name="bt_torrentsscreen_supprimer_aussi_fichiers">Also delete downloaded files (permanent)</string>
     <string name="bt_torrentsscreen_categorie_etiquettes">Category and labels</string>
-    <string name="bt_torrentsscreen_etiquettes_virgules">Labels (comma-separated)</string>
+    <string name="bt_torrentsscreen_etiquettes_virgules">Tags (comma-separated)</string>
     <string name="bt_torrentsscreen_file">" · queue #%1$s"</string>
     <string name="bt_torrentsscreen_pairs_complets_ratio">↓ %1$s · ↑ %2$s · %3$s peers (%4$s seeds) · ratio %5$s</string>
     <string name="bt_torrentsscreen_reste">" · %1$s left"</string>
@@ -684,8 +682,11 @@
     <string name="bt_libelle">"%1$s: "</string>
     <string name="bt_torrentdetailextras_atteint_deja">reached</string>
     <string name="bt_pourcent">%1$s%%</string>
-    <string name="bt_grille_case">%1$s %2$s:00: %3$s</string>
+    <string name="bt_grille_case">%1$s %2$s:00, %3$s</string>
     <string name="bt_torrentsscreen_coller_aide">magnet:… or address of a .torrent (one per line)</string>
     <string name="bt_torrentdetailextras_nom">name</string>
     <string name="bt_torrentdetailextras_dossier">folder</string>
+    <string name="bt_seedboxui_echec">Failed: %1$s</string>
+    <string name="bt_torrentdetailtabs_il_y_a">%1$s ago</string>
+    <string name="bt_torrentdetailscreen_jours">%1$s d %2$s h</string>
 </resources>

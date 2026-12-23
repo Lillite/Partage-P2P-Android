@@ -133,8 +133,6 @@
     <string name="bt_btautomationparts_mesurer_debit">Mesurer le débit</string>
     <string name="bt_btautomationparts_appliquer_ces_limites">Appliquer ces limites</string>
     <string name="bt_btautomationparts_mesure_impossible">Mesure impossible : %1$s</string>
-    <string name="bt_btautomationparts_user_agent">User-Agent</string>
-    <string name="bt_btautomationparts_partagep">PartageP2P</string>
     <string name="bt_btautomationparts_quota_mensuel_donnees">Quota mensuel de données mobiles (LD-16)</string>
     <string name="bt_btautomationparts_quota_bittorrent_mois">Quota BitTorrent par mois (Mio, 0 = aucun)</string>
     <string name="bt_btautomationparts_jour_compte_repart">Jour où le compte repart</string>
@@ -688,4 +686,7 @@
     <string name="bt_torrentsscreen_coller_aide">magnet:… ou adresse d\'un .torrent (un par ligne)</string>
     <string name="bt_torrentdetailextras_nom">nom</string>
     <string name="bt_torrentdetailextras_dossier">dossier</string>
+    <string name="bt_seedboxui_echec">Échec : %1$s</string>
+    <string name="bt_torrentdetailtabs_il_y_a">il y a %1$s</string>
+    <string name="bt_torrentdetailscreen_jours">%1$s j %2$s h</string>
 </resources>

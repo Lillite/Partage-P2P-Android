@@ -265,7 +265,7 @@ private fun duration(s: Long): String = when {
     s < 60 -> "$s s"
     s < 3600 -> appText(R.string.bt_torrentdetailscreen_min, s / 60)
     s < 86400 -> appText(R.string.bt_torrentdetailscreen_min2, s / 3600, (s % 3600) / 60)
-    else -> "${s / 86400} j ${(s % 86400) / 3600} h"
+    else -> appText(R.string.bt_torrentdetailscreen_jours, s / 86400, (s % 86400) / 3600)
 }
 
 @Composable

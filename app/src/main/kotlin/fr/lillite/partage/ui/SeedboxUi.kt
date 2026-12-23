@@ -164,7 +164,7 @@ fun SeedboxEditor(initial: SeedboxConfig?, onDone: (SeedboxConfig?) -> Unit) {
                     scope.launch {
                         result = runCatching { withContext(Dispatchers.IO) { Seedboxes.client(current()).test() } }.fold(
                             { describe(it) },
-                            { "Échec : " + Journal.redact(it.message ?: "erreur") },
+                            { appText(R.string.bt_seedboxui_echec, Journal.redact(it.message ?: appText(R.string.bt_torrentfileactions_erreur))) },
                         )
                         testing = false
                     }

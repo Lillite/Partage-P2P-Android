@@ -203,7 +203,7 @@ private fun SpeedTestPart(vm: MainViewModel) {
 
 /** Bytes per second down then up, about 10 seconds each at most. */
 private fun measure(): Pair<Long, Long> {
-    fun open(u: String) = (URL(u).openConnection() as HttpURLConnection).apply { connectTimeout = 10_000; readTimeout = 15_000; setRequestProperty(appText(R.string.bt_btautomationparts_user_agent), appText(R.string.bt_btautomationparts_partagep)) }
+    fun open(u: String) = (URL(u).openConnection() as HttpURLConnection).apply { connectTimeout = 10_000; readTimeout = 15_000; setRequestProperty("User-Agent", "PartageP2P") }
     val d = open("https://speed.cloudflare.com/__down?bytes=25000000")
     val t0 = System.currentTimeMillis()
     var got = 0L

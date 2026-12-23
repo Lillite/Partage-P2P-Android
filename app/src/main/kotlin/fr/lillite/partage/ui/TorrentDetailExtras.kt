@@ -48,7 +48,6 @@ import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
-
 /*
  * Lot 1b of the BitTorrent tab: what the torrent detail gains (LB-7 to LB-29). Everything here is
  * added next to the existing tabs and menu entries of TorrentDetailScreen, nothing replaces them.

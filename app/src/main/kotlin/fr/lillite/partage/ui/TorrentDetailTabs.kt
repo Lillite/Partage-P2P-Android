@@ -39,7 +39,6 @@ import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
 
-
 /** LB-12: speed of this torrent, two minutes second by second, then an hour minute by minute. */
 @Composable
 internal fun GraphTab(vm: MainViewModel, id: String) {
@@ -131,7 +130,7 @@ internal fun AdvancedTab(adv: TorrentAdvanced?) {
                 Text(k, Modifier.width(190.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(v, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
             }
-            fun ago(s: Long) = if (s < 0) appText(R.string.bt_torrentdetailscreen_jamais) else "il y a " + Format.eta(s)
+            fun ago(s: Long) = if (s < 0) appText(R.string.bt_torrentdetailscreen_jamais) else appText(R.string.bt_torrentdetailtabs_il_y_a, Format.eta(s))
             fun limit(v: Int) = if (v <= 0) appText(R.string.bt_torrentdetailtabs_illimite) else Format.rate(v.toLong())
             line(appText(R.string.bt_torrentdetailtabs_donnees_rejetees_pieces), Format.size(adv.failedBytes))
             line(appText(R.string.bt_torrentdetailtabs_donnees_recues_double), Format.size(adv.redundantBytes))

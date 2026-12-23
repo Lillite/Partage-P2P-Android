@@ -70,7 +70,6 @@ private enum class StateFilter(@androidx.annotation.StringRes private val labelR
     /** Lot L3: read in the app's language when shown. */
     val label: String get() = appText(labelRes)
 
-
     fun accepts(t: BtTorrent) = when (this) {
         ALL -> true
         DOWNLOADING -> t.state in setOf(TransferState.DOWNLOADING, TransferState.METADATA, TransferState.STALLED, TransferState.QUEUED, TransferState.CHECKING)
@@ -89,7 +88,6 @@ private enum class SortKey(@androidx.annotation.StringRes private val labelRes: 
 
     /** Lot L3: read in the app's language when shown. */
     val label: String get() = appText(labelRes)
-
 
     fun comparator(): Comparator<BtTorrent> = when (this) {
         QUEUE -> compareBy { if (it.queuePosition < 0) Int.MAX_VALUE else it.queuePosition }
