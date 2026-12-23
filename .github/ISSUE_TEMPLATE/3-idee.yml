@@ -1,8 +1,15 @@
 name: Idée ou nouvelle fonction
-description: Proposer une amélioration.
+description: Proposer une amélioration. / Suggest an improvement.
 title: "Idée : "
 labels: [idée]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci ! Une idée encore floue se discute d'abord dans les [Discussions](https://github.com/Lillite/Partage-P2P-Android/discussions/categories/ideas).
+        Une fonction qui existe dans un autre client ou un mod eMule ? Le formulaire « Fonction, mod ou client manquant » est plus précis.
+
+        *English is welcome.*
   - type: textarea
     id: idee
     attributes:
@@ -11,7 +18,39 @@ body:
     validations:
       required: true
   - type: textarea
+    id: probleme
+    attributes:
+      label: Le problème que ça résout
+      description: Ce qui manque ou gêne aujourd'hui, dans quelle situation.
+  - type: dropdown
+    id: partie
+    attributes:
+      label: Partie concernée
+      multiple: true
+      options:
+        - Recherche
+        - Flux
+        - BitTorrent
+        - eMule
+        - I2P
+        - Un nouveau réseau
+        - Interface et réglages
+        - Fichiers
+        - Interface web ou télécommande
+        - Documentation ou site
+        - Autre
+  - type: textarea
     id: exemple
     attributes:
       label: Exemple (facultatif)
       description: Un autre logiciel qui le fait déjà, une capture…
+  - type: checkboxes
+    id: regles
+    attributes:
+      label: Règles
+      options:
+        - label: Cette idée ne sert ni à tricher, ni à usurper une identité, ni à nuire à un réseau ou à une communauté (voir docs/INTERDITS.md).
+          required: true
+        - label: Je n'ai cité aucun tracker privé ni communauté discrète, aucune passkey, aucune adresse IP ni aucun pseudo réel.
+          required: true
+        - label: Je veux bien aider à la réaliser (code, tests, traduction ou documentation).

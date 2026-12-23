@@ -29,3 +29,34 @@ We talk about developing Partage P2P: code, architecture, tests, interface, tran
 Moderation is done by the maintainer and the moderation team. Sanctions are graduated: reminder of the rule, 24-hour timeout, ban. A message breaking points 1 to 3 is deleted at once, often by the server's automatic filter. When in doubt, ask before posting.
 
 GitHub Discussions stays the project's reference place: what is decided on Discord is carried over to an issue or a Discussion.
+
+## Maintainer settings (once)
+
+These repository settings can only be changed from the maintainer's GitHub page (the robots have
+no access to them). Everything else is already in the repository.
+
+1. **Enable Discussions**: Settings › General › Features › tick "Discussions". GitHub then creates
+   its default categories; the forms of [.github/DISCUSSION_TEMPLATE/](../.github/DISCUSSION_TEMPLATE/)
+   apply by themselves to four of them, through their identifier:
+
+   | Category (identifier) | Format | Use | Form |
+   |---|---|---|---|
+   | Announcements (`announcements`) | announcement, only the maintainer posts | versions, important changes | none |
+   | Q&A (`q-a`) | question / answer, an answer can be marked | help with the app, a setting, a network | `q-a.yml` |
+   | Ideas (`ideas`) | open discussion | ideas before an "Idée" issue | `ideas.yml` |
+   | General (`general`) | open discussion | development: code, tests, interface, translation, documentation | `general.yml` |
+   | Show and tell (`show-and-tell`) | open discussion | configurations, automations, measurements | `show-and-tell.yml` |
+   | Polls (`polls`) | poll | choices put to the community | none (GitHub accepts none) |
+
+   Do not rename these categories: the identifier would follow the new name and the form would no
+   longer apply. Descriptions can be changed freely. The site comments (Giscus,
+   [SITE.en.md](SITE.en.md)) also use Discussions.
+2. **Financial support (optional)**: open an account on a platform (GitHub Sponsors, Liberapay,
+   Open Collective, Ko-fi), remove the "#" of its line in
+   [.github/FUNDING.yml](../.github/FUNDING.yml) with the account name, then tick Settings ›
+   General › Features › "Sponsorships". The repository's "Sponsor" button and the link on the
+   site's Community page then appear. As long as no line is active,
+   nothing is shown.
+3. **Translation on Weblate (optional)**: steps in [TRADUIRE.en.md](TRADUIRE.en.md).
+4. **OpenSSF Best Practices badge (optional)**: answers prepared in [OPENSSF.en.md](OPENSSF.en.md).
+5. **Discord server**: step-by-step guide in [DISCORD.en.md](DISCORD.en.md).
