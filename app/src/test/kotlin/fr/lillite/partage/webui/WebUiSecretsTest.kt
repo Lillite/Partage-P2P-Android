@@ -103,7 +103,10 @@ class WebUiSecretsTest {
         // a Keystore that cannot open what it sealed: the clear fields are kept
         val broken = WebUiSecrets(File(dir, "b"), seal) { error("Keystore effacé") }
         assertFalse(broken.migrate("motdepasse", ""))
-        // an unreadable file never opens the interface with an empty password
+        // and the sealed file it could not open is never put in place
+        assertFalse(File(dir, "b/webui-secrets.bin").exists())
+        // an unreadable file (Keystore reset) never opens the interface with an empty password
+        WebUiSecrets(File(dir, "b"), seal, open).setPasswords("motdepasse", "")
         val later = WebUiSecrets(File(dir, "b"), seal) { error("Keystore effacé") }
         assertTrue(later.unreadable)
         assertEquals("", later.state.value.password)

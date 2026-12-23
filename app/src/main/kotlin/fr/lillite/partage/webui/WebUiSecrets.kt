@@ -74,17 +74,15 @@ class WebUiSecrets(dir: File, private val seal: (ByteArray) -> ByteArray, privat
             guestHash = read.guest.takeIf { it.length >= WebAccess.MIN_PASSWORD && it != read.password }?.let { PasswordHash.of(it).encoded } ?: read.guestHash,
         )
         // kept as read (with its clear fields) if it cannot be written or read back the same: nothing is lost
-        return runCatching {
-            write(next)
-            val back = json.decodeFromString(State.serializer(), open(file.readBytes()).decodeToString())
-            check(back.hash == next.hash && back.guestHash == next.guestHash && back.password.isEmpty())
-        }.map { next }.getOrDefault(read)
+        return runCatching { write(next) }.map { next }.getOrDefault(read)
     }
 
     private fun write(next: State) {
         file.parentFile?.mkdirs()
         val tmp = File(file.path + ".tmp")
         tmp.writeBytes(seal(json.encodeToString(State.serializer(), next).encodeToByteArray()))
+        // read back before it replaces anything: a seal that cannot be opened never overwrites the good file
+        check(json.decodeFromString(State.serializer(), open(tmp.readBytes()).decodeToString()) == next) { "secrets relus différents" }
         if (!tmp.renameTo(file)) {
             file.delete()
             tmp.renameTo(file)

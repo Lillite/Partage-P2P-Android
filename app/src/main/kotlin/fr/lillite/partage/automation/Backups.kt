@@ -187,9 +187,11 @@ object Backups {
                         val rel = name.removePrefix("fichiers/")
                         // an older backup may hold a file sealed by another phone's key: written only if this phone opens it
                         val alias = SEALED[rel]
-                        if (alias == null || runCatching { KeystoreSealer(alias).open(bytes) }.isSuccess) {
-                            target(rel).let { f -> f.parentFile?.mkdirs(); atomic(f, bytes) }
+                        if (alias != null && runCatching { KeystoreSealer(alias).open(bytes) }.isFailure) {
+                            Journal.i(TAG, "Fichier scellé par un autre téléphone ignoré : $rel")
+                            return@runCatching
                         }
+                        target(rel).let { f -> f.parentFile?.mkdirs(); atomic(f, bytes) }
                     }
 
                     name.startsWith("prives/") -> PrivateStore.writeBytes(target(name.removePrefix("prives/")), bytes)

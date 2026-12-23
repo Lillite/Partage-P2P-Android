@@ -165,13 +165,13 @@ private fun Passwords(vm: MainViewModel, secrets: WebUiSecrets.State, say: (Stri
         Modifier.padding(horizontal = 8.dp).testTag("webui-enregistrer"),
         enabled = !busy && (pass.length >= MIN_PASSWORD || (pass.isEmpty() && passSet)) && (guest.isEmpty() || (guest.length >= MIN_PASSWORD && guest != pass)),
     ) { Text(stringResource(R.string.webui_enregistrer)) }
-    if (guestSet && passSet) RemoveGuest(vm, say)
+    // the screen's scope: the button leaves the screen as soon as the guest is gone
+    if (guestSet && passSet) RemoveGuest(vm, scope, say)
 }
 
 /** Ends the guest account, after a confirmation. */
 @Composable
-private fun RemoveGuest(vm: MainViewModel, say: (String) -> Unit) {
-    val scope = rememberCoroutineScope()
+private fun RemoveGuest(vm: MainViewModel, scope: kotlinx.coroutines.CoroutineScope, say: (String) -> Unit) {
     var asking by remember { mutableStateOf(false) }
     val removed = stringResource(R.string.webui_invite_retire)
     val failed = stringResource(R.string.webui_err_mdp)
