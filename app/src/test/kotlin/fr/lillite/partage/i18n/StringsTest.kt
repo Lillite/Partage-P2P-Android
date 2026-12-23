@@ -169,6 +169,21 @@ class StringsTest {
     }
 
     @Test
+    fun theUpdatesAndTheFeedMessagesAreTranslated() {
+        val fr = texts("values")
+        val en = texts("values-en")
+        // the journal lines stay in French (LG-9 apart): only the keys are checked here
+        for (name in listOf("update/Updater", "FeedModel", "BtAutomationWatch")) {
+            val source = File("src/main/kotlin/fr/lillite/partage/$name.kt").readText()
+            val used = Regex("""R\.string\.(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+            assertTrue(name, used.size >= 5)
+            for (key in used) assertTrue("$name : $key", key in fr && key in en)
+        }
+        assertEquals("Could not check: %1\$s", en["uy_updater_verification_impossible"])
+        assertTrue(File("src/main/kotlin/fr/lillite/partage/update/Updater.kt").readText().contains("""header("User-Agent", "PartageP2P")"""))
+    }
+
+    @Test
     fun theSmallScreensAreTranslated() {
         val fr = texts("values")
         val en = texts("values-en")

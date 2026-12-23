@@ -16,6 +16,7 @@ import fr.lillite.partage.bittorrent.QuotaCount
 import fr.lillite.partage.bittorrent.Superseded
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.writeTextAtomically
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -48,7 +49,7 @@ class BtAutomationWatch(private val context: Context, private val engines: Engin
         val t = engines.torrent
         t.knownCountries = { engines.ed2k.geoIp.codes() }
         t.countryRanges = { codes -> engines.ed2k.geoIp.ranges(codes).mapNotNull { IpFilterParser.parseLine(it) } }
-        t.onSuperseded = { id, why -> notify(ID_SUPERSEDED + (id.hashCode() and 0xFFF), "Nouvelle version d'un torrent ?", "${nameOf(id)} : $why") }
+        t.onSuperseded = { id, why -> notify(ID_SUPERSEDED + (id.hashCode() and 0xFFF), appText(R.string.uy_btautomationwatch_nouvelle_version_torrent), "${nameOf(id)} : $why") }
         scope.launch { loop() }
     }
 
@@ -92,14 +93,14 @@ class BtAutomationWatch(private val context: Context, private val engines: Engin
         if (level != MobileQuota.Level.OK && !c.warned) {
             c = c.copy(warned = true)
             val text = if (level == MobileQuota.Level.REACHED) {
-                "Quota atteint : BitTorrent est en pause sur les données mobiles jusqu'au ${q.periodStart(LocalDate.now()).plusMonths(1)}."
+                appText(R.string.uy_btautomationwatch_quota_atteint_bittorrent, q.periodStart(LocalDate.now()).plusMonths(1))
             } else {
-                "Le quota du mois approche ; BitTorrent se mettra en pause sur les données mobiles une fois atteint."
+                appText(R.string.uy_btautomationwatch_quota_mois_approche)
             }
-            notify(ID_QUOTA, "Données mobiles : ${c.used * 100 / q.bytes} % du quota BitTorrent", text)
+            notify(ID_QUOTA, appText(R.string.uy_btautomationwatch_donnees_mobiles_quota, c.used * 100 / q.bytes), text)
         }
         if (level == MobileQuota.Level.REACHED && before.used < q.bytes) {
-            notify(ID_QUOTA, "Quota de données mobiles atteint", "BitTorrent est en pause sur les données mobiles jusqu'au ${q.periodStart(LocalDate.now()).plusMonths(1)}. Le Wi-Fi n'est pas compté.")
+            notify(ID_QUOTA, appText(R.string.uy_btautomationwatch_quota_donnees_mobiles), appText(R.string.uy_btautomationwatch_bittorrent_pause_donnees, q.periodStart(LocalDate.now()).plusMonths(1)))
         }
         _quota.value = c
         runCatching { quotaFile.writeTextAtomically(json.encodeToString(QuotaCount.serializer(), c)) }
@@ -147,7 +148,7 @@ class BtAutomationWatch(private val context: Context, private val engines: Engin
 
     private fun notify(id: Int, title: String, text: String) = runCatching {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return@runCatching
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Automatisation BitTorrent", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, appText(R.string.uy_btautomationwatch_automatisation_bittorrent), NotificationManager.IMPORTANCE_DEFAULT))
         val open = Intent(context, MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .setAction("fr.lillite.partage.bt.AUTO.$id").putExtra(TransferNotifications.EXTRA_TAB, Tabs.TORRENTS)
         val pi = PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

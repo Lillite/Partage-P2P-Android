@@ -15,7 +15,9 @@ import androidx.core.content.edit
 import fr.lillite.partage.BuildConfig
 import fr.lillite.partage.MainActivity
 import fr.lillite.partage.PartageApp
+import fr.lillite.partage.R
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -110,7 +112,7 @@ class Updater(private val app: PartageApp) {
                 Journal.i("Mises à jour", "Nouvelle version ${best.tag} disponible (installée : ${mine.versionName})")
                 State.Available(best, asset, fixes)
             }
-        }.getOrElse { State.Failed("Vérification impossible : ${it.message}") }
+        }.getOrElse { State.Failed(appText(R.string.uy_updater_verification_impossible, it.message)) }
         if (!auto || result is State.Available) _state.value = result
         // Nothing newer for this user (installed, or test versions turned off): no more check on opening for it.
         if (result is State.UpToDate) prefs.edit { remove("annoncee") }
@@ -191,7 +193,7 @@ class Updater(private val app: PartageApp) {
             checkSignature(file)
             Journal.i("Mises à jour", "${r.tag} téléchargée et vérifiée (empreinte" + (if (expected == null) " non publiée" else " identique") + ", même clé de signature)")
             State.Ready(r, file).also { verified = it }
-        }.getOrElse { State.Failed(it.message ?: "Téléchargement impossible") }
+        }.getOrElse { State.Failed(it.message ?: appText(R.string.uy_updater_telechargement_impossible)) }
         _state.value = result
         result
     }
@@ -200,15 +202,14 @@ class Updater(private val app: PartageApp) {
     private fun checkSignature(file: File) {
         val pm = app.packageManager
         val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
-        val apk = pm.getPackageArchiveInfo(file.path, flags) ?: run { file.delete(); error("Le fichier n'est pas une appli Android valide") }
-        check(apk.packageName == app.packageName) { file.delete(); "Ce fichier est une autre appli : refusé" }
-        check(versionCode(apk) > versionCode(installed())) { file.delete(); "Ce fichier n'est pas plus récent que la version installée" }
+        val apk = pm.getPackageArchiveInfo(file.path, flags) ?: run { file.delete(); error(appText(R.string.uy_updater_fichier_appli_android)) }
+        check(apk.packageName == app.packageName) { file.delete(); appText(R.string.uy_updater_fichier_autre_appli) }
+        check(versionCode(apk) > versionCode(installed())) { file.delete(); appText(R.string.uy_updater_fichier_plus_recent) }
         val theirs = signers(apk)
         val mine = signers(installed())
         check(theirs.isNotEmpty() && theirs == mine) {
             file.delete()
-            "La nouvelle version n'est pas signée par la même clé que l'appli installée. Android refuserait de l'installer par-dessus : " +
-                "c'est le cas d'une version compilée ailleurs. Installe-la depuis la page des versions si tu sais d'où elle vient."
+            appText(R.string.uy_updater_nouvelle_version_signee)
         }
     }
 
@@ -256,7 +257,7 @@ class Updater(private val app: PartageApp) {
         val req = Request.Builder().url("https://api.github.com/repos/${BuildConfig.DEPOT}/releases?per_page=20")
             .header("Accept", "application/vnd.github+json").header("User-Agent", "PartageP2P").build()
         val body = fr.lillite.partage.search.Http.client.newCall(req).execute().use { r ->
-            check(r.isSuccessful) { "GitHub a répondu HTTP ${r.code}" }
+            check(r.isSuccessful) { appText(R.string.uy_updater_github_repondu_http, r.code) }
             r.body.string()
         }
         return json.decodeFromString<List<Release>>(body)
@@ -269,7 +270,7 @@ class Updater(private val app: PartageApp) {
         // Big file and redirects to GitHub's storage: a client without the short call timeout of searches.
         val client = fr.lillite.partage.search.Http.client.newBuilder().callTimeout(java.time.Duration.ofMinutes(30)).followSslRedirects(true).build()
         client.newCall(req).execute().use { resp ->
-            check(resp.isSuccessful) { "Téléchargement refusé (HTTP ${resp.code})" }
+            check(resp.isSuccessful) { appText(R.string.uy_updater_telechargement_refuse_http, resp.code) }
             val total = resp.body.contentLength().takeIf { it > 0 } ?: a.size
             resp.body.byteStream().use { input ->
                 file.outputStream().use { out ->
@@ -284,7 +285,7 @@ class Updater(private val app: PartageApp) {
         }
         val sha = md.digest().joinToString("") { "%02x".format(it) }
         val expected = a.digest?.removePrefix("sha256:")?.lowercase()
-        check(expected == null || expected == sha) { file.delete(); "Le fichier téléchargé ne correspond pas à celui publié (empreinte différente) : il a été supprimé" }
+        check(expected == null || expected == sha) { file.delete(); appText(R.string.uy_updater_fichier_telecharge_correspond) }
         return expected
     }
 
@@ -326,7 +327,7 @@ class Updater(private val app: PartageApp) {
         val result = runCatching {
             val found = releases().filter { !it.draft }.sortedByDescending { it.versionCode ?: 0 }
                 .firstNotNullOfOrNull { r -> r.assets.firstOrNull { it.name.startsWith(which.prefix) && it.name.endsWith(".apk") }?.let { r to it } }
-                ?: error("L'extension ${which.label} n'est pas encore publiée dans les versions du projet")
+                ?: error(appText(R.string.uy_updater_extension_encore_publiee, which.label))
             val (r, a) = found
             val folder = File(app.cacheDir, "extension-" + which.name.lowercase()).apply { mkdirs(); listFiles()?.forEach { it.delete() } }
             val file = File(folder, a.name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
@@ -336,7 +337,7 @@ class Updater(private val app: PartageApp) {
             state.value = ExtensionState.Installing
             installPackage(file, which.packageName, which)
             ExtensionState.Installing
-        }.getOrElse { ExtensionState.Failed(it.message ?: "Installation impossible") }
+        }.getOrElse { ExtensionState.Failed(it.message ?: appText(R.string.uy_updater_installation_impossible)) }
         state.value = result
         result
     }
@@ -345,18 +346,17 @@ class Updater(private val app: PartageApp) {
     private fun checkExtension(file: File, which: Extension) {
         val pm = app.packageManager
         val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
-        val apk = pm.getPackageArchiveInfo(file.path, flags) ?: run { file.delete(); error("Le fichier n'est pas une appli Android valide") }
-        check(apk.packageName == which.packageName) { file.delete(); "Ce fichier n'est pas l'extension ${which.label} : refusé" }
+        val apk = pm.getPackageArchiveInfo(file.path, flags) ?: run { file.delete(); error(appText(R.string.uy_updater_fichier_appli_android)) }
+        check(apk.packageName == which.packageName) { file.delete(); appText(R.string.uy_updater_fichier_extension_refuse, which.label) }
         val theirs = signers(apk)
         check(theirs.isNotEmpty() && theirs == signers(installed())) {
             file.delete()
-            "Cette extension n'est pas signée par la même clé que l'appli installée : elle refuserait de lui parler. " +
-                "C'est le cas si l'appli vient d'ailleurs (F-Droid, compilation maison)."
+            appText(R.string.uy_updater_cette_extension_signee)
         }
     }
 
     internal fun extensionResult(ok: Boolean, message: String?, which: Extension = Extension.RAR) {
-        states.getValue(which).value = if (ok) ExtensionState.Installed else ExtensionState.Failed("Android a refusé l'installation : ${message ?: "erreur"}")
+        states.getValue(which).value = if (ok) ExtensionState.Installed else ExtensionState.Failed(appText(R.string.uy_updater_android_refuse_installation, message ?: appText(R.string.uy_updater_erreur_seule)))
     }
 
     fun resetExtension(which: Extension = Extension.RAR) { states.getValue(which).value = ExtensionState.Idle }
@@ -367,11 +367,11 @@ class Updater(private val app: PartageApp) {
 
     private fun notifyAvailable(r: Release) = runCatching {
         val nm = app.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel("mises-a-jour", "Mises à jour de l'appli", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel("mises-a-jour", appText(R.string.uy_updater_mises_jour_appli), NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(app, 7401, Intent(app, MainActivity::class.java).putExtra(EXTRA_UPDATE, true)
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         nm.notify(7401, NotificationCompat.Builder(app, "mises-a-jour").setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("Nouvelle version de Partage P2P").setContentText("${r.name ?: r.tag} : touche pour voir les nouveautés et l'installer")
+            .setContentTitle(appText(R.string.uy_updater_nouvelle_version_partage)).setContentText(appText(R.string.uy_updater_touche_voir_nouveautes, r.name ?: r.tag))
             .setContentIntent(open).setAutoCancel(true).build())
     }
 
@@ -405,9 +405,9 @@ class InstallResult : BroadcastReceiver() {
                 if (extension) app.updater.extensionResult(true, null, which)
             }
             else -> {
-                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "erreur $status"
+                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: appText(R.string.uy_updater_erreur, status)
                 Journal.w("Mises à jour", "Installation refusée : $msg")
-                if (extension) app.updater.extensionResult(false, msg, which) else app.updater.failed("Android a refusé l'installation : $msg")
+                if (extension) app.updater.extensionResult(false, msg, which) else app.updater.failed(appText(R.string.uy_updater_android_refuse_installation, msg))
             }
         }
     }

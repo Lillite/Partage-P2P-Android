@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- CF-62 (lot L3) : textes de cette zone de l’appli, en français (langue de référence). -->
+<resources>
+    <string name="uy_updater_verification_impossible">Vérification impossible : %1$s</string>
+    <string name="uy_updater_telechargement_impossible">Téléchargement impossible</string>
+    <string name="uy_updater_fichier_appli_android">Le fichier n\'est pas une appli Android valide</string>
+    <string name="uy_updater_fichier_autre_appli">Ce fichier est une autre appli : refusé</string>
+    <string name="uy_updater_fichier_plus_recent">Ce fichier n\'est pas plus récent que la version installée</string>
+    <string name="uy_updater_nouvelle_version_signee">La nouvelle version n\'est pas signée par la même clé que l\'appli installée. Android refuserait de l\'installer par-dessus : c\'est le cas d\'une version compilée ailleurs. Installe-la depuis la page des versions si tu sais d\'où elle vient.</string>
+    <string name="uy_updater_github_repondu_http">GitHub a répondu HTTP %1$s</string>
+    <string name="uy_updater_telechargement_refuse_http">Téléchargement refusé (HTTP %1$s)</string>
+    <string name="uy_updater_fichier_telecharge_correspond">Le fichier téléchargé ne correspond pas à celui publié (empreinte différente) : il a été supprimé</string>
+    <string name="uy_updater_extension_encore_publiee">L\'extension %1$s n\'est pas encore publiée dans les versions du projet</string>
+    <string name="uy_updater_installation_impossible">Installation impossible</string>
+    <string name="uy_updater_fichier_extension_refuse">Ce fichier n\'est pas l\'extension %1$s : refusé</string>
+    <string name="uy_updater_cette_extension_signee">Cette extension n\'est pas signée par la même clé que l\'appli installée : elle refuserait de lui parler. C\'est le cas si l\'appli vient d\'ailleurs (F-Droid, compilation maison).</string>
+    <string name="uy_updater_android_refuse_installation">Android a refusé l\'installation : %1$s</string>
+    <string name="uy_updater_mises_jour_appli">Mises à jour de l\'appli</string>
+    <string name="uy_updater_nouvelle_version_partage">Nouvelle version de Partage P2P</string>
+    <string name="uy_updater_touche_voir_nouveautes">%1$s : touche pour voir les nouveautés et l\'installer</string>
+    <string name="uy_updater_erreur">erreur %1$s</string>
+    <string name="uy_feedmodel_rien_suivre">Rien à suivre</string>
+    <string name="uy_feedmodel_deja_suivi_flux">« %1$s » est déjà suivi dans le Flux</string>
+    <string name="uy_feedmodel_suivi_flux_seras">« %1$s » suivi dans le Flux : tu seras prévenu dès qu\'un flux l\'apporte</string>
+    <string name="uy_feedmodel_flux_ajoute">Flux « %1$s » ajouté</string>
+    <string name="uy_feedmodel_ajout_impossible">Ajout impossible : %1$s</string>
+    <string name="uy_feedmodel_aucun_flux_pret">Aucun flux prêt à l\'emploi : active des sites dans Réglages › Recherche</string>
+    <string name="uy_feedmodel_deja_suivi">Déjà suivi</string>
+    <string name="uy_feedmodel_deja_suivis">Déjà suivis</string>
+    <string name="uy_feedmodel_flux_ajoute_ils">%1$s flux ajouté(s) : ils seront lus quand BitTorrent sera activé</string>
+    <string name="uy_feedmodel_flux_ajoute_leurs">%1$s flux ajouté(s) : leurs nouveautés arrivent dans « Tout »</string>
+    <string name="uy_feedmodel_flux_importe">%1$s flux importé(s)</string>
+    <string name="uy_feedmodel_deja_present">, %1$s déjà présent(s)</string>
+    <string name="uy_feedmodel_fichier_opml_illisible">Fichier OPML illisible : %1$s</string>
+    <string name="uy_feedmodel_flux_exporte">%1$s flux exporté(s)</string>
+    <string name="uy_feedmodel_flux_personnel_laisse">, %1$s flux personnel(s) laissé(s) de côté (leur adresse contient votre clé)</string>
+    <string name="uy_feedmodel_export_impossible">Export impossible : %1$s</string>
+    <string name="uy_btautomationwatch_nouvelle_version_torrent">Nouvelle version d\'un torrent ?</string>
+    <string name="uy_btautomationwatch_quota_atteint_bittorrent">Quota atteint : BitTorrent est en pause sur les données mobiles jusqu\'au %1$s.</string>
+    <string name="uy_btautomationwatch_quota_mois_approche">Le quota du mois approche ; BitTorrent se mettra en pause sur les données mobiles une fois atteint.</string>
+    <string name="uy_btautomationwatch_donnees_mobiles_quota">Données mobiles : %1$s %% du quota BitTorrent</string>
+    <string name="uy_btautomationwatch_quota_donnees_mobiles">Quota de données mobiles atteint</string>
+    <string name="uy_btautomationwatch_bittorrent_pause_donnees">BitTorrent est en pause sur les données mobiles jusqu\'au %1$s. Le Wi-Fi n\'est pas compté.</string>
+    <string name="uy_btautomationwatch_automatisation_bittorrent">Automatisation BitTorrent</string>
+    <string name="uy_updater_erreur_seule">erreur</string>
+</resources>

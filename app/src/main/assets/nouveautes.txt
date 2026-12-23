@@ -246,3 +246,4 @@
 - L'Accueil, Tous les réseaux, l'assistant du premier lancement, la page Mises à jour, la messagerie, l'organisation des téléchargements, l'explorateur de dossiers, les sites de recherche, la liste de souhaits et Origines s'affichent aussi en anglais.
 - Dans Tous les réseaux, l'état et le résultat de « Vérifier » de chaque réseau, et les points du Centre de santé, s'affichent aussi en anglais.
 - La barre du bas et la page Plus, le planificateur et l'IRC d'eMule, les outils de fichiers d'un torrent, la connexion d'un flux, les graphiques, les alertes du Flux, l'écran de verrouillage et les widgets s'affichent aussi en anglais.
+- Les messages des mises à jour et des extensions, des ajouts de flux et du quota BitTorrent sur données mobiles s'affichent aussi en anglais.
