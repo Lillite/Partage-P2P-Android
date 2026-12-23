@@ -42,6 +42,7 @@ import androidx.compose.ui.window.DialogProperties
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.CreateRules
+import fr.lillite.partage.bittorrent.TorrentCreator
 import fr.lillite.partage.core.TorrentEditor
 import fr.lillite.partage.core.TorrentFiles
 import kotlinx.coroutines.Dispatchers
@@ -136,7 +137,7 @@ private fun EditorFields(vm: MainViewModel, original: ByteArray, id: String?, fi
     var private by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.isPrivate) }
     var source by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.source) }
     var done by remember { mutableStateOf<String?>(null) }
-    val tiers = CreateRules.tiers(trackers)
+    val tiers = TorrentCreator.tiers(trackers)
     val fields = TorrentEditor.Fields(
         tiers = tiers, webSeeds = seeds.lines().map { it.trim() }.filter { it.isNotEmpty() }, nodes = nodes.lines().filter { it.isNotBlank() },
         comment = comment, createdBy = creator, creationDate = first.creationDate.takeIf { keepDate },
