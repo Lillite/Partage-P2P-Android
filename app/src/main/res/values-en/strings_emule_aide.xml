@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Lot L3: help and « Réglages recommandés » of Réglages › eMule (ui/EmuleSettingHelp.kt). -->
 <resources>
-    <string name="emule_aide_different">Different from the advised value</string>
+    <string name="emule_aide_different">Different from the recommended value</string>
     <string name="emule_aide_valeur_actuelle">Current value: %1$s</string>
-    <string name="emule_aide_valeur_conseillee">Advised value: %1$s (automatic profile of this phone: everything at its maximum, except the phone\'s real safeguards)</string>
+    <string name="emule_aide_valeur_conseillee">Recommended value: %1$s (automatic profile of this phone: everything at its maximum, except the phone\'s real safeguards)</string>
     <string name="emule_aide_personnel">Personal setting: \"Recommended settings\" never touches it.</string>
     <string name="emule_aide_compris">Got it</string>
     <string name="emule_aide_recommandes">Recommended settings</string>

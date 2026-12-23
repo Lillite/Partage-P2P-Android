@@ -31,9 +31,10 @@ class EmuleCatalogTextsTest {
             if (e.zero != null) expected += "${e.key}.zero"
             if (e.unit.isNotEmpty()) expected += "unit." + e.unit.trim()
         }
+        EmuleProfile.entries.forEach { expected += "profile.${it.name}.label"; expected += "profile.${it.name}.help" }
         val missing = expected - en.keys
         assertTrue("textes anglais manquants : $missing", missing.isEmpty())
-        val extra = en.keys.filterNot { it in expected || it.startsWith("value.") }
+        val extra = en.keys.filterNot { it in expected || it.startsWith("value.") || it.startsWith("reason.") }
         assertTrue("clés anglaises sans entrée : $extra", extra.isEmpty())
         for (k in expected) assertTrue(k, en.getValue(k).isNotBlank())
         // a unit keeps its leading space (written \u0020: a .properties value loses its leading blanks)
@@ -63,5 +64,20 @@ class EmuleCatalogTextsTest {
         assertEquals("On", EmuleSettingsCatalog.value("portMapping", EmuleSettings(portMapping = true)))
         assertEquals("Off", EmuleSettingsCatalog.value("portMapping", EmuleSettings(portMapping = false)))
         assertEquals(listOf("Off", "Accepted", "Requested", "Required"), EmuleSettingsCatalog.entry("obfuscation")!!.shownChoices)
+        // the profiles and the reason of the automatic choice too; the French stays for the journal
+        assertEquals("Maximum speed", EmuleProfile.MAX_SPEED.shownLabel)
+        assertEquals("Vitesse maximale", EmuleProfile.MAX_SPEED.label)
+        val recent = EmuleAuto.choose(DeviceClass(16_384, 8), mobile = false)
+        assertEquals("Recent phone on Wi-Fi: everything at its maximum", recent.shownReason)
+        assertEquals("Téléphone récent en Wi-Fi : tout au maximum", recent.reason)
+        val small = EmuleAuto.choose(DeviceClass(2_048, 8), mobile = true)
+        assertTrue(small.shownReason, small.shownReason.startsWith("Phone with 2 GB of memory and 8 cores:"))
+    }
+
+    /** In French the automatic choice says the same reason twice: nothing changes on the screens. */
+    @Test fun frenchReasonIsTheReason() {
+        val c = EmuleAuto.choose(DeviceClass(16_384, 8), mobile = true)
+        assertEquals(c.reason, c.shownReason)
+        assertEquals(EmuleProfile.DISCREET.label, EmuleProfile.DISCREET.shownLabel)
     }
 }

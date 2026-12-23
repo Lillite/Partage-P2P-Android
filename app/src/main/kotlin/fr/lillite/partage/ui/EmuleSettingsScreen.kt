@@ -96,11 +96,11 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         val auto = if (e.profileAuto) remember(e.profile) { vm.emuleAutoChoice() } else null
         Clickable(
             when {
-                auto != null -> appText(R.string.emr_profil_automatique, profile.label)
-                fr.lillite.partage.EmuleAuto.matchesProfile(e) -> appText(R.string.emr_profil2, profile.label)
-                else -> appText(R.string.emr_profil_personnalise, profile.label)
+                auto != null -> appText(R.string.emr_profil_automatique, profile.shownLabel)
+                fr.lillite.partage.EmuleAuto.matchesProfile(e) -> appText(R.string.emr_profil2, profile.shownLabel)
+                else -> appText(R.string.emr_profil_personnalise, profile.shownLabel)
             },
-            (auto?.reason ?: profile.help) + appText(R.string.emr_appuie_changer_regle),
+            (auto?.shownReason ?: profile.shownHelp) + appText(R.string.emr_appuie_changer_regle),
         ) { editing = "profile" }
         // EM-30: the technical values back to the recommended ones, personal ones kept
         Clickable(
@@ -798,14 +798,14 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
                         Text(appText(R.string.emr_automatique_conseille) + if (e.profileAuto) appText(R.string.emr_actuel) else "", style = MaterialTheme.typography.titleMedium)
                         Text(
                             appText(R.string.emr_appli_choisit_telephone) +
-                                vm.emuleAutoChoice().let { "${it.profile.label}. ${it.reason}" },
+                                vm.emuleAutoChoice().let { "${it.profile.shownLabel}. ${it.shownReason}" },
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
                     fr.lillite.partage.EmuleProfile.entries.forEach { p ->
                         Column(Modifier.fillMaxWidth().clickable { vm.applyEmuleProfile(p); editing = null }.padding(vertical = 8.dp)) {
-                            Text(p.label + if (p.name == e.profile && !e.profileAuto) appText(R.string.emr_actuel) else "", style = MaterialTheme.typography.titleMedium)
-                            Text(p.help, style = MaterialTheme.typography.bodySmall)
+                            Text(p.shownLabel + if (p.name == e.profile && !e.profileAuto) appText(R.string.emr_actuel) else "", style = MaterialTheme.typography.titleMedium)
+                            Text(p.shownHelp, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     Text(appText(R.string.emr_tes_dossiers_listes), style = MaterialTheme.typography.bodySmall)

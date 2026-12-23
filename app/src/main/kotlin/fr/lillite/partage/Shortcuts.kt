@@ -83,7 +83,8 @@ object Shortcuts {
             // CT-5: after the others, so that none of them is pushed out on launchers with few places
             add(
                 ShortcutInfoCompat.Builder(context, "creer-torrent")
-                    .setShortLabel(CreateTorrentWindow.Entry.ICON_SHORTCUT.label)
+                    // lot L3: CreateTorrentWindow.Entry.ICON_SHORTCUT.label, in the app's language
+                    .setShortLabel(appText(R.string.raccourci_creer_torrent))
                     .setIcon(IconCompat.createWithResource(context, android.R.drawable.ic_menu_add))
                     .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_CREATE, true))
                     .build(),

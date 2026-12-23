@@ -48,7 +48,7 @@ class CreateTorrentEntriesTest {
     @Test fun ct5TheIconShortcutComesAfterTheOthers() {
         val s = src("Shortcuts.kt")
         assertTrue(s.indexOf("chats.forEach") < s.indexOf("\"creer-torrent\")"))
-        assertTrue(s.contains("Rechercher") && s.contains("\"Torrents\"") && s.contains("\"eMule\""))
+        assertTrue(s.contains("Tabs.SEARCH, \"Rechercher\"") && s.contains("\"Torrents\"") && s.contains("\"eMule\""))
         assertTrue(src("MainActivity.kt").contains("Shortcuts.EXTRA_CREATE"))
     }
 

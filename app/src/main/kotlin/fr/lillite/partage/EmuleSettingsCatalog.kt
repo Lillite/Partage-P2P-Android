@@ -441,7 +441,7 @@ private object ValueText {
     }
 
     private fun showText(entry: EmuleSettingsCatalog.Entry, text: String): String = when (entry.key) {
-        "profile" -> EmuleProfile.of(text).label
+        "profile" -> EmuleProfile.of(text).shownLabel
         "proxyPassword" -> if (text.isEmpty()) EmuleCatalogTexts.of("value.none") ?: "Aucun" else "••••••"
         else -> text.ifEmpty { "—" }
     }

@@ -11,4 +11,5 @@
     <string name="raccourci_bt_magnet">Add a magnet</string>
     <string name="raccourci_bt_pause">Pause all</string>
     <string name="raccourci_bt_reprendre">Resume all</string>
+    <string name="raccourci_creer_torrent">Create a torrent</string>
 </resources>

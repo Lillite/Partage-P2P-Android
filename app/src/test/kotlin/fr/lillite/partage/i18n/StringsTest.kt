@@ -82,7 +82,6 @@ class StringsTest {
         assertEquals("""État d\'eMule""", fr.getValue("outils_emule_etat"))
     }
 
-    /** [data]: literals that are identifiers or data, not texts shown as they are (the families of eMule…). */
     @Test
     fun theEmuleHelpAndTheIconShortcutsAreTranslated() {
         val fr = texts("values")
@@ -101,6 +100,7 @@ class StringsTest {
         assertEquals("Default display", en["raccourci_affichage"])
     }
 
+    /** [data]: literals that are identifiers or data, not texts shown as they are (the families of eMule…). */
     private fun assertTranslated(vararg names: String, data: Set<String> = emptySet()) {
         val fr = texts("values")
         val en = texts("values-en")
