@@ -140,7 +140,7 @@ private object HealthLines {
         val titles = NetworkCatalog.items.associate { it.id to it.title }
         val errors = i.networks.filter { it.value.kind == StateKind.ERROR }
         val waiting = i.networks.filter { it.value.kind == StateKind.NO_EFFECT }
-        fun list(m: Map<String, ItemState>) = m.entries.take(3).joinToString(" ; ") { (id, s) -> (titles[id] ?: id) + " : " + (s.reason ?: s.kind.label) }
+        fun list(m: Map<String, ItemState>) = m.entries.take(3).joinToString(" ; ") { (id, s) -> (titles[id] ?: id) + appText(R.string.rx_deux_points) + (s.reason ?: s.kind.label) }
         return when {
             errors.isNotEmpty() -> Line("networks", Light.RED, appText(R.string.rx_healthcenter_reseaux), appText(R.string.rx_healthcenter_element_erreur, errors.size), list(errors), "allnetworks")
             waiting.isNotEmpty() -> Line("networks", Light.ORANGE, appText(R.string.rx_healthcenter_reseaux), appText(R.string.rx_healthcenter_element_active_mais, waiting.size), list(waiting), "allnetworks")

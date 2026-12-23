@@ -20,7 +20,7 @@ enum class StateKind(@androidx.annotation.StringRes private val labelRes: Int) {
 }
 
 data class ItemState(val kind: StateKind, val reason: String? = null) {
-    val text: String get() = if (reason == null) kind.label else kind.label + " : " + reason
+    val text: String get() = if (reason == null) kind.label else kind.label + appText(R.string.rx_deux_points) + reason
 }
 
 /** State of the built-in I2P router, read from its own process (see I2pService). */
@@ -164,7 +164,10 @@ object NetworkStates {
     private fun anyParentBlock(item: NetItem, s: UserSettings, c: NetContext, memo: MutableMap<String, ItemState>): String? {
         if (item.anyParent.isEmpty()) return null
         val ps = item.anyParent.mapNotNull { NetworkCatalog.item(it) }
-        if (ps.none { it.isOn(s) }) return ps.joinToString(" et ") { "« ${it.title} »" } + if (ps.size > 1) appText(R.string.rx_networkstates_sont_coupes) else appText(R.string.rx_networkstates_coupe3)
+        if (ps.none { it.isOn(s) }) {
+            val names = ps.joinToString(appText(R.string.rx_networkstates_et)) { appText(R.string.rx_networkstates_citation, it.title) }
+            return names + if (ps.size > 1) appText(R.string.rx_networkstates_sont_coupes) else appText(R.string.rx_networkstates_coupe3)
+        }
         val live = ps.filter { it.isOn(s) }.map { stateOf(it, s, c, memo) }
         return if (live.all { it.kind == StateKind.NO_EFFECT }) live.first().reason else null
     }

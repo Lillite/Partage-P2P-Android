@@ -183,4 +183,7 @@
     <string name="rx_verdicts_encore_ecoute">pas encore à l\'écoute</string>
     <string name="rx_verdicts_attends_peu_puis">Attends un peu puis vérifie encore</string>
     <string name="rx_verdicts_kad_remplit_minutes">Kad se remplit en quelques minutes</string>
+    <string name="rx_deux_points">" : "</string>
+    <string name="rx_networkstates_et">" et "</string>
+    <string name="rx_networkstates_citation">« %1$s »</string>
 </resources>

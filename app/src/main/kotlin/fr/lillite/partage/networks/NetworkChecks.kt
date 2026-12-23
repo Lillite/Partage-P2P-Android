@@ -42,7 +42,7 @@ enum class Remedy(@androidx.annotation.StringRes private val labelRes: Int) {
 
 /** The verdict of one item ([item], its id): items that share a [check] share its measure, never their verdict. */
 data class CheckResult(val check: Check, val verdict: Verdict, val measured: String, val advice: String? = null, val remedy: Remedy? = null, val item: String = "") {
-    val text: String get() = verdict.label + " : " + measured + (advice?.let { ". $it" } ?: "")
+    val text: String get() = verdict.label + appText(R.string.rx_deux_points) + measured + (advice?.let { ". $it" } ?: "")
 }
 
 /**
@@ -147,6 +147,9 @@ class NetworkChecker(
 
         reason == appText(R.string.rx_networkstates_reseaux_sont_arretes) -> Remedy.START_NETWORKS
 
+        // an engine's own words, in French (Engines.kt: « … sont arrêtés jusqu'à son retour » when the VPN is down)
+        reason?.contains("arrêtés") == true -> Remedy.START_NETWORKS
+
         else -> null
     }
 
@@ -175,7 +178,7 @@ class NetworkChecker(
                     appendLine()
                     appendLine("== ${f.title}")
                     items.forEach { item ->
-                        append("- ${item.title} : ${item.valueText(s)} · ${states[item.id]?.text}")
+                        append("- " + item.title + appText(R.string.rx_deux_points) + "${item.valueText(s)} · ${states[item.id]?.text}")
                         byItem[item.id]?.let { append(appText(R.string.rx_networkchecks_verification, it.text)) }
                         appendLine()
                     }

@@ -56,7 +56,7 @@
     <string name="rx_networkstates_marche">Running</string>
     <string name="rx_networkstates_active">On</string>
     <string name="rx_networkstates_active_attente">On, waiting</string>
-    <string name="rx_networkstates_active_mais_sans">On but without effect</string>
+    <string name="rx_networkstates_active_mais_sans">On, but no effect</string>
     <string name="rx_networkstates_coupe">Off</string>
     <string name="rx_networkstates_erreur">Error</string>
     <string name="rx_networkstates_bittorrent_tourne_encore">BitTorrent keeps running until the networks restart</string>
@@ -69,7 +69,7 @@
     <string name="rx_networkstates_demarrera_prochain_demarrage">will start the next time the networks start</string>
     <string name="rx_networkstates_pont_sam_repond">the SAM bridge does not answer yet</string>
     <string name="rx_networkstates_accorde">granted</string>
-    <string name="rx_networkstates_refuse_autoriser">refused: to be allowed</string>
+    <string name="rx_networkstates_refuse_autoriser">refused: allow it</string>
     <string name="rx_networkstates_coupe2">“%1$s” is off</string>
     <string name="rx_networkstates_sont_coupes">" are off"</string>
     <string name="rx_networkstates_coupe3">" is off"</string>
@@ -80,7 +80,7 @@
     <string name="rx_networkstates_connecte">not connected</string>
     <string name="rx_networkstates_aucun_vpn_marche">no VPN running</string>
     <string name="rx_networkchecks_reussi">Passed</string>
-    <string name="rx_networkchecks_surveiller">Keep an eye on it</string>
+    <string name="rx_networkchecks_surveiller">Watch</string>
     <string name="rx_networkchecks_echoue">Failed</string>
     <string name="rx_networkchecks_non_teste">Not tested</string>
     <string name="rx_networkchecks_autoriser_reseau_local">Allow the local network</string>
@@ -94,7 +94,7 @@
     <string name="rx_networkchecks_reponse">no answer within %1$s s</string>
     <string name="rx_networkchecks_reessaie_moment">Try again in a moment</string>
     <string name="rx_networkchecks_coupe_rien_verifier">off, nothing to check</string>
-    <string name="rx_networkchecks_sans_effet">"without effect: "</string>
+    <string name="rx_networkchecks_sans_effet">"no effect: "</string>
     <string name="rx_networkchecks_test_interroge_service">this test asks an outside service: use the line\'s “Check” button</string>
     <string name="rx_networkchecks_partage_tous_reseaux">Partage P2P · all networks</string>
     <string name="rx_networkchecks_connexion">"Connection: "</string>
@@ -103,9 +103,9 @@
     <string name="rx_networkchecks_reseau_illimite">Wi-Fi or unmetered network</string>
     <string name="rx_networkchecks_vpn">" · VPN"</string>
     <string name="rx_networkchecks_verification">" · check: %1$s"</string>
-    <string name="rx_enginesprobe_mot_passe_caracteres">a password of at least %1$s characters must be chosen</string>
+    <string name="rx_enginesprobe_mot_passe_caracteres">choose a password of at least %1$s characters</string>
     <string name="rx_healthcenter_bon">Good</string>
-    <string name="rx_healthcenter_voir">To look at</string>
+    <string name="rx_healthcenter_voir">To check</string>
     <string name="rx_healthcenter_corriger">To fix</string>
     <string name="rx_healthcenter_demarrer_reseaux_arretes">Start the stopped networks</string>
     <string name="rx_healthcenter_demarrer_emule">Start eMule</string>
@@ -115,12 +115,12 @@
     <string name="rx_healthcenter_recharger_contacts_kad">Reload the Kad contacts (nodes.dat)</string>
     <string name="rx_healthcenter_recharger_liste_filtre">Reload the IP filter list</string>
     <string name="rx_healthcenter_centre_sante_point">Health center: %1$s item(s) to fix</string>
-    <string name="rx_healthcenter_voir2">, %1$s to look at</string>
-    <string name="rx_healthcenter_centre_sante_point2">Health center: %1$s item(s) to look at</string>
+    <string name="rx_healthcenter_voir2">, %1$s to check</string>
+    <string name="rx_healthcenter_centre_sante_point2">Health center: %1$s item(s) to check</string>
     <string name="rx_healthcenter_centre_sante_tout">Health center: all good</string>
     <string name="rx_healthcenter_reseaux">Networks</string>
     <string name="rx_healthcenter_element_erreur">%1$s item(s) with an error</string>
-    <string name="rx_healthcenter_element_active_mais">%1$s item(s) on but without effect</string>
+    <string name="rx_healthcenter_element_active_mais">%1$s item(s) on but with no effect</string>
     <string name="rx_healthcenter_chaque_reseau_active">Each network that is on works or waits its turn</string>
     <string name="rx_healthcenter_etat_chaque_reseau">The state of each network is in “All networks”</string>
     <string name="rx_healthcenter_desactive">Off</string>
@@ -138,7 +138,7 @@
     <string name="rx_healthcenter_test_ports_appui">Port test on tap, in “All networks”</string>
     <string name="rx_healthcenter_vpn_actif">VPN on</string>
     <string name="rx_healthcenter_etat_vpn_inconnu">VPN state unknown for now</string>
-    <string name="rx_healthcenter_reglage_demande_vpn">A setting requires a VPN and the app could not read the network state: new try in a few seconds</string>
+    <string name="rx_healthcenter_reglage_demande_vpn">A setting requires a VPN and the app could not read the network state: trying again in a few seconds</string>
     <string name="rx_healthcenter_vpn_exige_mais">VPN required but missing</string>
     <string name="rx_healthcenter_reglage_demande_vpn2">A setting requires a VPN: the networks concerned stay off until it runs</string>
     <string name="rx_healthcenter_vpn">No VPN</string>
@@ -156,13 +156,13 @@
     <string name="rx_healthcenter_sans_elles_avis">Without them, no notice when a download finishes or a message arrives, and Android stops the app sooner in the background</string>
     <string name="rx_healthcenter_notifications_autorisees">Notifications allowed</string>
     <string name="rx_healthcenter_sante_appli">App health</string>
-    <string name="rx_healthcenter_anomalie_notee_depuis">%1$s anomaly(ies) noted since startup</string>
+    <string name="rx_healthcenter_anomalie_notee_depuis">%1$s issue(s) noted since startup</string>
     <string name="rx_healthcenter_detail_sante_appli">The details are in “App health”</string>
     <string name="rx_healthcenter_aucune_anomalie_depuis">No anomaly since startup</string>
     <string name="rx_healthcenter_plantages">Crashes</string>
     <string name="rx_healthcenter_rapport_plantage_non">%1$s unread crash report(s)</string>
     <string name="rx_healthcenter_envoyer_aide_corriger">Sending them helps fix the cause</string>
-    <string name="rx_healthcenter_aucun_plantage_non">No unread crash</string>
+    <string name="rx_healthcenter_aucun_plantage_non">No unread crash reports</string>
     <string name="rx_verdicts_redemarre_reseaux">Restart the networks</string>
     <string name="rx_verdicts_port_ecoute_mais">port %1$s listening, but closed from outside</string>
     <string name="rx_verdicts_tout_marche_moins">Everything works, with fewer peers: keep UPnP and NAT-PMP on or open this port on the router</string>
@@ -183,4 +183,7 @@
     <string name="rx_verdicts_encore_ecoute">not listening yet</string>
     <string name="rx_verdicts_attends_peu_puis">Wait a little, then check again</string>
     <string name="rx_verdicts_kad_remplit_minutes">Kad fills up in a few minutes</string>
+    <string name="rx_deux_points">": "</string>
+    <string name="rx_networkstates_et">" and "</string>
+    <string name="rx_networkstates_citation">“%1$s”</string>
 </resources>
