@@ -23,7 +23,11 @@ REGLAGES), qui ont un guide de lecture en anglais, et les deux documents déjà 
 | [CONTRIBUER.md](CONTRIBUER.md) | Guide du contributeur : règles du projet, revue et fusion, conventions, recettes (source, réglage, fonction, réseau, dépendance), premières contributions. |
 | [DEMARRER.md](DEMARRER.md) | Démarrer : installer, premier lancement, première recherche, premier téléchargement, eMule, réglages utiles, problèmes courants. |
 | [SITE.md](SITE.md) | Le site public du projet : pages, sources, publication, contrôles, vie privée, réglages du mainteneur. |
-| [COMMUNAUTE.md](COMMUNAUTE.md) | Règles de la communauté : Discord, Discussions, tickets et commentaires du site. |
+| [COMMUNAUTE.md](COMMUNAUTE.md) | Règles de la communauté : Discord, Discussions, tickets et commentaires du site ; réglages du dépôt à faire par le mainteneur (Discussions, soutien). |
+| [TRADUIRE.md](TRADUIRE.md) | Traduire l'appli : où sont les textes, règles, Weblate, pull request ou ticket, contrôles de la CI. |
+| [OPENSSF.md](OPENSSF.md) | Scorecard d'OpenSSF et réponses préparées, critère par critère, pour le badge Best Practices. |
+| [TABLEAUX.md](TABLEAUX.md) | Tableaux publics mis à jour par la CI : interopérabilité nocturne avec les vrais clients, performances version par version, compilations reproductibles ; badges du README. |
+| [REPRODUCTIBLE.md](REPRODUCTIBLE.md) | Compilations reproductibles : recompiler un APK publié au bit près et le comparer, signature mise à part. |
 | [DISCORD.md](DISCORD.md) | Serveur Discord : guide pas à pas du mainteneur (salons, rôles, AutoMod, invitation, widget, webhooks du robot). |
 | [FONCTIONS.md](FONCTIONS.md) | Fonctions par réseau et par écran, avec renvoi aux identifiants d'ORIGINES.md. |
 | [PROTOCOLES.md](PROTOCOLES.md) | Protocoles parlés (eD2k, Kad, BitTorrent et ses BEP, I2P, STUN…), moteur et preuve de chacun. |
@@ -35,12 +39,20 @@ REGLAGES), qui ont un guide de lecture en anglais, et les deux documents déjà 
 | [../extension-rar/README.md](../extension-rar/README.md) | Extension RAR séparée (UnRAR), licences. |
 | [../relais/README.md](../relais/README.md) | Relais des rapports de bug (Cloudflare Worker). |
 
-## Prévu (lots suivants de la documentation)
+## Fichiers de la communauté (hors de docs/)
 
-- **Modèle de pull request** avec la case « contribution conforme à INTERDITS.md » et le rappel
-  des règles de mise à jour ci-dessous (ajouté avec le modèle commun du dépôt).
-- Interopérabilité nocturne, tableau de performances et builds reproductibles : publiés par un
-  chantier dédié ; cet index y renverra dès que leurs pages existent.
+- [README.md](../README.md) et [README.en.md](../README.en.md) : présentation du projet.
+- [Modèle de pull request](../.github/pull_request_template.md) avec la case obligatoire
+  « contribution conforme à INTERDITS.md », la case « rien retiré » et le rappel des règles de mise
+  à jour ci-dessous.
+- [Formulaires de ticket](../.github/ISSUE_TEMPLATE/) (huit, chacun avec sa case de
+  confidentialité ; ticket libre désactivé) et [formulaires de discussion](../.github/DISCUSSION_TEMPLATE/).
+- [CONTRIBUTING](../.github/CONTRIBUTING.md), [CODE_OF_CONDUCT](../.github/CODE_OF_CONDUCT.md),
+  [SUPPORT](../.github/SUPPORT.md) (reconnus par GitHub, renvoient à ces documents),
+  [SECURITY.md](../SECURITY.md), [FUNDING.yml](../.github/FUNDING.yml).
+- Contrôle : `.github/scripts/verifier-communaute.py` (robot « Origines et confidentialité de la
+  doc ») vérifie ces fichiers, et que chaque robot de `.github/workflows/` est décrit dans
+  [ROBOTS.md](ROBOTS.md).
 
 ## Signaler un manque
 

@@ -29,3 +29,33 @@ On parle du développement de Partage P2P : le code, l'architecture, les tests, 
 La modération est faite par le mainteneur et l'équipe de modération. Les sanctions sont graduées : rappel de la règle, sourdine de 24 heures, exclusion. Un message qui enfreint les points 1 à 3 est supprimé tout de suite, souvent par le filtre automatique du serveur. En cas de doute, demandez avant de poster.
 
 GitHub Discussions reste le lieu de référence du projet : ce qui est décidé sur Discord est reporté dans un ticket ou une Discussion.
+
+## Réglages du mainteneur (une fois)
+
+Ces réglages du dépôt ne se font que depuis la page GitHub du mainteneur (les robots n'y ont pas
+accès). Tout le reste est déjà dans le dépôt.
+
+1. **Activer les Discussions** : Settings › General › Features › cocher « Discussions ». GitHub
+   crée alors ses catégories d'office ; les formulaires de [.github/DISCUSSION_TEMPLATE/](../.github/DISCUSSION_TEMPLATE/)
+   s'appliquent d'eux-mêmes à quatre d'entre elles, par leur identifiant :
+
+   | Catégorie (identifiant) | Format | Usage | Formulaire |
+   |---|---|---|---|
+   | Announcements (`announcements`) | annonce, seul le mainteneur publie | versions, changements importants | aucun |
+   | Q&A (`q-a`) | question / réponse, une réponse peut être marquée | aide sur l'appli, un réglage, un réseau | `q-a.yml` |
+   | Ideas (`ideas`) | discussion ouverte | idées avant un ticket « Idée » | `ideas.yml` |
+   | General (`general`) | discussion ouverte | développement : code, tests, interface, traduction, documentation | `general.yml` |
+   | Show and tell (`show-and-tell`) | discussion ouverte | configurations, automatisations, mesures | `show-and-tell.yml` |
+   | Polls (`polls`) | sondage | choix soumis à la communauté | aucun (GitHub n'en accepte pas) |
+
+   Ne pas renommer ces catégories : l'identifiant suivrait le nouveau nom et le formulaire ne
+   s'appliquerait plus. Les descriptions peuvent être changées librement. Les commentaires du site
+   (Giscus, [SITE.md](SITE.md)) utilisent aussi les Discussions.
+2. **Soutien financier (facultatif)** : ouvrir un compte sur une plateforme (GitHub Sponsors,
+   Liberapay, Open Collective, Ko-fi), puis retirer le « # » de sa ligne dans
+   [.github/FUNDING.yml](../.github/FUNDING.yml) avec son identifiant. Le bouton « Sponsor » du dépôt
+   et la page Communauté du site apparaissent alors seuls. Tant qu'aucune ligne n'est active, rien
+   ne s'affiche.
+3. **Traduction sur Weblate (facultatif)** : étapes dans [TRADUIRE.md](TRADUIRE.md).
+4. **Badge OpenSSF Best Practices (facultatif)** : réponses préparées dans [OPENSSF.md](OPENSSF.md).
+5. **Serveur Discord** : guide pas à pas dans [DISCORD.md](DISCORD.md).

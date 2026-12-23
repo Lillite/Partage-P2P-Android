@@ -38,6 +38,8 @@ jobs:
         run: python3 -m unittest discover -s .github/scripts -p "test_*.py" -v
       - name: Identifiants et dépendances documentés
         run: python3 .github/scripts/verifier-origines.py
+      - name: Fichiers de la communauté (README, modèle de PR, formulaires, robots décrits, OpenSSF, traduction)
+        run: python3 .github/scripts/verifier-communaute.py
       - name: Rien de privé dans la documentation
         run: python3 .github/scripts/verifier-confidentialite.py
         env:
