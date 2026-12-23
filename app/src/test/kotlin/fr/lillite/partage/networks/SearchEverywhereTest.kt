@@ -32,11 +32,21 @@ class SearchEverywhereTest {
             // the profile's other choices stay
             assertEquals(p.name, preset.dhtIndexerOnMobile, bt.dhtIndexerOnMobile)
             assertEquals(p.name, preset.connectionsLimit, bt.connectionsLimit)
-            // turned off, the profile comes back as it was, the default sources stay on
-            val off = SearchEverywhere.turnOff(first, bt)
-            assertEquals(p.name, SearchEverywhere.off(UserSettings(bt = preset), preset), SearchEverywhere.off(off, off.bt!!))
-            assertTrue(p.name, off.liveSearch && off.peertube && off.bt!!.dhtScrape)
+            // turned off, a profile that had sources off gets them back, the default sources stay on
+            // (a profile with all on remembers nothing: off is then the extras off, see below)
+            val before = SearchEverywhere.off(UserSettings(bt = preset), preset)
+            if (before.isNotEmpty()) {
+                val off = SearchEverywhere.turnOff(first, bt)
+                assertEquals(p.name, before, SearchEverywhere.off(off, off.bt!!))
+                assertTrue(p.name, off.liveSearch && off.peertube && off.bt!!.dhtScrape)
+            }
         }
+    }
+
+    @Test fun rs41OnlyANewInstallGetsItAtFirstLaunch() {
+        assertTrue(fr.lillite.partage.freshSettings().everywherePending)
+        // settings saved before, imported or reset: their own sources stay
+        assertFalse(UserSettings().everywherePending)
     }
 
     @Test fun rs41TheFluxComesBackToItsOwnValue() {

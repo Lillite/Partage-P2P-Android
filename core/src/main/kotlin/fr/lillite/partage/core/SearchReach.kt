@@ -174,13 +174,17 @@ class SearchReach(private val file: File?, private val clock: () -> Long = Syste
             // links of any kind, magnets and encoded addresses inside them
             Regex("""(?i)\b[a-z][a-z0-9+.-]*:(?://|\?)\S*"""),
             Regex("""(?i)\S*%3A%2F%2F\S*"""),
-            // keys given as « name=value »
-            Regex("""(?i)\b(?:passkey|apikey|api_key|authkey|torrent_pass|token|key|pid|uid)=\S*"""),
-            // IPv4, IPv6 (with or without brackets, port)
+            // secrets, as « name=value », « name: value » or JSON, and bearer tokens
+            Regex("""(?i)\bbearer\s+\S+"""),
+            Regex("""(?i)[\w-]*(?:pass|key|token|secret|auth|sid|session|cookie|clearance)[\w-]*"?\s*[=:]\s*"?[^\s",}]+"?"""),
+            // a path holding a long key (« GET /a1b2c3…/announce »)
+            Regex("""(?i)/[0-9a-f]{16,}\S*"""),
+            // IPv4; IPv6 has « :: » or a group with a letter, never a time like 12:30:45
             Regex("""\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?"""),
-            Regex("""(?i)\[?(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}\]?(?::\d+)?"""),
-            // a bare host name (« tracker.example.org/1.2.3.4:443 », « Unable to resolve host "x.y" »)
-            Regex("""(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?:/\S*)?"""),
+            Regex("""(?i)(?<![\w:])\[?(?=[0-9a-f:]*(?:::|[a-f]))(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}\]?(?::\d+)?(?![\w:])"""),
+            Regex("""(?i)[\p{L}\p{N}.-]+\.(?:i2p|onion)\b(?::\d+)?(?:/\S*)?"""),
+            // a bare host name: its last part is letters (decimals, versions, Java names stay)
+            Regex("""(?i)(?<![\p{L}\p{N}.-])(?!(?:java|javax|kotlin|kotlinx|android|androidx|okhttp3|okio|org|com\.google)\.)[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,63}(?![\p{L}\p{N}-])(?::\d+)?(?:/\S*)?"""),
         )
 
         /**

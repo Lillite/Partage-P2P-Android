@@ -153,6 +153,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `btTab` | `BtTabSettings` | `BtTabSettings()` | The BitTorrent tab: list layout, units, notifications (lot 1a, LA-4, LA-14 to LA-21). |
 | `defaultsRev` | `Int` | `0` | 1 once the defaults of 9 Dec. 2026 (« tout à fond ») were applied to settings saved before ([maxed]); 2 once the DHT routers added that day were given to them. |
 | `everywhereBefore` | `Set<String>` | `emptySet()` | RS-41: the sources « Chercher partout » turned on, that were off before (to put back when it goes off). |
+| `everywherePending` | `Boolean` | `false` | RS-41: a new install, whose BitTorrent settings are not made yet: « Chercher partout » is on once they are. |
 
 ## eMule (eD2k et Kad) (`EmuleSettings`)
 

@@ -2043,7 +2043,14 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // RS-41: « Chercher partout » is on from the start, whatever profile suits the phone
         val saved = prefs.settings.value.bt ?: run {
             val preset = BtSettings.preset(BtProfile.recommended(totalRam())).copy(activeRev = 1)
-            prefs.update { s -> if (s.bt == null) fr.lillite.partage.networks.SearchEverywhere.firstLaunch(s, preset) else s }
+            // a real new install only: settings imported or reset without BitTorrent keep their own sources
+            prefs.update { s ->
+                when {
+                    s.bt != null -> s
+                    s.everywherePending -> fr.lillite.partage.networks.SearchEverywhere.firstLaunch(s, preset).copy(everywherePending = false)
+                    else -> s.copy(bt = preset)
+                }
+            }
             return prefs.settings.value.bt ?: preset
         }
         return saved.withMeasuredActive().also { moved ->

@@ -683,6 +683,8 @@ data class UserSettings(
     val defaultsRev: Int = 0,
     /** RS-41: the sources « Chercher partout » turned on, that were off before (to put back when it goes off). */
     val everywhereBefore: Set<String> = emptySet(),
+    /** RS-41: a new install, whose BitTorrent settings are not made yet: « Chercher partout » is on once they are. */
+    val everywherePending: Boolean = false,
 ) {
     /** Message texts kept out of notifications, widgets and shortcuts: discreet lock screen, or the app lock on (CF-78). */
     val discreetMessages: Boolean get() = privateLockScreen || appLock != "OFF"
@@ -721,7 +723,7 @@ fun migrate(s: UserSettings): UserSettings = s.copy(emule = s.emule.unlimited().
     .let { if (it.levelsVersion < 1) it.copy(allSettings = true, levelsVersion = 1) else it }
 
 /** OA-41: the settings of a new installation (no saved file): the essential settings only. */
-fun freshSettings(): UserSettings = UserSettings(levelsVersion = 1)
+fun freshSettings(): UserSettings = UserSettings(levelsVersion = 1, everywherePending = true)
 
 /** Finished files (lot F): names, tidying, archives, trash, safety checks. */
 @Serializable

@@ -73,17 +73,23 @@ class SearchReachTest {
         assertFalse(m, "example" in m || "passkey" in m || "10.0.0.2" in m || ".i2p" in m)
         assertTrue(m.startsWith("HTTP 403"))
         listOf(
-            "Unable to resolve host \"tracker.prive.org\": No address associated with hostname",
+            """Unable to resolve host "tracker.prive.org": No address associated with hostname""",
             "Failed to connect to tracker.prive.org/1.2.3.4:443",
             "Hostname tracker.prive.org not verified",
             "refus de tracker.prive.org/announce.php?passkey=abcdef",
             "magnet:?xt=urn:btih:abc&tr=udp%3A%2F%2Ftracker.prive.org%3A80",
             "délai avec [2001:db8::1]:6881 et 2001:db8::2",
-            "erreur authkey=zzz torrent_pass=yyy",
+            "erreur authkey=zzz torrent_pass=yyy access_token=yyy",
+            """réponse {"passkey":"zzz"} Authorization: Bearer yyy""",
+            "GET /a1b2c3d4e5f6a7b8c9d0/announce 403",
+            "tracker.forêt.prive.fr injoignable",
         ).forEach { raw ->
             val clean = SearchReach.withoutAddress(raw)
-            assertFalse(clean, "prive" in clean || "abcdef" in clean || "2001" in clean || "1.2.3.4" in clean || "zzz" in clean || "yyy" in clean)
+            assertFalse(clean, "prive" in clean || "abcdef" in clean || "2001" in clean || "1.2.3.4" in clean || "zzz" in clean || "yyy" in clean || "a1b2c3" in clean)
         }
+        // plain words, codes, times, sizes, versions and the error's kind stay
+        listOf("HTTP 403", "délai dépassé, réessayer à 12:30:45", "10.5 s", "HTTP/1.1 503", "version v2.0.1", "java.net.SocketTimeoutException: timeout", "1,5 Go")
+            .forEach { assertEquals(it, SearchReach.withoutAddress(it)) }
         // an answer clears the old error
         r.record(snap(mapOf("P" to SourceState.Done(1))))
         assertNull(line(r, "P").lastMessage)

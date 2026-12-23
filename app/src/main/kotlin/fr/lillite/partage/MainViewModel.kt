@@ -1014,7 +1014,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (!noted && snap.finished) {
                     noted = true
                     // off the search's own job: a tab closed right after still counts
-                    background { engines.searchReach.record(snap) }
+                    app.io.launch { runCatching { engines.searchReach.record(snap) } }
                 }
             }
         }
