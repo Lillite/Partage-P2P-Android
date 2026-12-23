@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.i18n.Texts
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.math.BigInteger
@@ -69,7 +70,7 @@ class RsaKey private constructor(
             } else top // bare PKCS#1 RSAPrivateKey
             val n = rsa.integer(); val e = rsa.integer(); val d = rsa.integer()
             val p = rsa.integer(); val q = rsa.integer()
-            require(p.multiply(q) == n) { "Clé incohérente" }
+            require(p.multiply(q) == n) { Texts.get("ed2k.secureIdent.cleIncoherente") }
             return of(n, e, d, p, q)
         }
 
@@ -112,7 +113,7 @@ private object Pkcs1 {
 
     fun encode(message: ByteArray, k: Int): ByteArray {
         val t = SHA1_PREFIX + MessageDigest.getInstance("SHA-1").digest(message)
-        require(k >= t.size + 11) { "Clé trop courte" }
+        require(k >= t.size + 11) { Texts.get("ed2k.secureIdent.cleTropCourte") }
         val em = ByteArray(k)
         em[0] = 0; em[1] = 1
         for (i in 2 until k - t.size - 1) em[i] = 0xFF.toByte()
@@ -128,7 +129,7 @@ private object Pkcs1 {
             b.size == k -> b
             b.size == k + 1 && b[0].toInt() == 0 -> b.copyOfRange(1, b.size)
             b.size < k -> ByteArray(k - b.size) + b
-            else -> error("Valeur trop grande")
+            else -> error(Texts.get("ed2k.secureIdent.valeurTropGrande"))
         }
     }
 }

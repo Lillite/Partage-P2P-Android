@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.Serializable
 import java.time.LocalDateTime
 
@@ -8,12 +9,15 @@ import java.time.LocalDateTime
 
 /** LD-19: what one hour of the week does. */
 @Serializable
-enum class GridAction(val label: String) {
-    FULL("Pleine vitesse"),
-    REDUCED("Limites réduites"),
-    UPLOAD_ONLY("Envoi seul"),
-    DOWNLOAD_ONLY("Réception seule"),
-    PAUSE("Pause"),
+enum class GridAction(private val labelKey: String) {
+    FULL("bt.btAutomation.pleineVitesse"),
+    REDUCED("bt.btAutomation.limitesReduites"),
+    UPLOAD_ONLY("bt.btAutomation.envoiSeul"),
+    DOWNLOAD_ONLY("bt.btAutomation.receptionSeule"),
+    PAUSE("bt.gridAction.pause.label"),
+    ;
+
+    val label: String get() = Texts.get(labelKey)
 }
 
 /**
@@ -95,7 +99,7 @@ data class AutoRemove(
 
     private fun reasonOf(t: BtTorrent, nowMs: Long): String? = when {
         ratio > 0f && t.ratio >= ratio -> "ratio ${"%.2f".format(t.ratio)} atteint"
-        ageDays > 0 && nowMs - t.completedAt >= ageDays * DAY_MS -> "terminé depuis plus de $ageDays j"
+        ageDays > 0 && nowMs - t.completedAt >= ageDays * DAY_MS -> Texts.get("bt.btAutomation.termineDepuisPlus", ageDays)
         else -> null
     }
 
@@ -183,7 +187,15 @@ object RecheckPlan {
 
 /** LD-24: filters of the history (finished, removed), with download time and final ratio. */
 object HistoryFilter {
-    enum class Kind(val label: String) { ALL("Tout"), FINISHED("Terminés"), REMOVED("Supprimés"), PRESENT("Encore là") }
+    enum class Kind(private val labelKey: String) {
+        ALL("bt.btAutomation.tout"),
+        FINISHED("bt.btAutomation.termines"),
+        REMOVED("bt.btAutomation.supprimes"),
+        PRESENT("bt.btAutomation.encore"),
+        ;
+
+        val label: String get() = Texts.get(labelKey)
+    }
 
     fun apply(entries: List<BtHistoryEntry>, kind: Kind): List<BtHistoryEntry> = when (kind) {
         Kind.ALL -> entries

@@ -2,6 +2,7 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.ParsedLink
+import fr.lillite.partage.core.i18n.Texts
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -41,7 +42,7 @@ data class Ed2kCollection(val name: String, val author: String, val files: List<
             val files = String(bytes, Charsets.UTF_8).lineSequence().mapNotNull { line ->
                 (Links.parse(line.trim()) as? ParsedLink.Ed2kFile)?.let { CollectionFile(it.name, it.size, it.hash.hex, it.aichRoot) }
             }.distinctBy { it.md4 }.take(MAX_FILES).toList()
-            require(files.isNotEmpty()) { "Aucun fichier eD2k dans cette collection" }
+            require(files.isNotEmpty()) { Texts.get("ed2k.collection.aucunFichierCette") }
             return Ed2kCollection(fallbackName, "", files)
         }
 
@@ -76,7 +77,7 @@ data class Ed2kCollection(val name: String, val author: String, val files: List<
                 val h = md4
                 if (h != null && size > 0 && fName.isNotBlank()) files += CollectionFile(Links.safeName(fName), size, h, aich, comment, rating)
             }
-            require(files.isNotEmpty()) { "Aucun fichier dans cette collection" }
+            require(files.isNotEmpty()) { Texts.get("ed2k.collection.aucunFichierCette2") }
             return Ed2kCollection(name, author, files)
         }
 
@@ -105,7 +106,7 @@ data class Ed2kCollection(val name: String, val author: String, val files: List<
                 0x0A -> { val n = b.get().toInt() and 0xFF; b.position(b.position() + n); null }
                 0x0B -> b.long
                 in 0x11..0x20 -> str(b, type - 0x10)
-                else -> error("Type de tag inconnu $type")
+                else -> error(Texts.get("ed2k.collection.typeTagInconnu", type))
             }
             return Tag(id, value)
         }

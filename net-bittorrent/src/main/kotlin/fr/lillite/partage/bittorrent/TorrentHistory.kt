@@ -2,6 +2,7 @@ package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.PrivateTrackers
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,18 +14,21 @@ import java.net.URLEncoder
 
 /** Where a torrent came from, kept in the history. */
 @Serializable
-enum class TorrentOrigin(val label: String) {
-    SEARCH("Recherche"),
-    DHT("DHT"),
-    DIRECTORY("Annuaire Partage P2P"),
-    SITE("Site"),
-    RSS("RSS"),
-    LINK("Lien"),
-    FILE("Fichier .torrent"),
-    CREATED("Création"),
-    WEB_UI("Interface web"),
-    HISTORY("Historique"),
-    UNKNOWN("Inconnue"),
+enum class TorrentOrigin(private val labelKey: String) {
+    SEARCH("bt.torrentOrigin.search.label"),
+    DHT("bt.torrentOrigin.dht.label"),
+    DIRECTORY("bt.torrentHistory.annuairePartage"),
+    SITE("bt.torrentOrigin.site.label"),
+    RSS("bt.torrentOrigin.rss.label"),
+    LINK("bt.torrentOrigin.link.label"),
+    FILE("bt.torrentHistory.fichierTorrent"),
+    CREATED("bt.torrentHistory.creation"),
+    WEB_UI("bt.torrentOrigin.webUi.label"),
+    HISTORY("bt.torrentOrigin.history.label"),
+    UNKNOWN("bt.torrentHistory.inconnue"),
+    ;
+
+    val label: String get() = Texts.get(labelKey)
 }
 
 /**
@@ -260,7 +264,7 @@ class TorrentHistory(private val file: File, private val torrentsDir: File) {
 
         /** A tracker as the history screen shows it: personal keys masked. */
         fun shownTracker(url: String): String = Journal.redact(url).let { r ->
-            if (r == url && PrivateTrackers.hasPersonalKey(url)) PrivateTrackers.hostOf(url)?.let { "$it (clé personnelle masquée)" } ?: "***" else r
+            if (r == url && PrivateTrackers.hasPersonalKey(url)) PrivateTrackers.hostOf(url)?.let { Texts.get("bt.torrentHistory.clePersonnelleMasquee", it) } ?: "***" else r
         }
     }
 }

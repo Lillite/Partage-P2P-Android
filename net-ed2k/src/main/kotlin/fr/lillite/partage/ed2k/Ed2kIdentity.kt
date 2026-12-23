@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.i18n.Texts
 import org.dkf.jed2k.ClientExtension
 import org.dkf.jed2k.PeerConnection
 import org.dkf.jed2k.protocol.RawPacket
@@ -13,15 +14,18 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
 /** Where a client stands with secure identification (eMule's IS_* states). */
-enum class IdentState(val label: String) {
+enum class IdentState(private val labelKey: String) {
     /** The client does not do secure identification: its credits count, as in eMule. */
-    NOT_SUPPORTED("non pris en charge"),
+    NOT_SUPPORTED("ed2k.ed2kIdentity.nonPrisCharge"),
     /** Waiting for its key or signature. */
-    PENDING("en cours"),
-    VERIFIED("vérifiée"),
-    FAILED("échec"),
+    PENDING("ed2k.identState.pending.label"),
+    VERIFIED("ed2k.ed2kIdentity.verifiee"),
+    FAILED("ed2k.ed2kIdentity.echec"),
     /** It sent a key that differs from the one we know for its user hash: credits refused. */
-    BAD_GUY("clé usurpée"),
+    BAD_GUY("ed2k.ed2kIdentity.cleUsurpee"),
+    ;
+
+    val label: String get() = Texts.get(labelKey)
 }
 
 /**

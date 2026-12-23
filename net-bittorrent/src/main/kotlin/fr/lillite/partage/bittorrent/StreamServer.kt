@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.i18n.Texts
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.OutputStream
@@ -147,7 +148,7 @@ class StreamServer(
     private fun waitFor(id: String, piece: Int) {
         val deadline = System.currentTimeMillis() + pieceTimeoutMs
         while (!source.have(id, piece)) {
-            if (!open || System.currentTimeMillis() > deadline) throw SocketException("Pièce $piece indisponible")
+            if (!open || System.currentTimeMillis() > deadline) throw SocketException(Texts.get("bt.streamServer.pieceIndisponible", piece))
             Thread.sleep(100)
         }
     }
@@ -155,7 +156,7 @@ class StreamServer(
     private fun waitFile(path: File) {
         val deadline = System.currentTimeMillis() + 10_000
         while (!path.isFile) {
-            if (System.currentTimeMillis() > deadline) throw SocketException("Fichier absent")
+            if (System.currentTimeMillis() > deadline) throw SocketException(Texts.get("bt.streamServer.fichierAbsent"))
             Thread.sleep(50)
         }
     }

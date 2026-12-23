@@ -1,17 +1,20 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.i18n.Texts
 import java.nio.BufferUnderflowException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /** Upload priority of a shared file, with eMule's known.met values and score factors. */
-enum class SharePriority(val met: Int, val label: String, val factor: Int) {
-    VERY_LOW(4, "très basse", 2),
-    LOW(0, "basse", 6),
-    NORMAL(1, "normale", 7),
-    HIGH(2, "haute", 9),
-    RELEASE(3, "release", 18),
-    AUTO(5, "auto", 7);
+enum class SharePriority(val met: Int, private val labelKey: String, val factor: Int) {
+    VERY_LOW(4, "ed2k.knownMet.tresBasse", 2),
+    LOW(0, "ed2k.sharePriority.low.label", 6),
+    NORMAL(1, "ed2k.sharePriority.normal.label", 7),
+    HIGH(2, "ed2k.sharePriority.high.label", 9),
+    RELEASE(3, "ed2k.sharePriority.release.label", 18),
+    AUTO(5, "ed2k.sharePriority.auto.label", 7);
+    val label: String get() = Texts.get(labelKey)
+
 
     companion object {
         fun ofMet(v: Long?) = entries.firstOrNull { it.met.toLong() == v } ?: AUTO
@@ -79,9 +82,9 @@ object KnownMet {
 
     fun read(bytes: ByteArray): List<KnownFile> {
         val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        if (bytes.size < 5) throw TagFormatException("known.met trop court")
+        if (bytes.size < 5) throw TagFormatException(Texts.get("ed2k.knownMet.knownMetTrop"))
         val h = b.get()
-        if (h != HEADER && h != HEADER_I64) throw TagFormatException("ce n'est pas un fichier known.met")
+        if (h != HEADER && h != HEADER_I64) throw TagFormatException(Texts.get("ed2k.knownMet.fichierKnownMet"))
         val count = b.int.toLong() and 0xFFFFFFFFL
         val out = ArrayList<KnownFile>()
         try {
@@ -91,7 +94,7 @@ object KnownMet {
                 val nParts = b.short.toInt() and 0xFFFF
                 val parts = (0 until nParts).map { ByteArray(16).also { x -> b.get(x) } }
                 val nTags = b.int.toLong() and 0xFFFFFFFFL
-                if (nTags > 10_000) throw TagFormatException("trop de tags")
+                if (nTags > 10_000) throw TagFormatException(Texts.get("ed2k.knownMet.tropTags"))
                 val tags = (0 until nTags).map { Ed2kTags.read(b) }
                 fun num(id: Int) = tags.firstOrNull { it.id == id }?.long
                 fun str(id: Int) = tags.firstOrNull { it.id == id }?.string

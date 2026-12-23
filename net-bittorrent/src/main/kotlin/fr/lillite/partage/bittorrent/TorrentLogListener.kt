@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.i18n.Texts
 import org.libtorrent4j.AlertListener
 import org.libtorrent4j.alerts.Alert
 import org.libtorrent4j.alerts.AlertType
@@ -39,27 +40,27 @@ class TorrentLogListener(private val log: TorrentLog) : AlertListener {
         log.add(id, line.second, line.first)
     }
 
-    /** (error, text) for one alert, in French. */
+    /** (error, text) for one alert, in the engine language (CF-62). */
     @Suppress("CyclomaticComplexMethod") // one branch per alert type
     private fun lineOf(alert: Alert<*>): Pair<Boolean, String>? = when (alert.type()) {
-        AlertType.TORRENT_FINISHED -> false to "Téléchargement terminé"
-        AlertType.TORRENT_PAUSED -> false to "Mis en pause"
-        AlertType.TORRENT_RESUMED -> false to "Repris"
-        AlertType.TORRENT_CHECKED -> false to "Vérification des fichiers terminée"
-        AlertType.METADATA_RECEIVED -> false to "Liste des fichiers reçue"
-        AlertType.METADATA_FAILED -> true to "Liste des fichiers invalide : ${(alert as MetadataFailedAlert).getError().message}"
-        AlertType.TORRENT_ERROR -> (alert as TorrentErrorAlert).let { true to "Erreur : ${it.error().message}${it.filename().takeIf(String::isNotBlank)?.let { f -> " ($f)" }.orEmpty()}" }
-        AlertType.FILE_ERROR -> (alert as FileErrorAlert).let { true to "Erreur de fichier : ${it.error().message} (${it.filename()})" }
-        AlertType.FILE_RENAMED -> (alert as FileRenamedAlert).let { false to "Fichier renommé : ${it.newName()}" }
-        AlertType.FILE_RENAME_FAILED -> (alert as FileRenameFailedAlert).let { true to "Renommage impossible : ${it.getError().message}" }
-        AlertType.HASH_FAILED -> (alert as HashFailedAlert).let { true to "Pièce ${it.pieceIndex()} rejetée (empreinte fausse), elle sera retéléchargée" }
-        AlertType.TRACKER_REPLY -> (alert as TrackerReplyAlert).let { false to "Tracker ${host(it.trackerUrl())} : ${it.numPeers()} pair(s)" }
-        AlertType.TRACKER_WARNING -> (alert as TrackerWarningAlert).let { true to "Tracker ${host(it.trackerUrl())} : ${it.warningMessage()}" }
-        AlertType.TRACKER_ERROR -> (alert as TrackerErrorAlert).let { true to "Tracker ${host(it.trackerUrl())} : ${it.errorMessage().ifBlank { it.error().message }}" }
-        AlertType.PERFORMANCE -> (alert as PerformanceAlert).let { true to "Ralentissement : ${it.getWarningCode().name.lowercase().replace('_', ' ')}" }
-        AlertType.STORAGE_MOVED -> (alert as StorageMovedAlert).let { false to "Fichiers déplacés vers ${it.storagePath()}" }
-        AlertType.STORAGE_MOVED_FAILED -> (alert as StorageMovedFailedAlert).let { true to "Déplacement impossible : ${it.error().message}" }
-        AlertType.PEER_BAN -> (alert as PeerBanAlert).let { true to "Pair banni : ${TorrentReport.maskAddress(runCatching { it.endpoint().toString() }.getOrDefault("?"))}" }
+        AlertType.TORRENT_FINISHED -> false to Texts.get("bt.torrentLogListener.telechargementTermine")
+        AlertType.TORRENT_PAUSED -> false to Texts.get("bt.torrentLogListener.misEnPause")
+        AlertType.TORRENT_RESUMED -> false to Texts.get("bt.torrentLogListener.repris")
+        AlertType.TORRENT_CHECKED -> false to Texts.get("bt.torrentLogListener.verificationFichiersTerminee")
+        AlertType.METADATA_RECEIVED -> false to Texts.get("bt.torrentLogListener.listeFichiersRecue")
+        AlertType.METADATA_FAILED -> true to Texts.get("bt.torrentLogListener.listeFichiersInvalide", (alert as MetadataFailedAlert).getError().message)
+        AlertType.TORRENT_ERROR -> (alert as TorrentErrorAlert).let { true to Texts.get("bt.torrentLogListener.erreur", it.error().message, it.filename().takeIf(String::isNotBlank)?.let { f -> " ($f)" }.orEmpty()) }
+        AlertType.FILE_ERROR -> (alert as FileErrorAlert).let { true to Texts.get("bt.torrentLogListener.erreurFichier", it.error().message, it.filename()) }
+        AlertType.FILE_RENAMED -> (alert as FileRenamedAlert).let { false to Texts.get("bt.torrentLogListener.fichierRenomme", it.newName()) }
+        AlertType.FILE_RENAME_FAILED -> (alert as FileRenameFailedAlert).let { true to Texts.get("bt.torrentLogListener.renommageImpossible", it.getError().message) }
+        AlertType.HASH_FAILED -> (alert as HashFailedAlert).let { true to Texts.get("bt.torrentLogListener.pieceRejeteeEmpreinte", it.pieceIndex()) }
+        AlertType.TRACKER_REPLY -> (alert as TrackerReplyAlert).let { false to Texts.get("bt.torrentLogListener.trackerPairs", host(it.trackerUrl()), it.numPeers().toString()) }
+        AlertType.TRACKER_WARNING -> (alert as TrackerWarningAlert).let { true to Texts.get("bt.torrentLogListener.tracker", host(it.trackerUrl()), it.warningMessage()) }
+        AlertType.TRACKER_ERROR -> (alert as TrackerErrorAlert).let { true to Texts.get("bt.torrentLogListener.tracker", host(it.trackerUrl()), it.errorMessage().ifBlank { it.error().message }) }
+        AlertType.PERFORMANCE -> (alert as PerformanceAlert).let { true to Texts.get("bt.torrentLogListener.ralentissement", it.getWarningCode().name.lowercase().replace('_', ' ')) }
+        AlertType.STORAGE_MOVED -> (alert as StorageMovedAlert).let { false to Texts.get("bt.torrentLogListener.fichiersDeplacesVers", it.storagePath()) }
+        AlertType.STORAGE_MOVED_FAILED -> (alert as StorageMovedFailedAlert).let { true to Texts.get("bt.torrentLogListener.deplacementImpossible", it.error().message) }
+        AlertType.PEER_BAN -> (alert as PeerBanAlert).let { true to Texts.get("bt.torrentLogListener.pairBanni", TorrentReport.maskAddress(runCatching { it.endpoint().toString() }.getOrDefault("?"))) }
         else -> null
     }
 

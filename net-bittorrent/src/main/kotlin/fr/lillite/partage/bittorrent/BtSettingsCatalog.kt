@@ -1,31 +1,56 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.i18n.Texts
+
 private typealias S = SettingItem.Section
 
 /**
  * Describes every BitTorrent setting for the settings screens: section, label, help
  * text, type and how to read and change it. The screens are generated from this list.
+ *
+ * CF-62: the French label, help, choices and unit stay written here (the reference, read by
+ * .github/scripts/reglages.py for docs/REGLAGES.md); other languages come from the module's table,
+ * under « bt.setting.<key>.label », « .help », « .option.<n> » and « bt.unit.<unit> ».
  */
-sealed class SettingItem(val key: String, val section: Section, val label: String, val help: String) {
+sealed class SettingItem(val key: String, val section: Section, label: String, help: String) {
+    private val frenchLabel = label
+    private val frenchHelp = help
+
+    /** The label in the user's language. */
+    val label: String get() = Texts.translation("bt.setting.$key.label") ?: frenchLabel
+
+    /** The help in the user's language (empty when the setting has none). */
+    val help: String get() = if (frenchHelp.isEmpty()) "" else Texts.translation("bt.setting.$key.help") ?: frenchHelp
+
     class Bool(key: String, section: Section, label: String, help: String, val get: (BtSettings) -> Boolean, val set: (BtSettings, Boolean) -> BtSettings) :
         SettingItem(key, section, label, help)
 
     /** Whole number; [unit] is shown next to it; [scale] converts the shown value to the stored one (e.g. KiB/s → B/s). */
     class Number(
-        key: String, section: Section, label: String, help: String, val unit: String, val min: Int, val max: Int,
+        key: String, section: Section, label: String, help: String, unit: String, val min: Int, val max: Int,
         val get: (BtSettings) -> Int, val set: (BtSettings, Int) -> BtSettings, val scale: Int = 1,
-    ) : SettingItem(key, section, label, help)
+    ) : SettingItem(key, section, label, help) {
+        private val frenchUnit = unit
 
-    class Choice(key: String, section: Section, label: String, help: String, val options: List<String>, val get: (BtSettings) -> Int, val set: (BtSettings, Int) -> BtSettings) :
-        SettingItem(key, section, label, help)
+        /** The unit in the user's language (KiB/s for Kio/s…). */
+        val unit: String get() = if (frenchUnit.isEmpty()) "" else Texts.translation("bt.unit.$frenchUnit") ?: frenchUnit
+    }
+
+    class Choice(key: String, section: Section, label: String, help: String, options: List<String>, val get: (BtSettings) -> Int, val set: (BtSettings, Int) -> BtSettings) :
+        SettingItem(key, section, label, help) {
+        private val frenchOptions = options
+
+        /** The choices in the user's language. */
+        val options: List<String> get() = frenchOptions.mapIndexed { i, o -> Texts.translation("bt.setting.$key.option.$i") ?: o }
+    }
 
     class Text(key: String, section: Section, label: String, help: String, val secret: Boolean = false, val get: (BtSettings) -> String, val set: (BtSettings, String) -> BtSettings) :
         SettingItem(key, section, label, help)
 
     /** Current value as text, for search results and summaries. */
     fun display(s: BtSettings): String = when (this) {
-        is Bool -> if (get(s)) "Activé" else "Désactivé"
-        is Number -> (get(s) / scale).let { v -> if (v == 0 && min == 0 && unit.endsWith("/s")) "Illimité" else "$v $unit".trim() }
+        is Bool -> Texts.get(if (get(s)) "bt.setting.on" else "bt.setting.off")
+        is Number -> (get(s) / scale).let { v -> if (v == 0 && min == 0 && unit.endsWith("/s")) Texts.get("bt.setting.unlimited") else "$v $unit".trim() }
         is Choice -> options.getOrElse(get(s)) { "?" }
         is Text -> if (secret) (if (get(s).isEmpty()) "—" else "••••••") else get(s).ifEmpty { "—" }
     }
@@ -40,7 +65,8 @@ sealed class SettingItem(val key: String, val section: Section, val label: Strin
         is Text -> set(s, get(base))
     }
 
-    enum class Section(val title: String, val summary: String) {
+    /** [title] and [summary]: French here (the reference), other languages under « bt.section.<name>.title / .summary ». */
+    enum class Section(private val frenchTitle: String, private val frenchSummary: String) {
         CONNECTION("Connexion", "Port, UPnP, NAT-PMP, TCP et µTP, limites de connexions"),
         DISCOVERY("Découverte de pairs", "DHT, PEX, LSD, trackers, relance des torrents pauvres"),
         RATES("Débits", "Limites globales, algorithmes d'envoi"),
@@ -49,6 +75,10 @@ sealed class SettingItem(val key: String, val section: Section, val label: Strin
         SEEDING("Partage", "Ratio et durée de partage"),
         SECURITY("Sécurité et confidentialité", "Chiffrement, mode anonyme, proxy, filtre IP"),
         ADVANCED("Avancé", "File d'alertes, éditeur brut libtorrent"),
+        ;
+
+        val title: String get() = Texts.translation("bt.section.${name.lowercase()}.title") ?: frenchTitle
+        val summary: String get() = Texts.translation("bt.section.${name.lowercase()}.summary") ?: frenchSummary
     }
 }
 

@@ -57,6 +57,15 @@ class ExtractorExternalTest {
         assertEquals(Extractor.Kind.RAR, Extractor.kindOf(a))
         val r = Extractor.extract(a) as Extractor.Result.Unsupported
         assertEquals(Extractor.RAR_MISSING, r.reason)
+        assertTrue(r.rarExtensionMissing)
+        // in English too: the app tests the flag, never the translated text
+        fr.lillite.partage.core.i18n.Texts.locale = java.util.Locale.ENGLISH
+        try {
+            val en = Extractor.extract(a) as Extractor.Result.Unsupported
+            assertTrue(en.rarExtensionMissing)
+            // the reason is translated, so comparing it with the French one would miss the case
+            assertFalse(en.reason == r.reason)
+        } finally { fr.lillite.partage.core.i18n.Texts.locale = java.util.Locale.FRANCE }
     }
 
     @Test fun entriesLandInsideTheFolderOnly() {

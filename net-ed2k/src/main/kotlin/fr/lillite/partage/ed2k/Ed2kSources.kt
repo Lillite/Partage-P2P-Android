@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.i18n.Texts
 import java.io.File
 import org.dkf.jed2k.PeerInfo
 import org.dkf.jed2k.Settings
@@ -46,14 +47,16 @@ data class SourceConfig(
 }
 
 /** Where a source came from (several at once). */
-enum class SourceOrigin(val flag: Int, val label: String) {
-    SERVER(PeerInfo.SERVER.toInt(), "Serveur"),
-    KAD(PeerInfo.DHT.toInt(), "Kad"),
-    SX(PeerInfo.SX.toInt(), "Échange de sources"),
-    LINK(PeerInfo.LINK.toInt(), "Lien"),
-    INCOMING(PeerInfo.INCOMING.toInt(), "Entrante"),
-    SAVED(PeerInfo.SAVED.toInt(), "Sauvegardée"),
+enum class SourceOrigin(val flag: Int, private val labelKey: String) {
+    SERVER(PeerInfo.SERVER.toInt(), "ed2k.ed2kSources.serveur"),
+    KAD(PeerInfo.DHT.toInt(), "ed2k.sourceOrigin.kad.label"),
+    SX(PeerInfo.SX.toInt(), "ed2k.ed2kSources.echangeSources"),
+    LINK(PeerInfo.LINK.toInt(), "ed2k.sourceOrigin.link.label"),
+    INCOMING(PeerInfo.INCOMING.toInt(), "ed2k.sourceOrigin.incoming.label"),
+    SAVED(PeerInfo.SAVED.toInt(), "ed2k.ed2kSources.sauvegardee"),
     ;
+    val label: String get() = Texts.get(labelKey)
+
 
     companion object {
         fun of(flags: Int): List<SourceOrigin> = entries.filter { flags and it.flag != 0 }

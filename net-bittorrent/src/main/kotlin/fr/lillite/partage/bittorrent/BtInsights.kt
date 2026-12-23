@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -132,7 +133,7 @@ class BtInsights : AlertListener {
                     val t = transport(alert.mapTransport().name)
                     // the error says nothing of the protocol: it covers both until a success arrives
                     val keys = _mappings.value.keys.filter { it.startsWith("$t ") }.ifEmpty { listOf("$t TCP") }
-                    _mappings.value = _mappings.value + keys.associateWith { Mapping(t, it.substringAfter(' '), 0, alert.error().message.ifBlank { "refusé" }) }
+                    _mappings.value = _mappings.value + keys.associateWith { Mapping(t, it.substringAfter(' '), 0, alert.error().message.ifBlank { Texts.get("bt.btInsights.refuse") }) }
                 }
 
                 is TorrentErrorAlert -> _events.tryEmit(Event.TorrentError(idOf(alert), alert.error().message, runCatching { alert.filename() }.getOrDefault("")))
