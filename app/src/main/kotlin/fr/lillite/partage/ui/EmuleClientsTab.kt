@@ -3,6 +3,7 @@ package fr.lillite.partage.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,8 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,19 +34,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import fr.lillite.partage.R
-import fr.lillite.partage.i18n.appText
-import fr.lillite.partage.security.findActivity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.ed2k.Ed2kState
 import fr.lillite.partage.ed2k.Friend
 import fr.lillite.partage.ed2k.RemoteFiles
+import fr.lillite.partage.i18n.appText
+import fr.lillite.partage.security.findActivity
 
 /** Clients: messages, friends (with their slot and their files), and our own friend link (ED-66, ED-67). */
 @Composable
@@ -283,7 +285,7 @@ private fun FriendEditDialog(vm: MainViewModel, f: Friend, close: () -> Unit) {
 
 @Composable
 private fun SectionTitle(t: String) =
-    Text(t, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+    Text(t, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp).semantics { heading() }, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
 
 private const val MET_SHOWN = 300
 

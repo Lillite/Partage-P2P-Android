@@ -1059,7 +1059,7 @@ private fun Switch2(title: String, summary: String, value: Boolean, onChange: (B
     val help = settingHelp(title)
     Row(
         // AC-4: one TalkBack stop with the switch's role and state; the long press (help) stays
-        Modifier.fillMaxWidth().findMark(title).combinedClickable(role = Role.Switch, onClick = { onChange(!value) }, onLongClick = help.open)
+        Modifier.fillMaxWidth().findMark(title).combinedClickable(role = Role.Switch, onLongClickLabel = appText(R.string.ac_aide), onClick = { onChange(!value) }, onLongClick = help.open)
             .semantics(mergeDescendants = true) { toggleableState = ToggleableState(value) }.rowPadding(16.dp, 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

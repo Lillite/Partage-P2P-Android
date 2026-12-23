@@ -13,7 +13,7 @@ class TalkBackTest {
     private fun source(name: String) = File("src/main/kotlin/fr/lillite/partage/ui/$name.kt").readText()
 
     private fun function(src: String, name: String): String {
-        val start = src.indexOf("private fun $name(")
+        val start = Regex("""(private|internal) fun $name\(""").find(src)?.range?.first ?: -1
         assertTrue(name, start >= 0)
         val next = src.indexOf("\n@Composable", start + 1).takeIf { it > 0 } ?: src.length
         return src.substring(start, next)
@@ -23,14 +23,18 @@ class TalkBackTest {
     @Test fun sectionTitlesAreHeadings() {
         val titles = listOf(
             "AppearanceScreen" to "Heading", "EmuleSettingsScreen" to "Heading", "FileBrowser" to "Section", "EmuleKadTab" to "Section",
-            "BtStatsTab" to "Title", "Messaging" to "Title", "ProtectionScreen" to "Title", "IndexScreen" to "Heading",
+            "BtStatsTab" to "Title", "Messaging" to "Title", "ProtectionScreen" to "Title", "IndexScreen" to "Heading", "EmuleClientsTab" to "SectionTitle",
         )
         for ((file, name) in titles) assertTrue("$file.$name", "heading()" in function(source(file), name))
     }
 
     /** AC-4: a setting's row is one switch (or check box) for TalkBack: its texts and its state are read together, one tap toggles it. */
     @Test fun switchRowsAreReadAsOneSwitch() {
-        for ((file, name) in listOf("AppearanceScreen" to "Toggle", "EmuleDirectory" to "Toggle")) {
+        val rows = listOf(
+            "AppearanceScreen" to "Toggle", "EmuleDirectory" to "Toggle", "FilesScreens" to "Line", "ProtectionScreen" to "ProtToggle", "UpdateScreen" to "Line",
+            "WebUiParts" to "WToggle",
+        )
+        for ((file, name) in rows) {
             val f = function(source(file), name)
             assertTrue("$file.$name", "toggleable(value, role = Role.Switch" in f && "Switch(value, null)" in f)
         }

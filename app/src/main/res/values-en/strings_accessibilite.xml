@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- CF-62 (lot L3): the texts of this part of the app, in English. -->
+<!-- CF-62 (lot L4, AC-2 to AC-6): the texts TalkBack reads, in English. -->
 <resources>
     <string name="ac_active">on</string>
     <string name="ac_desactive">off</string>
@@ -9,4 +9,5 @@
     <string name="ac_ouvrir_actions">open the actions</string>
     <string name="ac_action_selectionner">Select</string>
     <string name="ac_action_deselectionner">Deselect</string>
+    <string name="ac_aide">open the help</string>
 </resources>

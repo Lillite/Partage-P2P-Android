@@ -193,8 +193,11 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
                         items(all, key = { it.first }) { (path, size) ->
                             val on = path !in excluded
-                            Row(Modifier.fillMaxWidth().clickable { excluded = if (on) excluded + path else excluded - path }, verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(on, { excluded = if (it) excluded - path else excluded + path })
+                            Row(
+                                Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox, onValueChange = { excluded = if (it) excluded - path else excluded + path }),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(on, null)
                                 Text(path.removePrefix(root), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                                 Text(Format.size(size), style = MaterialTheme.typography.bodySmall)
                             }
