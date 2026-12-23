@@ -54,6 +54,20 @@ class SearchTuningTest {
         assertTrue(String(bytes(plans.first()), Charsets.UTF_8).contains("été"))
     }
 
+    /** RS-6: the variant changes its own word only; RS-2, RS-6: 4 Kad lookups a page at most. */
+    @Test fun aVariantChangesItsWordOnlyAndPlansAreCapped() {
+        val plans = Ed2kEngine.kadPlans(SearchQuery("ete complete"), SearchTuning()) { if (it == "ete") "été" else null }
+        val v = plans.first { it.keyword == "été" }
+        val e = v.expression!!
+        val b = java.nio.ByteBuffer.allocate(e.bytesCount()).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        e.put(b)
+        val text = String(b.array(), Charsets.UTF_8)
+        assertTrue(text.contains("complete"))
+        assertTrue(!text.contains("complété"))
+        val many = Ed2kEngine.kadPlans(SearchQuery("concerts été hiver noël"), SearchTuning()) { null }
+        assertEquals(SearchTuning.MAX_KAD_PLANS, many.size)
+    }
+
     /** RS-5: answers still coming: listened to on up to 60 s in all; then the caller keeps what came. */
     @Test fun aSearchStillAnsweringIsListenedToUpTo60s() = runTest {
         val done = CompletableDeferred<Int>()
@@ -94,13 +108,17 @@ class SearchTuningTest {
             sent += e.id
             if (e.id == targets[0].id) answered += e.id
         }
-        Ed2kServers.globalSends(targets, { true }, send, answered, resent, resend = true) { slept += it }
+        Ed2kServers.globalSends(targets, { true }, send, answered, resent, resend = true, sleep = { slept += it })
         assertEquals(targets.map { it.id } + targets.drop(1).map { it.id }, sent)
         assertEquals(targets.drop(1).map { it.id }.toSet(), resent)
         assertTrue(slept >= Ed2kServers.RESEND_AFTER_MS)
+        // a server not seen answering UDP searches lately is never asked twice (silence may mean « no file »)
+        sent.clear()
+        Ed2kServers.globalSends(targets, { true }, { e -> sent += e.id }, emptySet(), HashSet(), resend = true, sleep = { }) { it.id != targets[2].id }
+        assertEquals(targets.map { it.id } + targets[0].id + targets[1].id, sent)
         // off (the search of before): one send each
         sent.clear()
-        Ed2kServers.globalSends(targets, { true }, { e -> sent += e.id }, emptySet(), HashSet(), resend = false) { }
+        Ed2kServers.globalSends(targets, { true }, { e -> sent += e.id }, emptySet(), HashSet(), resend = false, sleep = { })
         assertEquals(targets.map { it.id }, sent)
     }
 }

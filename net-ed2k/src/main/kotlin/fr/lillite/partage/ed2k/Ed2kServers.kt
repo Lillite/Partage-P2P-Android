@@ -613,14 +613,21 @@ internal class Ed2kServers(
         searchListeners += listener
         val targets = list.candidates().filter { it.fails < BACKOFF_FAILS }
         val open = java.util.concurrent.atomic.AtomicBoolean(true)
+        val since = now() - UDP_ANSWERER_KEEP
+        // RS-7: a second send only to the servers seen answering UDP searches lately (silence from the
+        // others may just mean « no file »: they are never asked twice)
+        val answerer = { e: ServerEntry -> (udpSearchAnswerers[e.id] ?: 0L) >= since }
         Thread({
-            globalSends(targets, { udp != null && open.get() }, { e -> u.search(e, request) }, answered, resent, resend, Thread::sleep)
+            globalSends(targets, { udp != null && open.get() }, { e -> u.search(e, request) }, answered, resent, resend, Thread::sleep, answerer)
         }, "ed2k-global-search").apply { isDaemon = true; start() }
         return AutoCloseable {
             open.set(false)
             searchListeners -= listener
         }
     }
+
+    /** RS-7: when each server last answered a UDP search (any search, harvest included). */
+    private val udpSearchAnswerers = ConcurrentHashMap<String, Long>()
 
     val globalSearchTargets: Int get() = list.candidates().count { it.fails < BACKOFF_FAILS }
 
@@ -635,6 +642,7 @@ internal class Ed2kServers(
         }
 
         override fun onSearchResults(serverId: String, entries: List<SearchEntry>) {
+            udpSearchAnswerers[serverId] = now()
             searchListeners.forEach { it(serverId, entries) }
         }
 
@@ -673,9 +681,17 @@ internal class Ed2kServers(
         /** Between two UDP sends of a global search: about 25 servers a second, no burst on the phone's link. */
         const val GLOBAL_SEND_GAP_MS = 40L
 
+        /** RS-7: a server that answered a UDP search within this time may get a second send. */
+        const val UDP_ANSWERER_KEEP = 60 * 60_000L
+
+        /** RS-7: how long the sends of a global search to [targets] servers last, the second ones included. */
+        fun globalSendSpan(targets: Int, resend: Boolean): Long =
+            if (resend) 2 * targets * GLOBAL_SEND_GAP_MS + RESEND_AFTER_MS else 0L
+
         /**
          * The sends of one global search: every server of [targets]; RS-7 ([resend]): after
-         * [RESEND_AFTER_MS], those not in [answered] once more (put in [resent]), 2 sends per server at most.
+         * [RESEND_AFTER_MS], those not in [answered] that [eligible] keeps once more (put in [resent]),
+         * 2 sends per server at most.
          */
         fun globalSends(
             targets: List<ServerEntry>,
@@ -685,6 +701,7 @@ internal class Ed2kServers(
             resent: MutableSet<String>,
             resend: Boolean,
             sleep: (Long) -> Unit,
+            eligible: (ServerEntry) -> Boolean = { true },
         ) {
             for (e in targets) {
                 if (!open()) return
@@ -695,7 +712,7 @@ internal class Ed2kServers(
             sleep(RESEND_AFTER_MS)
             for (e in targets) {
                 if (!open()) return
-                if (e.id in answered || !resent.add(e.id)) continue
+                if (e.id in answered || !eligible(e) || !resent.add(e.id)) continue
                 send(e)
                 sleep(GLOBAL_SEND_GAP_MS)
             }

@@ -87,7 +87,6 @@ class KadLookupTuningTest {
             val (p, ep) = sent[i++]
             when {
                 p is Kad2Req -> if (ep in deadOnes) dead(ep) else answer(ep)
-
                 p is Kad2SearchKeysReq && ep !in mute -> answerSearch(ep)
             }
         }

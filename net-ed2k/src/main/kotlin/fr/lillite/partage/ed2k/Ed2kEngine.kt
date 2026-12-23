@@ -853,7 +853,7 @@ class Ed2kEngine(
             // counted once the search is really open (globalSearch throws when it is off or without UDP)
             userGlobalOpen.incrementAndGet()
             // RS-7: the second send's answers too
-            launch { delay(GLOBAL_SEARCH_WAIT + if (resend) Ed2kServers.RESEND_AFTER_MS else 0L); channel.close() }
+            launch { delay(GLOBAL_SEARCH_WAIT + Ed2kServers.globalSendSpan(srv.globalSearchTargets, resend)); channel.close() }
             awaitClose {
                 handle.close()
                 userGlobalOpen.decrementAndGet()
@@ -905,7 +905,7 @@ class Ed2kEngine(
                         plans.map { plan -> async { kadSearchSlots.withPermit { kadAsk { l -> k.searchKeywords(plan.keyword, plan.expression, from, l) } } } }.awaitAll()
                     }
                     fun files(e: List<KadSearchEntry>) = e.asSequence().filter { kadMatches(query, KadNote.fixUtf8(it.fileName ?: ""), it.fileSize) }.map { it.hash.toString() }.toSet()
-                    countKadGains(plans, answers.map(::files))
+                    countKadGains(plans, answers.map(::files), kadQuery(query)?.keyword)
                     val page = answers.flatten().asSequence()
                         .filter { kadMatches(query, KadNote.fixUtf8(it.fileName ?: ""), it.fileSize) }
                         .filter { seen.add(it.hash.toString()) }
@@ -995,7 +995,10 @@ class Ed2kEngine(
     ): List<KadSearchEntry> {
         val done = kotlinx.coroutines.CompletableDeferred<List<KadSearchEntry>>()
         val started = System.currentTimeMillis()
-        val adaptive = kadConfig().search.adaptiveWait
+        val tuning = kadConfig().search
+        // RS-3, RS-4, RS-34: every Kad search (keywords, sources, notes) with the engine's choice
+        tuning.applyToKad()
+        val adaptive = tuning.adaptiveWait
         val came = java.util.concurrent.ConcurrentLinkedQueue<KadSearchEntry>()
         val lastAt = java.util.concurrent.atomic.AtomicLong(started)
         // VF-20: each node's answer can be shown as it comes, the full list still ends the search
@@ -2864,11 +2867,14 @@ class Ed2kEngine(
 
     private suspend fun secondaryPage(s: org.dkf.jed2k.Session, id: String, query: SearchQuery, owner: Any, pages: Int): Pair<List<SearchHit>, Boolean> =
         secondaryLocks.getOrPut(id) { Mutex() }.withLock {
+            // a server dropped meanwhile is not waited for (its request would go nowhere)
+            fun up() = srv.secondaries.any { it.entry.id == id && it.loggedIn }
             suspend fun ask(first: Boolean): SearchResultAlert? {
                 val wait = SERVER_SEARCH_GAP_MS - (System.currentTimeMillis() - (secondaryAskedAt[id] ?: 0L))
                 if (wait > 0) delay(wait)
+                if (!up()) return null
                 secondaryAskedAt[id] = System.currentTimeMillis()
-                return withTimeoutOrNull(25_000) {
+                return withTimeoutOrNull(SECONDARY_ANSWER_MS) {
                     results.onSubscription { s.searchOn(id, serverRequest(query), !first) }.first { r -> r.server == id }
                 }
             }
@@ -2886,9 +2892,10 @@ class Ed2kEngine(
     val searchGains = SearchGains()
 
     /** RS-2, RS-6: the files only the other words, or only the other spellings, found. */
-    private fun countKadGains(plans: List<KadPlan>, found: List<Set<String>>) {
+    private fun countKadGains(plans: List<KadPlan>, found: List<Set<String>>, before: String?) {
         if (plans.size < 2) return
-        val first = found.first()
+        // what the search of before (its keyword alone) found; nothing when it is not among the plans
+        val first = plans.indexOfFirst { it.keyword == before }.let { if (it < 0) emptySet() else found[it] }
         val byWords = plans.indices.filter { plans[it].variant == null }.flatMapTo(HashSet()) { found[it] }
         searchGains.otherWords.addAndGet((byWords - first).size.toLong())
         val bySpellings = plans.indices.filter { plans[it].variant != null }.flatMapTo(HashSet()) { found[it] }
@@ -3346,6 +3353,9 @@ class Ed2kEngine(
         /** A background directory search is skipped when the last one is younger (VF-23). */
         const val DIRECTORY_FRESH_MS = 10 * 60_000L
         private const val KAD_SEARCH_WAIT = 40_000L
+        /** RS-1: a secondary server's answer is waited for this long (the primary one's: 25 s). */
+        const val SECONDARY_ANSWER_MS = 15_000L
+
         /** RS-5: a Kad search still answering is listened to up to this, in all. */
         const val KAD_SEARCH_MAX = KadWait.MAX_MS
         /** RS-1: two searches on one secondary server are at least this far apart (the official client's pace). */
@@ -3400,15 +3410,18 @@ class Ed2kEngine(
             val words = SearchTuning.kadWords(typed.joinToString(" "), t.everyKeyword).ifEmpty { listOf(base.keyword) }
             val plans = ArrayList<KadPlan>()
             words.forEach { w -> plans += if (w == base.keyword) base else KadPlan(w, base.expression) }
+            // the search of before first (its gains are counted against it)
+            plans.indexOfFirst { it.keyword == base.keyword }.takeIf { it > 0 }?.let { plans.add(0, plans.removeAt(it)) }
             if (t.accentVariants) {
                 val variants = words.mapNotNull { w -> SearchTuning.accentVariant(w, accented)?.let { w to it } }
                 for ((w, v) in variants) {
                     if (plans.any { it.keyword == v }) continue
-                    val text = q.text.replace(w, v, ignoreCase = true)
+                    // the whole word only: « ete » in « ete complete » leaves « complete » as typed
+                    val text = q.text.replace(Regex("""(?<![\p{L}\p{N}])""" + Regex.escape(w) + """(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE), Regex.escapeReplacement(v))
                     plans += KadPlan(v, kadQuery(q.copy(text = text))?.expression ?: base.expression, variant = w)
                 }
             }
-            return plans
+            return plans.take(SearchTuning.MAX_KAD_PLANS)
         }
 
         fun kadQuery(q: SearchQuery): KadPlan? {

@@ -91,7 +91,7 @@ public abstract class FindData extends Traversal {
         return new FindDataObserver(this, endpoint, id, portTcp, version);
     }
 
-    /** The lookup asks for values (keywords, sources, notes), not for a place to store. */
+    /** The lookup asks for values with KADEMLIA_FIND_VALUE (keywords, notes); jed2k source lookups ask with FIND_NODE and are left as before. */
     private boolean findsValue() {
         Kad2Req req = new Kad2Req();
         update(req);

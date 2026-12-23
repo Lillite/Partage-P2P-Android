@@ -39,6 +39,9 @@ data class SearchTuning(
         /** RS-2: Kad words looked up for one query, at most (each is one search on other nodes). */
         const val MAX_KAD_WORDS = 3
 
+        /** RS-2, RS-6: Kad lookups for one page at most, words and spellings together (eMule makes 1). */
+        const val MAX_KAD_PLANS = 4
+
         /**
          * RS-2: the words Kad looks up for [required] (the words every result holds), longest
          * first, [MAX_KAD_WORDS] at most; the longest alone when [every] is off, as before.

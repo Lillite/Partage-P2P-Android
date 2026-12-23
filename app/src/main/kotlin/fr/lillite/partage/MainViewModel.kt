@@ -1710,8 +1710,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun resultNotes(md4Hex: String, size: Long): List<fr.lillite.partage.ed2k.KadNote> {
         val key = md4Hex.lowercase()
         resultNotes[key]?.takeIf { System.currentTimeMillis() - it.first < NOTES_KEEP_MS }?.let { return it.second }
-        val notes = runCatching { kadNotes(key, size) }.getOrDefault(emptyList())
-        resultNotes[key] = System.currentTimeMillis() to notes
+        val kadUp = engines.ed2k.state.value.kad != null
+        val notes = try {
+            kadNotes(key, size)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // the card closed before the end: nothing is kept, the next opening asks again
+            throw e
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // not kept either: the next opening asks again
+            fr.lillite.partage.core.Journal.d("Recherche", "Notes Kad de $key : ${e.message}")
+            return emptyList()
+        }
+        // « none » is kept only when Kad really searched (not when it was not running yet)
+        if (notes.isNotEmpty() || kadUp) resultNotes[key] = System.currentTimeMillis() to notes
         return notes
     }
 

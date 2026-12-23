@@ -116,7 +116,7 @@ jobs:
         with:
           cache-read-only: true
       - name: Banc Flux eMule (RS-73 à RS-83)
-        if: (github.event_name == 'pull_request' && startsWith(github.head_ref, 'claude/rs-lot15')) || (github.event_name != 'pull_request' && github.event.inputs.banc != 'lot3')
+        if: ${{ !cancelled() && ((github.event_name == 'pull_request' && startsWith(github.head_ref, 'claude/rs-lot15')) || (github.event_name != 'pull_request' && github.event.inputs.banc != 'lot3')) }}
         env:
           MESURES: '1'
           MESURES_MINUTES: ${{ github.event.inputs.minutes || '15' }}
@@ -130,7 +130,7 @@ jobs:
         if: always()
         run: cat net-ed2k/build/mesures/rs-emule.md net-ed2k/build/mesures/rs-emule.json 2>/dev/null || echo "aucun résultat"
       - name: Banc recherches eMule (RS-1 à RS-7, RS-34)
-        if: (github.event_name == 'pull_request' && startsWith(github.head_ref, 'claude/rs-lot3-')) || (github.event_name != 'pull_request' && github.event.inputs.banc != 'lot15')
+        if: ${{ !cancelled() && ((github.event_name == 'pull_request' && startsWith(github.head_ref, 'claude/rs-lot3-')) || (github.event_name != 'pull_request' && github.event.inputs.banc != 'lot15')) }}
         env:
           MESURES: '1'
           MESURES_TOURS: ${{ github.event.inputs.tours || '2' }}

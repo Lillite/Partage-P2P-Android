@@ -84,12 +84,13 @@ public abstract class Direct extends Traversal {
      */
     @Override
     public void failed(final Observer o, int flags) {
-        if (KadTuning.retryMute && retriesMute() && !Utils.isBit(flags, SHORT_TIMEOUT) && !o.isExtra()
+        if (KadTuning.retryMute && retriesMute() && !Utils.isBit(flags, SHORT_TIMEOUT) && !Utils.isBit(flags, PREVENT_REQUEST) && !o.isExtra()
                 && retried.size() < KadTuning.RETRY_CLOSEST && closestPosition(o) < KadTuning.RETRY_CLOSEST && retried.add(o.getId())) {
             Observer again = newObserver(o.getEndpoint(), o.getId(), o.getPortTcp(), o.getVersion());
             again.setExtra(true);
             results.add(again);
-            numTargetNodes = results.size();
+            // one request more than planned, not every node of the list (the step's cap stays)
+            numTargetNodes++;
             KadTuning.muteRetried.incrementAndGet();
         }
         super.failed(o, flags);
