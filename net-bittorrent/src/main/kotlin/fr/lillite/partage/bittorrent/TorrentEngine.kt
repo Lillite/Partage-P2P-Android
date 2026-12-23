@@ -4546,6 +4546,8 @@ class TorrentEngine(
             if (session.isRunning) runCatching { shareFoldersDue() }
             if (session.isRunning && settings.swarmMerge) runCatching { mergeSwarmsOnce() }
             if (session.isRunning && settings.crossSeed) runCatching { crossSeedDue() }
+            if (session.isRunning) runCatching { reviewsDue() }
+            if (session.isRunning && settings.torrentDirectory) runCatching { directoryDue() }
             kotlinx.coroutines.delay(MUTABLE_PACE_MS)
         }
     }
@@ -4682,6 +4684,164 @@ class TorrentEngine(
             src.seek(at)
             src.readFully(it)
         }
+    }
+
+    // ---- LF-13: reviews, LF-14: directory of torrents ----
+
+    /** The app's DHT Vuze when it runs (reviews are written and read there too). */
+    @Volatile var vuzeService: (() -> fr.lillite.partage.bittorrent.vuze.VuzeService?)? = null
+
+    /** The user's own unwanted words, on top of the built-in list (the eMule setting). */
+    @Volatile var unwantedWords: () -> List<String> = { emptyList() }
+
+    val myReviews: fr.lillite.partage.bittorrent.social.MyReviews by lazy { fr.lillite.partage.bittorrent.social.MyReviews(File(dataDir, "avis.json")) }
+
+    val torrentFriends: fr.lillite.partage.bittorrent.social.TorrentFriends by lazy {
+        fr.lillite.partage.bittorrent.social.TorrentFriends(File(dataDir, "amis-torrents.json"))
+    }
+
+    /** A key of its own for [purpose], drawn from the sealed seed: reviews and lists cannot be tied to the links published. */
+    private fun keysFor(purpose: String, create: Boolean): org.libtorrent4j.Pair<ByteArray, ByteArray>? {
+        val seed = seed(create) ?: return null
+        val own = java.security.MessageDigest.getInstance("SHA-256").digest(seed + purpose.toByteArray(Charsets.US_ASCII))
+        return org.libtorrent4j.Ed25519.createKeypair(own)
+    }
+
+    private fun texts() = fr.lillite.partage.core.i18n.Texts
+
+    /**
+     * Writes the user's review of [torrentId] (1 to 5 stars, a text cut to 400 characters): to the
+     * DHT Vuze, where everyone's reviews of a torrent are found, and as a BEP 44 item under the
+     * user's review key. Never for a private torrent nor one kept off the DHT. Returns the problem, or "".
+     */
+    suspend fun writeReview(torrentId: String, stars: Int, text: String): String = withContext(Dispatchers.IO) {
+        val ih = publishable(torrentId)
+        val keys = keysFor(REVIEW_PURPOSE, create = true) ?: error(texts().get("bt.mutable.noKey"))
+        val record = fr.lillite.partage.bittorrent.social.ReviewCodec.encode(ih, stars, text, System.currentTimeMillis() / 1000, keys.first) {
+            org.libtorrent4j.Ed25519.sign(it, keys.first, keys.second)
+        }
+        val mine = fr.lillite.partage.bittorrent.social.MyReview(Bep44.hex(ih), torrentId, Bep44.hex(record))
+        val problem = putReview(keys, mine)
+        myReviews.update { l -> l.filterNot { it.torrentKey == mine.torrentKey } + mine.copy(publishedAt = if (problem.isEmpty()) System.currentTimeMillis() else 0, problem = problem) }
+        problem
+    }
+
+    /** Takes the user's review of [torrentId] off: it is no longer put again, the DHTs forget it within hours. */
+    fun forgetReview(torrentId: String) = myReviews.update { l -> l.filterNot { it.torrentId == torrentId } }
+
+    /** Puts [r] in both DHTs; what went wrong, or "" when one of them took it. */
+    private fun putReview(keys: org.libtorrent4j.Pair<ByteArray, ByteArray>, r: fr.lillite.partage.bittorrent.social.MyReview): String {
+        val ih = Bep44.unhex(r.torrentKey) ?: return texts().get("bt.mutable.notInList")
+        val record = Bep44.unhex(r.record) ?: return texts().get("bt.mutable.notInList")
+        val vuze = runCatching { vuzeService?.invoke()?.putValue(fr.lillite.partage.bittorrent.social.ReviewCodec.dhtKey(ih), record) ?: 0 }.getOrDefault(0)
+        val bt = runCatching {
+            synchronized(sessionLock) {
+                check(session.isRunning && settings.dht && session.dhtNodes() > 0) { texts().get("bt.mutable.noDht") }
+                session.dhtPutItem(keys.first, keys.second, org.libtorrent4j.Entry.bdecode(fr.lillite.partage.bittorrent.social.MiniBencode.encode(record)), fr.lillite.partage.bittorrent.social.ReviewCodec.target(ih))
+            }
+        }
+        return if (vuze > 0 || bt.isSuccess) "" else bt.exceptionOrNull()?.message ?: texts().get("bt.mutable.noDht")
+    }
+
+    /** LF-13: the user's reviews put again every hour (BEP 44 items live about two hours, DHT Vuze values 8 h). */
+    private fun reviewsDue() {
+        val now = System.currentTimeMillis()
+        val due = myReviews.list.value.filter { now - it.publishedAt >= MUTABLE_REPUBLISH_MS }
+        if (due.isEmpty()) return
+        val keys = keysFor(REVIEW_PURPOSE, create = false) ?: return
+        for (r in due) {
+            // the torrent turned private or left the DHT since: nothing more goes out for it
+            if (runCatching { publishable(r.torrentId) }.isFailure) continue
+            val problem = putReview(keys, r)
+            myReviews.update { l -> l.map { if (it.torrentKey == r.torrentKey) it.copy(publishedAt = if (problem.isEmpty()) now else it.publishedAt, problem = problem) else it } }
+        }
+    }
+
+    /**
+     * LF-13: the reviews of [torrentId]: everyone's from the DHT Vuze, those of the members followed
+     * (LF-14) from their BEP 44 items, and the user's own; signatures checked, one per author (the
+     * latest), unwanted words left out. Never asked for a private torrent.
+     */
+    suspend fun readReviews(torrentId: String): List<fr.lillite.partage.bittorrent.social.TorrentReview> = withContext(Dispatchers.IO) {
+        val ih = publishable(torrentId)
+        val codec = fr.lillite.partage.bittorrent.social.ReviewCodec
+        val verify = { sig: ByteArray, msg: ByteArray, pk: ByteArray -> org.libtorrent4j.Ed25519.verify(sig, msg, pk) }
+        val records = ArrayList<ByteArray>()
+        runCatching { vuzeService?.invoke()?.valuesOf(codec.dhtKey(ih)) }.getOrNull()?.let { records += it }
+        // the review key a member gives with their list (LF-14): their reviews are read where they wrote them
+        for (f in torrentFriends.list.value.take(MAX_FRIENDS_READ)) {
+            val pk = Bep44.unhex(f.reviewKey)?.takeIf { it.size == Bep44.PUBLIC_KEY_SIZE } ?: continue
+            readMutableRaw(pk, codec.target(ih), FRIEND_READ_S)?.first
+                ?.let { v -> runCatching { fr.lillite.partage.bittorrent.social.MiniBencode.decode(v) as? ByteArray }.getOrNull() }
+                ?.let { records += it }
+        }
+        myReviews.of(Bep44.hex(ih))?.record?.let { Bep44.unhex(it) }?.let { records += it }
+        val unwanted = unwantedWords()
+        codec.keep(records.mapNotNull { codec.decode(ih, it, verify) }) { fr.lillite.partage.core.chat.SpamWords.unwanted(it, unwanted) }
+    }
+
+    /** LF-14: the text to share so that others follow the user's list; the key is drawn when needed. */
+    fun directoryLink(create: Boolean = true): String? =
+        keysFor(DIRECTORY_PURPOSE, create)?.first?.let { fr.lillite.partage.bittorrent.social.TorrentFriends.link(Bep44.hex(it)) }
+
+    /** LF-14: the torrents of the list that may be shown to others: public, on the DHT, v1 hash. Never a private one. */
+    fun listedTorrents(): List<fr.lillite.partage.bittorrent.social.ListedTorrent> = synchronized(sessionLock) {
+        val out = ArrayList<fr.lillite.partage.bittorrent.social.ListedTorrent>()
+        if (!session.isRunning) return@synchronized out
+        forEachHandle { h ->
+            val ti = h.torrentFile() ?: return@forEachHandle
+            val f = h.flags
+            val offDht = f.and_(TorrentFlags.I2P_TORRENT).non_zero() || f.and_(TorrentFlags.DISABLE_DHT).non_zero()
+            val hidden = isPrivate(h) || offDht || idOf(h) in fetching
+            if (hidden || !h.swig().info_hashes().has_v1()) return@forEachHandle
+            val v1 = Vectors.byte_vector2bytes(h.swig().info_hashes().getV1().to_bytes())
+            out += fr.lillite.partage.bittorrent.social.ListedTorrent(Bep44.hex(v1), ti.totalSize(), ti.name())
+        }
+        out.sortedBy { it.name.lowercase() }
+    }
+
+    /** What the list looked like when last put, and when: put again when it changes, or every hour. */
+    @Volatile private var directoryPut: Pair<Int, Long> = 0 to 0L
+
+    /** LF-14: the user's list put again when it changed or every hour, while the setting is on. */
+    private fun directoryDue() {
+        val list = listedTorrents()
+        val (shape, at) = directoryPut
+        if (list.hashCode() == shape && System.currentTimeMillis() - at < MUTABLE_REPUBLISH_MS) return
+        if (publishDirectory(list).isEmpty()) directoryPut = list.hashCode() to System.currentTimeMillis()
+    }
+
+    /** LF-14: every page of [list] put under the user's directory key; the problem, or "". */
+    internal fun publishDirectory(list: List<fr.lillite.partage.bittorrent.social.ListedTorrent> = listedTorrents()): String {
+        val keys = keysFor(DIRECTORY_PURPOSE, create = true) ?: return texts().get("bt.mutable.noKey")
+        val reviewKey = keysFor(REVIEW_PURPOSE, create = true)?.first
+        val pages = fr.lillite.partage.bittorrent.social.TorrentListCodec.pages(list, reviewKey)
+        return runCatching {
+            synchronized(sessionLock) {
+                check(session.isRunning) { texts().get("bt.mutable.stopped") }
+                check(settings.dht) { texts().get("bt.mutable.dhtOff") }
+                check(session.dhtNodes() > 0) { texts().get("bt.mutable.noDht") }
+                pages.forEachIndexed { i, v ->
+                    session.dhtPutItem(keys.first, keys.second, org.libtorrent4j.Entry.bdecode(v), fr.lillite.partage.bittorrent.social.TorrentListCodec.salt(i))
+                }
+            }
+        }.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }.orEmpty()
+    }
+
+    /**
+     * LF-14: the public torrents of the member of [publicKeyHex], page after page; their review key
+     * kept with them when followed. Null when the DHT gave no first page.
+     */
+    suspend fun readTorrentList(publicKeyHex: String): List<fr.lillite.partage.bittorrent.social.ListedTorrent>? = withContext(Dispatchers.IO) {
+        val codec = fr.lillite.partage.bittorrent.social.TorrentListCodec
+        val pk = Bep44.unhex(publicKeyHex)?.takeIf { it.size == Bep44.PUBLIC_KEY_SIZE } ?: return@withContext null
+        val first = readMutableRaw(pk, codec.salt(0))?.first?.let(codec::read) ?: return@withContext null
+        val out = ArrayList(first.torrents)
+        for (i in 1 until first.pages) readMutableRaw(pk, codec.salt(i))?.first?.let(codec::read)?.let { out += it.torrents }
+        if (first.reviewKey.isNotEmpty()) {
+            torrentFriends.update { l -> l.map { if (it.publicKey == publicKeyHex) it.copy(reviewKey = first.reviewKey) else it } }
+        }
+        out.distinctBy { it.infoHash }
     }
 
     // ---- LF-16: cross-seed ----
@@ -4887,24 +5047,31 @@ class TorrentEngine(
      * (libtorrent tells the end of either to both): the sequence numbers it gives only grow, so the
      * earlier end only loses a later answer, read again at the next pass.
      */
-    fun readMutable(link: MutableLink, timeoutS: Int = MUTABLE_TIMEOUT_S): MutableRead? {
-        val best = java.util.concurrent.atomic.AtomicReference<MutableRead?>(null)
+    fun readMutable(link: MutableLink, timeoutS: Int = MUTABLE_TIMEOUT_S): MutableRead? =
+        readMutableRaw(link.publicKey, link.salt, timeoutS)?.let { (value, seq) -> MutableValue.infoHash(value)?.let { MutableRead(Bep44.hex(it), seq) } }
+
+    /**
+     * The BEP 44 item of [publicKey] and [salt] with the highest sequence number heard until an
+     * authoritative answer or [timeoutS]: its bencoded value and sequence, size and signature checked.
+     */
+    internal fun readMutableRaw(publicKey: ByteArray, salt: ByteArray, timeoutS: Int = MUTABLE_TIMEOUT_S): Pair<ByteArray, Long>? {
+        val best = java.util.concurrent.atomic.AtomicReference<Pair<ByteArray, Long>?>(null)
         val over = java.util.concurrent.CountDownLatch(1)
         val listener = object : AlertListener {
             override fun types() = intArrayOf(AlertType.DHT_MUTABLE_ITEM.swig())
 
             override fun alert(alert: Alert<*>) {
                 val a = alert as? org.libtorrent4j.alerts.DhtMutableItemAlert ?: return
-                if (!a.key().contentEquals(link.publicKey) || !a.salt().contentEquals(link.salt)) return
-                val read = runCatching { verifiedRead(a.item().bencode(), a.signature(), a.seq(), link) }.getOrNull()
-                if (read != null) best.accumulateAndGet(read) { old, new -> if (old == null || (new != null && new.seq > old.seq)) new else old }
+                if (!a.key().contentEquals(publicKey) || !a.salt().contentEquals(salt)) return
+                val read = runCatching { verifiedRaw(a.item().bencode(), a.signature(), a.seq(), publicKey, salt) }.getOrNull()
+                if (read != null) best.accumulateAndGet(read) { old, new -> if (old == null || (new != null && new.second > old.second)) new else old }
                 if (a.swig().authoritative) over.countDown()
             }
         }
         synchronized(sessionLock) {
             if (!session.isRunning) return null
             session.addListener(listener)
-            runCatching { org.libtorrent4j.SessionHandle(session.swig()).dhtGetItem(link.publicKey, link.salt) }
+            runCatching { org.libtorrent4j.SessionHandle(session.swig()).dhtGetItem(publicKey, salt) }
         }
         try {
             over.await(timeoutS.toLong(), java.util.concurrent.TimeUnit.SECONDS)
@@ -4914,12 +5081,11 @@ class TorrentEngine(
         return best.get()
     }
 
-    /** The item read when its size and its ed25519 signature are right and it holds an info-hash (BEP 44, BEP 46). */
-    private fun verifiedRead(value: ByteArray, sig: ByteArray?, seq: Long, link: MutableLink): MutableRead? {
+    /** The item when its size and its ed25519 signature are right (BEP 44). */
+    private fun verifiedRaw(value: ByteArray, sig: ByteArray?, seq: Long, publicKey: ByteArray, salt: ByteArray): Pair<ByteArray, Long>? {
         val ok = value.size <= Bep44.MAX_VALUE && sig?.size == Bep44.SIGNATURE_SIZE &&
-            runCatching { org.libtorrent4j.Ed25519.verify(sig, Bep44.signedBuffer(value, seq, link.salt), link.publicKey) }.getOrDefault(false)
-        val ih = if (ok) MutableValue.infoHash(value) else null
-        return ih?.let { MutableRead(Bep44.hex(it), seq) }
+            runCatching { org.libtorrent4j.Ed25519.verify(sig, Bep44.signedBuffer(value, seq, salt), publicKey) }.getOrDefault(false)
+        return if (ok) value to seq else null
     }
 
     /** LF-11: a publication whose torrent left the list: nothing is put until it is pointed elsewhere. */
@@ -5584,6 +5750,14 @@ private const val MERGE_BUDGET = 64L shl 20
 
 /** LF-15: time libtorrent is given to check the pieces of a pair before they are judged. */
 private const val MERGE_SETTLE_MS = 10_000L
+
+/** LF-13, LF-14: the purposes the user's keys are drawn for (each its own key). */
+private const val REVIEW_PURPOSE = "partage-avis"
+private const val DIRECTORY_PURPOSE = "partage-torrents"
+
+/** LF-13: members followed whose reviews are read at most, and the time each gets. */
+private const val MAX_FRIENDS_READ = 20
+private const val FRIEND_READ_S = 10
 
 /** LF-16: candidates fetched at most per finished torrent searched. */
 private const val CROSS_MAX_CANDIDATES = 10

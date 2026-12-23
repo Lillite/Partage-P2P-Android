@@ -49,6 +49,8 @@ internal val BT_TOOLS = listOf(
     BtTool(INDEX_PAGE, "Index des torrents", "Contenu, protection, fraîcheur, parcourir, exporter et importer l'index local."),
     BtTool("seedbox", "Seedbox", "Envoyer des torrents à une seedbox."),
     BtTool("bt-mutable", "Torrents mutables", "Suivre les liens qui changent de version (BEP 46) et publier les vôtres."),
+    BtTool("bt-avis", "Notes et avis", "Noter vos torrents publics et lire les avis des autres (DHT, signés)."),
+    BtTool("bt-annuaire-torrents", "Annuaire des torrents", "Publier votre liste de torrents publics et parcourir celle des membres que vous suivez."),
     BtTool("bt-crossseed", "Cross-seed", "Partager aussi les torrents d'autres sites qui ont les mêmes fichiers, sans rien télécharger."),
 )
 

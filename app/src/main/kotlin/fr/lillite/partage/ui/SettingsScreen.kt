@@ -186,6 +186,8 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "seedbox" -> SeedboxSettings(androidx.lifecycle.viewmodel.compose.viewModel())
         "bt-mutable" -> MutableTorrentsScreen(vm)
         "bt-crossseed" -> CrossSeedScreen(vm)
+        "bt-avis" -> ReviewsScreen(vm)
+        "bt-annuaire-torrents" -> TorrentDirectoryScreen(vm)
         SettingsPages.QBT_PLUGINS -> QbtPluginsScreen(androidx.lifecycle.viewmodel.compose.viewModel(), androidx.lifecycle.viewmodel.compose.viewModel())
         // OA-19: the BitTorrent settings as a whole (the sub-tab opens them itself)
         "bt-reglages" -> BtSettingsHome(vm, bt) { go(it) }
@@ -261,6 +263,8 @@ internal fun pageTitle(p: String) = when (p) {
     "seedbox" -> "Seedbox"
     "bt-mutable" -> "Torrents mutables"
     "bt-crossseed" -> "Cross-seed"
+    "bt-avis" -> "Notes et avis"
+    "bt-annuaire-torrents" -> "Annuaire des torrents"
     SettingsPages.QBT_PLUGINS -> "Extensions de recherche qBittorrent"
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
 }

@@ -73,6 +73,14 @@ class VuzeDht(val node: VuzeNode, private val lookup: VuzeLookup = VuzeLookup(no
         return (first.values + more).filter { it.originator.address != node.external }.mapNotNull(VuzePeers::parse).distinctBy { it.address }
     }
 
+    /** LF-13: the raw values written under [userKey] (one per writer), from the closest nodes and the derived keys. */
+    fun values(userKey: ByteArray): List<ByteArray> {
+        val key = VuzeIds.key(userKey)
+        val first = lookup.findValue(key)
+        val more = if (first.diversification == VuzeWire.DIV_NONE) emptyList() else (0 until DIV_WIDTH).shuffled().take(DIV_GET).flatMap { i -> lookup.findValue(VuzeIds.diversified(key, i)).values }
+        return (first.values + more).map { it.bytes }.distinctBy { it.toList() }
+    }
+
     /** Fixed derived keys of each key spread « by size » we write to (DHTPluginStorageManager.fixed_put_offsets). */
     private val putOffsets = java.util.concurrent.ConcurrentHashMap<String, List<Int>>()
 

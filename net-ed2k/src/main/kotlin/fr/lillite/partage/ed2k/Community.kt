@@ -1518,7 +1518,7 @@ class Community(
         const val LOW_ID_UNREACHABLE = "ID basse : ce client n'est joignable que s'il se connecte à toi (par exemple quand il télécharge chez toi)"
         const val MAX_COMMENT_BYTES = 512
         private val LINK = Regex("(https?://|www\\.|\\.(com|net|org|ru|cn|info|biz|xyz)\\b|ed2k://)")
-        private val SPAM_WORDS = listOf("casino", "viagra", "crypto", "bitcoin", "porn", "xxx", "free download", "gagnez", "visit ")
+        private val SPAM_WORDS = fr.lillite.partage.core.chat.SpamWords.BUILT_IN
 
         /** eMule's OP_FILEDESC body: rating, then the comment with a 32-bit length. */
         fun fileDesc(rating: Int, comment: String): ByteArray {

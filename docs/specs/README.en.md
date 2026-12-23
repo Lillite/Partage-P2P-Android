@@ -34,6 +34,7 @@ code. Each specification is written from the code and its tests, never from memo
 | Signature `PPLAN` | local network announcement | UDP multicast `239.255.77.84:4673` | [PP-06](PP-06-reseau-local.en.md) |
 | UDP port drawn once (`vuze-dht-port.txt`) | Vuze and BiglyBT DHT (existing protocol) | UDP | [PP-07](PP-07-dht-vuze.en.md) |
 | `/api/v2/` paths | qBittorrent-compatible API (existing protocol, differences) | HTTP or HTTPS, web interface port | [PP-08](PP-08-api-qbittorrent.en.md) |
+| Target SHA-1(info hash + `partage-avis`), salts `partage-torrents-N` | signed reviews and lists of torrents | Vuze DHT, BEP 44 mutable items | [PP-09](PP-09-avis-et-listes.en.md) |
 
 Opcodes `0xE7` and `0xE8` are used neither by eMule 0.50 nor by aMule 2.3.3; `0x8E` is left to ICS
 (`OP_FILEINCSTATUS`) and `0xAA` to eMuleAI's NAT-T (`OP_NATT_ENDPOINT_HINT`). Named tags all start

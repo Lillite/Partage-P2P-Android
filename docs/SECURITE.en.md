@@ -40,6 +40,7 @@ site's behaviour.
 | Web interface passwords and its API keys | sealed by `KeystoreSealer` in `webui-secrets.bin`; the old settings field is only emptied once the sealed file reads back the same (LE-8) |
 | Web interface HTTPS certificate key | EC P-256 key made in the Android Keystore, never exportable; an imported certificate (PKCS#12) is sealed in `webui-cert-importe.bin` (LE-3) |
 | Mutable torrents publishing key (BEP 46) | 32-byte ed25519 seed sealed by `KeystoreSealer` in `mutable-cle.bin`, kept by the backups; every published link is signed with it, and every value read from the DHT has its signature checked by the app before use; a private torrent is never published (LF-10, LF-11) |
+| Keys of the reviews and of the list of torrents ([PP-09](specs/PP-09-avis-et-listes.en.md)) | drawn from the same sealed seed by SHA-256(seed + use), one key per use, never written in clear; every review read has its signature checked with the key of the torrent read; nothing is written to or read from a DHT for a private torrent (LF-13, LF-14, LF-23) |
 | Torznab indexer API key, proxy passwords | **plain text** in the app's private preferences (open problem, see [PROBLEMES-OUVERTS.en.md](PROBLEMES-OUVERTS.en.md)) |
 | Log | recognised secrets (keys, passkeys, passwords) are masked when written |
 

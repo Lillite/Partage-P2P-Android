@@ -730,6 +730,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         fr.lillite.partage.search.Http.KillSwitch.blocked = ::killSwitchReason
         // LF-11: the key the mutable torrents are published with, sealed by the app
         torrent.mutableSeed = { create -> fr.lillite.partage.mutable.MutableKey.seed(context, create) }
+        // LF-13: reviews also go through the DHT Vuze when it runs; the user's unwanted words filter them
+        torrent.vuzeService = { vuze }
+        torrent.unwantedWords = { prefs.settings.value.emule.let { e -> if (e.spamFilter) e.spamWords else emptyList() } }
         // LF-16: cross-seed asks the BitTorrent search sources the user configured (Torznab, built-in search)
         torrent.crossSeedFinder = { q ->
             fr.lillite.partage.search.crossseed.CrossSeedSources.find(searchSources(emule = false, bittorrent = true), q)

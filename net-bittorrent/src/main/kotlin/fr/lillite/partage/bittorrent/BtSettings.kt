@@ -311,6 +311,11 @@ data class BtSettings(
     val swarmMergeTolerance: Int = 0,
     // ---- fin LF-15
 
+    // ---- LF-14 : annuaire des torrents
+    /** The user's public torrents (never private ones) are published in the DHT for the members who follow them (opt-in). */
+    val torrentDirectory: Boolean = false,
+    // ---- fin LF-14
+
     // ---- LF-16 : cross-seed
     /** For each finished torrent, the sources are searched once for torrents with the same files. */
     val crossSeed: Boolean = true,

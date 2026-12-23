@@ -38,6 +38,8 @@ data class VuzeStatus(
  * then less and less often (60 min at most), a seeding one every 60 min, our value written again
  * every 8 h (DHTControl's republish) or when the torrent starts seeding.
  */
+// the raw values of LF-13 (reviews) sit next to the peers: same nodes, same lifetime
+@Suppress("TooManyFunctions")
 class VuzeService(
     private val port: Int,
     /** One node per address: the wildcards 0.0.0.0 and ::, or the chosen interface's addresses. */
@@ -122,6 +124,18 @@ class VuzeService(
 
     /** The UDP port of the IPv4 node, or of the IPv6 one ([port] + 1). */
     fun portOf(v6: Boolean): Int = if (v6) port + 1 else port
+
+    /** LF-13: [value] written under [userKey] by every node of ours; how many nodes of the DHT took it. */
+    fun putValue(userKey: ByteArray, value: ByteArray): Int {
+        val list = synchronized(this) { nodes.toList() }
+        return list.sumOf { runCatching { it.announce(userKey, value, 0) }.getOrDefault(0) }
+    }
+
+    /** LF-13: the values others wrote under [userKey], read by every node of ours. */
+    fun valuesOf(userKey: ByteArray): List<ByteArray> {
+        val list = synchronized(this) { nodes.toList() }
+        return list.flatMap { runCatching { it.values(userKey) }.getOrDefault(emptyList()) }.distinctBy { it.toList() }
+    }
 
     /** True while an IPv6 node runs. */
     val ipv6: Boolean get() = synchronized(this) { nodes.any { it.node.network == VuzeWire.NETWORK_V6 } }

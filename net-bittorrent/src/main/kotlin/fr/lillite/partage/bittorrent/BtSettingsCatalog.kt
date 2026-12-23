@@ -257,6 +257,11 @@ object BtSettingsCatalog {
             "octets", 0, 1 shl 20, { it.swarmMergeTolerance }, { b, v -> b.copy(swarmMergeTolerance = v) },
         )
         bool(
+            "torrentDirectory", S.DISCOVERY, "Publier ma liste de torrents",
+            "Vos torrents publics (jamais les privés) sont publiés dans la DHT sous votre clé d'annuaire : les membres qui suivent votre lien voient la liste et vos avis.",
+            { it.torrentDirectory }, { b, v -> b.copy(torrentDirectory = v) },
+        )
+        bool(
             "crossSeed", S.DISK, "Cross-seed",
             "Pour chaque torrent fini, les sources de recherche (Torznab, recherche intégrée) sont interrogées une fois : un torrent aux mêmes fichiers est partagé à partir des fichiers déjà là, sans rien télécharger.",
             { it.crossSeed }, { b, v -> b.copy(crossSeed = v) },

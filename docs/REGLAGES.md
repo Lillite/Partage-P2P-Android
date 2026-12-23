@@ -512,6 +512,8 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `swarmMergeAllCopies` | `Boolean` | `false` | — | Fills the copies of the file a torrent does not download too (priority « skip »), so that every copy is complete. |
 | `swarmMergeSameName` | `Boolean` | `false` | — | Same name as well as same size (v2 files always match by their file root). |
 | `swarmMergeTolerance` | `Int` | `0` | — | Bytes two sizes may differ by and still be taken for the same file (0: exactly the same size). |
+| **LF-14 : annuaire des torrents** | | | | |
+| `torrentDirectory` | `Boolean` | `false` | — | The user's public torrents (never private ones) are published in the DHT for the members who follow them (opt-in). |
 | **LF-16 : cross-seed** | | | | |
 | `crossSeed` | `Boolean` | `true` | — | For each finished torrent, the sources are searched once for torrents with the same files. |
 | `crossSeedAuto` | `Boolean` | `true` | — | A torrent found with the same files is added for seeding (after a full check) without asking. |
