@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
+import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.search.FeedAuth
 import fr.lillite.partage.search.LinkRewrite
 import fr.lillite.partage.search.RssFeed
@@ -53,23 +55,23 @@ object RssFeedExtras {
         var headerDialog by remember { mutableStateOf(false) }
         var rewriteDialog by remember { mutableStateOf(false) }
         Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            Text("Connexion au flux (cookies, en-têtes)", style = MaterialTheme.typography.labelLarge)
+            Text(appText(R.string.ux_rssfeedextras_connexion_flux_cookies), style = MaterialTheme.typography.labelLarge)
             f.headers.keys.sorted().forEach { k ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // the stored value is a sealed reference: only its name is shown, never the value
                     Text("$k : ${FeedAuth.shown(k, "scellé")}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                    TextButton({ edit { it.copy(headers = it.headers - k) } }) { Text("Retirer") }
+                    TextButton({ edit { it.copy(headers = it.headers - k) } }) { Text(appText(R.string.ux_rssfeedextras_retirer)) }
                 }
             }
-            TextButton({ headerDialog = true }) { Text("Ajouter un cookie ou un en-tête") }
-            Text("Adresse de la page vers adresse du .torrent", style = MaterialTheme.typography.labelLarge)
+            TextButton({ headerDialog = true }) { Text(appText(R.string.ux_rssfeedextras_ajouter_cookie_tete)) }
+            Text(appText(R.string.ux_rssfeedextras_adresse_page_vers), style = MaterialTheme.typography.labelLarge)
             f.rewrites.forEach { r ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("${r.pattern} → ${r.replacement}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    TextButton({ edit { it.copy(rewrites = it.rewrites - r) } }) { Text("Retirer") }
+                    TextButton({ edit { it.copy(rewrites = it.rewrites - r) } }) { Text(appText(R.string.ux_rssfeedextras_retirer)) }
                 }
             }
-            TextButton({ rewriteDialog = true }) { Text("Ajouter une règle de lien") }
+            TextButton({ rewriteDialog = true }) { Text(appText(R.string.ux_rssfeedextras_ajouter_regle_lien)) }
         }
         if (headerDialog) HeaderDialog(vm, { headerDialog = false }, edit)
         if (rewriteDialog) RewriteDialog(vm, f, { rewriteDialog = false }, edit)
@@ -83,11 +85,11 @@ object RssFeedExtras {
         val clean = if (name.equals("Cookie", true)) FeedAuth.cookieHeader(value) else value.trim()
         AlertDialog(
             onDismissRequest = close,
-            title = { Text("Cookie ou en-tête du flux") },
+            title = { Text(appText(R.string.ux_rssfeedextras_cookie_tete_flux)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(name, { name = it.trim() }, label = { Text("Nom (Cookie, Authorization…)") }, singleLine = true)
-                    OutlinedTextField(value, { value = it }, label = { Text("Valeur") })
+                    OutlinedTextField(name, { name = it.trim() }, label = { Text(appText(R.string.ux_rssfeedextras_nom_cookie_authorization)) }, singleLine = true)
+                    OutlinedTextField(value, { value = it }, label = { Text(appText(R.string.ux_rssfeedextras_valeur)) })
                     Text(FeedAuth.COOKIE_GUIDE, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
                 }
             },
@@ -101,9 +103,9 @@ object RssFeedExtras {
                         edit { it.copy(headers = it.headers + (n to ref)) }
                     }
                     close()
-                }, enabled = clean.isNotBlank() && FeedAuth.valid(name, clean)) { Text("Enregistrer") }
+                }, enabled = clean.isNotBlank() && FeedAuth.valid(name, clean)) { Text(appText(R.string.ux_emuleschedule_enregistrer)) }
             },
-            dismissButton = { TextButton(close) { Text("Annuler") } },
+            dismissButton = { TextButton(close) { Text(appText(R.string.ux_emuleschedule_annuler)) } },
         )
     }
 
@@ -115,23 +117,23 @@ object RssFeedExtras {
         val preview = if (rule.valid) LinkRewrite.preview(vm.rss.items[f.url].orEmpty(), listOf(rule)) else emptyList()
         AlertDialog(
             onDismissRequest = close,
-            title = { Text("Règle de lien") },
+            title = { Text(appText(R.string.ux_rssfeedextras_regle_lien)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("Pour un flux qui donne la page de chaque torrent : une expression régulière sur l'adresse de la page, et l'adresse du .torrent ($1, $2… reprennent les groupes).", style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(pattern, { pattern = it }, label = { Text("Motif (ex. /torrent/(\\d+)/.*)") }, singleLine = true, isError = pattern.isNotBlank() && !rule.valid)
-                    OutlinedTextField(replacement, { replacement = it }, label = { Text("Adresse du .torrent (ex. /download/$1.torrent)") }, singleLine = true)
-                    if (preview.isNotEmpty()) Text("Aperçu sur les derniers éléments :", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge)
+                    Text(appText(R.string.ux_rssfeedextras_flux_donne_page), style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(pattern, { pattern = it }, label = { Text(appText(R.string.ux_rssfeedextras_motif_torrent)) }, singleLine = true, isError = pattern.isNotBlank() && !rule.valid)
+                    OutlinedTextField(replacement, { replacement = it }, label = { Text(appText(R.string.ux_rssfeedextras_adresse_torrent_download)) }, singleLine = true)
+                    if (preview.isNotEmpty()) Text(appText(R.string.ux_rssfeedextras_apercu_derniers_elements), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge)
                     preview.forEach { (page, out) ->
                         Text(page, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("→ " + (out ?: "ne correspond pas"), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("→ " + (out ?: appText(R.string.ux_rssfeedextras_correspond)), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             },
             confirmButton = {
-                TextButton({ edit { it.copy(rewrites = it.rewrites + rule) }; close() }, enabled = rule.valid && replacement.isNotBlank()) { Text("Ajouter") }
+                TextButton({ edit { it.copy(rewrites = it.rewrites + rule) }; close() }, enabled = rule.valid && replacement.isNotBlank()) { Text(appText(R.string.ux_rssfeedextras_ajouter)) }
             },
-            dismissButton = { TextButton(close) { Text("Annuler") } },
+            dismissButton = { TextButton(close) { Text(appText(R.string.ux_emuleschedule_annuler)) } },
         )
     }
 }

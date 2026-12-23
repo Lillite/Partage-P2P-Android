@@ -169,6 +169,29 @@ class StringsTest {
     }
 
     @Test
+    fun theSmallScreensAreTranslated() {
+        val fr = texts("values")
+        val en = texts("values-en")
+        val literal = Regex(""""(?:[^"\\\n]|\\.)*"""")
+        val word = Regex("""\b(le|la|les|des|une|pour|avec|dans|aucun|aucune|sans)\b""")
+        val names = listOf(
+            "ui/EmuleSchedule", "ui/RssFeedExtras", "ui/FileTool", "ui/EmuleIrc", "ui/TransfersScreen", "ui/PageBar", "ui/ChartSeries",
+            "FeedAlerts", "security/AppLockUi", "Widgets",
+        )
+        for (name in names) {
+            val source = File("src/main/kotlin/fr/lillite/partage/$name.kt").readText()
+            val used = Regex("""R\.string\.(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+            assertTrue(name, used.size >= 5)
+            for (key in used) assertTrue("$name : $key", key in fr && key in en)
+            val french = source.lines().filterNot { it.trimStart().startsWith("//") || it.trimStart().startsWith("*") }
+                .flatMap { line -> literal.findAll(line).map { it.value }.filter { word.containsMatchIn(it) }.toList() }
+            assertEquals("$name : textes français restés dans le code", emptyList<String>(), french)
+        }
+        assertEquals("%1\$s unread", en["ux_widgets_non_lus"])
+        assertEquals("More", en["ux_pagebar_plus"])
+    }
+
+    @Test
     fun theNetworkStatesAndTheHealthCenterAreTranslated() {
         val fr = texts("values")
         val en = texts("values-en")

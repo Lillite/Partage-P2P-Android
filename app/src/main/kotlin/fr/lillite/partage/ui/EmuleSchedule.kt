@@ -24,8 +24,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import fr.lillite.partage.R
 import fr.lillite.partage.ed2k.Schedule
 import fr.lillite.partage.ed2k.ScheduleRule
+import fr.lillite.partage.i18n.appText
 
 /**
  * eMule's scheduler (ED-75): a list of rules; the last one in force wins. Each rule
@@ -37,7 +39,7 @@ fun ScheduleDialog(lines: List<String>, close: () -> Unit, save: (List<String>) 
     // -1: the list; n >= 0: editing rule n; rules.size: a new rule.
     var editing by remember { mutableIntStateOf(-1) }
     if (editing >= 0) {
-        RuleEditor(rules.getOrNull(editing) ?: ScheduleRule(name = "Nuit", days = 0x7F, startMinute = 23 * 60, endMinute = 7 * 60), onCancel = { editing = -1 },
+        RuleEditor(rules.getOrNull(editing) ?: ScheduleRule(name = appText(R.string.ux_emuleschedule_nuit), days = 0x7F, startMinute = 23 * 60, endMinute = 7 * 60), onCancel = { editing = -1 },
             onDelete = if (editing < rules.size) ({ rules = rules.filterIndexed { i, _ -> i != editing }; editing = -1 }) else null,
         ) { r ->
             rules = if (editing < rules.size) rules.mapIndexed { i, o -> if (i == editing) r else o } else rules + r
@@ -47,29 +49,29 @@ fun ScheduleDialog(lines: List<String>, close: () -> Unit, save: (List<String>) 
     }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Planificateur") },
+        title = { Text(appText(R.string.ux_emuleschedule_planificateur)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    "Hors des plages, tes réglages habituels s'appliquent. Si deux règles se chevauchent, la plus basse de la liste l'emporte.",
+                    appText(R.string.ux_emuleschedule_hors_plages_tes),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                if (rules.isEmpty()) Text("Aucune règle.", Modifier.padding(top = 12.dp))
+                if (rules.isEmpty()) Text(appText(R.string.ux_emuleschedule_aucune_regle), Modifier.padding(top = 12.dp))
                 rules.forEachIndexed { i, r ->
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(r.name.ifBlank { "Règle ${i + 1}" }, style = MaterialTheme.typography.bodyLarge)
+                            Text(r.name.ifBlank { appText(R.string.ux_emuleschedule_regle, i + 1) }, style = MaterialTheme.typography.bodyLarge)
                             Text(r.describe(), style = MaterialTheme.typography.bodySmall)
                         }
                         Switch(r.enabled, { v -> rules = rules.mapIndexed { j, o -> if (j == i) o.copy(enabled = v) else o } })
-                        TextButton(onClick = { editing = i }) { Text("Modifier") }
+                        TextButton(onClick = { editing = i }) { Text(appText(R.string.ux_emuleschedule_modifier)) }
                     }
                 }
-                TextButton(onClick = { editing = rules.size }) { Text("Ajouter une règle") }
+                TextButton(onClick = { editing = rules.size }) { Text(appText(R.string.ux_emuleschedule_ajouter_regle)) }
             }
         },
-        confirmButton = { TextButton(onClick = { save(rules.map { Schedule.encode(it) }); close() }) { Text("Enregistrer") } },
-        dismissButton = { TextButton(onClick = close) { Text("Annuler") } },
+        confirmButton = { TextButton(onClick = { save(rules.map { Schedule.encode(it) }); close() }) { Text(appText(R.string.ux_emuleschedule_enregistrer)) } },
+        dismissButton = { TextButton(onClick = close) { Text(appText(R.string.ux_emuleschedule_annuler)) } },
     )
 }
 
@@ -104,15 +106,15 @@ private fun RuleEditor(rule: ScheduleRule, onCancel: () -> Unit, onDelete: (() -
         listOf(up, down, slots, conns).all { it.isBlank() || it.trim().toIntOrNull()?.let { v -> v >= 0 } == true }
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Règle") },
+        title = { Text(appText(R.string.ux_emuleschedule_regle2)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Nom") }, singleLine = true)
+                OutlinedTextField(name, { name = it }, label = { Text(appText(R.string.ux_emuleschedule_nom)) }, singleLine = true)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Une seule fois (à une date)", Modifier.weight(1f))
+                    Text(appText(R.string.ux_emuleschedule_seule_fois_date), Modifier.weight(1f))
                     Switch(once, { once = it })
                 }
-                if (once) OutlinedTextField(date, { date = it }, label = { Text("Date (jj/mm/aaaa)") }, singleLine = true, isError = day == null)
+                if (once) OutlinedTextField(date, { date = it }, label = { Text(appText(R.string.ux_emuleschedule_date_aaaa)) }, singleLine = true, isError = day == null)
                 else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     DAY_NAMES.forEachIndexed { i, d ->
                         FilterChip(days and (1 shl i) != 0, { days = days xor (1 shl i) }, label = { Text(d) })
@@ -122,23 +124,23 @@ private fun RuleEditor(rule: ScheduleRule, onCancel: () -> Unit, onDelete: (() -
                     OutlinedTextField(start, { start = it }, Modifier.weight(1f), label = { Text("De") }, singleLine = true, isError = s == null)
                     OutlinedTextField(end, { end = it }, Modifier.weight(1f), label = { Text("À") }, singleLine = true, isError = en == null)
                 }
-                Text("Même heure de début et de fin : toute la journée. Une fin avant le début passe minuit.", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.ux_emuleschedule_meme_heure_debut), style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Mettre eMule en pause", Modifier.weight(1f))
+                    Text(appText(R.string.ux_emuleschedule_mettre_emule_pause), Modifier.weight(1f))
                     Switch(pause, { pause = it })
                 }
                 if (!pause) {
-                    Text("Laisse vide ce qui ne change pas ; 0 = sans limite.", style = MaterialTheme.typography.bodySmall)
+                    Text(appText(R.string.ux_emuleschedule_laisse_vide_change), style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(up, { up = it }, Modifier.weight(1f), label = { Text("Envoi Ko/s") }, singleLine = true)
-                        OutlinedTextField(down, { down = it }, Modifier.weight(1f), label = { Text("Réception Ko/s") }, singleLine = true)
+                        OutlinedTextField(up, { up = it }, Modifier.weight(1f), label = { Text(appText(R.string.ux_emuleschedule_envoi)) }, singleLine = true)
+                        OutlinedTextField(down, { down = it }, Modifier.weight(1f), label = { Text(appText(R.string.ux_emuleschedule_reception)) }, singleLine = true)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(slots, { slots = it }, Modifier.weight(1f), label = { Text("Slots") }, singleLine = true)
-                        OutlinedTextField(conns, { conns = it }, Modifier.weight(1f), label = { Text("Connexions") }, singleLine = true)
+                        OutlinedTextField(slots, { slots = it }, Modifier.weight(1f), label = { Text(appText(R.string.ux_emuleschedule_slots)) }, singleLine = true)
+                        OutlinedTextField(conns, { conns = it }, Modifier.weight(1f), label = { Text(appText(R.string.ux_emuleschedule_connexions)) }, singleLine = true)
                     }
                 }
-                onDelete?.let { TextButton(onClick = it) { Text("Supprimer la règle") } }
+                onDelete?.let { TextButton(onClick = it) { Text(appText(R.string.ux_emuleschedule_supprimer_regle)) } }
             }
         },
         confirmButton = {
@@ -153,6 +155,6 @@ private fun RuleEditor(rule: ScheduleRule, onCancel: () -> Unit, onDelete: (() -
                 )
             }) { Text("OK") }
         },
-        dismissButton = { TextButton(onClick = onCancel) { Text("Annuler") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text(appText(R.string.ux_emuleschedule_annuler)) } },
     )
 }
