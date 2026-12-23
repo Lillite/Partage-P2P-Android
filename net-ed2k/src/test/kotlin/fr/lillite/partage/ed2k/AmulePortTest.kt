@@ -160,10 +160,10 @@ class AmulePortTest {
         return java.nio.ByteBuffer.allocate(16).put(0).put((128 + req[1]).toByte()).putShort(0).putInt(5).putShort(b.getShort(4)).putShort(ext).putInt(7200).array()
     }
 
-    /** The box's forwarding: [lan]:[public] to [lan]:[port]; [count] adds the bytes sent back (our upload). */
     /** What the box's forwarding saw (ticket #254: did aMule's connection ever reach it, and us?). */
     private val forwardLog = java.util.concurrent.ConcurrentLinkedQueue<String>()
 
+    /** The box's forwarding: [lan]:[public] to [lan]:[port]; [count] adds the bytes sent back (our upload). */
     private fun forwarder(lan: java.net.InetAddress, public: Int, port: Int, count: java.util.concurrent.atomic.AtomicLong): ServerSocket {
         val forward = ServerSocket(public, 10, lan)
         Thread({
