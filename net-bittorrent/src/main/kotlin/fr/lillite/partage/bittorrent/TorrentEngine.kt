@@ -115,6 +115,28 @@ class TorrentEngine(
 
     /** Port actually used this session (differs from the setting when it is 0 or random). */
     @Volatile private var sessionPort: Int = 0
+        set(v) {
+            if (field != 0 && field != v) leftPorts += field
+            field = v
+        }
+
+    /**
+     * Ports this start listened on before the current one (the VPN's, the user's…). A late « listen
+     * succeeded » for one of them is not libtorrent falling back from ours: never adopted nor kept.
+     */
+    private val leftPorts = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+
+    /**
+     * A port libtorrent says it listens on is taken as ours: a fallback of ours, never a port we
+     * left nor libtorrent's fallback of one (the next ports, max_retry_port_bind).
+     */
+    internal fun adoptsListenPort(port: Int): Boolean {
+        val known = port <= 0 || port == sessionPort || port in leftPorts
+        if (known || !portIsOurs()) return false
+        val retries = settings.maxRetryPortBind.coerceIn(0, 1000)
+        val nextToOurs = port - sessionPort in 1..retries
+        return nextToOurs || leftPorts.none { port - it in 1..retries }
+    }
 
     /**
      * Port drawn for the « 0 = au hasard » setting, kept from one start to the next as qBittorrent
@@ -177,12 +199,12 @@ class TorrentEngine(
     private fun onListenSucceeded(a: org.libtorrent4j.alerts.ListenSucceededAlert) {
         if (runCatching { a.socketType() }.getOrNull() != org.libtorrent4j.alerts.SocketType.TCP) return
         val port = runCatching { a.port() }.getOrDefault(0)
-        if (port <= 0 || port == sessionPort || !portIsOurs()) return
+        if (!adoptsListenPort(port)) return
         val gen = startGen
         scope.launch {
             synchronized(sessionLock) {
                 val stale = gen != startGen || !session.isRunning
-                if (stale || !portIsOurs() || port == sessionPort) return@synchronized
+                if (stale || !adoptsListenPort(port)) return@synchronized
                 Journal.i(TAG, "Port $sessionPort occupé : libtorrent écoute sur $port, gardé pour les prochains démarrages")
                 if (port in RANDOM_PORT_FIRST..RANDOM_PORT_LAST) rememberPort(port)
                 sessionPort = port
@@ -406,6 +428,7 @@ class TorrentEngine(
         val params = if (stateFile.isFile) runCatching { SessionParams(stateFile.readBytes()) }.getOrNull() else null
         val sp = params ?: SessionParams()
         sessionPort = startPort()
+        leftPorts.clear()
         Journal.i(TAG, "État de session " + (if (params != null) "restauré" else "neuf") + ", port $sessionPort" + if (portFromMemory) " (gardé du démarrage précédent)" else "")
         sp.settings = effectivePack()
         // before the I2P session opens: it adds the DHT's datagram subsessions
@@ -4915,8 +4938,10 @@ class TorrentEngine(
         if (_automation.value.forwardedPort <= 0) return
         _automation.update { it.copy(forwardedPort = 0, forwardError = "") }
         synchronized(sessionLock) {
-            if (session.isRunning && settings.listenPort != 0 && sessionPort != settings.listenPort) {
-                sessionPort = settings.listenPort
+            // the « 0 » setting: our kept port again, never the VPN's (ticket #257)
+            val back = if (settings.listenPort != 0) settings.listenPort else if (portIsOurs()) startPort() else sessionPort
+            if (session.isRunning && sessionPort != back) {
+                sessionPort = back
                 session.applySettings(effectivePack())
             }
         }
