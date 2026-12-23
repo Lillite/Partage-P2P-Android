@@ -1,6 +1,6 @@
 #!/bin/bash
 # LE-46 (tests du lot 4c) : lance de vrais clients sur la machine de la CI, pour RemoteInteropTest :
-#   qBittorrent (qbittorrent-nox statique de userdocs, dernière version publiée), Web API 2.x ;
+#   qBittorrent (image officielle qbittorrentofficial/qbittorrent-nox, dernière version), Web API 2.x ;
 #   Transmission 4.0 (paquet Ubuntu 24.04), ancien protocole RPC ;
 #   Transmission 4.1 ou plus (image lscr.io/linuxserver/transmission), JSON-RPC 2.0.
 # Chacun a un identifiant et un mot de passe. Sortie : build/clients-distants/endpoints.properties
@@ -24,34 +24,23 @@ attendre() { # url
   return 1
 }
 
-# --- qBittorrent ---------------------------------------------------------------------------
+# --- qBittorrent (image officielle, comme le tableau d'interopérabilité BitTorrent) ---------
 qbt() {
-  local bin="$out/qbittorrent-nox" prof="$out/qbt" port=18080
-  curl -fsSL -o "$bin" https://github.com/userdocs/qbittorrent-nox-static/releases/latest/download/x86_64-qbittorrent-nox || return 1
-  chmod +x "$bin"
-  mkdir -p "$prof/qBittorrent/config"
-  # WebUI\Password_PBKDF2 : PBKDF2-HMAC-SHA512, 100 000 tours, sel de 16 octets (format de qBittorrent)
-  local hash
-  hash=$(python3 -I -c 'import hashlib,os,base64,sys
-s=os.urandom(16); h=hashlib.pbkdf2_hmac("sha512", sys.argv[1].encode(), s, 100000)
-print(base64.b64encode(s).decode()+":"+base64.b64encode(h).decode())' "$pass")
-  cat > "$prof/qBittorrent/config/qBittorrent.conf" <<CONF
-[LegalNotice]
-Accepted=true
-
-[Preferences]
-WebUI\\Port=$port
-WebUI\\Username=$user
-WebUI\\Password_PBKDF2="@ByteArray($hash)"
-WebUI\\LocalHostAuth=true
-WebUI\\HostHeaderValidation=false
-Connection\\PortRangeMin=0
-CONF
-  "$bin" --profile="$prof" --webui-port=$port --confirm-legal-notice > "$out/qbt.log" 2>&1 &
+  local port=18080
+  docker run -d --name qbt -p 127.0.0.1:$port:$port -e QBT_LEGAL_NOTICE=confirm -e QBT_WEBUI_PORT=$port \
+    -e PUID="$(id -u)" -e PGID="$(id -g)" qbittorrentofficial/qbittorrent-nox:latest > /dev/null || return 1
+  # depuis la 4.6.1, un mot de passe temporaire est écrit une fois dans le journal
+  local mdp=""
+  for _ in $(seq 1 120); do
+    mdp=$(docker logs qbt 2>&1 | sed -n 's/.*temporary password is provided for this session: \([^ ]*\).*/\1/p' | tail -1)
+    [ -n "$mdp" ] && break
+    sleep 1
+  done
+  [ -n "$mdp" ] || return 1
   attendre "http://127.0.0.1:$port/" || return 1
   local v
-  v=$("$bin" --version 2>/dev/null | head -1)
-  echo "qbittorrent=QBITTORRENT|http://127.0.0.1:$port|$user|$pass|$v" >> "$props"
+  v=$(docker exec qbt qbittorrent-nox --version 2>/dev/null | head -1)
+  echo "qbittorrent=QBITTORRENT|http://127.0.0.1:$port|admin|$mdp|$v" >> "$props"
 }
 
 # --- Transmission 4.0 (paquet) ------------------------------------------------------------

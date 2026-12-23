@@ -228,3 +228,11 @@
 - En mode essentiels, chaque section de BitTorrent finit par « Afficher les N réglages avancés », qui les déplie sur place ; la page simple d'eMule fait de même.
 - Un réglage avancé que tu as changé reste toujours visible, marqué « modifié », avec de quoi revenir à sa valeur par défaut.
 - « Rechercher partout » trouve tous les réglages, avancés compris, et ouvre la page dépliée.
+
+# Piloter un qBittorrent ou un Transmission à distance
+- BitTorrent › Outils › « Clients distants » : le qBittorrent ou le Transmission de ton ordinateur, de ton NAS ou de ta seedbox se pilote depuis le téléphone, comme un autre téléphone qui fait tourner Partage P2P avec son interface web.
+- Liste des torrents avec progression, vitesses et état, triée et filtrée, mise à jour toutes les 2 secondes tant que la page est ouverte.
+- Ajouter un aimant ou un .torrent (en pause si tu veux), démarrer, arrêter, supprimer avec ou sans les fichiers, revérifier, réannoncer, limites du torrent et globales, mode tortue.
+- Détail d'un torrent : fichiers et leur priorité, trackers, pairs.
+- Certificat fait maison (NAS, ordinateur) : son empreinte est montrée une fois, tu lui fais confiance, puis seul ce certificat est accepté ; s'il change, l'appli refuse et le dit.
+- Option par client : une notification quand un de ses torrents se termine (désactivée par défaut).

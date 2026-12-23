@@ -68,6 +68,20 @@ peuvent pas garantir le comportement de chaque site.
   dans l'appli pour la vérifier dans le navigateur (LE-3). L'adresse d'un flux RSS privé n'est jamais
   rendue par l'API ([PP-08](specs/PP-08-api-qbittorrent.md)).
 
+## Clients distants (qBittorrent, Transmission, autre téléphone)
+
+- La page « Clients distants » (LE-37 à LE-45) passe par le même client HTTP que tout le reste de l'appli :
+  proxy, coupure VPN et garde I2P respectés ; HTTP en clair seulement sur le réseau local, avec un
+  avertissement à l'écran (HTTPS conseillé).
+- Un certificat que le téléphone ne connaît pas (autosigné, comme sur un NAS) est refusé, et son empreinte
+  SHA-256 est montrée. Une fois que l'utilisateur lui fait confiance, seul ce certificat est accepté pour ce
+  client, nom d'hôte compris (l'empreinte est la vérification) ; un autre certificat est refusé avec le mot
+  « changé ». Un certificat reconnu par le téléphone est vérifié normalement et n'est pas épinglé (LE-44).
+- Les mots de passe et clés d'API restent scellés par `KeystoreSealer` comme ceux des seedbox ; l'empreinte
+  acceptée est gardée avec la fiche du client et suit la sauvegarde complète.
+- La notification de fin interroge seulement les clients où l'option est cochée (désactivée par défaut),
+  toutes les 5 minutes.
+
 ## Rapports de bug et diagnostic
 
 - `ReportScrubber` retire d'un rapport : clés, passkeys, mots de passe, adresses IP, noms de

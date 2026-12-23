@@ -66,6 +66,20 @@ site's behaviour.
   the app to check it in the browser (LE-3). The address of a private RSS feed is never returned by the
   API ([PP-08](specs/PP-08-api-qbittorrent.en.md)).
 
+## Remote clients (qBittorrent, Transmission, another phone)
+
+- The « Remote clients » page (LE-37 to LE-45) goes through the same HTTP client as the rest of the app:
+  proxy, VPN cut and I2P guard respected; plain HTTP only on the local network, with a warning on screen
+  (HTTPS advised).
+- A certificate the phone does not know (self-signed, as on a NAS) is refused and its SHA-256 fingerprint
+  is shown. Once the user trusts it, only that certificate is accepted for that client, host name included
+  (the fingerprint is the check); another certificate is refused with the word « changed ». A certificate
+  the phone recognises is checked normally and not pinned (LE-44).
+- Passwords and API keys stay sealed by `KeystoreSealer` like the seedboxes'; the accepted fingerprint is
+  kept with the client's entry and follows the full backup.
+- The finish notification only asks the clients where the option is ticked (off by default), every
+  5 minutes.
+
 ## Bug reports and diagnostics
 
 - `ReportScrubber` removes from a report: keys, passkeys, passwords, IP addresses, file names,
