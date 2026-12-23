@@ -199,3 +199,10 @@
 - In essential mode, each BitTorrent section ends with "Show the N advanced settings", which unfolds them on the spot; eMule's simple page does the same.
 - An advanced setting you changed always stays in sight, marked "changed", with a way back to its default value.
 - "Search everywhere" finds every setting, advanced ones included, and opens the page unfolded.
+
+# Health centre
+- Settings › Health centre, at the top of the list: one table for how each network, BitTorrent, eMule, the ports and NAT, the VPN, the free space, the battery, the permissions, the app's health and the crashes stand.
+- Each line says in words whether it is fine, to look at or to fix, with "Why" and a button to the page that solves it.
+- "Repair everything" first shows the list of what it will do (start a stopped network, reopen eMule's ports, reconnect to a server, reload the lists) and changes no setting.
+- Its Diagnostic part gathers the log, the crashes and reports, and "Keep the app alive".
+- The Home "Networks" card opens the Centre and shows its summary; a point to fix marks Settings.
