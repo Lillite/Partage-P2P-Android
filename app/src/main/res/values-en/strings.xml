@@ -205,6 +205,11 @@
     <string name="find_group_messages">Messages</string>
     <string name="find_group_flux">Feed</string>
     <string name="find_group_help">Help</string>
+    <string name="find_scope_only">Only the lines of %1$s</string>
+    <string name="find_everywhere">Search the whole app</string>
+    <string name="find_in_network">Search in %1$s (settings, pages, tools)</string>
+    <string name="find_shortcut">Search everywhere</string>
+    <string name="find_shortcut_long">Search everywhere in the app</string>
     <!-- LD-39: qBittorrent search plugins -->
     <string name="permission_python_label">Run search plugins</string>
     <string name="permission_python_description">Lets Partage P2P hand a qBittorrent search plugin to its Python extension.</string>

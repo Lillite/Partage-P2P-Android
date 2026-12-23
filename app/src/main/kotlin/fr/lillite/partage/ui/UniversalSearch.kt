@@ -94,12 +94,14 @@ private const val ASKED_MAX = 20
  * Everything stays on the phone.
  */
 @Composable
-fun UniversalSearch(vm: MainViewModel, openTab: (String) -> Unit, close: () -> Unit) {
+fun UniversalSearch(vm: MainViewModel, openTab: (String) -> Unit, initial: String = "", scope: String? = null, close: () -> Unit) {
     val model: FindModel = androidx.lifecycle.viewmodel.compose.viewModel()
     LaunchedEffect(Unit) { model.start(vm) }
     val index by model.index.collectAsState()
     val ready by model.ready.collectAsState()
-    var q by rememberSaveable { mutableStateOf("") }
+    var q by rememberSaveable { mutableStateOf(initial) }
+    // OA-36: opened from a network's Réglages, only that network's lines, until « Chercher dans toute l'appli »
+    var limited by rememberSaveable { mutableStateOf(scope) }
     var filters by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var term by remember { mutableStateOf<Glossary.Term?>(null) }
     val lockedNow by fr.lillite.partage.security.LockState.locked.collectAsState()
@@ -116,7 +118,7 @@ fun UniversalSearch(vm: MainViewModel, openTab: (String) -> Unit, close: () -> U
     val net by model.net.collectAsState()
     val recent by vm.findRecent.collectAsState()
     val enough = enough(typed)
-    val shown by produceState(emptyList<Shown>(), typed, groups, index, messagesLocked, settings, net) {
+    val shown by produceState(emptyList<Shown>(), typed, groups, index, messagesLocked, settings, net, limited) {
         if (!enough) {
             value = emptyList()
             return@produceState
@@ -124,7 +126,7 @@ fun UniversalSearch(vm: MainViewModel, openTab: (String) -> Unit, close: () -> U
         // a short pause: a letter typed meanwhile starts again without searching for nothing
         delay(SEARCH_PAUSE_MS)
         value = withContext(Dispatchers.Default) {
-            find(vm, index, typed, groups, messagesLocked, settings, net)
+            find(vm, index, typed, groups, messagesLocked, settings, net).filter { limited == null || it.entry.path.firstOrNull() == limited }
         }
     }
 
@@ -135,6 +137,8 @@ fun UniversalSearch(vm: MainViewModel, openTab: (String) -> Unit, close: () -> U
             return
         }
         close()
+        // OA-31: « Retour » on the page opened comes back here, with the same input
+        vm.findOpened(typed, limited)
         open(vm, e, openTab)
     }
 
@@ -148,6 +152,12 @@ fun UniversalSearch(vm: MainViewModel, openTab: (String) -> Unit, close: () -> U
                         placeholder = { Text(stringResource(R.string.find_hint), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         trailingIcon = { if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Default.Close, stringResource(R.string.find_erase)) } },
                     )
+                }
+                limited?.let { network ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.find_scope_only, network), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        TextButton({ limited = null }, Modifier.testTag("partout-toute-appli")) { Text(stringResource(R.string.find_everywhere)) }
+                    }
                 }
                 // OA-33: quick filters, by group
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -212,7 +222,8 @@ private suspend fun find(
     vm: MainViewModel, index: fr.lillite.partage.core.find.FindIndex, typed: String, groups: Set<FindGroup>,
     messagesLocked: Boolean, settings: fr.lillite.partage.UserSettings, net: fr.lillite.partage.networks.NetContext?,
 ): List<Shown> {
-    val found = index.search(typed, groups).map { it.entry }
+    // more lines per group: those of one network are kept when the search is limited to it (OA-36)
+    val found = index.search(typed, groups, perGroup = PER_GROUP).map { it.entry }
     yield()
     val extra = asked(vm, typed, groups, messagesLocked)
     yield()
@@ -264,6 +275,9 @@ private fun enough(typed: String) = fr.lillite.partage.core.find.FindText.tokens
 /** OA-35: the pause before searching, so fast typing searches only once. */
 private const val SEARCH_PAUSE_MS = 60L
 
+/** Lines kept per group of results (the screen shows them all, in a list built as it scrolls). */
+private const val PER_GROUP = 200
+
 /** The bottom-bar page of a line that opens a tab. */
 private fun tabOf(kind: String, rest: String): String? = when (kind) {
     "tr" -> if (rest.startsWith("BITTORRENT")) Tabs.TORRENTS else Tabs.EMULE
@@ -290,9 +304,16 @@ private fun open(vm: MainViewModel, e: FindEntry, openTab: (String) -> Unit) {
         page != null -> vm.openSettings(page)
 
         // OA-19: a BitTorrent setting is found in BitTorrent › Réglages, its search filled in
-        kind == "bt" -> vm.openNetworkPage(Tabs.TORRENTS, "Réglages", null, e.title)
+        kind == "bt" -> {
+            FindMark.ask(e.title, "bt")
+            vm.openNetworkPage(Tabs.TORRENTS, "Réglages", null, e.title)
+        }
 
-        kind == "set" -> vm.openSettings(rest.substringBefore(':'))
+        // OA-31: the page scrolls to the line and highlights it
+        kind == "set" -> {
+            FindMark.ask(e.title, rest.substringBefore(':'))
+            vm.openSettings(rest.substringBefore(':'))
+        }
 
         kind == "friend" -> {
             val key = rest.substringBefore('|')

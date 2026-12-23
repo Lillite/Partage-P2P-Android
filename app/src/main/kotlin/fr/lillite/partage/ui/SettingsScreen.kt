@@ -250,6 +250,16 @@ private const val ALL_NETWORKS_SUMMARY = "Chaque réseau et sous-réseau (BitTor
 @Composable
 private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (String) -> Unit, open: (String) -> Unit) {
     LazyColumn(Modifier.fillMaxSize().testTag("accueil-reglages")) {
+        // OA-36: « Rechercher partout » at the top of the Réglages, with what is typed below
+        item {
+            androidx.compose.material3.OutlinedButton(
+                { vm.openFind(query) },
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp).testTag("reglages-partout"),
+            ) {
+                Icon(Icons.Default.Search, null)
+                Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.find_shortcut_long), Modifier.padding(start = 8.dp))
+            }
+        }
         item {
             OutlinedTextField(
                 query, onQuery, Modifier.fillMaxWidth().padding(12.dp), singleLine = true,
@@ -427,7 +437,7 @@ private fun CommunauteEntry() {
 
 @Composable
 private fun Entry(title: String, summary: String, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).rowPadding(16.dp, 12.dp)) {
+    Column(Modifier.fillMaxWidth().findMark(title).clickable(onClick = onClick).rowPadding(16.dp, 12.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         // AF-10: « Masquer les descriptions » ; TalkBack still reads the description
         val shown = Display.summary(LocalDisplay.current, summary)
@@ -752,7 +762,7 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
 @Composable
 private fun Toggle(title: String, summary: String, value: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable { onChange(!value) }.rowPadding(16.dp, 10.dp),
+        Modifier.fillMaxWidth().findMark(title).clickable { onChange(!value) }.rowPadding(16.dp, 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

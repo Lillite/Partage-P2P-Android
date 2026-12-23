@@ -21,6 +21,9 @@ object Shortcuts {
      */
     const val EXTRA_DEFAULT_DISPLAY = "affichage-par-defaut"
 
+    /** OA-36: opens « Rechercher partout ». */
+    const val EXTRA_FIND = "rechercher-partout"
+
     /** Opens the « Créer un torrent » window (CT-5). */
     const val EXTRA_CREATE = "creer-torrent"
 
@@ -60,6 +63,15 @@ object Shortcuts {
                         .build(),
                 )
             }
+            // OA-36: the whole app, first of the pages
+            add(
+                ShortcutInfoCompat.Builder(context, "rechercher-partout")
+                    .setShortLabel(context.getString(R.string.find_shortcut))
+                    .setLongLabel(context.getString(R.string.find_shortcut_long))
+                    .setIcon(IconCompat.createWithResource(context, android.R.drawable.ic_menu_search))
+                    .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_FIND, true))
+                    .build(),
+            )
             add(tab(context, Tabs.SEARCH, "Rechercher", android.R.drawable.ic_menu_search))
             add(tab(context, Tabs.TORRENTS, "Torrents", android.R.drawable.stat_sys_download))
             add(tab(context, Tabs.EMULE, "eMule", android.R.drawable.stat_sys_download_done))

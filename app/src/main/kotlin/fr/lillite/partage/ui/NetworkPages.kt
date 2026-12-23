@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +74,8 @@ internal fun NetworkPageHost(vm: MainViewModel, tab: String, sub: String, root: 
     val page = stack.lastOrNull()
     Column(Modifier.fillMaxSize()) {
         if (page == null) {
+            // OA-36: at the top of a network's Réglages, « Rechercher partout » limited to that network
+            NETWORK_SCOPE[tab]?.takeIf { sub == "Réglages" }?.let { network -> FindInNetwork(vm, network) }
             root(query) { open(it) }
         } else {
             LaunchedEffect(page) { fr.lillite.partage.core.Journal.action("$sub $tab : $page") }
@@ -86,6 +89,21 @@ internal fun NetworkPageHost(vm: MainViewModel, tab: String, sub: String, root: 
                 SettingsPage(vm, bt, page) { next -> if (next == null) back() else open(next) }
             }
         }
+    }
+}
+
+/** The first part of the places of a network's lines in « Rechercher partout » (« BitTorrent › Réglages › … »). */
+internal val NETWORK_SCOPE = mapOf(fr.lillite.partage.Tabs.TORRENTS to "BitTorrent", fr.lillite.partage.Tabs.EMULE to "eMule")
+
+/** OA-36: opens « Rechercher partout » on [network]'s lines only (« Chercher dans toute l'appli » widens it). */
+@Composable
+private fun FindInNetwork(vm: MainViewModel, network: String) {
+    androidx.compose.material3.OutlinedButton(
+        { vm.openFind(scope = network) },
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("chercher-dans-reseau"),
+    ) {
+        Icon(Icons.Default.Search, null)
+        Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.find_in_network, network), Modifier.padding(start = 8.dp))
     }
 }
 

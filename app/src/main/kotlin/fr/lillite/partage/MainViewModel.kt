@@ -2368,6 +2368,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun settingsPageShown() { _settingsPage.value = null }
 
+    /** « Rechercher partout » asked open (OA-36): [query] typed in, [scope] the network it is limited to (null: the whole app). */
+    data class FindAsk(val query: String, val scope: String?, val serial: Long)
+    private var findSerial = 0L
+    private val _findAsk = MutableStateFlow<FindAsk?>(null)
+    val findAsk: StateFlow<FindAsk?> = _findAsk.asStateFlow()
+    fun openFind(query: String = "", scope: String? = null) {
+        _findReturn.value = null
+        _findAsk.value = FindAsk(query, scope, ++findSerial)
+    }
+    fun findClosed() { _findAsk.value = null }
+
+    private val _findReturn = MutableStateFlow<FindAsk?>(null)
+    /** OA-31: the search a result was opened from; « Retour » on its page opens it again, with the same input. */
+    val findReturn: StateFlow<FindAsk?> = _findReturn.asStateFlow()
+    fun findOpened(query: String, scope: String?) { _findReturn.value = FindAsk(query, scope, ++findSerial) }
+    fun findReturnUsed() { _findReturn.value = null }
+
     /** A page asked in a network tab (OA-19, OA-20): [route] null for the sub-tab itself; [from] the tab to go back to. */
     data class NetworkPage(val tab: String, val sub: String, val route: String?, val query: String, val from: String?, val serial: Long)
     private val _networkPage = MutableStateFlow<NetworkPage?>(null)

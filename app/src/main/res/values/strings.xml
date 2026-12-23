@@ -205,6 +205,11 @@
     <string name="find_group_messages">Messages</string>
     <string name="find_group_flux">Flux</string>
     <string name="find_group_help">Aide</string>
+    <string name="find_scope_only">Seulement les lignes de %1$s</string>
+    <string name="find_everywhere">Chercher dans toute l\'appli</string>
+    <string name="find_in_network">Rechercher dans %1$s (réglages, pages, outils)</string>
+    <string name="find_shortcut">Rechercher partout</string>
+    <string name="find_shortcut_long">Rechercher partout dans l\'appli</string>
     <!-- LD-39 : extensions de recherche de qBittorrent -->
     <string name="permission_python_label">Lancer les extensions de recherche</string>
     <string name="permission_python_description">Permet à Partage P2P de confier une extension de recherche de qBittorrent à son extension Python.</string>
