@@ -430,6 +430,7 @@
         <item quantity="one">%1$d téléchargement</item>
         <item quantity="many">%1$d téléchargements</item>
         <item quantity="other">%1$d téléchargements</item>
+    </plurals>
     <!-- RS-18 : import d'une instance Prowlarr ou Jackett entière -->
     <string name="sources_import_prowlarr">Tout un Prowlarr (un indexeur par source)</string>
     <string name="sources_import_jackett">Tout un Jackett (un indexeur par source)</string>

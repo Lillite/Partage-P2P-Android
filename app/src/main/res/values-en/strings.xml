@@ -427,6 +427,7 @@
     <plurals name="partage_telechargements">
         <item quantity="one">%1$d download</item>
         <item quantity="other">%1$d downloads</item>
+    </plurals>
     <!-- RS-18 : import d'une instance Prowlarr ou Jackett entière -->
     <string name="sources_import_prowlarr">A whole Prowlarr (one source per indexer)</string>
     <string name="sources_import_jackett">A whole Jackett (one source per indexer)</string>
