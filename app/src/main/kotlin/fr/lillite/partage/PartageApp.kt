@@ -24,6 +24,9 @@ class PartageApp : Application() {
         private set
     lateinit var engines: Engines
         private set
+
+    /** The user's seedboxes, one store for the whole app (sending, and the search of RS-19). */
+    val seedboxes: SeedboxStore by lazy { SeedboxStore(this) }
     lateinit var crashes: CrashReports
     lateinit var updater: fr.lillite.partage.update.Updater
         private set
