@@ -147,7 +147,7 @@ class WebShares(
 
     private fun load(): List<WebShare> = runCatching {
         PrivateStore.readText(file)?.let { json.decodeFromString(ListSerializer(WebShare.serializer()), it) }
-    }.getOrNull().orEmpty()
+    }.getOrNull().orEmpty().map { it.withSpentKnown() }
 
     private fun save(list: List<WebShare>) {
         val kept = list.filter { clock() < it.expiresAt }
@@ -165,8 +165,8 @@ class WebShares(
         const val MAX_LOG = 50
         const val MAX_PARTIAL = 64
 
-        /** The margin of a limited link: at least 4 MiB, else a tenth of the file, always under one file. */
-        const val MARGIN_MIN = 4L * 1024 * 1024
+        /** The margin of a limited link: a tenth of the file, at least 64 KiB, always under one file. */
+        const val MARGIN_MIN = 64L * 1024
         const val MARGIN_PART = 10
     }
 }

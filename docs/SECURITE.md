@@ -77,8 +77,8 @@ peuvent pas garantir le comportement de chaque site.
   téléchargement compte chaque fois qu'une adresse a reçu autant d'octets que le fichier en contient,
   quelle que soit la façon de les demander ; un HEAD, l'aperçu d'une messagerie ou une plage refusée ne
   comptent rien. Un lien limité a un budget d'octets pour tout le monde ensemble : son nombre de
-  téléchargements fois la taille du fichier, plus une marge pour les reprises, toujours inférieure à un
-  fichier. Chaque réponse réserve ses octets, et la réservation est écrite sur le disque avant leur
+  téléchargements fois la taille du fichier, plus une marge pour les reprises (un dixième du fichier, au moins 64 Kio, toujours
+  inférieure à un fichier) ; le nombre atteint, le lien se ferme. Chaque réponse réserve ses octets, et la réservation est écrite sur le disque avant leur
   départ : ni des requêtes simultanées, ni un plantage, ni un redémarrage ne donnent plus de copies
   entières que le nombre. Ce qu'une réponse coupée n'a pas envoyé revient au budget. Un aperçu ne
   dépense que ses octets et ne bloque personne. Un fichier modifié depuis la création du lien n'est

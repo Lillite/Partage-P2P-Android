@@ -21,11 +21,15 @@ internal fun shareFull() = HttpResponse.text(410, "Nombre de téléchargements a
 internal fun WebShare.budget(): Long =
     if (size == 0L) 0 else maxDownloads * size + minOf(size - 1, maxOf(WebShares.MARGIN_MIN, size / WebShares.MARGIN_PART))
 
-/** The link still serves: before its date (checked by the caller), and with something left to send. */
+/** For a link saved before the budget existed: what already left, at the least. */
+internal fun WebShare.withSpentKnown(): WebShare =
+    if (maxDownloads == 0 || spent > 0) this else copy(spent = minOf(budget(), used * size + partial.values.sum()))
+
+/** The link still serves: before its date (checked by the caller), its number not reached, and bytes left to send. */
 internal fun WebShare.hasRoom(): Boolean = when {
     maxDownloads == 0 -> true
     size == 0L -> used < maxDownloads
-    else -> spent < budget()
+    else -> used < maxDownloads && spent < budget()
 }
 
 /**

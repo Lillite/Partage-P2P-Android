@@ -74,7 +74,8 @@ site's behaviour.
   sees the links. The count goes by the bytes really sent: a download counts each time an address has
   received as many bytes as the file holds, however they were asked; a HEAD, a messaging app's preview
   or a refused range count nothing. A limited link has a budget of bytes for everyone together: its
-  number of downloads times the file's size, plus a margin for resumes that is always under one file.
+  number of downloads times the file's size, plus a margin for resumes (a tenth of the file, at least 64 KiB, always under one file);
+  once the number is reached, the link closes.
   Each answer books its bytes, and the booking is written to the disk before they leave: neither
   simultaneous requests, nor a crash, nor a restart yield more whole copies than the count. What a cut
   answer did not send goes back to the budget. A preview spends only its bytes and blocks nobody. A

@@ -100,9 +100,8 @@ class WebSharesTest {
         // the one download is still there for the person the link was sent to
         assertEquals(200, get(s, sh.token, "192.168.1.30").code)
         assertEquals(1, used(s))
-        // the margin's bytes left are less than a file, then nothing
-        assertEquals(999, bodyOf(s, sh.token, "192.168.1.31"))
-        assertEquals(-410, bodyOf(s, sh.token, "192.168.1.32"))
+        // the number is reached: nobody gets a byte more
+        assertEquals(-410, bodyOf(s, sh.token, "192.168.1.31"))
     }
 
     @Test fun aDownloadInPiecesCountsOnceAndAResumeFinishesIt() {
@@ -120,7 +119,7 @@ class WebSharesTest {
         assertTrue(rest.headers.contains("Content-Range" to "bytes $cut-299999/300000"))
         assertEquals(1, used(s))
         assertTrue(s.list.value.single().partial.isEmpty())
-        assertEquals(299_999, bodyOf(s, sh.token, "192.168.1.21"))
+        assertEquals(-410, bodyOf(s, sh.token, "192.168.1.21"))
         assertEquals(-410, bodyOf(s, sh.token))
     }
 
@@ -142,11 +141,10 @@ class WebSharesTest {
         // 2 downloads of 1000 bytes and a margin under one file: 2999 bytes at most, however asked
         assertEquals(2999L, sh.budget())
         repeat(3) { assertEquals(999, bodyOf(s, sh.token, range = "bytes=1-")) }
-        assertEquals(2, bodyOf(s, sh.token, range = "bytes=1-"))
         assertEquals(2, used(s))
         assertEquals(-410, bodyOf(s, sh.token, range = "bytes=1-"))
         assertEquals(-410, bodyOf(s, sh.token, "192.168.1.21"))
-        assertEquals(2999L, spent(s))
+        assertEquals(2997L, spent(s))
     }
 
     @Test fun previewsSpendOnlyTheirBytesAndBlockNobody() {
@@ -158,10 +156,10 @@ class WebSharesTest {
         // the person the link was sent to still gets the whole file
         assertEquals(1000, bodyOf(s, sh.token, "192.168.1.30"))
         assertEquals(1, used(s))
-        // what is left of the margin is less than a file: never a second copy
-        assertEquals(499, bodyOf(s, sh.token, "192.168.1.31"))
-        assertEquals(-410, bodyOf(s, sh.token, "192.168.1.32"))
+        // the number is reached: closed, whatever is left of the margin
+        assertEquals(-410, bodyOf(s, sh.token, "192.168.1.31"))
         assertEquals(1, used(s))
+        assertFalse(s.list.value.single().open(now))
     }
 
     @Test fun simultaneousRequestsCannotGoPastTheBudget() {
@@ -204,6 +202,12 @@ class WebSharesTest {
         s.serve(request(sh.token), true) // the app dies while sending
         // after a restart, those bytes are spent: a crash counts too much, never too little
         assertEquals(1000L, shares().list.value.single().spent)
+    }
+
+    @Test fun aLinkSavedBeforeTheBudgetKeepsWhatAlreadyLeft() {
+        val old = WebShare("t", data.path, "f", 1000, 0, Long.MAX_VALUE, maxDownloads = 2, used = 1, partial = mapOf("a" to 300L))
+        assertEquals(1300L, old.withSpentKnown().spent)
+        assertEquals(0L, old.copy(maxDownloads = 0).withSpentKnown().spent)
     }
 
     @Test fun anEmptyFileCountsEachAnswerUpToTheNumber() {
