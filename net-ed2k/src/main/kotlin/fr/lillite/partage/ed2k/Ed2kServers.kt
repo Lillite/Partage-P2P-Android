@@ -590,20 +590,36 @@ internal class Ed2kServers(
         if (files.isNotEmpty()) u.getSources(e, files)
     }
 
-    /** Global search: the request goes to every server of the list; results arrive as they come. */
-    fun globalSearch(request: SearchRequest, onResults: (String, List<SearchEntry>) -> Unit): AutoCloseable {
+    /**
+     * Global search: the request goes to every server of the list; results arrive as they come.
+     * RS-7 ([resend]): [RESEND_AFTER_MS] after the last send, the servers that did not answer get it
+     * once more (a lost UDP packet), never more than 2 sends per server and search; [onLateServer]
+     * is told of each server that answered only then.
+     */
+    fun globalSearch(
+        request: SearchRequest,
+        resend: Boolean = false,
+        onLateServer: () -> Unit = {},
+        onResults: (String, List<SearchEntry>) -> Unit,
+    ): AutoCloseable {
         if (!policy().globalSearch) error(Texts.get("ed2k.ed2kServers.rechercheGlobaleDesactivee"))
         val u = udp ?: error(Texts.get("ed2k.ed2kServers.canalUdpServeurs"))
-        searchListeners += onResults
+        val answered = ConcurrentHashMap.newKeySet<String>()
+        val resent = ConcurrentHashMap.newKeySet<String>()
+        val listener: (String, List<SearchEntry>) -> Unit = { id, entries ->
+            if (answered.add(id) && id in resent) onLateServer()
+            onResults(id, entries)
+        }
+        searchListeners += listener
         val targets = list.candidates().filter { it.fails < BACKOFF_FAILS }
+        val open = java.util.concurrent.atomic.AtomicBoolean(true)
         Thread({
-            for (e in targets) {
-                if (udp == null) break
-                u.search(e, request)
-                Thread.sleep(40) // about 25 servers a second: no burst on the phone's link
-            }
+            globalSends(targets, { udp != null && open.get() }, { e -> u.search(e, request) }, answered, resent, resend, Thread::sleep)
         }, "ed2k-global-search").apply { isDaemon = true; start() }
-        return AutoCloseable { searchListeners -= onResults }
+        return AutoCloseable {
+            open.set(false)
+            searchListeners -= listener
+        }
     }
 
     val globalSearchTargets: Int get() = list.candidates().count { it.fails < BACKOFF_FAILS }
@@ -640,6 +656,8 @@ internal class Ed2kServers(
         const val LOGIN_TIMEOUT = 20_000L
         /** Servers that failed this often are tried last. */
         const val BACKOFF_FAILS = 2
+        /** RS-7: the servers silent this long after the last send of a global search get it once more. */
+        const val RESEND_AFTER_MS = 8_000L
         const val PING_EVERY = 30 * 60_000L
         /** Status requests to a server in quarantine, until it answered [ServerTrust.ANSWERS_NEEDED] times. */
         const val QUARANTINE_PING_EVERY = 3 * 60_000L
@@ -651,6 +669,37 @@ internal class Ed2kServers(
         const val NETWORK_RESUME_GAP = 60_000L
         /** The last high-ID server goes first only if it gave that ID within this time (CX-14). */
         const val LAST_HIGH_MAX_AGE = 7 * 24 * 3_600_000L
+
+        /** Between two UDP sends of a global search: about 25 servers a second, no burst on the phone's link. */
+        const val GLOBAL_SEND_GAP_MS = 40L
+
+        /**
+         * The sends of one global search: every server of [targets]; RS-7 ([resend]): after
+         * [RESEND_AFTER_MS], those not in [answered] once more (put in [resent]), 2 sends per server at most.
+         */
+        fun globalSends(
+            targets: List<ServerEntry>,
+            open: () -> Boolean,
+            send: (ServerEntry) -> Unit,
+            answered: Set<String>,
+            resent: MutableSet<String>,
+            resend: Boolean,
+            sleep: (Long) -> Unit,
+        ) {
+            for (e in targets) {
+                if (!open()) return
+                send(e)
+                sleep(GLOBAL_SEND_GAP_MS)
+            }
+            if (!resend || !open()) return
+            sleep(RESEND_AFTER_MS)
+            for (e in targets) {
+                if (!open()) return
+                if (e.id in answered || !resent.add(e.id)) continue
+                send(e)
+                sleep(GLOBAL_SEND_GAP_MS)
+            }
+        }
 
         fun hashBytes(h: Hash): ByteArray {
             val hex = h.toString()

@@ -102,6 +102,19 @@ public class KadId extends Hash {
         return this;
     }
 
+    /** eMule's SEARCHTOLERANCE (Defines.h): the first 32 bits of the distance of a node that stores a keyword. */
+    public static final long SEARCH_TOLERANCE = 16777216L;
+
+    /**
+     * RS-4: the first 32 bits of the XOR distance of [n1] and [n2], unsigned (eMule's
+     * {@code Get32BitChunk(0)}; our bytes 0 to 3 hold that chunk, most significant first).
+     */
+    public static long distanceTop32(final KadId n1, final KadId n2) {
+        long v = 0;
+        for (int i = 0; i < 4; ++i) v = (v << 8) | ((n1.at(i) ^ n2.at(i)) & 0xFF);
+        return v;
+    }
+
     // returns the distance between the two nodes
     // using the kademlia XOR-metric
     public static KadId distance(final KadId n1, final KadId n2) {

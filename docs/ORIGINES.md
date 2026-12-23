@@ -1478,13 +1478,13 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accept
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
 | RS-0 |Banc de mesure A/B sur les vrais réseaux (workflow mesures-sources.yml) | Cahier RS | — | — | GitHub Actions | — | net-bittorrent (tests) | — | Réimplémentation | Fait, PR 48 |
-| RS-1 |Recherche TCP sur chaque serveur eD2k connecté, pages « Plus » | eMule (recherche serveur) | eMule | — | — | eD2k OP_SEARCHREQUEST, OP_QUERY_MORE_RESULT | net-ed2k + jed2k | — | Réimplémentation | Prévu, lot 3 |
-| RS-2 |Recherche Kad sur chaque mot-clé, union refiltrée | eMule Kad | eMule | — | — | Kad KADEMLIA2_SEARCH_KEY_REQ | net-ed2k + jed2k | — | Réimplémentation | Prévu, lot 3 |
-| RS-3 |Relance Kad « plus de contacts » (KADEMLIA_FIND_VALUE_MORE) | eMule Search.cpp | eMule | — | — | Kad | jed2k | — | Réimplémentation | Prévu, lot 3 |
-| RS-4 |Phase directe Kad dans la tolérance de recherche d'eMule | eMule Defines.h SEARCHTOLERANCE | eMule | — | — | Kad | jed2k | — | Réimplémentation | Prévu, lot 3 |
-| RS-5 |Durée d'écoute Kad adaptative | eMule SEARCHKEYWORD_LIFETIME | eMule | — | — | Kad | net-ed2k | — | Réimplémentation | Prévu, lot 3 |
-| RS-6 |Variantes d'accents des mots-clés Kad | Cahier RS | — | — | — | Kad | net-ed2k | — | Réimplémentation | Prévu, lot 3 |
-| RS-7 |Second envoi de la recherche globale UDP aux serveurs muets | eMule (recherche globale) | eMule | — | — | eD2k OP_GLOBSEARCHREQ | net-ed2k | — | Réimplémentation | Prévu, lot 3 |
+| RS-1 |Recherche TCP sur chaque serveur eD2k connecté, pages « Plus » | eMule (recherche serveur) | eMule | — | — | eD2k OP_SEARCHREQUEST, OP_QUERY_MORE_RESULT | net-ed2k + jed2k | — | Réimplémentation | En cours, lot 3 (banc A/B) |
+| RS-2 |Recherche Kad sur chaque mot-clé, union refiltrée | eMule Kad | eMule | — | — | Kad KADEMLIA2_SEARCH_KEY_REQ | net-ed2k + jed2k | — | Réimplémentation | En cours, lot 3 (banc A/B) |
+| RS-3 |Relance Kad « plus de contacts » (KADEMLIA_FIND_VALUE_MORE) | eMule Search.cpp | eMule | — | — | Kad | jed2k | — | Réimplémentation | En cours, lot 3 (banc A/B) |
+| RS-4 |Phase directe Kad dans la tolérance de recherche d'eMule | eMule Defines.h SEARCHTOLERANCE | eMule | — | — | Kad | jed2k | — | Réimplémentation | En cours, lot 3 (banc A/B) |
+| RS-5 |Durée d'écoute Kad adaptative | eMule SEARCHKEYWORD_LIFETIME | eMule | — | — | Kad | net-ed2k | — | Réimplémentation | En cours, lot 3 (banc A/B) |
+| RS-6 |Variantes d'accents des mots-clés Kad | Cahier RS | — | — | — | Kad | net-ed2k | — | Réimplémentation | En cours, lot 3 (banc A/B) |
+| RS-7 |Second envoi de la recherche globale UDP aux serveurs muets | eMule (recherche globale) | eMule | — | — | eD2k OP_GLOBSEARCHREQ | net-ed2k | — | Réimplémentation | En cours, lot 3 (banc A/B) |
 | RS-8 |Index DHT : récolte passive des empreintes demandées ou annoncées par d'autres nœuds | Cahier RS ; alertes dht_get_peers / dht_announce de libtorrent | — | libtorrent | — | BEP 5, BEP 9 | net-bittorrent | — | Réimplémentation | Fait, PR 48 (DhtHarvestTest) |
 | RS-9 |Index DHT : récupérations de métadonnées parallèles sur secteur | Cahier RS | — | libtorrent | — | BEP 9 | net-bittorrent | — | Réimplémentation | Fait, PR 48 (DhtHarvestTest) |
 | RS-10 |Scrape DHT côté client (BEP 33) : recherche get_peers scrape=1 par dht_direct_request, filtres BFsd/BFpe fusionnés, sources affichées dans les résultats de l'index (réglage dhtScrape) | BEP 33 ; libtorrent répond mais n'envoie pas | — | libtorrent | — | BEP 33 | net-bittorrent + liaison bdecode_string_bytes_ex (libtorrent4j) | — | Réimplémentation | Fait, PR 76 (DhtScrapeTest, DhtScrapeAnswerTest, DhtIndexTest) ; magnets des sites sans sources : lot 4 |
@@ -1511,8 +1511,8 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accept
 | RS-31 |Échange d'index BitTorrent entre utilisateurs de l'appli, avec popularité | Tribler (popularité), SharedIndex | — | Tribler | — | — | core + net-bittorrent | — | Réimplémentation | Fait, PR 84 (SharedIndexTest.rs31 : version 2 avec popularité, plus faible valeur gardée) |
 | RS-32 |Flux des nouveautés de l'index DHT | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 8 |
 | RS-33 |Flux légaux par défaut | Cahier RS | — | — | — | RSS | app | — | Réimplémentation | Prévu, lot 8 |
-| RS-34 |Recherche de sources Kad relancée sur les nœuds muets | eMule Kad | eMule | — | — | Kad | jed2k | — | Réimplémentation | Prévu, lot 3+ |
-| RS-35 |Notes Kad dans les résultats | eMule Kad | eMule | — | — | Kad | net-ed2k | — | Réimplémentation | Prévu, lot 3+ |
+| RS-34 |Recherche de sources Kad relancée sur les nœuds muets | eMule Kad | eMule | — | — | Kad | jed2k | — | Réimplémentation | En cours, lot 3 (banc A/B) |
+| RS-35 |Notes Kad dans les résultats | eMule Kad | eMule | — | — | Kad | net-ed2k | — | Réimplémentation | En cours, lot 3 (banc A/B) |
 | RS-36 |Sources croisées eMule et BitTorrent | Cahier RS | eMule | libtorrent | — | — | core | — | Réimplémentation | Prévu, lot 5+ |
 | RS-37 |Écran « Où je cherche » | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 9 |
 | RS-38 |Nœuds d'amorçage morts sautés | Cahier RS | — | libtorrent | — | BEP 5 | net-bittorrent | — | Réimplémentation | Prévu, lot 7 |

@@ -3,6 +3,7 @@ package org.dkf.jed2k.kad.traversal.algorithm;
 import org.dkf.jed2k.Utils;
 import org.dkf.jed2k.exception.JED2KException;
 import org.dkf.jed2k.kad.Filter;
+import org.dkf.jed2k.kad.KadTuning;
 import org.dkf.jed2k.kad.Listener;
 import org.dkf.jed2k.kad.NodeEntry;
 import org.dkf.jed2k.kad.NodeImpl;
@@ -27,10 +28,18 @@ public abstract class FindData extends Traversal {
     public static final byte KADEMLIA_FIND_NODE = (byte)0x0b;
     public static final byte KADEMLIA_FIND_VALUE = (byte)0x02;
     public static final byte KADEMLIA_STORE = (byte)0x04;
+    /** RS-3: eMule's KADEMLIA_FIND_VALUE_MORE (opcodes.h: KADEMLIA_FIND_NODE), 11 contacts instead of 2. */
+    public static final byte KADEMLIA_FIND_VALUE_MORE = KADEMLIA_FIND_NODE;
+    /** eMule asks for more contacts once 3 × KADEMLIA_FIND_VALUE nodes were tried (Search.cpp, JumpStart). */
+    private static final int MORE_AFTER_TRIED = 6;
+    /** RS-4: fewer nodes than this within the tolerance: the direct step keeps every node, as before. */
+    private static final int TOLERANCE_MIN_NODES = 3;
     private static final Logger log = org.slf4j.LoggerFactory.getLogger(FindData.class);
 
     protected long size = 0;
     protected final Listener sink;
+    /** RS-3: KADEMLIA_FIND_VALUE_MORE sent once per lookup, as eMule (pRequestedMoreNodesContact). */
+    private boolean askedMore = false;
 
     public FindData(final NodeImpl ni, final KadId t, long size, final Listener l) {
         super(ni, t);
@@ -82,6 +91,72 @@ public abstract class FindData extends Traversal {
         return new FindDataObserver(this, endpoint, id, portTcp, version);
     }
 
+    /** The lookup asks for values (keywords, sources, notes), not for a place to store. */
+    private boolean findsValue() {
+        Kad2Req req = new Kad2Req();
+        update(req);
+        return req.getSearchType() == KADEMLIA_FIND_VALUE;
+    }
+
+    @Override
+    protected void addRequests() {
+        if (KadTuning.findValueMore && !askedMore && findsValue()) askMoreIfClosestDead();
+        super.addRequests();
+    }
+
+    /**
+     * RS-3, eMule's Search.cpp (JumpStart): once 6 nodes were tried, if the 2 closest tried ones did
+     * not answer, the closest one that answered is asked again, for 11 contacts: the closest live
+     * nodes may only have been the dead ones' duplicates in the 2-contact answers.
+     */
+    private void askMoreIfClosestDead() {
+        int tried = 0;
+        int closestDead = 0;
+        Observer closestAlive = null;
+        for (final Observer o : results) {
+            if (!Utils.isBit(o.getFlags(), Observer.FLAG_QUERIED)) continue;
+            tried++;
+            boolean alive = Utils.isBit(o.getFlags(), Observer.FLAG_ALIVE);
+            boolean dead = Utils.isBit(o.getFlags(), Observer.FLAG_FAILED) || Utils.isBit(o.getFlags(), Observer.FLAG_SHORT_TIMEOUT);
+            if (tried <= 2) {
+                if (!dead || alive) return;
+                closestDead++;
+            } else if (alive && closestAlive == null) {
+                closestAlive = o;
+            }
+        }
+        if (closestDead < 2 || tried < MORE_AFTER_TRIED || closestAlive == null) return;
+        askedMore = true;
+        Observer more = newObserver(closestAlive.getEndpoint(), closestAlive.getId(), closestAlive.getPortTcp(), closestAlive.getVersion());
+        more.setExtra(true);
+        more.setFlags(more.getFlags() | Observer.FLAG_QUERIED);
+        Kad2Req req = new Kad2Req();
+        req.setReceiver(closestAlive.getId());
+        req.setTarget(target);
+        req.setSearchType(KADEMLIA_FIND_VALUE_MORE);
+        if (nodeImpl.invoke(req, closestAlive.getEndpoint(), more)) {
+            ++invokeCount;
+            KadTuning.moreAsked.incrementAndGet();
+            log.debug("[find data] {} closest nodes dead, asked {} for more contacts", target, closestAlive.getEndpoint());
+        }
+    }
+
+    /**
+     * RS-4: the nodes of the direct step, eMule's way: only those within SEARCHTOLERANCE of the
+     * target (Search.cpp, StorePacket), the ones that store the keyword; all of them when fewer than
+     * 3 are (a thin routing table), as before.
+     */
+    private List<Observer> directNodes() {
+        if (!KadTuning.directTolerance || !findsValue()) return results;
+        List<Observer> within = new java.util.ArrayList<>();
+        for (final Observer o : results) {
+            if (KadId.distanceTop32(o.getId(), target) <= KadId.SEARCH_TOLERANCE) within.add(o);
+        }
+        if (within.size() < TOLERANCE_MIN_NODES) return results;
+        KadTuning.directOutside.addAndGet(results.size() - within.size());
+        return within;
+    }
+
     @Override
     public boolean invoke(final Observer o) {
         assert o != null;
@@ -107,7 +182,7 @@ public abstract class FindData extends Traversal {
             }
 
             int added = 0;
-            for(final Observer o: results) {
+            for(final Observer o: directNodes()) {
                 if (added >= maxDirectNodes()) break;
                 // do not request failed nodes now
                 if (!Utils.isBit(o.getFlags(), Observer.FLAG_FAILED)

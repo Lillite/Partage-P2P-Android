@@ -322,4 +322,16 @@
     <string name="cpu_limite_taux">Processeur limité (taux choisi) · palier %1$d/%2$d</string>
     <string name="cpu_etat">Maintenant : %1$s</string>
     <string name="cpu_etat_libre">aucune limite</string>
+    <string name="notes_kad_titre">Notes Kad</string>
+    <string name="notes_kad_recherche">Recherche des notes dans Kad… (jusqu\'à 60 s)</string>
+    <string name="notes_kad_aucune">Aucune note publiée dans Kad pour ce fichier.</string>
+    <plurals name="notes_kad_moyenne">
+        <item quantity="one">Moyenne : %1$s / 5 sur %2$d note</item>
+        <item quantity="other">Moyenne : %1$s / 5 sur %2$d notes</item>
+    </plurals>
+    <plurals name="notes_kad_faux">
+        <item quantity="one">%1$d personne signale un faux.</item>
+        <item quantity="other">%1$d personnes signalent un faux.</item>
+    </plurals>
+    <string name="notes_kad_nomme">nommé « %1$s »</string>
 </resources>

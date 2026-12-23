@@ -57,6 +57,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import fr.lillite.partage.R
 import fr.lillite.partage.core.asMerged
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -716,6 +719,8 @@ private fun HitDialog(hit: MergedHit, vm: MainViewModel, onWork: (() -> Unit)? =
                 hit.check.dead?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
                 hit.check.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (md4 != null) {
+                    // RS-35: what Kad users say of this file (ratings, fakes), before downloading it
+                    ResultNotes(vm, md4, hit.size, hit.title)
                     Text("Empreinte eD2k : $md4", style = MaterialTheme.typography.bodySmall)
                     // AniDB: which anime, episode and group, only when asked, one request kept for good
                     val anidb by vm.aniDbIds.collectAsState()
@@ -736,6 +741,40 @@ private fun HitDialog(hit: MergedHit, vm: MainViewModel, onWork: (() -> Unit)? =
         confirmButton = { TextButton({ vm.download(hit); close() }) { Text("Télécharger") } },
         dismissButton = { TextButton(close) { Text("Fermer") } },
     )
+}
+
+/** RS-35: the Kad notes of a search result, asked once when its card opens (kept 29 min). */
+@Composable
+private fun ResultNotes(vm: MainViewModel, md4: String, size: Long, title: String) {
+    var notes by remember(md4) { mutableStateOf<List<fr.lillite.partage.ed2k.KadNote>?>(null) }
+    LaunchedEffect(md4) { notes = vm.resultNotes(md4, size) }
+    Text(stringResource(R.string.notes_kad_titre), Modifier.padding(top = 8.dp), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+    val list = notes
+    when {
+        list == null -> Text(stringResource(R.string.notes_kad_recherche), style = MaterialTheme.typography.bodySmall)
+
+        list.isEmpty() -> Text(stringResource(R.string.notes_kad_aucune), style = MaterialTheme.typography.bodySmall)
+
+        else -> {
+            val rated = list.filter { it.rating > 0 }
+            if (rated.isNotEmpty()) {
+                val average = "%.1f".format(rated.map { it.rating }.average())
+                Text(pluralStringResource(R.plurals.notes_kad_moyenne, rated.size, average, rated.size))
+            }
+            val fakes = list.count { it.rating == 1 }
+            if (fakes > 0) Text(pluralStringResource(R.plurals.notes_kad_faux, fakes, fakes), color = MaterialTheme.colorScheme.error)
+            list.forEach { n ->
+                Text(
+                    fr.lillite.partage.ed2k.KadNote.RATINGS.getOrElse(n.rating) { "?" } + if (n.comment.isNotBlank()) " : « ${n.comment} »" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (n.rating == 1) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                )
+                if (n.fileName.isNotBlank() && n.fileName != title) {
+                    Text(stringResource(R.string.notes_kad_nomme, n.fileName), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
 }
 
 @Composable

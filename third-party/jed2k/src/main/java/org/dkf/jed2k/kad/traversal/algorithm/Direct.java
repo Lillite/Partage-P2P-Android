@@ -1,5 +1,7 @@
 package org.dkf.jed2k.kad.traversal.algorithm;
 
+import org.dkf.jed2k.Utils;
+import org.dkf.jed2k.kad.KadTuning;
 import org.dkf.jed2k.kad.Listener;
 import org.dkf.jed2k.kad.NodeImpl;
 import org.dkf.jed2k.kad.traversal.observer.Observer;
@@ -68,6 +70,40 @@ public abstract class Direct extends Traversal {
         }
 
         super.finished(o);
+    }
+
+    /** RS-34: nodes of this step asked a second time. */
+    private final java.util.Set<KadId> retried = new java.util.HashSet<>();
+
+    /** RS-34: searches (keywords, sources, notes) ask a close mute node once more; a store does not. */
+    protected boolean retriesMute() { return false; }
+
+    /**
+     * RS-34: one of the closest storing nodes did not answer at all (no late answer either): its
+     * request or the answer was lost, so it is asked once more, a single time per node and search.
+     */
+    @Override
+    public void failed(final Observer o, int flags) {
+        if (KadTuning.retryMute && retriesMute() && !Utils.isBit(flags, SHORT_TIMEOUT) && !o.isExtra()
+                && retried.size() < KadTuning.RETRY_CLOSEST && closestPosition(o) < KadTuning.RETRY_CLOSEST && retried.add(o.getId())) {
+            Observer again = newObserver(o.getEndpoint(), o.getId(), o.getPortTcp(), o.getVersion());
+            again.setExtra(true);
+            results.add(again);
+            numTargetNodes = results.size();
+            KadTuning.muteRetried.incrementAndGet();
+        }
+        super.failed(o, flags);
+    }
+
+    /** Rank of [o] among the first requests of this step (closest first), extra ones left out. */
+    private int closestPosition(final Observer o) {
+        int i = 0;
+        for (final Observer r : results) {
+            if (r.isExtra()) continue;
+            if (r == o) return i;
+            i++;
+        }
+        return Integer.MAX_VALUE;
     }
 
     @Override

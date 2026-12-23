@@ -257,7 +257,7 @@ public abstract class Traversal {
         log.debug("[traversal] finished {} invoke-count {}", o, invokeCount);
         boolean contains = results.contains(o);
         // we have this observer or it was abandoned(size > MAX_RESULTS_COUNT)
-        assert contains || results.size() == MAX_RESULT_COUNT;
+        assert contains || results.size() == MAX_RESULT_COUNT || o.isExtra();
 
         // if this flag is set, it means we increased the
         // branch factor for it, and we should restore it

@@ -29,6 +29,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
@@ -761,38 +763,63 @@ class Ed2kEngine(
             if (hashTarget(query.text) != null) return fr.lillite.partage.core.SearchPager { false }
             val owner = Any()
             var pages = 0
+            var primaryDone = false
             val seen = HashSet<String>()
+            // RS-1: each secondary server's own pages, and those that said they have no more
+            val secondaryPages = HashMap<String, Int>()
+            val secondaryDone = HashSet<String>()
             return fr.lillite.partage.core.SearchPager { emit ->
                 val s = awaitSession()
                 // A search typed just after launch waits for the first login instead of failing.
                 if (withTimeoutOrNull(SEARCH_WAIT_SERVER) { while (srv.primary?.loggedIn != true) delay(250); true } == null)
                     error("Aucun serveur eD2k connecté")
                 val server = srv.primary?.entry?.let { "${it.host}:${it.port}" } ?: ""
+                val primaryId = srv.primary?.entry?.id
                 harvest.pace.userSearched()
-                val (page, more) = withContext(Dispatchers.IO) { serverSearchLock.withLock {
-                    // Subscribe before sending, so a fast answer cannot be missed.
-                    suspend fun ask(first: Boolean) = withTimeoutOrNull(25_000) {
-                        results.onSubscription { if (first) s.search(serverRequest(query)) else s.searchMore() }
-                            .first { r -> r.results.isEmpty() || r.results.any { it.source == SearchEntry.SOURCE_SERVER } }
+                val others = if (kadConfig().search.allServers) {
+                    srv.secondaries.filter { it.loggedIn && it.entry.id !in secondaryDone }.map { it.entry.id }
+                } else emptyList()
+                // RS-1: the secondary servers answer beside the primary one, each from its own files
+                kotlinx.coroutines.coroutineScope {
+                    val secondary = others.map { id ->
+                        async(Dispatchers.IO) { id to secondaryPageOrNothing(s, id, query, owner, secondaryPages.getOrDefault(id, 0)) }
                     }
-                    if (pages > 0 && serverSearchOwner != (owner to server)) {
-                        // Another search ran since, or the server changed: start again and skip
-                        // back to where we were (the server answers in the same order).
-                        var alert = ask(true)
-                        repeat(pages - 1) { if (alert?.isHasMoreResults == true) alert = ask(false) }
-                        if (alert?.isHasMoreResults != true) return@withLock emptyList<SearchHit>() to false
+                    val (page, more) = if (primaryDone) emptyList<SearchHit>() to false else withContext(Dispatchers.IO) { serverSearchLock.withLock {
+                        // Subscribe before sending, so a fast answer cannot be missed.
+                        suspend fun ask(first: Boolean) = withTimeoutOrNull(25_000) {
+                            results.onSubscription { if (first) s.search(serverRequest(query)) else s.searchMore() }
+                                // RS-1: the primary server's answer only (the secondary ones answer too now)
+                                .first { r -> (primaryId == null || r.server == primaryId) && (r.results.isEmpty() || r.results.any { it.source == SearchEntry.SOURCE_SERVER }) }
+                        }
+                        if (pages > 0 && serverSearchOwner != (owner to server)) {
+                            // Another search ran since, or the server changed: start again and skip
+                            // back to where we were (the server answers in the same order).
+                            var alert = ask(true)
+                            repeat(pages - 1) { if (alert?.isHasMoreResults == true) alert = ask(false) }
+                            if (alert?.isHasMoreResults != true) return@withLock emptyList<SearchHit>() to false
+                        }
+                        serverSearchOwner = owner to server
+                        serverSearchAt = System.currentTimeMillis()
+                        val alert = ask(pages == 0) ?: return@withLock emptyList<SearchHit>() to false
+                        pages++
+                        alert.results.filter { it.source == SearchEntry.SOURCE_SERVER }.map { hit(it, NetworkId.ED2K, name) } to alert.isHasMoreResults
+                    } }
+                    if (!more) primaryDone = true
+                    localIndex.add(page)
+                    harvest.userServerAnswers(page)
+                    var fresh = 0
+                    for (h in page) if (seen.add(h.link)) { fresh++; emit(h) }
+                    var othersMore = false
+                    for ((id, answer) in secondary.awaitAll()) {
+                        val (hits, hasMore) = answer
+                        secondaryPages[id] = secondaryPages.getOrDefault(id, 0) + 1
+                        if (hasMore) othersMore = true else secondaryDone += id
+                        localIndex.add(hits)
+                        harvest.userServerAnswers(hits)
+                        for (h in hits) if (seen.add(h.link)) { fresh++; searchGains.secondaryServers.incrementAndGet(); emit(h) }
                     }
-                    serverSearchOwner = owner to server
-                    serverSearchAt = System.currentTimeMillis()
-                    val alert = ask(pages == 0) ?: return@withLock emptyList<SearchHit>() to false
-                    pages++
-                    alert.results.filter { it.source == SearchEntry.SOURCE_SERVER }.map { hit(it, NetworkId.ED2K, name) } to alert.isHasMoreResults
-                } }
-                localIndex.add(page)
-                harvest.userServerAnswers(page)
-                var fresh = 0
-                for (h in page) if (seen.add(h.link)) { fresh++; emit(h) }
-                more && fresh > 0
+                    (more || othersMore) && fresh > 0
+                }
             }
         }
     }
@@ -812,7 +839,9 @@ class Ed2kEngine(
             val request = serverRequest(query)
             val seen = ConcurrentHashMap.newKeySet<String>()
             harvest.pace.userSearched()
-            val handle = srv.globalSearch(request) { _, entries ->
+            // RS-7: the servers that did not answer get the request once more
+            val resend = kadConfig().search.udpResend
+            val handle = srv.globalSearch(request, resend, { searchGains.udpSecondSend.incrementAndGet() }) { _, entries ->
                 // RS-76: UDP answers carry no request id: while a harvest UDP search runs, its answers are left out
                 val mine = if (harvestGlobalWord == null) entries else entries.filter { e -> Ed2kHarvest.matchesAll(query.text, e.fileName ?: "") }
                 val fresh = mine.filter { e -> seen.add(e.hash.toString()) }.map { e -> hit(e, NetworkId.ED2K, name) }
@@ -823,7 +852,8 @@ class Ed2kEngine(
             // Answers come within seconds; 20 s covers slow servers far away.
             // counted once the search is really open (globalSearch throws when it is off or without UDP)
             userGlobalOpen.incrementAndGet()
-            launch { delay(GLOBAL_SEARCH_WAIT); channel.close() }
+            // RS-7: the second send's answers too
+            launch { delay(GLOBAL_SEARCH_WAIT + if (resend) Ed2kServers.RESEND_AFTER_MS else 0L); channel.close() }
             awaitClose {
                 handle.close()
                 userGlobalOpen.decrementAndGet()
@@ -835,6 +865,8 @@ class Ed2kEngine(
      * Serverless keyword search on Kad. Kad indexes single words: we ask for the longest
      * one (the most selective) and send the whole query as a search expression (the
      * other words, type, extension, sizes), which the storing nodes apply, as eMule does.
+     * RS-2, RS-6: the other words of the query (3 in all) and the other spelling of each are
+     * looked up too, each on other storing nodes, the union filtered again here.
      * Answers are filtered again here, since old clients ignore the expression.
      *
      * Further pages: the same search again with a start position (KADEMLIA2_SEARCH_KEY_REQ), the
@@ -859,24 +891,30 @@ class Ed2kEngine(
             return fr.lillite.partage.core.SearchPager { emit ->
                 awaitSession()
                 val k = kad ?: if (options.kad) withTimeoutOrNull(5_000) { while (kad == null) delay(250); kad } ?: error("Kad ne démarre pas") else error("Kad est désactivé")
-                val plan = kadQuery(query) ?: error("Mot-clé trop court pour Kad (3 octets au moins)")
+                val tuning = kadConfig().search
+                // RS-2, RS-6: every word of the query (3 at most) and the other spelling of each
+                val plans = kadPlans(query, tuning, ::accentedSpelling).ifEmpty { error("Mot-clé trop court pour Kad (3 octets au moins)") }
                 // RS-74: the harvest leaves Kad to the user's search from its start
                 harvest.pace.userSearched()
                 val hits = withContext(Dispatchers.IO) {
-                    kadSearchSlots.withPermit {
-                        val started = System.currentTimeMillis()
-                        val from = start
-                        val entries = kadAsk { l -> k.searchKeywords(plan.keyword, plan.expression, from, l) }
-                        val page = entries.asSequence()
-                            .filter { kadMatches(query, KadNote.fixUtf8(it.fileName ?: ""), it.fileSize) }
-                            .filter { seen.add(it.hash.toString()) }
-                            .map { hit(it, NetworkId.KAD, name) }
-                            .toList()
-                        recordKadSearch(KadSearchInfo(if (from == 0) "Mots-clés" else "Mots-clés (suite)", query.text, page.size, started, false))
-                        localIndex.add(page)
-                        harvest.userKadAnswers(page)
-                        page
+                    val started = System.currentTimeMillis()
+                    val from = start
+                    tuning.applyToKad()
+                    // one search per word, each on its own slot (the user's other searches wait as before)
+                    val answers = kotlinx.coroutines.coroutineScope {
+                        plans.map { plan -> async { kadSearchSlots.withPermit { kadAsk { l -> k.searchKeywords(plan.keyword, plan.expression, from, l) } } } }.awaitAll()
                     }
+                    fun files(e: List<KadSearchEntry>) = e.asSequence().filter { kadMatches(query, KadNote.fixUtf8(it.fileName ?: ""), it.fileSize) }.map { it.hash.toString() }.toSet()
+                    countKadGains(plans, answers.map(::files))
+                    val page = answers.flatten().asSequence()
+                        .filter { kadMatches(query, KadNote.fixUtf8(it.fileName ?: ""), it.fileSize) }
+                        .filter { seen.add(it.hash.toString()) }
+                        .map { hit(it, NetworkId.KAD, name) }
+                        .toList()
+                    recordKadSearch(KadSearchInfo(if (from == 0) "Mots-clés" else "Mots-clés (suite)", query.text, page.size, started, false))
+                    localIndex.add(page)
+                    harvest.userKadAnswers(page)
+                    page
                 }
                 hits.forEach { emit(it) }
                 start += KAD_PAGE
@@ -946,25 +984,39 @@ class Ed2kEngine(
         return null
     }
 
-    /** Runs one Kad search and waits for its answers (40 s at most). */
+    /**
+     * Runs one Kad search and waits for its answers (40 s at most). RS-5: while answers still come
+     * (one within the last [KadWait.QUIET_MS]) it listens on, up to [KAD_SEARCH_MAX] in all, and what
+     * came before the end is kept when the search does not end in time (before: nothing at all).
+     */
     private suspend fun kadAsk(
         onPartial: ((List<KadSearchEntry>) -> Unit)? = null,
         start: (org.dkf.jed2k.kad.Listener) -> Unit,
     ): List<KadSearchEntry> {
         val done = kotlinx.coroutines.CompletableDeferred<List<KadSearchEntry>>()
         val started = System.currentTimeMillis()
+        val adaptive = kadConfig().search.adaptiveWait
+        val came = java.util.concurrent.ConcurrentLinkedQueue<KadSearchEntry>()
+        val lastAt = java.util.concurrent.atomic.AtomicLong(started)
         // VF-20: each node's answer can be shown as it comes, the full list still ends the search
-        val listener: org.dkf.jed2k.kad.Listener = if (onPartial == null) org.dkf.jed2k.kad.Listener { data -> done.complete(data?.toList() ?: emptyList()) }
-        else object : org.dkf.jed2k.kad.PartialListener {
+        val listener = object : org.dkf.jed2k.kad.PartialListener {
             override fun process(data: List<KadSearchEntry>?) { done.complete(data?.toList() ?: emptyList()) }
-            override fun partial(data: List<KadSearchEntry>?) { if (!done.isCompleted && data != null) runCatching { onPartial(data) } }
+            override fun partial(data: List<KadSearchEntry>?) {
+                if (done.isCompleted || data == null) return
+                came += data
+                lastAt.set(System.currentTimeMillis())
+                onPartial?.let { f -> runCatching { f(data) } }
+            }
         }
         // DG-23: the same search still running waits for its end (within the search's own delay) instead of 0 result
         KadAsk.launch(KAD_SEARCH_WAIT / 2) { start(listener) }
             ?.let { Journal.w(TAG, "Recherche Kad impossible : ${KadAsk.describe(it)}"); return emptyList() }
         // 40 s in all: at most half waiting for the same search to end, the rest (20 s at least) for the answers
         val left = (KAD_SEARCH_WAIT - (System.currentTimeMillis() - started)).coerceAtLeast(KAD_SEARCH_WAIT / 2)
-        return withTimeoutOrNull(left) { done.await() } ?: emptyList()
+        // RS-5: slow nodes still answering: listened to on, never past 60 s, no request sent again
+        val answer = withTimeoutOrNull(left) { done.await() } ?: if (adaptive) KadWait.listenOn(done, started, lastAt::get) else null
+        if (answer != null || !adaptive) return answer.orEmpty()
+        return came.toList().also { late -> searchGains.lateAnswers.addAndGet(late.distinctBy { it.hash.toString() }.size.toLong()) }
     }
 
     private fun recordKadSearch(i: KadSearchInfo) = synchronized(kadSearches) {
@@ -2790,6 +2842,67 @@ class Ed2kEngine(
     /** RS-77: Kad answers on our UDP port: other nodes keep us in their tables and publish at our node. */
     val kadOpenForPublishes: Boolean get() = kad != null && kadUdpOpen
 
+    /** RS-1: one search at a time on each secondary server, who holds its « more » results, and when it was asked. */
+    private val secondaryLocks = ConcurrentHashMap<String, Mutex>()
+    private val secondaryOwners = ConcurrentHashMap<String, Any>()
+    private val secondaryAskedAt = ConcurrentHashMap<String, Long>()
+
+    /**
+     * RS-1: page [pages] + 1 of [query] on the secondary server [id] (its own files), with the
+     * official client's pace: one search at a time and [SERVER_SEARCH_GAP_MS] between two on it.
+     * Another search took the server since: started again and skipped back, as on the primary one.
+     */
+    /** A secondary server that fails or drops leaves the others and the primary one going: nothing from it. */
+    private suspend fun secondaryPageOrNothing(s: org.dkf.jed2k.Session, id: String, query: SearchQuery, owner: Any, pages: Int): Pair<List<SearchHit>, Boolean> = try {
+        secondaryPage(s, id, query, owner, pages)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+        Journal.d(TAG, "Recherche sur le serveur secondaire $id : ${e.message}")
+        emptyList<SearchHit>() to false
+    }
+
+    private suspend fun secondaryPage(s: org.dkf.jed2k.Session, id: String, query: SearchQuery, owner: Any, pages: Int): Pair<List<SearchHit>, Boolean> =
+        secondaryLocks.getOrPut(id) { Mutex() }.withLock {
+            suspend fun ask(first: Boolean): SearchResultAlert? {
+                val wait = SERVER_SEARCH_GAP_MS - (System.currentTimeMillis() - (secondaryAskedAt[id] ?: 0L))
+                if (wait > 0) delay(wait)
+                secondaryAskedAt[id] = System.currentTimeMillis()
+                return withTimeoutOrNull(25_000) {
+                    results.onSubscription { s.searchOn(id, serverRequest(query), !first) }.first { r -> r.server == id }
+                }
+            }
+            if (pages > 0 && secondaryOwners[id] !== owner) {
+                var alert = ask(true)
+                repeat(pages - 1) { if (alert?.isHasMoreResults == true) alert = ask(false) }
+                if (alert?.isHasMoreResults != true) return@withLock emptyList<SearchHit>() to false
+            }
+            secondaryOwners[id] = owner
+            val alert = ask(pages == 0) ?: return@withLock emptyList<SearchHit>() to false
+            alert.results.filter { it.source == SearchEntry.SOURCE_SERVER }.map { hit(it, NetworkId.ED2K, serverSearch.name) } to alert.isHasMoreResults
+        }
+
+    /** RS-1 to RS-7: what each addition of the searches brought (bench and diagnostic). */
+    val searchGains = SearchGains()
+
+    /** RS-2, RS-6: the files only the other words, or only the other spellings, found. */
+    private fun countKadGains(plans: List<KadPlan>, found: List<Set<String>>) {
+        if (plans.size < 2) return
+        val first = found.first()
+        val byWords = plans.indices.filter { plans[it].variant == null }.flatMapTo(HashSet()) { found[it] }
+        searchGains.otherWords.addAndGet((byWords - first).size.toLong())
+        val bySpellings = plans.indices.filter { plans[it].variant != null }.flatMapTo(HashSet()) { found[it] }
+        searchGains.otherSpellings.addAndGet((bySpellings - byWords).size.toLong())
+    }
+
+    /** RS-6: the accented spelling of [word] seen most in the names of the local index, null when none. */
+    private fun accentedSpelling(word: String): String? = runCatching {
+        localIndex.search(word, limit = 50).asSequence()
+            .flatMap { KadPublisher.words(it.name).asSequence() }
+            .filter { it != word && fr.lillite.partage.core.normalize(it) == word }
+            .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+    }.getOrNull()
+
     /** RS-74: one keyword search of the harvest; null when Kad is off or every search slot is taken. */
     private suspend fun harvestKad(word: String): List<SearchHit>? {
         val k = kad ?: return null
@@ -2823,8 +2936,9 @@ class Ed2kEngine(
         try {
             val alert = withContext(Dispatchers.IO) {
                 withTimeoutOrNull(HARVEST_SERVER_WAIT) {
+                    val primaryId = srv.primary?.entry?.id
                     results.onSubscription { s.search(serverRequest(SearchQuery(word))) }
-                        .first { r -> r.results.isEmpty() || r.results.any { it.source == SearchEntry.SOURCE_SERVER } }
+                        .first { r -> (primaryId == null || r.server == primaryId) && (r.results.isEmpty() || r.results.any { it.source == SearchEntry.SOURCE_SERVER }) }
                 }
             }
             // the server now holds our harvest search: a « more » of the user starts again
@@ -3232,6 +3346,11 @@ class Ed2kEngine(
         /** A background directory search is skipped when the last one is younger (VF-23). */
         const val DIRECTORY_FRESH_MS = 10 * 60_000L
         private const val KAD_SEARCH_WAIT = 40_000L
+        /** RS-5: a Kad search still answering is listened to up to this, in all. */
+        const val KAD_SEARCH_MAX = KadWait.MAX_MS
+        /** RS-1: two searches on one secondary server are at least this far apart (the official client's pace). */
+        const val SERVER_SEARCH_GAP_MS = 10_000L
+
         const val GLOBAL_SEARCH_WAIT = 20_000L
 
         /** RS-76: the connected server's answer to a harvest search. */
@@ -3261,8 +3380,36 @@ class Ed2kEngine(
             else -> ""
         }
 
-        /** What a Kad keyword search sends: one keyword and the full expression. */
-        class KadPlan(val keyword: String, val expression: SearchRequest?)
+        /**
+         * What a Kad keyword search sends: one keyword and the full expression. [variant]: the
+         * word of the query this keyword is the other spelling of (RS-6), null for a word of the query.
+         */
+        class KadPlan(val keyword: String, val expression: SearchRequest?, val variant: String? = null)
+
+        /**
+         * RS-2, RS-6: the Kad searches of one query: its longest word first (the search of before),
+         * then its other words (3 in all), then the other spelling of each, whose expression has
+         * that spelling too (the storing nodes match the words of the expression as they are).
+         */
+        fun kadPlans(q: SearchQuery, t: SearchTuning, accented: (String) -> String?): List<KadPlan> {
+            val base = kadQuery(q) ?: return emptyList()
+            if (!t.everyKeyword && !t.accentVariants) return listOf(base)
+            // the words as typed (kadQuery's are without accents, and Kad hashes the word as published)
+            val required = fr.lillite.partage.core.SearchExpr.requiredTerms(q.expr).toSet()
+            val typed = KadPublisher.words(q.plainText).filter { required.isEmpty() || fr.lillite.partage.core.normalize(it) in required }
+            val words = SearchTuning.kadWords(typed.joinToString(" "), t.everyKeyword).ifEmpty { listOf(base.keyword) }
+            val plans = ArrayList<KadPlan>()
+            words.forEach { w -> plans += if (w == base.keyword) base else KadPlan(w, base.expression) }
+            if (t.accentVariants) {
+                val variants = words.mapNotNull { w -> SearchTuning.accentVariant(w, accented)?.let { w to it } }
+                for ((w, v) in variants) {
+                    if (plans.any { it.keyword == v }) continue
+                    val text = q.text.replace(w, v, ignoreCase = true)
+                    plans += KadPlan(v, kadQuery(q.copy(text = text))?.expression ?: base.expression, variant = w)
+                }
+            }
+            return plans
+        }
 
         fun kadQuery(q: SearchQuery): KadPlan? {
             // Kad looks up one word: the longest of those every result must hold (with OR, of any branch;

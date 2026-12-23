@@ -18,6 +18,16 @@ public abstract class Observer {
     public static final byte FLAG_FAILED = 16;
     public static final byte FLAG_ALIVE = 32;
     public static final byte FLAG_DONE = 64;
+
+    /**
+     * RS-3: a second request to a node already in the results (KADEMLIA_FIND_VALUE_MORE), not in
+     * the results list itself.
+     */
+    private boolean extra = false;
+
+    public boolean isExtra() { return extra; }
+
+    public void setExtra(boolean extra) { this.extra = extra; }
     private static final Logger log = org.slf4j.LoggerFactory.getLogger(Observer.class);
 
     protected final Traversal algorithm;

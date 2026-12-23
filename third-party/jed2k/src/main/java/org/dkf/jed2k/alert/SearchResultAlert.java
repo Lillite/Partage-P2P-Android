@@ -10,10 +10,21 @@ import java.util.List;
 public class SearchResultAlert extends Alert {
     private List<SearchEntry> results;
     private boolean hasMoreResults;
+    /** RS-1: the server connection that answered (its identifier), null for Kad answers. */
+    private final String server;
 
     public SearchResultAlert(final List<SearchEntry> results, boolean hasMoreResults) {
+        this(results, hasMoreResults, null);
+    }
+
+    public SearchResultAlert(final List<SearchEntry> results, boolean hasMoreResults, final String server) {
         this.results = results;
         this.hasMoreResults = hasMoreResults;
+        this.server = server;
+    }
+
+    public String getServer() {
+        return server;
     }
 
     @Override

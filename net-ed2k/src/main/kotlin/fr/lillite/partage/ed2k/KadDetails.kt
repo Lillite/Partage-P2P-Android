@@ -16,6 +16,8 @@ data class KadConfig(
     val nodesUrls: List<String> = Ed2kEngine.DEFAULT_NODES_URLS,
     /** RS-74, RS-76: what the harvest of the live feed may do now. */
     val harvest: HarvestConfig = HarvestConfig(),
+    /** RS-1 to RS-7, RS-34: how the searches reach more files (all on; the bench turns them off). */
+    val search: SearchTuning = SearchTuning(),
 )
 
 /** One line of the Kad screen's search list. */

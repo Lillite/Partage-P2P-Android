@@ -1,0 +1,106 @@
+package fr.lillite.partage.ed2k
+
+import fr.lillite.partage.core.SearchQuery
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** RS-2, RS-5, RS-6, RS-7: what the eMule searches ask, with no network. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class SearchTuningTest {
+    /** RS-2: every word of the query (3 at most, longest first); the longest alone as before when off. */
+    @Test fun kadLooksUpEveryWordThreeAtMost() {
+        // longest first in bytes (« été » is 5 bytes in UTF-8), the ties in their order
+        assertEquals(listOf("vacances", "été", "film"), SearchTuning.kadWords("film vacances 2019 été", every = true))
+        assertEquals(3, SearchTuning.kadWords("alpha bravo charlie delta", every = true).size)
+        assertEquals(listOf("vacances"), SearchTuning.kadWords("film vacances", every = false))
+        // words under 3 bytes are never Kad keywords
+        assertEquals(listOf("film"), SearchTuning.kadWords("le film", every = true))
+    }
+
+    /** RS-6: the other spelling of a word: without accents, or the accented one seen in names. */
+    @Test fun accentVariantsBothWays() {
+        assertEquals("ete", SearchTuning.accentVariant("été") { null })
+        assertEquals("noël", SearchTuning.accentVariant("noel") { if (it == "noel") "Noël" else null })
+        assertNull(SearchTuning.accentVariant("film") { null })
+        // under 3 bytes once without accents: no Kad keyword
+        assertNull(SearchTuning.accentVariant("çà") { null })
+    }
+
+    /** RS-2, RS-6: the plans of a query; a spelling variant sends its own spelling in the expression. */
+    @Test fun kadPlansCoverEveryWordAndSpelling() {
+        val q = SearchQuery("concert été")
+        val plans = Ed2kEngine.kadPlans(q, SearchTuning()) { null }
+        // « été » as typed (the search of before asked for « ete » only), then « ete »
+        assertEquals(listOf("concert", "été", "ete"), plans.map { it.keyword })
+        assertEquals("été", plans.last().variant)
+        // the search of before: the longest word alone, same expression as kadQuery
+        val before = Ed2kEngine.kadPlans(q, SearchTuning.BEFORE) { null }
+        assertEquals(listOf(Ed2kEngine.kadQuery(q)!!.keyword), before.map { it.keyword })
+        fun bytes(p: Ed2kEngine.Companion.KadPlan): ByteArray {
+            val e = p.expression!!
+            val b = java.nio.ByteBuffer.allocate(e.bytesCount()).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            e.put(b)
+            return b.array()
+        }
+        assertTrue(String(bytes(plans.last()), Charsets.UTF_8).contains("ete"))
+        assertTrue(String(bytes(plans.first()), Charsets.UTF_8).contains("été"))
+    }
+
+    /** RS-5: answers still coming: listened to on up to 60 s in all; then the caller keeps what came. */
+    @Test fun aSearchStillAnsweringIsListenedToUpTo60s() = runTest {
+        val done = CompletableDeferred<Int>()
+        var last = 0L
+        val feeder = launch {
+            while (true) {
+                last = currentTime
+                kotlinx.coroutines.delay(3_000)
+            }
+        }
+        val got = KadWait.listenOn(done, started = 0L, lastAt = { last }, clock = { currentTime })
+        feeder.cancel()
+        assertNull(got)
+        assertEquals(KadWait.MAX_MS, currentTime)
+    }
+
+    /** RS-5: no answer for 10 s: the search is over at once; one that ends meanwhile gives its list. */
+    @Test fun aQuietSearchStopsAfter10sAndAnEndingOneGivesItsAnswers() = runTest {
+        val quiet = CompletableDeferred<Int>()
+        assertNull(KadWait.listenOn(quiet, started = 0L, lastAt = { 0L }, clock = { currentTime }))
+        assertEquals(KadWait.QUIET_MS, currentTime)
+        val ending = CompletableDeferred<Int>()
+        launch {
+            kotlinx.coroutines.delay(2_000)
+            ending.complete(7)
+        }
+        assertEquals(7, KadWait.listenOn(ending, started = currentTime, lastAt = { currentTime }, clock = { currentTime }))
+    }
+
+    /** RS-7: the servers silent 8 s after the last send get the request once more, the others never. */
+    @Test fun udpResendGoesOnceToTheSilentServersOnly() {
+        val targets = listOf("a", "b", "c").map { ServerEntry(it, "192.0.2.${it[0].code % 250}", 4661) }
+        val sent = ArrayList<String>()
+        val answered = HashSet<String>()
+        val resent = HashSet<String>()
+        var slept = 0L
+        val send = { e: ServerEntry ->
+            sent += e.id
+            if (e.id == targets[0].id) answered += e.id
+        }
+        Ed2kServers.globalSends(targets, { true }, send, answered, resent, resend = true) { slept += it }
+        assertEquals(targets.map { it.id } + targets.drop(1).map { it.id }, sent)
+        assertEquals(targets.drop(1).map { it.id }.toSet(), resent)
+        assertTrue(slept >= Ed2kServers.RESEND_AFTER_MS)
+        // off (the search of before): one send each
+        sent.clear()
+        Ed2kServers.globalSends(targets, { true }, { e -> sent += e.id }, emptySet(), HashSet(), resend = false) { }
+        assertEquals(targets.map { it.id }, sent)
+    }
+}
