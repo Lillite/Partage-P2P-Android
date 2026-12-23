@@ -1,6 +1,7 @@
 package fr.lillite.partage.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -120,6 +122,7 @@ fun UniversalSearch(
     // OA-35: searched off the main thread, at each letter typed, the last search only
     val net by model.net.collectAsState()
     val recent by vm.findRecent.collectAsState()
+    val pins by vm.pins.collectAsState()
     val enough = enough(typed)
     val shown by produceState(emptyList<Shown>(), typed, groups, index, messagesLocked, settings, net, limited) {
         if (!enough) {
@@ -142,7 +145,9 @@ fun UniversalSearch(
         close()
         // OA-31: « Retour » on the page opened comes back here, with the same input
         vm.findOpened(typed, limited, filters)
-        open(vm, e, openTab)
+        // OA-71: a setting opened from here is a recent line (a page is one when it is shown)
+        if (e.kind == FindKind.SETTING) vm.addRecentPage(e)
+        openFound(vm, e, openTab)
     }
 
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -173,6 +178,8 @@ fun UniversalSearch(
                 LazyColumn(Modifier.fillMaxSize().testTag("partout-resultats")) {
                     if (!enough) {
                         item { Text(stringResource(R.string.find_intro), Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall) }
+                        // OA-70, OA-71: the pinned lines and those opened last, at the top of the search
+                        item { PinsBlock(vm, limited, recents = limited == null, open = ::go) }
                         item { RecentSearches(vm, recent, settings.findRecentOff) { q = it } }
                     } else if (shown.isEmpty()) {
                         item { Text(stringResource(if (ready) R.string.find_nothing else R.string.find_reading), Modifier.padding(16.dp)) }
@@ -183,8 +190,19 @@ fun UniversalSearch(
                         if (i == 0 || shown[i - 1].entry.kind.group != g) {
                             Text(stringResource(GROUP_LABELS.getValue(g)), Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                         }
-                        Column(Modifier.fillMaxWidth().clickable { go(r.entry) }.padding(horizontal = 16.dp, vertical = 8.dp).testTag("partout-ligne")) {
-                            Text(r.entry.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        // OA-70: a long press pins a page or a setting (and unpins it); its star says it is pinned
+                        val pinnable = r.entry.kind in fr.lillite.partage.core.find.FindPins.PINNABLE
+                        val pinned = pinnable && pins.any { it.id == r.entry.id }
+                        val pinLabel = stringResource(if (pinned) R.string.oa_desepingler_ligne else R.string.oa_epingler_ligne)
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .combinedClickable(onLongClick = if (pinnable) ({ vm.togglePin(r.entry) }) else null, onLongClickLabel = pinLabel.takeIf { pinnable }) { go(r.entry) }
+                                .padding(horizontal = 16.dp, vertical = 8.dp).testTag("partout-ligne"),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(r.entry.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                if (pinned) Icon(Icons.Default.Star, stringResource(R.string.oa_epingle_marque), Modifier.padding(start = 4.dp).testTag("partout-epinglee"))
+                            }
                             // OA-31: its full place, and its value or state now
                             if (r.entry.path.isNotEmpty()) Text(r.entry.path.joinToString(" › "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             r.now?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -296,8 +314,8 @@ private fun tabOf(kind: String, rest: String): String? = when (kind) {
 /** The page of Réglages of a line that opens one. */
 private val SETTINGS_OF = mapOf("net" to "allnetworks", "rule" to "rss", "wish" to "wishes", "news" to "news")
 
-/** Where a line leads (its single place, OA-31). */
-private fun open(vm: MainViewModel, e: FindEntry, openTab: (String) -> Unit) {
+/** Where a line leads (its single place, OA-31); the pins and recent lines (OA-70, OA-71) open the same way. */
+internal fun openFound(vm: MainViewModel, e: FindEntry, openTab: (String) -> Unit) {
     val kind = e.id.substringBefore(':')
     val rest = e.id.substringAfter(':')
     val tab = tabOf(kind, rest)

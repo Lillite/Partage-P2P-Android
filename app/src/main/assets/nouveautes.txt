@@ -235,3 +235,9 @@
 - « Tout réparer » montre d'abord la liste de ce qu'il va faire (démarrer un réseau arrêté, rouvrir les ports d'eMule, se reconnecter à un serveur, recharger les listes) et ne change aucun réglage.
 - Sa partie Diagnostic réunit le journal, les plantages et rapports, et « Garder l'appli active ».
 - La carte « Réseaux » de l'Accueil ouvre le Centre et montre son résumé ; un point à corriger marque Réglages.
+
+# Épingles, récents et plan de l'appli
+- Une étoile en haut de chaque page l'épingle ; un appui long sur une page ou un réglage de « Rechercher partout » aussi. Les épinglés sont en tête des Réglages, du sous-onglet Réglages de leur réseau et de la recherche, dans l'ordre que tu choisis.
+- « Ouverts récemment » : les 8 dernières pages et réglages ouverts, à effacer d'un geste ou à ne pas retenir.
+- Réglages › Plan de l'appli : toutes les pages, chacune à sa place, à déplier ; un appui ouvre la page.
+- « Quoi de neuf » a un bouton « Y aller » sur chaque nouveauté, et une visite guidée montre où sont les choses depuis la réorganisation (à revoir depuis Réglages).

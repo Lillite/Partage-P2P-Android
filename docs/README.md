@@ -18,6 +18,7 @@ REGLAGES), qui ont un guide de lecture en anglais, et les deux documents déjà 
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Modules et leurs dépendances, processus, fils d'exécution, flux de données (recherche, téléchargement), persistance, moteurs natifs, frontières de sécurité, où ajouter quoi. |
 | [adr/](adr/README.md) | Décisions d'architecture (ADR) : contexte, décision, conséquences, options écartées. |
 | [CORRECTIFS.md](CORRECTIFS.md) | Chaque correctif de libtorrent et d'i2pd : problème, correctif, mesure ou test qui le justifie, remontée en amont. |
+| [PLAN.md](PLAN.md) ([anglais](PLAN.en.md)) | Le plan de l'appli : chaque page à sa place unique, avec sa route et ses anciennes routes, généré depuis le registre des pages. |
 | [REGLAGES.md](REGLAGES.md) ([guide de lecture en anglais](REGLAGES.en.md)) | Chaque réglage (plus de 400), son type, sa valeur par défaut et son effet, généré depuis le code ; profils BitTorrent. |
 | [ROBOTS.md](ROBOTS.md) | Compiler et tester en local, adversaires d'interopérabilité, pièges connus, chaque robot de la CI et ce qu'il vérifie. |
 | [CONTRIBUER.md](CONTRIBUER.md) | Guide du contributeur : règles du projet, revue et fusion, conventions, recettes (source, réglage, fonction, réseau, dépendance), premières contributions. |

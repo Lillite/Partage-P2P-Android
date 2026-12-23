@@ -14,6 +14,7 @@ Index of the repository's documentation. It is written first for advanced develo
 | [ARCHITECTURE.en.md](ARCHITECTURE.en.md) | Modules and their dependencies, processes, threads, data flows (search, download), persistence, native engines, security boundaries, where to add what. |
 | [adr/](adr/README.en.md) | Architecture decision records (ADR): context, decision, consequences, rejected options. |
 | [CORRECTIFS.en.md](CORRECTIFS.en.md) | Every libtorrent and i2pd patch: problem, fix, measurement or test that justifies it, upstreaming. |
+| [PLAN.en.md](PLAN.en.md) ([French](PLAN.md)) | Map of the app: every page at its single place, with its route and old routes, generated from the page register. |
 | [REGLAGES.md](REGLAGES.md) ([reader's guide](REGLAGES.en.md)) | Every setting (more than 400), its type, default value and effect, generated from the code; BitTorrent profiles. |
 | [ROBOTS.en.md](ROBOTS.en.md) | Building and testing locally, interoperability counterparts, known pitfalls, every CI robot and what it checks. |
 | [CONTRIBUER.en.md](CONTRIBUER.en.md) | Contributor guide: project rules, review and merge, conventions, recipes (source, setting, feature, network, dependency), first contributions. |

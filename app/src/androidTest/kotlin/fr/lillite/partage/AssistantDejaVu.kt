@@ -14,7 +14,7 @@ class AssistantDejaVu : TestRule {
     override fun apply(base: Statement, description: Description): Statement = object : Statement() {
         override fun evaluate() {
             val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as PartageApp
-            app.prefs.update { it.copy(onboardingDone = true, newsSeen = WhatsNew.titles(app)) }
+            app.prefs.update { it.copy(onboardingDone = true, newsSeen = WhatsNew.titles(app), tourSeen = it.tourSeen + fr.lillite.partage.nav.AppTour.ID) }
             base.evaluate()
         }
     }

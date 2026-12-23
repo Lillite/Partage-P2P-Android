@@ -33,13 +33,8 @@ object AppFind {
     fun placeOf(route: String): List<String> = PageRegistry.resolve(route)?.target?.toString()?.split(" › ").orEmpty()
 
     /** OA-30: every page of the register, a tool when it sits in an Outils sub-tab. */
-    fun pages(): List<FindEntry> = PageRegistry.searchable().map { p ->
-        val place = p.target.toString().split(" › ")
-        FindEntry(
-            "route:" + p.id, if ("Outils" in place) FindKind.TOOL else FindKind.PAGE, p.title, place,
-            words = p.keywords + p.aliases,
-        )
-    }
+    fun pages(): List<FindEntry> = PageRegistry.searchable().map { p -> entryOf(p) }
+
 
     /**
      * Every setting shown on a page of the app (the index generated from the screens), with its page
@@ -97,3 +92,15 @@ object AppFind {
         return item.display(s).takeIf { it.isNotBlank() }
     }
 }
+
+/** OA-30: the line of a page of the register, a tool when it sits in an Outils sub-tab. */
+private fun entryOf(p: PageRegistry.AppPage): FindEntry {
+    val place = p.target.toString().split(" › ")
+    return FindEntry(
+        "route:" + p.id, if ("Outils" in place) FindKind.TOOL else FindKind.PAGE, p.title, place,
+        words = p.keywords + p.aliases,
+    )
+}
+
+/** OA-70, OA-71: the line of the page a route (or an old route) opens, as the search shows it; null for no page. */
+fun findPageEntry(route: String): FindEntry? = PageRegistry.resolve(route)?.let { entryOf(it).copy(words = emptyList()) }

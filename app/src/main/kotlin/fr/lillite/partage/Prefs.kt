@@ -588,6 +588,8 @@ data class UserSettings(
     val searchHistoryOff: Boolean = false,
     /** OA-33: the universal search keeps no recent searches; what was kept stays until cleared. */
     val findRecentOff: Boolean = false,
+    /** OA-71: the pages and settings opened last are not kept; what was kept stays until cleared. */
+    val openedPagesOff: Boolean = false,
     /** Media databases (works search) the user switched off; the others are asked when they have their key. */
     val mediaDbsOff: Set<String> = emptySet(),
     /** IMDb's own files, kept on the phone: an option, off by default, fetched on Wi-Fi only. */
@@ -657,6 +659,8 @@ data class UserSettings(
     val emuleFirstDownloadTip: Boolean = false,
     /** Titles of the « Nouveautés » sections already shown (CF-60). */
     val newsSeen: List<String> = emptyList(),
+    /** OA-76: the guided tours already shown (the one of the reorganisation: « oa »). */
+    val tourSeen: Set<String> = emptySet(),
     // ---- Lot N (notifications et Android) ----
     /** One notification per running download, with progress, Pause and Open (CF-32). */
     val transferNotifications: Boolean = true,

@@ -206,3 +206,9 @@
 - "Repair everything" first shows the list of what it will do (start a stopped network, reopen eMule's ports, reconnect to a server, reload the lists) and changes no setting.
 - Its Diagnostic part gathers the log, the crashes and reports, and "Keep the app alive".
 - The Home "Networks" card opens the Centre and shows its summary; a point to fix marks Settings.
+
+# Pins, recent pages and map of the app
+- A star at the top of each page pins it; so does a long press on a page or a setting in "Search everywhere". Pinned lines are at the top of Settings, of their network's Settings sub-tab and of the search, in the order you choose.
+- "Opened recently": the last 8 pages and settings opened, cleared in one tap or not remembered at all.
+- Settings › Map of the app: every page, each at its place, to unfold; a tap opens the page.
+- "What's new" has a "Go there" button on each item, and a guided tour shows where things are since the reorganisation (to see again from Settings).
