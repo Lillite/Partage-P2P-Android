@@ -40,6 +40,8 @@ object Backups {
         "medias/cles-medias.bin" to "partage-cles-medias",
         "rss-cles.bin" to "partage-flux-prives",
         "webui-totp.bin" to "partage-webui-totp",
+        // only the passwords' hashes and the API keys: a restored phone keeps its web interface
+        "webui-secrets.bin" to "partage-webui-secrets",
         "commande-code.bin" to "partage-commande",
     )
 

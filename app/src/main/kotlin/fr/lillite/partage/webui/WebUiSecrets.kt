@@ -1,6 +1,7 @@
 package fr.lillite.partage.webui
 
 import fr.lillite.partage.bittorrent.web.ApiKey
+import fr.lillite.partage.bittorrent.web.PasswordHash
 import fr.lillite.partage.bittorrent.web.WebAccess
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,13 +14,34 @@ import java.io.File
  * file sealed by the Android Keystore ([seal], [open]), never in the settings file. A settings file
  * of an older version still holding the passwords in clear is read once ([migrate]), and its fields
  * are emptied only when the sealed file was read back the same.
+ *
+ * The passwords themselves are never kept, even sealed: only their slow hash (PBKDF2-HMAC-SHA512,
+ * as qBittorrent, [PasswordHash]). A file of an earlier version that still holds them is hashed
+ * the first time it is read, and its clear fields emptied.
  */
 class WebUiSecrets(dir: File, private val seal: (ByteArray) -> ByteArray, private val open: (ByteArray) -> ByteArray) {
     @Serializable
     data class Key(val secret: String, val full: Boolean, val label: String = "", val created: Long = 0, val fromApi: Boolean = false)
 
     @Serializable
-    data class State(val password: String = "", val guest: String = "", val keys: List<Key> = emptyList())
+    data class State(
+        /** Only in files of an earlier version: hashed and emptied as soon as read. */
+        val password: String = "",
+        val guest: String = "",
+        val keys: List<Key> = emptyList(),
+        /** « salt:hash » of the full account's password; "" = none chosen. */
+        val hash: String = "",
+        /** The guest's; "" = no guest account. */
+        val guestHash: String = "",
+    ) {
+        val passwordSet: Boolean get() = PasswordHash.parse(hash) != null
+
+        val guestSet: Boolean get() = PasswordHash.parse(guestHash) != null
+
+        fun passwordHash(): PasswordHash? = PasswordHash.parse(hash)
+
+        fun guestPasswordHash(): PasswordHash? = PasswordHash.parse(guestHash)
+    }
 
     private val file = File(dir, "webui-secrets.bin")
     private val json = Json { ignoreUnknownKeys = true }
@@ -29,7 +51,7 @@ class WebUiSecrets(dir: File, private val seal: (ByteArray) -> ByteArray, privat
         private set
 
     // after unreadable, which read() sets
-    private val _state = MutableStateFlow(read())
+    private val _state = MutableStateFlow(hashed(read()))
 
     /** Changes at each save: the screen and the server follow it. */
     val state: StateFlow<State> = _state
@@ -42,7 +64,20 @@ class WebUiSecrets(dir: File, private val seal: (ByteArray) -> ByteArray, privat
             .getOrDefault(State())
     }
 
-    @Synchronized private fun save(next: State) {
+    /** An earlier version's file: its clear passwords become hashes, written back at once. */
+    private fun hashed(read: State): State {
+        if (read.password.isEmpty() && read.guest.isEmpty()) return read
+        val next = read.copy(
+            password = "",
+            guest = "",
+            hash = read.password.takeIf { it.length >= WebAccess.MIN_PASSWORD }?.let { PasswordHash.of(it).encoded } ?: read.hash,
+            guestHash = read.guest.takeIf { it.length >= WebAccess.MIN_PASSWORD && it != read.password }?.let { PasswordHash.of(it).encoded } ?: read.guestHash,
+        )
+        // kept as read (with its clear fields) if it cannot be written: nothing is lost
+        return runCatching { write(next) }.map { next }.getOrDefault(read)
+    }
+
+    private fun write(next: State) {
         file.parentFile?.mkdirs()
         val tmp = File(file.path + ".tmp")
         tmp.writeBytes(seal(json.encodeToString(State.serializer(), next).encodeToByteArray()))
@@ -50,16 +85,35 @@ class WebUiSecrets(dir: File, private val seal: (ByteArray) -> ByteArray, privat
             file.delete()
             tmp.renameTo(file)
         }
+    }
+
+    @Synchronized private fun save(next: State) {
+        write(next)
         unreadable = false
         _state.value = next
     }
 
-    /** Same rules as the server ([WebAccess]): 8 characters, the guest's different from the full one. */
-    @Synchronized fun setPasswords(password: String, guest: String) {
-        require(password.length >= WebAccess.MIN_PASSWORD) { "Mot de passe de 8 caractères minimum" }
-        require(guest.isEmpty() || (guest.length >= WebAccess.MIN_PASSWORD && guest != password)) { "Mot de passe invité : 8 caractères minimum, différent de l'autre" }
-        save(_state.value.copy(password = password, guest = guest))
+    /**
+     * Same rules as the server ([WebAccess]): 8 characters, the guest's different from the full
+     * one. An empty field keeps the password already chosen (it cannot be shown again: only its
+     * hash is kept); [removeGuest] ends the guest account.
+     */
+    @Synchronized fun setPasswords(password: String, guest: String, removeGuest: Boolean = false) {
+        val cur = _state.value
+        val full = if (password.isEmpty()) cur.passwordHash() else null
+        require(password.length >= WebAccess.MIN_PASSWORD || full != null) { "Mot de passe de 8 caractères minimum" }
+        val keptGuest = if (guest.isEmpty() && !removeGuest) cur.guestPasswordHash() else null
+        require((guest.isEmpty() || guest.length >= WebAccess.MIN_PASSWORD) && differ(password, guest, full, keptGuest)) {
+            "Mot de passe invité : 8 caractères minimum, différent de l'autre"
+        }
+        val guestHash = when {
+            guest.isNotEmpty() -> PasswordHash.of(guest).encoded
+            removeGuest -> ""
+            else -> cur.guestHash
+        }
+        save(cur.copy(password = "", guest = "", hash = if (password.isEmpty()) cur.hash else PasswordHash.of(password).encoded, guestHash = guestHash))
     }
+
 
     /** LE-5: a new key (32 random bytes), returned to be shown once. */
     @Synchronized fun newKey(full: Boolean, label: String, now: Long = System.currentTimeMillis(), fromApi: Boolean = false): String {
@@ -88,12 +142,20 @@ class WebUiSecrets(dir: File, private val seal: (ByteArray) -> ByteArray, privat
     @Synchronized fun migrate(password: String, guest: String): Boolean {
         if (password.isEmpty() && guest.isEmpty()) return true
         // the clear fields are emptied once sealed: a clear value seen again was written after, so it wins
-        val validGuest = guest.takeIf { it.length >= WebAccess.MIN_PASSWORD && it != password }.orEmpty()
-        val validPassword = password.takeIf { it.length >= WebAccess.MIN_PASSWORD } ?: _state.value.password
+        val cur = _state.value
+        val hash = password.takeIf { it.length >= WebAccess.MIN_PASSWORD }?.let { PasswordHash.of(it).encoded } ?: cur.hash
+        val guestHash = guest.takeIf { it.length >= WebAccess.MIN_PASSWORD && it != password }?.let { PasswordHash.of(it).encoded }.orEmpty()
         return runCatching {
-            save(_state.value.copy(password = validPassword, guest = validGuest))
+            save(cur.copy(password = "", guest = "", hash = hash, guestHash = guestHash))
             val back = json.decodeFromString(State.serializer(), open(file.readBytes()).decodeToString())
-            back.password == validPassword && back.guest == validGuest
+            back.hash == hash && back.guestHash == guestHash && back.password.isEmpty()
         }.getOrDefault(false)
     }
+}
+
+/** The two passwords differ, each kept one known only by its hash ([full], [keptGuest]). */
+private fun differ(password: String, guest: String, full: PasswordHash?, keptGuest: PasswordHash?): Boolean = when {
+    guest.isEmpty() -> keptGuest == null || password.isEmpty() || !keptGuest.matches(password)
+    password.isNotEmpty() -> guest != password
+    else -> full?.matches(guest) == false
 }

@@ -168,7 +168,9 @@ class InterfaceWebTest {
             jusqua("moteurs démarrés et interface en marche", 90_000, { " (démarrés : ${e.started}, erreur : ${e.webUiError})" }) { e.webUiRunning }
             jusqua("mots de passe retirés des réglages", 10_000) { app.prefs.settings.value.webUiPassword.isEmpty() }
             assertEquals("", app.prefs.settings.value.webUiGuestPassword)
-            assertEquals("motdepasse", e.webUiSecrets.state.value.password)
+            // only the hash is kept (PBKDF2, like qBittorrent), never the password, even sealed
+            assertEquals("", e.webUiSecrets.state.value.password)
+            assertTrue(e.webUiSecrets.state.value.passwordHash()!!.matches("motdepasse"))
             val sealed = File(app.filesDir, "webui-secrets.bin").readBytes().decodeToString(throwOnInvalidSequence = false)
             assertFalse("mot de passe en clair sur le disque", sealed.contains("motdepasse"))
 

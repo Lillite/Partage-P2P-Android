@@ -318,7 +318,11 @@
     <string name="webui_mdp">Password (8 characters min.)</string>
     <string name="webui_mdp_invite">Guest password (read only, optional)</string>
     <string name="webui_mdp_invite_aide">The guest sees the transfers and speeds but cannot change anything. 5 errors: locked for one minute, then longer and longer</string>
-    <string name="webui_mdp_scelle">Password saved, sealed by the phone\'s key store (never in clear)</string>
+    <string name="webui_mdp_garde">Already set: leave empty to keep it (only its fingerprint is kept, it cannot be shown again)</string>
+    <string name="webui_mdp_invite_garde">Guest account on: leave empty to keep its password, or type a new one</string>
+    <string name="webui_retirer_invite">Remove the guest account</string>
+    <string name="webui_invite_retire">Guest account removed</string>
+    <string name="webui_mdp_scelle">Password saved as a slow salted hash (PBKDF2, like qBittorrent), sealed by the phone\'s key store: never in clear</string>
     <string name="webui_port">Port</string>
     <string name="webui_enregistrer">Save</string>
     <string name="webui_enregistre">Saved</string>
