@@ -28,8 +28,10 @@ class MesuresComptageTest {
         val rounds = (System.getenv("MESURES_TOURS")?.toIntOrNull() ?: 2).coerceIn(1, 4)
         val rows = ArrayList<Row>()
         val root = Files.createTempDirectory("mesure4b").toFile()
+        // public trackers on, as in the app by default: the search counts ask the trackers the catalogue
+        // allows (a first bench ran with them off, 0 UDP trackers, and measured nothing for RS-27)
         val s = BtSettings(
-            listenPort = TestPorts.free(), upnp = false, natpmp = false, lsd = false, addFallbackTrackers = false, addWebTorrentTrackers = false,
+            listenPort = TestPorts.free(), upnp = false, natpmp = false, lsd = false, addWebTorrentTrackers = false,
             dhtIndexer = true,
         )
         val e = TorrentEngine(File(root, "data"), File(root, "dl"), s)
@@ -47,6 +49,7 @@ class MesuresComptageTest {
                 val udpOnly = SearchSourceCounter(e::searchTrackers, { null }, { true })
                 val both = SearchSourceCounter(e::searchTrackers, { h -> e.dhtScrape(h, 6_000) }, { true })
                 trackers = e.searchTrackers().count { it.startsWith("udp://") }
+                check(trackers > 0) { "aucun tracker UDP au catalogue : le banc ne mesurerait rien pour RS-27" }
                 val order = if (r % 2 == 0) listOf("B1" to udpOnly, "B2" to both) else listOf("B2" to both, "B1" to udpOnly)
                 rows += Row(r + 1, "A", set.size, 0, 0)
                 for ((name, c) in order) {
