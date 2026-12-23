@@ -3,8 +3,9 @@
 # native/tests/hachage-v2.cpp contre les bibliotheques statiques laissees par
 # native/build-native.sh linux-x86_64 dans $WORK/bin/linux-x86_64, puis lance plusieurs copies en
 # parallele (la charge elargit la fenetre de la course). Echoue si un seul passage finit sur
-# « v1 and v2 hashes do not describe the same data ». Mesure locale : 26 sur 1 200 sans 0012,
-# 0 sur 1 200 avec.
+# « v1 and v2 hashes do not describe the same data », ou si plus d'un passage sur 10 echoue pour
+# une autre raison. Mesure locale avec ce banc : 1 incoherence sur 600 passages sans 0012, 0 sur
+# 1 200 avec. A ce taux, 1 200 passages reperent une rechute environ 9 fois sur 10.
 # Usage : native/tests/banc-hachage-v2.sh [passages par copie] [copies]
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)

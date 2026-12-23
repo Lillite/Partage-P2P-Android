@@ -7,7 +7,8 @@
 // disque a deja libere : un SHA-256 faux, et libtorrent arrete le torrent au dernier bloc
 // (« v1 and v2 hashes do not describe the same data »).
 // Usage : hachage-v2 <passages> <dossier de travail> <decalage de port>
-// Sortie : une ligne par passage ; code 1 si au moins un passage finit sur cette incoherence.
+// Sortie : une ligne par passage ; code 1 si au moins un passage finit sur cette incoherence,
+// code 2 si plus d'un passage sur 10 echoue pour une autre raison (delai, connexion).
 #include <libtorrent/session.hpp>
 #include <libtorrent/session_params.hpp>
 #include <libtorrent/settings_pack.hpp>
@@ -95,7 +96,8 @@ int main(int argc, char** argv)
 		auto const buf = ct.generate_buf();
 		lt::add_torrent_params a = lt::load_torrent_buffer(buf);
 		auto const ti = a.ti;
-		int const sp = 40000 + decalage + (r % 400) * 2;
+		// sous la plage des ports éphémères de Linux (32768-60999)
+		int const sp = 20000 + decalage + (r % 400) * 2;
 		int const lp = sp + 1;
 		lt::session_params ps(reglages(sp));
 		ps.disk_io_constructor = lt::pread_disk_io_constructor;
@@ -138,5 +140,12 @@ int main(int argc, char** argv)
 	}
 	std::printf("incoherences v1/v2 : %d / %d ; autres echecs (delai, connexion) : %d\n"
 		, incoherences, passages, autres);
-	return incoherences > 0 ? 1 : 0;
+	if (incoherences > 0) return 1;
+	// un banc dont trop de passages échouent pour une autre raison ne teste plus rien
+	if (autres * 10 > passages)
+	{
+		std::printf("trop d'echecs sans rapport avec le hachage : le banc ne teste plus rien\n");
+		return 2;
+	}
+	return 0;
 }

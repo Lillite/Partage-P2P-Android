@@ -54,6 +54,7 @@ jobs:
       # disque pread, contre les bibliothèques statiques que la compilation vient de laisser.
       - name: Banc du hachage v2 (correctif 0012)
         if: matrix.cible == 'linux-x86_64' && steps.cache.outputs.cache-hit != 'true'
+        timeout-minutes: 30
         run: native/tests/banc-hachage-v2.sh 300 4
       # Le hachage des pièces (SHA-1, SHA-256) doit passer par les instructions ARMv8 :
       # OpenSSL les choisit à l'exécution, encore faut-il qu'elles soient compilées.
