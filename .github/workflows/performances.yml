@@ -79,7 +79,7 @@ jobs:
         run: |
           apk=$(ls app/build/outputs/apk/benchmarkRelease/*arm64-v8a*.apk 2>/dev/null | head -1 || true)
           if [ -n "$apk" ]; then echo "octets=$(stat -c %s "$apk")" >> "$GITHUB_OUTPUT"; echo "Version optimisée arm64-v8a : $(stat -c %s "$apk") octets"; fi
-      - name: Mesures précédentes (dernière version de main)
+      - name: Mesures précédentes (5 dernières exécutions de main)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: mesures-main
@@ -110,7 +110,16 @@ jobs:
           .github/scripts/signaler.sh "Performances : dégradation ou échec des mesures" "Les mesures du lundi sur main ont échoué, ou une mesure s'est dégradée de plus de 25 % (voir le tableau dans le journal de l'exécution)."
       - name: Garder ces mesures comme référence
         if: github.ref == 'refs/heads/main' && hashFiles('mesures/*.json') != ''
-        run: rm -rf mesures-main && cp -r mesures mesures-main
+        # Ticket #172 : un sous-dossier par exécution, les 5 plus récentes gardées (la référence est
+        # leur médiane, comparer-mesures.py). L'ancienne référence unique (fichiers à la racine) part
+        # dans son propre sous-dossier.
+        env:
+          RUN: ${{ github.run_id }}
+        run: |
+          mkdir -p mesures-main
+          if ls mesures-main/*.json >/dev/null 2>&1; then mkdir -p mesures-main/0-ancienne && mv mesures-main/*.json mesures-main/0-ancienne/; fi
+          cp -r mesures "mesures-main/$RUN"
+          ls -1d mesures-main/*/ | sort -t/ -k2 -n | head -n -5 | xargs -r rm -rf
       - if: github.ref == 'refs/heads/main' && hashFiles('mesures/*.json') != ''
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

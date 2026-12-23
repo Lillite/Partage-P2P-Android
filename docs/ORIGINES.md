@@ -48,7 +48,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc. 2026) |
 | [BEP](#bep) | Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n créée ici) (9 déc. 2026) |
 | [OPT](#opt) | Étude des moteurs BitTorrent : optimisations OPT-1 à OPT-11, mesurées (9 déc. 2026) |
-| [PF](#pf) | Cahier performances et fluidité, PF-A1 à PF-I10, PF-C11 à PF-C15, PF-D10 et PF-H7 (accepté d'avance le 10 déc. 2026) |
+| [PF](#pf) | Cahier performances et fluidité, PF-A1 à PF-I10, PF-C11 à PF-C15, PF-D10, PF-H7 et PF-H8 (accepté d'avance le 10 déc. 2026) |
 | [T](#t) | Cahier des trackers publics, lots T1 à T7 (accepté d'avance le 9 déc. 2026) |
 | [RE](#re) | Recherche : sites, moteurs, bases de médias (numérotation RE créée ici) (9 déc. 2026) |
 | [SB](#sb) | Cahier de l'envoi vers une seedbox (numérotation SB créée ici) (accepté d'avance le 9 déc. 2026) |
@@ -634,7 +634,7 @@ Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n cr
 
 ## PF
 
-Cahier performances et fluidité, PF-A1 à PF-I10, PF-C11 à PF-C15, PF-D10 et PF-H7 (accepté d'avance le 10 déc. 2026). Règle : rien retiré, gain mesuré.
+Cahier performances et fluidité, PF-A1 à PF-I10, PF-C11 à PF-C15, PF-D10, PF-H7 et PF-H8 (accepté d'avance le 10 déc. 2026). Règle : rien retiré, gain mesuré.
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -718,6 +718,7 @@ Cahier performances et fluidité, PF-A1 à PF-I10, PF-C11 à PF-C15, PF-D10 et P
 | PF-H5 | Tableau public de performances | Cahier PF (pratiques Android recommandées) | — | — | Macrobenchmark | — | performances.yml | — | Réimplémentation | Prévu, lot 4 |
 | PF-H6 | Ticket du lundi étendu aux nouvelles mesures | Cahier PF (pratiques Android recommandées) | — | — | Macrobenchmark | — | performances.yml | — | Réimplémentation | Prévu, lot 4 |
 | PF-H7 | Étalon de la machine : temps ramenés à la vitesse de la machine de référence avant de juger une dégradation (ticket #172) | Cahier PF (pratiques Android recommandées) | — | — | Macrobenchmark | — | Mesures.etalonMachine, comparer-mesures.py | test_scripts_performances (test_etalon_machine, test_tableau_corrige, test_ecart_juge, test_onglet_sur_machine_rapide_pas_degrade) | Réimplémentation | Fait, PR 142 ; PR 213 : la correction ne décide seule que pour les démarrages (même nature que l'étalon), images et onglets « dégradés » seulement si brut et corrigé dépassent le seuil |
+| PF-H8 | Référence = médiane des 5 dernières exécutions de main, mesure par mesure : une exécution isolée lente ou rapide ne fait plus de fausse alerte (ticket #172) | Cahier PF (pratiques Android recommandées) | — | — | Macrobenchmark | — | comparer-mesures.py (lire_reference), performances.yml | test_scripts_performances (test_reference_mediane_des_executions) | Réimplémentation | En cours, lot 4b |
 | PF-I1 | Réglage « Limite du processeur » : désactivé, automatique (thermique, par défaut), taux cible | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Fait, PR 221 |
 | PF-I2 | Automatique : aucun bridage à froid, paliers selon l'état thermique d'Android | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Fait, PR 221 |
 | PF-I3 | Mesure de la charge réelle de l'appli (/proc/self/stat) | Retour d'un bêta-testeur (téléphone qui chauffe) | — | — | Android (PowerManager thermique) | — | app, net-bittorrent, net-ed2k | — | Réimplémentation | Fait, PR 221 |

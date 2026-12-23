@@ -43,7 +43,15 @@ object Http {
         // CX-18: the addresses of a name are raced (Happy Eyeballs): a dead IPv6 route costs 250 ms, not the timeout.
         // OkHttp 5 does it by default; said here so that no later change turns it off unnoticed.
         .fastFallback(true)
+        // PF-F3: up to 64 requests at once, 5 per site (a site never sees more than a browser would);
+        // OkHttp's defaults, said here so that no later change lowers them unnoticed
+        .dispatcher(okhttp3.Dispatcher().apply { maxRequests = MAX_REQUESTS; maxRequestsPerHost = MAX_PER_HOST })
+        // PF-F5/F6/F4: where each request's time went, connection reused or not, protocol (detailed Journal only)
+        .eventListenerFactory(HttpTiming)
         .build()
+
+    const val MAX_REQUESTS = 64
+    const val MAX_PER_HOST = 5
 
     /**
      * The app's kill switch (CF-83): while the VPN is down and the user asked for it, no request
