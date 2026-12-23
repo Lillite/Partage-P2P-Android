@@ -85,7 +85,7 @@ class StringsTest {
     @Test
     fun theDiagnosticScreensAreTranslated() {
         // the names of the anomalies are data (the journal and the advice read them); they are shown through their keys
-        assertTranslated("DiagnosticHub", "Diagnostics", "ProtectionScreen", data = setOf("\"service sans transfert\""))
+        assertTranslated("DiagnosticHub", "Diagnostics", "ProtectionScreen", data = setOf("\"service sans transfert\"", "\"arrêt par le téléphone\"", "\"Créer le fichier\""))
         val fr = texts("values")
         val en = texts("values-en")
         for (name in listOf("KeepAlive", "DiagnosticCrashes", "HealthCenterScreen")) {

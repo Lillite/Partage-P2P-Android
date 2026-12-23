@@ -45,7 +45,7 @@ private fun keepState(c: Context): KeepState {
 
 /** Steps of the phone's maker, in simple words (paths from dontkillmyapp.com, checked). */
 private fun makerSteps(): Pair<String, List<String>> = when (Build.MANUFACTURER.lowercase()) {
-    "oneplus" -> appText(R.string.diag_keepalive_oneplus) to listOf(
+    "oneplus" -> "OnePlus" to listOf(
         appText(R.string.diag_keepalive_ouvre_applis_recentes),
         appText(R.string.diag_keepalive_reglages_batterie_optimisation),
         appText(R.string.diag_keepalive_meme_ecran_menu),

@@ -196,7 +196,7 @@ private fun TotpSetupDialog(secret: String, onClose: () -> Unit) {
                     appText(R.string.diag_protectionscreen_autre_appareil_ouvre),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                QrCode(Totp.uri(secret, appText(R.string.diag_protectionscreen_interface_web2)), Modifier.padding(vertical = 12.dp).size(200.dp).align(Alignment.CenterHorizontally))
+                QrCode(Totp.uri(secret, "interface web"), Modifier.padding(vertical = 12.dp).size(200.dp).align(Alignment.CenterHorizontally))
                 SelectionContainer { Text(secret.chunked(4).joinToString(" "), style = MaterialTheme.typography.titleMedium) }
                 Text(appText(R.string.diag_protectionscreen_cette_cle_montree), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
             }
@@ -238,7 +238,7 @@ private fun WipeDialog(vm: MainViewModel, onClose: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton({ vm.wipeTraces(files); onClose() }) { Text(appText(R.string.diag_diagnosticcrashes_effacer), color = MaterialTheme.colorScheme.error) } },
+        confirmButton = { TextButton({ vm.wipeTraces(files); onClose() }) { Text(appText(R.string.diag_protectionscreen_effacer), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClose) { Text(appText(R.string.diag_diagnostichub_annuler)) } },
     )
 }

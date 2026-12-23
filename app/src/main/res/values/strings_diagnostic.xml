@@ -90,7 +90,6 @@
     <string name="diag_diagnostics_choisis_partie_appli">Choisis la partie de l\'appli à suivre de près. Le journal reviendra seul à la normale, pour ne pas remplir le téléphone.</string>
     <string name="diag_diagnostics_cours">"En cours : "</string>
     <string name="diag_diagnostics_jusqu">%1$s jusqu\'à %2$s</string>
-    <string name="diag_diagnostics_min">15 min</string>
     <string name="diag_diagnostics_toutes_categories">Toutes catégories</string>
     <string name="diag_diagnostics_chercher_journal">Chercher dans le journal</string>
     <string name="diag_diagnostics_journal_detail_temps2">Journal en détail pour un temps…</string>
@@ -106,7 +105,6 @@
     <string name="diag_diagnosticcrashes_rapports_seront_supprimes">Les %1$s rapports seront supprimés du téléphone.</string>
     <string name="diag_diagnosticcrashes_enregistrer">Enregistrer</string>
     <string name="diag_diagnosticcrashes_signaler_plantage">Signaler ce plantage</string>
-    <string name="diag_keepalive_oneplus">OnePlus</string>
     <string name="diag_keepalive_ouvre_applis_recentes">Ouvre les applis récentes, appuie longuement sur Partage P2P et touche le cadenas : l\'appli est « verrouillée » et ne sera plus fermée.</string>
     <string name="diag_keepalive_reglages_batterie_optimisation">Réglages &gt; Batterie &gt; Optimisation de la batterie : en haut à droite, choisis « Toutes les applis », puis Partage P2P &gt; « Ne pas optimiser ».</string>
     <string name="diag_keepalive_meme_ecran_menu">Dans le même écran, menu à trois points &gt; Optimisation avancée : coupe « Optimisation approfondie » si l\'appli s\'arrête encore.</string>
@@ -167,7 +165,6 @@
     <string name="diag_protectionscreen_notification_chaque_connexion">Une notification à chaque connexion réussie, et après 3 échecs de suite.</string>
     <string name="diag_protectionscreen_ajouter_cle_ton">Ajouter la clé à ton appli d\'authentification</string>
     <string name="diag_protectionscreen_autre_appareil_ouvre">1. Sur un autre appareil, ouvre une appli d\'authentification : Aegis, 2FAS, Google Authenticator, Microsoft Authenticator ou celle de ton gestionnaire de mots de passe.\n2. Choisis « Ajouter » puis « Scanner un QR code », et vise ce code.\n3. Sans appareil photo : choisis « Saisir une clé » et tape la clé ci-dessous (type « basé sur le temps »).\n4. Sur la page de connexion de l\'interface web, tape le code à 6 chiffres que l\'appli affiche.</string>
-    <string name="diag_protectionscreen_interface_web2">interface web</string>
     <string name="diag_protectionscreen_cette_cle_montree">Cette clé n\'est montrée qu\'une fois. Elle reste chiffrée dans le coffre d\'Android.</string>
     <string name="diag_protectionscreen_fait">C\'est fait</string>
     <string name="diag_protectionscreen_journal_connexions">Journal des connexions (%1$s)</string>
@@ -200,4 +197,13 @@
     <string name="diag_anomalie_service_sans_transfert">service sans transfert</string>
     <string name="diag_keepalive_active">active</string>
     <string name="diag_diagnostichub_avant_compression">" avant compression"</string>
+    <string name="diag_diagnostichub_effacer_journal">Effacer</string>
+    <string name="diag_diagnostichub_partage_titre">Diagnostic Partage P2P</string>
+    <string name="diag_diagnostichub_mio">%1$s Mio</string>
+    <string name="diag_diagnostics_tout_effacer">Tout effacer</string>
+    <string name="diag_protectionscreen_effacer">Effacer</string>
+    <string name="diag_anomalie_arret_telephone">arrêt par le téléphone</string>
+    <string name="diag_anomalie_reglages_non_enregistres">réglages non enregistrés</string>
+    <string name="diag_anomalie_secret_illisible">secret illisible</string>
+    <string name="diag_anomalie_secret_non_scelle">secret non scellé</string>
 </resources>

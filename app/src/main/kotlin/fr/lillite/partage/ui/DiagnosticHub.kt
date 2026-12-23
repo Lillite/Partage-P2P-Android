@@ -377,7 +377,7 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
                 OutlinedButton({
                     scope.launch {
                         runCatching { withContext(Dispatchers.IO) { export.outgoing(r) } }
-                            .onSuccess { f -> runCatching { DiagnosticExport.share(ctx, f, r.mime, "Diagnostic Partage P2P") }; Journal.action("diagnostic partagé"); handled() }
+                            .onSuccess { f -> runCatching { DiagnosticExport.share(ctx, f, r.mime, appText(R.string.diag_diagnostichub_partage_titre)) }; Journal.action("diagnostic partagé"); handled() }
                             .onFailure { s.message = appText(R.string.diag_diagnostichub_partage_impossible, it.message) }
                     }
                 }, enabled = !s.busy) { Text(appText(R.string.diag_diagnostichub_partager)) }
@@ -403,7 +403,7 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
     }
 }
 
-private fun size(b: Long) = if (b < 1024 * 1024) appText(R.string.diag_diagnostichub_kio, b / 1024 + 1) else "%.1f Mio".format(b / 1048576.0)
+private fun size(b: Long) = if (b < 1024 * 1024) appText(R.string.diag_diagnostichub_kio, b / 1024 + 1) else appText(R.string.diag_diagnostichub_mio, "%.1f".format(b / 1048576.0))
 
 /** « Journal en direct » (JD-25): detailed log, filters, detail of a line, clearing. */
 @Suppress("LongParameterList") // the page's state and its callbacks, like a Composable's
@@ -433,7 +433,7 @@ private fun LazyListScope.journalItems(
             }
             Row {
                 Button(createAll) { Text(appText(R.string.diag_diagnostichub_creer_fichier_diagnostic)) }
-                TextButton({ scope.launch { withContext(Dispatchers.IO) { Journal.clear() }; cleared() } }) { Text("Effacer") }
+                TextButton({ scope.launch { withContext(Dispatchers.IO) { Journal.clear() }; cleared() } }) { Text(appText(R.string.diag_diagnostichub_effacer_journal)) }
             }
         }
         JournalFilters(setFiltered)

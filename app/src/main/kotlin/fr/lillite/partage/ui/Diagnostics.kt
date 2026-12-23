@@ -79,6 +79,10 @@ private val KIND_LABELS: Map<String, Int> = mapOf(
     "démarrage lent" to R.string.diag_anomalie_demarrage_lent,
     "arrière-plan restreint" to R.string.diag_anomalie_arriere_plan,
     "service sans transfert" to R.string.diag_anomalie_service_sans_transfert,
+    "arrêt par le téléphone" to R.string.diag_anomalie_arret_telephone,
+    "réglages non enregistrés" to R.string.diag_anomalie_reglages_non_enregistres,
+    "secret illisible" to R.string.diag_anomalie_secret_illisible,
+    "secret non scellé" to R.string.diag_anomalie_secret_non_scelle,
 )
 
 private fun kindLabel(kind: String): String = KIND_LABELS[kind]?.let { appText(it) } ?: kind
@@ -97,7 +101,7 @@ fun LazyListScope.healthContent(anomalies: List<Journal.Anomaly>, report: () -> 
             )
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(report) { Text(appText(R.string.diag_diagnostichub_signaler_bug)) }
-                TextButton({ Journal.clearAnomalies() }, enabled = anomalies.isNotEmpty()) { Text("Tout effacer") }
+                TextButton({ Journal.clearAnomalies() }, enabled = anomalies.isNotEmpty()) { Text(appText(R.string.diag_diagnostics_tout_effacer)) }
             }
         }
         HorizontalDivider()
@@ -175,7 +179,7 @@ fun DetailLevelDialog(close: () -> Unit) {
         },
         confirmButton = {
             Row {
-                listOf(appText(R.string.diag_diagnostics_min) to 15L, "1 h" to 60L, "6 h" to 360L).forEach { (l, m) ->
+                listOf("15 min" to 15L, "1 h" to 60L, "6 h" to 360L).forEach { (l, m) ->
                     TextButton({ Journal.setLevel(cat, Journal.Level.TRACE, m * 60_000); Journal.action("détail ${cat.label} $l"); close() }) { Text(l) }
                 }
             }
