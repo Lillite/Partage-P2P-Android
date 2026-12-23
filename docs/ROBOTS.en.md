@@ -141,6 +141,7 @@ only on ready PRs"); the "Trigger" column applies to a ready PR.
 | Public tracker catalogue | `catalogue-trackers.yml` | every day | reads public lists, tests the trackers, publishes the bundled catalogue |
 | Native engine watch | `veille-natif.yml` | every day | issue when libtorrent, Boost, OpenSSL, SWIG, the NDK, i2pd or UnRAR has a new version, when libtorrent4j has new commits, or when a Docker image of the robots and tests (MobSF, eMuleAI, actionlint, Gitleaks) has a new version |
 | Android SDK watch | `veille-sdk.yml` | every day | issue when a newer Android platform is published, when the RAR extension's NDK or CMake has a newer version, or when an LTS JDK newer than the CI's comes out |
+| Networks watch | `veille-reseaux.yml` | every Monday; self-test on PRs touching this robot | report in a single open "ci" issue (RS-39), read-only at a client's pace: estimated DHT size and share of announced IPv6 nodes (BEP 32), WebSocket handshake of each WebTorrent tracker of the app and those of the community list it lacks, Tribler's latest release, published BEPs missing from `.github/veille/beps-connus.txt` |
 | eMule sources watch | `veille-sources-emule.yml` | every Monday | issue when a server list, a nodes.dat or the IP filter stops answering |
 | Private trackers watch | `veille-trackers-prives.yml` | every Monday | issue (counts only) when Prowlarr's list of private trackers changed |
 | Signing key | `cle-signature.yml` | manual, once | creates the app's fixed key in the repository secrets |
