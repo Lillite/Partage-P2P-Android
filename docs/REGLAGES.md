@@ -106,6 +106,8 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `liveSearch` | `Boolean` | `true` | The open search keeps asking its sources for files published since, at a careful rhythm. |
 | `showOrigins` | `Boolean` | `true` | Each result shows the sites and networks that gave it (« Trouvé sur »). |
 | `searchHistoryOff` | `Boolean` | `false` | The searches typed are not kept (history off); what was kept stays until cleared. |
+| `findRecentOff` | `Boolean` | `false` | OA-33: the universal search keeps no recent searches; what was kept stays until cleared. |
+| `findRecent` | `List<String>` | `emptyList()` | OA-33: the recent searches of the universal search, newest first (on the phone only). |
 | `mediaDbsOff` | `Set<String>` | `emptySet()` | Media databases (works search) the user switched off; the others are asked when they have their key. |
 | `imdbFiles` | `Boolean` | `false` | IMDb's own files, kept on the phone: an option, off by default, fetched on Wi-Fi only. |
 | `workTitles` | `Int` | `12` | Titles of a work searched together by « Chercher les fichiers », the chosen one included (OE-7, OE-42): each source is asked them one after the other; private trackers 3 at most. |

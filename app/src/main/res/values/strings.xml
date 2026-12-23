@@ -189,6 +189,22 @@
     <string name="oa_ouvrir_souhaits">Ouvrir ma liste de souhaits</string>
     <string name="oa_fichiers_outils">Réglages et outils</string>
     <string name="oa_gerer">Gérer</string>
+    <string name="find_back">Retour</string>
+    <string name="find_erase">Effacer</string>
+    <string name="find_hint">Réglage, page, transfert, ami, fichier, message…</string>
+    <string name="find_intro">Tape au moins deux lettres. La recherche couvre toutes les pages et tous les réglages (appli, BitTorrent, eMule) avec leur valeur, Tous les réseaux et leur état, les transferts et l\'historique, Mes fichiers et les fichiers partagés, les amis, conversations et messages, le Flux et ses règles, les recherches enregistrées, la liste de souhaits, le glossaire et les Nouveautés. Accents, pluriels, une faute de frappe par mot et synonymes (port, NAT, UPnP…) sont acceptés. Tout reste sur le téléphone.</string>
+    <string name="find_nothing">Rien trouvé.</string>
+    <string name="find_reading">Lecture de l\'index…</string>
+    <string name="find_recent">Recherches récentes</string>
+    <string name="find_recent_clear">Tout effacer</string>
+    <string name="find_recent_keep">Garder les recherches récentes (sur le téléphone seulement)</string>
+    <string name="find_group_pages">Pages</string>
+    <string name="find_group_settings">Réglages</string>
+    <string name="find_group_transfers">Transferts</string>
+    <string name="find_group_files">Fichiers</string>
+    <string name="find_group_messages">Messages</string>
+    <string name="find_group_flux">Flux</string>
+    <string name="find_group_help">Aide</string>
     <!-- LD-39 : extensions de recherche de qBittorrent -->
     <string name="permission_python_label">Lancer les extensions de recherche</string>
     <string name="permission_python_description">Permet à Partage P2P de confier une extension de recherche de qBittorrent à son extension Python.</string>

@@ -189,6 +189,22 @@
     <string name="oa_ouvrir_souhaits">Open my wish list</string>
     <string name="oa_fichiers_outils">Settings and tools</string>
     <string name="oa_gerer">Manage</string>
+    <string name="find_back">Back</string>
+    <string name="find_erase">Clear</string>
+    <string name="find_hint">Setting, page, transfer, friend, file, message…</string>
+    <string name="find_intro">Type at least two letters. The search covers every page and every setting (app, BitTorrent, eMule) with its value, All networks and their state, the transfers and the history, My files and the shared files, the friends, conversations and messages, the Feed and its rules, the saved searches, the wish list, the glossary and What\'s new. Accents, plurals, one typo per word and synonyms (port, NAT, UPnP…) are accepted. Everything stays on the phone.</string>
+    <string name="find_nothing">Nothing found.</string>
+    <string name="find_reading">Reading the index…</string>
+    <string name="find_recent">Recent searches</string>
+    <string name="find_recent_clear">Clear all</string>
+    <string name="find_recent_keep">Keep the recent searches (on the phone only)</string>
+    <string name="find_group_pages">Pages</string>
+    <string name="find_group_settings">Settings</string>
+    <string name="find_group_transfers">Transfers</string>
+    <string name="find_group_files">Files</string>
+    <string name="find_group_messages">Messages</string>
+    <string name="find_group_flux">Feed</string>
+    <string name="find_group_help">Help</string>
     <!-- LD-39: qBittorrent search plugins -->
     <string name="permission_python_label">Run search plugins</string>
     <string name="permission_python_description">Lets Partage P2P hand a qBittorrent search plugin to its Python extension.</string>

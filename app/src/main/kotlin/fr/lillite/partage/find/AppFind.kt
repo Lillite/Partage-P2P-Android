@@ -1,0 +1,94 @@
+package fr.lillite.partage.find
+
+import fr.lillite.partage.EmuleSettingsCatalog
+import fr.lillite.partage.WhatsNew
+import fr.lillite.partage.bittorrent.BtSettingsCatalog
+import fr.lillite.partage.core.find.FindEntry
+import fr.lillite.partage.core.find.FindKind
+import fr.lillite.partage.nav.PageRegistry
+import fr.lillite.partage.networks.NetworkCatalog
+import fr.lillite.partage.ui.EMULE_FAMILIES
+import fr.lillite.partage.ui.Glossary
+
+/**
+ * OA-30: what the universal search finds that does not change while the app runs (the pages of
+ * the register, every setting of the app, of BitTorrent and of eMule, every line of « Tous les
+ * réseaux », the glossary and the Nouveautés), as entries of the index, each with its full place
+ * (OA-31). The [FindEntry.id] says where a tap leads: « route:x » a page, « bt:key » a BitTorrent
+ * setting, « set:route:title » a setting of a page, « net:id » a line of Tous les réseaux,
+ * « glo:word » a word of the glossary, « news:n » a line of the Nouveautés.
+ */
+object AppFind {
+    /** A setting of the generated index (assets/reglages.tsv): page, section, title, summary. */
+    data class IndexedSetting(val page: String, val section: String, val title: String, val summary: String)
+
+    fun parseSettings(tsv: String): List<IndexedSetting> = tsv.lineSequence().mapNotNull { l ->
+        val c = l.split('\t')
+        if (c.size >= 3 && c[2].isNotBlank()) IndexedSetting(c[0], c[1], c[2], c.getOrElse(3) { "" }) else null
+    }.toList()
+
+    private val pageTitles: Set<String> by lazy { fr.lillite.partage.ui.PAGES.map { it.first }.toSet() }
+
+    /** The full place of a page, as the user goes there (« BitTorrent › Réglages › Connexion »). */
+    fun placeOf(route: String): List<String> = PageRegistry.resolve(route)?.target?.toString()?.split(" › ").orEmpty()
+
+    /** OA-30: every page of the register, a tool when it sits in an Outils sub-tab. */
+    fun pages(): List<FindEntry> = PageRegistry.searchable().map { p ->
+        val place = p.target.toString().split(" › ")
+        FindEntry(
+            "route:" + p.id, if ("Outils" in place) FindKind.TOOL else FindKind.PAGE, p.title, place,
+            words = p.keywords + p.aliases,
+        )
+    }
+
+    /**
+     * Every setting shown on a page of the app (the index generated from the screens), with its page
+     * and section; eMule's own lines are placed in their family (OA-60: « eMule › Réglages ›
+     * Connexion › Ports »).
+     */
+    fun settings(index: List<IndexedSetting>): List<FindEntry> = index.filterNot { i ->
+        // OA-90: a line of the main list of Réglages that is a page is found as that page, which it opens
+        i.page == "app" && (i.title in pageTitles || PageRegistry.searchable().any { it.title == i.title })
+    }.map { i ->
+        val path = if (i.page == "emule") {
+            val family = EMULE_FAMILIES.firstOrNull { (_, sections) -> i.section in sections }?.first
+            listOfNotNull("eMule", "Réglages", family, i.section.ifBlank { null })
+        } else {
+            placeOf(i.page) + listOfNotNull(i.section.ifBlank { null })
+        }
+        FindEntry("set:" + i.page + ":" + i.title, FindKind.SETTING, i.title, path.distinct(), i.summary)
+    }.distinctBy { it.id }
+
+    /** Every setting of the BitTorrent catalogue, in its family and section (« BitTorrent › Réglages › Connexion › … »). */
+    fun btSettings(): List<FindEntry> = BtSettingsCatalog.items.map { item ->
+        val family = placeOf(item.section.name).ifEmpty { listOf("BitTorrent", "Réglages") }
+        FindEntry("bt:" + item.key, FindKind.SETTING, item.label, (family + item.section.title).distinct(), item.help, listOf(item.key))
+    }
+
+    /** OA-30: every line of « Tous les réseaux », in its family (its state is read when it is shown). */
+    fun networks(): List<FindEntry> = NetworkCatalog.items.map { n ->
+        FindEntry("net:" + n.id, FindKind.NETWORK, n.title, listOf("Réglages", "Tous les réseaux", n.family.title), n.help, n.keys)
+    }
+
+    fun glossary(): List<FindEntry> = Glossary.terms.map { t ->
+        FindEntry("glo:" + t.word, FindKind.GLOSSARY, t.word, listOf("Réglages", "Aide et glossaire"), t.text, t.also)
+    }
+
+    /** Each line of the Nouveautés, under the title of its section. */
+    fun news(sections: List<WhatsNew.Section>): List<FindEntry> = sections.flatMapIndexed { s, sec ->
+        sec.lines.mapIndexed { l, line ->
+            FindEntry("news:$s:$l", FindKind.NEWS, sec.title, listOf("Réglages", "Nouveautés") + listOfNotNull(sec.date?.toString()), line)
+        }
+    }
+
+    /** OA-31: the value of an eMule setting found by its title on the page, or null when the line holds none. */
+    fun emuleValue(title: String, e: fr.lillite.partage.EmuleSettings): String? =
+        EmuleSettingsCatalog.forScreen(title).firstOrNull()?.let { EmuleSettingsCatalog.value(it.key, e) }?.takeIf { it.isNotBlank() }
+
+    /** OA-31: the value of a BitTorrent setting (a secret one is never shown). */
+    fun btValue(key: String, s: fr.lillite.partage.bittorrent.BtSettings): String? {
+        val item = BtSettingsCatalog.items.firstOrNull { it.key == key } ?: return null
+        if (item is fr.lillite.partage.bittorrent.SettingItem.Text && item.secret) return null
+        return item.display(s).takeIf { it.isNotBlank() }
+    }
+}

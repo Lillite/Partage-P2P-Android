@@ -1037,6 +1037,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun newWebUiTotpSecret(): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.newWebUiTotpSecret() }
     fun setSearchHistoryOff(off: Boolean) = app.prefs.update { it.copy(searchHistoryOff = off) }
 
+    /** OA-33: a search of « Rechercher partout » kept among the recent ones (unless they are off). */
+    fun addFindRecent(q: String) = app.prefs.update {
+        if (it.findRecentOff) it else it.copy(findRecent = fr.lillite.partage.core.find.FindRecent.add(it.findRecent, q))
+    }
+    fun clearFindRecent() = app.prefs.update { it.copy(findRecent = emptyList()) }
+    fun setFindRecentOff(off: Boolean) = app.prefs.update { it.copy(findRecentOff = off) }
+
 
     /**
      * The search tab [id] should have at least [count] results: the sources that have further pages
