@@ -643,6 +643,14 @@ data class UserSettings(
     val barSize: Int = Tabs.DEFAULT_BAR,
     /** OA-15: on a wide screen, the side rail shows every page instead of the bar's pages and « Plus ». */
     val railAll: Boolean = false,
+    /**
+     * OA-41: every setting is shown (« Tous ») ; otherwise only the essential ones, the others folded
+     * under « Afficher les N réglages avancés » (a changed one always shown). Off for a new
+     * installation, on for the phones that had the app before ([levelsVersion]).
+     */
+    val allSettings: Boolean = false,
+    /** OA-41: 1 once [allSettings] was set for a phone that had the app before the levels, done once only. */
+    val levelsVersion: Int = 0,
     /** The first-launch assistant was completed or skipped (CF-55). */
     val onboardingDone: Boolean = false,
     /** EM-25: the « eMule files sometimes start slowly » bubble was shown (once, at the first eMule download). */
@@ -707,6 +715,11 @@ fun migrate(s: UserSettings): UserSettings = s.copy(emule = s.emule.unlimited().
     .let { if (it.barVersion < 2) Tabs.organize(it, saved = s.barVersion >= 1 || Tabs.order(s.tabOrder) != Tabs.ALL) else it }
     // AF-27: display values out of range (hand-edited or imported file) brought back in range
     .let { with(Display) { it.copy(display = it.display.normalized()) } }
+    // OA-41: settings saved before the levels keep every setting in sight (nothing visible goes away)
+    .let { if (it.levelsVersion < 1) it.copy(allSettings = true, levelsVersion = 1) else it }
+
+/** OA-41: the settings of a new installation (no saved file): the essential settings only. */
+fun freshSettings(): UserSettings = UserSettings(levelsVersion = 1)
 
 /** Finished files (lot F): names, tidying, archives, trash, safety checks. */
 @Serializable
@@ -901,7 +914,8 @@ class Prefs(context: Context) {
     private fun load(): UserSettings {
         val raw = prefs.getString("v1", null)
         val saved = raw?.let(::opened)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() }
-        val settings = migrate(saved ?: UserSettings())
+        // OA-41: a stored file that cannot be read is not a new installation (every setting stays in sight)
+        val settings = migrate(saved ?: if (raw != null) UserSettings() else freshSettings())
         // The one-time moves to the new defaults are written back at once, so the stored file
         // (export, backup, settings shared between processes) holds what the app really uses.
         // Secrets still in clear (saved before DG-13) are sealed the same way.
