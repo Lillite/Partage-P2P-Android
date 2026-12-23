@@ -699,10 +699,10 @@ Cahier performances et fluidité, PF-A1 à PF-I10, PF-C11 à PF-C15, PF-D10, PF-
 | PF-E3 | Caches bornés (LRU) | Cahier PF (pratiques Android recommandées) | — | — | Android | — | ui/PosterCache.kt (octets, taille affichée), DisplayCaches.budget | DisplayCachesTest, MemoireAffichageTest | Réimplémentation | En cours, lot 4b (PR 244) |
 | PF-E4 | Test de fuite étendu à chaque écran | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
 | PF-E5 | Grand tas seulement si une mesure le justifie | Cahier PF (pratiques Android recommandées) | — | — | Android | — | app | — | Réimplémentation | Prévu, lot 4 |
-| PF-F1 | Cache disque OkHttp pour les métadonnées publiques | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search | — | Réimplémentation | Prévu, lot 4 |
-| PF-F2 | Jamais de cache pour recherches, RSS, trackers privés, requêtes à clé | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search | — | Réimplémentation | Prévu, lot 4 |
+| PF-F1 | Cache disque OkHttp pour les métadonnées publiques | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search/PublicImages.kt, ui/PosterCache.kt | PublicImagesTest | Réimplémentation | En cours, lot 4b (PR 244) |
+| PF-F2 | Jamais de cache pour recherches, RSS, trackers privés, requêtes à clé | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search/PublicImages.kt (mayKeep) | PublicImagesTest | Réimplémentation | En cours, lot 4b (PR 244) |
 | PF-F3 | Répartiteur 64 requêtes, 5 par site | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search/Http.kt | HttpTimingTest | Réimplémentation | En cours, lot 4b (PR 244) |
-| PF-F4 | HTTP/2 et Brotli (okhttp-brotli) | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search | — | Réimplémentation | Prévu, lot 4 |
+| PF-F4 | HTTP/2 et Brotli (okhttp-brotli) | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search/Http.kt (Compression) | CompressionTest | Réimplémentation | En cours, lot 4b (PR 244) |
 | PF-F5 | Minutage par requête dans le Journal détaillé | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search/HttpTiming.kt | HttpTimingTest | Réimplémentation | En cours, lot 4b (PR 244) |
 | PF-F6 | Connexions réutilisées dans une recherche paginée | Cahier PF (pratiques Android recommandées) | — | — | OkHttp 5 | — | search/HttpTiming.kt | HttpTimingTest | Réimplémentation | En cours, lot 4b (PR 244) |
 | PF-G1 | Widgets non redessinés écran éteint | Cahier PF (pratiques Android recommandées) | — | — | Android | — | TransferService.WidgetPace | LocksTest | Réimplémentation | En cours, lot 4b (PR 244) |

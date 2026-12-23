@@ -13,7 +13,8 @@ import kotlin.math.ceil
 /**
  * The posters of the works, fetched once and kept while memory allows. PF-E3: bounded in bytes
  * (DisplayCaches.budget), and decoded at the size they are shown, never smaller: a large poster
- * no longer takes several megabytes for a picture of 92 × 136 dp.
+ * no longer takes several megabytes for a picture of 92 × 136 dp. PF-F1: read again from the disk
+ * cache of public pictures when the site allows it (PublicImages).
  */
 internal object PosterCache {
     @VisibleForTesting
@@ -30,7 +31,7 @@ internal object PosterCache {
     fun load(url: String): ImageBitmap? = runCatching {
         if (!url.startsWith("https://")) return null
         val req = okhttp3.Request.Builder().url(url).header("User-Agent", "PartageP2P").build()
-        fr.lillite.partage.search.I2pSites.newCall(fr.lillite.partage.search.Http.client, req).execute().use { r ->
+        fr.lillite.partage.search.I2pSites.newCall(fr.lillite.partage.search.PublicImages.client, req).execute().use { r ->
             if (!r.isSuccessful) return null
             val bytes = r.body.bytes().takeIf { it.size < MAX_DOWNLOAD } ?: return null
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
