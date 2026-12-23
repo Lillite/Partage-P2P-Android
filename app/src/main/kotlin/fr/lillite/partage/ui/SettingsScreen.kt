@@ -138,6 +138,8 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "emule" -> EmuleSettingsScreen(vm)
         "emule-outils" -> EmuleToolsTab(vm)
         "app" -> AppSettings(vm) { go("display") }
+        // OA-50: the Centre de santé; a page of a network opens in its tab
+        "sante" -> HealthCenterScreen(vm) { r -> if (fr.lillite.partage.nav.PageRegistry.networkPlace(r) != null) vm.openSettings(r) else go(r) }
         "display" -> AppearanceScreen(vm)
         "create" -> CreateTorrentScreen(vm)
         "ipfilter" -> IpFilterScreen(vm)
@@ -223,6 +225,7 @@ internal fun pageTitle(p: String) = when (p) {
     "diagnostic", "journal", "health", "bug", "crashes" -> DIAGNOSTIC_TITLE
     SettingsPages.PRIVATE_TRACKERS -> "Trackers privés"
     "keepalive" -> "Garder l'appli active"
+    "sante" -> "Centre de santé"
     "update" -> "Mises à jour"
     "news" -> "Nouveautés"
     "wishes" -> "Liste de souhaits et séries"
@@ -310,6 +313,11 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             items(found, key = { "s:" + it.key }) { ItemRow(vm, bt, it, showSection = true) }
             return@LazyColumn
         }
+        // OA-50: the Centre de santé, at the top of Réglages, its single place
+        item {
+            val health by vm.health.collectAsState()
+            Entry(HEALTH_TITLE, health?.summary ?: "État de chaque réseau, ports, VPN, espace, batterie, autorisations ; journal et plantages ; « Tout réparer »") { open("sante") }
+        }
         item { Entry(ALL_NETWORKS_TITLE, ALL_NETWORKS_SUMMARY) { open("allnetworks") } }
         // OA-23, lot 3: the private trackers (Recherche › Sites › Comptes) and the qBittorrent extensions
         // (Recherche › Sites › Extensions qBittorrent), the RSS feeds (Flux), the
@@ -338,10 +346,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Text("Application", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Entry("Apparence et affichage", "Taille du texte, échelle, mode compact, boutons, thème noir, couleur d'accent, police, aperçu en direct") { open("display") }
             Entry("Application, batterie et stockage", "Thème, pause sur batterie faible, chargeur uniquement, démarrage avec le téléphone, dossier") { open("app") }
-            // JD-1: one entry for the log, the crash reports, the app's health and bug reports
-            val unseen by androidx.compose.runtime.produceState(0) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { vm.crashes.unseen() }.getOrDefault(0) } }
-            Entry(DIAGNOSTIC_TITLE, diagnosticSummary(unseen)) { open("diagnostic") }
-            Entry("Garder l'appli active", "L'appli s'arrête écran éteint ? Les réglages du téléphone à changer, étape par étape") { open("keepalive") }
+            // OA-52: the log, the crash reports, the app's health and « Garder l'appli active » are in the Centre de santé
             Entry("Mises à jour", "Chercher une nouvelle version, la vérifier et l'installer sans passer par le navigateur") { open("update") }
             Entry("Nouveautés", "Tout ce qui a changé, version après version, des plus récentes aux plus anciennes") { open("news") }
             Entry("Sauvegarde", "Exporter ou importer tous les réglages en JSON") { open("backup") }
