@@ -40,7 +40,7 @@ import fr.lillite.partage.i18n.appText
 object Glossary {
     data class Term(val word: String, val text: String, val also: List<String> = emptyList()) {
         /** Lot L3: the key of this entry in glossaire_<lang>.properties, made from [word]. */
-        val key: String get() = slug(word)
+        val key: String by lazy { slug(word) }
 
         /** [word] in the app's language (the French stays the reference: the search of the app reads it). */
         val shownWord: String get() = GlossaryTexts.of("$key.word") ?: word
@@ -49,9 +49,10 @@ object Glossary {
         val shownText: String get() = GlossaryTexts.of("$key.text") ?: text
 
         /** The spellings of the entry in other languages, so that a « ? » finds the word in an English setting too. */
-        val otherSpellings: List<String>
-            get() = GlossaryTexts.languages.flatMap { l -> GlossaryTexts.table(l).let { t -> listOfNotNull(t["$key.word"]) + t["$key.also"].orEmpty().split(',') } }
+        val otherSpellings: List<String> by lazy {
+            GlossaryTexts.languages.flatMap { l -> GlossaryTexts.table(l).let { t -> listOfNotNull(t["$key.word"]) + t["$key.also"].orEmpty().split(',') } }
                 .map { it.trim() }.filter { it.isNotEmpty() }
+        }
     }
 
     val terms: List<Term> = listOf(
@@ -103,20 +104,23 @@ object Glossary {
      * One pattern per entry (its word and its other spellings), compiled once: compiling them again for every
      * « ? » of a long settings page held the main thread long enough for an ANR (seen by the monkey on API 28).
      */
-    private val patterns: List<Pair<Term, Regex>> by lazy {
-        terms.map { term ->
-            // lot L3: the English spellings too, so that the « ? » shows in both languages
-            val words = (listOf(term.word) + term.also + term.otherSpellings).distinct().joinToString("|") { Regex.escape(it.lowercase()) }
-            term to Regex("(^|[^\\p{L}])(?:$words)($|[^\\p{L}])")
-        }
+    private fun patternsOf(spellings: (Term) -> List<String>): List<Pair<Term, Regex>> = terms.map { term ->
+        val words = spellings(term).distinct().joinToString("|") { Regex.escape(it.lowercase()) }
+        term to Regex("(^|[^\\p{L}])(?:$words)($|[^\\p{L}])")
     }
+
+    /** In French: the French spellings only, as before lot L3 (« part » or « torrents » in a French text stay plain words). */
+    private val patterns: List<Pair<Term, Regex>> by lazy { patternsOf { listOf(it.word) + it.also } }
+
+    /** Lot L3: in another language, its spellings too, so that the « ? » shows on English settings. */
+    private val allPatterns: List<Pair<Term, Regex>> by lazy { patternsOf { listOf(it.word) + it.also + it.otherSpellings } }
 
     private val cache = java.util.concurrent.ConcurrentHashMap<String, List<Term>>()
 
     /** The entries a setting's [text] speaks of. */
-    fun forText(text: String): List<Term> = cache.getOrPut(text) {
+    fun forText(text: String): List<Term> = cache.getOrPut(Texts.language + "\u0000" + text) {
         val t = " " + text.lowercase() + " "
-        patterns.filter { (_, re) -> re.containsMatchIn(t) }.map { it.first }
+        (if (Texts.language == Texts.BASE) patterns else allPatterns).filter { (_, re) -> re.containsMatchIn(t) }.map { it.first }
     }
 
     fun search(q: String): List<Term> {

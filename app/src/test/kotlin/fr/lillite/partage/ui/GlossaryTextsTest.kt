@@ -38,6 +38,10 @@ class GlossaryTextsTest {
         assertNull(GlossaryTexts.of("port.word"))
         Glossary.terms.forEach { assertEquals(it.word, it.shownWord); assertEquals(it.text, it.shownText) }
         assertTrue(Glossary.forText("Activer la DHT et le PEX (échange de pairs)").any { it.word == "PEX" })
+        // the English spellings never match in French: « part » (share), « torrents », « server.met » stay plain words
+        assertTrue(Glossary.forText("Part des débits alternatifs").isEmpty())
+        assertTrue(Glossary.forText("Limite le nombre de torrents actifs").none { it.word == "Torrent" })
+        assertTrue(Glossary.forText("Annuaires de serveurs (server.met)").none { it.word == "Serveur eD2k" })
     }
 
     /** In English the dialog shows the English, and the « ? » finds the words of an English setting. */
