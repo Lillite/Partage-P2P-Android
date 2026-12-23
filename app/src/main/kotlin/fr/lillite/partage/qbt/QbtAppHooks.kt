@@ -19,8 +19,7 @@ import fr.lillite.partage.search.qbt.QbtPluginSource
 import fr.lillite.partage.webui.WebUiSecrets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-// runBlocking here: only on the web server's own thread for each connection, never the main one
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.runBlocking // used on the web server's own thread for each connection only
 import java.io.File
 
 /**
