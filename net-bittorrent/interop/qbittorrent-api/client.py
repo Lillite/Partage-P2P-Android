@@ -9,7 +9,7 @@ import time
 
 import qbittorrentapi
 
-port, password, torrent, api_key = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+port, password, torrent, key = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 failed = 0
 
 
@@ -117,7 +117,7 @@ def log():
 
 
 def api_key():
-    k = qbittorrentapi.Client(host="127.0.0.1", port=int(port), api_key=api_key)
+    k = qbittorrentapi.Client(host="127.0.0.1", port=int(port), api_key=key)
     k.auth_log_in()
     assert k.app.version == "v5.3.1"
 
