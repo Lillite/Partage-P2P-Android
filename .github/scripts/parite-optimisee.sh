@@ -26,14 +26,21 @@ echo "Version optimisée installée : $(basename "$apk")"
 installer_apk() {
   local essai code
   for essai in 1 2; do
-    timeout 300 adb install -r "$1"
+    timeout -k 10 300 adb install -r "$1"
     code=$?
     [ "$code" -eq 0 ] && return 0
-    if [ "$code" -eq 124 ]; then
+    # 124 : délai dépassé ; 137 : adb a ignoré l'arrêt poli et a été tué 10 s plus tard.
+    if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
       echo "::warning::adb install bloqué plus de 5 min (essai $essai sur 2) : panne de l'émulateur ou d'adb, pas de l'appli."
+      [ "$essai" -eq 2 ] && break
       adb kill-server >/dev/null 2>&1 || true
       adb start-server >/dev/null 2>&1 || true
-      .github/scripts/attendre-android.sh || return 1
+      adb wait-for-device >/dev/null 2>&1 || true
+      .github/scripts/attendre-android.sh || { echo "::error::Android ne répond plus après la relance d'adb."; return 1; }
+      # La relance du serveur coupe le relevé logcat lancé plus haut : on le reprend à la suite.
+      kill "$logcat" 2>/dev/null || true
+      adb logcat -v threadtime >> parite/logcat.txt 2>&1 &
+      logcat=$!
     else
       return "$code"
     fi
