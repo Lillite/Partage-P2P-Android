@@ -88,7 +88,8 @@ class WebUiServer(
             pageRoutes() + qbtApi?.routes.orEmpty() + WebUiPage.routes(
                 engine, auth, shares,
                 // LE-31: a setting changed from the page is saved like one changed through the API
-                settings = qbt?.let { q -> { s: BtSettings -> engine.apply(s); q.hooks.settingsChanged(s) } },
+                settings = qbt?.let { q -> { s: BtSettings -> engine.apply(s)
+                    q.hooks.settingsChanged(s) } },
                 emule = others.isNotEmpty(),
             ),
         ),

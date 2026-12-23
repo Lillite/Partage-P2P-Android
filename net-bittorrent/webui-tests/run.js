@@ -77,6 +77,8 @@ async function signIn(page) {
         for (const tab of TABS) {
           await page.click('#tab-' + tab);
           await page.waitForSelector(`#panel-${tab}:not([hidden])`);
+          // LE-32: the eMule download of the test's engine is listed in its own tab
+          if (tab === 'emule') await page.waitForSelector('#panel-emule :text("essai-emule.iso")', { timeout: 10000 });
           await page.waitForTimeout(400);
           if (name === 'ordinateur') await axe(page, `${scheme} ${tab}`);
           if (name === 'telephone' || tab === 'torrents' || tab === 'settings') {

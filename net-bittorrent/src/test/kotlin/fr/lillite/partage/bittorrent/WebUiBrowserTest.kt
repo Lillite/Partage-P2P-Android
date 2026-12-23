@@ -1,6 +1,13 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.bittorrent.qbtapi.QbtHooks
+import fr.lillite.partage.core.EngineStatus
+import fr.lillite.partage.core.NetworkId
+import fr.lillite.partage.core.ParsedLink
+import fr.lillite.partage.core.TransferEngine
+import fr.lillite.partage.core.TransferInfo
+import fr.lillite.partage.core.TransferState
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -17,6 +24,29 @@ import java.util.concurrent.TimeUnit
  * needs the native engine.
  */
 class WebUiBrowserTest {
+    /** An eMule engine with one download: the page's « eMule » tab (LE-32) is shown and walked through too. */
+    private class FakeEmule : TransferEngine {
+        override val network = NetworkId.ED2K
+        override val status = MutableStateFlow(EngineStatus(true, "eMule"))
+        override val transfers = MutableStateFlow(
+            listOf(TransferInfo("e1", NetworkId.ED2K, "essai-emule.iso", TransferState.DOWNLOADING, 1_000_000, 250_000, 10_000, 0, 3, 2, 75)),
+        )
+
+        override fun start() = Unit
+
+        override fun stop() = Unit
+
+        override fun accepts(link: ParsedLink) = false
+
+        override suspend fun add(link: ParsedLink): String = error("pas de lien eMule dans ce test")
+
+        override fun pause(id: String) = Unit
+
+        override fun resume(id: String) = Unit
+
+        override fun remove(id: String, deleteFiles: Boolean) = Unit
+    }
+
     @Test fun thePageWorksInARealBrowser() {
         val tools = File(System.getProperty("webui.tests").orEmpty())
         val installed = File(tools, "node_modules/playwright").isDirectory
@@ -32,7 +62,7 @@ class WebUiBrowserTest {
         )
         try {
             engine.start()
-            WebUiServer(engine, 0, "motdepasse", bindAll = false, qbt = QbtSetup(object : QbtHooks {}, File(root, "qbt"))).use { srv ->
+            WebUiServer(engine, 0, "motdepasse", bindAll = false, qbt = QbtSetup(object : QbtHooks {}, File(root, "qbt")), others = listOf(FakeEmule())).use { srv ->
                 val p = ProcessBuilder("node", File(tools, "run.js").path, "http://127.0.0.1:${srv.port}", "motdepasse", captures.path)
                     .directory(tools).redirectErrorStream(true).start()
                 // read on its own thread: a browser that hangs is stopped after 10 minutes instead of holding the build

@@ -250,9 +250,12 @@ internal fun FilesTreeTab(vm: MainViewModel, id: String, t: BtTorrent, d: BtDeta
                     fileMenu = { file, close ->
                         val path = File(t.savePath, file.path)
                         if (file.progress >= 1f) {
-                            DropdownMenuItem({ Text("Ouvrir") }, { fr.lillite.partage.FinishedFiles.open(ctx, path); close() })
-                            DropdownMenuItem({ Text("Partager") }, { shareFile(ctx, path); close() })
-                            DropdownMenuItem({ Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.partage_menu)) }, { linking = path; close() })
+                            DropdownMenuItem({ Text("Ouvrir") }, { fr.lillite.partage.FinishedFiles.open(ctx, path)
+                                close() })
+                            DropdownMenuItem({ Text("Partager") }, { shareFile(ctx, path)
+                                close() })
+                            DropdownMenuItem({ Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.partage_menu)) }, { linking = path
+                                close() })
                         }
                         if (fr.lillite.partage.bittorrent.PartSuffix.remove(file.path).substringAfterLast('.', "").lowercase() in StreamServer.playable) {
                             DropdownMenuItem({ Text("Lire pendant le téléchargement") }, { vm.play(id, file.index, file.path); close() })

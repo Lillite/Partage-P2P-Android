@@ -418,7 +418,7 @@
     <string name="partage_section">Temporary links</string>
     <string name="partage_section_aide">The links still valid, made from a finished file\'s menu or from the web page. A revoked link stops working, even if already sent.</string>
     <string name="partage_aucun">No temporary link.</string>
-    <string name="partage_telechargements_sur">Downloads: %1$d of %2$d</string>
+    <string name="partage_telechargements_sur">Downloads: %1$d / %2$d</string>
     <string name="partage_ligne">Until %1$s · %2$s</string>
     <string name="partage_tous_reseaux">Open to every network</string>
     <string name="partage_dernier">Last: %1$s from %2$s</string>
