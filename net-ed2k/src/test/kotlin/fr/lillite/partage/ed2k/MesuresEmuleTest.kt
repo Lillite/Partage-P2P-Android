@@ -13,9 +13,15 @@ import java.nio.file.Files
  * (Kad keyword searches every 20 s, servers once a minute and UDP every 3 min, unnamed sources named
  * by their notes). Same bundled server list and nodes.dat, A then B, B then A, so that the hour of
  * the day weighs the same on both. Kept only if B brings at least 10 % more distinct files.
+ * With MESURES_VARIANTES=kad (RS-74): S (servers only) against B, each after MESURES_CHAUFFE minutes
+ * (3 by default) of Kad alone, so that the routing table is full before the clock starts: the Kad
+ * harvest is kept only if B brings at least 10 % more distinct files than S. S has no Kad harvest at
+ * all, so B against S measures the Kad keyword searches and the naming by notes together (RS-74, RS-78).
  */
 class MesuresEmuleTest {
     private val assets = File("../app/src/main/assets")
+
+    @Volatile private var warming = false
 
     data class Row(
         val variant: String,
@@ -32,15 +38,16 @@ class MesuresEmuleTest {
         val kadContacts: Int = 0,
     )
 
-    private fun run(harvest: Boolean, minutes: Int): Row {
+    private fun run(harvest: Boolean, minutes: Int, kadHarvest: Boolean = harvest, warmUp: Int = 0): Row {
         val root = Files.createTempDirectory("mesure-emule").toFile()
         val list = ServerList(File(root, "server.met"), { ServerMet.read(File(assets, "server.met").readBytes(), ServerOrigin.BUNDLED) })
         val e = Ed2kEngine(
             File(root, "data"), File(root, "dl"), serverList = list,
             bundledNodes = { File(assets, "nodes.dat").readBytes() },
             options = Ed2kOptions(tcpPort = ServerSocket(0).use { it.localPort }, kad = true, portMapping = false),
-            kadConfig = { KadConfig(harvest = HarvestConfig(kad = harvest, servers = harvest)) },
+            kadConfig = { KadConfig(harvest = HarvestConfig(kad = kadHarvest, servers = harvest, held = warming)) },
         )
+        warming = warmUp > 0
         val seen = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         val key = { h: fr.lillite.partage.core.SearchHit -> h.id?.key ?: h.link }
         e.onKadPublished = { seen += key(it) }
@@ -49,10 +56,23 @@ class MesuresEmuleTest {
         try {
             list.ensureLoaded()
             e.start()
+            var publishedBefore = 0L
+            if (warmUp > 0) {
+                // the Kad table fills up first; what came meanwhile is not counted
+                Thread.sleep(warmUp * 60_000L)
+                seen.clear()
+                publishedBefore = e.harvest.status().publishedLastHour
+                warming = false
+            }
             Thread.sleep(minutes * 60_000L)
             val s = e.harvest.status()
             return Row(
-                if (harvest) "B (moisson)" else "A (avant)", minutes, seen.size, s.publishedLastHour, s.kadFiles, s.serverFiles,
+                when {
+                    !harvest -> "A (avant)"
+                    kadHarvest -> "B (moisson)"
+                    else -> "S (serveurs seuls)"
+                },
+                minutes, seen.size, s.publishedLastHour - publishedBefore, s.kadFiles, s.serverFiles,
                 s.unnamedNamed, e.state.value.server != null, e.kadOpenForPublishes,
                 s.kadSearches, e.state.value.kad?.contacts ?: 0,
             )
@@ -68,7 +88,14 @@ class MesuresEmuleTest {
         val minutes = (System.getenv("MESURES_MINUTES")?.toIntOrNull() ?: 15).coerceIn(1, 30)
         val rounds = (System.getenv("MESURES_TOURS")?.toIntOrNull() ?: 2).coerceIn(1, 4)
         val rows = ArrayList<Row>()
-        repeat(rounds) { r -> (if (r % 2 == 0) listOf(false, true) else listOf(true, false)).forEach { rows += run(it, minutes) } }
+        if (System.getenv("MESURES_VARIANTES") == "kad") {
+            val warmUp = (System.getenv("MESURES_CHAUFFE")?.toIntOrNull() ?: 3).coerceIn(0, 15)
+            repeat(rounds) { r ->
+                (if (r % 2 == 0) listOf(false, true) else listOf(true, false)).forEach { rows += run(true, minutes, kadHarvest = it, warmUp = warmUp) }
+            }
+        } else {
+            repeat(rounds) { r -> (if (r % 2 == 0) listOf(false, true) else listOf(true, false)).forEach { rows += run(it, minutes) } }
+        }
         val out = File("build/mesures").apply { mkdirs() }
         File(out, "rs-emule.json").writeText(rows.joinToString(",\n", "[\n", "\n]\n") { r ->
             """  {"variante":"${r.variant}","minutes":${r.minutes},"fichiers":${r.files},"publiesChezNous":${r.published},""" +
@@ -90,9 +117,10 @@ class MesuresEmuleTest {
             appendLine("| ${r.variant} | ${r.files} | ${r.files * 60 / r.minutes} | ${r.published} | ${r.kadFiles} | ${r.serverFiles} | ${r.named} | ${yes(r.server)} | ${yes(r.kadOpen)} | ${r.kadSearches} | ${r.kadContacts} |")
         }
         fun med(v: String) = rows.filter { it.variant.startsWith(v) }.map { it.files }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] }
-        val a = med("A")
+        val ref = if (rows.any { it.variant.startsWith("S") }) "S" else "A"
+        val a = med(ref)
         val b = med("B")
         appendLine()
-        appendLine("Médiane des fichiers distincts : A = $a, B = $b, gain = ${if (a > 0) "${(b - a) * 100 / a} %" else "n.c. (A = 0)"} (seuil de garde : 10 %).")
+        appendLine("Médiane des fichiers distincts : $ref = $a, B = $b, gain = ${if (a > 0) "${(b - a) * 100 / a} %" else "n.c. ($ref = 0)"} (seuil de garde : 10 %).")
     }
 }

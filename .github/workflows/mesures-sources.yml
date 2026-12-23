@@ -118,6 +118,8 @@ jobs:
           MESURES_MINUTES: ${{ github.event.inputs.minutes || '15' }}
           MESURES_TOURS: ${{ github.event.inputs.tours || '2' }}
           MESURES_BANC: lot15
+          # RS-74 : sur la PR de la moisson Kad, S (serveurs seuls) contre B (Kad + serveurs), table Kad chauffée 3 min.
+          MESURES_VARIANTES: ${{ (github.event_name == 'pull_request' && startsWith(github.head_ref, 'claude/rs-lot15-kad')) && 'kad' || '' }}
         run: ./gradlew :net-ed2k:testDebugUnitTest --tests '*MesuresEmuleTest*' --rerun --no-build-cache
       # Gradle ne montre pas la sortie des tests : le tableau est relu dans le journal du job.
       - name: Tableau du banc
