@@ -27,12 +27,20 @@ class SearchSourceCounter(
     private val scrape: (String, List<String>) -> Map<String, UdpScrape.Counts> = { t, h -> UdpScrape.scrape(t, h) },
     private val dhtWaitMs: Long = DHT_WAIT_MS,
 ) : SourceCounter {
+    /**
+     * RS-26: the DHT's BEP 33 scrape for the hashes no tracker knows. Off by default: on the bench
+     * of lot 4b it added 1 point (87 % with the trackers, 88 % with the DHT), under the 10 points
+     * an addition needs to stay on; the user may turn it on. Read at each round, so a change of the
+     * setting applies to the searches already open.
+     */
+    @Volatile var dhtOn: () -> Boolean = { false }
+
     override suspend fun count(hashes: List<String>): Map<String, Counted> {
         if (hashes.isEmpty() || !allowed()) return emptyMap()
         val found = fromTrackers(hashes)
         // the DHT scrapes run one at a time (one lookup table): a few per round, the first of the page
         val rest = hashes.filter { it !in found }.take(DHT_PER_ROUND)
-        if (rest.isNotEmpty()) found += fromDht(rest)
+        if (rest.isNotEmpty() && dhtOn()) found += fromDht(rest)
         return found
     }
 

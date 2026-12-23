@@ -429,5 +429,7 @@
     </plurals>
     <string name="notes_kad_nomme">nommé « %1$s »</string>
     <string name="recherche_compter_sources">Compter les sources des résultats</string>
-    <string name="recherche_compter_sources_aide">Beaucoup de sites ne donnent qu\'un lien magnet, sans sources. L\'appli les demande alors aux trackers publics et à la DHT, par paquets, jamais pour un torrent privé ni à travers un proxy.</string>
+    <string name="recherche_compter_sources_aide">Beaucoup de sites ne donnent qu\'un lien magnet, sans sources. L\'appli les demande alors aux trackers publics, par paquets, jamais pour un torrent privé ni à travers un proxy.</string>
+    <string name="recherche_compter_sources_dht">Demander aussi à la DHT</string>
+    <string name="recherche_compter_sources_dht_aide">Pour les résultats qu\'aucun tracker public ne connaît : trois par paquet de résultats, l\'un après l\'autre. Coupé par défaut : à l\'essai, les trackers donnaient les sources de 87 % des résultats, la DHT n\'en ajoutait qu\'un point.</string>
 </resources>

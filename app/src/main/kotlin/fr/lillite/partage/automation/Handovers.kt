@@ -163,7 +163,7 @@ object Handovers {
 object Syncs {
     /** Common settings: what the user chooses once for all their devices. */
     val COMMON = listOf(
-        "theme", "dynamicColor", "blockedWords", "hideFakes", "liveSearch", "countSearchSources", "showOrigins", "searchHistoryOff", "searchSort", "hideOwned",
+        "theme", "dynamicColor", "blockedWords", "hideFakes", "liveSearch", "countSearchSources", "countSearchSourcesDht", "showOrigins", "searchHistoryOff", "searchSort", "hideOwned",
         "searchEmule", "searchBittorrent", "searchI2p", "emuleSearchMode", "disabledSources", "mediaDbsOff", "savedSearchHours", "wishHours", "savedFilters",
         "startTab", "tabOrder", "barSize", "quietHours", "quietFrom", "quietTo", "transferNotifications", "privateLockScreen",
     )

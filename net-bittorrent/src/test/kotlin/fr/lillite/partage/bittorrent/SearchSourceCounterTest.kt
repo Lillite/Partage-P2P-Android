@@ -34,7 +34,7 @@ class SearchSourceCounterTest {
                     else -> emptyMap()
                 }.filterKeys { it in hashes }
             },
-        )
+        ).apply { dhtOn = { true } }
         val got = counter.count(listOf(a, b, c))
         assertEquals(Counted(12, 20), got[a])
         assertEquals(Counted(4, 10), got[b])
@@ -42,6 +42,24 @@ class SearchSourceCounterTest {
         // only the 3 best UDP trackers, the HTTPS one is not scraped here
         assertEquals(setOf("udp://t1:1337", "udp://t3:80", "udp://t4:6969"), scraped.toSet())
         assertEquals(setOf(b, c), dhtAsked.toSet())
+    }
+
+    /** RS-26: the DHT is asked only once the user turns it on (+1 point at the bench of lot 4b). */
+    @Test fun rs26TheDhtIsOffByDefault(): Unit = runBlocking {
+        var dhtAsked = false
+        val counter = SearchSourceCounter(
+            trackers = { listOf("udp://t1:1337") },
+            dht = {
+                dhtAsked = true
+                DhtSwarm(seeds = 1, peers = 1, nodes = 1)
+            },
+            allowed = { true },
+            scrape = { _, _ -> mapOf(a to UdpScrape.Counts(3, 0, 1)) },
+        )
+        val got = counter.count(listOf(a, b))
+        assertEquals(Counted(3, 4), got[a])
+        assertTrue(b !in got)
+        assertEquals(false, dhtAsked)
     }
 
     @Test fun nothingAskedWhenNotAllowed(): Unit = runBlocking {
@@ -60,7 +78,7 @@ class SearchSourceCounterTest {
                 asked = true
                 emptyMap()
             },
-        )
+        ).apply { dhtOn = { true } }
         assertTrue(counter.count(listOf(a)).isEmpty())
         assertTrue(!asked)
     }
@@ -75,7 +93,7 @@ class SearchSourceCounterTest {
             allowed = { true },
             scrape = { _, _ -> emptyMap() },
             dhtWaitMs = 500,
-        )
+        ).apply { dhtOn = { true } }
         // one lookup at a time: the quick ones before the slow one are kept
         val got = counter.count(listOf(b, c, a))
         assertEquals(setOf(b, c), got.keys)
@@ -92,7 +110,7 @@ class SearchSourceCounterTest {
             },
             allowed = { true },
             scrape = { _, _ -> mapOf(hashes[0] to UdpScrape.Counts(0, 900, 0)) },
-        )
+        ).apply { dhtOn = { true } }
         val got = counter.count(hashes)
         assertEquals(Counted(2, 5), got[hashes[0]])
         assertEquals(hashes.take(SearchSourceCounter.DHT_PER_ROUND), dhtAsked.toList())

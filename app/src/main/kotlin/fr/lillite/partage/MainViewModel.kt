@@ -1221,6 +1221,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setHideFakes(on: Boolean) = app.prefs.update { it.copy(hideFakes = on) }
     fun setLiveSearch(on: Boolean) = app.prefs.update { it.copy(liveSearch = on) }
     fun setCountSearchSources(on: Boolean) = app.prefs.update { it.copy(countSearchSources = on) }
+    fun setCountSearchSourcesDht(on: Boolean) = app.prefs.update { it.copy(countSearchSourcesDht = on) }
     fun setShowOrigins(on: Boolean) = app.prefs.update { it.copy(showOrigins = on) }
 
     // ---- Lot R: sort, hide what is here, several at once, saved filters, a result's work, wishlist, series ----

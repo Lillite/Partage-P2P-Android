@@ -47,7 +47,7 @@ class MesuresComptageTest {
                 Thread.sleep(minutes * 60_000L)
                 val set = (probes + synchronized(heard) { heard.distinct().take(2 * SourceCounting.BATCH) }).distinct()
                 val udpOnly = SearchSourceCounter(e::searchTrackers, { null }, { true })
-                val both = SearchSourceCounter(e::searchTrackers, { h -> e.dhtScrape(h, 6_000) }, { true })
+                val both = SearchSourceCounter(e::searchTrackers, { h -> e.dhtScrape(h, 6_000) }, { true }).apply { dhtOn = { true } }
                 trackers = e.searchTrackers().count { it.startsWith("udp://") }
                 check(trackers > 0) { "aucun tracker UDP au catalogue : le banc ne mesurerait rien pour RS-27" }
                 val order = if (r % 2 == 0) listOf("B1" to udpOnly, "B2" to both) else listOf("B2" to both, "B1" to udpOnly)
@@ -68,9 +68,15 @@ class MesuresComptageTest {
         File(out, "rs-lot4b.json").writeText(rows.joinToString(",\n", "[\n", "\n]\n") { r ->
             """  {"tour":${r.round},"variante":"${r.variant}","demandes":${r.asked},"avecSources":${r.withSources},"ms":${r.millis}}"""
         })
+        val table = table(rows, minutes, rounds, trackers)
+        println(table)
+        System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(table) }
+    }
+
+    private fun table(rows: List<Row>, minutes: Int, rounds: Int, trackers: Int): String {
         fun med(v: String) = rows.filter { it.variant == v }.map { it.withSources * 100 / maxOf(1, it.asked) }.sorted()
             .let { if (it.isEmpty()) 0 else it[it.size / 2] }
-        val table = buildString {
+        return buildString {
             appendLine("### Banc RS lot 4b (sources des résultats sans sources, $minutes min d'écoute DHT par tour, $rounds tours, $trackers trackers UDP au catalogue)")
             appendLine()
             appendLine("| Tour | Variante | Empreintes | Avec sources | Part | Durée (ms) |")
@@ -80,7 +86,5 @@ class MesuresComptageTest {
             appendLine("Médiane de la part avec sources : A = ${med("A")} %, B1 (RS-27, trackers UDP) = ${med("B1")} %, B2 (B1 + RS-26, DHT) = ${med("B2")} %.")
             appendLine("Seuil de garde : 10 points de plus que la variante d'avant (RS-27 : B1 contre A ; RS-26 : B2 contre B1, en part des empreintes).")
         }
-        println(table)
-        System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(table) }
     }
 }

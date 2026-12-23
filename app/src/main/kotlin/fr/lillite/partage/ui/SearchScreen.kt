@@ -867,6 +867,11 @@ private fun SearchOptionsDialog(vm: MainViewModel, sourcesFirst: Boolean = false
                 }
                 Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_compter_sources_aide), style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_compter_sources_dht), Modifier.weight(1f))
+                    Switch(settings.countSearchSourcesDht, { vm.setCountSearchSourcesDht(it) }, enabled = settings.countSearchSources)
+                }
+                Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_compter_sources_dht_aide), style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                     Text("Recherche en direct", Modifier.weight(1f))
                     Switch(settings.liveSearch, { vm.setLiveSearch(it) })
                 }

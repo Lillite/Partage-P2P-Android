@@ -2334,6 +2334,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** RS-26, RS-27: the counter of the sources of the results without any, when the setting is on and BitTorrent searched. */
     private fun sourceCounter(bittorrent: Boolean): fr.lillite.partage.core.SourceCounter? =
         torrent.searchSourceCounter.takeIf { bittorrent && prefs.settings.value.countSearchSources }
+            // read at each round: a change of the setting reaches the searches already open
+            ?.also { c -> c.dhtOn = { prefs.settings.value.countSearchSourcesDht } }
 
     /**
      * A message (ED-67, CF-5): one notification per conversation, shown as a conversation by
