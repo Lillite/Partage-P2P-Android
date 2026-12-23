@@ -123,6 +123,16 @@ class VueFichiersTest {
         b.community.askShared("0.0.12.0", 4662, "basse")
         waitFor("ID basse refusée", 5_000) { b.community.browse.value?.state == RemoteFiles.State.FAILED }
         assertEquals(Community.LOW_ID_UNREACHABLE, b.community.browse.value!!.reason)
+        // CF-62: the screen reads the flag, the reason follows the language
+        assertTrue(b.community.browse.value!!.unreachable)
+        fr.lillite.partage.core.i18n.Texts.locale = java.util.Locale.ENGLISH
+        try {
+            // 0.0.13.0 is a low ID too (eD2k reads the address backwards: 0x000D0000 < 2^24); 0.0.12.1 would not be
+            b.community.askShared("0.0.13.0", 4662, "basse")
+            waitFor("ID basse refusée en anglais", 5_000) { b.community.browse.value?.let { it.state == RemoteFiles.State.FAILED && it.name == "basse" && it.reason != Community.LOW_ID_UNREACHABLE } == true }
+            assertTrue(b.community.browse.value!!.reason!!.startsWith("Low ID"))
+            assertTrue(b.community.browse.value!!.unreachable)
+        } finally { fr.lillite.partage.core.i18n.Texts.locale = java.util.Locale.FRANCE }
     }
 
     /** VF-6 : personne n'écoute à cette adresse : échec rapide, sans attendre le délai. */
@@ -188,6 +198,7 @@ class VueFichiersTest {
         b.stop()
         assertEquals(RemoteFiles.State.FAILED, b.community.browse.value!!.state)
         assertEquals("eMule arrêté", b.community.browse.value!!.reason)
+        assertTrue(!b.community.browse.value!!.unreachable)
     }
 
     /**
