@@ -4543,6 +4543,8 @@ class TorrentEngine(
             atp.set_have_pieces(org.libtorrent4j.swig.bitfield())
             atp.set_verified_pieces(org.libtorrent4j.swig.bitfield())
             atp.set_unfinished_pieces(org.libtorrent4j.swig.int_bitfield_map())
+            // a torrent added with « skip hash check » would still trust every piece
+            atp.flags = atp.flags.and_(TorrentFlags.SEED_MODE.inv())
         }
         val trackers = fromTorrent.trackers
         if (atp.trackers.size == 0) for (i in 0 until trackers.size) atp.trackers.add(trackers.get(i))
@@ -4572,7 +4574,7 @@ class TorrentEngine(
         val (stopped, path) = withHandle(id) { h ->
             val f = h.status().flags()
             (f.and_(TorrentFlags.PAUSED).non_zero() && !f.and_(TorrentFlags.AUTO_MANAGED).non_zero()) to h.savePath()
-        } ?: (false to "")
+        }?.takeIf { it.second.isNotBlank() } ?: return null // without its folder qBittorrent would turn on its automatic mode
         val labels = QbtBackup.Labels(
             name = m.displayName, comment = m.comment, category = m.category, tags = m.tags,
             // written, so that qBittorrent keeps the files where they are (an empty one turns on its automatic mode)
@@ -4604,7 +4606,8 @@ class TorrentEngine(
             list.sortedWith(compareBy({ if (it.first < 0) Int.MAX_VALUE else it.first }, { it.second })).map { it.second }
         }
         val deadline = System.currentTimeMillis() + waitMs
-        while (ids.any { it in awaitingResume } && System.currentTimeMillis() < deadline) Thread.sleep(exportPollMs)
+        // a torrent removed meanwhile never answers: only those still in the list are waited for
+        while (ids.any { it in awaitingResume && synchronized(sessionLock) { handle(it) } != null } && System.currentTimeMillis() < deadline) Thread.sleep(exportPollMs)
         val out = linkedMapOf<String, ByteArray>()
         val done = ArrayList<String>()
         val skipped = ArrayList<String>()
@@ -4632,11 +4635,13 @@ class TorrentEngine(
         }
         h.replaceTrackers(entries)
         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
-        // the kept .torrent too, so that the editor and « Enregistrer le .torrent » show the new ones
+        entries.groupBy { it.tier().toInt() }.toSortedMap().values.map { l -> l.map { it.url() } }
+    }?.let { kept ->
+        // the kept .torrent too (out of the lock), so that the editor and « Enregistrer le .torrent » show the new ones
         File(torrentsDir, "$id.torrent").takeIf { it.isFile }?.let { f ->
             runCatching {
-                val now = fr.lillite.partage.core.TorrentEditor.read(f.readBytes())
-                f.writeBytesAtomically(fr.lillite.partage.core.TorrentEditor.apply(f.readBytes(), now.copy(tiers = entries.groupBy { it.tier().toInt() }.toSortedMap().values.map { l -> l.map { it.url() } })).bytes)
+                val bytes = f.readBytes()
+                f.writeBytesAtomically(fr.lillite.partage.core.TorrentEditor.apply(bytes, fr.lillite.partage.core.TorrentEditor.read(bytes).copy(tiers = kept)).bytes)
             }
         }
         true
@@ -4644,15 +4649,13 @@ class TorrentEngine(
 
     /** LF-8: torrents like [id] in the list, the history and the DHT index, the surest first. */
     fun similarTo(id: String, max: Int = 100): List<SimilarTorrents.Match> {
-        // the handles under the lock, their file lists read after it (each one copies a torrent_info)
-        val (mine, all) = synchronized(sessionLock) {
-            val h = handle(id) ?: return emptyList()
-            val l = ArrayList<TorrentHandle>()
-            forEachHandle { l += it }
-            h to l
+        // native calls under the lock (stop() cannot race them), the file lists copied out of it
+        val (me, list) = synchronized(sessionLock) {
+            val mine = handle(id)?.let { factsOf(it, SIMILAR_LIST) } ?: return emptyList()
+            val l = ArrayList<SimilarTorrents.Facts>()
+            forEachHandle { h -> runCatching { factsOf(h, SIMILAR_LIST) }.getOrNull()?.let(l::add) }
+            mine to l
         }
-        val me = factsOf(mine, SIMILAR_LIST) ?: return emptyList()
-        val list = all.mapNotNull { h -> runCatching { factsOf(h, SIMILAR_LIST) }.getOrNull() }
         val known = list.mapTo(HashSet()) { it.id }
         val past = history.entries.value.filter { it.id !in known }.map {
             SimilarTorrents.Facts(it.id, it.name, it.v1Hash, it.v2Hash, size = it.size, where = SIMILAR_HISTORY)

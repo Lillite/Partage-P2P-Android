@@ -106,15 +106,21 @@ fun TorrentEditDialog(vm: MainViewModel, id: String, onClose: () -> Unit) {
 @Composable
 private fun TorrentEditorForm(vm: MainViewModel, original: ByteArray, id: String?) {
 // read once, off the main thread (a .torrent can weigh 10 MB)
-    val parsed by androidx.compose.runtime.produceState<Pair<TorrentEditor.Fields, String>?>(null, original) {
-        value = withContext(Dispatchers.Default) { runCatching { TorrentEditor.read(original) to TorrentFiles.inspect(original).name }.getOrNull() }
+    val parsed by androidx.compose.runtime.produceState<Result<Pair<TorrentEditor.Fields, String>>?>(null, original) {
+        value = withContext(Dispatchers.Default) { runCatching { TorrentEditor.read(original) to TorrentFiles.inspect(original).name } }
     }
     val p = parsed
-    if (p == null) {
-        androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
-        return
+    when {
+        p == null -> androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+
+        p.isFailure -> Text(
+            stringResource(R.string.lf_erreur, p.exceptionOrNull()?.message ?: ""),
+            Modifier.padding(16.dp).testTag("editeur-erreur"),
+            color = MaterialTheme.colorScheme.error,
+        )
+
+        else -> p.getOrThrow().let { (fields, name) -> EditorFields(vm, original, id, fields, name) }
     }
-    EditorFields(vm, original, id, p.first, p.second)
 }
 
 @Composable

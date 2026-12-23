@@ -21,7 +21,7 @@ class ZipImportFolder private constructor(private val files: Map<String, ByteArr
 
     override fun read(path: String, max: Int): ByteArray? = files[path]?.takeIf { it.size <= max }
 
-    class TooBig : IllegalArgumentException(Texts.get("bt.import.zipTooBig"))
+    class TooBig(message: String = Texts.get("bt.import.zipTooBig")) : IllegalArgumentException(message)
 
     companion object {
         const val MAX_ENTRIES = 50_000
@@ -41,7 +41,7 @@ class ZipImportFolder private constructor(private val files: Map<String, ByteArr
                     val safe = !e.isDirectory && !name.startsWith("/") && name.split('/').none { it == ".." || it == "__MACOSX" }
                     if (safe && wanted(name)) {
                         if (raw.size >= MAX_ENTRIES) throw TooBig()
-                        val bytes = entry(zip, minOf(MAX_TOTAL - total, TorrentFiles.MAX_SIZE.toLong()))
+                        val bytes = entry(zip, MAX_TOTAL - total, name)
                         total += bytes.size
                         raw[name] = bytes
                     }
@@ -49,18 +49,21 @@ class ZipImportFolder private constructor(private val files: Map<String, ByteArr
                 }
             }
             // the folder that holds the « .fastresume » files is the BT_backup, wherever it is in the archive
-            val dir = raw.keys.filter { it.endsWith(".fastresume") }.map { it.substringBeforeLast('/', "") }.distinct().singleOrNull().orEmpty()
+            val dirs = raw.keys.filter { it.endsWith(".fastresume") }.map { it.substringBeforeLast('/', "") }.distinct()
+            if (dirs.size > 1) throw IllegalArgumentException(Texts.get("bt.import.zipManyFolders", dirs.joinToString(", ") { it.ifEmpty { "/" } }))
+            val dir = dirs.singleOrNull().orEmpty()
             if (dir.isEmpty()) return ZipImportFolder(raw)
             return ZipImportFolder(raw.filterKeys { it.startsWith("$dir/") }.mapKeys { it.key.removePrefix("$dir/") })
         }
 
         /** One entry, refused past [room] bytes (a zip bomb stops there, not at the end). */
-        private fun entry(zip: ZipInputStream, room: Long): ByteArray {
+        private fun entry(zip: ZipInputStream, room: Long, name: String): ByteArray {
             val out = ByteArrayOutputStream()
             val buf = ByteArray(64 * 1024)
             while (true) {
                 val n = zip.read(buf)
                 if (n < 0) break
+                if (out.size() + n > TorrentFiles.MAX_SIZE) throw TooBig(Texts.get("bt.import.zipEntryTooBig", name, TorrentFiles.MAX_SIZE / (1024 * 1024)))
                 if (out.size() + n > room) throw TooBig()
                 out.write(buf, 0, n)
             }

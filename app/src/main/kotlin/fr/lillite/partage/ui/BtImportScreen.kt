@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -34,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import fr.lillite.partage.MainViewModel
@@ -63,7 +65,7 @@ internal data class ImportReport(val imported: Int, val already: Int, val missin
  * LF-4, LF-5: the page's state and work, kept by a ViewModel so that turning the phone or leaving
  * the page neither loses the list read nor stops an import halfway.
  */
-class BtImportModel : androidx.lifecycle.ViewModel() {
+internal class BtImportModel : androidx.lifecycle.ViewModel() {
     var client by mutableStateOf(ImportClient.QBITTORRENT)
         private set
     var folderPath by mutableStateOf<String?>(null)
@@ -108,9 +110,12 @@ class BtImportModel : androidx.lifecycle.ViewModel() {
     fun zipFrom(open: () -> java.io.InputStream?) {
         error = null
         unreadable = false
+        val g = ++generation
         reading = true
         viewModelScope.launch {
             val f = withContext(Dispatchers.IO) { runCatching { open()!!.use { ZipImportFolder.read(it) } } }
+            // a folder chosen meanwhile wins
+            if (g != generation) return@launch
             reading = false
             f.onSuccess {
                 folderPath = null
@@ -168,8 +173,13 @@ class BtImportModel : androidx.lifecycle.ViewModel() {
         }
     }
 
+    var exporting by mutableStateOf(false)
+        private set
+
     fun export(vm: MainViewModel, out: () -> java.io.OutputStream?) {
+        if (exporting) return
         error = null
+        exporting = true
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 runCatching {
@@ -178,6 +188,7 @@ class BtImportModel : androidx.lifecycle.ViewModel() {
                     e
                 }
             }.onSuccess { exported = it }.onFailure { error = it.message ?: it.javaClass.simpleName }
+            exporting = false
         }
     }
 }
@@ -186,7 +197,8 @@ class BtImportModel : androidx.lifecycle.ViewModel() {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BtImportScreen(vm: MainViewModel) {
-    val ctx = LocalContext.current
+    // the application's context: the work goes on in the ViewModel past a rotation
+    val ctx = LocalContext.current.applicationContext
     val m: BtImportModel = androidx.lifecycle.viewmodel.compose.viewModel()
     var pickingFor by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -255,7 +267,8 @@ fun BtImportScreen(vm: MainViewModel) {
         HorizontalDivider()
         Text(stringResource(R.string.lf_exporter_titre), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.lf_exporter_aide), style = MaterialTheme.typography.bodySmall)
-        OutlinedButton({ exportTo.launch("BT_backup.zip") }, Modifier.testTag("export-qbt")) { Text(stringResource(R.string.lf_exporter)) }
+        OutlinedButton({ exportTo.launch("BT_backup.zip") }, Modifier.testTag("export-qbt"), enabled = !m.exporting) { Text(stringResource(R.string.lf_exporter)) }
+        if (m.exporting) LinearProgressIndicator(Modifier.fillMaxWidth())
         m.exported?.let { e ->
             Text(pluralStringResource(R.plurals.lf_exporte, e.exported, e.exported))
             if (e.skipped.isNotEmpty()) Text(pluralStringResource(R.plurals.lf_export_ignores, e.skipped.size, e.skipped.size), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -281,12 +294,12 @@ private fun ScanCard(s: ImportScan, names: Map<String, String>, targets: Mutable
                     }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().toggleable(recheck, role = Role.Switch, onValueChange = setRecheck), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.lf_reverifier))
                     Text(stringResource(R.string.lf_reverifier_aide), style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(recheck, setRecheck)
+                Switch(recheck, null)
             }
             HorizontalDivider()
             s.torrents.take(PREVIEW_MAX).forEach { t ->
@@ -327,7 +340,14 @@ private suspend fun runImport(vm: MainViewModel, s: ImportScan, maps: List<PathM
         progress(i)
         val target = PathMapping.apply(t.savePath, maps)
         // a folder of the other computer (« C:/… », « /home/… ») that no choice led to a folder of the phone
-        val there = withContext(Dispatchers.IO) { File(target).let { it.isAbsolute && it.isDirectory } }
+        val (there, inList) = withContext(Dispatchers.IO) {
+            val id = runCatching { vm.bt.preview(t.torrentBytes).id }.getOrNull()
+            File(target).let { it.isAbsolute && it.isDirectory } to (id != null && vm.torrents.value.any { it.id == id })
+        }
+        if (inList) {
+            already++
+            return@forEachIndexed
+        }
         if (!there) {
             errors += t.origin + " : " + unknownFolder(target)
             return@forEachIndexed
