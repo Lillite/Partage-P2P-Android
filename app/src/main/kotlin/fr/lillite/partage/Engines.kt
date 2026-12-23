@@ -733,6 +733,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         scope.launch { while (true) { kotlinx.coroutines.delay(30_000); runCatching { applyKillSwitch() } } }
         // LD-40: the Vuze DHT follows BitTorrent, its settings, the kill switch and the interface every 15 s
         scope.launch(Dispatchers.IO) { while (true) { kotlinx.coroutines.delay(15_000); runCatching { applyVuzeDht() }.onFailure { Journal.w("BitTorrent", "DHT Vuze", it) } } }
+        // LF-21: the IRC announce listeners follow their sources, the kill switch and BitTorrent every 15 s
+        scope.launch(Dispatchers.IO) { while (true) { applyIrc(); kotlinx.coroutines.delay(15_000) } }
     }
 
     @Volatile private var killed = false
@@ -750,6 +752,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
         // LD-40: the Vuze DHT's own UDP socket stops with it, at once
         if (why != null && vuze != null) runCatching { applyVuzeDht() }
+        // LF-21: the IRC listeners too (nothing goes out while the VPN is down)
+        if (why != null) applyIrc()
         if (why != null && !killed) {
             killed = true
             Journal.w("Réseaux", why)
@@ -1412,6 +1416,36 @@ class Engines(private val context: Context, val prefs: Prefs) {
     // ---- LF-18 and LF-20: BiglyBT's chat rooms, on the Vuze DHT's IPv4 node ----
 
     /** Identities, nicknames, rooms joined and blocked authors, sealed by the keystore. */
+    // LF-21 and LF-22: the IRC announce sources, sealed with their secrets, and their listeners
+    val ircStore by lazy { fr.lillite.partage.irc.IrcAnnounceStore(File(context.filesDir, "irc-annonces.bin"), KeystoreSealer("partage-irc-annonces")) }
+    val ircAnnounces by lazy {
+        fr.lillite.partage.irc.IrcAnnounces(ircStore, ::ircBlocked, ::addIrcAnnounce, journal = { Journal.i("IRC", it) })
+    }
+
+    /** Why the announce listeners do not run: the kill switch, or BitTorrent turned off. */
+    fun ircBlocked(): String? = killSwitchReason() ?: if (!prefs.settings.value.bittorrent) context.getString(R.string.irc_annonces_bt_coupe) else null
+
+    /** Called on the listener's own thread: the .torrent is fetched with the definition's headers (cookie), then added. */
+    private fun addIrcAnnounce(feed: fr.lillite.partage.irc.IrcFeed, a: fr.lillite.partage.search.irc.AutodlAnnounces.Announce) {
+        val url = a.torrentUrl
+        require(url.startsWith("https://") || url.startsWith("http://")) { "lien de l'annonce non pris en charge" }
+        val opts = fr.lillite.partage.bittorrent.AddOptions(
+            category = feed.category, startPaused = feed.startPaused, tags = setOf("irc"),
+            origin = fr.lillite.partage.bittorrent.TorrentOrigin.IRC, originDetail = feed.title(),
+        )
+        ircBlocked()?.let { error(it) }
+        // own thread (the listener's): BitTorrent started if it is not yet, as the RSS rules do
+        kotlinx.coroutines.runBlocking {
+            ensureStarted()
+            torrent.addTorrentBytesEx(torrent.fetchTorrent(url, a.headers), opts)
+        }
+    }
+
+    /** Applied on each change of the sources and every 15 s (kill switch, BitTorrent switched). */
+    fun applyIrc() {
+        runCatching { ircAnnounces.apply() }.onFailure { Journal.w("IRC", "Annonces IRC", it) }
+    }
+
     val chatStore by lazy { fr.lillite.partage.chat.BtChatStore(File(context.filesDir, "chat-biglybt.bin"), KeystoreSealer("partage-chat-biglybt")) }
 
     @Volatile private var chat: fr.lillite.partage.bittorrent.vuze.chat.VuzeChat? = null
