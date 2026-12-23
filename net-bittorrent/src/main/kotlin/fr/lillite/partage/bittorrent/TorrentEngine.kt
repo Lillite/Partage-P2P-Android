@@ -5,6 +5,9 @@ import fr.lillite.partage.bittorrent.i2p.I2pUdpTracker
 import fr.lillite.partage.bittorrent.i2p.I2pUdpTrackers
 import fr.lillite.partage.bittorrent.mutable.Bep44
 import fr.lillite.partage.bittorrent.mutable.MutableHost
+import fr.lillite.partage.bittorrent.mutable.FolderLook
+import fr.lillite.partage.bittorrent.mutable.MutableFolder
+import fr.lillite.partage.bittorrent.mutable.MutableFolders
 import fr.lillite.partage.bittorrent.mutable.MutableLink
 import fr.lillite.partage.bittorrent.mutable.MutablePublication
 import fr.lillite.partage.bittorrent.mutable.MutablePublications
@@ -4534,6 +4537,7 @@ class TorrentEngine(
                 runCatching { mutables.settle() }
             }
             if (session.isRunning) runCatching { republishDue() }
+            if (session.isRunning) runCatching { shareFoldersDue() }
             kotlinx.coroutines.delay(MUTABLE_PACE_MS)
         }
     }
@@ -4569,6 +4573,53 @@ class TorrentEngine(
         val pub = publications.put(name, torrentId, saltHex)
         val problem = putPublication(seed, pub)
         return MutableLink(mutablePublicKey(seed), Bep44.unhex(pub.saltHex) ?: ByteArray(0), pub.name) to problem
+    }
+
+    /** LF-12: the folders shared as mutable torrents. */
+    val folders: MutableFolders by lazy { MutableFolders(File(dataDir, "mutable-dossiers.json")) }
+
+    /**
+     * LF-12: shares [dir] as a mutable torrent: a torrent made from it now (shared from where its
+     * files are), published under this phone's key; every later change of the folder becomes a new
+     * version of the same link. The link, and why it is not in the DHT yet (empty when it is).
+     */
+    suspend fun shareFolder(dir: File, name: String): Pair<MutableLink, String> {
+        require(dir.isDirectory) { fr.lillite.partage.core.i18n.Texts.get("bt.mutable.folderGone") }
+        val files = MutableFolders.walk(dir)
+        require(files.isNotEmpty()) { fr.lillite.partage.core.i18n.Texts.get("bt.mutable.folderEmpty") }
+        val st = MutableFolders.stateOf(dir, files)
+        val id = preview(createTorrent(CreateRequest(dir), seed = true)).id
+        val shown = name.ifBlank { dir.name }
+        val r = publish(id, shown)
+        val salt = publications.list.value.last { it.torrentId == id }.saltHex
+        folders.add(MutableFolder(salt, dir.path, shown, published = st, checkedAt = System.currentTimeMillis()))
+        return r
+    }
+
+    /** LF-12, test hook: every shared folder looked at now (twice, as a change must be seen twice unchanged). */
+    internal suspend fun shareFoldersNow() = repeat(2) {
+        folders.list.value.forEach { folders.poke(it.path) }
+        shareFoldersDue()
+    }
+
+    /** LF-12: every shared folder due is looked at; a changed and stable one gets its new version. */
+    private suspend fun shareFoldersDue() {
+        for (f in folders.due()) {
+            val look = folders.look(f)
+            if (look is FolderLook.Changed) {
+                runCatching { newFolderVersion(f, look.state) }
+                    .onFailure { e -> folders.update(f.saltHex) { it.copy(problem = e.message ?: e.javaClass.simpleName) } }
+            }
+        }
+    }
+
+    /** LF-12: a new torrent from the folder, published under the same link; the old one leaves the list, the files stay. */
+    private suspend fun newFolderVersion(f: MutableFolder, st: String) {
+        val old = publications.list.value.firstOrNull { it.saltHex == f.saltHex }?.torrentId
+        val id = preview(createTorrent(CreateRequest(File(f.path)), seed = true)).id
+        publish(id, f.name, f.saltHex)
+        folders.published(f.saltHex, st)
+        if (old != null && !old.equals(id, ignoreCase = true)) remove(old, deleteFiles = false)
     }
 
     /** LF-11: the link of a publication, shown and shared without putting anything in the DHT. */

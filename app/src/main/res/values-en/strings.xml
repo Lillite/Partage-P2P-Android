@@ -433,6 +433,12 @@
     <string name="lf_mutable_cle_perdue">The publishing key can no longer be opened (the phone\'s keystore was reset). Your published links can no longer be updated: make a new key, then publish new links.</string>
     <string name="lf_mutable_copier">Copy link</string>
     <string name="lf_mutable_demander">Ask me</string>
+    <string name="lf_mutable_partager_dossier">Share a folder</string>
+    <string name="lf_mutable_dossier_aide">A shared folder becomes a mutable torrent: each file added, changed or removed makes a new version of the same link, once copies are finished (nothing is published while a file still changes). The files stay where they are.</string>
+    <string name="lf_mutable_dossier_sans_chemin">This folder has no path on the phone (online storage): choose a folder of the phone\'s storage or of a card.</string>
+    <string name="lf_mutable_dossier_suivi">Shared folder: %1$s</string>
+    <string name="lf_mutable_dossier_absent">The folder no longer exists or cannot be read: the last version stays shared.</string>
+    <string name="lf_mutable_dossier_vide">The folder is empty: the last version stays shared.</string>
     <string name="lf_mutable_fermer">Close</string>
     <string name="lf_mutable_garder">Add beside it</string>
     <string name="lf_mutable_hors_liste">The torrent is no longer in the list.</string>

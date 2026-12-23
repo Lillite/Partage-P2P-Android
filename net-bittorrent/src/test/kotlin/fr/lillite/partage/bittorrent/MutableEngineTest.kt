@@ -52,8 +52,27 @@ class MutableEngineTest {
         if (runCatching { reader.addMagnet(link.toMagnet()) }.isSuccess) return
         repeat(5) {
             reader.mutables.check(link.key)
-            if (reader.mutables.subscriptions.value.single().torrentId.isNotEmpty()) return
+            if (reader.mutables.subscriptions.value.first { it.key == link.key }.torrentId.isNotEmpty()) return
         }
+    }
+
+    /** LF-12: a shared folder; a file added becomes a new version the follower sees. */
+    private suspend fun sharedFolderVersions(publisher: TorrentEngine, reader: TorrentEngine, root: File) {
+        val shared = File(root, "partage").apply { mkdirs() }
+        val past = System.currentTimeMillis() - 120_000
+        File(shared, "a.bin").apply { writeBytes(ByteArray(120_000) { 1 }) }.setLastModified(past)
+        val (folderLink, _) = publisher.shareFolder(shared, "Dossier partagé")
+        assertNotNull("dossier non lu", readSettled(reader, folderLink) { publisher.publications.list.value.last().let { publisher.publish(it.torrentId, "", it.saltHex) } })
+        followSettled(reader, folderLink)
+        val firstVersion = reader.mutables.subscriptions.value.first { it.key == folderLink.key }.infoHash
+        assertTrue(firstVersion.isNotEmpty())
+        File(shared, "b.bin").apply { writeBytes(ByteArray(80_000) { 2 }) }.setLastModified(past)
+        publisher.shareFoldersNow()
+        assertTrue("l'ancienne version du dossier reste partagée", until(10_000) { publisher.torrents.value.count { it.name == "partage" } == 1 })
+        assertTrue("nouvelle version du dossier pas vue", until(90_000) {
+            runBlocking { reader.mutables.check(folderLink.key) }
+            reader.mutables.subscriptions.value.first { it.key == folderLink.key }.infoHash != firstVersion
+        })
     }
 
     @Test fun aPublishedTorrentIsReadFollowedAndReplaced() = runBlocking {
@@ -118,6 +137,8 @@ class MutableEngineTest {
                 runBlocking { reader.mutables.settle() }
                 reader.torrents.value.any { it.name == "version2" && it.totalSize > 0 } && reader.torrents.value.none { it.name == "version1" }
             })
+
+            sharedFolderVersions(publisher, reader, root)
         } finally {
             nodes.forEach { it.close() }
             r.close()

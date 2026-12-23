@@ -10,6 +10,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -67,6 +68,20 @@ class TorrentsMutablesTest {
         capturer("$nom-sombre")
     }
 
+    /** Everything the test made leaves the phone: links, folder, torrents, key. */
+    private fun nettoyer(e: Engines, id: String, dir: File) {
+        e.torrent.mutables.subscriptions.value.forEach { runBlocking { e.torrent.mutables.unsubscribe(it.key) } }
+        e.torrent.folders.list.value.forEach { e.torrent.folders.remove(it.saltHex) }
+        e.torrent.publications.list.value.forEach { p ->
+            runCatching { e.torrent.remove(p.torrentId, deleteFiles = false) }
+            e.torrent.publications.remove(p.saltHex)
+        }
+        File(ctx.cacheDir, "dossier-partage").deleteRecursively()
+        if (id.isNotEmpty()) runCatching { e.torrent.remove(id, deleteFiles = false) }
+        dir.deleteRecursively()
+        MutableKey.forget(ctx)
+    }
+
     @Test
     fun publierSuivreEtRefuser() {
         val avant = app.prefs.settings.value
@@ -109,7 +124,19 @@ class TorrentsMutablesTest {
             val link = e.torrent.publicationLink(pub)!!
             deuxThemes("torrents-mutables-publie")
 
+            // LF-12: a shared folder shows with its path (the picker itself is the system's)
+            val partage = File(ctx.cacheDir, "dossier-partage").apply { mkdirs() }
+            File(partage, "notes.txt").writeText("version 1")
+            // own thread: the instrumentation thread, never the main one
+            runBlocking { e.torrent.shareFolder(partage, "Dossier de test") }
+            compose.waitUntil(30_000) { e.torrent.folders.list.value.isNotEmpty() }
+            compose.onNode(hasTestTag("torrents-mutables")).performScrollToNode(hasTestTag("mutable-dossier-suivi"))
+            attendre("dossier partagé", hasTestTag("mutable-dossier-suivi"))
+            assertEquals(partage.path, e.torrent.folders.list.value.single().path)
+            deuxThemes("torrents-mutables-dossier")
+
             // followed back from its link: kept even while the DHT of the emulator says nothing
+            compose.onNode(hasTestTag("torrents-mutables")).performScrollToNode(hasTestTag("mutable-lien"))
             compose.onNode(hasTestTag("mutable-lien")).performTextReplacement(link.toMagnet())
             compose.onNode(hasTestTag("mutable-suivre")).performClick()
             attendre("lien suivi", hasTestTag("mutable-suivi"), ms = 40_000)
@@ -117,11 +144,7 @@ class TorrentsMutablesTest {
             assertEquals(link, MutableLink.parse(e.torrent.mutables.subscriptions.value.single().magnet))
             deuxThemes("torrents-mutables-suivi")
         } finally {
-            e.torrent.mutables.subscriptions.value.forEach { runBlocking { e.torrent.mutables.unsubscribe(it.key) } }
-            e.torrent.publications.list.value.forEach { e.torrent.publications.remove(it.saltHex) }
-            if (id.isNotEmpty()) runCatching { e.torrent.remove(id, deleteFiles = false) }
-            dir.deleteRecursively()
-            MutableKey.forget(ctx)
+            nettoyer(e, id, dir)
             app.prefs.update { avant }
         }
     }

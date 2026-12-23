@@ -438,6 +438,12 @@
     <string name="lf_mutable_cle_perdue">La clé de publication ne peut plus être ouverte (coffre du téléphone remis à zéro). Vos liens publiés ne peuvent plus être mis à jour : créez une nouvelle clé, puis publiez de nouveaux liens.</string>
     <string name="lf_mutable_copier">Copier le lien</string>
     <string name="lf_mutable_demander">Me demander</string>
+    <string name="lf_mutable_partager_dossier">Partager un dossier</string>
+    <string name="lf_mutable_dossier_aide">Un dossier partagé devient un torrent mutable : chaque fichier ajouté, changé ou retiré donne une nouvelle version du même lien, une fois les copies finies (rien n\'est publié tant qu\'un fichier change encore). Les fichiers restent où ils sont.</string>
+    <string name="lf_mutable_dossier_sans_chemin">Ce dossier n\'a pas de chemin sur le téléphone (stockage en ligne) : choisissez un dossier de la mémoire du téléphone ou d\'une carte.</string>
+    <string name="lf_mutable_dossier_suivi">Dossier partagé : %1$s</string>
+    <string name="lf_mutable_dossier_absent">Le dossier n\'existe plus ou ne peut pas être lu : la dernière version reste partagée.</string>
+    <string name="lf_mutable_dossier_vide">Le dossier est vide : la dernière version reste partagée.</string>
     <string name="lf_mutable_fermer">Fermer</string>
     <string name="lf_mutable_garder">Ajouter à côté</string>
     <string name="lf_mutable_hors_liste">Le torrent n\'est plus dans la liste.</string>

@@ -6,6 +6,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -45,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.BtTorrent
+import fr.lillite.partage.bittorrent.mutable.MutableFolder
+import fr.lillite.partage.bittorrent.mutable.MutableFolders
 import fr.lillite.partage.bittorrent.mutable.MutableLink
 import fr.lillite.partage.bittorrent.mutable.MutablePublication
 import fr.lillite.partage.bittorrent.mutable.MutableSubscription
@@ -66,6 +70,7 @@ internal fun MutableTorrentsScreen(vm: MainViewModel) {
     val subs by bt.mutables.subscriptions.collectAsState()
     val pubs by bt.publications.list.collectAsState()
     val torrents by bt.torrents.collectAsState()
+    val folders by bt.folders.list.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
@@ -90,6 +95,20 @@ internal fun MutableTorrentsScreen(vm: MainViewModel) {
         scope.launch {
             message = runCatching { withContext(Dispatchers.IO) { action() } }.getOrElse { it.message ?: it.javaClass.simpleName }
             busy = false
+        }
+    }
+
+    // LF-12: a folder chosen with the system picker, never typed
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            vm.resolvePath(uri) { path ->
+                if (path == null) message = context.getString(R.string.lf_mutable_dossier_sans_chemin)
+                else run {
+                    val (link, problem) = bt.shareFolder(java.io.File(path), "")
+                    copy(context, link.toMagnet())
+                    if (problem.isEmpty()) context.getString(R.string.lf_mutable_publie_ok) else context.getString(R.string.lf_mutable_publie_attente, problem)
+                }
+            }
         }
     }
 
@@ -136,15 +155,28 @@ internal fun MutableTorrentsScreen(vm: MainViewModel) {
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
                 Hint(stringResource(R.string.lf_mutable_publies_aide))
-                OutlinedButton(onClick = { publishing = true }, enabled = !busy && !keyLost, modifier = Modifier.testTag("mutable-publier")) {
-                    Text(stringResource(R.string.lf_mutable_publier))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { publishing = true }, enabled = !busy && !keyLost, modifier = Modifier.testTag("mutable-publier")) {
+                        Text(stringResource(R.string.lf_mutable_publier))
+                    }
+                    OutlinedButton(onClick = { pickFolder.launch(null) }, enabled = !busy && !keyLost, modifier = Modifier.testTag("mutable-dossier")) {
+                        Text(stringResource(R.string.lf_mutable_partager_dossier))
+                    }
                 }
+                Hint(stringResource(R.string.lf_mutable_dossier_aide))
             }
         }
         items(pubs, key = { "p" + it.saltHex }) { p ->
+            val folder = folders.firstOrNull { it.saltHex == p.saltHex }
             PublicationCard(
-                p, torrents, link = { bt.publicationLink(p) }, busy = busy, onCopy = { copy(context, it) }, onShare = { share(context, it) }, onQr = { qr = it },
-                onRepoint = { picking = p }, onStop = { write { bt.publications.remove(p.saltHex) } },
+                p, folder, torrents, link = { bt.publicationLink(p) }, busy = busy, onCopy = { copy(context, it) }, onShare = { share(context, it) }, onQr = { qr = it },
+                onRepoint = { picking = p },
+                onStop = {
+                    write {
+                        bt.folders.remove(p.saltHex)
+                        bt.publications.remove(p.saltHex)
+                    }
+                },
             )
         }
     }
@@ -283,6 +315,7 @@ private fun SubscriptionCard(
 @Composable
 private fun PublicationCard(
     p: MutablePublication,
+    folder: MutableFolder?,
     torrents: List<BtTorrent>,
     link: () -> MutableLink?,
     busy: Boolean,
@@ -307,13 +340,24 @@ private fun PublicationCard(
                 style = MaterialTheme.typography.bodySmall,
             )
             if (p.problem.isNotEmpty()) Text(p.problem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            folder?.let { f ->
+                Text(stringResource(R.string.lf_mutable_dossier_suivi, f.path), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("mutable-dossier-suivi"))
+                val why = when (f.problem) {
+                    "" -> null
+                    MutableFolders.GONE -> stringResource(R.string.lf_mutable_dossier_absent)
+                    MutableFolders.EMPTY -> stringResource(R.string.lf_mutable_dossier_vide)
+                    else -> f.problem
+                }
+                why?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center) {
                 magnet?.let { m ->
                     TextButton(onClick = { onCopy(m) }) { Text(stringResource(R.string.lf_mutable_copier)) }
                     TextButton(onClick = { onShare(m) }) { Text(stringResource(R.string.lf_mutable_partager)) }
                     TextButton(onClick = { onQr(m) }) { Text(stringResource(R.string.lf_mutable_qr)) }
                 }
-                TextButton(onClick = onRepoint, enabled = !busy, modifier = Modifier.testTag("mutable-changer")) { Text(stringResource(R.string.lf_mutable_changer)) }
+                // a shared folder makes its versions by itself
+                if (folder == null) TextButton(onClick = onRepoint, enabled = !busy, modifier = Modifier.testTag("mutable-changer")) { Text(stringResource(R.string.lf_mutable_changer)) }
                 TextButton(onClick = onStop) { Text(stringResource(R.string.lf_mutable_arreter)) }
             }
         }

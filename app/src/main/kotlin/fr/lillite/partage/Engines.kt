@@ -730,6 +730,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         fr.lillite.partage.search.Http.KillSwitch.blocked = ::killSwitchReason
         // LF-11: the key the mutable torrents are published with, sealed by the app
         torrent.mutableSeed = { create -> fr.lillite.partage.mutable.MutableKey.seed(context, create) }
+        // LF-12: a change in a shared folder is seen at once, not only at the next pass
+        fr.lillite.partage.mutable.MutableFolderWatch(torrent.folders, scope)
         // LD-41: « .i2p » search sites go through the I2P router's HTTP proxy, never the Internet
         fr.lillite.partage.search.I2pSites.proxy = ::i2pHttpProxy
         scope.launch { while (true) { kotlinx.coroutines.delay(30_000); runCatching { applyKillSwitch() } } }
