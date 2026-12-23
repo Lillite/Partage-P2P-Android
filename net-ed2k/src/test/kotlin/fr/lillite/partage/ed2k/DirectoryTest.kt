@@ -51,4 +51,23 @@ class DirectoryTest {
         val good = Directory.entryOf(DirectoryConfig(enabled = true, pseudo = "b"), me)
         assertEquals(listOf("b"), Directory.parse(listOf(wire(file), wire(badAddress), wire(good), wire(good))).map { it.pseudo })
     }
+
+    /** LF-14 : la clé de la liste de torrents (tag PPdk) n'est sur la fiche que si le membre publie sa liste. */
+    @Test fun theTorrentListKeyIsOnTheProfileOnlyWhenPublishedAndStrictlyChecked() {
+        val key = "ab".repeat(32)
+        val off = Directory.entryOf(DirectoryConfig(enabled = true, pseudo = "a"), me)
+        assertTrue(off.info.none { it.name() == Directory.TAG_TORRENTS })
+        assertEquals("", Directory.parse(listOf(wire(off))).single().torrentList)
+        val on = Directory.parse(listOf(wire(Directory.entryOf(DirectoryConfig(enabled = true, pseudo = "a", torrentList = key), me)))).single()
+        assertEquals(key, on.torrentList)
+        // a key not of 64 hex digits is never sent, and never read from another member's profile
+        assertTrue(Directory.entryOf(DirectoryConfig(enabled = true, torrentList = "ab".repeat(31)), me).info.none { it.name() == Directory.TAG_TORRENTS })
+        for (bad in listOf("ab".repeat(31), "zz".repeat(32), "ab".repeat(33), "AB".repeat(32), "")) {
+            val e = Directory.entryOf(DirectoryConfig(enabled = true, pseudo = "b"), me).apply { info.add(Tag.tag(0.toByte(), Directory.TAG_TORRENTS, bad)) }
+            assertEquals(bad, "", Directory.parse(listOf(wire(e))).single().torrentList)
+        }
+        // a profile of a newer version with a tag this one does not know is still read
+        val newer = Directory.entryOf(DirectoryConfig(enabled = true, pseudo = "c"), me).apply { info.add(Tag.tag(0.toByte(), "PPzz", "plus tard")) }
+        assertEquals("c", Directory.parse(listOf(wire(newer))).single().pseudo)
+    }
 }

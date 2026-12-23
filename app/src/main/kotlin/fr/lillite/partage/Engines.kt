@@ -605,6 +605,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 sharedIndex = if (e.directoryEnabled && e.directoryShareIndex) roughCount(torrent.dhtIndex.size) else 0,
                 bio = e.directoryBio, interests = e.directoryInterests, rooms = e.directoryRooms,
                 reports = if (e.sharedSpamList) e.spamReports else emptyList(),
+                // LF-14: the list of torrents is tied to the profile only while the user publishes it
+                torrentList = if (e.directoryEnabled && btSettings().torrentDirectory) runCatching { torrent.directoryKeyHex(create = true) }.getOrNull().orEmpty() else "",
             ),
         )
     }

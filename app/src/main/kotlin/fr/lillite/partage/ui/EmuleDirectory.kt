@@ -23,10 +23,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
+import fr.lillite.partage.bittorrent.social.TorrentFriend
 import fr.lillite.partage.ed2k.DirectoryEntry
 
 /**
@@ -160,6 +164,15 @@ private fun MemberDialog(vm: MainViewModel, m: DirectoryEntry, onChat: () -> Uni
                 }
                 TextButton(onChat) { Text("Envoyer un message") }
                 TextButton({ vm.askShared(m.host, m.port, m.pseudo, m.userHash) }) { Text("Voir ses fichiers") }
+                // LF-14: the member publishes their list of public torrents; followed and shown on its page
+                if (m.torrentList.isNotEmpty()) {
+                    TextButton({
+                        val friends = vm.bt.torrentFriends
+                        if (friends.list.value.none { it.publicKey == m.torrentList }) friends.add(TorrentFriend(m.torrentList, m.pseudo))
+                        close()
+                        vm.openSettings("bt-annuaire-torrents")
+                    }, Modifier.testTag("annuaire-voir-torrents")) { Text(stringResource(R.string.lf_annuaire_voir_torrents)) }
+                }
                 TextButton({ vm.addFriend(m.pseudo, m.host, m.port); vm.copyMessage("${m.pseudo} ajouté à tes amis") }) { Text("Ajouter en ami") }
                 val hiddenNow = m.userHash in vm.settings.collectAsState().value.emule.directoryHidden
                 Row {

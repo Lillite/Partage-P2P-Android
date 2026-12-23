@@ -84,6 +84,14 @@ A single page, one torrent of info hash `0102…14`, size 1000, name "a":
 d1:ni1e1:tll20:<20 bytes 01 02 … 14>i1000e1:aeee
 ```
 
+## Link with the Kad directory
+
+A member signed up in the Partage P2P directory ([PP-02](PP-02-annuaire-kad.en.md)) who publishes
+their list also gives their list key on their profile, in the `PPdk` tag (64 lowercase hex
+characters). Their list is then tied to their directory nickname; the setting's screen says so
+before they turn it on. The profile no longer carries that tag as soon as they stop publishing
+their list. The profile's "See their torrents" button follows the member and opens their list.
+
 ## Private torrents
 
 Nothing goes to a DHT for a private torrent: no review written, no review read (reading would show

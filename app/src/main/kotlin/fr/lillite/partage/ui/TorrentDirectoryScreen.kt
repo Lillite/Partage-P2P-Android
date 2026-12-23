@@ -80,6 +80,8 @@ internal fun TorrentDirectoryScreen(vm: MainViewModel) {
                         modifier = Modifier.testTag("annuaire-publier"),
                     )
                 }
+                // LF-14, PP-02: said before it is turned on, the list is then tied to the directory nickname
+                Text(stringResource(R.string.lf_annuaire_lie_pseudo), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("annuaire-lie-pseudo"))
                 Text(pluralStringResource(R.plurals.lf_annuaire_combien, shown, shown), style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = {
                     scope.launch {

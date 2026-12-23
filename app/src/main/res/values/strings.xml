@@ -468,6 +468,8 @@
     <string name="lf_avis_auteur">Auteur %1$s… · %2$s</string>
     <string name="lf_annuaire_intro">Publiez la liste de vos torrents publics (jamais les privés) pour les membres qui suivent votre lien, et parcourez la liste des membres que vous suivez. La liste est publiée dans la DHT sous votre clé d’annuaire, scellée par le coffre du téléphone.</string>
     <string name="lf_annuaire_publier">Publier ma liste de torrents</string>
+    <string name="lf_annuaire_lie_pseudo">Si vous êtes inscrit à l’annuaire Partage P2P, votre fiche y donne aussi la clé de cette liste : la liste est alors reliée à votre pseudo de l’annuaire. Coupez ce réglage pour la retirer de la fiche.</string>
+    <string name="lf_annuaire_voir_torrents">Voir ses torrents</string>
     <plurals name="lf_annuaire_combien">
         <item quantity="one">%1$d torrent public pourrait y figurer.</item>
         <item quantity="other">%1$d torrents publics pourraient y figurer.</item>

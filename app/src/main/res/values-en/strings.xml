@@ -463,6 +463,8 @@
     <string name="lf_avis_auteur">Author %1$s… · %2$s</string>
     <string name="lf_annuaire_intro">Publish the list of your public torrents (never private ones) for the members who follow your link, and browse the lists of the members you follow. The list is published in the DHT under your directory key, sealed by the phone’s keystore.</string>
     <string name="lf_annuaire_publier">Publish my list of torrents</string>
+    <string name="lf_annuaire_lie_pseudo">If you are signed up in the Partage P2P directory, your profile there also gives the key of this list: the list is then tied to your directory nickname. Turn this setting off to take it off the profile.</string>
+    <string name="lf_annuaire_voir_torrents">See their torrents</string>
     <plurals name="lf_annuaire_combien">
         <item quantity="one">%1$d public torrent could be in it.</item>
         <item quantity="other">%1$d public torrents could be in it.</item>

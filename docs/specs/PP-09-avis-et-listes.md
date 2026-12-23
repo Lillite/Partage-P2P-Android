@@ -86,6 +86,14 @@ Une page seule, un torrent d'empreinte `0102…14`, taille 1000, nom « a » :
 d1:ni1e1:tll20:<20 octets 01 02 … 14>i1000e1:aeee
 ```
 
+## Lien avec l'annuaire Kad
+
+Un membre inscrit à l'annuaire Partage P2P ([PP-02](PP-02-annuaire-kad.md)) qui publie sa liste
+donne aussi sa clé de liste sur sa fiche, dans le tag `PPdk` (64 caractères hexadécimaux
+minuscules). Sa liste est alors reliée à son pseudo de l'annuaire ; l'écran du réglage le dit avant
+qu'il le mette. La fiche ne porte plus ce tag dès qu'il coupe la publication de sa liste. Le bouton
+« Voir ses torrents » de la fiche suit le membre et ouvre sa liste.
+
 ## Torrents privés
 
 Rien ne part dans une DHT pour un torrent privé : pas d'avis écrit, pas d'avis lu (la lecture

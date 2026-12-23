@@ -4901,6 +4901,15 @@ class TorrentEngine(
         codec.keep(records.mapNotNull { codec.decode(ih, it, verify) }) { fr.lillite.partage.core.chat.SpamWords.unwanted(it, unwanted, links = true) }
     }
 
+    @Volatile private var directoryKeyCache: String? = null
+
+    /**
+     * LF-14: the public key of the user's list (64 hex digits), for the profile of the Partage P2P
+     * directory (PP-02, tag « PPdk »); kept once known, the sealed seed is not read again each time.
+     */
+    fun directoryKeyHex(create: Boolean): String? =
+        directoryKeyCache ?: keysFor(DIRECTORY_PURPOSE, create)?.first?.let { Bep44.hex(it) }?.also { directoryKeyCache = it }
+
     /** LF-14: the text to share so that others follow the user's list; the key is drawn when needed. */
     fun directoryLink(create: Boolean = true): String? =
         keysFor(DIRECTORY_PURPOSE, create)?.first?.let { fr.lillite.partage.bittorrent.social.TorrentFriends.link(Bep44.hex(it)) }
