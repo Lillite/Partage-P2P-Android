@@ -165,7 +165,10 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             return
         }
         // OA-36: « Rechercher partout » from a long press on the app icon
-        if (intent?.getBooleanExtra(Shortcuts.EXTRA_FIND, false) == true) { vm.openFind(); return }
+        if (intent?.getBooleanExtra(Shortcuts.EXTRA_FIND, false) == true) {
+            vm.openFind()
+            return
+        }
         // « Créer un torrent » from a long press on the app icon (CT-5).
         if (intent?.getBooleanExtra(Shortcuts.EXTRA_CREATE, false) == true) { vm.goTo(Tabs.TORRENTS); vm.openCreateTorrent(); return }
         // The « Ajouter le lien copié » tile (CF-73): the clipboard is read when the window gets the focus.
@@ -270,6 +273,12 @@ private fun Root(vm: MainViewModel) {
     val back = Tabs.back(tab, before, prefs.startTab, aside, asideNow(prefs.startTab))
     BackHandler(enabled = back != null) { back?.let { tab = it } }
     val goTab by vm.goTab.collectAsState()
+
+    // a page chosen in the bar or the rail: the way back to « Rechercher partout » is forgotten (OA-31)
+    fun pick(next: String) {
+        vm.findReturnUsed()
+        tab = next
+    }
 
     // a page opened from another one remembers it, for « Retour » (OA-13)
     fun show(next: String) {
@@ -403,7 +412,7 @@ private fun Root(vm: MainViewModel) {
         fr.lillite.partage.ui.PageBarDialog(prefs.tabOrder, prefs.barSize, prefs.railAll, { l, n, r -> vm.update { it.copy(tabOrder = l, barSize = n, railAll = r) } }) { barDialog = false }
     }
     androidx.compose.foundation.layout.Row {
-        if (wide) fr.lillite.partage.ui.PageRail(prefs.tabOrder, prefs.barSize, prefs.railAll, tab, badge, { vm.findReturnUsed(); tab = it }, { morePages = true }) { barDialog = true }
+        if (wide) fr.lillite.partage.ui.PageRail(prefs.tabOrder, prefs.barSize, prefs.railAll, tab, badge, ::pick, { morePages = true }) { barDialog = true }
         Scaffold(
             modifier = Modifier.weight(1f),
             // next to the rail, the start inset is already taken by it
@@ -414,7 +423,7 @@ private fun Root(vm: MainViewModel) {
             } else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                if (!wide) fr.lillite.partage.ui.PageBar(prefs.tabOrder, prefs.barSize, tab, badge, { vm.findReturnUsed(); tab = it }) { morePages = true }
+                if (!wide) fr.lillite.partage.ui.PageBar(prefs.tabOrder, prefs.barSize, tab, badge, ::pick) { morePages = true }
             },
         ) { padding ->
             // OA-13: a page opened aside (outside the bar and « Plus ») has a Retour header above it

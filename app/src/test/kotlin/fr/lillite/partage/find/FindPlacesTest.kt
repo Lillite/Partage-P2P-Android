@@ -80,7 +80,9 @@ class FindPlacesTest {
         assertTrue(activity.indexOf("fr.lillite.partage.ui.FindBack(vm, page)") > activity.indexOf("fr.lillite.partage.ui.KeptPages(page)"))
         assertTrue(activity.contains("fr.lillite.partage.ui.FindHost(vm, started, ::show)"))
         // another tab shown, or a page opened by the user, forgets it
-        assertEquals(2, Regex("""\{ vm\.findReturnUsed\(\); tab = it }""").findAll(activity).count())
+        assertTrue(activity.contains("fun pick(next: String) {\n        vm.findReturnUsed()\n        tab = next"))
+        assertEquals(2, Regex("""badge, ::pick""").findAll(activity).count())
+        assertTrue(activity.contains("if (intent?.getBooleanExtra(Shortcuts.EXTRA_FIND, false) == true) {\n            vm.openFind()"))
         assertTrue(activity.contains("vm.findPageChanged(tab)"))
         val vm = src("MainViewModel.kt")
         assertTrue(vm.contains("fun findPageChanged(tab: String) { _findReturn.value?.tab?.let { if (it != tab) _findReturn.value = null } }"))
@@ -106,6 +108,6 @@ class FindPlacesTest {
         // after the existing ones (none of them pushed out where Android gives few places), before the BitTorrent actions
         assertTrue(shortcuts.indexOf("Builder(context, \"rechercher-partout\")") > shortcuts.indexOf("Builder(context, \"creer-torrent\")"))
         assertTrue(shortcuts.indexOf("Builder(context, \"rechercher-partout\")") < shortcuts.indexOf("add(btAction(context, \"bt-magnet\""))
-        assertTrue(src("MainActivity.kt").contains("if (intent?.getBooleanExtra(Shortcuts.EXTRA_FIND, false) == true) { vm.openFind(); return }"))
+        assertTrue(src("MainActivity.kt").contains("Shortcuts.EXTRA_FIND, false) == true) {\n            vm.openFind()\n            return"))
     }
 }

@@ -2380,12 +2380,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun findClosed() { _findAsk.value = null }
 
     private val _findReturn = MutableStateFlow<FindAsk?>(null)
+
     /** OA-31: the search a result was opened from; « Retour » on its page opens it again, with the same input. */
     val findReturn: StateFlow<FindAsk?> = _findReturn.asStateFlow()
     fun findOpened(query: String, scope: String?, filters: List<String>) { _findReturn.value = FindAsk(query, scope, ++findSerial, filters) }
     fun findReturnUsed() { _findReturn.value = null }
+
     /** The tab the result opened: another tab shown later forgets the return. */
     fun findReturnAt(tab: String) { _findReturn.value = _findReturn.value?.copy(tab = tab) }
+
     /** The page changed by the user (another tab, page or sub-page): « Retour » no longer leads to the search. */
     fun findPageChanged(tab: String) { _findReturn.value?.tab?.let { if (it != tab) _findReturn.value = null } }
 

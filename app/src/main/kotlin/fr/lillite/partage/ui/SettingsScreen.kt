@@ -94,7 +94,10 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
     Column(modifier.fillMaxSize()) {
         if (page != null) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ vm.findReturnUsed(); back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
+                IconButton({
+                    vm.findReturnUsed()
+                    back()
+                }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
                 // LD-39: the new pages take their title from the strings (French and English)
                 Text(settingsTitle(page!!), style = MaterialTheme.typography.titleLarge)
             }
