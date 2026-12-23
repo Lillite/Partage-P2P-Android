@@ -13,6 +13,7 @@ import fr.lillite.partage.core.TransferEngine
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.files.writeBytesAtomically
+import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.trackers.FamilyChoice
@@ -469,6 +470,7 @@ class TorrentEngine(
         fullScrapeJob = null
         restoring.clear()
         ftpSeeds.stopAll()
+        bep17Seeds.stopAll()
         i2pDht.stop()
         // Orderly shutdown, as libtorrent recommends: stop callbacks from acting, pause,
         // ask every torrent for its resume data and wait for the answers before closing.
@@ -1924,6 +1926,7 @@ class TorrentEngine(
                 heldGiven = opts.filePriorities?.size ?: 0,
             )
         }
+        if (isNew && torrentBytes != null) rememberHttpSeeds(hash, torrentBytes)
         val result = runCatching { addParamsRaw(atp, opts) }
             .onFailure { if (isNew) meta.restore(hash, previous) }
             .getOrThrow()
@@ -1933,6 +1936,12 @@ class TorrentEngine(
             runCatching { history.recordAdd(entry?.copy(id = r.id) ?: historyEntry(r.id, atp, opts), torrentBytes) }
                 .onFailure { Journal.w(TAG, "Historique : ajout de ${r.id} non noté : ${it.message}") }
         }
+    }
+
+    /** RS-46: the BEP 17 seeds of the .torrent, that libtorrent 2 no longer reads. */
+    private fun rememberHttpSeeds(hash: String, torrentBytes: ByteArray) {
+        val seeds = Bep17Seeds.httpSeedsOf(torrentBytes)
+        if (seeds.isNotEmpty()) meta.update(hash) { it.copy(httpSeeds = seeds) }
     }
 
     /** What the history keeps of a torrent being added: its own trackers and web seeds, as given. */
@@ -2210,9 +2219,36 @@ class TorrentEngine(
         }
         keepPrivateTrackersOnly(h)
         if (idOf(h) !in fetching) {
+            runCatching { addMirrorSeeds(h) }.onFailure { Journal.w(TAG, "Miroirs web : ${it.message}") }
             applyFirstLast(h)
             rememberMetadata(h)
             indexOwnLater(h)
+        }
+    }
+
+    /**
+     * RS-29: a public archive's torrent added as a magnet gets the archive's web seeds (BEP 19):
+     * the Internet Archive's at once, Academic Torrents' read from its own .torrent (through the
+     * BitTorrent proxy when one is set). Never for a private torrent.
+     */
+    private fun addMirrorSeeds(h: TorrentHandle) {
+        if (isPrivate(h)) return
+        val ti = h.torrentFile() ?: return
+        val trackers = h.trackers().map { it.url() }
+        val have = h.urlSeeds().toList()
+        WebMirrors.seedsFor(trackers, ti.name(), have).forEach { h.swig().add_url_seed(it) }
+        if (!WebMirrors.isAcademic(trackers) || have.any { it.startsWith("http") }) return
+        val id = idOf(h)
+        val hex = h.infoHash().toHex()
+        scope.launch(Dispatchers.IO) {
+            val proxy = settings.sideProxy() ?: return@launch
+            val r = runCatching { FullScrape.httpGet(WebMirrors.academicTorrentUrl(hex), proxy) }.getOrNull() ?: return@launch
+            val body = r.body ?: return@launch
+            // a .torrent is small: read at most 16 Mio
+            val bytes = body.use { s -> s.readUpTo(16 * 1024 * 1024) }
+            val seeds = WebMirrors.urlListOf(bytes)
+            if (seeds.isNotEmpty()) withHandle(id) { hh -> seeds.forEach { hh.swig().add_url_seed(it) } }
+            if (seeds.isNotEmpty()) Journal.i(TAG, "Academic Torrents : ${seeds.size} miroir(s) web ajouté(s)")
         }
     }
 
@@ -3228,6 +3264,8 @@ class TorrentEngine(
                     if (n % 2 == 1) runCatching { autoUploadStep() }
                     // FTP cannot go through the BitTorrent proxy: no FTP web seed while one is set
                     if (n % 5 == 2 && settings.sideProxy() == java.net.Proxy.NO_PROXY) runCatching { ftpSeeds.step() }
+                    // RS-46: BEP 17 seeds, through the proxy when one is set (HTTP can)
+                    if (n % 5 == 3) runCatching { bep17Seeds.step() }
                     if (n % 60 == 50) runCatching { putBackRested() }
                     if (n % 10 == 7) runCatching { harvestExchanged() }
                     if (n % 60 == 40) runCatching { checkShareLimits() }
@@ -4200,9 +4238,38 @@ class TorrentEngine(
     }
     internal val i2pDht = I2pDhtService(scope, dataDir, i2pDhtHost)
 
+    // ---- BEP 17 HTTP seeds (RS-46) ----
+
+    internal val bep17Seeds = Bep17Seeds(scope, object : Bep17Seeds.Host {
+        override fun seededTorrents(): List<Bep17Seeds.Target> = synchronized(sessionLock) {
+            if (!session.isRunning) return emptyList()
+            buildList {
+                forEachHandle { h ->
+                    val urls = meta[idOf(h)].httpSeeds
+                    if (urls.isEmpty()) return@forEachHandle
+                    val st = h.status()
+                    if (st.state() != TorrentStatus.State.DOWNLOADING || st.flags().and_(TorrentFlags.PAUSED).non_zero()) return@forEachHandle
+                    val ti = h.torrentFile() ?: return@forEachHandle
+                    val hashes = h.swig().info_hashes()
+                    if (!hashes.has_v1() || ti.pieceLength() > Bep17Seeds.MAX_PIECE) return@forEachHandle
+                    val v1 = hexBytes(hashes.getV1().to_hex()) ?: return@forEachHandle
+                    add(Bep17Seeds.Target(idOf(h), v1, urls, ti.pieceLength(), ti.totalSize()))
+                }
+            }
+        }
+
+        override fun piecesToFetch(id: String): List<Int> = ftpSeedsHost.piecesToFetch(id)
+
+        override fun deliver(id: String, piece: Int, data: ByteArray) = ftpSeedsHost.deliver(id, piece, data)
+
+        override fun proxy(): java.net.Proxy? = settings.sideProxy()
+    })
+
     // ---- FTP web seeds (BEP 19, P-2) ----
 
-    internal val ftpSeeds = FtpSeeds(scope, object : FtpSeeds.Host {
+    internal val ftpSeeds by lazy { FtpSeeds(scope, ftpSeedsHost) }
+
+    private val ftpSeedsHost: FtpSeeds.Host = object : FtpSeeds.Host {
         override fun ftpTorrents(): List<FtpSeeds.Layout> = synchronized(sessionLock) {
             if (!session.isRunning) return emptyList()
             buildList {
@@ -4235,7 +4302,7 @@ class TorrentEngine(
         override fun deliver(id: String, piece: Int, data: ByteArray) {
             synchronized(sessionLock) { handle(id)?.addPiece(piece, data) }
         }
-    })
+    }
 
     internal fun havePieces(id: String): BooleanArray? = synchronized(sessionLock) {
         handle(id)?.let { h -> val n = h.torrentFile()?.numPieces() ?: return null; BooleanArray(n) { h.havePiece(it) } }

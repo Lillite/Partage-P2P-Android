@@ -471,6 +471,12 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `webtorrentTimeoutSeconds` | `Int` | `120` | WebTorrent : délai de connexion | — |
 | `webtorrentStunServer` | `String` | `"stun.l.google.com:19302"` | WebTorrent : serveur STUN | hôte:port. Sert à traverser les box (NAT) pour les connexions WebRTC. |
 | `maxWebSeedConnections` | `Int` | `3` | Web seeds par torrent | Serveurs HTTP utilisés en même temps pour un torrent. |
+| `autoScrapeIntervalSeconds` | `Int` | `1800` | Scrape des torrents en file | Secondes entre deux demandes du nombre de sources d'un torrent en file d'attente : la file s'en sert pour choisir le suivant. |
+| `autoScrapeMinIntervalSeconds` | `Int` | `300` | Scrape : délai minimal par tracker | Un même tracker n'est jamais redemandé plus tôt, quel que soit le nombre de torrents en file. |
+| `lsdIntervalSeconds` | `Int` | `300` | Intervalle des annonces locales | Secondes entre deux annonces d'un torrent sur le réseau local (LSD). Une par minute au plus. |
+| `dhtPreferVerifiedNodeIds` | `Boolean` | `true` | DHT : nœuds vérifiés d'abord (BEP 42) | Garde en priorité les nœuds dont l'identifiant correspond à l'adresse : plus difficile à empoisonner. |
+| `dhtEnforceNodeId` | `Boolean` | `false` | DHT : nœuds vérifiés seulement (BEP 42) | Écarte tout nœud dont l'identifiant ne correspond pas à l'adresse. Plus sûr, mais quelques nœuds honnêtes sont perdus. |
+| `dhtIgnoreDarkInternet` | `Boolean` | `true` | DHT : ignorer les adresses inutilisées | Écarte les nœuds annoncés sur des adresses que personne ne devrait utiliser. |
 | `maxConcurrentHttpAnnounces` | `Int` | `50` | Annonces HTTP simultanées | — |
 | `stopTrackerTimeout` | `Int` | `2` | Délai d'annonce d'arrêt | Temps laissé aux trackers pour prendre note de l'arrêt d'un torrent. |
 | `pex` | `Boolean` | `true` | PEX | Les pairs s'échangent leurs listes de pairs. |

@@ -1,0 +1,180 @@
+package fr.lillite.partage.bittorrent
+
+import fr.lillite.partage.bittorrent.i2p.Bencode
+import fr.lillite.partage.core.Journal
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.Proxy
+import java.net.URI
+import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * RS-46: BEP 17 HTTP seeds (« httpseeds » in the .torrent). libtorrent 2.0 dropped them; a few
+ * torrents still carry them (seeds run with the old Bittornado or a tracker's own seed). For each one
+ * of a downloading torrent, a worker asks `url?info_hash=…&piece=N` for the pieces no peer brings, and
+ * hands them to libtorrent, which checks them against the torrent's hashes like any other piece.
+ * A server that answers 503 gives the seconds to wait in its body (BEP 17), and is left alone that long.
+ */
+class Bep17Seeds(
+    private val scope: CoroutineScope,
+    private val host: Host,
+    private val fetch: (URL, Proxy) -> Answer = ::httpGet,
+    private val io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+) {
+    /** What the engine gives the workers; every call is short and takes the session lock itself. */
+    interface Host {
+        /** Downloading torrents with BEP 17 seeds; empty while the seeds must not be asked (a proxy Java cannot use). */
+        fun seededTorrents(): List<Target>
+
+        /** Wanted pieces the torrent does not have and no peer is downloading, best first. */
+        fun piecesToFetch(id: String): List<Int>
+        fun deliver(id: String, piece: Int, data: ByteArray)
+
+        /** The route of the requests (the BitTorrent proxy when one is set); null: none now. */
+        fun proxy(): Proxy?
+    }
+
+    /** One torrent: its v1 info-hash (20 bytes, BEP 17 is v1 only), its seeds and the size of each piece. */
+    class Target(val id: String, val infoHash: ByteArray, val urls: List<String>, val pieceLength: Int, val totalSize: Long) {
+        fun pieceSize(piece: Int): Int = minOf(pieceLength.toLong(), totalSize - piece.toLong() * pieceLength).toInt()
+    }
+
+    /** An HTTP answer: its status and body (the piece, or the seconds to wait). */
+    class Answer(val code: Int, val body: ByteArray)
+
+    private val workers = ConcurrentHashMap<String, Job>()
+    private val taken = ConcurrentHashMap.newKeySet<String>()
+    private val given = ConcurrentHashMap<String, String>()
+
+    @Volatile var piecesDelivered = 0
+        private set
+
+    /** Starts a worker for each new (torrent, seed); those of torrents gone end. */
+    fun step() {
+        val now = host.seededTorrents()
+        for (t in now) {
+            for (url in t.urls) {
+                val key = "${t.id} $url"
+                if (given.containsKey(key) || workers[key]?.isActive == true) continue
+                workers[key] = scope.launch(io) { work(t, url, key) }
+            }
+        }
+        val alive = now.flatMap { t -> t.urls.map { "${t.id} $it" } }.toSet()
+        for ((k, j) in workers) {
+            if (k !in alive) {
+                j.cancel()
+                workers.remove(k)
+            }
+        }
+    }
+
+    fun stopAll() {
+        workers.values.forEach { it.cancel() }
+        workers.clear()
+        taken.clear()
+    }
+
+    private suspend fun work(t: Target, url: String, key: String) {
+        var failures = 0
+        while (scope.isActive && failures < MAX_FAILURES) {
+            val proxy = host.proxy() ?: return
+            val piece = host.piecesToFetch(t.id).firstOrNull { taken.add("${t.id} $it") } ?: return
+            val wait = try {
+                ask(t, url, piece, proxy)
+            } finally {
+                taken.remove("${t.id} $piece")
+            }
+            if (wait == 0L) failures = 0 else failures++
+            if (wait > 0) delay(wait)
+        }
+        given[key] = "trop d'échecs"
+        Journal.w(TAG, "Graine HTTP (BEP 17) laissée de côté : ${hostOf(url)}")
+    }
+
+    /** One piece asked: 0 when it came, else how long to wait before the next request (ms). */
+    private fun ask(t: Target, url: String, piece: Int, proxy: Proxy): Long {
+        val a = try {
+            fetch(requestUrl(url, t.infoHash, piece), proxy)
+        } catch (_: IOException) {
+            return RETRY_MS
+        }
+        return when {
+            a.code == HttpURLConnection.HTTP_OK && a.body.size == t.pieceSize(piece) -> {
+                host.deliver(t.id, piece, a.body)
+                piecesDelivered++
+                0L
+            }
+
+            // BEP 17: « 503 » and the seconds to wait as the body
+            a.code == HttpURLConnection.HTTP_UNAVAILABLE ->
+                (a.body.toString(Charsets.US_ASCII).trim().toLongOrNull() ?: 60L).coerceIn(1, 3_600) * 1_000
+
+            else -> RETRY_MS
+        }
+    }
+
+    companion object {
+        private const val TAG = "BitTorrent"
+        const val MAX_FAILURES = 5
+        const val RETRY_MS = 30_000L
+
+        /** Pieces of more than this are refused: an answer is read whole in memory. */
+        const val MAX_PIECE = 32 * 1024 * 1024
+
+        /** The « httpseeds » of a .torrent (http and https only), or nothing. */
+        fun httpSeedsOf(torrent: ByteArray): List<String> = runCatching {
+            @Suppress("UNCHECKED_CAST")
+            val top = Bencode.decode(torrent) as? Map<String, Any> ?: return emptyList()
+            val list = when (val v = top["httpseeds"]) {
+                is List<*> -> v.mapNotNull { (it as? ByteArray)?.toString(Charsets.UTF_8) }
+                is ByteArray -> listOf(v.toString(Charsets.UTF_8))
+                else -> emptyList()
+            }
+            list.map { it.trim() }.filter { it.startsWith("http://") || it.startsWith("https://") }.distinct().take(MAX_SEEDS)
+        }.getOrDefault(emptyList())
+
+        private const val MAX_SEEDS = 8
+
+        /** `url?info_hash=…&piece=N`, the hash escaped byte by byte (BEP 17); a query already there is kept. */
+        fun requestUrl(url: String, infoHash: ByteArray, piece: Int): URL {
+            val hash = infoHash.joinToString("") { "%%%02X".format(it.toInt() and 0xff) }
+            val sep = if (url.contains('?')) '&' else '?'
+            return URI("$url${sep}info_hash=$hash&piece=$piece").toURL()
+        }
+
+        private fun hostOf(url: String) = runCatching { URI(url).host }.getOrNull() ?: "?"
+
+        private fun httpGet(u: URL, proxy: Proxy): Answer {
+            val c = u.openConnection(proxy) as HttpURLConnection
+            c.connectTimeout = 20_000
+            c.readTimeout = 60_000
+            c.instanceFollowRedirects = true
+            c.setRequestProperty("User-Agent", "Partage P2P")
+            try {
+                val code = c.responseCode
+                val stream = if (code in 200..299) c.inputStream else c.errorStream
+                val body = stream?.use { s ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = s.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        if (out.size() > MAX_PIECE) throw IOException("réponse trop grande")
+                    }
+                    out.toByteArray()
+                } ?: ByteArray(0)
+                return Answer(code, body)
+            } finally {
+                c.disconnect()
+            }
+        }
+    }
+}
