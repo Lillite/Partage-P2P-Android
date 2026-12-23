@@ -541,6 +541,35 @@ class ListeDesRobotsEcoutes(unittest.TestCase):
             self.assertEqual(verdict.robots_de_pr(d) - verdict.ecoutes(os.path.join(d, "verdict.yml")),
                              {"Robot B", "Robot C", "Robot E"})
 
+    def test_tout_robot_ecoute_a_un_job_qui_tourne_sur_une_pr_prete(self):
+        # verdict.yml ne recalcule rien à la fin d'une exécution entièrement sautée : un robot dont
+        # tous les jobs pourraient sauter sur une PR prête laisserait le verdict en attente pour
+        # toujours s'il finissait en dernier. Chacun garde donc un job sans condition, gardé du seul
+        # brouillon, ou réservé aux PR.
+        bloques = []
+        ecoutes = verdict.ecoutes(os.path.join(self.DOSSIER, "verdict.yml"))
+        for f in sorted(os.listdir(self.DOSSIER)):
+            if not f.endswith((".yml", ".yaml")):
+                continue
+            texte = open(os.path.join(self.DOSSIER, f), encoding="utf-8").read()
+            m = re.search(r"^name:\s*(.+?)\s*$", texte, flags=re.M)
+            if not m or m.group(1).strip("'\"") not in ecoutes:
+                continue
+            blocs = re.split(r"^  [A-Za-z0-9_-]+:$", texte.split("\njobs:\n", 1)[1], flags=re.M)[1:]
+            def libre(bloc):
+                cond = re.search(r"^    if: (?:>-\n((?:      .*\n)+)|(.*)$)", bloc, flags=re.M)
+                if cond is None:
+                    return True
+                texte_if = " ".join((cond.group(1) or cond.group(2)).split())
+                return texte_if == GARDE or texte_if.startswith("github.event_name == 'pull_request'")
+            if not any(libre(b) for b in blocs):
+                bloques.append(f)
+        self.assertEqual(bloques, [], "robots dont tous les jobs peuvent sauter sur une PR prête")
+
+    def test_le_verdict_ne_se_relance_pas_sur_une_execution_sautee(self):
+        texte = open(os.path.join(self.DOSSIER, "verdict.yml"), encoding="utf-8").read()
+        self.assertIn("&& github.event.workflow_run.conclusion != 'skipped'", texte)
+
 
 if __name__ == "__main__":
     unittest.main()
