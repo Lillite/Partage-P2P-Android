@@ -61,6 +61,48 @@ def attendus_file(dossier):
     return noms - IGNORES
 
 
+DECLENCHEURS_PR = ("pull_request", "pull_request_target", "merge_group")
+
+
+def robots_de_pr(dossier):
+    """Robots qui tournent sur une PR ou dans la file de fusion (« pull_request: »,
+    « pull_request_target: », « merge_group: » dans leur « on: », ou « on: pull_request »).
+    Le verdict les compte tous : chacun doit figurer dans workflow_run.workflows de verdict.yml,
+    sinon sa fin (relance comprise) ne recalcule jamais « Tous les robots » (PR 222)."""
+    noms = set()
+    # Toute indentation et « on » entre guillemets : un faux positif rend le test plus strict,
+    # jamais plus laxiste.
+    alt = "|".join(DECLENCHEURS_PR)
+    motif = re.compile(r"^(?:[ \t]+(?:%s)[ \t]*:|[\"']?on[\"']?:[ \t]*\[?[^\n]*\b(?:%s)\b)" % (alt, alt),
+                       flags=re.M)
+    for f in sorted(os.listdir(dossier)):
+        if not f.endswith((".yml", ".yaml")):
+            continue
+        with open(os.path.join(dossier, f), encoding="utf-8") as fh:
+            texte = fh.read()
+        m = re.search(r"^name:\s*(.+?)\s*$", texte, flags=re.M)
+        if m and motif.search(texte):
+            noms.add(m.group(1).strip("'\""))
+    return noms - IGNORES
+
+
+def ecoutes(chemin):
+    """Noms listés sous workflow_run.workflows dans verdict.yml."""
+    with open(chemin, encoding="utf-8") as fh:
+        lignes = fh.read().splitlines()
+    noms, dedans = set(), False
+    for ligne in lignes:
+        if re.match(r"^    workflows:\s*$", ligne):
+            dedans = True
+            continue
+        if dedans:
+            m = re.match(r"^      - (.+?)\s*$", ligne)
+            if not m:
+                break
+            noms.add(m.group(1).strip("'\""))
+    return noms
+
+
 GARDE_BROUILLON = "github.event.pull_request.draft"
 
 
