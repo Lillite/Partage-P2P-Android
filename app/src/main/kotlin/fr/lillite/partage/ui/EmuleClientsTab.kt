@@ -550,11 +550,11 @@ internal fun remoteFilesStatus(b: RemoteFiles, now: Long): String {
 
         RemoteFiles.State.DENIED -> "Refusé par le client : il ne montre pas sa liste" + if (b.files.isNotEmpty()) ". Dernière liste reçue$age" else ""
 
-        RemoteFiles.State.FAILED -> (if (unreachable(b.reason)) "Client injoignable" else "Échec de la demande") + if (b.files.isNotEmpty()) ". Dernière liste reçue$age" else ""
+        RemoteFiles.State.FAILED -> (if (b.unreachable || unreachable(b.reason)) "Client injoignable" else "Échec de la demande") + if (b.files.isNotEmpty()) ". Dernière liste reçue$age" else ""
     }
 }
 
-/** The client could not be reached (refused, silent, low ID): the words shown before VF. */
+/** The client could not be reached: the flag first (CF-62); the French reason is still read, as before, for a state built without it. */
 private fun unreachable(reason: String?): Boolean =
     reason == null || reason.startsWith("Client injoignable") || reason == fr.lillite.partage.ed2k.Community.LOW_ID_UNREACHABLE
 
