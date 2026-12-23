@@ -67,15 +67,6 @@ object Shortcuts {
             add(tab(context, Tabs.TORRENTS, "Torrents", android.R.drawable.stat_sys_download))
             add(tab(context, Tabs.EMULE, "eMule", android.R.drawable.stat_sys_download_done))
             add(tab(context, Tabs.FEED, "Flux", android.R.drawable.ic_menu_agenda)) // FX-25
-            // OA-36: the whole app, after the four pages (none of them pushed out on launchers with few places)
-            add(
-                ShortcutInfoCompat.Builder(context, "rechercher-partout")
-                    .setShortLabel(context.getString(R.string.find_shortcut))
-                    .setLongLabel(context.getString(R.string.find_shortcut_long))
-                    .setIcon(IconCompat.createWithResource(context, android.R.drawable.ic_menu_search))
-                    .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_FIND, true))
-                    .build(),
-            )
             chats.forEach { c ->
                 add(
                     ShortcutInfoCompat.Builder(context, "conversation-${c.key.hashCode()}")
@@ -93,6 +84,15 @@ object Shortcuts {
                     .setShortLabel(CreateTorrentWindow.Entry.ICON_SHORTCUT.label)
                     .setIcon(IconCompat.createWithResource(context, android.R.drawable.ic_menu_add))
                     .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_CREATE, true))
+                    .build(),
+            )
+            // OA-36: the whole app, after the existing ones (none of them pushed out), before the BitTorrent actions
+            add(
+                ShortcutInfoCompat.Builder(context, "rechercher-partout")
+                    .setShortLabel(context.getString(R.string.find_shortcut))
+                    .setLongLabel(context.getString(R.string.find_shortcut_long))
+                    .setIcon(IconCompat.createWithResource(context, android.R.drawable.ic_menu_search))
+                    .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_FIND, true))
                     .build(),
             )
             // LA-20: last, so that they never push out the ones above

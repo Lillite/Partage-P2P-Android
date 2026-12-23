@@ -103,9 +103,9 @@ class FindPlacesTest {
         // the icon's shortcut, opened by the main activity
         val shortcuts = src("Shortcuts.kt")
         assertTrue(shortcuts.contains("ShortcutInfoCompat.Builder(context, \"rechercher-partout\")") && shortcuts.contains("putExtra(EXTRA_FIND, true)"))
-        // after the four pages: none of them is pushed out of the places a launcher shows
-        assertTrue(shortcuts.indexOf("Builder(context, \"rechercher-partout\")") > shortcuts.indexOf("add(tab(context, Tabs.FEED"))
-        assertTrue(shortcuts.indexOf("Builder(context, \"rechercher-partout\")") < shortcuts.indexOf("chats.forEach"))
+        // after the existing ones (none of them pushed out where Android gives few places), before the BitTorrent actions
+        assertTrue(shortcuts.indexOf("Builder(context, \"rechercher-partout\")") > shortcuts.indexOf("Builder(context, \"creer-torrent\")"))
+        assertTrue(shortcuts.indexOf("Builder(context, \"rechercher-partout\")") < shortcuts.indexOf("add(btAction(context, \"bt-magnet\""))
         assertTrue(src("MainActivity.kt").contains("if (intent?.getBooleanExtra(Shortcuts.EXTRA_FIND, false) == true) { vm.openFind(); return }"))
     }
 }
