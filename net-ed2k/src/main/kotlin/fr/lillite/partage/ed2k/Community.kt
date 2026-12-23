@@ -9,6 +9,8 @@ import fr.lillite.partage.core.chat.Outbox
 import fr.lillite.partage.core.chat.SpamLearner
 import fr.lillite.partage.core.chat.SpamTraps
 import fr.lillite.partage.core.files.writeTextAtomically
+import fr.lillite.partage.core.i18n.Msg
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -125,9 +127,22 @@ data class RemoteFiles(
     /** Where the request went, to ask again (VF-15). */
     val host: String = "",
     val port: Int = 0,
+    /** The client could not be reached (refused, silent, low ID): screens test this, never [reason], which is translated (CF-62). */
+    val unreachable: Boolean = false,
 ) {
-    enum class State(val label: String) { ASKING("demande en cours"), DENIED("refusé par le client"), DONE("reçu"), FAILED("client injoignable") }
-    enum class Phase(val label: String) { CONNECTING("connexion au client"), ASKED("demande envoyée, en attente de sa réponse") }
+    enum class State(private val labelKey: String) {
+        ASKING("ed2k.remoteFiles.asking"), DENIED("ed2k.remoteFiles.denied"), DONE("ed2k.remoteFiles.done"), FAILED("ed2k.remoteFiles.failed"),
+        ;
+
+        val label: String get() = Texts.get(labelKey)
+    }
+
+    enum class Phase(private val labelKey: String) {
+        CONNECTING("ed2k.remoteFiles.connecting"), ASKED("ed2k.remoteFiles.asked"),
+        ;
+
+        val label: String get() = Texts.get(labelKey)
+    }
 }
 
 data class RemoteFile(val name: String, val size: Long, val md4: String)
@@ -1111,9 +1126,9 @@ class Community(
 
     /** Sends the request of [askShared], or says at once why it cannot leave (VF-7). */
     private fun startBrowse(r: BrowseRequest) {
-        val s = session() ?: return fail(r, "eMule n'est pas démarré")
-        if (r.port !in 1..65535) return fail(r, "Port invalide : ${r.port}")
-        val point = r.point ?: return fail(r, "Adresse introuvable : ${r.host}")
+        val s = session() ?: return fail(r, Msg("ed2k.community.notStarted"))
+        if (r.port !in 1..65535) return fail(r, Msg("ed2k.community.badPort", r.port.toString()))
+        val point = r.point ?: return fail(r, Msg("ed2k.community.noAddress", r.host))
         val packet = RawPacket(EDONKEY, OP_ASKSHAREDFILES, ByteArray(0))
         r.packet = packet
         val hashObj = r.userHash?.let { runCatching { org.dkf.jed2k.protocol.Hash.fromString(it) }.getOrNull() }
@@ -1132,7 +1147,7 @@ class Community(
         }
         val known = r.userHash
         // a low ID cannot be dialled: the request waits for the client to reach us (VF-11)
-        if (r.lowId && known == null) return fail(r, LOW_ID_UNREACHABLE)
+        if (r.lowId && known == null) return fail(r, Msg("ed2k.community.lowIdUnreachable"), unreachable = true)
         if (known != null) pendingByUser.getOrPut(known) { ArrayList() }.add(packet)
         if (!r.lowId) {
             pending.getOrPut("${r.ip}:${r.port}") { ArrayList() }.add(packet)
@@ -1157,7 +1172,7 @@ class Community(
     }
 
     /** eMule stops: a request in progress ends with that reason (VF-4). */
-    fun stopBrowse() { request?.let { fail(it, "eMule arrêté") } }
+    fun stopBrowse() { request?.let { fail(it, Msg("ed2k.community.stopped")) } }
 
     /** Asks again where the last request went (VF-15). */
     fun retryBrowse() {
@@ -1189,15 +1204,17 @@ class Community(
         return ip == r.ip.ifEmpty { r.host } && (c.remotePoint().port == r.port || (c.hasEndpoint() && c.getEndpoint().port == r.port))
     }
 
-    private fun fail(r: BrowseRequest, reason: String) {
+    /** Ends [r] with [why]: shown in the user's language, written to the journal in French (CF-62). */
+    private fun fail(r: BrowseRequest, why: Msg, unreachable: Boolean = false) {
         if (r.finished || request !== r) return
+        val reason = why.text()
         r.finished = true
         // the connection no longer waits for a list: back to the 190 KB limit (VF-1)
         r.conn?.expectingList = false
         drop(r)
-        Journal.i(TAG, "Liste de fichiers de ${r.name} : $reason")
+        Journal.i(TAG, "Liste de fichiers de ${r.name} : ${why.french()}")
         if (!r.dismissed) _browse.update { b ->
-            if (b != null && b.key == r.key && b.state == RemoteFiles.State.ASKING) b.copy(state = RemoteFiles.State.FAILED, reason = reason, refreshing = false) else b
+            if (b != null && b.key == r.key && b.state == RemoteFiles.State.ASKING) b.copy(state = RemoteFiles.State.FAILED, reason = reason, refreshing = false, unreachable = unreachable) else b
         }
     }
 
@@ -1205,15 +1222,15 @@ class Community(
     fun browseTick() {
         val r = request ?: return
         if (r.finished) return
-        if (session() == null) return fail(r, "eMule arrêté")
+        if (session() == null) return fail(r, Msg("ed2k.community.stopped"))
         val t = now()
         // bytes still coming in (a large list on a slow link): the wait goes on, up to 4 times (VF-5)
         val quiet = r.conn?.millisSinceReceive() ?: Long.MAX_VALUE
         when {
             r.connectedAt == 0L && t - r.askedAt > connectWait ->
-                fail(r, if (r.lowId) LOW_ID_UNREACHABLE else "Client injoignable : connexion non établie en ${connectWait / 1000} s")
+                fail(r, if (r.lowId) Msg("ed2k.community.lowIdUnreachable") else Msg("ed2k.community.noConnection", (connectWait / 1000).toString()), unreachable = true)
             r.connectedAt > 0L && t - r.connectedAt > answerWait && (quiet >= minOf(QUIET_WAIT, answerWait) || t - r.connectedAt > 4 * answerWait) ->
-                fail(r, "Pas de réponse du client en ${(t - r.connectedAt) / 1000} s")
+                fail(r, Msg("ed2k.community.noAnswer", ((t - r.connectedAt) / 1000).toString()))
         }
     }
 
@@ -1222,10 +1239,10 @@ class Community(
         requeue(c)
         val r = request?.takeIf { !it.finished } ?: return
         when {
-            r.conn === c -> fail(r, "Connexion coupée par le client avant sa réponse")
+            r.conn === c -> fail(r, Msg("ed2k.community.cutByClient"))
             !isOurAttempt(r, c) -> Unit
-            session() == null -> fail(r, "eMule arrêté")
-            !retryEncrypted(r, c) -> fail(r, "Client injoignable : connexion refusée ou coupée avant d'aboutir")
+            session() == null -> fail(r, Msg("ed2k.community.stopped"))
+            !retryEncrypted(r, c) -> fail(r, Msg("ed2k.community.refused"), unreachable = true)
         }
     }
 
@@ -1331,16 +1348,17 @@ class Community(
         r.finished = true
         drop(r)
         val t = now()
-        val reason = listOfNotNull(
-            "Liste limitée à $MAX_LISTED fichiers sur $count".takeIf { count > MAX_LISTED },
-            "Liste partielle : $unreadable entrée(s) illisible(s)".takeIf { unreadable > 0 },
-        ).joinToString(" ; ").ifEmpty { null }
+        val notes = listOfNotNull(
+            Msg("ed2k.community.listCapped", MAX_LISTED.toString(), count.toString()).takeIf { count > MAX_LISTED },
+            Msg("ed2k.community.listPartial", unreadable.toString()).takeIf { unreadable > 0 },
+        )
+        val reason = notes.joinToString(" ; ") { it.text() }.ifEmpty { null }
         val got = RemoteFiles(
             r.key, c.remoteName()?.takeIf { it.isNotBlank() } ?: r.name, RemoteFiles.State.DONE, sorted,
             RemoteFiles.Phase.ASKED, r.askedAt, receivedAt = t, reason = reason, unreadable = unreadable, host = r.host, port = r.port,
         )
         remember(got)
-        Journal.i(TAG, "Liste de ${sorted.size} fichier(s) reçue de ${got.name} en ${t - r.askedAt} ms (${p.size} octets)" + (reason?.let { " ; $it" } ?: ""))
+        Journal.i(TAG, "Liste de ${sorted.size} fichier(s) reçue de ${got.name} en ${t - r.askedAt} ms (${p.size} octets)" + notes.joinToString("") { " ; " + it.french() })
         if (!r.dismissed) _browse.value = got
     }
 

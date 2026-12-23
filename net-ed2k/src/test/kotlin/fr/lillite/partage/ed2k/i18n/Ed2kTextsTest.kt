@@ -54,6 +54,19 @@ class Ed2kTextsTest {
         assertEquals("Fake", KadNote.RATINGS[1])
         assertEquals(6, KadNote.RATINGS.size)
         assertEquals("original Razorback 2, seized on 21 February 2006", ServerTrust.excluded(razorback))
+        assertEquals("client unreachable", fr.lillite.partage.ed2k.RemoteFiles.State.FAILED.label)
+    }
+
+    /** The journal keeps French lines whatever the language (CF-62). */
+    @Test
+    fun journalTextsStayInFrench() {
+        Texts.locale = Locale.ENGLISH
+        val m = fr.lillite.partage.core.i18n.Msg("ed2k.community.noAnswer", "20")
+        assertEquals("No answer from the client within 20 s", m.text())
+        assertEquals("Pas de réponse du client en 20 s", m.french())
+        assertEquals("Client injoignable : connexion refusée ou coupée avant d'aboutir", Texts.french("ed2k.community.refused"))
+        // the French constant that older code and tests read is the table's text
+        assertEquals(fr.lillite.partage.ed2k.Community.LOW_ID_UNREACHABLE, Texts.french("ed2k.community.lowIdUnreachable"))
     }
 
     @Test

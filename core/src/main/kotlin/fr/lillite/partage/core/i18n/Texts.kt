@@ -81,6 +81,14 @@ object Texts {
         return runCatching { MessageFormat(pattern.replace("'", "''"), numbers()).format(values) }.getOrDefault(pattern)
     }
 
+    /** The text of [key] in French whatever the language: for the journal, whose lines stay in French (CF-62). */
+    fun french(key: String, vararg args: Any?): String {
+        val pattern = table(BASE)[key] ?: key
+        if (args.isEmpty()) return pattern
+        val values = args.map { it?.toString() }.toTypedArray()
+        return runCatching { MessageFormat(pattern.replace("'", "''"), Locale.FRANCE).format(values) }.getOrDefault(pattern)
+    }
+
     /** The `{n}` placeholders a text uses, to check that a translation keeps all of them. */
     fun placeholders(text: String): Set<Int> =
         Regex("""\{(\d+)[,}]""").findAll(text).map { it.groupValues[1].toInt() }.toSet()
@@ -94,6 +102,9 @@ data class Msg(val key: String, val args: List<Any?> = emptyList()) {
     constructor(key: String, vararg values: Any?) : this(key, values.toList())
 
     fun text(): String = Texts.get(key, *args.toTypedArray())
+
+    /** The same message in French, for the journal. */
+    fun french(): String = Texts.french(key, *args.toTypedArray())
 
     override fun toString(): String = text()
 }
