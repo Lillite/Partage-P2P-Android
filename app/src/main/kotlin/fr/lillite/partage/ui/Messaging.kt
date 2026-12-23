@@ -72,12 +72,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.net.toUri
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.chat.Attachment
 import fr.lillite.partage.core.chat.MessageState
 import fr.lillite.partage.ed2k.ChatMessage
 import fr.lillite.partage.ed2k.Community
 import fr.lillite.partage.ed2k.Conversation
+import fr.lillite.partage.i18n.appText
 import java.text.DateFormat
 import java.util.Date
 
@@ -111,7 +113,7 @@ fun MessagesScreen(vm: MainViewModel, key: String) {
 @Composable
 private fun Bar(title: String, subtitle: String? = null, back: () -> Unit, actions: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
+        IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, appText(R.string.ui_messaging_retour)) }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -129,17 +131,17 @@ private fun ConversationList(vm: MainViewModel) {
     val friends by vm.friends.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     var room by rememberSaveable { mutableStateOf("") }
-    Bar("Messagerie", "${chats.sumOf { it.unread }} non lu(s)", back = { vm.openChat(null) })
+    Bar(appText(R.string.ui_messaging_messagerie), appText(R.string.ui_messaging_non, chats.sumOf { it.unread }), back = { vm.openChat(null) })
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             OutlinedTextField(
                 query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                label = { Text("Chercher dans tous les messages") }, singleLine = true,
+                label = { Text(appText(R.string.ui_messaging_chercher_tous_messages)) }, singleLine = true,
             )
         }
         if (query.trim().length >= 2) {
             val found = vm.searchMessages(query)
-            if (found.isEmpty()) item { Note("Aucun message ne contient « ${query.trim()} ».") }
+            if (found.isEmpty()) item { Note(appText(R.string.ui_messaging_aucun_message_contient, query.trim())) }
             items(found, key = { "r" + it.first.key + it.second.time + it.second.id }) { (c, m) ->
                 Column(Modifier.fillMaxWidth().clickable { vm.openChat(c.key) }.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Text(c.name + " · " + stamp(m.time), style = MaterialTheme.typography.labelMedium)
@@ -149,23 +151,23 @@ private fun ConversationList(vm: MainViewModel) {
             }
             return@LazyColumn
         }
-        item { Title("Salons de l'annuaire") }
+        item { Title(appText(R.string.ui_messaging_salons_annuaire)) }
         item {
             if (!settings.emule.directoryEnabled) {
-                Note("Les salons réunissent les membres de l'annuaire Partage P2P. Inscris-toi d'abord dans l'annuaire (eMule › Clients).")
+                Note(appText(R.string.ui_messaging_salons_reunissent_membres))
             } else Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(room, { room = it.take(24) }, Modifier.weight(1f), label = { Text("Rejoindre un salon (ex. films, musique)") }, singleLine = true)
-                TextButton({ vm.joinRoom(room); room = "" }, enabled = room.trim().length >= 2) { Text("Rejoindre") }
+                OutlinedTextField(room, { room = it.take(24) }, Modifier.weight(1f), label = { Text(appText(R.string.ui_messaging_rejoindre_salon_films)) }, singleLine = true)
+                TextButton({ vm.joinRoom(room); room = "" }, enabled = room.trim().length >= 2) { Text(appText(R.string.ui_messaging_rejoindre)) }
             }
         }
         val rooms = settings.emule.directoryRooms
         items(rooms, key = { "salon$it" }) { r ->
             val c = chats.firstOrNull { it.key == Community.ROOM + r }
-            ConversationRow(c?.copy(name = "Salon $r") ?: Conversation(Community.ROOM + r, "Salon $r", "", 0, room = true), online = null) { vm.openChat(Community.ROOM + r) }
+            ConversationRow(c?.copy(name = appText(R.string.ui_messaging_salon, r)) ?: Conversation(Community.ROOM + r, appText(R.string.ui_messaging_salon, r), "", 0, room = true), online = null) { vm.openChat(Community.ROOM + r) }
         }
-        item { Title("Conversations") }
+        item { Title(appText(R.string.ui_messaging_conversations)) }
         val people = chats.filter { !it.room }
-        if (people.isEmpty()) item { Note("Aucune conversation. Écris à un ami, à un membre de l'annuaire ou à une source depuis l'onglet Clients.") }
+        if (people.isEmpty()) item { Note(appText(R.string.ui_messaging_aucune_conversation_ecris)) }
         items(people, key = { "c" + it.key }) { c ->
             val f = friends.firstOrNull { it.userHash == c.key || (it.host == c.host && it.port == c.port) }
             ConversationRow(if (f != null) c.copy(name = f.shown) else c, online = f?.online(System.currentTimeMillis())) { vm.openChat(c.key) }
@@ -180,9 +182,9 @@ private fun ConversationRow(c: Conversation, online: Boolean?, open: () -> Unit)
         Column(Modifier.weight(1f)) {
             Text(c.name, fontWeight = if (c.unread > 0) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             c.messages.lastOrNull()?.let { m ->
-                val body = m.text.ifEmpty { m.attachments.joinToString { "Pièce jointe : " + it.name } }
+                val body = m.text.ifEmpty { m.attachments.joinToString { appText(R.string.ui_messaging_piece_jointe) + it.name } }
                 Text(
-                    (if (m.incoming) (if (c.room) m.from + " : " else "") else "Toi : ") + body + if (!m.incoming) " · " + m.state.label else "",
+                    (if (m.incoming) (if (c.room) appText(R.string.em_libelle_valeur, m.from, "") else "") else appText(R.string.ui_messaging_toi)) + body + if (!m.incoming) " · " + m.state.label else "",
                     maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -207,11 +209,11 @@ private fun ColumnScope.ChatView(vm: MainViewModel, key: String) {
     val isRoom = key.startsWith(Community.ROOM)
     val roomName = key.removePrefix(Community.ROOM)
     val c = chats.firstOrNull { it.key == key }
-        ?: if (isRoom) Conversation(key, "Salon $roomName", "", 0, partage = true, room = true) else null
+        ?: if (isRoom) Conversation(key, appText(R.string.ui_messaging_salon, roomName), "", 0, partage = true, room = true) else null
     BackHandler { vm.openChat("") }
     if (c == null) {
-        Bar("Conversation", back = { vm.openChat("") })
-        Note("Cette conversation n'existe plus.")
+        Bar(appText(R.string.ui_messaging_conversation), back = { vm.openChat("") })
+        Note(appText(R.string.ui_messaging_cette_conversation_existe))
         return
     }
     val friend = friends.firstOrNull { it.userHash == c.key || (it.host == c.host && it.port == c.port) }
@@ -219,35 +221,36 @@ private fun ColumnScope.ChatView(vm: MainViewModel, key: String) {
     var menu by remember { mutableStateOf(false) }
     var confirmSpam by remember { mutableStateOf(false) }
     val subtitle = when {
-        isRoom -> "Membres de l'annuaire qui ont rejoint ce salon"
-        friend != null -> (if (friend.online(System.currentTimeMillis())) "en ligne" else "hors ligne") + if (c.partage) " · Partage P2P" else " · eMule"
-        c.partage -> "Partage P2P : accusés de réception et pièces jointes"
-        else -> "Client eMule : ni accusé de réception ni pièce jointe directe"
+        isRoom -> appText(R.string.ui_messaging_membres_annuaire_ont)
+        friend != null -> (if (friend.online(System.currentTimeMillis())) appText(R.string.ui_messaging_ligne) else appText(R.string.ui_messaging_hors_ligne)) +
+            if (c.partage) appText(R.string.ui_messaging_partage) else appText(R.string.ui_messaging_emule)
+        c.partage -> appText(R.string.ui_messaging_partage_accuses_reception)
+        else -> appText(R.string.ui_messaging_client_emule_accuse)
     }
     Bar(friend?.shown ?: c.name, subtitle, back = { vm.openChat("") }) {
         Box {
-            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Plus") }
+            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, appText(R.string.ui_messaging_plus)) }
             DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem({ Text("Exporter la conversation") }, {
+                DropdownMenuItem({ Text(appText(R.string.ui_messaging_exporter_conversation)) }, {
                     menu = false
-                    ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, vm.exportConversation(c.key)), "Exporter"))
+                    ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, vm.exportConversation(c.key)), appText(R.string.ui_messaging_exporter)))
                 })
                 if (!isRoom) {
-                    if (c.key in blocked) DropdownMenuItem({ Text("Débloquer") }, { menu = false; vm.unblock(c.key) })
-                    else DropdownMenuItem({ Text("Bloquer") }, { menu = false; vm.block(c.key) })
-                    DropdownMenuItem({ Text("C'est un spam") }, { menu = false; confirmSpam = true })
-                    if (friend == null) DropdownMenuItem({ Text("Ajouter en ami") }, { menu = false; vm.addFriend(c.name, c.host, c.port) })
-                    DropdownMenuItem({ Text("Ses fichiers") }, { menu = false; vm.askShared(c.host, c.port, c.name, c.key) })
-                } else DropdownMenuItem({ Text("Quitter le salon") }, { menu = false; vm.leaveRoom(roomName); vm.openChat("") })
-                DropdownMenuItem({ Text("Effacer la conversation") }, { menu = false; vm.forgetConversation(c.key); vm.openChat("") })
+                    if (c.key in blocked) DropdownMenuItem({ Text(appText(R.string.ui_messaging_debloquer)) }, { menu = false; vm.unblock(c.key) })
+                    else DropdownMenuItem({ Text(appText(R.string.ui_messaging_bloquer)) }, { menu = false; vm.block(c.key) })
+                    DropdownMenuItem({ Text(appText(R.string.ui_messaging_spam)) }, { menu = false; confirmSpam = true })
+                    if (friend == null) DropdownMenuItem({ Text(appText(R.string.ui_messaging_ajouter_ami)) }, { menu = false; vm.addFriend(c.name, c.host, c.port) })
+                    DropdownMenuItem({ Text(appText(R.string.ui_messaging_ses_fichiers)) }, { menu = false; vm.askShared(c.host, c.port, c.name, c.key) })
+                } else DropdownMenuItem({ Text(appText(R.string.ui_messaging_quitter_salon)) }, { menu = false; vm.leaveRoom(roomName); vm.openChat("") })
+                DropdownMenuItem({ Text(appText(R.string.ui_messaging_effacer_conversation)) }, { menu = false; vm.forgetConversation(c.key); vm.openChat("") })
             }
         }
     }
-    if (c.key in blocked) Note("Tu as bloqué ce contact : ses messages vont dans le dossier Spam.")
+    if (c.key in blocked) Note(appText(R.string.ui_messaging_bloque_contact_ses))
     val list = rememberLazyListState()
     LaunchedEffect(c.messages.size) { if (c.messages.isNotEmpty()) list.scrollToItem(c.messages.size - 1) }
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list) {
-        if (c.messages.isEmpty()) item { Note(if (isRoom) "Personne n'a encore écrit ici. Les messages partent vers les membres présents dans l'annuaire." else "Aucun message. Écris le premier.") }
+        if (c.messages.isEmpty()) item { Note(if (isRoom) appText(R.string.ui_messaging_personne_encore_ecrit) else appText(R.string.ui_messaging_aucun_message_ecris)) }
         items(c.messages, key = { "m" + it.time + it.id + it.incoming }) { m -> Bubble(vm, c, m) }
         item { Spacer(Modifier.height(8.dp)) }
     }
@@ -255,10 +258,10 @@ private fun ColumnScope.ChatView(vm: MainViewModel, key: String) {
     Composer(vm, c, settings.emule.quickReplies)
     if (confirmSpam) AlertDialog(
         onDismissRequest = { confirmSpam = false },
-        title = { Text("C'est un spam ?") },
-        text = { Text("Ses messages vont dans le dossier Spam, le filtre apprend à reconnaître ce genre de message, et l'expéditeur est bloqué. Tu pourras tout annuler avec « Pas un spam ».") },
-        confirmButton = { TextButton({ confirmSpam = false; vm.markSpam(c.key); vm.openChat("") }) { Text("Oui, c'est un spam") } },
-        dismissButton = { TextButton({ confirmSpam = false }) { Text("Annuler") } },
+        title = { Text(appText(R.string.ui_messaging_spam2)) },
+        text = { Text(appText(R.string.ui_messaging_ses_messages_vont)) },
+        confirmButton = { TextButton({ confirmSpam = false; vm.markSpam(c.key); vm.openChat("") }) { Text(appText(R.string.ui_messaging_oui_spam)) } },
+        dismissButton = { TextButton({ confirmSpam = false }) { Text(appText(R.string.ui_searchextras_annuler)) } },
     )
 }
 
@@ -289,7 +292,7 @@ private fun Bubble(vm: MainViewModel, c: Conversation, m: ChatMessage) {
                     )
                     if (m.state == MessageState.FAILED || m.state == MessageState.QUEUED) {
                         Text(
-                            if (m.state == MessageState.FAILED) "  Renvoyer" else "  Réessayer",
+                            if (m.state == MessageState.FAILED) appText(R.string.ui_messaging_renvoyer) else appText(R.string.ui_messaging_reessayer),
                             Modifier.clickable { vm.resend(c.key, m.id) }, style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
                         )
@@ -328,11 +331,11 @@ private fun openLink(vm: MainViewModel, ctx: android.content.Context, link: Stri
             val p = fr.lillite.partage.core.Links.parse(link)
             val label = when (p) {
                 is fr.lillite.partage.core.ParsedLink.Ed2kFile -> p.name + " (" + Format.size(p.size) + ")" + risk(p.name)
-                is fr.lillite.partage.core.ParsedLink.Ed2kFriend -> "Ami : " + p.name
-                is fr.lillite.partage.core.ParsedLink.Ed2kServer -> "Serveur eD2k ${p.host}:${p.port}"
+                is fr.lillite.partage.core.ParsedLink.Ed2kFriend -> appText(R.string.ui_messaging_ami) + p.name
+                is fr.lillite.partage.core.ParsedLink.Ed2kServer -> appText(R.string.ui_messaging_serveur, p.host, p.port)
                 else -> null
             }
-            if (label == null) vm.copyMessage("Lien ed2k illisible") else vm.propose(MainViewModel.Pending.Link(link, label))
+            if (label == null) vm.copyMessage(appText(R.string.ui_messaging_lien_illisible)) else vm.propose(MainViewModel.Pending.Link(link, label))
         }
         else -> {
             // a web link: its real address is shown before anything opens
@@ -347,8 +350,8 @@ private fun risk(name: String): String {
     val ext = name.substringAfterLast('.', "").lowercase()
     val double = Regex("\\.(avi|mkv|mp4|mp3|jpg|pdf|doc)\\.(exe|scr|bat|cmd|com|pif|vbs|js|apk)$", RegexOption.IGNORE_CASE).containsMatchIn(name)
     return when {
-        double -> "\nAttention : double extension, c'est presque toujours un piège."
-        ext in setOf("exe", "scr", "bat", "cmd", "com", "pif", "vbs", "js", "apk", "lnk", "msi") -> "\nAttention : programme ($ext), à n'ouvrir que si tu connais l'expéditeur."
+        double -> appText(R.string.ui_messaging_attention_double_extension)
+        ext in setOf("exe", "scr", "bat", "cmd", "com", "pif", "vbs", "js", "apk", "lnk", "msi") -> appText(R.string.ui_messaging_attention_programme_ouvrir, ext)
         else -> ""
     }
 }
@@ -366,16 +369,16 @@ private fun AttachmentRow(vm: MainViewModel, c: Conversation, a: Attachment, min
             Text(
                 Format.size(a.size) + when {
                     progress == 100 -> ""
-                    progress != null -> " · $progress %"
+                    progress != null -> " · " + appText(R.string.bt_pourcent, progress)
                     mine -> ""
-                    else -> " · pas encore reçu"
+                    else -> appText(R.string.ui_messaging_encore_recu)
                 } + risk(a.name),
                 style = MaterialTheme.typography.labelSmall,
             )
         }
         when {
-            progress == 100 || mine -> TextButton({ vm.openAttachment(a) }) { Text("Ouvrir") }
-            progress == null -> TextButton({ vm.downloadAttachment(c, a) }) { Text("Télécharger") }
+            progress == 100 || mine -> TextButton({ vm.openAttachment(a) }) { Text(appText(R.string.ui_messaging_ouvrir)) }
+            progress == null -> TextButton({ vm.downloadAttachment(c, a) }) { Text(appText(R.string.ui_searchextras_telecharger)) }
         }
     }
 }
@@ -389,12 +392,12 @@ private fun CaptchaBox(vm: MainViewModel, c: Conversation) {
     var answer by rememberSaveable { mutableStateOf("") }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.foundation.Image(
-            picture, "Lettres à recopier",
+            picture, appText(R.string.ui_messaging_lettres_recopier),
             Modifier.height(56.dp).background(androidx.compose.ui.graphics.Color.White),
             filterQuality = androidx.compose.ui.graphics.FilterQuality.None,
         )
-        OutlinedTextField(answer, { answer = it.take(8) }, Modifier.weight(1f).padding(horizontal = 6.dp), label = { Text("Lettres") }, singleLine = true)
-        TextButton({ vm.answerCaptcha(c.key, answer); answer = "" }, enabled = answer.isNotBlank()) { Text("Valider") }
+        OutlinedTextField(answer, { answer = it.take(8) }, Modifier.weight(1f).padding(horizontal = 6.dp), label = { Text(appText(R.string.ui_messaging_lettres)) }, singleLine = true)
+        TextButton({ vm.answerCaptcha(c.key, answer); answer = "" }, enabled = answer.isNotBlank()) { Text(appText(R.string.ui_messaging_valider)) }
     }
 }
 
@@ -421,13 +424,16 @@ private fun Composer(vm: MainViewModel, c: Conversation, quick: List<String>) {
     }
     if (files.isNotEmpty()) LazyRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items(files) { u ->
-            AssistChip({ files = files - u }, { Text(u.lastPathSegment?.substringAfterLast('/')?.take(24) ?: "fichier") }, trailingIcon = { Icon(Icons.Default.Close, "Retirer", Modifier.size(16.dp)) })
+            AssistChip(
+                { files = files - u }, { Text(u.lastPathSegment?.substringAfterLast('/')?.take(24) ?: appText(R.string.ui_messaging_fichier)) },
+                trailingIcon = { Icon(Icons.Default.Close, appText(R.string.ui_searchextras_retirer), Modifier.size(16.dp)) },
+            )
         }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton({ pick.launch(arrayOf("*/*")) }) { Icon(Icons.Default.AttachFile, "Joindre des fichiers") }
-        OutlinedTextField(text, { text = it.take(max) }, Modifier.weight(1f), placeholder = { Text("Message") }, maxLines = 5)
-        IconButton({ send(text) }, enabled = text.isNotBlank() || files.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.Send, "Envoyer") }
+        IconButton({ pick.launch(arrayOf("*/*")) }) { Icon(Icons.Default.AttachFile, appText(R.string.ui_messaging_joindre_fichiers)) }
+        OutlinedTextField(text, { text = it.take(max) }, Modifier.weight(1f), placeholder = { Text(appText(R.string.ui_messaging_message)) }, maxLines = 5)
+        IconButton({ send(text) }, enabled = text.isNotBlank() || files.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.Send, appText(R.string.ui_messaging_envoyer)) }
     }
 }
 
@@ -441,30 +447,30 @@ fun ShareToFriendDialog(vm: MainViewModel, uris: List<Uri>) {
         .distinctBy { it.second to it.third }
     AlertDialog(
         onDismissRequest = { vm.cancelShare() },
-        title = { Text("Envoyer ${uris.size} fichier(s) à…") },
+        title = { Text(appText(R.string.ui_messaging_envoyer_fichier, uris.size)) },
         text = {
             Column {
-                OutlinedTextField(text, { text = it.take(Community.MAX_MESSAGE) }, Modifier.fillMaxWidth(), label = { Text("Message (facultatif)") })
-                if (targets.isEmpty()) Note("Aucun ami ni conversation : ajoute un ami dans eMule › Clients.")
+                OutlinedTextField(text, { text = it.take(Community.MAX_MESSAGE) }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.ui_messaging_message_facultatif)) })
+                if (targets.isEmpty()) Note(appText(R.string.ui_messaging_aucun_ami_conversation))
                 LazyColumn(Modifier.height(320.dp)) {
                     items(targets, key = { it.second + ":" + it.third }) { (name, host, port) ->
                         Text(
                             name, Modifier.fillMaxWidth().clickable {
                                 vm.sendWithFiles(host, port, name, text, uris)
                                 vm.cancelShare()
-                                vm.copyMessage("Envoi à $name : le fichier est partagé avec lui seul")
+                                vm.copyMessage(appText(R.string.ui_messaging_envoi_fichier_partage, name))
                             }.padding(vertical = 10.dp),
                         )
                         HorizontalDivider()
                     }
                 }
                 Text(
-                    "Le fichier est partagé avec cette personne seulement et part par eMule. Ton téléphone doit rester en ligne pendant qu'elle le télécharge.",
+                    appText(R.string.ui_messaging_fichier_partage_cette),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
         },
-        confirmButton = { TextButton({ vm.cancelShare() }) { Text("Annuler") } },
+        confirmButton = { TextButton({ vm.cancelShare() }) { Text(appText(R.string.ui_searchextras_annuler)) } },
         // CT-6: the same files can become a torrent instead
         dismissButton = { TextButton({ vm.createFromShared(uris) }) { Text(fr.lillite.partage.CreateTorrentWindow.Entry.SHARE_SHEET.label) } },
     )

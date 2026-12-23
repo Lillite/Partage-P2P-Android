@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import fr.lillite.partage.BuildConfig
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
+import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.update.Updater
 
 /** « Mises à jour » (lot N): check, release notes, download with progress, install, and the three choices. */
@@ -48,79 +50,77 @@ fun UpdateScreen(vm: MainViewModel) {
     val version = remember { runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull() ?: "?" }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text("Version installée : $version", style = MaterialTheme.typography.titleMedium)
+        Text(appText(R.string.ui_updatescreen_version_installee, version), style = MaterialTheme.typography.titleMedium)
         if (!BuildConfig.MISE_A_JOUR) {
             Text(
-                "Cette version de l'appli a été compilée sans la mise à jour intégrée (par exemple pour F-Droid) : " +
-                    "c'est la boutique qui l'a installée qui la met à jour.",
+                appText(R.string.ui_updatescreen_cette_version_appli),
                 Modifier.padding(top = 8.dp),
             )
             return@Column
         }
         Text(
-            "L'appli lit la liste publique des versions du projet sur GitHub, sans rien envoyer de toi. " +
-                "Avant d'installer, elle vérifie que le fichier est bien celui publié et qu'il est signé par la même clé que l'appli installée.",
+            appText(R.string.ui_updatescreen_appli_lit_liste),
             Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Card(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
             Column(Modifier.padding(16.dp)) {
                 when (val st = state) {
-                    Updater.State.Idle -> Text("Pas encore vérifié pendant cette visite.")
-                    Updater.State.Checking -> { Text("Recherche d'une nouvelle version…"); LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp)) }
-                    is Updater.State.UpToDate -> Text("L'appli est à jour (${st.current}).")
+                    Updater.State.Idle -> Text(appText(R.string.ui_updatescreen_encore_verifie_pendant))
+                    Updater.State.Checking -> { Text(appText(R.string.ui_updatescreen_recherche_nouvelle_version)); LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp)) }
+                    is Updater.State.UpToDate -> Text(appText(R.string.ui_updatescreen_appli_jour, st.current))
                     is Updater.State.Available -> {
-                        Text("Nouvelle version : ${st.release.name ?: st.release.tag}", style = MaterialTheme.typography.titleMedium)
-                        if (st.release.prerelease) Text("Version de test", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
-                        Text("Fichier : ${st.asset.name} (${st.asset.size / 1_048_576} Mo)", style = MaterialTheme.typography.bodySmall)
+                        Text(appText(R.string.ui_updatescreen_nouvelle_version, st.release.name ?: st.release.tag), style = MaterialTheme.typography.titleMedium)
+                        if (st.release.prerelease) Text(appText(R.string.ui_updatescreen_version_test), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
+                        Text(appText(R.string.ui_updatescreen_fichier, st.asset.name, st.asset.size / 1_048_576), style = MaterialTheme.typography.bodySmall)
                         if (st.fixes.isNotEmpty()) {
                             Text(
-                                "Corrige ${if (st.fixes.size == 1) "le problème que tu as signalé" else "${st.fixes.size} problèmes que tu as signalés"} : " +
+                                (if (st.fixes.size == 1) appText(R.string.ui_updatescreen_corrige_un) else appText(R.string.ui_updatescreen_corrige_plusieurs, st.fixes.size)) +
                                     st.fixes.joinToString { "#$it" },
                                 Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.primary,
                             )
                         }
                         Notes(st.release.body)
-                        Button({ vm.downloadUpdate(st.release, st.asset) }, Modifier.padding(top = 8.dp)) { Text("Télécharger") }
+                        Button({ vm.downloadUpdate(st.release, st.asset) }, Modifier.padding(top = 8.dp)) { Text(appText(R.string.ui_searchextras_telecharger)) }
                     }
                     is Updater.State.Downloading -> {
-                        Text("Téléchargement de ${st.release.tag}…")
+                        Text(appText(R.string.ui_updatescreen_telechargement, st.release.tag))
                         val f = if (st.total > 0) (st.done.toFloat() / st.total).coerceIn(0f, 1f) else 0f
                         LinearProgressIndicator({ f }, Modifier.fillMaxWidth().padding(top = 8.dp))
                         Text("${st.done / 1_048_576} / ${st.total / 1_048_576} Mo", style = MaterialTheme.typography.bodySmall)
                     }
                     is Updater.State.Ready -> {
-                        Text("${st.release.name ?: st.release.tag} est téléchargée et vérifiée.", style = MaterialTheme.typography.titleMedium)
+                        Text(appText(R.string.ui_updatescreen_telechargee_verifiee, st.release.name ?: st.release.tag), style = MaterialTheme.typography.titleMedium)
                         Notes(st.release.body)
                         if (!canInstall) {
                             Text(
-                                "Android doit d'abord autoriser l'appli à installer des applis : touche le bouton, active « Autoriser cette source », puis reviens ici.",
+                                appText(R.string.ui_updatescreen_android_doit_abord),
                                 Modifier.padding(top = 8.dp),
                             )
                             OutlinedButton({
                                 runCatching { c.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${c.packageName}".toUri())) }
-                            }, Modifier.padding(top = 4.dp)) { Text("Autoriser l'installation") }
+                            }, Modifier.padding(top = 4.dp)) { Text(appText(R.string.ui_updatescreen_autoriser_installation)) }
                         }
-                        Button({ vm.installUpdate(st.file) }, Modifier.padding(top = 8.dp), enabled = canInstall) { Text("Installer") }
+                        Button({ vm.installUpdate(st.file) }, Modifier.padding(top = 8.dp), enabled = canInstall) { Text(appText(R.string.ui_updatescreen_installer)) }
                         Text(
-                            "Les transferts s'arrêtent le temps de l'installation et reprennent ensuite. Android peut demander une confirmation la première fois.",
+                            appText(R.string.ui_updatescreen_transferts_arretent_temps),
                             Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    Updater.State.Installing -> { Text("Installation en cours…"); LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp)) }
+                    Updater.State.Installing -> { Text(appText(R.string.ui_updatescreen_installation_cours)); LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp)) }
                     is Updater.State.Failed -> Text(st.message, color = MaterialTheme.colorScheme.error)
                 }
             }
         }
         val busy = state is Updater.State.Checking || state is Updater.State.Downloading || state is Updater.State.Installing
-        Button({ vm.checkUpdate() }, enabled = !busy) { Text("Chercher les mises à jour") }
+        Button({ vm.checkUpdate() }, enabled = !busy) { Text(appText(R.string.ui_updatescreen_chercher_mises_jour)) }
         OutlinedButton(
             { runCatching { c.startActivity(Intent(Intent.ACTION_VIEW, "https://github.com/${BuildConfig.DEPOT}/releases".toUri())) } },
             Modifier.padding(top = 4.dp),
-        ) { Text("Voir toutes les versions sur GitHub") }
+        ) { Text(appText(R.string.ui_updatescreen_voir_toutes_versions)) }
 
-        Line("Vérifier chaque jour", "Une seule requête publique par jour ; une fenêtre dans l'appli et une notification quand une nouvelle version sort", s.autoUpdateCheck) { v -> vm.update { it.copy(autoUpdateCheck = v) } }
-        Line("Versions de test", "Proposer aussi les pré-versions (plus récentes, moins éprouvées)", s.preReleases) { v -> vm.update { it.copy(preReleases = v) } }
-        Line("Télécharger seule en Wi-Fi", "La nouvelle version est prête à installer quand tu ouvres la notification ; jamais sur données mobiles", s.autoDownloadUpdate) { v -> vm.update { it.copy(autoDownloadUpdate = v) } }
+        Line(appText(R.string.ui_updatescreen_verifier_chaque_jour), appText(R.string.ui_updatescreen_seule_requete_publique), s.autoUpdateCheck) { v -> vm.update { it.copy(autoUpdateCheck = v) } }
+        Line(appText(R.string.ui_updatescreen_versions_test), appText(R.string.ui_updatescreen_proposer_aussi_pre), s.preReleases) { v -> vm.update { it.copy(preReleases = v) } }
+        Line(appText(R.string.ui_updatescreen_telecharger_seule), appText(R.string.ui_updatescreen_nouvelle_version_prete), s.autoDownloadUpdate) { v -> vm.update { it.copy(autoDownloadUpdate = v) } }
     }
 }
 
@@ -128,7 +128,7 @@ fun UpdateScreen(vm: MainViewModel) {
 private fun Notes(body: String?) {
     val text = body?.trim().orEmpty()
     if (text.isEmpty()) return
-    Text("Nouveautés", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    Text(appText(R.string.ui_updatescreen_nouveautes), Modifier.padding(top = 10.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     // GitHub's notes are Markdown: shown as plain lines, without the formatting marks.
     Text(
         text.lines().joinToString("\n") { it.replace(Regex("^#+\\s*"), "").replace(Regex("^\\s*[*-]\\s+"), "• ").replace("**", "").replace("`", "") }.take(6000),
@@ -173,50 +173,50 @@ fun UpdateDialog(vm: MainViewModel, blocked: Boolean) {
     if (!shown || blocked) return
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { if (state is Updater.State.Downloading || state is Updater.State.Installing) vm.hideUpdateWindow() else vm.updateLater() },
-        title = { Text("Nouvelle version disponible") },
+        title = { Text(appText(R.string.ui_updatescreen_nouvelle_version_disponible)) },
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
                 when (val st = state) {
                     is Updater.State.Available -> {
                         Text(st.release.name ?: st.release.tag, style = MaterialTheme.typography.titleMedium)
-                        if (st.release.prerelease) Text("Version de test", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
+                        if (st.release.prerelease) Text(appText(R.string.ui_updatescreen_version_test), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
                         Text("${st.asset.size / 1_048_576} Mo", style = MaterialTheme.typography.bodySmall)
                         if (st.fixes.isNotEmpty()) {
                             Text(
-                                "Corrige ${if (st.fixes.size == 1) "le problème que tu as signalé" else "${st.fixes.size} problèmes que tu as signalés"}.",
+                                if (st.fixes.size == 1) appText(R.string.ui_updatescreen_corrige_un2) else appText(R.string.ui_updatescreen_corrige_plusieurs2, st.fixes.size),
                                 Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.primary,
                             )
                         }
                         Notes(st.release.body)
                         Text(
-                            "Avant d'installer, l'appli vérifie que le fichier est bien celui publié et qu'il est signé par la même clé.",
+                            appText(R.string.ui_updatescreen_avant_installer_appli),
                             Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     is Updater.State.Downloading -> {
-                        Text("Téléchargement de ${st.release.name ?: st.release.tag}…")
+                        Text(appText(R.string.ui_updatescreen_telechargement, st.release.name ?: st.release.tag))
                         val f = if (st.total > 0) (st.done.toFloat() / st.total).coerceIn(0f, 1f) else 0f
                         LinearProgressIndicator({ f }, Modifier.fillMaxWidth().padding(top = 8.dp))
                         Text("${st.done / 1_048_576} / ${st.total / 1_048_576} Mo", style = MaterialTheme.typography.bodySmall)
-                        Text("Tu peux masquer cette fenêtre : le téléchargement continue, et elle revient si quelque chose bloque.", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
+                        Text(appText(R.string.ui_updatescreen_peux_masquer_cette), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
                     }
                     is Updater.State.Ready -> {
-                        Text("${st.release.name ?: st.release.tag} est téléchargée et vérifiée.")
+                        Text(appText(R.string.ui_updatescreen_telechargee_verifiee, st.release.name ?: st.release.tag))
                         if (!canInstall) {
                             Text(
-                                "Android doit d'abord autoriser l'appli à installer des applis : touche « Autoriser », active « Autoriser cette source », puis reviens ici.",
+                                appText(R.string.ui_updatescreen_android_doit_abord2),
                                 Modifier.padding(top = 8.dp),
                             )
                             OutlinedButton({
                                 runCatching { c.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${c.packageName}".toUri())) }
-                            }, Modifier.padding(top = 4.dp)) { Text("Autoriser") }
+                            }, Modifier.padding(top = 4.dp)) { Text(appText(R.string.ui_onboarding_autoriser)) }
                         }
                         Text(
-                            "Les transferts s'arrêtent le temps de l'installation et reprennent ensuite. Android peut demander une confirmation la première fois.",
+                            appText(R.string.ui_updatescreen_transferts_arretent_temps),
                             Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    Updater.State.Installing -> { Text("Installation en cours…"); LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp)) }
+                    Updater.State.Installing -> { Text(appText(R.string.ui_updatescreen_installation_cours)); LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp)) }
                     is Updater.State.Failed -> Text(st.message, color = MaterialTheme.colorScheme.error)
                     else -> Unit
                 }
@@ -224,9 +224,9 @@ fun UpdateDialog(vm: MainViewModel, blocked: Boolean) {
         },
         confirmButton = {
             when (val st = state) {
-                is Updater.State.Available -> Button({ vm.downloadAndInstallUpdate(st.release, st.asset) }) { Text("Télécharger et installer") }
-                is Updater.State.Ready -> Button({ vm.installUpdate(st.file) }, enabled = canInstall) { Text("Installer") }
-                is Updater.State.Failed -> offer?.let { o -> Button({ vm.downloadAndInstallUpdate(o.release, o.asset) }) { Text("Réessayer") } }
+                is Updater.State.Available -> Button({ vm.downloadAndInstallUpdate(st.release, st.asset) }) { Text(appText(R.string.ui_updatescreen_telecharger_installer)) }
+                is Updater.State.Ready -> Button({ vm.installUpdate(st.file) }, enabled = canInstall) { Text(appText(R.string.ui_updatescreen_installer)) }
+                is Updater.State.Failed -> offer?.let { o -> Button({ vm.downloadAndInstallUpdate(o.release, o.asset) }) { Text(appText(R.string.ui_updatescreen_reessayer)) } }
                 else -> Unit
             }
         },
@@ -234,11 +234,11 @@ fun UpdateDialog(vm: MainViewModel, blocked: Boolean) {
             Row {
                 val st = state
                 if (st is Updater.State.Available) {
-                    androidx.compose.material3.TextButton({ vm.ignoreUpdate(st.release.tag) }) { Text("Ignorer cette version") }
+                    androidx.compose.material3.TextButton({ vm.ignoreUpdate(st.release.tag) }) { Text(appText(R.string.ui_updatescreen_ignorer_cette_version)) }
                 }
                 val busy = st is Updater.State.Downloading || st is Updater.State.Installing
                 androidx.compose.material3.TextButton({ if (busy) vm.hideUpdateWindow() else vm.updateLater() }) {
-                    Text(if (busy) "Masquer" else if (st is Updater.State.Failed) "Fermer" else "Plus tard")
+                    Text(if (busy) appText(R.string.ui_updatescreen_masquer) else if (st is Updater.State.Failed) appText(R.string.ui_searchextras_fermer) else appText(R.string.ui_updatescreen_plus_tard))
                 }
             }
         },

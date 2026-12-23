@@ -29,6 +29,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import fr.lillite.partage.R
+import fr.lillite.partage.i18n.appText
 
 /**
  * Built-in help (CF-59): the words of file sharing in plain French. Each entry says what the word
@@ -114,7 +116,7 @@ fun HelpButton(text: String) {
     val terms = remember(text) { Glossary.forText(text) }
     if (terms.isEmpty()) return
     var open by remember { mutableStateOf(false) }
-    IconButton({ open = true }) { Icon(Icons.AutoMirrored.Filled.HelpOutline, "Aide") }
+    IconButton({ open = true }) { Icon(Icons.AutoMirrored.Filled.HelpOutline, appText(R.string.ui_help_aide)) }
     if (open) TermsDialog(terms) { open = false }
 }
 
@@ -122,7 +124,7 @@ fun HelpButton(text: String) {
 fun TermsDialog(terms: List<Glossary.Term>, close: () -> Unit) {
     AlertDialog(
         onDismissRequest = close,
-        title = { Text(if (terms.size == 1) terms[0].word else "Les mots de ce réglage") },
+        title = { Text(if (terms.size == 1) terms[0].word else appText(R.string.ui_help_mots_reglage)) },
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
                 terms.forEach { t ->
@@ -131,7 +133,7 @@ fun TermsDialog(terms: List<Glossary.Term>, close: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(close) { Text("Compris") } },
+        confirmButton = { TextButton(close) { Text(appText(R.string.ui_help_compris)) } },
     )
 }
 
@@ -141,7 +143,7 @@ fun GlossaryScreen() {
     var q by rememberSaveable { mutableStateOf("") }
     var shown by remember { mutableStateOf<Glossary.Term?>(null) }
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(12.dp), singleLine = true, label = { Text("Chercher un mot") })
+        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(12.dp), singleLine = true, label = { Text(appText(R.string.ui_help_chercher_mot)) })
         LazyColumn(Modifier.fillMaxSize()) {
             items(Glossary.search(q), key = { it.word }) { t ->
                 Column(Modifier.fillMaxWidth().clickable { shown = t }.padding(horizontal = 16.dp, vertical = 10.dp)) {

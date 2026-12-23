@@ -153,6 +153,21 @@ class StringsTest {
         assertEquals("Turtle: on", en["bt_bittorrentscreen_tortue_oui"])
     }
 
+    /** Lot L3i: Home, All networks, first start, update, messages, organize, file browser, search sites and origins read their texts in both languages. */
+    @Test
+    fun theOtherScreensAreTranslated() {
+        assertTranslated("SearchExtras", "Onboarding", "UpdateScreen", "Messaging", "OriginsScreen")
+        val fr = texts("values")
+        val en = texts("values-en")
+        for (name in listOf("AllNetworksScreen", "OrganizeScreen", "OrganizeLists", "FileBrowser", "SearchSitesDialog", "SitesScreen", "HomeScreen")) {
+            val source = File("src/main/kotlin/fr/lillite/partage/ui/$name.kt").readText()
+            val used = Regex("""R\.string\.(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+            assertTrue(name, used.size >= 20)
+            for (key in used) assertTrue("$name : $key", key in fr && key in en)
+        }
+        assertEquals("%1\$s selected", en["ui_searchextras_selectionnes"])
+    }
+
     /** [data]: literals that are identifiers or data, not texts shown as they are (the families of eMule…). */
     private fun assertTranslated(vararg names: String, data: Set<String> = emptySet()) {
         val fr = texts("values")

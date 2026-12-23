@@ -25,7 +25,8 @@ import java.io.File
  */
 class HealthCenterTest {
     private val main = File("src/main/kotlin/fr/lillite/partage")
-    private fun src(name: String) = File(main, name).readText()
+    // CF-62 (lot L3): the texts moved to the strings files are read back in place, in French
+    private fun src(name: String) = fr.lillite.partage.i18n.SourceTexts.resolve(File(main, name).readText())
 
     private val good = HealthCenter.Input(
         btOn = true, bt = BtReach.Level.OPEN, btPort = 6881,
