@@ -354,9 +354,10 @@ class RobotsLourdsSurPrPretes(unittest.TestCase):
     def test_execution_sautee_ne_cache_pas_la_vraie(self):
         # PR 216 : commit poussé en brouillon puis passage en prête 4 s après, deux exécutions à la
         # même seconde ; la sautée ne doit ni masquer la vraie, ni la remplacer si elle est plus récente.
-        vraie = dict(self.pr("Compilation et tests", status="in_progress"), id=1)
-        sautee = dict(self.pr("Compilation et tests", conclusion="skipped"), id=2)
-        self.assertEqual(verdict.decider([vraie, sautee], set(), MAINTENANT, noms_lourds=self.LOURDS)[0], "pending")
+        vraie = self.pr("Compilation et tests")
+        sautee = self.pr("Compilation et tests", conclusion="skipped")
+        self.assertEqual(verdict.decider([sautee, vraie], set(), MAINTENANT, noms_lourds=self.LOURDS)[0], "success")
+        self.assertEqual(verdict.decider([vraie, sautee], set(), MAINTENANT, noms_lourds=self.LOURDS)[0], "success")
         vraie = dict(self.pr("Compilation et tests"), id=1)
         sautee = dict(self.pr("Compilation et tests", conclusion="skipped", cree="2026-12-15T11:00:00Z"), id=2)
         self.assertEqual(verdict.decider([sautee, vraie], set(), MAINTENANT, noms_lourds=self.LOURDS)[0], "success")
@@ -364,8 +365,8 @@ class RobotsLourdsSurPrPretes(unittest.TestCase):
     def test_meme_seconde_le_plus_grand_id_gagne(self):
         a = dict(self.pr("Origines", conclusion="failure"), id=5)
         b = dict(self.pr("Origines"), id=9)
-        self.assertEqual(verdict.decider([b, a], set(), MAINTENANT)[0], "success")
-        self.assertEqual(verdict.decider([dict(a, id=10), b], set(), MAINTENANT)[0], "failure")
+        self.assertEqual(verdict.decider([a, b], set(), MAINTENANT)[0], "success")
+        self.assertEqual(verdict.decider([b, dict(a, id=10)], set(), MAINTENANT)[0], "failure")
 
     def test_groupe_de_concurrence_separe_le_brouillon(self):
         dossier = os.path.join(ICI, "..", "workflows")

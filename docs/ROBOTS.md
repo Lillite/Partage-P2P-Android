@@ -237,7 +237,8 @@ Un commit poussé en brouillon juste avant le passage en prête (PR 216 : 4 s d'
 même commit et parfois à la même seconde, une exécution sautée et une vraie. Les robots lourds
 mettent donc une PR en brouillon dans un groupe de concurrence à part (suffixe `brouillon` /
 `pret`) : une exécution sautée n'annule jamais celle d'une PR prête, et une PR prête annule
-toujours sa propre exécution périmée. Le verdict, lui, classe une exécution sautée après toute
+toujours sa propre exécution périmée (repassée en brouillon, son exécution en cours va au bout ou
+est annulée au passage suivant en prête : du temps de machine seulement, jamais un faux vert). Le verdict, lui, classe une exécution sautée après toute
 exécution réelle du même robot, puis par date et, à date égale, par numéro d'exécution. Sur une PR
 ouverte avant ce correctif, le contournement reste valable : repasser en brouillon, puis en prête.
 
