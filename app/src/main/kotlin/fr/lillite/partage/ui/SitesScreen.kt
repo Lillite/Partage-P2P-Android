@@ -109,7 +109,7 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
                             // which would be asked of a DNS server and reached without the router.
                             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? =
                                 if (!fr.lillite.partage.core.LocalHosts.isI2pHost(request.url.host)) null
-                                else android.webkit.WebResourceResponse("text/plain", "utf-8", 403, appText(R.string.ui_sitesscreen_refuse), emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
+                                else android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
                             override fun onPageStarted(view: WebView, u: String?, icon: android.graphics.Bitmap?) { u?.let { current = it } }
                             override fun onPageFinished(view: WebView, u: String?) { u?.let { current = it } }
                         }
@@ -250,7 +250,7 @@ fun SiteSettingsDialog(vm: MainViewModel, id: String, close: () -> Unit) {
                         "info" -> Text(htmlText(s["default"]?.toString().orEmpty()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 4.dp))
                         "checkbox" -> Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(label, Modifier.weight(1f))
-                            Switch(current[name]?.toString().equals("true", true), { v -> vm.setSiteSetting(id, name, if (v) "true" else "false", false) })
+                            Switch(current[name]?.toString().equals("true", true), { v -> vm.setSiteSetting(id, name, if (v) "True" else "False", false) })
                         }
                         "select" -> {
                             val options = (s["options"] as? Map<*, *>)?.entries?.map { it.key.toString() to it.value.toString() }.orEmpty()

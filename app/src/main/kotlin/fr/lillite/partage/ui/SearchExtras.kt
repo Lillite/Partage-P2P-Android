@@ -146,7 +146,10 @@ internal fun WorkOfHitDialog(vm: MainViewModel, close: () -> Unit) {
                                 Text(w.title, style = MaterialTheme.typography.titleMedium)
                                 Text(listOfNotNull(w.kind.label, w.year?.toString()).joinToString(" · "), style = MaterialTheme.typography.labelLarge)
                                 w.rating?.let { Text(appText(R.string.ui_searchextras_note) + "%.1f".format(it) + " / 10", style = MaterialTheme.typography.bodySmall) }
-                                w.runtime?.let { Text(appText(R.string.ui_searchextras_duree) + if (it >= 60) "${it / 60} h ${"%02d".format(it % 60)}" else "$it min", style = MaterialTheme.typography.bodySmall) }
+                                w.runtime?.let {
+                                    val time = if (it >= 60) appText(R.string.ui_searchextras_duree_h, it / 60, "%02d".format(it % 60)) else appText(R.string.ui_searchextras_duree_min, it)
+                                    Text(appText(R.string.ui_searchextras_duree) + time, style = MaterialTheme.typography.bodySmall)
+                                }
                                 if (w.seasons > 0) Text(appText(R.string.ui_searchextras_saisons, w.seasons), style = MaterialTheme.typography.bodySmall)
                                 if (w.episodes > 0) Text(appText(R.string.ui_searchextras_episodes, w.episodes), style = MaterialTheme.typography.bodySmall)
                                 w.creator?.let { Text(it, style = MaterialTheme.typography.bodySmall) }

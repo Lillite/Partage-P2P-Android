@@ -214,4 +214,4 @@
 - The help of each eMule setting, the profiles, the icon's shortcuts, the Journal and diagnostic page, "Keep the app active", the Health centre and Protection show in English too.
 - The eMule tab (transfers, shared, uploads, servers, Kad, clients, directory), the eMule state page and its assistant show in English too.
 - The BitTorrent tab (list, torrent detail, adding, statistics, DHT, automation, seedbox) shows in English too.
-- Home, All networks, the first-start assistant, the update, messages, organizing downloads, the folder browser and the search sites show in English too.
+- Home, All networks, the first-start assistant, the Updates page, messages, organizing downloads, the folder browser, the search sites, the wish list and Origins show in English too.

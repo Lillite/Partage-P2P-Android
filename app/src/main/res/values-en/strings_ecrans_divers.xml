@@ -35,7 +35,7 @@
     <string name="ui_searchextras_sources_min">Min sources</string>
     <string name="ui_searchextras_emule">eMule</string>
     <string name="ui_searchextras_bittorrent">BitTorrent</string>
-    <string name="ui_searchextras_ajouter_liste_souhaits">Add to my wishlist</string>
+    <string name="ui_searchextras_ajouter_liste_souhaits">Add to my wish list</string>
     <string name="ui_searchextras_titre_cherche">Title to search for</string>
     <string name="ui_searchextras_cherche_toutes_reseaux">Searched every %1$s h on the selected networks. The first file that contains all these words and meets your criteria is downloaded automatically, and the wish is then fulfilled.</string>
     <string name="ui_searchextras_jamais_depuis_site">Never from a site where you have an account (private trackers) or from a source you added yourself: you download from those yourself. Never a fake, or a file you already have.</string>
@@ -263,7 +263,7 @@
     <string name="ui_organizelists_etiquettes_virgules">Tags (comma-separated)</string>
     <string name="ui_organizelists_ordre">In order</string>
     <string name="ui_organizelists_ajouter_pause">Add paused</string>
-    <string name="ui_organizelists_arret_automatique">Auto stop</string>
+    <string name="ui_organizelists_arret_automatique">Auto-stop</string>
     <string name="ui_messaging_retour">Back</string>
     <string name="ui_messaging_messagerie">Messaging</string>
     <string name="ui_messaging_non">%1$s unread</string>
@@ -271,7 +271,7 @@
     <string name="ui_messaging_aucun_message_contient">No messages contain “%1$s”.</string>
     <string name="ui_messaging_salons_annuaire">Directory rooms</string>
     <string name="ui_messaging_salons_reunissent_membres">Rooms bring together members of the Partage P2P directory. Join the directory first (eMule › Clients).</string>
-    <string name="ui_messaging_rejoindre_salon_films">Join a room (e.g. movies, music)</string>
+    <string name="ui_messaging_rejoindre_salon_films">Join a room (rooms are shared by name, e.g. films, musique)</string>
     <string name="ui_messaging_rejoindre">Join</string>
     <string name="ui_messaging_salon">Room %1$s</string>
     <string name="ui_messaging_conversations">Conversations</string>
@@ -364,7 +364,7 @@
     <string name="ui_originsscreen_lire_texte_complet">Read the full license text</string>
     <string name="ui_originsscreen_composants_presents_appli">Components included in the installed app, by license. The full text of each license is on the project\'s website.</string>
     <string name="ui_originsscreen_ouvrir_site_projet">Open project website</string>
-    <string name="ui_filebrowser_telechargements_download">Downloads (Download)</string>
+    <string name="ui_filebrowser_telechargements_download">Downloads folder (Download)</string>
     <string name="ui_filebrowser_memoire_telephone">Phone storage</string>
     <string name="ui_filebrowser_carte_memoire_cle">SD card or USB drive %1$s (app folder: always writable, erased if the app is uninstalled)</string>
     <string name="ui_filebrowser_videos">Videos</string>
@@ -385,7 +385,7 @@
     <string name="ui_filebrowser_nouveau_dossier">New folder</string>
     <string name="ui_filebrowser_retirer_favoris">Remove from favorites</string>
     <string name="ui_filebrowser_ajouter_favoris">Add to favorites</string>
-    <string name="ui_filebrowser_saisir">Type</string>
+    <string name="ui_filebrowser_saisir">Enter path</string>
     <string name="ui_filebrowser_acces_limite_android">Limited access: Android only shows the app\'s own folders and files here. To see everything and write anywhere, allow access to all files.</string>
     <string name="ui_filebrowser_favoris">Favorites</string>
     <string name="ui_filebrowser_recents">Recent</string>
@@ -432,7 +432,6 @@
     <string name="ui_sitesscreen_verification_site">Site check</string>
     <string name="ui_sitesscreen_fini">Done</string>
     <string name="ui_sitesscreen_passe_verification_connecte">Complete the check or sign in, wait for the site to display normally, then tap “Done”.</string>
-    <string name="ui_sitesscreen_refuse">Refused</string>
     <string name="ui_sitesscreen_sites_recherche">Search sites</string>
     <string name="ui_sitesscreen_sites_actifs_definitions">"%1$s of %2$s sites active. Definitions come from Prowlarr and Jackett (updated weekly); sites marked “account” wait for you to sign in. Last updated: "</string>
     <string name="ui_sitesscreen_jamais">never</string>
@@ -492,4 +491,9 @@
     <string name="ui_homescreen_reste_eta">" · %1$s left"</string>
     <string name="ui_searchsitesdialog_recherche">searching…</string>
     <string name="ui_sitesscreen_obligatoire">" (required)"</string>
+    <string name="ui_organizelists_si">If…</string>
+    <string name="ui_updatescreen_mo_sur">%1$s / %2$s MB</string>
+    <string name="ui_updatescreen_mo">%1$s MB</string>
+    <string name="ui_searchextras_duree_h">%1$s h %2$s min</string>
+    <string name="ui_searchextras_duree_min">%1$s min</string>
 </resources>

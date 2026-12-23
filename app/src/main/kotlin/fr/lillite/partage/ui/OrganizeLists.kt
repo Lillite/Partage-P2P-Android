@@ -97,7 +97,7 @@ private fun RuleDialog(vm: MainViewModel, start: BtRule, close: () -> Unit, save
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(r.name, { r = r.copy(name = it) }, singleLine = true, label = { Text(appText(R.string.ui_organizelists_nom2)) })
-                Text("Si…", Modifier.padding(top = 8.dp))
+                Text(appText(R.string.ui_organizelists_si), Modifier.padding(top = 8.dp))
                 OutlinedTextField(r.trackerContains, { r = r.copy(trackerContains = it) }, singleLine = true, label = { Text(appText(R.string.ui_organizelists_tracker_contient)) })
                 OutlinedTextField(r.nameContains, { r = r.copy(nameContains = it) }, singleLine = true, label = { Text(appText(R.string.ui_organizelists_nom_contient)) })
                 OutlinedTextField(r.tag, { r = r.copy(tag = it) }, singleLine = true, label = { Text(appText(R.string.ui_organizelists_etiquette2)) })

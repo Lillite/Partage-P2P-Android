@@ -86,7 +86,7 @@ fun UpdateScreen(vm: MainViewModel) {
                         Text(appText(R.string.ui_updatescreen_telechargement, st.release.tag))
                         val f = if (st.total > 0) (st.done.toFloat() / st.total).coerceIn(0f, 1f) else 0f
                         LinearProgressIndicator({ f }, Modifier.fillMaxWidth().padding(top = 8.dp))
-                        Text("${st.done / 1_048_576} / ${st.total / 1_048_576} Mo", style = MaterialTheme.typography.bodySmall)
+                        Text(appText(R.string.ui_updatescreen_mo_sur, st.done / 1_048_576, st.total / 1_048_576), style = MaterialTheme.typography.bodySmall)
                     }
                     is Updater.State.Ready -> {
                         Text(appText(R.string.ui_updatescreen_telechargee_verifiee, st.release.name ?: st.release.tag), style = MaterialTheme.typography.titleMedium)
@@ -180,7 +180,7 @@ fun UpdateDialog(vm: MainViewModel, blocked: Boolean) {
                     is Updater.State.Available -> {
                         Text(st.release.name ?: st.release.tag, style = MaterialTheme.typography.titleMedium)
                         if (st.release.prerelease) Text(appText(R.string.ui_updatescreen_version_test), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
-                        Text("${st.asset.size / 1_048_576} Mo", style = MaterialTheme.typography.bodySmall)
+                        Text(appText(R.string.ui_updatescreen_mo, st.asset.size / 1_048_576), style = MaterialTheme.typography.bodySmall)
                         if (st.fixes.isNotEmpty()) {
                             Text(
                                 if (st.fixes.size == 1) appText(R.string.ui_updatescreen_corrige_un2) else appText(R.string.ui_updatescreen_corrige_plusieurs2, st.fixes.size),
@@ -197,7 +197,7 @@ fun UpdateDialog(vm: MainViewModel, blocked: Boolean) {
                         Text(appText(R.string.ui_updatescreen_telechargement, st.release.name ?: st.release.tag))
                         val f = if (st.total > 0) (st.done.toFloat() / st.total).coerceIn(0f, 1f) else 0f
                         LinearProgressIndicator({ f }, Modifier.fillMaxWidth().padding(top = 8.dp))
-                        Text("${st.done / 1_048_576} / ${st.total / 1_048_576} Mo", style = MaterialTheme.typography.bodySmall)
+                        Text(appText(R.string.ui_updatescreen_mo_sur, st.done / 1_048_576, st.total / 1_048_576), style = MaterialTheme.typography.bodySmall)
                         Text(appText(R.string.ui_updatescreen_peux_masquer_cette), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
                     }
                     is Updater.State.Ready -> {

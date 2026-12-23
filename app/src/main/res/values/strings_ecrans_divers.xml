@@ -432,7 +432,6 @@
     <string name="ui_sitesscreen_verification_site">Vérification du site</string>
     <string name="ui_sitesscreen_fini">J\'ai fini</string>
     <string name="ui_sitesscreen_passe_verification_connecte">Passe la vérification ou connecte-toi, attends que le site s\'affiche normalement, puis touche « J\'ai fini ».</string>
-    <string name="ui_sitesscreen_refuse">Refusé</string>
     <string name="ui_sitesscreen_sites_recherche">Sites de recherche</string>
     <string name="ui_sitesscreen_sites_actifs_definitions">"%1$s sites actifs sur %2$s. Les définitions viennent de Prowlarr et Jackett (mises à jour chaque semaine) ; les sites marqués « compte » attendent que tu te connectes. Mise à jour : "</string>
     <string name="ui_sitesscreen_jamais">jamais</string>
@@ -492,4 +491,9 @@
     <string name="ui_homescreen_reste_eta">" · reste %1$s"</string>
     <string name="ui_searchsitesdialog_recherche">recherche…</string>
     <string name="ui_sitesscreen_obligatoire">" (obligatoire)"</string>
+    <string name="ui_organizelists_si">Si…</string>
+    <string name="ui_updatescreen_mo_sur">%1$s / %2$s Mo</string>
+    <string name="ui_updatescreen_mo">%1$s Mo</string>
+    <string name="ui_searchextras_duree_h">%1$s h %2$s</string>
+    <string name="ui_searchextras_duree_min">%1$s min</string>
 </resources>
