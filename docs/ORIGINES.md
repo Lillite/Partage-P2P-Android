@@ -1565,7 +1565,7 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accept
 | RS-26 |Scrape BEP 33 des résultats des sites | Cahier RS | — | — | — | BEP 33 | search + net-bittorrent | — | Réimplémentation | Prévu, lot 4+ |
 | RS-27 |Scrape UDP groupé des trackers pour les résultats | BEP 15, BEP 48 | — | — | — | BEP 15, BEP 48 | search | — | Réimplémentation | Prévu, lot 4+ |
 | RS-28 |Trackers WebSocket (WSS) pour les résultats et les pairs | WebTorrent | — | WebTorrent | — | WSS | net-bittorrent | — | Réimplémentation | Prévu, lot 9 |
-| RS-29 |Miroirs Internet Archive / Academic Torrents comme graines web | BEP 19 | — | — | — | BEP 19 | net-bittorrent | — | Réimplémentation | Prévu, lot 4+ |
+| RS-29 |Miroirs Internet Archive / Academic Torrents comme graines web | BEP 19 | — | — | — | BEP 19 | net-bittorrent | — | Réimplémentation | Fait, lot 4c |
 | RS-30 |Import des jeux de données publics (torrents-csv, bitmagnet, magnetico) | torrents-csv, bitmagnet, magnetico | — | — | bitmagnet, magnetico | — | net-bittorrent | — | Réimplémentation | Fait, PR 84 (IndexImportTest, IndexCoverageTest.rs30, DhtIndexTest.rs30) |
 | RS-31 |Échange d'index BitTorrent entre utilisateurs de l'appli, avec popularité | Tribler (popularité), SharedIndex | — | Tribler | — | — | core + net-bittorrent | — | Réimplémentation | Fait, PR 84 (SharedIndexTest.rs31 : version 2 avec popularité, plus faible valeur gardée) |
 | RS-32 |Flux des nouveautés de l'index DHT | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 8 |
@@ -1582,8 +1582,8 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accept
 | RS-43 |Entrées de Flux enrichies | Cahier RS | — | — | — | RSS | app | — | Réimplémentation | Prévu, lot 8 |
 | RS-44 |Kad en version 0x0a (exigences des versions 6 à 9 : OP_FWCHECKUDPREQ, obfuscation UDP, rappels directs, FIREWALLED2, HELLO_RES_ACK, AICH dans les mots-clés) | eMule 0.72a opcodes.h ; aMule PR 1297 | eMule, eMuleAI, emule-qt | — | — | Kad | jed2k | — | Réimplémentation | Prévu, lot 10 |
 | RS-45 |Opcodes FileIdentifier d'eMule 0.50 (OP_HASHSETREQUEST2/ANSWER2, OP_MULTIPACKET_EXT2/ANSWER_EXT2) | eMule 0.50a opcodes.h | eMule | — | — | eD2k | jed2k | — | Réimplémentation | Prévu, lot 10 |
-| RS-46 |Graines HTTP BEP 17 (retirées de libtorrent 2.0) | BEP 17 ; ChangeLog libtorrent | — | libtorrent | — | BEP 17 | net-bittorrent | — | Réimplémentation | Prévu, lot 4+ |
-| RS-47 |Réglages libtorrent non exploités (auto_scrape, local_service_announce_interval, BEP 42) | settings_pack.hpp | — | libtorrent | — | BEP 14, BEP 42 | net-bittorrent | — | Réimplémentation | Prévu, lot 4+ |
+| RS-46 |Graines HTTP BEP 17 (retirées de libtorrent 2.0) | BEP 17 ; ChangeLog libtorrent | — | libtorrent | — | BEP 17 | net-bittorrent | — | Réimplémentation | Fait, lot 4c |
+| RS-47 |Réglages libtorrent non exploités (auto_scrape, local_service_announce_interval, BEP 42) | settings_pack.hpp | — | libtorrent | — | BEP 14, BEP 42 | net-bittorrent | — | Réimplémentation | Fait, lot 4c (réglables, défauts de libtorrent gardés) |
 | RS-48 |Nouveautés de libtorrent master en correctifs (I2P par torrent, filtre IP WebRTC et DHT, anti-inondation IPv6) | ChangeLog libtorrent master | — | libtorrent | — | I2P, WebRTC, BEP 5 | native/patches | — | Réimplémentation | Prévu |
 | RS-49 |Entonnoir de l'index mesuré étape par étape (Outils › Index DHT et banc) | Cahier RS lot 11 | — | — | — | — | net-bittorrent + app | — | Réimplémentation | Fait, PR 77 (IndexFullPowerTest) |
 | RS-50 |Lecteur BEP 9 maison pour l'index (pairs par get_peers, ut_metadata vérifié), jamais avec proxy, interface imposée, chiffrement obligatoire ou mode anonyme | BEP 9, BEP 10 ; magnetico | — | — | magnetico | BEP 5, BEP 9, BEP 10 | net-bittorrent | — | Réimplémentation | Fait, PR 77 (IndexFullPowerTest) |
