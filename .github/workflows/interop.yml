@@ -266,9 +266,10 @@ jobs:
         run: |
           net-bittorrent/interop/biglybt-dht.sh
           mkdir -p "$RUNNER_TEMP/resultats"
-          printf '{"biglybt-dht": "BiglyBT %s"}\n' "$(sed -n 's/^biglybt = "\(.*\)"/\1/p' gradle/libs.versions.toml)" > "$RUNNER_TEMP/resultats/versions-biglybt.json"
-      - name: DHT Vuze contre BiglyBT
-        run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*VuzeBiglyBtInteropTest*'
+          printf '{"biglybt-dht": "BiglyBT %s", "azmsgsync": "%s"}\n' "$(sed -n 's/^biglybt = "\(.*\)"/\1/p' gradle/libs.versions.toml)" "$(sed -n 's/^azmsgsync = "\(.*\)"/\1/p' gradle/libs.versions.toml | cut -c1-8)" > "$RUNNER_TEMP/resultats/versions-biglybt.json"
+      # LF-18 : le chat (azmsgsync) dans la même machine BiglyBT
+      - name: DHT Vuze et chat contre BiglyBT
+        run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*VuzeBiglyBtInteropTest*' --tests '*ChatBiglyBtInteropTest*'
       - name: Résultats
         if: always()
         run: cp -r net-bittorrent/build/test-results/testDebugUnitTest "$RUNNER_TEMP/resultats/junit" 2>/dev/null || true

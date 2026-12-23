@@ -61,6 +61,8 @@ dependencies {
     api(project(":third-party:libtorrent4j"))
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
+    // LF-18: ECDSA on prime192v2, the curve of BiglyBT's chat keys (Android and the JVM have no such curve)
+    implementation(libs.bouncycastle.prov)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     // i2psnark's DHT, compiled by interop/i2psnark.sh, runs on I2P's core library

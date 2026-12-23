@@ -17,4 +17,12 @@ javac -nowarn -encoding UTF-8 -proc:none -J-Xmx3g -d "$out/classes" -cp "lib/*" 
 # its texts (MessagesBundle) and other resources, read at start
 (cd src && find . -type f ! -name '*.java' -exec cp --parents {} "$out/classes" \;)
 javac -nowarn -encoding UTF-8 -d "$out/classes" -cp "$out/classes" "$root/net-bittorrent/interop/biglybt-dht/BbtNode.java"
+# LF-18: BiglyBT's chat extension (azmsgsync, GPL) at the commit of libs.versions.toml, and the driver of
+# ChatBiglyBtInteropTest (interop/biglybt-chat/BbtChat.java, in the extension's package)
+chat=$(sed -n 's/^azmsgsync = "\(.*\)"/\1/p' "$root/gradle/libs.versions.toml")
+git init -q "$out/azmsgsync"
+git -C "$out/azmsgsync" fetch -q --depth 1 https://github.com/BiglySoftware/biglybt-plugin-azmsgsync "$chat"
+git -C "$out/azmsgsync" checkout -q FETCH_HEAD
+find "$out/azmsgsync" -name '*.java' > "$out/chat-sources.txt"
+javac -nowarn -encoding UTF-8 -proc:none -d "$out/classes" -cp "$out/classes" @"$out/chat-sources.txt" "$root/net-bittorrent/interop/biglybt-chat/BbtChat.java"
 echo "BiglyBT $version : $(find "$out/classes" -name '*.class' | wc -l) classes dans $out/classes"

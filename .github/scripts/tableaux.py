@@ -100,6 +100,7 @@ CLASSES_CLIENTS = {
     "EmuleAiInteropTestReference": ("eD2k", "eMuleAI (référence)"),
     "I2psnarkInteropTest": ("I2P", "i2psnark"),
     "VuzeBiglyBtInteropTest": ("DHT Vuze", "BiglyBT"),
+    "ChatBiglyBtInteropTest": ("Chat BiglyBT", "azmsgsync"),
     "QbtApiInteropTest": ("API qBittorrent", "qbittorrent-api"),
 }
 # Méthode de test -> libellé lisible (une méthode inconnue garde son nom)
@@ -121,6 +122,7 @@ LIBELLES = {
     "downloadsFromALowIdEmuleAiThroughRendezvousAndUtp": "ID bas : rendez-vous, uTP et téléchargement",
     "ourDhtAndI2psnarkTalk": "DHT I2P : échanges KRPC signés",
     "bothWays": "DHT Vuze : ping, table, écriture et lecture de pairs dans les deux sens",
+    "aMessageGoesBothWaysWithBiglyBt": "Chat : un message signé dans chaque sens, même salon",
     "qbittorrentApiDrivesOurApi": "API qBittorrent : connexion, ajout, lectures, actions, synchronisation, clé d'API",
 }
 

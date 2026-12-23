@@ -21,6 +21,9 @@ object VuzeWire {
     const val FIND_VALUE = 1030
     const val ERROR = 1032
 
+    /** LF-18: a piece of a transfer between two nodes (DHTUDPPacketData); a request with no reply packet. */
+    const val DATA = 1035
+
     /** Reply action of a request action. */
     fun replyOf(action: Int): Int = action + 1
 
@@ -61,6 +64,19 @@ object VuzeWire {
     const val MAX_VALUE = 512
     const val MAX_KEYS = 255
     const val ERROR_ADDRESS_WRONG = 1
+
+    /** Kinds of [VuzeAsk.Data] (DHTUDPPacketData.PT_*). */
+    const val DATA_READ_REQUEST = 0
+    const val DATA_READ_REPLY = 1
+    const val DATA_WRITE_REQUEST = 2
+    const val DATA_WRITE_REPLY = 3
+
+    /**
+     * Most bytes of data we put in one [DATA] packet. BiglyBT's DHTUDPPacketData.MAX_DATA_SIZE takes off a
+     * reply's header (1400 − 26 − 57 = 1317), so its own DATA requests can reach about 1420 bytes; ours take
+     * off the request header with an IPv6 address (56): 1287, and the whole packet stays within 1400.
+     */
+    const val MAX_DATA = MAX_PACKET - 56 - 1 - 21 - 21 - 14
 
     /** Diversification of a key (DHT.DT_*): none, by frequency, by size. */
     const val DIV_NONE = 1
