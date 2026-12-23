@@ -60,7 +60,7 @@ class FluxEcranVideTest {
         assertTrue("hors ligne, transferts en pause, écran ouvert", bg.contains("online = link != Link.NONE") && bg.contains("held = held.value != null && !holdOverridden") && bg.contains("screenOpen = liveScreenOpen"))
         assertTrue("même LiveFeed, donc même rythme partagé", bg.contains("feed.poll(sources, active, everyMillis") && bg.contains("STAGGER_MS"))
         val vm = src("MainViewModel.kt").substringAfter("fun setFeedOpen(").substringBefore("\n    }")
-        assertTrue("le mode « écran ouvert » reste", vm.contains("engines.liveScreenOpen = open") && vm.contains("engines.feed.poll(sources, active)"))
+        assertTrue("le mode « écran ouvert » reste", vm.contains("engines.liveScreenOpen = open") && vm.contains("engines.feed.poll(sources, active, staggerMillis = SCREEN_STAGGER_MS)"))
         assertTrue(vm.contains("FeedBackground.screenSources(settings.value.fluxLiveMode"))
     }
 
