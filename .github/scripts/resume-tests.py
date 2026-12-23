@@ -48,8 +48,16 @@ def imprime_pile(nom: str, texte: str) -> None:
 INTERDITS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 
 
+REFERENCES = re.compile(r"&#(?:[xX]([0-9a-fA-F]+)|([0-9]+));")
+
+
 def visible(texte: str) -> str:
-    """Le texte avec chaque caractère interdit écrit en clair (« \\x16 »)."""
+    """Le texte avec chaque caractère interdit écrit en clair (« \\x16 »), qu'il soit brut ou en
+    référence (« &#22; »)."""
+    def reference(m: re.Match) -> str:
+        code = int(m.group(1), 16) if m.group(1) else int(m.group(2))
+        return "\\x%02x" % code if code < 0x110000 and INTERDITS.fullmatch(chr(code)) else m.group()
+    texte = REFERENCES.sub(reference, texte)
     return INTERDITS.sub(lambda m: "\\x%02x" % ord(m.group()), texte)
 
 
@@ -57,9 +65,13 @@ def rapport_illisible(f: pathlib.Path, erreur: ET.ParseError) -> ET.Element | No
     """Un rapport illisible n'est jamais passé sous silence : erreur dans la PR avec l'endroit
     exact, le test qui l'entoure et la ligne fautive en clair. Puis on le relit avec les seuls
     caractères interdits écrits en clair, pour que ses échecs restent tous signalés."""
-    texte = f.read_text(encoding="utf-8", errors="replace")
+    try:
+        texte = f.read_text(encoding="utf-8", errors="replace")
+    except OSError as e:
+        print(f"::error title={echappe('Rapport de tests illisible', True)}::{echappe(f'{f.name} : {erreur} ; {e}')}")
+        return None
     ligne, colonne = erreur.position
-    lignes = texte.splitlines()
+    lignes = texte.split("\n")  # comme expat : U+2028 ou U+0085 ne changent pas de ligne
     fautive = lignes[ligne - 1] if 0 < ligne <= len(lignes) else ""
     debut = max(0, colonne - 150)
     autour = "?"

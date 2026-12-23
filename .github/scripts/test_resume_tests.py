@@ -93,6 +93,15 @@ class TestResumeTests(unittest.TestCase):
         self.assertIn("attendu \\x16 ici", sortie)
         self.assertIn("Test en échec %3A CarteTest.titre", sortie)
 
+    def test_reference_interdite_et_separateur_unicode(self):
+        xml = ('<testsuite>\n<testcase classname="fr.x.A" name="u\u2028v"/>\n'
+               '<testcase classname="fr.x.B" name="ref"><failure message="m &#22; n">p</failure></testcase>\n</testsuite>')
+        sortie = "\n".join(self.lance(xml))
+        self.assertIn("ligne 3", sortie)
+        self.assertIn("dans le test B.ref", sortie)
+        self.assertIn("Test en échec %3A B.ref", sortie)
+        self.assertIn("m \\x16 n", sortie)
+
     def test_rapport_vraiment_casse_reste_signale(self):
         sortie = "\n".join(self.lance('<testsuite><testcase name="a"'))
         self.assertIn("Rapport de tests illisible", sortie)
