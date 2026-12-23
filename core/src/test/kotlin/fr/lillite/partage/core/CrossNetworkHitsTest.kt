@@ -1,0 +1,192 @@
+package fr.lillite.partage.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** RS-15, RS-16, RS-36: one file seen on BitTorrent and on eMule. */
+class CrossNetworkHitsTest {
+    private val btih = "%040x".format(7)
+    private val md4 = "0123456789abcdef0123456789abcdef"
+    private val aich = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+    private val size = 700L shl 20
+    private val multi = "magnet:?xt=urn:btih:$btih&xt=urn:ed2k:$md4&dn=Sintel"
+
+    private fun bt(sources: Int, link: String = "magnet:?xt=urn:btih:$btih&dn=Sintel", origin: String = "Un site", title: String = "Sintel 2010 1080p") =
+        SearchHit(title, size, link, NetworkId.BITTORRENT, origin, Links.btih(btih), sources = sources)
+
+    private fun ed2k(
+        sources: Int,
+        network: NetworkId = NetworkId.ED2K,
+        origin: String = "Serveur",
+        hash: String = md4,
+        title: String = "Sintel 2010 1080p.mkv",
+    ) = SearchHit(title, size, "ed2k://|file|Sintel.mkv|$size|$hash|/", network, origin, ContentId.Ed2kHash(hash), sources = sources)
+
+    private fun merger() = Merger(SearchQuery("sintel"), 100)
+
+    @Test fun rs15AMultiHashMagnetIsRead() {
+        val m = Links.parseMagnet("$multi&xt=urn:aich:$aich")!!
+        assertEquals(btih, m.infoHash!!.hex)
+        assertEquals(md4, m.ed2k!!.hex)
+        assertEquals(aich, m.aich)
+        // urn:ed2khash: too, and a malformed one is ignored, not a failure
+        assertEquals(md4, Links.parseMagnet("magnet:?xt=urn:btih:$btih&xt=urn:ed2khash:${md4.uppercase()}")!!.ed2k!!.hex)
+        assertNull(Links.parseMagnet("magnet:?xt=urn:btih:$btih&xt=urn:ed2k:1234")!!.ed2k)
+        // the eD2k-only magnet is still read as before
+        assertEquals(md4, Links.parseEd2kMagnet("magnet:?xt=urn:ed2k:$md4&xl=5&dn=a")!!.hash.hex)
+    }
+
+    @Test fun rs15ProvenReportsAreOneResultWhateverTheOrder() {
+        val orders = listOf(
+            listOf(ed2k(4), bt(10, multi), bt(6)),
+            listOf(bt(6), bt(10, multi), ed2k(4)),
+            // two results listed apart, then joined by the proof
+            listOf(bt(6), ed2k(4), bt(10, multi)),
+        )
+        for (o in orders) {
+            val m = merger()
+            o.forEach { m.add(it) }
+            val all = m.sorted()
+            assertEquals(o.toString(), 1, all.size)
+            val h = all.single()
+            assertEquals(setOf(NetworkId.BITTORRENT, NetworkId.ED2K), h.networks)
+            // two swarms: the best BitTorrent report plus the best eMule one
+            assertEquals(14, h.sources)
+            assertEquals(mapOf(NetworkId.BITTORRENT to 10, NetworkId.ED2K to 4), h.sourcesBySwarm)
+        }
+    }
+
+    @Test fun rs15LaterReportsOfEitherHashJoinTheProvenResult() {
+        val m = merger()
+        m.add(bt(10, multi))
+        m.add(ed2k(4))
+        m.add(ed2k(9, NetworkId.KAD, origin = "Kad"))
+        m.add(bt(3, origin = "Autre site"))
+        val h = m.sorted().single()
+        assertEquals(4, h.links.size)
+        // eD2k servers and Kad are one eMule swarm: the best of the two, not their sum
+        assertEquals(mapOf(NetworkId.BITTORRENT to 10, NetworkId.ED2K to 9), h.sourcesBySwarm)
+        assertEquals(19, h.sources)
+    }
+
+    @Test fun rs15AnAichRootIsAProofToo() {
+        val m = merger()
+        m.add(ed2k(4).copy(link = "ed2k://|file|Sintel.mkv|$size|$md4|h=$aich|/"))
+        m.add(bt(10, "magnet:?xt=urn:btih:$btih&xt=urn:aich:$aich"))
+        assertEquals(1, m.sorted().size)
+    }
+
+    @Test fun rs15WithoutAProofNothingIsFused() {
+        val m = merger()
+        m.add(bt(10))
+        m.add(ed2k(4))
+        val all = m.sorted()
+        assertEquals(2, all.size)
+        assertTrue(all.all { it.sourcesBySwarm.isEmpty() })
+        // eD2k and Kad copies of one hash stay one swarm: not added up
+        val k = merger()
+        k.add(ed2k(4))
+        k.add(ed2k(9, NetworkId.KAD, origin = "Kad"))
+        assertEquals(9, k.sorted().single().sources)
+    }
+
+    @Test fun rs15APrivateResultIsNeverFused() {
+        // a site with an account
+        val m = merger()
+        m.add(bt(10, multi), private = true)
+        m.add(ed2k(4))
+        assertEquals(2, m.sorted().size)
+        // a public proof does not pull a private result into the other network's result
+        val n = merger()
+        n.add(bt(5), private = true)
+        n.add(ed2k(4))
+        n.add(bt(10, multi))
+        val all = n.sorted()
+        assertEquals(2, all.size)
+        assertTrue(all.none { it.networks.size > 1 })
+        // a magnet naming a private tracker proves nothing
+        val p = merger()
+        p.add(ed2k(4))
+        val tracker = java.net.URLEncoder.encode("https://tracker.example/announce?passkey=0123456789abcdef0123456789abcdef", "UTF-8")
+        p.add(bt(10, "$multi&tr=$tracker"))
+        assertEquals(2, p.sorted().size)
+    }
+
+    @Test fun rs15ALinkThatContradictsItsResultProvesNothing() {
+        val other = "%040x".format(8)
+        // the site's id says one torrent, its magnet another: neither hash is vouched for
+        val m = merger()
+        m.add(ed2k(4))
+        m.add(bt(10, "magnet:?xt=urn:btih:$other&xt=urn:ed2k:$md4"))
+        assertEquals(2, m.sorted().size)
+        // a result without an id: its source did not vouch for the link
+        val n = merger()
+        n.add(ed2k(4))
+        n.add(bt(10, multi).copy(id = null))
+        assertEquals(2, n.sorted().size)
+    }
+
+    @Test fun rs16SameSizeAndCloseNameIsAHintNotAMerge() {
+        val m = merger()
+        m.add(bt(10))
+        m.add(ed2k(4))
+        val all = m.sorted()
+        assertEquals(2, all.size)
+        val b = all.single { NetworkId.BITTORRENT in it.networks }
+        val e = all.single { NetworkId.ED2K in it.networks }
+        assertEquals(MaybeAlso(e.key, NetworkId.ED2K), b.maybeAlso)
+        assertEquals(MaybeAlso(b.key, NetworkId.BITTORRENT), e.maybeAlso)
+        // no source is added from the other: each keeps its own
+        assertEquals(10, b.sources)
+        assertEquals(4, e.sources)
+    }
+
+    @Test fun rs16NoHintWithoutTheConditions() {
+        fun hinted(vararg add: Pair<SearchHit, Boolean>): Boolean {
+            val m = merger()
+            add.forEach { (h, private) -> m.add(h, private = private) }
+            return m.sorted().any { it.maybeAlso != null }
+        }
+        // another size by a single byte
+        assertFalse(hinted(bt(10) to false, ed2k(4).copy(size = size + 1) to false))
+        // names too far apart
+        assertFalse(hinted(bt(10) to false, ed2k(4, title = "Big Buck Bunny 2008.avi") to false))
+        // a small file (equal sizes by chance)
+        assertFalse(hinted(bt(10).copy(size = 1000) to false, ed2k(4).copy(size = 1000) to false))
+        // a private result
+        assertFalse(hinted(bt(10) to true, ed2k(4) to false))
+        // one network only
+        assertFalse(hinted(ed2k(4) to false, ed2k(5, hash = "f".repeat(32)) to false))
+        // already proven (one result with both networks)
+        assertFalse(hinted(bt(10, multi) to false, ed2k(4) to false))
+    }
+
+    @Test fun rs36AProvenResultDownloadsThroughEitherNetwork() {
+        val m = merger()
+        m.add(bt(10, multi))
+        m.add(ed2k(4))
+        val h = m.sorted().single()
+        assertEquals(NetworkId.BITTORRENT, h.best.network)
+        val e = SearchProofs.onSwarm(h, NetworkId.ED2K)
+        assertEquals(setOf(NetworkId.ED2K), e.networks)
+        assertEquals(NetworkId.ED2K, e.best.network)
+        assertEquals(4, e.sources)
+        assertTrue(e.sourcesBySwarm.isEmpty())
+        val b = SearchProofs.onSwarm(h, NetworkId.BITTORRENT)
+        assertEquals(multi, b.best.link)
+        assertEquals(10, b.sources)
+        // a network the result is not on: the result as it is
+        val only = h.copy(links = listOf(bt(1)))
+        assertSame(only, SearchProofs.onSwarm(only, NetworkId.ED2K))
+    }
+
+    @Test fun rs16WordsAndSimilarity() {
+        assertEquals(setOf("sintel", "2010", "1080p"), CrossHints.words("Sintel.2010.1080p.mkv"))
+        assertEquals(1.0, CrossHints.similarity(setOf("a1", "b2"), setOf("b2", "a1")), 0.0)
+        assertEquals(0.0, CrossHints.similarity(emptySet(), setOf("x1")), 0.0)
+    }
+}

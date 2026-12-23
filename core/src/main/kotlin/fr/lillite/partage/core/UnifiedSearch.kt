@@ -50,6 +50,10 @@ data class MergedHit(
     val check: HitCheck = HitCheck(),
     /** Best rating reported (1 to 5, 0 when none), and audio/video details when a network gave them. */
     val meta: FileMeta? = null,
+    /** RS-15: the sources of each swarm (BitTorrent, eMule) when the file was proven on both; empty otherwise. */
+    val sourcesBySwarm: Map<NetworkId, Int> = emptyMap(),
+    /** RS-16: the other network's result that may be this file (same size, close name), never merged. */
+    val maybeAlso: MaybeAlso? = null,
 ) {
     /** The link to download first: the one with the most sources. */
     val best: SearchHit get() = links.maxBy { it.sources }
@@ -171,14 +175,14 @@ class UnifiedSearch(
             fun acceptFor(by: SearchQuery): suspend (SearchHit) -> Unit = accept@{ hit ->
                 if (!keep(hit, by)) return@accept
                 count++
-                lock.withLock { if (merger.add(hit)) { dirty = true; have.value = merger.size } }
+                lock.withLock { if (merger.add(hit, private = source.withAccount)) { dirty = true; have.value = merger.size } }
             }
             val accept = acceptFor(query)
             var fresh = 0
             // Files published since: in their place by relevance, not after the pages already loaded.
             val acceptLive: suspend (SearchHit) -> Unit = accept@{ hit ->
                 if (!keep(hit, query)) return@accept
-                lock.withLock { if (merger.add(hit, live = true)) { fresh++; dirty = true; have.value = merger.size } }
+                lock.withLock { if (merger.add(hit, live = true, private = source.withAccount)) { fresh++; dirty = true; have.value = merger.size } }
             }
             // the wait for a turn (processor limited) is not counted in the source's own time limit
             gate?.acquire()
@@ -383,12 +387,29 @@ internal class Merger(
     /** RS-62: the key of a version (its own hash) → the key of the group of its content. */
     private val alias = HashMap<String, String>()
 
-    /** True when the results changed. */
-    fun add(hit: SearchHit, live: Boolean = false): Boolean {
+    /** RS-15: a proven hash (own id or one a link carries) → the key of the group it was listed in. */
+    private val proven = HashMap<String, String>()
+
+    /** RS-15: a group merged into another by a proof → that other group. */
+    private val moved = HashMap<String, String>()
+
+    /** RS-16: groups that hold a private result (never hinted). */
+    private val privateKeys = HashSet<String>()
+
+    /** RS-16: the words of each title, computed once. */
+    private val wordsCache = HashMap<String, Set<String>>()
+
+    /**
+     * True when the results changed. [private]: the result comes from a site with an account; it is
+     * never fused with another network's result nor hinted (RS-15, RS-16).
+     */
+    fun add(hit: SearchHit, live: Boolean = false, private: Boolean = false): Boolean {
         val own = hit.id?.key
         val group = hit.groupKey
         val joined = noteVersion(own, group)
-        val key = group ?: own?.let { alias[it] ?: it } ?: ("link:" + hit.link)
+        val first = group ?: own?.let { alias[it] ?: it } ?: ("link:" + hit.link)
+        val key = if (private) first.also { privateKeys += it } else proveInto(first, own, SearchProofs.proofKeys(hit))
+        val fused = key != first
         val list = groups[key]
         if (list == null) {
             if (groups.size >= maxHits) return false
@@ -396,9 +417,36 @@ internal class Merger(
             if (epoch > 0 && !live) waves[key] = epoch
         } else if (list.none { it.origin == hit.origin && it.link == hit.link }) {
             list += hit
-        } else return joined
+        } else return joined || fused
         merged.remove(key)
         return true
+    }
+
+    /**
+     * RS-15: the group a public result goes in: the one a hash it proves was listed in, if any (the
+     * results already under [key] move there too), else [key]; its hashes are noted for the next.
+     */
+    private fun proveInto(key: String, own: String?, proofs: List<String>): String {
+        // a group holding a private result is never fused, nor fused into
+        if (key in privateKeys) return key
+        val target = (listOf(key) + proofs).firstNotNullOfOrNull { k ->
+            proven[k]?.let(::resolve)?.takeIf { it != key && it in groups && it !in privateKeys }
+        }
+        if (target != null && groups.containsKey(key)) {
+            joinGroup(key, target)
+            moved[key] = target
+        }
+        val into = target ?: key
+        if (target != null) proven[key] = target
+        (proofs + into + listOfNotNull(own)).forEach { proven.putIfAbsent(it, into) }
+        return into
+    }
+
+    /** RS-15: where a group's results are now, after the proofs that moved it. */
+    private fun resolve(key: String): String {
+        var k = key
+        repeat(MAX_MOVES) { k = moved[k] ?: return k }
+        return k
     }
 
     /**
@@ -432,16 +480,24 @@ internal class Merger(
         return true
     }
 
-    fun sorted(): List<MergedHit> = groups.map { (key, list) -> merged.getOrPut(key) { build(key, list) } }
-        .filter { !hideFakes || (HitMark.FAKE !in it.check.marks && HitMark.SUSPECT !in it.check.marks) }
-        .sortedWith(compareBy<MergedHit> { waves[it.key] ?: 0 }.thenByDescending { it.score })
+    fun sorted(): List<MergedHit> {
+        val all = groups.map { (key, list) -> merged.getOrPut(key) { build(key, list) } }
+            .filter { !hideFakes || (HitMark.FAKE !in it.check.marks && HitMark.SUSPECT !in it.check.marks) }
+        // RS-16: a hint only, the two results stay apart
+        val hints = CrossHints.hints(all, privateKeys) { h -> wordsCache.getOrPut(h.title) { CrossHints.words(h.title) } }
+        return all.map { h -> hints[h.key]?.let { h.copy(maybeAlso = it) } ?: h }
+            .sortedWith(compareBy<MergedHit> { waves[it.key] ?: 0 }.thenByDescending { it.score })
+    }
 
     private fun rel(title: String) = relevanceCache.getOrPut(title) { relevance(title) }
 
     private fun build(key: String, list: List<SearchHit>): MergedHit = run {
         // Catalogues describe the same swarm: take the best report, do not add them up.
-        val sources = list.maxOf { it.sources }
-        val complete = list.maxOf { it.completeSources }
+        // RS-15: a file proven on BitTorrent and on eMule has two swarms: their sources add up.
+        val bySwarm = SearchProofs.bySwarm(list) { it.sources }
+        val sources = if (bySwarm.isEmpty()) list.maxOf { it.sources } else bySwarm.values.sum()
+        val completeBySwarm = SearchProofs.bySwarm(list) { it.completeSources }
+        val complete = if (completeBySwarm.isEmpty()) list.maxOf { it.completeSources } else completeBySwarm.values.sum()
         val title = list.maxBy { rel(it.title) }.title
         val all = FakeCheck.inspect(list) + (runCatching { inspector?.inspect(list) }.getOrNull() ?: HitCheck()) +
             list.fold(HitCheck()) { all, h -> all + h.check }
@@ -471,6 +527,7 @@ internal class Merger(
                 (if (HitMark.DEAD in check.marks && sources == 0) DEAD_PENALTY else 0.0),
             check = check,
             meta = meta,
+            sourcesBySwarm = bySwarm,
         )
     }
 
@@ -494,3 +551,6 @@ internal class Merger(
 
 /** RS-63: how far a dead result sinks in the merged list (below the living, above the fakes). */
 private const val DEAD_PENALTY = 20.0
+
+/** RS-15: most groups followed to find where a proven group went (a chain is short; this is a bound). */
+private const val MAX_MOVES = 64
