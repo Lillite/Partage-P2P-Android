@@ -116,9 +116,9 @@ class InterfaceWebTest {
         appel()
     } catch (e: javax.net.ssl.SSLException) {
         // on ONE line: the CI summary only shows the first line of a failure
-        val serveur = fr.lillite.partage.core.Journal.recent().lastOrNull { "Interface web" in it }?.lines().orEmpty()
-            .filter { !it.trimStart().startsWith("at ") && !it.trimStart().startsWith("...") }
-            .joinToString(" | ") { it.trim() }
+        val serveur = fr.lillite.partage.core.Journal.recent().filter { "Interface web" in it }.takeLast(4).joinToString(" || ") { entry ->
+            entry.lines().filter { !it.trimStart().startsWith("at ") && !it.trimStart().startsWith("...") }.joinToString(" | ") { it.trim() }
+        }
         throw AssertionError("HTTPS refusé, serveur : ${serveur.ifEmpty { "rien au journal" }}", e)
     }
 

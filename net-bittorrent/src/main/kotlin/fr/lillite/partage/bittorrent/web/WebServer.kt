@@ -112,10 +112,18 @@ class WebServer(
                     runCatching { s.close() }
                 }
             } else {
+                val a = s.inetAddress
+                if (open && refusedSeen.size < MAX_REFUSED_SAID && refusedSeen.add(a)) {
+                    val why = if (auth.reachable(a)) "trop de connexions" else "hors des réseaux permis"
+                    onError("connexion refusée", WebRefused("${a.hostAddress} : $why"))
+                }
                 runCatching { s.close() }
             }
         }
     }
+
+    /** Addresses already said as refused: the Journal learns each one once, not each knock of a scanner. */
+    private val refusedSeen: MutableSet<InetAddress> = ConcurrentHashMap.newKeySet()
 
     private fun serve(s: Socket) {
         try {
@@ -279,6 +287,7 @@ class WebServer(
         const val MAX_PER_CONNECTION = 1_000
         const val READ_TIMEOUT_MS = 30_000
         const val TLS_HANDSHAKE = 0x16
+        const val MAX_REFUSED_SAID = 64
     }
 }
 
@@ -334,6 +343,9 @@ object WebHosts {
         return true
     }
 }
+
+/** LE-6: a connection dropped before anything is read (an I/O kind, so the app logs it as a warning). */
+class WebRefused(message: String) : java.io.IOException(message)
 
 /** LE-4: TLS on a connection whose first byte is 0x16, TLS 1.2 or 1.3 only. */
 private fun handshake(t: WebTls, raw: Socket, peeked: Boolean, first: Int): SSLSocket {

@@ -122,20 +122,28 @@ class WebServerHardeningTest {
         }
     }
 
-    @Test fun oneAddressHoldsSixteenConnectionsAtMost() = server().use { srv ->
-        val held = (1..WebServer.MAX_PER_ADDRESS).map { Socket("127.0.0.1", srv.port) }
-        try {
-            Thread.sleep(200)
-            Socket("127.0.0.1", srv.port).use { extra ->
-                extra.soTimeout = 5_000
-                // closed without an answer
-                assertEquals(-1, runCatching { extra.getInputStream().read() }.getOrDefault(-1))
+    @Test fun oneAddressHoldsSixteenConnectionsAtMost() {
+        val errors = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        server(errors = errors).use { srv ->
+            val held = (1..WebServer.MAX_PER_ADDRESS).map { Socket("127.0.0.1", srv.port) }
+            try {
+                Thread.sleep(200)
+                repeat(2) {
+                    Socket("127.0.0.1", srv.port).use { extra ->
+                        extra.soTimeout = 5_000
+                        // closed without an answer
+                        assertEquals(-1, runCatching { extra.getInputStream().read() }.getOrDefault(-1))
+                    }
+                }
+            } finally {
+                held.forEach { it.close() }
             }
-        } finally {
-            held.forEach { it.close() }
+            Thread.sleep(200)
+            assertEquals(200, send(srv.port, get("/public")).code)
         }
-        Thread.sleep(200)
-        assertEquals(200, send(srv.port, get("/public")).code)
+        // the refusal is said, once for the address however many times it knocks
+        assertEquals(errors.toString(), 1, errors.count { it is WebRefused })
+        assertTrue(errors.toString(), errors.single { it is WebRefused }.message.orEmpty().endsWith("trop de connexions"))
     }
 
     @Test fun namesBesidesAddressesOnlyWhenListed() {
