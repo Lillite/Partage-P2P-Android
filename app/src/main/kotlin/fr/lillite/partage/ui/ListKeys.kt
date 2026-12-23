@@ -1,13 +1,13 @@
 package fr.lillite.partage.ui
 
 import android.content.res.Configuration
-import androidx.compose.foundation.focusable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalConfiguration
 
@@ -24,7 +24,7 @@ object ListKeys {
         ctrl && key == Key.A -> Action.SELECT_ALL
         ctrl -> null
         selecting && key == Key.Spacebar -> Action.PAUSE_OR_RESUME
-        selecting && key == Key.Delete -> Action.DELETE
+        selecting && (key == Key.Delete || key == Key.Backspace) -> Action.DELETE
         selecting && key == Key.Escape -> Action.END_SELECTION
         else -> null
     }
@@ -39,5 +39,6 @@ fun Modifier.keyboardFocusHere(): Modifier {
     if (LocalConfiguration.current.keyboard == Configuration.KEYBOARD_NOKEYS) return this
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    return focusRequester(focus).focusable()
+    // focusTarget, not focusable: it holds the focus without becoming one big item for TalkBack
+    return focusRequester(focus).focusTarget()
 }
