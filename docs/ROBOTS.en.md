@@ -286,7 +286,13 @@ python3 -m unittest discover -s .github/scripts -p "test_*.py"
 python3 .github/scripts/verifier-origines.py
 python3 .github/scripts/verifier-confidentialite.py
 python3 .github/scripts/reglages.py            # --ecrire to regenerate docs/REGLAGES.md
+python3 .github/scripts/textes-en-dur.py       # --detail for the list, --ecrire to lower the ratchet
 ```
+
+The "no hard-coded text" robot (LG-10) counts, file by file, the screen texts still hard-coded
+in `app/src/main/kotlin` and compares them with `config/textes-en-dur.txt`. A text added in the
+code makes it fail: it goes in `res/values*/strings_<zone>.xml` and is shown through `appText` or
+`stringResource`. The ratchet only goes down.
 
 The privacy check also refuses the person names listed in the `PARTAGE_NOMS_PRIVES` variable
 (optional repository secret in CI); these names are never written in the repository, not even as
