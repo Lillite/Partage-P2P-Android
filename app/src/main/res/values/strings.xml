@@ -283,4 +283,11 @@
     <string name="qbt_err_rien">l\'extension n\'a rien téléchargé</string>
     <string name="qbt_err_trop_gros">fichier .torrent trop gros</string>
     <string name="qbt_err_trop_gros_binder">requête trop grosse pour être transmise à l\'extension Python</string>
+    <string name="moisson_kad">Moisson Kad du Flux</string>
+    <string name="moisson_kad_aide">Une recherche Kad de mot fréquent toutes les 20 s au plus, appli ouverte ou en Wi-Fi sur le chargeur : le Flux en direct se remplit (jamais plus de 3 par minute vers un même nœud, la limite d\'eMule).</string>
+    <string name="moisson_serveurs">Moisson des serveurs du Flux</string>
+    <string name="moisson_serveurs_aide">Une recherche par minute au plus sur le serveur connecté, une recherche UDP aux serveurs toutes les 3 min. Arrêtée jusqu\'au prochain lancement au premier refus d\'un serveur.</string>
+    <string name="moisson_mobile">Moisson aussi en données mobiles</string>
+    <string name="moisson_mobile_aide">Coupé : la moisson Kad et serveurs attend le Wi-Fi.</string>
+    <string name="flux_kad_pare_feu">Kad derrière un pare-feu : peu de publications arrivent chez nous. Ouvrir les réglages des ports</string>
 </resources>

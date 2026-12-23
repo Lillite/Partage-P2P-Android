@@ -14,6 +14,8 @@ data class KadConfig(
     val perSubnet: Int = 2,
     /** nodes.dat addresses tried in order when Kad has no contact left. */
     val nodesUrls: List<String> = Ed2kEngine.DEFAULT_NODES_URLS,
+    /** RS-74, RS-76: what the harvest of the live feed may do now. */
+    val harvest: HarvestConfig = HarvestConfig(),
 )
 
 /** One line of the Kad screen's search list. */
