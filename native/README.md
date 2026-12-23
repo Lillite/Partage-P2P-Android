@@ -73,6 +73,12 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   tampon pouvait être libéré par l'écriture sur disque pendant la lecture et réutilisé par un
   autre bloc : SHA-256 faux, torrent hybride arrêté sur « v1 and v2 hashes do not describe the
   same data » (ticket #199). Test : banc C++ `tests/banc-hachage-v2.sh`.
+  `0013-webrtc-after-torrent-abort.patch` : reprise de correctifs de libtorrent RC_2_1 : une
+  entrée de pair est effacée par pointeur (avant, par adresse et port, celle d'une autre connexion
+  WebRTC de même adresse pouvait être libérée), plus aucune signalisation, offre ni connexion
+  WebRTC sur un torrent fermé, et les pairs effacés pour faire de la place sont oubliés par le
+  sélecteur de pièces (tickets #110 et #114). Tests de non-régression : `FermetureWebRtcTest`,
+  `SignalisationWebRtcFermeeTest`.
   Note : `announce_entry::verified` n'est jamais mis à vrai par libtorrent 2.1 ; « a répondu »
   = un point d'annonce sans échec qui a reçu une réponse. Tests : PublicTrackersEngineTest.
   Proposer un correctif à libtorrent : seulement avec l'accord du mainteneur, un par un.

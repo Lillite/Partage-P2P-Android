@@ -58,5 +58,5 @@ Then the **Home** tab shows each network's state, current transfers, speeds and 
 ## 7. If something goes wrong
 
 - **A network stays "starting"**: Settings › All networks, then the network's test button.
-- **A bug or a crash**: Settings › Log, crashes and reports. The report is cleaned (addresses and keys masked) and only sent with your consent. You can also open an issue from the [Community](https://lillite.github.io/Partage-P2P-Android/en/communaute.html) page.
+- **A bug or a crash**: Settings › Health centre › Log, crashes and reports. The report is cleaned (addresses and keys masked) and only sent with your consent. You can also open an issue from the [Community](https://lillite.github.io/Partage-P2P-Android/en/communaute.html) page.
 - **Your IP address** is visible to other peers on BitTorrent and eD2k: use a VPN or the I2P network to hide it.

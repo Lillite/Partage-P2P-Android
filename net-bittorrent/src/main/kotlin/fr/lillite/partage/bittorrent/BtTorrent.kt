@@ -94,6 +94,8 @@ data class TorrentMeta(
     val heldForPatterns: Boolean = false,
     /** LC-4: how many file priorities the add gave for that held magnet (the files chosen in the add window). */
     val heldGiven: Int = 0,
+    /** RS-46: the BEP 17 « httpseeds » of its .torrent (libtorrent 2 no longer reads them: [Bep17Seeds] does). */
+    val httpSeeds: List<String> = emptyList(),
 )
 
 /** Keeps [TorrentMeta] in one JSON file, written atomically. */
