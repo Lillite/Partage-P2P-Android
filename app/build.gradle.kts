@@ -159,14 +159,21 @@ abstract class IndexReglages : DefaultTask() {
             sources.files.sortedBy { it.name }.forEach { f ->
                 val page = pages[f.name] ?: return@forEach
                 var section = ""
+                var sectionFr = ""
                 call.findAll(f.readText()).forEach { m ->
                     // Kept or left out by its French text, so both files always hold the same settings.
                     val kept = text(french, m.groupValues[2], m.groupValues[3])
                     if (kept.isEmpty() || kept.startsWith("…")) return@forEach
                     val title = text(language, m.groupValues[2], m.groupValues[3])
-                    if (m.groupValues[1] == "Heading") section = title
-                    else out.append(page).append('\t').append(section).append('\t').append(title).append('\t')
-                        .append(text(language, m.groupValues[4], m.groupValues[5])).append('\n')
+                    if (m.groupValues[1] == "Heading") {
+                        section = title
+                        sectionFr = kept
+                    } else {
+                        // columns 5 and 6: the French section and title, the same in both files (place and value of a setting)
+                        out.append(page).append('\t').append(section).append('\t').append(title).append('\t')
+                            .append(text(language, m.groupValues[4], m.groupValues[5])).append('\t')
+                            .append(sectionFr).append('\t').append(kept).append('\n')
+                    }
                 }
             }
             return out.toString()

@@ -52,6 +52,24 @@ class AppFindTest {
         assertTrue(ui.contains("vm.searchMessages(typed)") && ui.contains("vm.engines.flux.store.query("))
     }
 
+    @Test fun lotL3AnEnglishSettingKeepsItsFamilyItsIdAndItsValue() {
+        fun row(vararg c: String) = c.joinToString("\t")
+        val fr = AppFind.parseSettings(row("emule", "Ports", "Port TCP", "reçu par les autres clients", "Ports", "Port TCP"))
+        val en = AppFind.parseSettings(row("emule", "Ports", "TCP port", "received by the other clients", "Ports", "Port TCP"))
+        // an index of before lot L3 (4 columns) reads as before
+        assertEquals(AppFind.IndexedSetting("emule", "Ports", "Port TCP", "x"), AppFind.parseSettings(row("emule", "Ports", "Port TCP", "x")).single())
+        val a = AppFind.settings(fr).single()
+        val b = AppFind.settings(en).single()
+        assertEquals("TCP port", b.title)
+        assertEquals("the same place in both languages", a.path, b.path)
+        assertEquals(listOf("eMule", "Réglages", "Connexion", "Ports"), b.path)
+        assertEquals("the same id in both languages", a.id, b.id)
+        // the value is read by the French title the catalogue of eMule knows
+        assertEquals("Port TCP", frenchTitleOf(b))
+        assertEquals(AppFind.emuleValue("Port TCP", fr.lillite.partage.EmuleSettings()), AppFind.emuleValue(frenchTitleOf(b), fr.lillite.partage.EmuleSettings()))
+        assertTrue(AppFind.emuleValue(frenchTitleOf(b), fr.lillite.partage.EmuleSettings()) != null)
+    }
+
     @Test fun oa31EachSettingSaysItsFullPlace() {
         val found = AppFind.settings(listOf(
             AppFind.IndexedSetting("emule", "Ports", "Port TCP", "reçu par les autres clients"),
