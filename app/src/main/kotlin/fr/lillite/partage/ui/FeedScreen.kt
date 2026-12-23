@@ -503,8 +503,20 @@ private fun SizeDialog(min: Long, max: Long, save: (Long, Long) -> Unit, close: 
         title = { Text(appText(R.string.flux_ecran_taille)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(a, { a = it.filter(Char::isDigit) }, label = { Text(appText(R.string.flux_ecran_au_moins_mo)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
-                OutlinedTextField(b, { b = it.filter(Char::isDigit) }, label = { Text(appText(R.string.flux_ecran_au_plus_mo)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+                OutlinedTextField(
+                    a,
+                    { a = it.filter(Char::isDigit) },
+                    label = { Text(appText(R.string.flux_ecran_au_moins_mo)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                )
+                OutlinedTextField(
+                    b,
+                    { b = it.filter(Char::isDigit) },
+                    label = { Text(appText(R.string.flux_ecran_au_plus_mo)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                )
             }
         },
         confirmButton = { TextButton({ save((a.toLongOrNull() ?: 0) * mb, (b.toLongOrNull() ?: 0) * mb); close() }) { Text(appText(R.string.flux_ecran_appliquer)) } },
