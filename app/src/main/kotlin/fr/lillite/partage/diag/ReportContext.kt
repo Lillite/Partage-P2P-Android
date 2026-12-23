@@ -75,7 +75,7 @@ object ReportContext {
     private val json = Json { encodeDefaults = true }
 
     /** Settings that differ from a fresh install: the name, and the value only for numbers and switches. */
-    fun changedSettings(app: PartageApp): List<String> = diff(UserSettings(), app.prefs.settings.value)
+    fun changedSettings(app: PartageApp): List<String> = diff(fr.lillite.partage.freshSettings(), app.prefs.settings.value)
 
     /** What changed between two versions of the settings (JR-21): « name=old→new » for numbers and switches, the name alone otherwise. */
     fun diff(before: UserSettings, after: UserSettings): List<String> {
