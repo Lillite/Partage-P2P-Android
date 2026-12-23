@@ -6,7 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** PF-G3: time the locks are held; PF-G1: widgets drawn only for a screen that is on. */
+/** PF-G3: time the locks are held; PF-G1: widgets drawn only for a screen that is on; PF-G2, PF-G5. */
 class LocksTest {
     @Test
     fun heldTimeAddsEachHoldAndTheCurrentOne() {
@@ -36,5 +36,23 @@ class LocksTest {
         assertTrue(p.due(1_000, 0, 10_000, screenOn = true, wasOn = false))
         assertFalse(p.due(5_000, 0, 10_000, screenOn = true, wasOn = true))
         assertTrue(p.due(10_000, 0, 10_000, screenOn = true, wasOn = true))
+    }
+
+    @Test
+    fun notificationPostedAgainOnlyWhenWhatItShowsChanges() {
+        val p = TransferService.WidgetPace
+        assertEquals(p.notificationKey("2 en cours", true, false, 50), p.notificationKey("2 en cours", true, false, 50))
+        // switching eMule's rates relabels the button even when the text stays the same
+        assertTrue(p.notificationKey("2 en cours", true, false, 50) != p.notificationKey("2 en cours", true, true, 50))
+        assertTrue(p.notificationKey("2 en cours", true, true, 50) != p.notificationKey("2 en cours", true, true, 30))
+        assertEquals("2 en cours", p.notificationKey("2 en cours", false, true, 30))
+    }
+
+    @Test
+    fun serviceLoopKeepsItsPace() {
+        val p = TransferService.WidgetPace
+        assertEquals(2_000L, p.loopPause(busy = true, screenOn = false))
+        assertEquals(2_000L, p.loopPause(busy = false, screenOn = true))
+        assertEquals(60_000L, p.loopPause(busy = false, screenOn = false))
     }
 }

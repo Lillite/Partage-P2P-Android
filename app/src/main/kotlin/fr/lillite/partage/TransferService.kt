@@ -83,7 +83,7 @@ class TransferService : LifecycleService() {
                     Widgets.refreshAll(this@TransferService)
                 }
                 wasOn = on
-                val pause = if (!lastBusy && !on) 60_000L else 2_000L
+                val pause = WidgetPace.loopPause(lastBusy, on)
                 kotlinx.coroutines.withTimeoutOrNull(pause) { poke.receive() }
             }
         }
@@ -223,8 +223,9 @@ class TransferService : LifecycleService() {
             try { runCatching { QuietHours.summaryIfDue(this@TransferService, prefs) } } finally { summarizing.set(false) }
         }
         // Rebuilding the notification every 2 s wakes the system UI for nothing: only on change.
-        if (notifyNow && text != lastText) {
-            lastText = text
+        val key = WidgetPace.notificationKey(text, prefs.ed2k, prefs.emule.altRates, prefs.emule.altPercent)
+        if (notifyNow && key != lastText) {
+            lastText = key
             getSystemService(NotificationManager::class.java).notify(ID, build(text))
         }
     }
@@ -278,6 +279,22 @@ class TransferService : LifecycleService() {
         /** Screen on only; at once when it just came on, else every [every] ms. */
         fun due(now: Long, last: Long, every: Long, screenOn: Boolean, wasOn: Boolean): Boolean =
             screenOn && (!wasOn || now - last >= every)
+
+        /**
+         * PF-G5: the service loop's pace, unchanged by the battery work: every 2 s while something
+         * moves or the screen is on, once a minute when idle with the screen off (NF-06).
+         */
+        fun loopPause(busy: Boolean, screenOn: Boolean): Long = if (!busy && !screenOn) IDLE_PAUSE_MS else BUSY_PAUSE_MS
+
+        /**
+         * PF-G2: what the main notification shows; it is posted again only when this changes. The
+         * eMule rates button is part of it: switching the rates relabels the button at once.
+         */
+        fun notificationKey(text: String, ed2k: Boolean, altRates: Boolean, altPercent: Int): String =
+            if (ed2k) "$text|$altRates|$altPercent" else text
+
+        const val BUSY_PAUSE_MS = 2_000L
+        const val IDLE_PAUSE_MS = 60_000L
     }
 
     companion object {

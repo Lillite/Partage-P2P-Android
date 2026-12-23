@@ -128,10 +128,31 @@ class NavigationTest {
     }
 
     @Test
-    @Suppress("ExplicitGarbageCollectionCall") // voulu : on force le ramasse-miettes pour voir si l'écran est libéré
     fun lAncienEcranEstLibereApresUneRotation() {
         // Fuite de mémoire classique : un objet de longue durée (moteur, service…) garde une
         // référence à l'écran. Après une rotation, l'ancien écran doit pouvoir être libéré.
+        assertLibereApresRotation("l'ouverture")
+    }
+
+    /** PF-E4 : même contrôle de fuite, page par page (chaque onglet, puis les pages de « Plus »). */
+    @Test
+    fun chaquePageEstLibereeApresUneRotation() {
+        ONGLETS.forEach { nom ->
+            onglet(nom).performClick()
+            compose.waitForIdle()
+            assertLibereApresRotation("l'onglet $nom")
+        }
+        AUTRES_PAGES.forEach { nom ->
+            onglet("Plus").performClick()
+            compose.waitForIdle()
+            compose.onAllNodesWithText(nom).onLast().performClick()
+            compose.waitForIdle()
+            assertLibereApresRotation("la page $nom")
+        }
+    }
+
+    @Suppress("ExplicitGarbageCollectionCall") // voulu : on force le ramasse-miettes pour voir si l'écran est libéré
+    private fun assertLibereApresRotation(ou: String) {
         var ancien: java.lang.ref.WeakReference<MainActivity>? = null
         compose.activityRule.scenario.onActivity { ancien = java.lang.ref.WeakReference(it) }
         compose.activityRule.scenario.recreate()
@@ -142,7 +163,7 @@ class NavigationTest {
             Runtime.getRuntime().runFinalization()
             Thread.sleep(200)
         }
-        org.junit.Assert.assertNull("L'ancien écran est resté en mémoire après la rotation (fuite)", ancien?.get())
+        org.junit.Assert.assertNull("L'ancien écran est resté en mémoire après une rotation sur $ou (fuite)", ancien?.get())
     }
 
     private companion object {
