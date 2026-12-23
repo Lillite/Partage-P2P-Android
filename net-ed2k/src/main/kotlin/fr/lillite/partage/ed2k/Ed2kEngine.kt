@@ -3416,16 +3416,19 @@ class Ed2kEngine(
                 val spelling = base.keyword.takeIf { fr.lillite.partage.core.normalize(w) == it }
                 plans += KadPlan(w, base.expression, variant = spelling)
             }
-            if (t.accentVariants) {
-                val variants = (listOf(base.keyword) + words).distinct().mapNotNull { w -> SearchTuning.accentVariant(w, accented)?.let { w to it } }
-                for ((w, v) in variants) {
-                    if (plans.any { it.keyword == v }) continue
-                    // the whole word only: « ete » in « ete complete » leaves « complete » as typed
-                    val text = q.text.replace(Regex("""(?<![\p{L}\p{N}])""" + Regex.escape(w) + """(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE), Regex.escapeReplacement(v))
-                    plans += KadPlan(v, kadQuery(q.copy(text = text))?.expression ?: base.expression, variant = w)
-                }
-            }
+            if (t.accentVariants) addSpellings(q, base, (listOf(base.keyword) + words).distinct(), plans, accented)
             return plans.take(SearchTuning.MAX_KAD_PLANS)
+        }
+
+        /** RS-6: the other spelling of each of [words] not looked up yet, its expression with that spelling. */
+        private fun addSpellings(q: SearchQuery, base: KadPlan, words: List<String>, plans: MutableList<KadPlan>, accented: (String) -> String?) {
+            val variants = words.mapNotNull { w -> SearchTuning.accentVariant(w, accented)?.let { w to it } }
+            for ((w, v) in variants) {
+                if (plans.any { it.keyword == v }) continue
+                // the whole word only: « ete » in « ete complete » leaves « complete » as typed
+                val text = q.text.replace(Regex("""(?<![\p{L}\p{N}])""" + Regex.escape(w) + """(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE), Regex.escapeReplacement(v))
+                plans += KadPlan(v, kadQuery(q.copy(text = text))?.expression ?: base.expression, variant = w)
+            }
         }
 
         fun kadQuery(q: SearchQuery): KadPlan? {
