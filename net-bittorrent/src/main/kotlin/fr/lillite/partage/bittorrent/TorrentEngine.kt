@@ -3,6 +3,9 @@ package fr.lillite.partage.bittorrent
 import fr.lillite.partage.bittorrent.i2p.I2pDhtService
 import fr.lillite.partage.bittorrent.i2p.I2pUdpTracker
 import fr.lillite.partage.bittorrent.i2p.I2pUdpTrackers
+import fr.lillite.partage.bittorrent.importer.ImportLayout
+import fr.lillite.partage.bittorrent.importer.ImportedTorrent
+import fr.lillite.partage.bittorrent.importer.QbtBackup
 import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Journal
@@ -4467,6 +4470,183 @@ class TorrentEngine(
             }
         }
         error("Trop de redirections")
+    }
+
+    // ---- Lot 5a : import et export de la liste (LF-1 à LF-5) ----
+
+    /**
+     * LF-1 to LF-4: adds a torrent kept by another client, its files at [savePath]. With libtorrent
+     * resume data (qBittorrent) and without [recheck], the pieces it had are taken over; otherwise
+     * the files are checked. A torrent already in the list is never replaced.
+     */
+    suspend fun importTorrent(t: ImportedTorrent, savePath: String, recheck: Boolean): AddResult = withContext(Dispatchers.IO) {
+        check(session.isRunning) { "BitTorrent n'est pas démarré" }
+        val atp = importParams(t, recheck)
+        val hash = atp.info_hashes.get_best().to_hex()
+        if (synchronized(sessionLock) { handle(hash) } != null) return@withContext AddResult(hash, duplicate = true)
+        val layout = atp.ti_ptr().layout()
+        val count = layout.num_files()
+        val pads = (0 until count).filter { layout.pad_file_at(it) }.toSet()
+        val opts = AddOptions(
+            savePath = savePath,
+            filePriorities = ImportLayout.priorities(t.filePriorities, count, pads),
+            startPaused = t.paused,
+            sequential = t.sequential,
+            downloadLimit = t.downloadLimit,
+            uploadLimit = t.uploadLimit,
+            category = t.category,
+            tags = t.tags,
+            origin = TorrentOrigin.IMPORT,
+            originDetail = t.client.name.lowercase(),
+            renames = ImportLayout.renames(t.rootName, (0 until count).map { layout.file_path(it) }, pads),
+            firstLast = t.firstLast,
+            ratioTarget = t.ratioLimit,
+            seedMinutes = t.seedMinutes,
+        )
+        val r = addParams(atp, opts, t.torrentBytes)
+        if (!r.duplicate) {
+            File(torrentsDir, r.id + ".torrent").writeBytesAtomically(t.torrentBytes)
+            meta.update(r.id) {
+                it.copy(
+                    displayName = t.name.trim(),
+                    comment = t.comment.trim(),
+                    addedAt = if (t.addedAt > 0) t.addedAt * 1000 else it.addedAt,
+                    completedAt = if (t.doneAt > 0) t.doneAt * 1000 else it.completedAt,
+                )
+            }
+            Journal.i(TAG, "Torrent importé de ${t.client.name.lowercase()} : ${r.id}")
+        }
+        r
+    }
+
+    private fun importParams(t: ImportedTorrent, recheck: Boolean): add_torrent_params {
+        val fromTorrent = loadTorrent(t.torrentBytes)
+        val resume = t.libtorrentResume?.takeIf { !recheck } ?: return fromTorrent.also { importTotals(it, t) }
+        val ec = error_code()
+        val atp = libtorrent.read_resume_data_ex(Vectors.bytes2byte_vector(resume), ec)
+        if (ec.value() != 0) error("Données de reprise illisibles : " + ec.message())
+        val ti = fromTorrent.ti_ptr()
+        val mine = atp.info_hashes
+        val theirs = ti.info_hashes()
+        // the resume data must be this torrent's (qBittorrent checks the same)
+        val v1Differs = mine.has_v1() && mine.getV1().to_hex() != theirs.getV1().to_hex()
+        val v2Differs = mine.has_v2() && mine.getV2().to_hex() != theirs.getV2().to_hex()
+        if (v1Differs || v2Differs) error("Données de reprise d'un autre torrent")
+        atp.set_ti(ti)
+        val trackers = fromTorrent.trackers
+        if (atp.trackers.size == 0) for (i in 0 until trackers.size) atp.trackers.add(trackers.get(i))
+        if (!isPrivate(atp)) t.extraTrackers.filter { Trackers.valid(it) }.forEach { atp.trackers.add(it) }
+        return atp
+    }
+
+    /** Totals and dates of a client whose resume data libtorrent cannot read (Transmission, µTorrent). */
+    private fun importTotals(atp: add_torrent_params, t: ImportedTorrent) {
+        if (t.uploaded > 0) atp.total_uploaded = t.uploaded
+        if (t.downloaded > 0) atp.total_downloaded = t.downloaded
+        if (t.seedingSeconds > 0) atp.seeding_time = t.seedingSeconds.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        if (t.activeSeconds > 0) atp.active_time = t.activeSeconds.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        if (t.addedAt > 0) atp.added_time = t.addedAt
+        if (t.doneAt > 0) atp.completed_time = t.doneAt
+        if (!isPrivate(atp)) t.extraTrackers.filter { Trackers.valid(it) }.forEach { atp.trackers.add(it) }
+    }
+
+    /**
+     * LF-5: one torrent in qBittorrent's « BT_backup » form (« <id>.torrent », « <id>.fastresume »),
+     * or null when its resume data is not written yet.
+     */
+    fun exportForQbittorrent(id: String): Pair<ByteArray, ByteArray>? {
+        val torrent = exportTorrent(id) ?: return null
+        val resume = File(resumeDir, "$id.resume").takeIf { it.isFile }?.readBytes() ?: return null
+        val m = meta[id]
+        val stopped = withHandle(id) { h ->
+            val f = h.status().flags()
+            f.and_(TorrentFlags.PAUSED).non_zero() && !f.and_(TorrentFlags.AUTO_MANAGED).non_zero()
+        } ?: false
+        val labels = QbtBackup.Labels(
+            name = m.displayName, comment = m.comment, category = m.category, tags = m.tags,
+            ratioLimit = m.ratioTarget, seedMinutes = m.seedMinutes, firstLast = m.firstLast == true,
+            finished = m.completedAt > 0, stopped = stopped,
+        )
+        return torrent to QbtBackup.fastresume(resume, labels)
+    }
+
+    /** LF-5: every torrent of the list as a « BT_backup » folder (file name to bytes), queue order kept. */
+    fun exportAllForQbittorrent(): Map<String, ByteArray> {
+        saveAllResume()
+        val ids = synchronized(sessionLock) {
+            val list = ArrayList<Pair<Int, String>>()
+            forEachHandle { h -> list += h.swig().queue_position_ex() to idOf(h) }
+            list.sortedWith(compareBy({ if (it.first < 0) Int.MAX_VALUE else it.first }, { it.second })).map { it.second }
+        }
+        val out = linkedMapOf<String, ByteArray>()
+        val done = ArrayList<String>()
+        ids.forEach { id ->
+            val (torrent, fast) = exportForQbittorrent(id) ?: return@forEach
+            out["$id.torrent"] = torrent
+            out["$id.fastresume"] = fast
+            done += id
+        }
+        out["queue"] = QbtBackup.queueFile(done)
+        return out
+    }
+
+    /**
+     * LF-6: the trackers of a torrent of the list replaced by [tiers] (its identity does not change).
+     * False when it is not in the list.
+     */
+    fun replaceTrackers(id: String, tiers: List<List<String>>): Boolean = withHandle(id) { h ->
+        val entries = tiers.flatMapIndexed { tier, urls ->
+            urls.map { it.trim() }.filter { Trackers.valid(it) }.distinct().map { AnnounceEntry(it).also { e -> e.tier(tier.coerceAtMost(Short.MAX_VALUE.toInt()).toShort()) } }
+        }
+        h.replaceTrackers(entries)
+        h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
+        true
+    } ?: false
+
+    /** LF-8: torrents like [id] in the list, the history and the DHT index, the surest first. */
+    fun similarTo(id: String, max: Int = 100): List<SimilarTorrents.Match> {
+        val (me, list) = synchronized(sessionLock) {
+            val mine = handle(id)?.let { factsOf(it, SIMILAR_LIST) } ?: return emptyList()
+            val l = ArrayList<SimilarTorrents.Facts>()
+            forEachHandle { h -> factsOf(h, SIMILAR_LIST)?.let(l::add) }
+            mine to l
+        }
+        val known = list.mapTo(HashSet()) { it.id }
+        val past = history.entries.value.filter { it.id !in known }.map {
+            SimilarTorrents.Facts(it.id, it.name, it.v1Hash, it.v2Hash, size = it.size, where = SIMILAR_HISTORY)
+        }
+        val words = SimilarTorrents.normalName(me.name).split(' ').filter { it.length >= 3 }.take(4).joinToString(" ")
+        val dht = if (words.isBlank()) emptyList() else runCatching { dhtIndex.search(fr.lillite.partage.core.index.IndexQuery(words), limit = 200) }.getOrDefault(emptyList())
+            .map { SimilarTorrents.Facts(it.hash, it.name, v1Hash = it.hash.takeIf { h -> h.length == 40 }, size = it.size, where = SIMILAR_DHT) }
+        return SimilarTorrents.find(me, list + past + dht, max)
+    }
+
+    private fun factsOf(h: TorrentHandle, where: String): SimilarTorrents.Facts? {
+        if (!h.isValid) return null
+        val id = idOf(h)
+        val hashes = h.swig().info_hashes()
+        val ti = h.torrentFile()
+        val files = ArrayList<Pair<String, Long>>()
+        val roots = HashSet<String>()
+        if (ti != null) {
+            val fs = ti.files()
+            val raw = fs.swig()
+            for (i in 0 until fs.numFiles()) {
+                if (fs.padFileAt(i)) continue
+                files += fs.filePath(i) to fs.fileSize(i)
+                if (hashes.has_v2()) raw.root(i).takeIf { !it.is_all_zeros() }?.let { roots += it.to_hex() }
+            }
+        }
+        return SimilarTorrents.Facts(
+            id = id,
+            name = ti?.name()?.takeIf { it.isNotBlank() } ?: nameOf(h, id),
+            v1Hash = if (hashes.has_v1()) hashes.getV1().to_hex() else null,
+            v2Hash = if (hashes.has_v2()) hashes.getV2().to_hex() else null,
+            files = files,
+            fileRoots = roots,
+            size = ti?.totalSize() ?: 0,
+            where = where,
+        )
     }
 
     // ---- Lot 3b : trackers, débits, planification, sécurité (LD-1 à LD-38) ----
