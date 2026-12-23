@@ -133,6 +133,26 @@ class StringsTest {
         assertEquals("Less safe", en["em_emuleserverstab_confiance_moins_surs"])
     }
 
+    /** Lot L3h: the BitTorrent tab (list, detail, add, statistics, DHT, automation, seedbox) reads its texts in both languages. */
+    @Test
+    fun theBitTorrentTabIsTranslated() {
+        // the sub-tab names are ids (a page asks for its sub-tab by name): shown through btTabLabel
+        assertTranslated("TorrentsScreen", "TorrentDetailScreen", "BtAutomationParts", "BtAutomationScreen", "SeedboxUi", "BtHistoryScreen", "BtStatsTab", "BtDhtTab", "BitTorrentScreen")
+        val fr = texts("values")
+        val en = texts("values-en")
+        val small = listOf(
+            "AddTorrentOrganize", "AddTorrentScreen", "BtFileTreeUi", "BtListAutomation", "BtLogTab", "BtPeersTab", "BtRows", "BtTone", "BtTrackerCounts",
+            "TorrentDetailExtras", "TorrentDetailTabs", "TorrentFileActions",
+        )
+        for (name in small) {
+            val source = File("src/main/kotlin/fr/lillite/partage/ui/$name.kt").readText()
+            val used = Regex("""R\.string\.(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+            assertTrue(name, used.size >= 5)
+            for (key in used) assertTrue("$name : $key", key in fr && key in en)
+        }
+        assertEquals("Turtle: on", en["bt_bittorrentscreen_tortue_oui"])
+    }
+
     /** [data]: literals that are identifiers or data, not texts shown as they are (the families of eMule…). */
     private fun assertTranslated(vararg names: String, data: Set<String> = emptySet()) {
         val fr = texts("values")

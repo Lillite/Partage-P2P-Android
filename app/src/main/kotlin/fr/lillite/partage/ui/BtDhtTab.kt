@@ -23,6 +23,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -52,34 +54,34 @@ fun BtDhtTab(vm: MainViewModel) {
     }
     val bt = settings.bt ?: vm.btSettings()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("État", style = MaterialTheme.typography.titleMedium)
-        StatLine("DHT", if (!bt.dht) "coupée dans les réglages" else if (running) "en marche" else "arrêtée")
-        StatLine("Lecture seule (BEP 43)", if (bt.dhtReadOnly) "oui" else if (bt.dhtReadOnlyOnMobile) "en données mobiles seulement" else "non")
-        StatLine("Nœuds connus", (counters["dht.dht_nodes"] ?: 0L).toString())
-        StatLine("Nœuds en réserve", (counters["dht.dht_node_cache"] ?: 0L).toString())
-        StatLine("Torrents annoncés chez nous", (counters["dht.dht_torrents"] ?: 0L).toString())
-        StatLine("Pairs stockés pour les autres", (counters["dht.dht_peers"] ?: 0L).toString())
-        StatLine("Éléments fixes / modifiables (BEP 44)", "${counters["dht.dht_immutable_data"] ?: 0} / ${counters["dht.dht_mutable_data"] ?: 0}")
-        Text("Les torrents privés n'utilisent jamais la DHT.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(appText(R.string.bt_btdhttab_etat), style = MaterialTheme.typography.titleMedium)
+        StatLine("DHT", if (!bt.dht) appText(R.string.bt_btdhttab_coupee_reglages) else if (running) appText(R.string.bt_btdhttab_marche) else appText(R.string.bt_btdhttab_arretee))
+        StatLine(appText(R.string.bt_btdhttab_lecture_seule_bep), if (bt.dhtReadOnly) appText(R.string.bt_mot_oui) else if (bt.dhtReadOnlyOnMobile) appText(R.string.bt_btdhttab_donnees_mobiles_seulement) else appText(R.string.bt_btdhttab_non))
+        StatLine(appText(R.string.bt_btdhttab_nuds_connus), (counters["dht.dht_nodes"] ?: 0L).toString())
+        StatLine(appText(R.string.bt_btdhttab_nuds_reserve), (counters["dht.dht_node_cache"] ?: 0L).toString())
+        StatLine(appText(R.string.bt_btdhttab_torrents_annonces_chez), (counters["dht.dht_torrents"] ?: 0L).toString())
+        StatLine(appText(R.string.bt_btdhttab_pairs_stockes_autres), (counters["dht.dht_peers"] ?: 0L).toString())
+        StatLine(appText(R.string.bt_btdhttab_elements_fixes_modifiables), "${counters["dht.dht_immutable_data"] ?: 0} / ${counters["dht.dht_mutable_data"] ?: 0}")
+        Text(appText(R.string.bt_btdhttab_torrents_prives_utilisent), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-        if (dht.isEmpty() && running) Text("Demande de la table de routage à libtorrent…", style = MaterialTheme.typography.bodySmall)
+        if (dht.isEmpty() && running) Text(appText(R.string.bt_btdhttab_demande_table_routage), style = MaterialTheme.typography.bodySmall)
         dht.values.sortedBy { it.isV6 }.forEach { node ->
             HorizontalDivider(Modifier.padding(vertical = 6.dp))
-            Text(if (node.isV6) "DHT IPv6" else "DHT IPv4", style = MaterialTheme.typography.titleMedium)
-            StatLine("Adresse locale", node.endpoint, mono = true)
-            StatLine("Identifiant du nœud", node.nodeId.take(16) + "…", mono = true)
-            StatLine("Nœuds dans la table", "${node.nodes} (+ ${node.replacements} en réserve)")
-            Text("Table de routage, seau par seau", Modifier.padding(top = 4.dp), fontWeight = FontWeight.SemiBold)
+            Text(if (node.isV6) appText(R.string.bt_btdhttab_dht_ipv) else appText(R.string.bt_btdhttab_dht_ipv2), style = MaterialTheme.typography.titleMedium)
+            StatLine(appText(R.string.bt_btdhttab_adresse_locale), node.endpoint, mono = true)
+            StatLine(appText(R.string.bt_btdhttab_identifiant_nud), node.nodeId.take(16) + "…", mono = true)
+            StatLine(appText(R.string.bt_btdhttab_nuds_table), appText(R.string.bt_btdhttab_reserve, node.nodes, node.replacements))
+            Text(appText(R.string.bt_btdhttab_table_routage_seau), Modifier.padding(top = 4.dp), fontWeight = FontWeight.SemiBold)
             node.buckets.forEachIndexed { i, b ->
-                StatLine("Seau ${i + 1}", "${b.nodes} nœud(s), ${b.replacements} en réserve, actif il y a ${b.lastActiveSeconds} s", mono = true)
+                StatLine(appText(R.string.bt_btdhttab_seau, i + 1), appText(R.string.bt_btdhttab_nud_reserve_actif, b.nodes, b.replacements, b.lastActiveSeconds), mono = true)
             }
-            Text("Recherches en cours (${node.lookups.size})", Modifier.padding(top = 4.dp), fontWeight = FontWeight.SemiBold)
-            if (node.lookups.isEmpty()) Text("Aucune en ce moment.", style = MaterialTheme.typography.bodySmall)
+            Text(appText(R.string.bt_btdhttab_recherches_cours, node.lookups.size), Modifier.padding(top = 4.dp), fontWeight = FontWeight.SemiBold)
+            if (node.lookups.isEmpty()) Text(appText(R.string.bt_btdhttab_aucune_moment), style = MaterialTheme.typography.bodySmall)
             node.lookups.forEach { l ->
-                StatLine("${l.type} ${l.target}", "${l.outstanding} en attente · ${l.responses} réponses · ${l.timeouts} sans réponse · ${l.nodesLeft} à interroger", mono = true)
+                StatLine("${l.type} ${l.target}", appText(R.string.bt_btdhttab_attente_reponses_sans, l.outstanding, l.responses, l.timeouts, l.nodesLeft), mono = true)
             }
             if (node.liveNodes.isNotEmpty()) {
-                TextButton({ showNodes = !showNodes }) { Text(if (showNodes) "Masquer les nœuds vivants" else "Nœuds vivants (${node.liveNodes.size})") }
+                TextButton({ showNodes = !showNodes }) { Text(if (showNodes) appText(R.string.bt_btdhttab_masquer_nuds_vivants) else appText(R.string.bt_btdhttab_nuds_vivants, node.liveNodes.size)) }
                 if (showNodes) SelectionContainer { Column { node.liveNodes.forEach { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall) } } }
             }
         }
@@ -87,20 +89,20 @@ fun BtDhtTab(vm: MainViewModel) {
         HorizontalDivider(Modifier.padding(vertical = 6.dp))
         Text("DHT I2P", style = MaterialTheme.typography.titleMedium)
         val s = i2p
-        if (s == null || !bt.i2pDht) StatLine("État", if (!bt.i2pDht) "coupée dans les réglages" else "inconnue")
+        if (s == null || !bt.i2pDht) StatLine(appText(R.string.bt_btdhttab_etat), if (!bt.i2pDht) appText(R.string.bt_btdhttab_coupee_reglages) else appText(R.string.bt_btdhttab_inconnue))
         else {
-            StatLine("État", s.state)
-            StatLine("Nœuds", s.nodes.toString())
-            StatLine("Pairs trouvés", s.peersFound.toString())
-            StatLine("Torrents annoncés", s.torrentsAnnounced.toString())
+            StatLine(appText(R.string.bt_btdhttab_etat), s.state)
+            StatLine(appText(R.string.bt_btdhttab_nuds), s.nodes.toString())
+            StatLine(appText(R.string.bt_btdhttab_pairs_trouves), s.peersFound.toString())
+            StatLine(appText(R.string.bt_btdhttab_torrents_annonces), s.torrentsAnnounced.toString())
         }
 
         HorizontalDivider(Modifier.padding(vertical = 6.dp))
-        Text("Index DHT local", style = MaterialTheme.typography.titleMedium)
-        StatLine("Exploration", if (crawl.running) "en cours" else "arrêtée (Réglages › Découverte)")
-        StatLine("Torrents indexés", crawl.indexed.toString())
-        StatLine("Empreintes vues", crawl.sampled.toString())
-        StatLine("Métadonnées reçues", crawl.fetched.toString())
-        StatLine("Nœuds en attente", crawl.nodes.toString())
+        Text(appText(R.string.bt_btdhttab_index_dht_local), style = MaterialTheme.typography.titleMedium)
+        StatLine(appText(R.string.bt_btdhttab_exploration), if (crawl.running) appText(R.string.bt_btdhttab_cours) else appText(R.string.bt_btdhttab_arretee_reglages_decouverte))
+        StatLine(appText(R.string.bt_btdhttab_torrents_indexes), crawl.indexed.toString())
+        StatLine(appText(R.string.bt_btdhttab_empreintes_vues), crawl.sampled.toString())
+        StatLine(appText(R.string.bt_btdhttab_metadonnees_recues), crawl.fetched.toString())
+        StatLine(appText(R.string.bt_btdhttab_nuds_attente), crawl.nodes.toString())
     }
 }

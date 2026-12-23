@@ -242,3 +242,4 @@
 - Réglages › Apparence et affichage et les réglages d'eMule s'affichent aussi en anglais, et « Rechercher partout » trouve les réglages dans la langue de l'appli.
 - L'aide de chaque réglage d'eMule, les profils, les raccourcis de l'icône, la page Journal et diagnostic, « Garder l'appli active », le Centre de santé et Protection s'affichent aussi en anglais.
 - L'onglet eMule (transferts, partagés, envois, serveurs, Kad, clients, annuaire), l'état d'eMule et son assistant s'affichent aussi en anglais.
+- L'onglet BitTorrent (liste, détail d'un torrent, ajout, statistiques, DHT, automatisation, seedbox) s'affiche aussi en anglais.
