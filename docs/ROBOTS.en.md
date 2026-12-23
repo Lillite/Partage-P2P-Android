@@ -240,6 +240,12 @@ verdict ranks a skipped run after any real run of the same robot, then by date a
 date, by run number. On a PR opened before this fix the workaround still holds: mark it draft, then
 ready again.
 
+Every robot that runs on PRs cancels its previous run of the same PR when a new commit arrives, so
+that it does not hold a machine of the queue for a stale head. A nightly (scheduled) run is never
+cancelled by a push to main: it has its own group. The test
+`.github/scripts/tests/test_concurrence_pr.py` fails if a PR robot lacks this cancellation, or if a
+push to main can cancel a nightly run.
+
 ### Verdict "pending" after the last robot has finished
 
 "Tous les robots" is recomputed at the end of each robot, but that computation is itself a job that

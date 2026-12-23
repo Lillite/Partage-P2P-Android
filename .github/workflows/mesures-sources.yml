@@ -48,7 +48,8 @@ concurrency:
   # Groupe à part pour une PR en brouillon : son exécution sautée n'annule jamais celle d'une PR
   # prête (commit poussé juste avant le passage en prête, vu sur la PR 216).
   group: mesures-sources-${{ github.ref }}-${{ github.event.pull_request.draft && 'brouillon' || 'pret' }}
-  cancel-in-progress: false
+  # Une PR annule son exécution précédente, devenue sans objet ; jamais ailleurs.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   moteur:
     # Les bancs eMule (lots 3 et 15) n'ont pas besoin du moteur BitTorrent.
