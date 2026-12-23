@@ -125,7 +125,11 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
     var sort by rememberSaveable { mutableStateOf(SortKey.QUEUE) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var movingMany by remember { mutableStateOf(setOf<String>()) }
-    var actionsFor by remember { mutableStateOf<BtTorrent?>(null) }
+    // GE-3/GE-5: the open torrent is kept by id, so it stays open across a rotation or a fold
+    var actionsForId by rememberSaveable { mutableStateOf<String?>(null) }
+    val actionsFor = actionsForId?.let { id -> torrents.firstOrNull { it.id == id } }
+    // a torrent removed while its detail is open (from the selection bar beside it): the detail closes
+    androidx.compose.runtime.LaunchedEffect(actionsForId, torrents) { if (actionsForId != null && torrents.isNotEmpty() && actionsFor == null) actionsForId = null }
     var deleting by remember { mutableStateOf<Set<String>>(emptySet()) }
     var categoryFor by remember { mutableStateOf<Set<String>>(emptySet()) }
     var addMenu by remember { mutableStateOf(false) }
@@ -263,7 +267,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
                                     // AC-3: TalkBack says what a tap and a long press do
                                     onClickLabel = appText(if (!selecting) R.string.ac_ouvrir_actions else if (isSel) R.string.ac_deselectionner else R.string.ac_selectionner),
                                     onLongClickLabel = appText(R.string.ac_selectionner),
-                                    onClick = { if (selecting) selected = if (isSel) selected - t.id else selected + t.id else actionsFor = t },
+                                    onClick = { if (selecting) selected = if (isSel) selected - t.id else selected + t.id else actionsForId = t.id },
                                     onLongClick = { selected = selected + t.id },
                                 )
                                 .rowActions(
@@ -297,7 +301,10 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
         actionsFor?.takeIf { wide }?.let { t ->
             VerticalDivider()
             Box(Modifier.weight(1.3f).fillMaxHeight()) {
-                TorrentDetailScreen(vm, t.id, onClose = { actionsFor = null }, onDelete = { deleting = setOf(t.id) }, onCategory = { categoryFor = setOf(t.id) }, inline = true)
+                // keyed by id: another torrent starts on its own first tab, never with the previous one's figures
+                androidx.compose.runtime.key(t.id) {
+                    TorrentDetailScreen(vm, t.id, onClose = { actionsForId = null }, onDelete = { deleting = setOf(t.id) }, onCategory = { categoryFor = setOf(t.id) }, inline = true)
+                }
             }
         }
     }
@@ -306,7 +313,9 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
     if (display) BtDisplayDialog(vm) { display = false }
     removeDone?.let { RemoveFinishedDialog(vm, it) { removeDone = null } }
 
-    actionsFor?.takeIf { !wide }?.let { t -> TorrentDetailScreen(vm, t.id, onClose = { actionsFor = null }, onDelete = { deleting = setOf(t.id) }, onCategory = { categoryFor = setOf(t.id) }) }
+    actionsFor?.takeIf { !wide }?.let { t ->
+        androidx.compose.runtime.key(t.id) { TorrentDetailScreen(vm, t.id, onClose = { actionsForId = null }, onDelete = { deleting = setOf(t.id) }, onCategory = { categoryFor = setOf(t.id) }) }
+    }
 
     if (pasteLink) {
         val clip = remember { (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString().orEmpty() }

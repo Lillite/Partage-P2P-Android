@@ -153,13 +153,13 @@ class DetailTorrentTest {
     @Test
     fun ge2DetailACoteDeLaListe() {
         val id = torrentLocal()
-        var ferme = false
+        val ferme = java.util.concurrent.atomic.AtomicBoolean(false)
         compose.runOnUiThread {
             compose.activity.setContent {
                 MaterialTheme {
                     Row(Modifier.fillMaxSize()) {
                         Box(Modifier.weight(1f).fillMaxHeight()) { Text("Liste à gauche") }
-                        Box(Modifier.weight(1.3f).fillMaxHeight()) { TorrentDetailScreen(vm, id, onClose = { ferme = true }, onDelete = {}, onCategory = {}, inline = true) }
+                        Box(Modifier.weight(1.3f).fillMaxHeight()) { TorrentDetailScreen(vm, id, onClose = { ferme.set(true) }, onDelete = {}, onCategory = {}, inline = true) }
                     }
                 }
             }
@@ -168,7 +168,7 @@ class DetailTorrentTest {
         compose.onNodeWithText("Liste à gauche").assertIsDisplayed()
         capturer("detail-torrent-a-cote")
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitUntil(5_000) { ferme }
+        compose.waitUntil(5_000) { ferme.get() }
     }
 
     @Test

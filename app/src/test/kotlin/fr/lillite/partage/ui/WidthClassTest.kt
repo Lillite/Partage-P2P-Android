@@ -16,7 +16,7 @@ class WidthClassTest {
 
     @Test fun theTorrentsTabPutsTheDetailBesideTheList() {
         val screen = File("src/main/kotlin/fr/lillite/partage/ui/TorrentsScreen.kt").readText()
-        assertTrue("listDetailWide()" in screen && "inline = true" in screen && "actionsFor?.takeIf { !wide }" in screen)
+        assertTrue("listDetailWide()" in screen && "inline = true" in screen && "actionsFor?.takeIf { !wide }" in screen && "rememberSaveable { mutableStateOf<String?>(null) }" in screen && "key(t.id)" in screen)
         val detail = File("src/main/kotlin/fr/lillite/partage/ui/TorrentDetailScreen.kt").readText()
         // the full-screen window stays for phones, the back gesture closes the side detail
         assertTrue("inline: Boolean = false" in detail && "BackHandler(onBack = onClose)" in detail && "DialogProperties(usePlatformDefaultWidth = false)" in detail)
