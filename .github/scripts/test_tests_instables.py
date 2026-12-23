@@ -258,7 +258,7 @@ class SignalementDuCommit(Base):
     @staticmethod
     def job(i, run, nom="build", notes=1, statut="completed"):
         return {"id": i, "name": nom, "status": statut, "check_suite": {"id": 1000 + run},
-                "output": {"annotations_count": notes}}
+                "details_url": f"https://github.com/o/d/actions/runs/{run}/job/{i}", "output": {"annotations_count": notes}}
 
     def commit(self, runs, jobs, notes, env=None, etat="open", commentaires=(), erreur_job=None):
         """notes : id du job → annotations (niveau, titre, message)."""
@@ -303,6 +303,7 @@ class SignalementDuCommit(Base):
         jobs = [self.job(1, 11), self.job(2, 11, notes=0), self.job(3, 12, "detekt"), self.job(4, 13),
                 self.job(5, 15), self.job(6, 11, statut="in_progress"),
                 self.job(7, 11, "build (tentative 1)")]  # job d'une tentative remplacée par une relance
+        jobs[-1]["check_suite"] = {"id": 999}  # rattaché à son exécution par son adresse, pas par sa suite
         code, appels, _ = self.commit(runs, jobs, {7: [self.RECHUTE]})
         self.assertEqual(code, 0)
         self.assertEqual(self.jobs_lus(appels), [1, 3, 7])
@@ -375,7 +376,8 @@ class SignalementDuCommit(Base):
 
 class AppelsApi(unittest.TestCase):
     def test_panne_passagere_ou_limite_de_debit_nouvel_essai(self):
-        reponses = [urllib.error.HTTPError("u", 502, "x", {}, None), urllib.error.HTTPError("u", 403, "x", {}, None)]
+        reponses = [urllib.error.HTTPError("u", 502, "x", {}, None),
+                    urllib.error.HTTPError("u", 403, "x", {"X-RateLimit-Remaining": "0"}, None)]
 
         class Reponse:
             def __enter__(self):
@@ -395,6 +397,23 @@ class AppelsApi(unittest.TestCase):
                 mock.patch.object(ti.time, "sleep") as dort:
             self.assertEqual(ti.api("GET", "x"), {"ok": 1})
         self.assertEqual(dort.call_count, 2)
+
+    def test_un_post_n_est_pas_relance_apres_une_panne(self):
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "x"}), \
+                mock.patch.object(ti.urllib.request, "urlopen", side_effect=urllib.error.HTTPError("u", 502, "x", {}, None)), \
+                mock.patch.object(ti.time, "sleep") as dort:
+            with self.assertRaises(urllib.error.HTTPError):
+                ti.api("POST", "x", {"body": "b"})
+        dort.assert_not_called()
+
+    def test_un_refus_403_hors_limite_de_debit_n_est_pas_relance(self):
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "x"}), \
+                mock.patch.object(ti.urllib.request, "urlopen",
+                                  side_effect=urllib.error.HTTPError("u", 403, "x", {"X-RateLimit-Remaining": "42"}, None)), \
+                mock.patch.object(ti.time, "sleep") as dort:
+            with self.assertRaises(urllib.error.HTTPError):
+                ti.api("GET", "x")
+        dort.assert_not_called()
 
     def test_erreur_definitive_sans_nouvel_essai(self):
         with mock.patch.dict(os.environ, {"GH_TOKEN": "x"}), \

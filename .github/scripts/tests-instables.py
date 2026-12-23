@@ -159,12 +159,14 @@ def api(methode, chemin, corps=None):
                 texte = r.read()
             return json.loads(texte) if texte else None
         except urllib.error.HTTPError as e:
-            # panne passagère ou limite de débit de l'API : nouvel essai (POST compris : sur ces
-            # codes, GitHub n'a rien écrit)
-            if essai == 3 or not (e.code >= 500 or e.code in (403, 429)):
+            # Limite de débit de l'API (429, ou 403 avec le quota à zéro) : nouvel essai. Panne
+            # passagère (5xx) : nouvel essai d'une lecture seulement, jamais d'un POST, qui a pu
+            # être écrit (commentaire en double).
+            debit = e.code == 429 or (e.code == 403 and (e.headers or {}).get("X-RateLimit-Remaining") == "0")
+            if essai == 3 or not (debit or (e.code >= 500 and methode != "POST")):
                 raise
         except (urllib.error.URLError, TimeoutError):
-            if essai == 3:
+            if essai == 3 or methode == "POST":
                 raise
         time.sleep(ATTENTES[essai])
     return None
@@ -281,7 +283,7 @@ def signaler_commit(args):
     # job à part la lisait). Verdict final, ou verdict qui n'a pas pu être calculé : tout le commit
     # est relu, ce qui rattrape un verdict intermédiaire annulé dans la file.
     seule = re.sub(r"\D", "", os.environ.get("RUN_ID", "")) if os.environ.get("ETAT") == "pending" else ""
-    suivies = {}  # id de la suite de vérification → exécution d'un robot suivi
+    suivies = {}  # id de l'exécution d'un robot suivi → exécution
     if seule and not robots & {os.environ.get("ROBOT", "")}:
         print("Verdict en attente déclenché par un robot qui ne lance pas ces tests : rien à lire")
         return 0
@@ -291,8 +293,8 @@ def signaler_commit(args):
         for run in runs:
             if seule and str(run.get("id")) != seule:
                 continue
-            if run.get("name") in robots and run.get("conclusion") != "skipped" and run.get("check_suite_id"):
-                suivies[int(run["check_suite_id"])] = run
+            if run.get("name") in robots and run.get("conclusion") != "skipped":
+                suivies[int(run["id"])] = run
         if len(runs) < 100:
             break
     par_run = {}
@@ -301,7 +303,9 @@ def signaler_commit(args):
         lot = (api("GET", f"repos/{depot}/commits/{sha}/check-runs?filter=all&per_page=100&page={page}")
                or {}).get("check_runs", [])
         for cr in lot:
-            run = suivies.get(int((cr.get("check_suite") or {}).get("id") or 0))
+            # l'exécution d'un job, de n'importe quelle tentative, est dans son adresse
+            m = re.search(r"/actions/runs/(\d+)/job/", cr.get("details_url") or cr.get("html_url") or "")
+            run = suivies.get(int(m.group(1))) if m else None
             if run is None or cr.get("status") != "completed":
                 continue
             if int((cr.get("output") or {}).get("annotations_count") or 0) == 0:
