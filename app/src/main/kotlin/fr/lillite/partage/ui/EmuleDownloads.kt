@@ -400,7 +400,7 @@ private fun AddEd2kDialog(vm: MainViewModel, categories: List<Ed2kCategory>, onC
         if (uri != null) scope.launch {
             vm.readCollection(uri)?.let { c ->
                 text = (text.lines().filter { it.isNotBlank() } + c.files.map { it.link() }).joinToString("\n")
-                collection = "« ${c.name} »" + (if (c.author.isNotBlank()) appText(R.string.em_emuledownloads_collection_auteur, c.author) else "") + appText(R.string.em_emuledownloads_fichier_retire_lignes, c.files.size)
+                collection = appText(R.string.em_citation, c.name) + (if (c.author.isNotBlank()) appText(R.string.em_emuledownloads_collection_auteur, c.author) else "") + appText(R.string.em_emuledownloads_fichier_retire_lignes, c.files.size)
             }
         }
     }
@@ -977,7 +977,7 @@ private fun NotesTab(vm: MainViewModel, d: Ed2kDownload) {
             Text(appText(R.string.em_emuledownloads_envoyes_sources), fontWeight = FontWeight.SemiBold)
             fromSources.forEach { c ->
                 Text(
-                    c.client + " : " + fr.lillite.partage.ed2k.KadNote.RATINGS.getOrElse(c.rating) { "?" } + if (c.comment.isNotBlank()) " « ${c.comment} »" else "",
+                    appText(R.string.em_libelle_valeur, c.client, fr.lillite.partage.ed2k.KadNote.RATINGS.getOrElse(c.rating) { "?" }) + if (c.comment.isNotBlank()) " " + appText(R.string.em_citation, c.comment) else "",
                     Modifier.padding(vertical = 3.dp),
                     color = if (c.rating == 1) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 )
@@ -999,7 +999,7 @@ private fun NotesTab(vm: MainViewModel, d: Ed2kDownload) {
                 if (fakes > 0) Text(appText(R.string.em_emuledownloads_personne_signalent_faux, fakes), color = MaterialTheme.colorScheme.error)
                 list.forEach { n ->
                     Column(Modifier.padding(vertical = 6.dp)) {
-                        Text(fr.lillite.partage.ed2k.KadNote.RATINGS.getOrElse(n.rating) { "?" } + if (n.comment.isNotBlank()) " : « ${n.comment} »" else "")
+                        Text(fr.lillite.partage.ed2k.KadNote.RATINGS.getOrElse(n.rating) { "?" }.let { r -> if (n.comment.isNotBlank()) appText(R.string.em_libelle_valeur, r, appText(R.string.em_citation, n.comment)) else r })
                         if (n.fileName.isNotBlank() && n.fileName != d.name) Text(appText(R.string.em_emuledownloads_nomme, n.fileName), style = MaterialTheme.typography.bodySmall)
                     }
                 }

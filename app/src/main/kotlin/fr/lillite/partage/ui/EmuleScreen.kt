@@ -265,7 +265,7 @@ private fun StatsTab(vm: MainViewModel, state: Ed2kState) {
         else if (sw.isEmpty()) Text(appText(R.string.em_emulescreen_aucun_client_instant), style = MaterialTheme.typography.bodySmall)
         else {
             val total = sw.values.sum()
-            sw.entries.take(20).forEach { (k, n) -> Text("$k : $n (${n * 100 / total.coerceAtLeast(1)} %)", style = MaterialTheme.typography.bodySmall) }
+            sw.entries.take(20).forEach { (k, n) -> Text(appText(R.string.em_libelle_valeur_pourcent, k, n, n * 100 / total.coerceAtLeast(1)), style = MaterialTheme.typography.bodySmall) }
             TextButton({ scope.launch { software = vm.clientSoftware(); traffic = vm.softwareTraffic() } }) { Text(appText(R.string.em_emulescreen_actualiser)) }
         }
         traffic?.takeIf { it.isNotEmpty() }?.let { list ->
@@ -318,7 +318,7 @@ private fun LineChart(series: List<Pair<String, List<Long>>>, format: (Long) -> 
         series.forEachIndexed { i, (name, v) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.foundation.Canvas(Modifier.padding(end = 4.dp).size(10.dp)) { drawCircle(colors[i]) }
-                Text("$name : " + format(v.lastOrNull() ?: 0), style = MaterialTheme.typography.labelSmall)
+                Text(appText(R.string.em_libelle_valeur, name, format(v.lastOrNull() ?: 0)), style = MaterialTheme.typography.labelSmall)
             }
         }
     }

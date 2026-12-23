@@ -49,8 +49,17 @@ object AppText {
         )
     }
 
+    /**
+     * For the JVM unit tests only, which have no Android resources: the text of an id (SourceTexts.useFrench puts
+     * the French of res/values here). Null in the app.
+     */
+    @Volatile
+    @androidx.annotation.VisibleForTesting
+    internal var forTests: ((Int, Array<out Any?>) -> String)? = null
+
     /** The text [id], with its values put in (`%1$s`…), in the language of the app. */
     fun get(@StringRes id: Int, vararg args: Any?): String {
+        forTests?.let { return it(id, args) }
         val res = checkNotNull(resources) { "AppText.install n'a pas été appelé" }
         return if (args.isEmpty()) res.getString(id) else res.getString(id, *args)
     }

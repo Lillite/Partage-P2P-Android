@@ -119,7 +119,7 @@ class StringsTest {
     @Test
     fun theEmuleTabIsTranslated() {
         // the sub-tab names and the journal tags are ids (the tab is kept by name, the journal is sorted by tag): shown through their keys
-        assertTranslated("EmuleScreen", "EmuleDownloads", "EmuleClientsTab", "EmuleSharingTabs", "EmuleServersTab", "EmuleKadTab", "EmuleDirectory")
+        assertTranslated("EmuleScreen", "EmuleDownloads", "EmuleClientsTab", "EmuleSharingTabs", "EmuleServersTab", "EmuleServersTable", "EmuleKadTab", "EmuleDirectory")
         val fr = texts("values")
         val en = texts("values-en")
         for (name in listOf("EmuleHealthScreen", "EmuleOnboarding")) {

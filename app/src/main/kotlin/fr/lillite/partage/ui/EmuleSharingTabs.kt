@@ -320,7 +320,7 @@ private fun SharedDialog(vm: MainViewModel, f: SharedEntry, close: () -> Unit) {
                     if (list.isEmpty()) Text(appText(R.string.em_emulesharingtabs_aucune_note_trouvee), style = MaterialTheme.typography.bodySmall)
                     list.forEach { n ->
                         Text(
-                            fr.lillite.partage.ed2k.KadNote.RATINGS[n.rating] + (if (n.comment.isNotBlank()) " : « ${n.comment} »" else "") +
+                            fr.lillite.partage.ed2k.KadNote.RATINGS[n.rating].let { r -> if (n.comment.isNotBlank()) appText(R.string.em_libelle_valeur, r, appText(R.string.em_citation, n.comment)) else r } +
                                 (if (n.fileName.isNotBlank() && n.fileName != k.name) appText(R.string.em_emulesharingtabs_nomme, n.fileName) else ""),
                             style = MaterialTheme.typography.bodySmall,
                         )

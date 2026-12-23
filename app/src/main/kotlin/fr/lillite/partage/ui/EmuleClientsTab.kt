@@ -244,7 +244,7 @@ private fun SpamListsDialog(vm: MainViewModel, close: () -> Unit) {
                 }
                 Text(appText(R.string.em_emuleclientstab_filtres_ont_retenu), Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
                 if (stats.isEmpty()) Text(appText(R.string.em_emuleclientstab_rien_instant), style = MaterialTheme.typography.bodySmall)
-                stats.entries.sortedByDescending { it.value }.forEach { (reason, n) -> Text("$reason : $n", style = MaterialTheme.typography.bodySmall) }
+                stats.entries.sortedByDescending { it.value }.forEach { (reason, n) -> Text(appText(R.string.em_libelle_valeur, reason, n), style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = { TextButton(close) { Text(appText(R.string.em_emuledownloads_fermer)) } },
@@ -296,7 +296,7 @@ private fun MetClientRow(vm: MainViewModel, c: fr.lillite.partage.ed2k.MetClient
             fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Text(
-            listOfNotNull(c.software, "${c.host}:${c.port}", c.downloadFile?.let { appText(R.string.em_emuleclientstab_source, it) }, "vu " + android.text.format.DateUtils.getRelativeTimeSpanString(c.lastSeen))
+            listOfNotNull(c.software, "${c.host}:${c.port}", c.downloadFile?.let { appText(R.string.em_emuleclientstab_source, it) }, appText(R.string.em_vu, android.text.format.DateUtils.getRelativeTimeSpanString(c.lastSeen)))
                 .joinToString(" · "),
             style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
@@ -357,7 +357,7 @@ private fun FriendRow(vm: MainViewModel, f: Friend, onChat: () -> Unit, onEdit: 
                     color = if (online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    "${f.host}:${f.port} · " + if (f.lastSeen > 0) "vu " + android.text.format.DateUtils.getRelativeTimeSpanString(f.lastSeen) else appText(R.string.em_emuleclientstab_jamais),
+                    "${f.host}:${f.port} · " + if (f.lastSeen > 0) appText(R.string.em_vu, android.text.format.DateUtils.getRelativeTimeSpanString(f.lastSeen)) else appText(R.string.em_emuleclientstab_jamais),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -442,7 +442,7 @@ internal fun ChatDialog(
                     if (messages.isEmpty()) Text(appText(R.string.em_emuleclientstab_aucun_message), style = MaterialTheme.typography.bodySmall)
                     messages.forEach { m ->
                         Text(
-                            (if (m.incoming) "$name : " else appText(R.string.em_emuleclientstab_toi)) + m.text,
+                            if (m.incoming) appText(R.string.em_libelle_valeur, name, m.text) else appText(R.string.em_emuleclientstab_toi) + m.text,
                             Modifier.fillMaxWidth().padding(vertical = 2.dp),
                             color = if (m.incoming) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                         )

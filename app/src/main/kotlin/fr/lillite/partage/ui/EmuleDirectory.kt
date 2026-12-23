@@ -135,7 +135,7 @@ private fun MemberRow(vm: MainViewModel, m: DirectoryEntry, open: () -> Unit) {
                 if (m.openList) appText(R.string.em_emuledirectory_liste_ouverte) else null,
                 if (m.firewalled) appText(R.string.em_emulekadtab_derriere_pare_feu) else null,
                 // VF-25: how fresh the profile is
-                if (m.lastSeen > 0) "vu " + android.text.format.DateUtils.getRelativeTimeSpanString(m.lastSeen) else null,
+                if (m.lastSeen > 0) appText(R.string.em_vu, android.text.format.DateUtils.getRelativeTimeSpanString(m.lastSeen)) else null,
             ).joinToString(" · ").ifEmpty { appText(R.string.em_emuledirectory_fiche_discrete) },
             style = MaterialTheme.typography.bodySmall,
         )

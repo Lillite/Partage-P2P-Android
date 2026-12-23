@@ -21,6 +21,18 @@ object SourceTexts {
         return t.replace("\\'", "'").replace("\\\"", "\"").replace("\\n", "\n").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
     }
 
+    /**
+     * For a JVM test of a function that calls appText: the French text of each id, with its values put in as
+     * Android does (`%1$s`…). The ids are read from R.string by reflection.
+     */
+    fun useFrench() {
+        val names = fr.lillite.partage.R.string::class.java.fields.associate { it.getInt(null) to it.name }
+        AppText.forTests = { id, args ->
+            val text = french.getValue(names.getValue(id))
+            if (args.isEmpty()) text else String.format(java.util.Locale.FRANCE, text, *args)
+        }
+    }
+
     /** [source] with every `appText(R.string.k…)` replaced by its French text. */
     fun resolve(source: String): String {
         val plain = Regex("""appText\(R\.string\.(\w+)\)""").replace(source) { m -> french[m.groupValues[1]]?.let { "\"$it\"" } ?: m.value }

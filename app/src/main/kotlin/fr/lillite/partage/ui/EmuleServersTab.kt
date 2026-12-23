@@ -105,7 +105,7 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
     val inUse = buildMap {
         state.server?.let { put(it.server.id, "principal") }
         state.secondary.forEach { put(it.server.id, "secondaire") }
-        state.connecting?.let { put(it.id, appText(R.string.em_emuleserverstab_connexion)) }
+        state.connecting?.let { put(it.id, "connexion…") }
     }
     val shown = servers
         .filter { filter.isBlank() || it.name.contains(filter, true) || it.id.contains(filter, true) || it.description.contains(filter, true) }
@@ -254,7 +254,7 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
 
 @Composable
 private fun LinkLine(kind: String, l: ServerLink) {
-    Text("$kind : ${l.server.name}", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(appText(R.string.em_libelle_valeur, kind, l.server.name), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Text(
         "${l.server.id} · " + (if (l.highId) appText(R.string.em_emuleserverstab_haute) else appText(R.string.em_emuleserverstab_basse, l.clientId.toLong() and 0xFFFFFFFFL)) +
             appText(R.string.em_emuleserverstab_utilisateurs_fichiers, Format.count(l.users.toLong()), Format.count(l.files.toLong())),
@@ -270,10 +270,11 @@ private fun trustLabel(t: TrustFilter): String = when (t) {
     TrustFilter.RISKY -> appText(R.string.em_emuleserverstab_confiance_moins_surs)
 }
 
-/** The link in use, in the app's language: "principal" and "secondaire" are the ids the dialog compares (lot L3). */
+/** The link in use, in the app's language: "principal", "secondaire" and "connexion…" are the ids the dialog compares (lot L3). */
 private fun serverUseLabel(use: String): String = when (use) {
     "principal" -> appText(R.string.em_emuleserverstab_lien_principal)
     "secondaire" -> appText(R.string.em_emuleserverstab_lien_secondaire)
+    "connexion…" -> appText(R.string.em_emuleserverstab_connexion)
     else -> use
 }
 
@@ -341,7 +342,7 @@ private fun ServerDialog(
                 safety.reason?.let { Text(appText(R.string.em_emuleserverstab_raison, it), style = MaterialTheme.typography.bodySmall, color = if (isRisky) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
                 safety.source?.let { Text(appText(R.string.em_emuleserverstab_source, it), style = MaterialTheme.typography.bodySmall) }
                 safety.signals.forEach { Text(appText(R.string.em_emuleserverstab_prudence2, it), style = MaterialTheme.typography.bodySmall, color = safetyColor(ServerSafety.CHECKING)) }
-                if (isRisky) Text(ServerTableModel.RISKS, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
+                if (isRisky) Text(appText(R.string.em_emuleserverstable_risques), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
                 if (s.description.isNotEmpty() && s.description != safety.reason) Text(s.description, style = MaterialTheme.typography.bodySmall)
                 Text(
                     listOfNotNull(
