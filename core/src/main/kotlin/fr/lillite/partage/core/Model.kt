@@ -65,6 +65,11 @@ data class SearchQuery(
      * results (OE-1). Empty for every search typed by hand: nothing changes then.
      */
     val variants: List<String> = emptyList(),
+    /**
+     * RS-17: whether the work is a series (true) or a film (false), when a media database said so;
+     * null for a search typed by hand. Sites with separate series and film searches use it.
+     */
+    val series: Boolean? = null,
 ) {
     /** The text with eMule's operators (AND, OR, NOT, quotes, parentheses). */
     val expr: SearchExpr = SearchExpr.parse(text)

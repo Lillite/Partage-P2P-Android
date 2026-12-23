@@ -427,6 +427,18 @@
     <plurals name="partage_telechargements">
         <item quantity="one">%1$d download</item>
         <item quantity="other">%1$d downloads</item>
+    <!-- RS-18 : import d'une instance Prowlarr ou Jackett entière -->
+    <string name="sources_import_prowlarr">A whole Prowlarr (one source per indexer)</string>
+    <string name="sources_import_jackett">A whole Jackett (one source per indexer)</string>
+    <string name="sources_import_adresse">Address of Prowlarr or Jackett (http://192.168.x.x:9696…)</string>
+    <string name="sources_import_aide">Each enabled indexer becomes a source of its own, with its own pages, state and switch: a slow site no longer holds the others back. API key: Prowlarr shows it in Settings › General › Security › API Key, Jackett at the top of its dashboard (« API Key »). It is kept sealed on the phone.</string>
+    <string name="sources_import_bouton">Import</string>
+    <string name="sources_import_en_cours">Reading the indexers…</string>
+    <string name="sources_import_aucun">No enabled torrent indexer in this instance.</string>
+    <string name="sources_import_echec">Import failed: %1$s</string>
+    <plurals name="sources_import_fait">
+        <item quantity="one">%1$d indexer added out of %2$d found (those already there are kept as they are).</item>
+        <item quantity="other">%1$d indexers added out of %2$d found (those already there are kept as they are).</item>
     </plurals>
     <string name="notes_kad_titre">Kad ratings</string>
     <string name="notes_kad_recherche">Looking for ratings in Kad… (up to 60 s)</string>

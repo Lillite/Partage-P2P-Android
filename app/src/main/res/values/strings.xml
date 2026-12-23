@@ -430,6 +430,19 @@
         <item quantity="one">%1$d téléchargement</item>
         <item quantity="many">%1$d téléchargements</item>
         <item quantity="other">%1$d téléchargements</item>
+    <!-- RS-18 : import d'une instance Prowlarr ou Jackett entière -->
+    <string name="sources_import_prowlarr">Tout un Prowlarr (un indexeur par source)</string>
+    <string name="sources_import_jackett">Tout un Jackett (un indexeur par source)</string>
+    <string name="sources_import_adresse">Adresse de Prowlarr ou de Jackett (http://192.168.x.x:9696…)</string>
+    <string name="sources_import_aide">Chaque indexeur activé devient une source à part, avec ses propres pages, son état et son interrupteur : un site lent ne retient plus les autres. Clé API : Prowlarr la donne dans Settings › General › Security › API Key, Jackett en haut de son tableau de bord (« API Key »). Elle est gardée scellée sur le téléphone.</string>
+    <string name="sources_import_bouton">Importer</string>
+    <string name="sources_import_en_cours">Lecture des indexeurs…</string>
+    <string name="sources_import_aucun">Aucun indexeur torrent activé dans cette instance.</string>
+    <string name="sources_import_echec">Import impossible : %1$s</string>
+    <plurals name="sources_import_fait">
+        <item quantity="one">%1$d indexeur ajouté sur %2$d trouvés (ceux déjà présents sont gardés tels quels).</item>
+        <item quantity="many">%1$d indexeurs ajoutés sur %2$d trouvés (ceux déjà présents sont gardés tels quels).</item>
+        <item quantity="other">%1$d indexeurs ajoutés sur %2$d trouvés (ceux déjà présents sont gardés tels quels).</item>
     </plurals>
     <string name="notes_kad_titre">Notes Kad</string>
     <string name="notes_kad_recherche">Recherche des notes dans Kad… (jusqu\'à 60 s)</string>

@@ -268,6 +268,36 @@ object BtSettingsCatalog {
         text("webtorrentStunServer", S.DISCOVERY, "WebTorrent : serveur STUN", "hôte:port. Sert à traverser les box (NAT) pour les connexions WebRTC.", { it.webtorrentStunServer }, { b, v -> b.copy(webtorrentStunServer = v.trim()) })
         bool("pex", S.DISCOVERY, "PEX", "Les pairs s'échangent leurs listes de pairs.", { it.pex }, { b, v -> b.copy(pex = v) })
         bool("lsd", S.DISCOVERY, "LSD (découverte locale)", "Trouve les pairs du même réseau local, sans passer par Internet.", { it.lsd }, { b, v -> b.copy(lsd = v) })
+        num(
+            "lsdIntervalSeconds", S.DISCOVERY, "Intervalle des annonces locales",
+            "Secondes entre deux annonces d'un torrent sur le réseau local (LSD). Une par minute au plus.",
+            "s", 60, 3_600, { it.lsdIntervalSeconds }, { b, v -> b.copy(lsdIntervalSeconds = v) },
+        )
+        num(
+            "autoScrapeIntervalSeconds", S.DISCOVERY, "Scrape des torrents en file",
+            "Secondes entre deux demandes du nombre de sources d'un torrent en file d'attente : la file s'en sert pour choisir le suivant.",
+            "s", 60, 86_400, { it.autoScrapeIntervalSeconds }, { b, v -> b.copy(autoScrapeIntervalSeconds = v) },
+        )
+        num(
+            "autoScrapeMinIntervalSeconds", S.DISCOVERY, "Scrape : délai minimal par tracker",
+            "Un même tracker n'est jamais redemandé plus tôt, quel que soit le nombre de torrents en file.",
+            "s", 60, 86_400, { it.autoScrapeMinIntervalSeconds }, { b, v -> b.copy(autoScrapeMinIntervalSeconds = v) },
+        )
+        bool(
+            "dhtPreferVerifiedNodeIds", S.DISCOVERY, "DHT : nœuds vérifiés d'abord (BEP 42)",
+            "Garde en priorité les nœuds dont l'identifiant correspond à l'adresse : plus difficile à empoisonner.",
+            { it.dhtPreferVerifiedNodeIds }, { b, v -> b.copy(dhtPreferVerifiedNodeIds = v) },
+        )
+        bool(
+            "dhtEnforceNodeId", S.DISCOVERY, "DHT : nœuds vérifiés seulement (BEP 42)",
+            "Écarte tout nœud dont l'identifiant ne correspond pas à l'adresse. Plus sûr, mais quelques nœuds honnêtes sont perdus.",
+            { it.dhtEnforceNodeId }, { b, v -> b.copy(dhtEnforceNodeId = v) },
+        )
+        bool(
+            "dhtIgnoreDarkInternet", S.DISCOVERY, "DHT : ignorer les adresses inutilisées",
+            "Écarte les nœuds annoncés sur des adresses que personne ne devrait utiliser.",
+            { it.dhtIgnoreDarkInternet }, { b, v -> b.copy(dhtIgnoreDarkInternet = v) },
+        )
         bool("announceToAllTrackers", S.DISCOVERY, "Annoncer à tous les trackers", "Contacte tous les trackers en même temps au lieu d'un seul.", { it.announceToAllTrackers }, { b, v -> b.copy(announceToAllTrackers = v) })
         bool("announceToAllTiers", S.DISCOVERY, "Annoncer à tous les niveaux", "", { it.announceToAllTiers }, { b, v -> b.copy(announceToAllTiers = v) })
         bool("preferUdpTrackers", S.DISCOVERY, "Trackers UDP en priorité", "Plus légers que HTTP.", { it.preferUdpTrackers }, { b, v -> b.copy(preferUdpTrackers = v) })
