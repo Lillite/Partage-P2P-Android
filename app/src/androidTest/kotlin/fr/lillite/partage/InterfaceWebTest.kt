@@ -107,8 +107,19 @@ class InterfaceWebTest {
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
         }
         val ctx = SSLContext.getInstance("TLS").apply { init(null, arrayOf(record), null) }
-        (ctx.socketFactory.createSocket("127.0.0.1", port) as javax.net.ssl.SSLSocket).use { it.startHandshake() }
+        avecJournal { (ctx.socketFactory.createSocket("127.0.0.1", port) as javax.net.ssl.SSLSocket).use { it.startHandshake() } }
         return seen!!
+    }
+
+    /** A TLS failure seen by the client only says « connection reset »: the server's own error is joined from the Journal. */
+    private fun <T> avecJournal(appel: () -> T): T = try {
+        appel()
+    } catch (e: javax.net.ssl.SSLException) {
+        // on ONE line: the CI summary only shows the first line of a failure
+        val serveur = fr.lillite.partage.core.Journal.recent().lastOrNull { "Interface web" in it }?.lines().orEmpty()
+            .filter { !it.trimStart().startsWith("at ") && !it.trimStart().startsWith("...") }
+            .joinToString(" | ") { it.trim() }
+        throw AssertionError("HTTPS refusé, serveur : ${serveur.ifEmpty { "rien au journal" }}", e)
     }
 
     private fun https(port: Int, cert: X509Certificate, path: String, body: String? = null, headers: Map<String, String> = emptyMap()): Pair<Int, String> {
@@ -122,7 +133,7 @@ class InterfaceWebTest {
         c.sslSocketFactory = ctx.socketFactory
         headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
         // the handshake happens at the first write (POST) or at the first read: both are inside the try
-        val code = try {
+        val code = avecJournal {
             if (body != null) {
                 c.requestMethod = "POST"
                 c.doOutput = true
@@ -130,10 +141,6 @@ class InterfaceWebTest {
                 c.outputStream.use { it.write(body.toByteArray()) }
             }
             c.responseCode
-        } catch (e: javax.net.ssl.SSLException) {
-            // the client only sees « connection reset »: the server's own error is in the Journal
-            val serveur = fr.lillite.partage.core.Journal.recent().filter { "Interface web" in it }.takeLast(5).joinToString("\n")
-            throw AssertionError("HTTPS refusé ; journal du serveur :\n$serveur", e)
         }
         val text = (if (code < 400) c.inputStream else c.errorStream)?.use { it.readBytes().decodeToString() }.orEmpty()
         return code to text
