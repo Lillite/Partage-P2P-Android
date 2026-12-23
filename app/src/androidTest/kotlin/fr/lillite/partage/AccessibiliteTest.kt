@@ -1,5 +1,6 @@
 package fr.lillite.partage
 
+import android.os.Build
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -34,8 +36,12 @@ class AccessibiliteTest {
 
     @Test
     fun ecransPrincipauxSansErreurDAccessibilite() {
+        // the checks of ui-test-junit4-accessibility need Android 14 (API 34): said as skipped on the
+        // API 28 emulator (still counted by tests-emulateur.sh), run on API 37
+        assumeTrue("Accessibility Test Framework : Android 14 ou plus", Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
         compose.enableAccessibilityChecks()
-        for (nom in listOf("Accueil", "Recherche", "Flux", "Torrents")) {
+        for (nom in listOf("Accueil", "Flux", "Torrents", "eMule")) {
             onglet(nom).performClick()
             compose.waitForIdle()
             compose.onRoot().tryPerformAccessibilityChecks()
