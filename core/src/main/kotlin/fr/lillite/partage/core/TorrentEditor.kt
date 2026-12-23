@@ -1,7 +1,6 @@
 package fr.lillite.partage.core
 
 import fr.lillite.partage.core.i18n.Texts
-import java.security.MessageDigest
 
 /**
  * LF-6, LF-7: editing an existing .torrent. Everything outside the info dictionary (trackers, web
@@ -68,11 +67,9 @@ object TorrentEditor {
         out["info"] = if (infoChanged) Bencoding.Raw(newInfo(infoRaw, f)) else Bencoding.Raw(infoRaw)
         writeOuter(out, f)
         val bytesOut = Bencoding.encode(out)
-        val info = (out["info"] as Bencoding.Raw).bytes
-        val infoMap = Bencoding.decode(info) as Map<*, *>
-        val v1 = if (infoMap.containsKey("pieces")) hex("SHA-1", info) else null
-        val v2 = if ((infoMap["meta version"] as? Long) == 2L) hex("SHA-256", info) else null
-        return Result(bytesOut, infoChanged, v1, v2)
+        // the info-hashes as the app reads every .torrent (SHA-1 for v1 is imposed by BEP 3)
+        val read = TorrentFiles.inspect(bytesOut)
+        return Result(bytesOut, infoChanged, read.v1Hash, read.v2Hash)
     }
 
     /** The keys outside the info dictionary, each removed then written again from [f] when set. */
@@ -121,6 +118,4 @@ object TorrentEditor {
 
     /** « [IPv6]:port » or « host:port » (a host without « : » nor spaces). */
     private val NODE = Regex("""(?:\[([0-9A-Fa-f:.]+)]|([^\s:\[\]]+)):(\d{1,5})""")
-
-    private fun hex(alg: String, b: ByteArray) = MessageDigest.getInstance(alg).digest(b).joinToString("") { "%02x".format(it) }
 }

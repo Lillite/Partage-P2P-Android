@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -127,6 +128,7 @@ private fun TorrentEditorForm(vm: MainViewModel, original: ByteArray, id: String
 @Composable
 private fun EditorFields(vm: MainViewModel, original: ByteArray, id: String?, first: TorrentEditor.Fields, name: String) {
     val ctx = LocalContext.current
+    val res = LocalResources.current
     val scope = rememberCoroutineScope()
     var trackers by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.tiers.joinToString("\n\n") { it.joinToString("\n") }) }
     var seeds by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.webSeeds.joinToString("\n")) }
@@ -150,7 +152,7 @@ private fun EditorFields(vm: MainViewModel, original: ByteArray, id: String?, fi
         scope.launch {
             withContext(Dispatchers.IO) {
                 runCatching { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(TorrentEditor.apply(original, fields).bytes) } }
-            }.onSuccess { done = ctx.getString(R.string.lf_editer_enregistre) }.onFailure { done = ctx.getString(R.string.lf_erreur, it.message ?: "") }
+            }.onSuccess { done = res.getString(R.string.lf_editer_enregistre) }.onFailure { done = res.getString(R.string.lf_erreur, it.message ?: "") }
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).testTag("editeur-torrent"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -176,7 +178,7 @@ private fun EditorFields(vm: MainViewModel, original: ByteArray, id: String?, fi
                 OutlinedButton({
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) { vm.bt.replaceTrackers(id, tiers) }
-                        done = ctx.getString(if (ok) R.string.lf_editer_applique else R.string.lf_editer_absent)
+                        done = res.getString(if (ok) R.string.lf_editer_applique else R.string.lf_editer_absent)
                     }
                 }) { Text(stringResource(R.string.lf_editer_appliquer)) }
             }

@@ -18,7 +18,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -36,7 +36,7 @@ import kotlinx.coroutines.withContext
 /** LF-8: the « Semblables » tab of a torrent's detail, each line saying why it is there. */
 @Composable
 fun SimilarTab(vm: MainViewModel, id: String) {
-    val ctx = LocalContext.current
+    val res = LocalResources.current
     val scope = rememberCoroutineScope()
     val matches by produceState<List<SimilarTorrents.Match>?>(null, id) {
         value = withContext(Dispatchers.IO) { runCatching { vm.bt.similarTo(id) }.getOrDefault(emptyList()) }
@@ -75,7 +75,7 @@ fun SimilarTab(vm: MainViewModel, id: String) {
                                 if (m.facts.where == SIMILAR_HISTORY) vm.bt.addFromHistory(m.facts.id)
                                 else vm.bt.addMagnet(similarMagnet(m.facts))
                             }
-                            vm.copyMessage(r.fold({ ctx.getString(R.string.lf_ajoute) }, { ctx.getString(R.string.lf_erreur, it.message ?: "") }))
+                            vm.copyMessage(r.fold({ res.getString(R.string.lf_ajoute) }, { res.getString(R.string.lf_erreur, it.message ?: "") }))
                         }
                     }) { Text(stringResource(R.string.lf_ajouter)) }
                 }
