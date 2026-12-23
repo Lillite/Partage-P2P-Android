@@ -78,6 +78,7 @@ import fr.lillite.partage.core.files.Extractor
 import fr.lillite.partage.files.Library
 import fr.lillite.partage.files.StartSchedules
 import fr.lillite.partage.files.Trash
+import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.search.VirusTotal
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -89,7 +90,7 @@ fun FullPage(title: String, close: () -> Unit, content: @Composable () -> Unit) 
     BackHandler(onBack = close)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
+            IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, appText(R.string.fichiers_ecran_retour)) }
             Text(title, style = MaterialTheme.typography.titleLarge)
         }
         content()
@@ -111,17 +112,17 @@ fun AllTransfersScreen(vm: MainViewModel) {
 
     Column(Modifier.fillMaxSize()) {
         FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-            FilterChip(filter == null, { filter = null }, { Text("Tous (${list.size})") })
+            FilterChip(filter == null, { filter = null }, { Text(appText(R.string.fichiers_ecran_tous, list.size)) })
             NetworkId.entries.filter { n -> list.any { it.network == n } }.forEach { n ->
                 FilterChip(filter == n, { filter = n }, { Text("${n.label} (${list.count { it.network == n }})") })
             }
-            FilterChip(active, { active = !active }, { Text("En cours seulement") })
+            FilterChip(active, { active = !active }, { Text(appText(R.string.fichiers_ecran_cours_seulement)) })
         }
         val shown = list.distinctBy { it.network.name + it.id }
             .filter { filter == null || it.network == filter }
             .filter { !active || it.state !in setOf(TransferState.FINISHED, TransferState.SEEDING, TransferState.PAUSED) }
             .sortedWith(compareByDescending<TransferInfo> { it.downRate }.thenBy { it.state.ordinal }.thenBy { it.name.lowercase() })
-        if (shown.isEmpty()) Text("Aucun transfert.", Modifier.padding(16.dp))
+        if (shown.isEmpty()) Text(appText(R.string.fichiers_ecran_aucun_transfert), Modifier.padding(16.dp))
         LazyColumn(Modifier.fillMaxSize()) {
             items(shown, key = { it.network.name + it.id }) { t ->
                 val plan = plans.firstOrNull { it.network == t.network && it.id == t.id }
@@ -132,16 +133,16 @@ fun AllTransfersScreen(vm: MainViewModel) {
                             Text(
                                 "${t.network.label} · ${(t.progress * 100).toInt()} % · ${Format.size(t.doneBytes)} / ${Format.size(t.totalBytes)}" +
                                     (if (t.downRate > 0) " · ${Format.rate(t.downRate)}" else "") +
-                                    (t.etaSeconds?.takeIf { t.downRate > 0 }?.let { " · reste " + Format.eta(it) } ?: ""),
+                                    (t.etaSeconds?.takeIf { t.downRate > 0 }?.let { appText(R.string.fichiers_ecran_reste) + Format.eta(it) } ?: ""),
                                 style = MaterialTheme.typography.bodySmall,
                             )
-                            plan?.let { Text("Démarrera " + StartSchedules.describe(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                            plan?.let { Text(appText(R.string.fichiers_ecran_demarrera) + StartSchedules.describe(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
                         }
                         if (t.state != TransferState.FINISHED && t.state != TransferState.SEEDING) {
-                            IconButton({ planFor = t }) { Icon(Icons.Default.Schedule, "Démarrer plus tard") }
+                            IconButton({ planFor = t }) { Icon(Icons.Default.Schedule, appText(R.string.fichiers_ecran_demarrer_plus_tard)) }
                         }
-                        if (t.state == TransferState.PAUSED) IconButton({ vm.resume(t) }) { Icon(Icons.Default.PlayArrow, "Reprendre") }
-                        else if (t.state != TransferState.FINISHED) IconButton({ vm.pause(t) }) { Icon(Icons.Default.Pause, "Pause") }
+                        if (t.state == TransferState.PAUSED) IconButton({ vm.resume(t) }) { Icon(Icons.Default.PlayArrow, appText(R.string.fichiers_ecran_reprendre)) }
+                        else if (t.state != TransferState.FINISHED) IconButton({ vm.pause(t) }) { Icon(Icons.Default.Pause, appText(R.string.fichiers_ecran_pause)) }
                     }
                     LinearProgressIndicator({ t.progress }, Modifier.fillMaxWidth().padding(top = 4.dp))
                     t.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -168,15 +169,15 @@ fun StartLaterDialog(t: TransferInfo, current: StartSchedules.Schedule?, save: (
     var wifi by remember { mutableStateOf(current?.wifi ?: false) }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Démarrer plus tard") },
+        title = { Text(appText(R.string.fichiers_ecran_demarrer_plus_tard)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(t.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                Text("Le transfert attend en pause, puis démarre seul. Les autres réglages ne changent pas.", Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
-                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(atTime, { atTime = it }); Text("À une heure précise") }
+                Text(appText(R.string.fichiers_ecran_transfert_attend_pause), Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(atTime, { atTime = it }); Text(appText(R.string.fichiers_ecran_heure_precise)) }
                 if (atTime) TimePicker(time)
-                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(wifi, { wifi = it }); Text("Seulement en Wi-Fi") }
-                if (current != null) Text("Prévu : " + StartSchedules.describe(current), color = MaterialTheme.colorScheme.primary)
+                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(wifi, { wifi = it }); Text(appText(R.string.fichiers_ecran_seulement)) }
+                if (current != null) Text(appText(R.string.fichiers_ecran_prevu) + StartSchedules.describe(current), color = MaterialTheme.colorScheme.primary)
             }
         },
         confirmButton = {
@@ -187,12 +188,12 @@ fun StartLaterDialog(t: TransferInfo, current: StartSchedules.Schedule?, save: (
                 }.timeInMillis
                 if (at != null || wifi) save(at, wifi)
                 close()
-            }) { Text("Programmer") }
+            }) { Text(appText(R.string.fichiers_ecran_programmer)) }
         },
         dismissButton = {
             Row {
-                if (current != null) TextButton({ cancel(); close() }) { Text("Annuler la programmation") }
-                TextButton(close) { Text("Fermer") }
+                if (current != null) TextButton({ cancel(); close() }) { Text(appText(R.string.fichiers_ecran_annuler_programmation)) }
+                TextButton(close) { Text(appText(R.string.outils_ecran_fermer)) }
             }
         },
     )
@@ -202,7 +203,7 @@ fun StartLaterDialog(t: TransferInfo, current: StartSchedules.Schedule?, save: (
 // CF-46 and CF-47: « Mes fichiers », with « Annuler » after a deletion and the trash.
 // ---------------------------------------------------------------------------------------------
 
-private enum class LibrarySort(val label: String) { RECENT("Les plus récents"), NAME("Nom"), SIZE("Taille") }
+private enum class LibrarySort(val label: String) { RECENT(appText(R.string.fichiers_ecran_plus_recents)), NAME(appText(R.string.fichiers_ecran_nom)), SIZE(appText(R.string.fichiers_ecran_taille)) }
 
 @Composable
 fun LibraryScreen(vm: MainViewModel) {
@@ -218,26 +219,26 @@ fun LibraryScreen(vm: MainViewModel) {
     val work by vm.extracting.collectAsState()
 
     when (page) {
-        "corbeille" -> { FullPage("Corbeille", { page = null; reload++ }) { TrashScreen(vm) }; return }
-        "espace" -> { FullPage("Place occupée", { page = null; reload++ }) { SpaceScreen(vm) }; return }
+        "corbeille" -> { FullPage(appText(R.string.fichiers_ecran_corbeille), { page = null; reload++ }) { TrashScreen(vm) }; return }
+        "espace" -> { FullPage(appText(R.string.fichiers_ecran_place_occupee), { page = null; reload++ }) { SpaceScreen(vm) }; return }
         // OA-26: the files settings open here too (their page stays in Réglages › Fichiers)
-        "fichiers" -> { FullPage("Fichiers terminés", { page = null; reload++ }) { FilesSettingsScreen(vm) }; return }
-        "empreintes" -> { FullPage("Empreintes d'un fichier", { page = null }) { FingerprintScreen(vm) }; return }
+        "fichiers" -> { FullPage(appText(R.string.fichiers_ecran_fichiers_termines), { page = null; reload++ }) { FilesSettingsScreen(vm) }; return }
+        "empreintes" -> { FullPage(appText(R.string.fichiers_ecran_empreintes_fichier), { page = null }) { FingerprintScreen(vm) }; return }
     }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), placeholder = { Text("Chercher dans mes fichiers") }, singleLine = true)
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), placeholder = { Text(appText(R.string.fichiers_ecran_chercher_mes_fichiers)) }, singleLine = true)
             val all = items.orEmpty()
             FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-                FilterChip(type == null, { type = null }, { Text("Tout (${all.size})") })
+                FilterChip(type == null, { type = null }, { Text(appText(R.string.fichiers_ecran_tout, all.size)) })
                 Library.Type.entries.forEach { t ->
                     val n = all.count { it.type == t }
                     if (n > 0) FilterChip(type == t, { type = t }, { Text("${t.label} ($n)") })
                 }
             }
             Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${Format.size(all.sumOf { it.size })} au total", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.fichiers_ecran_total, Format.size(all.sumOf { it.size })), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                 var sortMenu by remember { mutableStateOf(false) }
                 Box {
                     TextButton({ sortMenu = true }) { Text(sort.label) }
@@ -248,18 +249,23 @@ fun LibraryScreen(vm: MainViewModel) {
                 Box {
                     TextButton({ tools = true }, Modifier.testTag("fichiers-outils")) { Text(stringResource(R.string.oa_fichiers_outils)) }
                     DropdownMenu(tools, { tools = false }) {
-                        listOf("fichiers" to "Fichiers terminés", "empreintes" to "Empreintes d'un fichier", "espace" to "Place occupée", "corbeille" to "Corbeille").forEach { (key, title) ->
+                        listOf(
+                            "fichiers" to appText(R.string.fichiers_ecran_fichiers_termines),
+                            "empreintes" to appText(R.string.fichiers_ecran_empreintes_fichier),
+                            "espace" to appText(R.string.fichiers_ecran_place_occupee),
+                            "corbeille" to appText(R.string.fichiers_ecran_corbeille),
+                        ).forEach { (key, title) ->
                             DropdownMenuItem({ Text(title) }, { page = key; tools = false })
                         }
                     }
                 }
             }
-            work?.let { w -> Text("Extraction de ${w.name} : ${Format.size(w.bytes)}", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall) }
+            work?.let { w -> Text(appText(R.string.fichiers_ecran_extraction, w.name, Format.size(w.bytes)), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall) }
             if (items == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(12.dp))
             val q = fr.lillite.partage.core.normalize(query)
             val shown = all.filter { (type == null || it.type == type) && (q.isEmpty() || fr.lillite.partage.core.normalize(it.name).contains(q)) }
                 .let { l -> when (sort) { LibrarySort.RECENT -> l.sortedByDescending { it.modified }; LibrarySort.NAME -> l.sortedBy { it.name.lowercase() }; LibrarySort.SIZE -> l.sortedByDescending { it.size } } }
-            if (items != null && shown.isEmpty()) Text("Aucun fichier terminé ici pour l'instant.", Modifier.padding(16.dp))
+            if (items != null && shown.isEmpty()) Text(appText(R.string.fichiers_ecran_aucun_fichier_termine), Modifier.padding(16.dp))
             LazyColumn(Modifier.fillMaxSize()) {
                 items(shown.take(3_000), key = { it.file.path }) { item ->
                     Row(Modifier.fillMaxWidth().clickable { menu = item }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -279,8 +285,8 @@ fun LibraryScreen(vm: MainViewModel) {
             LaunchedEffect(u) { delay(6_000); undo = null }
             Surface(Modifier.align(Alignment.BottomCenter).padding(12.dp), shape = MaterialTheme.shapes.medium, tonalElevation = 6.dp, shadowElevation = 6.dp) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${u.name} mis à la corbeille", Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    TextButton({ vm.restore(u); undo = null; scope.launch { delay(500); reload++ } }) { Text("Annuler") }
+                    Text(appText(R.string.fichiers_ecran_mis_corbeille, u.name), Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TextButton({ vm.restore(u); undo = null; scope.launch { delay(500); reload++ } }) { Text(appText(R.string.outils_ecran_annuler)) }
                 }
             }
         }
@@ -322,57 +328,57 @@ private fun FileActions(vm: MainViewModel, item: Library.Item, close: () -> Unit
                 verdicts[item.file.path]?.let { Text(verdictText(it), color = verdictColor(it)) }
                 status?.let { Text(it, Modifier.padding(top = 6.dp)) }
                 Spacer(Modifier.padding(4.dp))
-                Button({ if (settings.files.warnDangerous && danger.level != Danger.Level.NONE) warn = danger else { vm.openFile(item.file); close() } }, Modifier.fillMaxWidth()) { Text("Ouvrir") }
-                OutlinedButton({ vm.shareFile(item.file) }, Modifier.fillMaxWidth()) { Text("Partager") }
+                Button({ if (settings.files.warnDangerous && danger.level != Danger.Level.NONE) warn = danger else { vm.openFile(item.file); close() } }, Modifier.fillMaxWidth()) { Text(appText(R.string.outils_ecran_ouvrir)) }
+                OutlinedButton({ vm.shareFile(item.file) }, Modifier.fillMaxWidth()) { Text(appText(R.string.fichiers_ecran_partager)) }
                 if (archive && Extractor.kindOf(item.file) == Extractor.Kind.RAR && vm.rarExtension() !is fr.lillite.partage.files.RarExtension.State.Ready) {
                     RarExtensionCard(vm)
                 }
                 if (archive) OutlinedButton({
-                    status = "Extraction…"
+                    status = appText(R.string.fichiers_ecran_extraction2)
                     scope.launch { status = extractText(vm.extract(item.file, null)) { password = true } }
-                }, Modifier.fillMaxWidth()) { Text("Extraire ici") }
+                }, Modifier.fillMaxWidth()) { Text(appText(R.string.fichiers_ecran_extraire_ici)) }
                 if (settings.files.virusTotal) OutlinedButton({
-                    status = "Contrôle par VirusTotal (seule l'empreinte part)…"
+                    status = appText(R.string.fichiers_ecran_controle_virustotal_seule)
                     scope.launch { status = verdictText(vm.scanVirus(item.file)) }
-                }, Modifier.fillMaxWidth()) { Text("Contrôler avec VirusTotal") }
+                }, Modifier.fillMaxWidth()) { Text(appText(R.string.fichiers_ecran_controler_virustotal)) }
                 OutlinedButton({
                     scope.launch { val t = vm.trash(item.file); deleted(t); close() }
-                }, Modifier.fillMaxWidth()) { Text("Supprimer (corbeille)") }
+                }, Modifier.fillMaxWidth()) { Text(appText(R.string.fichiers_ecran_supprimer_corbeille)) }
             }
         },
-        confirmButton = { TextButton(close) { Text("Fermer") } },
+        confirmButton = { TextButton(close) { Text(appText(R.string.outils_ecran_fermer)) } },
     )
     warn?.let { v ->
         AlertDialog(
             onDismissRequest = { warn = null },
-            title = { Text(if (v.level == Danger.Level.DANGER) "Fichier suspect" else "Attention") },
+            title = { Text(if (v.level == Danger.Level.DANGER) appText(R.string.fichiers_ecran_fichier_suspect) else appText(R.string.fichiers_ecran_attention)) },
             text = { Text("${item.name} : ${v.reason}.") },
-            confirmButton = { TextButton({ warn = null; vm.openFile(item.file); close() }) { Text("Ouvrir quand même") } },
-            dismissButton = { TextButton({ warn = null }) { Text("Ne pas ouvrir") } },
+            confirmButton = { TextButton({ warn = null; vm.openFile(item.file); close() }) { Text(appText(R.string.fichiers_ecran_ouvrir_quand_meme)) } },
+            dismissButton = { TextButton({ warn = null }) { Text(appText(R.string.fichiers_ecran_ouvrir)) } },
         )
     }
     if (password) PasswordDialog(item.name, { pw ->
-        password = false; status = "Extraction…"
+        password = false; status = appText(R.string.fichiers_ecran_extraction2)
         scope.launch { status = extractText(vm.extract(item.file, pw)) { password = true } }
     }) { password = false }
 }
 
 private fun extractText(r: Extractor.Result, askPassword: () -> Unit): String = when (r) {
-    is Extractor.Result.Done -> "Extrait : ${r.files} fichier(s), ${Format.size(r.bytes)}, dans « ${r.dir.name} »."
-    Extractor.Result.NeedsPassword -> { askPassword(); "Mot de passe demandé (ou incorrect)." }
-    is Extractor.Result.Unsupported -> "Non extrait : ${r.reason}. « Ouvrir » propose une autre appli."
-    is Extractor.Result.Failed -> "Échec : ${r.reason}."
-    Extractor.Result.LaterVolume -> "C'est une partie suivante : extrais la première (.001 ou part1)."
+    is Extractor.Result.Done -> appText(R.string.fichiers_ecran_extrait_fichier, r.files, Format.size(r.bytes), r.dir.name)
+    Extractor.Result.NeedsPassword -> { askPassword(); appText(R.string.fichiers_ecran_mot_passe_demande) }
+    is Extractor.Result.Unsupported -> appText(R.string.fichiers_ecran_non_extrait_ouvrir, r.reason)
+    is Extractor.Result.Failed -> appText(R.string.fichiers_ecran_echec, r.reason)
+    Extractor.Result.LaterVolume -> appText(R.string.fichiers_ecran_partie_suivante_extrais)
 }
 
 private fun verdictText(v: VirusTotal.Verdict): String = when (v) {
     is VirusTotal.Verdict.Known -> when {
-        v.dangerous -> "DANGEREUX : ${v.malicious} antivirus sur ${v.total} le signalent. Ne l'ouvre pas."
-        v.doubtful -> "Douteux : ${v.malicious + v.suspicious} antivirus sur ${v.total} s'en méfient."
-        else -> "Aucun des ${v.total} antivirus de VirusTotal ne le signale."
+        v.dangerous -> appText(R.string.fichiers_ecran_dangereux_antivirus_signalent, v.malicious, v.total)
+        v.doubtful -> appText(R.string.fichiers_ecran_douteux_antivirus_mefient, v.malicious + v.suspicious, v.total)
+        else -> appText(R.string.fichiers_ecran_aucun_antivirus_virustotal, v.total)
     }
-    VirusTotal.Verdict.Unknown -> "Inconnu de VirusTotal (personne ne l'y a encore envoyé) : pas d'avis."
-    is VirusTotal.Verdict.Failed -> "VirusTotal : ${v.reason}"
+    VirusTotal.Verdict.Unknown -> appText(R.string.fichiers_ecran_inconnu_virustotal_personne)
+    is VirusTotal.Verdict.Failed -> appText(R.string.fichiers_ecran_virustotal, v.reason)
 }
 
 @Composable
@@ -384,16 +390,16 @@ private fun PasswordDialog(name: String, ok: (CharArray) -> Unit, close: () -> U
     var pw by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Mot de passe de l'archive") },
+        title = { Text(appText(R.string.fichiers_ecran_mot_passe_archive)) },
         text = {
             Column {
                 Text(name, style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(pw, { pw = it }, singleLine = true, visualTransformation = PasswordVisualTransformation(), label = { Text("Mot de passe") })
-                Text("Il n'est ni enregistré ni envoyé.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(pw, { pw = it }, singleLine = true, visualTransformation = PasswordVisualTransformation(), label = { Text(appText(R.string.fichiers_ecran_mot_passe)) })
+                Text(appText(R.string.fichiers_ecran_enregistre_envoye), style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = { TextButton({ ok(pw.toCharArray()) }, enabled = pw.isNotEmpty()) { Text("Extraire") } },
-        dismissButton = { TextButton(close) { Text("Annuler") } },
+        confirmButton = { TextButton({ ok(pw.toCharArray()) }, enabled = pw.isNotEmpty()) { Text(appText(R.string.fichiers_ecran_extraire)) } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.outils_ecran_annuler)) } },
     )
 }
 
@@ -404,23 +410,27 @@ fun TrashScreen(vm: MainViewModel) {
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Text(
-            if (s.files.trashDays > 0) "Les fichiers supprimés restent ${s.files.trashDays} jours ici, puis sont effacés pour de bon (réglable dans Réglages › Fichiers terminés)."
-            else "Les fichiers supprimés sont effacés pour de bon quelques secondes après « Annuler ».",
+            if (s.files.trashDays > 0) appText(R.string.fichiers_ecran_fichiers_supprimes_restent, s.files.trashDays)
+            else appText(R.string.fichiers_ecran_fichiers_supprimes_sont),
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
         )
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${items.size} élément(s) · ${Format.size(items.sumOf { it.bytes })}", Modifier.weight(1f))
-            TextButton({ confirm = true }, enabled = items.isNotEmpty()) { Text("Vider") }
+            Text(appText(R.string.fichiers_ecran_element, items.size, Format.size(items.sumOf { it.bytes })), Modifier.weight(1f))
+            TextButton({ confirm = true }, enabled = items.isNotEmpty()) { Text(appText(R.string.fichiers_ecran_vider)) }
         }
         LazyColumn(Modifier.fillMaxSize()) {
             items(items.sortedByDescending { it.deletedAt }, key = { it.id }) { t ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(t.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text("${Format.size(t.bytes)} · supprimé " + java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.FRANCE).format(java.util.Date(t.deletedAt)), style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            appText(R.string.fichiers_ecran_supprime, Format.size(t.bytes)) +
+                                java.text.SimpleDateFormat("d MMM HH:mm", fr.lillite.partage.core.i18n.Texts.locale).format(java.util.Date(t.deletedAt)),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
-                    TextButton({ vm.restore(t) }) { Text("Restaurer") }
-                    TextButton({ vm.eraseFromTrash(t) }) { Text("Effacer") }
+                    TextButton({ vm.restore(t) }) { Text(appText(R.string.fichiers_ecran_restaurer)) }
+                    TextButton({ vm.eraseFromTrash(t) }) { Text(appText(R.string.fichiers_ecran_effacer)) }
                 }
                 HorizontalDivider()
             }
@@ -428,10 +438,10 @@ fun TrashScreen(vm: MainViewModel) {
     }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
-        title = { Text("Vider la corbeille ?") },
-        text = { Text("${items.size} élément(s) seront effacés pour de bon.") },
-        confirmButton = { TextButton({ vm.emptyTrash(); confirm = false }) { Text("Vider") } },
-        dismissButton = { TextButton({ confirm = false }) { Text("Annuler") } },
+        title = { Text(appText(R.string.fichiers_ecran_vider_corbeille)) },
+        text = { Text(appText(R.string.fichiers_ecran_element_seront_effaces, items.size)) },
+        confirmButton = { TextButton({ vm.emptyTrash(); confirm = false }) { Text(appText(R.string.fichiers_ecran_vider)) } },
+        dismissButton = { TextButton({ confirm = false }) { Text(appText(R.string.outils_ecran_annuler)) } },
     )
 }
 
@@ -447,30 +457,30 @@ fun SpaceScreen(vm: MainViewModel) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         val s = space
         if (s == null) { LinearProgressIndicator(Modifier.fillMaxWidth()); return@Column }
-        Text("Libre : ${Format.size(s.free)} sur ${Format.size(s.total)}", style = MaterialTheme.typography.titleMedium)
+        Text(appText(R.string.fichiers_ecran_libre, Format.size(s.free), Format.size(s.total)), style = MaterialTheme.typography.titleMedium)
         LinearProgressIndicator({ if (s.total > 0) 1f - s.free.toFloat() / s.total else 0f }, Modifier.fillMaxWidth().padding(vertical = 6.dp))
         Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             Column(Modifier.padding(12.dp)) {
                 s.parts.forEach { u -> Row { Text(u.label, Modifier.weight(1f)); Text("${Format.size(u.bytes)} · ${u.files}") } }
             }
         }
-        Text("Dossiers les plus lourds", style = MaterialTheme.typography.titleSmall)
+        Text(appText(R.string.fichiers_ecran_dossiers_plus_lourds), style = MaterialTheme.typography.titleSmall)
         s.folders.forEach { u -> Row(Modifier.padding(vertical = 2.dp)) { Text(u.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis); Text(Format.size(u.bytes)) } }
-        Text("Restes inutilisés", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall)
-        if (s.leftovers.isEmpty()) Text("Rien à nettoyer.", style = MaterialTheme.typography.bodySmall)
+        Text(appText(R.string.fichiers_ecran_restes_inutilises), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall)
+        if (s.leftovers.isEmpty()) Text(appText(R.string.fichiers_ecran_rien_nettoyer), style = MaterialTheme.typography.bodySmall)
         else {
-            Text("Rien ne les utilise : ni téléchargement, ni partage. Ils partent à la corbeille (récupérables).", style = MaterialTheme.typography.bodySmall)
+            Text(appText(R.string.fichiers_ecran_rien_utilise_telechargement), style = MaterialTheme.typography.bodySmall)
             s.leftovers.forEach { l ->
                 Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(l.file.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("${l.why} · ${Format.size(l.bytes)}", style = MaterialTheme.typography.bodySmall)
                     }
-                    TextButton({ scope.launch { vm.trash(l.file); reload++ } }) { Text("Nettoyer") }
+                    TextButton({ scope.launch { vm.trash(l.file); reload++ } }) { Text(appText(R.string.fichiers_ecran_nettoyer)) }
                 }
             }
             Button({ scope.launch { s.leftovers.forEach { vm.trash(it.file) }; reload++ } }, Modifier.padding(top = 6.dp)) {
-                Text("Tout nettoyer (${Format.size(s.leftovers.sumOf { it.bytes })})")
+                Text(appText(R.string.fichiers_ecran_tout_nettoyer, Format.size(s.leftovers.sumOf { it.bytes })))
             }
         }
     }
@@ -491,44 +501,47 @@ fun FingerprintScreen(vm: MainViewModel) {
         if (uri != null) {
             result = null; error = null; done = 0
             scope.launch {
-                runCatching { vm.fingerprints(uri) { done = it } }.onSuccess { result = it }.onFailure { error = it.message ?: "lecture impossible" }
+                runCatching { vm.fingerprints(uri) { done = it } }.onSuccess { result = it }.onFailure { error = it.message ?: appText(R.string.fichiers_ecran_lecture_impossible) }
                 done = -1
             }
         }
     }
     val clip = androidx.compose.ui.platform.LocalClipboardManager.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text("Calcule les empreintes d'un fichier du téléphone pour vérifier qu'il est intact, ou trouver d'autres sources. Le fichier ne quitte pas le téléphone.", style = MaterialTheme.typography.bodySmall)
-        Button({ pick.launch(arrayOf("*/*")) }, Modifier.padding(vertical = 8.dp), enabled = done < 0) { Text("Choisir un fichier") }
-        if (done >= 0) { Text("Lecture : ${Format.size(done)}"); LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        Text(appText(R.string.fichiers_ecran_calcule_empreintes_fichier), style = MaterialTheme.typography.bodySmall)
+        Button({ pick.launch(arrayOf("*/*")) }, Modifier.padding(vertical = 8.dp), enabled = done < 0) { Text(appText(R.string.outils_ecran_choisir_fichier)) }
+        if (done >= 0) { Text(appText(R.string.fichiers_ecran_lecture, Format.size(done))); LinearProgressIndicator(Modifier.fillMaxWidth()) }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         result?.let { p ->
             Text(p.name, style = MaterialTheme.typography.titleMedium)
             Text(Format.size(p.size), style = MaterialTheme.typography.bodySmall)
-            listOfNotNull("eD2k" to p.ed2k, "AICH" to p.aich, "SHA-1" to p.r.sha1, "SHA-256" to p.r.sha256, "BitTorrent v2 (racine)" to p.r.btV2Root)
+            listOfNotNull("eD2k" to p.ed2k, "AICH" to p.aich, "SHA-1" to p.r.sha1, "SHA-256" to p.r.sha256, appText(R.string.fichiers_ecran_bittorrent_racine) to p.r.btV2Root)
                 .filter { it.second != null }.forEach { (k, v) ->
                     Column(Modifier.fillMaxWidth().clickable { clip.setText(androidx.compose.ui.text.AnnotatedString(v!!)) }.padding(vertical = 4.dp)) {
                         Text(k, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         Text(v!!, style = MaterialTheme.typography.bodySmall)
                     }
                 }
-            Text("Touche une empreinte pour la copier.", style = MaterialTheme.typography.bodySmall)
-            OutlinedTextField(expected, { expected = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Empreinte attendue (à coller)") }, singleLine = true)
+            Text(appText(R.string.fichiers_ecran_touche_empreinte_copier), style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(expected, { expected = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text(appText(R.string.fichiers_ecran_empreinte_attendue_coller)) }, singleLine = true)
             if (expected.isNotBlank()) {
                 val m = fr.lillite.partage.core.files.Fingerprint.matches(expected, p.r, p.ed2k)
-                Text(if (m != null) "Identique ($m) : le fichier est intact." else "Différente : ce n'est pas le même fichier, ou il est abîmé.", color = if (m != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                Text(
+                    if (m != null) appText(R.string.fichiers_ecran_identique_fichier_intact, m) else appText(R.string.fichiers_ecran_differente_meme_fichier),
+                    color = if (m != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                )
                 // SHA-1 and eD2k (MD4) catch any damage, but someone can forge a different file with the same one.
-                if (m == "SHA-1" || m == "eD2k") Text("$m suffit contre un fichier abîmé, pas contre un fichier truqué exprès : compare aussi le SHA-256 si la source le publie.", style = MaterialTheme.typography.bodySmall)
+                if (m == "SHA-1" || m == "eD2k") Text(appText(R.string.fichiers_ecran_suffit_contre_fichier, m), style = MaterialTheme.typography.bodySmall)
             }
-            Text("Retrouver ce fichier sur les réseaux", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall)
+            Text(appText(R.string.fichiers_ecran_retrouver_fichier_reseaux), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall)
             p.ed2k?.let { h ->
                 OutlinedButton({
                     val name = p.name.replace("|", "_")
                     vm.download("ed2k://|file|$name|${p.size}|$h|" + (p.aich?.let { "h=$it|" } ?: "") + "/", name)
-                }, Modifier.fillMaxWidth()) { Text("Chercher des sources eMule (même fichier, à l'octet près)") }
+                }, Modifier.fillMaxWidth()) { Text(appText(R.string.fichiers_ecran_chercher_sources_emule)) }
             }
-            OutlinedButton({ vm.search(p.name.substringBeforeLast('.'), fr.lillite.partage.core.Category.ALL) }, Modifier.fillMaxWidth()) { Text("Chercher par son nom") }
-            Text("BitTorrent ne permet pas de chercher un fichier par son empreinte : la recherche par nom trouve les torrents qui le contiennent.", style = MaterialTheme.typography.bodySmall)
+            OutlinedButton({ vm.search(p.name.substringBeforeLast('.'), fr.lillite.partage.core.Category.ALL) }, Modifier.fillMaxWidth()) { Text(appText(R.string.fichiers_ecran_chercher_son_nom)) }
+            Text(appText(R.string.fichiers_ecran_bittorrent_permet_chercher), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -546,40 +559,40 @@ fun FilesSettingsScreen(vm: MainViewModel) {
     var key by remember { mutableStateOf(false) }
     var days by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        Line("Noms propres", "Points et tirets bas remplacés par des espaces, publicités de sites retirées (« www.site.com - »)", f.cleanNames) { v -> set { it.copy(cleanNames = v) } }
-        TextButton({ rules = true }, Modifier.padding(start = 8.dp)) { Text("Mes règles de nettoyage (${f.nameRules.size})") }
-        Line("Ranger automatiquement", "Films dans « ${f.moviesFolder}/Titre (Année) », séries dans « ${f.seriesFolder}/Nom/Saison N », musique par artiste et album. Une catégorie avec son propre dossier garde la priorité.", f.organize) { v -> set { it.copy(organize = v) } }
-        Line("Extraire les archives", "zip, 7z, tar, gz, bz2, xz (et RAR avec l'extension RAR) à la fin du téléchargement, dans un dossier à côté. L'archive est gardée (elle reste partagée).", f.extract) { v -> set { it.copy(extract = v) } }
+        Line(appText(R.string.fichiers_ecran_noms_propres), appText(R.string.fichiers_ecran_points_tirets_bas), f.cleanNames) { v -> set { it.copy(cleanNames = v) } }
+        TextButton({ rules = true }, Modifier.padding(start = 8.dp)) { Text(appText(R.string.fichiers_ecran_mes_regles_nettoyage, f.nameRules.size)) }
+        Line(appText(R.string.fichiers_ecran_ranger_automatiquement), appText(R.string.fichiers_ecran_films_titre_annee, f.moviesFolder, f.seriesFolder), f.organize) { v -> set { it.copy(organize = v) } }
+        Line(appText(R.string.fichiers_ecran_extraire_archives), appText(R.string.fichiers_ecran_zip_tar_rar), f.extract) { v -> set { it.copy(extract = v) } }
         RarExtensionCard(vm)
-        Line("Supprimer l'archive après extraction", "Elle part à la corbeille et n'est plus partagée", f.deleteArchive) { v -> set { it.copy(deleteArchive = v) } }
+        Line(appText(R.string.fichiers_ecran_supprimer_archive_apres), appText(R.string.fichiers_ecran_elle_part_corbeille), f.deleteArchive) { v -> set { it.copy(deleteArchive = v) } }
         Row(Modifier.fillMaxWidth().clickable { days = true }.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Column {
-                Text("Corbeille", style = MaterialTheme.typography.titleMedium)
-                Text(if (f.trashDays > 0) "Garder ${f.trashDays} jours" else "Effacer tout de suite (après « Annuler »)", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.fichiers_ecran_corbeille), style = MaterialTheme.typography.titleMedium)
+                Text(if (f.trashDays > 0) appText(R.string.fichiers_ecran_garder_jours, f.trashDays) else appText(R.string.fichiers_ecran_effacer_tout_suite), style = MaterialTheme.typography.bodySmall)
             }
         }
-        Line("Avertir avant d'ouvrir un programme", "Applis, programmes, scripts et fichiers déguisés (« film.avi.exe »)", f.warnDangerous) { v -> set { it.copy(warnDangerous = v) } }
-        Line("Contrôle antivirus VirusTotal", "Seule l'empreinte du fichier est envoyée, jamais le fichier. Demande ta clé gratuite.", f.virusTotal) { v -> set { it.copy(virusTotal = v) } }
+        Line(appText(R.string.fichiers_ecran_avertir_avant_ouvrir), appText(R.string.fichiers_ecran_applis_programmes_scripts), f.warnDangerous) { v -> set { it.copy(warnDangerous = v) } }
+        Line(appText(R.string.fichiers_ecran_controle_antivirus_virustotal), appText(R.string.fichiers_ecran_seule_empreinte_fichier), f.virusTotal) { v -> set { it.copy(virusTotal = v) } }
         if (f.virusTotal) {
-            Line("Contrôler seul les programmes et archives terminés", "Sinon : à la demande, depuis « Mes fichiers »", f.virusTotalAuto) { v -> set { it.copy(virusTotalAuto = v) } }
-            TextButton({ key = true }, Modifier.padding(start = 8.dp)) { Text(if (vm.virusTotalKey.isNullOrBlank()) "Ajouter ma clé VirusTotal" else "Changer ma clé VirusTotal") }
+            Line(appText(R.string.fichiers_ecran_controler_seul_programmes), appText(R.string.fichiers_ecran_sinon_demande_depuis), f.virusTotalAuto) { v -> set { it.copy(virusTotalAuto = v) } }
+            TextButton({ key = true }, Modifier.padding(start = 8.dp)) { Text(if (vm.virusTotalKey.isNullOrBlank()) appText(R.string.fichiers_ecran_ajouter_cle_virustotal) else appText(R.string.fichiers_ecran_changer_cle_virustotal)) }
         }
     }
     if (rules) RulesDialog(f.nameRules, { r -> set { it.copy(nameRules = r) } }) { rules = false }
     if (key) VirusTotalKeyDialog(vm) { key = false }
     if (days) AlertDialog(
         onDismissRequest = { days = false },
-        title = { Text("Corbeille") },
+        title = { Text(appText(R.string.fichiers_ecran_corbeille)) },
         text = {
             Column {
                 listOf(0, 1, 3, 7, 14, 30).forEach { d ->
                     Row(Modifier.fillMaxWidth().clickable { set { it.copy(trashDays = d) }; days = false }.padding(vertical = 8.dp)) {
-                        Text(if (d == 0) "Effacer tout de suite" else "$d jour" + if (d > 1) "s" else "")
+                        Text(if (d == 0) appText(R.string.fichiers_ecran_effacer_tout_suite2) else appText(R.string.fichiers_ecran_jour, d) + if (d > 1) "s" else "")
                     }
                 }
             }
         },
-        confirmButton = { TextButton({ days = false }) { Text("Fermer") } },
+        confirmButton = { TextButton({ days = false }) { Text(appText(R.string.outils_ecran_fermer)) } },
     )
 }
 
@@ -596,44 +609,41 @@ fun RarExtensionCard(vm: MainViewModel) {
     LaunchedEffect(Unit) { while (true) { delay(2_000); tick++ } }
     Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Column(Modifier.padding(12.dp)) {
-            Text("Extension RAR", style = MaterialTheme.typography.titleMedium)
+            Text(appText(R.string.fichiers_ecran_extension_rar), style = MaterialTheme.typography.titleMedium)
             when (val st = state) {
                 is fr.lillite.partage.files.RarExtension.State.Ready -> {
-                    Text("Installée (version ${st.version}). Les archives RAR s'extraient, même protégées par un mot de passe ou en plusieurs parties.", style = MaterialTheme.typography.bodySmall)
+                    Text(appText(R.string.fichiers_ecran_installee_version_archives, st.version), style = MaterialTheme.typography.bodySmall)
                     Row {
-                        TextButton({ vm.openRarExtensionAbout() }) { Text("À propos et licence") }
-                        TextButton({ vm.installRarExtension() }, enabled = canInstall) { Text("Mettre à jour") }
+                        TextButton({ vm.openRarExtensionAbout() }) { Text(appText(R.string.fichiers_ecran_propos_licence)) }
+                        TextButton({ vm.installRarExtension() }, enabled = canInstall) { Text(appText(R.string.fichiers_ecran_mettre_jour)) }
                     }
                 }
                 fr.lillite.partage.files.RarExtension.State.OtherKey -> Text(
-                    "Une extension RAR est installée, mais signée par une autre clé que l'appli : elles refusent de se parler. " +
-                        "Désinstalle-la, puis installe celle qui va avec cette version de l'appli.",
+                    appText(R.string.fichiers_ecran_extension_rar_installee),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
                 )
                 fr.lillite.partage.files.RarExtension.State.Missing -> {
                     Text(
-                        "Les archives RAR (y compris protégées par un mot de passe, RAR 5 et RAR 7) s'ouvrent avec une petite appli à part, " +
-                            "l'extension RAR, publiée avec chaque version de Partage P2P. Elle est à part parce qu'elle utilise UnRAR, " +
-                            "sous une licence que l'appli principale ne peut pas inclure. Elle n'a pas accès à Internet ni à tes fichiers.",
+                        appText(R.string.fichiers_ecran_archives_rar_compris),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     if (!canInstall) {
-                        Text("Autorise d'abord Partage P2P à installer des applis :", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
-                        TextButton({ runCatching { c.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${c.packageName}".toUri())) } }) { Text("Autoriser") }
+                        Text(appText(R.string.fichiers_ecran_autorise_abord_partage), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
+                        TextButton({ runCatching { c.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${c.packageName}".toUri())) } }) { Text(appText(R.string.fichiers_ecran_autoriser)) }
                     }
                     Button({ vm.installRarExtension() }, Modifier.padding(top = 6.dp), enabled = canInstall && install !is fr.lillite.partage.update.Updater.ExtensionState.Downloading) {
-                        Text("Installer l'extension RAR")
+                        Text(appText(R.string.fichiers_ecran_installer_extension_rar))
                     }
                 }
             }
             when (val i = install) {
-                fr.lillite.partage.update.Updater.ExtensionState.Searching -> Text("Recherche de l'extension dans les versions du projet…", style = MaterialTheme.typography.bodySmall)
+                fr.lillite.partage.update.Updater.ExtensionState.Searching -> Text(appText(R.string.fichiers_ecran_recherche_extension_versions), style = MaterialTheme.typography.bodySmall)
                 is fr.lillite.partage.update.Updater.ExtensionState.Downloading -> {
-                    Text("Téléchargement : ${Format.size(i.done)} / ${Format.size(i.total)}", style = MaterialTheme.typography.bodySmall)
+                    Text(appText(R.string.fichiers_ecran_telechargement, Format.size(i.done), Format.size(i.total)), style = MaterialTheme.typography.bodySmall)
                     LinearProgressIndicator({ if (i.total > 0) i.done.toFloat() / i.total else 0f }, Modifier.fillMaxWidth())
                 }
-                fr.lillite.partage.update.Updater.ExtensionState.Installing -> Text("Vérifiée (même clé que l'appli). Android demande ta confirmation pour l'installer.", style = MaterialTheme.typography.bodySmall)
-                fr.lillite.partage.update.Updater.ExtensionState.Installed -> Text("Extension RAR installée.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                fr.lillite.partage.update.Updater.ExtensionState.Installing -> Text(appText(R.string.fichiers_ecran_verifiee_meme_cle), style = MaterialTheme.typography.bodySmall)
+                fr.lillite.partage.update.Updater.ExtensionState.Installed -> Text(appText(R.string.fichiers_ecran_extension_rar_installee2), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 is fr.lillite.partage.update.Updater.ExtensionState.Failed -> Text(i.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 fr.lillite.partage.update.Updater.ExtensionState.Idle -> Unit
             }
@@ -658,29 +668,33 @@ private fun RulesDialog(current: List<NameRule>, save: (List<NameRule>) -> Unit,
     var find by remember { mutableStateOf("") }
     var replace by remember { mutableStateOf("") }
     var regex by remember { mutableStateOf(false) }
-    var sample by remember { mutableStateOf("Mon.Film.2020.VOSTFR.1080p.mkv") }
+    var sample by remember { mutableStateOf(appText(R.string.fichiers_ecran_mon_film_vostfr)) }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Règles de nettoyage") },
+        title = { Text(appText(R.string.fichiers_ecran_regles_nettoyage)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Appliquées après le nettoyage automatique, dans l'ordre.", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.fichiers_ecran_appliquees_apres_nettoyage), style = MaterialTheme.typography.bodySmall)
                 list.forEachIndexed { i, r ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("« ${r.find} » → « ${r.replace} »" + if (r.regex) " (expression)" else "", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                        TextButton({ list = list.filterIndexed { j, _ -> j != i } }) { Text("Retirer") }
+                        Text("« ${r.find} » → « ${r.replace} »" + if (r.regex) appText(R.string.fichiers_ecran_expression_entre_parentheses) else "", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        TextButton({ list = list.filterIndexed { j, _ -> j != i } }) { Text(appText(R.string.fichiers_ecran_retirer)) }
                     }
                 }
-                OutlinedTextField(find, { find = it }, label = { Text("Chercher") }, singleLine = true)
-                OutlinedTextField(replace, { replace = it }, label = { Text("Remplacer par (vide : retirer)") }, singleLine = true)
-                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(regex, { regex = it }); Text("Expression régulière") }
-                TextButton({ if (find.isNotEmpty()) { list = list + NameRule(find, replace, regex); find = ""; replace = "" } }) { Text("Ajouter la règle") }
-                OutlinedTextField(sample, { sample = it }, label = { Text("Essai") }, singleLine = true)
-                Text("Résultat : " + fr.lillite.partage.core.files.NameCleaner.clean(sample, list.map { fr.lillite.partage.core.files.NameCleaner.Rule(it.find, it.replace, it.regex) }), style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(find, { find = it }, label = { Text(appText(R.string.fichiers_ecran_chercher)) }, singleLine = true)
+                OutlinedTextField(replace, { replace = it }, label = { Text(appText(R.string.fichiers_ecran_remplacer_vide_retirer)) }, singleLine = true)
+                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(regex, { regex = it }); Text(appText(R.string.fichiers_ecran_expression_reguliere)) }
+                TextButton({ if (find.isNotEmpty()) { list = list + NameRule(find, replace, regex); find = ""; replace = "" } }) { Text(appText(R.string.fichiers_ecran_ajouter_regle)) }
+                OutlinedTextField(sample, { sample = it }, label = { Text(appText(R.string.fichiers_ecran_essai)) }, singleLine = true)
+                Text(
+                    appText(R.string.fichiers_ecran_resultat) +
+                        fr.lillite.partage.core.files.NameCleaner.clean(sample, list.map { fr.lillite.partage.core.files.NameCleaner.Rule(it.find, it.replace, it.regex) }),
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         },
-        confirmButton = { TextButton({ save(list); close() }) { Text("Enregistrer") } },
-        dismissButton = { TextButton(close) { Text("Annuler") } },
+        confirmButton = { TextButton({ save(list); close() }) { Text(appText(R.string.fichiers_ecran_enregistrer)) } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.outils_ecran_annuler)) } },
     )
 }
 
@@ -691,20 +705,20 @@ private fun VirusTotalKeyDialog(vm: MainViewModel, close: () -> Unit) {
     var key by remember { mutableStateOf(vm.virusTotalKey.orEmpty()) }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Clé VirusTotal") },
+        title = { Text(appText(R.string.fichiers_ecran_cle_virustotal)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Comment l'obtenir (gratuit, 2 minutes) :", style = MaterialTheme.typography.titleSmall)
-                Text("1. Ouvre virustotal.com et crée un compte gratuit (« Sign up »), puis confirme ton e-mail.")
-                Text("2. Une fois connecté, ouvre la page de ta clé avec le bouton ci-dessous.")
-                Text("3. Copie la longue suite de lettres et de chiffres, puis colle-la ici.")
-                TextButton({ runCatching { c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, "https://www.virustotal.com/gui/my-apikey".toUri())) } }) { Text("Ouvrir la page de ma clé") }
-                Text("Clé gratuite : 4 contrôles par minute et 500 par jour, pour un usage personnel ; l'appli respecte ces limites seule.", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(key, { key = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Clé API") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                Text("Elle est chiffrée par le téléphone et n'est jamais incluse dans les sauvegardes ni les rapports.", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.fichiers_ecran_comment_obtenir_gratuit), style = MaterialTheme.typography.titleSmall)
+                Text(appText(R.string.fichiers_ecran_ouvre_virustotal_com))
+                Text(appText(R.string.fichiers_ecran_fois_connecte_ouvre))
+                Text(appText(R.string.fichiers_ecran_copie_longue_suite))
+                TextButton({ runCatching { c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, "https://www.virustotal.com/gui/my-apikey".toUri())) } }) { Text(appText(R.string.fichiers_ecran_ouvrir_page_cle)) }
+                Text(appText(R.string.fichiers_ecran_cle_gratuite_controles), style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(key, { key = it.trim() }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.fichiers_ecran_cle_api)) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                Text(appText(R.string.fichiers_ecran_elle_chiffree_telephone), style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = { TextButton({ vm.virusTotalKey = key; close() }) { Text("Enregistrer") } },
-        dismissButton = { TextButton(close) { Text("Annuler") } },
+        confirmButton = { TextButton({ vm.virusTotalKey = key; close() }) { Text(appText(R.string.fichiers_ecran_enregistrer)) } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.outils_ecran_annuler)) } },
     )
 }

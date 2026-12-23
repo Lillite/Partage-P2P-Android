@@ -9,7 +9,8 @@ import java.io.File
  * The screens are Compose code: these checks read their sources, as the « rien retiré » rule asks.
  */
 class CreateTorrentEntriesTest {
-    private fun src(name: String) = File("src/main/kotlin/fr/lillite/partage/$name").readText()
+    // CF-62 (lot L3): the texts moved to the strings files are read back in place, in French
+    private fun src(name: String) = fr.lillite.partage.i18n.SourceTexts.resolve(File("src/main/kotlin/fr/lillite/partage/$name").readText())
 
     @Test fun ct1TheTorrentsAddMenuOffersCreationNextToTheOldEntries() {
         val s = src("ui/TorrentsScreen.kt")
@@ -63,7 +64,7 @@ class CreateTorrentEntriesTest {
     }
 
     @Test fun ct8ToCt22TheScreenKeepsItsOldControlsAndGetsTheNewOnes() {
-        val s = src("ui/ToolsScreens.kt").substringAfter("fun CreateTorrentScreen").substringBefore("private const val NO_PATH")
+        val s = src("ui/ToolsScreens.kt").substringAfter("fun CreateTorrentScreen").substringBefore("private val NO_PATH")
         // before this change
         listOf(
             "Parcourir…", "AllFilesAccessButton()", "Taille des pièces", "Trackers (un par ligne", "Web seeds (un par ligne)", "Commentaire",

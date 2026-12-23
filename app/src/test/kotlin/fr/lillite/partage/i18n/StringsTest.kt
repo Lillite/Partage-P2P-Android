@@ -35,12 +35,29 @@ class StringsTest {
         for ((name, text) in fr) assertEquals("valeurs de $name", values(text), values(en.getValue(name)))
     }
 
-    /** Lot L3: every text a screen of the Flux names exists in French and in English, and no French sentence stays in its code. */
+    /** Lot L3a: every text a screen of the Flux names exists in French and in English, and no French sentence stays in its code. */
     @Test
     fun theFluxScreensAreTranslated() {
+        assertTranslated("FeedScreen", "FeedRulesScreen", "RssScreen")
         val fr = texts("values")
         val en = texts("values-en")
-        for (name in listOf("FeedScreen", "FeedRulesScreen", "RssScreen")) {
+        assertEquals("Règle « %1\$s »", fr["flux_regles_regle"])
+        assertEquals("Rule « %1\$s »", en["flux_regles_regle"])
+    }
+
+    /** Lot L3b: the tools (create a torrent, IP filter, statistics, trackers), Mes fichiers and the automation pages. */
+    @Test
+    fun theToolsFilesAndAutomationScreensAreTranslated() {
+        assertTranslated("ToolsScreens", "FilesScreens", "AutomationScreens")
+        val en = texts("values-en")
+        // the Tasker commands are data: the same words in both languages
+        assertTrue(en.getValue("auto_ecran_tasker_action_envoyer").contains("commande:<pause | reprise | lien | profil | etat>"))
+    }
+
+    private fun assertTranslated(vararg names: String) {
+        val fr = texts("values")
+        val en = texts("values-en")
+        for (name in names) {
             val source = File("src/main/kotlin/fr/lillite/partage/ui/$name.kt").readText()
             val used = Regex("""R\.string\.(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
             assertTrue("$name lit ses textes", used.size > 40)
@@ -52,8 +69,6 @@ class StringsTest {
                 .flatMap { line -> literal.findAll(line).map { it.value }.filter { word.containsMatchIn(it) }.toList() }
             assertEquals("$name : textes français restés dans le code", emptyList<String>(), french)
         }
-        assertEquals("Règle « %1\$s »", fr["flux_regles_regle"])
-        assertEquals("Rule « %1\$s »", en["flux_regles_regle"])
     }
 
     @Test

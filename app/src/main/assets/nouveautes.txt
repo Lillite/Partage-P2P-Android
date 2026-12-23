@@ -225,3 +225,4 @@
 
 # Flux en anglais
 - Le Flux, ses règles, ses profils de qualité et les flux RSS s'affichent en anglais quand l'appli est en anglais (Réglages › Apparence › Langue). Les noms des flux, des règles et des dossiers restent ceux que tu as choisis.
+- Les outils (créer un torrent, filtre IP, statistiques, trackers), Mes fichiers (corbeille, place occupée, empreintes, extension RAR) et l'automatisation (sauvegardes, passage à un nouveau téléphone, profils et règles, bilan du trafic, Tasker) s'affichent aussi en anglais.
