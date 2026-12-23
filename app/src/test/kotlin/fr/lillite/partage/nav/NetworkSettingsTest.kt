@@ -169,7 +169,8 @@ class NetworkSettingsTest {
         assertTrue(words("bt-security").containsAll(listOf("nat-pmp", "état d'i2p")))
         // the BitTorrent search finds every BitTorrent page, a BitTorrent setting of the universal search opens there
         assertTrue(src("ui/SettingsScreen.kt").contains("val pages = (BtAutomationPages.matches(typed) + btPages).distinct()"))
-        assertTrue(src("ui/UniversalSearch.kt").contains("""kind == "bt" -> vm.openNetworkPage(Tabs.TORRENTS, "Réglages", null, e.title)"""))
+        val search = src("ui/UniversalSearch.kt")
+        assertTrue(search.contains("""kind == "bt" -> {""") && search.substringAfter("""kind == "bt" -> {""").substringBefore("}").contains("""vm.openNetworkPage(Tabs.TORRENTS, "Réglages", null, e.title)"""))
     }
 
     @Test fun oa20TheEmuleSubTabIsKeptByNameWhenIrcComesOrGoes() {

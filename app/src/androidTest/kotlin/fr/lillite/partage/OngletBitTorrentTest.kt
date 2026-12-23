@@ -115,9 +115,9 @@ class OngletBitTorrentTest {
         // the existing shortcuts come first and are never pushed out (CT-5, LA-20)
         val avant = listOf("onglet-search", "onglet-torrents", "onglet-emule", "onglet-feed", "creer-torrent")
         assertTrue("$ids (max $max)", ids.containsAll(avant.take(max)))
-        // the three BitTorrent ones follow, wherever Android leaves room for them
-        val bt = listOf("bt-magnet", "bt-pause", "bt-reprendre")
-        assertTrue("$ids (max $max)", ids.containsAll(bt.take((max - avant.size).coerceAtLeast(0))))
+        // then « Rechercher partout » (OA-36) and the three BitTorrent ones, wherever Android leaves room for them
+        val apres = listOf("rechercher-partout", "bt-magnet", "bt-pause", "bt-reprendre")
+        assertTrue("$ids (max $max)", ids.containsAll(apres.take((max - avant.size).coerceAtLeast(0))))
         // the shortcut target exists and only the app may start it
         val cible = app.packageManager.getActivityInfo(android.content.ComponentName(app, BtShortcutActivity::class.java), 0)
         assertTrue("BtShortcutActivity ne doit pas être exportée", !cible.exported)

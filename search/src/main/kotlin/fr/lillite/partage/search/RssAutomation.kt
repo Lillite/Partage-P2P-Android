@@ -1,5 +1,6 @@
 package fr.lillite.partage.search
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -302,7 +303,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
 
     private suspend fun read(feed: RssFeed, private: Boolean, siteRecent: (suspend (String) -> List<RssItem>?)?): List<RssItem>? {
         if (feed.url.startsWith(SITE)) return siteRecent?.invoke(feed.url.removePrefix(SITE))
-        val url = realUrl(feed) ?: throw java.io.IOException("adresse perdue, à recoller dans le flux")
+        val url = realUrl(feed) ?: throw java.io.IOException(Texts.get("search.rssAutomation.adressePerdueRecoller"))
         val key = siteKey(feed) ?: return null
         // A private tracker: one reading at a time, paced, paused after « slow down » (429, 503).
         val xml = SitePolicy.exclusive(key, private) {
@@ -453,7 +454,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
          * DG-22: the log line of one pass over the feeds, or null when no feed was due. Counts only:
          * an address may hold a key, a name may tell a private tracker.
          */
-        const val NOT_A_FEED = "la réponse n'est pas un flux (page web ou protection anti-robots)"
+        val NOT_A_FEED: String get() = Texts.get("search.rssAutomation.reponseFluxPage")
 
         /** DG-30: two full readings with no item in common (by GUID): the feed moved on faster than it was read. */
         fun gapBetween(before: List<RssItem>?, now: List<RssItem>): Boolean {

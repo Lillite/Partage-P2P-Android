@@ -94,17 +94,27 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
     Column(modifier.fillMaxSize()) {
         if (page != null) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
+                IconButton({
+                    vm.findReturnUsed()
+                    back()
+                }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
                 // LD-39: the new pages take their title from the strings (French and English)
                 Text(settingsTitle(page!!), style = MaterialTheme.typography.titleLarge)
             }
         }
         // the settings list comes back where it was left; a sub-page opens at its top (KeptPages)
         KeptPages(page ?: "", forget = { it.isNotEmpty() }) { _ ->
+        // OA-31: the lines of this page only take a target of « Rechercher partout » for it; a page
+        // opened by the user (not by a result) forgets the way back to the search
+        androidx.compose.runtime.CompositionLocalProvider(LocalFindPage provides (page ?: "")) {
         when (val p = page) {
             // OA-19, OA-20: a page of a network found from here opens in its tab (one place)
-            null -> Home(vm, bt, query, { query = it }) { r -> if (fr.lillite.partage.nav.PageRegistry.networkPlace(r) != null) vm.openSettings(r) else page = r }
-            else -> SettingsPage(vm, bt, p) { go(it) }
+            null -> Home(vm, bt, query, { query = it }) { r ->
+                vm.findReturnUsed()
+                if (fr.lillite.partage.nav.PageRegistry.networkPlace(r) != null) vm.openSettings(r) else page = r
+            }
+            else -> SettingsPage(vm, bt, p) { vm.findReturnUsed(); go(it) }
+        }
         }
         }
     }
@@ -250,6 +260,16 @@ private const val ALL_NETWORKS_SUMMARY = "Chaque réseau et sous-réseau (BitTor
 @Composable
 private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (String) -> Unit, open: (String) -> Unit) {
     LazyColumn(Modifier.fillMaxSize().testTag("accueil-reglages")) {
+        // OA-36: « Rechercher partout » at the top of the Réglages, with what is typed below
+        item {
+            androidx.compose.material3.OutlinedButton(
+                { vm.openFind(query) },
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp).testTag("reglages-partout"),
+            ) {
+                Icon(Icons.Default.Search, null)
+                Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.find_shortcut_long), Modifier.padding(start = 8.dp))
+            }
+        }
         item {
             OutlinedTextField(
                 query, onQuery, Modifier.fillMaxWidth().padding(12.dp), singleLine = true,
@@ -427,7 +447,7 @@ private fun CommunauteEntry() {
 
 @Composable
 private fun Entry(title: String, summary: String, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).rowPadding(16.dp, 12.dp)) {
+    Column(Modifier.fillMaxWidth().findMark(title).clickable(onClick = onClick).rowPadding(16.dp, 12.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         // AF-10: « Masquer les descriptions » ; TalkBack still reads the description
         val shown = Display.summary(LocalDisplay.current, summary)
@@ -453,7 +473,7 @@ private fun ItemRow(vm: MainViewModel, bt: BtSettings, item: SettingItem, showSe
     val base = BtSettings.preset(bt.profile)
     val changed = !item.isDefault(bt, base)
     Row(
-        Modifier.fillMaxWidth().clickable {
+        Modifier.fillMaxWidth().findMark(item.label).clickable {
             if (item is SettingItem.Bool) vm.updateBt { item.set(it, !item.get(it)) } else editing = true
         }.padding(start = 16.dp, end = 4.dp).rowPadding(0.dp, 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -757,7 +777,7 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
 @Composable
 private fun Toggle(title: String, summary: String, value: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable { onChange(!value) }.rowPadding(16.dp, 10.dp),
+        Modifier.fillMaxWidth().findMark(title).clickable { onChange(!value) }.rowPadding(16.dp, 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

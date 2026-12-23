@@ -47,14 +47,13 @@ class UnifiedSearchTest {
 
     /** PF-I5: with the processor limited, at most [parallel] sources at once, and every source still answers. */
     @Test fun limitedParallelismStillAsksEverySource() = runTest {
-        // the sources run on Dispatchers.Default (several threads, real time): atomic counters,
-        // a plain Int loses updates there and once read 1 for 2 (seen on the CI)
+        // the sources run on several threads: counted atomically, or two starts at once count as one
         val running = java.util.concurrent.atomic.AtomicInteger()
         val most = java.util.concurrent.atomic.AtomicInteger()
         val sources = (1..6).map { i ->
             source("s$i") {
                 val now = running.incrementAndGet()
-                most.accumulateAndGet(now) { a, b -> maxOf(a, b) }
+                most.accumulateAndGet(now, ::maxOf)
                 delay(1_000)
                 running.decrementAndGet()
                 // a content of its own per source: the merger would join same-titled hits without one

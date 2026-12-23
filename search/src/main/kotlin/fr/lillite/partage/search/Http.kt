@@ -1,5 +1,6 @@
 package fr.lillite.partage.search
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -70,7 +71,7 @@ object Http {
                 val addr = chain.connection()?.route()?.socketAddress?.address
                 val local = if (addr != null) fr.lillite.partage.core.LocalHosts.isLocalAddress(addr)
                     else fr.lillite.partage.core.LocalHosts.isLocalHost(req.url.host)
-                if (!local) throw IOException("HTTP non chiffré refusé hors du réseau local : ${req.url.host}")
+                if (!local) throw IOException(Texts.get("search.http.httpNonChiffre", req.url.host))
             }
             return chain.proceed(req)
         }
@@ -123,11 +124,11 @@ object Http {
                     while (true) {
                         val k = input.read(buf); if (k < 0) break
                         n += k
-                        if (n > maxBytes) { tmp.delete(); throw IOException("Fichier trop volumineux") }
+                        if (n > maxBytes) { tmp.delete(); throw IOException(Texts.get("search.http.fichierTropVolumineux")) }
                         out.write(buf, 0, k)
                     }
                 } }
-                if (!tmp.renameTo(target)) { target.delete(); if (!tmp.renameTo(target)) throw IOException("Impossible d'enregistrer ${target.name}") }
+                if (!tmp.renameTo(target)) { target.delete(); if (!tmp.renameTo(target)) throw IOException(Texts.get("search.http.impossibleEnregistrer", target.name)) }
                 n
             } } finally { handle?.dispose() }
         }
@@ -188,15 +189,15 @@ object Http {
         val m = (e.message.orEmpty() + " " + e.cause?.message.orEmpty())
         val why = when {
             e is javax.net.ssl.SSLPeerUnverifiedException || m.contains("not verified", true) ->
-                "son certificat est fait pour une autre adresse"
+                Texts.get("search.http.sonCertificatFait")
             m.contains("UNSUPPORTED_PROTOCOL") || m.contains("protocol_version", true) || m.contains("PROTOCOL_VERSION") ->
-                "il n'accepte qu'un ancien chiffrement (TLS 1.0 ou 1.1) que le téléphone refuse"
+                Texts.get("search.http.accepteAncienChiffrement")
             m.contains("certification path", true) || m.contains("CERTIFICATE_VERIFY_FAILED") || m.contains("Trust anchor", true) ->
-                "son certificat n'est pas reconnu"
-            m.contains("expired", true) -> "son certificat a expiré"
-            else -> "la connexion chiffrée a échoué"
+                Texts.get("search.http.sonCertificatReconnu")
+            m.contains("expired", true) -> Texts.get("search.http.sonCertificatExpire")
+            else -> Texts.get("search.http.connexionChiffreeEchoue")
         }
-        return IOException("$host : connexion sécurisée impossible, $why. Refusée pour ta sécurité.", e)
+        return IOException(Texts.get("search.http.connexionSecuriseeImpossible", host, why), e)
     }
 
     private suspend fun send(client: OkHttpClient, request: Request, t0: Long = System.currentTimeMillis()): Response {
@@ -226,10 +227,10 @@ object Http {
             fr.lillite.partage.core.Journal.debug("HTTP") { "${request.method} ${request.url.host}${maskPath(request.url.encodedPath)} → ${r.code} en ${System.currentTimeMillis() - t0} ms" }
             if (!r.isSuccessful) fr.lillite.partage.core.Journal.event(fr.lillite.partage.core.Journal.Level.INFO, "HTTP", "${request.method} ${request.url.host} → HTTP ${r.code}",
                 "hote" to request.url.host, "code" to r.code, "ms" to System.currentTimeMillis() - t0)
-            if (!r.isSuccessful) throw IOException("HTTP ${r.code}" + if (r.code == 403 || r.code == 503) " (site protégé contre les robots ou indisponible)" else "")
+            if (!r.isSuccessful) throw IOException("HTTP ${r.code}" + if (r.code == 403 || r.code == 503) Texts.get("search.http.siteProtegeContre") else "")
             val body = r.body.source()
             body.request(MAX_BODY + 1)
-            if (body.buffer.size > MAX_BODY) throw IOException("Réponse trop volumineuse")
+            if (body.buffer.size > MAX_BODY) throw IOException(Texts.get("search.http.reponseTropVolumineuse"))
             onFinalUrl(r.request.url.toString())
             body.buffer.readString(charset)
         } }

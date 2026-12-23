@@ -27,6 +27,11 @@ class LocalHostsTest {
         LocalHosts.requireSecure(URI("https://example.com/x"))
         LocalHosts.requireSecure(URI("http://127.0.0.1:8080/x"))
         assertThrows(java.io.IOException::class.java) { LocalHosts.requireSecure(URI("http://8.8.8.8/x")) }
+        // a dedicated type, so callers never read the translated message (CF-62)
+        fr.lillite.partage.core.i18n.Texts.locale = java.util.Locale.ENGLISH
+        try {
+            assertThrows(LocalHosts.PlainHttpRefused::class.java) { LocalHosts.requireSecure(URI("http://8.8.8.8/x")) }
+        } finally { fr.lillite.partage.core.i18n.Texts.locale = java.util.Locale.FRANCE }
         LocalHosts.requireSecure(URI("http://www.gruk.org/server.met"))
         LocalHosts.requireSecure(URI("http://upd.emule-security.org/ipfilter.zip"))
         assertThrows(java.io.IOException::class.java) { LocalHosts.requireSecure(URI("http://gruk.org.evil.com/server.met")) }

@@ -93,8 +93,11 @@ object LocalHosts {
         val host = uri.host ?: throw java.io.IOException(Texts.get("net.noHost"))
         if (isHttpListSite(host)) return
         val ok = isLocalHost(host) && runCatching { InetAddress.getAllByName(host.trim('[', ']')).all(::isLocalAddress) }.getOrDefault(false)
-        if (!ok) throw java.io.IOException(Texts.get("net.plainHttp", host))
+        if (!ok) throw PlainHttpRefused(Texts.get("net.plainHttp", host))
     }
+
+    /** Unencrypted HTTP refused by [requireSecure]: callers test this type, never the (translated) message. */
+    class PlainHttpRefused(message: String) : java.io.IOException(message)
 
     /**
      * An address the user may type: HTTPS anywhere, plain HTTP only on the local network and on
