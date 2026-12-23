@@ -34,6 +34,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0009-websocket-tracker-no-restart-after-close | +47 / −1 | `aux_/websocket_tracker_connection.hpp`, `aux_/tracker_manager.hpp`, `websocket_tracker_connection.cpp`, `tracker_manager.cpp`, `websocket_stream.cpp` | fonction : `FermetureWebRtcTest` |
 | libtorrent 0010-webrtc-handshake-swarm-info-hash | +33 / −1 | `aux_/rtc_signaling.hpp`, `aux_/rtc_stream.hpp`, `rtc_signaling.cpp`, `websocket_tracker_connection.cpp`, `torrent.cpp` | fonction : `FermetureWebRtcTest.unPairWebRtcDUnTorrentHybrideSeConnecteDesLaPremiereOffre` |
 | libtorrent 0011-request-allowed-fast-after-files-checked | +7 / −1 | `torrent.cpp` | fonction : `FermetureWebRtcTest.desPiecesAllowedFastRecuesPendantLaVerificationSontDemandeesEnsuite` |
+| libtorrent 0012-pin-v2-rehash-buffers | +46 / −10 | `aux_/disk_cache.hpp`, `disk_cache.cpp`, `pread_disk_io.cpp` | intégrité : banc C++ `native/tests/banc-hachage-v2.sh` (CI du moteur Linux) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
 
@@ -251,6 +252,40 @@ compilée pour `linux-x86_64`.
   session). En local : 30,0 s sans le
   correctif (30,0 et 30,1 s, 2 fois sur 2), 1,0 s avec (5 fois sur 5, métadonnées et vérification comprises).
   Le test hybride de 0010 passe 30 fois sur 30 avec 0011 (10 lents sur 82 avant).
+- **Amont.** Non proposé (à proposer avec l'accord du mainteneur).
+
+### 0012-pin-v2-rehash-buffers
+
+- **Problème** (ticket #199 : `StartTest.firstDataComesQuicklyDespiteDeadPeers` tombait environ
+  une fois sur cent en CI, torrent arrêté sur « v1 and v2 hashes do not describe the same data »).
+  Reproduit hors de la JVM par un banc C++ (seeder et leecher pread, torrent hybride de 4 Mio par
+  magnet, fichier renommé à la réception des métadonnées) : environ 2 passages sur 100 sous charge.
+  Relevé de chaque empreinte : le SHA-1 de chaque pièce et les données sur le disque sont justes,
+  mais un SHA-256 de bloc est faux (le bloc 205 reçoit celui du bloc 222, un autre bloc une
+  empreinte inconnue). Le leecher n'a reçu aucune couche de l'arbre v2 du seeder (téléchargement
+  trop rapide) : il vérifie tout le fichier d'un coup au dernier bloc, et l'échec retombe sur
+  cette dernière pièce. L'arbre de Merkle lui-même est hors de cause (2 000 ordres de pose des
+  bonnes empreintes testés à part, tous justes).
+- **Cause.** Dans le cache disque pread, le SHA-256 de chaque bloc est calculé à part (file
+  `m_v2_hash_queue`). Quand une tâche de hachage arrive et que le SHA-256 d'un bloc n'est pas
+  encore rangé, `do_job(hash)` le recalcule depuis le tampon du cache (`hash_piece()`). Or
+  `hash_piece()` ne protège les tampons qu'à partir du curseur SHA-1 (`hasher_cursor`), et dans un
+  torrent hybride ce bloc est souvent déjà haché en SHA-1. L'écriture sur disque
+  (`flush_piece_impl`) libère donc son tampon pendant la lecture, et la réserve de tampons le donne
+  à un autre bloc reçu entre-temps. Un renommage (barrière disque qui retient les écritures puis
+  les insère d'un coup) ou une forte charge élargissent la fenêtre. AddressSanitizer ne le voit
+  pas : la lecture se fait dans l'assembleur SHA-256 d'OpenSSL, non instrumenté. Toujours présent
+  dans libtorrent RC_2_1 (vérifié le 23 déc.).
+- **Correctif.** `hash_piece()` reçoit le premier bloc que la tâche relira (le premier SHA-256
+  manquant) et le garde dans `read_cursor` tant qu'elle tient le drapeau de hachage. L'écriture sur
+  disque et la file v2 gardent vivants les tampons à partir de `min(hasher_cursor, read_cursor)`
+  au lieu de `hasher_cursor`. Le compte des blocs non hachés en SHA-1 ne change pas.
+- **Vérification.** `native/tests/banc-hachage-v2.sh` (source `native/tests/hachage-v2.cpp`),
+  lancé par `moteur-natif.yml` à chaque compilation du moteur Linux : 4 copies en parallèle,
+  300 passages chacune, aucune incohérence admise. En local : 1 incohérence sur 600 sans le
+  correctif avec ce banc, 26 sur 1 200 avec le banc instrumenté du ticket ; 0 sur 1 200 avec le
+  correctif, et 0 sur 1 200 avec le banc instrumenté. Un test Kotlin passant par le moteur de l'appli
+  ne déclenche pas la course (0 sur 150 sans le correctif) : le banc est donc en C++.
 - **Amont.** Non proposé (à proposer avec l'accord du mainteneur).
 
 ## i2pd
