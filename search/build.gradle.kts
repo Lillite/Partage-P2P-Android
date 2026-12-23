@@ -25,3 +25,8 @@ dependencies {
     testImplementation(libs.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
 }
+
+tasks.withType<Test>().configureEach {
+    // LE-38..42: the real clients started by interop/clients-distants.sh (RemoteInteropTest skipped without them)
+    systemProperty("remote.endpoints", rootProject.file("build/clients-distants/endpoints.properties").absolutePath)
+}
