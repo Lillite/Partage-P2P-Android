@@ -16,14 +16,16 @@ class DiagnosticPageTest {
     private val hub get() = src("ui/DiagnosticHub.kt")
     private val settings get() = src("ui/SettingsScreen.kt")
 
-    /** JD-1 : une seule entrée à la place des quatre. */
+    /** JD-1 : une seule entrée à la place des quatre ; OA-52 : elle est dans le Centre de santé, partie « Diagnostic ». */
     @Test fun oneEntryInsteadOfFour() {
-        val s = settings
-        assertTrue(s.contains("Entry(DIAGNOSTIC_TITLE, diagnosticSummary(unseen)) { open(\"diagnostic\") }"))
+        val centre = src("ui/HealthCenterScreen.kt")
+        assertTrue(centre.contains("Entry(DIAGNOSTIC_TITLE, diagnosticSummary(unseen)) { open(\"diagnostic\") }"))
+        // the list of Réglages (after its search results) no longer has the entry; the search shortcut stays (JD-3)
+        assertFalse("une seule place", settings.substringAfter("return@LazyColumn").contains("Entry(DIAGNOSTIC_TITLE, diagnosticSummary(unseen))"))
         listOf("Entry(\"Journal et diagnostic\"", "Entry(\"Rapports de plantage\"", "Entry(\"Santé de l'appli\"", "Entry(\"Signaler un bug\"").forEach {
-            assertFalse("entrée en double : $it", s.contains(it))
+            assertFalse("entrée en double : $it", settings.contains(it) || centre.contains(it))
         }
-        assertTrue("plantages non lus lus hors du fil principal", s.contains("Dispatchers.IO) { runCatching { vm.crashes.unseen() }"))
+        assertTrue("plantages non lus lus hors du fil principal", centre.contains("withContext(Dispatchers.IO) {") && centre.contains("unseenCrashes = runCatching { vm.crashes.unseen() }"))
         assertTrue(hub.contains("const val DIAGNOSTIC_TITLE = \"Journal, plantages et rapports\""))
     }
 
@@ -36,7 +38,7 @@ class DiagnosticPageTest {
         assertTrue("Signaler un bug = préréglage Rapport de bug", hub.contains("if (start == \"bug\") it.parts = Preset.BUG.parts"))
         val vm = src("MainViewModel.kt")
         assertFalse(vm.contains("Réglages › Rapports de plantage"))
-        assertTrue(vm.contains("Réglages › Journal, plantages et rapports"))
+        assertTrue(vm.contains("Réglages › Centre de santé › Journal, plantages et rapports"))
     }
 
     /** JD-3 : la recherche trouve la page par ses anciens noms et par des mots courants. */
