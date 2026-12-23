@@ -3,11 +3,15 @@ package fr.lillite.partage.core.find
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.rules.TemporaryFolder
 
 /** Cahier OA, lot 7: pins (OA-70) and recent pages and settings (OA-71). */
 class FindPinsTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
     private fun e(id: String, kind: FindKind = FindKind.PAGE, title: String = id) = FindEntry(id, kind, title, listOf("Réglages", "Lieu"))
 
     @Test fun oa70PinsOrderedMovedAndKept() {
@@ -48,7 +52,7 @@ class FindPinsTest {
         assertEquals("Titre avec retour", back.title)
         assertNull(FindPins.decode("seulement un champ"))
         assertNull(FindPins.decode(listOf("tr:1", "TRANSFER", "Film", "BitTorrent").joinToString("\t")))
-        val f = File.createTempFile("epingles", ".txt").apply { deleteOnExit() }
+        val f = tmp.newFile("epingles.txt")
         val list = FindEntryList(f, FindPins.PIN_MAX)
         list.toggle(e("route:a"))
         list.toggle(e("route:b"))
