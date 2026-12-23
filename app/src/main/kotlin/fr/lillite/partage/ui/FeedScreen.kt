@@ -341,7 +341,12 @@ private fun ItemRow(
 ) {
     val info = remember(item.title) { ReleaseInfo.parse(item.title) }
     Surface(color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 16.dp, vertical = if (compact) 4.dp else 8.dp)) {
+        // AC-3: TalkBack says what a tap and a long press do, and offers the selection in its actions menu
+        val select = appText(if (selected) R.string.ac_deselectionner else R.string.ac_selectionner)
+        Column(
+            Modifier.fillMaxWidth().combinedClickable(onClickLabel = appText(R.string.ac_ouvrir), onLongClickLabel = select, onClick = onClick, onLongClick = onLongClick)
+                .rowActions(appText(if (selected) R.string.ac_action_deselectionner else R.string.ac_action_selectionner) to onLongClick).padding(horizontal = 16.dp, vertical = if (compact) 4.dp else 8.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (!item.read) Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small))
                 if (!item.read) Spacer(Modifier.width(6.dp))

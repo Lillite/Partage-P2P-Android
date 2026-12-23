@@ -205,8 +205,18 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
                                 Modifier.fillMaxWidth()
                                     .background(if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
                                     .combinedClickable(
+                                        // AC-3: TalkBack says what a tap and a long press do, and offers pause and selection
+                                        onClickLabel = appText(if (!selecting) R.string.ac_ouvrir else if (isSel) R.string.ac_deselectionner else R.string.ac_selectionner),
+                                        onLongClickLabel = appText(R.string.ac_selectionner),
                                         onClick = { if (selecting) selected = if (isSel) selected - d.id else selected + d.id else detail = d.id },
                                         onLongClick = { selected = selected + d.id },
+                                    )
+                                    .rowActions(
+                                        if (d.finished) null
+                                        else appText(if (paused) R.string.em_emuledownloads_reprendre else R.string.em_emuledownloads_pause2) to {
+                                            if (paused) vm.ed2kResume(listOf(d.id)) else vm.ed2kPause(listOf(d.id))
+                                        },
+                                        appText(if (isSel) R.string.ac_action_deselectionner else R.string.ac_action_selectionner) to { selected = if (isSel) selected - d.id else selected + d.id },
                                     ),
                             ) { DownloadRow(d, categories) }
                         }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- CF-62 (lot L3) : textes de cette zone de l’appli, en français (langue de référence). -->
+<resources>
+    <string name="ac_active">activé</string>
+    <string name="ac_desactive">désactivé</string>
+    <string name="ac_selectionner">sélectionner</string>
+    <string name="ac_deselectionner">désélectionner</string>
+    <string name="ac_ouvrir">ouvrir</string>
+    <string name="ac_ouvrir_actions">ouvrir les actions</string>
+    <string name="ac_action_selectionner">Sélectionner</string>
+    <string name="ac_action_deselectionner">Désélectionner</string>
+</resources>

@@ -250,12 +250,20 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
                 }
                 items(shown.distinctBy { it.id }, key = { it.id }) { t ->
                     val isSel = t.id in ids
+                    val paused = t.state == TransferState.PAUSED || t.state == TransferState.FINISHED
                     Box(
                         Modifier.fillMaxWidth()
                             .background(if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
                             .combinedClickable(
+                                // AC-3: TalkBack says what a tap and a long press do
+                                onClickLabel = appText(if (!selecting) R.string.ac_ouvrir_actions else if (isSel) R.string.ac_deselectionner else R.string.ac_selectionner),
+                                onLongClickLabel = appText(R.string.ac_selectionner),
                                 onClick = { if (selecting) selected = if (isSel) selected - t.id else selected + t.id else actionsFor = t },
                                 onLongClick = { selected = selected + t.id },
+                            )
+                            .rowActions(
+                                appText(if (paused) R.string.bt_btrows_reprendre else R.string.bt_btrows_pause) to { vm.background { if (paused) vm.bt.resume(t.id) else vm.bt.pause(t.id) } },
+                                appText(if (isSel) R.string.ac_action_deselectionner else R.string.ac_action_selectionner) to { selected = if (isSel) selected - t.id else selected + t.id },
                             ),
                     ) { BtListRow(t, vm, btTab, i2p) { TorrentRow(t, vm) } }
                     HorizontalDivider()

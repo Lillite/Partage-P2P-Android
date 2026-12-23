@@ -58,6 +58,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -478,7 +480,7 @@ fun ShareToFriendDialog(vm: MainViewModel, uris: List<Uri>) {
 
 @Composable
 private fun Title(t: String) =
-    Text(t, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+    Text(t, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp).semantics { heading() }, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
 
 @Composable
 private fun Note(t: String) = Text(t, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
