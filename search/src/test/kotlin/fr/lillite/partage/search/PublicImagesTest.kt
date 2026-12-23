@@ -90,6 +90,8 @@ class PublicImagesTest {
 
     /** Nothing of a past session survives a start (the addresses say which works were looked up). */
     @Test fun emptiedAtEachStart() {
+        // An earlier test may have installed (and so emptied away) the folder already
+        dir.mkdirs()
         File(dir, "reste").writeText("x")
         PublicImages.install(dir)
         assertFalse(File(dir, "reste").exists())

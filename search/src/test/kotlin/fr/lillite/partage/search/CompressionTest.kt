@@ -20,7 +20,8 @@ class CompressionTest {
             server.start()
             val text = Http.client.newCall(Request.Builder().url(server.url("/a")).build()).execute().use { it.body.string() }
             assertEquals("bonjour brotli", text)
-            assertEquals("br,gzip", server.takeRequest().headers["Accept-Encoding"])
+            // Brotli first, gzip kept; spacing is the interceptor's own (« br, gzip » or « br,gzip »)
+            assertEquals(listOf("br", "gzip"), server.takeRequest().headers["Accept-Encoding"]?.split(",")?.map { it.trim() })
             Http.client.newCall(Request.Builder().url(server.url("/f")).header("Range", "bytes=10-").build()).execute().close()
             // OkHttp's own bridge leaves a ranged request uncompressed too
             assertNull(server.takeRequest().headers["Accept-Encoding"])
