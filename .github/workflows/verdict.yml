@@ -58,6 +58,7 @@ jobs:
       contents: read
       checks: read      # annotations des jobs en échec (résumé)
       pull-requests: write  # commentaire « Robots en échec » tenu à jour, et commentaire « à retester » quand les règles de Detekt ont changé sur main
+      issues: write         # rechutes des tests instables connus, commentées sur leur ticket (rouvert s'il était fermé)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,6 +83,21 @@ jobs:
           SHA: ${{ github.event.workflow_run.head_sha }}
           ETAT: ${{ steps.verdict.outputs.etat }}
         run: python3 -I .github/scripts/resume-echecs.py
+      # Rechutes des tests instables connus d'une PR (voir « Tests instables connus » dans
+      # docs/ROBOTS.md) : l'exécution qui a déclenché ce verdict est lue ; au verdict final (ou
+      # si le verdict a échoué), toutes celles du commit sont relues, ce qui rattrape un verdict
+      # remplacé dans la file. Chaque rechute est commentée une fois sur son ticket. Script et
+      # liste viennent de main.
+      - name: Tests instables signalés
+        if: always() && github.event.workflow_run.event != 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPOT: ${{ github.repository }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          ETAT: ${{ steps.verdict.outputs.etat }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ROBOT: ${{ github.event.workflow_run.name }}
+        run: python3 -I .github/scripts/tests-instables.py signaler-commit --liste config/tests-instables.txt --robots .github/workflows/tests-instables.yml
   revoir:
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
