@@ -32,6 +32,22 @@ class SwarmMergeTest {
         assertTrue(SwarmMerge.pairs(listOf(f("a", 700 * mib, 700 * mib), source), false, 0, false).isEmpty())
     }
 
+    @Test fun neverIntoAHeldOrSharedFileAndARefusedPairGivesWayToTheNextSource() {
+        val target = f("a", 700 * mib, 0)
+        val b = f("b", 700 * mib, 700 * mib)
+        val c = f("c", 700 * mib, 700 * mib)
+        // paused, sending only or someone else's files: nothing written into it
+        assertTrue(SwarmMerge.pairs(listOf(target.copy(canTake = false), b), false, 0, false).isEmpty())
+        // a file another torrent of the list uses too (a cross-seed of it): never a target
+        val shared = target.copy(path = "/dl/commun/film.mkv")
+        val twin = f("d", 700 * mib, 0).copy(path = "/dl/commun/film.mkv")
+        assertTrue(SwarmMerge.pairs(listOf(shared, twin, b), false, 0, false).isEmpty())
+        // the pair with « b » refused: « c » is tried
+        val first = SwarmMerge.pairs(listOf(target, b, c), false, 0, false).single()
+        assertEquals("b", first.source.torrent)
+        assertEquals("c", SwarmMerge.pairs(listOf(target, b, c), false, 0, false, refused = setOf(SwarmMerge.key(first))).single().source.torrent)
+    }
+
     @Test fun onlyPiecesWhollyInTheFile() {
         // a file from byte 100 to byte 100 + 1000, pieces of 256: pieces 1, 2, 3 are inside (256..1023)
         val file = f("a", 1000, 0, offset = 100)

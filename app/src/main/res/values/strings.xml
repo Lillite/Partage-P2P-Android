@@ -444,6 +444,7 @@
     <string name="lf_mutable_dossier_suivi">Dossier partagé : %1$s</string>
     <string name="lf_mutable_dossier_absent">Le dossier n\'existe plus ou ne peut pas être lu : la dernière version reste partagée.</string>
     <string name="lf_mutable_dossier_vide">Le dossier est vide : la dernière version reste partagée.</string>
+    <string name="lf_mutable_dossier_trop">Plus de 100 000 fichiers : ce dossier n’est plus suivi, choisissez un dossier plus petit</string>
     <string name="lf_mutable_fermer">Fermer</string>
     <string name="lf_mutable_garder">Ajouter à côté</string>
     <string name="lf_mutable_hors_liste">Le torrent n\'est plus dans la liste.</string>
@@ -486,8 +487,8 @@
     <string name="lf_annuaire_lecture">Lecture de la liste dans la DHT…</string>
     <string name="lf_annuaire_liste_vide">Aucune liste trouvée : ce membre ne la publie pas, ou la DHT n’a pas répondu.</string>
     <string name="lf_annuaire_ajouter">Ajouter</string>
-    <string name="lf_cross_intro">Le cross-seed partage aussi les torrents d’autres sites qui contiennent exactement les mêmes fichiers qu’un torrent fini (même taille pour chaque fichier, noms proches). Les fichiers restent où ils sont : seul le .torrent est ajouté, toutes ses pièces sont vérifiées, et il n’est gardé que si rien ne manque. Rien n’est jamais téléchargé. Les torrents privés sont pris en charge.</string>
-    <string name="lf_cross_auto">Mode automatique : chaque torrent fini est cherché une fois dans vos sources, et un torrent trouvé est ajouté seul dès qu’il est vérifié.</string>
+    <string name="lf_cross_intro">Le cross-seed partage aussi les torrents d’autres sites qui contiennent exactement les mêmes fichiers qu’un torrent fini (même taille pour chaque fichier, noms proches). Les fichiers restent où ils sont : seul le .torrent est ajouté, toutes ses pièces sont vérifiées, et il n’est gardé que si rien ne manque. Rien n’est jamais téléchargé. Les torrents privés sont pris en charge : ils ne sont cherchés que dans vos indexeurs Torznab, et seuls des torrents privés sont gardés, pour que leurs données ne rejoignent jamais un essaim public.</string>
+    <string name="lf_cross_auto">Mode automatique : chaque torrent fini est cherché dans vos sources (un toutes les 5 minutes au plus, de nouveau au bout d’une semaine), et un torrent trouvé est ajouté seul dès qu’il est vérifié.</string>
     <string name="lf_cross_manuel">Mode manuel : chaque torrent fini est cherché une fois dans vos sources, et les torrents trouvés attendent votre choix ci-dessous.</string>
     <string name="lf_cross_coupe">Le cross-seed est coupé dans les réglages BitTorrent : rien n’est cherché seul, la recherche ci-dessous reste possible.</string>
     <string name="lf_cross_chercher">Chercher pour tous les torrents finis</string>

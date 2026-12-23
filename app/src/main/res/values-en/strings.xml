@@ -439,6 +439,7 @@
     <string name="lf_mutable_dossier_suivi">Shared folder: %1$s</string>
     <string name="lf_mutable_dossier_absent">The folder no longer exists or cannot be read: the last version stays shared.</string>
     <string name="lf_mutable_dossier_vide">The folder is empty: the last version stays shared.</string>
+    <string name="lf_mutable_dossier_trop">More than 100,000 files: this folder is no longer followed, choose a smaller one</string>
     <string name="lf_mutable_fermer">Close</string>
     <string name="lf_mutable_garder">Add beside it</string>
     <string name="lf_mutable_hors_liste">The torrent is no longer in the list.</string>
@@ -481,8 +482,8 @@
     <string name="lf_annuaire_lecture">Reading the list in the DHT…</string>
     <string name="lf_annuaire_liste_vide">No list found: this member does not publish it, or the DHT did not answer.</string>
     <string name="lf_annuaire_ajouter">Add</string>
-    <string name="lf_cross_intro">Cross-seed also seeds the torrents of other sites that hold exactly the same files as a finished torrent (same size for each file, close names). The files stay where they are: only the .torrent is added, every piece is checked, and it is kept only when nothing is missing. Nothing is ever downloaded. Private torrents are supported.</string>
-    <string name="lf_cross_auto">Automatic mode: each finished torrent is searched once in your sources, and a torrent found is added by itself once checked.</string>
+    <string name="lf_cross_intro">Cross-seed also seeds the torrents of other sites that hold exactly the same files as a finished torrent (same size for each file, close names). The files stay where they are: only the .torrent is added, every piece is checked, and it is kept only when nothing is missing. Nothing is ever downloaded. Private torrents are supported: they are only searched on your Torznab indexers, and only private torrents are kept, so that their data never joins a public swarm.</string>
+    <string name="lf_cross_auto">Automatic mode: each finished torrent is searched in your sources (one every 5 minutes at most, again after a week), and a torrent found is added by itself once checked.</string>
     <string name="lf_cross_manuel">Manual mode: each finished torrent is searched once in your sources, and the torrents found wait for your choice below.</string>
     <string name="lf_cross_coupe">Cross-seed is off in the BitTorrent settings: nothing is searched by itself, the search below still works.</string>
     <string name="lf_cross_chercher">Search for every finished torrent</string>

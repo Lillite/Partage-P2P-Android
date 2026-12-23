@@ -64,7 +64,12 @@ object ReviewCodec {
     }
 
     /** The review in [record] when it is well formed for [torrentKey] and its signature is right; null otherwise. */
-    fun decode(torrentKey: ByteArray, record: ByteArray, verify: (sig: ByteArray, message: ByteArray, publicKey: ByteArray) -> Boolean): TorrentReview? {
+    fun decode(
+        torrentKey: ByteArray,
+        record: ByteArray,
+        verify: (sig: ByteArray, message: ByteArray, publicKey: ByteArray) -> Boolean,
+        now: Long = System.currentTimeMillis() / 1000,
+    ): TorrentReview? {
         if (record.size < HEAD + Bep44.SIGNATURE_SIZE || record.size > MAX_RECORD) return null
         val b = ByteBuffer.wrap(record)
         val version = b.get().toInt()
@@ -72,8 +77,9 @@ object ReviewCodec {
         val time = b.int.toLong() and 0xffffffffL
         val author = ByteArray(Bep44.PUBLIC_KEY_SIZE).also { b.get(it) }
         val n = b.short.toInt() and 0xffff
+        // a date in the future would keep an old review on top: refused beyond a day ahead (clocks differ)
         val shaped = version == VERSION && stars in 1..5 && record.size == HEAD + n + Bep44.SIGNATURE_SIZE
-        if (!shaped) return null
+        if (!shaped || time > now + FUTURE_S) return null
         val body = ByteArray(n).also { b.get(it) }
         val sig = ByteArray(Bep44.SIGNATURE_SIZE).also { b.get(it) }
         val signed = TAG + torrentKey + record.copyOfRange(0, HEAD + n)
@@ -82,9 +88,19 @@ object ReviewCodec {
         return if (ok) TorrentReview(Bep44.hex(torrentKey), stars, text, time, Bep44.hex(author)) else null
     }
 
+    /** The stars and text of a record of the user's own (kept here, its signature already known good), to change it. */
+    fun mineOf(record: ByteArray): Pair<Int, String>? {
+        if (record.size < HEAD + Bep44.SIGNATURE_SIZE) return null
+        val n = ((record[HEAD - 2].toInt() and 0xff) shl 8) or (record[HEAD - 1].toInt() and 0xff)
+        if (record.size != HEAD + n + Bep44.SIGNATURE_SIZE) return null
+        return record[1].toInt() to String(record, HEAD, n, Charsets.UTF_8)
+    }
+
     /** The reviews kept: one per author (the latest), the unwanted ones left out, newest first. */
     fun keep(reviews: List<TorrentReview>, unwanted: (String) -> Boolean): List<TorrentReview> =
         reviews.groupBy { it.author }.map { (_, l) -> l.maxBy { it.time } }.filterNot { unwanted(it.text) }.sortedByDescending { it.time }
+
+    private const val FUTURE_S = 86_400L
 
     private val CONTROL = Regex("[\\p{Cntrl}&&[^\\n]]")
 }

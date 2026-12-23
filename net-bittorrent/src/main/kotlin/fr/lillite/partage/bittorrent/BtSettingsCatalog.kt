@@ -263,7 +263,7 @@ object BtSettingsCatalog {
         )
         bool(
             "crossSeed", S.DISK, "Cross-seed",
-            "Pour chaque torrent fini, les sources de recherche (Torznab, recherche intégrée) sont interrogées une fois : un torrent aux mêmes fichiers est partagé à partir des fichiers déjà là, sans rien télécharger.",
+            "Pour chaque torrent fini, les sources de recherche (Torznab, recherche intégrée) sont interrogées (un torrent toutes les 5 minutes au plus, de nouveau au bout d'une semaine) : un torrent aux mêmes fichiers est partagé à partir des fichiers déjà là, sans rien télécharger. Un torrent privé n'est cherché que dans les indexeurs Torznab, et seuls des torrents privés sont gardés.",
             { it.crossSeed }, { b, v -> b.copy(crossSeed = v) },
         )
         bool(

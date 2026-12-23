@@ -96,6 +96,11 @@ data class TorrentMeta(
     val heldGiven: Int = 0,
     /** RS-46: the BEP 17 « httpseeds » of its .torrent (libtorrent 2 no longer reads them: [Bep17Seeds] does). */
     val httpSeeds: List<String> = emptyList(),
+    /**
+     * LF-12, LF-16: its files belong to someone else (a finished torrent it cross-seeds, a folder the
+     * user shares): it never downloads into them, and nothing moves, renames or deletes them.
+     */
+    val inPlace: Boolean = false,
 )
 
 /** Keeps [TorrentMeta] in one JSON file, written atomically. */

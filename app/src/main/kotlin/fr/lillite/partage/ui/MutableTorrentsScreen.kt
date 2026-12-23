@@ -346,6 +346,7 @@ private fun PublicationCard(
                     "" -> null
                     MutableFolders.GONE -> stringResource(R.string.lf_mutable_dossier_absent)
                     MutableFolders.EMPTY -> stringResource(R.string.lf_mutable_dossier_vide)
+                    MutableFolders.TOO_MANY -> stringResource(R.string.lf_mutable_dossier_trop)
                     else -> f.problem
                 }
                 why?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }

@@ -23,6 +23,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.BtTorrent
+import fr.lillite.partage.bittorrent.mutable.Bep44
 import fr.lillite.partage.bittorrent.social.ReviewCodec
 import fr.lillite.partage.bittorrent.social.TorrentReview
 import kotlinx.coroutines.Dispatchers
@@ -53,7 +55,9 @@ internal fun ReviewsScreen(vm: MainViewModel) {
     val torrents by bt.torrents.collectAsState()
     val mine by bt.myReviews.list.collectAsState()
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
-    val list = torrents.filter { !it.isPrivate && it.v1Hash != null }.sortedBy { it.name.lowercase() }
+    // the engine says which may be named in the DHT (public, on the DHT, v1): asked off the main thread
+    val shareable by produceState(emptySet<String>(), torrents.size) { value = withContext(Dispatchers.IO) { bt.dhtShareableIds() } }
+    val list = torrents.filter { it.id in shareable }.sortedBy { it.name.lowercase() }
     LazyColumn(Modifier.fillMaxWidth().testTag("avis"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Text(stringResource(R.string.lf_avis_intro), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
         val t = list.firstOrNull { it.id == chosen }
@@ -79,8 +83,10 @@ private fun ReviewPanel(vm: MainViewModel, t: BtTorrent, hasMine: Boolean, onBac
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var reviews by remember(t.id) { mutableStateOf<List<TorrentReview>?>(null) }
-    var stars by rememberSaveable(t.id) { mutableIntStateOf(5) }
-    var text by rememberSaveable(t.id) { mutableStateOf("") }
+    // the user's review, when there is one, is there to be changed
+    val own = remember(t.id) { bt.myReviews.list.value.firstOrNull { it.torrentId == t.id }?.record?.let { Bep44.unhex(it) }?.let { ReviewCodec.mineOf(it) } }
+    var stars by rememberSaveable(t.id) { mutableIntStateOf(own?.first ?: 5) }
+    var text by rememberSaveable(t.id) { mutableStateOf(own?.second.orEmpty()) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var round by remember { mutableIntStateOf(0) }
@@ -129,6 +135,7 @@ private fun ReviewPanel(vm: MainViewModel, t: BtTorrent, hasMine: Boolean, onBac
                     scope.launch {
                         withContext(Dispatchers.IO) { bt.forgetReview(t.id) }
                         message = context.getString(R.string.lf_avis_retire)
+                        round++
                     }
                 }) { Text(stringResource(R.string.lf_avis_retirer)) }
             }

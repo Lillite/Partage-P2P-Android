@@ -91,7 +91,17 @@ interest in that torrent), no line in the list (LF-23).
 
 ## Security and privacy
 
-- A review and a list are public: any node of the DHTs can read them. The review key gives neither
-  the member's address nor their eMule identity.
+- A review and a list are public: any node of the DHTs can read them. The review key does not give
+  the member's eMule identity. It is not anonymous for all that: in the DHT Vuze a value carries the
+  contact of whoever wrote it (IP address and port, as every value of that DHT), so the nodes that
+  keep the review can tie the review key to that address. In the BitTorrent DHT (BEP 44), the node
+  that receives the item sees the sender's address too.
+- A review dated more than one day in the future is refused, so that an author cannot keep their
+  review on top of the list.
+- Reviews holding a link or an unwanted word are left out (the same filter as eMule's); so are the
+  names of a followed list holding an unwanted word.
+- Pace: a review is put again every hour in the BitTorrent DHT and every 4 hours in the DHT Vuze; a
+  changed list is put again at most every 15 minutes, and only its changed pages; a put that failed
+  is tried again 15 minutes later.
 - A wrong signature, or one valid for another torrent, is left out.
 - A node may refuse to keep a value, or keep an old one: the app takes the latest per author.

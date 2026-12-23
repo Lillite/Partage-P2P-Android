@@ -82,7 +82,10 @@ class MutableFolders(private val file: File, private val clock: () -> Long = Sys
     fun remove(saltHex: String) = synchronized(lock) { save(state.value.filterNot { it.saltHex == saltHex }) }
 
     /** The app saw a change in [path]: looked at again at the next pass. */
-    fun poke(path: String) = synchronized(lock) { save(state.value.map { if (it.path == path) it.copy(checkedAt = 0) else it }) }
+    fun poke(path: String) = synchronized(lock) {
+        // a copy of thousands of files pokes thousands of times: written once
+        if (state.value.any { it.path == path && it.checkedAt != 0L }) save(state.value.map { if (it.path == path) it.copy(checkedAt = 0) else it })
+    }
 
     /** The folders whose last look is older than [FOLDER_PACE_MS]. */
     fun due(): List<MutableFolder> {
@@ -99,6 +102,8 @@ class MutableFolders(private val file: File, private val clock: () -> Long = Sys
             files == null -> FolderLook.Unusable(GONE)
 
             files.isEmpty() -> FolderLook.Unusable(EMPTY)
+
+            files.size > MAX_FILES -> FolderLook.Unusable(TOO_MANY)
 
             else -> {
                 val st = stateOf(dir, files)
@@ -124,15 +129,16 @@ class MutableFolders(private val file: File, private val clock: () -> Long = Sys
         const val FOLDER_PACE_MS = 5 * 60_000L
         const val STABLE_MS = 60_000L
         private const val RESETTLE_MS = 60_000L
-        private const val MAX_FILES = 100_000
+        const val MAX_FILES = 100_000
 
         /** Problems the page translates. */
         const val GONE = "gone"
         const val EMPTY = "empty"
+        const val TOO_MANY = "tooMany"
 
-        /** The files of [dir], hidden ones left out (as the torrent made from it), at most [MAX_FILES]. */
+        /** The files of [dir], hidden ones left out (as the torrent made from it), at most one more than [MAX_FILES] (too many: said). */
         fun walk(dir: File): List<File> =
-            dir.walkTopDown().onEnter { it == dir || !it.name.startsWith(".") }.filter { it.isFile && !it.name.startsWith(".") }.take(MAX_FILES).toList()
+            dir.walkTopDown().onEnter { it == dir || !it.name.startsWith(".") }.filter { it.isFile && !it.name.startsWith(".") }.take(MAX_FILES + 1).toList()
 
         /** The state of the folder: every file's path, size and date, hashed (SHA-256, hex). */
         fun stateOf(dir: File, files: List<File>): String {

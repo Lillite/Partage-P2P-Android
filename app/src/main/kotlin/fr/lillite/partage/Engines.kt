@@ -734,8 +734,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
         torrent.vuzeService = { vuze }
         torrent.unwantedWords = { prefs.settings.value.emule.let { e -> if (e.spamFilter) e.spamWords else emptyList() } }
         // LF-16: cross-seed asks the BitTorrent search sources the user configured (Torznab, built-in search)
-        torrent.crossSeedFinder = { q ->
-            fr.lillite.partage.search.crossseed.CrossSeedSources.find(searchSources(emule = false, bittorrent = true), q)
+        torrent.crossSeedFinder = { q, privateOnly ->
+            // LF-16, LF-23: never the other users' lists (the name would go to peers); a private torrent: its indexers only
+            val sources = searchSources(emule = false, bittorrent = true, i2p = false)
+                .filterNot { it is fr.lillite.partage.core.RemoteIndexSource }
+                .filter { !privateOnly || it is fr.lillite.partage.search.TorznabSource }
+            fr.lillite.partage.search.crossseed.CrossSeedSources.find(sources, q)
                 .map { fr.lillite.partage.bittorrent.TorrentEngine.CrossSeedCandidate(it.title, it.size, it.link, it.origin) }
         }
         // LF-12: a change in a shared folder is seen at once, not only at the next pass

@@ -15,6 +15,11 @@ data class MergeFile(
     val path: String,
     /** Whether the user wants this file (its priority is not « skip »). */
     val wanted: Boolean = true,
+    /**
+     * Whether pieces may be written into it: not while its torrent is paused, sending only (disk
+     * full, added in place) or checked; libtorrent writes a piece given before checking it.
+     */
+    val canTake: Boolean = true,
 )
 
 /** A file of [target] that can be filled from the same file, complete, in [source]. */
@@ -34,14 +39,21 @@ object SwarmMerge {
      * [source] file complete in another torrent, of the same size (within [tolerance] bytes) and,
      * with [sameName], of the same name. Two v2 files match only by their file root, exactly.
      */
-    fun pairs(files: List<MergeFile>, sameName: Boolean, tolerance: Long, allCopies: Boolean): List<MergePair> {
+    @Suppress("LongParameterList") // the four settings of the page and the pairs already refused
+    fun pairs(files: List<MergeFile>, sameName: Boolean, tolerance: Long, allCopies: Boolean, refused: Set<String> = emptySet()): List<MergePair> {
         val complete = files.filter { it.done >= it.size && it.size >= MIN_SIZE }
-        return files.filter { needs(it, allCopies) }.mapNotNull { t ->
-            complete.firstOrNull { it.torrent != t.torrent && matches(t, it, sameName, tolerance) }?.let { MergePair(t, it) }
+        // a file another torrent uses too (a cross-seed of it) is never written into: a false match would spoil both
+        val shared = files.groupBy { it.path }.filterValues { l -> l.map { it.torrent }.distinct().size > 1 }.keys
+        return files.filter { needs(it, allCopies) && it.path !in shared }.mapNotNull { t ->
+            complete.firstOrNull { it.torrent != t.torrent && matches(t, it, sameName, tolerance) && key(MergePair(t, it)) !in refused }
+                ?.let { MergePair(t, it) }
         }
     }
 
-    private fun needs(t: MergeFile, allCopies: Boolean): Boolean = t.done < t.size && t.size >= MIN_SIZE && (t.wanted || allCopies)
+    /** The name of a pair, to remember it was refused. */
+    fun key(p: MergePair): String = "${p.target.torrent}:${p.target.index}<${p.source.torrent}:${p.source.index}"
+
+    private fun needs(t: MergeFile, allCopies: Boolean): Boolean = t.canTake && t.done < t.size && t.size >= MIN_SIZE && (t.wanted || allCopies)
 
     private fun matches(t: MergeFile, s: MergeFile, sameName: Boolean, tolerance: Long): Boolean {
         if (t.root != null && s.root != null) return t.root.equals(s.root, ignoreCase = true)

@@ -93,8 +93,18 @@ révélerait l'intérêt pour ce torrent), pas de ligne dans la liste (LF-23).
 
 ## Sécurité et vie privée
 
-- Un avis et une liste sont publics : tout nœud des DHT peut les lire. La clé d'avis ne donne ni
-  l'adresse ni l'identité eMule du membre.
+- Un avis et une liste sont publics : tout nœud des DHT peut les lire. La clé d'avis ne donne pas
+  l'identité eMule du membre. Elle n'est pas anonyme pour autant : dans la DHT Vuze, une valeur
+  porte le contact de celui qui l'a écrite (adresse IP et port, comme toute valeur de cette DHT),
+  et les nœuds qui gardent l'avis peuvent donc relier la clé d'avis à cette adresse. Dans la DHT
+  BitTorrent (BEP 44), le nœud qui reçoit l'élément voit aussi l'adresse de l'envoyeur.
+- Une date d'avis plus d'un jour dans le futur est refusée, pour qu'un auteur ne garde pas son
+  avis en tête de liste.
+- Les avis qui contiennent un lien ou un mot indésirable sont écartés (même filtre qu'eMule) ;
+  les noms d'une liste suivie qui contiennent un mot indésirable aussi.
+- Cadences : un avis est remis toutes les heures dans la DHT BitTorrent et toutes les 4 heures
+  dans la DHT Vuze ; une liste modifiée n'est remise qu'au plus toutes les 15 minutes, et
+  seulement ses pages changées ; un envoi raté est retenté 15 minutes plus tard.
 - Une signature fausse, ou valable pour un autre torrent, est écartée.
 - Un nœud peut refuser de garder une valeur, ou en garder une vieille : l'appli prend la plus
   récente par auteur.

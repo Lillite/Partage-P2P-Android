@@ -34,6 +34,16 @@ class SocialCodecsTest {
         assertTrue(runCatching { ReviewCodec.encode(ih, 0, "", 1, alice, fakeSign(alice)) }.isFailure)
     }
 
+    @Test fun aReviewDatedInTheFutureIsRefusedAndTheUsersOwnIsReadBackToBeChanged() {
+        val now = 1_800_000_000L
+        val later = ReviewCodec.encode(ih, 3, "Plus tard", now + 2 * 86_400, alice, fakeSign(alice))
+        assertNull(ReviewCodec.decode(ih, later, fakeVerify, now = now))
+        val soon = ReviewCodec.encode(ih, 3, "Bientôt", now + 3_600, alice, fakeSign(alice))
+        assertEquals("Bientôt", ReviewCodec.decode(ih, soon, fakeVerify, now = now)?.text)
+        assertEquals(3 to "Bientôt", ReviewCodec.mineOf(soon))
+        assertNull(ReviewCodec.mineOf(ByteArray(12)))
+    }
+
     @Test fun theTargetIsTheSha1OfTheTorrentKeyAndTheTag() {
         val expected = MessageDigest.getInstance("SHA-1").digest(ih + "partage-avis".toByteArray())
         assertArrayEquals(expected, ReviewCodec.target(ih))

@@ -87,7 +87,7 @@ class CrossSeedEngineTest {
             server = serve(mapOf("/1.torrent" to good, "/2.torrent" to bad))
             val base = "http://127.0.0.1:${server.localPort}"
             val asked = ArrayList<String>()
-            e.crossSeedFinder = { q ->
+            e.crossSeedFinder = { q, _ ->
                 asked += q
                 listOf(
                     TorrentEngine.CrossSeedCandidate("Mon Film 2024 VF", film.size + 5L, "$base/1.torrent", "Indexeur d'essai"),
@@ -116,6 +116,71 @@ class CrossSeedEngineTest {
             // and a search asked again adds nothing twice
             assertEquals(0, e.crossSeedSearch(ownedId))
             assertEquals(2, asked.size)
+            filesStay(e, File(root, "ailleurs"), owned, film, goodId, ownedId)
+        } finally {
+            server?.close()
+            e.close()
+            root.deleteRecursively()
+        }
+    }
+
+    /** The cross-seed's files are the finished torrent's: never moved, renamed nor deleted. */
+    @Suppress("LongParameterList") // what the test above made
+    private fun filesStay(e: TorrentEngine, elsewhere: File, owned: File, film: ByteArray, goodId: String, ownedId: String) {
+        assertTrue(e.keepsFiles(goodId))
+        assertTrue(e.keepsFiles(ownedId))
+        val savedAt = e.torrents.value.first { it.id == goodId }.savePath
+        e.move(goodId, elsewhere.path)
+        e.renameFile(goodId, 0, "autre.mkv")
+        Thread.sleep(1_000)
+        assertEquals(savedAt, e.torrents.value.first { it.id == goodId }.savePath)
+        assertTrue(File(owned, "Mon.Film.2024.mkv").isFile)
+        e.remove(goodId, deleteFiles = true)
+        assertTrue("cross-seed resté", until(10_000) { e.transfers.value.none { it.id == goodId } })
+        Thread.sleep(1_000)
+        assertEquals(film.toList(), File(owned, "Mon.Film.2024.mkv").readBytes().toList())
+        assertTrue(File(owned, "Mon.Film.2024.nfo").isFile)
+        // alone again, the finished torrent is free to move
+        assertTrue(!e.keepsFiles(ownedId))
+    }
+
+    @Test fun aPrivateTorrentIsOnlyCrossSeededOnAPrivateTracker() = runBlocking {
+        val root = Files.createTempDirectory("cross-prive").toFile()
+        val e = TorrentEngine(
+            File(root, "data"), File(root, "dl"),
+            BtSettings(
+                listenPort = TestPorts.free(), dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false,
+                addWebTorrentTrackers = false, swarmMerge = false, crossSeed = false, crossSeedAuto = false,
+            ),
+        )
+        var server: ServerSocket? = null
+        try {
+            e.start()
+            val film = ByteArray(2 shl 20) { (it * 13 + 1).toByte() }
+            val nfo = "notes".toByteArray()
+            val owned = File(root, "Mon.Film.2024").apply { mkdirs() }
+            File(owned, "Mon.Film.2024.mkv").writeBytes(film)
+            File(owned, "Mon.Film.2024.nfo").writeBytes(nfo)
+            val ownedBytes = e.createTorrent(CreateRequest(owned, addPublicTrackers = false, isPrivate = true, sourceTag = "MIEN"), seed = true)
+            val ownedId = TorrentInfo(ownedBytes).swig().info_hashes().get_best().to_hex()
+            assertTrue("torrent fini jamais prêt", until(30_000) { e.transfers.value.any { it.id == ownedId && it.doneBytes == it.totalBytes && it.totalBytes > 0 } })
+            val open = candidate(e, File(root, "src/Mon Film 2024"), film, nfo, private = false)
+            val other = candidate(e, File(root, "src2/Mon Film 2024"), film, nfo, private = true)
+            server = serve(mapOf("/public.torrent" to open, "/prive.torrent" to other))
+            val base = "http://127.0.0.1:${server.localPort}"
+            var privateOnly: Boolean? = null
+            e.crossSeedFinder = { _, only ->
+                privateOnly = only
+                listOf(
+                    TorrentEngine.CrossSeedCandidate("Mon Film 2024", film.size + 5L, "$base/public.torrent", "Indexeur d'essai"),
+                    TorrentEngine.CrossSeedCandidate("Mon Film 2024 autre", film.size + 5L, "$base/prive.torrent", "Indexeur d'essai"),
+                )
+            }
+            // only the indexers are asked, and only the private candidate is kept
+            assertEquals(1, e.crossSeedSearch(ownedId))
+            assertEquals(true, privateOnly)
+            val ids = e.crossSeeds.proposals.value.map { it.id }
+            assertEquals(listOf(TorrentInfo(other).swig().info_hashes().get_best().to_hex()), ids)
         } finally {
             server?.close()
             e.close()
