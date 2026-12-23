@@ -213,3 +213,10 @@
 - « Réseaux et sources » est réparti à la place de chaque ligne : les réseaux, Wi-Fi uniquement, connexion instable et le pare-feu IPv6 dans « Tous les réseaux » (« Commun à tous les réseaux ») avec l'état des moteurs ; les sources de recherche et les indexeurs dans Recherche › Réglages de la recherche ; le chiffrement et le mode anonyme dans BitTorrent › Réglages › Sécurité ; le choix d'un serveur dans eMule › Serveurs.
 - La liste de souhaits s'ouvre depuis la Recherche, par son bouton, à côté de l'historique et des recherches enregistrées ; les comptes des trackers privés sont dans Recherche › Réglages de la recherche ; les flux RSS et leurs règles dans le Flux ; les statistiques, avec le détail de l'index DHT, dans BitTorrent › Statistiques.
 - Mes fichiers a un bouton « Réglages et outils » : fichiers terminés, empreintes, place occupée, corbeille.
+## 2026-12-23
+# Rechercher partout
+- « Rechercher partout » (Accueil) trouve toutes les pages, tous les réglages de l'appli, de BitTorrent et d'eMule, les outils, chaque ligne de « Tous les réseaux », tes transferts et l'historique, Mes fichiers et les fichiers partagés, les amis, conversations et messages, le Flux et ses règles, les recherches enregistrées, la liste de souhaits, le glossaire et les Nouveautés.
+- Chaque résultat montre où il se trouve (« eMule › Réglages › Connexion › Ports ») et, pour un réglage, sa valeur actuelle ; une ligne de « Tous les réseaux » montre son état.
+- Accents, majuscules, pluriels et une faute de frappe par mot sont acceptés, ainsi que les synonymes en français et en anglais (port, NAT, UPnP ; VPN, tunnel ; limite, débit, vitesse ; ID basse, pare-feu…).
+- Résultats rangés par type, pages et réglages d'abord, avec des filtres rapides (Pages, Réglages, Transferts, Fichiers, Messages, Flux, Aide) et tes recherches récentes, à effacer ou à ne pas garder.
+- Quand la messagerie est verrouillée, le texte des messages n'est ni cherché ni montré. Tout reste sur le téléphone.

@@ -2185,6 +2185,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** The searches typed (files and works), on the phone only; off when the user asks. */
     val searchHistory = fr.lillite.partage.core.SearchHistory(File(context.filesDir, "historique-recherches.tsv"))
 
+    /** OA-33/OA-34: the recent searches of « Rechercher partout », in their own private file (never in the settings). */
+    val findRecent = fr.lillite.partage.core.find.FindRecentList(File(context.filesDir, "recherches-partout.txt"))
+
     init {
         // Right away (a search at start-up), then at each change.
         searchHistory.enabled = !prefs.settings.value.searchHistoryOff

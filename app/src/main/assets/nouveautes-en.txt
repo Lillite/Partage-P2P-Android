@@ -184,3 +184,10 @@
 - "Networks and sources" is spread to the place of each line: the networks, Wi-Fi only, unstable connection and the IPv6 firewall in "All networks" ("Shared by every network") with the state of the engines; the search sources and the indexers in Search › Search settings; encryption and anonymous mode in BitTorrent › Settings › Security; the choice of a server in eMule › Servers.
 - The wish list opens from Search, with its button, beside the history and the saved searches; the private trackers' accounts are in Search › Search settings; the RSS feeds and their rules in the Feed; the statistics, with the detail of the DHT index, in BitTorrent › Statistics.
 - My files has a "Settings and tools" button: finished files, fingerprints, space used, trash.
+## 2026-12-23
+# Search everywhere
+- "Search everywhere" (Home) finds every page, every setting of the app, BitTorrent and eMule, the tools, each line of "All networks", your transfers and the history, My files and the shared files, the friends, conversations and messages, the Feed and its rules, the saved searches, the wish list, the glossary and What's new.
+- Each result shows where it is ("eMule › Settings › Connection › Ports") and, for a setting, its current value; a line of "All networks" shows its state.
+- Accents, capitals, plurals and one typo per word are accepted, and so are synonyms in French and English (port, NAT, UPnP; VPN, tunnel; limit, rate, speed; low ID, firewall…).
+- Results grouped by type, pages and settings first, with quick filters (Pages, Settings, Transfers, Files, Messages, Feed, Help) and your recent searches, which you can clear or not keep.
+- When the messaging is locked, the text of the messages is neither searched nor shown. Everything stays on the phone.

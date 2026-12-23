@@ -94,10 +94,14 @@ class PageRegistryTest {
     }
 
     @Test fun oa30TheUniversalSearchUsesTheWordsOfEveryPage() {
-        val search = File(main, "ui/UniversalSearch.kt").readText()
-        // no page of the register is left out because it is also in PAGES: duplicates are removed by route
-        assertTrue(search.contains("registry.searchable().filter { registry.matches(it, s, ::normalize) }"))
-        assertTrue(search.contains("if (shownPages.add(route))"))
+        // every page of the register is in the index of the universal search, with its words (lot 4: find/AppFind.kt)
+        val ids = fr.lillite.partage.find.AppFind.pages().map { it.id }
+        PageRegistry.searchable().forEach { assertTrue(it.id, "route:" + it.id in ids) }
+        PageRegistry.searchable().filter { it.keywords.isNotEmpty() }.forEach { p ->
+            assertTrue(p.id, fr.lillite.partage.find.AppFind.pages().single { it.id == "route:" + p.id }.words.containsAll(p.keywords))
+        }
+        // no page is left out because it is also in PAGES: one line per route
+        assertTrue(File(main, "find/FindModel.kt").readText().contains("(AppFind.pages() + legacyPages()).distinctBy { it.id }"))
     }
 
     @Test fun oa90AnUnknownRouteNeverOpensAnEmptyPage() {

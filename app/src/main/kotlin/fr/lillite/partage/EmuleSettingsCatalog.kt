@@ -373,6 +373,12 @@ object EmuleSettingsCatalog {
 
     /** The value of [key] in [e], as the screens show it. */
     fun value(key: String, e: EmuleSettings): String = byKey[key]?.let { ValueText.show(it, obj(e)[key]) } ?: ""
+
+    /** The values of [e] read with one encoding for many keys (OA-31: the lines of one search). */
+    fun values(e: EmuleSettings): (String) -> String {
+        val o = obj(e)
+        return { key -> byKey[key]?.let { ValueText.show(it, o[key]) } ?: "" }
+    }
 }
 
 /** How the screens write a setting's value. */

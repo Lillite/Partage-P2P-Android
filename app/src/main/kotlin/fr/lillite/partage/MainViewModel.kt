@@ -997,7 +997,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun wipeTraces(files: Boolean) {
         app.io.launch {
             val done = ArrayList<String>()
-            runCatching { engines.searchHistory.clear(); engines.feed.clear() }.onSuccess { done += "recherches" }
+            runCatching {
+                engines.searchHistory.clear()
+                engines.feed.clear()
+                engines.findRecent.clear()
+            }.onSuccess { done += "recherches" }
             runCatching { engines.ed2k.community.conversations.value.map { it.key }.forEach(engines.ed2k.community::forget) }.onSuccess { done += "conversations" }
             runCatching { engines.downloadLog.clear(); engines.torrent.history.clear() }.onSuccess { done += "historiques" }
             runCatching { engines.clearWebLogins() }
@@ -1036,6 +1040,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun webUiTotpSecret(): String? = engines.webUiTotpSecret()
     suspend fun newWebUiTotpSecret(): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.newWebUiTotpSecret() }
     fun setSearchHistoryOff(off: Boolean) = app.prefs.update { it.copy(searchHistoryOff = off) }
+
+    /** OA-33: a search of « Rechercher partout » kept among the recent ones (unless they are off). */
+    fun addFindRecent(q: String) = background { if (!settings.value.findRecentOff) engines.findRecent.add(q) }
+    val findRecent get() = engines.findRecent.items
+    fun clearFindRecent() = background { engines.findRecent.clear() }
+    fun setFindRecentOff(off: Boolean) = app.prefs.update { it.copy(findRecentOff = off) }
 
 
     /**

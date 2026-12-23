@@ -46,7 +46,7 @@ class DiagnosticPageTest {
             """"Rapports de plantage" to "crashes"""", """"Journal et diagnostic" to "journal"""", """DIAGNOSTIC_TITLE to "diagnostic"""",
             """"Santé de l'appli" to "health"""", """"Signaler un bug" to "bug"""",
         ).forEach { assertTrue(it, u.contains(it)) }
-        assertTrue(u.contains("diagnosticMatches(q)") && settings.contains("diagnosticMatches(query)"))
+        assertTrue(u.contains("diagnosticMatches(typed)") && settings.contains("diagnosticMatches(query)"))
         val words = hub.substringAfter("DIAGNOSTIC_WORDS = listOf(").substringBefore(")")
         listOf("journal", "logs", "plantage", "crash", "diagnostic", "bug", "sante", "rapport").forEach { assertTrue(it, words.contains("\"$it\"")) }
     }
