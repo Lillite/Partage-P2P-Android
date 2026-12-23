@@ -387,10 +387,10 @@ internal class Merger(
     /** RS-62: the key of a version (its own hash) → the key of the group of its content. */
     private val alias = HashMap<String, String>()
 
-    /** RS-15, RS-16: groups that hold a private result (a site with an account, a private tracker's magnet). */
-    private val privateKeys = HashSet<String>()
-
-    /** RS-15: the private results themselves (origin and link): never shown inside a fused result. */
+    /**
+     * RS-15, RS-16: the private results (origin and link: a site with an account, a private
+     * tracker's magnet): never shown inside a fused result, never hinted.
+     */
     private val privateLinks = HashSet<Pair<String, String>>()
 
     /** RS-15: the hashes the public results of each group prove (their ids, what their links carry). */
@@ -421,7 +421,6 @@ internal class Merger(
             list += hit
         } else return joined
         if (private || SearchProofs.privateMagnet(hit)) {
-            privateKeys += key
             privateLinks += hit.origin to hit.link
         } else {
             val mine = proofs.getOrPut(key) { HashSet() }
@@ -461,7 +460,6 @@ internal class Merger(
         merged.remove(own)
         merged.remove(group)
         // RS-15: what the moved results were and proved follows them
-        if (privateKeys.remove(own)) privateKeys += group
         proofs.remove(own)?.let { proofs.getOrPut(group) { HashSet() }.addAll(it) }
         return true
     }
@@ -471,7 +469,7 @@ internal class Merger(
         val (all, wave) = fuse(built)
         val shown = all.filter { !hideFakes || (HitMark.FAKE !in it.check.marks && HitMark.SUSPECT !in it.check.marks) }
         // RS-16: a hint only, the two results stay apart; never for a result holding a private one
-        val noHint = privateKeys + shown.filter { it.links.any { l -> (l.origin to l.link) in privateLinks } }.map { it.key }
+        val noHint = shown.filter { it.links.any { l -> (l.origin to l.link) in privateLinks } }.mapTo(HashSet()) { it.key }
         val hints = CrossHints.hints(shown, noHint) { h -> wordsCache.getOrPut(h.title) { CrossHints.words(h.title) } }
         return shown.map { h -> hints[h.key]?.let { h.copy(maybeAlso = it) } ?: h }
             .sortedWith(compareBy<MergedHit> { wave[it.key] ?: 0 }.thenByDescending { it.score })
@@ -514,20 +512,34 @@ internal class Merger(
             var r = k
             while (true) r = parent[r]?.takeIf { it != r } ?: return r
         }
+        // a proof joins results of the same size only: a magnet naming another file's hash proves nothing
         val byProof = HashMap<String, String>()
         val members = LinkedHashMap<String, MutableList<MergedHit>>()
-        for (h in built) {
-            val oneVersion = h.links.mapNotNull { it.id as? ContentId.BtInfoHash }.distinct().size <= 1
-            val mine = if (oneVersion) proofs[h.key].orEmpty() else emptySet()
-            val reached = mine.mapNotNullTo(LinkedHashSet()) { byProof[it]?.let(::find) }
-            val root = reached.firstOrNull() ?: h.key
-            for (other in reached.filter { it != root }) {
-                members.remove(other)?.let { members.getValue(root) += it }
-                parent[other] = root
+        val order = HashMap<String, Int>()
+        // the BitTorrent hash of each component: two torrents are two swarms, never one result
+        val torrent = HashMap<String, Set<ContentId.BtInfoHash>>()
+        for ((index, h) in built.withIndex()) {
+            order[h.key] = index
+            val mine = h.links.mapNotNullTo(HashSet()) { it.id as? ContentId.BtInfoHash }
+            val proofKeys = if (mine.size <= 1) proofs[h.key].orEmpty().map { it + "|" + h.size } else emptyList()
+            // the earliest result first: the fused one keeps its key from one publish to the next
+            val reached = proofKeys.mapNotNullTo(HashSet()) { byProof[it]?.let(::find) }.sortedBy { order.getValue(it) }
+            var root = h.key
+            var have: Set<ContentId.BtInfoHash> = mine
+            for (other in reached) {
+                val union = have + torrent[other].orEmpty()
+                if (union.size > 1) continue
+                have = union
+                if (root == h.key) root = other
+                else {
+                    members.remove(other)?.let { members.getValue(root) += it }
+                    parent[other] = root
+                }
             }
             if (root != h.key) parent[h.key] = root
             members.getOrPut(root) { ArrayList() } += h
-            mine.forEach { byProof.putIfAbsent(it, root) }
+            torrent[root] = have
+            proofKeys.forEach { byProof.putIfAbsent(it, root) }
         }
         return members
     }

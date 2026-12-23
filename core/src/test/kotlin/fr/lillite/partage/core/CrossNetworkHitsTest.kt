@@ -219,6 +219,35 @@ class CrossNetworkHitsTest {
         assertEquals(2, all.size)
     }
 
+    @Test fun rs15AProofBetweenFilesOfAnotherSizeIsIgnored() {
+        // a magnet naming a popular eMule file's hash on another torrent: not one file
+        val m = merger()
+        m.add(ed2k(40).copy(size = size + 1))
+        m.add(bt(10, multi))
+        assertEquals(2, m.sorted().size)
+    }
+
+    @Test fun rs15TwoTorrentsOfOneFileAreNeverOneResult() {
+        val other = "%040x".format(8)
+        val m = merger()
+        m.add(bt(10, multi))
+        m.add(SearchHit("Sintel 2010 1080p", size, "magnet:?xt=urn:btih:$other&xt=urn:ed2k:$md4", NetworkId.BITTORRENT, "Autre site", Links.btih(other), sources = 3))
+        m.add(ed2k(4))
+        val all = m.sorted()
+        // eMule joins the first torrent; the second, another swarm, stays apart
+        assertEquals(2, all.size)
+        assertEquals(14, all.single { it.networks.size > 1 }.sources)
+    }
+
+    @Test fun rs15TheFusedResultKeepsTheKeyOfTheEarliest() {
+        val m = merger()
+        m.add(ed2k(4))
+        val first = m.sorted().single().key
+        m.add(bt(10, multi))
+        m.add(bt(3, origin = "Autre site"))
+        repeat(3) { assertEquals(first, m.sorted().single().key) }
+    }
+
     @Test fun rs16SameSizeAndCloseNameIsAHintNotAMerge() {
         val m = merger()
         m.add(bt(10))
