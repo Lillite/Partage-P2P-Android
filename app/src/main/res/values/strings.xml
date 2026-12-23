@@ -289,4 +289,20 @@
     <string name="moisson_mobile">Moisson aussi en données mobiles</string>
     <string name="moisson_mobile_aide">Coupé : la moisson Kad et serveurs attend le Wi-Fi.</string>
     <string name="flux_kad_pare_feu">Kad derrière un pare-feu : peu de publications arrivent chez nous. Ouvrir les réglages des ports</string>
+    <!-- PF-I1 à PF-I9 : limite du processeur -->
+    <string name="cpu_titre">Limite du processeur</string>
+    <string name="cpu_mode_off">Désactivée</string>
+    <string name="cpu_mode_auto">Automatique (si le téléphone chauffe)</string>
+    <string name="cpu_mode_always">Toujours bridé à %1$d %%</string>
+    <string name="cpu_mode_capped">Bridé à %1$d %% seulement s\'il chauffe</string>
+    <string name="cpu_aide">Quand le téléphone chauffe, l\'appli travaille moins vite : l\'écran se rafraîchit moins souvent, moins de recherches partent en même temps, le hachage attend, moins de nouvelles connexions s\'ouvrent, et en dernier le débit baisse un moment. Rien ne s\'arrête : téléchargements, envois, pairs et sources restent là. Tes réglages ne changent pas et tout revient seul quand le téléphone refroidit.</string>
+    <string name="cpu_aide_off">Désactivée : l\'appli ne se bride jamais. Android peut quand même ralentir un téléphone trop chaud.</string>
+    <string name="cpu_aide_auto">Par défaut. Rien n\'est bridé tant que le téléphone est froid ; les paliers suivent la chaleur signalée par Android.</string>
+    <string name="cpu_aide_always" formatted="false">L\'appli vise cette part du processeur en permanence, même froid (tous les cœurs comptent : 100 % = tous occupés par l\'appli).</string>
+    <string name="cpu_aide_capped">L\'appli vise cette part du processeur seulement quand Android signale une chauffe.</string>
+    <string name="cpu_taux">Part du processeur visée : %1$d %%</string>
+    <string name="cpu_limite_chaud">Processeur limité (téléphone chaud) · palier %1$d sur %2$d</string>
+    <string name="cpu_limite_taux">Processeur limité (taux choisi) · palier %1$d sur %2$d</string>
+    <string name="cpu_etat">Maintenant : %1$s</string>
+    <string name="cpu_etat_libre">aucune limite</string>
 </resources>

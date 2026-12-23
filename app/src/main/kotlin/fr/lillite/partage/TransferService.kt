@@ -72,8 +72,12 @@ class TransferService : LifecycleService() {
                 if (t - lastRetry >= 60_000) { lastRetry = t; launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.engines.retryFailed() }; runCatching { app.engines.syncIpv6Firewall() } } }
                 if (t - lastRss >= 60_000 && rssRunning.compareAndSet(false, true)) { lastRss = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkRss() } } finally { rssRunning.set(false) } } } // each feed keeps its own interval
                 if (t - lastSaved >= 60_000 && savedRunning.compareAndSet(false, true)) { lastSaved = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkSavedSearches() }; runCatching { app.engines.checkWishes() } } finally { savedRunning.set(false) } } } // each saved search keeps its own interval
-                if (t - lastWidget >= 10_000) { lastWidget = t; runCatching { SpeedWidget.refresh(this@TransferService) }; Widgets.refreshAll(this@TransferService) }
-                val pause = if (!lastBusy && !screenOn()) 60_000L else 2_000L
+                // PF-I1: the processor limit's reading (every 5 s); a new step goes to the engines at once
+                if (runCatching { app.engines.cpu.sampleIfDue() }.getOrDefault(false)) launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.engines.applyCpuStep() } }
+                // PF-I5: the « affichage » step refreshes the notification and the widgets less often
+                val slower = app.engines.cpu.state.value.overlay.refreshFactor
+                if (t - lastWidget >= 10_000L * slower) { lastWidget = t; runCatching { SpeedWidget.refresh(this@TransferService) }; Widgets.refreshAll(this@TransferService) }
+                val pause = if (!lastBusy && !screenOn()) 60_000L else 2_000L * slower
                 kotlinx.coroutines.withTimeoutOrNull(pause) { poke.receive() }
             }
         }
@@ -190,11 +194,13 @@ class TransferService : LifecycleService() {
 
         val down = list.sumOf { it.downRate }
         val up = list.sumOf { it.upRate }
-        val text = when {
+        val plain = when {
             wifiOnlyBlocked -> "En pause : $blockedBy"
             active.isEmpty() -> "Aucun téléchargement en cours"
             else -> "${active.size} en cours · ↓ ${Format.rate(down)} · ↑ ${Format.rate(up)}"
         }
+        // PF-I8: the processor limit is shown with its step, so a slower transfer is explained
+        val text = cpuNote(app)?.let { "$plain · $it" } ?: plain
         // One notification per download (CF-32, 69), rebuilt only when it changes; quiet hours' summary (CF-70).
         runCatching { TransferNotifications.update(this, list, prefs) }
         // Off the main thread (PF-C15): it reads its preferences file; one at a time, never two summaries.
@@ -206,6 +212,12 @@ class TransferService : LifecycleService() {
             lastText = text
             getSystemService(NotificationManager::class.java).notify(ID, build(text))
         }
+    }
+
+    private fun cpuNote(app: PartageApp): String? {
+        val c = app.engines.cpu.state.value
+        if (!c.limited) return null
+        return getString(if (c.becauseHot) R.string.cpu_limite_chaud else R.string.cpu_limite_taux, c.step.level, fr.lillite.partage.core.cpu.CpuStep.MAX.level)
     }
 
     private var lastBlocked: String? = null

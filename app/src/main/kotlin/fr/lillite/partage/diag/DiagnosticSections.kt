@@ -53,6 +53,13 @@ internal class DiagnosticSections(private val app: PartageApp) {
         val rt = Runtime.getRuntime()
         w("Mémoire Java : ${(rt.totalMemory() - rt.freeMemory()) / 1048576} / ${rt.maxMemory() / 1048576} Mio")
         runCatching { w("Stockage libre : ${android.os.StatFs(app.engines.btDownloadDir.absolutePath).availableBytes / 1048576} Mio") }
+        // PF-I9: heat, the app's load and the processor limit's step, read now
+        runCatching {
+            val cpu = app.engines.cpu
+            // the last reading (every 5 s), with the heat read again now; no new sample (it would move the regulator)
+            val st = cpu.state.value.copy(heat = cpu.heat())
+            w("Limite du processeur : ${st.mode} (réglage ${app.prefs.settings.value.cpuLimit.target} %) · " + CpuText.line(st))
+        }
     }
 
     private fun writeNetworks(w: (String) -> Unit) {

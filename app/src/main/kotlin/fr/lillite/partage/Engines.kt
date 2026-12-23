@@ -52,6 +52,43 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /**
+     * PF-I1 to PF-I10: the processor limit. Read before the engines are built (their settings take
+     * its overlay), sampled by the transfer service. Its steps lie over the settings, never in them.
+     */
+    val cpu = fr.lillite.partage.diag.CpuWatch(context) { prefs.settings.value.cpuLimit }
+
+    init {
+        // PF-I5: eMule's hashing (and its AICH) waits between two blocks while the step asks it to
+        fr.lillite.partage.ed2k.Ed2kHasher.paused = { cpu.state.value.overlay.hashingPaused }
+    }
+
+    /** Rates measured when the « débit » step began (bytes/s, 0 = none): the temporary limit is a share of them. */
+    @Volatile private var cpuRateBase = 0L to 0L
+
+    private val cpuOverlay: fr.lillite.partage.core.cpu.CpuOverlay get() = cpu.state.value.overlay
+
+    /** PF-I5: the temporary rate limit of the strongest step (bytes/s), laid over the user's [limit] (0 = none). */
+    private fun cpuRate(limit: Long, up: Boolean): Long =
+        fr.lillite.partage.core.cpu.cpuRateLimit(limit, if (up) cpuRateBase.second else cpuRateBase.first, cpuOverlay.rateShare)
+
+    /**
+     * PF-I5, PF-I6: a new step of the processor limit, applied to the running engines over their
+     * settings (which are not touched). Transfers, peers and sources stay as they are (PF-I7).
+     */
+    fun applyCpuStep() {
+        val o = cpuOverlay
+        if (o.rateShare < 1.0 && cpuRateBase == (0L to 0L)) {
+            val list = transfers.value
+            cpuRateBase = list.sumOf { it.downRate } to list.sumOf { it.upRate }
+        } else if (o.rateShare >= 1.0) {
+            cpuRateBase = 0L to 0L
+        }
+        if (!started) return
+        runCatching { torrent.apply(torrentSettings(link)) }.onFailure { Journal.w("Processeur", "Palier BitTorrent : ${it.message}") }
+        runCatching { ed2k.reconfigure(ed2kOptions()) }.onFailure { Journal.w("Processeur", "Palier eMule : ${it.message}") }
+    }
+
+    /**
      * The app's own folder on shared storage (Android/data/…): where downloads went before
      * December 2026, and the fallback when the chosen folder cannot be written to.
      */
@@ -201,7 +238,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         return fr.lillite.partage.ed2k.Ed2kOptions(
             tcpPort = tcp, kadPort = udp,
             connections = e.maxConnections.coerceIn(20, 10_000),
-            connectionsPerSecond = ((e.newConnectionsPer5s + 4) / 5).coerceIn(1, 200),
+            connectionsPerSecond = fr.lillite.partage.core.cpu.scaled(((e.newConnectionsPer5s + 4) / 5).coerceIn(1, 200), cpuOverlay.connectShare),
             kad = s.kad,
             // On mobile data there is no box: the operator's NAT (CGNAT) opens nothing, and every
             // try only costs seconds and battery.
@@ -340,12 +377,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
         // « 80 % de la capacité mesurée »: no limit until the line is known (USS still guards it).
         val base = if (raw == AUTO_LIMIT) (lineCapacity(up) * 80 / 100 / 1024).let { if (it > 0) it.coerceAtLeast(3) else 0 } else raw.coerceAtLeast(0).toLong()
-        if (!e.altRates) return base * 1024L
+        if (!e.altRates) return cpuRate(base * 1024L, up)
         // Alternative rates on an unlimited link: a share of the best rate seen this session.
         val pct = e.altPercent.coerceIn(1, 100)
-        if (base > 0) return (base * pct / 100).coerceAtLeast(1) * 1024L
+        if (base > 0) return cpuRate((base * pct / 100).coerceAtLeast(1) * 1024L, up)
         val peak = ed2k.stats.peak(up).takeIf { it > 0 } ?: (1_024 * 1024L)
-        return (peak * pct / 100).coerceAtLeast(1024L)
+        return cpuRate((peak * pct / 100).coerceAtLeast(1024L), up)
     }
 
     private fun rateConfig(): fr.lillite.partage.ed2k.RateConfig = prefs.settings.value.emule.let { e ->
@@ -2057,9 +2094,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         i2p: Boolean = bittorrent && prefs.settings.value.searchI2p,
     ): UnifiedSearch {
         val s = prefs.settings.value
+        val sources = searchSources(query, emule, bittorrent, mode, i2p)
         return UnifiedSearch(
-            searchSources(query, emule, bittorrent, mode, i2p), inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes,
-            carefulTitles = s.carefulTitles,
+            sources, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes,
+            carefulTitles = s.carefulTitles, parallel = cpuParallel(sources.size),
         )
     }
 
@@ -2218,8 +2256,14 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun wishSearch(q: fr.lillite.partage.core.SearchQuery, emule: Boolean, bt: Boolean, denied: Set<String>): UnifiedSearch {
         val s = prefs.settings.value
         val sources = searchSources(q, emule, bt, "all").filter { autoSource(it, denied) }
-        return UnifiedSearch(sources, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes, carefulTitles = s.carefulTitles)
+        return UnifiedSearch(
+            sources, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes, carefulTitles = s.carefulTitles,
+            parallel = cpuParallel(sources.size),
+        )
     }
+
+    /** PF-I5: sources asked at once by a search while the processor is limited (0 = all). */
+    private fun cpuParallel(sources: Int): Int = cpuOverlay.searchShare.let { if (it >= 1.0) 0 else fr.lillite.partage.core.cpu.scaled(sources, it) }
 
     /** A result's link as the engines take it: details pages and links needing the site's cookies read first. */
     suspend fun downloadResult(link: String): String {
@@ -2721,8 +2765,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val capped = if (l == Link.MOBILE || prefs.settings.value.poorLink) chosen.withMobileDhtCap() else chosen
         val out = capped.copy(dhtIndexer = chosen.dhtIndexer && indexerAllowed, dhtReadOnly = readOnlyDht)
         // CX-60: on the port the VPN forwards when BitTorrent gets it (the user's port is kept in the settings)
-        return vpnPorts.bittorrent?.let { out.copy(listenPort = it, randomPortOnStart = false) } ?: out
+        val ported = vpnPorts.bittorrent?.let { out.copy(listenPort = it, randomPortOnStart = false) } ?: out
+        return withCpuOverlay(ported)
     }
+
+    /** PF-I5, PF-I6: the processor limit's step laid over BitTorrent's settings (the saved ones are not touched). */
+    private fun withCpuOverlay(bt: BtSettings): BtSettings = bt.underCpuLimit(cpuOverlay, cpuRateBase.first, cpuRateBase.second)
 
     /**
      * The DHT indexer fetches metadata of unknown torrents all day: on Wi-Fi only, unless
