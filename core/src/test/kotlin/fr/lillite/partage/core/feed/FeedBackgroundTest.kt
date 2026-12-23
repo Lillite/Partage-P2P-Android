@@ -154,4 +154,35 @@ class FeedBackgroundTest {
         assertTrue(FeedBackground.status(FeedOrigin.PEERTUBE, 0L, "coupe", 15).contains("coupée"))
         assertTrue(FeedBackground.status(FeedOrigin.ACCOUNTS, 0L, "continu", 15).contains("30 min"))
     }
+
+    @Test fun kadAndTheServersSayTheirHourAndWhatHoldsThem() {
+        val open = FeedBackground.NetworkView(perHour = 900, published = 40)
+        FeedBackground.status(FeedOrigin.KAD, 2000L, "continu", 15, net = open).let {
+            assertTrue(it, it.contains("900 dans l'heure"))
+            assertTrue(it, it.contains("40 fichier(s) publié(s) chez nous"))
+        }
+        val walled = FeedBackground.NetworkView(perHour = 3, low = FeedBackground.Low.FIREWALLED)
+        assertTrue(FeedBackground.status(FeedOrigin.KAD, 3L, "continu", 15, net = walled).contains("Bas : Kad derrière un pare-feu"))
+        val ed2k = FeedBackground.NetworkView(perHour = 120, low = FeedBackground.Low.REFUSED)
+        FeedBackground.status(FeedOrigin.ED2K, 500L, "continu", 15, net = ed2k).let {
+            assertTrue(it, it.startsWith("500 reçu(s)"))
+            assertTrue(it, it.contains("120 dans l'heure") && it.contains("refusé la moisson"))
+        }
+    }
+
+    @Test fun theFirstReasonThatHoldsTheHarvestIsShown() {
+        assertEquals(FeedBackground.Low.OFF, FeedBackground.lowReason(networkOn = false, harvestOn = false, held = FeedBackground.Low.MOBILE, kad = true, kadOpen = false))
+        assertEquals(FeedBackground.Low.SETTING, FeedBackground.lowReason(networkOn = true, harvestOn = false, held = FeedBackground.Low.MOBILE, kad = true))
+        assertEquals(FeedBackground.Low.MOBILE, FeedBackground.lowReason(networkOn = true, harvestOn = true, held = FeedBackground.Low.MOBILE, kad = true, kadOpen = false))
+        assertEquals(FeedBackground.Low.FIREWALLED, FeedBackground.lowReason(networkOn = true, harvestOn = true, held = null, kad = true, kadOpen = false))
+        assertEquals(null, FeedBackground.lowReason(networkOn = true, harvestOn = true, held = null, kad = true, kadOpen = true))
+        assertEquals(FeedBackground.Low.REFUSED, FeedBackground.lowReason(networkOn = true, harvestOn = true, held = null, kad = false, serverConnected = false, serverRefused = true))
+        assertEquals(FeedBackground.Low.NO_SERVER, FeedBackground.lowReason(networkOn = true, harvestOn = true, held = null, kad = false, serverConnected = false))
+        assertEquals(null, FeedBackground.lowReason(networkOn = true, harvestOn = true, held = null, kad = false, kadOpen = false))
+    }
+
+    @Test fun eachReasonHasItsTextInBothLanguages() {
+        FeedBackground.Low.entries.forEach { low -> assertTrue(low.name, fr.lillite.partage.core.i18n.Texts.get(low.key) != low.key) }
+        assertTrue(FeedOrigin.ED2K.label.isNotBlank())
+    }
 }

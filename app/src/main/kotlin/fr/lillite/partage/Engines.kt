@@ -1,16 +1,18 @@
 package fr.lillite.partage
 
-import fr.lillite.partage.bittorrent.vuzeDhtBinds
-import fr.lillite.partage.bittorrent.vuzeDhtStopReason
-import androidx.core.content.edit
-import androidx.core.net.toUri
+import android.app.ActivityManager
 import android.content.Context
 import android.os.Environment
-import android.app.ActivityManager
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import fr.lillite.partage.bittorrent.ActiveLimits
 import fr.lillite.partage.bittorrent.BtProfile
 import fr.lillite.partage.bittorrent.BtSettings
 import fr.lillite.partage.bittorrent.TorrentEngine
+import fr.lillite.partage.bittorrent.toHit
+import fr.lillite.partage.bittorrent.vuzeDhtBinds
+import fr.lillite.partage.bittorrent.vuzeDhtStopReason
+import fr.lillite.partage.bittorrent.withMeasuredActive
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.SearchSource
@@ -18,27 +20,26 @@ import fr.lillite.partage.core.TransferEngine
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.UnifiedSearch
 import fr.lillite.partage.core.files.writeTextAtomically
+import fr.lillite.partage.core.receivedLastHour
 import fr.lillite.partage.ed2k.Ed2kEngine
 import fr.lillite.partage.search.ApiBaySource
 import fr.lillite.partage.search.InternetArchiveSource
-import fr.lillite.partage.bittorrent.toHit
-import fr.lillite.partage.bittorrent.withMeasuredActive
 import fr.lillite.partage.search.KnabenSource
 import fr.lillite.partage.search.RssSearchSource
 import fr.lillite.partage.search.TorrentsCsvSource
-import fr.lillite.partage.search.YtsSource
 import fr.lillite.partage.search.TorznabSource
+import fr.lillite.partage.search.YtsSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 /** Notification « coupure générale » (CF-83). */
@@ -435,6 +436,52 @@ class Engines(private val context: Context, val prefs: Prefs) {
         fr.lillite.partage.ed2k.KadConfig(
             publish = e.kadPublish, serveBuddy = e.kadServeBuddy, maxResults = e.kadMaxResults,
             parallelSearches = e.kadParallel, perSubnet = e.kadPerSubnet, nodesUrls = e.kadNodesUrls,
+            harvest = harvestConfig(e),
+        )
+    }
+
+    /**
+     * RS-74, RS-76: the harvest runs with the app open, or on Wi-Fi with the charger; on mobile data
+     * only if the user allows it.
+     */
+    private fun harvestConfig(e: EmuleSettings): fr.lillite.partage.ed2k.HarvestConfig {
+        // read once while the engines are built too ([link], [flux] come later in this class): held then
+        if (!harvestReady) return fr.lillite.partage.ed2k.HarvestConfig(held = true)
+        // only for the origins turned on in the Flux « En direct » (nothing asked for a feed nobody reads)
+        val live = flux.book.settings.liveOrigins
+        return fr.lillite.partage.ed2k.HarvestConfig(
+            kad = e.kadHarvest && fr.lillite.partage.core.FeedOrigin.KAD.name in live,
+            servers = e.serverHarvest && fr.lillite.partage.core.FeedOrigin.ED2K.name in live,
+            held = harvestLow(e) != null,
+        )
+    }
+
+    /** RS-81: why the harvest is held now (null while it may run). */
+    fun harvestLow(e: EmuleSettings = prefs.settings.value.emule): fr.lillite.partage.core.feed.FeedBackground.Low? = when {
+        link == Link.MOBILE && !e.harvestMobile -> fr.lillite.partage.core.feed.FeedBackground.Low.MOBILE
+        !appVisible && !(link == Link.WIFI && charging()) -> fr.lillite.partage.core.feed.FeedBackground.Low.BACKGROUND
+        else -> null
+    }
+
+    /** RS-77, RS-81: the « En direct » line of Kad and of the servers (null for the other origins). */
+    fun feedNetworkView(origin: fr.lillite.partage.core.FeedOrigin): fr.lillite.partage.core.feed.FeedBackground.NetworkView? {
+        val kad = origin == fr.lillite.partage.core.FeedOrigin.KAD
+        if (!kad && origin != fr.lillite.partage.core.FeedOrigin.ED2K) return null
+        val e = prefs.settings.value.emule
+        val state = ed2k.state.value
+        val low = fr.lillite.partage.core.feed.FeedBackground.lowReason(
+            networkOn = if (kad) prefs.settings.value.kad && state.kad != null else ed2k.status.value.running,
+            harvestOn = if (kad) e.kadHarvest else e.serverHarvest,
+            held = harvestLow(e),
+            kad = kad,
+            kadOpen = ed2k.kadOpenForPublishes,
+            serverConnected = state.server != null,
+            serverRefused = ed2k.harvest.status().serverRefused != null,
+        )
+        return fr.lillite.partage.core.feed.FeedBackground.NetworkView(
+            perHour = feed.receivedLastHour(origin),
+            published = if (kad) ed2k.harvest.published.count() else 0L,
+            low = low,
         )
     }
 
@@ -1799,6 +1846,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
             scope.launch(Dispatchers.IO) { runCatching { flux.store.remove(fr.lillite.partage.core.feed.FeedItem.keyOf("", 0, infoHash = h)) } }
         }
         ed2k.onKadPublished = { feed.offer(fr.lillite.partage.core.FeedOrigin.KAD, it) }
+        // RS-73, RS-75: what Kad and the servers answer (searches, harvest, names found by notes)
+        ed2k.onKadSeen = { feed.offer(fr.lillite.partage.core.FeedOrigin.KAD, it) }
+        ed2k.onServerSeen = { feed.offer(fr.lillite.partage.core.FeedOrigin.ED2K, it) }
     }
 
     /** What the feed asks for its latest files while on screen: the sources enabled for searching. */
@@ -2417,7 +2467,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
             id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.ACCOUNTS) -> false
             // what our DHT and Kad nodes come across is anyone's upload: never downloaded by itself
             id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.DHT) ||
-                id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.KAD) -> false
+                id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.KAD) ||
+                id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.ED2K) -> false
+
             id.startsWith("direct:") -> true
             else -> rss.feeds.firstOrNull { it.url == id }?.let { rss.autoDownloads(it) } ?: false
         }
@@ -2765,6 +2817,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
     init {
         ed2k.offReason = { ed2kPauseReason?.removePrefix("En pause : ")?.sentence() }
         ed2k.indexExchange.serve = ::serveIndex
+    }
+
+    /** RS-74, RS-76: false while the engines are being built ([harvestConfig] reads fields declared late). */
+    @Volatile private var harvestReady = false
+
+    init {
+        harvestReady = true
     }
 
     init { ed2k.mediaExtractor = ::mediaInfoOf }

@@ -280,4 +280,11 @@
     <string name="qbt_err_rien">the plugin downloaded nothing</string>
     <string name="qbt_err_trop_gros">.torrent file too big</string>
     <string name="qbt_err_trop_gros_binder">request too big to be passed to the Python extension</string>
+    <string name="moisson_kad">Kad harvest of the Flux</string>
+    <string name="moisson_kad_aide">One Kad search of a frequent word every 20 s at most, with the app open or on Wi-Fi with the charger: the live Flux fills up (never more than 3 a minute to one node, eMule\'s limit).</string>
+    <string name="moisson_serveurs">Server harvest of the Flux</string>
+    <string name="moisson_serveurs_aide">One search a minute at most on the connected server, one UDP search to the servers every 3 min. Stopped until the next launch at a server\'s first refusal.</string>
+    <string name="moisson_mobile">Harvest on mobile data too</string>
+    <string name="moisson_mobile_aide">Off: the Kad and server harvest waits for Wi-Fi.</string>
+    <string name="flux_kad_pare_feu">Kad behind a firewall: few publications reach us. Open the port settings</string>
 </resources>
