@@ -136,44 +136,31 @@ class WebServer(
 
     private fun connection(raw: Socket) {
         raw.soTimeout = READ_TIMEOUT_MS
-        val t = tls
-        if (t == null) return serveAll(raw, raw.getInputStream(), secure = false)
+        val t = tls ?: return serveAll(raw, raw.getInputStream(), secure = false)
         // LE-4: a TLS record starts with 0x16 (handshake); anything else is plain HTTP
         val peeker = t.peek
         val peek = PushbackInputStream(raw.getInputStream(), 1)
-        val first = if (peeker != null) said("lecture du premier octet") { peeker(raw, READ_TIMEOUT_MS) } ?: return else peek.read()
-        if (first < 0) return
-        if (first == TLS_HANDSHAKE) {
-            val ssl = said("poignée de main TLS") { handshake(t, raw, peeker != null, first) } ?: return
-            return serveAll(ssl, ssl.inputStream, secure = true)
+        // Any read error while TLS is set up is said: a client only sees « connection reset », so an
+        // HTTPS that never works must be understood from the Journal, whatever the error.
+        var step = "lecture du premier octet"
+        val (first, ssl) = try {
+            val b = if (peeker != null) peeker(raw, READ_TIMEOUT_MS) else peek.read()
+            step = "poignée de main TLS"
+            b to if (b == TLS_HANDSHAKE) handshake(t, raw, peeker != null, b) else null
+        } catch (e: java.io.IOException) {
+            if (open) onError(step, e)
+            -1 to null
         }
-        if (peeker == null) peek.unread(first)
-        plainOnTls(raw, peek, t)
-    }
+        when {
+            ssl != null -> serveAll(ssl, ssl.inputStream, secure = true)
 
-    private fun handshake(t: WebTls, raw: Socket, peeked: Boolean, first: Int): SSLSocket {
-        val ssl = if (peeked) tlsOn(t, raw) else tlsOver(t, raw, first)
-        ssl.useClientMode = false
-        ssl.sslParameters = ssl.sslParameters.apply {
-            protocols = ssl.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
-            // The server asks no client certificate, so this checks nothing here; it keeps the socket
-            // safe should one ever be asked, and states that no certificate is trusted blindly.
-            endpointIdentificationAlgorithm = "HTTPS"
+            first < 0 -> Unit
+
+            else -> {
+                if (peeker == null) peek.unread(first)
+                plainOnTls(raw, peek, t)
+            }
         }
-        ssl.soTimeout = READ_TIMEOUT_MS
-        ssl.startHandshake()
-        return ssl
-    }
-
-    /**
-     * Any read error while TLS is being set up is said (null returned): a client only sees « connection
-     * reset », so an HTTPS that never works must be understood from the Journal, whatever the error.
-     */
-    private inline fun <T : Any> said(what: String, step: () -> T): T? = try {
-        step()
-    } catch (e: java.io.IOException) {
-        if (open) onError(what, e)
-        null
     }
 
     /** LE-4: plain HTTP on the HTTPS port: sent to HTTPS, or refused, after one request. */
@@ -346,6 +333,21 @@ object WebHosts {
         h["referer"]?.let { return it.substringAfter("://").substringBefore('/') == host }
         return true
     }
+}
+
+/** LE-4: TLS on a connection whose first byte is 0x16, TLS 1.2 or 1.3 only. */
+private fun handshake(t: WebTls, raw: Socket, peeked: Boolean, first: Int): SSLSocket {
+    val ssl = if (peeked) tlsOn(t, raw) else tlsOver(t, raw, first)
+    ssl.useClientMode = false
+    ssl.sslParameters = ssl.sslParameters.apply {
+        protocols = ssl.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
+        // The server asks no client certificate, so this checks nothing here; it keeps the socket
+        // safe should one ever be asked, and states that no certificate is trusted blindly.
+        endpointIdentificationAlgorithm = "HTTPS"
+    }
+    ssl.soTimeout = WebServer.READ_TIMEOUT_MS
+    ssl.startHandshake()
+    return ssl
 }
 
 /** The TLS socket over [raw] itself, whose first byte was only peeked at. */
