@@ -43,7 +43,10 @@ object Bep44 {
     /** Hex to bytes; null when it is not hex of an even length. */
     fun unhex(s: String): ByteArray? {
         val t = s.trim()
-        if (t.length % 2 != 0 || t.any { Character.digit(it, 16) < 0 }) return null
+        if (t.length % 2 != 0 || t.any { it !in HEX_DIGITS }) return null
         return ByteArray(t.length / 2) { i -> ((Character.digit(t[2 * i], 16) shl 4) or Character.digit(t[2 * i + 1], 16)).toByte() }
     }
 }
+
+/** Only ASCII hexadecimal (Character.digit also takes full-width digits). */
+private const val HEX_DIGITS = "0123456789abcdefABCDEF"

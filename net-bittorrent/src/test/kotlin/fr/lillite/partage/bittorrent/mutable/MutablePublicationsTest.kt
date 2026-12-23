@@ -26,10 +26,19 @@ class MutablePublicationsTest {
         assertEquals("Ma série", b.name)
         assertEquals(1, p.list.value.size)
 
-        // a failed putting is tried again, the time of the last good one kept
+        // a failed putting is tried again 15 min later, not every minute, the time of the last good one kept
         p.done(a.saltHex, "DHT absente")
         assertEquals(1_000L, p.list.value.single().publishedAt)
+        assertTrue(p.due(Long.MAX_VALUE).isEmpty())
+        now += MutablePublications.RETRY_MS
         assertEquals(1, p.due(Long.MAX_VALUE).size)
+
+        // the torrent left the list: nothing more until pointed at another one
+        p.done(a.saltHex, "absent", gone = true)
+        now += 10 * MutablePublications.RETRY_MS
+        assertTrue(p.due(0).isEmpty())
+        p.put("", "cc", a.saltHex)
+        assertEquals(1, p.due(0).size)
 
         // read back from the file
         assertEquals(p.list.value, MutablePublications(file) { now }.list.value)

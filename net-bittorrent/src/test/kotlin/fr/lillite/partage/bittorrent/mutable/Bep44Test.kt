@@ -25,6 +25,8 @@ class Bep44Test {
         assertEquals("59ee7c2cb9b4f7eb1986ee2d18fd2fdb8a56554f", salted.targetHex)
         assertEquals("Mon flux", salted.name)
         assertEquals(salted, MutableLink.parse(salted.toMagnet()))
+        // only ASCII hexadecimal: full-width digits are no key
+        assertEquals(null, Bep44.unhex("\uFF10\uFF11"))
         assertEquals("magnet:?xs=urn:btpk:${Bep44.hex(bep46Key)}&s=6e&dn=Mon%20flux", salted.toMagnet())
         // a usual magnet, a short key, a salt that is not hex: not BEP 46
         assertNull(MutableLink.parse("magnet:?xt=urn:btih:" + "a".repeat(40)))

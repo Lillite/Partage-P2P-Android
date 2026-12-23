@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -76,6 +77,10 @@ internal fun MutableTorrentsScreen(vm: MainViewModel) {
     val app = context.applicationContext
     androidx.compose.runtime.LaunchedEffect(Unit) { keyLost = withContext(Dispatchers.IO) { MutableKey.unreadable(app) } }
 
+    fun write(action: () -> Unit) {
+        scope.launch(Dispatchers.IO) { runCatching(action) }
+    }
+
     fun run(action: suspend () -> String?) {
         if (busy) return
         busy = true
@@ -90,11 +95,17 @@ internal fun MutableTorrentsScreen(vm: MainViewModel) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.lf_mutable_intro), style = MaterialTheme.typography.bodyMedium)
                 message?.let { Text(it, color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("mutable-message")) }
-                if (keyLost) KeyLostCard { run {
-                    MutableKey.forget(app)
-                    keyLost = false
-                    null
-                } }
+                if (keyLost) {
+                    KeyLostCard {
+                        run {
+                            // the old links can no longer be updated: they leave the list with the key
+                            bt.publications.list.value.forEach { bt.publications.remove(it.saltHex) }
+                            MutableKey.forget(app)
+                            withContext(Dispatchers.Main) { keyLost = false }
+                            null
+                        }
+                    }
+                }
             }
         }
         item { FollowField(busy) { text -> run { follow(vm, text, context) } } }
@@ -102,7 +113,7 @@ internal fun MutableTorrentsScreen(vm: MainViewModel) {
         if (subs.isEmpty()) item { Hint(stringResource(R.string.lf_mutable_aucun_suivi)) }
         items(subs, key = { "s" + it.key }) { s ->
             SubscriptionCard(
-                s, torrents, busy, onPolicy = { p -> bt.mutables.setPolicy(s.key, p) },
+                s, torrents, busy, onPolicy = { p -> write { bt.mutables.setPolicy(s.key, p) } },
                 onCheck = {
                     run {
                         bt.mutables.check(s.key)
@@ -115,7 +126,7 @@ internal fun MutableTorrentsScreen(vm: MainViewModel) {
                         null
                     }
                 },
-                onStop = { bt.mutables.unsubscribe(s.key) },
+                onStop = { write { bt.mutables.unsubscribe(s.key) } },
             )
         }
         item { SectionHeader(stringResource(R.string.lf_mutable_publies)) }
@@ -130,7 +141,7 @@ internal fun MutableTorrentsScreen(vm: MainViewModel) {
         items(pubs, key = { "p" + it.saltHex }) { p ->
             PublicationCard(
                 p, torrents, link = { bt.publicationLink(p) }, busy = busy, onCopy = { copy(context, it) }, onShare = { share(context, it) }, onQr = { qr = it },
-                onRepoint = { picking = p }, onStop = { bt.publications.remove(p.saltHex) },
+                onRepoint = { picking = p }, onStop = { write { bt.publications.remove(p.saltHex) } },
             )
         }
     }
@@ -144,9 +155,9 @@ internal fun MutableTorrentsScreen(vm: MainViewModel) {
             publishing = false
             picking = null
             run {
-                val link = bt.publish(id, name, editing?.saltHex)
+                val (link, problem) = bt.publish(id, name, editing?.saltHex)
                 copy(context, link.toMagnet())
-                context.getString(R.string.lf_mutable_publie_ok)
+                if (problem.isEmpty()) context.getString(R.string.lf_mutable_publie_ok) else context.getString(R.string.lf_mutable_publie_attente, problem)
             }
         }
     }
@@ -234,7 +245,11 @@ private fun SubscriptionCard(
                 style = MaterialTheme.typography.bodySmall,
             )
             if (s.problem.isNotEmpty()) {
-                val why = if (s.problem == MutableTorrents.NOTHING) stringResource(R.string.lf_mutable_rien_lu) else s.problem
+                val why = when (s.problem) {
+                    MutableTorrents.NOTHING -> stringResource(R.string.lf_mutable_rien_lu)
+                    MutableTorrents.REMOVED -> stringResource(R.string.lf_mutable_retire)
+                    else -> s.problem
+                }
                 Text(why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
             Text(stringResource(R.string.lf_mutable_nouvelle_version), style = MaterialTheme.typography.labelMedium)
@@ -274,7 +289,8 @@ private fun PublicationCard(
     onRepoint: () -> Unit,
     onStop: () -> Unit,
 ) {
-    val magnet = remember(p) { runCatching { link() }.getOrNull()?.toMagnet() }
+    // the key is opened off the main thread (keystore, disk)
+    val magnet by produceState<String?>(null, p) { value = withContext(Dispatchers.IO) { runCatching { link() }.getOrNull()?.toMagnet() } }
     val torrent = torrents.firstOrNull { it.id == p.torrentId }
     Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("mutable-publication")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -289,10 +305,10 @@ private fun PublicationCard(
             )
             if (p.problem.isNotEmpty()) Text(p.problem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center) {
-                if (magnet != null) {
-                    TextButton(onClick = { onCopy(magnet) }) { Text(stringResource(R.string.lf_mutable_copier)) }
-                    TextButton(onClick = { onShare(magnet) }) { Text(stringResource(R.string.lf_mutable_partager)) }
-                    TextButton(onClick = { onQr(magnet) }) { Text(stringResource(R.string.lf_mutable_qr)) }
+                magnet?.let { m ->
+                    TextButton(onClick = { onCopy(m) }) { Text(stringResource(R.string.lf_mutable_copier)) }
+                    TextButton(onClick = { onShare(m) }) { Text(stringResource(R.string.lf_mutable_partager)) }
+                    TextButton(onClick = { onQr(m) }) { Text(stringResource(R.string.lf_mutable_qr)) }
                 }
                 TextButton(onClick = onRepoint, enabled = !busy, modifier = Modifier.testTag("mutable-changer")) { Text(stringResource(R.string.lf_mutable_changer)) }
                 TextButton(onClick = onStop) { Text(stringResource(R.string.lf_mutable_arreter)) }

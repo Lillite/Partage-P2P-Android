@@ -21,10 +21,15 @@ object MutableKey {
 
     private fun file(context: Context) = File(context.filesDir, FILE)
 
-    /** The seed, made and sealed when there is none yet; null when the keystore refuses to open it. */
-    fun seed(context: Context): ByteArray? = synchronized(lock) {
+    /**
+     * The seed; made and sealed when there is none yet only when [create] (a first publication:
+     * reading the links or putting them again never makes a key behind the user's back). Null when
+     * there is none, or when the keystore refuses to open it.
+     */
+    fun seed(context: Context, create: Boolean = false): ByteArray? = synchronized(lock) {
         val f = file(context)
         if (f.isFile) return runCatching { sealer.open(f.readBytes()) }.getOrNull()?.takeIf { it.size == SEED_SIZE }
+        if (!create) return null
         val seed = ByteArray(SEED_SIZE).also { SecureRandom().nextBytes(it) }
         f.writeBytesAtomically(sealer.seal(seed))
         seed

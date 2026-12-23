@@ -370,6 +370,12 @@ Some native functions do not touch libtorrent: they are written in
   `peer_class_type_filter`, `add_ex(socket_type_t, int)` and `remove_ex(socket_type_t, int)`. They
   give µTP connections a peer class of their own, with their own limits. Checked by
   `AutomationEngineTest.ld8Ld11PriorityAndUtpClass`.
+- lot 5b (LF-11): `dht_put_item_cb`, the callback that signs the BEP 44 mutable items published,
+  never goes below the time in seconds since 1970 (`seq = max(seq + 1, time(nullptr))` instead of
+  `++seq`). Without it, a link the DHT forgot (author offline for more than two hours) started
+  again at 1, below the number kept by those who follow it: nodes and followers refused the new
+  version (BEP 44, "never backwards"). Checked by
+  `MutableEngineTest.aPublishedTorrentIsReadFollowedAndReplaced`.
 
 ## Adding a patch
 

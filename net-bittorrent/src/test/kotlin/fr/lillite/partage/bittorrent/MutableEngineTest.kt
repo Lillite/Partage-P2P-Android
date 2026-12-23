@@ -5,7 +5,6 @@ import fr.lillite.partage.bittorrent.mutable.MutableLink
 import fr.lillite.partage.bittorrent.mutable.MutableUpdate
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,6 +38,24 @@ class MutableEngineTest {
         return ok()
     }
 
+    /** Read while the test DHT settles, [again] (published again) between two tries. */
+    private fun readSettled(reader: TorrentEngine, link: MutableLink, again: () -> Unit): fr.lillite.partage.bittorrent.mutable.MutableRead? {
+        repeat(6) {
+            reader.readMutable(link)?.let { return it }
+            again()
+        }
+        return null
+    }
+
+    /** Followed like any magnet, read again while the test DHT settles. */
+    private suspend fun followSettled(reader: TorrentEngine, link: MutableLink) {
+        if (runCatching { reader.addMagnet(link.toMagnet()) }.isSuccess) return
+        repeat(5) {
+            reader.mutables.check(link.key)
+            if (reader.mutables.subscriptions.value.single().torrentId.isNotEmpty()) return
+        }
+    }
+
     @Test fun aPublishedTorrentIsReadFollowedAndReplaced() = runBlocking {
         val root = Files.createTempDirectory("bep46").toFile()
         val rendezvous = TestPorts.free()
@@ -53,49 +70,54 @@ class MutableEngineTest {
             reader.start()
             assertTrue("DHT de test pas formée", until(120_000) { publisher.dhtNodeCount() >= 2 && reader.dhtNodeCount() >= 2 })
 
-            fun create(name: String): String {
+            // hybrid torrents (v1 + v2, the default): BEP 46 points at their v1 info-hash
+            fun create(name: String): Pair<String, String> {
                 val dir = File(root, "src/$name").apply { mkdirs() }
                 File(dir, "a.bin").writeBytes(ByteArray(300_000) { (it * 13 + name.length).toByte() })
                 val bytes = runBlocking { publisher.createTorrent(CreateRequest(dir, addPublicTrackers = false), seed = true) }
-                return publisher.preview(bytes).id
+                val p = publisher.preview(bytes)
+                return p.id to p.v1Hash!!.lowercase()
             }
-            val v1 = create("version1")
+            val (id1, v1) = create("version1")
             val seed = ByteArray(32) { (it + 1).toByte() }
             publisher.mutableSeed = { seed }
-            val link = publisher.publish(v1, "Flux de test")
+            val before = System.currentTimeMillis() / 1000
+            val (link, problem) = publisher.publish(id1, "Flux de test")
+            assertEquals("", problem)
             val saltHex = publisher.publications.list.value.single().saltHex
             assertEquals(Bep44.hex(publisher.mutablePublicKey(seed)), link.publicKeyHex)
             assertEquals(link, publisher.publicationLink(publisher.publications.list.value.single()))
 
             // read by the other session, its signature checked (published again while the DHT settles)
-            var read: fr.lillite.partage.bittorrent.mutable.MutableRead? = null
-            for (attempt in 0 until 6) {
-                read = reader.readMutable(link)
-                if (read != null) break
-                publisher.publish(v1, "", saltHex)
-            }
+            val read = readSettled(reader, link) { publisher.publish(id1, "", saltHex) }
             assertNotNull("l'élément mutable n'a pas été lu", read)
-            assertEquals(v1, read!!.infoHash)
+            assertEquals(v1, read!!.infoHash.lowercase())
+            // never below the time in seconds: a link the DHT forgot never starts again below its followers
+            assertTrue("seq ${read.seq} < $before", read.seq >= before)
 
             // a wrong salt reads nothing
             assertEquals(null, reader.readMutable(MutableLink(link.publicKey, "autre".toByteArray()), timeoutS = 5))
 
-            // followed from its link like any magnet
-            val added = reader.addMagnet(link.toMagnet())
-            assertEquals(v1, added.id)
-            assertEquals(v1, reader.mutables.subscriptions.value.single().torrentId)
+            // followed from its link like any magnet (read again while the DHT settles)
+            followSettled(reader, link)
+            val followed = reader.mutables.subscriptions.value.single().torrentId
+            assertTrue("lien suivi sans torrent", followed.isNotEmpty())
+            // the torrent pointed at really comes: its list of files is found by its v1 info-hash
+            assertTrue("liste des fichiers jamais reçue", until(90_000) { reader.torrents.value.any { it.name == "version1" && it.totalSize > 0 } })
 
-            // a new version replaces the old one, whose files stay
-            val v2 = create("version2")
-            publisher.publish(v2, "", saltHex)
-            assertEquals(v2, publisher.publications.list.value.single().torrentId)
+            // a new version replaces the old one once it has its files; the old one's files stay
+            val (id2, v2) = create("version2")
+            publisher.publish(id2, "", saltHex)
+            assertEquals(id2, publisher.publications.list.value.single().torrentId)
             reader.mutables.setPolicy(link.key, MutableUpdate.REPLACE)
             assertTrue("nouvelle version pas vue", until(90_000) {
                 runBlocking { reader.mutables.check(link.key) }
-                reader.mutables.subscriptions.value.single().torrentId == v2
+                reader.mutables.subscriptions.value.single().infoHash.equals(v2, ignoreCase = true)
             })
-            assertTrue("nouvelle version absente de la liste", until(10_000) { reader.torrents.value.any { it.id == v2 } && reader.torrents.value.none { it.id == v1 } })
-            assertFalse(reader.torrents.value.any { it.id == v1 })
+            assertTrue("ancienne version encore dans la liste", until(90_000) {
+                reader.mutables.settle()
+                reader.torrents.value.any { it.name == "version2" && it.totalSize > 0 } && reader.torrents.value.none { it.name == "version1" }
+            })
         } finally {
             nodes.forEach { it.close() }
             r.close()

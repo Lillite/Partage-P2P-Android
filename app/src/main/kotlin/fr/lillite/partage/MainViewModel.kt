@@ -759,6 +759,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         origin: fr.lillite.partage.bittorrent.TorrentOrigin = fr.lillite.partage.bittorrent.TorrentOrigin.LINK,
         originDetail: String = "",
     ) {
+        // LF-10: a BEP 46 link (« xs=urn:btpk: »), opened, shared, pasted or sent in a message, is followed
+        fr.lillite.partage.bittorrent.mutable.MutableLink.parse(link)?.let { m ->
+            followMutable(m)
+            return
+        }
         // A result's details page, or a site opened in the app's page: the link is read with its cookies first.
         if (fr.lillite.partage.search.SearchDownloads.handles(link.trim())) {
             _message.value = "Lecture de la page du site…"
@@ -891,6 +896,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
+
+    /** LF-10: follows a BEP 46 link and opens its page, where its torrent shows once the DHT answers. */
+    private fun followMutable(link: fr.lillite.partage.bittorrent.mutable.MutableLink) {
+        ensureRunning()
+        openSettings("bt-mutable")
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val r = runCatching { bt.mutables.subscribe(link) }
+            _message.value = r.fold(
+                { if (it.torrentId.isEmpty()) app.getString(R.string.lf_mutable_attente) else app.getString(R.string.lf_mutable_suivi_ok) },
+                { it.message ?: it.javaClass.simpleName },
+            )
+        }
+    }
 
     fun ensureRunning() {
         TransferService.start(app)

@@ -448,6 +448,8 @@
     <string name="lf_mutable_pointe">Points at « %1$s » (version %2$d)</string>
     <string name="lf_mutable_pointe_vers">Points at « %1$s »</string>
     <string name="lf_mutable_prives_exclus">Private torrents are never published in the DHT.</string>
+    <string name="lf_mutable_publie_attente">Link kept and copied; it is not in the DHT yet: %1$s</string>
+    <string name="lf_mutable_retire">You took its torrent out of the list: it comes back only with a new version.</string>
     <string name="lf_mutable_publie_le">Put in the DHT %1$s, put again every hour</string>
     <string name="lf_mutable_publie_ok">Published: the link is copied.</string>
     <string name="lf_mutable_publier">Publish a torrent</string>

@@ -729,7 +729,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // missed VPN event is caught within 30 s.
         fr.lillite.partage.search.Http.KillSwitch.blocked = ::killSwitchReason
         // LF-11: the key the mutable torrents are published with, sealed by the app
-        torrent.mutableSeed = { fr.lillite.partage.mutable.MutableKey.seed(context) }
+        torrent.mutableSeed = { create -> fr.lillite.partage.mutable.MutableKey.seed(context, create) }
         // LD-41: « .i2p » search sites go through the I2P router's HTTP proxy, never the Internet
         fr.lillite.partage.search.I2pSites.proxy = ::i2pHttpProxy
         scope.launch { while (true) { kotlinx.coroutines.delay(30_000); runCatching { applyKillSwitch() } } }
@@ -2935,6 +2935,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** Sends a link to the engine that understands it. */
     suspend fun download(raw: String): String {
+        // LF-10: a BEP 46 link is followed; its torrent comes once the DHT answers
+        fr.lillite.partage.bittorrent.mutable.MutableLink.parse(raw)?.let { m ->
+            val sub = kotlinx.coroutines.withContext(Dispatchers.IO) { torrent.mutables.subscribe(m) }
+            return context.getString(if (sub.torrentId.isEmpty()) R.string.lf_mutable_attente else R.string.lf_mutable_suivi_ok)
+        }
         val link = Links.parse(raw) ?: error("Lien non reconnu")
         Journal.i("Réseaux", "Téléchargement demandé : ${link.javaClass.simpleName}")
         // Server links feed the eMule server list (eMule does the same), whether eMule runs or not.

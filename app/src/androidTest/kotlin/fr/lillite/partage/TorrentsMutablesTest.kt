@@ -121,6 +121,7 @@ class TorrentsMutablesTest {
             e.torrent.publications.list.value.forEach { e.torrent.publications.remove(it.saltHex) }
             if (id.isNotEmpty()) runCatching { e.torrent.remove(id, deleteFiles = false) }
             dir.deleteRecursively()
+            MutableKey.forget(ctx)
             app.prefs.update { avant }
         }
     }
