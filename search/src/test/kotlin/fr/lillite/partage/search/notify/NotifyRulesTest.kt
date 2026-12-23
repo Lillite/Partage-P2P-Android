@@ -84,3 +84,26 @@ class NotifyRulesTest {
         assertEquals(1, asked)
     }
 }
+
+/** LE-46: added, finished and error each said once; nothing at the first look. */
+class TransferWatchTest {
+    private fun t(k: String, done: Boolean = false, error: Boolean = false) = TransferWatch.Seen(k, "nom $k", done, error)
+
+    @Test fun eachChangeOnceNothingAtStart() {
+        val w = TransferWatch()
+        assertTrue(w.update(listOf(t("a"), t("b", done = true))).isEmpty())
+        assertEquals(listOf(NotifyKind.ADDED), w.update(listOf(t("a"), t("b", done = true), t("c"))).map { it.kind })
+        assertEquals(listOf(NotifyKind.FINISHED), w.update(listOf(t("a", done = true), t("b", done = true), t("c"))).map { it.kind })
+        assertTrue(w.update(listOf(t("a", done = true), t("b", done = true), t("c"))).isEmpty())
+        assertEquals(listOf(NotifyKind.ERROR), w.update(listOf(t("a", done = true), t("c", error = true))).map { it.kind })
+        assertTrue(w.update(listOf(t("a", done = true), t("c", error = true))).isEmpty())
+    }
+
+    @Test fun badStatesOnceUntilBack() {
+        val o = OnceUntilBack<String>()
+        assertTrue(o.bad("disque", true))
+        assertFalse(o.bad("disque", true))
+        assertFalse(o.bad("disque", false))
+        assertTrue(o.bad("disque", true))
+    }
+}

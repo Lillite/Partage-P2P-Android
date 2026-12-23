@@ -206,3 +206,9 @@
 - "Repair everything" first shows the list of what it will do (start a stopped network, reopen eMule's ports, reconnect to a server, reload the lists) and changes no setting.
 - Its Diagnostic part gathers the log, the crashes and reports, and "Keep the app alive".
 - The Home "Networks" card opens the Centre and shows its summary; a point to fix marks Settings.
+
+# Remote notifications
+- Settings › Remote notifications: your own Telegram bot or your own e-mail account tell you about a torrent added, finished or in error, a tracker down, a disk almost full, a sign-in to the web interface, a VPN cut and an update.
+- Notices are gathered per minute; torrent names are only sent if you turn it on, and never a tracker address nor a passkey.
+- The bot obeys /list, /speed, /pause, /resume, /turtle, /add (magnet link) and /help, only from your conversation.
+- E-mail: ready-made settings for Gmail, iCloud, Yahoo, Fastmail and Free, with the link to the application password page; a test message to check.

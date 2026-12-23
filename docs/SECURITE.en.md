@@ -39,6 +39,7 @@ site's behaviour.
 | Site keys, media database keys, VirusTotal key, private RSS feed addresses, seedbox access | sealed by `KeystoreSealer` (AES-256-GCM, key generated inside the Android Keystore, never exportable) |
 | Web interface passwords and its API keys | sealed by `KeystoreSealer` in `webui-secrets.bin`; the old settings field is only emptied once the sealed file reads back the same (LE-8) |
 | Web interface HTTPS certificate key | EC P-256 key made in the Android Keystore, never exportable; an imported certificate (PKCS#12) is sealed in `webui-cert-importe.bin` (LE-3) |
+| Telegram bot token, e-mail application password | sealed by `KeystoreSealer` in `notify-secrets.bin`, never shown again (LE-47, LE-49) |
 | Torznab indexer API key, proxy passwords | **plain text** in the app's private preferences (open problem, see [PROBLEMES-OUVERTS.en.md](PROBLEMES-OUVERTS.en.md)) |
 | Log | recognised secrets (keys, passkeys, passwords) are masked when written |
 
@@ -65,6 +66,23 @@ site's behaviour.
 - Optional HTTPS on the same port, TLS 1.2 and 1.3 only, SHA-256 fingerprint of the certificate shown in
   the app to check it in the browser (LE-3). The address of a private RSS feed is never returned by the
   API ([PP-08](specs/PP-08-api-qbittorrent.en.md)).
+
+## Remote notifications (Telegram, e-mail)
+
+- Everything is off until the user sets up their own bot or their own account (LE-46).
+- The bot token and the application password are sealed by `KeystoreSealer` in `notify-secrets.bin`,
+  never shown again, never written to the log (their `toString` is masked); a network error message
+  that would hold the API address (hence the token) is replaced (LE-47).
+- Messages hold no tracker address, no passkey, no link: addresses and any run of 24 or more
+  alphanumeric characters are removed; torrent names are only sent if the user turns it on (off by
+  default) (LE-51).
+- The bot only obeys the chosen conversation; a message from anywhere else is ignored and logged.
+  `/add` only accepts a magnet link (LE-48).
+- E-mail: STARTTLS is required when chosen (a server that does not offer it is refused, never a fallback
+  to plain text), the certificate name is checked, addresses holding a line break are refused (SMTP
+  command injection) (LE-49).
+- Everything goes through the app's HTTP client and obeys the VPN kill switch: nothing leaves during a
+  cut, and the cut is told once the VPN is back (LE-50).
 
 ## Bug reports and diagnostics
 

@@ -235,3 +235,9 @@
 - « Tout réparer » montre d'abord la liste de ce qu'il va faire (démarrer un réseau arrêté, rouvrir les ports d'eMule, se reconnecter à un serveur, recharger les listes) et ne change aucun réglage.
 - Sa partie Diagnostic réunit le journal, les plantages et rapports, et « Garder l'appli active ».
 - La carte « Réseaux » de l'Accueil ouvre le Centre et montre son résumé ; un point à corriger marque Réglages.
+
+# Notifications à distance
+- Réglages › Notifications à distance : ton propre bot Telegram ou ton propre compte e-mail te préviennent d'un torrent ajouté, terminé ou en erreur, d'un tracker en panne, d'un disque presque plein, d'une connexion à l'interface web, d'une coupure VPN et d'une mise à jour.
+- Les avis sont regroupés par minute ; les noms des torrents ne sont envoyés que si tu l'actives, et jamais une adresse de tracker ni un passkey.
+- Le bot obéit à /liste, /vitesse, /pause, /reprise, /tortue, /ajouter (lien magnet) et /aide, seulement depuis ta conversation.
+- E-mail : réglages tout prêts pour Gmail, iCloud, Yahoo, Fastmail et Free, avec le lien vers la page du mot de passe d'application ; un message d'essai pour vérifier.

@@ -39,6 +39,7 @@ peuvent pas garantir le comportement de chaque site.
 | Clés de sites, de bases de médias, de VirusTotal, adresses de flux RSS privés, accès seedbox | scellées par `KeystoreSealer` (AES-256-GCM, clé créée dans le coffre Android, jamais exportable) |
 | Mots de passe de l'interface web et clés de son API | scellés par `KeystoreSealer` dans `webui-secrets.bin` ; l'ancien champ des réglages n'est vidé qu'une fois le scellé relu à l'identique (LE-8) |
 | Clé du certificat HTTPS de l'interface web | clé EC P-256 créée dans le coffre Android, jamais exportable ; un certificat importé (PKCS#12) est scellé dans `webui-cert-importe.bin` (LE-3) |
+| Jeton du bot Telegram, mot de passe d'application de l'e-mail | scellés par `KeystoreSealer` dans `notify-secrets.bin`, jamais réaffichés (LE-47, LE-49) |
 | Clé API d'un indexeur Torznab, mots de passe de proxy | **en clair** dans les préférences privées de l'appli (problème ouvert, voir [PROBLEMES-OUVERTS.md](PROBLEMES-OUVERTS.md)) |
 | Journal | les secrets reconnus (clés, passkeys, mots de passe) sont masqués à l'écriture |
 
@@ -67,6 +68,23 @@ peuvent pas garantir le comportement de chaque site.
 - HTTPS facultatif sur le même port, TLS 1.2 et 1.3 seulement, empreinte SHA-256 du certificat affichée
   dans l'appli pour la vérifier dans le navigateur (LE-3). L'adresse d'un flux RSS privé n'est jamais
   rendue par l'API ([PP-08](specs/PP-08-api-qbittorrent.md)).
+
+## Notifications à distance (Telegram, e-mail)
+
+- Tout est coupé tant que l'utilisateur n'a pas mis son propre bot ou son propre compte (LE-46).
+- Le jeton du bot et le mot de passe d'application sont scellés par `KeystoreSealer` dans
+  `notify-secrets.bin`, jamais réaffichés, jamais écrits dans le journal (leur `toString` est masqué) ;
+  un message d'erreur réseau qui contiendrait l'adresse de l'API (donc le jeton) est remplacé (LE-47).
+- Les messages ne contiennent ni adresse de tracker, ni passkey, ni lien : les adresses et toute suite
+  de 24 caractères alphanumériques ou plus sont retirées ; les noms de torrents ne sont envoyés que si
+  l'utilisateur l'active (coupé par défaut) (LE-51).
+- Le bot n'obéit qu'à la conversation choisie ; un message d'ailleurs est ignoré et noté au journal.
+  `/ajouter` n'accepte qu'un lien magnet (LE-48).
+- E-mail : STARTTLS obligatoire quand il est choisi (un serveur qui ne le propose pas est refusé, jamais
+  de repli en clair), nom du certificat vérifié, adresses refusées si elles contiennent un retour à la
+  ligne (injection de commandes SMTP) (LE-49).
+- Tout passe par le client HTTP de l'appli et respecte la coupure VPN : pendant une coupure rien ne
+  sort, la coupure est racontée au retour du VPN (LE-50).
 
 ## Rapports de bug et diagnostic
 
