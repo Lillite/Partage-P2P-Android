@@ -30,8 +30,29 @@ class TorznabSource(
     private val apiKey: String,
     private val client: OkHttpClient = Http.client,
     private val capsCache: TorznabCapsCache = TorznabCapsCache.shared,
-) : PagedSearchSource {
+    /**
+     * RS-42: where its latest uploads go in the live feed. A Jackett or Prowlarr of the user often
+     * fronts private trackers: « sites with an account » (asked every 30 min, never downloaded by
+     * themselves) unless the caller knows it is public.
+     */
+    override val feedOrigin: fr.lillite.partage.core.FeedOrigin = fr.lillite.partage.core.FeedOrigin.ACCOUNTS,
+) : PagedSearchSource, fr.lillite.partage.core.RecentSource {
     override val network = NetworkId.BITTORRENT
+
+    override val recentEveryMillis = if (feedOrigin == fr.lillite.partage.core.FeedOrigin.ACCOUNTS) {
+        fr.lillite.partage.core.FeedRhythm.ACCOUNTS_MS
+    } else {
+        fr.lillite.partage.core.FeedRhythm.PUBLIC_MS
+    }
+
+    /**
+     * RS-42: the indexer's latest uploads, a search without words, as Prowlarr's RSS sync and
+     * Sonarr ask for them (one page, of the size the indexer announces).
+     */
+    override suspend fun recent(): List<SearchHit> {
+        val caps = caps()
+        return parse(Http.get(client, pageUrl(TorznabCaps.Plan("search", emptyMap()), caps, Category.ALL, 0)))
+    }
 
     // Jackett and Prowlarr often front private trackers: as careful as a site with an account (OE-8).
     override val maxTitles = fr.lillite.partage.core.SearchSource.CAREFUL_TITLES

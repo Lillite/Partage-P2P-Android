@@ -423,4 +423,6 @@
         <item quantity="other">%1$d people report a fake.</item>
     </plurals>
     <string name="notes_kad_nomme">named “%1$s”</string>
+    <string name="flux_direct_mots">Filter by words</string>
+    <string name="flux_direct_mots_aide">Every word must be in the name; “-word” leaves out the names that contain it.</string>
 </resources>

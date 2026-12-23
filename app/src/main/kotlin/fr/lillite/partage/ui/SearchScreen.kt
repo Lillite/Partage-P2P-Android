@@ -941,7 +941,13 @@ private fun LiveFeedDialog(vm: MainViewModel, close: () -> Unit) {
         items.filter { it.origin == fr.lillite.partage.core.FeedOrigin.SITES || it.origin == fr.lillite.partage.core.FeedOrigin.ACCOUNTS }
             .groupingBy { it.hit.origin }.eachCount().toList().sortedBy { it.first.lowercase() }
     }
-    val shown = remember(items, hidden, site) { items.filter { it.origin.name !in hidden && (site == null || it.hit.origin == site) } }
+    // RS-32: words and a category, read as the search reads them
+    var words by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf(Category.ALL) }
+    val filter = remember(words, category) { fr.lillite.partage.core.LiveFeedFilter(words, category) }
+    val shown = remember(items, hidden, site, filter) {
+        items.filter { it.origin.name !in hidden && (site == null || it.hit.origin == site) && filter.matches(it.hit) }
+    }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     androidx.compose.ui.window.Dialog(onDismissRequest = close, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
@@ -974,6 +980,14 @@ private fun LiveFeedDialog(vm: MainViewModel, close: () -> Unit) {
                             }
                         }
                     }
+                }
+                OutlinedTextField(
+                    words, { words = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    singleLine = true, label = { Text(stringResource(R.string.flux_direct_mots)) },
+                    supportingText = { Text(stringResource(R.string.flux_direct_mots_aide)) },
+                )
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    categories.forEach { (c, label) -> FilterChip(category == c, { category = c }, label = { Text(label) }) }
                 }
                 val above by remember(shown) { androidx.compose.runtime.derivedStateOf {
                     shown.take(listState.firstVisibleItemIndex).count { clock - it.at < NEW_MS }
