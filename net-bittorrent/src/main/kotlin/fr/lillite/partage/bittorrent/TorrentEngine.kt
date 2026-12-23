@@ -1978,6 +1978,9 @@ class TorrentEngine(
 
     fun setCategory(id: String, category: String) = meta.update(id) { it.copy(category = category.trim()) }
 
+    /** LE-21: the category and tags as saved now, before the next refresh of [torrents] carries them. */
+    fun labelsOf(id: String): Pair<String, Set<String>> = meta[id].let { it.category to it.tags }
+
     /** LE-20: shows the torrent under [name] everywhere; blank = its own name again. Files are not renamed. */
     fun setDisplayName(id: String, name: String) = meta.update(id) { it.copy(displayName = name.trim()) }
 

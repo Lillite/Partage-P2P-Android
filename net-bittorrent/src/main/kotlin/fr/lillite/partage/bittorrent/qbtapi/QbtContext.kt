@@ -64,7 +64,14 @@ class QbtContext(val engine: TorrentEngine, val hooks: QbtHooks, stateDir: File,
     private val tagsFile = File(stateDir, "qbt-tags.txt")
     private val extras = ConcurrentHashMap<String, Pair<Long, QbtJson.TorrentExtra>>()
 
-    fun torrents(): List<BtTorrent> = engine.torrents.value
+    /**
+     * The engine's list, with each category and tag as saved now: a client that adds a tag and reads
+     * at once sees it, as with qBittorrent, not after the next refresh of the list.
+     */
+    fun torrents(): List<BtTorrent> = engine.torrents.value.map { t ->
+        val (category, tags) = engine.labelsOf(t.id)
+        if (category == t.category && tags == t.tags) t else t.copy(category = category, tags = tags)
+    }
 
     /** Every settings change of the API goes here: applied to the engine, then saved by the app. */
     fun changeSettings(change: (BtSettings) -> BtSettings) = synchronized(this) {
