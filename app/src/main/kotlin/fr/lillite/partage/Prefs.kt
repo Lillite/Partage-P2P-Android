@@ -448,6 +448,11 @@ data class UserSettings(
      * put the phone to sleep and transfers slow down or stop until it wakes, but the battery lasts longer.
      */
     val keepAwake: Boolean = true,
+    /**
+     * PF-I1: limit of the processor. By default automatic: nothing while the phone is cold, gentle
+     * steps when Android reports heat. Laid over the other settings, never written into them.
+     */
+    val cpuLimit: fr.lillite.partage.core.cpu.CpuLimitSettings = fr.lillite.partage.core.cpu.CpuLimitSettings(),
     /** Lock screen: messages and file names hidden in notifications (CF-71). */
     val privateLockScreen: Boolean = false,
     /** App lock (CF-78): « OFF », « APP » or « MESSAGES » (LockMode); off by default. */

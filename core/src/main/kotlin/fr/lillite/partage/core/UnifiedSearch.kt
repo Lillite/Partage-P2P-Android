@@ -103,6 +103,11 @@ class UnifiedSearch(
      * setting, kept between 1 and [SearchSource.CAREFUL_TITLES_MAX].
      */
     carefulTitles: Int = SearchSource.CAREFUL_TITLES,
+    /**
+     * PF-I5: at most this many sources asked for their first page at once (0 = all of them). The
+     * processor limit lowers it while the phone is hot; every source is still asked, in turn.
+     */
+    private val parallel: Int = 0,
 ) {
     private val carefulTitles = carefulTitles.coerceIn(1, SearchSource.CAREFUL_TITLES_MAX)
 
@@ -135,7 +140,8 @@ class UnifiedSearch(
             }
         }
         var remaining = sources.size
-        Journal.i("Recherche", "« ${query.text} » (${query.category}) sur ${sources.size} sources")
+        val gate = if (parallel in 1 until sources.size) kotlinx.coroutines.sync.Semaphore(parallel) else null
+        Journal.i("Recherche", "« ${query.text} » (${query.category}) sur ${sources.size} sources" + (gate?.let { ", $parallel à la fois (processeur limité)" } ?: ""))
         val t0 = System.currentTimeMillis()
         for (source in sources) launch {
             var count = 0
@@ -174,6 +180,10 @@ class UnifiedSearch(
                 if (!keep(hit, query)) return@accept
                 lock.withLock { if (merger.add(hit, live = true)) { fresh++; dirty = true; have.value = merger.size } }
             }
+            // the wait for a turn (processor limited) is not counted in the source's own time limit
+            gate?.acquire()
+            // its own time, from its turn (the wait for a turn would make a fast source look slow)
+            val since = if (gate != null) System.currentTimeMillis() else t0
             val first: SourceState = try {
                 withTimeout(timeoutMillis) {
                     if (pager != null) more = pager.next(accept)
@@ -190,8 +200,10 @@ class UnifiedSearch(
                 SourceState.Failed(e.message ?: Texts.get("unified.settingsNeeded"), settingsFor = e.site)
             } catch (e: Exception) {
                 SourceState.Failed(e.message ?: e.javaClass.simpleName)
+            } finally {
+                gate?.release()
             }
-            val ms = System.currentTimeMillis() - t0
+            val ms = System.currentTimeMillis() - since
             when (first) {
                 is SourceState.Failed -> Journal.w("Recherche", "${source.name} : échec en $ms ms · ${first.message}")
                 SourceState.TimedOut -> Journal.w("Recherche", "${source.name} : délai dépassé ($count résultats reçus)")
