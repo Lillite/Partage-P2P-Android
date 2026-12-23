@@ -69,8 +69,9 @@ data class ReachLine(
             if (last == Outcome.BLOCKED) return Reach.BLOCKED
             // one silence is a slow day: muted or failing once it is so in its latest searches
             val tail = recent.takeLast(SearchReach.DEAD_AFTER).map(Outcome::of)
+            val answeredLately = tail.any { it == Outcome.ANSWERED || it == Outcome.EMPTY }
             return when {
-                tail.size < SearchReach.DEAD_AFTER && answered + empty > 0 -> Reach.ANSWERS
+                answeredLately -> Reach.ANSWERS
                 tail.all { it == Outcome.MUTE } -> Reach.MUTE
                 else -> Reach.FAILING
             }
@@ -105,7 +106,9 @@ class SearchReach(private val file: File?, private val clock: () -> Long = Syste
         for ((name, n) in given) {
             if (name !in snapshot.sources) byName[name] = note(byName[name] ?: ReachLine(name), Outcome.ANSWERED, null, n, only[name] ?: 0, now)
         }
-        state.value = byName.values.sortedWith(ORDER).take(MAX_LINES)
+        // past the cap, the sources not asked for longest go, never the dead ones the screen is for
+        val kept = if (byName.size <= MAX_LINES) byName.values else byName.values.sortedByDescending { it.lastAt }.take(MAX_LINES)
+        state.value = kept.sortedWith(ORDER)
         save()
     }
 
@@ -137,7 +140,8 @@ class SearchReach(private val file: File?, private val clock: () -> Long = Syste
         recent = (l.recent + o.letter).takeLast(RECENT),
         lastAt = now,
         lastAnswerAt = if (o == Outcome.ANSWERED || o == Outcome.EMPTY) now else l.lastAnswerAt,
-        lastMessage = (s as? SourceState.Failed)?.message?.let(::withoutAddress) ?: l.lastMessage.takeIf { o != Outcome.ANSWERED && o != Outcome.EMPTY },
+        // only an error says why; an answer or a silence clears the old one
+        lastMessage = (s as? SourceState.Failed)?.message?.let(::withoutAddress),
     )
 
     private fun load(): List<ReachLine> = runCatching {
@@ -166,10 +170,24 @@ class SearchReach(private val file: File?, private val clock: () -> Long = Syste
         /** Sources kept: far more than the app has; the least useful go first past it. */
         const val MAX_LINES = 500
 
-        private val ADDRESS = Regex("""(?i)\b(?:https?|udp|wss?)://\S+|\b[\w.-]+\.(?:i2p|onion)\b|\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?""")
+        private val ADDRESSES = listOf(
+            // links of any kind, magnets and encoded addresses inside them
+            Regex("""(?i)\b[a-z][a-z0-9+.-]*:(?://|\?)\S*"""),
+            Regex("""(?i)\S*%3A%2F%2F\S*"""),
+            // keys given as « name=value »
+            Regex("""(?i)\b(?:passkey|apikey|api_key|authkey|torrent_pass|token|key|pid|uid)=\S*"""),
+            // IPv4, IPv6 (with or without brackets, port)
+            Regex("""\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?"""),
+            Regex("""(?i)\[?(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}\]?(?::\d+)?"""),
+            // a bare host name (« tracker.example.org/1.2.3.4:443 », « Unable to resolve host "x.y" »)
+            Regex("""(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?:/\S*)?"""),
+        )
 
-        /** [message] without any web address, I2P or onion name, or IP. */
-        fun withoutAddress(message: String): String = message.replace(ADDRESS, "…").take(200)
+        /**
+         * [message] without any address: links, magnets, keys, IP, host names. Plain words and an
+         * HTTP code stay (« HTTP 403 », « délai dépassé »).
+         */
+        fun withoutAddress(message: String): String = ADDRESSES.fold(message) { m, r -> r.replace(m, "…") }.take(200)
 
         /** What helps first: what it alone brings, then what it gives, then the name. */
         val ORDER: Comparator<ReachLine> = compareByDescending<ReachLine> { it.onlyHere }.thenByDescending { it.hits }.thenBy { it.name.lowercase() }

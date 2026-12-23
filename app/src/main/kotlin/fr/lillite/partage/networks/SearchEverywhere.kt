@@ -3,6 +3,7 @@ package fr.lillite.partage.networks
 import fr.lillite.partage.EmuleSettings
 import fr.lillite.partage.UserSettings
 import fr.lillite.partage.bittorrent.BtSettings
+import fr.lillite.partage.core.feed.FeedBackground
 
 /**
  * RS-41: « Chercher partout », one switch for every safe source of files: the DHT and its exchanges,
@@ -48,8 +49,10 @@ object SearchEverywhere {
         app("liveSearch", { it.liveSearch }) { s, v -> s.copy(liveSearch = v) },
         app("internetArchive", { it.internetArchive }) { s, v -> s.copy(internetArchive = v) },
         app("peertube", { it.peertube }) { s, v -> s.copy(peertube = v) },
-        // the Flux's sites read in the background too; off: only while its screen is open
-        app("fluxLiveMode", { it.fluxLiveMode == FLUX_ON }) { s, v -> s.copy(fluxLiveMode = if (v) FLUX_ON else FLUX_OFF) },
+        // the Flux's sites read in the background too; off: only while its screen is open (its own value is remembered)
+        app(FLUX, { FeedBackground.mode(it.fluxLiveMode) == FeedBackground.CONTINUOUS }) { s, v ->
+            s.copy(fluxLiveMode = if (v) FeedBackground.CONTINUOUS else FeedBackground.SCREEN)
+        },
     )
 
     /** The settings it turns on, by name (the test checks each is a real setting, and that none is in [LEFT_OUT]). */
@@ -64,30 +67,41 @@ object SearchEverywhere {
         "searchEmule", "searchBittorrent", "searchI2p", "disabledSources", "indexers",
     )
 
-    private const val FLUX_ON = "continu"
-    private const val FLUX_OFF = "ecran"
+    private const val FLUX = "fluxLiveMode"
 
     /** The sources that are off now, by name. */
     fun off(s: UserSettings, bt: BtSettings): List<String> = items.filterNot { it.get(s, bt) }.map { it.key }
 
     fun isOn(s: UserSettings, bt: BtSettings): Boolean = off(s, bt).isEmpty()
 
-    /** Every source on; what was off is remembered, to go back to it. */
+    /**
+     * Every source on; what was off is remembered, to go back to it (« fluxLiveMode=coupe » for the
+     * Flux, whose off has two values). What an earlier turn on remembered stays.
+     */
     fun turnOn(s: UserSettings, bt: BtSettings): UserSettings {
         val was = off(s, bt).toSet()
         val (u, b) = setAll(s, bt, was, true)
-        return u.copy(bt = b, everywhereBefore = u.everywhereBefore + was)
+        val remembered = s.everywhereBefore.map(::keyOf).toSet()
+        val noted = was.filter { it !in remembered }.map { if (it == FLUX) "$FLUX=${s.fluxLiveMode}" else it }
+        return u.copy(bt = b, everywhereBefore = s.everywhereBefore + noted)
     }
 
     /** Back to what was before; nothing remembered: the extra sources off, the networks' discovery kept. */
     fun turnOff(s: UserSettings, bt: BtSettings): UserSettings {
         val back = s.everywhereBefore.ifEmpty { (KEYS - BASE.toSet()).toSet() }
-        val (u, b) = setAll(s, bt, back, false)
-        return u.copy(bt = b, everywhereBefore = emptySet())
+        val (u, b) = setAll(s, bt, back.map(::keyOf).toSet(), false)
+        val flux = back.firstOrNull { it.startsWith("$FLUX=") }?.substringAfter('=')?.let(FeedBackground::mode)
+        return u.copy(bt = b, fluxLiveMode = flux ?: u.fluxLiveMode, everywhereBefore = emptySet())
     }
 
-    /** A new install's BitTorrent settings with every source on (the profile's other choices kept). */
-    fun firstLaunch(bt: BtSettings): BtSettings = setAll(UserSettings(), bt, KEYS.toSet(), true).second
+    /**
+     * A new install: every source on from the start, whatever profile suits the phone (RS-41: nothing
+     * to set to get the most; on a phone under 7 Gio this turns the DHT index on, which the profile
+     * left off). What the profile had off is remembered, so turning the switch off gives it back.
+     */
+    fun firstLaunch(s: UserSettings, preset: BtSettings): UserSettings = turnOn(s, preset)
+
+    private fun keyOf(memory: String): String = memory.substringBefore('=')
 
     private fun setAll(s: UserSettings, bt: BtSettings, keys: Set<String>, on: Boolean): Pair<UserSettings, BtSettings> =
         items.filter { it.key in keys }.fold(s to bt) { (u, b), item -> item.set(u, b, on) }

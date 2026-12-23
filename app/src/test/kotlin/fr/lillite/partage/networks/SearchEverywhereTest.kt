@@ -25,12 +25,29 @@ class SearchEverywhereTest {
 
     @Test fun rs41OnFromTheStartWhateverTheProfile() {
         BtProfile.entries.forEach { p ->
-            val bt = SearchEverywhere.firstLaunch(BtSettings.preset(p))
-            assertTrue(p.name, SearchEverywhere.isOn(UserSettings(bt = bt), bt))
+            val preset = BtSettings.preset(p)
+            val first = SearchEverywhere.firstLaunch(UserSettings(), preset)
+            val bt = first.bt!!
+            assertTrue(p.name, SearchEverywhere.isOn(first, bt))
             // the profile's other choices stay
-            assertEquals(p.name, BtSettings.preset(p).dhtIndexerOnMobile, bt.dhtIndexerOnMobile)
-            assertEquals(p.name, BtSettings.preset(p).connectionsLimit, bt.connectionsLimit)
+            assertEquals(p.name, preset.dhtIndexerOnMobile, bt.dhtIndexerOnMobile)
+            assertEquals(p.name, preset.connectionsLimit, bt.connectionsLimit)
+            // turned off, the profile comes back as it was, the default sources stay on
+            val off = SearchEverywhere.turnOff(first, bt)
+            assertEquals(p.name, SearchEverywhere.off(UserSettings(bt = preset), preset), SearchEverywhere.off(off, off.bt!!))
+            assertTrue(p.name, off.liveSearch && off.peertube && off.bt!!.dhtScrape)
         }
+    }
+
+    @Test fun rs41TheFluxComesBackToItsOwnValue() {
+        val bt = SearchEverywhere.firstLaunch(UserSettings(), BtSettings.preset(BtProfile.MAX_SPEED)).bt!!
+        val coupe = UserSettings(bt = bt, fluxLiveMode = "coupe")
+        val on = SearchEverywhere.turnOn(coupe, bt)
+        assertEquals("continu", on.fluxLiveMode)
+        assertEquals("coupe", SearchEverywhere.turnOff(on, on.bt!!).fluxLiveMode)
+        // an unknown old value reads as continuous, as the Flux reads it: on, untouched
+        val old = UserSettings(bt = bt, fluxLiveMode = "ancien")
+        assertTrue(SearchEverywhere.isOn(old, bt))
     }
 
     @Test fun rs41OnTurnsEverySourceOnAndOffPutsBackWhatWasBefore() {
@@ -48,7 +65,8 @@ class SearchEverywhereTest {
     }
 
     @Test fun rs41OffWithNothingRememberedKeepsTheNetworksDiscovery() {
-        val bt = SearchEverywhere.firstLaunch(BtSettings.preset(BtProfile.MAX_SPEED))
+        // everything turned on by hand: nothing remembered
+        val bt = SearchEverywhere.firstLaunch(UserSettings(), BtSettings.preset(BtProfile.MAX_SPEED)).bt!!
         val off = SearchEverywhere.turnOff(UserSettings(bt = bt), bt)
         val b = off.bt!!
         assertTrue(b.dht && b.pex && b.lsd && off.emule.sourceExchange)
@@ -58,7 +76,7 @@ class SearchEverywhereTest {
     }
 
     @Test fun rs41EachSourceKeepsItsOwnSwitch() {
-        val bt = SearchEverywhere.firstLaunch(BtSettings.preset(BtProfile.MAX_SPEED))
+        val bt = SearchEverywhere.firstLaunch(UserSettings(), BtSettings.preset(BtProfile.MAX_SPEED)).bt!!
         val one = UserSettings(bt = bt.copy(dhtNames = false))
         assertFalse(SearchEverywhere.isOn(one, one.bt!!))
         assertEquals(listOf("dhtNames"), SearchEverywhere.off(one, one.bt!!))

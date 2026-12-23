@@ -1013,7 +1013,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 // RS-37: each search counts once in « Où je cherche », when its first round is over
                 if (!noted && snap.finished) {
                     noted = true
-                    launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.searchReach.record(snap) } }
+                    // off the search's own job: a tab closed right after still counts
+                    background { engines.searchReach.record(snap) }
                 }
             }
         }
@@ -1042,6 +1043,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val done = ArrayList<String>()
             runCatching {
                 engines.searchHistory.clear()
+                // RS-37: the names of the sites asked go too (accounts included)
+                engines.searchReach.clear()
                 engines.feed.clear()
                 engines.findRecent.clear()
             }.onSuccess { done += "recherches" }

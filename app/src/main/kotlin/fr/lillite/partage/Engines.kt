@@ -2041,10 +2041,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // start, before the settings are read; here again for a caller that came first)
         if (ActiveLimits.phone == null) ActiveLimits.phone = ActiveLimits.Phone(totalRam(), ActiveLimits.fdLimit())
         // RS-41: « Chercher partout » is on from the start, whatever profile suits the phone
-        val saved = prefs.settings.value.bt ?: return fr.lillite.partage.networks.SearchEverywhere.firstLaunch(
-            BtSettings.preset(BtProfile.recommended(totalRam())).copy(activeRev = 1),
-        ).also { bt ->
-            prefs.update { it.copy(bt = bt) }
+        val saved = prefs.settings.value.bt ?: run {
+            val preset = BtSettings.preset(BtProfile.recommended(totalRam())).copy(activeRev = 1)
+            prefs.update { s -> if (s.bt == null) fr.lillite.partage.networks.SearchEverywhere.firstLaunch(s, preset) else s }
+            return prefs.settings.value.bt ?: preset
         }
         return saved.withMeasuredActive().also { moved ->
             if (moved != saved) prefs.update { it.copy(bt = it.bt?.withMeasuredActive()) }
