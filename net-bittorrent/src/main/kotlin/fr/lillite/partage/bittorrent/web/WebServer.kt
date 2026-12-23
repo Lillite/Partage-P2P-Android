@@ -141,23 +141,39 @@ class WebServer(
         // LE-4: a TLS record starts with 0x16 (handshake); anything else is plain HTTP
         val peeker = t.peek
         val peek = PushbackInputStream(raw.getInputStream(), 1)
-        val first = if (peeker != null) peeker(raw, READ_TIMEOUT_MS) else peek.read()
+        val first = if (peeker != null) said("lecture du premier octet") { peeker(raw, READ_TIMEOUT_MS) } ?: return else peek.read()
         if (first < 0) return
         if (first == TLS_HANDSHAKE) {
-            val ssl = if (peeker != null) tlsOn(t, raw) else tlsOver(t, raw, first)
-            ssl.useClientMode = false
-            ssl.sslParameters = ssl.sslParameters.apply {
-                protocols = ssl.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
-                // The server asks no client certificate, so this checks nothing here; it keeps the socket
-                // safe should one ever be asked, and states that no certificate is trusted blindly.
-                endpointIdentificationAlgorithm = "HTTPS"
-            }
-            ssl.soTimeout = READ_TIMEOUT_MS
-            ssl.startHandshake()
+            val ssl = said("poignée de main TLS") { handshake(t, raw, peeker != null, first) } ?: return
             return serveAll(ssl, ssl.inputStream, secure = true)
         }
         if (peeker == null) peek.unread(first)
         plainOnTls(raw, peek, t)
+    }
+
+    private fun handshake(t: WebTls, raw: Socket, peeked: Boolean, first: Int): SSLSocket {
+        val ssl = if (peeked) tlsOn(t, raw) else tlsOver(t, raw, first)
+        ssl.useClientMode = false
+        ssl.sslParameters = ssl.sslParameters.apply {
+            protocols = ssl.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
+            // The server asks no client certificate, so this checks nothing here; it keeps the socket
+            // safe should one ever be asked, and states that no certificate is trusted blindly.
+            endpointIdentificationAlgorithm = "HTTPS"
+        }
+        ssl.soTimeout = READ_TIMEOUT_MS
+        ssl.startHandshake()
+        return ssl
+    }
+
+    /**
+     * Any read error while TLS is being set up is said (null returned): a client only sees « connection
+     * reset », so an HTTPS that never works must be understood from the Journal, whatever the error.
+     */
+    private inline fun <T : Any> said(what: String, step: () -> T): T? = try {
+        step()
+    } catch (e: java.io.IOException) {
+        if (open) onError(what, e)
+        null
     }
 
     /** LE-4: plain HTTP on the HTTPS port: sent to HTTPS, or refused, after one request. */

@@ -65,6 +65,31 @@ class WebServerHardeningTest {
         assertTrue(errors.toString(), errors.isEmpty())
     }
 
+    /** LE-4: an HTTPS that fails before or during the handshake is always said, whatever the read error. */
+    @Test fun aTlsSetupErrorIsAlwaysSaid() {
+        val ctx = WebTestKit.testTls()
+        val errors = mutableListOf<Throwable>()
+        server(tls = WebTls(ctx, peek = { _, _ -> throw java.io.IOException("poll refusé") }), errors = errors).use { srv ->
+            Socket("127.0.0.1", srv.port).use { s ->
+                s.soTimeout = 10_000
+                assertEquals(-1, s.getInputStream().read())
+            }
+        }
+        // a record that starts like TLS and then is not: the handshake fails on the server, which says so
+        server(tls = WebTls(ctx, peek = { _, _ -> 0x16 }), errors = errors).use { srv ->
+            Socket("127.0.0.1", srv.port).use { s ->
+                s.soTimeout = 10_000
+                s.getOutputStream().write(byteArrayOf(0x16, 0x03, 0x03, 0x00, 0x05, 0x01, 0x00, 0x00, 0x01, 0x7F))
+                s.getOutputStream().flush()
+                runCatching { while (s.getInputStream().read() >= 0) Unit }
+            }
+        }
+        val start = System.currentTimeMillis()
+        while (errors.size < 2 && System.currentTimeMillis() - start < 10_000) Thread.sleep(20)
+        assertEquals(errors.toString(), "poll refusé", errors.first().message)
+        assertTrue(errors.toString(), errors.drop(1).any { it is java.io.IOException })
+    }
+
     @Test fun theBodyIsReadOnlyAfterTheCallerIsKnown() = server().use { srv ->
         Socket("127.0.0.1", srv.port).use { s ->
             s.soTimeout = 10_000

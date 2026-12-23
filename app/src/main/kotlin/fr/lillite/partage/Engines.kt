@@ -1945,7 +1945,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 hosts = s.webUiHosts.lines().map { it.trim() }.filter { it.isNotEmpty() },
                 qbt = if (s.webUiQbtApi) fr.lillite.partage.bittorrent.QbtSetup(qbtHooks, File(context.filesDir, "qbt-api")) else null,
                 // a browser that refuses the certificate ends its handshake: a warning, not an error
-                onError = { what, e -> if (e is javax.net.ssl.SSLException) Journal.w("Interface web", what, e) else Journal.e("Interface web", what, e) },
+                onError = { what, e -> if (e is java.io.IOException) Journal.w("Interface web", what, e) else Journal.e("Interface web", what, e) },
             )
         }.onFailure {
             webUiProblem = if (it is java.net.BindException) fr.lillite.partage.webui.WebUiProblem.PORT_TAKEN else fr.lillite.partage.webui.WebUiProblem.OTHER
