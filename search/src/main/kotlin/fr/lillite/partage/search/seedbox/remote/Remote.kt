@@ -48,6 +48,8 @@ data class RemoteStatus(
     val upLimit: Long = 0,
     val altSpeed: Boolean = false,
     val freeSpace: Long? = null,
+    /** The protocol spoken, shown next to the version (« JSON-RPC 2.0 » for Transmission 4.1 and later). */
+    val protocol: String = "",
 )
 
 enum class RemotePriority { SKIP, LOW, NORMAL, HIGH }
@@ -64,6 +66,9 @@ data class RemotePeer(val address: String, val client: String, val progress: Dou
 /** LE-39 and LE-40: everything the page « Clients distants » does on one client. Limits are bytes/s, 0 = none. */
 @Suppress("TooManyFunctions") // the verbs of a client's API, each with its own call
 interface RemoteClient {
+    /** The file priorities this client knows (qBittorrent has no « low »). */
+    val priorities: List<RemotePriority> get() = RemotePriority.entries
+
     suspend fun status(): RemoteStatus
 
     suspend fun torrents(): List<RemoteTorrent>

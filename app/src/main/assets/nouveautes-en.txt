@@ -205,5 +205,5 @@
 - Torrent list with progress, speeds and state, sorted and filtered, refreshed every 2 seconds while the page is open.
 - Add a magnet or a .torrent (paused if you want), start, stop, remove with or without the files, recheck, reannounce, torrent and global limits, turtle mode.
 - Torrent details: files and their priority, trackers, peers.
-- Home-made certificate (NAS, computer): its fingerprint is shown once, you trust it, then only that certificate is accepted; if it changes, the app refuses and says so.
+- Home-made certificate (NAS, computer): its fingerprint is shown once, you trust it, then it is accepted; if it changes, the app refuses, says so and advises you not to accept.
 - Option per client: a notification when one of its torrents finishes (off by default).

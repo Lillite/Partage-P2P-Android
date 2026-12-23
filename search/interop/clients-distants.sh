@@ -45,6 +45,7 @@ qbt() {
 
 # --- Transmission 4.0 (paquet) ------------------------------------------------------------
 tr40() {
+  sudo apt-get update -qq > /dev/null || true
   sudo apt-get install -y -qq transmission-daemon > /dev/null || return 1
   sudo systemctl stop transmission-daemon 2>/dev/null || true
   local dir="$out/tr40" port=19092

@@ -474,12 +474,11 @@
     <string name="distants_vide">Rien à montrer.</string>
     <string name="distants_cert_titre">Certificat inconnu</string>
     <string name="distants_cert_change_titre">Certificat changé</string>
-    <string name="distants_cert_texte">%1$s montre un certificat que le téléphone ne connaît pas (normal pour un NAS ou un ordinateur avec un certificat fait maison). Vérifiez que cette empreinte est bien celle affichée par l\'appareil, puis faites-lui confiance : seul ce certificat sera accepté ensuite.
-
-SHA-256 : %2$s</string>
-    <string name="distants_cert_change_texte">Le certificat de %1$s n\'est plus celui auquel vous aviez fait confiance. Si vous ne l\'avez pas renouvelé vous-même, quelqu\'un peut s\'interposer : n\'acceptez pas.
-
-Nouvelle empreinte SHA-256 : %2$s</string>
+    <string name="distants_cert_texte">%1$s montre un certificat que le téléphone ne connaît pas (normal pour un NAS ou un ordinateur avec un certificat fait maison). Vérifiez que cette empreinte est bien celle affichée par l\'appareil, puis faites-lui confiance : seul ce certificat sera accepté ensuite.\n\nSHA-256 : %2$s</string>
+    <string name="distants_cert_change_texte">Le certificat de %1$s n\'est plus celui auquel vous aviez fait confiance. Si vous ne l\'avez pas renouvelé vous-même, quelqu\'un peut s\'interposer : n\'acceptez pas.\n\nNouvelle empreinte SHA-256 : %2$s</string>
+    <string name="distants_cert_renouvele">Je l\'ai renouvelé moi-même</string>
+    <string name="distants_cert_remplacer">Remplacer l\'empreinte</string>
+    <string name="distants_trop_gros">Ce fichier n\'est pas un .torrent (trop gros ou illisible)</string>
     <string name="distants_cert_confiance">Faire confiance</string>
     <string name="distants_http">Connexion non chiffrée (HTTP) : à garder pour le réseau local, HTTPS est conseillé.</string>
     <string name="distants_notifier">Prévenir quand un torrent se termine</string>

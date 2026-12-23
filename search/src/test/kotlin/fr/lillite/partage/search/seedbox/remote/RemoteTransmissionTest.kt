@@ -59,7 +59,8 @@ class RemoteTransmissionTest {
                     "error":0,"eta":-1,"peers_getting_from_us":1,"peers_sending_to_us":2,"upload_ratio":-1,"added_date":5,"labels":["films"],"metadata_percent_complete":1,
                     "files":[{"name":"Film/a.mkv","length":900,"bytes_completed":900},{"name":"Film/b.nfo","length":100,"bytes_completed":0}],
                     "file_stats":[{"wanted":true,"priority":1},{"wanted":false,"priority":0}],
-                    "tracker_stats":[{"announce":"udp://t.example:6969","last_announce_succeeded":true,"leecher_count":-1,"seeder_count":4,"last_announce_result":"Success"}],
+                    "tracker_stats":[{"announce":"udp://t.example:6969","has_announced":true,"last_announce_succeeded":true,"leecher_count":-1,"seeder_count":4,"last_announce_result":"Success"},
+                    {"announce":"udp://u.example:6969","has_announced":false,"last_announce_succeeded":false,"leecher_count":-1,"seeder_count":-1,"last_announce_result":""}],
                     "peers":[{"address":"1.2.3.4","port":51413,"client_name":"Transmission 4.1","progress":0.5,"rate_to_client":7,"rate_to_peer":8,"flag_str":"DE"}]}]}""",
                 "torrent_add" to """{"torrent_added":{"hash_string":"cc"}}""",
             )
@@ -85,6 +86,7 @@ class RemoteTransmissionTest {
             val c = client(s, "moi", "mdp")
             val st = c.status()
             assertEquals("Transmission 4.1.0", st.version)
+            assertEquals("JSON-RPC 2.0", st.protocol)
             assertEquals(500_000L, st.downLimit) // kB/s
             assertEquals(0L, st.upLimit) // limit set but off
             assertEquals(4242L, st.freeSpace)
@@ -106,6 +108,7 @@ class RemoteTransmissionTest {
             val c = client(s)
             val st = c.status()
             assertEquals("Transmission 4.0.5", st.version)
+            assertEquals("RPC", st.protocol)
             assertTrue(st.altSpeed)
             assertEquals(50_000L, st.downLimit) // the turtle's limit is the one in force
             val t = c.torrents().single()
@@ -138,8 +141,14 @@ class RemoteTransmissionTest {
                 assertTrue(set[1].containsKey(if (modern) "files_unwanted" else "files-unwanted"))
                 assertTrue(set[2].containsKey(if (modern) "priority_high" else "priority-high"))
                 val sess = fake.params(m("session_set"))!!
-                assertEquals("false", sess[if (modern) "speed_limit_down_enabled" else "speed-limit-down-enabled"]!!.jsonPrimitive.content)
-                assertEquals("2", sess[if (modern) "speed_limit_up" else "speed-limit-up"]!!.jsonPrimitive.content)
+                if (modern) {
+                    assertEquals("false", sess["speed_limit_down_enabled"]!!.jsonPrimitive.content)
+                    assertEquals("2", sess["speed_limit_up"]!!.jsonPrimitive.content)
+                } else {
+                    // the 4.0 fake has « tortue » on: its alternative limits are the ones set, as qBittorrent does
+                    assertEquals("2", sess["alt-speed-up"]!!.jsonPrimitive.content)
+                    assertFalse(sess.containsKey("speed-limit-down-enabled"))
+                }
             }
         }
     }
@@ -150,8 +159,10 @@ class RemoteTransmissionTest {
             val f = c.files("aa")
             assertEquals(listOf(RemotePriority.HIGH, RemotePriority.SKIP), f.map { it.priority })
             assertEquals(1.0, f[0].progress, 0.0)
-            val tr = c.trackers("aa").single()
+            val (tr, never) = c.trackers("aa")
             assertEquals(RemoteTrackerState.WORKING, tr.status)
+            // never announced yet: not « not working »
+            assertEquals(RemoteTrackerState.NOT_CONTACTED, never.status)
             assertEquals(0, tr.peers) // -1 = unknown
             assertEquals("1.2.3.4:51413", c.peers("aa").single().address)
         }

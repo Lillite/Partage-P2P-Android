@@ -6,7 +6,6 @@ import fr.lillite.partage.search.seedbox.SeedboxConfig
 import fr.lillite.partage.search.seedbox.SeedboxException
 import fr.lillite.partage.search.seedbox.SendOptions
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -31,8 +30,13 @@ internal class QbtRemote(config: SeedboxConfig, base: HttpUrl, http: OkHttpClien
     private suspend fun post(path: String, vararg form: Pair<String, String>) =
         api.request(path, FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build())
 
-    private suspend fun json(path: String, query: Map<String, String> = emptyMap()) =
-        runCatching { Json.parseToJsonElement(get(path, query)) }.getOrElse { throw SeedboxException(Texts.get("search.remote.unreadable", "qBittorrent", path)) }
+    private suspend fun json(path: String, query: Map<String, String> = emptyMap()): kotlinx.serialization.json.JsonElement {
+        // the call's own errors (password, certificate, unreachable) are kept as they are; only the parsing is said here
+        val text = get(path, query)
+        return runCatching { Json.parseToJsonElement(text) }.getOrElse { throw SeedboxException(Texts.get("search.remote.unreadable", "qBittorrent", path), it) }
+    }
+
+    override val priorities = listOf(RemotePriority.SKIP, RemotePriority.NORMAL, RemotePriority.HIGH)
 
     /** Web API version as numbers (« 2.11.4 » → [2, 11, 4]), read once. */
     private suspend fun webApi(): List<Int> = webApi ?: get("app/webapiVersion").trim().split('.').map { it.toIntOrNull() ?: 0 }.also { webApi = it }
@@ -44,8 +48,8 @@ internal class QbtRemote(config: SeedboxConfig, base: HttpUrl, http: OkHttpClien
     override suspend fun status(): RemoteStatus {
         val version = get("app/version").trim()
         val t = json("transfer/info").jsonObject
-        val alt = runCatching { get("transfer/speedLimitsMode").trim() == "1" }.getOrDefault(false)
-        val free = runCatching { json("sync/maindata", mapOf("rid" to "0")).jsonObject["server_state"]?.jsonObject?.long("free_space_on_disk") }.getOrNull()
+        val alt = optional { get("transfer/speedLimitsMode").trim() == "1" } ?: false
+        val free = optional { json("sync/maindata", mapOf("rid" to "0")).jsonObject["server_state"]?.jsonObject?.long("free_space_on_disk") }
         return RemoteStatus(
             version = "qBittorrent $version",
             down = t.long("dl_info_speed") ?: 0,

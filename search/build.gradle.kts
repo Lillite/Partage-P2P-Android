@@ -29,4 +29,7 @@ dependencies {
 tasks.withType<Test>().configureEach {
     // LE-38..42: the real clients started by interop/clients-distants.sh (RemoteInteropTest skipped without them)
     systemProperty("remote.endpoints", rootProject.file("build/clients-distants/endpoints.properties").absolutePath)
+    // the real clients change each night: never taken from the build cache
+    outputs.cacheIf { false }
+    outputs.upToDateWhen { false }
 }

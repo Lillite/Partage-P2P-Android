@@ -72,9 +72,11 @@ site's behaviour.
   proxy, VPN cut and I2P guard respected; plain HTTP only on the local network, with a warning on screen
   (HTTPS advised).
 - A certificate the phone does not know (self-signed, as on a NAS) is refused and its SHA-256 fingerprint
-  is shown. Once the user trusts it, only that certificate is accepted for that client, host name included
-  (the fingerprint is the check); another certificate is refused with the word « changed ». A certificate
-  the phone recognises is checked normally and not pinned (LE-44).
+  is shown. Once the user trusts it, that certificate is accepted for that client, host name included
+  (the fingerprint is the check); any other certificate the phone does not know is refused with the word
+  « changed », and the screen then advises not to accept (the main button is « Cancel », replacing the
+  fingerprint takes a ticked box). A certificate the phone recognises (public authority) is still accepted
+  with the usual host name check, and is not pinned (LE-44).
 - Passwords and API keys stay sealed by `KeystoreSealer` like the seedboxes'; the accepted fingerprint is
   kept with the client's entry and follows the full backup.
 - The finish notification only asks the clients where the option is ticked (off by default), every

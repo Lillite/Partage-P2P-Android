@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -47,6 +48,8 @@ class RemoteModel(application: Application) : AndroidViewModel(application) {
         /** LE-44: a certificate to trust, or that changed. */
         val untrusted: UntrustedCertificate? = null,
         val loading: Boolean = false,
+        /** The file priorities the client knows (qBittorrent has no « low »). */
+        val priorities: List<fr.lillite.partage.search.seedbox.remote.RemotePriority> = fr.lillite.partage.search.seedbox.remote.RemotePriority.entries,
     )
 
     private val _view = MutableStateFlow(View())
@@ -56,6 +59,7 @@ class RemoteModel(application: Application) : AndroidViewModel(application) {
     private var client: Pair<SeedboxConfig, RemoteClient>? = null
 
     /** The client for [id], made again when its settings (address, password, pin) changed. */
+    @Synchronized
     private fun clientOf(id: String): RemoteClient? {
         val c = store.list.value.firstOrNull { it.id == id } ?: return null
         client?.let { (cfg, rc) -> if (cfg == c) return rc }
@@ -85,20 +89,21 @@ class RemoteModel(application: Application) : AndroidViewModel(application) {
         poll = viewModelScope.launch(Dispatchers.IO) {
             while (true) {
                 refresh(id)
-                // a certificate to accept stops the reading until the user answers
-                if (_view.value.untrusted != null) break
+                // a certificate to accept stops the reading until the user answers; another client chosen or this one removed too
+                if (_view.value.untrusted != null || _view.value.id != id) break
                 delay(REFRESH_MS)
             }
         }
     }
 
     private suspend fun refresh(id: String) {
-        val c = clientOf(id) ?: return
+        // a client removed from the Seedbox list: nothing of it stays on screen
+        val c = clientOf(id) ?: return _view.update { v -> if (v.id == id) View() else v }
         runCatching { c.status() to c.torrents() }
-            .onSuccess { (st, list) -> if (_view.value.id == id) _view.value = _view.value.copy(status = st, torrents = list, error = null, untrusted = null, loading = false) }
+            .onSuccess { (st, list) -> _view.update { v -> if (v.id == id) v.copy(status = st, torrents = list, error = null, untrusted = null, loading = false, priorities = c.priorities) else v } }
             .onFailure { e ->
                 if (e is CancellationException) throw e
-                if (_view.value.id == id) _view.value = _view.value.copy(error = e.message ?: e.javaClass.simpleName, untrusted = untrustedIn(e), loading = false)
+                _view.update { v -> if (v.id == id) v.copy(error = e.message ?: e.javaClass.simpleName, untrusted = untrustedIn(e), loading = false) else v }
             }
     }
 
@@ -107,12 +112,12 @@ class RemoteModel(application: Application) : AndroidViewModel(application) {
         val id = _view.value.id ?: return
         val c = store.list.value.firstOrNull { it.id == id } ?: return
         store.save(c.copy(certPin = fingerprint))
-        _view.value = _view.value.copy(untrusted = null, error = null, loading = true)
+        _view.update { it.copy(untrusted = null, error = null, loading = true) }
         restart()
     }
 
     fun dismissCertificate() {
-        _view.value = _view.value.copy(untrusted = null)
+        _view.update { it.copy(untrusted = null) }
     }
 
     fun setNotify(on: Boolean) {
@@ -150,14 +155,45 @@ class RemoteModel(application: Application) : AndroidViewModel(application) {
     companion object {
         /** LE-38: every 2 s while the page is visible. */
         const val REFRESH_MS = 2_000L
+
+        /** A .torrent bigger than this is refused (the biggest real ones are a few MiB). */
+        const val MAX_TORRENT = 16 * 1024 * 1024
+
+        /** The error of a refused file, translated by the page. */
+        const val TOO_BIG = "trop-gros"
     }
 }
 
 fun RemoteModel.addMagnet(magnet: String, paused: Boolean, done: (String?) -> Unit) =
     act(done) { addMagnet(magnet.trim(), fr.lillite.partage.search.seedbox.SendOptions(paused = paused)) }
 
-fun RemoteModel.addTorrent(bytes: ByteArray, name: String, paused: Boolean, done: (String?) -> Unit) =
-    act(done) { addTorrent(bytes, name, fr.lillite.partage.search.seedbox.SendOptions(paused = paused)) }
+/** LE-39: a .torrent picked on the phone: its shown name, at most [RemoteModel.MAX_TORRENT] bytes, read off the main thread. */
+fun RemoteModel.addTorrentFile(context: android.content.Context, uri: android.net.Uri, paused: Boolean, done: (String?) -> Unit) = act(done) {
+    val r = context.contentResolver
+    val name = r.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0) else null
+    } ?: "fichier.torrent"
+    val bytes = r.openInputStream(uri)?.use { input ->
+        val b = input.readNBytesCompat(RemoteModel.MAX_TORRENT + 1)
+        if (b.size > RemoteModel.MAX_TORRENT) error(RemoteModel.TOO_BIG)
+        b
+    } ?: error(RemoteModel.TOO_BIG)
+    addTorrent(bytes, name, fr.lillite.partage.search.seedbox.SendOptions(paused = paused))
+}
+
+/** At most [n] bytes (InputStream.readNBytes needs Android 13). */
+private fun java.io.InputStream.readNBytesCompat(n: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(BUFFER)
+    while (out.size() < n) {
+        val k = read(buf, 0, minOf(buf.size, n - out.size()))
+        if (k < 0) break
+        out.write(buf, 0, k)
+    }
+    return out.toByteArray()
+}
+
+private const val BUFFER = 8192
 
 fun RemoteModel.setPriority(hash: String, index: Int, p: fr.lillite.partage.search.seedbox.remote.RemotePriority, done: (String?) -> Unit) =
     act(done) { setPriority(hash, listOf(index), p) }

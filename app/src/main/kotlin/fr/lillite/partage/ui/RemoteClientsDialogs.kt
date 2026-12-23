@@ -15,8 +15,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Tab
 import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,7 +37,7 @@ import fr.lillite.partage.R
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.remote.RemoteModel
 import fr.lillite.partage.remote.addMagnet
-import fr.lillite.partage.remote.addTorrent
+import fr.lillite.partage.remote.addTorrentFile
 import fr.lillite.partage.remote.setPriority
 import fr.lillite.partage.search.seedbox.SeedboxConfig
 import fr.lillite.partage.search.seedbox.remote.RemotePriority
@@ -49,17 +49,39 @@ import fr.lillite.partage.search.seedbox.remote.RemoteTrackerState
 internal fun RemoteDialogs(model: RemoteModel, current: SeedboxConfig?, v: RemoteModel.View) {
     val u = v.untrusted ?: return
     val name = current?.name.orEmpty()
+    // a changed certificate may be someone in the middle: « Annuler » comes first, replacing asks a ticked box
+    var renewed by remember(u.fingerprint) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = model::dismissCertificate,
         title = { Text(stringResource(if (u.changed) R.string.distants_cert_change_titre else R.string.distants_cert_titre)) },
         text = {
-            Text(
-                stringResource(if (u.changed) R.string.distants_cert_change_texte else R.string.distants_cert_texte, name, u.fingerprint),
-                Modifier.testTag("distant-certificat"),
-            )
+            Column {
+                Text(
+                    stringResource(if (u.changed) R.string.distants_cert_change_texte else R.string.distants_cert_texte, name, u.fingerprint),
+                    Modifier.testTag("distant-certificat"),
+                )
+                if (u.changed) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(renewed, { renewed = it })
+                        Text(stringResource(R.string.distants_cert_renouvele))
+                    }
+                }
+            }
         },
-        confirmButton = { TextButton({ model.trust(u.fingerprint) }) { Text(stringResource(R.string.distants_cert_confiance)) } },
-        dismissButton = { TextButton(model::dismissCertificate) { Text(stringResource(R.string.distants_annuler)) } },
+        confirmButton = {
+            if (u.changed) {
+                TextButton(model::dismissCertificate) { Text(stringResource(R.string.distants_annuler)) }
+            } else {
+                TextButton({ model.trust(u.fingerprint) }) { Text(stringResource(R.string.distants_cert_confiance)) }
+            }
+        },
+        dismissButton = {
+            if (u.changed) {
+                TextButton({ model.trust(u.fingerprint) }, enabled = renewed) { Text(stringResource(R.string.distants_cert_remplacer)) }
+            } else {
+                TextButton(model::dismissCertificate) { Text(stringResource(R.string.distants_annuler)) }
+            }
+        },
     )
 }
 
@@ -72,10 +94,11 @@ internal fun AddDialog(model: RemoteModel, client: String, onClose: () -> Unit) 
     var message by remember { mutableStateOf<String?>(null) }
     val added = stringResource(R.string.distants_ajoute, client)
     val report: (String?) -> Unit = { e -> message = e ?: added }
+    val tooBig = stringResource(R.string.distants_trop_gros)
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
-        val bytes = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
-        if (bytes != null) model.addTorrent(bytes, uri.lastPathSegment?.substringAfterLast('/') ?: "fichier.torrent", paused, report)
+        // read off the main thread, bounded: a .torrent is small, anything bigger is not one
+        model.addTorrentFile(context, uri, paused) { e -> message = if (e == RemoteModel.TOO_BIG) tooBig else e ?: added }
     }
     AlertDialog(
         onDismissRequest = onClose,
@@ -183,6 +206,13 @@ internal fun DetailDialog(model: RemoteModel, t: RemoteTorrent, onClose: () -> U
 @Composable
 private fun DetailTab(model: RemoteModel, t: RemoteTorrent, d: RemoteModel.Detail, tab: Int, again: () -> Unit) {
     val empty = stringResource(R.string.distants_vide)
+    val priorities = model.view.value.priorities
+    var error by remember { mutableStateOf<String?>(null) }
+    val failed: (String?) -> Unit = { e ->
+        error = e
+        again()
+    }
+    error?.let { Text(stringResource(R.string.distants_erreur, it), color = MaterialTheme.colorScheme.error) }
     when (tab) {
         0 -> if (d.files.isEmpty()) Text(empty) else d.files.forEach { f ->
             Text(f.name, style = MaterialTheme.typography.bodyMedium)
@@ -191,8 +221,8 @@ private fun DetailTab(model: RemoteModel, t: RemoteTorrent, d: RemoteModel.Detai
                 listOf(
                     RemotePriority.SKIP to R.string.distants_prio_ignorer, RemotePriority.LOW to R.string.distants_prio_basse,
                     RemotePriority.NORMAL to R.string.distants_prio_normale, RemotePriority.HIGH to R.string.distants_prio_haute,
-                ).forEach { (p, label) ->
-                    FilterChip(f.priority == p, { model.setPriority(t.hash, f.index, p) { again() } }, { Text(stringResource(label)) }, Modifier.padding(end = 4.dp))
+                ).filter { it.first in priorities }.forEach { (p, label) ->
+                    FilterChip(f.priority == p, { model.setPriority(t.hash, f.index, p) { e -> failed(e) } }, { Text(stringResource(label)) }, Modifier.padding(end = 4.dp))
                 }
             }
             HorizontalDivider(Modifier.padding(vertical = 4.dp))

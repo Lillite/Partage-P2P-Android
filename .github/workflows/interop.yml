@@ -349,7 +349,8 @@ jobs:
         if: failure()
         run: |
           tail -n 80 build/clients-distants/*.log 2>/dev/null || true
-          docker logs qbt 2>&1 | tail -n 80 || true
+          # sans le mot de passe temporaire de qBittorrent
+          docker logs qbt 2>&1 | sed 's/session: .*/session: ***/' | tail -n 80 || true
           docker logs tr41 2>&1 | tail -n 80 || true
       - name: Résultats
         if: always()

@@ -3,7 +3,6 @@ package fr.lillite.partage.search.seedbox.remote
 import okhttp3.OkHttpClient
 import okhttp3.internal.tls.OkHostnameVerifier
 import java.security.KeyStore
-import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
@@ -13,16 +12,19 @@ import javax.net.ssl.X509TrustManager
 /**
  * LE-44: a certificate the phone's trust store does not know (a self-signed one, as a NAS or another
  * phone running Partage P2P has) is refused at first, with its SHA-256 fingerprint; once the user has
- * trusted it, that one certificate, and no other, is accepted for this client. A changed certificate
- * is then refused with a clear message. A certificate the trust store knows is checked as usual
- * (a renewal changes it, so it is not pinned).
+ * trusted it, that one self-signed certificate is accepted for this client, and any other one the phone
+ * does not know is refused as « changed ». A certificate the trust store knows is still checked as usual,
+ * host name included (a renewal by a public authority changes it, so it is not pinned).
  */
 object RemoteTls {
     /** The SHA-256 of a certificate, as « AB:CD:… » (the form browsers show). */
-    fun fingerprint(c: X509Certificate): String =
-        MessageDigest.getInstance("SHA-256").digest(c.encoded).joinToString(":") { "%02X".format(it) }
+    fun fingerprint(c: X509Certificate): String = fr.lillite.partage.core.security.SelfSignedCert.fingerprint(c)
 
-    /** [http] with [pin] trusted on top of the trust store; [http] itself when no pin is set. */
+    /**
+     * A client built on [http] that trusts the phone's trust store (with the usual host name check) and,
+     * when [pin] is set, that one certificate too (its fingerprint is the check). Built even without a pin:
+     * an unknown certificate must come back as an [UntrustedCertificate] to be shown.
+     */
     fun pinned(http: OkHttpClient, pin: String): OkHttpClient {
         val system = systemTrust()
         val tm = PinTrust(system, pin.trim().uppercase())

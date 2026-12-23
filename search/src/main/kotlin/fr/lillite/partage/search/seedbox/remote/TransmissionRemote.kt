@@ -112,14 +112,17 @@ internal class TransmissionRemote(private val config: SeedboxConfig, base: HttpU
         // the limit in force: the alternative one when « tortue » is on
         val down = if (alt) s.long("alt_speed_down") else s.long("speed_limit_down").takeIf { s.bool("speed_limit_down_enabled") == true }
         val up = if (alt) s.long("alt_speed_up") else s.long("speed_limit_up").takeIf { s.bool("speed_limit_up_enabled") == true }
+        // download-dir-free-space is deprecated since 4.0: « free_space » on the download folder first
+        val free = s.str("download_dir")?.let { dir -> optional { call("free_space", jsonOf("path" to JsonPrimitive(dir))).long("size_bytes") } }
         return RemoteStatus(
             version = "Transmission " + (s.str("version") ?: "?").substringBefore(" ("),
+            protocol = if (jsonRpc == true) "JSON-RPC 2.0" else "RPC",
             down = st.long("download_speed") ?: 0,
             up = st.long("upload_speed") ?: 0,
             downLimit = (down ?: 0) * kb,
             upLimit = (up ?: 0) * kb,
             altSpeed = alt,
-            freeSpace = s.long("download_dir_free_space"),
+            freeSpace = free ?: s.long("download_dir_free_space"),
         )
     }
 
@@ -173,6 +176,14 @@ internal class TransmissionRemote(private val config: SeedboxConfig, base: HttpU
     }
 
     override suspend fun setGlobalLimits(down: Long, up: Long) {
+        // as in qBittorrent, the limits in force are set: the alternative ones while « tortue » is on
+        if (call("session_get", jsonOf("fields" to JsonArray(listOf(JsonPrimitive("alt_speed_enabled"))))).bool("alt_speed_enabled") == true) {
+            call("session_set", buildJsonObject {
+                if (down > 0) put("alt_speed_down", JsonPrimitive(kb(down)))
+                if (up > 0) put("alt_speed_up", JsonPrimitive(kb(up)))
+            })
+            return
+        }
         call("session_set", buildJsonObject {
             put("speed_limit_down_enabled", JsonPrimitive(down > 0))
             if (down > 0) put("speed_limit_down", JsonPrimitive(kb(down)))
@@ -229,13 +240,15 @@ internal class TransmissionRemote(private val config: SeedboxConfig, base: HttpU
 
     override suspend fun trackers(hash: String): List<RemoteTracker> = one(hash, "tracker_stats").array("tracker_stats").mapNotNull { e ->
         val o = e as? JsonObject ?: return@mapNotNull null
-        val ok = o.bool("last_announce_succeeded")
         RemoteTracker(
             o.str("announce").orEmpty(),
-            when (ok) {
-                true -> RemoteTrackerState.WORKING
-                false -> RemoteTrackerState.NOT_WORKING
-                null -> RemoteTrackerState.NOT_CONTACTED
+            when {
+                // « last_announce_succeeded » is false too for a tracker never asked yet
+                o.bool("has_announced") == false -> RemoteTrackerState.NOT_CONTACTED
+
+                o.bool("last_announce_succeeded") == true -> RemoteTrackerState.WORKING
+
+                else -> RemoteTrackerState.NOT_WORKING
             },
             (o.int("leecher_count") ?: 0).coerceAtLeast(0),
             (o.int("seeder_count") ?: 0).coerceAtLeast(0),
@@ -334,6 +347,7 @@ internal val LEGACY_NAMES = mapOf(
     "alt_speed_enabled" to "alt-speed-enabled", "alt_speed_down" to "alt-speed-down", "alt_speed_up" to "alt-speed-up",
     "download_speed" to "downloadSpeed", "upload_speed" to "uploadSpeed",
     "torrent_added" to "torrent-added", "torrent_duplicate" to "torrent-duplicate",
+    "has_announced" to "hasAnnounced", "size_bytes" to "size-bytes",
 )
 
 private val MODERN_NAMES = LEGACY_NAMES.entries.associate { (k, v) -> v to k }

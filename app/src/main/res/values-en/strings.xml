@@ -472,6 +472,9 @@
     <string name="distants_cert_change_titre">Certificate changed</string>
     <string name="distants_cert_texte">%1$s shows a certificate the phone does not know (normal for a NAS or a computer with a home-made certificate). Check that this fingerprint is the one the device shows, then trust it: only this certificate will be accepted afterwards.\n\nSHA-256: %2$s</string>
     <string name="distants_cert_change_texte">The certificate of %1$s is no longer the one you trusted. If you did not renew it yourself, someone may be in the middle: do not accept.\n\nNew SHA-256 fingerprint: %2$s</string>
+    <string name="distants_cert_renouvele">I renewed it myself</string>
+    <string name="distants_cert_remplacer">Replace the fingerprint</string>
+    <string name="distants_trop_gros">This file is not a .torrent (too big or unreadable)</string>
     <string name="distants_cert_confiance">Trust</string>
     <string name="distants_http">Unencrypted connection (HTTP): keep it for the local network, HTTPS is advised.</string>
     <string name="distants_notifier">Notify when a torrent finishes</string>

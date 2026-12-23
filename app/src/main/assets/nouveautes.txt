@@ -234,5 +234,5 @@
 - Liste des torrents avec progression, vitesses et état, triée et filtrée, mise à jour toutes les 2 secondes tant que la page est ouverte.
 - Ajouter un aimant ou un .torrent (en pause si tu veux), démarrer, arrêter, supprimer avec ou sans les fichiers, revérifier, réannoncer, limites du torrent et globales, mode tortue.
 - Détail d'un torrent : fichiers et leur priorité, trackers, pairs.
-- Certificat fait maison (NAS, ordinateur) : son empreinte est montrée une fois, tu lui fais confiance, puis seul ce certificat est accepté ; s'il change, l'appli refuse et le dit.
+- Certificat fait maison (NAS, ordinateur) : son empreinte est montrée une fois, tu lui fais confiance, puis il est accepté ; s'il change, l'appli refuse, le dit et te conseille de ne pas accepter.
 - Option par client : une notification quand un de ses torrents se termine (désactivée par défaut).

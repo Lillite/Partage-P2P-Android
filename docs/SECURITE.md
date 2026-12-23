@@ -74,9 +74,11 @@ peuvent pas garantir le comportement de chaque site.
   proxy, coupure VPN et garde I2P respectés ; HTTP en clair seulement sur le réseau local, avec un
   avertissement à l'écran (HTTPS conseillé).
 - Un certificat que le téléphone ne connaît pas (autosigné, comme sur un NAS) est refusé, et son empreinte
-  SHA-256 est montrée. Une fois que l'utilisateur lui fait confiance, seul ce certificat est accepté pour ce
-  client, nom d'hôte compris (l'empreinte est la vérification) ; un autre certificat est refusé avec le mot
-  « changé ». Un certificat reconnu par le téléphone est vérifié normalement et n'est pas épinglé (LE-44).
+  SHA-256 est montrée. Une fois que l'utilisateur lui fait confiance, ce certificat est accepté pour ce client,
+  nom d'hôte compris (l'empreinte est la vérification) ; tout autre certificat inconnu du téléphone est
+  refusé avec le mot « changé », et l'écran conseille alors de ne pas accepter (le bouton principal est
+  « Annuler », remplacer l'empreinte demande une case à cocher). Un certificat reconnu par le téléphone
+  (autorité publique) reste accepté avec la vérification habituelle du nom d'hôte, et n'est pas épinglé (LE-44).
 - Les mots de passe et clés d'API restent scellés par `KeystoreSealer` comme ceux des seedbox ; l'empreinte
   acceptée est gardée avec la fiche du client et suit la sauvegarde complète.
 - La notification de fin interroge seulement les clients où l'option est cochée (désactivée par défaut),

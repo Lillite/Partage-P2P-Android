@@ -31,3 +31,6 @@ internal fun JsonObject.long0(k: String): Long = long(k) ?: 0
 internal fun JsonObject.int0(k: String): Int = int(k) ?: 0
 
 internal fun JsonObject.double0(k: String): Double = double(k) ?: 0.0
+
+/** An optional part of an answer: its failure gives null, but a cancelled call stays cancelled. */
+internal inline fun <T> optional(block: () -> T?): T? = runCatching(block).onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()

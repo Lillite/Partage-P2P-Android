@@ -35,9 +35,16 @@ abstract class RemoteInteropTest(private val name: String) {
         val e = endpoints[name] ?: error("$name n'a pas démarré sur la machine de la CI (voir le journal du job)")
         val c = Remotes.client(SeedboxConfig(name, name, SeedboxKind.valueOf(e[0]), e[1], e[2], e[3]), http = http)!!
         val st = c.status()
-        println("$name : ${st.version} (attendu ${e[4]})")
+        println("$name : ${st.version}, ${st.protocol} (attendu ${e[4]})")
         assertTrue(st.version, st.version.isNotBlank())
+        // LE-42: Transmission 4.1 and later speak JSON-RPC 2.0; older ones the RPC protocol
+        if (e[0] == "TRANSMISSION") assertEquals(st.version, if (atLeast41(st.version)) "JSON-RPC 2.0" else "RPC", st.protocol)
         scenario(c)
+    }
+
+    private fun atLeast41(version: String): Boolean {
+        val n = Regex("""(\d+)\.(\d+)""").find(version)?.destructured?.let { (a, b) -> a.toInt() to b.toInt() } ?: return false
+        return n.first > 4 || (n.first == 4 && n.second >= 1)
     }
 
     private suspend fun scenario(c: RemoteClient) {

@@ -156,6 +156,24 @@ class RemoteQbtTest {
         }
     }
 
+    @Test fun aRefusalIsSaidAsSuchNotAsUnreadable() = runTest {
+        serve(object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.url.encodedPath == "/api/v2/auth/login") {
+                    MockResponse.Builder().body("Ok.").addHeader("Set-Cookie", "SID=x; path=/").build()
+                } else {
+                    MockResponse.Builder().code(403).build()
+                }
+        }).use { s ->
+            val e = runCatching { client(s).torrents() }.exceptionOrNull()
+            assertTrue(e?.message, e?.message?.contains("illisible") == false && e.message!!.isNotBlank())
+        }
+    }
+
+    @Test fun qbittorrentHasNoLowPriority() {
+        serve(Fake("2.11.4")).use { s -> assertEquals(listOf(RemotePriority.SKIP, RemotePriority.NORMAL, RemotePriority.HIGH), client(s).priorities) }
+    }
+
     @Test fun versionsCompareByNumber() {
         assertTrue(compareVersions(listOf(2, 11, 0), listOf(2, 11)) == 0)
         assertTrue(compareVersions(listOf(2, 9, 3), listOf(2, 11)) < 0)

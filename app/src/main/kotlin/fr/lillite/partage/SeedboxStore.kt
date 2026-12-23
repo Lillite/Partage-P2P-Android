@@ -43,7 +43,8 @@ class SeedboxStore private constructor(context: Context) {
 
     @Synchronized
     fun save(config: SeedboxConfig) {
-        val l = _list.value.filterNot { it.id == config.id } + config
+        // an edited entry keeps its place in the list (a new one goes last)
+        val l = if (_list.value.any { it.id == config.id }) _list.value.map { if (it.id == config.id) config else it } else _list.value + config
         _list.value = l
         safeWrite(l)
     }
