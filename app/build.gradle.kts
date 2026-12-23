@@ -148,7 +148,7 @@ abstract class IndexReglages : DefaultTask() {
             }.toMap()
         fun xmlText(t: String) = t.trim().removeSurrounding("\"").replace(Regex("\\s+"), " ").replace("\\'", "'")
             .replace("\\\"", "\"").replace("\\n", " ").replace("\\t", " ")
-            .replace(Regex("%(\\d+\\$)?[-#+ 0,(]*\\d*(\\.\\d+)?[sdf]"), "…").replace("%%", "%").trim()
+            .replace("%%", "\u0000").replace(Regex("%(\\d+\\$)?[-#+ 0,(]*\\d*(\\.\\d+)?[sdf]"), "…").replace("\u0000", "%").trim()
         val french = table("values")
         fun index(language: Map<String, String>): String {
             val out = StringBuilder()
