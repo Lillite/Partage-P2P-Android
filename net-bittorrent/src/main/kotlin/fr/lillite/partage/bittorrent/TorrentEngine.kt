@@ -4538,6 +4538,7 @@ class TorrentEngine(
             }
             if (session.isRunning) runCatching { republishDue() }
             if (session.isRunning) runCatching { shareFoldersDue() }
+            if (session.isRunning && settings.swarmMerge) runCatching { mergeSwarmsOnce() }
             kotlinx.coroutines.delay(MUTABLE_PACE_MS)
         }
     }
@@ -4573,6 +4574,107 @@ class TorrentEngine(
         val pub = publications.put(name, torrentId, saltHex)
         val problem = putPublication(seed, pub)
         return MutableLink(mutablePublicKey(seed), Bep44.unhex(pub.saltHex) ?: ByteArray(0), pub.name) to problem
+    }
+
+    // ---- LF-15 : fusion d'essaims ----
+
+    /** Pairs whose data libtorrent refused (a false match): never tried again until restart. */
+    private val mergeBad: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** When each pair last gave pieces, and which, to tell a false match (none of them kept). */
+    private val mergeGiven = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Int>>>()
+
+    /** LF-15: the pairs found false and dropped (test hook and diagnostics). */
+    internal fun mergeRefused(): Set<String> = mergeBad.toSet()
+
+    /** LF-15: the files of the list as swarm merging sees them (pad files left out). */
+    internal fun mergeFiles(): List<MergeFile> = synchronized(sessionLock) {
+        val out = ArrayList<MergeFile>()
+        if (!session.isRunning) return@synchronized out
+        forEachHandle { h ->
+            val ti = h.torrentFile() ?: return@forEachHandle
+            if (h.status().state() == TorrentStatus.State.CHECKING_FILES) return@forEachHandle
+            val fs = ti.files()
+            val progress = h.fileProgress()
+            val prios = h.filePriorities()
+            val save = h.savePath()
+            for (i in 0 until fs.numFiles()) {
+                if (fs.padFileAt(i)) continue
+                val root = runCatching { fs.swig().root(i) }.getOrNull()?.takeUnless { it.is_all_zeros() }?.to_hex()
+                out += MergeFile(
+                    idOf(h), i, fs.fileOffset(i), fs.fileSize(i), fs.fileName(i), root, progress.getOrElse(i) { 0L },
+                    fs.filePath(i, save), prios.getOrNull(i) != org.libtorrent4j.Priority.IGNORE,
+                )
+            }
+        }
+        out
+    }
+
+    /**
+     * LF-15: one pass of swarm merging: for every pair, the target pieces it misses that lie
+     * wholly in the common file are read from the complete copy and given to libtorrent, which
+     * checks each one against the target's hashes (a false match is refused, nothing written).
+     * At most [budget] bytes a pass; the pieces given and kept, counted.
+     */
+    internal fun mergeSwarmsOnce(budget: Long = MERGE_BUDGET): Int {
+        val s = settings
+        var left = budget
+        var given = 0
+        for (pair in SwarmMerge.pairs(mergeFiles(), s.swarmMergeSameName, s.swarmMergeTolerance.toLong(), s.swarmMergeAllCopies)) {
+            val key = "${pair.target.torrent}:${pair.target.index}<${pair.source.torrent}:${pair.source.index}"
+            if (key in mergeBad || left <= 0) continue
+            val n = mergePair(pair, key, left)
+            given += n.first
+            left -= n.second
+        }
+        return given
+    }
+
+    /** One pair: the pieces given and the bytes read. */
+    private fun mergePair(pair: MergePair, key: String, budget: Long): Pair<Int, Long> {
+        val t = pair.target
+        val pieces = ArrayList<Int>()
+        var read = 0L
+        withHandle(t.torrent) { h ->
+            val ti = h.torrentFile() ?: return@withHandle
+            if (!mergeJudged(h, key)) return@withHandle
+            val total = ti.totalSize()
+            val wanted = SwarmMerge.piecesIn(t, ti.pieceLength(), total).filter { !h.havePiece(it) }
+            java.io.RandomAccessFile(pair.source.path, "r").use { src ->
+                for (p in wanted) {
+                    val bytes = mergeBytes(src, p, ti.pieceLength(), total, t.offset) ?: continue
+                    if (read + bytes.size > budget) break
+                    h.addPiece(p, bytes)
+                    pieces += p
+                    read += bytes.size
+                }
+            }
+        }
+        if (pieces.isNotEmpty()) mergeGiven[key] = System.currentTimeMillis() to pieces
+        return pieces.size to read
+    }
+
+    /**
+     * Whether [key] may give pieces now: not while its last pieces are being checked; dropped for
+     * good when none of them was kept (a false match).
+     */
+    private fun mergeJudged(h: TorrentHandle, key: String): Boolean {
+        val before = mergeGiven[key] ?: return true
+        if (System.currentTimeMillis() - before.first < MERGE_SETTLE_MS) return false
+        val falseMatch = before.second.size >= 2 && before.second.none { h.havePiece(it) }
+        if (falseMatch) mergeBad += key
+        return !falseMatch
+    }
+
+    /** Piece [p] of the target read from the source file, null when the file holds it not whole. */
+    private fun mergeBytes(src: java.io.RandomAccessFile, p: Int, pieceLength: Int, total: Long, fileOffset: Long): ByteArray? {
+        val len = SwarmMerge.pieceLength(p, pieceLength, total)
+        val at = p.toLong() * pieceLength - fileOffset
+        if (at < 0 || at + len > src.length()) return null
+        return ByteArray(len).also {
+            src.seek(at)
+            src.readFully(it)
+        }
     }
 
     /** LF-12: the folders shared as mutable torrents. */
@@ -5327,6 +5429,12 @@ private const val EXACT_SOURCE_MAX = 10 * 1024 * 1024
 private const val MUTABLE_PACE_MS = 60_000L
 private const val MUTABLE_TIMEOUT_S = 20
 private const val MUTABLE_REPUBLISH_MS = 60 * 60_000L
+
+/** LF-15: bytes read for swarm merging at most a pass (one pass a minute). */
+private const val MERGE_BUDGET = 64L shl 20
+
+/** LF-15: time libtorrent is given to check the pieces of a pair before they are judged. */
+private const val MERGE_SETTLE_MS = 10_000L
 
 /** Flags of a private torrent: no DHT, local discovery or PEX (and no hole punching, patch 0005). */
 private val PRIVATE_FLAGS = TorrentFlags.DISABLE_DHT.or_(TorrentFlags.DISABLE_LSD).or_(TorrentFlags.DISABLE_PEX)

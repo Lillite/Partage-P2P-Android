@@ -507,6 +507,11 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `vuzeDhtIpv6` | `Boolean` | `true` | DHT Vuze en IPv6 | Rejoint aussi le réseau IPv6 de la DHT Vuze (si le téléphone a une adresse IPv6). |
 | **LF-10 : torrents mutables (BEP 46)** | | | | |
 | `mutableCheckMinutes` | `Int` | `30` | — | Minutes between two readings of each BEP 46 link followed (BEP 44 items live about two hours in the DHT). |
+| **LF-15 : fusion d'essaims (BiglyBT)** | | | | |
+| `swarmMerge` | `Boolean` | `true` | — | Two torrents of the list holding the same file share the pieces already checked (each piece checked again by libtorrent). |
+| `swarmMergeAllCopies` | `Boolean` | `false` | — | Fills the copies of the file a torrent does not download too (priority « skip »), so that every copy is complete. |
+| `swarmMergeSameName` | `Boolean` | `false` | — | Same name as well as same size (v2 files always match by their file root). |
+| `swarmMergeTolerance` | `Int` | `0` | — | Bytes two sizes may differ by and still be taken for the same file (0: exactly the same size). |
 | **Débits** | | | | |
 | `downloadLimit` | `Int` | `0` | Réception max. | 0 = illimité. |
 | `uploadLimit` | `Int` | `0` | Envoi max. | 0 = illimité. |
@@ -586,7 +591,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `i2pOutboundLength` | `Int` | `3` | I2P : sauts des tunnels sortants | — |
 | **Avancé** | | | | |
 | `alertQueueSize` | `Int` | `5000` | File d'alertes du moteur | — |
-| **Fin LF-10** | | | | |
+| **Fin LF-15** | | | | |
 | `activeRev` | `Int` | `0` | — | 1 once the active limits were moved to this phone's measured safe value (RS-92, [withMeasuredActive]). |
 | `rawOverrides` | `Map<String, String>` | `emptyMap()` | — | Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. |
 | `organize` | `BtOrganizeSettings` | `BtOrganizeSettings()` | — | Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). |

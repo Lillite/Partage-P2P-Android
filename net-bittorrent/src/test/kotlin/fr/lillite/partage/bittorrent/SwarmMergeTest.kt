@@ -1,0 +1,45 @@
+package fr.lillite.partage.bittorrent
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** LF-15: which files are filled from which, and which pieces they hold whole. */
+class SwarmMergeTest {
+    private val mib = 1L shl 20
+
+    private fun f(torrent: String, size: Long, done: Long, name: String = "film.mkv", root: String? = null, wanted: Boolean = true, offset: Long = 0) =
+        MergeFile(torrent, 0, offset, size, name, root, done, "/dl/$torrent/$name", wanted)
+
+    @Test fun sameFileIsFoundBySizeNameOrRoot() {
+        val target = f("a", 700 * mib, 0)
+        val source = f("b", 700 * mib, 700 * mib, name = "Film.MKV")
+        val other = f("c", 700 * mib + 1, 700 * mib + 1)
+        assertEquals(listOf(MergePair(target, source)), SwarmMerge.pairs(listOf(target, source, other), sameName = false, tolerance = 0, allCopies = false))
+        // with the name: « Film.MKV » is the same name; a tolerance of one byte takes « c » too, never itself
+        assertEquals(1, SwarmMerge.pairs(listOf(target, source), sameName = true, tolerance = 0, allCopies = false).size)
+        assertEquals(listOf("b"), SwarmMerge.pairs(listOf(target, other, source), sameName = false, tolerance = 0, allCopies = false).map { it.source.torrent })
+        assertEquals("c", SwarmMerge.pairs(listOf(target, other), sameName = false, tolerance = 1, allCopies = false).single().source.torrent)
+        // v2: only the exact file root, whatever the size says
+        val v2t = f("a", 700 * mib, 0, root = "ab".repeat(32))
+        val v2s = f("b", 700 * mib, 700 * mib, root = "cd".repeat(32))
+        assertTrue(SwarmMerge.pairs(listOf(v2t, v2s), sameName = false, tolerance = 0, allCopies = false).isEmpty())
+        // small files never; a skipped file only with « complete every copy »; a complete target never
+        assertTrue(SwarmMerge.pairs(listOf(f("a", mib - 1, 0), f("b", mib - 1, mib - 1)), false, 0, false).isEmpty())
+        val skipped = f("a", 700 * mib, 0, wanted = false)
+        assertTrue(SwarmMerge.pairs(listOf(skipped, source), false, 0, allCopies = false).isEmpty())
+        assertEquals(1, SwarmMerge.pairs(listOf(skipped, source), false, 0, allCopies = true).size)
+        assertTrue(SwarmMerge.pairs(listOf(f("a", 700 * mib, 700 * mib), source), false, 0, false).isEmpty())
+    }
+
+    @Test fun onlyPiecesWhollyInTheFile() {
+        // a file from byte 100 to byte 100 + 1000, pieces of 256: pieces 1, 2, 3 are inside (256..1023)
+        val file = f("a", 1000, 0, offset = 100)
+        assertEquals(1..3, SwarmMerge.piecesIn(file, 256, total = 2000))
+        // the last file of the torrent: its short last piece counts
+        val last = f("a", 1000, 0, offset = 1000)
+        assertEquals(4..7, SwarmMerge.piecesIn(last, 250, total = 2000))
+        assertEquals(250, SwarmMerge.pieceLength(7, 250, 2000))
+        assertEquals(200, SwarmMerge.pieceLength(7, 300, 2300))
+    }
+}

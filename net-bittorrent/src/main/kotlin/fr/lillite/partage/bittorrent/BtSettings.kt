@@ -300,6 +300,17 @@ data class BtSettings(
     val mutableCheckMinutes: Int = 30,
     // ---- fin LF-10
 
+    // ---- LF-15 : fusion d'essaims (BiglyBT)
+    /** Two torrents of the list holding the same file share the pieces already checked (each piece checked again by libtorrent). */
+    val swarmMerge: Boolean = true,
+    /** Fills the copies of the file a torrent does not download too (priority « skip »), so that every copy is complete. */
+    val swarmMergeAllCopies: Boolean = false,
+    /** Same name as well as same size (v2 files always match by their file root). */
+    val swarmMergeSameName: Boolean = false,
+    /** Bytes two sizes may differ by and still be taken for the same file (0: exactly the same size). */
+    val swarmMergeTolerance: Int = 0,
+    // ---- fin LF-15
+
     // Rates
     val downloadLimit: Int = 0,
     val uploadLimit: Int = 0,

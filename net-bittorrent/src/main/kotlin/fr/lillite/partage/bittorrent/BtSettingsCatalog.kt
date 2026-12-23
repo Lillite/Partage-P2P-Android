@@ -236,6 +236,26 @@ object BtSettingsCatalog {
                 "Se coupe seule avec un proxy ou le mode anonyme, suit l'interface choisie (VPN).",
             { it.vuzeDht }, { b, v -> b.copy(vuzeDht = v) },
         )
+        bool(
+            "swarmMerge", S.DISK, "Fusion d'essaims",
+            "Deux torrents de la liste qui ont un même fichier se passent les pièces déjà vérifiées, comme BiglyBT ; libtorrent revérifie chaque pièce, un faux voisin ne coûte qu'une lecture.",
+            { it.swarmMerge }, { b, v -> b.copy(swarmMerge = v) },
+        )
+        bool(
+            "swarmMergeAllCopies", S.DISK, "Fusion d'essaims : compléter toutes les copies",
+            "Remplit aussi le fichier dans un torrent qui ne le télécharge pas (priorité « ne pas télécharger »).",
+            { it.swarmMergeAllCopies }, { b, v -> b.copy(swarmMergeAllCopies = v) },
+        )
+        bool(
+            "swarmMergeSameName", S.DISK, "Fusion d'essaims : même nom exigé",
+            "En plus de la même taille ; un fichier BitTorrent v2 est toujours reconnu par sa racine.",
+            { it.swarmMergeSameName }, { b, v -> b.copy(swarmMergeSameName = v) },
+        )
+        num(
+            "swarmMergeTolerance", S.DISK, "Fusion d'essaims : écart de taille toléré",
+            "Octets d'écart permis entre deux tailles (0 : exactement la même taille).",
+            "octets", 0, 1 shl 20, { it.swarmMergeTolerance }, { b, v -> b.copy(swarmMergeTolerance = v) },
+        )
         num(
             "mutableCheckMinutes", S.DISCOVERY, "Torrents mutables : relire toutes les",
             "Chaque lien « btpk » suivi (BEP 46) est relu dans la DHT à ce rythme ; une nouvelle version est appliquée selon le choix fait pour ce lien.",
