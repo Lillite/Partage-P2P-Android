@@ -34,41 +34,60 @@ object Ed2kHasher {
 
     /**
      * Hashes [size] bytes of [ch] from position 0. [cancelled] is checked between blocks;
-     * [progress] receives the bytes done. Reads 184 320 bytes at a time.
+     * [progress] receives the bytes done. Reads 184 320 bytes at a time. While [paused] is true
+     * (PF-I5, only for the shared files' background hashing), it waits between two blocks.
      */
-    fun hash(ch: FileChannel, size: Long, cancelled: () -> Boolean = { false }, progress: (Long) -> Unit = {}): FileHashes {
+    fun hash(
+        ch: FileChannel,
+        size: Long,
+        cancelled: () -> Boolean = { false },
+        paused: () -> Boolean = { false },
+        progress: (Long) -> Unit = {},
+    ): FileHashes {
         val partHashes = ArrayList<ByteArray>()
         val blockHashes = ArrayList<ByteArray>() // SHA-1 of every 180 KiB block, in order (blocks never cross parts)
-        val buf = ByteBuffer.allocate(EMBLOCK_SIZE.toInt())
         val sha = MessageDigest.getInstance("SHA-1")
-        var pos = 0L
-        while (pos < size || (size == 0L && partHashes.isEmpty())) {
-            val partEnd = minOf(size, pos + PART_SIZE)
-            val md4 = MD4()
-            while (pos < partEnd) {
-                if (cancelled()) throw HashCancelledException()
-                val n = minOf(EMBLOCK_SIZE, partEnd - pos).toInt()
-                buf.clear(); buf.limit(n)
-                while (buf.hasRemaining()) {
-                    val r = ch.read(buf, pos + buf.position())
-                    if (r < 0) throw java.io.EOFException("fichier plus court que prévu")
+        val buf = takeBuffer()
+        try {
+            var pos = 0L
+            while (pos < size || (size == 0L && partHashes.isEmpty())) {
+                val partEnd = minOf(size, pos + PART_SIZE)
+                val md4 = MD4()
+                while (pos < partEnd) {
+                    if (cancelled()) throw HashCancelledException()
+                    while (paused() && !cancelled()) Thread.sleep(PAUSE_STEP_MS)
+                    val n = minOf(EMBLOCK_SIZE, partEnd - pos).toInt()
+                    readBlock(ch, buf, pos, n)
+                    md4.update(buf.duplicate())
+                    sha.reset()
+                    sha.update(buf)
+                    blockHashes += sha.digest()
+                    pos += n
+                    progress(pos)
                 }
-                buf.flip()
-                md4.update(buf.duplicate())
-                sha.reset(); sha.update(buf)
-                blockHashes += sha.digest()
-                pos += n
-                progress(pos)
+                partHashes += md4.digest()
+                if (size == 0L) break
             }
-            partHashes += md4.digest()
-            if (size == 0L) break
+            // eMule rule: a size that is an exact multiple of the part size gets one more, empty, part.
+            if (size > 0 && size % PART_SIZE == 0L) partHashes += EMPTY_MD4.clone()
+            val root = if (partHashes.size == 1) partHashes[0] else MD4().apply { partHashes.forEach { update(it) } }.digest()
+            val parts = if (partHashes.size == 1) emptyList() else partHashes
+            val aich = if (size == 0L) sha1(ByteArray(0)) else aichRoot(size, blockHashes)
+            return FileHashes(size, root, parts, aich, blockHashes)
+        } finally {
+            giveBack(buf)
         }
-        // eMule rule: a size that is an exact multiple of the part size gets one more, empty, part.
-        if (size > 0 && size % PART_SIZE == 0L) partHashes += EMPTY_MD4.clone()
-        val root = if (partHashes.size == 1) partHashes[0] else MD4().run { partHashes.forEach { update(it) }; digest() }
-        val parts = if (partHashes.size == 1) emptyList() else partHashes
-        val aich = if (size == 0L) sha1(ByteArray(0)) else aichRoot(size, blockHashes)
-        return FileHashes(size, root, parts, aich, blockHashes)
+    }
+
+    /** Reads [n] bytes at [pos] into [buf], ready to be hashed. */
+    private fun readBlock(ch: FileChannel, buf: ByteBuffer, pos: Long, n: Int) {
+        buf.clear()
+        buf.limit(n)
+        while (buf.hasRemaining()) {
+            val r = ch.read(buf, pos + buf.position())
+            if (r < 0) throw java.io.EOFException("fichier plus court que prévu")
+        }
+        buf.flip()
     }
 
     /** AICH root from the block hashes, following eMule's tree layout. */
@@ -97,6 +116,38 @@ object Ed2kHasher {
     }
 
     private fun sha1(b: ByteArray) = MessageDigest.getInstance("SHA-1").digest(b)
+
+    /**
+     * PF-D8: read buffers reused from one file to the next. Hashing 2 000 shared files of 50 KB
+     * allocated 355 MB of buffers (one 180 KiB buffer per file); at most [POOL] are kept, so a
+     * burst of parallel hashes never leaves more than 360 KiB behind.
+     */
+    private val pool = java.util.concurrent.ConcurrentLinkedQueue<ByteBuffer>()
+    private val pooled = java.util.concurrent.atomic.AtomicInteger()
+    private const val POOL = 2
+
+    private fun takeBuffer(): ByteBuffer = pool.poll()?.also { pooled.decrementAndGet() } ?: ByteBuffer.allocate(EMBLOCK_SIZE.toInt())
+
+    private fun giveBack(buf: ByteBuffer) {
+        if (pooled.incrementAndGet() <= POOL) {
+            buf.clear() // returns Buffer, not ByteBuffer, in Android's API
+            pool.offer(buf)
+        } else {
+            pooled.decrementAndGet()
+        }
+    }
+
+    /**
+     * PF-I5: true while the processor limit asks the shared files' background hashing to wait
+     * (phone hot). Checked between two 180 KiB blocks: the file resumes where it stopped, nothing
+     * is lost or redone. Hashes someone waits for (chat attachments, fingerprints) never wait.
+     */
+    @Volatile var sharingPaused: () -> Boolean = { false }
+
+    private const val PAUSE_STEP_MS = 500L
+
+    /** Buffers waiting to be reused, for the tests. */
+    internal val pooledBuffers: Int get() = pool.size
 }
 
 /** RFC 4648 base32 without padding, as eMule writes AICH hashes in links. */

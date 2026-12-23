@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.trackers.CatalogLoader
 import fr.lillite.partage.core.trackers.FamilyChoice
 import fr.lillite.partage.core.trackers.NetworkContext

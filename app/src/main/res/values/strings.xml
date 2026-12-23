@@ -188,6 +188,23 @@
     <string name="oa_liste_souhaits">Liste de souhaits et séries</string>
     <string name="oa_ouvrir_souhaits">Ouvrir ma liste de souhaits</string>
     <string name="oa_fichiers_outils">Réglages et outils</string>
+    <string name="oa_gerer">Gérer</string>
+    <string name="find_back">Retour</string>
+    <string name="find_erase">Effacer</string>
+    <string name="find_hint">Réglage, page, transfert, ami, fichier, message…</string>
+    <string name="find_intro">Tape au moins deux lettres. La recherche couvre toutes les pages et tous les réglages (appli, BitTorrent, eMule) avec leur valeur, Tous les réseaux et leur état, les transferts et l\'historique, Mes fichiers et les fichiers partagés, les amis, conversations et messages, le Flux et ses règles, les recherches enregistrées, la liste de souhaits, le glossaire et les Nouveautés. Accents, pluriels, une faute de frappe par mot et synonymes (port, NAT, UPnP…) sont acceptés. Tout reste sur le téléphone.</string>
+    <string name="find_nothing">Rien trouvé.</string>
+    <string name="find_reading">Lecture de l\'index…</string>
+    <string name="find_recent">Recherches récentes</string>
+    <string name="find_recent_clear">Tout effacer</string>
+    <string name="find_recent_keep">Garder les recherches récentes (sur le téléphone seulement)</string>
+    <string name="find_group_pages">Pages</string>
+    <string name="find_group_settings">Réglages</string>
+    <string name="find_group_transfers">Transferts</string>
+    <string name="find_group_files">Fichiers</string>
+    <string name="find_group_messages">Messages</string>
+    <string name="find_group_flux">Flux</string>
+    <string name="find_group_help">Aide</string>
     <!-- LD-39 : extensions de recherche de qBittorrent -->
     <string name="permission_python_label">Lancer les extensions de recherche</string>
     <string name="permission_python_description">Permet à Partage P2P de confier une extension de recherche de qBittorrent à son extension Python.</string>
@@ -362,4 +379,20 @@
     <string name="moisson_mobile">Moisson aussi en données mobiles</string>
     <string name="moisson_mobile_aide">Coupé : la moisson Kad et serveurs attend le Wi-Fi.</string>
     <string name="flux_kad_pare_feu">Kad derrière un pare-feu : peu de publications arrivent chez nous. Ouvrir les réglages des ports</string>
+    <!-- PF-I1 à PF-I9 : limite du processeur -->
+    <string name="cpu_titre">Limite du processeur</string>
+    <string name="cpu_mode_off">Désactivée</string>
+    <string name="cpu_mode_auto">Automatique (si le téléphone chauffe)</string>
+    <string name="cpu_mode_always">Toujours bridé à %1$d %%</string>
+    <string name="cpu_mode_capped">Bridé à %1$d %% seulement s\'il chauffe</string>
+    <string name="cpu_aide">Quand le téléphone chauffe, l\'appli travaille moins vite : l\'écran se rafraîchit moins souvent, moins de recherches partent en même temps, le hachage attend, moins de nouvelles connexions s\'ouvrent, et en dernier le débit baisse un moment. Rien ne s\'arrête : téléchargements, envois, pairs et sources restent là. Tes réglages ne changent pas et tout revient seul quand le téléphone refroidit.</string>
+    <string name="cpu_aide_off">Désactivée : l\'appli ne se bride jamais. Android peut quand même ralentir un téléphone trop chaud.</string>
+    <string name="cpu_aide_auto">Par défaut. Rien n\'est bridé tant que le téléphone est froid ; les paliers suivent la chaleur signalée par Android.</string>
+    <string name="cpu_aide_always" formatted="false">L\'appli vise cette part du processeur en permanence, même froid (tous les cœurs comptent : 100 % = tous occupés par l\'appli).</string>
+    <string name="cpu_aide_capped">L\'appli vise cette part du processeur seulement quand Android signale une chauffe.</string>
+    <string name="cpu_taux">Part du processeur visée : %1$d %%</string>
+    <string name="cpu_limite_chaud">Processeur limité (téléphone chaud) · palier %1$d/%2$d</string>
+    <string name="cpu_limite_taux">Processeur limité (taux choisi) · palier %1$d/%2$d</string>
+    <string name="cpu_etat">Maintenant : %1$s</string>
+    <string name="cpu_etat_libre">aucune limite</string>
 </resources>

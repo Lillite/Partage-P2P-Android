@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.i18n.Texts
 import java.time.LocalDateTime
 
 /**
@@ -70,17 +71,17 @@ data class ScheduleRule(
     fun describe(): String {
         fun hm(v: Int) = "%02d:%02d".format(v / 60 % 24, v % 60)
         val names = listOf("lun", "mar", "mer", "jeu", "ven", "sam", "dim")
-        val d = if (date != null) "le " + date.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")) else when (days and 0x7F) {
-            0x7F -> "tous les jours"
+        val d = if (date != null) Texts.get("ed2k.rateControl.text") + date.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")) else when (days and 0x7F) {
+            0x7F -> Texts.get("ed2k.rateControl.tousJours")
             0x1F -> "en semaine"
-            0x60 -> "le week-end"
+            0x60 -> Texts.get("ed2k.rateControl.weekEnd")
             else -> names.filterIndexed { i, _ -> days and (1 shl i) != 0 }.joinToString(", ")
         }
-        val range = if (startMinute == endMinute) "toute la journée" else "${hm(startMinute)} à ${hm(endMinute)}"
+        val range = if (startMinute == endMinute) Texts.get("ed2k.rateControl.touteJournee") else Texts.get("ed2k.rateControl.text2", hm(startMinute), hm(endMinute))
         val what = buildList {
             if (pause) add("eMule en pause")
-            upKiB?.let { add(if (it == 0) "envoi illimité" else "envoi $it Kio/s") }
-            downKiB?.let { add(if (it == 0) "réception illimitée" else "réception $it Kio/s") }
+            upKiB?.let { add(if (it == 0) Texts.get("ed2k.rateControl.envoiIllimite") else Texts.get("ed2k.rateControl.envoiKio", it)) }
+            downKiB?.let { add(if (it == 0) Texts.get("ed2k.rateControl.receptionIllimitee") else Texts.get("ed2k.rateControl.receptionKio", it)) }
             slots?.let { add("$it slots") }
             connections?.let { add("$it connexions") }
         }.ifEmpty { listOf("rien ne change") }
@@ -114,10 +115,13 @@ object Schedule {
 }
 
 /** How the upload limit follows the line (ED-73). */
-enum class SpeedSenseMode(val label: String) {
-    OFF("Non : la limite choisie, fixe"),
-    LATENCY("Selon la latence (USS) : baisse l'envoi dès que la ligne sature"),
-    DEVICE("Selon tout le téléphone (NAFC) : laisse passer l'envoi des autres applis"),
+enum class SpeedSenseMode(private val labelKey: String) {
+    OFF("ed2k.rateControl.nonLimiteChoisie"),
+    LATENCY("ed2k.rateControl.selonLatenceUss"),
+    DEVICE("ed2k.rateControl.selonToutTelephone"),
+    ;
+
+    val label: String get() = Texts.get(labelKey)
 }
 
 /** Settings of the rate control, read every few seconds. */
@@ -138,6 +142,12 @@ data class RateConfig(
      * times what we really send (0 = off). Fair, but never imposed: the user's choice only.
      */
     val enforceRatio: Int = 0,
+    /**
+     * PF-I5: the processor limit's temporary caps, bytes/s (0 = none), laid over everything else,
+     * schedules and alternative rates included. Never written in the user's settings.
+     */
+    val cpuDownCap: Long = 0,
+    val cpuUpCap: Long = 0,
 )
 
 /** What the rates are now and why, for the screens. */

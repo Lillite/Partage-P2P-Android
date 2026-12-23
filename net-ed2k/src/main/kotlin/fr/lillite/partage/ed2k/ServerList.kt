@@ -1,7 +1,8 @@
 package fr.lillite.partage.ed2k
 
-import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeTextAtomically
+import fr.lillite.partage.core.readUpTo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -155,7 +156,7 @@ class ServerList(
     private fun rememberRemovedRisky(ids: List<String>) {
         runCatching {
             removedRiskyFile.parentFile?.mkdirs()
-            removedRiskyFile.writeText((removedRisky() + ids).sorted().joinToString("\n", postfix = "\n"))
+            removedRiskyFile.writeTextAtomically((removedRisky() + ids).sorted().joinToString("\n", postfix = "\n"))
         }.onFailure { Journal.w(TAG, "Serveurs retirés non mémorisés : ${it.message}") }
     }
 

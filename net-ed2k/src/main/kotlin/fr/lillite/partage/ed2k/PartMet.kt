@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.i18n.Texts
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -38,13 +39,13 @@ class PartMet(
         fun parse(bytes: ByteArray): PartMet {
             val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
             val version = b.get().toInt() and 0xFF
-            require(version == 0xE0 || version == 0xE2) { "Version de .part.met non prise en charge (0x%02X)".format(version) }
+            require(version == 0xE0 || version == 0xE2) { Texts.get("ed2k.partMet.versionPartMet").format(version) }
             b.getInt() // date
             val hash = ByteArray(16).also { b.get(it) }
             val count = b.getShort().toInt() and 0xFFFF
             val parts = List(count) { ByteArray(16).also { b.get(it) } }
             val tags = b.getInt()
-            require(tags in 0..10_000) { "Fichier .part.met abîmé" }
+            require(tags in 0..10_000) { Texts.get("ed2k.partMet.fichierPartMet") }
             var name: String? = null
             var size = -1L
             var paused = false
@@ -72,13 +73,13 @@ class PartMet(
                     0x04 -> b.getInt()
                     0x05 -> b.get()
                     0x06 -> { val n = b.getShort().toInt() and 0xFFFF; b.position(b.position() + n / 8 + 1) }
-                    0x07 -> { val n = b.getInt(); require(n in 0..bytes.size) { "Fichier .part.met abîmé" }; b.position(b.position() + n) }
+                    0x07 -> { val n = b.getInt(); require(n in 0..bytes.size) { Texts.get("ed2k.partMet.fichierPartMet") }; b.position(b.position() + n) }
                     0x08 -> num = b.getShort().toLong() and 0xFFFF
                     0x09 -> num = b.get().toLong() and 0xFF
                     0x0A -> { val n = b.get().toInt() and 0xFF; b.position(b.position() + n) }
                     0x0B -> num = b.getLong()
                     in 0x11..0x20 -> str = readString(b, type - 0x10)
-                    else -> error("Type de tag inconnu 0x%02X".format(type))
+                    else -> error(Texts.get("ed2k.partMet.typeTagInconnu").format(type))
                 }
                 val gapMark = tagName?.firstOrNull()?.code
                 if (tagName != null && tagName.length > 1 && (gapMark == FT_GAPSTART || gapMark == FT_GAPEND) && num != null) {
@@ -91,7 +92,7 @@ class PartMet(
                     FT_DLPRIORITY -> priority = num?.toInt()
                 }
             }
-            require(size > 0) { "Taille absente du .part.met" }
+            require(size > 0) { Texts.get("ed2k.partMet.tailleAbsentePart") }
             val gaps = starts.keys.mapNotNull { k ->
                 val s = starts[k] ?: return@mapNotNull null
                 val e = (ends[k] ?: size).coerceAtMost(size)
@@ -129,7 +130,7 @@ class PartMet(
     fun resumeData(data: File, cancelled: () -> Boolean = { false }): Pair<TransferResumeData, Int> {
         val pieces = ((size + Constants.PIECE_SIZE - 1) / Constants.PIECE_SIZE).toInt()
         val hashes = hashSet()
-        require(hashes.size == pieces) { "Empreintes de parties incomplètes dans le .part.met" }
+        require(hashes.size == pieces) { Texts.get("ed2k.partMet.empreintesPartiesIncompletes") }
         val trd = TransferResumeData()
         trd.hashes.assignFrom(hashes)
         trd.pieces.resize(pieces)

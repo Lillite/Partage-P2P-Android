@@ -188,6 +188,23 @@
     <string name="oa_liste_souhaits">Wish list and series</string>
     <string name="oa_ouvrir_souhaits">Open my wish list</string>
     <string name="oa_fichiers_outils">Settings and tools</string>
+    <string name="oa_gerer">Manage</string>
+    <string name="find_back">Back</string>
+    <string name="find_erase">Clear</string>
+    <string name="find_hint">Setting, page, transfer, friend, file, message…</string>
+    <string name="find_intro">Type at least two letters. The search covers every page and every setting (app, BitTorrent, eMule) with its value, All networks and their state, the transfers and the history, My files and the shared files, the friends, conversations and messages, the Feed and its rules, the saved searches, the wish list, the glossary and What\'s new. Accents, plurals, one typo per word and synonyms (port, NAT, UPnP…) are accepted. Everything stays on the phone.</string>
+    <string name="find_nothing">Nothing found.</string>
+    <string name="find_reading">Reading the index…</string>
+    <string name="find_recent">Recent searches</string>
+    <string name="find_recent_clear">Clear all</string>
+    <string name="find_recent_keep">Keep the recent searches (on the phone only)</string>
+    <string name="find_group_pages">Pages</string>
+    <string name="find_group_settings">Settings</string>
+    <string name="find_group_transfers">Transfers</string>
+    <string name="find_group_files">Files</string>
+    <string name="find_group_messages">Messages</string>
+    <string name="find_group_flux">Feed</string>
+    <string name="find_group_help">Help</string>
     <!-- LD-39: qBittorrent search plugins -->
     <string name="permission_python_label">Run search plugins</string>
     <string name="permission_python_description">Lets Partage P2P hand a qBittorrent search plugin to its Python extension.</string>
@@ -360,4 +377,20 @@
     <string name="moisson_mobile">Harvest on mobile data too</string>
     <string name="moisson_mobile_aide">Off: the Kad and server harvest waits for Wi-Fi.</string>
     <string name="flux_kad_pare_feu">Kad behind a firewall: few publications reach us. Open the port settings</string>
+    <!-- PF-I1 to PF-I9: processor limit -->
+    <string name="cpu_titre">Processor limit</string>
+    <string name="cpu_mode_off">Off</string>
+    <string name="cpu_mode_auto">Automatic (when the phone heats up)</string>
+    <string name="cpu_mode_always">Always held at %1$d %%</string>
+    <string name="cpu_mode_capped">Held at %1$d %% only when it heats up</string>
+    <string name="cpu_aide">When the phone heats up, the app works more slowly: the screen refreshes less often, fewer searches run at once, hashing waits, fewer new connections open, and last of all the rate drops for a while. Nothing stops: downloads, uploads, peers and sources stay. Your settings do not change and everything comes back by itself once the phone cools down.</string>
+    <string name="cpu_aide_off">Off: the app never holds itself back. Android may still slow down a phone that is too hot.</string>
+    <string name="cpu_aide_auto">Default. Nothing is held back while the phone is cool; the steps follow the heat Android reports.</string>
+    <string name="cpu_aide_always" formatted="false">The app aims at this share of the processor all the time, even cool (every core counts: 100 % = all of them busy with the app).</string>
+    <string name="cpu_aide_capped">The app aims at this share of the processor only when Android reports heat.</string>
+    <string name="cpu_taux">Target share of the processor: %1$d %%</string>
+    <string name="cpu_limite_chaud">Processor limited (phone hot) · step %1$d/%2$d</string>
+    <string name="cpu_limite_taux">Processor limited (chosen share) · step %1$d/%2$d</string>
+    <string name="cpu_etat">Now: %1$s</string>
+    <string name="cpu_etat_libre">no limit</string>
 </resources>

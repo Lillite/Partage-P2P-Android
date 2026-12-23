@@ -448,6 +448,11 @@ data class UserSettings(
      * put the phone to sleep and transfers slow down or stop until it wakes, but the battery lasts longer.
      */
     val keepAwake: Boolean = true,
+    /**
+     * PF-I1: limit of the processor. By default automatic: nothing while the phone is cold, gentle
+     * steps when Android reports heat. Laid over the other settings, never written into them.
+     */
+    val cpuLimit: fr.lillite.partage.core.cpu.CpuLimitSettings = fr.lillite.partage.core.cpu.CpuLimitSettings(),
     /** Lock screen: messages and file names hidden in notifications (CF-71). */
     val privateLockScreen: Boolean = false,
     /** App lock (CF-78): « OFF », « APP » or « MESSAGES » (LockMode); off by default. */
@@ -577,6 +582,8 @@ data class UserSettings(
     val showOrigins: Boolean = true,
     /** The searches typed are not kept (history off); what was kept stays until cleared. */
     val searchHistoryOff: Boolean = false,
+    /** OA-33: the universal search keeps no recent searches; what was kept stays until cleared. */
+    val findRecentOff: Boolean = false,
     /** Media databases (works search) the user switched off; the others are asked when they have their key. */
     val mediaDbsOff: Set<String> = emptySet(),
     /** IMDb's own files, kept on the phone: an option, off by default, fetched on Wi-Fi only. */

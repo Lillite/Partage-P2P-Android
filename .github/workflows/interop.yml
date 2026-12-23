@@ -32,8 +32,10 @@ on:
 permissions:
   contents: read
 concurrency:
+  # Groupe à part pour une PR en brouillon : son exécution sautée n'annule jamais celle d'une PR
+  # prête (commit poussé juste avant le passage en prête, vu sur la PR 216).
   # Jamais d'annulation d'une exécution nocturne par une autre ; une PR annule sa précédente.
-  group: interop-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: interop-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}-${{ github.event.pull_request.draft && 'brouillon' || 'pret' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   moteur:

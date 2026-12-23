@@ -2,6 +2,7 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.ParsedLink
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.readUpTo
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -38,7 +39,7 @@ object ServerSources {
             first == '{'.code.toByte() || first == '['.code.toByte() -> readJson(data.toString(Charsets.UTF_8), origin)
             else -> readText(data.toString(Charsets.UTF_8), origin)
         }
-        if (list.isEmpty()) throw TagFormatException("aucun serveur dans ce fichier")
+        if (list.isEmpty()) throw TagFormatException(Texts.get("ed2k.serverSources.aucunServeurFichier"))
         return list
     }
 
@@ -46,7 +47,7 @@ object ServerSources {
     fun gunzip(bytes: ByteArray): ByteArray {
         if (bytes.size < 2 || bytes[0] != 0x1F.toByte() || bytes[1] != 0x8B.toByte()) return bytes
         val out = GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readUpTo(MAX_UNPACKED + 1) }
-        if (out.size > MAX_UNPACKED) throw TagFormatException("liste trop grosse une fois décompressée")
+        if (out.size > MAX_UNPACKED) throw TagFormatException(Texts.get("ed2k.serverSources.listeTropGrosse"))
         return out
     }
 

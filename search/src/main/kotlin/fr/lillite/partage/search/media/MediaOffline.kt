@@ -6,6 +6,7 @@ import fr.lillite.partage.core.TitleSource
 import fr.lillite.partage.core.Work
 import fr.lillite.partage.core.WorkIds
 import fr.lillite.partage.core.WorkKind
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.normalize
 import fr.lillite.partage.search.Http
@@ -52,7 +53,10 @@ class AnimeOfflineDb(
         if (!force && !needsRefresh()) return@withLock false
         val raw = File(dir, "anime-offline-database.jsonl")
         val tmp = File(dir, "animes.tsv.gz.part")
-        withContext(Dispatchers.IO) { dir.mkdirs(); tried.writeText(now().toString()); tried.setLastModified(now()) }
+        withContext(Dispatchers.IO) {
+            tried.writeTextAtomically(now().toString())
+            tried.setLastModified(now())
+        }
         try {
             Http.download(client, url, raw, mapOf("User-Agent" to APP_UA), maxBytes = 1L shl 30)
             withContext(Dispatchers.IO) {
@@ -192,7 +196,10 @@ class ImdbAkas(
         if (!basics.ready || (!force && !needsRefresh())) return@withLock false
         val raw = File(dir, "title.akas.tsv.gz")
         val parts = (0 until BUCKETS).map { File(dir, "akas-%02d.tsv.gz.part".format(it)) }
-        withContext(Dispatchers.IO) { dir.mkdirs(); tried.writeText(now().toString()); tried.setLastModified(now()) }
+        withContext(Dispatchers.IO) {
+            tried.writeTextAtomically(now().toString())
+            tried.setLastModified(now())
+        }
         try {
             Http.download(client, url, raw, mapOf("User-Agent" to APP_UA), maxBytes = 3L shl 30)
             withContext(Dispatchers.IO) {
@@ -209,7 +216,7 @@ class ImdbAkas(
                     outs.forEach { runCatching { it.close() } }
                 }
                 parts.forEachIndexed { i, p -> val t = bucket(i); if (!p.renameTo(t)) { t.delete(); p.renameTo(t) } }
-                stamp.writeText(now().toString())
+                stamp.writeTextAtomically(now().toString())
                 stamp.setLastModified(now())
             }
             true

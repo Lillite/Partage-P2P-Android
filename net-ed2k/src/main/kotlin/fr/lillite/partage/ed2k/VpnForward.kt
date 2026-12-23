@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.net.MapProtocol
 import fr.lillite.partage.core.net.PortMapper
 import java.net.InetAddress
@@ -9,17 +10,21 @@ import java.net.InetAddress
  * How a VPN forwards a port to the phone (the VPN assistant, step 9). Through a VPN with
  * port forwarding eMule gets a high ID even on 4G/5G behind the operator's CGNAT.
  */
-enum class VpnForwardMode(val label: String, val help: String) {
-    NONE("Aucune", "eMule garde ses ports ; derrière un VPN sans redirection, ID basse"),
+enum class VpnForwardMode(private val labelKey: String, private val helpKey: String) {
+    NONE("ed2k.vpnForward.aucune", "ed2k.vpnForward.emuleGardeSes"),
     NAT_PMP(
-        "Automatique (NAT-PMP : Proton VPN…)",
-        "Active la redirection de port dans le VPN (Proton : profil P2P, « Port forwarding » activé). " +
-            "L'appli demande un port au VPN toutes les 45 s et y place eMule",
+        "ed2k.vpnForwardMode.natPmp.label",
+        "ed2k.vpnForward.activeRedirectionPort",
     ),
     FIXED(
-        "Port fixe (AirVPN, Windscribe…)",
-        "Crée un port redirigé sur le site du VPN, vers le même numéro de port local, puis indique-le ici",
+        "ed2k.vpnForwardMode.fixed.label",
+        "ed2k.vpnForward.creePortRedirige",
     ),
+    ;
+
+    val label: String get() = Texts.get(labelKey)
+
+    val help: String get() = Texts.get(helpKey)
 }
 
 data class VpnForwardConfig(
@@ -74,7 +79,7 @@ class VpnForward(private val mapperFor: (InetAddress) -> PortMapper = { gw -> Po
             VpnForwardMode.NONE -> null
             VpnForwardMode.FIXED -> {
                 if (c.fixedTcp !in 1..65535) {
-                    status = VpnForwardStatus(message = "Indique le port redirigé par ton VPN", at = now); null
+                    status = VpnForwardStatus(message = Texts.get("ed2k.vpnForward.indiquePortRedirige"), at = now); null
                 } else {
                     val udp = if (c.fixedUdp in 1..65535) c.fixedUdp else c.fixedTcp
                     status = VpnForwardStatus(c.fixedTcp, udp, null, "Port fixe ${c.fixedTcp}", true, now)
@@ -84,20 +89,20 @@ class VpnForward(private val mapperFor: (InetAddress) -> PortMapper = { gw -> Po
             VpnForwardMode.NAT_PMP -> {
                 val gw = c.gateway.trim().takeIf { it.isNotEmpty() }?.let { runCatching { InetAddress.getByName(it) }.getOrNull() } ?: vpnGateway
                 if (gw == null) {
-                    status = VpnForwardStatus(message = "Passerelle du VPN introuvable", at = now); null
+                    status = VpnForwardStatus(message = Texts.get("ed2k.vpnForward.passerelleVpnIntrouvable"), at = now); null
                 } else {
                     val m = mapperFor(gw)
                     val tcp = runCatching { m.natPmpOn(gw, MapProtocol.TCP, 1, 0, LEASE) }
                     val udp = runCatching { m.natPmpOn(gw, MapProtocol.UDP, 1, 0, LEASE) }
                     val t = tcp.getOrNull()
                     if (t == null) {
-                        val why = tcp.exceptionOrNull()?.message ?: "pas de réponse"
-                        status = VpnForwardStatus(message = "Le VPN ne donne pas de port ($why) : redirection activée dans le VPN ?", at = now)
+                        val why = tcp.exceptionOrNull()?.message ?: Texts.get("ed2k.utp.reponse")
+                        status = VpnForwardStatus(message = Texts.get("ed2k.vpnForward.vpnDonnePort", why), at = now)
                         Journal.w(TAG, "VPN : NAT-PMP sur ${gw.hostAddress} sans réponse ($why)")
                         null
                     } else {
                         val u = udp.getOrNull()?.externalPort ?: t.externalPort
-                        status = VpnForwardStatus(t.externalPort, u, t.externalAddress?.hostAddress, "Port ${t.externalPort} donné par le VPN", true, now)
+                        status = VpnForwardStatus(t.externalPort, u, t.externalAddress?.hostAddress, Texts.get("ed2k.vpnForward.portDonneVpn", t.externalPort), true, now)
                         t.externalPort to u
                     }
                 }

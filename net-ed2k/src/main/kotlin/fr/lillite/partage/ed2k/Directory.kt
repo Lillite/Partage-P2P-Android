@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -114,7 +115,7 @@ class Directory(
         if (time < next) return
         val t = tracker() ?: return
         if (runCatching { t.routingTableSize.left }.getOrDefault(0) < minContacts) return
-        val m = me() ?: run { _state.update { it.copy(note = "Adresse publique pas encore connue") }; return }
+        val m = me() ?: run { _state.update { it.copy(note = Texts.get("ed2k.directory.adressePubliqueEncore")) }; return }
         val entry = runCatching { entryOf(c, m) }.getOrElse {
             Journal.w(TAG, "Fiche d'annuaire invalide : ${it.message}"); next = time + RETRY; return
         }
@@ -128,7 +129,7 @@ class Directory(
                 _state.update {
                     it.copy(
                         publishedAt = if (stored > 0) at else it.publishedAt, storedOn = stored,
-                        note = if (stored > 0) null else "Aucun nœud Kad n'a gardé ta fiche ($asked essayé(s)) : nouvel essai dans 30 min",
+                        note = if (stored > 0) null else Texts.get("ed2k.directory.aucunNudKad", asked),
                     )
                 }
                 Journal.i(TAG, "Fiche d'annuaire stockée sur $stored/$asked nœud(s) Kad")

@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.files.Danger
+import fr.lillite.partage.core.i18n.Texts
 import java.io.File
 import java.io.RandomAccessFile
 import java.security.MessageDigest
@@ -65,16 +66,16 @@ object FakeCheck {
         for ((path, _) in files) {
             val v = Danger.check(path.substringAfterLast('/'))
             if (v.level == Danger.Level.DANGER) out += Warning(true, "${path.substringAfterLast('/')} : ${v.reason}")
-            else if (v.level == Danger.Level.CAUTION && looksVideo) out += Warning(true, "${path.substringAfterLast('/')} : un programme dans un torrent de vidéo")
+            else if (v.level == Danger.Level.CAUTION && looksVideo) out += Warning(true, Texts.get("bt.btOrganize.programmeTorrentVideo", path.substringAfterLast('/')))
         }
         val names = files.map { it.first.substringAfterLast('/').lowercase() }
         if (looksVideo && names.any { it.contains("password") || it.contains("mot de passe") || it.contains("passwd") }) {
-            out += Warning(true, "un fichier parle de mot de passe : les faux films demandent souvent d'en acheter un")
+            out += Warning(true, Texts.get("bt.btOrganize.fichierParleMot"))
         }
         if (looksVideo && files.none { it.first.substringAfterLast('.', "").lowercase() in VIDEO_EXT } &&
             files.any { it.first.substringAfterLast('.', "").lowercase() in setOf("zip", "rar", "7z") }
         ) {
-            out += Warning(false, "le nom annonce une vidéo mais le torrent ne contient qu'une archive (souvent protégée par mot de passe)")
+            out += Warning(false, Texts.get("bt.btOrganize.nomAnnonceVideo"))
         }
         // a film in HD under 100 MB, or « 4K » under 500 MB, cannot be what it says
         val tiny = when {
@@ -82,7 +83,7 @@ object FakeCheck {
             Regex("(?i)\\b(1080p|720p|bluray|remux)\\b").containsMatchIn(name) -> total in 1 until 100L * 1024 * 1024
             else -> false
         }
-        if (tiny) out += Warning(false, "taille trop petite pour la qualité annoncée (${total / 1024 / 1024} Mo)")
+        if (tiny) out += Warning(false, Texts.get("bt.btOrganize.tailleTropPetite", total / 1024 / 1024))
         return out.distinct()
     }
 }
@@ -113,7 +114,7 @@ object ChecksumFiles {
             Kind.CRC32 -> crc32(f, cancelled)
             Kind.MD5 -> md5(f, cancelled)
         }
-        Outcome(e.name, got == e.value, if (got == e.value) "conforme" else "différent ($got au lieu de ${e.value})")
+        Outcome(e.name, got == e.value, if (got == e.value) "conforme" else Texts.get("bt.btOrganize.differentLieu", got, e.value))
     }
 
     fun crc32(f: File, cancelled: () -> Boolean = { false }): String {
@@ -248,19 +249,25 @@ object FileOrder {
 }
 
 /** LC-11: when a newly added torrent stops by itself. */
-enum class StopCondition(val label: String) {
-    NONE("Aucune"),
-    METADATA("Métadonnées reçues"),
-    CHECKED("Fichiers vérifiés"),
+enum class StopCondition(private val labelKey: String) {
+    NONE("bt.btOrganize.aucune"),
+    METADATA("bt.btOrganize.metadonneesRecues"),
+    CHECKED("bt.btOrganize.fichiersVerifies"),
+    ;
+
+    val label: String get() = Texts.get(labelKey)
 }
 
 /** LC-8, LC-20: what happens at the end of a download, or at a sharing limit. */
-enum class EndAction(val label: String) {
-    NOTHING("Rien"),
-    PAUSE("Mettre en pause"),
-    REMOVE("Retirer (fichiers gardés)"),
-    REMOVE_FILES("Retirer avec les fichiers"),
-    SUPER_SEED("Super-seeding"),
+enum class EndAction(private val labelKey: String) {
+    NOTHING("bt.endAction.nothing.label"),
+    PAUSE("bt.endAction.pause.label"),
+    REMOVE("bt.btOrganize.retirerFichiersGardes"),
+    REMOVE_FILES("bt.btOrganize.retirerFichiers"),
+    SUPER_SEED("bt.endAction.superSeed.label"),
+    ;
+
+    val label: String get() = Texts.get(labelKey)
 }
 
 /** LC-20: a sharing limit reached: ratio, sharing time or time without uploading. */
@@ -269,15 +276,22 @@ object ShareLimits {
 
     fun reached(l: Limits, ratio: Float, seedingSeconds: Long, secondsSinceUpload: Long): String? = when {
         l.ratio != null && l.ratio > 0f && ratio >= l.ratio -> "ratio de ${l.ratio} atteint"
-        l.seedMinutes != null && l.seedMinutes > 0 && seedingSeconds >= l.seedMinutes * 60L -> "durée de partage atteinte"
-        l.inactiveMinutes != null && l.inactiveMinutes > 0 && secondsSinceUpload >= l.inactiveMinutes * 60L -> "aucun envoi depuis ${l.inactiveMinutes} min"
+        l.seedMinutes != null && l.seedMinutes > 0 && seedingSeconds >= l.seedMinutes * 60L -> Texts.get("bt.btOrganize.dureePartageAtteinte")
+        l.inactiveMinutes != null && l.inactiveMinutes > 0 && secondsSinceUpload >= l.inactiveMinutes * 60L -> Texts.get("bt.btOrganize.aucunEnvoiDepuis", l.inactiveMinutes)
         else -> null
     }
 }
 
 /** LC-10: whether « everything is done » for the app. */
 object AllDone {
-    enum class Mode(val label: String) { NOTHING("Rien"), PAUSE_ALL("Tout mettre en pause"), QUIT("Quitter l'appli") }
+    enum class Mode(private val labelKey: String) {
+        NOTHING("bt.mode.nothing.label"),
+        PAUSE_ALL("bt.btOrganize.toutMettrePause"),
+        QUIT("bt.mode.quit.label"),
+        ;
+
+        val label: String get() = Texts.get(labelKey)
+    }
 
     /** Done when nothing downloads (and, if [includeSeeding], nothing shares); never on an empty list. */
     fun done(states: List<fr.lillite.partage.core.TransferState>, includeSeeding: Boolean): Boolean {

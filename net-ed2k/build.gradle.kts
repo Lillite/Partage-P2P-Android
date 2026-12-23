@@ -24,6 +24,7 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
     testImplementation(libs.junit)
+    testImplementation(libs.coroutines.test)
 }
 
 // Un test en échec est relancé jusqu'à 2 fois, seulement pour le diagnostic : le rapport dit s'il

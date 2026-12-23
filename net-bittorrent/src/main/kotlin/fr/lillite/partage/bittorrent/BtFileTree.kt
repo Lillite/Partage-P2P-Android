@@ -1,5 +1,7 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.i18n.Texts
+
 /**
  * The files of a torrent as folders (lot 1b): at the add window and in the detail (LB-1, LB-15,
  * LB-16, LB-20, LB-28). Pure: built from paths and sizes, nothing read from the engine here.
@@ -48,17 +50,27 @@ object BtFileTree {
 
     enum class Check { ALL, SOME, NONE }
 
-    enum class Sort(val label: String) { NAME("Nom"), SIZE("Taille"), PROGRESS("Progression"), PRIORITY("Priorité"), TORRENT("Ordre du torrent") }
+    enum class Sort(private val labelKey: String) {
+        NAME("bt.btFileTree.nom"),
+        SIZE("bt.btFileTree.taille"),
+        PROGRESS("bt.sort.progress.label"),
+        PRIORITY("bt.btFileTree.priorite"),
+        TORRENT("bt.btFileTree.ordreTorrent"),
+        ;
+
+        val label: String get() = Texts.get(labelKey)
+    }
 
     /** File kinds for the add window's filter. */
-    enum class Kind(val label: String, val extensions: Set<String>) {
-        VIDEO("Vidéo", setOf("mkv", "mp4", "avi", "mov", "wmv", "m4v", "webm", "ts", "m2ts", "mpg", "mpeg", "flv", "ogv", "3gp", "vob")),
-        AUDIO("Audio", setOf("mp3", "flac", "ogg", "opus", "m4a", "aac", "wav", "wma", "ape", "alac", "mka", "dsf", "dff", "wv")),
-        IMAGE("Image", setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "heic", "avif", "svg", "raw", "cr2", "nef")),
-        TEXT("Texte", setOf("txt", "nfo", "srt", "ass", "ssa", "sub", "idx", "vtt", "pdf", "epub", "mobi", "azw3", "cbz", "cbr", "doc", "docx", "odt", "md", "htm", "html", "sfv", "md5", "cue", "log")),
-        ARCHIVE("Archive", setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "zst", "iso", "img", "dmg", "cab", "lha", "lzh")),
-        OTHER("Autre", emptySet()),
+    enum class Kind(private val labelKey: String, val extensions: Set<String>) {
+        VIDEO("bt.btFileTree.video", setOf("mkv", "mp4", "avi", "mov", "wmv", "m4v", "webm", "ts", "m2ts", "mpg", "mpeg", "flv", "ogv", "3gp", "vob")),
+        AUDIO("bt.kind.audio.label", setOf("mp3", "flac", "ogg", "opus", "m4a", "aac", "wav", "wma", "ape", "alac", "mka", "dsf", "dff", "wv")),
+        IMAGE("bt.kind.image.label", setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "heic", "avif", "svg", "raw", "cr2", "nef")),
+        TEXT("bt.kind.text.label", setOf("txt", "nfo", "srt", "ass", "ssa", "sub", "idx", "vtt", "pdf", "epub", "mobi", "azw3", "cbz", "cbr", "doc", "docx", "odt", "md", "htm", "html", "sfv", "md5", "cue", "log")),
+        ARCHIVE("bt.kind.archive.label", setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "zst", "iso", "img", "dmg", "cab", "lha", "lzh")),
+        OTHER("bt.kind.other.label", emptySet()),
         ;
+        val label: String get() = Texts.get(labelKey)
 
         companion object {
             fun of(path: String): Kind {
@@ -191,10 +203,13 @@ object BtFileTree {
  * single top folder. Gives the renames to apply, file index to new path in the torrent.
  */
 object BtLayout {
-    enum class Mode(val label: String) {
-        ORIGINAL("Original"),
-        SUBFOLDER("Créer un sous-dossier"),
-        NO_SUBFOLDER("Pas de sous-dossier"),
+    enum class Mode(private val labelKey: String) {
+        ORIGINAL("bt.mode.original.label"),
+        SUBFOLDER("bt.btFileTree.creerSousDossier"),
+        NO_SUBFOLDER("bt.btFileTree.sousDossier"),
+        ;
+
+        val label: String get() = Texts.get(labelKey)
     }
 
     /** The torrent's single top folder, or null when the files are not all under one folder. */
@@ -309,13 +324,13 @@ object BtRename {
                 after = numbering.replace("#", n.toString().padStart(width, '0')) + if (ext.isNotEmpty() && '.' in after) ".$ext" else ""
             }
             after = clean(after)
-            if (after.isEmpty()) return Plan(emptyList(), "Un nom deviendrait vide : $name")
+            if (after.isEmpty()) return Plan(emptyList(), Texts.get("bt.btFileTree.nomDeviendraitVide", name))
             val full = if (dir.isEmpty()) after else "$dir/$after"
             if (full != p) changes += Change(i, p, full)
         }
         val finals = paths.toMutableMap().apply { changes.forEach { put(it.index, it.after) } }
         val twice = finals.values.groupingBy { it.lowercase() }.eachCount().filterValues { it > 1 }.keys
-        if (twice.isNotEmpty()) return Plan(changes, "Deux fichiers auraient le même nom : ${twice.first()}")
+        if (twice.isNotEmpty()) return Plan(changes, Texts.get("bt.btFileTree.deuxFichiersAuraient", twice.first()))
         val present = paths.entries.associate { it.value.lowercase() to it.key }
         val blocked = changes.firstOrNull { c -> present[c.after.lowercase()]?.let { it != c.index } == true }
         if (blocked != null) return Plan(changes, "« ${blocked.after.substringAfterLast('/')} » est déjà le nom d'un autre fichier : renomme en deux fois")

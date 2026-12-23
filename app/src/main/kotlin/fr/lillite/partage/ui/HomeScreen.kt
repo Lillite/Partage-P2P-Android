@@ -52,6 +52,7 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
     val bt by vm.torrentStatus.collectAsState()
     val settings by vm.settings.collectAsState()
     val chats by vm.conversations.collectAsState()
+    val cpu by vm.engines.cpu.state.collectAsState()
     var searching by rememberSaveable { mutableStateOf(false) }
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     val asked by vm.homePage.collectAsState()
@@ -96,6 +97,8 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
         val btUp = transfers.filter { it.network == NetworkId.BITTORRENT }.sumOf { it.upRate }
         val active = transfers.filter { it.state == TransferState.DOWNLOADING || it.state == TransferState.METADATA || it.state == TransferState.STALLED || it.state == TransferState.CHECKING }
         HomeCard("Débits", null) {
+            // PF-I8: a slower phone is explained here, with the step (Réglages › Limite du processeur)
+            cpuLimitedText(cpu)?.let { Text(it, Modifier.testTag("cpu-limite-accueil"), color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall) }
             Text("Réception ${Format.rate(btDown + ed2k.downRate)} · Envoi ${Format.rate(btUp + ed2k.upRate)}", fontWeight = FontWeight.SemiBold)
             Text("BitTorrent : ${Format.rate(btDown)} / ${Format.rate(btUp)} · eMule : ${Format.rate(ed2k.downRate)} / ${Format.rate(ed2k.upRate)}", style = MaterialTheme.typography.bodySmall)
         }

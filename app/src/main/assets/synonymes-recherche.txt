@@ -1,0 +1,38 @@
+# OA-32 : mots qui veulent dire la même chose dans « Rechercher partout » (français et anglais).
+# Un groupe par ligne, séparé par des virgules. Accents, majuscules et pluriels sont ignorés.
+# Un mot de la recherche trouve aussi les autres mots de son groupe.
+port, nat, upnp, nat-pmp, pcp, redirection, forwarding
+vpn, tunnel, wireguard
+limite, débit, vitesse, speed, rate, bande passante, bandwidth
+id basse, low id, pare-feu, firewall
+id haute, high id
+réglage, paramètre, option, setting, préférence
+téléchargement, download, réception
+envoi, upload, émission
+partage, share, seed, seeder
+pair, peer
+serveur, server
+chiffrement, cryptage, encryption, obfuscation
+journal, log, logs, trace
+plantage, crash
+batterie, battery, économie d'énergie
+données mobiles, mobile data, 4g, 5g, forfait
+wi-fi, wifi, wlan
+ami, friend, contact
+message, chat, messagerie, conversation
+flux, feed, rss
+souhait, wishlist, envie
+liste noire, blocage, ban, bannis, blacklist
+filtre ip, ipfilter, ip filter
+dossier, folder, répertoire, directory
+torrent, bittorrent
+emule, ed2k, edonkey
+kad, kademlia
+dht, mainline
+tracker, traqueur
+thème, theme, apparence, sombre, clair, dark, light
+langue, language, traduction
+sauvegarde, backup, export
+notification, alerte, alert
+statistique, stats, statistics
+santé, health

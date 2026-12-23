@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.Serializable
 
 // Lot 3b, rates (LD-8 to LD-18). libtorrent 2.1 has no public way to put a torrent in a peer
@@ -114,8 +115,7 @@ object SpeedAdvice {
      */
     fun of(downMeasured: Long, upMeasured: Long): Advice {
         val up = (upMeasured * 8 / 10).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
-        val text = "Réception mesurée : ${downMeasured / 1024} Kio/s, envoi mesuré : ${upMeasured / 1024} Kio/s. " +
-            "Proposé : réception sans limite, envoi limité à ${up / 1024} Kio/s (80 % de la mesure)."
+        val text = Texts.get("bt.btRates.receptionMesureeKio", downMeasured / 1024, upMeasured / 1024, up / 1024)
         return Advice(0, if (upMeasured <= 0) 0 else up, text)
     }
 
@@ -143,8 +143,22 @@ data class NetworkLimits(
     /** LD-18: sound played by another app (a video, music) counts as a call. */
     val duringMedia: Boolean = false,
 ) {
-    enum class Roaming(val label: String) { NOTHING("Comme ailleurs"), LIMIT("Limites réduites"), PAUSE("Tout en pause") }
-    enum class CallMode(val label: String) { NOTHING("Rien"), LIMIT("Débits réduits"), PAUSE("Tout en pause") }
+    enum class Roaming(private val labelKey: String) {
+        NOTHING("bt.roaming.nothing.label"),
+        LIMIT("bt.btAutomation.limitesReduites"),
+        PAUSE("bt.btRates.toutPause"),
+        ;
+
+        val label: String get() = Texts.get(labelKey)
+    }
+    enum class CallMode(private val labelKey: String) {
+        NOTHING("bt.callMode.nothing.label"),
+        LIMIT("bt.btRates.debitsReduits"),
+        PAUSE("bt.btRates.toutPause"),
+        ;
+
+        val label: String get() = Texts.get(labelKey)
+    }
 
     /** The state of the phone that the decision depends on. */
     data class Now(
@@ -170,22 +184,22 @@ data class NetworkLimits(
             if (d > 0 || u > 0) why += label
         }
         val noUp = (uploadOnlyOnWifi && !now.wifi) || (uploadOnlyCharging && !now.charging)
-        if (noUp) why += if (uploadOnlyOnWifi && !now.wifi) "Partage seulement en Wi-Fi" else "Partage seulement sur chargeur"
+        if (noUp) why += if (uploadOnlyOnWifi && !now.wifi) Texts.get("bt.btRates.partageSeulement") else Texts.get("bt.btRates.partageSeulementChargeur")
         return Decision(down, up, noUp, false, why.joinToString(", "))
     }
 
     /** Why everything stops now, null = it does not. */
     private fun pauseOf(now: Now): String? = when {
-        now.quotaPaused -> "Quota de données mobiles atteint"
-        now.mobile && now.roaming && roaming == Roaming.PAUSE -> "Itinérance"
+        now.quotaPaused -> Texts.get("bt.btRates.quotaDonneesMobiles")
+        now.mobile && now.roaming && roaming == Roaming.PAUSE -> Texts.get("bt.btRates.itinerance")
         now.inCall && duringCall == CallMode.PAUSE -> "Appel en cours"
         else -> null
     }
 
     /** The reduced limits that apply now: why, download, upload (0 = not reduced). */
     private fun reductions(now: Now): List<Triple<String, Int, Int>> = buildList {
-        if (now.mobile && !now.wifi) add(Triple("Données mobiles", mobileDownload, mobileUpload))
-        if (now.mobile && now.roaming && roaming == Roaming.LIMIT) add(Triple("Itinérance", roamingDownload, roamingUpload))
+        if (now.mobile && !now.wifi) add(Triple(Texts.get("bt.btRates.donneesMobiles"), mobileDownload, mobileUpload))
+        if (now.mobile && now.roaming && roaming == Roaming.LIMIT) add(Triple(Texts.get("bt.btRates.itinerance"), roamingDownload, roamingUpload))
         if (now.inCall && duringCall == CallMode.LIMIT) add(Triple("Appel en cours", callDownload, callUpload))
     }
 }

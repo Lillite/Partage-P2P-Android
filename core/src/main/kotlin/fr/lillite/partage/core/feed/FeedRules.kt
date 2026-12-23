@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.feed
 
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.normalize
 import kotlinx.serialization.Serializable
@@ -259,7 +260,7 @@ class FeedRuleBook(private val file: File, private val clock: () -> Long = Syste
         while (log.size > MAX_LOG) log.removeFirst()
         runCatching {
             if (logLines > MAX_LOG * 2) {
-                logFile.writeText(log.joinToString("") { json.encodeToString(DecisionEntry.serializer(), it) + "\n" })
+                logFile.writeTextAtomically(log.joinToString("") { json.encodeToString(DecisionEntry.serializer(), it) + "\n" })
                 logLines = log.size
             } else {
                 logFile.appendText(json.encodeToString(DecisionEntry.serializer(), e) + "\n")

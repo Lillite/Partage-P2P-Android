@@ -86,6 +86,24 @@ def corrigee(metrique: str, v: float, facteur: float | None) -> float:
     return v / facteur
 
 
+def ecart_juge(nom: str, metrique: str, brut: float, corr: float) -> float:
+    """
+    L'écart qui décide « dégradé » ou « mieux ». L'étalon est un démarrage d'appli : il corrige
+    les démarrages (tests demarrage*), de même nature. Les images et les changements d'onglet ne
+    suivent pas la vitesse d'un démarrage dans la même proportion (22 déc. : machine ×0,81, onglet
+    -2 % brut mais +21 % corrigé) ; pour eux, il faut que les deux écarts, brut et corrigé, aillent
+    dans le même sens, et c'est le plus petit qui compte. Une vraie lenteur, sur une machine de
+    même vitesse, dépasse le seuil dans les deux.
+    """
+    if nom.startswith("demarrage"):
+        return corr
+    if brut > 0 and corr > 0:
+        return min(brut, corr)
+    if brut < 0 and corr < 0:
+        return max(brut, corr)
+    return 0.0
+
+
 def lire(dossier: str) -> dict:
     valeurs = {}
     for f in pathlib.Path(dossier).glob("*.json"):
@@ -121,8 +139,9 @@ def main() -> None:
         brut = ecart = ""
         if ref and (nom, metrique) != ETALON:
             brut = f"{(v - ref) / ref:+.0%}"
-            r = (corrigee(metrique, v, facteur) - ref) / ref
-            ecart = f"{r:+.0%}"
+            rc = (corrigee(metrique, v, facteur) - ref) / ref
+            r = ecart_juge(nom, metrique, (v - ref) / ref, rc)
+            ecart = f"{rc:+.0%}"
             if r > seuil(metrique):
                 ecart += " (dégradé)"
                 print(f"::warning::{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%} après correction)", file=sys.stderr)

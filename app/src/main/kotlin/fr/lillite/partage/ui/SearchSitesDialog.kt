@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -72,8 +73,7 @@ private fun stateText(st: SourceState?): String? = when (st) {
  * It opens the window where every site is ticked or unticked.
  */
 @Composable
-fun SearchSitesButton(vm: MainViewModel, sources: Map<String, SourceState>?) {
-    var open by rememberSaveable { mutableStateOf(false) }
+fun SearchSitesButton(vm: MainViewModel, sources: Map<String, SourceState>?, open: Boolean, setOpen: (Boolean) -> Unit, onExtensions: (() -> Unit)? = null) {
     val settings by vm.settings.collectAsState()
     val catalogState by vm.siteCatalog.state.collectAsState()
     val ticked = remember(settings.disabledSources, catalogState) {
@@ -83,7 +83,7 @@ fun SearchSitesButton(vm: MainViewModel, sources: Map<String, SourceState>?) {
     val failed = sources?.values?.count { it is SourceState.Failed || it == SourceState.TimedOut } ?: 0
     val toCheck = sources?.values?.count { it is SourceState.Failed && (it.verifyUrl != null || it.settingsFor != null) } ?: 0
     val running = sources?.values?.count { it == SourceState.Running || it is SourceState.Fetching } ?: 0
-    OutlinedButton({ open = true }, Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+    OutlinedButton({ setOpen(true) }, Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
         Text(
             listOfNotNull(
                 "Sites : $ticked cochés",
@@ -94,7 +94,7 @@ fun SearchSitesButton(vm: MainViewModel, sources: Map<String, SourceState>?) {
             style = MaterialTheme.typography.labelLarge,
         )
     }
-    if (open) SearchSitesDialog(vm, sources.orEmpty()) { open = false }
+    if (open) SearchSitesDialog(vm, sources.orEmpty(), onExtensions) { setOpen(false) }
 }
 
 /**
@@ -104,7 +104,7 @@ fun SearchSitesButton(vm: MainViewModel, sources: Map<String, SourceState>?) {
  * site's check page, its key, or why it failed.
  */
 @Composable
-fun SearchSitesDialog(vm: MainViewModel, sources: Map<String, SourceState>, close: () -> Unit) {
+fun SearchSitesDialog(vm: MainViewModel, sources: Map<String, SourceState>, onExtensions: (() -> Unit)? = null, close: () -> Unit) {
     val settings by vm.settings.collectAsState()
     val catalog = vm.siteCatalog
     val catalogState by catalog.state.collectAsState()
@@ -168,6 +168,16 @@ fun SearchSitesDialog(vm: MainViewModel, sources: Map<String, SourceState>, clos
                             SitesTab.OTHER -> others.size.toString()
                         }
                         FilterChip(tab == t, { tab = t }, label = { Text("${t.label} ($n)") })
+                    }
+                }
+                // OA-23: Recherche › Sites › Extensions qBittorrent, the single place of the Python search extensions
+                if (onExtensions != null && tab != SitesTab.OTHER) {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre), style = MaterialTheme.typography.bodyMedium)
+                            Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_resume), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        TextButton(onExtensions, Modifier.testTag("sites-extensions-qbt")) { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_gerer)) }
                     }
                 }
                 if (tab != SitesTab.OTHER) {

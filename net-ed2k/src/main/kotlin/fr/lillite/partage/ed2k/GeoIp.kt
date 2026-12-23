@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.i18n.Texts
 import java.io.ByteArrayInputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -34,7 +35,7 @@ class GeoIp(private val file: File) {
         runCatching {
             DataInputStream(file.inputStream().buffered()).use { d ->
                 val magic = d.readInt()
-                require(magic == MAGIC || magic == MAGIC_V4_ONLY) { "geoip.bin inconnu" }
+                require(magic == MAGIC || magic == MAGIC_V4_ONLY) { Texts.get("ed2k.geoIp.geoipBinInconnu") }
                 updated = d.readLong()
                 val n = d.readInt()
                 val s = LongArray(n); val e = LongArray(n); val c = ShortArray(n)
@@ -133,7 +134,7 @@ class GeoIp(private val file: File) {
         val r6 = GeoIpRows.Rows6()
         (if (gz) GZIPInputStream(raw) else raw).bufferedReader().forEachLine { GeoIpRows.readLine(it, r4, r6) }
         val k4 = GeoIpRows.mergeV4(r4)
-        require(k4.n > 100) { "Ce fichier ne ressemble pas à une base de pays (${k4.n} plages)" }
+        require(k4.n > 100) { Texts.get("ed2k.geoIp.fichierRessembleBase", k4.n) }
         val k6 = GeoIpRows.mergeV6(r6)
         val now = System.currentTimeMillis()
         save(k4, k6, now)
@@ -182,7 +183,7 @@ class GeoIp(private val file: File) {
                 return import(ByteArrayInputStream(ServerList.download(url, MAX_DOWNLOAD)))
             } catch (t: Throwable) { last = t }
         }
-        throw last ?: IllegalStateException("Téléchargement impossible")
+        throw last ?: IllegalStateException(Texts.get("ed2k.geoIp.telechargementImpossible"))
     }
 
     fun clear() {

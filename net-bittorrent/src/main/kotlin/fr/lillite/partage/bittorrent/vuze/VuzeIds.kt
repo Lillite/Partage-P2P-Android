@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent.vuze
 
+import fr.lillite.partage.core.i18n.Texts
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.security.MessageDigest
@@ -16,7 +17,7 @@ object VuzeIds {
      * /24 holds at most 2 500 ids and a machine at most 5 (restriction against Sybil attacks).
      */
     fun nodeId(address: InetSocketAddress, version: Int = VuzeWire.VERSION): ByteArray {
-        val ip = address.address ?: error("adresse non résolue : $address")
+        val ip = address.address ?: error(Texts.get("bt.vuzeIds.adresseNonResolue", address))
         val text = if (ip is Inet4Address && version >= RESTRICT_ID3) {
             val o = ip.address.map { it.toLong() and 0xff }
             var r = address.port.toLong() % 5

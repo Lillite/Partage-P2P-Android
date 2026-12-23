@@ -47,6 +47,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `dynamicColor` | `Boolean` | `true` | Material You colours from the wallpaper (Android 12 and later). |
 | `display` | `DisplaySettings` | `DisplaySettings()` | Text size, interface scale, compact mode, accent colour and the rest of Réglages › Apparence (cahier AF). |
 | `keepAwake` | `Boolean` | `true` | Keep the processor (and Wi-Fi) awake while something transfers, screen off. Off: Android may put the phone to sleep and transfers slow down or stop until it wakes, but the battery lasts longer. |
+| `cpuLimit` | `fr.lillite.partage.core.cpu.CpuLimitSettings` | `fr.lillite.partage.core.cpu.CpuLimitSettings()` | PF-I1: limit of the processor. By default automatic: nothing while the phone is cold, gentle steps when Android reports heat. Laid over the other settings, never written into them. |
 | `privateLockScreen` | `Boolean` | `false` | Lock screen: messages and file names hidden in notifications (CF-71). |
 | `appLock` | `String` | `"OFF"` | App lock (CF-78): « OFF », « APP » or « MESSAGES » (LockMode); off by default. |
 | `appLockDelayS` | `Int` | `30` | Seconds away before the lock is asked again (0: each time). |
@@ -113,6 +114,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `liveSearch` | `Boolean` | `true` | The open search keeps asking its sources for files published since, at a careful rhythm. |
 | `showOrigins` | `Boolean` | `true` | Each result shows the sites and networks that gave it (« Trouvé sur »). |
 | `searchHistoryOff` | `Boolean` | `false` | The searches typed are not kept (history off); what was kept stays until cleared. |
+| `findRecentOff` | `Boolean` | `false` | OA-33: the universal search keeps no recent searches; what was kept stays until cleared. |
 | `mediaDbsOff` | `Set<String>` | `emptySet()` | Media databases (works search) the user switched off; the others are asked when they have their key. |
 | `imdbFiles` | `Boolean` | `false` | IMDb's own files, kept on the phone: an option, off by default, fetched on Wi-Fi only. |
 | `workTitles` | `Int` | `12` | Titles of a work searched together by « Chercher les fichiers », the chosen one included (OE-7, OE-42): each source is asked them one after the other; private trackers 3 at most. |
@@ -778,6 +780,15 @@ Où : Réglages › Recherche › Indexeurs. Code : `app/src/main/kotlin/fr/lill
 | `apiKey` | `String` | `(obligatoire)` | — |
 | `enabled` | `Boolean` | `true` | — |
 | `kind` | `String` | `"torznab"` | "torznab", or "rss" for a search feed whose address contains {q}. |
+
+## Réglages imbriqués : `CpuLimitSettings` (`CpuLimitSettings`)
+
+Où : champ de type `CpuLimitSettings` d'un réglage ci-dessus. Code : `core/src/main/kotlin/fr/lillite/partage/core/cpu/CpuLimit.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `mode` | `CpuLimitMode` | `CpuLimitMode.AUTO` | Off, automatic (the heat decides, default), always held at the target, or held at the target only while hot. |
+| `targetPercent` | `Int` | `30` | Target share of the whole processor (all cores) for [CpuLimitMode.ALWAYS] and [CpuLimitMode.AUTO_CAPPED], 10 to 100 %. |
 
 ## Réglages imbriqués : `SettingsProfile` (`SettingsProfile`)
 

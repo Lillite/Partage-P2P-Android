@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeTextAtomically
 import org.dkf.jed2k.ClientExtension
 import org.dkf.jed2k.PeerConnection
 import org.dkf.jed2k.Session
@@ -95,7 +96,7 @@ class Ed2kAich(
     private fun save() {
         runCatching {
             dataDir.mkdirs()
-            trustedFile.writeText(linked.entries.joinToString("") { "${it.key}\t${Base32.encode(it.value)}\n" })
+            trustedFile.writeTextAtomically(linked.entries.joinToString("") { "${it.key}\t${Base32.encode(it.value)}\n" })
         }
     }
 

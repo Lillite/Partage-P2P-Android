@@ -12,6 +12,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -207,7 +208,12 @@ class ExtensionsQbtTest {
             capturer("extensions-qbittorrent-consentement-clair")
             compose.onNode(hasTestTag("qbt-confirmer")).performClick()
             attendre("extension installée") { app.engines.qbt.plugins.value.any { it.file == "essai.py" && it.name == "Essai" } }
-            attendre("ligne de l'extension") { compose.onAllNodes(hasTestTag("qbt-ligne-essai")).fetchSemanticsNodes().isNotEmpty() }
+            // OA-23: the page now sits in Recherche, under its own header: on a small screen the new row can
+            // be below the fold of the list, which only builds the rows it shows; scrolled to, as a user would
+            attendre("ligne de l'extension") {
+                runCatching { compose.onNode(hasTestTag("qbt-page")).performScrollToNode(hasTestTag("qbt-ligne-essai")) }
+                compose.onAllNodes(hasTestTag("qbt-ligne-essai")).fetchSemanticsNodes().isNotEmpty()
+            }
             // elle devient une source de la recherche BitTorrent
             assertTrue(app.engines.searchSources().any { it.name == "Essai" })
         } catch (e: AssertionError) {

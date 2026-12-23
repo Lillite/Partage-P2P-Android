@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.i18n.Texts
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -113,7 +114,7 @@ object ArchiveRecovery {
                 if (names.isEmpty()) {
                     // ZipOutputStream refuses an empty archive
                     zip.putNextEntry(ZipEntry("rien-de-recupere.txt"))
-                    zip.write("Aucun fichier complet dans les parties reçues.\n".toByteArray())
+                    zip.write(Texts.get("ed2k.archiveRecovery.aucunFichierComplet").toByteArray())
                     zip.closeEntry()
                 }
             }
@@ -137,7 +138,7 @@ object ArchiveRecovery {
                 if (r == 0 && (inf.needsInput() || inf.needsDictionary())) break
                 n += r
             }
-            require(n == outBuf.size) { "entrée tronquée" }
+            require(n == outBuf.size) { Texts.get("ed2k.archiveRecovery.entreeTronquee") }
             return outBuf
         } finally {
             inf.end()
@@ -165,7 +166,7 @@ object ArchiveRecovery {
                 val r = inf.inflate(outBuf)
                 if (r == 0 && inf.needsDictionary()) error("dictionnaire")
                 out.write(outBuf, 0, r)
-                require(out.size() <= limit) { "trop grand" }
+                require(out.size() <= limit) { Texts.get("ed2k.archiveRecovery.tropGrand") }
             }
             return out.toByteArray() to inf.bytesRead
         } finally {

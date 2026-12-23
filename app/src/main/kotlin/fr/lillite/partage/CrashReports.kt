@@ -1,11 +1,12 @@
 package fr.lillite.partage
 
-import fr.lillite.partage.core.readUpTo
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import androidx.core.content.edit
+import fr.lillite.partage.core.files.writeTextAtomically
+import fr.lillite.partage.core.readUpTo
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -71,7 +72,8 @@ class CrashReports(private val context: Context) {
 
     fun describeApp(): String = "Partage P2P ${versionName()} · ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.SUPPORTED_ABIS.firstOrNull()}"
 
-    fun list(): List<File> = dir.listFiles()?.sortedByDescending { it.lastModified() } ?: emptyList()
+    /** Reports only: a temporary file left by a kill during a write is not a report. */
+    fun list(): List<File> = dir.listFiles { f -> f.name.endsWith(".txt") }?.sortedByDescending { it.lastModified() } ?: emptyList()
 
     fun clear() { dir.listFiles()?.forEach { it.delete() } }
 
@@ -89,7 +91,7 @@ class CrashReports(private val context: Context) {
 
     private fun write(kind: String, body: String) {
         val name = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date()) + "-$kind.txt"
-        File(dir, name).writeText(header(kind) + body)
+        File(dir, name).writeTextAtomically(header(kind) + body)
         // Keep the last 30.
         list().drop(30).forEach { it.delete() }
     }

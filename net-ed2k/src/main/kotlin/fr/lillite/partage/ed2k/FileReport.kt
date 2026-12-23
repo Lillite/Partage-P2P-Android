@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Format
+import fr.lillite.partage.core.i18n.Texts
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -14,8 +15,8 @@ import java.util.Locale
 object FileReport {
     fun build(d: Ed2kDownload, info: Ed2kFileInfo?, sources: List<SourceInfo>, now: Long = System.currentTimeMillis()): String = buildString {
         val date = SimpleDateFormat("d MMM yyyy HH:mm", Locale.FRANCE)
-        appendLine("Rapport de fichier : ${d.name}")
-        appendLine("Taille : ${Format.size(d.size)} (${d.size} octets)")
+        appendLine(Texts.get("ed2k.fileReport.rapportFichier", d.name))
+        appendLine(Texts.get("ed2k.fileReport.tailleOctets", Format.size(d.size), d.size))
         info?.let {
             appendLine("Empreinte eD2k : ${it.md4}")
             it.aich?.let { a -> appendLine("AICH : $a") }
@@ -23,33 +24,33 @@ object FileReport {
         }
         val pct = if (d.size > 0) d.done * 1000 / d.size / 10.0 else 0.0
         appendLine(
-            "Progression : " + if (d.finished) "terminé" + (if (d.finishedAt > 0) " le " + date.format(Date(d.finishedAt)) else "")
-            else "%.1f %% (%s sur %s)".format(Locale.FRANCE, pct, Format.size(d.done), Format.size(d.size)),
+            "Progression : " + if (d.finished) Texts.get("ed2k.fileReport.termine") + (if (d.finishedAt > 0) Texts.get("ed2k.fileReport.text") + date.format(Date(d.finishedAt)) else "")
+            else Texts.get("ed2k.fileReport.text2").format(Locale.FRANCE, pct, Format.size(d.done), Format.size(d.size)),
         )
         if (!d.finished) {
-            appendLine("État : ${d.status.label.lowercase()}" + (d.error?.let { " ($it)" } ?: "") + " · ${Format.rate(d.downRate)}" +
+            appendLine(Texts.get("ed2k.fileReport.etat", d.status.label.lowercase()) + (d.error?.let { " ($it)" } ?: "") + " · ${Format.rate(d.downRate)}" +
                 (d.etaSeconds?.let { " · reste ~${it / 3600} h ${(it % 3600) / 60} min" } ?: ""))
         }
         if (d.parts.isNotEmpty()) {
             val complete = d.parts.count { it.toInt() == 2 }
             val seen = d.availability.count { it > 0 }
-            appendLine("Parties : $complete/${d.parts.size} complètes, ${d.parts.count { it.toInt() == 3 }} en réparation · $seen/${d.parts.size} vues chez les sources connectées")
+            appendLine(Texts.get("ed2k.fileReport.partiesCompletesReparation", complete, d.parts.size, d.parts.count { it.toInt() == 3 }, seen))
             val missing = d.parts.indices.filter { d.parts[it].toInt() != 2 && d.availability.getOrElse(it) { 0 } == 0 }
-            if (missing.isNotEmpty() && !d.finished) appendLine("Parties introuvables pour l'instant : " + ranges(missing))
+            if (missing.isNotEmpty() && !d.finished) appendLine(Texts.get("ed2k.fileReport.partiesIntrouvablesInstant") + ranges(missing))
             appendLine("Barre : " + d.parts.joinToString("") { when (it.toInt()) { 2 -> "#"; 1 -> "+"; 3 -> "!"; else -> "." } })
         }
-        appendLine("Sources : ${sources.size} connues, ${sources.count { it.connected }} connectées, ${sources.count { it.downRate > 0 }} actives, ${sources.count { it.queueRank > 0 }} en file" +
+        appendLine(Texts.get("ed2k.fileReport.sourcesConnuesConnectees", sources.size, sources.count { it.connected }, sources.count { it.downRate > 0 }, sources.count { it.queueRank > 0 }) +
             (if (d.bestRank > 0) " (meilleur rang ${d.bestRank})" else ""))
         val complete = sources.count { it.parts != null && it.parts >= it.totalParts && it.totalParts > 0 }
-        if (complete > 0) appendLine("Sources complètes : $complete")
+        if (complete > 0) appendLine(Texts.get("ed2k.fileReport.sourcesCompletes", complete))
         val bySoft = sources.mapNotNull { it.software?.substringBefore(' ')?.takeIf { s -> s.isNotBlank() } }.groupingBy { it }.eachCount()
         if (bySoft.isNotEmpty()) appendLine("Logiciels : " + bySoft.entries.sortedByDescending { it.value }.joinToString(", ") { "${it.key} ${it.value}" })
         val byCountry = sources.mapNotNull { it.country }.groupingBy { it }.eachCount()
         if (byCountry.isNotEmpty()) appendLine("Pays : " + byCountry.entries.sortedByDescending { it.value }.take(10).joinToString(", ") { "${it.key} ${it.value}" })
         val origins = sources.flatMap { it.origins }.groupingBy { it }.eachCount()
-        if (origins.isNotEmpty()) appendLine("Trouvées par : " + origins.entries.sortedByDescending { it.value }.joinToString(", ") { "${it.key.label} ${it.value}" })
-        appendLine("Ajouté le ${date.format(Date(d.added))} · rapport du ${date.format(Date(now))}")
-        append("Partage P2P (eMule)")
+        if (origins.isNotEmpty()) appendLine(Texts.get("ed2k.fileReport.trouvees") + origins.entries.sortedByDescending { it.value }.joinToString(", ") { "${it.key.label} ${it.value}" })
+        appendLine(Texts.get("ed2k.fileReport.ajouteRapport", date.format(Date(d.added)), date.format(Date(now))))
+        append(Texts.get("ed2k.fileReport.partageEmule"))
     }
 
     /** "1-3, 7, 9-10" (parts counted from 1, as eMule shows them). */

@@ -351,6 +351,36 @@ class RobotsLourdsSurPrPretes(unittest.TestCase):
         etat, _, _ = verdict.decider(runs, set(), MAINTENANT, noms_lourds=self.LOURDS)
         self.assertEqual(etat, "success")
 
+    def test_execution_sautee_ne_cache_pas_la_vraie(self):
+        # PR 216 : commit poussé en brouillon puis passage en prête 4 s après, deux exécutions à la
+        # même seconde ; la sautée ne doit ni masquer la vraie, ni la remplacer si elle est plus récente.
+        vraie = self.pr("Compilation et tests")
+        sautee = self.pr("Compilation et tests", conclusion="skipped")
+        self.assertEqual(verdict.decider([sautee, vraie], set(), MAINTENANT, noms_lourds=self.LOURDS)[0], "success")
+        self.assertEqual(verdict.decider([vraie, sautee], set(), MAINTENANT, noms_lourds=self.LOURDS)[0], "success")
+        vraie = dict(self.pr("Compilation et tests"), id=1)
+        sautee = dict(self.pr("Compilation et tests", conclusion="skipped", cree="2026-12-15T11:00:00Z"), id=2)
+        self.assertEqual(verdict.decider([sautee, vraie], set(), MAINTENANT, noms_lourds=self.LOURDS)[0], "success")
+
+    def test_meme_seconde_le_plus_grand_id_gagne(self):
+        a = dict(self.pr("Origines", conclusion="failure"), id=5)
+        b = dict(self.pr("Origines"), id=9)
+        self.assertEqual(verdict.decider([a, b], set(), MAINTENANT)[0], "success")
+        self.assertEqual(verdict.decider([b, dict(a, id=10)], set(), MAINTENANT)[0], "failure")
+
+    def test_groupe_de_concurrence_separe_le_brouillon(self):
+        dossier = os.path.join(ICI, "..", "workflows")
+        for f in sorted(os.listdir(dossier)):
+            if not f.endswith((".yml", ".yaml")):
+                continue
+            texte = open(os.path.join(dossier, f), encoding="utf-8").read()
+            if verdict.GARDE_BROUILLON not in texte:
+                continue
+            m = re.search(r"^concurrency:\n(?:  #.*\n)*  group: (.*)$", texte, flags=re.M)
+            self.assertIsNotNone(m, f)
+            self.assertTrue(m.group(1).endswith("-${{ github.event.pull_request.draft && 'brouillon' || 'pret' }}"),
+                            "%s : groupe %s" % (f, m.group(1)))
+
     def test_robot_leger_saute_reste_vert(self):
         runs = [self.pr("Compilation et tests"), self.pr("Origines", conclusion="skipped")]
         self.assertEqual(verdict.decider(runs, set(), MAINTENANT, noms_lourds=self.LOURDS)[0], "success")

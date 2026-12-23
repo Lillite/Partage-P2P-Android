@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -258,10 +259,10 @@ class FullScrape(
             while (true) {
                 val c = next()
                 if (c == ':'.code) break
-                if (c !in '0'.code..'9'.code || len > MAX_STRING) throw IOException("chaîne invalide")
+                if (c !in '0'.code..'9'.code || len > MAX_STRING) throw IOException(Texts.get("bt.fullScrape.chaineInvalide"))
                 len = len * 10 + (c - '0'.code)
             }
-            if (len > MAX_STRING) throw IOException("chaîne trop longue")
+            if (len > MAX_STRING) throw IOException(Texts.get("bt.fullScrape.chaineTropLongue"))
             return ByteArray(len.toInt()) { next().toByte() }
         }
 

@@ -6,7 +6,11 @@ import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.SearchHit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 
 /** RS-74, RS-76: what the harvest may do now, read before each step (settings, mobile data, app on screen). */
 data class HarvestConfig(
@@ -80,6 +84,12 @@ class HarvestPace(private val clock: () -> Long = System::currentTimeMillis) {
     @Synchronized fun kadReady(): Boolean = clock().let { it - kadAt >= KAD_GAP_MS && it - userAt >= USER_PAUSE_MS }
 
     @Synchronized fun kadRan() { kadAt = clock() }
+
+    /** A Kad search starts now; returns the previous start, for [kadRetry]. */
+    @Synchronized fun kadStarted(): Long = kadAt.also { kadAt = clock() }
+
+    /** The search could not start (Kad off or busy): its turn comes back at once. */
+    @Synchronized fun kadRetry(before: Long) { kadAt = before }
 
     @Synchronized fun namesReady(): Boolean = clock() - namesAt >= NAMES_GAP_MS
 
@@ -252,6 +262,8 @@ class Ed2kHarvest(
     private val onServer: (SearchHit) -> Unit,
     val pace: HarvestPace = HarvestPace(),
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Harvest Kad searches at once, 1 to [KAD_IN_FLIGHT]: the engine leaves [USER_KAD_SLOTS] slots to the user. */
+    private val kadInFlightMax: () -> Int = { KAD_IN_FLIGHT },
 ) {
     /** RS-77, RS-78: what other clients publish at our node. */
     val node = NodePublishes(onKad, clock) { config().let { it.kad && !it.held } }
@@ -265,8 +277,10 @@ class Ed2kHarvest(
 
     @Volatile private var muteServer: String? = null
 
-    private var kadSearches = 0L
-    private var kadFiles = 0L
+    @Volatile private var kadSearches = 0L
+
+    @Volatile private var kadFiles = 0L
+    private val kadInFlight = AtomicInteger()
     private var serverSearches = 0L
     private var serverFiles = 0L
 
@@ -283,38 +297,70 @@ class Ed2kHarvest(
     /** Tests and the app: the reason the server harvest stopped, null while it may run. */
     val serverRefused: String? get() = refused
 
-    /** Runs until cancelled, one step every [TICK_MS]. */
-    suspend fun run() {
-        while (true) {
-            runCatching { step() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else Journal.d(TAG, "Moisson : ${it.message}") }
-            delay(TICK_MS)
+    /**
+     * Runs until cancelled. Each kind has its own lane, one look every [TICK_MS]: a Kad search that
+     * waits up to 40 s for its answers delays neither the next Kad search, nor the names, nor the servers.
+     */
+    suspend fun run() = coroutineScope {
+        launch {
+            harvestLane {
+                watchServers()
+                serverStep()
+            }
         }
+        launch { harvestLane { kadStep(this@coroutineScope) } }
+        launch { harvestLane { namesStep() } }
     }
 
-    /** One step: watches the servers, then at most one search of each kind whose turn came. */
+    /** One step of every lane in turn, each search awaited (tests): watches the servers, then at most one search of each kind. */
     suspend fun step() {
         watchServers()
-        val c = config()
-        if (c.held) return
-        if (c.kad) {
-            kadStep()
-            namesStep()
-        }
-        if (c.servers && refused == null) serverStep()
+        kadStep(null)
+        namesStep()
+        serverStep()
     }
 
-    private suspend fun kadStep() {
+    /**
+     * RS-74: one Kad keyword every [HarvestPace.KAD_GAP_MS], counted from its START, so the 40 s a
+     * search may wait for its answers do not stretch the gap. In [scope] the search runs on its own,
+     * [KAD_IN_FLIGHT] at most at once so the user keeps the other Kad search slots.
+     */
+    private suspend fun kadStep(scope: CoroutineScope?) {
+        val c = config()
+        val full = kadInFlight.get() >= kadInFlightMax().coerceIn(1, KAD_IN_FLIGHT)
+        if (!c.kad || c.held || full) return
         if (!pace.kadReady()) return
         val word = words.next()
-        val hits = kadSearch(word) ?: return
-        pace.kadRan()
-        kadSearches++
-        kadFiles += hits.size
-        hits.forEach { onKad(it.copy(origin = KAD_HARVEST)) }
+        val before = pace.kadStarted()
+        kadInFlight.incrementAndGet()
+        val search: suspend () -> Unit = {
+            try {
+                val hits = kadSearch(word)
+                // Kad off or every slot taken: tried again at the next look, not 20 s later
+                if (hits == null) {
+                    pace.kadRetry(before)
+                } else {
+                    synchronized(this) {
+                        kadSearches++
+                        kadFiles += hits.size
+                    }
+                    hits.forEach { onKad(it.copy(origin = KAD_HARVEST)) }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                // a search run on its own must not end the other lanes (nor the app): logged, next word later
+                Journal.d(TAG, "Moisson Kad : ${e.message}")
+            } finally {
+                kadInFlight.decrementAndGet()
+            }
+        }
+        if (scope == null) search() else scope.launch { search() }
     }
 
     private suspend fun namesStep() {
-        if (!pace.namesReady()) return
+        val c = config()
+        if (!c.kad || c.held || !pace.namesReady()) return
         val (md4, size) = unnamed.next() ?: return
         pace.namesRan()
         val name = notesName(md4, size) ?: return
@@ -323,6 +369,8 @@ class Ed2kHarvest(
     }
 
     private suspend fun serverStep() {
+        val c = config()
+        if (!c.servers || c.held || refused != null) return
         if (pace.tcpReady()) connectedServer()?.takeIf { it != muteServer }?.let { tcpStep(it) }
         if (refused == null && pace.udpReady()) udpStep()
     }
@@ -388,6 +436,12 @@ class Ed2kHarvest(
         private const val TAG = "eMule moisson"
         const val TICK_MS = 2_000L
 
+        /** RS-74: harvest Kad searches waiting for their answers at once, at most (5 slots by default: 3 stay the user's). */
+        const val KAD_IN_FLIGHT = 2
+
+        /** Kad search slots kept for the user: with 3 slots or fewer the harvest keeps a single search, as before. */
+        const val USER_KAD_SLOTS = 3
+
         /** A server lost within this time after a harvest search is taken as a refusal. */
         const val WATCH_MS = 60_000L
         private const val MESSAGE_CHARS = 120
@@ -420,5 +474,13 @@ class Ed2kHarvest(
             val hex = md4.lowercase()
             return SearchHit(safe, size, Links.ed2kLink(safe, size, hex), NetworkId.KAD, origin, ContentId.Ed2kHash(hex))
         }
+    }
+}
+
+/** One lane of [Ed2kHarvest.run]: [block] every [Ed2kHarvest.TICK_MS] until cancelled, an error only logged. */
+private suspend fun harvestLane(block: suspend () -> Unit) {
+    while (true) {
+        runCatching { block() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else Journal.d("eMule moisson", "Moisson : ${it.message}") }
+        delay(Ed2kHarvest.TICK_MS)
     }
 }
