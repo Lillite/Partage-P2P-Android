@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.FeedModel
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.core.feed.DecisionEntry
 import fr.lillite.partage.core.feed.FeedItem
 import fr.lillite.partage.core.feed.FeedNetwork
@@ -53,6 +54,7 @@ import fr.lillite.partage.core.feed.QualityProfile
 import fr.lillite.partage.core.feed.QuotaPeriod
 import fr.lillite.partage.core.feed.RuleAction
 import fr.lillite.partage.core.feed.RuleDecision
+import fr.lillite.partage.i18n.appText
 import java.text.DateFormat
 import java.util.Date
 
@@ -73,37 +75,37 @@ internal fun FeedRulesTab(vm: MainViewModel, model: FeedModel, manageRss: () -> 
     var page by remember { mutableStateOf<String?>(null) }
     val draft by model.ruleDraft.collectAsState()
     draft?.let { r ->
-        Column(Modifier.fillMaxSize()) { FullPage(if (r.id == 0L) "Nouvelle règle" else "Règle « ${r.name} »", { model.editRule(null) }) { RuleEditor(vm, model, r) } }
+        Column(Modifier.fillMaxSize()) { FullPage(if (r.id == 0L) appText(R.string.flux_rss_nouvelle_regle) else appText(R.string.flux_regles_regle, r.name), { model.editRule(null) }) { RuleEditor(vm, model, r) } }
         return
     }
     when (page) {
-        "journal" -> { Column(Modifier.fillMaxSize()) { FullPage("Journal des décisions", { page = null }) { DecisionLog(model) } }; return }
-        "profils" -> { Column(Modifier.fillMaxSize()) { FullPage("Profils de qualité", { page = null }) { Profiles(model) } }; return }
+        "journal" -> { Column(Modifier.fillMaxSize()) { FullPage(appText(R.string.flux_regles_journal_decisions), { page = null }) { DecisionLog(model) } }; return }
+        "profils" -> { Column(Modifier.fillMaxSize()) { FullPage(appText(R.string.flux_regles_profils_qualite), { page = null }) { Profiles(model) } }; return }
     }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Une règle regarde tout ce que tes flux apportent et décide seule : télécharger, télécharger en pause, te prévenir ou mettre en favori. Un flux privé ne télécharge jamais tout seul, sauf si tu l'as permis pour ce flux : la règle te prévient alors seulement.",
+                    appText(R.string.flux_regles_regle_regarde_tout),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({ model.editRule(FluxRule(0, "")) }) { Icon(Icons.Default.Add, null); Text(" Nouvelle règle") }
-                    OutlinedButton({ page = "profils" }) { Text("Profils de qualité") }
-                    OutlinedButton({ page = "journal" }) { Text("Journal des décisions") }
-                    OutlinedButton(manageRss) { Text("Règles des flux RSS") }
+                    Button({ model.editRule(FluxRule(0, "")) }) { Icon(Icons.Default.Add, null); Text(appText(R.string.flux_regles_nouvelle_regle)) }
+                    OutlinedButton({ page = "profils" }) { Text(appText(R.string.flux_regles_profils_qualite)) }
+                    OutlinedButton({ page = "journal" }) { Text(appText(R.string.flux_regles_journal_decisions)) }
+                    OutlinedButton(manageRss) { Text(appText(R.string.flux_regles_regles_flux_rss)) }
                 }
-                if (rules.rules.isEmpty()) Text("Aucune règle du Flux pour l'instant.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (rules.rules.isEmpty()) Text(appText(R.string.flux_regles_aucune_regle_flux), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         items(rules.rules, key = { it.id }) { r ->
             Row(Modifier.fillMaxWidth().clickable { model.editRule(r) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(r.name.ifBlank { "Sans nom" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(r.name.ifBlank { appText(R.string.flux_regles_sans_nom) }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(summary(r), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Switch(r.enabled, { model.setRuleEnabled(r.id, it) })
-                IconButton({ model.removeRule(r.id) }) { Icon(Icons.Default.Delete, "Supprimer la règle") }
+                IconButton({ model.removeRule(r.id) }) { Icon(Icons.Default.Delete, appText(R.string.flux_regles_supprimer_regle)) }
             }
         }
     }
@@ -111,12 +113,12 @@ internal fun FeedRulesTab(vm: MainViewModel, model: FeedModel, manageRss: () -> 
 
 private fun summary(r: FluxRule): String = listOfNotNull(
     r.action.label,
-    r.accept.takeIf { it.isNotBlank() }?.let { "mots : $it" },
+    r.accept.takeIf { it.isNotBlank() }?.let { appText(R.string.flux_regles_mots, it) },
     r.resolutions.takeIf { it.isNotEmpty() }?.joinToString("/"),
     r.releaseSources.takeIf { it.isNotEmpty() }?.joinToString("/"),
-    r.profile?.let { "profil $it" },
+    r.profile?.let { appText(R.string.flux_regles_profil, it) },
     if (r.quota > 0) "${r.quota} ${r.quotaPeriod.label}" else null,
-    if (r.skipDuplicates) "sans doublon" else null,
+    if (r.skipDuplicates) appText(R.string.flux_regles_sans_doublon) else null,
 ).joinToString(" · ")
 
 private fun words(s: String): List<String> = s.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
@@ -158,56 +160,56 @@ private fun RuleEditor(vm: MainViewModel, model: FeedModel, start: FluxRule) {
     val built = current()
     LaunchedEffect(built) { model.previewRule(built) { preview = it } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(r.name, { r = r.copy(name = it) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Nom de la règle") })
-        Text("Accepter", style = MaterialTheme.typography.titleSmall)
-        OutlinedTextField(r.accept, { r = r.copy(accept = it) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Mots du titre") },
-            supportingText = { Text("Comme la recherche du Flux : \"expression\", -mot exclu, joker * ou ?. Vide : tout ce qui arrive.") })
-        OutlinedTextField(require, { require = it }, Modifier.fillMaxWidth(), label = { Text("Exiger (tous, séparés par des virgules)") })
-        OutlinedTextField(reject, { reject = it }, Modifier.fillMaxWidth(), label = { Text("Refuser (un seul suffit, séparés par des virgules)") })
-        Chips("Réseaux (aucun choisi : tous)", FeedNetwork.entries, r.networks, { it.label }) { r = r.copy(networks = it) }
-        if (sources.isNotEmpty()) Chips("Flux (aucun choisi : tous)", sources.map { it.id }, r.sources, { id -> sources.firstOrNull { it.id == id }?.name ?: id }) { r = r.copy(sources = it) }
-        if (categories.isNotEmpty()) Chips("Catégories", categories, r.categories) { r = r.copy(categories = it) }
+        OutlinedTextField(r.name, { r = r.copy(name = it) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.flux_regles_nom_regle)) })
+        Text(appText(R.string.flux_regles_accepter), style = MaterialTheme.typography.titleSmall)
+        OutlinedTextField(r.accept, { r = r.copy(accept = it) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.flux_regles_mots_titre)) },
+            supportingText = { Text(appText(R.string.flux_regles_comme_recherche_flux)) })
+        OutlinedTextField(require, { require = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.flux_regles_exiger_tous_separes)) })
+        OutlinedTextField(reject, { reject = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.flux_regles_refuser_seul_suffit)) })
+        Chips(appText(R.string.flux_regles_reseaux_aucun_choisi), FeedNetwork.entries, r.networks, { it.label }) { r = r.copy(networks = it) }
+        if (sources.isNotEmpty()) Chips(appText(R.string.flux_regles_flux_aucun_choisi), sources.map { it.id }, r.sources, { id -> sources.firstOrNull { it.id == id }?.name ?: id }) { r = r.copy(sources = it) }
+        if (categories.isNotEmpty()) Chips(appText(R.string.flux_regles_categories), categories, r.categories) { r = r.copy(categories = it) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NumberField("Taille min (Go)", minSize, { minSize = it }, Modifier.weight(1f))
-            NumberField("Taille max (Go)", maxSize, { maxSize = it }, Modifier.weight(1f))
+            NumberField(appText(R.string.flux_regles_taille_min), minSize, { minSize = it }, Modifier.weight(1f))
+            NumberField(appText(R.string.flux_regles_taille_max), maxSize, { maxSize = it }, Modifier.weight(1f))
         }
-        Chips("Résolution", RESOLUTIONS, r.resolutions) { r = r.copy(resolutions = it) }
-        Chips("Source", SOURCES, r.releaseSources) { r = r.copy(releaseSources = it) }
-        Chips("Codec", CODECS, r.codecs) { r = r.copy(codecs = it) }
-        Text("HDR", style = MaterialTheme.typography.labelMedium)
+        Chips(appText(R.string.flux_regles_resolution), RESOLUTIONS, r.resolutions) { r = r.copy(resolutions = it) }
+        Chips(appText(R.string.flux_regles_source), SOURCES, r.releaseSources) { r = r.copy(releaseSources = it) }
+        Chips(appText(R.string.flux_regles_codec), CODECS, r.codecs) { r = r.copy(codecs = it) }
+        Text(appText(R.string.flux_regles_hdr), style = MaterialTheme.typography.labelMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             HdrWish.entries.forEach { h -> FilterChip(r.hdr == h, { r = r.copy(hdr = h) }, { Text(h.label) }) }
         }
-        Chips("Langue (au moins une)", LANGUAGES, r.languages) { r = r.copy(languages = it) }
-        OutlinedTextField(groups, { groups = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Équipes acceptées seulement (virgules)") })
-        OutlinedTextField(rejectGroups, { rejectGroups = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Équipes refusées (virgules)") })
+        Chips(appText(R.string.flux_regles_langue_moins), LANGUAGES, r.languages) { r = r.copy(languages = it) }
+        OutlinedTextField(groups, { groups = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.flux_regles_equipes_acceptees_seulement)) })
+        OutlinedTextField(rejectGroups, { rejectGroups = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.flux_regles_equipes_refusees_virgules)) })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NumberField("Année min", if (r.minYear > 0) r.minYear.toString() else "", { r = r.copy(minYear = it.toIntOrNull() ?: 0) }, Modifier.weight(1f))
-            NumberField("Année max", if (r.maxYear > 0) r.maxYear.toString() else "", { r = r.copy(maxYear = it.toIntOrNull() ?: 0) }, Modifier.weight(1f))
-            NumberField("Âge max (h)", if (r.maxAgeHours > 0) r.maxAgeHours.toString() else "", { r = r.copy(maxAgeHours = it.toIntOrNull() ?: 0) }, Modifier.weight(1f))
+            NumberField(appText(R.string.flux_regles_annee_min), if (r.minYear > 0) r.minYear.toString() else "", { r = r.copy(minYear = it.toIntOrNull() ?: 0) }, Modifier.weight(1f))
+            NumberField(appText(R.string.flux_regles_annee_max), if (r.maxYear > 0) r.maxYear.toString() else "", { r = r.copy(maxYear = it.toIntOrNull() ?: 0) }, Modifier.weight(1f))
+            NumberField(appText(R.string.flux_regles_age_max), if (r.maxAgeHours > 0) r.maxAgeHours.toString() else "", { r = r.copy(maxAgeHours = it.toIntOrNull() ?: 0) }, Modifier.weight(1f))
         }
 
         HorizontalDivider()
-        Text("Qualité, quotas et doublons", style = MaterialTheme.typography.titleSmall)
-        Text("Profil de qualité", style = MaterialTheme.typography.labelMedium)
+        Text(appText(R.string.flux_regles_qualite_quotas_doublons), style = MaterialTheme.typography.titleSmall)
+        Text(appText(R.string.flux_regles_profil_qualite), style = MaterialTheme.typography.labelMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(r.profile == null, { r = r.copy(profile = null) }, { Text("Aucun") })
+            FilterChip(r.profile == null, { r = r.copy(profile = null) }, { Text(appText(R.string.flux_regles_aucun)) })
             settings.profiles.forEach { p -> FilterChip(r.profile == p.name, { r = r.copy(profile = p.name) }, { Text(p.name) }) }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NumberField("Quota (0 : sans limite)", if (r.quota > 0) r.quota.toString() else "", { r = r.copy(quota = it.toIntOrNull() ?: 0) }, Modifier.weight(1f))
+            NumberField(appText(R.string.flux_regles_quota_sans_limite), if (r.quota > 0) r.quota.toString() else "", { r = r.copy(quota = it.toIntOrNull() ?: 0) }, Modifier.weight(1f))
             QuotaPeriod.entries.forEach { q -> FilterChip(r.quotaPeriod == q, { r = r.copy(quotaPeriod = q) }, { Text(q.label) }) }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Pas de doublon")
-                Text("Ne reprend pas un épisode ou un film déjà pris, téléchargé ou en cours, même sur un autre réseau.", style = MaterialTheme.typography.labelSmall)
+                Text(appText(R.string.flux_regles_pas_de_doublon))
+                Text(appText(R.string.flux_regles_ne_reprend_pas_episode), style = MaterialTheme.typography.labelSmall)
             }
             Switch(r.skipDuplicates, { r = r.copy(skipDuplicates = it) })
         }
 
         HorizontalDivider()
-        Text("Action", style = MaterialTheme.typography.titleSmall)
+        Text(appText(R.string.flux_regles_action), style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             RuleAction.entries.forEach { a -> FilterChip(r.action == a, { r = r.copy(action = a) }, { Text(a.label) }) }
         }
@@ -215,23 +217,23 @@ private fun RuleEditor(vm: MainViewModel, model: FeedModel, start: FluxRule) {
             if (built.accept.isBlank() && built.require.isEmpty() && built.sources.isEmpty() && built.categories.isEmpty() &&
                 built.groups.isEmpty() && built.resolutions.isEmpty() && built.profile == null
             ) Text(
-                "Sans mots, flux, catégorie, équipe, résolution ni profil, cette règle prendrait tout : elle te préviendra seulement, rien ne se téléchargera.",
+                appText(R.string.flux_regles_sans_mots_flux),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
             )
             Text(
-                "Les nouveautés vues par la DHT et Kad, et les flux privés non autorisés, ne se téléchargent jamais seuls : tu es prévenu à la place.",
+                appText(R.string.flux_regles_nouveautes_vues_dht),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            FolderField(vm, "Dossier", r.folder, { r = r.copy(folder = it) }, emptyLabel = "Dossier par défaut", defaultPath = vm.defaultSavePath())
-            OutlinedTextField(r.category, { r = r.copy(category = it) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Catégorie du torrent (facultatif)") })
+            FolderField(vm, appText(R.string.flux_rss_dossier), r.folder, { r = r.copy(folder = it) }, emptyLabel = appText(R.string.flux_rss_dossier_defaut), defaultPath = vm.defaultSavePath())
+            OutlinedTextField(r.category, { r = r.copy(category = it) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.flux_regles_categorie_torrent_facultatif)) })
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Règle active", Modifier.weight(1f))
+            Text(appText(R.string.flux_regles_regle_active), Modifier.weight(1f))
             Switch(r.enabled, { r = r.copy(enabled = it) })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ model.saveRule(current().copy(name = r.name.ifBlank { r.accept.ifBlank { "Règle" } })); model.editRule(null) }) { Text("Enregistrer") }
-            OutlinedButton({ model.editRule(null) }) { Text("Annuler") }
+            Button({ model.saveRule(current().copy(name = r.name.ifBlank { r.accept.ifBlank { appText(R.string.flux_rss_regle) } })); model.editRule(null) }) { Text(appText(R.string.flux_rss_enregistrer)) }
+            OutlinedButton({ model.editRule(null) }) { Text(appText(R.string.flux_rss_annuler)) }
         }
 
         // FX-21: what it would do with what already arrived
@@ -239,14 +241,14 @@ private fun RuleEditor(vm: MainViewModel, model: FeedModel, start: FluxRule) {
         val p = preview
         val taken = p?.count { it.second.take } ?: 0
         Text(
-            if (p == null) "Aperçu : lecture…" else "Aperçu sur ce qui est déjà arrivé : $taken pris, ${p.size - taken} refusé(s)" + if (p.size >= 200) " (200 premiers)" else "",
+            if (p == null) appText(R.string.flux_regles_apercu_lecture) else appText(R.string.flux_regles_apercu_deja_arrive, taken, p.size - taken) + if (p.size >= 200) appText(R.string.flux_regles_premiers) else "",
             style = MaterialTheme.typography.titleSmall,
         )
         p?.take(100)?.forEach { (item, d) ->
             Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                 Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                 Text(
-                    (if (d.take) "Pris : " else if (d.waitUntil > 0) "En attente : " else "Refusé : ") + d.reasons.joinToString(" ; "),
+                    (if (d.take) appText(R.string.flux_regles_pris) else if (d.waitUntil > 0) appText(R.string.flux_regles_attente) else appText(R.string.flux_regles_refuse)) + d.reasons.joinToString(" ; "),
                     style = MaterialTheme.typography.labelSmall,
                     color = if (d.take) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -265,10 +267,10 @@ private fun Profiles(model: FeedModel) {
         item {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Un profil dit quelles qualités prendre, de la meilleure à la moins bonne. La règle remplace une version déjà prise par une meilleure tant que le plafond n'est pas atteint, remplace par une PROPER ou une REPACK de même qualité, et peut attendre quelques heures pour prendre la meilleure version arrivée.",
+                    appText(R.string.flux_regles_profil_dit_quelles),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Button({ editing = QualityProfile("") }) { Icon(Icons.Default.Add, null); Text(" Nouveau profil") }
+                Button({ editing = QualityProfile("") }) { Icon(Icons.Default.Add, null); Text(appText(R.string.flux_regles_nouveau_profil)) }
             }
         }
         items(settings.profiles, key = { it.name }) { p ->
@@ -277,16 +279,16 @@ private fun Profiles(model: FeedModel) {
                     Text(p.name)
                     Text(
                         listOfNotNull(
-                            p.resolutions.joinToString(" > ").ifEmpty { "toutes résolutions" },
+                            p.resolutions.joinToString(" > ").ifEmpty { appText(R.string.flux_regles_toutes_resolutions) },
                             p.sources.takeIf { it.isNotEmpty() }?.joinToString(" > "),
-                            p.cutoff?.let { "plafond $it" } ?: "sans mise à niveau",
-                            if (p.properRepack) "PROPER/REPACK" else null,
-                            if (p.waitHours > 0) "attente ${p.waitHours} h" else null,
+                            p.cutoff?.let { appText(R.string.flux_regles_plafond, it) } ?: appText(R.string.flux_regles_sans_mise_niveau),
+                            if (p.properRepack) appText(R.string.flux_regles_proper_repack) else null,
+                            if (p.waitHours > 0) appText(R.string.flux_regles_attente2, p.waitHours) else null,
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
-                IconButton({ model.removeProfile(p.name) }) { Icon(Icons.Default.Delete, "Supprimer le profil") }
+                IconButton({ model.removeProfile(p.name) }) { Icon(Icons.Default.Delete, appText(R.string.flux_regles_supprimer_profil)) }
             }
         }
     }
@@ -299,41 +301,41 @@ private fun ProfileDialog(start: QualityProfile, save: (QualityProfile) -> Unit,
     fun <T> moved(list: List<T>, i: Int, by: Int): List<T> = list.toMutableList().apply { val to = i + by; if (to in indices) add(to, removeAt(i)) }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text(if (start.name.isEmpty()) "Nouveau profil" else "Profil « ${start.name} »") },
+        title = { Text(if (start.name.isEmpty()) appText(R.string.flux_regles_nouveau_profil2) else appText(R.string.flux_regles_profil2, start.name)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(p.name, { p = p.copy(name = it) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Nom") }, enabled = start.name.isEmpty())
-                Text("Résolutions voulues, la meilleure en haut", style = MaterialTheme.typography.labelMedium)
+                OutlinedTextField(p.name, { p = p.copy(name = it) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.flux_rss_nom)) }, enabled = start.name.isEmpty())
+                Text(appText(R.string.flux_regles_resolutions_voulues_meilleure), style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     RESOLUTIONS.forEach { v -> FilterChip(v in p.resolutions, { p = p.copy(resolutions = if (v in p.resolutions) p.resolutions - v else (p.resolutions + v).sortedBy { RESOLUTIONS.indexOf(it) }) }, { Text(v) }) }
                 }
-                Text("Sources voulues, la meilleure en haut (aucune : toutes)", style = MaterialTheme.typography.labelMedium)
+                Text(appText(R.string.flux_regles_sources_voulues_meilleure), style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SOURCES.forEach { v -> FilterChip(v in p.sources, { p = p.copy(sources = if (v in p.sources) p.sources - v else p.sources + v) }, { Text(v) }) }
                 }
                 p.sources.forEachIndexed { i, s ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("${i + 1}. $s", Modifier.weight(1f))
-                        IconButton({ p = p.copy(sources = moved(p.sources, i, -1)) }, enabled = i > 0) { Icon(Icons.Default.KeyboardArrowUp, "Monter") }
-                        IconButton({ p = p.copy(sources = moved(p.sources, i, 1)) }, enabled = i < p.sources.size - 1) { Icon(Icons.Default.KeyboardArrowDown, "Descendre") }
+                        IconButton({ p = p.copy(sources = moved(p.sources, i, -1)) }, enabled = i > 0) { Icon(Icons.Default.KeyboardArrowUp, appText(R.string.flux_regles_monter)) }
+                        IconButton({ p = p.copy(sources = moved(p.sources, i, 1)) }, enabled = i < p.sources.size - 1) { Icon(Icons.Default.KeyboardArrowDown, appText(R.string.flux_regles_descendre)) }
                     }
                 }
-                Text("Plafond de mise à niveau", style = MaterialTheme.typography.labelMedium)
+                Text(appText(R.string.flux_regles_plafond_mise_niveau), style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(p.cutoff == null, { p = p.copy(cutoff = null) }, { Text("Garder la première") })
+                    FilterChip(p.cutoff == null, { p = p.copy(cutoff = null) }, { Text(appText(R.string.flux_regles_garder_premiere)) })
                     p.resolutions.forEach { v -> FilterChip(p.cutoff == v, { p = p.copy(cutoff = v) }, { Text(v) }) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Remplacer par PROPER / REPACK", Modifier.weight(1f))
+                    Text(appText(R.string.flux_regles_remplacer_proper_repack), Modifier.weight(1f))
                     Switch(p.properRepack, { p = p.copy(properRepack = it) })
                 }
                 OutlinedTextField(if (p.waitHours > 0) p.waitHours.toString() else "", { v -> p = p.copy(waitHours = v.filter { it.isDigit() }.take(3).toIntOrNull() ?: 0) },
-                    Modifier.fillMaxWidth(), singleLine = true, label = { Text("Attendre une meilleure version (heures, 0 : non)") },
+                    Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.flux_regles_attendre_meilleure_version)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
             }
         },
-        confirmButton = { TextButton({ save(p.copy(name = p.name.trim())) }, enabled = p.name.isNotBlank()) { Text("Enregistrer") } },
-        dismissButton = { TextButton(close) { Text("Annuler") } },
+        confirmButton = { TextButton({ save(p.copy(name = p.name.trim())) }, enabled = p.name.isNotBlank()) { Text(appText(R.string.flux_rss_enregistrer)) } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.flux_rss_annuler)) } },
     )
 }
 
@@ -349,13 +351,13 @@ private fun DecisionLog(model: FeedModel) {
         item {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(rule == null, { rule = null }, { Text("Toutes les règles") })
+                    FilterChip(rule == null, { rule = null }, { Text(appText(R.string.flux_regles_toutes_regles)) })
                     rules.rules.forEach { r -> FilterChip(rule == r.id, { rule = r.id }, { Text(r.name) }) }
-                    FilterChip(onlyTaken, { onlyTaken = !onlyTaken }, { Text("Pris seulement") })
+                    FilterChip(onlyTaken, { onlyTaken = !onlyTaken }, { Text(appText(R.string.flux_regles_pris_seulement)) })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${shown.size} décision(s), les 5 000 dernières gardées", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
-                    TextButton({ model.clearJournal() }) { Text("Effacer le journal", color = MaterialTheme.colorScheme.error) }
+                    Text(appText(R.string.flux_regles_decision_dernieres_gardees, shown.size), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+                    TextButton({ model.clearJournal() }) { Text(appText(R.string.flux_regles_effacer_journal), color = MaterialTheme.colorScheme.error) }
                 }
             }
         }
@@ -368,7 +370,7 @@ private fun DecisionRow(e: DecisionEntry) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Text(
             DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(e.at)) + " · " + e.ruleName + " · " +
-                when { e.taken -> e.action?.label ?: "Pris"; e.waiting -> "En attente d'une meilleure version"; else -> "Refusé" },
+                when { e.taken -> e.action?.label ?: appText(R.string.flux_regles_pris2); e.waiting -> appText(R.string.flux_regles_attente_meilleure_version); else -> appText(R.string.flux_regles_refuse2) },
             style = MaterialTheme.typography.labelSmall,
             color = if (e.taken) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
