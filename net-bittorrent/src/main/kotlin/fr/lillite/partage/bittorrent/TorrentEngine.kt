@@ -13,7 +13,6 @@ import fr.lillite.partage.core.TransferEngine
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.files.writeBytesAtomically
-import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.trackers.FamilyChoice
@@ -1926,7 +1925,7 @@ class TorrentEngine(
                 heldGiven = opts.filePriorities?.size ?: 0,
             )
         }
-        if (isNew && torrentBytes != null) rememberHttpSeeds(hash, torrentBytes)
+        if (torrentBytes != null) rememberHttpSeeds(hash, torrentBytes)
         val result = runCatching { addParamsRaw(atp, opts) }
             .onFailure { if (isNew) meta.restore(hash, previous) }
             .getOrThrow()
@@ -1940,6 +1939,8 @@ class TorrentEngine(
 
     /** RS-46: the BEP 17 seeds of the .torrent, that libtorrent 2 no longer reads. */
     private fun rememberHttpSeeds(hash: String, torrentBytes: ByteArray) {
+        // the .torrent of a torrent already there (added as a magnet first) gives its seeds too
+        if (meta[hash].httpSeeds.isNotEmpty()) return
         val seeds = Bep17Seeds.httpSeedsOf(torrentBytes)
         if (seeds.isNotEmpty()) meta.update(hash) { it.copy(httpSeeds = seeds) }
     }
@@ -2232,24 +2233,31 @@ class TorrentEngine(
      * BitTorrent proxy when one is set). Never for a private torrent.
      */
     private fun addMirrorSeeds(h: TorrentHandle) {
-        if (isPrivate(h)) return
+        // never for a private torrent, nor one kept on I2P (a clearnet request would show it)
+        if (isPrivate(h) || h.flags.and_(TorrentFlags.I2P_TORRENT).non_zero()) return
         val ti = h.torrentFile() ?: return
         val trackers = h.trackers().map { it.url() }
         val have = h.urlSeeds().toList()
-        WebMirrors.seedsFor(trackers, ti.name(), have).forEach { h.swig().add_url_seed(it) }
-        if (!WebMirrors.isAcademic(trackers) || have.any { it.startsWith("http") }) return
+        WebMirrors.seedsFor(trackers, ti.name(), have, ti.numFiles()).forEach { h.swig().add_url_seed(it) }
+        val hashes = h.swig().info_hashes()
+        // Academic Torrents knows its torrents by their v1 hash
+        if (!WebMirrors.isAcademic(trackers) || have.any { it.startsWith("http") } || !hashes.has_v1()) return
         val id = idOf(h)
-        val hex = h.infoHash().toHex()
+        val hex = hashes.getV1().to_hex()
         scope.launch(Dispatchers.IO) {
-            val proxy = settings.sideProxy() ?: return@launch
-            val r = runCatching { FullScrape.httpGet(WebMirrors.academicTorrentUrl(hex), proxy) }.getOrNull() ?: return@launch
-            val body = r.body ?: return@launch
-            // a .torrent is small: read at most 16 Mio
-            val bytes = body.use { s -> s.readUpTo(16 * 1024 * 1024) }
-            val seeds = WebMirrors.urlListOf(bytes)
-            if (seeds.isNotEmpty()) withHandle(id) { hh -> seeds.forEach { hh.swig().add_url_seed(it) } }
-            if (seeds.isNotEmpty()) Journal.i(TAG, "Academic Torrents : ${seeds.size} miroir(s) web ajouté(s)")
+            val seeds = runCatching { academicSeeds(hex) }.onFailure { Journal.w(TAG, "Academic Torrents : ${it.message}") }.getOrNull().orEmpty()
+            if (seeds.isEmpty()) return@launch
+            withHandle(id) { hh -> seeds.forEach { hh.swig().add_url_seed(it) } }
+            Journal.i(TAG, "Academic Torrents : ${seeds.size} miroir(s) web ajouté(s)")
         }
+    }
+
+    /** RS-29: the url-list of Academic Torrents' own .torrent of [hex], through the BitTorrent proxy (none: nothing asked). */
+    private fun academicSeeds(hex: String): List<String> {
+        val proxy = settings.sideProxy() ?: return emptyList()
+        val body = FullScrape.httpGet(WebMirrors.academicTorrentUrl(hex), proxy).body ?: return emptyList()
+        // a .torrent is small: read at most 16 Mio
+        return WebMirrors.urlListOf(body.use { s -> s.readUpTo(16 * 1024 * 1024) })
     }
 
     /** LC-4, last resort: a held magnet whose organizing failed downloads all its files rather than none. */
@@ -4246,7 +4254,8 @@ class TorrentEngine(
             buildList {
                 forEachHandle { h ->
                     val urls = meta[idOf(h)].httpSeeds
-                    if (urls.isEmpty()) return@forEachHandle
+                    // a torrent kept on I2P never asks a clearnet seed
+                    if (urls.isEmpty() || h.flags.and_(TorrentFlags.I2P_TORRENT).non_zero()) return@forEachHandle
                     val st = h.status()
                     if (st.state() != TorrentStatus.State.DOWNLOADING || st.flags().and_(TorrentFlags.PAUSED).non_zero()) return@forEachHandle
                     val ti = h.torrentFile() ?: return@forEachHandle

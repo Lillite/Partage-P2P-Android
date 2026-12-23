@@ -10,12 +10,14 @@ class WebMirrorsTest {
     private val archive = listOf("http://bt1.archive.org:6969/announce", "http://bt2.archive.org:6969/announce")
 
     @Test fun anArchiveTorrentGetsTheArchiveAsWebSeed() {
-        assertEquals(listOf(WebMirrors.ARCHIVE_SEED), WebMirrors.seedsFor(archive, "night_of_the_living_dead", emptyList()))
+        assertEquals(listOf(WebMirrors.ARCHIVE_SEED), WebMirrors.seedsFor(archive, "night_of_the_living_dead", emptyList(), 5))
         // already there (a .torrent of the Archive has its url-list), another tracker, a name that is no item
-        assertTrue(WebMirrors.seedsFor(archive, "item", listOf("https://archive.org/download/")).isEmpty())
-        assertTrue(WebMirrors.seedsFor(listOf("udp://tracker.example:1337"), "item", emptyList()).isEmpty())
-        assertTrue(WebMirrors.seedsFor(listOf("http://archive.org.evil.example/announce"), "item", emptyList()).isEmpty())
-        assertTrue(WebMirrors.seedsFor(archive, "../etc", emptyList()).isEmpty())
+        assertTrue(WebMirrors.seedsFor(archive, "item", listOf("https://archive.org/download/"), 5).isEmpty())
+        assertTrue(WebMirrors.seedsFor(listOf("udp://tracker.example:1337"), "item", emptyList(), 5).isEmpty())
+        assertTrue(WebMirrors.seedsFor(listOf("http://archive.org.evil.example/announce"), "item", emptyList(), 5).isEmpty())
+        assertTrue(WebMirrors.seedsFor(archive, "../etc", emptyList(), 5).isEmpty())
+        // one file: libtorrent would leave the item's folder out of the address
+        assertTrue(WebMirrors.seedsFor(archive, "film.mp4", emptyList(), 1).isEmpty())
     }
 
     @Test fun academicTorrentsMirrorsComeFromItsOwnTorrent() {

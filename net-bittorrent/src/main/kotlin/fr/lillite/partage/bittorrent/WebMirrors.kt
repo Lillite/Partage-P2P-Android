@@ -22,9 +22,13 @@ object WebMirrors {
 
     fun isAcademic(trackers: List<String>): Boolean = hosts(trackers).any { it == "academictorrents.com" || it.endsWith(".academictorrents.com") }
 
-    /** The web seeds to add once the name is known (metadata received), none when they are there already. */
-    fun seedsFor(trackers: List<String>, name: String, have: List<String>): List<String> {
-        if (!isArchive(trackers) || !ITEM.matches(name)) return emptyList()
+    /**
+     * The web seeds to add once the name is known (metadata received), none when they are there
+     * already. Multi-file only: for one file libtorrent adds the file's name alone, and the item's
+     * folder would be missing from the address (the Archive's torrents carry their _meta.xml: always several).
+     */
+    fun seedsFor(trackers: List<String>, name: String, have: List<String>, files: Int): List<String> {
+        if (files < 2 || !isArchive(trackers) || !ITEM.matches(name)) return emptyList()
         return if (have.any { it.startsWith("https://archive.org/download") || it.startsWith("http://archive.org/download") }) emptyList() else listOf(ARCHIVE_SEED)
     }
 

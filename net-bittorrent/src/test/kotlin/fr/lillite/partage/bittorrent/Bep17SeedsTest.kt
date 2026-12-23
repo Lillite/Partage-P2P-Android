@@ -25,6 +25,8 @@ class Bep17SeedsTest {
         assertEquals(listOf("http://one.example/s"), Bep17Seeds.httpSeedsOf(Bencode.encode(mapOf("httpseeds" to "http://one.example/s"))))
         assertTrue(Bep17Seeds.httpSeedsOf(Bencode.encode(mapOf("announce" to "http://t/a"))).isEmpty())
         assertTrue(Bep17Seeds.httpSeedsOf("pas un torrent".toByteArray()).isEmpty())
+        // an address that is no URL is left out (it would stop the worker at each try)
+        assertEquals(listOf("http://ok.example/s"), Bep17Seeds.httpSeedsOf(Bencode.encode(mapOf("httpseeds" to listOf("http://bad host/|x", "http://ok.example/s")))))
     }
 
     @Test fun theRequestCarriesTheHashByteByByteAndThePiece() {
@@ -36,7 +38,8 @@ class Bep17SeedsTest {
     private class FakeHost(val target: Bep17Seeds.Target, pieces: List<Int>) : Bep17Seeds.Host {
         val wanted = Collections.synchronizedList(pieces.toMutableList())
         val delivered = Collections.synchronizedList(mutableListOf<Pair<Int, Int>>())
-        override fun seededTorrents() = listOf(target)
+        var downloading = true
+        override fun seededTorrents() = if (downloading) listOf(target) else emptyList()
         override fun piecesToFetch(id: String) = wanted.toList()
         override fun deliver(id: String, piece: Int, data: ByteArray) {
             delivered += piece to data.size
@@ -49,7 +52,7 @@ class Bep17SeedsTest {
         val target = Bep17Seeds.Target("t", hash, listOf("http://seed.example/s"), pieceLength = 16, totalSize = 40)
         val host = FakeHost(target, listOf(0, 1, 2))
         val asked = mutableListOf<URL>()
-        val seeds = Bep17Seeds(this, host, { u, _ ->
+        val seeds = Bep17Seeds(this, host, { u, _, _ ->
             asked += u
             val piece = u.query.substringAfter("piece=").toInt()
             Bep17Seeds.Answer(200, ByteArray(target.pieceSize(piece)))
@@ -65,7 +68,7 @@ class Bep17SeedsTest {
         val target = Bep17Seeds.Target("t", hash, listOf("http://seed.example/s"), pieceLength = 16, totalSize = 32)
         val host = FakeHost(target, listOf(0))
         var calls = 0
-        val seeds = Bep17Seeds(this, host, { _, _ ->
+        val seeds = Bep17Seeds(this, host, { _, _, _ ->
             calls++
             when (calls) {
                 1 -> Bep17Seeds.Answer(503, "120".toByteArray())
@@ -87,11 +90,58 @@ class Bep17SeedsTest {
         seeds.stopAll()
     }
 
+    @Test fun aPausedTorrentStopsItsWorkerEvenBetweenQuickAnswers() = runTest {
+        val target = Bep17Seeds.Target("t", hash, listOf("http://seed.example/s"), pieceLength = 16, totalSize = 16 * 100)
+        val host = FakeHost(target, (0 until 100).toList())
+        lateinit var seeds: Bep17Seeds
+        seeds = Bep17Seeds(this, host, { u, _, _ ->
+            val piece = u.query.substringAfter("piece=").toInt()
+            // the user pauses the torrent after the third piece
+            if (piece == 2) {
+                host.downloading = false
+                seeds.step()
+            }
+            Bep17Seeds.Answer(200, ByteArray(16))
+        }, StandardTestDispatcher(testScheduler))
+        seeds.step()
+        runCurrent()
+        assertEquals(3, host.delivered.size)
+    }
+
+    @Test fun busyAnswersAreNeverFailures() = runTest {
+        val target = Bep17Seeds.Target("t", hash, listOf("http://seed.example/s"), pieceLength = 16, totalSize = 16)
+        val host = FakeHost(target, listOf(0))
+        var calls = 0
+        val seeds = Bep17Seeds(this, host, { _, _, _ ->
+            calls++
+            if (calls <= Bep17Seeds.MAX_FAILURES + 3) Bep17Seeds.Answer(503, "1".toByteArray()) else Bep17Seeds.Answer(200, ByteArray(16))
+        }, StandardTestDispatcher(testScheduler))
+        seeds.step()
+        advanceTimeBy(60_000)
+        assertEquals(listOf(0 to 16), host.delivered.toList())
+        seeds.stopAll()
+    }
+
+    @Test fun aFewWorkersAtOnceAndAnAnswerReadNoFurtherThanThePiece() = runTest {
+        val target = Bep17Seeds.Target("t", hash, List(10) { "http://s$it.example/s" }, pieceLength = 16, totalSize = 16 * 50)
+        val host = FakeHost(target, (0 until 50).toList())
+        val limits = Collections.synchronizedList(mutableListOf<Int>())
+        val seeds = Bep17Seeds(this, host, { _, _, max ->
+            limits += max
+            Bep17Seeds.Answer(503, "600".toByteArray())
+        }, StandardTestDispatcher(testScheduler))
+        seeds.step()
+        runCurrent()
+        assertEquals(Bep17Seeds.MAX_WORKERS, limits.size)
+        assertTrue(limits.all { it == 17 })
+        seeds.stopAll()
+    }
+
     @Test fun aSeedThatKeepsFailingIsLeftAlone() = runTest {
         val target = Bep17Seeds.Target("t", hash, listOf("http://seed.example/s"), pieceLength = 16, totalSize = 32)
         val host = FakeHost(target, listOf(0, 1))
         var calls = 0
-        val seeds = Bep17Seeds(this, host, { _, _ ->
+        val seeds = Bep17Seeds(this, host, { _, _, _ ->
             calls++
             Bep17Seeds.Answer(404, ByteArray(0))
         }, StandardTestDispatcher(testScheduler))

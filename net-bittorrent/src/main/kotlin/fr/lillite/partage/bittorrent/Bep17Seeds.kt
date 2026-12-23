@@ -2,13 +2,15 @@ package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.bittorrent.i2p.Bencode
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.readUpTo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.IOException
+import kotlinx.coroutines.yield
 import java.net.HttpURLConnection
 import java.net.Proxy
 import java.net.URI
@@ -25,7 +27,7 @@ import java.util.concurrent.ConcurrentHashMap
 class Bep17Seeds(
     private val scope: CoroutineScope,
     private val host: Host,
-    private val fetch: (URL, Proxy) -> Answer = ::httpGet,
+    private val fetch: (URL, Proxy, Int) -> Answer = ::httpGet,
     private val io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
 ) {
     /** What the engine gives the workers; every call is short and takes the session lock itself. */
@@ -49,6 +51,9 @@ class Bep17Seeds(
     /** An HTTP answer: its status and body (the piece, or the seconds to wait). */
     class Answer(val code: Int, val body: ByteArray)
 
+    /** What one request gave: how long to wait before the next one, and whether it counts as a failure. */
+    private class Outcome(val waitMs: Long, val failed: Boolean)
+
     private val workers = ConcurrentHashMap<String, Job>()
     private val taken = ConcurrentHashMap.newKeySet<String>()
     private val given = ConcurrentHashMap<String, String>()
@@ -63,6 +68,8 @@ class Bep17Seeds(
             for (url in t.urls) {
                 val key = "${t.id} $url"
                 if (given.containsKey(key) || workers[key]?.isActive == true) continue
+                // each worker holds a piece in memory: a few at once for the whole app
+                if (workers.values.count { it.isActive } >= MAX_WORKERS) return
                 workers[key] = scope.launch(io) { work(t, url, key) }
             }
         }
@@ -83,40 +90,48 @@ class Bep17Seeds(
 
     private suspend fun work(t: Target, url: String, key: String) {
         var failures = 0
-        while (scope.isActive && failures < MAX_FAILURES) {
+        // the worker's own job: stopped as soon as its torrent is paused or removed (step), even between quick answers
+        while (currentCoroutineContext().isActive && failures < MAX_FAILURES) {
             val proxy = host.proxy() ?: return
             val piece = host.piecesToFetch(t.id).firstOrNull { taken.add("${t.id} $it") } ?: return
-            val wait = try {
+            val o = try {
                 ask(t, url, piece, proxy)
             } finally {
                 taken.remove("${t.id} $piece")
             }
-            if (wait == 0L) failures = 0 else failures++
-            if (wait > 0) delay(wait)
+            // a 503 is the seed's normal way to pace us (BEP 17): waited, never a failure
+            failures = if (o.failed) failures + 1 else 0
+            if (o.waitMs > 0) delay(o.waitMs) else yield()
         }
-        given[key] = "trop d'échecs"
-        Journal.w(TAG, "Graine HTTP (BEP 17) laissée de côté : ${hostOf(url)}")
+        if (failures >= MAX_FAILURES) {
+            given[key] = "trop d'échecs"
+            Journal.w(TAG, "Graine HTTP (BEP 17) laissée de côté : ${hostOf(url)}")
+        }
     }
 
     /** One piece asked: 0 when it came, else how long to wait before the next request (ms). */
-    private fun ask(t: Target, url: String, piece: Int, proxy: Proxy): Long {
+    private fun ask(t: Target, url: String, piece: Int, proxy: Proxy): Outcome {
+        val size = t.pieceSize(piece)
         val a = try {
-            fetch(requestUrl(url, t.infoHash, piece), proxy)
-        } catch (_: IOException) {
-            return RETRY_MS
+            // one byte more than the piece: a longer answer is seen as wrong without reading it all
+            fetch(requestUrl(url, t.infoHash, piece), proxy, size + 1)
+        } catch (e: java.util.concurrent.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return Outcome(RETRY_MS, failed = true)
         }
         return when {
-            a.code == HttpURLConnection.HTTP_OK && a.body.size == t.pieceSize(piece) -> {
+            a.code == HttpURLConnection.HTTP_OK && a.body.size == size -> {
                 host.deliver(t.id, piece, a.body)
                 piecesDelivered++
-                0L
+                Outcome(0L, failed = false)
             }
 
             // BEP 17: « 503 » and the seconds to wait as the body
             a.code == HttpURLConnection.HTTP_UNAVAILABLE ->
-                (a.body.toString(Charsets.US_ASCII).trim().toLongOrNull() ?: 60L).coerceIn(1, 3_600) * 1_000
+                Outcome((a.body.toString(Charsets.US_ASCII).trim().toLongOrNull() ?: 60L).coerceIn(1, 3_600) * 1_000, failed = false)
 
-            else -> RETRY_MS
+            else -> Outcome(RETRY_MS, failed = true)
         }
     }
 
@@ -126,7 +141,10 @@ class Bep17Seeds(
         const val RETRY_MS = 30_000L
 
         /** Pieces of more than this are refused: an answer is read whole in memory. */
-        const val MAX_PIECE = 32 * 1024 * 1024
+        const val MAX_PIECE = 16 * 1024 * 1024
+
+        /** Workers at once for the whole app (each holds one piece in memory). */
+        const val MAX_WORKERS = 4
 
         /** The « httpseeds » of a .torrent (http and https only), or nothing. */
         fun httpSeedsOf(torrent: ByteArray): List<String> = runCatching {
@@ -137,7 +155,9 @@ class Bep17Seeds(
                 is ByteArray -> listOf(v.toString(Charsets.UTF_8))
                 else -> emptyList()
             }
-            list.map { it.trim() }.filter { it.startsWith("http://") || it.startsWith("https://") }.distinct().take(MAX_SEEDS)
+            list.map { it.trim() }
+                .filter { (it.startsWith("http://") || it.startsWith("https://")) && runCatching { URI(it).toURL() }.isSuccess }
+                .distinct().take(MAX_SEEDS)
         }.getOrDefault(emptyList())
 
         private const val MAX_SEEDS = 8
@@ -151,7 +171,7 @@ class Bep17Seeds(
 
         private fun hostOf(url: String) = runCatching { URI(url).host }.getOrNull() ?: "?"
 
-        private fun httpGet(u: URL, proxy: Proxy): Answer {
+        private fun httpGet(u: URL, proxy: Proxy, max: Int): Answer {
             val c = u.openConnection(proxy) as HttpURLConnection
             c.connectTimeout = 20_000
             c.readTimeout = 60_000
@@ -160,17 +180,7 @@ class Bep17Seeds(
             try {
                 val code = c.responseCode
                 val stream = if (code in 200..299) c.inputStream else c.errorStream
-                val body = stream?.use { s ->
-                    val out = java.io.ByteArrayOutputStream()
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = s.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        if (out.size() > MAX_PIECE) throw IOException("réponse trop grande")
-                    }
-                    out.toByteArray()
-                } ?: ByteArray(0)
+                val body = stream?.use { it.readUpTo(max) } ?: ByteArray(0)
                 return Answer(code, body)
             } finally {
                 c.disconnect()
