@@ -2103,6 +2103,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         bittorrent: Boolean = prefs.settings.value.searchBittorrent,
         mode: String = prefs.settings.value.emuleSearchMode,
         i2p: Boolean = bittorrent && prefs.settings.value.searchI2p,
+        /** RS-26: filled with the names of the sources reached over I2P (their hashes are never counted). */
+        i2pNames: MutableSet<String>? = null,
     ): List<SearchSource> {
         val s = prefs.settings.value
         val text = query?.text.orEmpty()
@@ -2124,6 +2126,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             // LD-41: the sites on I2P follow the I2P chip (searches run by the app itself: with
             // BitTorrent, as before), the others the BitTorrent one
             list += web.filter { (_, onI2p) -> if (onI2p) i2p else bittorrent }.map { it.first }
+            i2pNames?.addAll(web.filter { it.second }.map { it.first.name })
         }
         return list
     }
@@ -2304,12 +2307,16 @@ class Engines(private val context: Context, val prefs: Prefs) {
         bittorrent: Boolean = prefs.settings.value.searchBittorrent,
         mode: String = prefs.settings.value.emuleSearchMode,
         i2p: Boolean = bittorrent && prefs.settings.value.searchI2p,
+        /** RS-26, RS-27: the sources of the results without any are counted (the search screen only). */
+        count: Boolean = false,
     ): UnifiedSearch {
         val s = prefs.settings.value
-        val sources = searchSources(query, emule, bittorrent, mode, i2p)
+        val onI2p = HashSet<String>()
+        val sources = searchSources(query, emule, bittorrent, mode, i2p, onI2p)
         return UnifiedSearch(
             sources, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes,
-            carefulTitles = s.carefulTitles, parallel = cpuParallel(sources.size), counter = sourceCounter(bittorrent),
+            carefulTitles = s.carefulTitles, parallel = cpuParallel(sources.size),
+            counter = sourceCounter(bittorrent).takeIf { count }, notCountable = onI2p,
         )
     }
 

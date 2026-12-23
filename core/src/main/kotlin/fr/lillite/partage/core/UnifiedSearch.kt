@@ -114,6 +114,11 @@ class UnifiedSearch(
     private val parallel: Int = 0,
     /** RS-26, RS-27: counts the sources of the public results that came without any; null: never. */
     private val counter: SourceCounter? = null,
+    /**
+     * RS-26, RS-27: sources whose hashes are never counted, besides those that say so themselves
+     * (the sites reached over I2P: counting from the phone's address would tell what is looked at there).
+     */
+    private val notCountable: Set<String> = emptySet(),
 ) {
     private val carefulTitles = carefulTitles.coerceIn(1, SearchSource.CAREFUL_TITLES_MAX)
 
@@ -146,7 +151,10 @@ class UnifiedSearch(
         val keptPrivate = HashSet<String>()
         // wakes the counting: a hash queued, a source done
         val wake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
-        val counting = counter.takeIf { it != null && SourceCounting.worthCounting(sources) }
+        val counting = counter.takeIf { it != null && SourceCounting.worthCounting(sources, notCountable) }
+        // the BitTorrent sources that keep their hashes private, still answering: nothing is sent before they have
+        // (a hash they give is then known as private); a live search's later answers are best effort
+        var privateAnswering = sources.count { it.network == NetworkId.BITTORRENT && (!it.countable || it.name in notCountable) }
         val ticker = launch {
             while (true) {
                 kotlinx.coroutines.delay(publishEveryMillis)
@@ -158,7 +166,7 @@ class UnifiedSearch(
             // the counting ends after the sources (and their pages), with nothing left to count;
             // a live search keeps it (its new results are counted too) until the screen closes it
             remaining++
-            val queue = CountQueue(lock, toCount, counted, keptPrivate, wake) { remaining <= 1 && live == null }
+            val queue = CountQueue(lock, toCount, counted, keptPrivate, wake, { privateAnswering > 0 }) { remaining <= 1 && live == null }
             launch {
                 countSources(counting, queue, merger) { found -> if (found) dirty = true }
                 lock.withLock {
@@ -173,6 +181,7 @@ class UnifiedSearch(
         val t0 = System.currentTimeMillis()
         for (source in sources) launch {
             var count = 0
+            val countableHere = source.countable && source.name !in notCountable
 
             // catalogues that only take words get the text without operators
             // (a query of exclusions only has no words left: it is sent as typed, the filters still apply;
@@ -197,14 +206,15 @@ class UnifiedSearch(
 
             // OE-5: each result is checked against the search that found it
             fun acceptFor(by: SearchQuery): suspend (SearchHit) -> Unit = accept@{ hit ->
+                // a private hash is known as such even when the filters hide its result
+                val kept = if (counting != null) SourceCounting.keptPrivate(hit, source, countableHere) else null
+                if (kept != null) lock.withLock { keptPrivate += kept }
                 if (!keep(hit, by)) return@accept
                 count++
-                val hex = if (counting != null) SourceCounting.countable(hit, source) else null
-                val kept = if (counting != null) SourceCounting.keptPrivate(hit, source) else null
+                val hex = if (counting != null) SourceCounting.countable(hit, source, countableHere) else null
                 lock.withLock {
                     val added = merger.add(hit)
                     if (added) { dirty = true; have.value = merger.size }
-                    if (kept != null) keptPrivate += kept
                     if (added && hex != null) queueCount(hex, hit, toCount, counted, keptPrivate, wake)
                 }
             }
@@ -212,13 +222,13 @@ class UnifiedSearch(
             var fresh = 0
             // Files published since: in their place by relevance, not after the pages already loaded.
             val acceptLive: suspend (SearchHit) -> Unit = accept@{ hit ->
+                val kept = if (counting != null) SourceCounting.keptPrivate(hit, source, countableHere) else null
+                if (kept != null) lock.withLock { keptPrivate += kept }
                 if (!keep(hit, query)) return@accept
-                val hex = if (counting != null) SourceCounting.countable(hit, source) else null
-                val kept = if (counting != null) SourceCounting.keptPrivate(hit, source) else null
+                val hex = if (counting != null) SourceCounting.countable(hit, source, countableHere) else null
                 lock.withLock {
                     val added = merger.add(hit, live = true)
                     if (added) { fresh++; dirty = true; have.value = merger.size }
-                    if (kept != null) keptPrivate += kept
                     if (added && hex != null) queueCount(hex, hit, toCount, counted, keptPrivate, wake)
                 }
             }
@@ -354,6 +364,7 @@ class UnifiedSearch(
                 states[source.name] = end
                 publish()
                 // a live search stays open (the screen closes it); otherwise done when all sources are
+                if (source.network == NetworkId.BITTORRENT && !countableHere) privateAnswering--
                 if (--remaining == 0 && live == null) { ticker.cancel(); close() }
                 wake.trySend(Unit)
             }
@@ -368,6 +379,8 @@ class UnifiedSearch(
         val counted: HashSet<String>,
         val keptPrivate: HashSet<String>,
         val wake: kotlinx.coroutines.channels.Channel<Unit>,
+        /** A source that keeps its hashes private has not answered yet: nothing is sent meanwhile. */
+        val privateAnswering: () -> Boolean,
         /** Every source has answered and the search is not live: nothing more will come. */
         val sourcesDone: () -> Boolean,
     )
@@ -396,7 +409,7 @@ class UnifiedSearch(
         var endBy = Long.MAX_VALUE
         var over = false
         while (!over) {
-            val (waiting, done) = q.lock.withLock { q.toCount.size to q.sourcesDone() }
+            val (waiting, done) = q.lock.withLock { (if (q.privateAnswering()) 0 else q.toCount.size) to q.sourcesDone() }
             if (done && endBy == Long.MAX_VALUE) endBy = System.currentTimeMillis() + SourceCounting.AFTER_END_MS
             over = (waiting == 0 && done) || System.currentTimeMillis() > endBy
             when {

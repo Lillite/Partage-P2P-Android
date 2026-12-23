@@ -14,12 +14,15 @@ import java.util.Collections
 class SourceCountingTest {
     private fun hex(i: Int) = "%040x".format(i + 1)
 
-    private fun source(name: String, careful: Boolean = false, countable: Boolean? = null, hits: List<SearchHit>) = object : SearchSource {
+    private fun source(name: String, careful: Boolean = false, countable: Boolean? = null, waitMs: Long = 0, hits: List<SearchHit>) = object : SearchSource {
         override val name = name
         override val network = NetworkId.BITTORRENT
         override val liveEveryMillis: Long? = if (careful) LiveSearch.CAREFUL_MS else LiveSearch.PUBLIC_MS
         override val countable: Boolean get() = countable ?: !withAccount
-        override fun search(query: SearchQuery): Flow<SearchHit> = flow { hits.forEach { emit(it) } }
+        override fun search(query: SearchQuery): Flow<SearchHit> = flow {
+            kotlinx.coroutines.delay(waitMs)
+            hits.forEach { emit(it) }
+        }
     }
 
     private fun hit(i: Int, sources: Int = 0, link: String = "magnet:?xt=urn:btih:${hex(i)}&dn=Doc+$i", origin: String = "Site") =
@@ -94,6 +97,32 @@ class SourceCountingTest {
         assertTrue(hex(0) !in asked)
         assertEquals(listOf(hex(1)), asked.toList())
         assertEquals(privateLink, last.hits.single { it.title == "Doc 0" }.best.link)
+    }
+
+    @Test fun nothingIsSentBeforeASlowPrivateSiteHasAnswered() = runBlocking {
+        val asked = Collections.synchronizedList(mutableListOf<String>())
+        val counter = SourceCounter { hashes ->
+            asked += hashes
+            emptyMap()
+        }
+        val privateLink = "https://tracker.example/download/1.torrent?passkey=abcdef0123456789abcdef"
+        // the account site answers well after the public one's page was ready to count
+        val account = source("Compte", careful = true, waitMs = 3 * SourceCounting.ROUND_MS, hits = listOf(hit(0, sources = 10, link = privateLink)))
+        UnifiedSearch(listOf(source("Site", hits = listOf(hit(0), hit(1))), account), counter = counter).run(SearchQuery("doc")).last()
+        assertEquals(listOf(hex(1)), asked.toList())
+    }
+
+    @Test fun theHashesOfASiteReachedOverI2pAreNeverCounted() = runBlocking {
+        val asked = Collections.synchronizedList(mutableListOf<String>())
+        val counter = SourceCounter { hashes ->
+            asked += hashes
+            emptyMap()
+        }
+        val sites = listOf(source("Site i2p", hits = listOf(hit(0))), source("Site", hits = listOf(hit(1))))
+        UnifiedSearch(sites, counter = counter, notCountable = setOf("Site i2p")).run(SearchQuery("doc")).last()
+        assertEquals(listOf(hex(1)), asked.toList())
+        // alone, it does not even start the counting
+        assertTrue(!SourceCounting.worthCounting(sites.take(1), setOf("Site i2p")))
     }
 
     @Test fun aCountedReportGivesItsSourcesNeverItsLink() = runBlocking {

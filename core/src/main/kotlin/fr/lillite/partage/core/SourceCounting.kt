@@ -31,8 +31,8 @@ object SourceCounting {
      * account: a hash given by a private tracker or a site with an account never goes to the
      * public trackers nor to the DHT (it would announce a private torrent to everyone).
      */
-    fun countable(hit: SearchHit, source: SearchSource): String? {
-        if (hit.network != NetworkId.BITTORRENT || hit.sources > 0 || !source.countable) return null
+    fun countable(hit: SearchHit, source: SearchSource, sourceCountable: Boolean = source.countable): String? {
+        if (hit.network != NetworkId.BITTORRENT || hit.sources > 0 || !sourceCountable) return null
         val m = Links.parse(hit.link) as? ParsedLink.Magnet
         val hash = m?.infoHash?.takeUnless { PrivateTrackers.isPrivate(false, m.trackers) }
         return hash?.hex
@@ -56,13 +56,14 @@ object SourceCounting {
      * The hash of [hit] when it came from where it must stay private (a site with an account, an
      * indexer, a private tracker's magnet): that hash is never counted, even if a public site gives it too.
      */
-    fun keptPrivate(hit: SearchHit, source: SearchSource): String? {
+    fun keptPrivate(hit: SearchHit, source: SearchSource, sourceCountable: Boolean = source.countable): String? {
         val hex = (hit.id as? ContentId.BtInfoHash)?.hex ?: (Links.parse(hit.link) as? ParsedLink.Magnet)?.infoHash?.hex
         if (hex == null || hit.network != NetworkId.BITTORRENT) return null
         val m = Links.parse(hit.link) as? ParsedLink.Magnet
-        return hex.takeIf { !source.countable || (m != null && PrivateTrackers.isPrivate(false, m.trackers)) }
+        return hex.takeIf { !sourceCountable || (m != null && PrivateTrackers.isPrivate(false, m.trackers)) }
     }
 
     /** A search asks for counting only when one of its sources may give countable results. */
-    fun worthCounting(sources: List<SearchSource>): Boolean = sources.any { it.network == NetworkId.BITTORRENT && it.countable }
+    fun worthCounting(sources: List<SearchSource>, notCountable: Set<String> = emptySet()): Boolean =
+        sources.any { it.network == NetworkId.BITTORRENT && it.countable && it.name !in notCountable }
 }
