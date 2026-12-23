@@ -658,6 +658,9 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
     var startDialog by remember { mutableStateOf(false) }
     var orderDialog by remember { mutableStateOf(false) }
     var quietDialog by remember { mutableStateOf(false) }
+    var cpuDialog by remember { mutableStateOf(false) }
+    val cpuNow by vm.engines.cpu.state.collectAsState()
+    if (cpuDialog) CpuLimitDialog(s.cpuLimit, cpuNow, { c -> vm.update { it.copy(cpuLimit = c) } }) { cpuDialog = false }
     if (quietDialog) QuietHoursDialog(s.quietHours, s.quietFrom, s.quietTo, { on, f, t -> vm.update { it.copy(quietHours = on, quietFrom = f, quietTo = t) } }) { quietDialog = false }
     val themes = listOf("system" to "Comme le téléphone", "light" to "Clair", "dark" to "Sombre")
     val levels = listOf(0, 10, 15, 20, 30, 50)
@@ -678,6 +681,8 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
             Toggle("Liens copiés", "Un lien magnet ou ed2k copié dans une autre appli est proposé au retour ici", s.clipboardLinks) { v -> vm.update { it.copy(clipboardLinks = v) } }
             HorizontalDivider()
             Toggle("Garder le téléphone éveillé pendant les transferts", "Écran éteint, le processeur et le Wi-Fi restent actifs tant que quelque chose se télécharge ou s'envoie. Coupé : la batterie dure plus longtemps, mais Android peut endormir le téléphone et ralentir ou suspendre les transferts.", s.keepAwake) { v -> vm.update { it.copy(keepAwake = v) } }
+            // PF-I1: the processor limit (default automatic: nothing while the phone is cool)
+            Entry(stringResource(R.string.cpu_titre) + " : " + cpuModeLabel(s.cpuLimit), cpuLimitedText(cpuNow) ?: cpuModeHelp(s.cpuLimit.mode)) { cpuDialog = true }
             Toggle("Uniquement sur chargeur", "Tout est mis en pause quand le téléphone n'est pas branché", s.chargingOnly) { v -> vm.update { it.copy(chargingOnly = v) } }
             Entry(
                 "Pause sur batterie faible : " + if (s.lowBatteryPercent == 0) "jamais" else "sous ${s.lowBatteryPercent} %",

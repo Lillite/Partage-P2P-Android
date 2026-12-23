@@ -307,8 +307,12 @@ data class EmuleSettings(
     /** Contacts of one /24 per bucket of the Kad table (eMule: 2). */
     val kadPerSubnet: Int = 2,
     val kadNodesUrls: List<String> = fr.lillite.partage.ed2k.Ed2kEngine.DEFAULT_NODES_URLS,
-    /** RS-74: rotating keyword searches on Kad for the live feed (one every 20 s at most). */
-    val kadHarvest: Boolean = true,
+    /**
+     * RS-74: rotating keyword searches on Kad for the live feed (one every 20 s at most). Off by
+     * default: the bench of PR 220 measured +7 % of distinct files over the server harvest alone,
+     * under the 10 % gate (to turn back on once a bench shows 10 %).
+     */
+    val kadHarvest: Boolean = false,
     /** RS-76: gentle searches on the servers for the live feed (one a minute at most, stopped at the first refusal). */
     val serverHarvest: Boolean = true,
     /** RS-74, RS-76: the harvest goes on on mobile data too (full power by default, RS-55). */
@@ -448,6 +452,11 @@ data class UserSettings(
      * put the phone to sleep and transfers slow down or stop until it wakes, but the battery lasts longer.
      */
     val keepAwake: Boolean = true,
+    /**
+     * PF-I1: limit of the processor. By default automatic: nothing while the phone is cold, gentle
+     * steps when Android reports heat. Laid over the other settings, never written into them.
+     */
+    val cpuLimit: fr.lillite.partage.core.cpu.CpuLimitSettings = fr.lillite.partage.core.cpu.CpuLimitSettings(),
     /** Lock screen: messages and file names hidden in notifications (CF-71). */
     val privateLockScreen: Boolean = false,
     /** App lock (CF-78): « OFF », « APP » or « MESSAGES » (LockMode); off by default. */

@@ -309,4 +309,20 @@
     <string name="moisson_mobile">Harvest on mobile data too</string>
     <string name="moisson_mobile_aide">Off: the Kad and server harvest waits for Wi-Fi.</string>
     <string name="flux_kad_pare_feu">Kad behind a firewall: few publications reach us. Open the port settings</string>
+    <!-- PF-I1 to PF-I9: processor limit -->
+    <string name="cpu_titre">Processor limit</string>
+    <string name="cpu_mode_off">Off</string>
+    <string name="cpu_mode_auto">Automatic (when the phone heats up)</string>
+    <string name="cpu_mode_always">Always held at %1$d %%</string>
+    <string name="cpu_mode_capped">Held at %1$d %% only when it heats up</string>
+    <string name="cpu_aide">When the phone heats up, the app works more slowly: the screen refreshes less often, fewer searches run at once, hashing waits, fewer new connections open, and last of all the rate drops for a while. Nothing stops: downloads, uploads, peers and sources stay. Your settings do not change and everything comes back by itself once the phone cools down.</string>
+    <string name="cpu_aide_off">Off: the app never holds itself back. Android may still slow down a phone that is too hot.</string>
+    <string name="cpu_aide_auto">Default. Nothing is held back while the phone is cool; the steps follow the heat Android reports.</string>
+    <string name="cpu_aide_always" formatted="false">The app aims at this share of the processor all the time, even cool (every core counts: 100 % = all of them busy with the app).</string>
+    <string name="cpu_aide_capped">The app aims at this share of the processor only when Android reports heat.</string>
+    <string name="cpu_taux">Target share of the processor: %1$d %%</string>
+    <string name="cpu_limite_chaud">Processor limited (phone hot) · step %1$d/%2$d</string>
+    <string name="cpu_limite_taux">Processor limited (chosen share) · step %1$d/%2$d</string>
+    <string name="cpu_etat">Now: %1$s</string>
+    <string name="cpu_etat_libre">no limit</string>
 </resources>

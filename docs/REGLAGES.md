@@ -47,6 +47,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `dynamicColor` | `Boolean` | `true` | Material You colours from the wallpaper (Android 12 and later). |
 | `display` | `DisplaySettings` | `DisplaySettings()` | Text size, interface scale, compact mode, accent colour and the rest of Réglages › Apparence (cahier AF). |
 | `keepAwake` | `Boolean` | `true` | Keep the processor (and Wi-Fi) awake while something transfers, screen off. Off: Android may put the phone to sleep and transfers slow down or stop until it wakes, but the battery lasts longer. |
+| `cpuLimit` | `fr.lillite.partage.core.cpu.CpuLimitSettings` | `fr.lillite.partage.core.cpu.CpuLimitSettings()` | PF-I1: limit of the processor. By default automatic: nothing while the phone is cold, gentle steps when Android reports heat. Laid over the other settings, never written into them. |
 | `privateLockScreen` | `Boolean` | `false` | Lock screen: messages and file names hidden in notifications (CF-71). |
 | `appLock` | `String` | `"OFF"` | App lock (CF-78): « OFF », « APP » or « MESSAGES » (LockMode); off by default. |
 | `appLockDelayS` | `Int` | `30` | Seconds away before the lock is asked again (0: each time). |
@@ -331,7 +332,7 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `kadParallel` | `Int` | `5` | technique | Recherches Kad simultanées | Recherches Kad menées en même temps. |
 | `kadPerSubnet` | `Int` | `2` | technique | Contacts max. par sous-réseau /24 | Protège la table Kad contre l'empoisonnement (eMule : 2). |
 | `kadNodesUrls` | `List<String>` | `fr.lillite.partage.ed2k.Ed2kEngine.DEFAULT_NODES_URLS` | personnel | Amorçage : nodes.dat | Adresses d'où l'appli prend des contacts Kad pour démarrer. La liste livrée avec l'appli sert en attendant. |
-| `kadHarvest` | `Boolean` | `true` | personnel | Moisson Kad du Flux | Une recherche Kad de mot fréquent toutes les 20 s au plus, pour remplir le Flux en direct (jamais plus de 3 par minute vers un même nœud, la limite d'eMule). |
+| `kadHarvest` | `Boolean` | `false` | personnel | Moisson Kad du Flux | Une recherche Kad de mot fréquent toutes les 20 s au plus, pour remplir le Flux en direct (jamais plus de 3 par minute vers un même nœud, la limite d'eMule). |
 | `serverHarvest` | `Boolean` | `true` | personnel | Moisson des serveurs du Flux | Une recherche de mot fréquent par minute au plus sur le serveur connecté, et une recherche UDP aux serveurs toutes les 3 min ; arrêtée jusqu'au prochain lancement au premier refus d'un serveur. |
 | `harvestMobile` | `Boolean` | `true` | personnel | Moisson aussi en données mobiles | Coupé : la moisson Kad et serveurs attend le Wi-Fi. |
 | `offeredNodesUrls` | `List<String>` | `emptyList()` | interne | Adresses nodes.dat déjà proposées | Adresses par défaut déjà ajoutées à cette installation. |
@@ -772,6 +773,15 @@ Où : Réglages › Recherche › Indexeurs. Code : `app/src/main/kotlin/fr/lill
 | `apiKey` | `String` | `(obligatoire)` | — |
 | `enabled` | `Boolean` | `true` | — |
 | `kind` | `String` | `"torznab"` | "torznab", or "rss" for a search feed whose address contains {q}. |
+
+## Réglages imbriqués : `CpuLimitSettings` (`CpuLimitSettings`)
+
+Où : champ de type `CpuLimitSettings` d'un réglage ci-dessus. Code : `core/src/main/kotlin/fr/lillite/partage/core/cpu/CpuLimit.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `mode` | `CpuLimitMode` | `CpuLimitMode.AUTO` | Off, automatic (the heat decides, default), always held at the target, or held at the target only while hot. |
+| `targetPercent` | `Int` | `30` | Target share of the whole processor (all cores) for [CpuLimitMode.ALWAYS] and [CpuLimitMode.AUTO_CAPPED], 10 to 100 %. |
 
 ## Réglages imbriqués : `SettingsProfile` (`SettingsProfile`)
 
