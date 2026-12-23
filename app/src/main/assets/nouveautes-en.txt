@@ -219,3 +219,4 @@
 - The bottom bar and the More page, eMule's scheduler and IRC, a torrent's file tools, a feed's connection settings, the charts, the Feed alerts, the lock screen and the widgets show in English too.
 - The messages of updates and extensions, of added feeds and of the BitTorrent mobile data quota show in English too.
 - The lines of All networks, their families, choices and values show in English too; the page's search finds the words of both languages.
+- The glossary (Settings › Help and glossary) and the “?” buttons of the settings show in English too, and find the English words of the settings.

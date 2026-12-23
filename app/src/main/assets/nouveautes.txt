@@ -248,3 +248,4 @@
 - La barre du bas et la page Plus, le planificateur et l'IRC d'eMule, les outils de fichiers d'un torrent, la connexion d'un flux, les graphiques, les alertes du Flux, l'écran de verrouillage et les widgets s'affichent aussi en anglais.
 - Les messages des mises à jour et des extensions, des ajouts de flux et du quota BitTorrent sur données mobiles s'affichent aussi en anglais.
 - Les lignes de Tous les réseaux, leurs familles, leurs choix et leurs valeurs s'affichent aussi en anglais ; la recherche de la page trouve les mots des deux langues.
+- Le glossaire (Réglages › Aide et glossaire) et les boutons « ? » des réglages s'affichent aussi en anglais, et trouvent les mots anglais des réglages.
