@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -704,11 +705,11 @@ class Ed2kUploads(
     fun copiesSent(hex: String): Int = spread[hex]?.minOrNull() ?: 0
 
     private fun noteOf(w: Waiting): String? = when {
-        config.credits && !creditGate(w.user) -> "identité non vérifiée : crédits ignorés"
+        config.credits && !creditGate(w.user) -> Texts.get("ed2k.ed2kUploads.identiteNonVerifiee")
         w.file in config.releaseFiles -> "bonus de sortie (×2)"
-        config.payBackFirst && owed(w.user) -> "on lui doit des données : servi d'abord"
+        config.payBackFirst && owed(w.user) -> Texts.get("ed2k.ed2kUploads.luiDoitDonnees")
         powerShared(w.file) -> "PowerShare"
-        w.retryAt > now() -> "injoignable, nouvel essai bientôt"
+        w.retryAt > now() -> Texts.get("ed2k.ed2kUploads.injoignableNouvelEssai")
         else -> null
     }
 
@@ -734,10 +735,10 @@ class Ed2kUploads(
         // Spread Credits Slot: now and then, someone we never traded with gets a turn
         if (config.spreadCredits && config.credits && now - lastSpread > config.spreadEveryMinutes.coerceAtLeast(5) * 60_000L) {
             ready.filter { credits.get(it.user).let { c -> c.uploaded == 0L && c.downloaded == 0L } }.maxByOrNull { now - it.since }?.let {
-                lastSpread = now; bestReason = "slot pour un nouveau venu"; return it
+                lastSpread = now; bestReason = Texts.get("ed2k.ed2kUploads.slotNouveauVenu"); return it
             }
         }
-        if (config.payBackFirst) ready.filter { owed(it.user) }.maxByOrNull { score(it, now) }?.let { bestReason = "on lui devait des données"; return it }
+        if (config.payBackFirst) ready.filter { owed(it.user) }.maxByOrNull { score(it, now) }?.let { bestReason = Texts.get("ed2k.ed2kUploads.luiDevaitDonnees"); return it }
         return ready.maxByOrNull { score(it, now) }
     }
 
@@ -923,7 +924,7 @@ class Ed2kUploads(
         val b = ByteBuffer.allocate(len)
         while (b.hasRemaining()) {
             val n = ch.read(b, pos + b.position())
-            if (n < 0) throw java.io.EOFException("fin de fichier")
+            if (n < 0) throw java.io.EOFException(Texts.get("ed2k.ed2kUploads.finFichier"))
         }
         return b.array()
     }

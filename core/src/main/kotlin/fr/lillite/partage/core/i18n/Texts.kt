@@ -59,6 +59,12 @@ object Texts {
         return p.stringPropertyNames().associateWith { p.getProperty(it) }
     }
 
+    /**
+     * The translation of [key] in the current language, or null in French or when it has none: for
+     * texts whose French stays written in the code as the reference (catalogues that the robots read).
+     */
+    fun translation(key: String): String? = if (language == BASE) null else table(language)[key]
+
     /** The raw text of [key] in the current language, French when it has no translation. */
     fun raw(key: String, language: String = this.language): String =
         table(language)[key] ?: table(BASE)[key] ?: key
@@ -67,10 +73,11 @@ object Texts {
     fun get(key: String, vararg args: Any?): String {
         val pattern = raw(key)
         if (args.isEmpty()) return pattern
-        // Whole numbers go in as written (a port, a year, an id: never « 6 881 »); sizes and rates come
-        // already written by Format. An apostrophe is a quote for MessageFormat: doubled, so that
-        // « l'appli » stays as written (a text of these tables never needs a literal brace).
-        val values = args.map { if (it is Int || it is Long) it.toString() else it }.toTypedArray()
+        // Every value goes in as a string template would write it (a port, a year, an id: never « 6 881 »;
+        // a decimal never « 1,5 » where the code wrote 1.5); sizes and rates come already written by
+        // Format. An apostrophe is a quote for MessageFormat: doubled, so that « l'appli » stays as
+        // written (a text of these tables never needs a literal brace).
+        val values = args.map { it?.toString() }.toTypedArray()
         return runCatching { MessageFormat(pattern.replace("'", "''"), numbers()).format(values) }.getOrDefault(pattern)
     }
 

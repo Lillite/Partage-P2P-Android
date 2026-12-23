@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.i18n.Texts
 import java.net.HttpURLConnection
 import java.net.URI
 import java.util.concurrent.atomic.AtomicLong
@@ -27,7 +28,7 @@ object LineSpeed {
         val root = if (base.endsWith("/")) base else "$base/"
         val down = run(seconds, streams) { counter, until -> download(root + "__down?bytes=$CHUNK_DOWN", counter, until) }
         val up = run(seconds, streams) { counter, until -> upload(root + "__up", counter, until) }
-        if (down == 0L && up == 0L) error("le service de mesure ne répond pas")
+        if (down == 0L && up == 0L) error(Texts.get("ed2k.lineSpeed.serviceMesureRepond"))
         return LineCapacity(down, up)
     }
 
@@ -48,7 +49,7 @@ object LineSpeed {
 
     private fun open(url: String): HttpURLConnection {
         val u = URI(url)
-        require(u.scheme == "https" || u.scheme == "http") { "Adresse non prise en charge" }
+        require(u.scheme == "https" || u.scheme == "http") { Texts.get("ed2k.lineSpeed.adresseNonPrise") }
         fr.lillite.partage.core.LocalHosts.requireSecure(u)
         return (u.toURL().openConnection() as HttpURLConnection).apply {
             connectTimeout = 10_000; readTimeout = 10_000
@@ -60,7 +61,7 @@ object LineSpeed {
     private fun download(url: String, counter: AtomicLong, until: Long) {
         val c = open(url)
         try {
-            if (c.responseCode != 200) error("Réponse ${c.responseCode}")
+            if (c.responseCode != 200) error(Texts.get("ed2k.lineSpeed.reponse", c.responseCode))
             c.inputStream.use { s ->
                 val buf = ByteArray(64 * 1024)
                 while (System.currentTimeMillis() < until) {

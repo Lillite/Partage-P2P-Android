@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.i18n.Texts
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -430,7 +431,7 @@ class UdpStream internal constructor(
             if (closed) return
             val first = inflight.firstEntry()?.value
             if (first != null && now - first.sentAt > rto) {
-                if (first.retries >= MAX_RETRIES) { fail("plus de réponse"); return }
+                if (first.retries >= MAX_RETRIES) { fail(Texts.get("ed2k.natTraversal.plusReponse")); return }
                 // Timeout: the window collapses, every segment sent before is resent.
                 ssthresh = (cwnd / 2).coerceAtLeast(2.0)
                 cwnd = 2.0
@@ -516,7 +517,7 @@ class UdpStream internal constructor(
             while (left > 0) {
                 lock.withLock {
                     while (pendingBytes >= TX_LIMIT && !closed) writable.await(1, TimeUnit.SECONDS)
-                    if (closed || finQueued) throw IOException("flux NAT-T fermé")
+                    if (closed || finQueued) throw IOException(Texts.get("ed2k.natTraversal.fluxNatFerme"))
                     val k = minOf(left, owner.segment)
                     pending.addLast(Seg(nextSeq++, b.copyOfRange(o, o + k)))
                     pendingBytes += k

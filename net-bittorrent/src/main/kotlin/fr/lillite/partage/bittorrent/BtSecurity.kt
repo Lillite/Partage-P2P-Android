@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.Serializable
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -21,10 +22,13 @@ object LeechRule {
      */
     val KNOWN = listOf("xunlei", "thunder", "-xl0", "-sd0", "-xf", "-qd", "qqdownload", "dandanplay", "dt/torrent", "offline download", "-bn0")
 
-    enum class Why(val label: String) {
-        KNOWN_CLIENT("client connu pour ne jamais envoyer"),
-        PROGRESS_BACKWARDS("progression annoncée qui recule (faux progrès)"),
-        IMPOSSIBLE_PROGRESS("progression impossible (annonce des pièces sans les avoir reçues)"),
+    enum class Why(private val labelKey: String) {
+        KNOWN_CLIENT("bt.btSecurity.clientConnuJamais"),
+        PROGRESS_BACKWARDS("bt.btSecurity.progressionAnnonceeRecule"),
+        IMPOSSIBLE_PROGRESS("bt.btSecurity.progressionImpossibleAnnonce"),
+        ;
+
+        val label: String get() = Texts.get(labelKey)
     }
 
     /** What we know of one peer at two moments. */
@@ -83,7 +87,14 @@ data class CountryFilter(
     /** ISO 3166 codes, upper case (« FR », « US »). */
     val countries: Set<String> = emptySet(),
 ) {
-    enum class Mode(val label: String) { OFF("Aucun"), BLOCK("Bloquer ces pays"), ONLY("N'autoriser que ces pays") }
+    enum class Mode(private val labelKey: String) {
+        OFF("bt.btSecurity.aucun"),
+        BLOCK("bt.btSecurity.bloquerCesPays"),
+        ONLY("bt.btSecurity.autoriserCesPays"),
+        ;
+
+        val label: String get() = Texts.get(labelKey)
+    }
 
     /**
      * Countries whose address ranges go to the IP filter, among [known] (every code of the base).
@@ -187,14 +198,14 @@ object NatPmp {
 
     /** The answer, or the error: result code 0 is success (RFC 6886 section 3.5). */
     fun parse(answer: ByteArray, length: Int = answer.size): Result<Mapping> {
-        if (length < 16) return Result.failure(IllegalArgumentException("réponse NAT-PMP trop courte"))
+        if (length < 16) return Result.failure(IllegalArgumentException(Texts.get("bt.btSecurity.reponseNatPmp")))
         val b = ByteBuffer.wrap(answer, 0, length)
         val version = b.get().toInt()
         val op = b.get().toInt() and 0xFF
         val code = b.short.toInt() and 0xFFFF
         b.int // seconds since the gateway started
-        if (version != 0 || (op != 129 && op != 130)) return Result.failure(IllegalArgumentException("réponse NAT-PMP inattendue"))
-        if (code != 0) return Result.failure(IllegalStateException("la passerelle refuse (code $code)"))
+        if (version != 0 || (op != 129 && op != 130)) return Result.failure(IllegalArgumentException(Texts.get("bt.btSecurity.reponseNatPmp2")))
+        if (code != 0) return Result.failure(IllegalStateException(Texts.get("bt.btSecurity.passerelleRefuseCode", code)))
         val internal = b.short.toInt() and 0xFFFF
         val external = b.short.toInt() and 0xFFFF
         val life = b.int
@@ -221,7 +232,7 @@ object NatPmp {
                 if (mine) return@runCatching parse(buf, p.length).getOrThrow()
                 wait *= 2
             }
-            error("la passerelle $gateway ne répond pas en NAT-PMP")
+            error(Texts.get("bt.btSecurity.passerelleRepondNat", gateway))
         }
     }
 

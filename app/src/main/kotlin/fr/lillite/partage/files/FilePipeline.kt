@@ -171,7 +171,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
             Extractor.Result.NeedsPassword -> notify("Mot de passe demandé", "${f.name} est protégée : ouvre « Mes fichiers » pour l'extraire avec son mot de passe", f.name)
             is Extractor.Result.Failed -> notify("Extraction impossible", "${f.name} : ${r.reason}", f.name)
             is Extractor.Result.Unsupported ->
-                if (r.reason == Extractor.RAR_MISSING) notify("Archive RAR terminée", "${f.name} : installe l'extension RAR (Réglages › Fichiers terminés) pour l'extraire, même protégée par un mot de passe", f.name)
+                if (r.rarExtensionMissing) notify("Archive RAR terminée", "${f.name} : installe l'extension RAR (Réglages › Fichiers terminés) pour l'extraire, même protégée par un mot de passe", f.name)
             Extractor.Result.LaterVolume -> Unit
         }
     }

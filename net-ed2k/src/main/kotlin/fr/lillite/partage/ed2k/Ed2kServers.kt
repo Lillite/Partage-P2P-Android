@@ -2,6 +2,7 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.writeTextAtomically
+import fr.lillite.partage.core.i18n.Texts
 import org.dkf.jed2k.PeerInfo
 import org.dkf.jed2k.Session
 import org.dkf.jed2k.alert.Alert
@@ -591,8 +592,8 @@ internal class Ed2kServers(
 
     /** Global search: the request goes to every server of the list; results arrive as they come. */
     fun globalSearch(request: SearchRequest, onResults: (String, List<SearchEntry>) -> Unit): AutoCloseable {
-        if (!policy().globalSearch) error("Recherche globale désactivée dans les réglages")
-        val u = udp ?: error("Canal UDP des serveurs indisponible")
+        if (!policy().globalSearch) error(Texts.get("ed2k.ed2kServers.rechercheGlobaleDesactivee"))
+        val u = udp ?: error(Texts.get("ed2k.ed2kServers.canalUdpServeurs"))
         searchListeners += onResults
         val targets = list.candidates().filter { it.fails < BACKOFF_FAILS }
         Thread({

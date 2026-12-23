@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.TorrentFiles
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.Serializable
 import org.libtorrent4j.Sha1Hash
 import org.libtorrent4j.TorrentBuilder
@@ -126,7 +127,14 @@ object IpFilterParser {
     }
 }
 
-enum class TorrentVersion(val label: String) { HYBRID("Hybride v1 + v2"), V1("v1 (compatibilité maximale)"), V2("v2 seul") }
+enum class TorrentVersion(private val labelKey: String) {
+    HYBRID("bt.torrentVersion.hybrid.label"),
+    V1("bt.btTools.compatibiliteMaximale"),
+    V2("bt.torrentVersion.v2.label"),
+    ;
+
+    val label: String get() = Texts.get(labelKey)
+}
 
 /** What the user fills in on the "Create a torrent" screen. */
 data class CreateRequest(
@@ -334,7 +342,7 @@ object TorrentCreator {
         return out.filter { it.isNotEmpty() }
     }
 
-    class CancellationException : RuntimeException("Création annulée")
+    class CancellationException : RuntimeException(Texts.get("bt.btTools.creationAnnulee"))
 }
 
 /** Totals kept across restarts, for the statistics screen. */

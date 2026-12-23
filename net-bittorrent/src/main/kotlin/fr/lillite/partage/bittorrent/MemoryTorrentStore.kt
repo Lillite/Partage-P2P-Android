@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.index.IndexCounts
 import fr.lillite.partage.core.index.IndexQuality
 import fr.lillite.partage.core.index.IndexQuery
@@ -20,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
 // Implements the whole TorrentStore contract (one function per operation of the cahier RS).
 @Suppress("TooManyFunctions")
 internal class MemoryTorrentStore(private val file: File, private val maxEntries: Int) : TorrentStore {
-    override val engine = "mémoire"
+    override val engine: String get() = Texts.get("bt.memoryTorrentStore.memoire")
     private val json = Json { ignoreUnknownKeys = true }
     private val entries = ConcurrentHashMap<String, Pair<DhtEntry, String>>() // hash -> entry, normalised text
 

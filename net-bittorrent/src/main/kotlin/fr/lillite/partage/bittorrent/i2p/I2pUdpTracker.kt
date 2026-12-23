@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent.i2p
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.ByteBuffer
@@ -137,7 +138,7 @@ class I2pUdpTracker(
             val bb = ByteBuffer.wrap(b)
             return when (bb.int) {
                 1 -> {
-                    if (b.size < 20) return Result.Error("réponse tronquée")
+                    if (b.size < 20) return Result.Error(Texts.get("bt.i2pUdpTracker.reponseTronquee"))
                     bb.int
                     val interval = bb.int
                     val leechers = bb.int
@@ -151,12 +152,12 @@ class I2pUdpTracker(
                     Result.Peers(interval, leechers, seeders, peers)
                 }
                 3 -> error(b)
-                else -> Result.Error("réponse inattendue")
+                else -> Result.Error(Texts.get("bt.i2pUdpTracker.reponseInattendue"))
             }
         }
 
         private fun error(b: ByteArray): Result.Error =
-            Result.Error(if (b.size > 8) String(b, 8, b.size - 8, Charsets.UTF_8).trim() else "erreur du tracker")
+            Result.Error(if (b.size > 8) String(b, 8, b.size - 8, Charsets.UTF_8).trim() else Texts.get("bt.i2pUdpTracker.erreurTracker"))
 
         /** host and port of a udp://host.i2p[:port]/ URL, or null when it is not an I2P UDP tracker. */
         fun parseUrl(url: String): Pair<String, Int>? {

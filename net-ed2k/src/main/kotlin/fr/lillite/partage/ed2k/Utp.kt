@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.i18n.Texts
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -225,7 +226,7 @@ class UtpConnection internal constructor(
     // ---- receiving ----
 
     internal fun onReset() {
-        lock.withLock { fail("refusée par le pair (RESET)") }
+        lock.withLock { fail(Texts.get("ed2k.utp.refuseePairReset")) }
         finishConnect(null)
         whenReset?.let { runCatching { it() } }
     }
@@ -447,13 +448,13 @@ class UtpConnection internal constructor(
                 return
             }
             if (!connected) {
-                if (initiator && t > connectUntil) { fail("pas de réponse"); timedOut = true }
+                if (initiator && t > connectUntil) { fail(Texts.get("ed2k.utp.reponse")); timedOut = true }
                 else if (initiator && t - lastSyn >= synEvery) sendSyn()
                 return@withLock
             }
             val first = inflight.firstEntry()?.value
             if (first != null && t - first.sentAt > rto) {
-                if (first.retries >= MAX_RETRIES) { fail("plus de réponse"); return }
+                if (first.retries >= MAX_RETRIES) { fail(Texts.get("ed2k.natTraversal.plusReponse")); return }
                 ssthresh = (cwnd / 2).coerceAtLeast(2.0)
                 cwnd = 2.0
                 rto = (rto * 2).coerceAtMost(MAX_RTO)
@@ -545,7 +546,7 @@ class UtpConnection internal constructor(
             while (left > 0) {
                 lock.withLock {
                     while (pendingBytes >= TX_LIMIT && !closed) writable.await(1, TimeUnit.SECONDS)
-                    if (closed) throw IOException("flux uTP fermé")
+                    if (closed) throw IOException(Texts.get("ed2k.utp.fluxUtpFerme"))
                     val k = minOf(left, owner.segment)
                     pending.addLast(Seg(seqNr, UtpEndpoint.ST_DATA, b.copyOfRange(o, o + k)))
                     seqNr = (seqNr + 1) and 0xFFFF

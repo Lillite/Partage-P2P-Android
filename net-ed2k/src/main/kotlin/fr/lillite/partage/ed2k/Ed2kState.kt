@@ -1,5 +1,7 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.i18n.Texts
+
 /** Ports eMule listens on; [kad] is null when Kad is off. */
 data class Ed2kPorts(val tcp: Int, val udp: Int, val kad: Int?)
 
@@ -61,10 +63,10 @@ data class Ed2kState(
 
     fun serverLine(): String = server?.let { s ->
         "${s.server.name} · ${if (s.highId) "ID haute" else "ID basse"} · ${s.users} utilisateurs" +
-            if (secondary.isEmpty()) "" else " · +${secondary.size} serveur(s)"
-    } ?: connecting?.let { "Connexion à ${it.name}…" } ?: "Aucun serveur"
+            if (secondary.isEmpty()) "" else Texts.get("ed2k.ed2kState.serveur", secondary.size)
+    } ?: connecting?.let { Texts.get("ed2k.ed2kState.connexion", it.name) } ?: Texts.get("ed2k.ed2kState.aucunServeur")
 
-    fun kadLine(): String = kad?.let { "Kad : ${it.contacts} contacts · " + if (it.firewalled) "pare-feu" else "ouvert" } ?: "Kad désactivé"
+    fun kadLine(): String = kad?.let { "Kad : ${it.contacts} contacts · " + if (it.firewalled) "pare-feu" else Texts.get("ed2k.ed2kState.ouvert") } ?: Texts.get("ed2k.ed2kState.kadDesactive")
 
     companion object {
         /** eD2k rule: IDs below 2^24 are low IDs (the client cannot be reached directly). */

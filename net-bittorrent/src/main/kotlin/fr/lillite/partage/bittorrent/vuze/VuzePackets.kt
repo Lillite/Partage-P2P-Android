@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent.vuze
 
+import fr.lillite.partage.core.i18n.Texts
 import java.io.IOException
 import java.net.InetSocketAddress
 
@@ -152,7 +153,7 @@ object VuzeCodec {
         val action = i.input.readInt()
         val transaction = i.input.readInt()
         val version = i.input.readUnsignedByte()
-        if (version < VuzeWire.MIN_VERSION) throw IOException("version $version trop ancienne")
+        if (version < VuzeWire.MIN_VERSION) throw IOException(Texts.get("bt.vuzePackets.versionTropAncienne", version))
         i.version = version
         val vendor = if (version >= VuzeWire.V_VENDOR_ID) i.input.readUnsignedByte() else VuzeWire.VENDOR_NONE
         val network = if (version >= VuzeWire.V_NETWORKS) i.input.readInt() else 0
@@ -194,7 +195,7 @@ object VuzeCodec {
         val transaction = i.input.readInt()
         val connection = i.input.readLong()
         val version = i.input.readUnsignedByte()
-        if (version < VuzeWire.MIN_VERSION) throw IOException("version $version trop ancienne")
+        if (version < VuzeWire.MIN_VERSION) throw IOException(Texts.get("bt.vuzePackets.versionTropAncienne", version))
         i.version = version
         val vendor = if (version >= VuzeWire.V_VENDOR_ID) i.input.readUnsignedByte() else VuzeWire.VENDOR_NONE
         val network = if (version >= VuzeWire.V_NETWORKS) i.input.readInt() else 0
@@ -224,7 +225,7 @@ object VuzeCodec {
             VuzeAnswer.Error(type, if (type == VuzeWire.ERROR_ADDRESS_WRONG) i.address() else null)
         }
 
-        else -> throw IOException("réponse inconnue $action")
+        else -> throw IOException(Texts.get("bt.vuzePackets.reponseInconnue", action))
     }
 
     private fun decodeFindValue(i: VuzeIn): VuzeAnswer.FindValue {

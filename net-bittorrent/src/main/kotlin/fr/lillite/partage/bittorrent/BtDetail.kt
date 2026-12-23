@@ -1,5 +1,7 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.i18n.Texts
+
 /** One connected peer, as shown in the Peers tab. */
 data class PeerRow(
     val address: String,
@@ -79,24 +81,25 @@ data class BtDetail(
 }
 
 object PeerFlags {
-    val legend = listOf(
-        "D" to "réception en cours (le pair nous envoie)",
-        "d" to "on veut recevoir, le pair refuse pour l'instant",
-        "U" to "envoi en cours (on envoie au pair)",
-        "u" to "le pair veut recevoir, on refuse pour l'instant",
-        "O" to "envoi optimiste (pour découvrir les pairs rapides)",
+    /** Read each time: it follows the engine language (CF-62). */
+    val legend: List<Pair<String, String>> get() = listOf(
+        "D" to Texts.get("bt.btDetail.receptionCoursPair"),
+        "d" to Texts.get("bt.btDetail.veutRecevoirPair"),
+        "U" to Texts.get("bt.btDetail.envoiCoursEnvoie"),
+        "u" to Texts.get("bt.btDetail.pairVeutRecevoir"),
+        "O" to Texts.get("bt.btDetail.envoiOptimisteDecouvrir"),
         "S" to "pair au ralenti (snubbed)",
-        "I" to "connexion entrante",
-        "E" to "chiffrée (tout le flux en RC4, ou seulement l'en-tête)",
+        "I" to Texts.get("bt.btDetail.connexionEntrante"),
+        "E" to Texts.get("bt.btDetail.chiffreeToutFlux"),
         "P" to "µTP",
-        "2" to "I2P (réseau anonyme)",
-        "W" to "WebTorrent (pair d'un navigateur, WebRTC)",
-        "h" to "connexion obtenue par perçage de NAT (holepunch)",
-        "X" to "pair trouvé par PEX",
-        "H" to "pair trouvé par la DHT",
-        "L" to "pair du réseau local (LSD)",
-        "T" to "pair donné par un tracker",
-        "K" to "le pair ne veut rien de nous",
+        "2" to Texts.get("bt.btDetail.reseauAnonyme"),
+        "W" to Texts.get("bt.btDetail.webtorrentPairNavigateur"),
+        "h" to Texts.get("bt.btDetail.connexionObtenuePercage"),
+        "X" to Texts.get("bt.btDetail.pairTrouvePex"),
+        "H" to Texts.get("bt.btDetail.pairTrouveDht"),
+        "L" to Texts.get("bt.btDetail.pairReseauLocal"),
+        "T" to Texts.get("bt.btDetail.pairDonneTracker"),
+        "K" to Texts.get("bt.btDetail.pairVeutRien"),
     )
 
     // peer_info flag bits (libtorrent 2.1 peer_info.hpp; RTC is our patch 0002).
@@ -114,14 +117,14 @@ object PeerFlags {
         flags and RTC != 0 -> "WebTorrent"
         flags and UTP != 0 -> "µTP"
         else -> "TCP"
-    } + if (flags and HOLEPUNCHED != 0) " (percé)" else ""
+    } + if (flags and HOLEPUNCHED != 0) Texts.get("bt.btDetail.perce") else ""
 
     fun encryption(flags: Int): String = when {
         flags and SSL != 0 -> "TLS"
-        flags and RC4 != 0 -> "chiffré (RC4)"
-        flags and HEADER_ONLY != 0 -> "en-tête chiffré"
-        flags and I2P != 0 -> "chiffré (I2P)"
-        flags and RTC != 0 -> "chiffré (DTLS)"
+        flags and RC4 != 0 -> Texts.get("bt.btDetail.chiffre")
+        flags and HEADER_ONLY != 0 -> Texts.get("bt.btDetail.teteChiffre")
+        flags and I2P != 0 -> Texts.get("bt.btDetail.chiffre2")
+        flags and RTC != 0 -> Texts.get("bt.btDetail.chiffreDtls")
         else -> "en clair"
     }
 

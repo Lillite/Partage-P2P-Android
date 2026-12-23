@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -136,7 +137,7 @@ class IrcClient(private val now: () -> Long = System::currentTimeMillis) {
                 val chat = if (target.startsWith("#") || target.startsWith("&")) target else if (who.isEmpty() || !m.prefix.contains('!')) SERVER else who
                 val shown = if (text.startsWith("\u0001ACTION ")) "* $who " + text.removePrefix("\u0001ACTION ").trimEnd('\u0001') else text
                 if (text.startsWith("\u0001") && !text.startsWith("\u0001ACTION")) return // CTCP: no VERSION answer (nothing to tell strangers)
-                add(chat, IrcLine(now(), who.ifEmpty { "serveur" }, shown, notice = m.command == "NOTICE"), count = true)
+                add(chat, IrcLine(now(), who.ifEmpty { Texts.get("ed2k.irc.serveur") }, shown, notice = m.command == "NOTICE"), count = true)
             }
             "JOIN" -> {
                 val ch = m.params.firstOrNull() ?: return
@@ -157,7 +158,7 @@ class IrcClient(private val now: () -> Long = System::currentTimeMillis) {
             "NICK" -> if (who == _state.value.nick) _state.value = _state.value.copy(nick = m.params.firstOrNull() ?: who)
             "ERROR" -> _state.value = _state.value.copy(error = m.params.lastOrNull())
             else -> if (m.command.length == 3 && m.command.all(Char::isDigit) && m.command.toInt() in 1..399) serverLine(m.params.drop(1).joinToString(" "))
-            else if (m.command.length == 3 && m.command.startsWith("4")) serverLine("Erreur : " + m.params.drop(1).joinToString(" "))
+            else if (m.command.length == 3 && m.command.startsWith("4")) serverLine(Texts.get("ed2k.irc.erreur") + m.params.drop(1).joinToString(" "))
         }
     }
 
