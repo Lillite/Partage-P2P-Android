@@ -2,6 +2,7 @@ package fr.lillite.partage.search.cardigann
 
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.writeTextAtomically
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.search.Http
 import fr.lillite.partage.search.trackers.NativeTracker
 import fr.lillite.partage.search.trackers.NativeTrackers
@@ -217,7 +218,7 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
                 if (t.contains("search:") && t.contains("id:")) return t
             } catch (e: Exception) { last = e }
         }
-        throw last ?: IllegalStateException("Définition introuvable")
+        throw last ?: IllegalStateException(Texts.get("search.cardigannCatalog.definitionIntrouvable"))
     }
 
     /**

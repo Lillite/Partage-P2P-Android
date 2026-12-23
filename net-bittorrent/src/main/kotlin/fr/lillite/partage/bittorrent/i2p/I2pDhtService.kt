@@ -2,6 +2,7 @@ package fr.lillite.partage.bittorrent.i2p
 
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.writeTextAtomically
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -192,11 +193,11 @@ class I2pDhtService(
     fun status(): Status {
         val d = dht
         val s = when {
-            link == null || !dhtEnabled -> "coupée"
-            refused -> "refusée par le routeur (SAM 3.3 requis)"
-            d == null -> "en attente de la session I2P"
-            !d.stats().bootstrapped -> "en recherche de nœuds"
-            else -> "active"
+            link == null || !dhtEnabled -> Texts.get("bt.i2pDhtService.coupee")
+            refused -> Texts.get("bt.i2pDhtService.refuseeRouteurSam")
+            d == null -> Texts.get("bt.i2pDhtService.attenteSession")
+            !d.stats().bootstrapped -> Texts.get("bt.i2pDhtService.rechercheNoeuds")
+            else -> Texts.get("bt.i2pDhtService.active")
         }
         return Status(s, d?.stats()?.nodes ?: 0, found, announced)
     }
