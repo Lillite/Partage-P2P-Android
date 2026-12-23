@@ -6,6 +6,7 @@ import android.widget.FrameLayout
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import fr.lillite.partage.diag.ViewLocationHolderFix
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -28,17 +29,26 @@ class ViewLocationHolderFixTest {
         var ref: WeakReference<FrameLayout>? = null
         instr.runOnMainSync {
             val ecran = FrameLayout(ctx)
-            repeat(3) { ecran.addView(View(ctx)) }
-            ecran.addChildrenForAccessibility(ArrayList()) // le réservoir garde « ecran » pour racine
+            // autant d'enfants que de places : chaque place du réservoir prend « ecran » pour racine
+            repeat(ViewLocationHolderFix.POOL_SIZE) { ecran.addView(View(ctx)) }
+            ecran.addChildrenForAccessibility(ArrayList())
             ref = WeakReference(ecran)
-            ViewLocationHolderFix.flush(ctx)
         }
-        val limite = System.currentTimeMillis() + 10_000
+        // le défaut existe bien : sans le remède, le réservoir garde l'écran
+        libere(ref, 2_000)
+        assertNotNull("prémisse : le réservoir d'Android 9 devrait garder l'écran avant le remède", ref?.get())
+        instr.runOnMainSync { ViewLocationHolderFix.flush(ctx) }
+        libere(ref, 10_000)
+        assertNull("le réservoir d'accessibilité d'Android 9 garde encore l'écran", ref?.get())
+    }
+
+    @Suppress("ExplicitGarbageCollectionCall")
+    private fun libere(ref: WeakReference<*>?, ms: Long) {
+        val limite = System.currentTimeMillis() + ms
         while (ref?.get() != null && System.currentTimeMillis() < limite) {
             Runtime.getRuntime().gc()
             Runtime.getRuntime().runFinalization()
             Thread.sleep(100)
         }
-        assertNull("le réservoir d'accessibilité d'Android 9 garde encore l'écran", ref?.get())
     }
 }

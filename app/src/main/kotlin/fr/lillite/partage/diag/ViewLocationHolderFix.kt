@@ -28,7 +28,12 @@ object ViewLocationHolderFix {
     fun install(app: Application) {
         if (Build.VERSION.SDK_INT != Build.VERSION_CODES.P) return
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-            override fun onActivityDestroyed(activity: Activity) = flush(app)
+            override fun onActivityDestroyed(activity: Activity) {
+                flush(app)
+                // l'ancien écran est encore attaché pendant onDestroy (retiré juste après) : une
+                // seconde passe au tour suivant couvre un tri fait entre-temps
+                android.os.Handler(android.os.Looper.getMainLooper()).post { flush(app) }
+            }
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
             override fun onActivityStarted(activity: Activity) = Unit
             override fun onActivityResumed(activity: Activity) = Unit
