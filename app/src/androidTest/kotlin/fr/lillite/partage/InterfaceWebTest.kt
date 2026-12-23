@@ -67,6 +67,9 @@ class InterfaceWebTest {
     private fun interfaces(): String = java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
         .joinToString { "${it.name}${if (it.supportsMulticast()) "+multicast" else ""}" }
 
+    /** A network that is up and carries multicast, the only kind on which an mDNS announce can go out. */
+    private fun multicast(): Boolean = java.net.NetworkInterface.getNetworkInterfaces().toList().any { it.isUp && !it.isLoopback && it.supportsMulticast() }
+
     /** What Android's NSD service said, to read why an announce got no answer. */
     private fun journalNsd(): String {
         val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("logcat -d -v brief NsdService:V MdnsAdvertiser:V MdnsInterfaceAdvertiser:V MdnsSocketProvider:V NsdManager:V *:S")
@@ -118,13 +121,14 @@ class InterfaceWebTest {
         val c = URI("https://127.0.0.1:$port$path").toURL().openConnection() as HttpsURLConnection
         c.sslSocketFactory = ctx.socketFactory
         headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
-        if (body != null) {
-            c.requestMethod = "POST"
-            c.doOutput = true
-            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-            c.outputStream.use { it.write(body.toByteArray()) }
-        }
+        // the handshake happens at the first write (POST) or at the first read: both are inside the try
         val code = try {
+            if (body != null) {
+                c.requestMethod = "POST"
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                c.outputStream.use { it.write(body.toByteArray()) }
+            }
             c.responseCode
         } catch (e: javax.net.ssl.SSLException) {
             // the client only sees « connection reset »: the server's own error is in the Journal
@@ -176,7 +180,14 @@ class InterfaceWebTest {
             assertEquals(403, https(port, cert, "/api/v2/torrents/stop", "hashes=all", mapOf("X-Api-Key" to key)).first)
 
             // LE-12: announced on the local network
-            jusqua("annonce mDNS", 30_000, { " (cause : ${e.webUiMdns.problem ?: "aucune réponse d'Android"}, réglage : ${app.prefs.settings.value.webUiMdns}, interfaces : ${interfaces()})\n${journalNsd()}" }) { e.webUiMdns.name.value != null }
+            val detailMdns = { " (cause : ${e.webUiMdns.problem ?: "aucune réponse d'Android"}, réglage : ${app.prefs.settings.value.webUiMdns}, interfaces : ${interfaces()})\n${journalNsd()}" }
+            if (multicast()) {
+                jusqua("annonce mDNS", 30_000, detailMdns) { e.webUiMdns.name.value != null }
+            } else {
+                // No network that carries multicast (CI emulator with only dummy0): Android cannot announce
+                // anything, so the check is that the request is waiting for a network, not refused.
+                jusqua("annonce mDNS demandée, en attente d'un réseau", 10_000, detailMdns) { e.webUiMdns.waiting }
+            }
 
             // LE-13: the page, light and dark
             compose.runOnUiThread { vm.openSettings("webui") }

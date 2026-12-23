@@ -26,6 +26,12 @@ class WebUiMdns(context: Context, private val version: String) {
     @Volatile var problem: String? = null
         private set
 
+    /**
+     * The announce is asked of Android and neither accepted nor refused yet: Android keeps it until a
+     * network that carries multicast comes up (a phone with no Wi-Fi, an emulator with no network).
+     */
+    val waiting: Boolean get() = listener != null && _name.value == null && problem == null
+
     @Synchronized fun announce(port: Int, https: Boolean) {
         if (announced == port to https && listener != null) return
         stop()

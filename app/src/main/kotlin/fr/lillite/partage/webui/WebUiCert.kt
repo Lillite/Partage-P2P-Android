@@ -3,6 +3,7 @@ package fr.lillite.partage.webui
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import fr.lillite.partage.bittorrent.web.WebTls
+import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.security.SelfSignedCert
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -96,7 +97,7 @@ class WebUiCert(
         }
         val kept = runCatching { CertificateFactory.getInstance("X.509").generateCertificate(certFile.inputStream()) as X509Certificate }.getOrNull()
             ?.takeIf { it.publicKey == ks.getCertificate(ALIAS)?.publicKey && it.notAfter.time - now > RENEW_BEFORE_MS }
-        val cert = kept ?: build(ks, key, now, addresses()).also { certFile.writeBytes(it.encoded) }
+        val cert = kept ?: build(ks, key, now, addresses()).also { certFile.writeBytesAtomically(it.encoded) }
         return key to listOf(cert)
     }
 

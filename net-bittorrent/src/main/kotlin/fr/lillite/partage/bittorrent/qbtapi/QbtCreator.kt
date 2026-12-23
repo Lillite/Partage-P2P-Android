@@ -5,6 +5,7 @@ import fr.lillite.partage.bittorrent.TorrentEngine
 import fr.lillite.partage.bittorrent.TorrentVersion
 import fr.lillite.partage.bittorrent.web.HttpError
 import fr.lillite.partage.bittorrent.web.HttpRequest
+import fr.lillite.partage.core.files.writeBytesAtomically
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -94,7 +95,7 @@ class QbtCreator(
             }
         }.onSuccess { b ->
             t.bytes = b
-            t.out?.let { f -> runCatching { f.writeBytes(b) }.onFailure { t.error = "Écriture impossible : ${it.message}" } }
+            t.out?.let { f -> runCatching { f.writeBytesAtomically(b) }.onFailure { t.error = "Écriture impossible : ${it.message}" } }
         }.onFailure { t.error = it.message ?: it.javaClass.simpleName }
         t.finished = clock()
     }
