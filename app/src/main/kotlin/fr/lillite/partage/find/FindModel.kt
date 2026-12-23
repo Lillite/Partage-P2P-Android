@@ -4,12 +4,14 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.WhatsNew
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.find.FindEntry
 import fr.lillite.partage.core.find.FindIndex
 import fr.lillite.partage.core.find.FindKind
 import fr.lillite.partage.core.find.FindSynonyms
+import fr.lillite.partage.i18n.AppLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +41,18 @@ class FindModel(application: Application) : AndroidViewModel(application) {
 
     private var started = false
 
+    /** Lot L3: the file of the settings index last read, in the language of the app (reglages-en.tsv in English). */
+    private val settingsFile = java.util.concurrent.atomic.AtomicReference("")
+
+    private fun settingsFileNow(): String =
+        AppLanguage.wrap(getApplication()).resources.getString(R.string.partout_index_reglages)
+
+    /** The settings of the app in its language; read again only when the language changed since the last read. */
+    private fun putSettings() {
+        val name = settingsFileNow()
+        if (settingsFile.getAndSet(name) != name) put("settings", AppFind.settings(AppFind.parseSettings(asset(name))))
+    }
+
     private fun put(part: String, entries: List<FindEntry>) = _index.update { it.withPart(part, entries) }
 
     private fun asset(name: String): String =
@@ -54,7 +68,7 @@ class FindModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch(Dispatchers.Default) {
                 _index.update { it.withSynonyms(FindSynonyms.parse(asset(SYNONYMS))) }
                 put("pages", (AppFind.pages() + legacyPages()).distinctBy { it.id })
-                put("settings", AppFind.settings(AppFind.parseSettings(asset("reglages.tsv"))))
+                putSettings()
                 put("bt", AppFind.btSettings())
                 put("networks", AppFind.networks())
                 put("glossary", AppFind.glossary())
@@ -92,6 +106,9 @@ class FindModel(application: Application) : AndroidViewModel(application) {
             follow(vm.savedSearches, "saved") { list ->
                 list.map { s -> FindEntry("saved:" + s.id, FindKind.SAVED_SEARCH, s.text, listOf("Recherche", "Recherches enregistrées")) }
             }
+        } else {
+            // The app was put in another language (Apparence) since the index was made: its settings follow.
+            viewModelScope.launch(Dispatchers.Default) { putSettings() }
         }
         viewModelScope.launch(Dispatchers.IO) {
             _net.value = runCatching { fr.lillite.partage.networks.EnginesProbe(vm).context(vm.settings.value) }.getOrNull()
