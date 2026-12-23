@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -206,7 +207,7 @@ internal fun DetailDialog(model: RemoteModel, t: RemoteTorrent, onClose: () -> U
 @Composable
 private fun DetailTab(model: RemoteModel, t: RemoteTorrent, d: RemoteModel.Detail, tab: Int, again: () -> Unit) {
     val empty = stringResource(R.string.distants_vide)
-    val priorities = model.view.value.priorities
+    val priorities = model.view.collectAsState().value.priorities
     var error by remember { mutableStateOf<String?>(null) }
     val failed: (String?) -> Unit = { e ->
         error = e

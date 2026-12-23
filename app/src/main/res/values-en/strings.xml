@@ -466,7 +466,7 @@
     <string name="distants_tracker_maj">updating</string>
     <string name="distants_tracker_panne">not working</string>
     <string name="distants_tracker_inconnu">unknown state</string>
-    <string name="distants_tracker_ligne">%1$s · %2$d peers · %3$d seeds</string>
+    <string name="distants_tracker_ligne">%1$s · peers: %2$d · seeds: %3$d</string>
     <string name="distants_vide">Nothing to show.</string>
     <string name="distants_cert_titre">Unknown certificate</string>
     <string name="distants_cert_change_titre">Certificate changed</string>

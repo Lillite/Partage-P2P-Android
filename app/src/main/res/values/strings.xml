@@ -470,7 +470,7 @@
     <string name="distants_tracker_maj">mise à jour</string>
     <string name="distants_tracker_panne">ne fonctionne pas</string>
     <string name="distants_tracker_inconnu">état inconnu</string>
-    <string name="distants_tracker_ligne">%1$s · %2$d pairs · %3$d sources</string>
+    <string name="distants_tracker_ligne">%1$s · pairs : %2$d · sources : %3$d</string>
     <string name="distants_vide">Rien à montrer.</string>
     <string name="distants_cert_titre">Certificat inconnu</string>
     <string name="distants_cert_change_titre">Certificat changé</string>
