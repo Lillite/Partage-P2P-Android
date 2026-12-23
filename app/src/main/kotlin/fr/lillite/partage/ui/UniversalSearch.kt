@@ -259,7 +259,7 @@ private suspend fun find(
     return all.map { en ->
         val now = when {
             en.id.startsWith("bt:") && bt != null -> AppFind.btValue(en.id.removePrefix("bt:"), bt)
-            en.id.startsWith("set:emule:") -> AppFind.emuleValue(en.title, emule.value)
+            en.id.startsWith("set:emule:") -> AppFind.emuleValue(fr.lillite.partage.find.frenchTitleOf(en), emule.value)
             en.id.startsWith("net:") -> nets.value[en.id.removePrefix("net:")]?.text
             en.id.startsWith("tr:") -> transfers.value[en.id.substringAfter(':').substringAfter(':')]?.let { "${(it.progress * 100).toInt()} %" }
             en.id.startsWith("conv:") && messagesLocked -> null

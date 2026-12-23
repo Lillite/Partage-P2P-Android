@@ -19,12 +19,27 @@ import fr.lillite.partage.ui.Glossary
  * « glo:word » a word of the glossary, « news:n » a line of the Nouveautés.
  */
 object AppFind {
-    /** A setting of the generated index (assets/reglages.tsv): page, section, title, summary. */
-    data class IndexedSetting(val page: String, val section: String, val title: String, val summary: String)
+    /**
+     * A setting of the generated index (assets/reglages.tsv, reglages-en.tsv in English): page,
+     * section, title, summary in the language of the app, then (lot L3) the French section and
+     * title, which place the setting and read its value whatever the language.
+     */
+    data class IndexedSetting(
+        val page: String,
+        val section: String,
+        val title: String,
+        val summary: String,
+        val sectionFr: String = section,
+        val titleFr: String = title,
+    )
 
     fun parseSettings(tsv: String): List<IndexedSetting> = tsv.lineSequence().mapNotNull { l ->
         val c = l.split('\t')
-        if (c.size >= 3 && c[2].isNotBlank()) IndexedSetting(c[0], c[1], c[2], c.getOrElse(3) { "" }) else null
+        if (c.size >= 3 && c[2].isNotBlank()) {
+            IndexedSetting(c[0], c[1], c[2], c.getOrElse(3) { "" }, c.getOrElse(4) { c[1] }, c.getOrElse(5) { c[2] }.ifBlank { c[2] })
+        } else {
+            null
+        }
     }.toList()
 
     private val pageTitles: Set<String> by lazy { fr.lillite.partage.ui.PAGES.map { it.first }.toSet() }
@@ -34,7 +49,6 @@ object AppFind {
 
     /** OA-30: every page of the register, a tool when it sits in an Outils sub-tab. */
     fun pages(): List<FindEntry> = PageRegistry.searchable().map { p -> entryOf(p) }
-
 
     /**
      * Every setting shown on a page of the app (the index generated from the screens), with its page
@@ -46,14 +60,17 @@ object AppFind {
         i.page == "app" && (i.title in pageTitles || PageRegistry.searchable().any { it.title == i.title })
     }.map { i ->
         val path = if (i.page == "emule") {
-            val family = EMULE_FAMILIES.firstOrNull { (_, sections) -> i.section in sections }?.first
+            val family = EMULE_FAMILIES.firstOrNull { (_, sections) -> i.sectionFr in sections }?.first
             listOfNotNull("eMule", "Réglages", family, i.section.ifBlank { null })
         } else {
             // the page itself is part of the place: « Réglages › Apparence et affichage › Texte »
             placeOf(i.page) + listOfNotNull(PageRegistry.resolve(i.page)?.title, i.section.ifBlank { null })
         }
-        // the section is part of the id: one page can hold two lines of the same title (« Filtre IP »…)
-        FindEntry("set:" + i.page + ":" + i.section + ":" + i.title, FindKind.SETTING, i.title, path.distinct(), i.summary)
+        // the section is part of the id: one page can hold two lines of the same title (« Filtre IP »…);
+        // the French words, so an id stays the same in both languages
+        val id = "set:" + i.page + ":" + i.sectionFr + ":" + i.titleFr
+        FRENCH_TITLES[id] = i.titleFr
+        FindEntry(id, FindKind.SETTING, i.title, path.distinct(), i.summary)
     }.distinctBy { it.id }
 
     /** Every setting of the BitTorrent catalogue, in its family and section (« BitTorrent › Réglages › Connexion › … »). */
@@ -104,3 +121,9 @@ private fun entryOf(p: PageRegistry.AppPage): FindEntry {
 
 /** OA-70, OA-71: the line of the page a route (or an old route) opens, as the search shows it; null for no page. */
 fun findPageEntry(route: String): FindEntry? = PageRegistry.resolve(route)?.let { entryOf(it).copy(words = emptyList()) }
+
+/** Lot L3: the French title of each setting found, by the id of its entry (its value is read by that title). */
+private val FRENCH_TITLES = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+/** The French title of [e], the one the catalogue of eMule knows; [FindEntry.title] when it has none. */
+internal fun frenchTitleOf(e: FindEntry): String = FRENCH_TITLES[e.id] ?: e.title

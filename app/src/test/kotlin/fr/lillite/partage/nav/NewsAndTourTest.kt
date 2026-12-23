@@ -55,7 +55,7 @@ class NewsAndTourTest {
         val search = src("ui/UniversalSearch.kt")
         // a long press pins a page or a setting; the empty search starts with the pins and the recent lines
         assertTrue(search.contains("combinedClickable(onLongClick = if (pinnable) ({ vm.togglePin(r.entry) }) else null"))
-        assertTrue(search.contains("PinsBlock(vm, limited, recents = limited == null)"))
+        assertTrue(search.contains("PinsBlock(vm, limited, recents = limited == null, open = ::go)"))
         assertTrue(search.contains("if (e.kind == FindKind.SETTING) vm.addRecentPage(e)"))
         // the top of Réglages and of a network's Réglages; the star in the title of each page
         assertTrue(src("ui/SettingsScreen.kt").contains("if (query.isBlank()) item(key = \"epingles\") { PinsBlock(vm, null, recents = true) }"))
