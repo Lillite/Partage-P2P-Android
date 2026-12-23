@@ -63,6 +63,17 @@ class InterfaceWebTest {
         erreur?.let { throw AssertionError("application des réglages", it) }
     }
 
+    /** The device's interfaces that are up, and whether they carry multicast (mDNS needs it). */
+    private fun interfaces(): String = java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+        .joinToString { "${it.name}${if (it.supportsMulticast()) "+multicast" else ""}" }
+
+    /** What Android's NSD service said, to read why an announce got no answer. */
+    private fun journalNsd(): String {
+        val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("logcat -d -v brief NsdService:V MdnsAdvertiser:V MdnsInterfaceAdvertiser:V MdnsSocketProvider:V NsdManager:V *:S")
+        val text = android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes().decodeToString() }
+        return text.lines().takeLast(40).joinToString("\n")
+    }
+
     private fun jusqua(etape: String, ms: Long, detail: () -> String = { "" }, ok: () -> Boolean) {
         runCatching { compose.waitUntil(ms) { ok() } }.onFailure { throw AssertionError("$etape : pas après ${ms / 1000} s${detail()}", it) }
     }
@@ -113,7 +124,13 @@ class InterfaceWebTest {
             c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
             c.outputStream.use { it.write(body.toByteArray()) }
         }
-        val code = c.responseCode
+        val code = try {
+            c.responseCode
+        } catch (e: javax.net.ssl.SSLException) {
+            // the client only sees « connection reset »: the server's own error is in the Journal
+            val serveur = fr.lillite.partage.core.Journal.recent().filter { "Interface web" in it }.takeLast(5).joinToString("\n")
+            throw AssertionError("HTTPS refusé ; journal du serveur :\n$serveur", e)
+        }
         val text = (if (code < 400) c.inputStream else c.errorStream)?.use { it.readBytes().decodeToString() }.orEmpty()
         return code to text
     }
@@ -159,7 +176,7 @@ class InterfaceWebTest {
             assertEquals(403, https(port, cert, "/api/v2/torrents/stop", "hashes=all", mapOf("X-Api-Key" to key)).first)
 
             // LE-12: announced on the local network
-            jusqua("annonce mDNS", 30_000, { " (cause : ${e.webUiMdns.problem ?: "aucune réponse d'Android"}, réglage : ${app.prefs.settings.value.webUiMdns})" }) { e.webUiMdns.name.value != null }
+            jusqua("annonce mDNS", 30_000, { " (cause : ${e.webUiMdns.problem ?: "aucune réponse d'Android"}, réglage : ${app.prefs.settings.value.webUiMdns}, interfaces : ${interfaces()})\n${journalNsd()}" }) { e.webUiMdns.name.value != null }
 
             // LE-13: the page, light and dark
             compose.runOnUiThread { vm.openSettings("webui") }

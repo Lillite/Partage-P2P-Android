@@ -120,6 +120,9 @@ class WebServer(
     private fun serve(s: Socket) {
         try {
             s.use { connection(it) }
+        } catch (e: javax.net.ssl.SSLHandshakeException) {
+            // said, so that an HTTPS that never works can be understood from the Journal
+            if (open) onError("poignée de main TLS", e)
         } catch (_: java.io.IOException) {
             // the client went away
         } catch (@Suppress("TooGenericExceptionCaught") e: Throwable) {
