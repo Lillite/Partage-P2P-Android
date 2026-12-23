@@ -458,12 +458,32 @@ private fun Entry(title: String, summary: String, onClick: () -> Unit) {
 
 @Composable
 private fun ItemList(vm: MainViewModel, bt: BtSettings, list: List<SettingItem>, advanced: String? = null, open: (String) -> Unit = {}) {
+    // OA-41, OA-42: in « Essentiels » mode the advanced lines of the section are folded under one line
+    val all by vm.settings.collectAsState()
+    var unfolded by rememberSaveable { mutableStateOf(false) }
+    val base = BtSettings.preset(bt.profile)
+    val shown = fr.lillite.partage.nav.SettingLevels.section(list, bt, base, all.allSettings, unfolded)
     LazyColumn(Modifier.fillMaxSize()) {
         if (advanced != null) item(key = "advanced") {
             Entry(pageTitle(advanced), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.cx_advanced_entry)) { open(advanced) }
             HorizontalDivider()
         }
-        items(list, key = { it.key }) { ItemRow(vm, bt, it, showSection = false) }
+        // once unfolded, folding again is also at the top: a long section need not be scrolled to its end
+        if (!all.allSettings && unfolded) item(key = "levels-top") { FoldLine(0, unfolded = true, tag = "niveaux-replier-haut") { unfolded = false } }
+        items(shown.items, key = { it.key }) { ItemRow(vm, bt, it, showSection = false) }
+        if (!all.allSettings) item(key = "levels") { FoldLine(shown.folded, unfolded) { unfolded = !unfolded } }
+    }
+}
+
+/** OA-42: « Afficher les N réglages avancés », or « Masquer les réglages avancés » once unfolded. */
+@Composable
+internal fun FoldLine(folded: Int, unfolded: Boolean, tag: String = "niveaux-deplier", toggle: () -> Unit) {
+    if (folded == 0 && !unfolded) return
+    TextButton(toggle, Modifier.padding(horizontal = 8.dp).testTag(tag)) {
+        Text(
+            if (unfolded) stringResource(R.string.oa_niveaux_replier)
+            else pluralStringResource(R.plurals.oa_niveaux_deplier, folded, folded),
+        )
     }
 }
 
@@ -472,6 +492,7 @@ private fun ItemRow(vm: MainViewModel, bt: BtSettings, item: SettingItem, showSe
     var editing by remember { mutableStateOf(false) }
     val base = BtSettings.preset(bt.profile)
     val changed = !item.isDefault(bt, base)
+    val levels by vm.settings.collectAsState()
     Row(
         Modifier.fillMaxWidth().findMark(item.label).clickable {
             if (item is SettingItem.Bool) vm.updateBt { item.set(it, !item.get(it)) } else editing = true
@@ -480,6 +501,10 @@ private fun ItemRow(vm: MainViewModel, bt: BtSettings, item: SettingItem, showSe
     ) {
         Column(Modifier.weight(1f)) {
             Text(item.label, fontWeight = if (changed) FontWeight.SemiBold else FontWeight.Normal)
+            // OA-42: in « Essentiels », an advanced setting changed from the profile's value stays in sight, and says so
+            if (!levels.allSettings && !showSection && fr.lillite.partage.nav.SettingLevels.changedAdvanced(item, bt, base)) {
+                Text(stringResource(R.string.oa_niveaux_modifie), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+            }
             if (showSection) Text(item.section.title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             Display.summary(LocalDisplay.current, item.help)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (item !is SettingItem.Bool) Text(item.display(bt), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)

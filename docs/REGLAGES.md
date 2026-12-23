@@ -128,6 +128,8 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `barVersion` | `Int` | `0` | 1 once [tabOrder] went through [Tabs.migrate] (the « Flux » page and « Plus »), 2 once through [Tabs.organize] (cahier OA), each done once only. |
 | `barSize` | `Int` | `Tabs.DEFAULT_BAR` | OA-10: how many pages of [tabOrder] the bottom bar shows (1 to [Tabs.BAR]) before « Plus ». |
 | `railAll` | `Boolean` | `false` | OA-15: on a wide screen, the side rail shows every page instead of the bar's pages and « Plus ». |
+| `allSettings` | `Boolean` | `false` | OA-41: every setting is shown (« Tous ») ; otherwise only the essential ones, the others folded under « Afficher les N réglages avancés » (a changed one always shown). Off for a new installation, on for the phones that had the app before ([levelsVersion]). |
+| `levelsVersion` | `Int` | `0` | OA-41: 1 once [allSettings] was set for a phone that had the app before the levels, done once only. |
 | `onboardingDone` | `Boolean` | `false` | The first-launch assistant was completed or skipped (CF-55). |
 | `emuleFirstDownloadTip` | `Boolean` | `false` | EM-25: the « eMule files sometimes start slowly » bubble was shown (once, at the first eMule download). |
 | `newsSeen` | `List<String>` | `emptyList()` | Titles of the « Nouveautés » sections already shown (CF-60). |

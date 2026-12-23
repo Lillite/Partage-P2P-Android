@@ -193,3 +193,9 @@
 - When the messaging is locked, the text of the messages is neither searched nor shown. Everything stays on the phone.
 - A tap on a setting found opens its page, scrolls to it and highlights it for two seconds; the back gesture returns to the search, with what you had typed.
 - "Search everywhere" also opens at the top of Settings, at the top of the Settings sub-tab of BitTorrent and eMule (limited to that network, "Search the whole app" widens it) and by a long press on the app icon.
+
+# Essential or all settings
+- Settings › Appearance and display › "Show all settings": otherwise only the essential ones are shown, about twenty per network. Phones that already had the app keep every setting in sight.
+- In essential mode, each BitTorrent section ends with "Show the N advanced settings", which unfolds them on the spot; eMule's simple page does the same.
+- An advanced setting you changed always stays in sight, marked "changed", with a way back to its default value.
+- "Search everywhere" finds every setting, advanced ones included, and opens the page unfolded.
