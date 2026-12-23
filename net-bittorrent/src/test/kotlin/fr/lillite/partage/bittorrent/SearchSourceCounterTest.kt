@@ -76,7 +76,25 @@ class SearchSourceCounterTest {
             scrape = { _, _ -> emptyMap() },
             dhtWaitMs = 500,
         )
-        val got = counter.count(listOf(a, b, c))
+        // one lookup at a time: the quick ones before the slow one are kept
+        val got = counter.count(listOf(b, c, a))
         assertEquals(setOf(b, c), got.keys)
+    }
+
+    @Test fun aFinishedTorrentWithoutPeersGoesToTheDhtAndFewDhtLookupsPerRound(): Unit = runBlocking {
+        val dhtAsked = Collections.synchronizedList(mutableListOf<String>())
+        val hashes = List(10) { "%040x".format(it + 1) }
+        val counter = SearchSourceCounter(
+            trackers = { listOf("udp://t1:1337") },
+            dht = { h ->
+                dhtAsked += h
+                DhtSwarm(2, 3, 8)
+            },
+            allowed = { true },
+            scrape = { _, _ -> mapOf(hashes[0] to UdpScrape.Counts(0, 900, 0)) },
+        )
+        val got = counter.count(hashes)
+        assertEquals(Counted(2, 5), got[hashes[0]])
+        assertEquals(hashes.take(SearchSourceCounter.DHT_PER_ROUND), dhtAsked.toList())
     }
 }

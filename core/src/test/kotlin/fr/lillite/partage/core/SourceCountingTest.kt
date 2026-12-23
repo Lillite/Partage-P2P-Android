@@ -80,6 +80,51 @@ class SourceCountingTest {
         assertNull(SourceCounting.countable(hit(0, link = "magnet:?xt=urn:btih:${hex(0)}&tr=$tracker"), public))
     }
 
+    @Test fun aHashAPrivatePlaceGaveIsNeverCountedAndItsLinkStaysFirst() = runBlocking {
+        val asked = Collections.synchronizedList(mutableListOf<String>())
+        val counter = SourceCounter { hashes ->
+            asked += hashes
+            hashes.associateWith { Counted(seeds = 30, peers = 40) }
+        }
+        val privateLink = "https://tracker.example/download/1.torrent?passkey=abcdef0123456789abcdef"
+        val account = source("Compte", careful = true, hits = listOf(hit(0, sources = 10, link = privateLink)))
+        val public = source("Site", hits = listOf(hit(0), hit(1)))
+        val last = UnifiedSearch(listOf(account, public), counter = counter).run(SearchQuery("doc")).last()
+        // the same hash from the account site: never sent out, whichever came first
+        assertTrue(hex(0) !in asked)
+        assertEquals(listOf(hex(1)), asked.toList())
+        assertEquals(privateLink, last.hits.single { it.title == "Doc 0" }.best.link)
+    }
+
+    @Test fun aCountedReportGivesItsSourcesNeverItsLink() = runBlocking {
+        val counter = SourceCounter { hashes -> hashes.associateWith { Counted(seeds = 30, peers = 40) } }
+        val other = "magnet:?xt=urn:btih:${hex(0)}&dn=Autre+site"
+        val last = UnifiedSearch(listOf(source("Site", hits = listOf(hit(0))), source("Autre", hits = listOf(hit(0, link = other)))), counter = counter)
+            .run(SearchQuery("doc")).last()
+        val r = last.hits.single()
+        assertEquals(40, r.sources)
+        assertTrue(!r.best.counted)
+    }
+
+    @Test fun noCountingWithoutAPublicBitTorrentSourceAndNoWaitAtTheEnd() = runBlocking {
+        var asked = false
+        val counter = SourceCounter {
+            asked = true
+            emptyMap()
+        }
+        val emule = object : SearchSource {
+            override val name = "eMule"
+            override val network = NetworkId.ED2K
+            override fun search(query: SearchQuery): Flow<SearchHit> = flow { }
+        }
+        val t0 = System.currentTimeMillis()
+        assertTrue(UnifiedSearch(listOf(emule), counter = counter).run(SearchQuery("doc")).last().finished)
+        // a public source whose results all have sources: the search ends as soon as it does
+        UnifiedSearch(listOf(source("Site", hits = listOf(hit(0, sources = 5)))), counter = counter).run(SearchQuery("doc")).last()
+        assertTrue(!asked)
+        assertTrue(System.currentTimeMillis() - t0 < SourceCounting.ROUND_MS)
+    }
+
     @Test fun aFailingCounterLeavesTheResultsAsTheyCame() = runBlocking {
         val counter = SourceCounter { error("réseau coupé") }
         val last = UnifiedSearch(listOf(source("Site", hits = listOf(hit(0)))), counter = counter).run(SearchQuery("doc")).last()

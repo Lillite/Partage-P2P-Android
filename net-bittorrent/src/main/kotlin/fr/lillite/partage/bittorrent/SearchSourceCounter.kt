@@ -3,13 +3,11 @@ package fr.lillite.partage.bittorrent
 import fr.lillite.partage.core.Counted
 import fr.lillite.partage.core.SourceCounter
 import fr.lillite.partage.core.trackers.UdpScrape
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -31,42 +29,57 @@ class SearchSourceCounter(
 ) : SourceCounter {
     override suspend fun count(hashes: List<String>): Map<String, Counted> {
         if (hashes.isEmpty() || !allowed()) return emptyMap()
+        val found = fromTrackers(hashes)
+        // the DHT scrapes run one at a time (one lookup table): a few per round, the first of the page
+        val rest = hashes.filter { it !in found }.take(DHT_PER_ROUND)
+        if (rest.isNotEmpty()) found += fromDht(rest)
+        return found
+    }
+
+    /** The UDP scrape of the best public trackers, at once. */
+    private suspend fun fromTrackers(hashes: List<String>): HashMap<String, Counted> {
         val found = HashMap<String, Counted>()
         val udp = trackers().filter { it.startsWith("udp://", ignoreCase = true) }.distinct().take(TRACKERS)
-        if (udp.isNotEmpty()) {
-            val answers = withContext(Dispatchers.IO) {
-                coroutineScope { udp.map { t -> async { runCatching { scrape(t, hashes) }.getOrDefault(emptyMap()) } }.awaitAll() }
-            }
-            // each tracker knows its own part of the swarm: the largest count is kept, never a sum (same peers)
-            for (a in answers) {
-                for ((h, c) in a) {
-                    val was = found[h]
-                    val peers = c.seeders + c.leechers
-                    if (was == null || peers > was.peers) found[h] = Counted(c.seeders, peers)
-                }
-            }
+        if (udp.isEmpty()) return found
+        val answers = withContext(Dispatchers.IO) {
+            coroutineScope { udp.map { t -> async { runCatching { scrape(t, hashes) }.getOrDefault(emptyMap()) } }.awaitAll() }
         }
-        val rest = hashes.filter { it !in found }
-        if (rest.isNotEmpty()) {
-            val gate = Semaphore(DHT_AT_ONCE)
-            val swarms = java.util.concurrent.ConcurrentHashMap<String, DhtSwarm>()
-            // what came before the time limit is kept: the slow lookups only are given up
-            withTimeoutOrNull(dhtWaitMs) {
-                coroutineScope {
-                    rest.forEach { h -> launch { gate.withPermit { runCatching { dht(h) }.getOrNull()?.let { swarms[h] = it } } } }
-                }
+        // each tracker knows its own part of the swarm: the largest count is kept, never a sum (same peers)
+        for (a in answers) {
+            for ((h, c) in a) {
+                val was = found[h]
+                val peers = c.seeders + c.leechers
+                // a torrent finished by many but without any peer now has no source
+                if (peers > 0 && (was == null || peers > was.peers)) found[h] = Counted(c.seeders, peers)
             }
-            for ((h, sw) in swarms) if (sw.seeds > 0 || sw.peers > 0) found[h] = Counted(sw.seeds, sw.seeds + sw.peers)
         }
         return found
+    }
+
+    /** The DHT scrape of [rest], one after the other; what came before the time limit is kept. */
+    private suspend fun fromDht(rest: List<String>): Map<String, Counted> {
+        val swarms = HashMap<String, DhtSwarm>()
+        withTimeoutOrNull(dhtWaitMs) {
+            for (h in rest) {
+                val sw = try {
+                    dht(h)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                if (sw != null) swarms[h] = sw
+            }
+        }
+        return swarms.filterValues { it.seeds > 0 || it.peers > 0 }.mapValues { (_, sw) -> Counted(sw.seeds, sw.seeds + sw.peers) }
     }
 
     companion object {
         /** Public trackers asked per round: the 3 best answer for almost every public torrent. */
         const val TRACKERS = 3
 
-        /** DHT scrapes at once: each one is a short lookup (about 10 nodes). */
-        const val DHT_AT_ONCE = 8
+        /** DHT scrapes per round (one at a time, 6 s at most each): the trackers answer for most. */
+        const val DHT_PER_ROUND = 3
 
         /** The DHT part of one round never waits longer. */
         const val DHT_WAIT_MS = 20_000L

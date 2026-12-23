@@ -208,6 +208,8 @@ data class SearchHit(
      * index) carry the same key and are shown as one result; null: grouped by their hash, as before.
      */
     val groupKey: String? = null,
+    /** RS-26, RS-27: a report of the sources counted on the trackers and the DHT, never the link to download first. */
+    val counted: Boolean = false,
 )
 
 enum class TransferState { QUEUED, METADATA, CHECKING, DOWNLOADING, STALLED, SEEDING, PAUSED, FINISHED, ERROR }

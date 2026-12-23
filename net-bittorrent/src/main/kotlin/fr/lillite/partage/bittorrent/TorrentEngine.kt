@@ -1802,14 +1802,18 @@ class TorrentEngine(
 
     /**
      * RS-26, RS-27: counts the sources of the public search results that came without any (UDP
-     * scrape of the best public trackers, then the DHT). Never through a proxy or in anonymous
-     * mode: the UDP packets would leave beside it.
+     * scrape of the best public trackers, then the DHT). Never through a proxy, on a chosen
+     * interface (a VPN: the packets and their DNS would leave beside it), with the VPN cut, or in
+     * anonymous mode.
      */
     val searchSourceCounter: SearchSourceCounter = SearchSourceCounter(
         trackers = ::searchTrackers,
         dht = { h -> dhtScrape(h, SEARCH_DHT_SCRAPE_MS) },
-        allowed = { session.isRunning && settings.proxyType == ProxyType.NONE && !settings.anonymousMode },
+        allowed = ::searchCountAllowed,
     )
+
+    /** RS-26, RS-27: the sources of search results may be counted from here, now. */
+    internal fun searchCountAllowed(): Boolean = session.isRunning && countRouteAllowed(settings) && vpnState() != VpnGuard.State.DOWN
 
     /** The public trackers a search result's sources are asked to, best first (the bench uses them too). */
     internal fun searchTrackers(): List<String> = publicTrackers.select(networkFor(emptyList()), familyChoice())
@@ -4988,6 +4992,10 @@ private const val TAG = "BitTorrent"
 
 /** RS-26: a DHT scrape for a search result gives up sooner than one for the index (the page waits). */
 private const val SEARCH_DHT_SCRAPE_MS = 6_000L
+
+/** RS-26, RS-27: our own UDP scrape leaves straight from the phone: never with a proxy, a chosen interface or anonymous mode. */
+internal fun countRouteAllowed(s: BtSettings): Boolean =
+    s.proxyType == ProxyType.NONE && s.networkInterface.isBlank() && !s.anonymousMode
 
 /** LC-8: states of a torrent that still wants data. */
 private val WANTING = setOf(

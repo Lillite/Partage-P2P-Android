@@ -68,11 +68,12 @@ object UdpScrape {
     private fun connect(s: DatagramSocket, to: InetSocketAddress, tries: Int): Long? {
         val tx = random.nextInt()
         val msg = ByteBuffer.allocate(16).putLong(PROTOCOL_ID).putInt(CONNECT).putInt(tx).array()
-        val r = exchange(s, to, msg, tries) { it.size >= 16 && ByteBuffer.wrap(it, 4, 4).int == tx } ?: return null
+        // an error answer (action 3: 8 bytes and a message) ends the wait too, instead of a second try
+        val r = exchange(s, to, msg, tries) { it.size >= 8 && ByteBuffer.wrap(it, 4, 4).int == tx } ?: return null
         val b = ByteBuffer.wrap(r)
-        if (b.int != CONNECT) return null
+        val ok = b.int == CONNECT && r.size >= 16
         b.int
-        return b.long
+        return if (ok) b.long else null
     }
 
     private fun scrapeChunk(s: DatagramSocket, to: InetSocketAddress, conn: Long, chunk: List<String>, tries: Int): Map<String, Counts>? {
@@ -89,19 +90,26 @@ object UdpScrape {
         for (h in chunk) {
             if (b.remaining() < 12) break
             val c = Counts(seeders = b.int, completed = b.int, leechers = b.int)
-            // an unknown torrent is all zeros: nothing learned
-            if (c.seeders > 0 || c.leechers > 0 || c.completed > 0) out[h] = Counts(c.seeders.coerceAtLeast(0), c.completed.coerceAtLeast(0), c.leechers.coerceAtLeast(0))
+            // an unknown torrent is all zeros, a finished one without peers has no source: nothing learned
+            if (c.seeders > 0 || c.leechers > 0) out[h] = Counts(c.seeders.coerceAtLeast(0), c.completed.coerceAtLeast(0), c.leechers.coerceAtLeast(0))
         }
         return out
     }
 
     private fun exchange(s: DatagramSocket, to: InetSocketAddress, msg: ByteArray, tries: Int, mine: (ByteArray) -> Boolean): ByteArray? {
         val buf = ByteArray(2048)
+        val wait = s.soTimeout.coerceAtLeast(1)
         repeat(tries.coerceAtLeast(1)) {
             s.send(DatagramPacket(msg, msg.size, to))
-            val p = DatagramPacket(buf, buf.size)
+            // one wait per try, whatever stray packets arrive meanwhile
+            val until = System.nanoTime() + wait * 1_000_000L
             try {
                 while (true) {
+                    val left = ((until - System.nanoTime()) / 1_000_000L).toInt()
+                    if (left <= 0) break
+                    s.soTimeout = left
+                    // a new packet each time: a reused one keeps the length of the last packet read
+                    val p = DatagramPacket(buf, buf.size)
                     s.receive(p)
                     val got = buf.copyOf(p.length)
                     // only the tracker's answer to this very request (its transaction id)
@@ -109,6 +117,8 @@ object UdpScrape {
                 }
             } catch (_: SocketTimeoutException) {
                 // next try
+            } finally {
+                s.soTimeout = wait
             }
         }
         return null

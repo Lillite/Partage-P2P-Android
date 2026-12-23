@@ -15,7 +15,13 @@ class UdpScrapeTest {
     private fun hex(i: Int) = "%040x".format(i + 1)
 
     /** A fake UDP tracker on the loopback: [known] torrents, every packet received kept. */
-    private class FakeTracker(val known: Map<String, Triple<Int, Int, Int>>, val error: Boolean = false, val mute: Boolean = false) : AutoCloseable {
+    private class FakeTracker(
+        val known: Map<String, Triple<Int, Int, Int>>,
+        val error: Boolean = false,
+        val mute: Boolean = false,
+        val refuseConnect: Boolean = false,
+        val strayFirst: Boolean = false,
+    ) : AutoCloseable {
         val socket = DatagramSocket(0, InetAddress.getLoopbackAddress())
         val received: MutableList<ByteArray> = Collections.synchronizedList(mutableListOf())
         private val t = thread(isDaemon = true) {
@@ -26,6 +32,12 @@ class UdpScrapeTest {
                 val m = buf.copyOf(p.length)
                 received += m
                 val answer = if (mute) null else answer(m)
+                // an answer to another request first (wrong transaction id): it must be ignored
+                if (answer != null && strayFirst) {
+                    val stray = answer.copyOf()
+                    stray[4] = (stray[4] + 1).toByte()
+                    socket.send(DatagramPacket(stray, stray.size, p.socketAddress))
+                }
                 if (answer != null) socket.send(DatagramPacket(answer, answer.size, p.socketAddress))
             }
         }
@@ -36,6 +48,8 @@ class UdpScrapeTest {
             val action = b.int
             val tx = b.int
             return when {
+                action == 0 && refuseConnect -> ByteBuffer.allocate(8 + 6).putInt(3).putInt(tx).put("refusé".toByteArray()).array()
+
                 action == 0 && first == 0x41727101980L -> ByteBuffer.allocate(16).putInt(0).putInt(tx).putLong(0x1234L).array()
 
                 action == 2 && error -> ByteBuffer.allocate(8 + 6).putInt(3).putInt(tx).put("refusé".toByteArray()).array()
@@ -88,6 +102,22 @@ class UdpScrapeTest {
             assertTrue(scrape(f, listOf(hex(0))).isEmpty())
             // the connect is tried twice, no more
             assertEquals(2, f.received.size)
+        }
+    }
+
+    @Test fun aStrayAnswerIsIgnoredAndAFinishedTorrentWithoutPeersGivesNothing() {
+        FakeTracker(mapOf(hex(0) to Triple(3, 9, 1), hex(1) to Triple(0, 500, 0)), strayFirst = true).use { f ->
+            val got = scrape(f, listOf(hex(0), hex(1)))
+            assertEquals(mapOf(hex(0) to UdpScrape.Counts(3, 9, 1)), got)
+            // the stray answers did not cost a second try
+            assertEquals(2, f.received.size)
+        }
+    }
+
+    @Test fun aRefusedConnectEndsAtOnce() {
+        FakeTracker(emptyMap(), refuseConnect = true).use { f ->
+            assertTrue(scrape(f, listOf(hex(0))).isEmpty())
+            assertEquals(1, f.received.size)
         }
     }
 

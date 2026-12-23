@@ -23,6 +23,9 @@ object SourceCounting {
     /** Hashes counted per search at most: the first pages, the ones read (about 14 rounds). */
     const val MAX_PER_SEARCH = 1_000
 
+    /** Once every source has answered, the counting goes on this long at most (the search shows « finished » then). */
+    const val AFTER_END_MS = 60_000L
+
     /**
      * The hash to count for [hit] from [source], or null. Only a public magnet of a source without
      * account: a hash given by a private tracker or a site with an account never goes to the
@@ -46,5 +49,20 @@ object SourceCounting {
         id = ContentId.BtInfoHash(hex),
         sources = c.peers.coerceAtLeast(c.seeds),
         completeSources = c.seeds,
+        counted = true,
     )
+
+    /**
+     * The hash of [hit] when it came from where it must stay private (a site with an account, an
+     * indexer, a private tracker's magnet): that hash is never counted, even if a public site gives it too.
+     */
+    fun keptPrivate(hit: SearchHit, source: SearchSource): String? {
+        val hex = (hit.id as? ContentId.BtInfoHash)?.hex ?: (Links.parse(hit.link) as? ParsedLink.Magnet)?.infoHash?.hex
+        if (hex == null || hit.network != NetworkId.BITTORRENT) return null
+        val m = Links.parse(hit.link) as? ParsedLink.Magnet
+        return hex.takeIf { !source.countable || (m != null && PrivateTrackers.isPrivate(false, m.trackers)) }
+    }
+
+    /** A search asks for counting only when one of its sources may give countable results. */
+    fun worthCounting(sources: List<SearchSource>): Boolean = sources.any { it.network == NetworkId.BITTORRENT && it.countable }
 }

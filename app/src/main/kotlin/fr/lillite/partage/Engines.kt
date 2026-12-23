@@ -2162,10 +2162,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val on = searchSources(q, emule = s.searchEmule, bittorrent = true)
         // a named source is searched only when it is on in the app, with the same I2P and VPN routing (PP-08)
         val list = if (names == null) on else searchSources(q, emule = true, bittorrent = true).filter { it.name in names }
-        return UnifiedSearch(
-            list, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes, carefulTitles = s.carefulTitles,
-            counter = sourceCounter(),
-        ).run(q)
+        // no counting for a remote control's search: its client reads the result list once
+        return UnifiedSearch(list, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes, carefulTitles = s.carefulTitles).run(q)
     }
 
     /** LE-23: every search source a client may name, with whether it is on in the app. */
@@ -2311,13 +2309,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val sources = searchSources(query, emule, bittorrent, mode, i2p)
         return UnifiedSearch(
             sources, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes,
-            carefulTitles = s.carefulTitles, parallel = cpuParallel(sources.size), counter = sourceCounter(),
+            carefulTitles = s.carefulTitles, parallel = cpuParallel(sources.size), counter = sourceCounter(bittorrent),
         )
     }
 
-    /** RS-26, RS-27: the counter of the sources of the results without any, when the setting is on. */
-    private fun sourceCounter(): fr.lillite.partage.core.SourceCounter? =
-        torrent.searchSourceCounter.takeIf { prefs.settings.value.countSearchSources && prefs.settings.value.searchBittorrent }
+    /** RS-26, RS-27: the counter of the sources of the results without any, when the setting is on and BitTorrent searched. */
+    private fun sourceCounter(bittorrent: Boolean): fr.lillite.partage.core.SourceCounter? =
+        torrent.searchSourceCounter.takeIf { bittorrent && prefs.settings.value.countSearchSources }
 
     /**
      * A message (ED-67, CF-5): one notification per conversation, shown as a conversation by
@@ -2479,7 +2477,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val sources = searchSources(q, emule, bt, "all").filter { autoSource(it, denied) }
         return UnifiedSearch(
             sources, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes, carefulTitles = s.carefulTitles,
-            parallel = cpuParallel(sources.size), counter = sourceCounter(),
+            parallel = cpuParallel(sources.size),
         )
     }
 
