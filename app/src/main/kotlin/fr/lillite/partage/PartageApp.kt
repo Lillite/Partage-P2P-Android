@@ -54,6 +54,8 @@ class PartageApp : Application() {
         fr.lillite.partage.i18n.AppLanguage.applyToEngines(this)
         // The I2P router's own process (I2pService) needs none of the app: no engines, no journal.
         if (processName().endsWith(":i2p")) return
+        // PF-E4: Android 9 keeps the last screen in its accessibility pool after a rotation
+        fr.lillite.partage.diag.ViewLocationHolderFix.install(this)
         fr.lillite.partage.diag.Sections.trace(fr.lillite.partage.diag.Sections.LANCEMENT) { start() }
     }
 
