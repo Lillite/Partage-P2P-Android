@@ -58,5 +58,5 @@ Ensuite, l'onglet **Accueil** montre l'état de chaque réseau, les transferts e
 ## 7. En cas de problème
 
 - **Un réseau reste « en cours de démarrage »** : Réglages › Tous les réseaux, puis le bouton de test du réseau.
-- **Un bug ou un plantage** : Réglages › Journal, plantages et rapports. Le rapport est nettoyé (adresses et clés masquées) et ne part qu'avec votre accord. Vous pouvez aussi ouvrir un ticket depuis la page [Communauté](https://lillite.github.io/Partage-P2P-Android/communaute.html).
+- **Un bug ou un plantage** : Réglages › Centre de santé › Journal, plantages et rapports. Le rapport est nettoyé (adresses et clés masquées) et ne part qu'avec votre accord. Vous pouvez aussi ouvrir un ticket depuis la page [Communauté](https://lillite.github.io/Partage-P2P-Android/communaute.html).
 - **Votre adresse IP** est visible des autres pairs sur BitTorrent et eD2k : utilisez un VPN ou le réseau I2P pour la masquer.
