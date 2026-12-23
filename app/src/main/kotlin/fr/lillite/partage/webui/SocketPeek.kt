@@ -20,7 +20,7 @@ internal fun peekFirstByte(s: Socket, timeoutMs: Int): Int = try {
             this.fd = fd
             events = OsConstants.POLLIN.toShort()
         }
-        if (Os.poll(arrayOf(poll), timeoutMs) <= 0) {
+        if (!readable(s, poll, timeoutMs)) {
             -1
         } else {
             val b = ByteArray(1)
@@ -31,4 +31,25 @@ internal fun peekFirstByte(s: Socket, timeoutMs: Int): Int = try {
     throw IOException("lecture du premier octet impossible", e)
 }
 
+/**
+ * Waits in short slices, so that a server being closed (the original socket closed) is seen within a
+ * slice rather than after the whole delay; an interrupted wait (EINTR) just goes on.
+ */
+private fun readable(s: Socket, poll: StructPollfd, timeoutMs: Int): Boolean {
+    val end = System.currentTimeMillis() + timeoutMs
+    while (!s.isClosed) {
+        val left = end - System.currentTimeMillis()
+        if (left <= 0) return false
+        val ready = try {
+            Os.poll(arrayOf(poll), minOf(left, SLICE_MS).toInt())
+        } catch (e: ErrnoException) {
+            if (e.errno != OsConstants.EINTR) throw e
+            0
+        }
+        if (ready > 0) return true
+    }
+    return false
+}
+
 private const val BYTE = 0xff
+private const val SLICE_MS = 500L

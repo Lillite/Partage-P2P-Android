@@ -683,7 +683,6 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
                 "Notifications sans son ni vibration pendant ces heures, puis un résumé de ce qui est arrivé",
             ) { quietDialog = true }
             HorizontalDivider()
-            HorizontalDivider()
             // LE-13: everything of the web interface is on its own page (passwords sealed, HTTPS, keys, networks)
             Entry(stringResource(R.string.webui_titre), stringResource(R.string.webui_resume)) { vm.openSettings("webui") }
             HorizontalDivider()

@@ -54,6 +54,15 @@ class InterfaceWebTest {
         compose.waitForIdle()
     }
 
+    /** Off the main thread, as the screens apply the settings; its error fails the test here. */
+    private fun horsDuFil(action: () -> Unit) {
+        var erreur: Throwable? = null
+        val t = Thread { runCatching(action).onFailure { erreur = it } }.apply { start() }
+        t.join(60_000)
+        assertFalse("réglages toujours en cours d'application après 60 s", t.isAlive)
+        erreur?.let { throw AssertionError("application des réglages", it) }
+    }
+
     private fun jusqua(etape: String, ms: Long, detail: () -> String = { "" }, ok: () -> Boolean) {
         runCatching { compose.waitUntil(ms) { ok() } }.onFailure { throw AssertionError("$etape : pas après ${ms / 1000} s${detail()}", it) }
     }
@@ -123,7 +132,7 @@ class InterfaceWebTest {
             app.prefs.update { it.copy(bittorrent = true, webUi = true, webUiPassword = "motdepasse", webUiGuestPassword = "invite123", webUiPort = port, webUiHttps = true) }
             // the settings are applied as the screens do (vm.update): a direct prefs.update is only read by
             // engines that start after it, and an earlier test may have started them already
-            Thread { e.applyWebUi() }.apply { start() }.join()
+            horsDuFil { e.applyWebUi() }
             jusqua("moteurs démarrés et interface en marche", 90_000, { " (démarrés : ${e.started}, erreur : ${e.webUiError})" }) { e.webUiRunning }
             jusqua("mots de passe retirés des réglages", 10_000) { app.prefs.settings.value.webUiPassword.isEmpty() }
             assertEquals("", app.prefs.settings.value.webUiGuestPassword)
@@ -166,7 +175,7 @@ class InterfaceWebTest {
         } finally {
             e.webUiSecrets.state.value.keys.filter { it.secret !in clesAvant }.forEach { e.webUiSecrets.removeKey(it.secret) }
             app.prefs.update { avant }
-            Thread { e.applyWebUi() }.apply { start() }.join()
+            horsDuFil { e.applyWebUi() }
         }
     }
 }

@@ -55,8 +55,12 @@ class WebUiMdns(context: Context, private val version: String) {
 
             override fun onUnregistrationFailed(i: NsdServiceInfo, error: Int) = Unit
         }
-        problem = if (nsd == null) "aucun service NSD sur cet appareil" else null
-        runCatching { nsd?.registerService(info, NsdManager.PROTOCOL_DNS_SD, l) }
+        if (nsd == null) {
+            problem = "aucun service NSD sur cet appareil"
+            return
+        }
+        problem = null
+        runCatching { nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, l) }
             .onSuccess {
                 listener = l
                 announced = port to https
