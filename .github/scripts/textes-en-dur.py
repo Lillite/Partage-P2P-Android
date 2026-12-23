@@ -3,7 +3,7 @@
 
 Compte, fichier par fichier, les textes d'écran écrits en dur dans le code de l'appli
 (app/src/main/kotlin), c'est-à-dire les littéraux passés à Text(...), contentDescription,
-label, title, placeholder, Toast et aux notifications, qui contiennent un vrai mot. Les noms
+label, placeholder, Toast, Snackbar, messages du modèle et notifications, qui contiennent un vrai mot. Les noms
 propres et sigles (eMule, BitTorrent, ed2k, DHT...) et les littéraux sans lettre (« • », « +30 »)
 ne comptent pas.
 
@@ -25,12 +25,13 @@ CLIQUET = os.path.join(RACINE, "config", "textes-en-dur.txt")
 
 # Appels dont le premier argument (ou l'argument nommé) est un texte montré à l'utilisateur.
 APPELS = re.compile(
-    r'(?:\bText\(\s*(?:text\s*=\s*)?'
+    r'(?:\bText\(\s*(?:text\s*=\s*)?(?:if\s*\([^()]*\)\s*)?'
     r'|\b(?:contentDescription|placeholder|onClickLabel|onLongClickLabel|stateDescription)\s*=\s*'
     r'|\blabel\s*=\s*\{\s*Text\(\s*'
     r'|\bsetContent(?:Title|Text)\(\s*'
     r'|\bmakeText\([^,()]*,\s*'
-    r'|\bshowSnackbar\(\s*(?:message\s*=\s*)?)'
+    r'|\bshowSnackbar\(\s*(?:message\s*=\s*)?'
+    r'|\bcopyMessage\(\s*|\b_?message\.value\s*=\s*)'
     r'"((?:[^"\\]|\\.)*)"'
 )
 # Noms propres, sigles et unités qui restent tels quels dans toutes les langues.
@@ -48,11 +49,14 @@ MOT = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿŒœ]{2,}")
 def textes_du_fichier(texte):
     """Les littéraux d'écran du fichier qui contiennent un mot à traduire."""
     # Commentaires de ligne et blocs retirés (en gardant les chaînes intactes).
-    sans = re.sub(r"/\*.*?\*/", " ", texte, flags=re.S)
-    sans = re.sub(r'(?m)^\s*//.*$', "", sans)
+    # Un seul passage qui saute les chaînes : un "*/*" (type MIME) n'ouvre pas de faux commentaire.
+    sans = re.sub(r'"(?:[^"\\\n]|\\.)*"|/\*.*?\*/|//[^\n]*',
+                  lambda m: m.group(0) if m.group(0)[0] == '"' else " ", texte, flags=re.S)
     trouves = []
     for m in APPELS.finditer(sans):
         lit = m.group(1)
+        if "://" in lit:  # adresse ou exemple de lien, pas une phrase
+            continue
         nu = re.sub(r"\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\\.", " ", lit)
         mots = [w for w in MOT.findall(nu) if w.lower() not in NOMS]
         if mots:

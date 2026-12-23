@@ -21,8 +21,17 @@ class TextesEnDur(unittest.TestCase):
     def test_noms_propres_symboles_et_traductions_ne_comptent_pas(self):
         for code in ('Text("eMule")', 'Text("• $it")', 'Text("${t.label} ($n)")', 'Text("+30 min")',
                      'Text(appText(R.string.ok))', 'Text(stringResource(R.string.x))', 'Text("BitTorrent DHT")',
-                     'Text("$k : $v")', 'Text("MD4 : ${k.md4Hex}")', 'Text("QR")'):
+                     'Text("$k : $v")', 'Text("MD4 : ${k.md4Hex}")', 'Text("QR")', 'placeholder = "partagep2p://passage?…"'):
             self.assertEqual([], robot.textes_du_fichier(code), code)
+
+    def test_un_type_mime_n_ouvre_pas_de_commentaire(self):
+        code = 'launch(arrayOf("*/*"))\nText("Fermer")\n/* x */\nText("Ouvrir")'
+        self.assertEqual(["Fermer", "Ouvrir"], robot.textes_du_fichier(code))
+
+    def test_condition_et_messages_du_modele(self):
+        self.assertEqual(["Pause"], robot.textes_du_fichier('Text(if (on) "Pause" else x)'))
+        self.assertEqual(["Lien copié"], robot.textes_du_fichier('copyMessage("Lien copié")'))
+        self.assertEqual(["Fini"], robot.textes_du_fichier('_message.value = "Fini"'))
 
     def test_commentaires_ignores(self):
         self.assertEqual([], robot.textes_du_fichier('// Text("Annuler")\n/* Text("Fermer") */'))
