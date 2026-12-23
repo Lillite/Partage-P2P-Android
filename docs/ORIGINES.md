@@ -1420,6 +1420,7 @@ Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée
 | PR-23 |Envoi eMule : client coupé en plein téléchargement remis en file s'il lui manque encore des parties que nous avons ; rappels de serveur sans réponse espacés de 1, 2 puis 5 min ; clients bannis retirés de la file | eMule (UploadQueue), aMule 2.3.3 | Gestion de la file d'envoi | — | — | eD2k | Ed2kUploads.kt | — | Réimplémentation | Fait, PR de fiabilisation aMule |
 | PR-24 |Sécurité eMule : trames privées Partage P2P (OP_PPCHAT) envoyées seulement à un client dont le Hello prouve qu'il est Partage P2P ; filtre IP et bannissements sur le lien IPv6 entre clients Partage ; fuzzing des trames maison | Relecture de la documentation des extensions | — | — | Jazzer | eD2k | Community.kt, Ipv6Link.kt | — | Réimplémentation | Fait, PR de sécurité eMule |
 | PR-25 |Page « Origines, projets et licences » dans l'appli (Réglages › Application) : chaque fonction avec son origine et son état, chaque projet avec lien, version et licence, licences de ce que l'APK contient, texte de la GPL hors connexion ; lue depuis ORIGINES.md et PROJETS.md copiés à la compilation (cahier DOC-16.1 à 16.20) | Cahier de la documentation (DOC-16) | — | — | AndroidX Test (TestStorage) | — | Origins.kt, OriginsScreen.kt | — | Réimplémentation | Fait, lot 4 de la documentation |
+| PR-26 |Présentation du dépôt et communauté : README bilingue à jour, modèle de PR (cases INTERDITS, rien retiré, rien de privé), formulaires de ticket 1 à 8 et de discussion avec case de confidentialité, ticket libre coupé, CONTRIBUTING, CODE_OF_CONDUCT, SUPPORT, SECURITY bilingue, FUNDING.yml, TRADUIRE (Weblate), OPENSSF (Scorecard, Best Practices), robots tous décrits dans ROBOTS ; contrôle verifier-communaute.py (cahier DOC-26 à DOC-30) | Cahier de la documentation (DOC-26 à DOC-30) | — | — | GitHub (formulaires, Discussions, FUNDING), OpenSSF Scorecard, OpenSSF Best Practices, Weblate, Shields.io | — | .github/, README.md, README.en.md, docs/TRADUIRE.md, docs/OPENSSF.md, .github/scripts/verifier-communaute.py | — | Réimplémentation | Fait, lot 5 de la documentation |
 
 ## CX
 
@@ -1553,9 +1554,9 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accept
 | RS-14 |Robot DHT en IPv6 (amorçage selon l'adresse du téléphone) | Cahier RS | — | libtorrent | — | BEP 32, BEP 51 | net-bittorrent | — | Réimplémentation | Fait, PR 48 (DhtHarvestTest) |
 | RS-15 |Fusion des résultats eMule et BitTorrent sur preuve d'empreinte | Idée acceptée du téléchargement croisé | eMule | — | — | Magnet xt multiples, AICH | core | — | Réimplémentation | Prévu, lot 5 |
 | RS-16 |Indice « peut-être aussi sur l'autre réseau » (taille exacte) | Cahier RS | — | — | — | — | core | — | Réimplémentation | Prévu, lot 5 |
-| RS-17 |Torznab : capacités de l'indexeur, recherches tvsearch / movie | Spécification Torznab / Newznab | — | — | Jackett, Prowlarr | Torznab | search | — | Réimplémentation | Prévu, lot 4 |
-| RS-18 |Import des indexeurs d'une instance Prowlarr ou Jackett | API Prowlarr v1, Torznab t=indexers | — | — | Prowlarr, Jackett | Torznab | search | — | Réimplémentation | Prévu, lot 4 |
-| RS-19 |Recherche par les greffons de la seedbox qBittorrent | API WebUI qBittorrent v2 | — | qBittorrent | — | HTTP | search | — | Réimplémentation | Prévu, lot 4 |
+| RS-17 |Torznab : capacités de l'indexeur, recherches tvsearch / movie | Spécification Torznab / Newznab | — | — | Jackett, Prowlarr | Torznab | search | — | Réimplémentation | Fait, PR 248 |
+| RS-18 |Import des indexeurs d'une instance Prowlarr ou Jackett | API Prowlarr v1, Torznab t=indexers | — | — | Prowlarr, Jackett | Torznab | search | — | Réimplémentation | Fait, PR 248 |
+| RS-19 |Recherche par les greffons de la seedbox qBittorrent | API WebUI qBittorrent v2 | — | qBittorrent | — | HTTP | search | — | Réimplémentation | Fait, PR 248 |
 | RS-20 |Contrôle et diagnostic IPv6 BitTorrent | Cahier RS | — | libtorrent | — | IPv6, BEP 7, BEP 32 | net-bittorrent + app | — | Réimplémentation | Prévu, lot 6 |
 | RS-21 |IPv6 côté clients eMule (reste de SE-18) | Spécification IPv6 d'emule-qt | emule-qt, eMuleAI | — | — | eD2k, Kad IPv6 | net-ed2k + jed2k | — | Réimplémentation | Prévu, lot 6 |
 | RS-22 |Stockage DHT élargi (torrents, pairs et éléments gardés pour les autres nœuds) | Cahier RS (chapitre « Chercher partout ») | — | libtorrent | — | BEP 5 | net-bittorrent | — | Réimplémentation | Prévu, lot 7 |
@@ -1565,7 +1566,7 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accept
 | RS-26 |Scrape BEP 33 des résultats des sites | Cahier RS | — | — | — | BEP 33 | search + net-bittorrent | — | Réimplémentation | Prévu, lot 4+ |
 | RS-27 |Scrape UDP groupé des trackers pour les résultats | BEP 15, BEP 48 | — | — | — | BEP 15, BEP 48 | search | — | Réimplémentation | Prévu, lot 4+ |
 | RS-28 |Trackers WebSocket (WSS) pour les résultats et les pairs | WebTorrent | — | WebTorrent | — | WSS | net-bittorrent | — | Réimplémentation | Prévu, lot 9 |
-| RS-29 |Miroirs Internet Archive / Academic Torrents comme graines web | BEP 19 | — | — | — | BEP 19 | net-bittorrent | — | Réimplémentation | Prévu, lot 4+ |
+| RS-29 |Miroirs Internet Archive / Academic Torrents comme graines web | BEP 19 | — | — | — | BEP 19 | net-bittorrent | — | Réimplémentation | Fait, lot 4c |
 | RS-30 |Import des jeux de données publics (torrents-csv, bitmagnet, magnetico) | torrents-csv, bitmagnet, magnetico | — | — | bitmagnet, magnetico | — | net-bittorrent | — | Réimplémentation | Fait, PR 84 (IndexImportTest, IndexCoverageTest.rs30, DhtIndexTest.rs30) |
 | RS-31 |Échange d'index BitTorrent entre utilisateurs de l'appli, avec popularité | Tribler (popularité), SharedIndex | — | Tribler | — | — | core + net-bittorrent | — | Réimplémentation | Fait, PR 84 (SharedIndexTest.rs31 : version 2 avec popularité, plus faible valeur gardée) |
 | RS-32 |Flux des nouveautés de l'index DHT | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 8 |
@@ -1575,15 +1576,15 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accept
 | RS-36 |Sources croisées eMule et BitTorrent | Cahier RS | eMule | libtorrent | — | — | core | — | Réimplémentation | Prévu, lot 5+ |
 | RS-37 |Écran « Où je cherche » | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 9 |
 | RS-38 |Nœuds d'amorçage morts sautés | Cahier RS | — | libtorrent | — | BEP 5 | net-bittorrent | — | Réimplémentation | Prévu, lot 7 |
-| RS-39 |Robot de veille des réseaux | Cahier RS | — | — | GitHub Actions | — | CI | — | Réimplémentation | Prévu, lot 9 |
-| RS-40 |Banc IPv6 | Cahier RS | — | — | GitHub Actions | IPv6 | CI | — | Réimplémentation | Prévu, lot 9 |
+| RS-39 |Robot de veille des réseaux | Cahier RS | — | — | GitHub Actions | — | CI (veille-reseaux, veille_reseaux.py) | — | Réimplémentation | Fait, lot 9 (deuxième partie) |
+| RS-40 |Banc IPv6 | Cahier RS | — | — | GitHub Actions | IPv6 | CI | — | Réimplémentation | Partiel, lot 9 : la veille des réseaux (RS-39) mesure chaque lundi la part des nœuds DHT IPv6 annoncés (BEP 32) ; un banc de pairs IPv6 réels attend une machine qui joint l'IPv6 (aucune chez GitHub) |
 | RS-41 |Interrupteur « Chercher partout » | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 9 |
 | RS-42 |Indexeurs comme flux | Torznab | — | — | Jackett, Prowlarr | Torznab | search + app | — | Réimplémentation | Prévu, lot 8 |
 | RS-43 |Entrées de Flux enrichies | Cahier RS | — | — | — | RSS | app | — | Réimplémentation | Prévu, lot 8 |
 | RS-44 |Kad en version 0x0a (exigences des versions 6 à 9 : OP_FWCHECKUDPREQ, obfuscation UDP, rappels directs, FIREWALLED2, HELLO_RES_ACK, AICH dans les mots-clés) | eMule 0.72a opcodes.h ; aMule PR 1297 | eMule, eMuleAI, emule-qt | — | — | Kad | jed2k | — | Réimplémentation | Prévu, lot 10 |
 | RS-45 |Opcodes FileIdentifier d'eMule 0.50 (OP_HASHSETREQUEST2/ANSWER2, OP_MULTIPACKET_EXT2/ANSWER_EXT2) | eMule 0.50a opcodes.h | eMule | — | — | eD2k | jed2k | — | Réimplémentation | Prévu, lot 10 |
-| RS-46 |Graines HTTP BEP 17 (retirées de libtorrent 2.0) | BEP 17 ; ChangeLog libtorrent | — | libtorrent | — | BEP 17 | net-bittorrent | — | Réimplémentation | Prévu, lot 4+ |
-| RS-47 |Réglages libtorrent non exploités (auto_scrape, local_service_announce_interval, BEP 42) | settings_pack.hpp | — | libtorrent | — | BEP 14, BEP 42 | net-bittorrent | — | Réimplémentation | Prévu, lot 4+ |
+| RS-46 |Graines HTTP BEP 17 (retirées de libtorrent 2.0) | BEP 17 ; ChangeLog libtorrent | — | libtorrent | — | BEP 17 | net-bittorrent | — | Réimplémentation | Fait, lot 4c |
+| RS-47 |Réglages libtorrent non exploités (auto_scrape, local_service_announce_interval, BEP 42) | settings_pack.hpp | — | libtorrent | — | BEP 14, BEP 42 | net-bittorrent | — | Réimplémentation | Fait, lot 4c (réglables, défauts de libtorrent gardés) |
 | RS-48 |Nouveautés de libtorrent master en correctifs (I2P par torrent, filtre IP WebRTC et DHT, anti-inondation IPv6) | ChangeLog libtorrent master | — | libtorrent | — | I2P, WebRTC, BEP 5 | native/patches | — | Réimplémentation | Prévu |
 | RS-49 |Entonnoir de l'index mesuré étape par étape (Outils › Index DHT et banc) | Cahier RS lot 11 | — | — | — | — | net-bittorrent + app | — | Réimplémentation | Fait, PR 77 (IndexFullPowerTest) |
 | RS-50 |Lecteur BEP 9 maison pour l'index (pairs par get_peers, ut_metadata vérifié), jamais avec proxy, interface imposée, chiffrement obligatoire ou mode anonyme | BEP 9, BEP 10 ; magnetico | — | — | magnetico | BEP 5, BEP 9, BEP 10 | net-bittorrent | — | Réimplémentation | Fait, PR 77 (IndexFullPowerTest) |

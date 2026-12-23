@@ -1,0 +1,22 @@
+# Catégorie « Show and tell » créée par GitHub à l'activation des Discussions.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Montrez votre usage : configuration, automatisation (Sonarr, Radarr, Tasker…), mesure, capture.
+        Les captures ne doivent montrer ni nom de tracker privé, ni passkey, ni adresse IP, ni pseudo réel.
+
+        *English is welcome.*
+  - type: textarea
+    id: usage
+    attributes:
+      label: Ce que vous montrez
+    validations:
+      required: true
+  - type: checkboxes
+    id: regles
+    attributes:
+      label: Règles de la communauté
+      options:
+        - label: Aucun lien ni demande de contenu protégé ; aucun tracker privé ni communauté discrète visibles ou nommés ; aucune passkey, adresse IP ni donnée personnelle.
+          required: true
