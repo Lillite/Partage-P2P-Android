@@ -61,6 +61,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -129,9 +134,26 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
     val list = all.filter { (category < 0 || it.category == category) && state.accepts(it) }.sortedWith(sort.comparator)
     val selecting = selected.isNotEmpty()
 
+    // GE-6: keyboard shortcuts (Ctrl+A select all, Space pause or resume, Delete, Escape); no search field here
+    fun pauseOrResume() {
+        val chosen = all.filter { it.id in selected }
+        val resume = chosen.all { it.status == fr.lillite.partage.ed2k.DownloadStatus.PAUSED || it.status == fr.lillite.partage.ed2k.DownloadStatus.STOPPED }
+        if (resume) vm.ed2kResume(selected) else vm.ed2kPause(selected)
+    }
+    val keys = Modifier.onKeyEvent { e ->
+        if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+        when (ListKeys.action(e.key, e.isCtrlPressed, selecting)) {
+            ListKeys.Action.SELECT_ALL -> selected = list.map { it.id }.toSet()
+            ListKeys.Action.PAUSE_OR_RESUME -> pauseOrResume()
+            ListKeys.Action.DELETE -> dialog = "delete"
+            ListKeys.Action.END_SELECTION -> selected = emptySet()
+            ListKeys.Action.SEARCH, null -> return@onKeyEvent false
+        }
+        true
+    }
     // GE-2: on a wide screen the detail of the touched download opens beside the list
     val wide = listDetailWide()
-    Row(Modifier.fillMaxSize()) {
+    Row(Modifier.fillMaxSize().then(keys).keyboardFocusHere()) {
         Box(Modifier.weight(1f).fillMaxHeight()) {
             Column(Modifier.fillMaxSize()) {
                 if (selecting) {

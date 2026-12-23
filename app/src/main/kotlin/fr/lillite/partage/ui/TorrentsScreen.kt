@@ -54,6 +54,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -161,9 +167,36 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
     val torrentFiles: fr.lillite.partage.TorrentFilesModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val selecting = ids.isNotEmpty()
 
+    // GE-6: keyboard shortcuts (Ctrl+F search, Ctrl+A select all, Space pause or resume, Delete, Escape)
+    val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var focusSearch by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(focusSearch) {
+        if (focusSearch) {
+            kotlinx.coroutines.delay(50) // the field comes back once the selection bar has gone
+            runCatching { searchFocus.requestFocus() }
+            focusSearch = false
+        }
+    }
+    fun pauseOrResume() {
+        val chosen = torrents.filter { it.id in ids }
+        val resume = chosen.all { it.state == TransferState.PAUSED || it.state == TransferState.FINISHED }
+        vm.background { chosen.forEach { if (resume) vm.bt.resume(it.id) else vm.bt.pause(it.id) } }
+    }
+    val keys = Modifier.onKeyEvent { e ->
+        if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+        when (ListKeys.action(e.key, e.isCtrlPressed, selecting)) {
+            ListKeys.Action.SEARCH -> { selected = emptySet(); focusSearch = true }
+            ListKeys.Action.SELECT_ALL -> selected = shown.map { it.id }.toSet()
+            ListKeys.Action.PAUSE_OR_RESUME -> pauseOrResume()
+            ListKeys.Action.DELETE -> deleting = ids
+            ListKeys.Action.END_SELECTION -> selected = emptySet()
+            null -> return@onKeyEvent false
+        }
+        true
+    }
     // GE-2: on a wide screen the detail of the touched torrent opens beside the list
     val wide = listDetailWide()
-    Row(modifier.fillMaxSize()) {
+    Row(modifier.fillMaxSize().then(keys).keyboardFocusHere()) {
         Box(Modifier.weight(1f).fillMaxHeight()) {
             Column(Modifier.fillMaxSize()) {
                 HeldBanner(vm)
@@ -195,7 +228,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
                 } else {
                     Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
-                            query, { query = it }, Modifier.weight(1f), singleLine = true,
+                            query, { query = it }, Modifier.weight(1f).focusRequester(searchFocus), singleLine = true,
                             placeholder = { Text(appText(R.string.bt_torrentsscreen_rechercher_torrents)) },
                             leadingIcon = { Icon(Icons.Default.Search, null) },
                             trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Default.Close, appText(R.string.bt_bthistoryscreen_effacer)) } },
