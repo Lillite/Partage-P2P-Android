@@ -15,6 +15,8 @@ on:
       - 'app/src/androidTest/kotlin/fr/lillite/partage/VitrineTest.kt'
       - '.github/workflows/vitrine.yml'
       - '.github/workflows/publier-tableaux.yml'
+      # Lus par test_jdk_workflows.py (même JDK dans tous les workflows, #239).
+      - '.github/workflows/*.yml'
       - 'docs/DEMARRER.md'
       - 'docs/DEMARRER.en.md'
       - 'site/**'
@@ -31,6 +33,8 @@ on:
       - 'app/src/androidTest/kotlin/fr/lillite/partage/VitrineTest.kt'
       - '.github/workflows/vitrine.yml'
       - '.github/workflows/publier-tableaux.yml'
+      # Lus par test_jdk_workflows.py (même JDK dans tous les workflows, #239).
+      - '.github/workflows/*.yml'
       - 'docs/DEMARRER.md'
       - 'docs/DEMARRER.en.md'
       - 'site/**'

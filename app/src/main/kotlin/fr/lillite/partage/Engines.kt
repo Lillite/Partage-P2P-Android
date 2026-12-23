@@ -1250,7 +1250,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         errs[id]?.startsWith("En pause") == true && !st.running -> fr.lillite.partage.core.EngineStatus(false, "$name en pause",
             listOf(errs[id]!!.removePrefix("En pause : ").sentence()))
         errs[id] != null && !st.running -> fr.lillite.partage.core.EngineStatus(false, "$name n'a pas pu démarrer (nouvel essai chaque minute)",
-            listOf(errs[id]!!, "Rapport détaillé : Réglages › Journal, plantages et rapports"))
+            listOf(errs[id]!!, "Rapport détaillé : Réglages › Centre de santé › Journal, plantages et rapports"))
         !st.running && !enabled() -> fr.lillite.partage.core.EngineStatus(false, "$name est désactivé dans la section Réseaux ci-dessous")
         !st.running && started -> st
         // Nothing has asked for the networks yet in this run (or « Tout arrêter » was touched):
@@ -2172,7 +2172,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
         return on.map { it to true } + namedSearchSources().filter { n -> on.none { it.name == n.name } }.map { it to (it.name !in s.disabledSources) }
     }
 
-    private fun namedSearchSources(): List<SearchSource> = sites.sources() + publicSources() + qbt.sources()
+    private fun namedSearchSources(): List<SearchSource> = sites.sources() + publicSources() + qbt.sources() + seedboxSearchSources()
+
+    /**
+     * RS-19: each qBittorrent seedbox of the user searches with its own plugins (switched off
+     * one by one like any source, by its name « qBittorrent (seedbox) »).
+     */
+    private fun seedboxSearchSources(): List<SearchSource> =
+        (context.applicationContext as? PartageApp)?.seedboxes?.list?.value.orEmpty()
+            .mapNotNull { c -> runCatching { fr.lillite.partage.search.seedbox.SeedboxSearchSource.of(c) }.getOrNull() }
 
     /**
      * The search sites (not the eMule ones) of one search, each with whether it is on I2P (LD-41,
@@ -2198,6 +2206,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun qbtSources(s: UserSettings, list: MutableList<Pair<SearchSource, Boolean>>) {
         if (!s.bittorrent) return
         qbt.sources().filter { it.name !in s.disabledSources }.forEach { list += it to fr.lillite.partage.search.I2pSites.isI2pUrl(it.plugin.site) }
+        // RS-19: the plugins installed on the user's qBittorrent seedbox, searched there
+        seedboxSearchSources().filter { it.name !in s.disabledSources }.forEach { list += it to false }
     }
 
     /** The BitTorrent search's own sources: archives, PeerTube, public sites, our DHT index, other users' indexes. */
