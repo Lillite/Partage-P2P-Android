@@ -300,8 +300,8 @@
     <string name="cpu_aide_always" formatted="false">The app aims at this share of the processor all the time, even cool (every core counts: 100 % = all of them busy with the app).</string>
     <string name="cpu_aide_capped">The app aims at this share of the processor only when Android reports heat.</string>
     <string name="cpu_taux">Target share of the processor: %1$d %%</string>
-    <string name="cpu_limite_chaud">Processor limited (phone hot) · step %1$d of %2$d</string>
-    <string name="cpu_limite_taux">Processor limited (chosen share) · step %1$d of %2$d</string>
+    <string name="cpu_limite_chaud">Processor limited (phone hot) · step %1$d/%2$d</string>
+    <string name="cpu_limite_taux">Processor limited (chosen share) · step %1$d/%2$d</string>
     <string name="cpu_etat">Now: %1$s</string>
     <string name="cpu_etat_libre">no limit</string>
 </resources>

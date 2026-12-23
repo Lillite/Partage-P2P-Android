@@ -302,8 +302,8 @@
     <string name="cpu_aide_always" formatted="false">L\'appli vise cette part du processeur en permanence, même froid (tous les cœurs comptent : 100 % = tous occupés par l\'appli).</string>
     <string name="cpu_aide_capped">L\'appli vise cette part du processeur seulement quand Android signale une chauffe.</string>
     <string name="cpu_taux">Part du processeur visée : %1$d %%</string>
-    <string name="cpu_limite_chaud">Processeur limité (téléphone chaud) · palier %1$d sur %2$d</string>
-    <string name="cpu_limite_taux">Processeur limité (taux choisi) · palier %1$d sur %2$d</string>
+    <string name="cpu_limite_chaud">Processeur limité (téléphone chaud) · palier %1$d/%2$d</string>
+    <string name="cpu_limite_taux">Processeur limité (taux choisi) · palier %1$d/%2$d</string>
     <string name="cpu_etat">Maintenant : %1$s</string>
     <string name="cpu_etat_libre">aucune limite</string>
 </resources>

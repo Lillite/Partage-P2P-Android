@@ -120,11 +120,14 @@ class LimiteProcesseurTest {
     /** PF-I1 : la fenêtre des réglages, claire et sombre, avec le taux visible. */
     @Test
     fun fenetreDesReglages() {
+        // read once, outside composition
+        val affichage = app.prefs.settings.value.display
+        val etat = app.engines.cpu.state.value
         for (mode in listOf("light", "dark")) {
             compose.activity.runOnUiThread {
                 compose.activity.setContent {
-                    DisplayTheme(mode, false, app.prefs.settings.value.display) {
-                        CpuLimitDialog(CpuLimitSettings(CpuLimitMode.ALWAYS, 30), app.engines.cpu.state.value, {}) {}
+                    DisplayTheme(mode, false, affichage) {
+                        CpuLimitDialog(CpuLimitSettings(CpuLimitMode.ALWAYS, 30), etat, {}) {}
                     }
                 }
             }
