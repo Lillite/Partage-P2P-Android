@@ -22,6 +22,10 @@ class WebUiMdns(context: Context, private val version: String) {
     /** The name the network knows the phone by, null while not announced. */
     val name: StateFlow<String?> = _name
 
+    /** Why the last announce did not happen (Android's code, or the error), null when it did or is under way. */
+    @Volatile var problem: String? = null
+        private set
+
     @Synchronized fun announce(port: Int, https: Boolean) {
         if (announced == port to https && listener != null) return
         stop()
@@ -35,11 +39,13 @@ class WebUiMdns(context: Context, private val version: String) {
         }
         val l = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(i: NsdServiceInfo) {
+                problem = null
                 _name.value = i.serviceName
             }
 
             override fun onRegistrationFailed(i: NsdServiceInfo, error: Int) {
                 _name.value = null
+                problem = "refusée par Android (code $error)"
                 Journal.w(TAG, "Annonce mDNS refusée par Android (code $error)")
             }
 
@@ -49,12 +55,16 @@ class WebUiMdns(context: Context, private val version: String) {
 
             override fun onUnregistrationFailed(i: NsdServiceInfo, error: Int) = Unit
         }
+        problem = if (nsd == null) "aucun service NSD sur cet appareil" else null
         runCatching { nsd?.registerService(info, NsdManager.PROTOCOL_DNS_SD, l) }
             .onSuccess {
                 listener = l
                 announced = port to https
             }
-            .onFailure { Journal.w(TAG, "Annonce mDNS impossible", it) }
+            .onFailure {
+                problem = it.message ?: it.javaClass.simpleName
+                Journal.w(TAG, "Annonce mDNS impossible", it)
+            }
     }
 
     @Synchronized fun stop() {

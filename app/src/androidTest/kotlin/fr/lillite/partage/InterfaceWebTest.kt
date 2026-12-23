@@ -150,7 +150,7 @@ class InterfaceWebTest {
             assertEquals(403, https(port, cert, "/api/v2/torrents/stop", "hashes=all", mapOf("X-Api-Key" to key)).first)
 
             // LE-12: announced on the local network
-            jusqua("annonce mDNS", 30_000) { e.webUiMdns.name.value != null }
+            jusqua("annonce mDNS", 30_000, { " (cause : ${e.webUiMdns.problem ?: "aucune réponse d'Android"}, réglage : ${app.prefs.settings.value.webUiMdns})" }) { e.webUiMdns.name.value != null }
 
             // LE-13: the page, light and dark
             compose.runOnUiThread { vm.openSettings("webui") }
