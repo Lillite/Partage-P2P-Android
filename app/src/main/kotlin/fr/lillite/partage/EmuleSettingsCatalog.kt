@@ -371,6 +371,13 @@ object EmuleSettingsCatalog {
         return entries.filter { it.kind == Kind.TECHNICAL && a[it.key] != b[it.key] }.map { it.key }.toSet()
     }
 
+    /** OA-42: [e] with [key] alone back to its value in [recommended] (« Revenir au défaut »). */
+    fun revert(key: String, e: EmuleSettings, recommended: EmuleSettings): EmuleSettings {
+        val v = obj(recommended)[key] ?: return e
+        val merged = JsonObject(obj(e).toMutableMap().apply { put(key, v) })
+        return json.decodeFromJsonElement(EmuleSettings.serializer(), merged)
+    }
+
     /** The value of [key] in [e], as the screens show it. */
     fun value(key: String, e: EmuleSettings): String = byKey[key]?.let { ValueText.show(it, obj(e)[key]) } ?: ""
 

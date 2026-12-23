@@ -35,6 +35,10 @@ public class SearchKeywords extends Direct {
         this.startPosition = Math.max(0, Math.min(startPosition, 0x7FFF));
     }
 
+    /** RS-34: a close mute node is asked once more. */
+    @Override
+    protected boolean retriesMute() { return true; }
+
     @Override
     public Observer newObserver(Endpoint endpoint, KadId id, int portTcp, byte version) {
         return new SearchObserver(this, endpoint, id, portTcp, version);

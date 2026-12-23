@@ -222,3 +222,16 @@
 - Quand la messagerie est verrouillée, le texte des messages n'est ni cherché ni montré. Tout reste sur le téléphone.
 - Un appui sur un réglage trouvé ouvre sa page, va jusqu'à lui et le met en évidence deux secondes ; le geste retour ramène à la recherche, avec ce que tu avais tapé.
 - « Rechercher partout » s'ouvre aussi en haut des Réglages, en haut du sous-onglet Réglages de BitTorrent et d'eMule (limitée à ce réseau, « Chercher dans toute l'appli » l'élargit) et par un appui long sur l'icône de l'appli.
+
+# Réglages essentiels ou tous
+- Réglages › Apparence et affichage › « Afficher tous les réglages » : sinon seuls les essentiels sont montrés, une vingtaine par réseau. Les téléphones qui avaient déjà l'appli gardent tous les réglages en vue.
+- En mode essentiels, chaque section de BitTorrent finit par « Afficher les N réglages avancés », qui les déplie sur place ; la page simple d'eMule fait de même.
+- Un réglage avancé que tu as changé reste toujours visible, marqué « modifié », avec de quoi revenir à sa valeur par défaut.
+- « Rechercher partout » trouve tous les réglages, avancés compris, et ouvre la page dépliée.
+
+# Centre de santé
+- Réglages › Centre de santé, en haut de la liste : un seul tableau pour l'état de chaque réseau, BitTorrent, eMule, les ports et le NAT, le VPN, l'espace libre, la batterie, les autorisations, la santé de l'appli et les plantages.
+- Chaque ligne dit en mots si c'est bon, à voir ou à corriger, avec « Pourquoi » et un bouton vers la page qui règle le problème.
+- « Tout réparer » montre d'abord la liste de ce qu'il va faire (démarrer un réseau arrêté, rouvrir les ports d'eMule, se reconnecter à un serveur, recharger les listes) et ne change aucun réglage.
+- Sa partie Diagnostic réunit le journal, les plantages et rapports, et « Garder l'appli active ».
+- La carte « Réseaux » de l'Accueil ouvre le Centre et montre son résumé ; un point à corriger marque Réglages.

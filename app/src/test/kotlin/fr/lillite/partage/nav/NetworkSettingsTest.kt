@@ -93,7 +93,8 @@ class NetworkSettingsTest {
         val connexion = expert.substringAfter("FamilyTitle(\"Connexion\")").substringBefore("Heading(\"Connexion\")")
         assertTrue(connexion.contains("AdvancedConnectionEntry(vm)"))
         val top = screen.substringBefore("Switch2(")
-        assertTrue(top.contains("if (e.expert) {") && top.contains("FamilyTitle(") && top.contains("// CX-43: in simple mode, first of the lines"))
+        // (OA-42: the expert families also show when the simple mode is unfolded on the spot)
+        assertTrue(top.contains("if (full) {") && top.contains("FamilyTitle(") && top.contains("// CX-43: in simple mode, first of the lines"))
         assertTrue(top.substringAfter("} else {").trimStart().substringAfter("\n").trimStart().startsWith("AdvancedConnectionEntry(vm)"))
     }
 

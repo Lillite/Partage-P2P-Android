@@ -9,6 +9,8 @@ name: Mesures des sources (banc RS)
 # d'où la valeur sûre par défaut du nombre de torrents actifs selon la mémoire du téléphone.
 # Lot 15 (RS-83) : Flux eMule sur les vrais réseaux Kad et eD2k, sans moisson (A) puis avec (B) :
 # fichiers distincts arrivés au Flux (une recherche Kad toutes les 20 s au plus, serveurs 1 par minute).
+# Lot 3 (RS-1 à RS-7, RS-34) : recherches eMule d'avant (A) contre celles du lot 3 (B), 20 recherches légales
+# par variante (serveurs TCP, Kad et UDP ensemble), fichiers distincts trouvés et apport de chaque ajout.
 # Charge minimale : un seul nœud DHT à la fois, rythme normal d'un client. Chaque semaine et à la main.
 on:
   schedule:
@@ -28,7 +30,7 @@ on:
         required: false
         default: 'tout'
         type: choice
-        options: [tout, lot1, lot2, lot11, lot13, lot14, lot15]
+        options: [tout, lot1, lot2, lot3, lot11, lot13, lot14, lot15]
   # Une PR qui change le banc ou ce fichier le lance une fois (la mesure accompagne la PR).
   pull_request:
     # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
@@ -38,6 +40,7 @@ on:
       - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresDhtTest.kt'
       - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresActifsTest.kt'
       - 'net-ed2k/src/test/kotlin/fr/lillite/partage/ed2k/MesuresEmuleTest.kt'
+      - 'net-ed2k/src/test/kotlin/fr/lillite/partage/ed2k/MesuresRechercheEmuleTest.kt'
       - '.github/workflows/mesures-sources.yml'
 permissions:
   contents: read
@@ -48,8 +51,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   moteur:
-    # Le banc eMule (lot 15) n'a pas besoin du moteur BitTorrent.
-    if: ((github.event_name != 'pull_request' || !startsWith(github.head_ref, 'claude/rs-lot15')) && github.event.inputs.banc != 'lot15') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    # Les bancs eMule (lots 3 et 15) n'ont pas besoin du moteur BitTorrent.
+    if: ((github.event_name != 'pull_request' || (!startsWith(github.head_ref, 'claude/rs-lot15') && !startsWith(github.head_ref, 'claude/rs-lot3-'))) && github.event.inputs.banc != 'lot15' && github.event.inputs.banc != 'lot3') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     uses: ./.github/workflows/moteur-natif.yml
 
   dht:
@@ -93,11 +96,11 @@ jobs:
           retention-days: 90
 
   emule:
-    # À la main : « tout » ou « lot15 » ; sur une PR : seulement celle du lot 15 (le banc dure jusqu'à une heure).
+    # À la main : « tout », « lot3 » ou « lot15 » ; sur une PR : seulement celles des lots 3 et 15 (jusqu'à deux heures).
     if: >-
       ((github.event_name == 'schedule') ||
-      (github.event_name == 'workflow_dispatch' && (github.event.inputs.banc == 'tout' || github.event.inputs.banc == 'lot15')) ||
-      (github.event_name == 'pull_request' && startsWith(github.head_ref, 'claude/rs-lot15')))
+      (github.event_name == 'workflow_dispatch' && (github.event.inputs.banc == 'tout' || github.event.inputs.banc == 'lot3' || github.event.inputs.banc == 'lot15')) ||
+      (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'claude/rs-lot15') || startsWith(github.head_ref, 'claude/rs-lot3-'))))
       && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
     timeout-minutes: 300
@@ -113,6 +116,7 @@ jobs:
         with:
           cache-read-only: true
       - name: Banc Flux eMule (RS-73 à RS-83)
+        if: ${{ !cancelled() && ((github.event_name == 'pull_request' && startsWith(github.head_ref, 'claude/rs-lot15')) || (github.event_name != 'pull_request' && github.event.inputs.banc != 'lot3')) }}
         env:
           MESURES: '1'
           MESURES_MINUTES: ${{ github.event.inputs.minutes || '15' }}
@@ -125,6 +129,16 @@ jobs:
       - name: Tableau du banc
         if: always()
         run: cat net-ed2k/build/mesures/rs-emule.md net-ed2k/build/mesures/rs-emule.json 2>/dev/null || echo "aucun résultat"
+      - name: Banc recherches eMule (RS-1 à RS-7, RS-34)
+        if: ${{ !cancelled() && ((github.event_name == 'pull_request' && startsWith(github.head_ref, 'claude/rs-lot3-')) || (github.event_name != 'pull_request' && github.event.inputs.banc != 'lot15')) }}
+        env:
+          MESURES: '1'
+          MESURES_TOURS: ${{ github.event.inputs.tours || '2' }}
+          MESURES_BANC: lot3
+        run: ./gradlew :net-ed2k:testDebugUnitTest --tests '*MesuresRechercheEmuleTest*' --rerun --no-build-cache
+      - name: Tableau du banc des recherches
+        if: always()
+        run: cat net-ed2k/build/mesures/rs-recherche-emule.md net-ed2k/build/mesures/rs-recherche-emule.json 2>/dev/null || echo "aucun résultat"
       - name: Résultats
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

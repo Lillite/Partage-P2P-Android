@@ -1,0 +1,126 @@
+--- a/include/libtorrent/aux_/disk_cache.hpp
++++ b/include/libtorrent/aux_/disk_cache.hpp
+@@ -16,6 +16,7 @@
+ #include <mutex>
+ #include <thread>
+ #include <algorithm>
++#include <limits>
+ #include <vector>
+ #include <array>
+ 
+@@ -193,6 +194,16 @@
+ 	// 0.
+ 	std::uint16_t hasher_cursor = 0;
+ 
++	// while hash_piece() holds hashing_flag, the lowest block index its
++	// callback may read from the block snapshot. A v2 (or hybrid) hash job
++	// re-hashes blocks below hasher_cursor whose SHA-256 is not precomputed
++	// yet, so their buffers must stay alive too. 0xffff (the default, and
++	// while kick_hasher() holds the flag) means hasher_cursor.
++	std::uint16_t read_cursor = 0xffff;
++
++	// lowest block index whose buffer a holder of hashing_flag may still read
++	int pinned_from() const { return std::min(int(hasher_cursor), int(read_cursor)); }
++
+ 	// the number of contiguous blocks, starting at 0, that have been flushed to
+ 	// disk so far. This is used to determine how many blocks are left to flush
+ 	// from this piece without requiring read-back to hash them, by substracting
+@@ -437,7 +448,8 @@
+ 	// precomputed_block_hashes; the caller is expected to consult that
+ 	// directly.
+ 	template <typename Fun>
+-	hash_piece_result hash_piece(piece_location const loc, disk_job* j, Fun f)
++	hash_piece_result hash_piece(piece_location const loc, disk_job* j, Fun f
++		, int const first_block_read = std::numeric_limits<int>::max())
+ 	{
+ 		std::unique_lock<std::mutex> l(m_mutex);
+ 
+@@ -470,7 +482,12 @@
+ 			blocks[i] = buf;
+ 		}
+ 
+-		view.modify(piece_iter, [](cached_piece_entry& e) { e.flags |= cached_piece_entry::hashing_flag; });
++		std::uint16_t const read_cursor = static_cast<std::uint16_t>(
++			std::max(0, std::min({first_block_read, int(hasher_cursor), 0xffff})));
++		view.modify(piece_iter, [read_cursor](cached_piece_entry& e) {
++			e.flags |= cached_piece_entry::hashing_flag;
++			e.read_cursor = read_cursor;
++		});
+ 		l.unlock();
+ 
+ 		auto se = scope_end([&] {
+@@ -492,6 +509,7 @@
+ 			view.modify(piece_iter, [&notify_hashed, blocks_in_piece](cached_piece_entry& e) {
+ 				e.flags |= cached_piece_entry::force_flush_flag | cached_piece_entry::piece_hash_returned_flag;
+ 				e.flags &= ~cached_piece_entry::hashing_flag;
++				e.read_cursor = 0xffff;
+ 				e.hasher_cursor = static_cast<std::uint16_t>(blocks_in_piece);
+ 				notify_hashed = bool(e.flags & cached_piece_entry::notify_hashed_flag);
+ 			});
+@@ -873,7 +891,7 @@
+ 					// trying to overwrite a non-empty ref.
+ 					auto& cbe2 = piece_iter->blocks[entry.block];
+ 					if ((piece_iter->flags & cached_piece_entry::hashing_flag)
+-						&& int(entry.block) >= piece_iter->hasher_cursor && !cbe2.has_buf())
++						&& int(entry.block) >= piece_iter->pinned_from() && !cbe2.has_buf())
+ 					{
+ 						cbe2.write_state = disk_buffer_ref(std::move(entry.buf));
+ 						++m_blocks;
+@@ -882,7 +900,8 @@
+ 						// Re-parking the buffer as held-alive makes this block
+ 						// unhashed again until kick_hasher's cleanup sweeps it
+ 						// past the cursor.
+-						if (piece_iter->flags & cached_piece_entry::v1_hashes_flag)
++						if ((piece_iter->flags & cached_piece_entry::v1_hashes_flag)
++							&& int(entry.block) >= piece_iter->hasher_cursor)
+ 							++m_num_unhashed;
+ 					}
+ 					continue;
+--- a/src/disk_cache.cpp
++++ b/src/disk_cache.cpp
+@@ -819,7 +819,7 @@
+ 		// didn't count it in m_blocks and can't hold-alive for the hasher.
+ 		bool const needed_by_hasher = bool(ref)
+ 			&& (piece_iter->flags & cached_piece_entry::hashing_flag)
+-			&& block_index >= hasher_cursor;
++			&& block_index >= std::min(hasher_cursor, int(piece_iter->read_cursor));
+ 		if (needed_by_hasher)
+ 		{
+ 			blk.write_state = std::move(ref);
+--- a/src/pread_disk_io.cpp
++++ b/src/pread_disk_io.cpp
+@@ -26,6 +26,7 @@
+ #include "libtorrent/aux_/disk_io_thread_pool.hpp"
+ #include "libtorrent/aux_/disk_tick_thread.hpp"
+ #include "libtorrent/aux_/disk_cache.hpp"
++#include <limits>
+ #include "libtorrent/aux_/ceil_div.hpp"
+ #include "libtorrent/aux_/visit_block_iovecs.hpp"
+ #include "libtorrent/aux_/time.hpp"
+@@ -1439,8 +1440,24 @@
+ 		}
+ 	};
+ 
+-	auto const hpr =
+-		m_cache.hash_piece({j->storage->storage_index(), a.piece}, j, hash_partial_piece);
++	// the callback re-hashes, for v2, the first block whose SHA-256 is still
++	// missing, which may be below the v1 hasher_cursor. hash_piece() keeps
++	// the buffers from that block on alive while the callback runs
++	int first_v2_missing = std::numeric_limits<int>::max();
++	if (v2)
++	{
++		for (int i = 0; i < blocks_in_piece2; ++i)
++		{
++			if (a.block_hashes[i].is_all_zeros())
++			{
++				first_v2_missing = i;
++				break;
++			}
++		}
++	}
++
++	auto const hpr = m_cache.hash_piece(
++		{j->storage->storage_index(), a.piece}, j, hash_partial_piece, first_v2_missing);
+ 
+ 	if (hpr == aux::disk_cache::hash_piece_result::deferred) return disk_status::job_deferred;
+ 

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cahier OA, lot 6 : Centre de santé (OA-50 à OA-53). -->
+<resources>
+    <string name="oa_sante_tout_reparer">Tout réparer</string>
+    <string name="oa_sante_lecture">Lecture de l\'état de l\'appli…</string>
+    <string name="oa_sante_rien_a_reparer">Rien à réparer pour l\'instant : ce qui reste demande un geste de ta part, expliqué ligne par ligne.</string>
+    <string name="oa_sante_liste">Voici ce qui va être fait :</string>
+    <string name="oa_sante_aucun_reglage">Aucun réglage n\'est changé. Chaque réparation peut être refaite sans risque.</string>
+    <string name="oa_sante_reparer">Réparer</string>
+    <string name="oa_sante_annuler">Annuler</string>
+    <string name="oa_sante_pourquoi">Pourquoi</string>
+    <string name="oa_sante_ouvrir">Ouvrir</string>
+    <string name="oa_sante_diagnostic">Diagnostic</string>
+</resources>

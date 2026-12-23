@@ -1,0 +1,157 @@
+package fr.lillite.partage.health
+
+import fr.lillite.partage.bittorrent.BtReach
+import fr.lillite.partage.ed2k.HealthAction
+import fr.lillite.partage.ed2k.HealthLevel
+import fr.lillite.partage.ed2k.HealthPoint
+import fr.lillite.partage.ed2k.HealthSummary
+import fr.lillite.partage.health.HealthCenter.Light
+import fr.lillite.partage.health.HealthCenter.Repair
+import fr.lillite.partage.nav.PageRegistry
+import fr.lillite.partage.networks.ItemState
+import fr.lillite.partage.networks.NetworkCatalog
+import fr.lillite.partage.networks.StateKind
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * Lot 6 of the cahier OA (CentreSanteTest): each state becomes the right line (OA-50), « Tout
+ * réparer » only runs the safe list and changes no setting (OA-51), the Diagnostic part and the old
+ * routes (OA-52), refreshed only when shown, the Accueil's card and the mark on Réglages (OA-53, OA-18).
+ */
+class HealthCenterTest {
+    private val main = File("src/main/kotlin/fr/lillite/partage")
+    private fun src(name: String) = File(main, name).readText()
+
+    private val good = HealthCenter.Input(
+        btOn = true, bt = BtReach.Level.OPEN, btPort = 6881,
+        emuleOn = true, emule = HealthSummary(HealthLevel.GOOD, "eMule marche"), emulePorts = "TCP 4662 · UDP 4672",
+        networksStarted = true, freeBytes = 50L shl 30, minFreeBytes = 500L shl 20,
+        batteryOptimized = false, notificationsAllowed = true,
+    )
+
+    private fun line(i: HealthCenter.Input, id: String) = HealthCenter.lines(i).first { it.id == id }
+
+    @Test fun oa50EachStateBecomesTheRightLine() {
+        val lines = HealthCenter.lines(good)
+        // every line of the cahier, each with words and a page at its single place
+        assertEquals(listOf("networks", "bittorrent", "emule", "ports", "vpn", "space", "battery", "permissions", "app", "crashes"), lines.map { it.id })
+        assertTrue(lines.all { it.light == Light.GREEN && it.text.isNotBlank() })
+        lines.mapNotNull { it.route }.forEach { r -> assertNotNull(r, PageRegistry.resolve(r)) }
+        assertEquals(Light.GREEN, HealthCenter.worst(lines))
+        assertEquals("Centre de santé : tout va bien", HealthCenter.summary(lines))
+        // a network in error is red, with its name and its reason
+        val id = NetworkCatalog.items.first().id
+        val net = line(good.copy(networks = mapOf(id to ItemState(StateKind.ERROR, "port pris"))), "networks")
+        assertEquals(Light.RED, net.light)
+        assertTrue(net.why.contains(NetworkCatalog.items.first().title) && net.why.contains("port pris"))
+        assertEquals(Light.ORANGE, line(good.copy(networks = mapOf(id to ItemState(StateKind.NO_EFFECT, "x"))), "networks").light)
+        // BitTorrent: closed port orange; stopped while the networks run, red
+        assertEquals(Light.ORANGE, line(good.copy(bt = BtReach.Level.CLOSED), "bittorrent").light)
+        assertEquals(Light.RED, line(good.copy(bt = BtReach.Level.STOPPED), "bittorrent").light)
+        assertEquals(Light.ORANGE, line(good.copy(bt = BtReach.Level.STOPPED, networksStarted = false), "bittorrent").light)
+        // eMule's own health check, its points as « Pourquoi »
+        val fix = HealthPoint("server", HealthLevel.FIX, "Serveur", "aucun serveur", action = HealthAction.RECONNECT)
+        val emule = line(good.copy(emule = HealthSummary(HealthLevel.FIX, "eMule isolé"), emulePoints = listOf(fix)), "emule")
+        assertEquals(Light.RED, emule.light)
+        assertTrue(emule.why.contains("aucun serveur"))
+        assertEquals(Light.ORANGE, line(good.copy(emule = HealthSummary(HealthLevel.INFO, "ID basse")), "emule").light)
+        // ports: CGNAT explained; both ports said
+        val ports = line(good.copy(cgnat = true), "ports")
+        assertEquals(Light.ORANGE, ports.light)
+        assertTrue(ports.why.contains("CGNAT") && ports.text.contains("6881") && ports.text.contains("4662"))
+        // VPN asked by a setting and missing: red
+        assertEquals(Light.RED, line(good.copy(vpnRequired = true), "vpn").light)
+        assertEquals(Light.GREEN, line(good.copy(vpnRequired = true, vpn = true), "vpn").light)
+        // a failed network reading is not « VPN absent »: orange, read again in a few seconds
+        assertEquals(Light.ORANGE, line(good.copy(vpnRequired = true, vpnKnown = false), "vpn").light)
+        assertEquals(Light.GREEN, line(good.copy(vpnKnown = false), "vpn").light)
+        // space under the threshold red, low orange
+        assertEquals(Light.RED, line(good.copy(freeBytes = 100L shl 20), "space").light)
+        assertEquals(Light.ORANGE, line(good.copy(freeBytes = 800L shl 20), "space").light)
+        // battery optimisation, notifications, anomalies, crashes
+        assertEquals(Light.ORANGE, line(good.copy(batteryOptimized = true), "battery").light)
+        assertEquals(Light.ORANGE, line(good.copy(notificationsAllowed = false), "permissions").light)
+        assertEquals(Light.ORANGE, line(good.copy(anomalies = 2), "app").light)
+        val crashed = HealthCenter.lines(good.copy(unseenCrashes = 1))
+        assertEquals(Light.RED, crashed.first { it.id == "crashes" }.light)
+        assertEquals(Light.RED, HealthCenter.worst(crashed))
+        assertEquals("Centre de santé : 1 point(s) à corriger", HealthCenter.summary(crashed))
+        // an unknown value is left out rather than guessed
+        assertTrue(HealthCenter.lines(good.copy(batteryOptimized = null, notificationsAllowed = null)).none { it.id == "battery" || it.id == "permissions" })
+        // disabled networks: said, never red
+        val off = HealthCenter.lines(good.copy(btOn = false, emuleOn = false))
+        assertTrue(off.first { it.id == "bittorrent" }.text == "Désactivé" && off.none { it.id == "ports" })
+    }
+
+    @Test fun oa51RepairEverythingRunsOnlyTheSafeListAndChangesNoSetting() {
+        assertTrue(HealthCenter.repairs(good).isEmpty())
+        // networks stopped: started (it starts eMule too, not asked twice)
+        val start = HealthPoint("start", HealthLevel.FIX, "eMule", "arrêté", action = HealthAction.START)
+        val stopped = good.copy(bt = BtReach.Level.STOPPED, networksStarted = false, emulePoints = listOf(start))
+        assertEquals(listOf(Repair.START_NETWORKS), HealthCenter.repairs(stopped))
+        // eMule's fixes that are repairs; those that change a setting or ask an outside service are not
+        val points = HealthAction.entries.map { HealthPoint(it.name, HealthLevel.FIX, it.name, "", action = it) }
+        val running = HealthCenter.repairs(good.copy(emulePoints = points.filter { it.action != HealthAction.START }))
+        assertEquals(
+            listOf(Repair.EMULE_RECONNECT, Repair.EMULE_RETRY_PORTS, Repair.EMULE_SERVER_LIST, Repair.EMULE_RELOAD_KAD, Repair.EMULE_IP_FILTER),
+            running,
+        )
+        // while eMule is being started, the fixes that need it running wait for the next reading
+        assertEquals(listOf(Repair.EMULE_START, Repair.EMULE_SERVER_LIST, Repair.EMULE_IP_FILTER), HealthCenter.repairs(good.copy(emulePoints = points)))
+        val allStopped = HealthCenter.repairs(good.copy(bt = BtReach.Level.STOPPED, networksStarted = false, emulePoints = points))
+        assertEquals(listOf(Repair.START_NETWORKS, Repair.EMULE_SERVER_LIST, Repair.EMULE_IP_FILTER), allStopped)
+        // a good point is not repaired
+        assertTrue(HealthCenter.repairs(good.copy(emulePoints = listOf(start.copy(level = HealthLevel.GOOD)))).isEmpty())
+        // the list is shown before anything runs; the run only calls the repairs the app already has
+        val screen = src("ui/HealthCenterScreen.kt")
+        val dialog = screen.substringAfter("if (asking) {").substringBefore("\n    }\n")
+        assertTrue(dialog.contains("RepairDialog(repairs, { asking = false }) {") && dialog.contains("vm.runRepairs(repairs)"))
+        assertFalse("rien ne tourne avant « Réparer »", screen.substringBefore("if (asking) {").contains("runRepairs"))
+        val run = src("MainViewModel.kt").substringAfter("fun runRepairs(").substringBefore("\n    }\n")
+        assertFalse("aucun réglage changé", run.contains("update {") || run.contains("updateEmule") || run.contains("updateBt"))
+        listOf("ALLOW_MOBILE", "ENABLE_UPLOAD", "RECOMMENDED", "TEST_PORTS").forEach { assertFalse(it, run.contains("HealthAction.$it")) }
+    }
+
+    @Test fun oa52TheDiagnosticPartAndTheOldRoutes() {
+        assertEquals(PageRegistry.Place(PageRegistry.Host.SETTINGS), PageRegistry.resolve("sante")!!.target)
+        listOf("diagnostic", "journal", "crashes", "health", "bug", "keepalive").forEach { r ->
+            val p = PageRegistry.resolve(r)!!
+            assertEquals(r, PageRegistry.Place(PageRegistry.Host.HEALTH, "Diagnostic"), p.target)
+            assertEquals(r, p.target, p.now)
+        }
+        val screen = src("ui/HealthCenterScreen.kt")
+        assertTrue(screen.contains("{ open(\"diagnostic\") }") && screen.contains("{ open(\"keepalive\") }"))
+        // one place: the two entries left the Application part of Réglages, the Centre is at its top
+        val settings = src("ui/SettingsScreen.kt")
+        assertFalse(settings.contains("{ open(\"keepalive\") }"))
+        val list = settings.substringAfter("return@LazyColumn")
+        assertTrue(list.indexOf("{ open(\"sante\") }") in 1 until list.indexOf("Entry(ALL_NETWORKS_TITLE, ALL_NETWORKS_SUMMARY) { open(\"allnetworks\") }"))
+        assertTrue(settings.contains("\"sante\" -> HealthCenterScreen(vm)"))
+    }
+
+    @Test fun oa53RefreshedOnlyWhenShownTheAccueilAndTheMark() {
+        val screen = src("ui/HealthCenterScreen.kt")
+        assertTrue(screen.contains("WhileVisible {") && screen.contains("delay(REFRESH_MS)"))
+        // nothing outside the phone is asked: no port test, no clock check
+        listOf("testPorts", "emuleClockSkew", "TEST_PORTS").forEach { assertFalse(it, screen.contains(it)) }
+        assertTrue(screen.contains("LaunchedEffect(worst, summary) { vm.setHealth(worst, summary) }"))
+        // nothing is published before the first reading (an empty one would say « tout va bien »)
+        assertTrue(screen.contains("mutableStateOf<HealthReading?>(null)") && screen.contains("if (now == null) {"))
+        // away from the page, the card and the mark are read again every minute while the app is on screen
+        val watch = screen.substringAfter("fun HealthWatch(").substringBefore("\n}\n")
+        assertTrue(watch.contains("WhileVisible {") && watch.contains("vm.setHealth(") && watch.contains("delay(WATCH_MS)"))
+        assertTrue(src("MainActivity.kt").contains("fr.lillite.partage.ui.HealthWatch(vm)"))
+        // OA-18: the Accueil's « Réseaux » card opens the Centre and shows its summary
+        val home = src("ui/HomeScreen.kt")
+        assertTrue(home.contains("""HomeCard("Réseaux", { vm.openSettings("sante") })""") && home.contains("h.summary"))
+        // the « Démarrer les réseaux » button stays in the card
+        assertTrue(home.substringAfter("HomeCard(\"Réseaux\"").substringBefore("HomeCard(").contains("vm.startNetworks()"))
+        // a red line marks Réglages
+        assertTrue(src("MainActivity.kt").contains("Tabs.SETTINGS -> if (health?.light == fr.lillite.partage.health.HealthCenter.Light.RED) 1 else 0"))
+    }
+}

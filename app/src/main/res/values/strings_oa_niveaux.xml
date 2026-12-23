@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cahier OA, lot 5 : niveaux Essentiel et Avancé des réglages (OA-40 à OA-43). -->
+<resources>
+    <plurals name="oa_niveaux_deplier">
+        <item quantity="one">Afficher le réglage avancé</item>
+        <item quantity="other">Afficher les %d réglages avancés</item>
+    </plurals>
+    <string name="oa_niveaux_replier">Masquer les réglages avancés</string>
+    <string name="oa_niveaux_modifie">Avancé, modifié</string>
+    <string name="oa_niveaux_avances_modifies">Réglages avancés modifiés</string>
+    <string name="oa_niveaux_modifie_valeur">Modifié : %1$s (conseillé : %2$s)</string>
+    <string name="oa_niveaux_revenir">Revenir au défaut</string>
+</resources>

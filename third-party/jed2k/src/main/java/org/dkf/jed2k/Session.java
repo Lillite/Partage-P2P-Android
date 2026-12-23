@@ -1038,6 +1038,29 @@ public class Session extends Thread {
     }
 
 
+    /**
+     * RS-1: a search on one logged-in server, the primary one or a secondary one ([identifier]);
+     * each server has its own files, its answer carries its identifier.
+     */
+    public void searchOn(final String identifier, final SearchRequest value, final boolean more) {
+        commands.add(new Runnable() {
+            @Override
+            public void run() {
+                ServerConnection sc = serverByIdentifier(identifier);
+                if (sc == null || !sc.isHandshakeCompleted()) return;
+                if (more) sc.searchMore(); else sc.search(value);
+            }
+        });
+    }
+
+    private ServerConnection serverByIdentifier(final String identifier) {
+        if (serverConection != null && identifier.equals(serverConection.getIdentifier())) return serverConection;
+        for (final ServerConnection sc : secondaryServers) {
+            if (identifier.equals(sc.getIdentifier())) return sc;
+        }
+        return null;
+    }
+
     public void searchMore() {
         commands.add(new Runnable() {
             @Override

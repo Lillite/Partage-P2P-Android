@@ -138,6 +138,8 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "emule" -> EmuleSettingsScreen(vm)
         "emule-outils" -> EmuleToolsTab(vm)
         "app" -> AppSettings(vm) { go("display") }
+        // OA-50: the Centre de santé; a page of a network opens in its tab
+        "sante" -> HealthCenterScreen(vm) { r -> if (fr.lillite.partage.nav.PageRegistry.networkPlace(r) != null) vm.openSettings(r) else go(r) }
         "display" -> AppearanceScreen(vm)
         "create" -> CreateTorrentScreen(vm)
         "ipfilter" -> IpFilterScreen(vm)
@@ -218,6 +220,7 @@ internal fun pageTitle(p: String) = when (p) {
     "diagnostic", "journal", "health", "bug", "crashes" -> DIAGNOSTIC_TITLE
     SettingsPages.PRIVATE_TRACKERS -> "Trackers privés"
     "keepalive" -> "Garder l'appli active"
+    "sante" -> "Centre de santé"
     "update" -> "Mises à jour"
     "news" -> "Nouveautés"
     "wishes" -> "Liste de souhaits et séries"
@@ -304,6 +307,11 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             items(found, key = { "s:" + it.key }) { ItemRow(vm, bt, it, showSection = true) }
             return@LazyColumn
         }
+        // OA-50: the Centre de santé, at the top of Réglages, its single place
+        item {
+            val health by vm.health.collectAsState()
+            Entry(HEALTH_TITLE, health?.summary ?: "État de chaque réseau, ports, VPN, espace, batterie, autorisations ; journal et plantages ; « Tout réparer »") { open("sante") }
+        }
         item { Entry(ALL_NETWORKS_TITLE, ALL_NETWORKS_SUMMARY) { open("allnetworks") } }
         // OA-23, lot 3: the private trackers (Recherche › Sites › Comptes) and the qBittorrent extensions
         // (Recherche › Sites › Extensions qBittorrent), the RSS feeds (Flux), the
@@ -332,10 +340,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Text("Application", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Entry("Apparence et affichage", "Taille du texte, échelle, mode compact, boutons, thème noir, couleur d'accent, police, aperçu en direct") { open("display") }
             Entry("Application, batterie et stockage", "Thème, pause sur batterie faible, chargeur uniquement, démarrage avec le téléphone, dossier") { open("app") }
-            // JD-1: one entry for the log, the crash reports, the app's health and bug reports
-            val unseen by androidx.compose.runtime.produceState(0) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { vm.crashes.unseen() }.getOrDefault(0) } }
-            Entry(DIAGNOSTIC_TITLE, diagnosticSummary(unseen)) { open("diagnostic") }
-            Entry("Garder l'appli active", "L'appli s'arrête écran éteint ? Les réglages du téléphone à changer, étape par étape") { open("keepalive") }
+            // OA-52: the log, the crash reports, the app's health and « Garder l'appli active » are in the Centre de santé
             Entry("Mises à jour", "Chercher une nouvelle version, la vérifier et l'installer sans passer par le navigateur") { open("update") }
             Entry("Nouveautés", "Tout ce qui a changé, version après version, des plus récentes aux plus anciennes") { open("news") }
             Entry("Sauvegarde", "Exporter ou importer tous les réglages en JSON") { open("backup") }
@@ -463,12 +468,32 @@ private fun Entry(title: String, summary: String, onClick: () -> Unit) {
 
 @Composable
 private fun ItemList(vm: MainViewModel, bt: BtSettings, list: List<SettingItem>, advanced: String? = null, open: (String) -> Unit = {}) {
-    LazyColumn(Modifier.fillMaxSize()) {
+    // OA-41, OA-42: in « Essentiels » mode the advanced lines of the section are folded under one line
+    val all by vm.settings.collectAsState()
+    var unfolded by rememberSaveable { mutableStateOf(false) }
+    val base = BtSettings.preset(bt.profile)
+    val shown = fr.lillite.partage.nav.SettingLevels.section(list, bt, base, all.allSettings, unfolded)
+    LazyColumn(Modifier.fillMaxSize().testTag("reglages-section")) {
         if (advanced != null) item(key = "advanced") {
             Entry(pageTitle(advanced), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.cx_advanced_entry)) { open(advanced) }
             HorizontalDivider()
         }
-        items(list, key = { it.key }) { ItemRow(vm, bt, it, showSection = false) }
+        // once unfolded, folding again is also at the top: a long section need not be scrolled to its end
+        if (!all.allSettings && unfolded) item(key = "levels-top") { FoldLine(0, unfolded = true, tag = "niveaux-replier-haut") { unfolded = false } }
+        items(shown.items, key = { it.key }) { ItemRow(vm, bt, it, showSection = false) }
+        if (!all.allSettings) item(key = "levels") { FoldLine(shown.folded, unfolded) { unfolded = !unfolded } }
+    }
+}
+
+/** OA-42: « Afficher les N réglages avancés », or « Masquer les réglages avancés » once unfolded. */
+@Composable
+internal fun FoldLine(folded: Int, unfolded: Boolean, tag: String = "niveaux-deplier", toggle: () -> Unit) {
+    if (folded == 0 && !unfolded) return
+    TextButton(toggle, Modifier.padding(horizontal = 8.dp).testTag(tag)) {
+        Text(
+            if (unfolded) stringResource(R.string.oa_niveaux_replier)
+            else pluralStringResource(R.plurals.oa_niveaux_deplier, folded, folded),
+        )
     }
 }
 
@@ -477,6 +502,7 @@ private fun ItemRow(vm: MainViewModel, bt: BtSettings, item: SettingItem, showSe
     var editing by remember { mutableStateOf(false) }
     val base = BtSettings.preset(bt.profile)
     val changed = !item.isDefault(bt, base)
+    val levels by vm.settings.collectAsState()
     Row(
         Modifier.fillMaxWidth().findMark(item.label).clickable {
             if (item is SettingItem.Bool) vm.updateBt { item.set(it, !item.get(it)) } else editing = true
@@ -485,6 +511,10 @@ private fun ItemRow(vm: MainViewModel, bt: BtSettings, item: SettingItem, showSe
     ) {
         Column(Modifier.weight(1f)) {
             Text(item.label, fontWeight = if (changed) FontWeight.SemiBold else FontWeight.Normal)
+            // OA-42: in « Essentiels », an advanced setting changed from the profile's value stays in sight, and says so
+            if (!levels.allSettings && !showSection && fr.lillite.partage.nav.SettingLevels.changedAdvanced(item, bt, base)) {
+                Text(stringResource(R.string.oa_niveaux_modifie), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+            }
             if (showSection) Text(item.section.title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             Display.summary(LocalDisplay.current, item.help)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (item !is SettingItem.Bool) Text(item.display(bt), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
