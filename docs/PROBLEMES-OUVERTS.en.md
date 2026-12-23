@@ -9,7 +9,7 @@ a discussion first to agree on the approach.
 
 | Problem | Detail | Lead |
 |---|---|---|
-| Secrets in plain text in the settings | `Indexer.apiKey`, proxy and web interface passwords are in the settings JSON | seal them with `KeystoreSealer` like the other keys, migrating existing values |
+| Secrets in plain text in the settings | `Indexer.apiKey` and proxy passwords are in the settings JSON (web interface ones are sealed since lot 4a, LE-8) | seal them with `KeystoreSealer` like the other keys, migrating existing values |
 
 ## Interface
 

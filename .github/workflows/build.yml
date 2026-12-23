@@ -83,6 +83,10 @@ jobs:
       # sources officielles, sans être gardé dans le dépôt (LD-40).
       - name: BiglyBT pour le test d'interopérabilité de la DHT Vuze
         run: net-bittorrent/interop/biglybt-dht.sh
+      # L'API compatible qBittorrent est pilotée par la vraie bibliothèque qbittorrent-api (MIT,
+      # Python), installée ici dans un environnement à part, jamais dans l'APK (LE-26).
+      - name: qbittorrent-api pour le test d'interopérabilité de l'API qBittorrent
+        run: net-bittorrent/interop/qbittorrent-api.sh
       # Normalement ~45 min ; passé 60 min, les piles Java et natives des tests sont écrites
       # dans le journal (test figé), sans rien arrêter, sauf le blocage connu à la fermeture de
       # libtorrent : annoncé en erreur après 10 min, piles jointes (voir docs/ROBOTS.md).

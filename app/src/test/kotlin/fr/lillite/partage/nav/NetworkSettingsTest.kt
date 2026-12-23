@@ -93,7 +93,8 @@ class NetworkSettingsTest {
         val connexion = expert.substringAfter("FamilyTitle(\"Connexion\")").substringBefore("Heading(\"Connexion\")")
         assertTrue(connexion.contains("AdvancedConnectionEntry(vm)"))
         val top = screen.substringBefore("Switch2(")
-        assertTrue(top.contains("if (e.expert) {") && top.contains("FamilyTitle(") && top.contains("// CX-43: in simple mode, first of the lines"))
+        // (OA-42: the expert families also show when the simple mode is unfolded on the spot)
+        assertTrue(top.contains("if (full) {") && top.contains("FamilyTitle(") && top.contains("// CX-43: in simple mode, first of the lines"))
         assertTrue(top.substringAfter("} else {").trimStart().substringAfter("\n").trimStart().startsWith("AdvancedConnectionEntry(vm)"))
     }
 
@@ -105,7 +106,7 @@ class NetworkSettingsTest {
         assertEquals(NetworkPlace("emule", "Réglages", root = true), PageRegistry.networkPlace("emule"))
         assertEquals(NetworkPlace("emule", "Réglages", root = false), PageRegistry.networkPlace("emule-connexion-avancee"))
         // the app's own pages, and those that move in a later lot, stay in Réglages (lot 3b: see SpreadPagesTest)
-        listOf("app", "display", "allnetworks", "networks", "protection", "diagnostic", "journal").forEach {
+        listOf("app", "display", "allnetworks", "networks", "protection", "diagnostic", "journal", "webui").forEach {
             assertNull(it, PageRegistry.networkPlace(it))
         }
         assertNull(PageRegistry.networkPlace("inconnue"))
@@ -128,7 +129,7 @@ class NetworkSettingsTest {
         // the app's own settings stay, Tous les réseaux first
         val kept = listOf(
             "open(\"allnetworks\")", "open(\"display\")", "open(\"app\")", "open(\"protection\")", "open(\"files\")", "open(\"trash\")", "open(\"backup\")", "open(\"help\")",
-            "open(\"origins\")",
+            "open(\"origins\")", "open(\"webui\")",
         )
         kept.forEach { assertTrue(it, home.contains(it)) }
         // in the list itself (the search results above it have their own order)

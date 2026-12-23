@@ -37,8 +37,34 @@ site's behaviour.
 | Data | Storage |
 |---|---|
 | Site keys, media database keys, VirusTotal key, private RSS feed addresses, seedbox access | sealed by `KeystoreSealer` (AES-256-GCM, key generated inside the Android Keystore, never exportable) |
-| Torznab indexer API key, proxy and web interface passwords | **plain text** in the app's private preferences (open problem, see [PROBLEMES-OUVERTS.en.md](PROBLEMES-OUVERTS.en.md)) |
+| Web interface passwords and its API keys | sealed by `KeystoreSealer` in `webui-secrets.bin`; the old settings field is only emptied once the sealed file reads back the same (LE-8) |
+| Web interface HTTPS certificate key | EC P-256 key made in the Android Keystore, never exportable; an imported certificate (PKCS#12) is sealed in `webui-cert-importe.bin` (LE-3) |
+| Torznab indexer API key, proxy passwords | **plain text** in the app's private preferences (open problem, see [PROBLEMES-OUVERTS.en.md](PROBLEMES-OUVERTS.en.md)) |
 | Log | recognised secrets (keys, passkeys, passwords) are masked when written |
+
+## Web interface and qBittorrent-compatible API
+
+- Off by default. When on, it only accepts the allowed networks (default: local networks, loopback,
+  `100.64.0.0/10`); any other address has its connection cut before anything is read (LE-6).
+- The host name asked must be an IP address, `localhost`, a `.local` name or a name of the settable list
+  (default `*.lan`, `*.home.arpa`, `*.internal`, `*.ts.net`): a page of another site reaching the phone by
+  DNS rebinding comes under its own name and gets 421.
+- 64 connections at most, 16 per address; a request head must arrive within 10 s; the body is only read
+  once the caller is known and its rights checked (64 KiB at most without a session, 16 MiB otherwise).
+- Every path given through the API (save folder, category, RSS rule, rename, file served, source of a
+  creation) stays outside the app's private data; a name inside a torrent cannot leave it (`..` refused).
+- A read-only account (guest, read-only key) never sees a passkey: tracker, feed and link addresses keep
+  only their scheme and host, a magnet its hash and name; a private torrent's .torrent is refused to it.
+- Administrator and guest (read-only) accounts, optional one-time code, growing lockout after 5 failures
+  (1 min doubled up to 60 min), sign-in log (LE-11).
+- 32 random byte API keys, shown only once, full or read-only (LE-5). A key never goes in an address:
+  prefer the `Authorization: Bearer` or `X-Api-Key` header.
+- Writes by cookie or Basic need `Origin` or `Referer` equal to `Host` (CSRF, LE-10).
+- Headers: Content-Security-Policy with no outside source, `X-Frame-Options: DENY`, `nosniff`,
+  `no-referrer`, `no-store` for the API, HSTS over HTTPS (LE-9).
+- Optional HTTPS on the same port, TLS 1.2 and 1.3 only, SHA-256 fingerprint of the certificate shown in
+  the app to check it in the browser (LE-3). The address of a private RSS feed is never returned by the
+  API ([PP-08](specs/PP-08-api-qbittorrent.en.md)).
 
 ## Bug reports and diagnostics
 

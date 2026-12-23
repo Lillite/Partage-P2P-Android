@@ -164,6 +164,9 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "traffic" -> TrafficScreen(vm)
         "commands" -> ExternalCommandScreen(vm)
         "remote" -> RemoteDevicesScreen(vm)
+
+        "webui" -> WebUiScreen(vm)
+
         "files" -> FilesSettingsScreen(vm)
         "library" -> LibraryScreen(vm)
         "transfers" -> AllTransfersScreen(vm)
@@ -227,6 +230,7 @@ internal fun pageTitle(p: String) = when (p) {
     "traffic" -> "Trafic des deux réseaux"
     "commands" -> "Commande externe"
     "remote" -> "Piloter un autre Partage P2P"
+    "webui" -> "Interface web"
     "files" -> "Fichiers terminés"
     "library" -> "Mes fichiers"
     "transfers" -> "Tous les transferts"
@@ -316,6 +320,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Règles automatiques", "Si… alors… (chargeur, batterie, téléchargement fini, heure…), et arrêter l'appli quand tout est fini") { open("rules") }
             Entry("Commande externe", "Tasker, Automate : pause, reprise, ajout d'un lien, profil, état des transferts") { open("commands") }
             Entry("Piloter un autre Partage P2P", "Une tablette ou un second téléphone, par son interface web") { open("remote") }
+            Entry(stringResource(R.string.webui_titre), stringResource(R.string.webui_resume)) { open("webui") }
             HorizontalDivider()
             // OA-26: the files settings, settings of the app; Mes fichiers and Tous les transferts are on the Accueil
             Text("Fichiers", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -458,12 +463,32 @@ private fun Entry(title: String, summary: String, onClick: () -> Unit) {
 
 @Composable
 private fun ItemList(vm: MainViewModel, bt: BtSettings, list: List<SettingItem>, advanced: String? = null, open: (String) -> Unit = {}) {
-    LazyColumn(Modifier.fillMaxSize()) {
+    // OA-41, OA-42: in « Essentiels » mode the advanced lines of the section are folded under one line
+    val all by vm.settings.collectAsState()
+    var unfolded by rememberSaveable { mutableStateOf(false) }
+    val base = BtSettings.preset(bt.profile)
+    val shown = fr.lillite.partage.nav.SettingLevels.section(list, bt, base, all.allSettings, unfolded)
+    LazyColumn(Modifier.fillMaxSize().testTag("reglages-section")) {
         if (advanced != null) item(key = "advanced") {
             Entry(pageTitle(advanced), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.cx_advanced_entry)) { open(advanced) }
             HorizontalDivider()
         }
-        items(list, key = { it.key }) { ItemRow(vm, bt, it, showSection = false) }
+        // once unfolded, folding again is also at the top: a long section need not be scrolled to its end
+        if (!all.allSettings && unfolded) item(key = "levels-top") { FoldLine(0, unfolded = true, tag = "niveaux-replier-haut") { unfolded = false } }
+        items(shown.items, key = { it.key }) { ItemRow(vm, bt, it, showSection = false) }
+        if (!all.allSettings) item(key = "levels") { FoldLine(shown.folded, unfolded) { unfolded = !unfolded } }
+    }
+}
+
+/** OA-42: « Afficher les N réglages avancés », or « Masquer les réglages avancés » once unfolded. */
+@Composable
+internal fun FoldLine(folded: Int, unfolded: Boolean, tag: String = "niveaux-deplier", toggle: () -> Unit) {
+    if (folded == 0 && !unfolded) return
+    TextButton(toggle, Modifier.padding(horizontal = 8.dp).testTag(tag)) {
+        Text(
+            if (unfolded) stringResource(R.string.oa_niveaux_replier)
+            else pluralStringResource(R.plurals.oa_niveaux_deplier, folded, folded),
+        )
     }
 }
 
@@ -472,6 +497,7 @@ private fun ItemRow(vm: MainViewModel, bt: BtSettings, item: SettingItem, showSe
     var editing by remember { mutableStateOf(false) }
     val base = BtSettings.preset(bt.profile)
     val changed = !item.isDefault(bt, base)
+    val levels by vm.settings.collectAsState()
     Row(
         Modifier.fillMaxWidth().findMark(item.label).clickable {
             if (item is SettingItem.Bool) vm.updateBt { item.set(it, !item.get(it)) } else editing = true
@@ -480,6 +506,10 @@ private fun ItemRow(vm: MainViewModel, bt: BtSettings, item: SettingItem, showSe
     ) {
         Column(Modifier.weight(1f)) {
             Text(item.label, fontWeight = if (changed) FontWeight.SemiBold else FontWeight.Normal)
+            // OA-42: in « Essentiels », an advanced setting changed from the profile's value stays in sight, and says so
+            if (!levels.allSettings && !showSection && fr.lillite.partage.nav.SettingLevels.changedAdvanced(item, bt, base)) {
+                Text(stringResource(R.string.oa_niveaux_modifie), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+            }
             if (showSection) Text(item.section.title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             Display.summary(LocalDisplay.current, item.help)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (item !is SettingItem.Bool) Text(item.display(bt), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -703,40 +733,8 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
                 "Notifications sans son ni vibration pendant ces heures, puis un résumé de ce qui est arrivé",
             ) { quietDialog = true }
             HorizontalDivider()
-            HorizontalDivider()
-            Toggle("Interface web", "Pilote les torrents depuis un ordinateur du même réseau (HTTP, à réserver à un réseau de confiance)", s.webUi) { v ->
-                vm.update { it.copy(webUi = v) }
-            }
-            var pass by remember { mutableStateOf(s.webUiPassword) }
-            var port by remember { mutableStateOf(s.webUiPort.toString()) }
-            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(pass, { pass = it }, Modifier.weight(1f), label = { Text("Mot de passe (8 caractères min.)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, Modifier.padding(start = 8.dp).weight(0.5f), label = { Text("Port") }, singleLine = true)
-            }
-            var guest by remember { mutableStateOf(s.webUiGuestPassword) }
-            OutlinedTextField(
-                guest, { guest = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                label = { Text("Mot de passe invité (lecture seule, facultatif)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                supportingText = { Text("L'invité voit les transferts et les vitesses, sans rien pouvoir changer. 5 erreurs : blocage d'une minute, puis de plus en plus long") },
-            )
-            TextButton({ vm.update { it.copy(webUiPassword = pass, webUiGuestPassword = guest, webUiPort = (port.toIntOrNull() ?: 8080).coerceIn(1024, 65535)) } },
-                Modifier.padding(horizontal = 8.dp), enabled = pass.length >= 8 && (guest.isEmpty() || (guest.length >= 8 && guest != pass))) { Text("Enregistrer") }
-            if (s.webUi) {
-                val err = vm.engines.webUiError
-                Text(
-                    when {
-                        s.webUiPassword.length < 8 -> "Choisis un mot de passe pour l'activer."
-                        err != null -> "Erreur : $err"
-                        else -> "Adresse : " + vm.engines.webUiAddresses().joinToString(", ").ifEmpty { "aucun réseau" }
-                    },
-                    Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
-                )
-                if (err == null && s.webUiPassword.length >= 8) PilotQr(vm.engines.webUiAddresses())
-                Text(
-                    "Code à usage unique, alerte et journal des connexions : Réglages › Outils › Protection.",
-                    Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            // LE-13: everything of the web interface is on its own page (passwords sealed, HTTPS, keys, networks)
+            Entry(stringResource(R.string.webui_titre), stringResource(R.string.webui_resume)) { vm.openSettings("webui") }
             HorizontalDivider()
             Column(Modifier.padding(horizontal = 16.dp)) {
                 FolderField(

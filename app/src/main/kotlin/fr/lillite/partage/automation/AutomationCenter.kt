@@ -52,15 +52,17 @@ class AutomationCenter(private val context: Context, private val engines: Engine
     val historyCount: StateFlow<Int> = _historyCount
 
     /** Leaves that are state, not choices: dates, marks, lists the app fills by itself. */
-    private val stateNames = Regex("(?i)^(last.*|.*rev|offered.*|.*seen|recent.*|onboardingDone|barVersion|tcpPort|udpPort|.*LastUpdate|.*Updated|.*At)$")
+    private val stateNames = Regex("(?i)^(last.*|.*rev|offered.*|.*seen|recent.*|onboardingDone|barVersion|levelsVersion|tcpPort|udpPort|.*LastUpdate|.*Updated|.*At)$")
     private fun isState(path: String) = stateNames.matches(path.substringAfterLast('.'))
 
     /** The defaults, with the BitTorrent settings of the profile in use (they exist only once chosen). */
     fun defaults(current: UserSettings = prefs.settings.value): JsonObject {
         // What a fresh install gets after the same migrations as a saved file (Prefs.load), so the
         // values the app itself moved to new defaults do not show as « changed by me ».
-        val base = runCatching { fr.lillite.partage.migrate(UserSettings()) }.getOrDefault(UserSettings())
-        val d = base.let { u -> current.bt?.let { b -> u.copy(bt = fr.lillite.partage.bittorrent.BtSettings.preset(b.profile)) } ?: u }
+        val base = runCatching { fr.lillite.partage.migrate(fr.lillite.partage.freshSettings()) }.getOrDefault(UserSettings())
+        // OA-41: « Afficher tous les réglages » is how the pages look, set by the app itself for the
+        // phones that had it before the levels: never listed as a change
+        val d = base.copy(allSettings = current.allSettings).let { u -> current.bt?.let { b -> u.copy(bt = fr.lillite.partage.bittorrent.BtSettings.preset(b.profile)) } ?: u }
         return prefs.toJson(d)
     }
 

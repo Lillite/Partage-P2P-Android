@@ -508,6 +508,23 @@ data class UserSettings(
     val webUiTotp: Boolean = false,
     /** Web interface (CF-84): a notification on the phone at each sign-in, and after failed attempts. */
     val webUiLoginAlert: Boolean = true,
+    /** LE-3: HTTPS on the web interface's port (certificate made in the Keystore, or imported); off: HTTP as before. */
+    val webUiHttps: Boolean = false,
+    /** LE-4: with HTTPS, a browser that comes in plain HTTP is sent to HTTPS on the same port. */
+    val webUiHttpsRedirect: Boolean = true,
+    /** LE-6: the networks allowed to reach the web interface (CIDR, one per line); others are cut before anything is read. */
+    val webUiAllowed: String = WEB_UI_LOCAL_NETWORKS,
+    /** LE-7: networks signed in without a password, read and write but never the administration (empty: none). */
+    val webUiTrusted: String = "",
+    /**
+     * LE-6: names the browser or client may use besides IP addresses, localhost and « .local », one per
+     * line, « *.lan » for a whole suffix; by default the private suffixes of home networks and Tailscale.
+     */
+    val webUiHosts: String = WEB_UI_HOST_NAMES,
+    /** LE-12: the web interface announced on the local network (mDNS « Partage P2P »). */
+    val webUiMdns: Boolean = true,
+    /** LE-14: the qBittorrent-compatible API under /api/v2 (Sonarr, Radarr, nzb360, LunaSea…). */
+    val webUiQbtApi: Boolean = true,
     /** Every BitTorrent engine setting; null until first launch picks the profile that suits the phone. */
     val bt: BtSettings? = null,
     val bittorrent: Boolean = true,
@@ -626,6 +643,14 @@ data class UserSettings(
     val barSize: Int = Tabs.DEFAULT_BAR,
     /** OA-15: on a wide screen, the side rail shows every page instead of the bar's pages and « Plus ». */
     val railAll: Boolean = false,
+    /**
+     * OA-41: every setting is shown (« Tous ») ; otherwise only the essential ones, the others folded
+     * under « Afficher les N réglages avancés » (a changed one always shown). Off for a new
+     * installation, on for the phones that had the app before ([levelsVersion]).
+     */
+    val allSettings: Boolean = false,
+    /** OA-41: 1 once [allSettings] was set for a phone that had the app before the levels, done once only. */
+    val levelsVersion: Int = 0,
     /** The first-launch assistant was completed or skipped (CF-55). */
     val onboardingDone: Boolean = false,
     /** EM-25: the « eMule files sometimes start slowly » bubble was shown (once, at the first eMule download). */
@@ -690,6 +715,11 @@ fun migrate(s: UserSettings): UserSettings = s.copy(emule = s.emule.unlimited().
     .let { if (it.barVersion < 2) Tabs.organize(it, saved = s.barVersion >= 1 || Tabs.order(s.tabOrder) != Tabs.ALL) else it }
     // AF-27: display values out of range (hand-edited or imported file) brought back in range
     .let { with(Display) { it.copy(display = it.display.normalized()) } }
+    // OA-41: settings saved before the levels keep every setting in sight (nothing visible goes away)
+    .let { if (it.levelsVersion < 1) it.copy(allSettings = true, levelsVersion = 1) else it }
+
+/** OA-41: the settings of a new installation (no saved file): the essential settings only. */
+fun freshSettings(): UserSettings = UserSettings(levelsVersion = 1)
 
 /** Finished files (lot F): names, tidying, archives, trash, safety checks. */
 @Serializable
@@ -884,7 +914,8 @@ class Prefs(context: Context) {
     private fun load(): UserSettings {
         val raw = prefs.getString("v1", null)
         val saved = raw?.let(::opened)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() }
-        val settings = migrate(saved ?: UserSettings())
+        // OA-41: a stored file that cannot be read is not a new installation (every setting stays in sight)
+        val settings = migrate(saved ?: if (raw != null) UserSettings() else freshSettings())
         // The one-time moves to the new defaults are written back at once, so the stored file
         // (export, backup, settings shared between processes) holds what the app really uses.
         // Secrets still in clear (saved before DG-13) are sealed the same way.
@@ -1025,3 +1056,23 @@ data class BtTabSettings(
     /** LA-8: the graphs are saved and survive a restart (30 days); off, they only cover the current run and the saved file is deleted. */
     val keepGraphs: Boolean = true,
 )
+
+/** LE-6: suffixes that only a home network or a mesh VPN gives (RFC 8375 home.arpa, « .lan », « .internal », Tailscale MagicDNS). */
+const val WEB_UI_HOST_NAMES = """*.lan
+*.home.arpa
+*.internal
+*.ts.net"""
+
+/**
+ * LE-6: the local networks (RFC 1918, link-local, loopback, IPv6 ULA and link-local) and 100.64/10,
+ * the shared address space that mesh VPNs such as Tailscale give their devices.
+ */
+const val WEB_UI_LOCAL_NETWORKS = """127.0.0.0/8
+10.0.0.0/8
+172.16.0.0/12
+192.168.0.0/16
+169.254.0.0/16
+100.64.0.0/10
+::1/128
+fc00::/7
+fe80::/10"""

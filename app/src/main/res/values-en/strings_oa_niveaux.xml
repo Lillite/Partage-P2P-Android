@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cahier OA, lot 5: Essential and Advanced levels of the settings (OA-40 to OA-43). -->
+<resources>
+    <plurals name="oa_niveaux_deplier">
+        <item quantity="one">Show the advanced setting</item>
+        <item quantity="other">Show the %d advanced settings</item>
+    </plurals>
+    <string name="oa_niveaux_replier">Hide the advanced settings</string>
+    <string name="oa_niveaux_modifie">Advanced, changed</string>
+    <string name="oa_niveaux_avances_modifies">Changed advanced settings</string>
+    <string name="oa_niveaux_modifie_valeur">Changed: %1$s (recommended: %2$s)</string>
+    <string name="oa_niveaux_revenir">Back to default</string>
+</resources>
