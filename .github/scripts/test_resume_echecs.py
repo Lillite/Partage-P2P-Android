@@ -28,6 +28,12 @@ def robot(nom="Compilation et tests", jobs=None):
 
 
 class TestResumeEchecs(unittest.TestCase):
+    def test_le_script_affiche_d_une_etape_n_est_pas_une_erreur(self):
+        journal = ("2026-12-24T07:18:44.3466513Z \x1b[36;1mtest -n \"$v\" || { echo \"::error::ndkVersion absent\"; exit 1; }\x1b[0m\n"
+                   "2026-12-24T07:18:44.3474385Z \x1b[36;1mecho \"::error::NDK $v impossible\"; exit 1\x1b[0m\n"
+                   "2026-12-24T07:37:30.5284630Z ##[error]The process '/usr/bin/sh' failed with exit code 1\n")
+        self.assertEqual(re_.lignes_erreur(journal), ["##[error]The process '/usr/bin/sh' failed with exit code 1"])
+
     def test_lignes_d_erreur_dans_l_ordre_sans_doublon_ni_horodatage(self):
         l = re_.lignes_erreur(JOURNAL)
         self.assertEqual(l[0], "CatalogTest > lit une liste FAILED")
