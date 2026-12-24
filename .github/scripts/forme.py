@@ -172,12 +172,31 @@ def appliquer(lignes, blocs):
     return lignes
 
 
-def meme_code(avant, apres):
-    """Vrai si seule la forme change : mêmes caractères (sans compter blancs, « ; » et « , »),
-    dans n'importe quel ordre (imports remis en ordre)."""
-    def compte(t):
-        return collections.Counter(c for c in t if not c.isspace() and c not in ";,")
-    return compte(avant) == compte(apres)
+def signes(texte):
+    """Le code sans sa forme : ni blancs, ni « ; », ni « , »."""
+    return "".join(c for c in texte if not c.isspace() and c not in ";,")
+
+
+def meme_code(avant, apres, ordre=True):
+    """Vrai si seule la forme change : mêmes caractères (sans compter blancs, « ; » et « , »), dans
+    le même ordre. Sans ordre (imports remis en ordre seulement), mêmes caractères en tout : une
+    accolade déplacée garde le même compte mais change la portée du code (PR 250 et 256 :
+    « val accept » passé dans le bloc précédent)."""
+    if ordre:
+        return signes(avant) == signes(apres)
+    return collections.Counter(signes(avant)) == collections.Counter(signes(apres))
+
+
+def meme_programme(avant, apres):
+    """Vrai si le fichier entier ne change que de forme : hors imports, le même code dans le même
+    ordre ; les imports, dans n'importe quel ordre. Dernier garde-fou après l'application des
+    blocs gardés, qui sont jugés un par un."""
+    def parts(texte):
+        lignes = texte.splitlines()
+        imports = sorted(signes(l) for l in lignes if l.strip().startswith("import "))
+        reste = signes("\n".join(l for l in lignes if not l.strip().startswith("import ")))
+        return imports, reste
+    return parts(avant) == parts(apres)
 
 
 def cote(bloc, signe):
@@ -190,7 +209,7 @@ def forme_seulement(blocs):
     d'imports sont jugés ensemble : un import déplacé est retiré dans l'un, ajouté dans l'autre."""
     imports = [b for b in blocs if que_des_imports(b)]
     garde = [b for b in blocs if b not in imports and meme_code(cote(b, "-"), cote(b, "+"))]
-    if imports and meme_code("".join(cote(b, "-") for b in imports), "".join(cote(b, "+") for b in imports)):
+    if imports and meme_code("".join(cote(b, "-") for b in imports), "".join(cote(b, "+") for b in imports), ordre=False):
         garde += imports
     return garde
 
@@ -211,6 +230,9 @@ def filtrer(diff_correction, changees, lire_tete):
             continue
         avant = lire_tete(chemin)
         apres = "".join(appliquer(lignes_de(avant), garde))
+        if chemin not in DOCS_GENERES and not meme_programme(avant, apres):
+            print("::warning::%s : correctif écarté, il changerait le code et pas seulement sa forme" % chemin)
+            continue
         if apres != avant:
             proposes[chemin] = apres
     return proposes
