@@ -38,7 +38,8 @@ class ImportEngineTest {
             ids = listOf(a, b)
             waitFor(60) { first.transfers.value.count { it.id in ids && it.state == TransferState.SEEDING } == 2 }
             first.pause(b)
-            waitFor(30) { first.transfers.value.any { it.id == b && it.state == TransferState.PAUSED } }
+            // a stopped torrent that is complete shows as « Terminé » (FINISHED), else as PAUSED
+            waitFor(30) { first.transfers.value.any { it.id == b && it.state in STOPPED } }
             first.setDisplayName(a, "Mon album")
             // resume data written for both before the export
             waitFor(30) { first.exportForQbittorrent(a) != null && first.exportForQbittorrent(b) != null }
@@ -54,7 +55,7 @@ class ImportEngineTest {
             second.start()
             scan.torrents.forEach { t -> assertFalse(second.importTorrent(t, dl.absolutePath, recheck = false).duplicate) }
             waitFor(60) { second.transfers.value.any { it.id == ids[0] && it.state == TransferState.SEEDING } }
-            waitFor(30) { second.transfers.value.any { it.id == ids[1] && it.state == TransferState.PAUSED } }
+            waitFor(30) { second.transfers.value.any { it.id == ids[1] && it.state in STOPPED } }
             val a = second.torrents.value.single { it.id == ids[0] }
             assertEquals("Musique", a.category)
             assertEquals(setOf("flac"), a.tags)
@@ -104,6 +105,8 @@ class ImportEngineTest {
             assertFalse(e.replaceTrackers("0".repeat(40), emptyList()))
         } finally { e.stop() }
     }
+
+    private val STOPPED = setOf(TransferState.PAUSED, TransferState.FINISHED)
 
     private fun waitFor(seconds: Int, condition: () -> Boolean) {
         val end = System.currentTimeMillis() + seconds * 1000L
