@@ -20,6 +20,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
 import fr.lillite.partage.core.cast.CastChannel
 import fr.lillite.partage.core.cast.CastMessage
+import fr.lillite.partage.core.cast.CastNet
 import fr.lillite.partage.core.media.DefaultPlayer
 import fr.lillite.partage.core.security.SelfSignedCert
 import fr.lillite.partage.player.OnlineSubtitles
@@ -89,6 +90,8 @@ class TeleTest {
         // each run makes a new certificate for the fake TV: the one kept by the last run is dropped
         app.getSharedPreferences(TvPins.PREFS, 0).edit().clear().commit()
         TvFinder.anyNetworkForTests = true
+        // airplane mode on the CI emulators: a fake TV on 127.0.0.2 stands for the local network
+        CastNet.loopbackTvForTests = true
         app.prefs.update { it.copy(player = it.player.copy(defaultPlayer = DefaultPlayer.BUILT_IN, subtitleLanguages = listOf("fr"))) }
         val dir = File(app.filesDir, "telechargements/tele-essai").apply { mkdirs() }
         for (name in listOf("essai.mkv", "essai.fr.srt")) {
@@ -104,6 +107,7 @@ class TeleTest {
         instr.runOnMainSync { PlaybackService.current?.stop() }
         Http.KillSwitch.blocked = coupureAvant
         TvFinder.anyNetworkForTests = false
+        CastNet.loopbackTvForTests = false
         OnlineSubtitles.base = fr.lillite.partage.core.media.OpenSubtitles.BASE
         OnlineSubtitles.forget(app.engines.mediaKeys)
         app.prefs.update { avant }
@@ -155,12 +159,11 @@ class TeleTest {
         return s
     }
 
-    /** The emulator's own address on its network (never loopback, never a VPN). */
+    /** The emulator's own address on its network (never 127.0.0.1, never a VPN); 127.0.0.2 in airplane mode. */
     private fun adresse(): InetAddress {
-        fun found() = TvFinder.interfaces(app).firstOrNull { !it.vpn && it.address is Inet4Address && !it.address.isLoopbackAddress }?.address
-        // the emulator's network can come up after the app: waited for, then its state is said
-        runCatching { compose.waitUntil(30_000) { found() != null } }
-        return found() ?: throw AssertionError("aucune adresse réseau sur l'émulateur : ${TvFinder.interfaces(app)} ; réseaux : ${reseaux()}")
+        val ifaces = TvFinder.interfaces(app).filter { !it.vpn && it.address is Inet4Address }
+        return (ifaces.firstOrNull { !it.address.isLoopbackAddress } ?: ifaces.firstOrNull { CastNet.isTv(it.address) })?.address
+            ?: throw AssertionError("aucune adresse réseau sur l'émulateur : ${TvFinder.interfaces(app)} ; réseaux : ${reseaux()}")
     }
 
     @Suppress("DEPRECATION") // allNetworks: the list the app reads on Android 9 to 11

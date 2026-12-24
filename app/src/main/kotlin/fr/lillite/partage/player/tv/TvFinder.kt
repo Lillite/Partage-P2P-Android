@@ -39,6 +39,14 @@ object TvFinder {
      * or Android would send it into the VPN whatever its source address (LG-14, LG-20).
      */
     fun interfaces(context: Context): List<CastNet.Iface> {
+        val found = networkInterfaces(context)
+        // airplane mode in the emulator tests: 127.0.0.2 stands for the local network (CastNet.loopbackTvForTests)
+        val lan = found.any { !it.vpn && it.address is java.net.Inet4Address && !it.address.isLoopbackAddress }
+        if (!CastNet.loopbackTvForTests || lan) return found
+        return found + CastNet.Iface("lo", java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 2)), 8, vpn = false)
+    }
+
+    private fun networkInterfaces(context: Context): List<CastNet.Iface> {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return emptyList()
 
         @Suppress("DEPRECATION") // allNetworks: the only list of every network on Android 9 to 11
