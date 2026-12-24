@@ -1,6 +1,7 @@
 package fr.lillite.partage
 
 import android.os.StrictMode
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -8,8 +9,11 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import fr.lillite.partage.search.cardigann.CardigannCatalog
+import fr.lillite.partage.search.cardigann.CardigannDefinition
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -53,7 +57,61 @@ class AuditLatenceTest {
     private fun onglet(nom: String) = compose.onNode(hasText(nom) and isSelectable() and hasAnyAncestor(hasTestTag("navigation")))
 
     @Test
-    fun aucunAccesDisqueNiReseauDeLAppliSurLeFilPrincipal() {
+    fun aucunAccesDisqueNiReseauDeLAppliSurLeFilPrincipal() = auditer {
+        repeat(2) {
+            for (nom in listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Accueil")) {
+                onglet(nom).performClick()
+                compose.waitForIdle()
+                if (nom == "Plus") InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            }
+            compose.onAllNodes(hasText("Recherche de fichiers")).onFirst().performClick()
+            compose.waitForIdle()
+            onglet("Accueil").performClick()
+            compose.waitForIdle()
+        }
+    }
+
+    /**
+     * PF-C15 (suite) : la fenêtre des réglages d'un site, ouverte d'un toucher, lit la définition
+     * du site (un fichier) hors du fil principal, à chaque ouverture.
+     */
+    @Test
+    fun reglagesDUnSiteSansLectureSurLeFilPrincipal() {
+        val vm = ViewModelProvider(compose.activity)[MainViewModel::class.java]
+        val site = CardigannCatalog.BUILTIN.sorted().first()
+        auditer {
+            repeat(2) {
+                compose.runOnUiThread { vm.openSiteSettings(site) }
+                try {
+                    compose.waitUntil("réglages du site $site affichés", 20_000) { present("reglages-site") }
+                } catch (e: ComposeTimeoutException) {
+                    // what stood in the way, read off the main thread: the dialog asked for, still reading, or no definition
+                    val info = runCatching { vm.siteCatalog.info(site)?.name ?: "aucune (${lectureDirecte(site)})" }.getOrElse { "erreur ${it.javaClass.name} : ${it.message}" }
+                    throw AssertionError(
+                        "${e.message} ; fenêtre demandée : ${vm.siteSettings.value} ; lecture en cours : ${present("reglages-site-lecture")} ; " +
+                            "définition lue par le test : $info ; introuvables : ${vm.siteCatalog.unavailable.value}",
+                        e,
+                    )
+                }
+                compose.runOnUiThread { vm.closeSiteSettings() }
+                compose.waitForIdle()
+            }
+        }
+    }
+
+    /** The shipped definition read and parsed here, step by step: where it breaks when the catalog finds none. */
+    private fun lectureDirecte(site: String): String {
+        val texte = runCatching { CardigannCatalog::class.java.getResourceAsStream("/cardigann/$site.yml")?.use { String(it.readBytes(), Charsets.UTF_8) } }
+            .getOrElse { return "ressource illisible : $it" } ?: return "ressource absente de l'APK"
+        return runCatching { CardigannDefinition.parse(texte) }.fold(
+            { "ressource de ${texte.length} caractères, lue ici sans erreur" },
+            { e -> "ressource de ${texte.length} caractères, analyse en échec : $e ; " + e.stackTrace.take(8).joinToString(" < ") + (e.cause?.let { " ; cause : $it" } ?: "") },
+        )
+    }
+
+    private fun present(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    private fun auditer(tour: () -> Unit) {
         val points = ConcurrentHashMap<String, Int>()
         val exec = Executors.newSingleThreadExecutor()
         val instr = InstrumentationRegistry.getInstrumentation()
@@ -71,17 +129,7 @@ class AuditLatenceTest {
         val temoin = java.io.File(instr.targetContext.cacheDir, "temoin-audit").apply { writeBytes(ByteArray(16)) }
         try {
             instr.runOnMainSync { TemoinAuditLatence.debut(temoin) }
-            repeat(2) {
-                for (nom in listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Accueil")) {
-                    onglet(nom).performClick()
-                    compose.waitForIdle()
-                    if (nom == "Plus") instr.waitForIdleSync()
-                }
-                compose.onAllNodes(hasText("Recherche de fichiers")).onFirst().performClick()
-                compose.waitForIdle()
-                onglet("Accueil").performClick()
-                compose.waitForIdle()
-            }
+            tour()
             instr.runOnMainSync { TemoinAuditLatence.fin(temoin) }
             // StrictMode hands the violations of the main thread over once it is idle, in order:
             // when the end witness has arrived, every earlier point has too.
