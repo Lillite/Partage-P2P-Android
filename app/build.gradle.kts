@@ -124,6 +124,8 @@ android {
         sarifReport = true
         abortOnError = false
         checkDependencies = true
+        // vendored Media3 decoder sources: see lint.xml
+        lintConfig = file("lint.xml")
     }
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
