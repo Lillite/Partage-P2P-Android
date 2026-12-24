@@ -77,7 +77,7 @@ class AmuleQueueTest {
     private fun startAmule(shared: File): Pair<Int, Int> {
         val cfg = File(root, "amule").apply { mkdirs() }
         val tmp = File(root, "amule-tmp").apply { mkdirs() }
-        val tcp = freeTcp(AMULE)
+        val tcp = AmulePorts.tcp(AMULE) // #318: its server UDP port (+3) free too, or amuled crashes
         val ec = freeTcp("127.0.0.1")
         val password = MessageDigest.getInstance("MD5").digest(EC_PASSWORD.toByteArray()).joinToString("") { "%02x".format(it) }
         File(cfg, "amule.conf").writeText(
@@ -86,7 +86,7 @@ class AmuleQueueTest {
             Nick=file
             Address=$AMULE
             Port=$tcp
-            UDPPort=${freeUdp(AMULE)}
+            UDPPort=${AmulePorts.udp(tcp, AMULE)}
             UDPEnable=1
             NewVersionCheck=0
             GeoIPEnabled=0

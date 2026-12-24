@@ -53,7 +53,8 @@ class AmuleInteropTest {
         val cfg = File(root, "amule").apply { mkdirs() }
         if (servers.isNotEmpty()) File(cfg, "server.met").writeBytes(ServerMet.write(servers))
         val tmp = File(root, "amule-tmp").apply { mkdirs() }
-        val tcp = if (port > 0) port else freePort()
+        // #318: never a TCP port whose server UDP port (+3) is taken: amuled would crash
+        val tcp = if (port > 0) port else AmulePorts.tcp()
         val ec = freePort()
         val password = MessageDigest.getInstance("MD5").digest(EC_PASSWORD.toByteArray()).joinToString("") { "%02x".format(it) }
         File(cfg, "amule.conf").writeText(
@@ -61,7 +62,7 @@ class AmuleInteropTest {
             [eMule]
             Nick=interop
             Port=$tcp
-            UDPPort=${freePort()}
+            UDPPort=${AmulePorts.udp(tcp)}
             UDPEnable=1
             NewVersionCheck=0
             SeeShare=$seeShare
