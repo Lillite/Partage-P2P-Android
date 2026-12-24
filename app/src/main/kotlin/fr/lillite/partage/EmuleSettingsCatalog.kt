@@ -1,5 +1,6 @@
 package fr.lillite.partage
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -10,6 +11,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * EM-33: every eMule setting, for people. For each field of [EmuleSettings]: its label (the
@@ -42,7 +44,25 @@ object EmuleSettingsCatalog {
         val zero: String? = null,
         /** Title of the line in Réglages › eMule that shows this setting, when it differs from [label]. */
         val screen: String = label,
-    )
+    ) {
+        // lot L3: what the screens show, in the app's language; the French above stays the reference
+        // (reglages.py, the search index, [forScreen] and [Change] read it)
+
+        /** [label] in the app's language. */
+        val shownLabel: String get() = EmuleCatalogTexts.of("$key.label") ?: label
+
+        /** [help] in the app's language. */
+        val shownHelp: String get() = EmuleCatalogTexts.of("$key.help") ?: help
+
+        /** [choices] in the app's language. */
+        val shownChoices: List<String>? get() = choices?.mapIndexed { i, c -> EmuleCatalogTexts.of("$key.choice.$i") ?: c }
+
+        /** [zero] in the app's language. */
+        val shownZero: String? get() = zero?.let { EmuleCatalogTexts.of("$key.zero") ?: it }
+
+        /** [unit] in the app's language. */
+        val shownUnit: String get() = if (unit.isEmpty()) "" else EmuleCatalogTexts.of("unit." + unit.trim()) ?: unit
+    }
 
     private const val T = 0
     private const val P = 1
@@ -393,12 +413,12 @@ private object ValueText {
     fun show(entry: EmuleSettingsCatalog.Entry, v: JsonElement?): String = when (v) {
         null, JsonNull -> "—"
         is JsonArray -> showList(v)
-        is JsonObject -> "${v.size} élément(s)"
+        is JsonObject -> EmuleCatalogTexts.of("value.items")?.replace("%1\$s", v.size.toString()) ?: "${v.size} élément(s)"
         is JsonPrimitive -> showPrimitive(entry, v)
     }
 
     private fun showList(v: JsonArray): String {
-        if (v.isEmpty()) return "Aucun"
+        if (v.isEmpty()) return EmuleCatalogTexts.of("value.none") ?: "Aucun"
         val all = v.joinToString(", ") { (it as? JsonPrimitive)?.content ?: it.toString() }
         return if (all.length > 80) all.take(77) + "…" else all
     }
@@ -407,22 +427,39 @@ private object ValueText {
         val b = v.booleanOrNull.takeIf { !v.isString }
         val n = v.longOrNull.takeIf { !v.isString }
         return when {
-            b != null -> if (b) "Activé" else "Désactivé"
-            entry.key == "uploadLimitWifi" && v.intOrNull == AUTO_LIMIT -> "Automatique"
+            b != null -> if (b) EmuleCatalogTexts.of("value.on") ?: "Activé" else EmuleCatalogTexts.of("value.off") ?: "Désactivé"
+            entry.key == "uploadLimitWifi" && v.intOrNull == AUTO_LIMIT -> EmuleCatalogTexts.of("value.automatic") ?: "Automatique"
             n != null -> showNumber(entry, n)
             else -> showText(entry, v.content)
         }
     }
 
     private fun showNumber(entry: EmuleSettingsCatalog.Entry, n: Long): String = when {
-        entry.choices != null -> entry.choices.getOrElse(n.toInt()) { n.toString() }
-        n == 0L && entry.zero != null -> entry.zero
-        else -> "$n${entry.unit}"
+        entry.choices != null -> entry.shownChoices.orEmpty().getOrElse(n.toInt()) { n.toString() }
+        n == 0L && entry.zero != null -> entry.shownZero ?: entry.zero
+        else -> "$n${entry.shownUnit}"
     }
 
     private fun showText(entry: EmuleSettingsCatalog.Entry, text: String): String = when (entry.key) {
-        "profile" -> EmuleProfile.of(text).label
-        "proxyPassword" -> if (text.isEmpty()) "Aucun" else "••••••"
+        "profile" -> EmuleProfile.of(text).shownLabel
+        "proxyPassword" -> if (text.isEmpty()) EmuleCatalogTexts.of("value.none") ?: "Aucun" else "••••••"
         else -> text.ifEmpty { "—" }
     }
+}
+
+/**
+ * Lot L3: the English of this catalogue, in `emule-reglages_en.properties` (resources of the app,
+ * read on the JVM too). Null in French, or for a key the table does not have: the caller then shows its French.
+ */
+internal object EmuleCatalogTexts {
+    const val PATH = "/fr/lillite/partage/i18n/emule-reglages"
+
+    private val tables = ConcurrentHashMap<String, Map<String, String>>()
+
+    /** The table of [language] (empty for French and for a language without a file). */
+    fun table(language: String): Map<String, String> =
+        if (language == Texts.BASE) emptyMap() else tables.getOrPut(language) { Texts.moduleTable(PATH, language) }
+
+    /** The text of [key] in the engines' language, which the app sets from the user's choice. */
+    fun of(key: String): String? = table(Texts.language)[key]
 }

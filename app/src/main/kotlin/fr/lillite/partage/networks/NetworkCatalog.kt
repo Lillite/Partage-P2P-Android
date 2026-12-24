@@ -5,6 +5,7 @@ import fr.lillite.partage.bittorrent.BtSettings
 import fr.lillite.partage.bittorrent.Encryption
 import fr.lillite.partage.bittorrent.IpVersion
 import fr.lillite.partage.bittorrent.ProxyType
+import fr.lillite.partage.core.i18n.Texts
 
 /**
  * RX: every network of the app and each of its parts, on one page (Réglages › Tous les réseaux).
@@ -27,10 +28,23 @@ enum class Family(val title: String, val summary: String, val page: String?) {
     SEARCH("Recherche", "Sites, catalogues et indexeurs interrogés", "search-sources"),
     FLUX("Flux", "Lecture en direct des sources du Flux", null),
     SERVICES("Services", "Interface web et seedbox", "app"),
+    ;
+
+    /** Lot L3: [title] in the app's language (the French above stays the reference). */
+    val shownTitle: String get() = NetworkCatalogTexts.of("family.$name.title") ?: title
+
+    /** Lot L3: [summary] in the app's language. */
+    val shownSummary: String get() = NetworkCatalogTexts.of("family.$name.summary") ?: summary
 }
 
 /** One value of a several-way choice, with its help sentence (RX-11). */
-data class Choice(val value: String, val label: String, val help: String)
+data class Choice(val value: String, val label: String, val help: String) {
+    /** Lot L3: [label] in the app's language. */
+    val shownLabel: String get() = NetworkCatalogTexts.of("choice.$value.label") ?: label
+
+    /** Lot L3: [help] in the app's language. */
+    val shownHelp: String get() = NetworkCatalogTexts.of("choice.$value.help") ?: help
+}
 
 /** How an item is changed on the page. */
 sealed interface Control {
@@ -45,8 +59,11 @@ sealed interface Control {
         val isOn: (String) -> Boolean,
     ) : Control
 
-    /** No switch on this page: a count or a state, changed on its own page. */
-    class Info(val text: (UserSettings) -> String, val isOn: (UserSettings) -> Boolean) : Control
+    /**
+     * No switch on this page: a count or a state, changed on its own page. [shown]: the same in the
+     * app's language (lot L3); [text] stays the French reference.
+     */
+    class Info(val text: (UserSettings) -> String, val isOn: (UserSettings) -> Boolean, val shown: (UserSettings) -> String = text) : Control
 }
 
 /** What else must hold for an item to act, besides its parents. */
@@ -95,10 +112,24 @@ data class NetItem(
         is Control.Info -> c.text(s)
     }
 
+    /** Lot L3: [title] in the app's language (the French above stays the reference). */
+    val shownTitle: String get() = NetworkCatalogTexts.of("$id.title") ?: title
+
+    /** Lot L3: [help] in the app's language. */
+    val shownHelp: String get() = NetworkCatalogTexts.of("$id.help") ?: help
+
+    /** Lot L3: [valueText] in the app's language. */
+    fun shownValueText(s: UserSettings): String = when (val c = control) {
+        is Control.Switch -> NetworkCatalogTexts.of(if (c.get(s)) "value.on" else "value.off") ?: valueText(s)
+        is Control.Pick -> c.get(s).let { v -> c.choices.firstOrNull { it.value == v }?.shownLabel ?: v }
+        is Control.Info -> c.shown(s)
+    }
+
     fun matches(words: String): Boolean {
         val q = fold(words)
         if (q.isEmpty()) return true
-        val hay = fold(listOf(title, help, family.title).plus(keys).joinToString(" "))
+        // lot L3: the words of the app's language are found too
+        val hay = fold(listOf(title, help, family.title, shownTitle, shownHelp, family.shownTitle).plus(keys).joinToString(" "))
         return q.split(' ').filter { it.isNotEmpty() }.all { it in hay }
     }
 }
@@ -154,7 +185,10 @@ private val bittorrentItems = listOf(
     NetItem("bt.webtorrent", Family.BITTORRENT, "WebTorrent", "Échange aussi avec les pairs des navigateurs (WebRTC).", listOf("webtorrent", "addWebTorrentTrackers"),
         bt({ it.webtorrent }, { b, v -> b.copy(webtorrent = v) }), listOf("bt"),),
     NetItem("bt.webseeds", Family.BITTORRENT, "Web seeds et FTP", "Serveurs HTTP et FTP qui servent un torrent, en plus des pairs.", listOf("maxWebSeedConnections"),
-        Control.Info({ "${it.btOr().maxWebSeedConnections} par torrent" }, { it.btOr().maxWebSeedConnections > 0 }), listOf("bt"),),
+        Control.Info(
+            { "${it.btOr().maxWebSeedConnections} par torrent" }, { it.btOr().maxWebSeedConnections > 0 },
+            { NetworkCatalogTexts.format("info.perTorrent", it.btOr().maxWebSeedConnections) ?: "${it.btOr().maxWebSeedConnections} par torrent" },
+        ), listOf("bt"),),
     NetItem("bt.upnp", Family.BITTORRENT, "UPnP", "Demande à la box d'ouvrir le port.", listOf("upnp"), bt({ it.upnp }, { b, v -> b.copy(upnp = v) }), listOf("bt"),
         needs = setOf(Need.LOCAL_NETWORK), check = Check.BT_PORT,),
     NetItem("bt.natpmp", Family.BITTORRENT, "NAT-PMP", "Même rôle qu'UPnP, avec un autre protocole.", listOf("natpmp"), bt({ it.natpmp }, { b, v -> b.copy(natpmp = v) }), listOf("bt"),
@@ -171,7 +205,7 @@ private val bittorrentItems = listOf(
     NetItem("bt.anonymous", Family.BITTORRENT, "Mode anonyme", "Masque le nom et la version du client.", listOf("anonymousMode"),
         bt({ it.anonymousMode }, { b, v -> b.copy(anonymousMode = v) }), listOf("bt"),),
     NetItem("bt.proxy", Family.BITTORRENT, "Proxy", "Fait passer le trafic BitTorrent par un serveur intermédiaire (réglé sur sa page).", listOf("proxyType", "proxyHost", "proxyPort"),
-        Control.Info({ s -> s.btOr().proxyType.let { if (it == ProxyType.NONE) "aucun" else it.name } }, { it.btOr().proxyType != ProxyType.NONE }), listOf("bt"), check = Check.PROXY,),
+        Control.Info(::proxyText, { it.btOr().proxyType != ProxyType.NONE }, { s -> if (s.btOr().proxyType == ProxyType.NONE) NetworkCatalogTexts.of("info.none") ?: proxyText(s) else proxyText(s) }), listOf("bt"), check = Check.PROXY,),
 )
 
 private val i2pItems = listOf(
@@ -179,7 +213,7 @@ private val i2pItems = listOf(
         bt({ it.i2pBuiltIn }, { b, v -> b.copy(i2pBuiltIn = v) }), listOf("bt"), check = Check.I2P_ROUTER,),
     NetItem("i2p.sam", Family.I2P, "I2P pour BitTorrent", "BitTorrent passe par un pont SAM : le routeur intégré, ou une appli I2P choisie comme proxy « I2P ».", listOf("i2pBuiltIn", "proxyType"),
         // the same order as TorrentEngine.samBridge(): a proxy « I2P » wins over the built-in router
-        Control.Info({ s -> when { s.btOr().proxyType == ProxyType.I2P -> "autre appli I2P (proxy)"; s.btOr().i2pBuiltIn -> "routeur intégré"; else -> "coupé" } }, { it.i2pOn() }),
+        Control.Info(::samText, { it.i2pOn() }, { s -> NetworkCatalogTexts.of("info.sam." + samKey(s)) ?: samText(s) }),
         listOf("bt"), check = Check.I2P_SAM,),
     NetItem("i2p.mixed", Family.I2P, "Torrents mixtes", "Un torrent présent sur I2P et sur Internet prend ses sources des deux côtés ; ton adresse est alors visible côté Internet.", listOf("i2pMixed"),
         bt({ it.i2pMixed }, { b, v -> b.copy(i2pMixed = v) }), listOf("bt", "i2p.sam"),),
@@ -189,9 +223,30 @@ private val i2pItems = listOf(
     NetItem("i2p.transit", Family.I2P, "Relayer pour les autres (transit)", "Le réseau I2P vit de ces relais. Coupé : moins de données et de batterie.", listOf("i2pTransit", "i2pSharePercent"),
         bt({ it.i2pTransit }, { b, v -> b.copy(i2pTransit = v) }), listOf("bt", "i2p.router"),),
     NetItem("i2p.tunnels", Family.I2P, "Débit, tunnels et sauts", "Réglés dans Sécurité et confidentialité.", listOf("i2pBandwidthKBps", "i2pInboundQuantity", "i2pOutboundQuantity", "i2pInboundLength", "i2pOutboundLength"),
-        Control.Info({ s -> s.btOr().let { "${it.i2pBandwidthKBps} Ko/s · ${it.i2pInboundQuantity}+${it.i2pOutboundQuantity} tunnels · ${it.i2pInboundLength} sauts" } }, { it.btOr().i2pBuiltIn }),
+        Control.Info(::tunnelsText, { it.btOr().i2pBuiltIn }, { s ->
+            s.btOr().let { NetworkCatalogTexts.format("info.tunnels", it.i2pBandwidthKBps, it.i2pInboundQuantity, it.i2pOutboundQuantity, it.i2pInboundLength) } ?: tunnelsText(s)
+        }),
         listOf("bt", "i2p.router"),),
 )
+
+private fun proxyText(s: UserSettings) = s.btOr().proxyType.let { if (it == ProxyType.NONE) "aucun" else it.name }
+
+// the same order as TorrentEngine.samBridge(): a proxy « I2P » wins over the built-in router
+private fun samKey(s: UserSettings) = when {
+    s.btOr().proxyType == ProxyType.I2P -> "proxy"
+    s.btOr().i2pBuiltIn -> "builtIn"
+    else -> "off"
+}
+
+private fun samText(s: UserSettings) = when (samKey(s)) {
+    "proxy" -> "autre appli I2P (proxy)"
+    "builtIn" -> "routeur intégré"
+    else -> "coupé"
+}
+
+private fun tunnelsText(s: UserSettings) = s.btOr().let { "${it.i2pBandwidthKBps} Ko/s · ${it.i2pInboundQuantity}+${it.i2pOutboundQuantity} tunnels · ${it.i2pInboundLength} sauts" }
+
+private fun sourcesText(s: UserSettings) = if (s.disabledSources.isEmpty()) "tous actifs" else "${s.disabledSources.size} coupé(s)"
 
 /** I2P is reached through a SAM bridge: the built-in router, or another I2P app given as proxy. */
 internal fun UserSettings.i2pOn(): Boolean = btOr().i2pBuiltIn || btOr().proxyType == ProxyType.I2P
@@ -211,7 +266,10 @@ private val emuleItems = listOf(
     NetItem("kad", Family.EMULE, "Kad", "Le réseau eMule sans serveur.", listOf("kad"), app({ it.kad }, { s, v -> s.copy(kad = v) }), listOf("emule"), check = Check.KAD),
     NetItem("emule.mobile", Family.EMULE, "eMule en données mobiles", "eMule continue en 4G/5G.", listOf("onMobile"), emule({ it.onMobile }, { e, v -> e.copy(onMobile = v) }), anyParent = listOf("ed2k", "kad")),
     NetItem("emule.secondary", Family.EMULE, "Serveurs secondaires", "Connexions à d'autres serveurs en plus du principal, pour plus de sources.", listOf("secondaryWifi", "secondaryMobile"),
-        Control.Info({ "${it.emule.secondaryWifi} en Wi-Fi · ${it.emule.secondaryMobile} en données mobiles" }, { it.emule.secondaryWifi > 0 || it.emule.secondaryMobile > 0 }), listOf("ed2k"), check = Check.ED2K_SECONDARY,),
+        Control.Info(
+            { "${it.emule.secondaryWifi} en Wi-Fi · ${it.emule.secondaryMobile} en données mobiles" }, { it.emule.secondaryWifi > 0 || it.emule.secondaryMobile > 0 },
+            { NetworkCatalogTexts.format("info.secondary", it.emule.secondaryWifi, it.emule.secondaryMobile) ?: "${it.emule.secondaryWifi} en Wi-Fi · ${it.emule.secondaryMobile} en données mobiles" },
+        ), listOf("ed2k"), check = Check.ED2K_SECONDARY,),
     NetItem("emule.udp", Family.EMULE, "Sources UDP", "Demande des sources aux autres serveurs par UDP.", listOf("udpSources"), emule({ it.udpSources }, { e, v -> e.copy(udpSources = v) }), listOf("ed2k")),
     NetItem("emule.ports", Family.EMULE, "Ouverture des ports", "Ouvre les ports eMule sur la box (UPnP, NAT-PMP, PCP) : ID haute et Kad ouvert.", listOf("portMapping"),
         emule({ it.portMapping }, { e, v -> e.copy(portMapping = v) }), anyParent = listOf("ed2k", "kad"), needs = setOf(Need.LOCAL_NETWORK, Need.WIFI), check = Check.ED2K_PORTS,),
@@ -257,7 +315,7 @@ private val connectionItems = listOf(
     NetItem("link.killSwitch", Family.CONNECTION, "Tout couper si le VPN tombe", "BitTorrent, eMule et la recherche s'arrêtent ensemble quand le VPN se coupe.", listOf("vpnKillSwitch"),
         app({ it.vpnKillSwitch }, { s, v -> s.copy(vpnKillSwitch = v) }), check = Check.VPN,),
     NetItem("link.local", Family.CONNECTION, "Accès au réseau local", "Autorisation d'Android 17 : ouverture des ports sur la box, pairs du même Wi-Fi, interface web.", listOf("ACCESS_LOCAL_NETWORK"),
-        Control.Info({ "autorisation d'Android" }, { true }), check = Check.LOCAL_NETWORK,),
+        Control.Info({ "autorisation d'Android" }, { true }, { NetworkCatalogTexts.of("info.androidPermission") ?: "autorisation d'Android" }), check = Check.LOCAL_NETWORK,),
     NetItem("start.open", Family.STARTUP, "Démarrer à l'ouverture de l'appli", "Les réseaux se lancent dès que l'appli s'affiche.", listOf("startOnOpen"), app({ it.startOnOpen }, { s, v -> s.copy(startOnOpen = v) })),
     NetItem("start.boot", Family.STARTUP, "Démarrer avec le téléphone", "Les transferts reprennent après un redémarrage.", listOf("startOnBoot"), app({ it.startOnBoot }, { s, v -> s.copy(startOnBoot = v) })),
 )
@@ -272,9 +330,13 @@ private val searchItems = listOf(
     NetItem("search.archive", Family.SEARCH, "Internet Archive", "Les collections libres d'Internet Archive.", listOf("internetArchive"), app({ it.internetArchive }, { s, v -> s.copy(internetArchive = v) }), check = Check.SEARCH_SOURCES),
     NetItem("search.peertube", Family.SEARCH, "PeerTube", "Les vidéos PeerTube, téléchargées par leur torrent.", listOf("peertube"), app({ it.peertube }, { s, v -> s.copy(peertube = v) })),
     NetItem("search.public", Family.SEARCH, "Sites publics", "Les catalogues publics intégrés (réglés un par un dans Recherche › Réglages de la recherche › Sources).", listOf("disabledSources"),
-        Control.Info({ s -> if (s.disabledSources.isEmpty()) "tous actifs" else "${s.disabledSources.size} coupé(s)" }, { true }), check = Check.SEARCH_SOURCES,),
+        Control.Info(::sourcesText, { true }, { s ->
+            (if (s.disabledSources.isEmpty()) NetworkCatalogTexts.of("info.allOn") else NetworkCatalogTexts.format("info.someOff", s.disabledSources.size)) ?: sourcesText(s)
+        }), check = Check.SEARCH_SOURCES,),
     NetItem("search.indexers", Family.SEARCH, "Indexeurs ajoutés", "Torznab, flux RSS, bitmagnet, PeerTube ou sites ajoutés à la main.", listOf("indexers"),
-        Control.Info({ s -> "${s.indexers.count { it.enabled }} actif(s) sur ${s.indexers.size}" }, { s -> s.indexers.any { it.enabled } }),),
+        Control.Info({ s -> "${s.indexers.count { it.enabled }} actif(s) sur ${s.indexers.size}" }, { s -> s.indexers.any { it.enabled } }, { s ->
+            NetworkCatalogTexts.format("info.activeOf", s.indexers.count { it.enabled }, s.indexers.size) ?: "${s.indexers.count { it.enabled }} actif(s) sur ${s.indexers.size}"
+        }),),
     NetItem("flux.live", Family.FLUX, "Lecture en direct", "Comment le Flux lit les sites de ses sources En direct.", listOf("fluxLiveMode", "fluxLiveMinutes"),
         Control.Pick(fluxChoices, { it.fluxLiveMode }, { s, v -> s.copy(fluxLiveMode = v) }, { it != "coupe" }),),
     NetItem("services.webui", Family.SERVICES, "Interface web", "Page de contrôle pour un ordinateur du même réseau (mot de passe sur sa page).", listOf("webUi", "webUiPort"),
@@ -305,8 +367,31 @@ object NetworkCatalog {
     /** Words of the Réglages search that lead to this page (RX-1). */
     fun pageMatches(query: String): Boolean {
         val q = fold(query)
-        return q.length >= 2 && (PAGE_WORDS.any { it.startsWith(q) || q.startsWith(it) } || (q.length >= 3 && items.any { fold(it.title).contains(q) }))
+        return q.length >= 2 && (PAGE_WORDS.any { it.startsWith(q) || q.startsWith(it) } || (q.length >= 3 && items.any { fold(it.title).contains(q) || fold(it.shownTitle).contains(q) }))
     }
 
     private val PAGE_WORDS = listOf("reseau", "reseaux", "i2p", "i2pd", "dht", "kad", "ed2k", "emule", "bittorrent", "irc", "webtorrent", "pex", "lsd", "utp", "upnp", "verifier", "tester")
+}
+
+/**
+ * Lot L3: the English (and later languages) of this catalogue, in reseaux_<lang>.properties. The
+ * French stays written above: it is the reference for the report's defaults and the search of the app.
+ * Keys: <item id>.title / .help, family.<NAME>.title / .summary, choice.<value>.label / .help,
+ * value.on / value.off, info.<name> (with {0}, {1}… for the numbers).
+ */
+internal object NetworkCatalogTexts {
+    const val PATH = "/fr/lillite/partage/i18n/reseaux"
+
+    private val tables = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
+
+    /** The table of [language] (empty for French and for a language without a file). */
+    fun table(language: String): Map<String, String> =
+        if (language == Texts.BASE) emptyMap() else tables.getOrPut(language) { Texts.moduleTable(PATH, language) }
+
+    /** The text of [key] in the engines' language, which the app sets from the user's choice; null in French. */
+    fun of(key: String): String? = table(Texts.language)[key]
+
+    /** [of] with {0}, {1}… replaced by [args]. */
+    fun format(key: String, vararg args: Any): String? =
+        of(key)?.let { t -> args.foldIndexed(t) { i, acc, a -> acc.replace("{$i}", a.toString()) } }
 }

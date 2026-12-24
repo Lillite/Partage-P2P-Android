@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import fr.lillite.partage.R
 import fr.lillite.partage.core.origins.Counts
 import fr.lillite.partage.core.origins.Feature
 import fr.lillite.partage.core.origins.OriginKind
@@ -63,6 +64,7 @@ import fr.lillite.partage.core.origins.Projects
 import fr.lillite.partage.core.origins.StatusKind
 import fr.lillite.partage.core.origins.links
 import fr.lillite.partage.core.origins.plain
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -111,13 +113,13 @@ fun OriginsScreen(modifier: Modifier = Modifier) {
     val saved = rememberSaveableStateHolder()
     Column(modifier.fillMaxSize().testTag("origines")) {
         PrimaryTabRow(selectedTabIndex = tab) {
-            listOf("Fonctions", "Projets", "Licences").forEachIndexed { i, t ->
+            listOf(appText(R.string.ui_originsscreen_fonctions), appText(R.string.ui_originsscreen_projets2), appText(R.string.ui_originsscreen_licences)).forEachIndexed { i, t ->
                 Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
             }
         }
         val d = docs
         when {
-            failed != null -> Text("Les documents n'ont pas pu être lus : $failed", Modifier.padding(16.dp))
+            failed != null -> Text(appText(R.string.ui_originsscreen_documents_ont_etre, failed), Modifier.padding(16.dp))
 
             d == null -> Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator() }
 
@@ -144,7 +146,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, hint: String) 
         query, onQuery, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("recherche-origines"), singleLine = true,
         placeholder = { Text(hint) },
         leadingIcon = { Icon(Icons.Default.Search, null) },
-        trailingIcon = { if (query.isNotEmpty()) IconButton({ onQuery("") }) { Icon(Icons.Default.Close, "Effacer") } },
+        trailingIcon = { if (query.isNotEmpty()) IconButton({ onQuery("") }) { Icon(Icons.Default.Close, appText(R.string.ui_originsscreen_effacer)) } },
     )
 }
 
@@ -152,11 +154,11 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, hint: String) 
 @Composable
 private fun CountsLine(c: Counts, shown: Int?) {
     val parts = listOf(
-        "${c.total} fonctions", "${c.done} faites", "${c.inProgress} en cours", "${c.planned} prévues",
-    ) + if (c.other > 0) listOf("${c.other} écartées ou autres") else emptyList()
+        appText(R.string.ui_originsscreen_fonctions_total, c.total), appText(R.string.ui_originsscreen_faites, c.done), appText(R.string.ui_originsscreen_cours, c.inProgress), appText(R.string.ui_originsscreen_prevues, c.planned),
+    ) + if (c.other > 0) listOf(appText(R.string.ui_originsscreen_ecartees_autres, c.other)) else emptyList()
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
         Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("comptes-origines"))
-        if (shown != null && shown != c.total) Text("$shown affichées avec ces filtres", style = MaterialTheme.typography.bodySmall)
+        if (shown != null && shown != c.total) Text(appText(R.string.ui_originsscreen_affichees_ces_filtres, shown), style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -180,7 +182,7 @@ private fun FeaturesTab(o: Origins) {
     LazyColumn(Modifier.fillMaxSize().testTag("liste-fonctions")) {
         item {
             CountsLine(o.counts, shown.size)
-            SearchField(query, { query = it }, "Fonction, réseau, projet, licence…")
+            SearchField(query, { query = it }, appText(R.string.ui_originsscreen_fonction_reseau_projet))
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 StatusKind.entries.filter { it != StatusKind.OTHER }.forEach { k ->
                     FilterChip(k in kinds, { kindNames = if (k in kinds) kindNames - k.name else kindNames + k.name }, label = { Text(k.label) })
@@ -193,28 +195,28 @@ private fun FeaturesTab(o: Origins) {
             }
             Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ familyMenu = true }) {
-                    Text(family?.let { f -> "Famille : $f" } ?: "Toutes les familles")
+                    Text(family?.let { f -> appText(R.string.ui_originsscreen_famille, f) } ?: appText(R.string.ui_originsscreen_toutes_familles))
                 }
                 DropdownMenu(familyMenu, { familyMenu = false }) {
-                    DropdownMenuItem({ Text("Toutes les familles") }, { family = null; familyMenu = false })
+                    DropdownMenuItem({ Text(appText(R.string.ui_originsscreen_toutes_familles)) }, { family = null; familyMenu = false })
                     o.families.forEach { f ->
                         DropdownMenuItem({ Text("${f.code} · ${plain(f.source)} (${f.count})") }, { family = f.code; familyMenu = false })
                     }
                 }
                 if (filtered) {
-                    TextButton({ query = ""; kindNames = emptyList(); originNames = emptyList(); family = null }) { Text("Tout afficher") }
+                    TextButton({ query = ""; kindNames = emptyList(); originNames = emptyList(); family = null }) { Text(appText(R.string.ui_originsscreen_tout_afficher)) }
                 }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton({ open(ctx, REPORT_MISSING_ORIGIN) }) { Text("Signaler un manque") }
-                OutlinedButton({ open(ctx, ORIGINS_ON_GITHUB) }) { Text("Voir sur GitHub") }
-                OutlinedButton({ extra = true }) { Text("Écartées et non retrouvées") }
+                OutlinedButton({ open(ctx, REPORT_MISSING_ORIGIN) }) { Text(appText(R.string.ui_originsscreen_signaler_manque)) }
+                OutlinedButton({ open(ctx, ORIGINS_ON_GITHUB) }) { Text(appText(R.string.ui_originsscreen_voir_github)) }
+                OutlinedButton({ extra = true }) { Text(appText(R.string.ui_originsscreen_ecartees_non_retrouvees)) }
             }
             HorizontalDivider(Modifier.padding(top = 6.dp))
-            if (shown.isEmpty()) Text("Aucune fonction ne correspond.", Modifier.padding(16.dp))
+            if (shown.isEmpty()) Text(appText(R.string.ui_originsscreen_aucune_fonction_correspond), Modifier.padding(16.dp))
         }
         items(shown, key = { it.id }) { f ->
-            Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = "Voir la fiche") { detail = f }.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = appText(R.string.ui_originsscreen_voir_fiche)) { detail = f }.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text("${f.id} · ${plain(f.function)}", style = MaterialTheme.typography.bodyLarge, maxLines = 2)
                 Text(
                     f.origins.joinToString(", ") { it.label } + " · " + plain(f.status),
@@ -243,13 +245,13 @@ private fun FeatureDetail(f: Feature, close: () -> Unit) {
                             Text(head, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
                             Text(plain(value), style = MaterialTheme.typography.bodyMedium)
                         }
-                        Text("Catégorie : ${f.kind.label}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+                        Text(appText(R.string.ui_originsscreen_categorie, f.kind.label), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
                     }
                 }
                 all.forEach { (text, url) -> TextButton({ open(ctx, url) }) { Text(text.ifBlank { url }) } }
             }
         },
-        confirmButton = { TextButton(close) { Text("Fermer") } },
+        confirmButton = { TextButton(close) { Text(appText(R.string.ui_searchextras_fermer)) } },
     )
 }
 
@@ -258,20 +260,20 @@ private fun FeatureDetail(f: Feature, close: () -> Unit) {
 private fun ExtraDialog(o: Origins, close: () -> Unit) {
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Écartées et non retrouvées") },
+        title = { Text(appText(R.string.ui_originsscreen_ecartees_non_retrouvees)) },
         text = {
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
-                Text("${o.dropped.size} fonctions écartées", fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+                Text(appText(R.string.ui_originsscreen_fonctions_ecartees, o.dropped.size), fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
                 o.dropped.forEach { x ->
                     Text(plain(x.function), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
                     Text(plain(x.reason), style = MaterialTheme.typography.bodySmall)
                 }
-                Text("Origine non retrouvée", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp).semantics { heading() })
-                if (o.notFound.isEmpty()) Text("Aucune.")
-                o.notFound.forEach { (fam, ids) -> Text("$fam : ${ids.joinToString(", ")}", style = MaterialTheme.typography.bodySmall) }
+                Text(appText(R.string.ui_originsscreen_origine_non_retrouvee), fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp).semantics { heading() })
+                if (o.notFound.isEmpty()) Text(appText(R.string.ui_originsscreen_aucune))
+                o.notFound.forEach { (fam, ids) -> Text(appText(R.string.em_libelle_valeur, fam, ids.joinToString(", ")), style = MaterialTheme.typography.bodySmall) }
             }
         },
-        confirmButton = { TextButton(close) { Text("Fermer") } },
+        confirmButton = { TextButton(close) { Text(appText(R.string.ui_searchextras_fermer)) } },
     )
 }
 
@@ -284,18 +286,18 @@ private fun ProjectsTab(p: Projects) {
     val shown = remember(p, query, section) { p.filter(query, section) }
     LazyColumn(Modifier.fillMaxSize().testTag("liste-projets")) {
         item {
-            Text("${p.projects.size} projets cités, dont ${p.projects.count { it.shipped }} dans l'appli", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            SearchField(query, { query = it }, "Projet, licence, usage…")
+            Text(appText(R.string.ui_originsscreen_projets_cites_dont, p.projects.size, p.projects.count { it.shipped }), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            SearchField(query, { query = it }, appText(R.string.ui_originsscreen_projet_licence_usage))
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(section == null, { section = null }, label = { Text("Tous") })
+                FilterChip(section == null, { section = null }, label = { Text(appText(R.string.ui_originsscreen_tous)) })
                 p.sections.forEach { s -> FilterChip(section == s, { section = if (section == s) null else s }, label = { Text(plain(s)) }) }
             }
-            OutlinedButton({ open(ctx, PROJECTS_ON_GITHUB) }, Modifier.padding(horizontal = 12.dp)) { Text("Voir sur GitHub") }
+            OutlinedButton({ open(ctx, PROJECTS_ON_GITHUB) }, Modifier.padding(horizontal = 12.dp)) { Text(appText(R.string.ui_originsscreen_voir_github)) }
             HorizontalDivider(Modifier.padding(top = 6.dp))
-            if (shown.isEmpty()) Text("Aucun projet ne correspond.", Modifier.padding(16.dp))
+            if (shown.isEmpty()) Text(appText(R.string.ui_originsscreen_aucun_projet_correspond), Modifier.padding(16.dp))
         }
         items(shown, key = { it.section + "/" + it.subsection + "/" + it.name }) { x ->
-            Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = "Voir la fiche") { detail = x }.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = appText(R.string.ui_originsscreen_voir_fiche)) { detail = x }.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(plain(x.name), style = MaterialTheme.typography.bodyLarge)
                 Text(
                     listOf(plain(x.version), plain(x.licence)).filter { it.isNotBlank() && it != "—" }.joinToString(" · "),
@@ -318,19 +320,21 @@ private fun ProjectDetail(x: Project, close: () -> Unit) {
                 SelectionContainer {
                     Column {
                         listOf(
-                            "Partie" to x.section, "Groupe" to x.subsection, "Version" to x.version, "Licence" to x.licence,
-                            "Rôle" to x.role, "Usage" to x.usage, "Coordonnées" to x.coordinates,
+                            appText(R.string.ui_originsscreen_partie) to x.section, appText(R.string.ui_originsscreen_groupe) to x.subsection, appText(R.string.ui_originsscreen_version) to x.version,
+                            appText(R.string.ui_originsscreen_licence) to x.licence,
+                            appText(R.string.ui_originsscreen_role) to x.role, appText(R.string.ui_originsscreen_usage) to x.usage, appText(R.string.ui_originsscreen_coordonnees) to x.coordinates,
                         ).filter { plain(it.second).let { v -> v.isNotBlank() && v != "—" } }.forEach { (h, v) ->
                             Text(h, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
                             Text(plain(v), style = MaterialTheme.typography.bodyMedium)
                         }
-                        Text(if (x.shipped) "Présent dans l'appli installée" else "Sert à construire ou tester l'appli, absent de l'appli installée", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+                        val use = if (x.shipped) appText(R.string.ui_originsscreen_present_appli_installee) else appText(R.string.ui_originsscreen_sert_construire_tester)
+                        Text(use, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
                     }
                 }
                 x.link?.let { url -> TextButton({ open(ctx, url) }) { Text(x.linkText.ifBlank { url }) } }
             }
         },
-        confirmButton = { TextButton(close) { Text("Fermer") } },
+        confirmButton = { TextButton(close) { Text(appText(R.string.ui_searchextras_fermer)) } },
     )
 }
 
@@ -343,17 +347,16 @@ private fun LicencesTab(p: Projects, licence: String) {
         item {
             Text("Partage P2P", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp).semantics { heading() })
             Text(
-                "L'appli est un logiciel libre sous licence GNU GPL version 3 : tu peux l'utiliser, l'étudier, la modifier et la redistribuer, " +
-                    "à condition de garder la même licence et de fournir le code source.",
+                appText(R.string.ui_originsscreen_appli_logiciel_libre),
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium,
             )
-            TextButton({ full = !full }, Modifier.padding(horizontal = 8.dp)) { Text(if (full) "Masquer le texte de la licence" else "Lire le texte complet de la licence") }
+            TextButton({ full = !full }, Modifier.padding(horizontal = 8.dp)) { Text(if (full) appText(R.string.ui_originsscreen_masquer_texte_licence) else appText(R.string.ui_originsscreen_lire_texte_complet)) }
             if (full) SelectionContainer {
                 Text(licence, Modifier.padding(horizontal = 16.dp).testTag("texte-licence"), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
             }
             HorizontalDivider(Modifier.padding(top = 6.dp))
             Text(
-                "Composants présents dans l'appli installée, par licence. Le texte complet de chaque licence est sur le site du projet.",
+                appText(R.string.ui_originsscreen_composants_presents_appli),
                 Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -365,7 +368,7 @@ private fun LicencesTab(p: Projects, licence: String) {
                 val ctx = LocalContext.current
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .clickable(enabled = x.link != null, onClickLabel = "Ouvrir le site du projet", role = Role.Button) { x.link?.let { open(ctx, it) } }
+                        .clickable(enabled = x.link != null, onClickLabel = appText(R.string.ui_originsscreen_ouvrir_site_projet), role = Role.Button) { x.link?.let { open(ctx, it) } }
                         .padding(horizontal = 24.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

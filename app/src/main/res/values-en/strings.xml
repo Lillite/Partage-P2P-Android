@@ -318,7 +318,13 @@
     <string name="webui_mdp">Password (8 characters min.)</string>
     <string name="webui_mdp_invite">Guest password (read only, optional)</string>
     <string name="webui_mdp_invite_aide">The guest sees the transfers and speeds but cannot change anything. 5 errors: locked for one minute, then longer and longer</string>
-    <string name="webui_mdp_scelle">Password saved, sealed by the phone\'s key store (never in clear)</string>
+    <string name="webui_mdp_garde">Already set: leave empty to keep it (only its fingerprint is kept, it cannot be shown again)</string>
+    <string name="webui_mdp_invite_garde">Guest account on: leave empty to keep its password, or type a new one</string>
+    <string name="webui_retirer_invite">Remove the guest account</string>
+    <string name="webui_invite_retire">Guest account removed</string>
+    <string name="webui_retirer_invite_question">Remove the guest account? Browsers and apps using it will no longer sign in.</string>
+    <string name="webui_annuler_invite">Cancel</string>
+    <string name="webui_mdp_scelle">Password saved as a slow salted hash (PBKDF2, like qBittorrent), sealed by the phone\'s key store: never in clear</string>
     <string name="webui_port">Port</string>
     <string name="webui_enregistrer">Save</string>
     <string name="webui_enregistre">Saved</string>
@@ -423,6 +429,45 @@
         <item quantity="other">%1$d people report a fake.</item>
     </plurals>
     <string name="notes_kad_nomme">named “%1$s”</string>
+    <!-- RS-37, RS-41 -->
+    <string name="partout_titre">Search everywhere</string>
+    <string name="partout_aide">Every safe source is on: the DHT and its exchanges, the torrents index and what fills it, scrapes, eMule source exchange and local index, server harvest, live search, results\' sources asked to the public trackers, Internet Archive, PeerTube, the Flux read in the background. Each source keeps its own switch. Turned off, each source goes back to what it was.</string>
+    <plurals name="partout_coupees">
+        <item quantity="one">%1$d safe source is off. Turn on to search everything; turned off, each source goes back to what it was.</item>
+        <item quantity="other">%1$d safe sources are off. Turn on to search everything; turned off, each source goes back to what it was.</item>
+    </plurals>
+    <string name="ou_ouvrir">Where I search: what each source brings</string>
+    <string name="ou_aide">Every site, indexer, network and index your searches asked: whether it answers, stays mute or wants a check, and how many files it alone gave. Only names are kept, never an address.</string>
+    <string name="ou_tout">All (%1$d)</string>
+    <string name="ou_repond">Answers</string>
+    <string name="ou_muet">Mute</string>
+    <string name="ou_bloque">Blocked: check needed</string>
+    <string name="ou_erreur">Failing</string>
+    <string name="ou_inconnu">Not asked yet</string>
+    <string name="ou_etat_reseaux">Networks\' state</string>
+    <string name="ou_sources">Search sources</string>
+    <string name="ou_oublier">Forget everything</string>
+    <string name="ou_vide">Nothing yet: run a search, each source will show here.</string>
+    <string name="ou_jamais">never</string>
+    <string name="ou_derniere_reponse">Last answer: %1$s</string>
+    <string name="ou_bloque_aide">The site wants a check by hand (Cloudflare, captcha, login or key): tap its name in a search.</string>
+    <plurals name="ou_recherches">
+        <item quantity="one">%1$d search</item>
+        <item quantity="other">%1$d searches</item>
+    </plurals>
+    <plurals name="ou_resultats">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
+    <plurals name="ou_seul">
+        <item quantity="one">%1$d found only there</item>
+        <item quantity="other">%1$d found only there</item>
+    </plurals>
+    <string name="recherche_peut_etre_aussi">maybe also on %1$s</string>
+    <string name="recherche_peut_etre_aide">Same exact size and a close name on the other network: maybe the same file, without proof. The two results stay apart.</string>
+    <string name="recherche_voir_autre">Open the %1$s result</string>
+    <string name="recherche_sources_par_reseau">The same file, proven by its hash. Sources: BitTorrent %1$d · eMule %2$d</string>
+    <string name="recherche_telecharger_par">Download through %1$s</string>
     <string name="recherche_compter_sources">Count the results\' sources</string>
     <string name="recherche_compter_sources_aide">Many sites give only a magnet link, without sources. The app then asks the public trackers, in batches, never for a private torrent nor through a proxy.</string>
     <string name="recherche_compter_sources_dht">Also ask the DHT</string>

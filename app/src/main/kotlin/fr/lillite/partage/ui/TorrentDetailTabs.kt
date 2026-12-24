@@ -30,13 +30,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.TorrentAdvanced
 import fr.lillite.partage.bittorrent.TorrentRates
 import fr.lillite.partage.core.Format
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
-
 
 /** LB-12: speed of this torrent, two minutes second by second, then an hour minute by minute. */
 @Composable
@@ -52,13 +53,13 @@ internal fun GraphTab(vm: MainViewModel, id: String) {
     }
     LazyColumn(Modifier.fillMaxSize().padding(16.dp)) {
         item {
-            Text("Deux dernières minutes", style = MaterialTheme.typography.titleSmall)
-            RateChart(seconds, TorrentRates.SECONDS, "Débits de ce torrent sur deux minutes")
-            Text("Dernière heure (moyenne par minute)", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall)
-            RateChart(minutes, TorrentRates.MINUTES, "Débits de ce torrent sur une heure")
+            Text(appText(R.string.bt_torrentdetailtabs_deux_dernieres_minutes), style = MaterialTheme.typography.titleSmall)
+            RateChart(seconds, TorrentRates.SECONDS, appText(R.string.bt_torrentdetailtabs_debits_torrent_deux))
+            Text(appText(R.string.bt_torrentdetailtabs_derniere_heure_moyenne), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall)
+            RateChart(minutes, TorrentRates.MINUTES, appText(R.string.bt_torrentdetailtabs_debits_torrent_heure))
             val last = seconds.lastOrNull()
             Text(
-                "Réception en bleu, envoi en vert" + (last?.let { " · maintenant ↓ ${Format.rate(it.down)} ↑ ${Format.rate(it.up)}" } ?: ""),
+                appText(R.string.bt_torrentdetailtabs_reception_bleu_envoi) + (last?.let { appText(R.string.bt_torrentdetailtabs_maintenant, Format.rate(it.down), Format.rate(it.up)) } ?: ""),
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -71,7 +72,7 @@ private fun RateChart(points: List<TorrentRates.Point>, slots: Int, description:
     val up = MaterialTheme.colorScheme.tertiary
     val grid = MaterialTheme.colorScheme.outlineVariant
     val max = (points.maxOfOrNull { maxOf(it.down, it.up) } ?: 0L).coerceAtLeast(1L)
-    Text("max. ${Format.rate(max)}", style = MaterialTheme.typography.labelSmall)
+    Text(appText(R.string.bt_torrentdetailtabs_max, Format.rate(max)), style = MaterialTheme.typography.labelSmall)
     Canvas(Modifier.fillMaxWidth().height(120.dp).padding(vertical = 4.dp).semantics { contentDescription = description }) {
         drawLine(grid, Offset(0f, size.height), Offset(size.width, size.height))
         drawLine(grid, Offset(0f, size.height / 2), Offset(size.width, size.height / 2))
@@ -102,14 +103,14 @@ internal fun JournalTab(vm: MainViewModel, id: String) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(errorsOnly, { errorsOnly = !errorsOnly }, label = { Text("Erreurs seulement") })
+                FilterChip(errorsOnly, { errorsOnly = !errorsOnly }, label = { Text(appText(R.string.bt_torrentdetailtabs_erreurs_seulement)) })
                 TextButton({
                     val fmt = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM)
-                    copyText(ctx, vm, "Journal", lines.joinToString("\n") { fmt.format(Date(it.time)) + " " + it.text })
-                }) { Text("Copier") }
+                    copyText(ctx, vm, appText(R.string.bt_bittorrentscreen_journal), lines.joinToString("\n") { fmt.format(Date(it.time)) + " " + it.text })
+                }) { Text(appText(R.string.bt_bthistoryscreen_copier)) }
             }
         }
-        if (lines.isEmpty()) item { Text("Rien encore pour ce torrent depuis le démarrage de l'appli.", Modifier.padding(16.dp)) }
+        if (lines.isEmpty()) item { Text(appText(R.string.bt_torrentdetailtabs_rien_encore_torrent), Modifier.padding(16.dp)) }
         items(lines, key = { it.seq }) { l ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Text(DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(l.time)), style = MaterialTheme.typography.labelSmall)
@@ -124,26 +125,26 @@ internal fun JournalTab(vm: MainViewModel, id: String) {
 internal fun AdvancedTab(adv: TorrentAdvanced?) {
     LazyColumn(Modifier.fillMaxSize().padding(16.dp)) {
         item {
-            if (adv == null) { Text("Torrent introuvable dans le moteur."); return@item }
+            if (adv == null) { Text(appText(R.string.bt_torrentdetailtabs_torrent_introuvable_moteur)); return@item }
             @Composable fun line(k: String, v: String) = Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                 Text(k, Modifier.width(190.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(v, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
             }
-            fun ago(s: Long) = if (s < 0) "jamais" else "il y a " + Format.eta(s)
-            fun limit(v: Int) = if (v <= 0) "illimité" else Format.rate(v.toLong())
-            line("Données rejetées (pièces fausses)", Format.size(adv.failedBytes))
-            line("Données reçues en double", Format.size(adv.redundantBytes))
-            line("Total gaspillé", Format.size(adv.wastedBytes))
-            line("Dernier envoi", ago(adv.secondsSinceUpload))
-            line("Dernière réception", ago(adv.secondsSinceDownload))
-            line("Pairs à contacter", adv.connectCandidates.toString())
-            line("Connexions", "${adv.connections} / " + if (adv.connectionsLimit <= 0) "illimité" else adv.connectionsLimit.toString())
-            line("Envois simultanés max.", if (adv.uploadsLimit <= 0) "illimité" else adv.uploadsLimit.toString())
-            line("Réception max.", limit(adv.downloadLimit))
-            line("Envoi max.", limit(adv.uploadLimit))
-            line("Super-seeding", if (adv.superSeeding) "oui" else "non")
-            line("Premiers et derniers morceaux", if (adv.firstLast) "d'abord" else "ordre normal")
-            line("DHT / PEX / LSD", listOf(adv.sources.dht, adv.sources.pex, adv.sources.lsd).joinToString(" / ") { if (it) "oui" else "non" })
+            fun ago(s: Long) = if (s < 0) appText(R.string.bt_torrentdetailscreen_jamais) else appText(R.string.bt_torrentdetailtabs_il_y_a, Format.eta(s))
+            fun limit(v: Int) = if (v <= 0) appText(R.string.bt_torrentdetailtabs_illimite) else Format.rate(v.toLong())
+            line(appText(R.string.bt_torrentdetailtabs_donnees_rejetees_pieces), Format.size(adv.failedBytes))
+            line(appText(R.string.bt_torrentdetailtabs_donnees_recues_double), Format.size(adv.redundantBytes))
+            line(appText(R.string.bt_torrentdetailtabs_total_gaspille), Format.size(adv.wastedBytes))
+            line(appText(R.string.bt_torrentdetailtabs_dernier_envoi), ago(adv.secondsSinceUpload))
+            line(appText(R.string.bt_torrentdetailtabs_derniere_reception), ago(adv.secondsSinceDownload))
+            line(appText(R.string.bt_torrentdetailtabs_pairs_contacter), adv.connectCandidates.toString())
+            line(appText(R.string.bt_addtorrentscreen_connexions), "${adv.connections} / " + if (adv.connectionsLimit <= 0) appText(R.string.bt_torrentdetailtabs_illimite) else adv.connectionsLimit.toString())
+            line(appText(R.string.bt_torrentdetailtabs_envois_simultanes_max), if (adv.uploadsLimit <= 0) appText(R.string.bt_torrentdetailtabs_illimite) else adv.uploadsLimit.toString())
+            line(appText(R.string.bt_torrentdetailtabs_reception_max), limit(adv.downloadLimit))
+            line(appText(R.string.bt_torrentdetailtabs_envoi_max), limit(adv.uploadLimit))
+            line(appText(R.string.bt_torrentdetailextras_super_seeding), if (adv.superSeeding) appText(R.string.bt_mot_oui) else appText(R.string.bt_btdhttab_non))
+            line(appText(R.string.bt_torrentdetailtabs_premiers_derniers_morceaux), if (adv.firstLast) appText(R.string.bt_torrentdetailtabs_dabord) else appText(R.string.bt_torrentdetailtabs_ordre_normal))
+            line(appText(R.string.bt_torrentdetailtabs_dht_pex_lsd), listOf(adv.sources.dht, adv.sources.pex, adv.sources.lsd).joinToString(" / ") { if (it) appText(R.string.bt_mot_oui) else appText(R.string.bt_btdhttab_non) })
         }
     }
 }

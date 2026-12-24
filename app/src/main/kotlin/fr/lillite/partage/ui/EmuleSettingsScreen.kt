@@ -45,6 +45,7 @@ import fr.lillite.partage.Display
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
 import fr.lillite.partage.ed2k.ServerList
+import fr.lillite.partage.i18n.appText
 import kotlin.math.roundToInt
 
 /** eMule › Réglages (OA-20, Réglages › eMule before): connection, servers, sharing, upload, security, VPN, ports and identity. */
@@ -84,49 +85,49 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         // EM-15, EM-23: « État d'eMule » and the eMule assistant are in eMule › Outils (OA-62)
         // OA-60: in expert mode the families start here; in simple mode the page keeps its look (no family titles)
         if (full) {
-            FamilyTitle("Profil")
+            FamilyTitle(appText(R.string.emr_profil))
         } else {
             // CX-43: in simple mode, first of the lines
             AdvancedConnectionEntry(vm)
-            Heading("Profil")
+            Heading(appText(R.string.emr_profil))
         }
         val profile = fr.lillite.partage.EmuleProfile.of(e.profile)
         // EM-1, EM-5: the automatic profile says which profile it chose and why
         val auto = if (e.profileAuto) remember(e.profile) { vm.emuleAutoChoice() } else null
         Clickable(
             when {
-                auto != null -> "Profil : Automatique (${profile.label})"
-                fr.lillite.partage.EmuleAuto.matchesProfile(e) -> "Profil : ${profile.label}"
-                else -> "Profil : ${profile.label}, personnalisé"
+                auto != null -> appText(R.string.emr_profil_automatique, profile.shownLabel)
+                fr.lillite.partage.EmuleAuto.matchesProfile(e) -> appText(R.string.emr_profil2, profile.shownLabel)
+                else -> appText(R.string.emr_profil_personnalise, profile.shownLabel)
             },
-            (auto?.reason ?: profile.help) + "\nAppuie pour changer : règle d'un coup connexions, sources, serveurs et discrétion",
+            (auto?.shownReason ?: profile.shownHelp) + appText(R.string.emr_appuie_changer_regle),
         ) { editing = "profile" }
         // EM-30: the technical values back to the recommended ones, personal ones kept
         Clickable(
-            "Réglages recommandés",
-            "Remet les réglages techniques d'eMule dans l'état conseillé pour ce téléphone et ce réseau. Garde tout ce qui est à toi : dossiers, ports, pseudo, amis, listes, filtres, VPN, forfait, messagerie",
+            appText(R.string.emr_reglages_recommandes),
+            appText(R.string.emr_remet_reglages_techniques),
         ) { editing = "recommended" }
         Text(
-            "Appui long sur un réglage : à quoi il sert et sa valeur conseillée." + if (full) " Un point marque les réglages différents de la valeur conseillée." else "",
+            appText(R.string.emr_appui_long_reglage) + if (full) appText(R.string.emr_point_marque_reglages) else "",
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(Modifier.padding(horizontal = 8.dp)) {
-            TextButton({ settingsExport.launch("reglages-emule.json") }) { Text("Exporter les réglages") }
-            TextButton({ settingsImport.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }) { Text("Importer") }
+            TextButton({ settingsExport.launch("reglages-emule.json") }) { Text(appText(R.string.emr_exporter_reglages)) }
+            TextButton({ settingsImport.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }) { Text(appText(R.string.emr_importer)) }
         }
         Text(
-            "Sauvegarde complète : réglages, amis, crédits, fichiers connus, notes, bannis, catégories, historique, serveurs, statistiques et identité, dans un seul fichier .zip (à garder privé : il contient ta clé).",
+            appText(R.string.emr_sauvegarde_complete_reglages),
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
         )
         Row(Modifier.padding(horizontal = 8.dp)) {
-            TextButton({ backupExport.launch("sauvegarde-emule.zip") }) { Text("Tout sauvegarder") }
-            TextButton({ backupImport.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text("Restaurer") }
+            TextButton({ backupExport.launch("sauvegarde-emule.zip") }) { Text(appText(R.string.emr_tout_sauvegarder)) }
+            TextButton({ backupImport.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text(appText(R.string.emr_restaurer)) }
         }
         Clickable(
-            "Importer depuis eMule ou aMule",
-            "Choisis les fichiers de son dossier de configuration (ou un .zip) : server.met, nodes.dat, clients.met, cryptkey.dat + preferences.dat (identité et crédits), known.met, ipfilter.dat, preferences.ini ou amule.conf",
+            appText(R.string.emr_importer_depuis_emule),
+            appText(R.string.emr_choisis_fichiers_son),
         ) { configImport.launch(arrayOf("*/*")) }
-        Switch2("Mode expert", "Montre tous les réglages ; sinon seulement l'essentiel", e.expert) { v -> vm.updateEmule { it.copy(expert = v) } }
+        Switch2(appText(R.string.emr_mode_expert), appText(R.string.emr_montre_tous_reglages), e.expert) { v -> vm.updateEmule { it.copy(expert = v) } }
         if (!e.expert && unfolded) FoldLine(0, unfolded = true, tag = "niveaux-replier-haut") { unfolded = false }
         if (!full) {
             SimpleEmuleSettings(vm, e, prefs, open = { if (it == "serverList") serverList = true else editing = it }, addFolder = { picker.launch(null) }, finishedFolder = { finishedPicker.launch(null) })
@@ -146,426 +147,425 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         val result by vm.portTest.collectAsState()
         val used = remember(editing) { vm.mobileUsed() }
 
-        FamilyTitle("Connexion")
+        FamilyTitle(appText(R.string.emr_connexion))
         // OA-63, CX-43: the ports of eMule in real time, their test and « Remettre au maximum »
         AdvancedConnectionEntry(vm)
-        Heading("Connexion")
+        Heading(appText(R.string.emr_connexion))
         Switch2(
-            "eMule en données mobiles",
-            "Actif par défaut. En 4G/5G l'opérateur donne presque toujours une ID basse (CGNAT), et eMule consomme du forfait en continu",
+            appText(R.string.emr_emule_donnees_mobiles),
+            appText(R.string.emr_actif_defaut_operateur),
             e.onMobile,
         ) { v -> vm.updateEmule { it.copy(onMobile = v) } }
-        Clickable("Réseau utilisé", networkModeLabel(e.networkMode) + "\nAppuie pour changer") { vm.updateEmule { it.copy(networkMode = (it.networkMode + 1) % 3) } }
-        Clickable("Port TCP", "${e.tcpPort} (reçu par les autres clients et les serveurs)") { editing = "tcpPort" }
-        Clickable("Port UDP", (if (e.udpPort == 0) "${e.tcpPort + 10} (TCP + 10)" else e.udpPort.toString()) + " : Kad, sources UDP, recherche globale") { editing = "udpPort" }
-        Switch2("Ouvrir les ports sur la box", "UPnP, NAT-PMP et PCP : la box laisse entrer les autres clients (ID haute)", e.portMapping) { v -> vm.updateEmule { it.copy(portMapping = v) } }
+        Clickable(appText(R.string.emr_reseau_utilise), networkModeLabel(e.networkMode) + appText(R.string.emr_appuie_changer)) { vm.updateEmule { it.copy(networkMode = (it.networkMode + 1) % 3) } }
+        Clickable(appText(R.string.emr_port_tcp), appText(R.string.emr_recu_autres_clients, e.tcpPort)) { editing = "tcpPort" }
+        Clickable(appText(R.string.emr_port_udp), (if (e.udpPort == 0) appText(R.string.emr_tcp, e.tcpPort + 10) else e.udpPort.toString()) + appText(R.string.emr_kad_sources_udp)) { editing = "udpPort" }
+        Switch2(appText(R.string.emr_ouvrir_ports_box), appText(R.string.emr_upnp_nat_pmp), e.portMapping) { v -> vm.updateEmule { it.copy(portMapping = v) } }
         if (e.portMapping) {
-            Clickable("Méthodes d'ouverture", mapMethodsLabel(e) + "\nAppuie pour changer") { vm.updateEmule { nextMapMethods(it) } }
-            Clickable("Durée du bail des ports", leaseLabel(e.portLeaseMinutes) + ", renouvelé à mi-parcours\nAppuie pour changer") {
+            Clickable(appText(R.string.emr_methodes_ouverture), mapMethodsLabel(e) + appText(R.string.emr_appuie_changer)) { vm.updateEmule { nextMapMethods(it) } }
+            Clickable(appText(R.string.emr_duree_bail_ports), leaseLabel(e.portLeaseMinutes) + appText(R.string.emr_renouvele_parcours_appuie)) {
                 vm.updateEmule { it.copy(portLeaseMinutes = LEASE_CHOICES.firstOrNull { m -> m > it.portLeaseMinutes } ?: LEASE_CHOICES.first()) }
             }
-            Switch2("Vérifier les ports toutes les 10 min", "Rouvre les ports que la box a oubliés (redémarrage, nettoyage)", e.portCheck) { v -> vm.updateEmule { it.copy(portCheck = v) } }
-            Switch2("Changer de port en cas de conflit", "Port déjà pris sur la box par un autre appareil : le suivant est pris et annoncé", e.portConflictMove) { v -> vm.updateEmule { it.copy(portConflictMove = v) } }
+            Switch2(appText(R.string.emr_verifier_ports_toutes), appText(R.string.emr_rouvre_ports_box), e.portCheck) { v -> vm.updateEmule { it.copy(portCheck = v) } }
+            Switch2(appText(R.string.emr_changer_port_cas), appText(R.string.emr_port_deja_pris), e.portConflictMove) { v -> vm.updateEmule { it.copy(portConflictMove = v) } }
         }
-        Switch2("Changer de port s'il est pris sur le téléphone", "Une autre appli écoute déjà sur ce port : le suivant libre est pris et gardé", e.portBusyNext) { v -> vm.updateEmule { it.copy(portBusyNext = v) } }
-        Switch2("Maintien en vie du lien serveur", "Garde le lien actif auprès de la box ; un lien coupé est vu en 90 s par le contrôle du serveur", e.serverKeepAlive) { v -> vm.updateEmule { it.copy(serverKeepAlive = v) } }
-        Clickable("Tampons des connexions", bufferLabel(e.socketBufferKb) + "\nAppuie pour changer") {
+        Switch2(appText(R.string.emr_changer_port_pris), appText(R.string.emr_autre_appli_ecoute), e.portBusyNext) { v -> vm.updateEmule { it.copy(portBusyNext = v) } }
+        Switch2(appText(R.string.emr_maintien_vie_lien), appText(R.string.emr_garde_lien_actif), e.serverKeepAlive) { v -> vm.updateEmule { it.copy(serverKeepAlive = v) } }
+        Clickable(appText(R.string.emr_tampons_connexions), bufferLabel(e.socketBufferKb) + appText(R.string.emr_appuie_changer)) {
             vm.updateEmule { it.copy(socketBufferKb = BUFFER_CHOICES_KB.firstOrNull { k -> k > it.socketBufferKb } ?: BUFFER_CHOICES_KB.first()) }
         }
-        Clickable("Connexions max.", "${e.maxConnections} ouvertes en tout") { editing = "maxConn" }
-        Clickable("Nouvelles connexions par 5 s", "${e.newConnectionsPer5s} (eMule : 20) : montée en charge") { editing = "newConn" }
-        Clickable("Connexions semi-ouvertes max.", "${e.halfOpen} en cours d'ouverture à la fois") { editing = "halfOpen" }
-        Clickable("Délais", "Ouverture d'une connexion : ${e.connectTimeout} s · client inactif : ${e.idleTimeout} s") { editing = "timeouts" }
+        Clickable(appText(R.string.emr_connexions_max), appText(R.string.emr_ouvertes_tout, e.maxConnections)) { editing = "maxConn" }
+        Clickable(appText(R.string.emr_nouvelles_connexions), appText(R.string.emr_emule_montee_charge, e.newConnectionsPer5s)) { editing = "newConn" }
+        Clickable(appText(R.string.emr_connexions_semi_ouvertes), appText(R.string.emr_cours_ouverture_fois, e.halfOpen)) { editing = "halfOpen" }
+        Clickable(appText(R.string.emr_delais), appText(R.string.emr_ouverture_connexion_client, e.connectTimeout, e.idleTimeout)) { editing = "timeouts" }
 
-        Heading("Serveurs")
-        Clickable("Liste des serveurs", SERVER_LIST_HELP) { serverList = true }
-        Switch2("Connexion aux serveurs", "Désactivé : Kad seul", e.servers) { v -> vm.updateEmule { it.copy(servers = v) } }
-        Switch2("Connexion automatique", "Au démarrage et après une coupure", e.autoConnect) { v -> vm.updateEmule { it.copy(autoConnect = v) } }
-        Switch2("Serveurs favoris seulement", "Les connexions TCP n'utilisent que les serveurs statiques", e.favoritesOnly) { v -> vm.updateEmule { it.copy(favoritesOnly = v) } }
-        Count("Serveurs secondaires en Wi-Fi", "Connexions en plus du serveur principal : sources et rappels de chacun", e.secondaryWifi) { v -> vm.updateEmule { it.copy(secondaryWifi = v) } }
-        Count("Serveurs secondaires en données mobiles", "0 conseillé : chaque connexion garde la radio éveillée", e.secondaryMobile) { v -> vm.updateEmule { it.copy(secondaryMobile = v) } }
-        Switch2("Recherche globale UDP", "Chaque recherche interroge tous les serveurs de la liste, pas seulement le serveur connecté", e.globalSearch) { v -> vm.updateEmule { it.copy(globalSearch = v) } }
-        Switch2("Sources UDP sur tous les serveurs", "Demande les sources à chaque serveur toutes les 20 min et vérifie l'état de chacun", e.udpSources) { v -> vm.updateEmule { it.copy(udpSources = v) } }
-        Switch2("Mise à jour de la liste au démarrage", "Depuis les annuaires ci-dessous, au plus toutes les 6 h", e.updateListOnStart) { v -> vm.updateEmule { it.copy(updateListOnStart = v) } }
-        Clickable("Annuaires de serveurs (server.met)", e.listUrls.joinToString("\n").ifEmpty { "Aucun" }) { editing = "urls" }
-        Switch2("Ajouter les serveurs annoncés", "Les serveurs connectés donnent la liste de leurs voisins", e.addAnnouncedServers) { v -> vm.updateEmule { it.copy(addAnnouncedServers = v) } }
+        Heading(appText(R.string.emr_serveurs))
+        Clickable(appText(R.string.emr_liste_serveurs), SERVER_LIST_HELP) { serverList = true }
+        Switch2(appText(R.string.emr_connexion_serveurs), appText(R.string.emr_desactive_kad_seul), e.servers) { v -> vm.updateEmule { it.copy(servers = v) } }
+        Switch2(appText(R.string.emr_connexion_automatique), appText(R.string.emr_demarrage_apres_coupure), e.autoConnect) { v -> vm.updateEmule { it.copy(autoConnect = v) } }
+        Switch2(appText(R.string.emr_serveurs_favoris_seulement), appText(R.string.emr_connexions_tcp_utilisent), e.favoritesOnly) { v -> vm.updateEmule { it.copy(favoritesOnly = v) } }
+        Count(appText(R.string.emr_serveurs_secondaires), appText(R.string.emr_connexions_plus_serveur), e.secondaryWifi) { v -> vm.updateEmule { it.copy(secondaryWifi = v) } }
+        Count(appText(R.string.emr_serveurs_secondaires_donnees), appText(R.string.emr_conseille_chaque_connexion), e.secondaryMobile) { v -> vm.updateEmule { it.copy(secondaryMobile = v) } }
+        Switch2(appText(R.string.emr_recherche_globale_udp), appText(R.string.emr_chaque_recherche_interroge), e.globalSearch) { v -> vm.updateEmule { it.copy(globalSearch = v) } }
+        Switch2(appText(R.string.emr_sources_udp_tous), appText(R.string.emr_demande_sources_chaque), e.udpSources) { v -> vm.updateEmule { it.copy(udpSources = v) } }
+        Switch2(appText(R.string.emr_mise_jour_liste), appText(R.string.emr_depuis_annuaires_dessous), e.updateListOnStart) { v -> vm.updateEmule { it.copy(updateListOnStart = v) } }
+        Clickable(appText(R.string.emr_annuaires_serveurs_server), e.listUrls.joinToString("\n").ifEmpty { appText(R.string.emr_aucun) }) { editing = "urls" }
+        Switch2(appText(R.string.emr_ajouter_serveurs_annonces), appText(R.string.emr_serveurs_connectes_donnent), e.addAnnouncedServers) { v -> vm.updateEmule { it.copy(addAnnouncedServers = v) } }
         Count(
-            "Retirer un serveur mort après",
-            "Échecs de suite (0 = jamais) ; les serveurs statiques et ceux ajoutés par toi ne sont jamais retirés",
-            e.maxServerFails, max = 20, unit = " échecs",
+            appText(R.string.emr_retirer_serveur_mort),
+            appText(R.string.emr_echecs_suite_jamais),
+            e.maxServerFails, max = 20, unit = appText(R.string.emr_echecs),
         ) { v -> vm.updateEmule { it.copy(maxServerFails = v) } }
-        Clickable("Serveurs bloqués", e.blockedServers.joinToString(", ").ifEmpty { "Aucun (nom ou adresse, * pour n'importe quoi)" }) { editing = "blocked" }
-        Switch2("Afficher les messages des serveurs", "Message de bienvenue et avertissements, dans l'onglet Serveurs", e.showServerMessages) { v -> vm.updateEmule { it.copy(showServerMessages = v) } }
+        Clickable(appText(R.string.emr_serveurs_bloques), e.blockedServers.joinToString(", ").ifEmpty { appText(R.string.emr_aucun_nom_adresse) }) { editing = "blocked" }
+        Switch2(appText(R.string.emr_afficher_messages_serveurs), appText(R.string.emr_message_bienvenue_avertissements), e.showServerMessages) { v -> vm.updateEmule { it.copy(showServerMessages = v) } }
         // SV-15, SV-16, SV-18, SV-24: the less safe servers and the table.
-        Switch2("Afficher les serveurs en tableau", "Toutes les colonnes (utilisateurs, fichiers, ping, version…), triables ; désactivé : liste de fiches", e.serversTable) { v -> vm.updateEmule { it.copy(serversTable = v) } }
-        Switch2("Montrer les serveurs moins sûrs", "Usurpateurs, adresses saisies ou mortes, faux serveurs du filtre IP : visibles, jamais utilisés seuls", e.showRiskyServers) { v -> vm.updateEmule { it.copy(showRiskyServers = v) } }
+        Switch2(appText(R.string.emr_afficher_serveurs_tableau), appText(R.string.emr_toutes_colonnes_utilisateurs), e.serversTable) { v -> vm.updateEmule { it.copy(serversTable = v) } }
+        Switch2(appText(R.string.emr_montrer_serveurs_moins), appText(R.string.emr_usurpateurs_adresses_saisies), e.showRiskyServers) { v -> vm.updateEmule { it.copy(showRiskyServers = v) } }
         Switch2(
-            "Ne pas publier mes fichiers sur un serveur moins sûr",
-            "Même connecté à l'un d'eux, la liste de tes fichiers partagés ne lui est jamais envoyée (sauf à ceux que tu as ajoutés)",
+            appText(R.string.emr_publier_mes_fichiers),
+            appText(R.string.emr_meme_connecte_eux),
             e.protectSharesOnRisky,
         ) { v -> vm.updateEmule { it.copy(protectSharesOnRisky = v) } }
-        Switch2("Interroger aussi les serveurs moins sûrs", "Leur demande leur nombre d'utilisateurs et de fichiers ; chaque demande leur donne ton adresse IP", e.statusOfRiskyServers) { v -> vm.updateEmule { it.copy(statusOfRiskyServers = v) } }
+        Switch2(appText(R.string.emr_interroger_aussi_serveurs), appText(R.string.emr_leur_demande_leur), e.statusOfRiskyServers) { v -> vm.updateEmule { it.copy(statusOfRiskyServers = v) } }
 
-        Heading("Kad")
-        Switch2("Publier mes fichiers dans Kad", "Mots-clés, sources, notes et commentaires, republiés comme eMule (24 h, 5 h, 24 h)", e.kadPublish) { v -> vm.updateEmule { it.copy(kadPublish = v) } }
-        Switch2("Servir de buddy aux ID basses", "Quand ton port est ouvert, un client derrière un pare-feu peut passer par toi pour être rappelé", e.kadServeBuddy) { v -> vm.updateEmule { it.copy(kadServeBuddy = v) } }
-        Clickable("Réponses max. par recherche Kad", if (e.kadMaxResults <= 0) "Toutes (eMule s'arrête à 300)" else "${e.kadMaxResults} (0 = toutes)") { editing = "kadResults" }
-        Count("Recherches Kad simultanées", "Pris en compte au prochain démarrage d'eMule", e.kadParallel, max = 10) { v -> vm.updateEmule { it.copy(kadParallel = v.coerceAtLeast(1)) } }
+        Heading(appText(R.string.emr_kad))
+        Switch2(appText(R.string.emr_publier_mes_fichiers2), appText(R.string.emr_mots_cles_sources), e.kadPublish) { v -> vm.updateEmule { it.copy(kadPublish = v) } }
+        Switch2(appText(R.string.emr_servir_buddy_basses), appText(R.string.emr_quand_ton_port), e.kadServeBuddy) { v -> vm.updateEmule { it.copy(kadServeBuddy = v) } }
+        Clickable(appText(R.string.emr_reponses_max_recherche), if (e.kadMaxResults <= 0) appText(R.string.emr_toutes_emule_arrete) else appText(R.string.emr_toutes, e.kadMaxResults)) { editing = "kadResults" }
+        Count(appText(R.string.emr_recherches_kad_simultanees), appText(R.string.emr_pris_compte_prochain), e.kadParallel, max = 10) { v -> vm.updateEmule { it.copy(kadParallel = v.coerceAtLeast(1)) } }
         Count(
-            "Contacts max. par sous-réseau /24",
-            "Par tranche de la table de routage (eMule : 2) ; au plus 10 dans toute la table. Protège contre l'empoisonnement",
+            appText(R.string.emr_contacts_max_sous),
+            appText(R.string.emr_tranche_table_routage),
             e.kadPerSubnet, max = 10,
         ) { v -> vm.updateEmule { it.copy(kadPerSubnet = v.coerceAtLeast(1)) } }
-        Clickable("Amorçage : nodes.dat", e.kadNodesUrls.joinToString("\n").ifEmpty { "Aucune adresse" }) { editing = "kadNodes" }
+        Clickable(appText(R.string.emr_amorcage_nodes_dat), e.kadNodesUrls.joinToString("\n").ifEmpty { appText(R.string.emr_aucune_adresse) }) { editing = "kadNodes" }
         // RS-74, RS-76: the harvest of the live feed
         HarvestSwitches(e) { f -> vm.updateEmule(f) }
-        Switch2("Index Kad local", "Garde les réponses des recherches eMule sur le téléphone : une recherche les retrouve ensuite, même hors ligne", e.localIndex) { v -> vm.updateEmule { it.copy(localIndex = v) } }
+        Switch2(appText(R.string.emr_index_kad_local), appText(R.string.emr_garde_reponses_recherches), e.localIndex) { v -> vm.updateEmule { it.copy(localIndex = v) } }
         if (e.localIndex) {
             var indexGen by remember { androidx.compose.runtime.mutableIntStateOf(0) }
             val indexed by produceState<Int?>(null, indexGen) { value = vm.localIndexSize() }
-            Clickable("Contenu de l'index", (indexed?.let { "$it fichier(s)" } ?: "Lecture…") + " · appuie pour le vider") { vm.clearLocalIndex(); indexGen++ }
+            Clickable(appText(R.string.emr_contenu_index), (indexed?.let { appText(R.string.emr_fichier, it) } ?: appText(R.string.emr_lecture)) + appText(R.string.emr_appuie_vider)) { vm.clearLocalIndex(); indexGen++ }
         }
 
-        Heading("Ports")
+        Heading(appText(R.string.emr_ports))
         Text(
-            "TCP ${ports.ports.tcp} · UDP ${ports.ports.udp}" + (ports.ports.kad?.let { " · Kad $it" } ?: "") +
+            appText(R.string.emr_tcp_udp, ports.ports.tcp, ports.ports.udp) + (ports.ports.kad?.let { appText(R.string.emr_kad2, it) } ?: "") +
                 (ports.portMapping?.let { "\n$it" } ?: ""),
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
         )
         TextButton({ vm.testPorts() }, Modifier.padding(horizontal = 8.dp), enabled = !testing) {
-            Text(if (testing) "Test en cours…" else "Tester les ports")
+            Text(if (testing) appText(R.string.emr_test_cours) else appText(R.string.emr_tester_ports))
         }
         result?.let { r ->
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Text(
-                    "TCP : " + when (r.tcpOpen) { true -> "ouvert"; false -> "fermé (${r.tcpDetail})"; null -> r.tcpDetail } +
-                        (r.publicIp?.let { " · adresse publique $it" } ?: "") +
-                        (r.highId?.let { if (it) " · ID haute" else " · ID basse" } ?: "") +
-                        (r.kadOpen?.let { if (it) " · Kad ouvert" else " · Kad derrière un pare-feu" } ?: ""),
+                    appText(R.string.emr_tcp2) + when (r.tcpOpen) { true -> appText(R.string.emr_ouvert); false -> appText(R.string.emr_ferme, r.tcpDetail); null -> r.tcpDetail } +
+                        (r.publicIp?.let { appText(R.string.emr_adresse_publique, it) } ?: "") +
+                        (r.highId?.let { if (it) appText(R.string.emr_haute) else appText(R.string.emr_basse) } ?: "") +
+                        (r.kadOpen?.let { if (it) appText(R.string.emr_kad_ouvert) else appText(R.string.emr_kad_derriere_pare) } ?: ""),
                     style = MaterialTheme.typography.titleSmall,
                 )
                 r.advice.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
             }
         }
 
-        Heading("Entre applis Partage P2P")
+        Heading(appText(R.string.emr_entre_applis_partage))
         Text(
-            "Deux téléphones en ID basse (box, 4G/5G, CGNAT) ne peuvent pas se joindre dans eMule. Entre utilisateurs de Partage P2P, l'appli contourne ce blocage ; les autres clients eMule ne voient aucune différence.",
+            appText(R.string.emr_deux_telephones_basse),
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
         )
-        Switch2("Par IPv6", "Se connecter en IPv6 quand les deux en ont une : les opérateurs y filtrent rarement les connexions entrantes", e.linkIpv6) { v -> vm.updateEmule { it.copy(linkIpv6 = v) } }
-        Switch2("Traversée de NAT (UDP)", "Les deux applis percent leur NAT en même temps, avec l'aide du buddy Kad, puis échangent par un transport UDP fiable", e.linkNatTraversal) { v -> vm.updateEmule { it.copy(linkNatTraversal = v) } }
+        Switch2(appText(R.string.emr_ipv), appText(R.string.emr_connecter_ipv_quand), e.linkIpv6) { v -> vm.updateEmule { it.copy(linkIpv6 = v) } }
+        Switch2(appText(R.string.emr_traversee_nat_udp), appText(R.string.emr_deux_applis_percent), e.linkNatTraversal) { v -> vm.updateEmule { it.copy(linkNatTraversal = v) } }
         if (e.linkNatTraversal) {
-            Clickable("Port UDP de la traversée", if (e.linkNatPort == 0) "Automatique (port TCP + 3)" else e.linkNatPort.toString()) { editing = "natPort" }
-            Clickable("Serveurs STUN", if (e.stunServers.isEmpty()) "Intégrés : " + fr.lillite.partage.ed2k.NatTraversal.DEFAULT_STUN.joinToString(", ") else e.stunServers.joinToString(", ")) { editing = "stun" }
+            Clickable(appText(R.string.emr_port_udp_traversee), if (e.linkNatPort == 0) appText(R.string.emr_automatique_port_tcp) else e.linkNatPort.toString()) { editing = "natPort" }
+            Clickable(appText(R.string.emr_serveurs_stun), if (e.stunServers.isEmpty()) appText(R.string.emr_integres) + fr.lillite.partage.ed2k.NatTraversal.DEFAULT_STUN.joinToString(", ") else e.stunServers.joinToString(", ")) { editing = "stun" }
         }
         if (e.vpnOnly && (e.linkIpv6 || e.linkNatTraversal)) {
-            Text("Coupé tant qu'eMule est lié au VPN : rien ne doit sortir hors du tunnel.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+            Text(appText(R.string.emr_coupe_tant_emule), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
         } else if (e.linkIpv6 || e.linkNatTraversal) {
             val ls = remember(editing, e.linkIpv6, e.linkNatTraversal) { vm.linksState() }
             Text(
                 listOfNotNull(
-                    if (e.linkIpv6) "IPv6 : " + (ls.ipv6Address ?: "aucune adresse IPv6 publique sur ce réseau") else null,
-                    if (e.linkNatTraversal) "Adresse UDP publique : " + (ls.natAddress ?: "en attente du STUN") else null,
-                    "Liens ouverts : ${ls.links.size} · passages réussis ${ls.punched}, échoués ${ls.punchFailed} · IPv6 entrants ${ls.ipv6In}, sortants ${ls.ipv6Out}",
+                    if (e.linkIpv6) appText(R.string.emr_ipv2) + (ls.ipv6Address ?: appText(R.string.emr_aucune_adresse_ipv)) else null,
+                    if (e.linkNatTraversal) appText(R.string.emr_adresse_udp_publique) + (ls.natAddress ?: appText(R.string.emr_attente_stun)) else null,
+                    appText(R.string.emr_liens_ouverts_passages, ls.links.size, ls.punched, ls.punchFailed, ls.ipv6In, ls.ipv6Out),
                 ).joinToString("\n"),
                 Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
             )
         }
 
-        Heading("Réseau mobile et batterie")
+        Heading(appText(R.string.emr_reseau_mobile_batterie))
         Clickable(
-            "Quota de données mobiles",
-            (if (e.mobileQuotaMb == 0) "Aucun" else "${e.mobileQuotaMb} Mo par mois : eMule se met en pause au-delà") +
-                " · utilisé ce mois-ci : ${fr.lillite.partage.core.Format.size(used)}",
+            appText(R.string.emr_quota_donnees_mobiles),
+            (if (e.mobileQuotaMb == 0) appText(R.string.emr_aucun) else appText(R.string.emr_mois_emule_met, e.mobileQuotaMb)) +
+                appText(R.string.emr_utilise_mois, fr.lillite.partage.core.Format.size(used)),
         ) { editing = "quota" }
-        TextButton({ vm.resetMobileUsage() }, Modifier.padding(horizontal = 8.dp)) { Text("Remettre le compteur à zéro") }
-        Switch2("Pause si le téléphone chauffe", "Selon l'état thermique d'Android : eMule s'arrête quand il devient sévère, et repart une fois refroidi", e.heatPause) { v -> vm.updateEmule { it.copy(heatPause = v) } }
-        Clickable("Limites en itinérance", "Envoi ${rateLabel(e.uploadLimitRoaming)} · réception ${rateLabel(e.downloadLimitRoaming)}") { editing = "roaming" }
+        TextButton({ vm.resetMobileUsage() }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.emr_remettre_compteur_zero)) }
+        Switch2(appText(R.string.emr_pause_telephone_chauffe), appText(R.string.emr_selon_etat_thermique), e.heatPause) { v -> vm.updateEmule { it.copy(heatPause = v) } }
+        Clickable(appText(R.string.emr_limites_itinerance), appText(R.string.emr_envoi_reception, rateLabel(e.uploadLimitRoaming), rateLabel(e.downloadLimitRoaming))) { editing = "roaming" }
 
-        FamilyTitle("Débits")
-        Heading("Débits")
+        FamilyTitle(appText(R.string.emr_debits))
+        Heading(appText(R.string.emr_debits))
         Text(
             buildString {
-                append("Maintenant : envoi ").append(if (rates.paused) "en pause" else rateLabel((rates.upLimit / 1024).toInt()))
-                append(", réception ").append(if (rates.paused) "en pause" else rateLabel((rates.downLimit / 1024).toInt()))
-                rates.crossRatio?.let { append(" (règle eMule $it : l'envoi est sous 10 Ko/s)") }
-                rates.rule?.let { append("\nPlanificateur : ").append(it) }
-                rates.latencyMs?.let { l -> append("\nLatence $l ms (au calme : ${rates.baselineMs ?: "?"} ms)") }
-                if (rates.otherAppsUp > 0) append("\nAutres applis : ${fr.lillite.partage.core.Format.size(rates.otherAppsUp)}/s en envoi")
+                append(appText(R.string.emr_maintenant_envoi)).append(if (rates.paused) appText(R.string.emr_pause) else rateLabel((rates.upLimit / 1024).toInt()))
+                append(appText(R.string.emr_reception)).append(if (rates.paused) appText(R.string.emr_pause) else rateLabel((rates.downLimit / 1024).toInt()))
+                rates.crossRatio?.let { append(appText(R.string.emr_regle_emule_envoi, it)) }
+                rates.rule?.let { append(appText(R.string.emr_planificateur)).append(it) }
+                rates.latencyMs?.let { l -> append(appText(R.string.emr_latence_calme, l, rates.baselineMs ?: "?")) }
+                if (rates.otherAppsUp > 0) append(appText(R.string.emr_autres_applis_envoi, fr.lillite.partage.core.Format.size(rates.otherAppsUp)))
             },
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
         )
-        Clickable("Capacité de la ligne", lineLabel(vm, e) + "\nAppuie pour la donner toi-même") { editing = "lineDown" }
+        Clickable(appText(R.string.emr_capacite_ligne), lineLabel(vm, e) + appText(R.string.emr_appuie_donner_toi)) { editing = "lineDown" }
         Clickable(
-            "Mesurer la ligne maintenant",
-            "Test de débit (Cloudflare) en Wi-Fi : environ 12 s et quelques dizaines de Mo ; eMule fait une pause pendant la mesure. Fait tout seul la première fois puis chaque mois",
+            appText(R.string.emr_mesurer_ligne_maintenant),
+            appText(R.string.emr_test_debit_cloudflare),
         ) { vm.measureLine() }
-        Clickable("Limite de réception en Wi-Fi", rateLabel(e.downloadLimitWifi)) { editing = "downWifi" }
+        Clickable(appText(R.string.emr_limite_reception), rateLabel(e.downloadLimitWifi)) { editing = "downWifi" }
         Switch2(
-            "Débits alternatifs",
-            "${e.altPercent} % des limites (ou du meilleur débit vu, sans limite) ; bascule aussi d'un appui sur la notification",
+            appText(R.string.emr_debits_alternatifs),
+            appText(R.string.emr_limites_meilleur_debit, e.altPercent),
             e.altRates,
         ) { v -> vm.updateEmule { it.copy(altRates = v) } }
-        Clickable("Part des débits alternatifs", "${e.altPercent} %") { editing = "altPct" }
-        Clickable("Limite de réception en données mobiles", rateLabel(e.downloadLimitMobile)) { editing = "downMobile" }
+        Clickable(appText(R.string.emr_part_debits_alternatifs), "${e.altPercent} %") { editing = "altPct" }
+        Clickable(appText(R.string.emr_limite_reception_donnees), rateLabel(e.downloadLimitMobile)) { editing = "downMobile" }
         Switch2(
-            "Limites croisées (1:3, 1:4)",
-            "Règle d'eMule : envoi limité sous 4 Ko/s, réception à 3 fois l'envoi au plus ; sous 10 Ko/s, à 4 fois. Les autres clients eMule appliquent la même",
+            appText(R.string.emr_limites_croisees),
+            appText(R.string.emr_regle_emule_envoi2),
             e.crossLimits,
         ) { v -> vm.updateEmule { it.copy(crossLimits = v) } }
         Clickable(
-            "Envoi adaptatif",
-            fr.lillite.partage.ed2k.SpeedSenseMode.entries.getOrElse(e.speedSense) { fr.lillite.partage.ed2k.SpeedSenseMode.OFF }.label + "\nAppuie pour changer",
+            appText(R.string.emr_envoi_adaptatif),
+            fr.lillite.partage.ed2k.SpeedSenseMode.entries.getOrElse(e.speedSense) { fr.lillite.partage.ed2k.SpeedSenseMode.OFF }.label + appText(R.string.emr_appuie_changer),
         ) { vm.updateEmule { it.copy(speedSense = (it.speedSense + 1) % fr.lillite.partage.ed2k.SpeedSenseMode.entries.size) } }
         if (e.speedSense == 1) {
-            Clickable("Tolérance de latence", "${e.pingTolerance} ms de plus que la latence au calme, mesurée vers ${e.pingHost}") { editing = "pingTol" }
+            Clickable(appText(R.string.emr_tolerance_latence), appText(R.string.emr_plus_latence_calme, e.pingTolerance, e.pingHost)) { editing = "pingTol" }
         }
         Clickable(
-            "Planificateur",
-            if (e.schedule.isEmpty()) "Aucune règle : débits, slots et connexions selon l'heure et le jour"
-            else e.schedule.mapNotNull { fr.lillite.partage.ed2k.Schedule.decode(it) }.joinToString("\n") { (if (it.enabled) "" else "(désactivée) ") + it.name.ifBlank { it.describe() } },
+            appText(R.string.emr_planificateur2),
+            if (e.schedule.isEmpty()) appText(R.string.emr_aucune_regle_debits)
+            else e.schedule.mapNotNull { fr.lillite.partage.ed2k.Schedule.decode(it) }.joinToString("\n") { (if (it.enabled) "" else appText(R.string.emr_desactivee)) + it.name.ifBlank { it.describe() } },
         ) { editing = "schedule" }
 
-        Heading("Envoi")
-        Switch2("Envoi activé", "Désactivé : personne ne peut télécharger chez toi, et ton rang chez les autres baisse (crédits)", e.uploadEnabled) { v -> vm.updateEmule { it.copy(uploadEnabled = v) } }
-        Switch2("Envoi en données mobiles", "Actif par défaut : envoyer rapporte des crédits eMule, donc plus de vitesse ; consomme du forfait", e.uploadOnMobile) { v -> vm.updateEmule { it.copy(uploadOnMobile = v) } }
+        Heading(appText(R.string.emr_envoi))
+        Switch2(appText(R.string.emr_envoi_active), appText(R.string.emr_desactive_personne_peut), e.uploadEnabled) { v -> vm.updateEmule { it.copy(uploadEnabled = v) } }
+        Switch2(appText(R.string.emr_envoi_donnees_mobiles), appText(R.string.emr_actif_defaut_envoyer), e.uploadOnMobile) { v -> vm.updateEmule { it.copy(uploadOnMobile = v) } }
         Switch2(
-            "Limite d'envoi automatique en Wi-Fi",
+            appText(R.string.emr_limite_envoi_automatique),
             upAutoLabel(vm),
             e.uploadLimitWifi == fr.lillite.partage.AUTO_LIMIT,
         ) { v -> vm.updateEmule { it.copy(uploadLimitWifi = if (v) fr.lillite.partage.AUTO_LIMIT else 0) } }
-        if (e.uploadLimitWifi != fr.lillite.partage.AUTO_LIMIT) Clickable("Limite d'envoi en Wi-Fi", rateLabel(e.uploadLimitWifi)) { editing = "limitWifi" }
-        Clickable("Limite d'envoi en données mobiles", rateLabel(e.uploadLimitMobile)) { editing = "limitMobile" }
+        if (e.uploadLimitWifi != fr.lillite.partage.AUTO_LIMIT) Clickable(appText(R.string.emr_limite_envoi), rateLabel(e.uploadLimitWifi)) { editing = "limitWifi" }
+        Clickable(appText(R.string.emr_limite_envoi_donnees), rateLabel(e.uploadLimitMobile)) { editing = "limitMobile" }
         Count(
-            "Slots d'envoi",
-            if (e.uploadSlots == 0) "Automatique : un slot de plus tant que chacun dépasse 10 Ko/s, un de moins quand ils rampent" else "Nombre fixe de clients servis en même temps",
+            appText(R.string.emr_slots_envoi),
+            if (e.uploadSlots == 0) appText(R.string.emr_automatique_slot_plus) else appText(R.string.emr_nombre_fixe_clients),
             e.uploadSlots, max = 20,
         ) { v -> vm.updateEmule { it.copy(uploadSlots = v) } }
-        Clickable("Taille de la file d'attente", "${e.maxQueue} clients au plus") { editing = "queue" }
-        Switch2("Compression", "Envoie compressé (zlib) quand le fichier s'y prête : texte, documents… pas les vidéos ni les archives", e.uploadCompression) { v -> vm.updateEmule { it.copy(uploadCompression = v) } }
+        Clickable(appText(R.string.emr_taille_file_attente), appText(R.string.emr_clients_plus, e.maxQueue)) { editing = "queue" }
+        Switch2(appText(R.string.emr_compression), appText(R.string.emr_envoie_compresse_zlib), e.uploadCompression) { v -> vm.updateEmule { it.copy(uploadCompression = v) } }
         if (e.uploadCompression) Count(
-            "Niveau de compression",
-            "1 : rapide, moins de batterie ; 9 : le plus petit (eMule). 6 est un bon compromis",
+            appText(R.string.emr_niveau_compression),
+            appText(R.string.emr_rapide_moins_batterie),
             e.compressionLevel, max = 9,
         ) { v -> vm.updateEmule { it.copy(compressionLevel = v.coerceIn(1, 9)) } }
-        Switch2("Crédits", "Les clients qui t'ont envoyé des données passent devant dans ta file (système d'eMule)", e.credits) { v -> vm.updateEmule { it.copy(credits = v) } }
+        Switch2(appText(R.string.emr_credits), appText(R.string.emr_clients_ont_envoye), e.credits) { v -> vm.updateEmule { it.copy(credits = v) } }
 
-        Heading("Envoi : fonctions des mods")
+        Heading(appText(R.string.emr_envoi_fonctions_mods))
         Count(
-            "Slots PowerShare",
-            "${e.powerShare.size} fichier(s) en PowerShare (à choisir dans Partagés). " +
-                if (e.powerShareSlots == 0) "Aucune limite : la file ne bouge plus tant qu'ils sont demandés" else "Ils passent devant la file, sur ${e.powerShareSlots} slot(s) au plus",
+            appText(R.string.emr_slots_powershare),
+            appText(R.string.emr_fichier_powershare_choisir, e.powerShare.size) +
+                if (e.powerShareSlots == 0) appText(R.string.emr_aucune_limite_file) else appText(R.string.emr_ils_passent_devant, e.powerShareSlots),
             e.powerShareSlots, max = 10,
         ) { v -> vm.updateEmule { it.copy(powerShareSlots = v) } }
-        Switch2("Share Only The Need (SOTN)", "Montre à chacun seulement les parties que les autres téléchargeurs ont le moins : le fichier se diffuse plus vite (dès 3 demandeurs)", e.sotn) { v -> vm.updateEmule { it.copy(sotn = v) } }
+        Switch2(appText(R.string.emr_share_only_need), appText(R.string.emr_montre_chacun_seulement), e.sotn) { v -> vm.updateEmule { it.copy(sotn = v) } }
         Count(
-            "Cacher les parties trop envoyées",
-            if (e.hideOvershares == 0) "Désactivé (Hide Overshares)" else "Une partie déjà envoyée ${e.hideOvershares} fois en entier n'est plus proposée",
+            appText(R.string.emr_cacher_parties_trop),
+            if (e.hideOvershares == 0) appText(R.string.emr_desactive_hide_overshares) else appText(R.string.emr_partie_deja_envoyee, e.hideOvershares),
             e.hideOvershares, max = 20,
         ) { v -> vm.updateEmule { it.copy(hideOvershares = v) } }
-        Switch2("Pousser les petits fichiers", "Les clients qui veulent un fichier de moins de 9,28 Mo passent devant (×2)", e.pushSmallFiles) { v -> vm.updateEmule { it.copy(pushSmallFiles = v) } }
-        Switch2("Pousser les fichiers rares", "Les clients d'un fichier que peu d'autres attendent passent devant (×1,5 à ×3)", e.pushRareFiles) { v -> vm.updateEmule { it.copy(pushRareFiles = v) } }
+        Switch2(appText(R.string.emr_pousser_petits_fichiers), appText(R.string.emr_clients_veulent_fichier), e.pushSmallFiles) { v -> vm.updateEmule { it.copy(pushSmallFiles = v) } }
+        Switch2(appText(R.string.emr_pousser_fichiers_rares), appText(R.string.emr_clients_fichier_peu), e.pushRareFiles) { v -> vm.updateEmule { it.copy(pushRareFiles = v) } }
         Count(
-            "Arrêter le PowerShare après",
-            if (e.powerShareMaxCopies == 0) "Jamais : le PowerShare dure tant que tu le laisses" else "${e.powerShareMaxCopies} copie(s) complète(s) envoyée(s) d'un fichier",
+            appText(R.string.emr_arreter_powershare_apres),
+            if (e.powerShareMaxCopies == 0) appText(R.string.emr_jamais_powershare_dure) else appText(R.string.emr_copie_complete_envoyee, e.powerShareMaxCopies),
             e.powerShareMaxCopies, max = 20,
         ) { v -> vm.updateEmule { it.copy(powerShareMaxCopies = v) } }
-        Text("Bonus de sortie : ${e.releaseFiles.size} fichier(s) (à choisir dans Partagés) ; leurs demandeurs comptent double temps d'attente.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
-        Switch2("Slot pour les nouveaux venus", "Toutes les 20 min, un slot va à quelqu'un qui n'a encore rien échangé avec toi : les crédits ne bloquent pas les débutants", e.spreadCredits) { v -> vm.updateEmule { it.copy(spreadCredits = v) } }
-        Switch2("Rembourser d'abord (PayBackFirst)", "Ceux qui t'ont envoyé plus que tu ne leur as rendu passent avant les autres", e.payBackFirst) { v -> vm.updateEmule { it.copy(payBackFirst = v) } }
-        Switch2("Fair Play", "Un même fichier ne prend pas plus de la moitié des slots : les autres fichiers avancent aussi", e.fairPlay) { v -> vm.updateEmule { it.copy(fairPlay = v) } }
-        Switch2("Recycler les slots lents", "Un client qui reçoit moins de 1 Ko/s pendant une minute rend son slot à un plus rapide, en gardant sa place dans la file (eMule BB)", e.recycleSlowSlots) { v -> vm.updateEmule { it.copy(recycleSlowSlots = v) } }
+        Text(appText(R.string.emr_bonus_sortie_fichier, e.releaseFiles.size), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+        Switch2(appText(R.string.emr_slot_nouveaux_venus), appText(R.string.emr_toutes_min_slot), e.spreadCredits) { v -> vm.updateEmule { it.copy(spreadCredits = v) } }
+        Switch2(appText(R.string.emr_rembourser_abord_paybackfirst), appText(R.string.emr_ceux_ont_envoye), e.payBackFirst) { v -> vm.updateEmule { it.copy(payBackFirst = v) } }
+        Switch2(appText(R.string.emr_fair_play), appText(R.string.emr_meme_fichier_prend), e.fairPlay) { v -> vm.updateEmule { it.copy(fairPlay = v) } }
+        Switch2(appText(R.string.emr_recycler_slots_lents), appText(R.string.emr_client_recoit_moins), e.recycleSlowSlots) { v -> vm.updateEmule { it.copy(recycleSlowSlots = v) } }
         Count(
-            "Imposer un ratio (Enforce Ratio)",
-            if (e.enforceRatio == 0) "Désactivé (conseillé) : ta réception n'est jamais bridée par ton envoi" else "Réception limitée à ${e.enforceRatio} fois ce que tu envoies vraiment (10 Ko/s au moins)",
+            appText(R.string.emr_imposer_ratio_enforce),
+            if (e.enforceRatio == 0) appText(R.string.emr_desactive_conseille_reception) else appText(R.string.emr_reception_limitee_fois, e.enforceRatio),
             e.enforceRatio, max = 10,
         ) { v -> vm.updateEmule { it.copy(enforceRatio = v) } }
 
-        Heading("Téléchargements")
-        Count("Téléchargements simultanés", if (e.maxActiveDownloads == 0) "Tous en même temps (eMule)" else "Les autres attendent leur tour dans la file", e.maxActiveDownloads, max = 20) { v -> vm.updateEmule { it.copy(maxActiveDownloads = v) } }
-        Switch2("Ajouter en pause", "Les nouveaux téléchargements attendent que tu les lances", e.addPaused) { v -> vm.updateEmule { it.copy(addPaused = v) } }
-        Switch2("Suivant de la même catégorie", "Quand un téléchargement finit, le prochain en file de sa catégorie démarre d'abord", e.startNextInCategory) { v -> vm.updateEmule { it.copy(startNextInCategory = v) } }
-        Switch2("Priorité automatique", "Haute quand le fichier a peu de sources, basse quand il en a beaucoup (eMule)", e.autoPriority) { v -> vm.updateEmule { it.copy(autoPriority = v) } }
-        Switch2("Première et dernière parties d'abord", "L'aperçu des vidéos et des archives marche plus tôt", e.firstLastFirst) { v -> vm.updateEmule { it.copy(firstLastFirst = v) } }
+        Heading(appText(R.string.emr_telechargements))
+        Count(appText(R.string.emr_telechargements_simultanes), if (e.maxActiveDownloads == 0) appText(R.string.emr_tous_meme_temps) else appText(R.string.emr_autres_attendent_leur), e.maxActiveDownloads, max = 20) { v ->
+            vm.updateEmule { it.copy(maxActiveDownloads = v) }
+        }
+        Switch2(appText(R.string.emr_ajouter_pause), appText(R.string.emr_nouveaux_telechargements_attendent), e.addPaused) { v -> vm.updateEmule { it.copy(addPaused = v) } }
+        Switch2(appText(R.string.emr_suivant_meme_categorie), appText(R.string.emr_quand_telechargement_finit), e.startNextInCategory) { v -> vm.updateEmule { it.copy(startNextInCategory = v) } }
+        Switch2(appText(R.string.emr_priorite_automatique), appText(R.string.emr_haute_quand_fichier), e.autoPriority) { v -> vm.updateEmule { it.copy(autoPriority = v) } }
+        Switch2(appText(R.string.emr_premiere_derniere_parties), appText(R.string.emr_apercu_videos_archives), e.firstLastFirst) { v -> vm.updateEmule { it.copy(firstLastFirst = v) } }
         Switch2(
-            "Sélection intelligente des parties (ICS)",
-            "Comme eMuleAI : finit les parties une à une, les plus rares d'abord, sans doubler les autres sources ; les parties commencées sont échangées avec les clients qui le gèrent",
+            appText(R.string.emr_selection_intelligente_parties),
+            appText(R.string.emr_comme_emuleai_finit),
             e.ics,
         ) { v -> vm.updateEmule { it.copy(ics = v) } }
-        Clickable("Sources partagées entre fichiers (A4AF)", fr.lillite.partage.ed2k.A4afMode.entries.getOrElse(e.a4afMode) { fr.lillite.partage.ed2k.A4afMode.AUTO }.label) { editing = "a4af" }
+        Clickable(appText(R.string.emr_sources_partagees_entre), fr.lillite.partage.ed2k.A4afMode.entries.getOrElse(e.a4afMode) { fr.lillite.partage.ed2k.A4afMode.AUTO }.label) { editing = "a4af" }
         Clickable(
-            "Copier aussi les fichiers terminés dans…",
-            if (e.finishedFolder.isEmpty()) "Non : ils restent dans Téléchargements/eMule de l'appli" else android.net.Uri.parse(e.finishedFolder).lastPathSegment.orEmpty() + "\nAppuie pour changer",
+            appText(R.string.emr_copier_aussi_fichiers),
+            if (e.finishedFolder.isEmpty()) appText(R.string.emr_non_ils_restent) else android.net.Uri.parse(e.finishedFolder).lastPathSegment.orEmpty() + appText(R.string.emr_appuie_changer),
         ) { finishedPicker.launch(null) }
-        if (e.finishedFolder.isNotEmpty()) TextButton({ vm.setFinishedFolder(null) }, Modifier.padding(start = 8.dp)) { Text("Aucun dossier de copie") }
+        if (e.finishedFolder.isNotEmpty()) TextButton({ vm.setFinishedFolder(null) }, Modifier.padding(start = 8.dp)) { Text(appText(R.string.emr_aucun_dossier_copie)) }
 
-        Heading("Sources")
-        Clickable("Sources max. par fichier", if (e.maxSourcesPerFile <= 0) "Illimité : aucune source n'est refusée (eMule : 400)" else "${e.maxSourcesPerFile} (0 = illimité)") { editing = "srcFile" }
-        Clickable("Sources max. en tout", if (e.maxSourcesTotal <= 0) "Illimité" else "${e.maxSourcesTotal} pour tous les téléchargements ensemble (0 = illimité)") { editing = "srcTotal" }
-        Switch2("Limite automatique", "Avec un total limité seulement : baisse la limite par fichier pour que chaque téléchargement ait sa part", e.autoHardLimit) { v -> vm.updateEmule { it.copy(autoHardLimit = v) } }
-        Switch2("Échange de sources", "Demande aux autres clients les sources qu'ils connaissent, et répond aux leurs (SX)", e.sourceExchange) { v -> vm.updateEmule { it.copy(sourceExchange = v) } }
-        Switch2("Sources du réseau local", "Accepte les adresses privées reçues par échange ; utile seulement avec d'autres clients chez toi", e.lanSources) { v -> vm.updateEmule { it.copy(lanSources = v) } }
+        Heading(appText(R.string.emr_sources))
+        Clickable(appText(R.string.emr_sources_max_fichier), if (e.maxSourcesPerFile <= 0) appText(R.string.emr_illimite_aucune_source) else appText(R.string.emr_illimite, e.maxSourcesPerFile)) { editing = "srcFile" }
+        Clickable(appText(R.string.emr_sources_max_tout), if (e.maxSourcesTotal <= 0) appText(R.string.emr_illimite2) else appText(R.string.emr_tous_telechargements_ensemble, e.maxSourcesTotal)) { editing = "srcTotal" }
+        Switch2(appText(R.string.emr_limite_automatique), appText(R.string.emr_total_limite_seulement), e.autoHardLimit) { v -> vm.updateEmule { it.copy(autoHardLimit = v) } }
+        Switch2(appText(R.string.emr_echange_sources), appText(R.string.emr_demande_autres_clients), e.sourceExchange) { v -> vm.updateEmule { it.copy(sourceExchange = v) } }
+        Switch2(appText(R.string.emr_sources_reseau_local), appText(R.string.emr_accepte_adresses_privees), e.lanSources) { v -> vm.updateEmule { it.copy(lanSources = v) } }
         Clickable(
-            "Abandon des sources inutiles",
-            (if (e.dropNoNeededMinutes == 0) "Sans partie utile : gardées" else "Sans partie utile depuis ${e.dropNoNeededMinutes} min") +
-                (if (e.dropFullQueue) " · file pleine" else "") + (if (e.dropRankAbove > 0) " · rang au-delà de ${e.dropRankAbove}" else ""),
+            appText(R.string.emr_abandon_sources_inutiles),
+            (if (e.dropNoNeededMinutes == 0) appText(R.string.emr_sans_partie_utile) else appText(R.string.emr_sans_partie_utile2, e.dropNoNeededMinutes)) +
+                (if (e.dropFullQueue) appText(R.string.emr_file_pleine) else "") + (if (e.dropRankAbove > 0) appText(R.string.emr_rang_dela, e.dropRankAbove) else ""),
         ) { editing = "drop" }
-        Switch2("Abandonner si leur file est pleine", "Libère une place, mais une source rare peut rouvrir sa file plus tard : déconseillé", e.dropFullQueue) { v -> vm.updateEmule { it.copy(dropFullQueue = v) } }
-        Switch2("Garder les sources entre deux lancements", "Les ${e.savedSourcesPerFile} plus récentes par fichier, 7 jours au plus : les fichiers rares repartent sans attendre", e.saveSources) { v -> vm.updateEmule { it.copy(saveSources = v) } }
+        Switch2(appText(R.string.emr_abandonner_leur_file), appText(R.string.emr_libere_place_mais), e.dropFullQueue) { v -> vm.updateEmule { it.copy(dropFullQueue = v) } }
+        Switch2(appText(R.string.emr_garder_sources_entre), appText(R.string.emr_plus_recentes_fichier, e.savedSourcesPerFile), e.saveSources) { v -> vm.updateEmule { it.copy(saveSources = v) } }
 
-        Heading("Partage")
+        Heading(appText(R.string.emr_partage_section))
         Text(
-            "Tes téléchargements eMule terminés sont toujours partagés. Ajoute d'autres dossiers ici (lecture seule, l'appli n'y écrit rien).",
+            appText(R.string.emr_tes_telechargements_emule),
             Modifier.padding(horizontal = 16.dp),
             style = MaterialTheme.typography.bodySmall,
         )
         e.shareFolders.forEach { f ->
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(vm.shareFolderLabel(f), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                TextButton({ vm.removeShareFolder(f) }) { Text("Retirer") }
+                TextButton({ vm.removeShareFolder(f) }) { Text(appText(R.string.emr_retirer)) }
             }
         }
-        TextButton({ picker.launch(null) }, Modifier.padding(horizontal = 8.dp)) { Text("Ajouter un dossier partagé") }
-        Switch2("Sous-dossiers", "Partager aussi le contenu des sous-dossiers", e.shareSubfolders) { v -> vm.updateEmule { it.copy(shareSubfolders = v) } }
+        TextButton({ picker.launch(null) }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.emr_ajouter_dossier_partage)) }
+        Switch2(appText(R.string.emr_sous_dossiers), appText(R.string.emr_partager_aussi_contenu), e.shareSubfolders) { v -> vm.updateEmule { it.copy(shareSubfolders = v) } }
         Clickable(
-            "Fichiers exclus",
-            (listOf("intégrés : *.part, *.tmp, *.crdownload…") + e.shareExclude).joinToString(", "),
+            appText(R.string.emr_fichiers_exclus),
+            (listOf(appText(R.string.emr_integres_part_tmp)) + e.shareExclude).joinToString(", "),
         ) { editing = "exclude" }
         Switch2(
-            "Partager les fichiers en cours",
-            "Les parties déjà vérifiées d'un téléchargement sont envoyées aux autres (comme eMule) : aide les fichiers rares",
+            appText(R.string.emr_partager_fichiers_cours),
+            appText(R.string.emr_parties_deja_verifiees),
             e.shareIncomplete,
         ) { v -> vm.updateEmule { it.copy(shareIncomplete = v) } }
         Switch2(
-            "Hacher seulement sur chargeur",
-            "Le calcul des empreintes MD4 et AICH lit chaque fichier en entier : le faire branché ménage la batterie",
+            appText(R.string.emr_hacher_seulement_chargeur),
+            appText(R.string.emr_calcul_empreintes_aich),
             e.hashOnlyCharging,
         ) { v -> vm.updateEmule { it.copy(hashOnlyCharging = v) } }
-        Clickable("Fichiers publiés par serveur", "${e.maxOffered} au plus (les plus demandés d'abord) ; les serveurs refusent les listes trop longues") { editing = "offered" }
+        Clickable(appText(R.string.emr_fichiers_publies_serveur), appText(R.string.emr_plus_plus_demandes, e.maxOffered)) { editing = "offered" }
 
-        Heading("Fichiers et stockage")
-        Switch2("Réserver l'espace à l'ajout", "Toute la taille est prise sur le disque dès l'ajout : pas de disque plein en cours de route", e.reserveSpace) { v -> vm.updateEmule { it.copy(reserveSpace = v) } }
-        Clickable("Espace libre minimal", "${e.minFreeMb} Mo : les téléchargements se mettent en pause en dessous et repartent seuls") { editing = "minFree" }
-        Clickable("Sauvegarde des .part.met", "Toutes les ${e.partMetMinutes} min, écrite à part puis échangée, avec une copie .bak") { editing = "partMet" }
+        Heading(appText(R.string.emr_fichiers_stockage))
+        Switch2(appText(R.string.emr_reserver_espace_ajout), appText(R.string.emr_toute_taille_prise), e.reserveSpace) { v -> vm.updateEmule { it.copy(reserveSpace = v) } }
+        Clickable(appText(R.string.emr_espace_libre_minimal), appText(R.string.emr_telechargements_mettent_pause, e.minFreeMb)) { editing = "minFree" }
+        Clickable(appText(R.string.emr_sauvegarde_part_met), appText(R.string.emr_toutes_min_ecrite, e.partMetMinutes)) { editing = "partMet" }
 
-        FamilyTitle("Sécurité")
-        Heading("Sécurité")
-        Switch2("Filtre IP", "Bloque les adresses des listes anti-espions (eMule Security) : clients et sources", e.ipFilter) { v -> vm.updateEmule { it.copy(ipFilter = v) } }
+        FamilyTitle(appText(R.string.emr_securite))
+        Heading(appText(R.string.emr_securite))
+        Switch2(appText(R.string.emr_filtre), appText(R.string.emr_bloque_adresses_listes), e.ipFilter) { v -> vm.updateEmule { it.copy(ipFilter = v) } }
         Clickable(
-            "État du filtre",
-            "${info.ranges} plages · ${info.blocked} connexions bloquées" +
-                (if (e.ipFilterLastUpdate > 0) " · mis à jour le " + java.text.DateFormat.getDateInstance().format(java.util.Date(e.ipFilterLastUpdate)) else "") +
-                "\nAppuie pour voir les derniers blocages",
+            appText(R.string.emr_etat_filtre),
+            appText(R.string.emr_plages_connexions_bloquees, info.ranges, info.blocked) +
+                (if (e.ipFilterLastUpdate > 0) appText(R.string.emr_mis_jour) + java.text.DateFormat.getDateInstance().format(java.util.Date(e.ipFilterLastUpdate)) else "") +
+                appText(R.string.emr_appuie_voir_derniers),
         ) { editing = "hits" }
-        Count("Niveau du filtre", "Les plages de niveau inférieur sont bloquées (eMule : 127 ; 255 bloque aussi les plages douteuses)", e.ipFilterLevel, max = 255) { v -> vm.updateEmule { it.copy(ipFilterLevel = v) } }
-        Clickable("Adresse de la liste", e.ipFilterUrl) { editing = "ipUrl" }
-        Switch2("Mise à jour chaque semaine", "Télécharge la liste à nouveau tous les 7 jours", e.ipFilterAutoUpdate) { v -> vm.updateEmule { it.copy(ipFilterAutoUpdate = v) } }
+        Count(appText(R.string.emr_niveau_filtre), appText(R.string.emr_plages_niveau_inferieur), e.ipFilterLevel, max = 255) { v -> vm.updateEmule { it.copy(ipFilterLevel = v) } }
+        Clickable(appText(R.string.emr_adresse_liste), e.ipFilterUrl) { editing = "ipUrl" }
+        Switch2(appText(R.string.emr_mise_jour_chaque), appText(R.string.emr_telecharge_liste_nouveau), e.ipFilterAutoUpdate) { v -> vm.updateEmule { it.copy(ipFilterAutoUpdate = v) } }
         Row(Modifier.padding(horizontal = 8.dp)) {
-            TextButton({ vm.updateIpFilterNow() }) { Text("Mettre à jour maintenant") }
-            TextButton({ ipImport.launch(arrayOf("*/*")) }) { Text("Importer un fichier") }
+            TextButton({ vm.updateIpFilterNow() }) { Text(appText(R.string.emr_mettre_jour_maintenant)) }
+            TextButton({ ipImport.launch(arrayOf("*/*")) }) { Text(appText(R.string.emr_importer_fichier)) }
         }
-        Switch2("Filtrer aussi les serveurs", "Les serveurs dont l'adresse est dans la liste ne sont jamais contactés", e.filterServers) { v -> vm.updateEmule { it.copy(filterServers = v) } }
+        Switch2(appText(R.string.emr_filtrer_aussi_serveurs), appText(R.string.emr_serveurs_dont_adresse), e.filterServers) { v -> vm.updateEmule { it.copy(filterServers = v) } }
         Switch2(
-            "Identification sécurisée",
-            "Prouve par signature RSA qui est qui : personne ne peut voler les crédits que les autres t'ont donnés",
+            appText(R.string.emr_identification_securisee),
+            appText(R.string.emr_prouve_signature_rsa),
             e.secureIdent,
         ) { v -> vm.updateEmule { it.copy(secureIdent = v) } }
-        Clickable("Obfuscation du protocole", obfuscationLabel(e.obfuscation)) { editing = "obfuscation" }
+        Clickable(appText(R.string.emr_obfuscation_protocole), obfuscationLabel(e.obfuscation)) { editing = "obfuscation" }
         Switch2(
-            "AICH (réparation des parties corrompues)",
-            "Seuls les blocs de 180 Ko abîmés sont retéléchargés au lieu de la partie entière (9,28 Mo)",
+            appText(R.string.emr_aich_reparation_parties),
+            appText(R.string.emr_seuls_blocs_abimes),
             e.aich,
         ) { v -> vm.updateEmule { it.copy(aich = v) } }
         if (aich.corruptParts > 0) Text(
-            "Cette session : ${aich.corruptParts} partie(s) corrompue(s), ${aich.repairedParts} réparée(s), " +
-                "${fr.lillite.partage.core.Format.size(aich.savedBytes)} gardés, ${aich.bans} client(s) banni(s)",
+            appText(R.string.emr_cette_session_partie, aich.corruptParts, aich.repairedParts, fr.lillite.partage.core.Format.size(aich.savedBytes), aich.bans),
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
         )
         Count(
-            "Bannir l'envoyeur de données corrompues",
-            if (e.corruptBanHours == 0) "Jamais" else "Pendant ${e.corruptBanHours} h (seulement s'il a envoyé surtout du corrompu)",
+            appText(R.string.emr_bannir_envoyeur_donnees),
+            if (e.corruptBanHours == 0) appText(R.string.emr_jamais) else appText(R.string.emr_pendant_seulement_envoye, e.corruptBanHours),
             e.corruptBanHours, max = 48, unit = " h",
         ) { v -> vm.updateEmule { it.copy(corruptBanHours = v) } }
 
-        Heading("Anti-leecher")
+        Heading(appText(R.string.emr_anti_leecher))
         Switch2(
-            "Détecter les leechers",
-            "Refuse l'envoi aux mods de leechers connus (DarkMule, LSD…), aux empreintes impossibles et aux faux clients eMule. Tu peux toujours télécharger chez eux ; les mods honnêtes (Xtreme, MorphXT, ScarAngel…) ne sont jamais visés",
+            appText(R.string.emr_detecter_leechers),
+            appText(R.string.emr_refuse_envoi_mods),
             e.antiLeech,
         ) { v -> vm.updateEmule { it.copy(antiLeech = v) } }
         if (e.antiLeech) {
-            Switch2("Vol de crédits", "Plus d'envoi au client dont la clé d'identité contredit celle qu'on connaît pour son empreinte", e.antiLeechCreditThieves) { v -> vm.updateEmule { it.copy(antiLeechCreditThieves = v) } }
-            Switch2("Clients agressifs", "Plus d'envoi à qui redemande un slot plus de 5 fois en 10 minutes (eMule redemande toutes les 29 minutes)", e.antiLeechAggressive) { v -> vm.updateEmule { it.copy(antiLeechAggressive = v) } }
-            Count("Durée du refus d'envoi", "Pendant ${e.antiLeechHours} h", e.antiLeechHours, max = 48, unit = " h") { v -> vm.updateEmule { it.copy(antiLeechHours = v.coerceAtLeast(1)) } }
-            Clickable("Noms et mods à bannir en plus", if (e.antiLeechNames.isEmpty()) "Aucun : la liste intégrée seulement" else e.antiLeechNames.joinToString(", ")) { editing = "leechNames" }
-            Switch2("Voleurs de pseudo", "Plus d'envoi à qui prend ton pseudo (seulement si tu en as choisi un à toi)", e.antiLeechNickThief) { v -> vm.updateEmule { it.copy(antiLeechNickThief = v) } }
-            Switch2("Faux mods", "Plus d'envoi aux clients dont le nom contient des caractères de contrôle ou qui changent de mod à chaque connexion", e.antiLeechFakeMods) { v -> vm.updateEmule { it.copy(antiLeechFakeMods = v) } }
-            Switch2("Abus de l'échange de sources", "Plus d'envoi à qui demande des sources 5 fois bien plus souvent qu'eMule (Anti-XS)", e.antiLeechSxAbuse) { v -> vm.updateEmule { it.copy(antiLeechSxAbuse = v) } }
-            Switch2("Listes strictes SDC", "Listes anti-profiteurs des mods chinois (environ 500 noms). Plus strictes : elles visent aussi des mods jugés normaux ailleurs, d'où l'arrêt par défaut. Ne coupe que notre envoi, jamais votre téléchargement", e.antiLeechSdc) { v -> vm.updateEmule { it.copy(antiLeechSdc = v) } }
+            Switch2(appText(R.string.emr_vol_credits), appText(R.string.emr_plus_envoi_client), e.antiLeechCreditThieves) { v -> vm.updateEmule { it.copy(antiLeechCreditThieves = v) } }
+            Switch2(appText(R.string.emr_clients_agressifs), appText(R.string.emr_plus_envoi_redemande), e.antiLeechAggressive) { v -> vm.updateEmule { it.copy(antiLeechAggressive = v) } }
+            Count(appText(R.string.emr_duree_refus_envoi), appText(R.string.emr_pendant, e.antiLeechHours), e.antiLeechHours, max = 48, unit = " h") { v -> vm.updateEmule { it.copy(antiLeechHours = v.coerceAtLeast(1)) } }
+            Clickable(appText(R.string.emr_noms_mods_bannir), if (e.antiLeechNames.isEmpty()) appText(R.string.emr_aucun_liste_integree) else e.antiLeechNames.joinToString(", ")) { editing = "leechNames" }
+            Switch2(appText(R.string.emr_voleurs_pseudo), appText(R.string.emr_plus_envoi_prend), e.antiLeechNickThief) { v -> vm.updateEmule { it.copy(antiLeechNickThief = v) } }
+            Switch2(appText(R.string.emr_faux_mods), appText(R.string.emr_plus_envoi_clients), e.antiLeechFakeMods) { v -> vm.updateEmule { it.copy(antiLeechFakeMods = v) } }
+            Switch2(appText(R.string.emr_abus_echange_sources), appText(R.string.emr_plus_envoi_demande), e.antiLeechSxAbuse) { v -> vm.updateEmule { it.copy(antiLeechSxAbuse = v) } }
+            Switch2(appText(R.string.emr_listes_strictes_sdc), appText(R.string.emr_listes_anti_profiteurs), e.antiLeechSdc) { v -> vm.updateEmule { it.copy(antiLeechSdc = v) } }
             Clickable(
-                "Liste anti-leecher en ligne",
-                (if (e.antiLeechListUrl.isBlank()) "Aucune adresse" else e.antiLeechListUrl + " · ${e.antiLeechOnline.size} nom(s)") +
-                    "\nUn nom ou un mod par ligne, téléchargé chaque semaine. Appuie pour changer l'adresse",
+                appText(R.string.emr_liste_anti_leecher),
+                (if (e.antiLeechListUrl.isBlank()) appText(R.string.emr_aucune_adresse) else e.antiLeechListUrl + appText(R.string.emr_nom, e.antiLeechOnline.size)) +
+                    appText(R.string.emr_nom_mod_ligne),
             ) { editing = "leechUrl" }
-            if (e.antiLeechListUrl.isNotBlank()) TextButton({ vm.updateAntiLeechList() }, Modifier.padding(horizontal = 8.dp)) { Text("Mettre à jour maintenant") }
-            Text("Jamais banni : tes amis, et ceux qui t'ont envoyé au moins 1 Mo.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+            if (e.antiLeechListUrl.isNotBlank()) TextButton({ vm.updateAntiLeechList() }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.emr_mettre_jour_maintenant)) }
+            Text(appText(R.string.emr_jamais_banni_tes), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
         }
         Clickable(
-            "Liste blanche",
-            if (e.ipWhitelist.isEmpty()) "Aucune : adresses jamais filtrées ni bannies" else e.ipWhitelist.joinToString(", "),
+            appText(R.string.emr_liste_blanche),
+            if (e.ipWhitelist.isEmpty()) appText(R.string.emr_aucune_adresses_jamais) else e.ipWhitelist.joinToString(", "),
         ) { editing = "whitelist" }
         Clickable(
-            "Filtre IP fixe",
-            if (e.ipStaticBlock.isEmpty()) "Aucun : plages bloquées à la main, en plus du filtre IP" else e.ipStaticBlock.joinToString(", "),
+            appText(R.string.emr_filtre_fixe),
+            if (e.ipStaticBlock.isEmpty()) appText(R.string.emr_aucun_plages_bloquees) else e.ipStaticBlock.joinToString(", "),
         ) { editing = "staticBlock" }
-        Clickable("Clients bannis", if (banCount == 0) "Aucun" else "$banCount client(s) : appuie pour voir ou lever") { editing = "bans" }
+        Clickable(appText(R.string.emr_clients_bannis), if (banCount == 0) appText(R.string.emr_aucun) else appText(R.string.emr_client_appuie_voir, banCount)) { editing = "bans" }
 
         Heading("VPN")
         Clickable(
-            "VPN Guard",
-            (if (e.vpnGuardCountries.isEmpty()) "Désactivé" else "eMule s'arrête si ton adresse publique est en " + e.vpnGuardCountries.joinToString(", ")) +
-                "\nMets ton propre pays : si le VPN tombe et que ta vraie adresse apparaît, eMule se coupe. Vérifié toutes les 2 min (Cloudflare)",
+            appText(R.string.emr_vpn_guard),
+            (if (e.vpnGuardCountries.isEmpty()) appText(R.string.emr_desactive) else appText(R.string.emr_emule_arrete_ton) + e.vpnGuardCountries.joinToString(", ")) +
+                appText(R.string.emr_mets_ton_propre),
         ) { editing = "guard" }
         Switch2(
-            "Port au hasard à chaque démarrage",
-            "Un nouveau port à chaque lancement de l'appli. Déconseillé si tu as ouvert un port sur ta box ou ton VPN : il ne servirait plus",
+            appText(R.string.emr_port_hasard_chaque),
+            appText(R.string.emr_nouveau_port_chaque),
             e.randomPort,
         ) { v -> vm.updateEmule { it.copy(randomPort = v) } }
         Switch2(
-            "LanCast (même Wi-Fi)",
-            "Les autres téléphones avec Partage P2P sur ton Wi-Fi deviennent des sources de tes téléchargements, à la vitesse du réseau local. " +
-                "Seulement en Wi-Fi. Coupé par défaut : ton réseau local saurait que tu as l'appli (pas ce que tu partages)",
+            appText(R.string.emr_lancast_meme),
+            appText(R.string.emr_autres_telephones_partage),
             e.lanCast,
         ) { v -> vm.updateEmule { it.copy(lanCast = v) } }
         Clickable(
-            "Proxy SOCKS5",
-            (e.proxy.ifBlank { "Aucun" }) + (if (e.proxyUser.isNotEmpty()) " · identifiant ${e.proxyUser}" else "") +
-                "\nPour les connexions sortantes (serveurs et clients). Kad, l'UDP et les connexions entrantes n'y passent pas : " +
-                "ce n'est pas un outil d'anonymat, un VPN l'est. Si le proxy ne répond pas, rien ne sort (pas de repli direct)",
+            appText(R.string.emr_proxy_socks),
+            (e.proxy.ifBlank { appText(R.string.emr_aucun) }) + (if (e.proxyUser.isNotEmpty()) appText(R.string.emr_identifiant, e.proxyUser) else "") +
+                appText(R.string.emr_connexions_sortantes_serveurs),
         ) { editing = "proxy" }
         if (e.proxy.isNotBlank()) {
-            Clickable("Identifiant du proxy", e.proxyUser.ifBlank { "Aucun" }) { editing = "proxyUser" }
-            Clickable("Mot de passe du proxy", if (e.proxyPassword.isEmpty()) "Aucun" else "••••••") { editing = "proxyPass" }
+            Clickable(appText(R.string.emr_identifiant_proxy), e.proxyUser.ifBlank { appText(R.string.emr_aucun) }) { editing = "proxyUser" }
+            Clickable(appText(R.string.emr_mot_passe_proxy), if (e.proxyPassword.isEmpty()) appText(R.string.emr_aucun) else "••••••") { editing = "proxyPass" }
         }
         Switch2(
-            "Lier eMule au VPN",
-            "Toutes les connexions eMule passent par l'adresse du VPN ; si le VPN tombe, eMule s'arrête aussitôt (aucune fuite) et repart avec lui",
+            appText(R.string.emr_lier_emule_vpn),
+            appText(R.string.emr_toutes_connexions_emule),
             e.vpnOnly,
         ) { v -> vm.updateEmule { it.copy(vpnOnly = v) } }
         if (e.vpnOnly) Clickable(
-            "Interface du VPN",
-            (e.vpnInterface.ifBlank { "Automatique (le VPN actif)" }) + " · adresse : " + (vm.engines.vpnAddress()?.hostAddress ?: "aucun VPN actif"),
+            appText(R.string.emr_interface_vpn),
+            (e.vpnInterface.ifBlank { appText(R.string.emr_automatique_vpn_actif) }) + appText(R.string.emr_adresse) + (vm.engines.vpnAddress()?.hostAddress ?: appText(R.string.emr_aucun_vpn_actif)),
         ) { editing = "vpnIface" }
-        Clickable("Redirection de port du VPN", fwd.label + "\n" + fwd.help + "\nAppuie pour changer") {
+        Clickable(appText(R.string.emr_redirection_port_vpn), fwd.label + "\n" + fwd.help + appText(R.string.emr_appuie_changer)) {
             vm.updateEmule { it.copy(vpnForward = (it.vpnForward + 1) % fr.lillite.partage.ed2k.VpnForwardMode.entries.size) }
         }
         if (fwd == fr.lillite.partage.ed2k.VpnForwardMode.NAT_PMP) {
-            Clickable("Passerelle NAT-PMP du VPN", e.vpnGateway.ifBlank { "Celle du VPN actif" } + " (Proton : 10.2.0.1)") { editing = "vpnGw" }
+            Clickable(appText(R.string.emr_passerelle_nat_pmp), e.vpnGateway.ifBlank { appText(R.string.emr_celle_vpn_actif) } + appText(R.string.emr_proton)) { editing = "vpnGw" }
         }
         if (fwd == fr.lillite.partage.ed2k.VpnForwardMode.FIXED) {
-            Clickable("Port redirigé (TCP)", if (e.vpnFixedTcp == 0) "À indiquer" else e.vpnFixedTcp.toString()) { editing = "vpnTcp" }
-            Clickable("Port redirigé (UDP)", if (e.vpnFixedUdp == 0) "Le même que TCP" else e.vpnFixedUdp.toString()) { editing = "vpnUdp" }
+            Clickable(appText(R.string.emr_port_redirige_tcp), if (e.vpnFixedTcp == 0) appText(R.string.emr_indiquer) else e.vpnFixedTcp.toString()) { editing = "vpnTcp" }
+            Clickable(appText(R.string.emr_port_redirige_udp), if (e.vpnFixedUdp == 0) appText(R.string.emr_meme_tcp) else e.vpnFixedUdp.toString()) { editing = "vpnUdp" }
         }
         if (fwd != fr.lillite.partage.ed2k.VpnForwardMode.NONE) {
             // CX-60: the VPN's single forwarded port goes to one network
@@ -584,96 +584,95 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             val elsewhere = stringResource(R.string.cx_vpn_for_listening, st.message, targetName, st.tcp)
             Text(
                 when {
-                    !vm.vpnUp() -> "Aucun VPN actif : eMule garde ses ports habituels."
+                    !vm.vpnUp() -> appText(R.string.emr_aucun_vpn_actif2)
                     st.ok && target != fr.lillite.partage.ed2k.VpnPortFor.EMULE -> elsewhere
-                    st.ok -> "${st.message} · eMule écoute sur TCP ${st.tcp} et UDP ${st.udp}" + (st.publicAddress?.let { " · adresse publique $it" } ?: "") +
-                        ". Lance le test de port ci-dessous : il doit dire « ouvert »."
+                    st.ok -> appText(R.string.emr_emule_ecoute_tcp, st.message, st.tcp, st.udp) + (st.publicAddress?.let { appText(R.string.emr_adresse_publique, it) } ?: "") +
+                        appText(R.string.emr_lance_test_port)
                     st.message.isNotEmpty() -> st.message
-                    else -> "Vérification au prochain passage (toutes les 45 s)."
+                    else -> appText(R.string.emr_verification_prochain_passage)
                 },
                 Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
             )
         }
 
-        Heading("Identité")
+        Heading(appText(R.string.emr_identite))
         Text(
-            "Ton hash utilisateur et ta clé RSA font ton identité : c'est à elle que les autres attachent tes crédits. Exporte-la pour la garder en changeant de téléphone.",
+            appText(R.string.emr_ton_hash_utilisateur),
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
         )
         Row(Modifier.padding(horizontal = 8.dp)) {
-            TextButton({ idExport.launch("identite-emule.txt") }) { Text("Exporter") }
-            TextButton({ idImport.launch(arrayOf("text/*", "application/octet-stream")) }) { Text("Importer") }
+            TextButton({ idExport.launch("identite-emule.txt") }) { Text(appText(R.string.emr_exporter)) }
+            TextButton({ idImport.launch(arrayOf("text/*", "application/octet-stream")) }) { Text(appText(R.string.emr_importer)) }
         }
 
-        Heading("Pays")
-        Switch2("Drapeaux", "Le drapeau du pays devant chaque client et serveur, d'après une base locale (rien n'est envoyé)", e.flags) { v ->
+        Heading(appText(R.string.emr_pays))
+        Switch2(appText(R.string.emr_drapeaux), appText(R.string.emr_drapeau_pays_devant), e.flags) { v ->
             vm.updateEmule { it.copy(flags = v) }
         }
         if (e.flags) {
             val geo = remember(editing, e.flags) { vm.geoIpInfo() }
-            Clickable("Base des pays", "$geo\nMise à jour chaque mois en Wi-Fi. ${fr.lillite.partage.ed2k.GeoIp.CREDIT}") { vm.updateGeoIp() }
-            Clickable("Importer une base", "Fichier CSV de DB-IP (début,fin,pays), compressé .gz ou non") { geoImport.launch(arrayOf("*/*")) }
+            Clickable(appText(R.string.emr_base_pays), appText(R.string.emr_mise_jour_chaque2, geo, fr.lillite.partage.ed2k.GeoIp.CREDIT)) { vm.updateGeoIp() }
+            Clickable(appText(R.string.emr_importer_base), appText(R.string.emr_fichier_csv_debut)) { geoImport.launch(arrayOf("*/*")) }
         }
 
-        FamilyTitle("Automatisation")
-        Heading("Notifications")
-        Switch2("Téléchargement terminé", "Une notification à chaque fichier eMule fini", e.notifyFinished) { v -> vm.updateEmule { it.copy(notifyFinished = v) } }
-        Switch2("ID haute perdue", "Prévient quand le serveur te passe en ID basse (port fermé ou VPN changé)", e.notifyHighIdLost) { v -> vm.updateEmule { it.copy(notifyHighIdLost = v) } }
-        Switch2("Serveur perdu", "Prévient quand la connexion au serveur tombe", e.notifyServerLost) { v -> vm.updateEmule { it.copy(notifyServerLost = v) } }
-        Switch2("Espace presque plein", "Prévient sous 2 Go libres dans le dossier des téléchargements", e.notifyDiskLow) { v -> vm.updateEmule { it.copy(notifyDiskLow = v) } }
+        FamilyTitle(appText(R.string.emr_automatisation))
+        Heading(appText(R.string.emr_notifications))
+        Switch2(appText(R.string.emr_telechargement_termine), appText(R.string.emr_notification_chaque_fichier), e.notifyFinished) { v -> vm.updateEmule { it.copy(notifyFinished = v) } }
+        Switch2(appText(R.string.emr_haute_perdue), appText(R.string.emr_previent_quand_serveur), e.notifyHighIdLost) { v -> vm.updateEmule { it.copy(notifyHighIdLost = v) } }
+        Switch2(appText(R.string.emr_serveur_perdu), appText(R.string.emr_previent_quand_connexion), e.notifyServerLost) { v -> vm.updateEmule { it.copy(notifyServerLost = v) } }
+        Switch2(appText(R.string.emr_espace_presque_plein), appText(R.string.emr_previent_sous_libres), e.notifyDiskLow) { v -> vm.updateEmule { it.copy(notifyDiskLow = v) } }
 
-        Heading("Communauté")
+        Heading(appText(R.string.emr_communaute))
         Clickable(
-            "Qui peut voir mes fichiers partagés",
-            listOf("Personne", "Mes amis seulement", "Tout le monde")[e.showShared.coerceIn(0, 2)] + "\nAppuie pour changer",
+            appText(R.string.emr_peut_voir_mes),
+            listOf(appText(R.string.emr_personne), appText(R.string.emr_mes_amis_seulement), appText(R.string.emr_tout_monde))[e.showShared.coerceIn(0, 2)] + appText(R.string.emr_appuie_changer),
         ) { vm.updateEmule { it.copy(showShared = (it.showShared + 1) % 3) } }
-        Switch2("Messages", "Les autres clients peuvent t'écrire (onglet Clients)", e.messages) { v -> vm.updateEmule { it.copy(messages = v) } }
+        Switch2(appText(R.string.emr_messages), appText(R.string.emr_autres_clients_peuvent), e.messages) { v -> vm.updateEmule { it.copy(messages = v) } }
         if (e.messages) {
-            Switch2("Amis seulement", "Ignore les messages de ceux qui ne sont pas tes amis", e.messagesFriendsOnly) { v -> vm.updateEmule { it.copy(messagesFriendsOnly = v) } }
-            if (!e.messagesFriendsOnly) Switch2("Captcha", "Un inconnu recopie quelques lettres avant que son premier message t'arrive (comme eMule ; les clients sans captcha reçoivent une explication)", e.chatCaptcha) { v -> vm.updateEmule { it.copy(chatCaptcha = v) } }
-            Switch2("Filtre anti-spam", "Un inconnu à qui tu n'as pas répondu ne peut pas envoyer de lien, de mot de spam, ni plus de 3 messages par minute", e.spamFilter) { v -> vm.updateEmule { it.copy(spamFilter = v) } }
-            if (e.spamFilter) Clickable("Mots de spam en plus", if (e.spamWords.isEmpty()) "Aucun : la liste intégrée seulement" else e.spamWords.joinToString(", ")) { editing = "spamWords" }
-            Switch2("Accusés de lecture", "Tes correspondants Partage P2P voient « lu » quand tu ouvres leur message (« reçu » reste toujours envoyé). Les autres logiciels eMule ne voient que « envoyé »", e.readReceipts) { v -> vm.updateEmule { it.copy(readReceipts = v) } }
-            Switch2("Filtre qui apprend", "Chaque « C'est un spam » et « Pas un spam » lui apprend tes goûts ; il agit après 5 exemples de chaque sorte. Rien ne quitte le téléphone", e.spamLearning) { v -> vm.updateEmule { it.copy(spamLearning = v) } }
+            Switch2(appText(R.string.emr_amis_seulement), appText(R.string.emr_ignore_messages_ceux), e.messagesFriendsOnly) { v -> vm.updateEmule { it.copy(messagesFriendsOnly = v) } }
+            if (!e.messagesFriendsOnly) Switch2(appText(R.string.emr_captcha), appText(R.string.emr_inconnu_recopie_quelques), e.chatCaptcha) { v -> vm.updateEmule { it.copy(chatCaptcha = v) } }
+            Switch2(appText(R.string.emr_filtre_anti_spam), appText(R.string.emr_inconnu_repondu_peut), e.spamFilter) { v -> vm.updateEmule { it.copy(spamFilter = v) } }
+            if (e.spamFilter) Clickable(appText(R.string.emr_mots_spam_plus), if (e.spamWords.isEmpty()) appText(R.string.emr_aucun_liste_integree) else e.spamWords.joinToString(", ")) { editing = "spamWords" }
+            Switch2(appText(R.string.emr_accuses_lecture), appText(R.string.emr_tes_correspondants_partage), e.readReceipts) { v -> vm.updateEmule { it.copy(readReceipts = v) } }
+            Switch2(appText(R.string.emr_filtre_apprend), appText(R.string.emr_chaque_spam_spam), e.spamLearning) { v -> vm.updateEmule { it.copy(spamLearning = v) } }
             if (e.spamLearning) {
                 val counts = remember(editing) { vm.learnedCounts() }
-                Clickable("Repartir de zéro", "Appris : ${counts.first} spams, ${counts.second} messages normaux. Appuie pour tout oublier") { vm.resetLearning() }
+                Clickable(appText(R.string.emr_repartir_zero), appText(R.string.emr_appris_spams_messages, counts.first, counts.second)) { vm.resetLearning() }
             }
-            Switch2("Pièges des spammeurs", "Lettres déguisées, caractères invisibles, liens raccourcis, adresses IP brutes, même texte envoyé par plusieurs inconnus, pseudo qui change sans cesse", e.spamTraps) { v -> vm.updateEmule { it.copy(spamTraps = v) } }
-            Count("Garder le dossier Spam", "Les messages retenus sont effacés au bout de ${e.spamDays} jours", e.spamDays, max = 365, unit = " j") { v -> vm.updateEmule { it.copy(spamDays = v.coerceAtLeast(1)) } }
-            Switch2("Liste de spammeurs partagée", "Les spammeurs que tu signales sont publiés dans l'annuaire Partage P2P ; un inconnu signalé par 3 membres au moins va au dossier Spam. Coupé par défaut : cela publie tes signalements", e.sharedSpamList) { v -> vm.updateEmule { it.copy(sharedSpamList = v) } }
-            Switch2("Résumé du dossier Spam", "Une notification par jour au plus, s'il a reçu de nouveaux messages", e.spamDigest) { v -> vm.updateEmule { it.copy(spamDigest = v) } }
-            Switch2("Message d'absence", "Une réponse automatique, une fois par correspondant et par jour. Coupé par défaut : cela écrit à ta place", e.away) { v -> vm.updateEmule { it.copy(away = v) } }
-            if (e.away) Clickable("Texte d'absence", e.awayText) { editing = "awayText" }
-            Switch2("Pièces jointes automatiques", "Les fichiers envoyés par un ami ou une personne de confiance se téléchargent seuls ; ceux des autres attendent ton accord", e.autoAttachments) { v -> vm.updateEmule { it.copy(autoAttachments = v) } }
-            Switch2("Savoir quels amis sont en ligne", "Contacte discrètement tes amis toutes les 10 minutes pour afficher qui est connecté et envoyer les messages en attente", e.probeFriends) { v -> vm.updateEmule { it.copy(probeFriends = v) } }
-            Clickable("Réponses rapides", e.quickReplies.joinToString(" · ").ifEmpty { "Aucune" }) { editing = "quickReplies" }
-            Switch2("Messages cachés sur l'écran verrouillé", "La notification montre « Nouveau message » sans le texte tant que le téléphone est verrouillé", prefs.privateLockScreen) { v -> vm.update { it.copy(privateLockScreen = v) } }
+            Switch2(appText(R.string.emr_pieges_spammeurs), appText(R.string.emr_lettres_deguisees_caracteres), e.spamTraps) { v -> vm.updateEmule { it.copy(spamTraps = v) } }
+            Count(appText(R.string.emr_garder_dossier_spam), appText(R.string.emr_messages_retenus_sont, e.spamDays), e.spamDays, max = 365, unit = appText(R.string.emr_unite_jours)) { v -> vm.updateEmule { it.copy(spamDays = v.coerceAtLeast(1)) } }
+            Switch2(appText(R.string.emr_liste_spammeurs_partagee), appText(R.string.emr_spammeurs_signales_sont), e.sharedSpamList) { v -> vm.updateEmule { it.copy(sharedSpamList = v) } }
+            Switch2(appText(R.string.emr_resume_dossier_spam), appText(R.string.emr_notification_jour_plus), e.spamDigest) { v -> vm.updateEmule { it.copy(spamDigest = v) } }
+            Switch2(appText(R.string.emr_message_absence), appText(R.string.emr_reponse_automatique_fois), e.away) { v -> vm.updateEmule { it.copy(away = v) } }
+            if (e.away) Clickable(appText(R.string.emr_texte_absence), e.awayText) { editing = "awayText" }
+            Switch2(appText(R.string.emr_pieces_jointes_automatiques), appText(R.string.emr_fichiers_envoyes_ami), e.autoAttachments) { v -> vm.updateEmule { it.copy(autoAttachments = v) } }
+            Switch2(appText(R.string.emr_savoir_quels_amis), appText(R.string.emr_contacte_discretement_tes), e.probeFriends) { v -> vm.updateEmule { it.copy(probeFriends = v) } }
+            Clickable(appText(R.string.emr_reponses_rapides), e.quickReplies.joinToString(" · ").ifEmpty { appText(R.string.emr_aucune) }) { editing = "quickReplies" }
+            Switch2(appText(R.string.emr_messages_caches_ecran), appText(R.string.emr_notification_montre_nouveau), prefs.privateLockScreen) { v -> vm.update { it.copy(privateLockScreen = v) } }
         }
 
-        Heading("Chat IRC")
+        Heading(appText(R.string.emr_chat_irc))
         Switch2(
-            "Chat IRC",
-            "Un onglet IRC dans eMule, comme la fenêtre IRC d'eMule : salons publics et messages privés, liens ed2k cliquables. " +
-                "Coupé par défaut ; les gens du salon voient ton pseudo et ton adresse IP (sauf masquage par le serveur)",
+            appText(R.string.emr_chat_irc),
+            appText(R.string.emr_onglet_irc_emule),
             e.ircEnabled,
         ) { v -> vm.updateEmule { it.copy(ircEnabled = v) } }
         if (e.ircEnabled) {
-            Clickable("Serveur IRC", "${e.ircServer}:${e.ircPort}" + if (e.ircTls) " (TLS)" else "") { editing = "ircServer" }
-            Switch2("Connexion chiffrée (TLS)", "Le port est souvent 6697 en TLS, 6667 sans", e.ircTls) { v -> vm.updateEmule { it.copy(ircTls = v) } }
-            Clickable("Pseudo IRC", e.ircNick.ifBlank { "Le même que sur eMule (${e.nickname})" }) { editing = "ircNick" }
-            Clickable("Salons rejoints à la connexion", e.ircChannels.joinToString(", ").ifEmpty { "Aucun" }) { editing = "ircChannels" }
-            Switch2("Arrivées et départs", "Affiche qui entre et sort des salons", e.ircShowJoins) { v -> vm.updateEmule { it.copy(ircShowJoins = v) } }
+            Clickable(appText(R.string.emr_serveur_irc), "${e.ircServer}:${e.ircPort}" + if (e.ircTls) " (TLS)" else "") { editing = "ircServer" }
+            Switch2(appText(R.string.emr_connexion_chiffree_tls), appText(R.string.emr_port_souvent_tls), e.ircTls) { v -> vm.updateEmule { it.copy(ircTls = v) } }
+            Clickable(appText(R.string.emr_pseudo_irc), e.ircNick.ifBlank { appText(R.string.emr_meme_emule, e.nickname) }) { editing = "ircNick" }
+            Clickable(appText(R.string.emr_salons_rejoints_connexion), e.ircChannels.joinToString(", ").ifEmpty { appText(R.string.emr_aucun) }) { editing = "ircChannels" }
+            Switch2(appText(R.string.emr_arrivees_departs), appText(R.string.emr_affiche_entre_sort), e.ircShowJoins) { v -> vm.updateEmule { it.copy(ircShowJoins = v) } }
         }
 
-        FamilyTitle("Avancé")
-        Heading("Avancé")
-        Clickable("Tampon d'écriture disque", "${e.diskBufferMb} Mo : moins d'écritures, plus de mémoire (au prochain démarrage d'eMule)") { editing = "diskBuf" }
-        Clickable("Taille max. des paquets UDP", "${e.udpPacketSize} octets (traversée de NAT) ; baisse-la si ta connexion a un petit MTU") { editing = "udpPacket" }
-        Clickable("Demande de sources aux serveurs", "Toutes les ${e.serverSourcesMinutes} min par fichier (jamais moins de 14 : règle d'eMule)") { editing = "srvSrc" }
-        Clickable("Échange de sources avec un client", "Toutes les ${e.clientSourcesMinutes} min (jamais moins de 40 : règle d'eMule)") { editing = "cliSrc" }
-        Clickable("Pseudo affiché", e.nickname.ifBlank { "Partage P2P" }) { editing = "nick" }
-        Clickable("Mod affiché aux autres clients", fr.lillite.partage.ed2k.ModName.shown(e.modShown)) { editing = "modShown" }
+        FamilyTitle(appText(R.string.emr_avance))
+        Heading(appText(R.string.emr_avance))
+        Clickable(appText(R.string.emr_tampon_ecriture_disque), appText(R.string.emr_moins_ecritures_plus, e.diskBufferMb)) { editing = "diskBuf" }
+        Clickable(appText(R.string.emr_taille_max_paquets), appText(R.string.emr_octets_traversee_nat, e.udpPacketSize)) { editing = "udpPacket" }
+        Clickable(appText(R.string.emr_demande_sources_serveurs), appText(R.string.emr_toutes_min_fichier, e.serverSourcesMinutes)) { editing = "srvSrc" }
+        Clickable(appText(R.string.emr_echange_sources_client), appText(R.string.emr_toutes_min_jamais, e.clientSourcesMinutes)) { editing = "cliSrc" }
+        Clickable(appText(R.string.emr_pseudo_affiche), e.nickname.ifBlank { "Partage P2P" }) { editing = "nick" }
+        Clickable(appText(R.string.emr_mod_affiche_autres), fr.lillite.partage.ed2k.ModName.shown(e.modShown)) { editing = "modShown" }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -681,41 +680,45 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
 
     when (editing) {
         "urls" -> ListEditor(
-            "Annuaires de serveurs",
-            "Une adresse par ligne (fichiers server.met). La plupart n'existent qu'en HTTP : chaque serveur reçu est vérifié par UDP avant d'être utilisé.",
+            appText(R.string.emr_annuaires_serveurs),
+            appText(R.string.emr_adresse_ligne_fichiers),
             e.listUrls,
             reset = ServerList.DEFAULT_URLS,
             close = { editing = null },
         ) { l -> vm.updateEmule { it.copy(listUrls = l.filter { u -> u.startsWith("http://") || u.startsWith("https://") }) } }
         "exclude" -> ListEditor(
-            "Fichiers exclus",
-            "Un motif par ligne : * remplace n'importe quel texte, ? un caractère (ex. : *.nfo, brouillon*). Les exclusions intégrées s'appliquent toujours.",
+            appText(R.string.emr_fichiers_exclus),
+            appText(R.string.emr_motif_ligne_remplace),
             e.shareExclude,
             reset = emptyList(),
             close = { editing = null },
         ) { l -> vm.updateEmule { it.copy(shareExclude = l) }; vm.rescanShared() }
-        "downWifi" -> NumberEditor("Limite de réception en Wi-Fi", "En Ko/s ; 0 = sans limite", e.downloadLimitWifi, { editing = null }) { v -> vm.updateEmule { it.copy(downloadLimitWifi = v.coerceAtLeast(0)) } }
-        "downMobile" -> NumberEditor("Limite de réception en données mobiles", "En Ko/s ; 0 = sans limite", e.downloadLimitMobile, { editing = null }) { v -> vm.updateEmule { it.copy(downloadLimitMobile = v.coerceAtLeast(0)) } }
-        "pingTol" -> NumberEditor("Tolérance de latence", "En ms, entre 10 et 2000. Plus bas : la ligne reste vive, l'envoi plus lent", e.pingTolerance, { editing = null }) { v -> vm.updateEmule { it.copy(pingTolerance = v.coerceIn(10, 2_000)) } }
+        "downWifi" -> NumberEditor(appText(R.string.emr_limite_reception), appText(R.string.emr_sans_limite), e.downloadLimitWifi, { editing = null }) { v -> vm.updateEmule { it.copy(downloadLimitWifi = v.coerceAtLeast(0)) } }
+        "downMobile" -> NumberEditor(appText(R.string.emr_limite_reception_donnees), appText(R.string.emr_sans_limite), e.downloadLimitMobile, { editing = null }) { v -> vm.updateEmule { it.copy(downloadLimitMobile = v.coerceAtLeast(0)) } }
+        "pingTol" -> NumberEditor(appText(R.string.emr_tolerance_latence), appText(R.string.emr_entre_plus_bas), e.pingTolerance, { editing = null }) { v -> vm.updateEmule { it.copy(pingTolerance = v.coerceIn(10, 2_000)) } }
         "schedule" -> ScheduleDialog(e.schedule, { editing = null }) { l -> vm.updateEmule { it.copy(schedule = l) } }
-        "lineDown" -> NumberEditor("Capacité de la ligne en réception", "En Ko/s ; 0 = la mesurée (test de débit)", e.lineDownKb, { editing = "lineUp" }) { v -> vm.updateEmule { it.copy(lineDownKb = v.coerceAtLeast(0)) } }
-        "lineUp" -> NumberEditor("Capacité de la ligne en envoi", "En Ko/s ; 0 = la mesurée (test de débit)", e.lineUpKb, { editing = null }) { v -> vm.updateEmule { it.copy(lineUpKb = v.coerceAtLeast(0)) } }
-        "limitWifi" -> NumberEditor("Limite d'envoi en Wi-Fi", "En Ko/s ; 0 = sans limite", e.uploadLimitWifi, { editing = null }) { v -> vm.updateEmule { it.copy(uploadLimitWifi = v) } }
-        "limitMobile" -> NumberEditor("Limite d'envoi en données mobiles", "En Ko/s ; 0 = sans limite", e.uploadLimitMobile, { editing = null }) { v -> vm.updateEmule { it.copy(uploadLimitMobile = v) } }
-        "srcFile" -> NumberEditor("Sources max. par fichier", "0 = illimité (conseillé : une source refusée peut être la seule à avoir un fichier rare). Sinon 10 au moins", e.maxSourcesPerFile, { editing = null }) { v -> vm.updateEmule { it.copy(maxSourcesPerFile = if (v <= 0) 0 else v.coerceAtLeast(10)) } }
-        "srcTotal" -> NumberEditor("Sources max. en tout", "0 = illimité (conseillé). Une source occupe environ 1 Ko de mémoire ; les connexions restent bornées par « Connexions max. »", e.maxSourcesTotal, { editing = null }) { v -> vm.updateEmule { it.copy(maxSourcesTotal = if (v <= 0) 0 else v.coerceAtLeast(100)) } }
+        "lineDown" -> NumberEditor(appText(R.string.emr_capacite_ligne_reception), appText(R.string.emr_mesuree_test_debit), e.lineDownKb, { editing = "lineUp" }) { v -> vm.updateEmule { it.copy(lineDownKb = v.coerceAtLeast(0)) } }
+        "lineUp" -> NumberEditor(appText(R.string.emr_capacite_ligne_envoi), appText(R.string.emr_mesuree_test_debit), e.lineUpKb, { editing = null }) { v -> vm.updateEmule { it.copy(lineUpKb = v.coerceAtLeast(0)) } }
+        "limitWifi" -> NumberEditor(appText(R.string.emr_limite_envoi), appText(R.string.emr_sans_limite), e.uploadLimitWifi, { editing = null }) { v -> vm.updateEmule { it.copy(uploadLimitWifi = v) } }
+        "limitMobile" -> NumberEditor(appText(R.string.emr_limite_envoi_donnees), appText(R.string.emr_sans_limite), e.uploadLimitMobile, { editing = null }) { v -> vm.updateEmule { it.copy(uploadLimitMobile = v) } }
+        "srcFile" -> NumberEditor(appText(R.string.emr_sources_max_fichier), appText(R.string.emr_illimite_conseille_source), e.maxSourcesPerFile, { editing = null }) { v ->
+            vm.updateEmule { it.copy(maxSourcesPerFile = if (v <= 0) 0 else v.coerceAtLeast(10)) }
+        }
+        "srcTotal" -> NumberEditor(appText(R.string.emr_sources_max_tout), appText(R.string.emr_illimite_conseille_source2), e.maxSourcesTotal, { editing = null }) { v ->
+            vm.updateEmule { it.copy(maxSourcesTotal = if (v <= 0) 0 else v.coerceAtLeast(100)) }
+        }
         "drop" -> NumberEditor(
-            "Sans partie utile depuis (minutes)",
-            "0 : ne jamais abandonner. Le rang max. se règle ensuite (0 : pas de limite de rang)",
+            appText(R.string.emr_sans_partie_utile3),
+            appText(R.string.emr_jamais_abandonner_rang),
             e.dropNoNeededMinutes, { editing = "dropRank" },
         ) { v -> vm.updateEmule { it.copy(dropNoNeededMinutes = v.coerceIn(0, 1_440)) } }
-        "dropRank" -> NumberEditor("Abandonner au-delà du rang", "Une source où tu es au-delà de ce rang dans la file est remplacée (0 : jamais)", e.dropRankAbove, { editing = null }) { v -> vm.updateEmule { it.copy(dropRankAbove = v.coerceIn(0, 100_000)) } }
+        "dropRank" -> NumberEditor(appText(R.string.emr_abandonner_dela_rang), appText(R.string.emr_source_dela_rang), e.dropRankAbove, { editing = null }) { v -> vm.updateEmule { it.copy(dropRankAbove = v.coerceIn(0, 100_000)) } }
         "a4af" -> AlertDialog(
             onDismissRequest = { editing = null },
-            title = { Text("Sources partagées (A4AF)") },
+            title = { Text(appText(R.string.emr_sources_partagees)) },
             text = {
                 Column {
-                    Text("Une source qui a plusieurs de tes fichiers n'en envoie qu'un à la fois : lequel lui demander ?", style = MaterialTheme.typography.bodySmall)
+                    Text(appText(R.string.emr_source_plusieurs_tes), style = MaterialTheme.typography.bodySmall)
                     fr.lillite.partage.ed2k.A4afMode.entries.forEach { m ->
                         Row(Modifier.fillMaxWidth().clickable { vm.updateEmule { it.copy(a4afMode = m.ordinal) }; editing = null }, verticalAlignment = Alignment.CenterVertically) {
                             androidx.compose.material3.RadioButton(e.a4afMode == m.ordinal, { vm.updateEmule { it.copy(a4afMode = m.ordinal) }; editing = null })
@@ -724,140 +727,140 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
                     }
                 }
             },
-            confirmButton = { TextButton({ editing = null }) { Text("Fermer") } },
+            confirmButton = { TextButton({ editing = null }) { Text(appText(R.string.emr_fermer)) } },
         )
-        "kadResults" -> NumberEditor("Réponses max. par recherche Kad", "0 = toutes (conseillé). Sinon 10 au moins. Pour les recherches enregistrées ; dans l'onglet Recherche, la suite se charge page après page", e.kadMaxResults, { editing = null }) { v -> vm.updateEmule { it.copy(kadMaxResults = if (v <= 0) 0 else v.coerceAtLeast(10)) } }
+        "kadResults" -> NumberEditor(appText(R.string.emr_reponses_max_recherche), appText(R.string.emr_toutes_conseille_sinon), e.kadMaxResults, { editing = null }) { v ->
+            vm.updateEmule { it.copy(kadMaxResults = if (v <= 0) 0 else v.coerceAtLeast(10)) }
+        }
         "kadNodes" -> ListEditor(
-            "Adresses de nodes.dat",
-            "Une par ligne, essayées dans l'ordre quand Kad n'a plus de contact (http ou https)",
+            appText(R.string.emr_adresses_nodes_dat),
+            appText(R.string.emr_ligne_essayees_ordre),
             e.kadNodesUrls, fr.lillite.partage.ed2k.Ed2kEngine.DEFAULT_NODES_URLS,
             close = { editing = null },
         ) { l -> vm.updateEmule { it.copy(kadNodesUrls = l.filter { u -> u.startsWith("http://") || u.startsWith("https://") }) } }
-        "queue" -> NumberEditor("Taille de la file d'attente", "Nombre de clients (eMule : 5000)", e.maxQueue, { editing = null }) { v -> vm.updateEmule { it.copy(maxQueue = v.coerceIn(10, 20_000)) } }
-        "awayText" -> TextEditor("Texte d'absence", "Envoyé une fois par jour à chaque correspondant tant que l'absence est active", e.awayText, { editing = null }) { v ->
+        "queue" -> NumberEditor(appText(R.string.emr_taille_file_attente), appText(R.string.emr_nombre_clients_emule), e.maxQueue, { editing = null }) { v -> vm.updateEmule { it.copy(maxQueue = v.coerceIn(10, 20_000)) } }
+        "awayText" -> TextEditor(appText(R.string.emr_texte_absence), appText(R.string.emr_envoye_fois_jour), e.awayText, { editing = null }) { v ->
             vm.updateEmule { it.copy(awayText = v.trim().take(fr.lillite.partage.ed2k.Community.MAX_MESSAGE)) }
         }
         "quickReplies" -> ListEditor(
-            "Réponses rapides", "Une réponse par ligne, proposée sous la zone de saisie", e.quickReplies, fr.lillite.partage.EmuleSettings().quickReplies, { editing = null },
+            appText(R.string.emr_reponses_rapides), appText(R.string.emr_reponse_ligne_proposee), e.quickReplies, fr.lillite.partage.EmuleSettings().quickReplies, { editing = null },
         ) { v -> vm.updateEmule { it.copy(quickReplies = v.map { r -> r.trim() }.filter { r -> r.isNotEmpty() }.take(20)) } }
         "spamWords" -> ListEditor(
-            "Mots de spam", "Un mot ou une expression par ligne (3 lettres au moins)", e.spamWords, emptyList(), { editing = null },
+            appText(R.string.emr_mots_spam), appText(R.string.emr_mot_expression_ligne), e.spamWords, emptyList(), { editing = null },
         ) { v -> vm.updateEmule { it.copy(spamWords = v) } }
         "whitelist" -> ListEditor(
-            "Liste blanche", "Une adresse par ligne : 1.2.3.4, 1.2.3.0/24 ou 1.2.3.4-1.2.3.200 ; jamais filtrées ni bannies par adresse",
+            appText(R.string.emr_liste_blanche), appText(R.string.emr_adresse_ligne_jamais),
             e.ipWhitelist, emptyList(), { editing = null },
         ) { v -> vm.updateEmule { it.copy(ipWhitelist = v.filter { l -> fr.lillite.partage.ed2k.IpRanges.parse(l) != null }) } }
         "staticBlock" -> ListEditor(
-            "Filtre IP fixe", "Une adresse par ligne : 1.2.3.4, 1.2.3.0/24 ou 1.2.3.4-1.2.3.200 ; toujours bloquées",
+            appText(R.string.emr_filtre_fixe), appText(R.string.emr_adresse_ligne_toujours),
             e.ipStaticBlock, emptyList(), { editing = null },
         ) { v -> vm.updateEmule { it.copy(ipStaticBlock = v.filter { l -> fr.lillite.partage.ed2k.IpRanges.parse(l) != null }) } }
-        "leechUrl" -> TextEditor("Liste anti-leecher en ligne", "Adresse https d'un fichier texte (un nom par ligne) ; vide = aucune", e.antiLeechListUrl, { editing = null }) { v ->
+        "leechUrl" -> TextEditor(appText(R.string.emr_liste_anti_leecher), appText(R.string.emr_adresse_https_fichier), e.antiLeechListUrl, { editing = null }) { v ->
             if (v.isBlank() || v.startsWith("https://") || v.startsWith("http://")) vm.updateEmule { it.copy(antiLeechListUrl = v.trim(), antiLeechListUpdated = 0) }
         }
-        "ircServer" -> TextEditor("Serveur IRC", "hôte:port (ex. ${fr.lillite.partage.ed2k.IrcConfig.DEFAULT_SERVER}:6667)", "${e.ircServer}:${e.ircPort}", { editing = null }) { v ->
+        "ircServer" -> TextEditor(appText(R.string.emr_serveur_irc), appText(R.string.emr_hote_port, fr.lillite.partage.ed2k.IrcConfig.DEFAULT_SERVER), "${e.ircServer}:${e.ircPort}", { editing = null }) { v ->
             val host = v.substringBeforeLast(':').trim()
             val port = v.substringAfterLast(':', "").trim().toIntOrNull()?.takeIf { it in 1..65_535 } ?: e.ircPort
             if (host.isNotEmpty()) vm.updateEmule { it.copy(ircServer = host, ircPort = port) }
         }
-        "ircNick" -> TextEditor("Pseudo IRC", "Lettres, chiffres et _-[]{}|^` ; vide = ton pseudo eMule", e.ircNick, { editing = null }) { v -> vm.updateEmule { it.copy(ircNick = fr.lillite.partage.ed2k.IrcClient.clean(v)) } }
-        "ircChannels" -> TextEditor("Salons à rejoindre", "Séparés par des virgules (ex. #emule, #partage)", e.ircChannels.joinToString(", "), { editing = null }) { v ->
+        "ircNick" -> TextEditor(appText(R.string.emr_pseudo_irc), appText(R.string.emr_pseudo_irc_aide), e.ircNick, { editing = null }) { v -> vm.updateEmule { it.copy(ircNick = fr.lillite.partage.ed2k.IrcClient.clean(v)) } }
+        "ircChannels" -> TextEditor(appText(R.string.emr_salons_rejoindre), appText(R.string.emr_separes_virgules_emule), e.ircChannels.joinToString(", "), { editing = null }) { v ->
             vm.updateEmule { it.copy(ircChannels = v.split(',', ' ').map { c -> c.trim() }.filter { c -> c.length > 1 }.map { c -> if (c.startsWith("#") || c.startsWith("&")) c else "#$c" }.distinct().take(20)) }
         }
-        "proxy" -> TextEditor("Proxy SOCKS5", "hôte:port (ex. 127.0.0.1:1080) ; vide = aucun", e.proxy, { editing = null }) { v ->
+        "proxy" -> TextEditor(appText(R.string.emr_proxy_socks), appText(R.string.emr_hote_port_vide), e.proxy, { editing = null }) { v ->
             vm.updateEmule { it.copy(proxy = v.trim()) }
         }
-        "proxyUser" -> TextEditor("Identifiant du proxy", "Vide si le proxy n'en demande pas", e.proxyUser, { editing = null }) { v -> vm.updateEmule { it.copy(proxyUser = v.trim()) } }
-        "proxyPass" -> TextEditor("Mot de passe du proxy", "Gardé sur le téléphone seulement", e.proxyPassword, { editing = null }) { v -> vm.updateEmule { it.copy(proxyPassword = v) } }
-        "guard" -> TextEditor("VPN Guard", "Codes pays à deux lettres séparés par des virgules (ex. FR) ; vide = désactivé", e.vpnGuardCountries.joinToString(", "), { editing = null }) { v ->
+        "proxyUser" -> TextEditor(appText(R.string.emr_identifiant_proxy), appText(R.string.emr_vide_proxy_demande), e.proxyUser, { editing = null }) { v -> vm.updateEmule { it.copy(proxyUser = v.trim()) } }
+        "proxyPass" -> TextEditor(appText(R.string.emr_mot_passe_proxy), appText(R.string.emr_garde_telephone_seulement), e.proxyPassword, { editing = null }) { v -> vm.updateEmule { it.copy(proxyPassword = v) } }
+        "guard" -> TextEditor(appText(R.string.emr_vpn_guard), appText(R.string.emr_codes_pays_deux), e.vpnGuardCountries.joinToString(", "), { editing = null }) { v ->
             vm.updateEmule { it.copy(vpnGuardCountries = v.split(',', ' ', ';').map { c -> c.trim().uppercase() }.filter { c -> c.length == 2 && c.all(Char::isLetter) }.toSet()) }
         }
         "leechNames" -> ListEditor(
-            "Noms et mods à bannir", "Un mot par ligne (4 lettres au moins pour un pseudo) : tout pseudo ou mod qui le contient est banni",
+            appText(R.string.emr_noms_mods_bannir2), appText(R.string.emr_mot_ligne_lettres),
             e.antiLeechNames, emptyList(), { editing = null },
         ) { v -> vm.updateEmule { it.copy(antiLeechNames = v) } }
-        "offered" -> NumberEditor("Fichiers publiés par serveur", "eMule en publie jusqu'à la limite annoncée par chaque serveur ; 2000 convient presque partout", e.maxOffered, { editing = null }) { v -> vm.updateEmule { it.copy(maxOffered = v.coerceIn(0, 20_000)) } }
-        "ipUrl" -> TextEditor("Adresse de la liste", "Fichier ipfilter.dat, liste P2P, ou les mêmes en .zip / .gz", e.ipFilterUrl, { editing = null }) { v ->
+        "offered" -> NumberEditor(appText(R.string.emr_fichiers_publies_serveur), appText(R.string.emr_emule_publie_jusqu), e.maxOffered, { editing = null }) { v -> vm.updateEmule { it.copy(maxOffered = v.coerceIn(0, 20_000)) } }
+        "ipUrl" -> TextEditor(appText(R.string.emr_adresse_liste), appText(R.string.emr_fichier_ipfilter_dat), e.ipFilterUrl, { editing = null }) { v ->
             if (v.startsWith("http://") || v.startsWith("https://")) vm.updateEmule { it.copy(ipFilterUrl = v) }
         }
-        "vpnGw" -> TextEditor("Passerelle NAT-PMP", "Adresse IPv4 de la passerelle dans le VPN (Proton : 10.2.0.1) ; vide = celle du VPN actif", e.vpnGateway, { editing = null }) { v ->
+        "vpnGw" -> TextEditor(appText(R.string.emr_passerelle_nat_pmp2), appText(R.string.emr_adresse_ipv_passerelle), e.vpnGateway, { editing = null }) { v ->
             vm.updateEmule { it.copy(vpnGateway = v.trim()) }
         }
-        "vpnTcp" -> NumberEditor("Port redirigé (TCP)", "Le port que ton VPN redirige vers ce téléphone (1 à 65535)", e.vpnFixedTcp, { editing = null }) { v -> vm.updateEmule { it.copy(vpnFixedTcp = v.coerceIn(0, 65_535)) } }
+        "vpnTcp" -> NumberEditor(appText(R.string.emr_port_redirige_tcp), appText(R.string.emr_port_ton_vpn), e.vpnFixedTcp, { editing = null }) { v -> vm.updateEmule { it.copy(vpnFixedTcp = v.coerceIn(0, 65_535)) } }
         "recommended" -> RecommendedDialog(vm) { editing = null }
         "profile" -> androidx.compose.material3.AlertDialog(
             onDismissRequest = { editing = null },
-            title = { Text("Profil eMule") },
+            title = { Text(appText(R.string.emr_profil_emule)) },
             text = {
                 Column {
                     Column(Modifier.fillMaxWidth().clickable { vm.applyEmuleAuto(); editing = null }.padding(vertical = 8.dp)) {
-                        Text("Automatique (conseillé)" + if (e.profileAuto) " (actuel)" else "", style = MaterialTheme.typography.titleMedium)
+                        Text(appText(R.string.emr_automatique_conseille) + if (e.profileAuto) appText(R.string.emr_actuel) else "", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "L'appli choisit pour ce téléphone et ce réseau, toujours au maximum de ce qu'il supporte. Aujourd'hui : " +
-                                vm.emuleAutoChoice().let { "${it.profile.label}. ${it.reason}" },
+                            appText(R.string.emr_appli_choisit_telephone) +
+                                vm.emuleAutoChoice().let { "${it.profile.shownLabel}. ${it.shownReason}" },
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
                     fr.lillite.partage.EmuleProfile.entries.forEach { p ->
                         Column(Modifier.fillMaxWidth().clickable { vm.applyEmuleProfile(p); editing = null }.padding(vertical = 8.dp)) {
-                            Text(p.label + if (p.name == e.profile && !e.profileAuto) " (actuel)" else "", style = MaterialTheme.typography.titleMedium)
-                            Text(p.help, style = MaterialTheme.typography.bodySmall)
+                            Text(p.shownLabel + if (p.name == e.profile && !e.profileAuto) appText(R.string.emr_actuel) else "", style = MaterialTheme.typography.titleMedium)
+                            Text(p.shownHelp, style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    Text("Tes dossiers, listes, amis et réglages VPN sont gardés.", style = MaterialTheme.typography.bodySmall)
+                    Text(appText(R.string.emr_tes_dossiers_listes), style = MaterialTheme.typography.bodySmall)
                 }
             },
-            confirmButton = { TextButton({ editing = null }) { Text("Fermer") } },
+            confirmButton = { TextButton({ editing = null }) { Text(appText(R.string.emr_fermer)) } },
         )
-        "tcpPort" -> NumberEditor("Port TCP", "1024 à 65535 ; pense à le rediriger sur la box si l'ouverture automatique échoue", e.tcpPort, { editing = null }) { v -> if (v in 1024..65_535) vm.updateEmule { it.copy(tcpPort = v) } }
-        "udpPort" -> NumberEditor("Port UDP", "0 = TCP + 10", e.udpPort, { editing = null }) { v -> if (v == 0 || v in 1024..65_535) vm.updateEmule { it.copy(udpPort = v) } }
-        "maxConn" -> NumberEditor("Connexions max.", "20 à 10000. Seul vrai garde-fou : Android et le routeur de l'opérateur (4G/5G) supportent mal des milliers de connexions ouvertes à la fois. Aucune source n'est perdue : au-delà, elles attendent leur tour", e.maxConnections, { editing = null }) { v -> vm.updateEmule { it.copy(maxConnections = v.coerceIn(20, 10_000)) } }
-        "newConn" -> NumberEditor("Nouvelles connexions par 5 s", "5 à 1000 ; trop d'un coup sature certaines box", e.newConnectionsPer5s, { editing = null }) { v -> vm.updateEmule { it.copy(newConnectionsPer5s = v.coerceIn(5, 1_000)) } }
-        "halfOpen" -> NumberEditor("Connexions semi-ouvertes max.", "5 à 1000", e.halfOpen, { editing = null }) { v -> vm.updateEmule { it.copy(halfOpen = v.coerceIn(5, 1_000)) } }
-        "timeouts" -> NumberEditor("Délai d'ouverture d'une connexion", "Secondes, 5 à 120 (le délai d'inactivité suit : + 10 s)", e.connectTimeout, { editing = null }) { v ->
+        "tcpPort" -> NumberEditor(appText(R.string.emr_port_tcp), appText(R.string.emr_pense_rediriger_box), e.tcpPort, { editing = null }) { v -> if (v in 1024..65_535) vm.updateEmule { it.copy(tcpPort = v) } }
+        "udpPort" -> NumberEditor(appText(R.string.emr_port_udp), appText(R.string.emr_tcp3), e.udpPort, { editing = null }) { v -> if (v == 0 || v in 1024..65_535) vm.updateEmule { it.copy(udpPort = v) } }
+        "maxConn" -> NumberEditor(appText(R.string.emr_connexions_max), appText(R.string.emr_seul_vrai_garde), e.maxConnections, { editing = null }) { v -> vm.updateEmule { it.copy(maxConnections = v.coerceIn(20, 10_000)) } }
+        "newConn" -> NumberEditor(appText(R.string.emr_nouvelles_connexions), appText(R.string.emr_trop_coup_sature), e.newConnectionsPer5s, { editing = null }) { v -> vm.updateEmule { it.copy(newConnectionsPer5s = v.coerceIn(5, 1_000)) } }
+        "halfOpen" -> NumberEditor(appText(R.string.emr_connexions_semi_ouvertes), appText(R.string.emr_cinq_a_mille), e.halfOpen, { editing = null }) { v -> vm.updateEmule { it.copy(halfOpen = v.coerceIn(5, 1_000)) } }
+        "timeouts" -> NumberEditor(appText(R.string.emr_delai_ouverture_connexion), appText(R.string.emr_secondes_delai_inactivite), e.connectTimeout, { editing = null }) { v ->
             vm.updateEmule { it.copy(connectTimeout = v.coerceIn(5, 120), idleTimeout = (v + 10).coerceIn(10, 600)) }
         }
-        "altPct" -> NumberEditor("Part des débits alternatifs", "1 à 100 %", e.altPercent, { editing = null }) { v -> vm.updateEmule { it.copy(altPercent = v.coerceIn(1, 100)) } }
-        "roaming" -> NumberEditor("Limite de réception en itinérance", "Ko/s ; 0 = sans limite. L'envoi en itinérance suit à 1/20", e.downloadLimitRoaming, { editing = null }) { v ->
+        "altPct" -> NumberEditor(appText(R.string.emr_part_debits_alternatifs), appText(R.string.emr_un_a_cent), e.altPercent, { editing = null }) { v -> vm.updateEmule { it.copy(altPercent = v.coerceIn(1, 100)) } }
+        "roaming" -> NumberEditor(appText(R.string.emr_limite_reception_itinerance), appText(R.string.emr_sans_limite_envoi), e.downloadLimitRoaming, { editing = null }) { v ->
             vm.updateEmule { it.copy(downloadLimitRoaming = v.coerceAtLeast(0), uploadLimitRoaming = if (v <= 0) 0 else (v / 20).coerceAtLeast(1)) }
         }
-        "quota" -> NumberEditor("Quota de données mobiles", "Mo par mois ; 0 = aucun quota (5 Go = 5120)", e.mobileQuotaMb, { editing = null }) { v -> vm.updateEmule { it.copy(mobileQuotaMb = v.coerceAtLeast(0)) } }
-        "minFree" -> NumberEditor("Espace libre minimal", "Mo ; 0 = jamais de pause", e.minFreeMb, { editing = null }) { v -> vm.updateEmule { it.copy(minFreeMb = v.coerceAtLeast(0)) } }
-        "partMet" -> NumberEditor("Sauvegarde des .part.met", "Minutes, 1 à 60", e.partMetMinutes, { editing = null }) { v -> vm.updateEmule { it.copy(partMetMinutes = v.coerceIn(1, 60)) } }
-        "diskBuf" -> NumberEditor("Tampon d'écriture disque", "Mo, 4 à 256", e.diskBufferMb, { editing = null }) { v -> vm.updateEmule { it.copy(diskBufferMb = v.coerceIn(4, 256)) } }
-        "udpPacket" -> NumberEditor("Taille max. des paquets UDP", "Octets, 576 à 1472", e.udpPacketSize, { editing = null }) { v -> vm.updateEmule { it.copy(udpPacketSize = v.coerceIn(576, 1_472)) } }
-        "srvSrc" -> NumberEditor("Demande de sources aux serveurs", "Minutes, 14 au moins", e.serverSourcesMinutes, { editing = null }) { v -> vm.updateEmule { it.copy(serverSourcesMinutes = v.coerceAtLeast(14)) } }
-        "cliSrc" -> NumberEditor("Échange de sources avec un client", "Minutes, 40 au moins", e.clientSourcesMinutes, { editing = null }) { v -> vm.updateEmule { it.copy(clientSourcesMinutes = v.coerceAtLeast(40)) } }
-        "nick" -> TextEditor("Pseudo affiché", "Le nom que voient les autres clients (50 caractères au plus)", e.nickname, { editing = null }) { v -> vm.updateEmule { it.copy(nickname = v.trim().take(50)) } }
+        "quota" -> NumberEditor(appText(R.string.emr_quota_donnees_mobiles), appText(R.string.emr_mois_aucun_quota), e.mobileQuotaMb, { editing = null }) { v -> vm.updateEmule { it.copy(mobileQuotaMb = v.coerceAtLeast(0)) } }
+        "minFree" -> NumberEditor(appText(R.string.emr_espace_libre_minimal), appText(R.string.emr_jamais_pause), e.minFreeMb, { editing = null }) { v -> vm.updateEmule { it.copy(minFreeMb = v.coerceAtLeast(0)) } }
+        "partMet" -> NumberEditor(appText(R.string.emr_sauvegarde_part_met), appText(R.string.emr_minutes), e.partMetMinutes, { editing = null }) { v -> vm.updateEmule { it.copy(partMetMinutes = v.coerceIn(1, 60)) } }
+        "diskBuf" -> NumberEditor(appText(R.string.emr_tampon_ecriture_disque), appText(R.string.emr_mo_quatre_a), e.diskBufferMb, { editing = null }) { v -> vm.updateEmule { it.copy(diskBufferMb = v.coerceIn(4, 256)) } }
+        "udpPacket" -> NumberEditor(appText(R.string.emr_taille_max_paquets), appText(R.string.emr_octets), e.udpPacketSize, { editing = null }) { v -> vm.updateEmule { it.copy(udpPacketSize = v.coerceIn(576, 1_472)) } }
+        "srvSrc" -> NumberEditor(appText(R.string.emr_demande_sources_serveurs), appText(R.string.emr_minutes_moins), e.serverSourcesMinutes, { editing = null }) { v -> vm.updateEmule { it.copy(serverSourcesMinutes = v.coerceAtLeast(14)) } }
+        "cliSrc" -> NumberEditor(appText(R.string.emr_echange_sources_client), appText(R.string.emr_minutes_moins2), e.clientSourcesMinutes, { editing = null }) { v -> vm.updateEmule { it.copy(clientSourcesMinutes = v.coerceAtLeast(40)) } }
+        "nick" -> TextEditor(appText(R.string.emr_pseudo_affiche), appText(R.string.emr_nom_voient_autres), e.nickname, { editing = null }) { v -> vm.updateEmule { it.copy(nickname = v.trim().take(50)) } }
         "modShown" -> TextEditor(
-            "Mod affiché",
-            "Lettres, chiffres, espaces, points et tirets, par exemple « Partage v1.2 ». Les anti-leechers d'eMuleAI et de nombreux mods " +
-                "bloquent les envois vers un mod au nom suspect (ponctuation, lettre collée après un chiffre comme dans « P2P »). Jamais « eMule » : Partage P2P reste honnête sur ce qu'il est. " +
-                "Le nom commence toujours par « Partage » (« Partage MonMod ») : c'est ainsi que deux Partage P2P se reconnaissent",
+            appText(R.string.emr_mod_affiche),
+            appText(R.string.emr_lettres_chiffres_espaces),
             fr.lillite.partage.ed2k.ModName.shown(e.modShown), { editing = null },
             problem = { v ->
                 when {
                     v.isEmpty() -> null
-                    v.length > 50 -> "50 caractères au plus"
-                    v.contains("emule", ignoreCase = true) -> "« eMule » est interdit"
-                    !fr.lillite.partage.ed2k.ModName.accepted(v) -> "Nom refusé par les anti-leechers : retire la ponctuation, ou sépare un chiffre de la lettre qui le suit"
+                    v.length > 50 -> appText(R.string.emr_caracteres_plus)
+                    v.contains("emule", ignoreCase = true) -> appText(R.string.emr_emule_interdit)
+                    !fr.lillite.partage.ed2k.ModName.accepted(v) -> appText(R.string.emr_nom_refuse_anti)
                     else -> null
                 }
             },
         ) { v -> vm.updateEmule { it.copy(modShown = v.ifEmpty { fr.lillite.partage.ed2k.ModName.DEFAULT }) } }
-        "natPort" -> NumberEditor("Port UDP de la traversée", "0 = port TCP + 3", e.linkNatPort, { editing = null }) { v -> vm.updateEmule { it.copy(linkNatPort = v.coerceIn(0, 65_535)) } }
-        "stun" -> TextEditor("Serveurs STUN", "hôte:port séparés par des virgules ; vide = les serveurs intégrés", e.stunServers.joinToString(", "), { editing = null }) { v ->
+        "natPort" -> NumberEditor(appText(R.string.emr_port_udp_traversee), appText(R.string.emr_port_tcp2), e.linkNatPort, { editing = null }) { v -> vm.updateEmule { it.copy(linkNatPort = v.coerceIn(0, 65_535)) } }
+        "stun" -> TextEditor(appText(R.string.emr_serveurs_stun), appText(R.string.emr_hote_port_separes), e.stunServers.joinToString(", "), { editing = null }) { v ->
             vm.updateEmule { it.copy(stunServers = v.split(',', ' ', '\n').map { s -> s.trim() }.filter { s -> s.contains(':') }.take(8)) }
         }
-        "vpnUdp" -> NumberEditor("Port redirigé (UDP)", "0 = le même que TCP", e.vpnFixedUdp, { editing = null }) { v -> vm.updateEmule { it.copy(vpnFixedUdp = v.coerceIn(0, 65_535)) } }
-        "vpnIface" -> TextEditor("Interface du VPN", "Nom de l'interface (tun0, wg0…) ; vide = le VPN actif, quel que soit son nom", e.vpnInterface, { editing = null }) { v ->
+        "vpnUdp" -> NumberEditor(appText(R.string.emr_port_redirige_udp), appText(R.string.emr_meme_tcp2), e.vpnFixedUdp, { editing = null }) { v -> vm.updateEmule { it.copy(vpnFixedUdp = v.coerceIn(0, 65_535)) } }
+        "vpnIface" -> TextEditor(appText(R.string.emr_interface_vpn), appText(R.string.emr_nom_interface_tun), e.vpnInterface, { editing = null }) { v ->
             vm.updateEmule { it.copy(vpnInterface = v) }
         }
         "obfuscation" -> AlertDialog(
             onDismissRequest = { editing = null },
-            title = { Text("Obfuscation du protocole") },
+            title = { Text(appText(R.string.emr_obfuscation_protocole)) },
             text = {
                 Column {
-                    Text("Chiffre les échanges (RC4 d'eMule) pour que les fournisseurs d'accès ne puissent pas reconnaître ni brider eMule. Ce n'est pas un anonymat.", style = MaterialTheme.typography.bodySmall)
+                    Text(appText(R.string.emr_chiffre_echanges_emule), style = MaterialTheme.typography.bodySmall)
                     (0..3).forEach { m ->
                         Row(Modifier.fillMaxWidth().clickable { vm.updateEmule { it.copy(obfuscation = m) }; editing = null }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             androidx.compose.material3.RadioButton(e.obfuscation == m, { vm.updateEmule { it.copy(obfuscation = m) }; editing = null })
@@ -866,51 +869,57 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
                     }
                 }
             },
-            confirmButton = { TextButton({ editing = null }) { Text("Fermer") } },
+            confirmButton = { TextButton({ editing = null }) { Text(appText(R.string.emr_fermer)) } },
         )
         "hits" -> AlertDialog(
             onDismissRequest = { editing = null },
-            title = { Text("Derniers blocages") },
+            title = { Text(appText(R.string.emr_derniers_blocages)) },
             text = {
                 val hits = vm.ipFilterHits()
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (hits.isEmpty()) Text("Aucun blocage pour l'instant")
+                    if (hits.isEmpty()) Text(appText(R.string.emr_aucun_blocage_instant))
                     hits.take(100).forEach { h ->
                         Text("${java.text.DateFormat.getTimeInstance().format(java.util.Date(h.at))} · ${h.address} · ${h.reason}", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             },
-            confirmButton = { TextButton({ editing = null }) { Text("Fermer") } },
+            confirmButton = { TextButton({ editing = null }) { Text(appText(R.string.emr_fermer)) } },
         )
         "bans" -> {
             var list by remember { mutableStateOf(vm.bans()) }
             AlertDialog(
                 onDismissRequest = { editing = null },
-                title = { Text("Clients bannis") },
+                title = { Text(appText(R.string.emr_clients_bannis)) },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        if (list.isEmpty()) Text("Aucun client banni")
+                        if (list.isEmpty()) Text(appText(R.string.emr_aucun_client_banni))
                         list.forEach { b ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(b.name, style = MaterialTheme.typography.bodyMedium)
                                     Text(
-                                        listOfNotNull(b.address, b.reason, if (b.uploadOnly) "envoi refusé, téléchargement toujours possible" else null, if (b.until == 0L) "définitif" else "jusqu'à " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(b.until))).joinToString(" · "),
+                                        listOfNotNull(
+                                            b.address,
+                                            b.reason,
+                                            if (b.uploadOnly) appText(R.string.emr_envoi_refuse_telechargement) else null,
+                                            if (b.until == 0L) appText(R.string.emr_definitif) else appText(R.string.emr_jusqu) +
+                                                java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(b.until)),
+                                        ).joinToString(" · "),
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
-                                TextButton({ vm.unban(b.key); list = list - b }) { Text("Lever") }
+                                TextButton({ vm.unban(b.key); list = list - b }) { Text(appText(R.string.emr_lever)) }
                             }
                         }
                     }
                 },
-                confirmButton = { TextButton({ editing = null }) { Text("Fermer") } },
-                dismissButton = { if (list.isNotEmpty()) TextButton({ vm.clearBans(); list = emptyList() }) { Text("Tout lever") } },
+                confirmButton = { TextButton({ editing = null }) { Text(appText(R.string.emr_fermer)) } },
+                dismissButton = { if (list.isNotEmpty()) TextButton({ vm.clearBans(); list = emptyList() }) { Text(appText(R.string.emr_tout_lever)) } },
             )
         }
         "blocked" -> ListEditor(
-            "Serveurs bloqués",
-            "Un nom ou une adresse par ligne ; * remplace n'importe quel texte (ex. : *spam*, 1.2.3.*).",
+            appText(R.string.emr_serveurs_bloques),
+            appText(R.string.emr_nom_adresse_ligne),
             e.blockedServers,
             reset = emptyList(),
             close = { editing = null },
@@ -919,9 +928,9 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
 }
 
 private fun networkModeLabel(m: Int) = when (m) {
-    1 -> "Wi-Fi seulement"
-    2 -> "Données mobiles seulement"
-    else -> "Wi-Fi, et données mobiles si autorisées"
+    1 -> appText(R.string.emr_seulement)
+    2 -> appText(R.string.emr_donnees_mobiles_seulement)
+    else -> appText(R.string.emr_donnees_mobiles_autorisees)
 }
 
 /**
@@ -942,7 +951,7 @@ private fun ChangedAdvanced(vm: MainViewModel, e: fr.lillite.partage.EmuleSettin
     changed.forEach { c ->
         Row(Modifier.fillMaxWidth().findMark(c.screen).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(c.label, style = MaterialTheme.typography.bodyLarge)
+                Text(c.shownLabel, style = MaterialTheme.typography.bodyLarge)
                 Text(
                     androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_niveaux_modifie_valeur, values(c.key), base(c.key)),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
@@ -965,46 +974,47 @@ private fun SimpleEmuleSettings(
     addFolder: () -> Unit,
     finishedFolder: () -> Unit,
 ) {
-    Heading("Connexion")
-    Switch2("eMule en données mobiles", "Actif par défaut ; ID basse presque sûre (CGNAT) et forfait consommé", e.onMobile) { v -> vm.updateEmule { it.copy(onMobile = v) } }
-    Clickable("Réseau utilisé", networkModeLabel(e.networkMode) + "\nAppuie pour changer") { vm.updateEmule { it.copy(networkMode = (it.networkMode + 1) % 3) } }
-    Clickable("Ports", "TCP ${e.tcpPort} · UDP " + (if (e.udpPort == 0) e.tcpPort + 10 else e.udpPort)) { open("tcpPort") }
-    Switch2("Ouvrir les ports sur la box", "UPnP, NAT-PMP et PCP", e.portMapping) { v -> vm.updateEmule { it.copy(portMapping = v) } }
-    Clickable("Chiffrement du protocole", obfuscationLabel(e.obfuscation)) { open("obfuscation") }
+    Heading(appText(R.string.emr_connexion))
+    Switch2(appText(R.string.emr_emule_donnees_mobiles), appText(R.string.emr_actif_defaut_basse), e.onMobile) { v -> vm.updateEmule { it.copy(onMobile = v) } }
+    Clickable(appText(R.string.emr_reseau_utilise), networkModeLabel(e.networkMode) + appText(R.string.emr_appuie_changer)) { vm.updateEmule { it.copy(networkMode = (it.networkMode + 1) % 3) } }
+    Clickable(appText(R.string.emr_ports), appText(R.string.emr_tcp_udp2, e.tcpPort) + (if (e.udpPort == 0) e.tcpPort + 10 else e.udpPort)) { open("tcpPort") }
+    Switch2(appText(R.string.emr_ouvrir_ports_box), appText(R.string.emr_upnp_nat_pmp2), e.portMapping) { v -> vm.updateEmule { it.copy(portMapping = v) } }
+    Clickable(appText(R.string.emr_chiffrement_protocole), obfuscationLabel(e.obfuscation)) { open("obfuscation") }
     val testing by vm.portTesting.collectAsState()
     val result by vm.portTest.collectAsState()
-    TextButton({ vm.testPorts() }, Modifier.padding(horizontal = 8.dp), enabled = !testing) { Text(if (testing) "Test en cours…" else "Tester les ports") }
+    TextButton({ vm.testPorts() }, Modifier.padding(horizontal = 8.dp), enabled = !testing) { Text(if (testing) appText(R.string.emr_test_cours) else appText(R.string.emr_tester_ports)) }
     result?.let { r ->
         Text(
-            "TCP : " + when (r.tcpOpen) { true -> "ouvert"; false -> "fermé"; null -> r.tcpDetail } + (r.highId?.let { if (it) " · ID haute" else " · ID basse" } ?: ""),
+            appText(R.string.emr_tcp2) + when (r.tcpOpen) { true -> appText(R.string.emr_ouvert); false -> appText(R.string.emr_ferme2); null -> r.tcpDetail } +
+                (r.highId?.let { if (it) appText(R.string.emr_haute) else appText(R.string.emr_basse) } ?: ""),
             Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
         )
     }
-    Heading("Serveurs et Kad")
-    Clickable("Liste des serveurs", SERVER_LIST_HELP) { open("serverList") }
-    Switch2("Connexion aux serveurs", "Désactivé : Kad seul", e.servers) { v -> vm.updateEmule { it.copy(servers = v) } }
-    Switch2("Mise à jour de la liste au démarrage", "Depuis les annuaires de serveurs, au plus toutes les 6 h", e.updateListOnStart) { v -> vm.updateEmule { it.copy(updateListOnStart = v) } }
-    Switch2("Kad", "Le réseau sans serveur : sources et recherche", prefs.kad) { v -> vm.update { it.copy(kad = v) } }
-    Heading("Débits")
-    Clickable("Limite de réception en Wi-Fi", rateLabel(e.downloadLimitWifi)) { open("downWifi") }
+    Heading(appText(R.string.emr_serveurs_kad))
+    Clickable(appText(R.string.emr_liste_serveurs), SERVER_LIST_HELP) { open("serverList") }
+    Switch2(appText(R.string.emr_connexion_serveurs), appText(R.string.emr_desactive_kad_seul), e.servers) { v -> vm.updateEmule { it.copy(servers = v) } }
+    Switch2(appText(R.string.emr_mise_jour_liste), appText(R.string.emr_depuis_annuaires_serveurs), e.updateListOnStart) { v -> vm.updateEmule { it.copy(updateListOnStart = v) } }
+    Switch2(appText(R.string.emr_kad), appText(R.string.emr_reseau_sans_serveur), prefs.kad) { v -> vm.update { it.copy(kad = v) } }
+    Heading(appText(R.string.emr_debits))
+    Clickable(appText(R.string.emr_limite_reception), rateLabel(e.downloadLimitWifi)) { open("downWifi") }
     Switch2(
-        "Limite d'envoi automatique en Wi-Fi",
+        appText(R.string.emr_limite_envoi_automatique),
         upAutoLabel(vm),
         e.uploadLimitWifi == fr.lillite.partage.AUTO_LIMIT,
     ) { v -> vm.updateEmule { it.copy(uploadLimitWifi = if (v) fr.lillite.partage.AUTO_LIMIT else 0) } }
-    if (e.uploadLimitWifi != fr.lillite.partage.AUTO_LIMIT) Clickable("Limite d'envoi en Wi-Fi", rateLabel(e.uploadLimitWifi)) { open("limitWifi") }
-    Clickable("Limite d'envoi en données mobiles", rateLabel(e.uploadLimitMobile)) { open("limitMobile") }
-    Heading("Téléchargements et partage")
-    Clickable("Sources max. par fichier", if (e.maxSourcesPerFile <= 0) "Illimité" else "${e.maxSourcesPerFile}") { open("srcFile") }
-    Switch2("Première et dernière parties d'abord", "L'aperçu des vidéos et des archives marche plus tôt", e.firstLastFirst) { v -> vm.updateEmule { it.copy(firstLastFirst = v) } }
-    Clickable("Dossiers partagés", (listOf("Téléchargements eMule") + e.shareFolders.map { vm.shareFolderLabel(it) }).joinToString(", ") + "\nAppuie pour en ajouter") { addFolder() }
+    if (e.uploadLimitWifi != fr.lillite.partage.AUTO_LIMIT) Clickable(appText(R.string.emr_limite_envoi), rateLabel(e.uploadLimitWifi)) { open("limitWifi") }
+    Clickable(appText(R.string.emr_limite_envoi_donnees), rateLabel(e.uploadLimitMobile)) { open("limitMobile") }
+    Heading(appText(R.string.emr_telechargements_partage))
+    Clickable(appText(R.string.emr_sources_max_fichier), if (e.maxSourcesPerFile <= 0) appText(R.string.emr_illimite2) else "${e.maxSourcesPerFile}") { open("srcFile") }
+    Switch2(appText(R.string.emr_premiere_derniere_parties), appText(R.string.emr_apercu_videos_archives), e.firstLastFirst) { v -> vm.updateEmule { it.copy(firstLastFirst = v) } }
+    Clickable(appText(R.string.emr_dossiers_partages), (listOf(appText(R.string.emr_telechargements_emule)) + e.shareFolders.map { vm.shareFolderLabel(it) }).joinToString(", ") + appText(R.string.emr_appuie_ajouter)) { addFolder() }
     Clickable(
-        "Dossier des fichiers terminés",
-        if (e.finishedFolder.isEmpty()) "Téléchargements/eMule de l'appli" else android.net.Uri.parse(e.finishedFolder).lastPathSegment.orEmpty(),
+        appText(R.string.emr_dossier_fichiers_termines),
+        if (e.finishedFolder.isEmpty()) appText(R.string.emr_telechargements_emule_appli) else android.net.Uri.parse(e.finishedFolder).lastPathSegment.orEmpty(),
     ) { finishedFolder() }
-    Heading("Sécurité")
-    Switch2("Filtre IP", "Bloque les adresses des listes anti-espions, mis à jour chaque semaine", e.ipFilter) { v -> vm.updateEmule { it.copy(ipFilter = v) } }
-    Text("Le mode expert montre tous les réglages : connexions, sources, envoi, mods, VPN, stockage…", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
+    Heading(appText(R.string.emr_securite))
+    Switch2(appText(R.string.emr_filtre), appText(R.string.emr_bloque_adresses_listes2), e.ipFilter) { v -> vm.updateEmule { it.copy(ipFilter = v) } }
+    Text(appText(R.string.emr_mode_expert_montre), Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
 }
 
 /**
@@ -1097,21 +1107,21 @@ private fun ListEditor(title: String, help: String, current: List<String>, reset
             Column {
                 Text(help, style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().padding(top = 8.dp), minLines = 3)
-                TextButton({ text = reset.joinToString("\n") }) { Text("Valeurs d'origine") }
+                TextButton({ text = reset.joinToString("\n") }) { Text(appText(R.string.emr_valeurs_origine)) }
             }
         },
         confirmButton = {
-            TextButton({ save(text.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct()); close() }) { Text("Enregistrer") }
+            TextButton({ save(text.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct()); close() }) { Text(appText(R.string.emr_enregistrer)) }
         },
-        dismissButton = { TextButton(close) { Text("Annuler") } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.emr_annuler)) } },
     )
 }
 
 private fun obfuscationLabel(m: Int) = when (m) {
-    0 -> "Désactivée"
-    1 -> "Acceptée : chiffre si l'autre le demande"
-    2 -> "Demandée : chiffre dès que l'autre sait le faire (conseillé, défaut d'eMule)"
-    else -> "Exigée : refuse tout échange en clair (moins de sources)"
+    0 -> appText(R.string.emr_desactivee2)
+    1 -> appText(R.string.emr_acceptee_chiffre_autre)
+    2 -> appText(R.string.emr_demandee_chiffre_autre)
+    else -> appText(R.string.emr_exigee_refuse_tout)
 }
 
 @Composable
@@ -1133,27 +1143,27 @@ private fun TextEditor(
                 )
             }
         },
-        confirmButton = { TextButton({ save(text.trim()); close() }, enabled = wrong == null) { Text("Enregistrer") } },
-        dismissButton = { TextButton(close) { Text("Annuler") } },
+        confirmButton = { TextButton({ save(text.trim()); close() }, enabled = wrong == null) { Text(appText(R.string.emr_enregistrer)) } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.emr_annuler)) } },
     )
 }
 
-private fun rateLabel(kib: Int) = if (kib <= 0) "Sans limite" else "$kib Ko/s"
+private fun rateLabel(kib: Int) = if (kib <= 0) appText(R.string.emr_sans_limite2) else appText(R.string.emr_debit_kio, kib)
 
 private fun lineLabel(vm: MainViewModel, e: fr.lillite.partage.EmuleSettings): String {
     val down = vm.lineCapacity(false); val up = vm.lineCapacity(true)
-    if (down <= 0 && up <= 0) return "Pas encore mesurée (première mesure en Wi-Fi, eMule lancé)"
+    if (down <= 0 && up <= 0) return appText(R.string.emr_encore_mesuree_premiere)
     val who = when {
-        e.lineDownKb > 0 && e.lineUpKb > 0 -> "donnée par toi"
-        else -> vm.lineMeasuredAt().takeIf { it > 0 }?.let { "mesurée " + android.text.format.DateUtils.getRelativeTimeSpanString(it) } ?: "donnée par toi"
+        e.lineDownKb > 0 && e.lineUpKb > 0 -> appText(R.string.emr_donnee_toi)
+        else -> vm.lineMeasuredAt().takeIf { it > 0 }?.let { appText(R.string.emr_mesuree) + android.text.format.DateUtils.getRelativeTimeSpanString(it) } ?: appText(R.string.emr_donnee_toi)
     }
-    return "↓ ${fr.lillite.partage.core.Format.rate(down)} · ↑ ${fr.lillite.partage.core.Format.rate(up)} ($who). Sert aux graphiques, à l'envoi adaptatif et à la limite automatique"
+    return appText(R.string.emr_sert_graphiques_envoi, fr.lillite.partage.core.Format.rate(down), fr.lillite.partage.core.Format.rate(up), who)
 }
 
 private fun upAutoLabel(vm: MainViewModel): String {
     val up = vm.lineCapacity(true)
-    return if (up > 0) "80 % de la capacité d'envoi de la ligne : ${fr.lillite.partage.core.Format.rate(up * 80 / 100)}"
-    else "80 % de la capacité d'envoi de la ligne ; sans limite tant qu'elle n'est pas mesurée"
+    return if (up > 0) appText(R.string.emr_capacite_envoi_ligne, fr.lillite.partage.core.Format.rate(up * 80 / 100))
+    else appText(R.string.emr_capacite_envoi_ligne2)
 }
 
 @Composable
@@ -1174,14 +1184,13 @@ private fun NumberEditor(title: String, help: String, current: Int, close: () ->
                 )
             }
         },
-        confirmButton = { TextButton({ value?.let(save); close() }, enabled = value != null) { Text("Enregistrer") } },
-        dismissButton = { TextButton(close) { Text("Annuler") } },
+        confirmButton = { TextButton({ value?.let(save); close() }, enabled = value != null) { Text(appText(R.string.emr_enregistrer)) } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.emr_annuler)) } },
     )
 }
 
-private const val SERVER_LIST_HELP =
-    "Tous les serveurs connus, avec utilisateurs, fichiers et ping : connexion, favoris, priorité, ajout et import de server.met " +
-        "(la même liste que l'onglet eMule › Serveurs)"
+private val SERVER_LIST_HELP: String get() =
+    appText(R.string.emr_tous_serveurs_connus)
 
 /** Réglages › eMule › Liste des serveurs: the eMule tab's server window, full screen. */
 @Composable
@@ -1194,8 +1203,8 @@ private fun ServerListDialog(vm: MainViewModel, close: () -> Unit) {
         androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Serveurs eMule", Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
-                    TextButton(close) { Text("Fermer") }
+                    Text(appText(R.string.emr_serveurs_emule), Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
+                    TextButton(close) { Text(appText(R.string.emr_fermer)) }
                 }
                 androidx.compose.foundation.layout.Box(Modifier.weight(1f)) { EmuleServersTab(vm, state) }
             }
@@ -1206,21 +1215,21 @@ private fun ServerListDialog(vm: MainViewModel, close: () -> Unit) {
 /** CX-31: lease choices, minutes. */
 internal val LEASE_CHOICES = listOf(30, 60, 120, 240, 720, 1440)
 
-internal fun leaseLabel(min: Int): String = if (min < 60) "$min min" else "${min / 60} h"
+internal fun leaseLabel(min: Int): String = if (min < 60) appText(R.string.emr_min, min) else "${min / 60} h"
 
 /** CX-41: buffer sizes of the connection button, KiB (0 = the system's, the default). */
 internal val BUFFER_CHOICES_KB = listOf(0, 256, 512, 1024, 2048, 4096)
 
 internal fun bufferLabel(kb: Int): String = when {
-    kb <= 0 -> "Système (réglé par Android)"
-    kb < 1024 -> "$kb Kio"
-    else -> "${kb / 1024} Mio"
+    kb <= 0 -> appText(R.string.emr_systeme_regle_android)
+    kb < 1024 -> appText(R.string.emr_kio, kb)
+    else -> appText(R.string.emr_mio, kb / 1024)
 }
 
 /** CX-31: the methods on, in plain words. */
 internal fun mapMethodsLabel(e: fr.lillite.partage.EmuleSettings): String {
-    val on = listOfNotNull("PCP".takeIf { e.mapPcp }, "NAT-PMP".takeIf { e.mapNatPmp }, "UPnP".takeIf { e.mapUpnp })
-    return if (on.isEmpty()) "Aucune : rien n'est demandé à la box" else on.joinToString(" · ")
+    val on = listOfNotNull("PCP".takeIf { e.mapPcp }, "NAT-PMP".takeIf { e.mapNatPmp }, appText(R.string.emr_upnp).takeIf { e.mapUpnp })
+    return if (on.isEmpty()) appText(R.string.emr_aucune_rien_demande) else on.joinToString(" · ")
 }
 
 /**

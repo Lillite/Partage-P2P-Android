@@ -35,8 +35,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.TorrentFilesModel
 import fr.lillite.partage.TorrentFilesModel.Goal
+import fr.lillite.partage.i18n.appText
 
 /**
  * The extra actions on a torrent, in addition to downloading it in the app: save the .torrent on
@@ -46,10 +48,10 @@ import fr.lillite.partage.TorrentFilesModel.Goal
 @Composable
 fun TorrentFileChips(act: (Goal) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Chip("Enregistrer le .torrent", Icons.Default.Save, enabled) { act(Goal.SAVE) }
-        Chip("Partager le .torrent", Icons.Default.Share, enabled) { act(Goal.SHARE) }
-        Chip("Copier le magnet", Icons.Default.ContentCopy, enabled) { act(Goal.MAGNET) }
-        Chip("Envoyer à ma seedbox", Icons.Default.CloudUpload, enabled) { act(Goal.SEEDBOX) }
+        Chip(appText(R.string.bt_torrentfileactions_enregistrer_torrent), Icons.Default.Save, enabled) { act(Goal.SAVE) }
+        Chip(appText(R.string.bt_torrentfileactions_partager_torrent), Icons.Default.Share, enabled) { act(Goal.SHARE) }
+        Chip(appText(R.string.bt_torrentfileactions_copier_magnet), Icons.Default.ContentCopy, enabled) { act(Goal.MAGNET) }
+        Chip(appText(R.string.bt_seedboxui_envoyer_seedbox), Icons.Default.CloudUpload, enabled) { act(Goal.SEEDBOX) }
     }
 }
 
@@ -100,39 +102,37 @@ fun TorrentFilesHost(vm: MainViewModel) {
         null -> Unit
         is TorrentFilesModel.Step.Fetching -> AlertDialog(
             onDismissRequest = {},
-            title = { Text(if (s.sending) "Envoi à la seedbox" else "Préparation du fichier .torrent") },
+            title = { Text(if (s.sending) appText(R.string.bt_torrentfileactions_envoi_seedbox) else appText(R.string.bt_torrentfileactions_preparation_fichier_torrent)) },
             text = {
                 Column {
                     Text(s.label, style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        if (s.sending) "Connexion à la seedbox et envoi…"
-                        else if (s.fromPeers) "Un lien magnet ne contient pas le fichier : sa description est demandée aux pairs (jusqu'à 2 minutes)."
-                        else "Récupération du fichier…",
+                        if (s.sending) appText(R.string.bt_torrentfileactions_connexion_seedbox_envoi)
+                        else if (s.fromPeers) appText(R.string.bt_torrentfileactions_lien_magnet_contient)
+                        else appText(R.string.bt_torrentfileactions_recuperation_fichier),
                         Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
                     )
                     LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(files::cancel) { Text("Annuler") } },
+            dismissButton = { TextButton(files::cancel) { Text(appText(R.string.bt_addtorrentscreen_annuler)) } },
         )
         is TorrentFilesModel.Step.Warn -> AlertDialog(
             onDismissRequest = files::cancel,
-            title = { Text("Torrent privé") },
+            title = { Text(appText(R.string.bt_torrentfileactions_torrent_prive)) },
             text = {
                 Text(
                     (if (s.label.isNotBlank()) s.label + "\n\n" else "") +
-                        "Ce torrent vient d'un tracker privé. Le fichier (et son magnet) contient votre clé personnelle (passkey) : " +
-                        "toute personne qui l'utilise télécharge en votre nom, et le tracker peut bannir votre compte.\n\n" +
-                        "L'envoyer sur votre propre seedbox est normal. Ne le donnez jamais à une autre personne.",
+                        appText(R.string.bt_torrentfileactions_torrent_vient_tracker),
                 )
             },
             confirmButton = {
                 TextButton(files::confirmWarning) {
-                    Text(if (s.goal == Goal.MAGNET) "Copier quand même" else "Partager quand même")
+                    Text(if (s.goal == Goal.MAGNET) appText(R.string.bt_torrentfileactions_copier_quand_meme) else appText(R.string.bt_torrentfileactions_partager_quand_meme))
                 }
             },
-            dismissButton = { TextButton(files::cancel) { Text("Annuler") } },
+            dismissButton = { TextButton(files::cancel) { Text(appText(R.string.bt_addtorrentscreen_annuler)) } },
         )
         is TorrentFilesModel.Step.Save -> LaunchedEffect(s) {
             files.pickerOpened()
@@ -152,8 +152,8 @@ fun TorrentFilesHost(vm: MainViewModel) {
                     .putExtra(Intent.EXTRA_TITLE, s.info.fileName)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 send.clipData = ClipData.newRawUri(s.info.fileName, uri)
-                ctx.startActivity(Intent.createChooser(send, "Partager le fichier .torrent"))
-            }.onFailure { android.widget.Toast.makeText(ctx, "Partage impossible : " + (it.message ?: "erreur"), android.widget.Toast.LENGTH_LONG).show() }
+                ctx.startActivity(Intent.createChooser(send, appText(R.string.bt_torrentfileactions_partager_fichier_torrent)))
+            }.onFailure { android.widget.Toast.makeText(ctx, appText(R.string.bt_torrentfileactions_partage_impossible) + (it.message ?: appText(R.string.bt_torrentfileactions_erreur)), android.widget.Toast.LENGTH_LONG).show() }
             files.shared()
         }
     }

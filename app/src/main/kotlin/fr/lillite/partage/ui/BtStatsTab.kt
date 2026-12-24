@@ -32,15 +32,22 @@ import androidx.compose.ui.unit.dp
 import fr.lillite.partage.BtMonitor
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.PartageApp
+import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.BtBreakdown
 import fr.lillite.partage.bittorrent.BtCounters
 import fr.lillite.partage.bittorrent.TrackerTally
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.MetricHistory
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private enum class BtMetric(val label: String) { RATES("Débits"), PEERS("Pairs"), DHT("Nœuds DHT"), DISK("File d'écriture du disque") }
+private enum class BtMetric(@androidx.annotation.StringRes private val labelRes: Int) {
+    RATES(R.string.bt_btstatstab_debits), PEERS(R.string.bt_btstatstab_pairs), DHT(R.string.bt_btstatstab_nuds_dht), DISK(R.string.bt_btstatstab_file_ecriture_disque);
+
+    /** Lot L3: read in the app's language when shown. */
+    val label: String get() = appText(labelRes)
+}
 
 /**
  * Statistics of the BitTorrent tab: totals (LA-6), graphs over time (LA-8), volumes per day
@@ -69,24 +76,24 @@ fun BtStatsTab(vm: MainViewModel) {
     val colors = listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary)
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Title("Depuis toujours")
-        StatLine("Reçu", Format.size(s.allTimeDownload))
-        StatLine("Envoyé", Format.size(s.allTimeUpload))
-        StatLine("Ratio", "%.2f".format(s.allTimeRatio))
-        Title("Cette session")
-        StatLine("Reçu", Format.size(s.sessionDownload))
-        StatLine("Envoyé", Format.size(s.sessionUpload))
-        StatLine("Débit", "↓ ${Format.rate(s.downloadRate)} · ↑ ${Format.rate(s.uploadRate)}")
-        StatLine("Vitesse réduite", if (s.altSpeedActive) "active" else "non")
-        StatLine("Trafic des trackers", "↓ ${Format.size(s.trackerReceived)} · ↑ ${Format.size(s.trackerSent)}")
-        Title("Réseau")
-        StatLine("Pairs connectés", s.peers.toString())
-        StatLine("Nœuds DHT", s.dhtNodes.toString())
-        StatLine("Torrents", "${torrents.size} (${torrents.count { it.isActive }} actifs)")
-        StatLine("Index DHT local", if (crawl.running) "${crawl.indexed} torrents indexés" else "arrêté")
+        Title(appText(R.string.bt_btstatstab_depuis_toujours))
+        StatLine(appText(R.string.bt_btstatstab_recu), Format.size(s.allTimeDownload))
+        StatLine(appText(R.string.bt_btstatstab_envoye), Format.size(s.allTimeUpload))
+        StatLine(appText(R.string.bt_btstatstab_ratio), "%.2f".format(s.allTimeRatio))
+        Title(appText(R.string.bt_btstatstab_cette_session))
+        StatLine(appText(R.string.bt_btstatstab_recu), Format.size(s.sessionDownload))
+        StatLine(appText(R.string.bt_btstatstab_envoye), Format.size(s.sessionUpload))
+        StatLine(appText(R.string.bt_btstatstab_debit), "↓ ${Format.rate(s.downloadRate)} · ↑ ${Format.rate(s.uploadRate)}")
+        StatLine(appText(R.string.bt_btstatstab_vitesse_reduite), if (s.altSpeedActive) appText(R.string.bt_mot_active) else appText(R.string.bt_btdhttab_non))
+        StatLine(appText(R.string.bt_btstatstab_trafic_trackers), "↓ ${Format.size(s.trackerReceived)} · ↑ ${Format.size(s.trackerSent)}")
+        Title(appText(R.string.bt_btstatstab_reseau))
+        StatLine(appText(R.string.bt_btstatstab_pairs_connectes), s.peers.toString())
+        StatLine(appText(R.string.bt_btstatstab_nuds_dht), s.dhtNodes.toString())
+        StatLine(appText(R.string.bt_bittorrentscreen_torrents), appText(R.string.bt_btstatstab_actifs, torrents.size, torrents.count { it.isActive }))
+        StatLine(appText(R.string.bt_btdhttab_index_dht_local), if (crawl.running) appText(R.string.bt_btstatstab_torrents_indexes, crawl.indexed) else appText(R.string.bt_btstatstab_arrete))
 
         // ---- Graphs (LA-8) ----
-        Title("Graphiques")
+        Title(appText(R.string.bt_btstatstab_graphiques))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             MetricHistory.Period.entries.forEach { p -> FilterChip(period == p, { period = p }, label = { Text(p.label) }) }
         }
@@ -98,58 +105,58 @@ fun BtStatsTab(vm: MainViewModel) {
         val points = remember(tick, period) { h.series(period, now) }
         fun line(name: String, key: String, i: Int) = ChartSeries(name, colors[i], points.map { it.t }.zip(h.values(points, key)))
         val series = when (metric) {
-            BtMetric.RATES -> listOf(line("Réception", BtMonitor.DOWN, 0), line("Envoi", BtMonitor.UP, 1))
-            BtMetric.PEERS -> listOf(line("Pairs", BtMonitor.PEERS, 0))
-            BtMetric.DHT -> listOf(line("Nœuds", BtMonitor.DHT, 0))
-            BtMetric.DISK -> listOf(line("En attente", BtMonitor.DISK, 0))
+            BtMetric.RATES -> listOf(line(appText(R.string.bt_btstatstab_reception), BtMonitor.DOWN, 0), line(appText(R.string.bt_btstatstab_envoi), BtMonitor.UP, 1))
+            BtMetric.PEERS -> listOf(line(appText(R.string.bt_btstatstab_pairs), BtMonitor.PEERS, 0))
+            BtMetric.DHT -> listOf(line(appText(R.string.bt_btdhttab_nuds), BtMonitor.DHT, 0))
+            BtMetric.DISK -> listOf(line(appText(R.string.bt_btstatstab_attente), BtMonitor.DISK, 0))
         }
         TimeChart(
             series, period.stepMs * period.points, now,
             if (metric == BtMetric.RATES) { v -> Format.rate(v) } else if (metric == BtMetric.DISK) { v -> Format.size(v) } else { v -> v.toString() },
-            "Graphique ${metric.label.lowercase()} sur ${period.label}",
+            appText(R.string.bt_btstatstab_graphique, metric.label.lowercase(), period.label),
         )
 
         // ---- Volumes (LA-10) ----
-        Title("Volumes")
+        Title(appText(R.string.bt_btstatstab_volumes))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(!months, { months = false }, label = { Text("Par jour") })
-            FilterChip(months, { months = true }, label = { Text("Par mois") })
+            FilterChip(!months, { months = false }, label = { Text(appText(R.string.bt_btstatstab_jour)) })
+            FilterChip(months, { months = true }, label = { Text(appText(R.string.bt_btstatstab_mois)) })
         }
         val rows = remember(tick, months) { if (months) app.btMonitor.volumes.months() else app.btMonitor.volumes.days() }
-        VolumeBars(rows, if (months) "Volumes par mois" else "Volumes par jour")
+        VolumeBars(rows, if (months) appText(R.string.bt_btstatstab_volumes_mois) else appText(R.string.bt_btstatstab_volumes_jour))
         rows.take(if (months) 24 else 14).forEach { (k, v) ->
-            StatLine(k, "↓ ${Format.size(v.totalDown)} (mobile ${Format.size(v.downMobile)}) · ↑ ${Format.size(v.totalUp)} (mobile ${Format.size(v.upMobile)})")
+            StatLine(k, appText(R.string.bt_btstatstab_mobile_mobile, Format.size(v.totalDown), Format.size(v.downMobile), Format.size(v.totalUp), Format.size(v.upMobile)))
         }
 
         // ---- By category and tracker (LA-9) ----
-        Title("Par catégorie")
+        Title(appText(R.string.bt_btstatstab_categorie))
         BtBreakdown.byCategory(torrents).forEach { g ->
-            StatLine(g.name, "${g.torrents} · ${Format.size(g.size)} · ↓ ${Format.size(g.downloaded)} · ↑ ${Format.size(g.uploaded)} · ratio ${"%.2f".format(g.ratio)}")
+            StatLine(g.name, appText(R.string.bt_btstatstab_ratio2, g.torrents, Format.size(g.size), Format.size(g.downloaded), Format.size(g.uploaded), "%.2f".format(g.ratio)))
         }
-        if (torrents.isEmpty()) Text("Aucun torrent.", style = MaterialTheme.typography.bodySmall)
-        Title("Par tracker")
+        if (torrents.isEmpty()) Text(appText(R.string.bt_btstatstab_aucun_torrent), style = MaterialTheme.typography.bodySmall)
+        Title(appText(R.string.bt_btstatstab_tracker))
         val byTracker = remember(torrents.size, tallies) { BtBreakdown.byTracker(torrents, tallies) }
         byTracker.take(50).forEach { (g, t) ->
-            StatLine(g.name, "${g.torrents} torrent(s) · ${g.peers} pairs · ${t.working} en service · ${t.failing} en erreur")
+            StatLine(g.name, appText(R.string.bt_btstatstab_torrent_pairs_service, g.torrents, g.peers, t.working, t.failing))
         }
-        if (byTracker.size > 50) Text("… et ${byTracker.size - 50} autres trackers.", style = MaterialTheme.typography.bodySmall)
+        if (byTracker.size > 50) Text(appText(R.string.bt_btstatstab_autres_trackers, byTracker.size - 50), style = MaterialTheme.typography.bodySmall)
 
         // ---- Engine counters (LA-7) ----
-        Title("Moteur en détail")
-        Text("Les compteurs de libtorrent, relus toutes les 2 secondes. Ceux marqués « depuis le démarrage » repartent de zéro à chaque lancement.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Title(appText(R.string.bt_btstatstab_moteur_detail))
+        Text(appText(R.string.bt_btstatstab_compteurs_libtorrent_relus), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val read = BtCounters.read(counters)
-        if (read.isEmpty()) Text("Pas encore de compteurs : BitTorrent démarre.", style = MaterialTheme.typography.bodySmall)
+        if (read.isEmpty()) Text(appText(R.string.bt_btstatstab_encore_compteurs_bittorrent), style = MaterialTheme.typography.bodySmall)
         read.forEach { (g, list) ->
             Text(g.title, Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
             list.forEach { (c, v) ->
                 val shown = if (c.kind == BtCounters.Kind.BYTES) Format.size(v) else Format.count(v)
-                Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "${c.label} : $shown. ${c.help}" }) {
+                Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = appText(R.string.em_libelle_valeur, c.label, "$shown. ${c.help}") }) {
                     StatLine(c.label, shown)
                     if (c.help.isNotEmpty()) Text(c.help, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
-        TextButton({ allCounters = !allCounters }) { Text(if (allCounters) "Masquer les autres compteurs" else "Tous les compteurs de libtorrent (${counters.size})") }
+        TextButton({ allCounters = !allCounters }) { Text(if (allCounters) appText(R.string.bt_btstatstab_masquer_autres_compteurs) else appText(R.string.bt_btstatstab_tous_compteurs_libtorrent, counters.size)) }
         if (allCounters) {
             val known = BtCounters.names.toSet()
             counters.entries.filter { it.key !in known }.sortedBy { it.key }.forEach { (k, v) -> StatLine(k, Format.count(v), mono = true) }
