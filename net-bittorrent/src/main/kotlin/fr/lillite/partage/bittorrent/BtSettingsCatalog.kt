@@ -264,6 +264,12 @@ object BtSettingsCatalog {
                 "Se coupe seule avec un proxy ou le mode anonyme, suit l'interface choisie (VPN).",
             { it.vuzeDht }, { b, v -> b.copy(vuzeDht = v) },
         )
+        bool(
+            "vuzeChat", S.DISCOVERY, "Chat BiglyBT",
+            "Salons de discussion de BiglyBT sur la DHT Vuze : un salon par torrent public et les salons généraux, " +
+                "rejoints seulement quand vous les ouvrez. Jamais pour un torrent privé ou I2P. Suit la DHT Vuze.",
+            { it.vuzeChat }, { b, v -> b.copy(vuzeChat = v) },
+        )
         bool("vuzeDhtIpv6", S.DISCOVERY, "DHT Vuze en IPv6", "Rejoint aussi le réseau IPv6 de la DHT Vuze (si le téléphone a une adresse IPv6).", { it.vuzeDhtIpv6 }, { b, v -> b.copy(vuzeDhtIpv6 = v) })
         bool(
             "tribler", S.DISCOVERY, "Réseau Tribler (recherche)",

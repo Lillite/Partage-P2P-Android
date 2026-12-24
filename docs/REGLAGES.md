@@ -530,6 +530,8 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `vuzeDht` | `Boolean` | `true` | — | Looks up and announces the public torrents on the Vuze/BiglyBT DHT too (LD-40): peers that only BiglyBT and Vuze users announce there. Never a private or I2P torrent; off by itself with a proxy or the anonymous mode (its UDP would leave beside them), bound to the chosen interface. |
 | **Découverte de pairs** | | | | |
 | `vuzeDhtIpv6` | `Boolean` | `true` | DHT Vuze en IPv6 | Rejoint aussi le réseau IPv6 de la DHT Vuze (si le téléphone a une adresse IPv6). |
+| **LF-18 (chat BiglyBT) : salons de discussion d'azmsgsync sur la DHT Vuze.** | | | | |
+| `vuzeChat` | `Boolean` | `true` | — | BiglyBT's chat rooms on the Vuze DHT (LF-18): a room per public torrent and BiglyBT's general rooms, joined only when opened. Never for a private or I2P torrent; off with the Vuze DHT. |
 | **LH-7 à LH-10 : la recherche décentralisée de Tribler, sans site.** | | | | |
 | `tribler` | `Boolean` | `true` | — | Searches Tribler's network too (Content Discovery, IPv8): each search goes to 20 Tribler peers, who see its words, not who we are beyond our address. Off by itself with a proxy or the anonymous mode (its UDP would leave beside them), bound to BitTorrent's chosen interface. |
 | `triblerAnswer` | `Boolean` | `true` | — | Answers the searches of Tribler peers, from the torrents learned on Tribler only (never ours). |

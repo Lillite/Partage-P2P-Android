@@ -124,6 +124,23 @@ site's behaviour.
   a try, and the cut is told once the VPN is back (LE-50).
 - The diagnostic report holds neither the e-mail addresses nor the Telegram conversation.
 
+## BiglyBT chat and IRC announces
+
+- Chat (LF-18, LF-20): each room has its own identity (ECDSA signing key) and its own nickname,
+  sealed by `KeystoreSealer` in `chat-biglybt.bin` (kept by the backups); nothing ties two rooms.
+  As in BiglyBT, a room's key comes from its name, which is public: a room is not private. Others' messages are checked by their signature, blocked authors and unwanted
+  words are hidden; a link (magnet, ed2k, web) opens only after a confirmation (the add screen, or
+  the real address shown first).
+- A download's room never exists for a private torrent, an I2P one or one without a v1 hash
+  (LF-23); it is not kept from one start to the next. I2P rooms (LF-19) are not open yet
+  (ticket #283).
+- IRC announces (LF-21, LF-22): TLS connection with the certificate's name checked (plain text only
+  exists if the user turns TLS off themselves). The account key, the server password and the NickServ
+  password are sealed in `irc-annonces.bin`. A torrent's link is built with https only when the
+  definition requires it. The app never writes in the announce channel: it only sends the
+  identification and the commands the definition plans (invitation), then listens. During a VPN
+  cut nothing is sent, not even the server password.
+
 ## Bug reports and diagnostics
 
 - `ReportScrubber` removes from a report: keys, passkeys, passwords, IP addresses, file names,

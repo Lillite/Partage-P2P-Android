@@ -198,6 +198,11 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "plan" -> AppPlanScreen(vm)
         "origins" -> OriginsScreen()
         "seedbox" -> SeedboxSettings(androidx.lifecycle.viewmodel.compose.viewModel())
+
+        "bt-chat" -> BtChatRoomsScreen(vm)
+
+        "bt-irc" -> IrcAnnouncesScreen(vm)
+
         "remotes" -> RemoteClientsScreen(androidx.lifecycle.viewmodel.compose.viewModel()) { go("seedbox") }
         "bt-import" -> BtImportScreen(vm)
         "bt-edit" -> BtEditScreen(vm)
@@ -282,12 +287,19 @@ internal fun pageTitle(p: String) = when (p) {
     "plan" -> "Plan de l'appli"
     "origins" -> "Origines, projets et licences"
     "seedbox" -> "Seedbox"
+    in BT_CHAT_TITLES -> BT_CHAT_TITLES.getValue(p)
     REMOTES_PAGE -> "Clients distants"
     BT_IMPORT_PAGE -> "Importer et exporter la liste"
     BT_EDIT_PAGE -> "Modifier un .torrent"
     SettingsPages.QBT_PLUGINS -> "Extensions de recherche qBittorrent"
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
 }
+
+/** Titles of the BitTorrent chat and announce pages (lot 5c), kept apart so [pageTitle] stays short. */
+internal val BT_CHAT_TITLES = mapOf(
+    "bt-chat" to "Salons de discussion BiglyBT",
+    "bt-irc" to "Annonces IRC",
+)
 
 private const val ALL_NETWORKS_TITLE = "Tous les réseaux"
 private const val ALL_NETWORKS_SUMMARY = "Chaque réseau et sous-réseau (BitTorrent, I2P et i2pd, eMule, Kad, IRC…), activé ou non, avec un test pour chacun ; état des moteurs, Wi-Fi uniquement, connexion instable"

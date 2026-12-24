@@ -45,6 +45,8 @@ object Backups {
         // only the passwords' hashes and the API keys: a restored phone keeps its web interface
         "webui-secrets.bin" to "partage-webui-secrets",
         "commande-code.bin" to "partage-commande",
+        // LF-20: the chat's identities, nicknames, rooms and blocked authors
+        "chat-biglybt.bin" to "partage-chat-biglybt", "irc-annonces.bin" to "partage-irc-annonces",
         // LH-9: the Tribler identity, so that a restored phone is the same peer for Tribler
         "tribler-cle.bin" to "partage-tribler",
     )

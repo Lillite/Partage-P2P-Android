@@ -40,6 +40,8 @@ object NewsLinks {
         "Réseau Tribler" to "route:bt-connexion-avancee",
         "Lecteur intégré" to "route:player-settings",
         "Notifications à distance" to "route:remote-notify",
+        "Chat compatible BiglyBT" to "route:bt-chat",
+        "Annonces IRC" to "route:bt-irc",
     )
 
     /** Where « Y aller » leads for the section [title], or null when it has no button. */

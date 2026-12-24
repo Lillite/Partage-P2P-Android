@@ -733,6 +733,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         scope.launch { while (true) { kotlinx.coroutines.delay(30_000); runCatching { applyKillSwitch() } } }
         // LD-40: the Vuze DHT follows BitTorrent, its settings, the kill switch and the interface every 15 s
         scope.launch(Dispatchers.IO) { while (true) { kotlinx.coroutines.delay(15_000); runCatching { applyVuzeDht() }.onFailure { Journal.w("BitTorrent", "DHT Vuze", it) } } }
+        // LF-21: the IRC announce listeners follow their sources, the kill switch and BitTorrent every 15 s
+        scope.launch(Dispatchers.IO) { while (true) { applyIrc()
+            kotlinx.coroutines.delay(15_000) } }
         // LH-7, LH-10: the Tribler node follows BitTorrent, its settings and the kill switch the same way
         scope.launch(Dispatchers.IO) { while (true) { kotlinx.coroutines.delay(15_000)
             runCatching { tribler.apply() }.onFailure { Journal.w("Tribler", "Nœud Tribler", it) } } }
@@ -753,6 +756,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
         // LD-40: the Vuze DHT's own UDP socket stops with it, at once
         if (why != null && vuze != null) runCatching { applyVuzeDht() }
+        // LF-21: the IRC listeners too (nothing goes out while the VPN is down)
+        if (why != null) applyIrc()
         // LH-10: and the Tribler node's (its gate already refuses every packet)
         if (why != null) runCatching { tribler.apply() }
         if (why != null && !killed) {
@@ -1444,6 +1449,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val why = vuzeDhtBlocked(binds)
         val running = vuze
         if (running != null && (why != null || binds != vuzeOn)) {
+            // LF-18: the chat runs on the DHT's socket: it stops first
+            closeChat()
             runCatching { running.close() }
             vuze = null
             vuzeOn = emptyList()
@@ -1451,6 +1458,116 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (why != null && why.text != vuzeBlock?.text) Journal.i("BitTorrent", "DHT Vuze à l'arrêt : ${why.text}")
         vuzeBlock = why
         if (why == null && vuze == null) startVuzeDht(binds)
+        applyChat()
+    }
+
+    // ---- LF-21 and LF-22: IRC announces ----
+
+    // LF-21 and LF-22: the IRC announce sources, sealed with their secrets, and their listeners
+    val ircStore by lazy { fr.lillite.partage.irc.IrcAnnounceStore(File(context.filesDir, "irc-annonces.bin"), KeystoreSealer("partage-irc-annonces")) }
+    val ircAnnounces by lazy {
+        fr.lillite.partage.irc.IrcAnnounces(ircStore, ::ircBlocked, ::addIrcAnnounce, journal = { Journal.i("IRC", it) }, say = ::ircText)
+    }
+
+    /** The lines of a source's log, in the app's language. */
+    private fun ircText(kind: fr.lillite.partage.irc.IrcAnnounces.Kind, detail: String): String = context.getString(
+        when (kind) {
+            fr.lillite.partage.irc.IrcAnnounces.Kind.STARTING -> R.string.irc_journal_demarrage
+            fr.lillite.partage.irc.IrcAnnounces.Kind.STOPPED -> R.string.irc_journal_arret
+            fr.lillite.partage.irc.IrcAnnounces.Kind.STOPPED_BECAUSE -> R.string.irc_journal_arret_car
+            fr.lillite.partage.irc.IrcAnnounces.Kind.UNREADABLE -> R.string.irc_journal_illisible
+            fr.lillite.partage.irc.IrcAnnounces.Kind.FILTERED -> R.string.irc_journal_ecartee
+            fr.lillite.partage.irc.IrcAnnounces.Kind.NOT_AUTO -> R.string.irc_journal_annonce
+            fr.lillite.partage.irc.IrcAnnounces.Kind.ADDED -> R.string.irc_journal_ajoutee
+            fr.lillite.partage.irc.IrcAnnounces.Kind.FAILED -> R.string.irc_journal_echec
+        },
+        detail,
+    )
+
+    /** Why the announce listeners do not run: the kill switch, or BitTorrent turned off. */
+    fun ircBlocked(): String? = killSwitchReason() ?: if (!prefs.settings.value.bittorrent) context.getString(R.string.irc_annonces_bt_coupe) else null
+
+    /** Called on the listener's own thread: the .torrent is fetched with the definition's headers (cookie), then added. */
+    private fun addIrcAnnounce(feed: fr.lillite.partage.irc.IrcFeed, a: fr.lillite.partage.search.irc.AutodlAnnounces.Announce) {
+        val url = a.torrentUrl
+        require(url.startsWith("https://") || url.startsWith("http://")) { "lien de l'annonce non pris en charge" }
+        val opts = fr.lillite.partage.bittorrent.AddOptions(
+            category = feed.category, startPaused = feed.startPaused, tags = setOf("irc"),
+            origin = fr.lillite.partage.bittorrent.TorrentOrigin.IRC, originDetail = feed.title(),
+        )
+        ircBlocked()?.let { error(it) }
+        // own thread (the listener's): BitTorrent started if it is not yet, as the RSS rules do
+        kotlinx.coroutines.runBlocking {
+            ensureStarted()
+            torrent.addTorrentBytesEx(torrent.fetchTorrent(url, a.headers), opts)
+        }
+    }
+
+    /** Applied on each change of the sources and every 15 s (kill switch, BitTorrent switched). */
+    fun applyIrc() {
+        runCatching { ircAnnounces.apply() }.onFailure { Journal.w("IRC", "Annonces IRC", it) }
+    }
+
+    // ---- LF-18 and LF-20: BiglyBT's chat rooms, on the Vuze DHT's IPv4 node ----
+
+    /** Identities, nicknames, rooms joined and blocked authors, sealed by the keystore. */
+    val chatStore by lazy { fr.lillite.partage.chat.BtChatStore(File(context.filesDir, "chat-biglybt.bin"), KeystoreSealer("partage-chat-biglybt")) }
+
+    @Volatile private var chat: fr.lillite.partage.bittorrent.vuze.chat.VuzeChat? = null
+    private val _chatChanges = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /** Changes at each message received, so that an open room follows. */
+    val chatChanges: StateFlow<Int> = _chatChanges
+
+    /** The chat while it runs (the Vuze DHT runs and the setting allows it), or null. */
+    fun chat(): fr.lillite.partage.bittorrent.vuze.chat.VuzeChat? = chat
+
+    /** Why the chat does not run now (its setting, or the Vuze DHT's reason), or null while it runs. */
+    fun chatWhy(): String? = when {
+        !btSettings().vuzeChat -> context.getString(R.string.chat_bt_off)
+        chat == null -> vuzeBlock?.text ?: context.getString(R.string.chat_bt_starting)
+        else -> null
+    }
+
+    /** The room of torrent [id], or null: a private or I2P torrent never has one (LF-23). */
+    fun chatRoomOf(id: String): String? = runCatching { torrent.chatRoom(id) }.getOrNull()
+
+    /**
+     * Opens [room]; a general room is kept among the rooms joined (opened again at the next start), a
+     * torrent's room only while the app runs: it is not announced again for a torrent deleted since.
+     */
+    fun joinChat(room: String): Boolean {
+        val c = chat ?: return false
+        if (!c.open(room)) return false
+        if (!room.startsWith(fr.lillite.partage.bittorrent.vuze.chat.VuzeChat.DOWNLOAD_PREFIX)) chatStore.join(room)
+        return true
+    }
+
+    fun leaveChat(room: String) {
+        chatStore.leave(room)
+        chat?.close(room)
+    }
+
+    @Synchronized private fun applyChat() {
+        val service = vuze
+        if (service == null || !btSettings().vuzeChat) {
+            closeChat()
+            return
+        }
+        if (chat != null) return
+        val dht = service.mainDht ?: return
+        chat = fr.lillite.partage.bittorrent.vuze.chat.VuzeChat(dht, chatStore, log = { Journal.i("BitTorrent", it) }).also { c ->
+            c.onMessage = { _ -> _chatChanges.value++ }
+            chatStore.rooms().forEach { c.open(it) }
+        }
+        Journal.i("BitTorrent", "Chat BiglyBT démarré")
+    }
+
+    @Synchronized private fun closeChat() {
+        val c = chat ?: return
+        chat = null
+        runCatching { c.close() }
+        Journal.i("BitTorrent", "Chat BiglyBT arrêté")
     }
 
     /** Why the Vuze DHT must not run now, or null. */

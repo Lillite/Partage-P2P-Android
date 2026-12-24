@@ -48,6 +48,8 @@ internal val BT_TOOLS = listOf(
     BtTool("trackers", "Trackers publics", "Catalogue des trackers publics ajoutés aux torrents publics."),
     BtTool(INDEX_PAGE, "Index des torrents", "Contenu, protection, fraîcheur, parcourir, exporter et importer l'index local."),
     BtTool("seedbox", "Seedbox", "Envoyer des torrents à une seedbox."),
+    BtTool("bt-irc", "Annonces IRC", "Ajouter tout seul les torrents annoncés sur un salon IRC, avec une définition autodl et des filtres."),
+    BtTool("bt-chat", "Salons de discussion BiglyBT", "Discuter avec les utilisateurs de BiglyBT, salons généraux et salon de chaque torrent public."),
 )
 
 /** OA-19: the BitTorrent settings pages that left this list for BitTorrent › Réglages (still opened by their routes). */

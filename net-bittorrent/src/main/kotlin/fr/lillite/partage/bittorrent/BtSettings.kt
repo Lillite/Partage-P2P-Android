@@ -316,6 +316,13 @@ data class BtSettings(
     val vuzeDhtIpv6: Boolean = true,
     // ---- fin LD-40
 
+    // ---- LF-18 (chat BiglyBT) : salons de discussion d'azmsgsync sur la DHT Vuze.
+    /**
+     * BiglyBT's chat rooms on the Vuze DHT (LF-18): a room per public torrent and BiglyBT's general
+     * rooms, joined only when opened. Never for a private or I2P torrent; off with the Vuze DHT.
+     */
+    val vuzeChat: Boolean = true,
+    // ---- fin LF-18
     // ---- LH-7 à LH-10 (réseau Tribler, lot 7a) : la recherche décentralisée de Tribler, sans site.
     /**
      * Searches Tribler's network too (Content Discovery, IPv8): each search goes to 20 Tribler peers,
