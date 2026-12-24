@@ -131,10 +131,24 @@ class VuzeService(
         return list.sumOf { runCatching { it.announce(userKey, value, 0) }.getOrDefault(0) }
     }
 
-    /** LF-13: the values others wrote under [userKey], read by every node of ours. */
+    /**
+     * LF-13: the values others wrote under [userKey], read by every node of ours. An interrupted
+     * thread stops at once (InterruptedException), so that a caller's time limit holds (LF-17).
+     */
+    @Suppress("TooGenericExceptionCaught", "SwallowedException")
     fun valuesOf(userKey: ByteArray): List<ByteArray> {
         val list = synchronized(this) { nodes.toList() }
-        return list.flatMap { runCatching { it.values(userKey) }.getOrDefault(emptyList()) }.distinctBy { it.toList() }
+        return list.flatMap { n ->
+            if (Thread.interrupted()) throw InterruptedException()
+            try {
+                n.values(userKey)
+            } catch (e: InterruptedException) {
+                throw e
+            } catch (e: Exception) {
+                // one node that fails (socket closed, IPv6 gone) leaves the others' answers
+                emptyList()
+            }
+        }.distinctBy { it.toList() }
     }
 
     /** True while an IPv6 node runs. */

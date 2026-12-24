@@ -56,17 +56,7 @@ object SimilarTorrents {
             .forEach { m ->
                 val key = (m.facts.v1Hash ?: m.facts.v2Hash ?: m.facts.id).lowercase()
                 val had = best[key]
-                when {
-                    had == null -> best[key] = m
-
-                    m.why.ordinal >= had.why.ordinal -> Unit
-
-                    // a torrent of the list or the history keeps its line (its .torrent, its trackers),
-                    // only the surer reason is taken: a line said by others never replaces it
-                    had.facts.where == SIMILAR_LIST || had.facts.where == SIMILAR_HISTORY -> best[key] = had.copy(why = m.why, sharedFiles = m.sharedFiles)
-
-                    else -> best[key] = m
-                }
+                best[key] = merged(had, m)
             }
         return best.values.asSequence()
             .sortedWith(compareBy<Match>({ it.why.ordinal }, { -it.sharedFiles }, { it.facts.name }))
@@ -91,6 +81,23 @@ object SimilarTorrents {
         }
         if (myName.length >= 4 && normalName(c.name) == myName) return Match(c, Why.SAME_NAME, 0)
         return null
+    }
+
+    /**
+     * The line kept for one torrent found twice. A torrent of the list or the history keeps its line
+     * (its .torrent, its trackers), whatever came first, with the surer reason; a line said by others
+     * never replaces it, and a claim about a torrent whose own roots are known is not believed.
+     */
+    private fun merged(had: Match?, m: Match): Match {
+        if (had == null) return m
+        val mine = { x: Match -> x.facts.where == SIMILAR_LIST || x.facts.where == SIMILAR_HISTORY }
+        val (keep, other) = when {
+            mine(had) -> had to m
+            mine(m) -> m to had
+            else -> return if (m.why.ordinal < had.why.ordinal) m else had
+        }
+        val believed = !(other.facts.claimed && keep.facts.fileRoots.isNotEmpty())
+        return if (believed && other.why.ordinal < keep.why.ordinal) keep.copy(why = other.why, sharedFiles = other.sharedFiles) else keep
     }
 
     /** BEP 52: one equal file root proves one equal file, whatever the names; said by others (LF-17), it is announced only. */

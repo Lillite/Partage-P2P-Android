@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.bittorrent.social.FileRootCodec
 import fr.lillite.partage.bittorrent.vuze.VuzePeers
 import fr.lillite.partage.bittorrent.vuze.VuzeService
 import kotlinx.coroutines.runBlocking
@@ -92,8 +93,7 @@ class SimilarVuzeTest {
             assertEquals(5.0, withStars!!.stars!!, 0.0)
             assertEquals(1, withStars!!.reviews)
 
-            // the local list does not wait for the DHT Vuze
-            assertTrue(b.similarTo(mine).none { it.facts.where == SIMILAR_VUZE })
+            listTorrentKeepsItsStars(a, b, open, mine)
 
             // LF-23: the private torrent was never said, its common file finds nothing
             Thread.sleep(2_000)
@@ -107,10 +107,71 @@ class SimilarVuzeTest {
             val fromClosed = b.similarWithRoots(closed)
             b.similarReviews(closed, fromClosed + m)
             assertEquals("aucune recherche pour un torrent privé", before, b.similarLookups.get())
+
+            biggestTorrentIsSaid(a, root, film)
         } finally {
             a.close()
             b.close()
             dhts.forEach { it.first.close() }
+            root.deleteRecursively()
+        }
+    }
+
+    private suspend fun listTorrentKeepsItsStars(a: TorrentEngine, b: TorrentEngine, open: String, mine: String) {
+        // a public hybrid torrent added by its v1 magnet changes id once its files come: it keeps its
+        // stars all the same (its first history line, under the v1 id, does not close it)
+        val v1 = a.torrents.value.first { it.id == open }.v1Hash!!
+        b.addMagnet("magnet:?xt=urn:btih:$v1")
+        assertTrue("métadonnées jamais reçues", until(60_000) {
+            b.torrents.value.firstOrNull { it.v1Hash == v1 }?.let { t ->
+                b.connectPeer(t.id, "127.0.0.1", TestPorts.listening(a))
+                t.totalSize > 0
+            } == true
+        })
+        val inList = b.similarTo(mine).first { it.facts.v1Hash == v1 }
+        assertEquals(SIMILAR_LIST, inList.facts.where)
+        assertEquals(SimilarTorrents.Why.SAME_CONTENT, inList.why)
+        var listStars: SimilarTorrents.Match? = null
+        assertTrue("avis du torrent de la liste jamais lus", until(30_000) { runBlocking { b.similarReviews(mine, listOf(inList)) }.single().also { listStars = it }.stars != null })
+        assertEquals(5.0, listStars!!.stars!!, 0.0)
+
+        // a history line is never asked for: its flags are no longer known
+        val gone = SimilarTorrents.Match(SimilarTorrents.Facts("h", "Ancien", v1Hash = "ab".repeat(20), where = SIMILAR_HISTORY), SimilarTorrents.Why.SAME_NAME, 0)
+        val n = b.similarLookups.get()
+        assertEquals(null, b.similarReviews(mine, listOf(gone)).single().stars)
+        assertEquals(n, b.similarLookups.get())
+    }
+
+    private suspend fun biggestTorrentIsSaid(a: TorrentEngine, root: File, film: ByteArray) {
+        // the DHT Vuze keeps one value per sender and key: the biggest torrent holding the file is said
+        val pack = File(root, "src/Le.Film.Pack").apply { mkdirs() }
+        File(pack, "film.mkv").writeBytes(film)
+        File(pack, "bonus.mkv").writeBytes(ByteArray(2 shl 20) { (it * 5 + 3).toByte() })
+        a.preview(a.createTorrent(CreateRequest(pack, addPublicTrackers = false), seed = true))
+        assertTrue(until(30_000) { a.torrents.value.count { it.totalSize > 0 } == 3 })
+        val said = a.rootValues(a.torrents.value.map { it.id }.toSet()).values.mapNotNull { FileRootCodec.decode(it)?.name }.toSet()
+        assertEquals(setOf("Le.Film.Pack"), said)
+    }
+
+    /** LF-17: a put no node took is noted, to be made again 15 min later; names said by others are cleaned. */
+    @Test fun aPutNoNodeTookIsNotedAndNamesAreCleaned() = runBlocking {
+        val root = Files.createTempDirectory("semblables-vuze-seul").toFile()
+        // a DHT Vuze that never started: no node takes anything
+        val alone = VuzeService(TestPorts.free(), listOf(InetAddress.getByName("127.0.0.80")), { emptyList() }, { null }, { _, _ -> }, { emptyList() }, fast)
+        val e = TorrentEngine(File(root, "e"), File(root, "e/dl"), options(TestPorts.free()))
+        try {
+            e.vuzeService = { alone }
+            e.start()
+            create(e, root, "seul", "film.mkv", ByteArray(2 shl 20) { (it * 3).toByte() })
+            assertTrue(until(30_000) { e.torrents.value.any { it.totalSize > 0 } })
+            e.rootsDue(force = true)
+            val taken = e.rootsTaken()
+            assertEquals(1, taken.size)
+            assertEquals(false, taken.values.single())
+            assertEquals("abcd", e.cleanName("a\u202Eb\u0000c\u2028d\u2029"))
+        } finally {
+            e.close()
+            alone.close()
             root.deleteRecursively()
         }
     }

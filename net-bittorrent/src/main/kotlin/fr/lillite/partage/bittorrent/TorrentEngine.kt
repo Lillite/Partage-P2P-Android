@@ -5658,18 +5658,22 @@ class TorrentEngine(
      */
     private fun closedHashes(): Set<String> {
         val out = HashSet<String>()
+        // every name of a torrent of the list: its id, v1 and v2 hashes (a hybrid magnet changes id
+        // once its files are known, its first history line keeps the v1 one)
         val inList = HashSet<String>()
         synchronized(sessionLock) {
             forEachHandle { h ->
-                if (h.isValid) inList += idOf(h)
-                if (h.isValid && !mayGoOut(h)) {
-                    val ih = h.swig().info_hashes()
-                    if (ih.has_v1()) out += ih.getV1().to_hex().lowercase()
-                    if (ih.has_v2()) out += ih.getV2().to_hex().lowercase()
-                }
+                if (!h.isValid) return@forEachHandle
+                val ih = h.swig().info_hashes()
+                val names = listOfNotNull(idOf(h), ih.takeIf { it.has_v1() }?.getV1()?.to_hex(), ih.takeIf { it.has_v2() }?.getV2()?.to_hex()).map { it.lowercase() }
+                inList += names
+                // closed unless known to go out: a throw, or files not known yet (privacy unknown), keeps it closed
+                if (runCatching { !(mayGoOut(h) && h.status().hasMetadata()) }.getOrDefault(true)) out += names
             }
         }
-        history.entries.value.filter { it.id !in inList }.forEach { e -> listOfNotNull(e.v1Hash, e.v2Hash, e.id).forEach { out += it.lowercase() } }
+        history.entries.value
+            .filter { e -> listOfNotNull(e.id, e.v1Hash, e.v2Hash).none { it.lowercase() in inList } }
+            .forEach { e -> listOfNotNull(e.v1Hash, e.v2Hash, e.id).forEach { out += it.lowercase() } }
         return out
     }
 
@@ -5692,30 +5696,30 @@ class TorrentEngine(
         if (c.me.fileRoots.isEmpty() || runCatching { publishable(id) }.isFailure) return emptyList()
         val codec = fr.lillite.partage.bittorrent.social.FileRootCodec
         val unwanted = unwantedWords()
-        val got = kotlinx.coroutines.withTimeoutOrNull(ROOTS_LOOKUP_MS) {
-            kotlinx.coroutines.coroutineScope {
-                bigRoots(id).map { root ->
-                    async {
-                        val key = codec.dhtKey(Bep44.unhex(root) ?: return@async emptyList())
-                        similarLookups.incrementAndGet()
-                        val values = runCatching { kotlinx.coroutines.runInterruptible { vuze.valuesOf(key) } }.getOrDefault(emptyList())
-                        values.asSequence().mapNotNull { codec.decode(it) }
-                            .map { it.copy(name = cleanName(it.name)) }
-                            .filter { it.v1Hash !in c.closed && it.name.isNotBlank() && !fr.lillite.partage.core.chat.SpamWords.unwanted(it.name, unwanted, links = true) }
-                            .take(ROOT_VALUES_KEPT)
-                            .map { SimilarTorrents.Facts(it.v1Hash, it.name, v1Hash = it.v1Hash, size = it.size, fileRoots = setOf(root), where = SIMILAR_VUZE, claimed = true) }
-                            .toList()
-                    }
-                }.awaitAll().flatten()
-            }
+        return kotlinx.coroutines.coroutineScope {
+            bigRoots(id).map { root ->
+                async {
+                    val key = codec.dhtKey(Bep44.unhex(root) ?: return@async emptyList())
+                    similarLookups.incrementAndGet()
+                    // each lookup has its own limit: one slow root never throws away the others' answers
+                    val values = kotlinx.coroutines.withTimeoutOrNull(ROOTS_LOOKUP_MS) { kotlinx.coroutines.runInterruptible { vuze.valuesOf(key) } }.orEmpty()
+                    values.asSequence()
+                        .mapNotNull { codec.decode(it) }
+                        .map { it.copy(name = cleanName(it.name)) }
+                        .filter { it.v1Hash !in c.closed && it.name.isNotBlank() && !fr.lillite.partage.core.chat.SpamWords.unwanted(it.name, unwanted, links = true) }
+                        .take(ROOT_VALUES_KEPT)
+                        .map { SimilarTorrents.Facts(it.v1Hash, it.name, v1Hash = it.v1Hash, size = it.size, fileRoots = setOf(root), where = SIMILAR_VUZE, claimed = true) }
+                        .toList()
+                }
+            }.awaitAll().flatten()
         }
-        return got.orEmpty()
     }
 
     /** A name said by someone else, without control nor direction characters (they could turn the line around). */
-    private fun cleanName(s: String): String = s.filter { ch ->
+    internal fun cleanName(s: String): String = s.filter { ch ->
         val t = Character.getType(ch)
-        t != Character.CONTROL.toInt() && t != Character.FORMAT.toInt()
+        t != Character.CONTROL.toInt() && t != Character.FORMAT.toInt() &&
+            t != Character.LINE_SEPARATOR.toInt() && t != Character.PARAGRAPH_SEPARATOR.toInt()
     }.trim()
 
     /** LF-17: the BEP 52 roots (hex) of the biggest real files of [id], at most FileRootCodec.MAX_FILES. */
@@ -5731,31 +5735,35 @@ class TorrentEngine(
             .distinct().take(fr.lillite.partage.bittorrent.social.FileRootCodec.MAX_FILES)
     } ?: emptyList()
 
-    @Volatile private var rootsSaidAt = 0L
-    @Volatile private var rootsTriedAt = 0L
-    @Volatile private var rootsSaidIds: Set<String> = emptySet()
+    /** LF-17: per root (hex), when it was last said and with which value, or last tried in vain. */
+    private class RootSaid(val at: Long, val value: ByteArray, val ok: Boolean)
+
+    private val rootsSaid = ConcurrentHashMap<String, RootSaid>()
+
+    /** LF-17, for the tests: per root, whether a node of the DHT Vuze took it the last time. */
+    internal fun rootsTaken(): Map<String, Boolean> = rootsSaid.mapValues { it.value.ok }
 
     /**
-     * LF-17: the biggest files of the public hybrid torrents of the list said in the DHT Vuze every
-     * 4 h, like the reviews (values live 8 h there), and as soon as a torrent comes, so that the
-     * « Semblables » of other users find them. Only torrents that may go out (the rule of the
-     * reviews: never private, I2P or without DHT). A try that reached no node is made again 15 min later.
+     * LF-17: the biggest files of the public hybrid torrents of the list said in the DHT Vuze, so that
+     * the « Semblables » of other users find them. Only torrents that may go out (the rule of the
+     * reviews: never private, I2P or without DHT). A root is said when it is new or its value changed,
+     * again every 4 h like the reviews (values live 8 h there); a try that reached no node is made
+     * again 15 min later ([force] for the tests: at once).
      */
     internal fun rootsDue(force: Boolean = false) {
         val vuze = vuzeService?.invoke() ?: return
         val now = System.currentTimeMillis()
         val ids = synchronized(sessionLock) { HashSet<String>().also { l -> forEachHandle { h -> if (h.isValid) l += idOf(h) } } }
-        val due = !rootsSaidIds.containsAll(ids) || now - rootsSaidAt >= REVIEW_VUZE_MS
-        val waiting = rootsTriedAt > rootsSaidAt && now - rootsTriedAt < MUTABLE_RETRY_MS
-        if (!force && (!due || waiting)) return
         val values = rootValues(ids)
+        rootsSaid.keys.retainAll(values.keys)
         val codec = fr.lillite.partage.bittorrent.social.FileRootCodec
-        val took = values.entries.sumOf { (root, v) -> runCatching { vuze.putValue(codec.dhtKey(Bep44.unhex(root)!!), v) }.getOrDefault(0) }
-        if (took > 0 || values.isEmpty()) {
-            rootsSaidAt = now
-            rootsSaidIds = ids
-        } else {
-            rootsTriedAt = now
+        for ((root, v) in values) {
+            val last = rootsSaid[root]
+            val due = last == null || !last.value.contentEquals(v) ||
+                now - last.at >= (if (last.ok) REVIEW_VUZE_MS else MUTABLE_RETRY_MS)
+            if (!due && !force) continue
+            val took = runCatching { vuze.putValue(codec.dhtKey(Bep44.unhex(root)!!), v) }.getOrDefault(0)
+            rootsSaid[root] = RootSaid(now, v, took > 0)
         }
     }
 
@@ -5763,7 +5771,7 @@ class TorrentEngine(
      * LF-17: the value to say under each root (hex). The DHT Vuze keeps one value per sender and
      * key: when two torrents of the list hold the same file, the biggest torrent is said.
      */
-    private fun rootValues(ids: Set<String>): Map<String, ByteArray> {
+    internal fun rootValues(ids: Set<String>): Map<String, ByteArray> {
         val best = HashMap<String, Pair<Long, ByteArray>>()
         for (id in ids) {
             val ih = runCatching { publishable(id) }.getOrNull() ?: continue
@@ -5784,8 +5792,10 @@ class TorrentEngine(
      */
     suspend fun similarReviews(targetId: String, matches: List<SimilarTorrents.Match>, max: Int = 20): List<SimilarTorrents.Match> = withContext(Dispatchers.IO) {
         val vuze = vuzeService?.invoke() ?: return@withContext matches
-        if (runCatching { publishable(targetId) }.isFailure) return@withContext matches
         val closed = closedHashes()
+        // the starting torrent itself must be one that may go out: reading would show interest in it
+        val target = synchronized(sessionLock) { handle(targetId)?.let { h -> listOfNotNull(idOf(h), h.swig().info_hashes().takeIf { it.has_v1() }?.getV1()?.to_hex()) } }
+        if (target == null || target.any { it.lowercase() in closed }) return@withContext matches
         val asked = matches.asSequence().filter { m ->
             val h = m.facts.v1Hash?.lowercase()
             h != null && h.length == 40 && h !in closed && m.facts.where != SIMILAR_HISTORY &&
@@ -5794,21 +5804,20 @@ class TorrentEngine(
         val codec = fr.lillite.partage.bittorrent.social.ReviewCodec
         val verify = { sig: ByteArray, msg: ByteArray, pk: ByteArray -> org.libtorrent4j.Ed25519.verify(sig, msg, pk) }
         val unwanted = unwantedWords()
-        val stars = kotlinx.coroutines.withTimeoutOrNull(ROOTS_LOOKUP_MS) {
-            kotlinx.coroutines.coroutineScope {
-                asked.map { m ->
-                    async {
-                        val hex = m.facts.v1Hash!!.lowercase()
-                        val ih = Bep44.unhex(hex) ?: return@async hex to emptyList<Int>()
-                        similarLookups.incrementAndGet()
-                        val records = runCatching { kotlinx.coroutines.runInterruptible { vuze.valuesOf(codec.dhtKey(ih)) } }.getOrDefault(emptyList())
-                        val kept = codec.keep(records.mapNotNull { codec.decode(ih, it, verify) }) { fr.lillite.partage.core.chat.SpamWords.unwanted(it, unwanted, links = true) }
-                        hex to kept.map { it.stars }
-                    }
-                }.awaitAll().toMap()
-            }
+        val stars = kotlinx.coroutines.coroutineScope {
+            asked.map { m ->
+                async {
+                    val hex = m.facts.v1Hash!!.lowercase()
+                    val ih = Bep44.unhex(hex) ?: return@async hex to emptyList<Int>()
+                    similarLookups.incrementAndGet()
+                    // each lookup has its own limit: one slow torrent never throws away the others' stars
+                    val records = kotlinx.coroutines.withTimeoutOrNull(ROOTS_LOOKUP_MS) { kotlinx.coroutines.runInterruptible { vuze.valuesOf(codec.dhtKey(ih)) } }.orEmpty()
+                    val kept = codec.keep(records.mapNotNull { codec.decode(ih, it, verify) }) { fr.lillite.partage.core.chat.SpamWords.unwanted(it, unwanted, links = true) }
+                    hex to kept.map { it.stars }
+                }
+            }.awaitAll().toMap()
         }
-        SimilarTorrents.withReviews(matches, stars.orEmpty())
+        SimilarTorrents.withReviews(matches, stars)
     }
 
     private fun factsOf(h: TorrentHandle, where: String): SimilarTorrents.Facts? {
