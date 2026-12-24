@@ -320,7 +320,13 @@
     <string name="webui_mdp">Mot de passe (8 caractères min.)</string>
     <string name="webui_mdp_invite">Mot de passe invité (lecture seule, facultatif)</string>
     <string name="webui_mdp_invite_aide">L\'invité voit les transferts et les vitesses, sans rien pouvoir changer. 5 erreurs : blocage d\'une minute, puis de plus en plus long</string>
-    <string name="webui_mdp_scelle">Mot de passe enregistré, scellé par le coffre de clés du téléphone (jamais en clair)</string>
+    <string name="webui_mdp_garde">Déjà choisi : laisse vide pour le garder (il n\'est gardé que sous forme d\'empreinte, il ne peut pas être réaffiché)</string>
+    <string name="webui_mdp_invite_garde">Compte invité actif : laisse vide pour garder son mot de passe, ou écris-en un nouveau</string>
+    <string name="webui_retirer_invite">Supprimer le compte invité</string>
+    <string name="webui_invite_retire">Compte invité supprimé</string>
+    <string name="webui_retirer_invite_question">Supprimer le compte invité ? Les navigateurs et applis qui l\'utilisent ne pourront plus se connecter.</string>
+    <string name="webui_annuler_invite">Annuler</string>
+    <string name="webui_mdp_scelle">Mot de passe enregistré sous forme d\'empreinte salée et lente (PBKDF2, comme qBittorrent), scellée par le coffre de clés du téléphone : jamais en clair</string>
     <string name="webui_port">Port</string>
     <string name="webui_enregistrer">Enregistrer</string>
     <string name="webui_enregistre">Enregistré</string>
