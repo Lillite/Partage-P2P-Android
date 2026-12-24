@@ -18,6 +18,7 @@ Un test JVM (`AppPlanTest`) échoue quand ce fichier ne correspond plus au regis
   - Réglages de la recherche
     - Sources
       - Sources de la recherche (`search-sources`)
+    - Où je cherche (`where`)
   - Liste de souhaits
     - Liste de souhaits et séries (`wishes`)
 - **Flux** (onglet `feed`)
