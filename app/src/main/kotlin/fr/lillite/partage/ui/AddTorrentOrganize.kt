@@ -16,12 +16,14 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.BtAddPreset
 import fr.lillite.partage.bittorrent.BtOrganizeSettings
 import fr.lillite.partage.bittorrent.EndAction
 import fr.lillite.partage.bittorrent.FakeCheck
 import fr.lillite.partage.bittorrent.StopCondition
 import fr.lillite.partage.bittorrent.TorrentPreview
+import fr.lillite.partage.i18n.appText
 
 /* Lot 3a on the add window: presets (LC-13), probable fakes (LC-12), stop and end of this torrent (LC-8, LC-11). */
 
@@ -30,7 +32,7 @@ import fr.lillite.partage.bittorrent.TorrentPreview
 internal fun AddPresets(org: BtOrganizeSettings, apply: (BtAddPreset) -> Unit) {
     if (org.presets.isEmpty()) return
     Column(Modifier.padding(top = 8.dp)) {
-        Text("Préréglages", style = MaterialTheme.typography.labelLarge)
+        Text(appText(R.string.bt_addtorrentorganize_prereglages), style = MaterialTheme.typography.labelLarge)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             org.presets.forEach { p -> AssistChip(onClick = { apply(p) }, label = { Text(p.name) }) }
         }
@@ -46,7 +48,7 @@ internal fun AddFakeWarnings(org: BtOrganizeSettings, preview: TorrentPreview?) 
     Column(Modifier.padding(vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
         warnings.forEach { w ->
             Text(
-                (if (w.danger) "Attention : " else "À vérifier : ") + w.text,
+                (if (w.danger) appText(R.string.bt_addtorrentorganize_attention) else appText(R.string.bt_addtorrentorganize_verifier)) + w.text,
                 color = if (w.danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -57,6 +59,6 @@ internal fun AddFakeWarnings(org: BtOrganizeSettings, preview: TorrentPreview?) 
 /** LC-8, LC-11: this torrent's stop and end, « réglage général » by default. */
 @Composable
 internal fun AddStopAndEnd(stop: StopCondition?, setStop: (StopCondition?) -> Unit, end: EndAction?, setEnd: (EndAction?) -> Unit) {
-    OrgChoice("Arrêt automatique", listOf<StopCondition?>(null) + StopCondition.entries, stop, { it?.label ?: "Réglage général" }, setStop)
-    OrgChoice("À la fin", listOf<EndAction?>(null) + EndAction.entries, end, { it?.label ?: "Réglage général" }, setEnd)
+    OrgChoice(appText(R.string.bt_addtorrentorganize_arret_automatique), listOf<StopCondition?>(null) + StopCondition.entries, stop, { it?.label ?: appText(R.string.bt_addtorrentorganize_reglage_general) }, setStop)
+    OrgChoice(appText(R.string.bt_addtorrentorganize_fin), listOf<EndAction?>(null) + EndAction.entries, end, { it?.label ?: appText(R.string.bt_addtorrentorganize_reglage_general) }, setEnd)
 }

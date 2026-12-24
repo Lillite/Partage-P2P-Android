@@ -235,3 +235,18 @@
 - « Tout réparer » montre d'abord la liste de ce qu'il va faire (démarrer un réseau arrêté, rouvrir les ports d'eMule, se reconnecter à un serveur, recharger les listes) et ne change aucun réglage.
 - Sa partie Diagnostic réunit le journal, les plantages et rapports, et « Garder l'appli active ».
 - La carte « Réseaux » de l'Accueil ouvre le Centre et montre son résumé ; un point à corriger marque Réglages.
+
+# Flux en anglais
+- Le Flux, ses règles, ses profils de qualité et les flux RSS s'affichent en anglais quand l'appli est en anglais (Réglages › Apparence › Langue). Les noms des flux, des règles et des dossiers restent ceux que tu as choisis.
+- Les outils (créer un torrent, filtre IP, statistiques, trackers), Mes fichiers (corbeille, place occupée, empreintes, extension RAR) et l'automatisation (sauvegardes, passage à un nouveau téléphone, profils et règles, bilan du trafic, Tasker) s'affichent aussi en anglais.
+- Réglages › Apparence et affichage et les réglages d'eMule s'affichent aussi en anglais, et « Rechercher partout » trouve les réglages dans la langue de l'appli.
+- L'aide de chaque réglage d'eMule, les profils, les raccourcis de l'icône, la page Journal et diagnostic, « Garder l'appli active », le Centre de santé et Protection s'affichent aussi en anglais.
+- L'onglet eMule (transferts, partagés, envois, serveurs, Kad, clients, annuaire), l'état d'eMule et son assistant s'affichent aussi en anglais.
+- L'onglet BitTorrent (liste, détail d'un torrent, ajout, statistiques, DHT, automatisation, seedbox) s'affiche aussi en anglais.
+- L'Accueil, Tous les réseaux, l'assistant du premier lancement, la page Mises à jour, la messagerie, l'organisation des téléchargements, l'explorateur de dossiers, les sites de recherche, la liste de souhaits et Origines s'affichent aussi en anglais.
+- Dans Tous les réseaux, l'état et le résultat de « Vérifier » de chaque réseau, et les points du Centre de santé, s'affichent aussi en anglais.
+- La barre du bas et la page Plus, le planificateur et l'IRC d'eMule, les outils de fichiers d'un torrent, la connexion d'un flux, les graphiques, les alertes du Flux, l'écran de verrouillage et les widgets s'affichent aussi en anglais.
+- Les messages des mises à jour et des extensions, des ajouts de flux et du quota BitTorrent sur données mobiles s'affichent aussi en anglais.
+- Les lignes de Tous les réseaux, leurs familles, leurs choix et leurs valeurs s'affichent aussi en anglais ; la recherche de la page trouve les mots des deux langues.
+- Le glossaire (Réglages › Aide et glossaire) et les boutons « ? » des réglages s'affichent aussi en anglais, et trouvent les mots anglais des réglages.
+- Les notifications des téléchargements (progression, BitTorrent, fichiers terminés, archives, souhaits, recherches enregistrées, résumé des heures calmes) suivent la langue de l'appli.

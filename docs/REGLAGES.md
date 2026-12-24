@@ -112,6 +112,8 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `blockedWords` | `List<String>` | `emptyList()` | Results whose name holds one of these words are never shown (ED-25). |
 | `hideFakes` | `Boolean` | `false` | Hide fakes and suspects instead of showing them in red. |
 | `liveSearch` | `Boolean` | `true` | The open search keeps asking its sources for files published since, at a careful rhythm. |
+| `countSearchSources` | `Boolean` | `true` | RS-26, RS-27: the public BitTorrent results without sources get theirs from the public trackers (the DHT below). |
+| `countSearchSourcesDht` | `Boolean` | `false` | RS-26: the results no public tracker knows are also asked to the DHT (off: +1 point at the bench). |
 | `showOrigins` | `Boolean` | `true` | Each result shows the sites and networks that gave it (« Trouvé sur »). |
 | `searchHistoryOff` | `Boolean` | `false` | The searches typed are not kept (history off); what was kept stays until cleared. |
 | `findRecentOff` | `Boolean` | `false` | OA-33: the universal search keeps no recent searches; what was kept stays until cleared. |
@@ -152,6 +154,8 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `files` | `FilesSettings` | `FilesSettings()` | What happens to finished files (lot F). |
 | `btTab` | `BtTabSettings` | `BtTabSettings()` | The BitTorrent tab: list layout, units, notifications (lot 1a, LA-4, LA-14 to LA-21). |
 | `defaultsRev` | `Int` | `0` | 1 once the defaults of 9 Dec. 2026 (« tout à fond ») were applied to settings saved before ([maxed]); 2 once the DHT routers added that day were given to them. |
+| `everywhereBefore` | `Set<String>` | `emptySet()` | RS-41: the sources « Chercher partout » turned on, that were off before (to put back when it goes off). |
+| `everywherePending` | `Boolean` | `false` | RS-41: a new install, whose BitTorrent settings are not made yet: « Chercher partout » is on once they are. |
 
 ## eMule (eD2k et Kad) (`EmuleSettings`)
 

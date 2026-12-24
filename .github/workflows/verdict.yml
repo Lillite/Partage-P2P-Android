@@ -21,6 +21,7 @@ on:
       - Interopérabilité eMuleAI
       - Relais des rapports
       - Veille nœuds DHT
+      - Veille des réseaux
       - Audit de l'APK
       - Notes et ordre des releases
       - Dépendances

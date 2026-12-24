@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import fr.lillite.partage.Indexer
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.core.EngineStatus
+import kotlinx.coroutines.launch
 
 /**
  * What was the page « Réseaux et sources » (cahier OA, OA-23, lot 3b), spread over its single
@@ -103,6 +104,7 @@ fun SearchSourcesSection(vm: MainViewModel) {
     var addIndexer by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().testTag("sources-recherche")) {
         Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_sources_recherche), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(vertical = 8.dp))
+        EverywhereSwitch(vm, settings)
         Toggle("Internet Archive", settings.internetArchive) { v -> vm.update { it.copy(internetArchive = v) } }
         Toggle("PeerTube (Sepia Search)", settings.peertube) { v -> vm.update { it.copy(peertube = v) } }
         Text(
@@ -140,7 +142,13 @@ fun SearchSourcesSection(vm: MainViewModel) {
         var key by remember { mutableStateOf("") }
         var kind by remember { mutableStateOf("torznab") }
         val templated = kind == "rss" || kind == "page"
-        val valid = name.isNotBlank() && fr.lillite.partage.core.LocalHosts.allowedUrl(url) && (!templated || url.contains("{q}"))
+        // RS-18: a whole instance, one source per indexer (named after each indexer)
+        val importing = kind == "prowlarr" || kind == "jackett"
+        var importState by remember { mutableStateOf<String?>(null) }
+        var busy by remember { mutableStateOf(false) }
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val res = androidx.compose.ui.platform.LocalResources.current
+        val valid = (importing || name.isNotBlank()) && fr.lillite.partage.core.LocalHosts.allowedUrl(url) && (!templated || url.contains("{q}")) && !busy
         AlertDialog(
             onDismissRequest = { addIndexer = false },
             title = { Text("Nouvelle source") },
@@ -150,17 +158,24 @@ fun SearchSourcesSection(vm: MainViewModel) {
                         "torznab" to "API Torznab", "bitmagnet" to "Serveur bitmagnet (chez toi)",
                         "rss" to "Flux RSS de recherche", "page" to "Page de résultats avec liens magnet",
                         "peertube" to "Serveur PeerTube",
+                        "prowlarr" to androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.sources_import_prowlarr),
+                        "jackett" to androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.sources_import_jackett),
                     ).forEach { (k, label) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(kind == k, { kind = k })
+                            // not during an import: its result belongs to the kind it was started for
+                            RadioButton(kind == k, {
+                                kind = k
+                                importState = null
+                            }, enabled = !busy)
                             Text(label)
                         }
                     }
-                    OutlinedTextField(name, { name = it }, label = { Text("Nom") }, singleLine = true)
+                    if (!importing) OutlinedTextField(name, { name = it }, label = { Text("Nom") }, singleLine = true)
                     OutlinedTextField(url, { url = it.trim() }, label = { Text(when {
                         templated -> "Adresse avec {q} à la place des mots" + (if (kind == "page") " ({p} : page)" else "")
                         kind == "bitmagnet" -> "Adresse du serveur bitmagnet (http://192.168.x.x:3333…)"
                         kind == "peertube" -> "Adresse du serveur PeerTube (https://…)"
+                        importing -> androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.sources_import_adresse)
                         else -> "Adresse de l'API Torznab (https://… ou http:// en réseau local)"
                     }) }, singleLine = true)
                     if (kind == "bitmagnet") Text(
@@ -171,7 +186,9 @@ fun SearchSourcesSection(vm: MainViewModel) {
                         androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.sites_adresse_refusee),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
                     )
-                    if (kind == "torznab") OutlinedTextField(key, { key = it.trim() }, label = { Text("Clé API") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                    if (kind == "torznab" || importing) OutlinedTextField(key, { key = it.trim() }, label = { Text("Clé API") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                    if (importing) Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.sources_import_aide), style = MaterialTheme.typography.bodySmall)
+                    importState?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("import-indexeurs-etat")) }
                     if (kind == "torznab") Text(
                         "Où trouver la clé : Jackett l'affiche en haut de son tableau de bord (« API Key ») ; " +
                             "Prowlarr dans Settings › General › Security › API Key. L'adresse Torznab d'un indexeur se copie avec son bouton « Copy Torznab Feed » (Jackett).",
@@ -180,7 +197,24 @@ fun SearchSourcesSection(vm: MainViewModel) {
                 }
             },
             confirmButton = {
-                TextButton({ vm.update { it.copy(indexers = it.indexers + Indexer(name.trim(), url, key, kind = kind)) }; addIndexer = false }, enabled = valid) { Text("Ajouter") }
+                if (importing) {
+                    TextButton({
+                        busy = true
+                        importState = res.getString(fr.lillite.partage.R.string.sources_import_en_cours)
+                        scope.launch {
+                            importState = vm.importIndexers(kind, url, key).fold(
+                                { (added, found) ->
+                                    if (found == 0) res.getString(fr.lillite.partage.R.string.sources_import_aucun)
+                                    else res.getQuantityString(fr.lillite.partage.R.plurals.sources_import_fait, added, added, found)
+                                },
+                                { e -> res.getString(fr.lillite.partage.R.string.sources_import_echec, e.message ?: e.javaClass.simpleName) },
+                            )
+                            busy = false
+                        }
+                    }, enabled = valid) { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.sources_import_bouton)) }
+                } else {
+                    TextButton({ vm.update { it.copy(indexers = it.indexers + Indexer(name.trim(), url, key, kind = kind)) }; addIndexer = false }, enabled = valid) { Text("Ajouter") }
+                }
             },
             dismissButton = { TextButton({ addIndexer = false }) { Text("Annuler") } },
         )
@@ -205,4 +239,25 @@ private fun Toggle(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
         HelpButton(label)
         Switch(value, onChange)
     }
+}
+
+/** RS-41: « Chercher partout », every safe source on at once; each keeps its own switch. */
+@Composable
+private fun EverywhereSwitch(vm: MainViewModel, settings: fr.lillite.partage.UserSettings) {
+    // BitTorrent's settings exist once the engines started (first launch): nothing to show before
+    val bt = settings.bt ?: return
+    val off = fr.lillite.partage.networks.SearchEverywhere.off(settings, bt)
+    Toggle(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.partout_titre), off.isEmpty()) { v ->
+        vm.update { s ->
+            val b = s.bt ?: return@update s
+            if (v) fr.lillite.partage.networks.SearchEverywhere.turnOn(s, b) else fr.lillite.partage.networks.SearchEverywhere.turnOff(s, b)
+        }
+    }
+    Text(
+        if (off.isEmpty()) androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.partout_aide)
+        else androidx.compose.ui.res.pluralStringResource(fr.lillite.partage.R.plurals.partout_coupees, off.size, off.size),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.testTag("chercher-partout"),
+    )
+    TextButton({ vm.openSettings("where") }) { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.ou_ouvrir)) }
 }

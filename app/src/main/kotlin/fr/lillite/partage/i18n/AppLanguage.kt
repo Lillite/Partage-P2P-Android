@@ -91,8 +91,15 @@ object AppLanguage {
         return base.createConfigurationContext(config)
     }
 
-    /** Gives the engines (sizes, durations, their messages) the language of [context]. */
+    /**
+     * Gives the engines (sizes, durations, their messages) the language of [context], and makes it the process's
+     * default: dates and relative times built by Android (DateUtils, DateFormat) then follow the app's language too,
+     * instead of the phone's ("Searched 5 minutes ago", not "Searched il y a 5 minutes"). Android 13+ already does
+     * this for a language chosen in the app; before 13, nothing else would.
+     */
     fun applyToEngines(context: Context) {
-        Texts.locale = context.resources.configuration.locales[0] ?: Locale.FRANCE
+        val locale = context.resources.configuration.locales[0] ?: Locale.FRANCE
+        Texts.locale = locale
+        if (Locale.getDefault() != locale) Locale.setDefault(locale)
     }
 }

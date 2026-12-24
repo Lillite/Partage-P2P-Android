@@ -22,7 +22,7 @@ import java.io.File
  */
 class NetworkSettingsTest {
     private val main = File("src/main/kotlin/fr/lillite/partage")
-    private fun src(name: String) = File(main, name).readText()
+    private fun src(name: String) = fr.lillite.partage.i18n.SourceTexts.resolve(File(main, name).readText())
 
     @Test fun oa19BitTorrentHasAReglagesSubTabLastAfterOutils() {
         assertEquals(listOf("Outils", "Réglages"), BT_SUB_TABS.takeLast(2))

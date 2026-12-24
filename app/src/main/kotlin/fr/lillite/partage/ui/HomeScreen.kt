@@ -33,11 +33,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.Tabs
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.ed2k.Reachability
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.delay
 
 /**
@@ -68,8 +70,8 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
     page?.let { p ->
         Column(modifier.fillMaxSize()) {
             when (p) {
-                "transferts" -> FullPage("Tous les transferts", { page = null }) { AllTransfersScreen(vm) }
-                else -> FullPage("Mes fichiers", { page = null }) { LibraryScreen(vm) }
+                "transferts" -> FullPage(appText(R.string.ui_homescreen_tous_transferts), { page = null }) { AllTransfersScreen(vm) }
+                else -> FullPage(appText(R.string.ui_homescreen_mes_fichiers), { page = null }) { LibraryScreen(vm) }
             }
         }
         return
@@ -90,52 +92,52 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
                 ) { openTab(Tabs.SEARCH) }
             }
             // the Réglages page may sit behind « Plus » (barre du bas configurable): always one tap from here
-            androidx.compose.material3.IconButton({ openTab(Tabs.SETTINGS) }) { Icon(Icons.Default.Settings, "Réglages") }
+            androidx.compose.material3.IconButton({ openTab(Tabs.SETTINGS) }) { Icon(Icons.Default.Settings, appText(R.string.ui_searchsitesdialog_reglages)) }
         }
 
         val btDown = transfers.filter { it.network == NetworkId.BITTORRENT }.sumOf { it.downRate }
         val btUp = transfers.filter { it.network == NetworkId.BITTORRENT }.sumOf { it.upRate }
         val active = transfers.filter { it.state == TransferState.DOWNLOADING || it.state == TransferState.METADATA || it.state == TransferState.STALLED || it.state == TransferState.CHECKING }
-        HomeCard("Débits", null) {
+        HomeCard(appText(R.string.ui_homescreen_debits), null) {
             // PF-I8: a slower phone is explained here, with the step (Réglages › Limite du processeur)
             cpuLimitedText(cpu)?.let { Text(it, Modifier.testTag("cpu-limite-accueil"), color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall) }
-            Text("Réception ${Format.rate(btDown + ed2k.downRate)} · Envoi ${Format.rate(btUp + ed2k.upRate)}", fontWeight = FontWeight.SemiBold)
-            Text("BitTorrent : ${Format.rate(btDown)} / ${Format.rate(btUp)} · eMule : ${Format.rate(ed2k.downRate)} / ${Format.rate(ed2k.upRate)}", style = MaterialTheme.typography.bodySmall)
+            Text(appText(R.string.ui_homescreen_reception_envoi, Format.rate(btDown + ed2k.downRate), Format.rate(btUp + ed2k.upRate)), fontWeight = FontWeight.SemiBold)
+            Text(appText(R.string.ui_homescreen_bittorrent_emule, Format.rate(btDown), Format.rate(btUp), Format.rate(ed2k.downRate), Format.rate(ed2k.upRate)), style = MaterialTheme.typography.bodySmall)
         }
 
-        HomeCard("Transferts en cours (${active.size})", null) {
-            if (active.isEmpty()) Text("Aucun téléchargement en cours.", style = MaterialTheme.typography.bodySmall)
+        HomeCard(appText(R.string.ui_homescreen_transferts_cours, active.size), null) {
+            if (active.isEmpty()) Text(appText(R.string.ui_homescreen_aucun_telechargement_cours), style = MaterialTheme.typography.bodySmall)
             active.sortedByDescending { it.downRate }.take(5).forEach { t ->
                 Column(Modifier.fillMaxWidth().clickable { openTab(if (t.network == NetworkId.BITTORRENT) Tabs.TORRENTS else Tabs.EMULE) }.padding(vertical = 4.dp)) {
                     Text(t.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     LinearProgressIndicator({ t.progress }, Modifier.fillMaxWidth().padding(vertical = 2.dp))
                     Text(
-                        "${t.network.label} · ${(t.progress * 100).toInt()} % · ${Format.rate(t.downRate)}" + (t.etaSeconds?.let { " · reste " + Format.eta(it) } ?: ""),
+                        "${t.network.label} · " + appText(R.string.bt_pourcent, (t.progress * 100).toInt()) + " · ${Format.rate(t.downRate)}" + (t.etaSeconds?.let { appText(R.string.ui_homescreen_reste_eta, Format.eta(it)) } ?: ""),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
             }
             Row {
-                TextButton({ openTab(Tabs.TORRENTS) }) { Text("Torrents") }
-                TextButton({ openTab(Tabs.EMULE) }) { Text("eMule") }
+                TextButton({ openTab(Tabs.TORRENTS) }) { Text(appText(R.string.ui_homescreen_torrents)) }
+                TextButton({ openTab(Tabs.EMULE) }) { Text(appText(R.string.ui_searchextras_emule)) }
             }
         }
 
-        HomeCard("Tous les transferts", { page = "transferts" }) {
-            Text("BitTorrent et eMule dans une seule liste, avec démarrage programmé. Un appui ouvre la fiche complète du réseau.", style = MaterialTheme.typography.bodySmall)
+        HomeCard(appText(R.string.ui_homescreen_tous_transferts), { page = "transferts" }) {
+            Text(appText(R.string.ui_homescreen_bittorrent_emule_seule), style = MaterialTheme.typography.bodySmall)
         }
 
-        HomeCard("Mes fichiers", { page = "fichiers" }) {
-            Text("Tes fichiers terminés par type, avec recherche, aperçus, extraction, corbeille et place occupée.", style = MaterialTheme.typography.bodySmall)
+        HomeCard(appText(R.string.ui_homescreen_mes_fichiers), { page = "fichiers" }) {
+            Text(appText(R.string.ui_homescreen_tes_fichiers_termines), style = MaterialTheme.typography.bodySmall)
         }
 
         val unread = chats.sumOf { it.unread }
-        HomeCard("Messages", { vm.openChat("") }) {
+        HomeCard(appText(R.string.ui_homescreen_messages), { vm.openChat("") }) {
             Text(
                 when {
-                    unread > 0 -> "$unread message(s) non lu(s) dans ${chats.count { it.unread > 0 }} conversation(s)"
-                    chats.isEmpty() -> "Aucune conversation"
-                    else -> "Tout est lu (${chats.size} conversation(s))"
+                    unread > 0 -> appText(R.string.ui_homescreen_message_non_conversation, unread, chats.count { it.unread > 0 })
+                    chats.isEmpty() -> appText(R.string.ui_homescreen_aucune_conversation)
+                    else -> appText(R.string.ui_homescreen_tout_conversation, chats.size)
                 },
                 fontWeight = if (unread > 0) FontWeight.SemiBold else FontWeight.Normal,
             )
@@ -143,7 +145,7 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
 
         // OA-18: the card opens the Centre de santé; OA-53: its last reading in one line
         val health by vm.health.collectAsState()
-        HomeCard("Réseaux", { vm.openSettings("sante") }) {
+        HomeCard(appText(R.string.ui_homescreen_reseaux), { vm.openSettings("sante") }) {
             health?.let { h ->
                 Text(
                     h.summary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
@@ -151,35 +153,36 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
                 )
             }
             // The engine's line already starts with « BitTorrent » (« BitTorrent actif · … »): not twice.
-            Text("BitTorrent : " + if (settings.bittorrent) bt.headline.removePrefix("BitTorrent").trimStart(' ', ':', '·').ifBlank { bt.headline } else "désactivé", style = MaterialTheme.typography.bodyMedium)
+            val btLine = if (settings.bittorrent) bt.headline.removePrefix("BitTorrent").trimStart(' ', ':', '·').ifBlank { bt.headline } else appText(R.string.ui_homescreen_desactive)
+            Text(appText(R.string.ui_homescreen_bittorrent) + btLine, style = MaterialTheme.typography.bodyMedium)
             if (settings.ed2k || settings.kad) {
-                Text("eMule : " + reachText(ed2k.reachability), style = MaterialTheme.typography.bodyMedium)
+                Text(appText(R.string.ui_homescreen_emule) + reachText(ed2k.reachability), style = MaterialTheme.typography.bodyMedium)
                 Text(ed2k.serverLine(), style = MaterialTheme.typography.bodySmall)
                 Text(ed2k.kadLine(), style = MaterialTheme.typography.bodySmall)
-            } else Text("eMule : désactivé", style = MaterialTheme.typography.bodyMedium)
-            Text(if (vpn) "VPN actif" else "Pas de VPN", style = MaterialTheme.typography.bodySmall)
+            } else Text(appText(R.string.ui_homescreen_emule_desactive), style = MaterialTheme.typography.bodyMedium)
+            Text(if (vpn) appText(R.string.ui_homescreen_vpn_actif) else appText(R.string.ui_homescreen_vpn), style = MaterialTheme.typography.bodySmall)
             // Stopped (nothing asked for them yet, or « Tout arrêter »): one touch starts them again.
             if ((settings.bittorrent || settings.ed2k || settings.kad) && !bt.running && ed2k.reachability == Reachability.STOPPED && !vm.networksStarted)
-                TextButton({ vm.startNetworks() }) { Text("Démarrer les réseaux") }
+                TextButton({ vm.startNetworks() }) { Text(appText(R.string.ui_onboarding_demarrer_reseaux)) }
         }
 
         val (free, total) = space
-        HomeCard("Espace libre", null) {
-            Text("${Format.size(free)} libres sur ${Format.size(total)}", fontWeight = FontWeight.SemiBold)
+        HomeCard(appText(R.string.ui_homescreen_espace_libre), null) {
+            Text(appText(R.string.ui_homescreen_libres, Format.size(free), Format.size(total)), fontWeight = FontWeight.SemiBold)
             if (total > 0) LinearProgressIndicator({ 1f - free.toFloat() / total }, Modifier.fillMaxWidth().padding(vertical = 4.dp))
             val min = settings.emule.minFreeMb.toLong() shl 20
-            if (free in 1 until min) Text("Sous le seuil de ${Format.size(min)} : les téléchargements eMule sont en pause.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            if (free in 1 until min) Text(appText(R.string.ui_homescreen_sous_seuil_telechargements, Format.size(min)), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
     }
     if (searching) UniversalSearch(vm, openTab) { searching = false }
 }
 
 private fun reachText(r: Reachability) = when (r) {
-    Reachability.STOPPED -> "arrêté"
-    Reachability.OFFLINE -> "pas encore connecté"
-    Reachability.OPEN -> "joignable partout (ID haute, Kad ouvert)"
-    Reachability.PARTIAL -> "joignable sur un seul réseau"
-    Reachability.FIREWALLED -> "derrière un pare-feu (ID basse) : moins de sources"
+    Reachability.STOPPED -> appText(R.string.ui_homescreen_arrete)
+    Reachability.OFFLINE -> appText(R.string.ui_homescreen_encore_connecte)
+    Reachability.OPEN -> appText(R.string.ui_homescreen_joignable_partout_haute)
+    Reachability.PARTIAL -> appText(R.string.ui_homescreen_joignable_seul_reseau)
+    Reachability.FIREWALLED -> appText(R.string.ui_homescreen_derriere_pare_feu)
 }
 
 @Composable

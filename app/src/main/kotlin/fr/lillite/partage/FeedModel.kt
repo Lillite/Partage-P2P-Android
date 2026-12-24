@@ -13,6 +13,7 @@ import fr.lillite.partage.core.feed.FeedSort
 import fr.lillite.partage.core.feed.FeedSourceInfo
 import fr.lillite.partage.core.feed.FeedView
 import fr.lillite.partage.core.feed.Opml
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -120,8 +121,8 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
      */
     fun followSearch(text: String, done: (String) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
         val t = text.trim()
-        val msg = if (t.isEmpty()) "Rien à suivre" else if (hub.book.settings.alerts.any { it.text.equals(t, ignoreCase = true) }) "« $t » est déjà suivi dans le Flux"
-        else { hub.book.addAlert(t, t, FeedFilter()); reload(force = true); "« $t » suivi dans le Flux : tu seras prévenu dès qu'un flux l'apporte" }
+        val msg = if (t.isEmpty()) appText(R.string.uy_feedmodel_rien_suivre) else if (hub.book.settings.alerts.any { it.text.equals(t, ignoreCase = true) }) appText(R.string.uy_feedmodel_deja_suivi_flux, t)
+        else { hub.book.addAlert(t, t, FeedFilter()); reload(force = true); appText(R.string.uy_feedmodel_suivi_flux_seras, t) }
         kotlinx.coroutines.withContext(Dispatchers.Main) { done(msg) }
     }
 
@@ -178,8 +179,8 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
             if (folder != null) hub.book.update { s -> s.copy(folders = s.folders.map { if (it.name == folder) it.copy(sources = it.sources - f.url + f.url) else it }) }
             // A private feed was just read for its preview: it waits for its turn (care floor), never read twice in a row.
             if (!app.engines.rss.isPrivate(f)) runCatching { app.engines.checkRss() }
-            "Flux « ${f.name} » ajouté"
-        }.getOrElse { "Ajout impossible : ${it.message}" }
+            appText(R.string.uy_feedmodel_flux_ajoute, f.name)
+        }.getOrElse { appText(R.string.uy_feedmodel_ajout_impossible, it.message) }
         reload(force = true)
         kotlinx.coroutines.withContext(Dispatchers.Main) { done(msg) }
     }
@@ -205,12 +206,12 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
             val n = FluxDefaults.add(e, list)
             if (n > 0) runCatching { e.checkRss() }
             when {
-                list.isEmpty() -> "Aucun flux prêt à l'emploi : active des sites dans Réglages › Recherche"
-                n == 0 -> "Déjà suivi${if (list.size > 1) "s" else ""}"
-                !app.prefs.settings.value.bittorrent -> "$n flux ajouté(s) : ils seront lus quand BitTorrent sera activé"
-                else -> "$n flux ajouté(s) : leurs nouveautés arrivent dans « Tout »"
+                list.isEmpty() -> appText(R.string.uy_feedmodel_aucun_flux_pret)
+                n == 0 -> if (list.size > 1) appText(R.string.uy_feedmodel_deja_suivis) else appText(R.string.uy_feedmodel_deja_suivi)
+                !app.prefs.settings.value.bittorrent -> appText(R.string.uy_feedmodel_flux_ajoute_ils, n)
+                else -> appText(R.string.uy_feedmodel_flux_ajoute_leurs, n)
             }
-        }.getOrElse { "Ajout impossible : ${it.message}" }
+        }.getOrElse { appText(R.string.uy_feedmodel_ajout_impossible, it.message) }
         reload(force = true)
         kotlinx.coroutines.withContext(Dispatchers.Main) { done(msg) }
     }
@@ -283,8 +284,8 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
                 }
                 s.copy(folders = folders)
             }
-            "${added.size} flux importé(s)" + if (feeds.size > added.size) ", ${feeds.size - added.size} déjà présent(s)" else ""
-        }.getOrElse { "Fichier OPML illisible : ${it.message}" }
+            appText(R.string.uy_feedmodel_flux_importe, added.size) + if (feeds.size > added.size) appText(R.string.uy_feedmodel_deja_present, feeds.size - added.size) else ""
+        }.getOrElse { appText(R.string.uy_feedmodel_fichier_opml_illisible, it.message) }
         reload(force = true)
         kotlinx.coroutines.withContext(Dispatchers.Main) { done(msg) }
     }
@@ -300,9 +301,9 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
                 .partition { app.engines.rss.isPrivate(it) || personalFeed(it.url) }
             val feeds = plain.map { f -> Opml.Feed(f.name, f.url, folders.firstOrNull { f.url in it.sources }?.name) }
             app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Opml.write(feeds).toByteArray()) }
-            "${feeds.size} flux exporté(s)" +
-                if (personal.isNotEmpty()) ", ${personal.size} flux personnel(s) laissé(s) de côté (leur adresse contient votre clé)" else ""
-        }.getOrElse { "Export impossible : ${it.message}" }
+            appText(R.string.uy_feedmodel_flux_exporte, feeds.size) +
+                if (personal.isNotEmpty()) appText(R.string.uy_feedmodel_flux_personnel_laisse, personal.size) else ""
+        }.getOrElse { appText(R.string.uy_feedmodel_export_impossible, it.message) }
         kotlinx.coroutines.withContext(Dispatchers.Main) { done(msg) }
     }
 

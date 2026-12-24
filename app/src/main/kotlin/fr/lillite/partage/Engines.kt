@@ -1832,11 +1832,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     /** The web interface has a password (sealed, LE-8): it can be turned on. */
-    val webUiPasswordSet: Boolean get() = webUiSecrets.state.value.password.length >= fr.lillite.partage.bittorrent.web.WebAccess.MIN_PASSWORD
+    val webUiPasswordSet: Boolean get() = webUiSecrets.state.value.let { it.passwordSet || it.password.length >= fr.lillite.partage.bittorrent.web.WebAccess.MIN_PASSWORD }
 
-    /** LE-8: saves the passwords sealed, then restarts the interface with them. */
-    fun setWebUiPasswords(password: String, guest: String) {
-        webUiSecrets.setPasswords(password, guest)
+    /** LE-8: saves the passwords' hashes sealed (an empty field keeps its password), then restarts the interface with them. */
+    fun setWebUiPasswords(password: String, guest: String, removeGuest: Boolean = false) {
+        webUiSecrets.setPasswords(password, guest, removeGuest)
         applyWebUi()
     }
 
@@ -1857,15 +1857,14 @@ class Engines(private val context: Context, val prefs: Prefs) {
         migrateWebUiPasswords(s)
         watchWebUiKeys.start()
         val secrets = webUiSecrets.state.value
-        val password = secrets.password.ifEmpty { s.webUiPassword }
-        val guest = secrets.guest.ifEmpty { s.webUiGuestPassword }
-        val want = s.webUi && started && password.length >= 8
+        val p = WebUiPasswords.of(secrets, s)
+        val want = s.webUi && started && p.ready
         val cur = webUi
         val totp = if (s.webUiTotp) webUiTotpSecret() else null
         // Code asked but its key unreadable: the interface stays closed rather than open with the password only.
         val totpMissing = s.webUiTotp && totp == null
         val keys = listOf(
-            password, guest, totp.orEmpty(), s.webUiPort, s.webUiHttps, s.webUiHttpsRedirect, s.webUiAllowed, s.webUiTrusted, s.webUiHosts, s.webUiQbtApi,
+            p.password, p.guest, secrets.hash, secrets.guestHash, totp.orEmpty(), s.webUiPort, s.webUiHttps, s.webUiHttpsRedirect, s.webUiAllowed, s.webUiTrusted, s.webUiHosts, s.webUiQbtApi,
             webUiCert.imported, webUiCertVersion,
         ).joinToString("\u0000")
         if (cur != null && (!want || cur.port != s.webUiPort || webUiKeys != keys)) {
@@ -1882,7 +1881,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             Journal.w("Interface web", "Code à usage unique activé sans clé lisible : interface web fermée")
             return
         }
-        if (want && webUi == null) startWebUi(s, password, guest, totp)
+        if (want && webUi == null) startWebUi(s, p, totp)
     }
 
     /**
@@ -1923,7 +1922,29 @@ class Engines(private val context: Context, val prefs: Prefs) {
         applyWebUi()
     }
 
-    private fun startWebUi(s: UserSettings, password: String, guest: String, totp: String?) {
+    /** The passwords the server checks: hashes, or clear values while they could not be migrated. */
+    private class WebUiPasswords(
+        val password: String,
+        val guest: String,
+        val hash: fr.lillite.partage.bittorrent.web.PasswordHash?,
+        val guestHash: fr.lillite.partage.bittorrent.web.PasswordHash?,
+    ) {
+        val ready: Boolean get() = hash != null || password.length >= fr.lillite.partage.bittorrent.web.WebAccess.MIN_PASSWORD
+
+        companion object {
+            /** Only hashes once migrated; clear values only while a migration could not be written. */
+            fun of(secrets: fr.lillite.partage.webui.WebUiSecrets.State, s: UserSettings): WebUiPasswords {
+                val hash = secrets.passwordHash()
+                return if (hash != null) {
+                    WebUiPasswords("", "", hash, secrets.guestPasswordHash())
+                } else {
+                    WebUiPasswords(secrets.password.ifEmpty { s.webUiPassword }, secrets.guest.ifEmpty { s.webUiGuestPassword }, null, null)
+                }
+            }
+        }
+    }
+
+    private fun startWebUi(s: UserSettings, p: WebUiPasswords, totp: String?) {
         webUiError = null
         webUiProblem = null
         // HTTPS asked but its certificate unusable: closed rather than open in plain HTTP
@@ -1940,8 +1961,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val allowed = fr.lillite.partage.bittorrent.web.Cidr.parseList(s.webUiAllowed).ifEmpty { fr.lillite.partage.bittorrent.web.Cidr.LOCAL }
         webUi = runCatching {
             fr.lillite.partage.bittorrent.WebUiServer(
-                torrent, s.webUiPort, password, others = listOf(ed2k),
-                guestPassword = guest.takeIf { it.length >= 8 && it != password },
+                torrent, s.webUiPort, p.password, others = listOf(ed2k),
+                guestPassword = p.guest.takeIf { it.length >= 8 && it != p.password },
+                passwordHash = p.hash,
+                guestHash = p.guestHash,
                 totpSecret = totp, onLogin = ::onWebLogin,
                 tls = tls, apiKeys = webUiSecrets.apiKeys(), allowed = allowed,
                 trusted = fr.lillite.partage.bittorrent.web.Cidr.parseList(s.webUiTrusted),
@@ -2040,8 +2063,18 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // RS-92: the presets follow this phone's measured safe number of active torrents (set at the app's
         // start, before the settings are read; here again for a caller that came first)
         if (ActiveLimits.phone == null) ActiveLimits.phone = ActiveLimits.Phone(totalRam(), ActiveLimits.fdLimit())
-        val saved = prefs.settings.value.bt ?: return BtSettings.preset(BtProfile.recommended(totalRam())).copy(activeRev = 1).also { bt ->
-            prefs.update { it.copy(bt = bt) }
+        // RS-41: « Chercher partout » is on from the start, whatever profile suits the phone
+        val saved = prefs.settings.value.bt ?: run {
+            val preset = BtSettings.preset(BtProfile.recommended(totalRam())).copy(activeRev = 1)
+            // a real new install only: settings imported or reset without BitTorrent keep their own sources
+            prefs.update { s ->
+                when {
+                    s.bt != null -> s
+                    s.everywherePending -> fr.lillite.partage.networks.SearchEverywhere.firstLaunch(s, preset).copy(everywherePending = false)
+                    else -> s.copy(bt = preset)
+                }
+            }
+            return prefs.settings.value.bt ?: preset
         }
         return saved.withMeasuredActive().also { moved ->
             if (moved != saved) prefs.update { it.copy(bt = it.bt?.withMeasuredActive()) }
@@ -2103,6 +2136,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         bittorrent: Boolean = prefs.settings.value.searchBittorrent,
         mode: String = prefs.settings.value.emuleSearchMode,
         i2p: Boolean = bittorrent && prefs.settings.value.searchI2p,
+        /** RS-26: filled with the names of the sources reached over I2P (their hashes are never counted). */
+        i2pNames: MutableSet<String>? = null,
     ): List<SearchSource> {
         val s = prefs.settings.value
         val text = query?.text.orEmpty()
@@ -2124,6 +2159,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             // LD-41: the sites on I2P follow the I2P chip (searches run by the app itself: with
             // BitTorrent, as before), the others the BitTorrent one
             list += web.filter { (_, onI2p) -> if (onI2p) i2p else bittorrent }.map { it.first }
+            i2pNames?.addAll(web.filter { it.second }.map { it.first.name })
         }
         return list
     }
@@ -2162,6 +2198,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val on = searchSources(q, emule = s.searchEmule, bittorrent = true)
         // a named source is searched only when it is on in the app, with the same I2P and VPN routing (PP-08)
         val list = if (names == null) on else searchSources(q, emule = true, bittorrent = true).filter { it.name in names }
+        // no counting for a remote control's search: its client reads the result list once
         return UnifiedSearch(list, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes, carefulTitles = s.carefulTitles).run(q)
     }
 
@@ -2172,7 +2209,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
         return on.map { it to true } + namedSearchSources().filter { n -> on.none { it.name == n.name } }.map { it to (it.name !in s.disabledSources) }
     }
 
-    private fun namedSearchSources(): List<SearchSource> = sites.sources() + publicSources() + qbt.sources()
+    private fun namedSearchSources(): List<SearchSource> = sites.sources() + publicSources() + qbt.sources() + seedboxSearchSources()
+
+    /**
+     * RS-19: each qBittorrent seedbox of the user searches with its own plugins (switched off
+     * one by one like any source, by its name « qBittorrent (seedbox) »).
+     */
+    private fun seedboxSearchSources(): List<SearchSource> =
+        (context.applicationContext as? PartageApp)?.seedboxes?.list?.value.orEmpty()
+            .mapNotNull { c -> runCatching { fr.lillite.partage.search.seedbox.SeedboxSearchSource.of(c) }.getOrNull() }
 
     /**
      * The search sites (not the eMule ones) of one search, each with whether it is on I2P (LD-41,
@@ -2184,9 +2229,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         qbtSources(s, list)
         s.indexers.filter { it.enabled }.forEach {
             list += when (it.kind) {
-                "rss" -> RssSearchSource(it.name, it.url)
+                // RS-26: a feed or a page the user added may be a private site's: never counted publicly
+                "rss" -> RssSearchSource(it.name, it.url, countable = false)
                 "peertube" -> fr.lillite.partage.search.PeerTubeSource(it.name, it.url.trimEnd('/'))
-                "page" -> fr.lillite.partage.search.MagnetPageSource(it.name, it.url, pages = if (it.url.contains("{p}")) 2 else 1)
+                "page" -> fr.lillite.partage.search.MagnetPageSource(it.name, it.url, pages = if (it.url.contains("{p}")) 2 else 1, countable = false)
                 // bitmagnet answers Torznab under /torznab (pages through offset)
                 "bitmagnet" -> TorznabSource(it.name, it.url.trimEnd('/').removeSuffix("/torznab/api").removeSuffix("/torznab") + "/torznab/api", it.apiKey)
                 else -> TorznabSource(it.name, it.url, it.apiKey)
@@ -2198,6 +2244,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun qbtSources(s: UserSettings, list: MutableList<Pair<SearchSource, Boolean>>) {
         if (!s.bittorrent) return
         qbt.sources().filter { it.name !in s.disabledSources }.forEach { list += it to fr.lillite.partage.search.I2pSites.isI2pUrl(it.plugin.site) }
+        // RS-19: the plugins installed on the user's qBittorrent seedbox, searched there
+        seedboxSearchSources().filter { it.name !in s.disabledSources }.forEach { list += it to false }
     }
 
     /** The BitTorrent search's own sources: archives, PeerTube, public sites, our DHT index, other users' indexes. */
@@ -2303,14 +2351,24 @@ class Engines(private val context: Context, val prefs: Prefs) {
         bittorrent: Boolean = prefs.settings.value.searchBittorrent,
         mode: String = prefs.settings.value.emuleSearchMode,
         i2p: Boolean = bittorrent && prefs.settings.value.searchI2p,
+        /** RS-26, RS-27: the sources of the results without any are counted (the search screen only). */
+        count: Boolean = false,
     ): UnifiedSearch {
         val s = prefs.settings.value
-        val sources = searchSources(query, emule, bittorrent, mode, i2p)
+        val onI2p = HashSet<String>()
+        val sources = searchSources(query, emule, bittorrent, mode, i2p, onI2p)
         return UnifiedSearch(
             sources, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes,
             carefulTitles = s.carefulTitles, parallel = cpuParallel(sources.size),
+            counter = sourceCounter(bittorrent).takeIf { count }, notCountable = onI2p,
         )
     }
+
+    /** RS-26, RS-27: the counter of the sources of the results without any, when the setting is on and BitTorrent searched. */
+    private fun sourceCounter(bittorrent: Boolean): fr.lillite.partage.core.SourceCounter? =
+        torrent.searchSourceCounter.takeIf { bittorrent && prefs.settings.value.countSearchSources }
+            // read at each round: a change of the setting reaches the searches already open
+            ?.also { c -> c.dhtOn = { prefs.settings.value.countSearchSourcesDht } }
 
     /**
      * A message (ED-67, CF-5): one notification per conversation, shown as a conversation by
@@ -2433,6 +2491,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** The searches typed (files and works), on the phone only; off when the user asks. */
     val searchHistory = fr.lillite.partage.core.SearchHistory(File(context.filesDir, "historique-recherches.tsv"))
+
+    /** RS-37: what each source of the search did (« Où je cherche »), names only. */
+    val searchReach = fr.lillite.partage.core.SearchReach(File(context.filesDir, "ou-je-cherche.json"))
 
     /** OA-33/OA-34: the recent searches of « Rechercher partout », in their own private file (never in the settings). */
     val findRecent = fr.lillite.partage.core.find.FindRecentList(File(context.filesDir, "recherches-partout.txt"))
