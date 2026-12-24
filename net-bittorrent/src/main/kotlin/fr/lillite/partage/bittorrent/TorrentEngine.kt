@@ -5021,7 +5021,8 @@ class TorrentEngine(
             val st = h.status()
             val fs = ti.files()
             val names = namesOf(h, fs)
-            val progress = h.fileProgress()
+            // verified pieces only: a block given but not yet checked (or refused) never makes a source nor counts as done
+            val progress = h.fileProgress(TorrentHandle.PIECE_GRANULARITY)
             val prios = h.filePriorities()
             val save = h.savePath()
             val take = mergeCanTake(h, st)
