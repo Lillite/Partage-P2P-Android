@@ -281,7 +281,8 @@ internal fun FilesTreeTab(vm: MainViewModel, id: String, t: BtTorrent, d: BtDeta
                             DropdownMenuItem(
                                 { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.tele_lire_sur)) },
                                 { vm.play(id, file.index, file.path, tv = true)
-                                close() },
+                                    close()
+                                },
                                 Modifier.testTag("torrent-fichier-tele"),
                             )
                             DropdownMenuItem({ Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lecteur_lire_autre_appli)) }, { vm.playWith(id, file.index, file.path)
