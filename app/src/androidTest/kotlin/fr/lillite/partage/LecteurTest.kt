@@ -11,6 +11,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.test.core.app.ActivityScenario
@@ -145,7 +146,8 @@ class LecteurTest {
             // LG-1: 1.5× from the speed list
             compose.onNode(hasTestTag("lecteur-vitesse")).performClick()
             attendre("vitesses", hasTestTag("vitesse-150"))
-            compose.onNode(hasTestTag("vitesse-150")).performClick()
+            // the list of speeds scrolls on a small screen: 1.5× brought into view before the tap
+            compose.onNode(hasTestTag("vitesse-150")).performScrollTo().performClick()
             compose.waitUntil(5_000) { main { p.playbackParameters.speed } == 1.5f }
 
             // LG-8: the facts, read by the inspector

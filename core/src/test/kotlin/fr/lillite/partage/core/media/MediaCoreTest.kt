@@ -161,6 +161,9 @@ class MediaCoreTest {
         assertEquals(listOf("E2.mkv", "E10.mkv"), PlayQueue.after("E1.mkv", files))
         assertTrue(PlayQueue.after("absent.mkv", files).isEmpty())
         assertTrue(PlayQueue.natural("a02", "a10") < 0)
+        // the name before its extension: « essai.mkv » comes before « essai2.mkv »
+        assertEquals(listOf("essai2.mkv", "essai10.mkv"), PlayQueue.after("essai.mkv", listOf("essai10.mkv", "essai2.mkv", "essai.mkv", "essai.fr.srt")))
+        assertTrue(PlayQueue.natural("Film.mkv", "Film.mp4") < 0)
     }
 }
 
