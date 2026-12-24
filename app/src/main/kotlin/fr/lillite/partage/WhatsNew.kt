@@ -11,7 +11,8 @@ import java.util.Locale
  * « Nouveautés » (CF-60): assets/nouveautes.txt holds sections that start with « # title », each
  * followed by lines. A section is shown once, the first time an installed version carries it.
  * A « ## 2026-12-09 » line dates the sections below it: the full history (every version, newest
- * first) groups them by that date. Each change adds its own section, written for the user.
+ * first) groups them by that date. Each change adds its own section, written for the user, in its own
+ * file of assets/nouveautes/fr/ (and nouveautes/en/), read after nouveautes.txt in name order ([FRAGMENTS]).
  */
 object WhatsNew {
     /**
@@ -65,7 +66,8 @@ object WhatsNew {
         val base = assets.open(if (english) "nouveautes-en.txt" else "nouveautes.txt").bufferedReader().use { it.readText() }
         val dir = "$FRAGMENTS/" + if (english) "en" else "fr"
         val names = runCatching { assets.list(dir)?.toList() }.getOrNull().orEmpty().filter { it.endsWith(".txt") }
-        return assemble(base, names.map { it to assets.open("$dir/$it").bufferedReader().use { r -> r.readText() } })
+        // one fragment that cannot be read is left out alone: the base and the other fragments are still shown
+        return assemble(base, names.mapNotNull { n -> runCatching { n to assets.open("$dir/$n").bufferedReader().use { it.readText() } }.getOrNull() })
     }
 
     fun read(context: Context): List<Section> = runCatching {

@@ -30,7 +30,7 @@
 - [ ] Nouveau réglage : `python3 .github/scripts/reglages.py --ecrire` lancé
 - [ ] Nouveau robot : sa ligne dans `docs/ROBOTS.md` et `docs/ROBOTS.en.md`
 - [ ] Nouveau document dans `docs/` : sa version anglaise `.en.md`, liée dans les deux sens
-- [ ] Changement visible : son propre fichier `app/src/main/assets/nouveautes/fr/AAAA-MM-JJ-sujet.txt` et son jumeau anglais du même nom dans `nouveautes/en/` (première ligne `## AAAA-MM-JJ`, puis `# titre` et ses lignes), plutôt qu'une section ajoutée à `nouveautes.txt` : deux PR ne s'y croisent jamais (pas de conflit). Visible change: its own file in `nouveautes/fr/` and its English twin in `nouveautes/en/`.
+- [ ] Changement visible : son propre fichier `app/src/main/assets/nouveautes/fr/AAAA-MM-JJ-sujet.txt` (sujet : a-z, 0-9, -) et son jumeau anglais du même nom dans `nouveautes/en/` (première ligne `## AAAA-MM-JJ`, puis `# titre` et ses lignes), plutôt qu'une section ajoutée à `nouveautes.txt` : deux PR ne s'y croisent jamais (pas de conflit). Visible change: its own file in `nouveautes/fr/` and its English twin in `nouveautes/en/`.
 
 ## Règles (obligatoire)
 

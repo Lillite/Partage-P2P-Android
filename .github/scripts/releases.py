@@ -279,7 +279,6 @@ def ecarts_traduction(fr: str, en: str) -> list[str]:
     return out
 
 
-
 # Fragments (un petit fichier par changement, même nom en français et en anglais) : voir WhatsNew.FRAGMENTS.
 FRAGMENTS = "app/src/main/assets/nouveautes"
 
@@ -320,12 +319,32 @@ def fragments_a(ref: str, langue: str) -> list[tuple[str, str]]:
         return []
     noms = sorted(e["name"] for e in liste
                   if isinstance(e, dict) and e.get("type") == "file" and str(e.get("name", "")).endswith(".txt"))
-    return [(n, fichier_a(ref, f"{FRAGMENTS}/{langue}/{n}")) for n in noms]
+    out = []
+    for n in noms:
+        texte = fichier_a(ref, f"{FRAGMENTS}/{langue}/{n}")
+        if not texte.strip():
+            # Un fragment listé mais illisible (API en panne) : jamais des notes fausses en silence
+            # (lignes perdues, anciennes lignes dites nouvelles) ; « toutes » saute cette release et le dit.
+            raise RuntimeError(f"{FRAGMENTS}/{langue}/{n} illisible à {ref}")
+        out.append((n, texte))
+    return out
+
+
+_NOUVEAUTES_LUES: dict[tuple[str, bool], str] = {}
 
 
 def nouveautes_a(ref: str, anglais: bool = False) -> str:
-    """Le texte complet d'une langue à un commit (base et fragments), tel que l'appli de ce commit l'affiche."""
+    """Le texte complet d'une langue à un commit (base et fragments), tel que l'appli de ce commit l'affiche.
+    Lu une fois par passage : le commit d'une release sert aussi de départ à la suivante."""
+    cle = (ref, anglais)
+    if cle not in _NOUVEAUTES_LUES:
+        _NOUVEAUTES_LUES[cle] = _nouveautes_a(ref, anglais)
+    return _NOUVEAUTES_LUES[cle]
+
+
+def _nouveautes_a(ref: str, anglais: bool) -> str:
     return assembler_nouveautes(fichier_a(ref, NOUVEAUTES_EN if anglais else NOUVEAUTES), fragments_a(ref, "en" if anglais else "fr"))
+
 
 # ---------------------------------------------------------------- textes écrits à la main (docs/versions)
 
@@ -788,10 +807,11 @@ def cmd_traduction(a) -> int:
         fr, en = nouveautes_locales(), nouveautes_locales(anglais=True)
     else:
         fr = Path(a.fr or RACINE / NOUVEAUTES).read_text(encoding="utf-8")
-        en = Path(a.en).read_text(encoding="utf-8") if a.en and Path(a.en).is_file() else ""
+        en_chemin = Path(a.en or RACINE / NOUVEAUTES_EN)
+        en = en_chemin.read_text(encoding="utf-8") if en_chemin.is_file() else ""
     ecarts = ecarts_traduction(fr, en)
     for e in ecarts:
-        print(f"::warning file={NOUVEAUTES_EN}::{e} : ajoute la traduction dans nouveautes-en.txt ou dans le fragment anglais du même nom (notes des releases en anglais)")
+        print(f"::warning file={a.en or NOUVEAUTES_EN}::{e} : ajoute la traduction dans nouveautes-en.txt ou dans le fragment anglais du même nom (notes des releases en anglais)")
     resume("Traduction anglaise des nouveautés : " + ("complète." if not ecarts else f"{len(ecarts)} écart(s)."))
     return 0
 

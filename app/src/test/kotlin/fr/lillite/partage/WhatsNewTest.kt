@@ -185,6 +185,7 @@ class WhatsNewTest {
             assertTrue("${f.path} : nom « AAAA-MM-JJ-sujet.txt » attendu", WhatsNew.FRAGMENT_NAME.matches(f.name))
             val first = f.readLines().firstOrNull { it.isNotBlank() }?.trim()
             assertEquals("${f.path} : première ligne", "## " + f.name.take(10), first)
+            assertTrue("${f.path} : date impossible", runCatching { LocalDate.parse(f.name.take(10)) }.isSuccess)
             val s = WhatsNew.parse(f.readText())
             assertTrue("${f.path} : aucune section « # titre »", s.isNotEmpty())
             s.forEach { assertTrue("${f.path} : ${it.title} vide", it.lines.isNotEmpty()) }

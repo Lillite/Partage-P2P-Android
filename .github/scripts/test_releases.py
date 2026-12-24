@@ -611,6 +611,37 @@ class JetonExpire(unittest.TestCase):
 class Fragments(unittest.TestCase):
     """Nouveautés en fragments (un fichier par changement) : même assemblage que WhatsNew.assemble."""
 
+    def setUp(self):
+        R._NOUVEAUTES_LUES.clear()  # textes lus une fois par passage : chaque test part de zéro
+        self.addCleanup(R._NOUVEAUTES_LUES.clear)
+
+    def test_un_fragment_liste_mais_illisible_arrete_la_release(self):
+        fichiers = {R.FRAGMENTS + "/fr": '[{"name": "2026-12-25-a.txt", "type": "file"}]'}
+        with mock.patch.object(R, "fichier_a", lambda ref, chemin: fichiers.get(chemin, "")):
+            with self.assertRaises(RuntimeError):
+                R.nouveautes_a("sha")
+
+    def test_chaque_texte_lu_une_fois_par_passage(self):
+        appels = []
+        def lire(ref, chemin):
+            appels.append((ref, chemin))
+            return "## 2026-12-24\n# Base\n- b\n" if chemin == R.NOUVEAUTES else ""
+        with mock.patch.object(R, "fichier_a", lire):
+            R.nouveautes_a("sha")
+            R.nouveautes_a("sha")
+            R.nouveautes_a("sha", anglais=True)
+        self.assertEqual(len(appels), 4)  # base et dossier, en français puis en anglais
+
+    def test_traduction_d_un_seul_fichier_francais_garde_la_base_anglaise(self):
+        with tempfile.TemporaryDirectory() as d:
+            fr = Path(d) / "fr.txt"
+            fr.write_text((RACINE / R.NOUVEAUTES).read_text(encoding="utf-8"), encoding="utf-8")
+            with redirect_stdout(io.StringIO()) as out:
+                R.main(["traduction", "--fr", str(fr)])
+        attendu = len(R.ecarts_traduction((RACINE / R.NOUVEAUTES).read_text(encoding="utf-8"),
+                                          (RACINE / R.NOUVEAUTES_EN).read_text(encoding="utf-8")))
+        self.assertIn("complète." if not attendu else f"{attendu} écart(s).", out.getvalue())
+
     def test_sans_fragment_la_base_octet_pour_octet(self):
         for chemin in (R.NOUVEAUTES, R.NOUVEAUTES_EN):
             base = (RACINE / chemin).read_text(encoding="utf-8")
