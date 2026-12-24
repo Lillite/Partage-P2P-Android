@@ -921,7 +921,11 @@
     <string name="st_en_ligne_exact">fait pour ce fichier</string>
     <string name="st_en_ligne_machine">traduction automatique</string>
     <string name="st_en_ligne_malentendants">pour malentendants</string>
-    <string name="st_en_ligne_telechargements">%1$d téléchargements</string>
+    <plurals name="st_en_ligne_telechargements">
+        <item quantity="one">%1$d téléchargement</item>
+        <item quantity="many">%1$d téléchargements</item>
+        <item quantity="other">%1$d téléchargements</item>
+    </plurals>
     <string name="st_en_ligne_reessayer">Réessayer</string>
     <string name="st_en_ligne_chercher">Chercher en ligne (OpenSubtitles)</string>
     <!-- RS-38: bootstrap nodes skipped at start (kept in the list) and added from the catalogue -->

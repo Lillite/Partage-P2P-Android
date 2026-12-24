@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -28,8 +29,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -157,6 +160,7 @@ private fun Secret(label: Int, value: String, tag: String, password: Boolean, on
 @Composable
 internal fun OnlineSubtitlesDialog(player: ExoPlayer, item: PlayItem, keys: MediaKeys, languages: List<String>, privateTorrent: Boolean, close: () -> Unit) {
     val context = LocalContext.current
+    val res = LocalResources.current
     val scope = rememberCoroutineScope()
     var byName by remember { mutableStateOf(!privateTorrent) }
     var found by remember { mutableStateOf<List<OpenSubtitles.Found>?>(null) }
@@ -164,7 +168,7 @@ internal fun OnlineSubtitlesDialog(player: ExoPlayer, item: PlayItem, keys: Medi
     var waiting by remember { mutableStateOf<String?>(null) }
     // the downloads left as last said by OpenSubtitles (after a check or a download)
     val quota = remember { keys[OnlineSubtitles.REMAINING]?.toIntOrNull() }
-    var round by remember { mutableStateOf(0) }
+    var round by remember { mutableIntStateOf(0) }
     val noKey = !OnlineSubtitles.configured(keys)
     LaunchedEffect(byName, round) {
         if (noKey) return@LaunchedEffect
@@ -205,7 +209,7 @@ internal fun OnlineSubtitlesDialog(player: ExoPlayer, item: PlayItem, keys: Medi
                                 val got = withContext(Dispatchers.IO) { runCatching { fetch(context, keys, f) } }
                                 got.onSuccess { (sub, left) ->
                                     SubtitleSwap.add(player, item, sub)
-                                    val said = left?.let { context.getString(R.string.st_en_ligne_charge_quota, it) } ?: context.getString(R.string.st_en_ligne_charge)
+                                    val said = left?.let { res.getString(R.string.st_en_ligne_charge_quota, it) } ?: res.getString(R.string.st_en_ligne_charge)
                                     android.widget.Toast.makeText(context, said, android.widget.Toast.LENGTH_LONG).show()
                                     close()
                                 }.onFailure { error = it.message }
@@ -219,7 +223,7 @@ internal fun OnlineSubtitlesDialog(player: ExoPlayer, item: PlayItem, keys: Medi
                                 stringResource(R.string.st_en_ligne_exact).takeIf { f.hashMatch },
                                 stringResource(R.string.st_en_ligne_machine).takeIf { f.machineMade },
                                 stringResource(R.string.st_en_ligne_malentendants).takeIf { f.hearingImpaired },
-                                stringResource(R.string.st_en_ligne_telechargements, f.downloads),
+                                pluralStringResource(R.plurals.st_en_ligne_telechargements, f.downloads, f.downloads),
                             ).joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall,
                         )

@@ -81,7 +81,7 @@ object TvFinder {
         return all.none { n ->
             cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true &&
                 cm.getLinkProperties(n)?.routes.orEmpty().filter { it.matches(a) }.maxByOrNull { it.destination.prefixLength }
-                    ?.let { r -> android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q || r.type == android.net.RouteInfo.RTN_UNICAST } == true
+                    ?.let { r -> android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU || r.type == android.net.RouteInfo.RTN_UNICAST } == true
         }
     }
 

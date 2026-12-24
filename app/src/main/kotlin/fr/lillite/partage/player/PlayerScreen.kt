@@ -150,7 +150,7 @@ internal fun PlayerScreen(
                 onTvOpened()
             }
         }
-        if (TvCasting(player, current, o)) return@Box
+        if (tvCasting(player, current, o)) return@Box
         resume?.let { r -> ResumeChip(r, onResume) }
         Missing(player, current)
         state.error?.let { e ->

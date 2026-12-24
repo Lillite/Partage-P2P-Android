@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
  * paused), and back on the phone at the TV's position. True while the remote covers the player.
  */
 @Composable
-internal fun TvCasting(player: ExoPlayer, current: PlayItem?, o: Overlay): Boolean {
+internal fun tvCasting(player: ExoPlayer, current: PlayItem?, o: Overlay): Boolean {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val casting by TvSession.state.collectAsState()

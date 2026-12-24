@@ -905,7 +905,10 @@
     <string name="st_en_ligne_exact">made for this file</string>
     <string name="st_en_ligne_machine">machine translation</string>
     <string name="st_en_ligne_malentendants">hearing impaired</string>
-    <string name="st_en_ligne_telechargements">%1$d downloads</string>
+    <plurals name="st_en_ligne_telechargements">
+        <item quantity="one">%1$d download</item>
+        <item quantity="other">%1$d downloads</item>
+    </plurals>
     <string name="st_en_ligne_reessayer">Try again</string>
     <string name="st_en_ligne_chercher">Search online (OpenSubtitles)</string>
     <!-- RS-38: bootstrap nodes skipped at start (kept in the list) and added from the catalogue -->
