@@ -22,7 +22,9 @@ import java.io.File
  */
 class SpreadPagesTest {
     private val main = File("src/main/kotlin/fr/lillite/partage")
-    private fun src(name: String) = File(main, name).readText()
+
+    // CF-62 (lot L3): the texts moved to the strings files are read back in place, in French
+    private fun src(name: String) = fr.lillite.partage.i18n.SourceTexts.resolve(File(main, name).readText())
     private val home = src("ui/SettingsScreen.kt").substringAfter("private fun Home(").substringBefore("\n}\n")
 
     @Test fun oa23TheOldRouteOfReseauxEtSourcesOpensTousLesReseaux() {
@@ -54,7 +56,7 @@ class SpreadPagesTest {
         val options = src("ui/SearchScreen.kt").substringAfter("private fun SearchOptionsDialog(")
         // at the top when they were asked, at the end otherwise (the other search settings stay first)
         assertTrue(options.contains("if (sourcesFirst) SearchSourcesSection(vm)") && options.contains("if (!sourcesFirst) SearchSourcesSection(vm)"))
-        assertTrue(src("ui/NetworksScreen.kt").contains("votre adresse IP est visible des pairs"))
+        assertTrue(File(main, "ui/NetworksScreen.kt").readText().contains("R.string.up_networksscreen_bittorrent_votre_adresse"))
         // the choice of an eD2k server: eMule › Serveurs; the state of the engines: Tous les réseaux
         assertTrue(src("ui/EmuleServersTab.kt").contains("vm.connectEd2k("))
         assertTrue(src("ui/AllNetworksScreen.kt").contains("item(key = \"moteurs\") { EnginesStatus(vm) }"))

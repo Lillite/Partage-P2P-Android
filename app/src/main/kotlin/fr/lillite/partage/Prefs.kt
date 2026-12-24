@@ -591,12 +591,18 @@ data class UserSettings(
     val hideFakes: Boolean = false,
     /** The open search keeps asking its sources for files published since, at a careful rhythm. */
     val liveSearch: Boolean = true,
+    /** RS-26, RS-27: the public BitTorrent results without sources get theirs from the public trackers (the DHT below). */
+    val countSearchSources: Boolean = true,
+    /** RS-26: the results no public tracker knows are also asked to the DHT (off: +1 point at the bench). */
+    val countSearchSourcesDht: Boolean = false,
     /** Each result shows the sites and networks that gave it (« Trouvé sur »). */
     val showOrigins: Boolean = true,
     /** The searches typed are not kept (history off); what was kept stays until cleared. */
     val searchHistoryOff: Boolean = false,
     /** OA-33: the universal search keeps no recent searches; what was kept stays until cleared. */
     val findRecentOff: Boolean = false,
+    /** OA-71: the pages and settings opened last are not kept; what was kept stays until cleared. */
+    val openedPagesOff: Boolean = false,
     /** Media databases (works search) the user switched off; the others are asked when they have their key. */
     val mediaDbsOff: Set<String> = emptySet(),
     /** IMDb's own files, kept on the phone: an option, off by default, fetched on Wi-Fi only. */
@@ -666,6 +672,8 @@ data class UserSettings(
     val emuleFirstDownloadTip: Boolean = false,
     /** Titles of the « Nouveautés » sections already shown (CF-60). */
     val newsSeen: List<String> = emptyList(),
+    /** OA-76: the guided tours already shown (the one of the reorganisation: « oa »). */
+    val tourSeen: Set<String> = emptySet(),
     // ---- Lot N (notifications et Android) ----
     /** One notification per running download, with progress, Pause and Open (CF-32). */
     val transferNotifications: Boolean = true,
@@ -690,6 +698,10 @@ data class UserSettings(
      * ([maxed]); 2 once the DHT routers added that day were given to them.
      */
     val defaultsRev: Int = 0,
+    /** RS-41: the sources « Chercher partout » turned on, that were off before (to put back when it goes off). */
+    val everywhereBefore: Set<String> = emptySet(),
+    /** RS-41: a new install, whose BitTorrent settings are not made yet: « Chercher partout » is on once they are. */
+    val everywherePending: Boolean = false,
 ) {
     /** Message texts kept out of notifications, widgets and shortcuts: discreet lock screen, or the app lock on (CF-78). */
     val discreetMessages: Boolean get() = privateLockScreen || appLock != "OFF"
@@ -728,7 +740,7 @@ fun migrate(s: UserSettings): UserSettings = s.copy(emule = s.emule.unlimited().
     .let { if (it.levelsVersion < 1) it.copy(allSettings = true, levelsVersion = 1) else it }
 
 /** OA-41: the settings of a new installation (no saved file): the essential settings only. */
-fun freshSettings(): UserSettings = UserSettings(levelsVersion = 1)
+fun freshSettings(): UserSettings = UserSettings(levelsVersion = 1, everywherePending = true)
 
 /** Finished files (lot F): names, tidying, archives, trash, safety checks. */
 @Serializable

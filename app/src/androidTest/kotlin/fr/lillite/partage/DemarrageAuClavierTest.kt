@@ -36,7 +36,7 @@ class DemarrageAuClavierTest {
     fun apresUneMiseAJour() = demarrerEnTapant { it.copy(onboardingDone = true, newsSeen = emptyList()) }
 
     @Test
-    fun lancementOrdinaire() = demarrerEnTapant { it.copy(onboardingDone = true, newsSeen = WhatsNew.titles(app)) }
+    fun lancementOrdinaire() = demarrerEnTapant { it.copy(onboardingDone = true, newsSeen = WhatsNew.titles(app), tourSeen = setOf(fr.lillite.partage.nav.AppTour.ID)) }
 
     private fun demarrerEnTapant(etat: (UserSettings) -> UserSettings) {
         app.prefs.update(etat)

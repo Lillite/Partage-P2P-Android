@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import fr.lillite.partage.LocalNetwork
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.delay
 
 /** The steps, in order; « eMule » (EM-20) only when eMule (servers or Kad) is on. */
@@ -79,10 +81,10 @@ fun OnboardingScreen(vm: MainViewModel) {
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton({ vm.finishOnboarding() }) { Text("Passer") }
+                TextButton({ vm.finishOnboarding() }) { Text(appText(R.string.ui_onboarding_passer)) }
                 Spacer(Modifier.weight(1f))
-                if (step > 0) TextButton({ step-- }) { Text("Précédent") }
-                Button({ if (step < last) step++ else vm.finishOnboarding() }) { Text(if (step < last) "Suivant" else "Commencer") }
+                if (step > 0) TextButton({ step-- }) { Text(appText(R.string.ui_onboarding_precedent)) }
+                Button({ if (step < last) step++ else vm.finishOnboarding() }) { Text(if (step < last) appText(R.string.ui_onboarding_suivant) else appText(R.string.ui_onboarding_commencer)) }
             }
         }
     }
@@ -108,23 +110,23 @@ internal fun StepSwitch(title: String, text: String, on: Boolean, set: (Boolean)
 @Composable
 private fun NetworksStep(vm: MainViewModel) {
     val s by vm.settings.collectAsState()
-    StepTitle("Bienvenue dans Partage P2P")
-    StepText("Une seule appli pour BitTorrent et eMule. Choisis les réseaux à utiliser : tout est réglé au maximum, tu peux changer d'avis à tout moment dans Réglages.")
-    StepSwitch("BitTorrent", "Torrents et liens magnet, le réseau le plus utilisé", s.bittorrent) { v -> vm.update { it.copy(bittorrent = v) } }
-    StepSwitch("eMule : serveurs", "Le réseau eD2k classique, idéal pour les fichiers anciens ou rares", s.ed2k) { v -> vm.update { it.copy(ed2k = v) } }
-    StepSwitch("eMule : Kad", "Le réseau eMule sans serveur, qui trouve des sources même quand les serveurs ne répondent pas", s.kad) { v -> vm.update { it.copy(kad = v) } }
+    StepTitle(appText(R.string.ui_onboarding_bienvenue_partage))
+    StepText(appText(R.string.ui_onboarding_seule_appli_bittorrent))
+    StepSwitch(appText(R.string.ui_searchextras_bittorrent), appText(R.string.ui_onboarding_torrents_liens_magnet), s.bittorrent) { v -> vm.update { it.copy(bittorrent = v) } }
+    StepSwitch(appText(R.string.ui_onboarding_emule_serveurs), appText(R.string.ui_onboarding_reseau_classique_ideal), s.ed2k) { v -> vm.update { it.copy(ed2k = v) } }
+    StepSwitch(appText(R.string.ui_onboarding_emule_kad), appText(R.string.ui_onboarding_reseau_emule_sans), s.kad) { v -> vm.update { it.copy(kad = v) } }
 }
 
 @Composable
 private fun FolderStep(vm: MainViewModel) {
     val s by vm.settings.collectAsState()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.setFinishedFolder(it) } }
-    StepTitle("Où vont les fichiers")
-    StepText("Les téléchargements arrivent dans le dossier de l'appli, visible depuis un ordinateur branché en USB et depuis les gestionnaires de fichiers :")
+    StepTitle(appText(R.string.ui_onboarding_vont_fichiers))
+    StepText(appText(R.string.ui_onboarding_telechargements_arrivent_dossier))
     Text(vm.defaultSavePath(), style = MaterialTheme.typography.bodySmall)
-    StepText("Tu peux aussi faire copier les fichiers eMule terminés dans un dossier de ton choix (Téléchargements, carte SD…).")
-    OutlinedButton({ picker.launch(null) }) { Text(if (s.emule.finishedFolder.isBlank()) "Choisir un dossier pour les fichiers terminés" else "Changer de dossier") }
-    if (s.emule.finishedFolder.isNotBlank()) Text("Choisi : " + vm.shareFolderLabel(s.emule.finishedFolder), style = MaterialTheme.typography.bodySmall)
+    StepText(appText(R.string.ui_onboarding_peux_aussi_faire))
+    OutlinedButton({ picker.launch(null) }) { Text(if (s.emule.finishedFolder.isBlank()) appText(R.string.ui_onboarding_choisir_dossier_fichiers) else appText(R.string.ui_onboarding_changer_dossier)) }
+    if (s.emule.finishedFolder.isNotBlank()) Text(appText(R.string.ui_onboarding_choisi) + vm.shareFolderLabel(s.emule.finishedFolder), style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -144,28 +146,28 @@ private fun PermissionsStep() {
         }
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    StepTitle("Autorisations")
-    StepText("Aucune n'est obligatoire. Voici à quoi chacune sert :")
+    StepTitle(appText(R.string.ui_onboarding_autorisations))
+    StepText(appText(R.string.ui_onboarding_aucune_obligatoire_voici))
     Permission(
-        "Notifications", "Pour voir la progression, être prévenu quand un fichier est fini et recevoir les messages de tes amis.", state[0],
+        appText(R.string.ui_onboarding_notifications), appText(R.string.ui_onboarding_voir_progression_etre), state[0],
     ) { if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
     if (LocalNetwork.required()) Permission(
-        "Réseau local", "Pour ouvrir le port sur ta box (UPnP) et trouver les appareils de la maison : sans elle, moins de sources.", state[1],
+        appText(R.string.ui_onboarding_reseau_local), appText(R.string.ui_onboarding_ouvrir_port_box), state[1],
     ) { ask.launch(LocalNetwork.PERMISSION) }
     if (Build.VERSION.SDK_INT >= 30) Permission(
-        "Tous les fichiers", "Pour partager ou enregistrer n'importe où sur le téléphone, pas seulement dans le dossier de l'appli.", state[2],
+        appText(R.string.ui_onboarding_tous_fichiers), appText(R.string.ui_onboarding_partager_enregistrer_importe), state[2],
     ) { runCatching { ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, ("package:" + ctx.packageName).toUri())) } }
     Permission(
-        "Batterie sans restriction", "Pour qu'Android ne coupe pas les transferts quand l'écran est éteint.", state[3],
+        appText(R.string.ui_onboarding_batterie_sans_restriction), appText(R.string.ui_onboarding_android_coupe_transferts), state[3],
     ) { runCatching { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }
 }
 
 @Composable
 private fun Permission(title: String, why: String, granted: Boolean, ask: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text(title + if (granted) " : accordée" else "", fontWeight = FontWeight.SemiBold)
+        Text(title + if (granted) appText(R.string.ui_onboarding_accordee) else "", fontWeight = FontWeight.SemiBold)
         Text(why, style = MaterialTheme.typography.bodySmall)
-        if (!granted) OutlinedButton(ask, Modifier.padding(top = 4.dp)) { Text("Autoriser") }
+        if (!granted) OutlinedButton(ask, Modifier.padding(top = 4.dp)) { Text(appText(R.string.ui_onboarding_autoriser)) }
     }
 }
 
@@ -175,25 +177,23 @@ private fun PortStep(vm: MainViewModel) {
     val result by vm.portTest.collectAsState()
     val testing by vm.portTesting.collectAsState()
     val ed2k by vm.ed2kState.collectAsState()
-    StepTitle("Test du port")
+    StepTitle(appText(R.string.ui_onboarding_test_port))
     StepText(
-        "Ton « port » est la porte par laquelle les autres te joignent. Ouvert, tu as l'ID haute sur eMule et plus de pairs sur BitTorrent. " +
-            "L'appli demande à ta box de l'ouvrir toute seule (UPnP) ; ce test vérifie depuis Internet que ça a marché.",
+        appText(R.string.ui_onboarding_ton_port_porte),
     )
-    if (!s.ed2k && !s.kad) StepText("Le test passe par eMule, que tu as désactivé : tu pourras le lancer plus tard dans Réglages › eMule.")
+    if (!s.ed2k && !s.kad) StepText(appText(R.string.ui_onboarding_test_passe_emule))
     else {
-        if (!ed2k.running) OutlinedButton({ vm.ensureRunning() }) { Text("Démarrer les réseaux") }
-        Button({ vm.testPorts() }, enabled = ed2k.running && !testing) { Text(if (testing) "Test en cours…" else "Tester mon port") }
+        if (!ed2k.running) OutlinedButton({ vm.ensureRunning() }) { Text(appText(R.string.ui_onboarding_demarrer_reseaux)) }
+        Button({ vm.testPorts() }, enabled = ed2k.running && !testing) { Text(if (testing) appText(R.string.ui_onboarding_test_cours) else appText(R.string.ui_onboarding_tester_mon_port)) }
         result?.let { r ->
             Text(
-                "TCP : " + when (r.tcpOpen) { true -> "ouvert"; false -> "fermé"; null -> r.tcpDetail } +
-                    (r.highId?.let { if (it) " · ID haute" else " · ID basse" } ?: "") +
-                    (r.kadOpen?.let { if (it) " · Kad ouvert" else " · Kad derrière un pare-feu" } ?: ""),
+                appText(R.string.ui_onboarding_tcp) + when (r.tcpOpen) { true -> appText(R.string.ui_onboarding_ouvert); false -> appText(R.string.ui_onboarding_ferme); null -> r.tcpDetail } +
+                    (r.highId?.let { if (it) appText(R.string.ui_onboarding_haute) else appText(R.string.ui_onboarding_basse) } ?: "") +
+                    (r.kadOpen?.let { if (it) appText(R.string.ui_onboarding_kad_ouvert) else appText(R.string.ui_onboarding_kad_derriere_pare) } ?: ""),
                 fontWeight = FontWeight.SemiBold,
             )
             if (r.tcpOpen == false) StepText(
-                "Le port est fermé : tout marche quand même, avec moins de sources. Pour l'ouvrir, active l'UPnP dans les réglages de ta box, " +
-                    "ou ouvre à la main le port ${ed2k.ports.tcp} (TCP) et ${ed2k.ports.udp} (UDP) vers ce téléphone.",
+                appText(R.string.ui_onboarding_port_ferme_tout, ed2k.ports.tcp, ed2k.ports.udp),
             )
         }
     }
@@ -201,7 +201,7 @@ private fun PortStep(vm: MainViewModel) {
 
 @Composable
 private fun DoneStep() {
-    StepTitle("C'est prêt")
-    StepText("Cherche un fichier dans l'onglet Recherche, ou colle un lien magnet ou ed2k : l'appli te le propose dès que tu en copies un.")
-    StepText("Un doute sur un mot (ID basse, ratio, DHT…) ? Réglages › Aide et glossaire, ou le petit « ? » à côté des réglages.")
+    StepTitle(appText(R.string.ui_onboarding_pret))
+    StepText(appText(R.string.ui_onboarding_cherche_fichier_onglet))
+    StepText(appText(R.string.ui_onboarding_doute_mot_basse))
 }

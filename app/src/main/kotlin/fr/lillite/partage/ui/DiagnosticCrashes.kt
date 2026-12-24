@@ -31,7 +31,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -57,9 +59,9 @@ internal fun LazyListScope.crashItems(vm: MainViewModel, rows: List<CrashRow>?, 
         Column(Modifier.padding(horizontal = 16.dp)) {
             Text(
                 when {
-                    rows == null -> "Lecture des rapports…"
-                    rows.isEmpty() -> "Aucun plantage enregistré."
-                    else -> "Touchez un rapport pour le lire, le partager, l'enregistrer ou le signaler."
+                    rows == null -> appText(R.string.diag_diagnosticcrashes_lecture_rapports)
+                    rows.isEmpty() -> appText(R.string.diag_diagnosticcrashes_aucun_plantage_enregistre)
+                    else -> appText(R.string.diag_diagnosticcrashes_touchez_rapport_lire)
                 },
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -67,18 +69,18 @@ internal fun LazyListScope.crashItems(vm: MainViewModel, rows: List<CrashRow>?, 
                 TextButton({
                     scope.launch {
                         val text = withContext(Dispatchers.IO) { rows.joinToString(CRASH_SEPARATOR) { export.crashText(it.file) } }
-                        runCatching { fr.lillite.partage.Diagnostic.shareText(ctx, text, "rapports-plantage.txt", "Rapport de plantage Partage P2P") }
+                        runCatching { fr.lillite.partage.Diagnostic.shareText(ctx, text, "rapports-plantage.txt", appText(R.string.diag_diagnosticcrashes_rapport_plantage_partage)) }
                     }
-                }) { Text("Tout partager") }
-                TextButton({ confirm = true }) { Text("Effacer", color = MaterialTheme.colorScheme.error) }
+                }) { Text(appText(R.string.diag_diagnosticcrashes_tout_partager)) }
+                TextButton({ confirm = true }) { Text(appText(R.string.diag_diagnosticcrashes_effacer), color = MaterialTheme.colorScheme.error) }
             }
         }
         if (confirm) AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text("Effacer les rapports de plantage ?") },
-            text = { Text("Les ${rows?.size ?: 0} rapports seront supprimés du téléphone.") },
-            confirmButton = { TextButton({ confirm = false; scope.launch { withContext(Dispatchers.IO) { vm.crashes.clear() }; reload() } }) { Text("Effacer") } },
-            dismissButton = { TextButton({ confirm = false }) { Text("Annuler") } },
+            title = { Text(appText(R.string.diag_diagnosticcrashes_effacer_rapports_plantage)) },
+            text = { Text(appText(R.string.diag_diagnosticcrashes_rapports_seront_supprimes, rows?.size ?: 0)) },
+            confirmButton = { TextButton({ confirm = false; scope.launch { withContext(Dispatchers.IO) { vm.crashes.clear() }; reload() } }) { Text(appText(R.string.diag_diagnosticcrashes_effacer)) } },
+            dismissButton = { TextButton({ confirm = false }) { Text(appText(R.string.diag_diagnostichub_annuler)) } },
         )
     }
     rows?.forEach { row ->
@@ -113,10 +115,10 @@ private fun CrashRowItem(vm: MainViewModel, row: CrashRow, report: (CrashRow) ->
             text = { SelectionContainer { Text(t.take(20_000), Modifier.verticalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) } },
             confirmButton = {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton({ runCatching { fr.lillite.partage.Diagnostic.shareText(ctx, t, row.file.name, "Rapport de plantage Partage P2P") } }) { Text("Partager") }
-                    TextButton({ text = null; runCatching { save.launch(row.file.name) } }) { Text("Enregistrer") }
-                    TextButton({ text = null; report(row) }) { Text("Signaler ce plantage") }
-                    TextButton({ text = null }) { Text("Fermer") }
+                    TextButton({ runCatching { fr.lillite.partage.Diagnostic.shareText(ctx, t, row.file.name, appText(R.string.diag_diagnosticcrashes_rapport_plantage_partage)) } }) { Text(appText(R.string.diag_diagnostichub_partager)) }
+                    TextButton({ text = null; runCatching { save.launch(row.file.name) } }) { Text(appText(R.string.diag_diagnosticcrashes_enregistrer)) }
+                    TextButton({ text = null; report(row) }) { Text(appText(R.string.diag_diagnosticcrashes_signaler_plantage)) }
+                    TextButton({ text = null }) { Text(appText(R.string.diag_diagnostichub_fermer)) }
                 }
             },
         )

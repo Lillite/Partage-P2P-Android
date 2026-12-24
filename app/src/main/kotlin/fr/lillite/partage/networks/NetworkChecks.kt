@@ -1,11 +1,13 @@
 package fr.lillite.partage.networks
 
+import fr.lillite.partage.R
 import fr.lillite.partage.UserSettings
 import fr.lillite.partage.bittorrent.PublicTrackers
 import fr.lillite.partage.bittorrent.i2p.I2pDhtService
 import fr.lillite.partage.core.ReportScrubber
 import fr.lillite.partage.ed2k.Ed2kState
 import fr.lillite.partage.ed2k.PortTestResult
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,23 +17,32 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** RX-15: the outcome of one « Vérifier », in words. */
-enum class Verdict(val label: String) { OK("Réussi"), WARN("À surveiller"), FAIL("Échoué"), SKIPPED("Non testé") }
+enum class Verdict(@androidx.annotation.StringRes private val labelRes: Int) {
+    OK(R.string.rx_networkchecks_reussi), WARN(R.string.rx_networkchecks_surveiller), FAIL(R.string.rx_networkchecks_echoue), SKIPPED(R.string.rx_networkchecks_non_teste);
+
+    /** Lot L3: read in the app's language when shown. */
+    val label: String get() = appText(labelRes)
+}
 
 /** A button next to a result, when something can be done about it (RX-15). */
-enum class Remedy(val label: String) {
-    ALLOW_LOCAL_NETWORK("Autoriser le réseau local"),
-    START_NETWORKS("Démarrer les réseaux"),
-    APPLY_NOW("Appliquer maintenant"),
-    RECHECK_KAD("Refaire le test Kad"),
-    OPEN_EMULE("Réglages eMule"),
-    OPEN_I2P("Réglages I2P"),
-    OPEN_PROTECTION("Protection"),
-    OPEN_WEB_UI("Réglages de l'interface web"),
+enum class Remedy(@androidx.annotation.StringRes private val labelRes: Int) {
+    ALLOW_LOCAL_NETWORK(R.string.rx_networkchecks_autoriser_reseau_local),
+    START_NETWORKS(R.string.rx_networkchecks_demarrer_reseaux),
+    APPLY_NOW(R.string.rx_networkchecks_appliquer_maintenant),
+    RECHECK_KAD(R.string.rx_networkchecks_refaire_test_kad),
+    OPEN_EMULE(R.string.rx_networkchecks_reglages_emule),
+    OPEN_I2P(R.string.rx_networkchecks_reglages),
+    OPEN_PROTECTION(R.string.rx_networkchecks_protection),
+    OPEN_WEB_UI(R.string.rx_networkchecks_reglages_interface_web),
+    ;
+
+    /** Lot L3: read in the app's language when shown. */
+    val label: String get() = appText(labelRes)
 }
 
 /** The verdict of one item ([item], its id): items that share a [check] share its measure, never their verdict. */
 data class CheckResult(val check: Check, val verdict: Verdict, val measured: String, val advice: String? = null, val remedy: Remedy? = null, val item: String = "") {
-    val text: String get() = verdict.label + " : " + measured + (advice?.let { ". $it" } ?: "")
+    val text: String get() = verdict.label + appText(R.string.rx_deux_points) + measured + (advice?.let { ". $it" } ?: "")
 }
 
 /**
@@ -110,7 +121,7 @@ class NetworkChecker(
         // cancelled too when the caller is (page model cleared), not only on time out
         val m = try { withTimeoutOrNull(timeoutMs) { job.await() } } finally { if (!job.isCompleted) job.cancel() }
         return when {
-            m == null -> CheckResult(check, Verdict.FAIL, "pas de réponse en ${timeoutMs / 1000} s", "Réessaie dans un moment")
+            m == null -> CheckResult(check, Verdict.FAIL, appText(R.string.rx_networkchecks_reponse, timeoutMs / 1000), appText(R.string.rx_networkchecks_reessaie_moment))
             m.error != null -> CheckResult(check, Verdict.FAIL, m.error)
             else -> Verdicts.of(check, s, c, m)
         }
@@ -120,16 +131,25 @@ class NetworkChecker(
     private fun skipped(item: NetItem, st: ItemState, external: Boolean): CheckResult? {
         val check = item.check!!
         return when {
-            st.kind == StateKind.OFF -> CheckResult(check, Verdict.SKIPPED, "coupé, rien à vérifier")
-            st.kind == StateKind.NO_EFFECT -> CheckResult(check, Verdict.SKIPPED, "sans effet : " + st.reason, remedy = remedyFor(st.reason))
-            !external && check in EXTERNAL -> CheckResult(check, Verdict.SKIPPED, "ce test interroge un service extérieur : bouton « Vérifier » de la ligne")
+            st.kind == StateKind.OFF -> CheckResult(check, Verdict.SKIPPED, appText(R.string.rx_networkchecks_coupe_rien_verifier))
+            st.kind == StateKind.NO_EFFECT -> CheckResult(check, Verdict.SKIPPED, appText(R.string.rx_networkchecks_sans_effet) + st.reason, remedy = remedyFor(st.reason))
+            !external && check in EXTERNAL -> CheckResult(check, Verdict.SKIPPED, appText(R.string.rx_networkchecks_test_interroge_service))
             else -> null
         }
     }
 
+    /** NetworkStates' reasons that say « réseau local »: Android's refusal and « Wi-Fi only » (as before lot L3). */
+    private val localNetworkReasons = listOf(R.string.rx_networkstates_android_refuse_acces, R.string.rx_networkstates_seulement_donnees_mobiles)
+
     private fun remedyFor(reason: String?): Remedy? = when {
-        reason?.contains("réseau local") == true -> Remedy.ALLOW_LOCAL_NETWORK
+        // the reasons are NetworkStates' own sentences, in the app's language (they used to be matched by words)
+        reason in localNetworkReasons.map { appText(it) } -> Remedy.ALLOW_LOCAL_NETWORK
+
+        reason == appText(R.string.rx_networkstates_reseaux_sont_arretes) -> Remedy.START_NETWORKS
+
+        // an engine's own words, in French (Engines.kt: « … sont arrêtés jusqu'à son retour » when the VPN is down)
         reason?.contains("arrêtés") == true -> Remedy.START_NETWORKS
+
         else -> null
     }
 
@@ -145,16 +165,21 @@ class NetworkChecker(
             val states = NetworkStates.all(s, c)
             val byItem = results.associateBy { it.item }
             val text = buildString {
-                appendLine("Partage P2P · tous les réseaux")
-                appendLine("Connexion : " + when { c.offline -> "aucune"; c.mobile -> "données mobiles"; else -> "Wi-Fi ou réseau illimité" } + if (c.vpn) " · VPN" else "")
+                appendLine(appText(R.string.rx_networkchecks_partage_tous_reseaux))
+                val link = when {
+                    c.offline -> appText(R.string.rx_networkchecks_aucune)
+                    c.mobile -> appText(R.string.rx_networkchecks_donnees_mobiles)
+                    else -> appText(R.string.rx_networkchecks_reseau_illimite)
+                }
+                appendLine(appText(R.string.rx_networkchecks_connexion) + link + if (c.vpn) appText(R.string.rx_networkchecks_vpn) else "")
                 Family.entries.forEach { f ->
                     val items = NetworkCatalog.of(f)
                     if (items.isEmpty()) return@forEach
                     appendLine()
-                    appendLine("== ${f.title}")
+                    appendLine("== ${f.shownTitle}")
                     items.forEach { item ->
-                        append("- ${item.title} : ${item.valueText(s)} · ${states[item.id]?.text}")
-                        byItem[item.id]?.let { append(" · vérification : ${it.text}") }
+                        append("- " + item.shownTitle + appText(R.string.rx_deux_points) + "${item.shownValueText(s)} · ${states[item.id]?.text}")
+                        byItem[item.id]?.let { append(appText(R.string.rx_networkchecks_verification, it.text)) }
                         appendLine()
                     }
                 }

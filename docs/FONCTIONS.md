@@ -9,10 +9,15 @@ d'identifiants citées ici (ED, MOD, BT, BU, CF…) sont expliquées en tête d'
 
 ## Onglets
 
-La barre du bas montre, dans l'ordre choisi par l'utilisateur (Réglages › Application, batterie et
-stockage › Ordre des onglets) :
-**Accueil**, **Recherche**, **Torrents**, **eMule**, **Réglages**. L'onglet d'ouverture est réglable
-(Recherche par défaut).
+La barre du bas montre de 1 à 5 pages, dans l'ordre choisi par l'utilisateur (Réglages ›
+Application, batterie et stockage › Ordre des onglets et barre du bas), puis un bouton fixe
+**Plus** qui ouvre toutes les autres pages. Par défaut : **Accueil**, **Flux**, **Torrents**,
+**eMule**, la cinquième place étant gardée pour le prochain réseau ; **Recherche**, **Réglages**,
+**Mes fichiers** et **Tous les transferts** sont derrière **Plus** ou ouverts par les cartes de
+l'Accueil. L'onglet d'ouverture est réglable (Accueil par défaut). Chaque réseau a ses sous-onglets
+**Outils** et **Réglages** (réglages rangés par familles : Profil, Connexion, Débits, Sécurité,
+Automatisation, Avancé). La recherche universelle des Réglages trouve toute page et tout réglage
+par son nom. Familles : BB, OA.
 
 ### Accueil
 
@@ -30,10 +35,24 @@ Messages, Tous les transferts, Mes fichiers, Espace libre. Familles : CF (lot S)
 | Fiche d'œuvre (film, série, anime) depuis les bases de médias | appui sur une œuvre | RE, CF |
 | Recherche d'œuvre élargie (plus de bases, nouvel essai sans accents, article ou sous-titre) et recherche des fichiers sous tous les titres et toutes les langues de l'œuvre | Œuvres › fiche › « Titres cherchés ensemble » | OE |
 | Historique des recherches (supprimable, désactivable) | champ de recherche | RE |
-| Recherches enregistrées, liste de souhaits et séries suivies | Réglages › Liste de souhaits et séries | ED, CF |
+| Recherches enregistrées, liste de souhaits et séries suivies | Recherche › Liste de souhaits | ED, CF |
 | Recherche vocale, sélection multiple | barre de recherche | CF |
 
+### Flux
+
+Sous-onglets : **Tout**, **Alertes**, **Flux**, **Règles**.
+
+| Fonction | Où | Familles |
+|---|---|---|
+| Liste unifiée et dédoublonnée de tout ce qui arrive (flux RSS torrent, nouveautés DHT, Kad et sites), recherche plein texte, filtres enregistrés en vues, tri, lu / non lu, favoris | Flux › Tout | FX |
+| Fiche d'un élément et ses actions (télécharger, enregistrer ou partager le `.torrent`, chercher ailleurs) | appui sur un élément | FX, BU |
+| Alertes « Me prévenir quand ça sort » | Flux › Alertes | FX |
+| Flux (ajout avec détection et aperçu, dossiers, pause, OPML, santé), règles de téléchargement automatique (aperçu en direct, profils de qualité, quotas, journal des décisions ; coupées pour les flux privés) | Flux › Flux et Flux › Règles ; bouton « Gérer les flux et les règles » | FX, RE |
+
 ### Torrents
+
+Sous-onglets : **Torrents**, **Pairs et envois**, **Statistiques**, **Journal**, **DHT**,
+**Outils**, **Réglages**.
 
 | Fonction | Où | Familles |
 |---|---|---|
@@ -41,18 +60,18 @@ Messages, Tous les transferts, Mes fichiers, Espace libre. Familles : CF (lot S)
 | Fiche d'un torrent : Infos, Fichiers, Pairs, Trackers, Pièces | appui sur un torrent | BT, BU |
 | Ajout d'un magnet ou d'un `.torrent` (aperçu, choix des fichiers, préréglages) | partage vers l'appli, bouton Ajouter | BT, BU |
 | Enregistrer ou partager le `.torrent`, copier le magnet | menu d'un torrent | BU |
-| Création de torrents v1, v2, hybrides | Réglages › Créer un torrent | BT |
+| Création de torrents v1, v2, hybrides | Torrents › Outils › Créer un torrent | BT |
 | Historique des téléchargements | onglet Torrents | BU |
-| Trackers publics ajoutés automatiquement (catalogue), mis au repos s'ils échouent | Réglages › Trackers publics | T |
-| Trackers privés : connexion pour la recherche seulement | Réglages › Trackers privés | RE |
-| Flux RSS et téléchargement automatique (coupé pour les flux privés) | Réglages › Flux RSS | RE, FX |
-| Seedbox | Réglages › Seedbox | SB |
-| Éditeur brut des réglages de libtorrent | Réglages › Éditeur brut libtorrent | BU |
+| Trackers publics ajoutés automatiquement (catalogue), mis au repos s'ils échouent | Torrents › Outils › Trackers publics | T |
+| Trackers privés : connexion pour la recherche seulement | Recherche › Sites › Comptes | RE |
+| Flux RSS et téléchargement automatique (coupé pour les flux privés) | Flux › Gestion des flux et règles | RE, FX |
+| Seedbox | Torrents › Outils › Seedbox | SB |
+| Éditeur brut des réglages de libtorrent | Torrents › Réglages › Avancé › Éditeur brut libtorrent | BU |
 
 ### eMule
 
 Sous-onglets : **Transferts**, **Partagés**, **Envois**, **Serveurs**, **Kad**, **Clients**,
-**Statistiques**.
+**Statistiques**, puis **Outils** (état d'eMule, assistant) et **Réglages** (par familles).
 
 | Fonction | Où | Familles |
 |---|---|---|
@@ -64,7 +83,7 @@ Sous-onglets : **Transferts**, **Partagés**, **Envois**, **Serveurs**, **Kad**,
 | Clients rencontrés, notes privées, actions sur une source (message, fichiers, ami, bannir) | Clients | MOD |
 | Messagerie (bulles, accusés, pièces jointes, file d'envoi), dossier Spam, blocages, amis | Clients › Messages, Spam, Amis ; carte Messages de l'Accueil | CF (lot M), MOD |
 | Annuaire des utilisateurs de Partage P2P, salons | Clients › Annuaire Partage P2P | MOD, CF ; [PP-02](specs/PP-02-annuaire-kad.md) |
-| Planificateur, vitesse réduite | Réglages › Vitesse réduite et planificateur | MOD |
+| Planificateur, vitesse réduite | Torrents › Réglages › Automatisation › Vitesse réduite et planificateur | MOD |
 | Chat IRC (coupé par défaut) | sous-onglet IRC une fois activé | MOD |
 | Statistiques et graphiques | Statistiques | ED, MOD |
 
