@@ -30,6 +30,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
+import fr.lillite.partage.i18n.appText
 
 /**
  * OA-19, OA-20, OA-61, OA-62: a sub-tab of a network tab (Réglages or Outils) that opens the
@@ -164,9 +166,9 @@ internal fun EmuleToolsTab(vm: MainViewModel) {
     var wizard by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp).testTag("outils-emule")) {
         // EM-15: « État d'eMule » first
-        ToolLine("État d'eMule", "Ce qui marche, ce qui ne marche pas, et la correction en un appui") { health = true }
+        ToolLine(appText(R.string.outils_emule_etat), appText(R.string.outils_emule_etat_resume)) { health = true }
         // EM-23: the eMule step of the first-start assistant, alone
-        ToolLine("Revoir l'assistant eMule", "eMule en trois phrases, le profil choisi, la connexion en direct et les données mobiles") { wizard = true }
+        ToolLine(appText(R.string.outils_emule_assistant), appText(R.string.outils_emule_assistant_resume)) { wizard = true }
         ToolLine(fr.lillite.partage.nav.PageRegistry.resolve("emule")!!.title, androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_emule_reglages_resume)) {
             vm.openNetworkPage(fr.lillite.partage.Tabs.EMULE, "Réglages")
         }

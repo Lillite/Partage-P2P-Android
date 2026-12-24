@@ -60,8 +60,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import fr.lillite.partage.Display
 import fr.lillite.partage.MainActivity
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.UserSettings
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.networks.CheckResult
 import fr.lillite.partage.networks.Control
 import fr.lillite.partage.networks.EnginesProbe
@@ -125,7 +127,7 @@ fun AllNetworksScreen(vm: MainViewModel, portsFirst: Boolean = false) {
         item(key = "resume") {
             Summary(settings, model.context, allWait, ALL in model.running, onStart = { vm.startNetworks() }, onCheckAll = { check(NetworkCatalog.items, ALL) }) {
                 val text = NetworkChecker.report(model.results.values.toList(), vm.settings.value, model.context)
-                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Tous les réseaux", text))
+                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(appText(R.string.ui_allnetworksscreen_tous_reseaux), text))
                 Journal.action("tous les réseaux : rapport copié")
             }
         }
@@ -137,7 +139,7 @@ fun AllNetworksScreen(vm: MainViewModel, portsFirst: Boolean = false) {
         if (NetworkStates.needsRestart(settings, model.context)) item(key = "rx10") {
             Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
                 Column(Modifier.padding(12.dp)) {
-                    Text(if (settings.bittorrent) "BitTorrent démarrera au prochain démarrage des réseaux." else "BitTorrent s'arrêtera au prochain démarrage des réseaux.", style = MaterialTheme.typography.bodyMedium)
+                    Text(if (settings.bittorrent) appText(R.string.ui_allnetworksscreen_bittorrent_demarrera_prochain) else appText(R.string.ui_allnetworksscreen_bittorrent_arretera_prochain), style = MaterialTheme.typography.bodyMedium)
                     TextButton({ applyAsk = true }) { Text(Remedy.APPLY_NOW.label) }
                 }
             }
@@ -146,9 +148,9 @@ fun AllNetworksScreen(vm: MainViewModel, portsFirst: Boolean = false) {
         item(key = "filtre") {
             OutlinedTextField(
                 filter, { filter = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), singleLine = true,
-                placeholder = { Text("Filtrer : i2p, dht, kad, port…") },
+                placeholder = { Text(appText(R.string.ui_allnetworksscreen_filtrer_dht_kad)) },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
-                trailingIcon = { if (filter.isNotEmpty()) IconButton({ filter = "" }) { Icon(Icons.Default.Close, "Effacer le filtre") } },
+                trailingIcon = { if (filter.isNotEmpty()) IconButton({ filter = "" }) { Icon(Icons.Default.Close, appText(R.string.ui_allnetworksscreen_effacer_filtre)) } },
             )
         }
         val shown = NetworkCatalog.filter(filter).groupBy { it.family }
@@ -172,8 +174,8 @@ fun AllNetworksScreen(vm: MainViewModel, portsFirst: Boolean = false) {
 
     if (applyAsk) AlertDialog(
         onDismissRequest = { applyAsk = false },
-        title = { Text("Redémarrer les réseaux ?") },
-        text = { Text("BitTorrent et eMule s'arrêtent puis redémarrent avec les réglages choisis. Les transferts en cours reprennent tout seuls.") },
+        title = { Text(appText(R.string.ui_allnetworksscreen_redemarrer_reseaux)) },
+        text = { Text(appText(R.string.ui_allnetworksscreen_bittorrent_emule_arretent)) },
         confirmButton = {
             TextButton({
                 applyAsk = false
@@ -182,23 +184,23 @@ fun AllNetworksScreen(vm: MainViewModel, portsFirst: Boolean = false) {
                 // scope (leaving the page must not leave the networks stopped), then start again
                 vm.background { vm.engines.stop(); vm.engines.start() }
                 vm.ensureRunning()
-            }) { Text("Redémarrer") }
+            }) { Text(appText(R.string.ui_allnetworksscreen_redemarrer)) }
         },
-        dismissButton = { TextButton({ applyAsk = false }) { Text("Annuler") } },
+        dismissButton = { TextButton({ applyAsk = false }) { Text(appText(R.string.ui_searchextras_annuler)) } },
     )
     // RX-13: the built-in router's cost, said once before it starts
     if (i2pAsk) AlertDialog(
         onDismissRequest = { i2pAsk = false },
-        title = { Text("Allumer le routeur I2P intégré ?") },
-        text = { Text(NetworkCatalog.item("i2p.router")!!.help + " Il relaie aussi des données pour les autres utilisateurs d'I2P (réglable), ce qui consomme du débit et un peu de batterie.") },
+        title = { Text(appText(R.string.ui_allnetworksscreen_allumer_routeur_integre)) },
+        text = { Text(NetworkCatalog.item("i2p.router")!!.shownHelp + appText(R.string.ui_allnetworksscreen_relaie_aussi_donnees)) },
         confirmButton = {
             TextButton({
                 i2pAsk = false
                 val it = NetworkCatalog.item("i2p.router")!!
                 set(it) { s -> (it.control as Control.Switch).set(s, true) }
-            }) { Text("Allumer") }
+            }) { Text(appText(R.string.ui_allnetworksscreen_allumer)) }
         },
-        dismissButton = { TextButton({ i2pAsk = false }) { Text("Annuler") } },
+        dismissButton = { TextButton({ i2pAsk = false }) { Text(appText(R.string.ui_searchextras_annuler)) } },
     )
     pick?.let { item -> PickDialog(item, settings, { pick = null }) { v -> (item.control as Control.Pick).let { p -> set(item) { s -> p.set(s, v) } }; pick = null } }
 }
@@ -211,18 +213,26 @@ private fun Summary(s: UserSettings, c: NetContext, allWait: Long, checking: Boo
     val (on, all) = NetworkCatalog.countOn(s)
     Card(Modifier.fillMaxWidth().padding(12.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("$on éléments activés sur $all", style = MaterialTheme.typography.titleMedium)
+            Text(appText(R.string.ui_allnetworksscreen_elements_actives, on, all), style = MaterialTheme.typography.titleMedium)
             Text(
-                "Connexion : " + when { c.offline -> "aucune"; c.mobile -> "données mobiles"; else -> "Wi-Fi ou réseau illimité" } + (if (c.vpn) " · VPN en marche" else "") +
-                    " · réseaux " + if (c.started) "démarrés" else "arrêtés",
+                appText(R.string.ui_allnetworksscreen_connexion) +
+                    when { c.offline -> appText(R.string.ui_allnetworksscreen_aucune); c.mobile -> appText(R.string.ui_allnetworksscreen_donnees_mobiles); else -> appText(R.string.ui_allnetworksscreen_reseau_illimite) } +
+                    (if (c.vpn) appText(R.string.ui_allnetworksscreen_vpn_marche) else "") +
+                    appText(R.string.ui_allnetworksscreen_reseaux) + if (c.started) appText(R.string.ui_allnetworksscreen_demarres) else appText(R.string.ui_allnetworksscreen_arretes),
                 style = MaterialTheme.typography.bodySmall,
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!c.started) Button(onStart) { Text(Remedy.START_NETWORKS.label) }
                 OutlinedButton(onCheckAll, enabled = !checking && allWait == 0L) {
-                    Text(when { checking -> "Vérification…"; allWait > 0 -> "Tout vérifier (dans ${(allWait + 999) / 1000} s)"; else -> "Tout vérifier" })
+                    Text(
+                        when {
+                            checking -> appText(R.string.ui_allnetworksscreen_verification)
+                            allWait > 0 -> appText(R.string.ui_allnetworksscreen_tout_verifier, (allWait + 999) / 1000)
+                            else -> appText(R.string.ui_allnetworksscreen_tout_verifier2)
+                        },
+                    )
                 }
-                TextButton(onCopy) { Text("Copier le rapport") }
+                TextButton(onCopy) { Text(appText(R.string.ui_allnetworksscreen_copier_rapport)) }
             }
         }
     }
@@ -234,19 +244,25 @@ private fun FamilyHeader(f: Family, items: List<NetItem>, s: UserSettings, expan
     Column(Modifier.fillMaxWidth().clickable(onClick = onToggle).rowPadding(16.dp, 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(f.title, style = MaterialTheme.typography.titleLarge)
-                Text("${items.count { it.isOn(s) }} activé(s) sur ${items.size} · ${f.summary}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(f.shownTitle, style = MaterialTheme.typography.titleLarge)
+                Text(appText(R.string.ui_allnetworksscreen_active, items.count { it.isOn(s) }, items.size, f.shownSummary), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             // OA-24: a « Réglages » button on every network line, folded or not: it opens the network's own settings
             f.page?.let { p ->
-                val described = androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_reglages_de, f.title)
+                val described = androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_reglages_de, f.shownTitle)
                 TextButton({ onPage(p) }, Modifier.semantics { contentDescription = described }) { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_reglages)) }
             }
-            Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, if (expanded) "Replier" else "Déplier")
+            Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, if (expanded) appText(R.string.ui_allnetworksscreen_replier) else appText(R.string.ui_allnetworksscreen_deplier))
         }
         if (expanded) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (items.any { it.check != null }) TextButton(onCheck, enabled = !checking && wait == 0L) {
-                Text(when { checking -> "Vérification…"; wait > 0 -> "Vérifier ${f.title} (dans ${(wait + 999) / 1000} s)"; else -> "Vérifier ${f.title}" })
+                Text(
+                    when {
+                        checking -> appText(R.string.ui_allnetworksscreen_verification)
+                        wait > 0 -> appText(R.string.ui_allnetworksscreen_verifier, f.shownTitle, (wait + 999) / 1000)
+                        else -> appText(R.string.ui_allnetworksscreen_verifier2, f.shownTitle)
+                    },
+                )
             }
         }
     }
@@ -261,19 +277,19 @@ private fun ItemRow(item: NetItem, s: UserSettings, st: ItemState, result: Check
     // RX-20: one TalkBack stop per row: name, value, state, the switch's role
     val row = when (c) {
         is Control.Switch -> base.toggleable(c.get(s), role = Role.Switch, onValueChange = onSwitch)
-        is Control.Pick -> base.clickable(onClickLabel = "Choisir", role = Role.Button, onClick = onPick)
+        is Control.Pick -> base.clickable(onClickLabel = appText(R.string.ui_allnetworksscreen_choisir), role = Role.Button, onClick = onPick)
         is Control.Info -> base.semantics(mergeDescendants = true) {}
-    }.semantics { stateDescription = item.valueText(s) + ", " + st.text }
+    }.semantics { stateDescription = item.shownValueText(s) + ", " + st.text }
     Column(row.rowPadding(16.dp, 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(item.title, style = MaterialTheme.typography.titleMedium)
-                Display.summary(LocalDisplay.current, item.help)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Text(item.shownTitle, style = MaterialTheme.typography.titleMedium)
+                Display.summary(LocalDisplay.current, item.shownHelp)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             when (c) {
                 is Control.Switch -> Switch(c.get(s), null)
-                is Control.Pick -> Text(item.valueText(s), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                is Control.Info -> Text(item.valueText(s), style = MaterialTheme.typography.labelLarge)
+                is Control.Pick -> Text(item.shownValueText(s), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                is Control.Info -> Text(item.shownValueText(s), style = MaterialTheme.typography.labelLarge)
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -282,15 +298,16 @@ private fun ItemRow(item: NetItem, s: UserSettings, st: ItemState, result: Check
             Text(st.text, style = MaterialTheme.typography.bodySmall)
         }
         // RX-10: said on the item itself, as well as in the card above
-        if (item.restart) Text("Pris en compte au prochain démarrage des réseaux", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (item.restart) Text(appText(R.string.ui_allnetworksscreen_pris_compte_prochain), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
-            "Défaut : " + item.valueText(defaults) + (if (changed) " · modifié" else ""),
+            appText(R.string.ui_allnetworksscreen_defaut) + item.shownValueText(defaults) + (if (changed) appText(R.string.ui_allnetworksscreen_modifie) else ""),
             style = MaterialTheme.typography.labelSmall, color = if (changed) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
         // RX-14: one « Vérifier » per item that has something to measure
-        if (item.check != null) TextButton(onCheck, enabled = !checking) { Text(if (checking) "Vérification…" else "Vérifier") }
+        if (item.check != null) TextButton(onCheck, enabled = !checking) { Text(if (checking) appText(R.string.ui_allnetworksscreen_verification) else appText(R.string.ui_allnetworksscreen_verifier3)) }
         result?.let { r ->
-            Text("Vérification : " + r.text, style = MaterialTheme.typography.bodySmall, color = verdictColor(r.verdict), modifier = Modifier.semantics { contentDescription = "Vérification : " + r.text })
+            val line = appText(R.string.ui_allnetworksscreen_verification2) + r.text
+            Text(line, style = MaterialTheme.typography.bodySmall, color = verdictColor(r.verdict), modifier = Modifier.semantics { contentDescription = line })
             r.remedy?.let { TextButton({ onRemedy(it) }) { Text(it.label) } }
         }
     }
@@ -320,20 +337,20 @@ private fun PickDialog(item: NetItem, s: UserSettings, onDismiss: () -> Unit, on
     val cur = p.get(s)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(item.title) },
+        title = { Text(item.shownTitle) },
         text = {
             Column {
                 p.choices.forEach { ch ->
                     Row(Modifier.fillMaxWidth().selectable(ch.value == cur, role = Role.RadioButton) { onChoose(ch.value) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(ch.value == cur, null)
                         Column(Modifier.padding(start = 8.dp)) {
-                            Text(ch.label, style = MaterialTheme.typography.bodyLarge)
-                            Text(ch.help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(ch.shownLabel, style = MaterialTheme.typography.bodyLarge)
+                            Text(ch.shownHelp, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onDismiss) { Text("Fermer") } },
+        confirmButton = { TextButton(onDismiss) { Text(appText(R.string.ui_searchextras_fermer)) } },
     )
 }

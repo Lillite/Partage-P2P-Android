@@ -320,7 +320,13 @@
     <string name="webui_mdp">Mot de passe (8 caractères min.)</string>
     <string name="webui_mdp_invite">Mot de passe invité (lecture seule, facultatif)</string>
     <string name="webui_mdp_invite_aide">L\'invité voit les transferts et les vitesses, sans rien pouvoir changer. 5 erreurs : blocage d\'une minute, puis de plus en plus long</string>
-    <string name="webui_mdp_scelle">Mot de passe enregistré, scellé par le coffre de clés du téléphone (jamais en clair)</string>
+    <string name="webui_mdp_garde">Déjà choisi : laisse vide pour le garder (il n\'est gardé que sous forme d\'empreinte, il ne peut pas être réaffiché)</string>
+    <string name="webui_mdp_invite_garde">Compte invité actif : laisse vide pour garder son mot de passe, ou écris-en un nouveau</string>
+    <string name="webui_retirer_invite">Supprimer le compte invité</string>
+    <string name="webui_invite_retire">Compte invité supprimé</string>
+    <string name="webui_retirer_invite_question">Supprimer le compte invité ? Les navigateurs et applis qui l\'utilisent ne pourront plus se connecter.</string>
+    <string name="webui_annuler_invite">Annuler</string>
+    <string name="webui_mdp_scelle">Mot de passe enregistré sous forme d\'empreinte salée et lente (PBKDF2, comme qBittorrent), scellée par le coffre de clés du téléphone : jamais en clair</string>
     <string name="webui_port">Port</string>
     <string name="webui_enregistrer">Enregistrer</string>
     <string name="webui_enregistre">Enregistré</string>
@@ -400,6 +406,20 @@
     <string name="cpu_limite_taux">Processeur limité (taux choisi) · palier %1$d/%2$d</string>
     <string name="cpu_etat">Maintenant : %1$s</string>
     <string name="cpu_etat_libre">aucune limite</string>
+    <!-- RS-18 : import d'une instance Prowlarr ou Jackett entière -->
+    <string name="sources_import_prowlarr">Tout un Prowlarr (un indexeur par source)</string>
+    <string name="sources_import_jackett">Tout un Jackett (un indexeur par source)</string>
+    <string name="sources_import_adresse">Adresse de Prowlarr ou de Jackett (http://192.168.x.x:9696…)</string>
+    <string name="sources_import_aide">Chaque indexeur activé devient une source à part, avec ses propres pages, son état et son interrupteur : un site lent ne retient plus les autres. Clé API : Prowlarr la donne dans Settings › General › Security › API Key, Jackett en haut de son tableau de bord (« API Key »). Elle est gardée scellée sur le téléphone.</string>
+    <string name="sources_import_bouton">Importer</string>
+    <string name="sources_import_en_cours">Lecture des indexeurs…</string>
+    <string name="sources_import_aucun">Aucun indexeur torrent activé dans cette instance.</string>
+    <string name="sources_import_echec">Import impossible : %1$s</string>
+    <plurals name="sources_import_fait">
+        <item quantity="one">%1$d indexeur ajouté sur %2$d trouvés (ceux déjà présents sont gardés tels quels).</item>
+        <item quantity="many">%1$d indexeurs ajoutés sur %2$d trouvés (ceux déjà présents sont gardés tels quels).</item>
+        <item quantity="other">%1$d indexeurs ajoutés sur %2$d trouvés (ceux déjà présents sont gardés tels quels).</item>
+    </plurals>
     <string name="notes_kad_titre">Notes Kad</string>
     <string name="notes_kad_recherche">Recherche des notes dans Kad… (jusqu\'à 60 s)</string>
     <string name="notes_kad_aucune">Aucune note publiée dans Kad pour ce fichier.</string>
@@ -414,4 +434,13 @@
         <item quantity="other">%1$d personnes signalent un faux.</item>
     </plurals>
     <string name="notes_kad_nomme">nommé « %1$s »</string>
+    <string name="recherche_peut_etre_aussi">peut-être aussi sur %1$s</string>
+    <string name="recherche_peut_etre_aide">Même taille exacte et nom proche sur l\'autre réseau : peut-être le même fichier, sans preuve. Les deux résultats restent séparés.</string>
+    <string name="recherche_voir_autre">Voir le résultat sur %1$s</string>
+    <string name="recherche_sources_par_reseau">Le même fichier, prouvé par son empreinte. Sources : BitTorrent %1$d · eMule %2$d</string>
+    <string name="recherche_telecharger_par">Télécharger par %1$s</string>
+    <string name="recherche_compter_sources">Compter les sources des résultats</string>
+    <string name="recherche_compter_sources_aide">Beaucoup de sites ne donnent qu\'un lien magnet, sans sources. L\'appli les demande alors aux trackers publics, par paquets, jamais pour un torrent privé ni à travers un proxy.</string>
+    <string name="recherche_compter_sources_dht">Demander aussi à la DHT</string>
+    <string name="recherche_compter_sources_dht_aide">Pour les résultats qu\'aucun tracker public ne connaît : trois par paquet de résultats, l\'un après l\'autre. Coupé par défaut : à l\'essai, les trackers donnaient les sources de 87 % des résultats, la DHT n\'en ajoutait qu\'un point.</string>
 </resources>

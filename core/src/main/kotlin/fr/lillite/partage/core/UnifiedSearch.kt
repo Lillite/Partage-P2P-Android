@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.ln
 
 sealed interface SourceState {
@@ -50,9 +51,16 @@ data class MergedHit(
     val check: HitCheck = HitCheck(),
     /** Best rating reported (1 to 5, 0 when none), and audio/video details when a network gave them. */
     val meta: FileMeta? = null,
+    /** RS-15: the sources of each swarm (BitTorrent, eMule) when the file was proven on both; empty otherwise. */
+    val sourcesBySwarm: Map<NetworkId, Int> = emptyMap(),
+    /** RS-16: the other network's result that may be this file (same size, close name), never merged. */
+    val maybeAlso: MaybeAlso? = null,
 ) {
-    /** The link to download first: the one with the most sources. */
-    val best: SearchHit get() = links.maxBy { it.sources }
+    /**
+     * The link to download first: the one with the most sources. A counted report (RS-26, RS-27)
+     * gives its sources to the result, never its link: a site's own link (a private one too) wins.
+     */
+    val best: SearchHit get() = links.filterNot { it.counted }.maxByOrNull { it.sources } ?: links.maxBy { it.sources }
 
     /** The newest publication date a source gave for this file, if any (CF-37). */
     val published: Long? get() = links.mapNotNull { it.published }.maxOrNull()
@@ -108,6 +116,13 @@ class UnifiedSearch(
      * processor limit lowers it while the phone is hot; every source is still asked, in turn.
      */
     private val parallel: Int = 0,
+    /** RS-26, RS-27: counts the sources of the public results that came without any; null: never. */
+    private val counter: SourceCounter? = null,
+    /**
+     * RS-26, RS-27: sources whose hashes are never counted, besides those that say so themselves
+     * (the sites reached over I2P: counting from the phone's address would tell what is looked at there).
+     */
+    private val notCountable: Set<String> = emptySet(),
 ) {
     private val carefulTitles = carefulTitles.coerceIn(1, SearchSource.CAREFUL_TITLES_MAX)
 
@@ -133,6 +148,17 @@ class UnifiedSearch(
 
         publish()
         if (sources.isEmpty()) close()
+        // RS-26, RS-27: hashes waiting to be counted (with the result they belong to), and those asked
+        val toCount = LinkedHashMap<String, SearchHit>()
+        val counted = HashSet<String>()
+        // hashes a private place gave: never counted, whatever public site gives them too
+        val keptPrivate = HashSet<String>()
+        // wakes the counting: a hash queued, a source done
+        val wake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        val counting = counter.takeIf { it != null && SourceCounting.worthCounting(sources, notCountable) }
+        // the BitTorrent sources that keep their hashes private, still answering: nothing is sent before they have
+        // (a hash they give is then known as private); a live search's later answers are best effort
+        var privateAnswering = sources.count { it.network == NetworkId.BITTORRENT && (!it.countable || it.name in notCountable) }
         val ticker = launch {
             while (true) {
                 kotlinx.coroutines.delay(publishEveryMillis)
@@ -140,11 +166,26 @@ class UnifiedSearch(
             }
         }
         var remaining = sources.size
+        if (counting != null) {
+            // the counting ends after the sources (and their pages), with nothing left to count;
+            // a live search keeps it (its new results are counted too) until the screen closes it
+            remaining++
+            val queue = CountQueue(lock, toCount, counted, keptPrivate, wake, { privateAnswering > 0 }) { remaining <= 1 && live == null }
+            launch {
+                countSources(counting, queue, merger) { found -> if (found) dirty = true }
+                lock.withLock {
+                    // the last counted sources are shown before the search ends
+                    if (dirty) publish()
+                    if (--remaining == 0 && live == null) { ticker.cancel(); close() }
+                }
+            }
+        }
         val gate = if (parallel in 1 until sources.size) kotlinx.coroutines.sync.Semaphore(parallel) else null
         Journal.i("Recherche", "« ${query.text} » (${query.category}) sur ${sources.size} sources" + (gate?.let { ", $parallel à la fois (processeur limité)" } ?: ""))
         val t0 = System.currentTimeMillis()
         for (source in sources) launch {
             var count = 0
+            val countableHere = source.countable && source.name !in notCountable
 
             // catalogues that only take words get the text without operators
             // (a query of exclusions only has no words left: it is sent as typed, the filters still apply;
@@ -169,16 +210,31 @@ class UnifiedSearch(
 
             // OE-5: each result is checked against the search that found it
             fun acceptFor(by: SearchQuery): suspend (SearchHit) -> Unit = accept@{ hit ->
+                // a private hash is known as such even when the filters hide its result
+                val kept = if (counting != null) SourceCounting.keptPrivate(hit, source, countableHere) else null
+                if (kept != null) lock.withLock { keptPrivate += kept }
                 if (!keep(hit, by)) return@accept
                 count++
-                lock.withLock { if (merger.add(hit)) { dirty = true; have.value = merger.size } }
+                val hex = if (counting != null) SourceCounting.countable(hit, source, countableHere) else null
+                lock.withLock {
+                    val added = merger.add(hit, private = source.withAccount)
+                    if (added) { dirty = true; have.value = merger.size }
+                    if (added && hex != null) queueCount(hex, hit, toCount, counted, keptPrivate, wake)
+                }
             }
             val accept = acceptFor(query)
             var fresh = 0
             // Files published since: in their place by relevance, not after the pages already loaded.
             val acceptLive: suspend (SearchHit) -> Unit = accept@{ hit ->
+                val kept = if (counting != null) SourceCounting.keptPrivate(hit, source, countableHere) else null
+                if (kept != null) lock.withLock { keptPrivate += kept }
                 if (!keep(hit, query)) return@accept
-                lock.withLock { if (merger.add(hit, live = true)) { fresh++; dirty = true; have.value = merger.size } }
+                val hex = if (counting != null) SourceCounting.countable(hit, source, countableHere) else null
+                lock.withLock {
+                    val added = merger.add(hit, live = true, private = source.withAccount)
+                    if (added) { fresh++; dirty = true; have.value = merger.size }
+                    if (added && hex != null) queueCount(hex, hit, toCount, counted, keptPrivate, wake)
+                }
             }
             // the wait for a turn (processor limited) is not counted in the source's own time limit
             gate?.acquire()
@@ -312,11 +368,113 @@ class UnifiedSearch(
                 states[source.name] = end
                 publish()
                 // a live search stays open (the screen closes it); otherwise done when all sources are
+                if (source.network == NetworkId.BITTORRENT && !countableHere) privateAnswering--
                 if (--remaining == 0 && live == null) { ticker.cancel(); close() }
+                wake.trySend(Unit)
             }
         }
         awaitClose()
     }.conflate().flowOn(kotlinx.coroutines.Dispatchers.Default) // merging and sorting never run on the screen's thread
+
+    /** RS-26, RS-27: what the counting shares with the search, all read under [lock]. */
+    private class CountQueue(
+        val lock: Mutex,
+        val toCount: LinkedHashMap<String, SearchHit>,
+        val counted: HashSet<String>,
+        val keptPrivate: HashSet<String>,
+        val wake: kotlinx.coroutines.channels.Channel<Unit>,
+        /** A source that keeps its hashes private has not answered yet: nothing is sent meanwhile. */
+        val privateAnswering: () -> Boolean,
+        /** Every source has answered and the search is not live: nothing more will come. */
+        val sourcesDone: () -> Boolean,
+    )
+
+    /** Queues [hex] for counting (under the lock), within the per-search limit. */
+    private fun queueCount(
+        hex: String,
+        hit: SearchHit,
+        toCount: LinkedHashMap<String, SearchHit>,
+        counted: HashSet<String>,
+        keptPrivate: HashSet<String>,
+        wake: kotlinx.coroutines.channels.Channel<Unit>,
+    ) {
+        if (hex in counted || hex in keptPrivate || toCount.size + counted.size >= SourceCounting.MAX_PER_SEARCH) return
+        if (toCount.putIfAbsent(hex, hit) == null) wake.trySend(Unit)
+    }
+
+    /**
+     * RS-26, RS-27: counts the waiting hashes, [SourceCounting.BATCH] at a time, and adds what is
+     * found as one more report of each result. A round waits up to [SourceCounting.ROUND_MS] for a
+     * page to arrive whole; with nothing waiting, it sleeps until a hash or the end of a source wakes
+     * it. Once the sources are done it goes on [SourceCounting.AFTER_END_MS] at most. A hash a
+     * private place gave is skipped, even queued before; a failed round is logged and not retried.
+     */
+    private suspend fun countSources(counter: SourceCounter, q: CountQueue, merger: Merger, changed: (Boolean) -> Unit) {
+        var endBy = Long.MAX_VALUE
+        var over = false
+        while (!over) {
+            val (waiting, done) = q.lock.withLock { (if (q.privateAnswering()) 0 else q.toCount.size) to q.sourcesDone() }
+            if (done && endBy == Long.MAX_VALUE) endBy = System.currentTimeMillis() + SourceCounting.AFTER_END_MS
+            over = (waiting == 0 && done) || System.currentTimeMillis() > endBy
+            when {
+                over -> Unit
+
+                // nothing waiting: a hash or the end of a source wakes the counting
+                waiting == 0 -> q.wake.receive()
+
+                else -> {
+                    // the rest of the page, unless the sources are done
+                    if (waiting < SourceCounting.BATCH && !done) waitForPage(q)
+                    val batch = takeBatch(q)
+                    if (batch.isNotEmpty()) addCounted(q, merger, batch, countRound(counter, batch.map { it.first }), changed)
+                }
+            }
+        }
+    }
+
+    /** Waits up to [SourceCounting.ROUND_MS] for a whole batch, or the end of the sources. */
+    private suspend fun waitForPage(q: CountQueue) {
+        withTimeoutOrNull(SourceCounting.ROUND_MS) {
+            while (q.lock.withLock { q.toCount.size < SourceCounting.BATCH && !q.sourcesDone() }) q.wake.receive()
+        }
+    }
+
+    /** The next hashes to ask, marked as asked; those a private place gave meanwhile are left out. */
+    private suspend fun takeBatch(q: CountQueue): List<Pair<String, SearchHit>> = q.lock.withLock {
+        val b = q.toCount.entries.take(SourceCounting.BATCH).map { it.key to it.value }
+        b.forEach { (k, _) ->
+            q.toCount.remove(k)
+            q.counted += k
+        }
+        b.filter { it.first !in q.keptPrivate }
+    }
+
+    /** Adds the sources found as one more report of each result (a hash kept private meanwhile excepted). */
+    private suspend fun addCounted(
+        q: CountQueue,
+        merger: Merger,
+        batch: List<Pair<String, SearchHit>>,
+        found: Map<String, Counted>,
+        changed: (Boolean) -> Unit,
+    ) = q.lock.withLock {
+        val reports = batch.filter { it.first !in q.keptPrivate }
+            .mapNotNull { (hex, hit) -> found[hex]?.takeIf { it.peers > 0 || it.seeds > 0 }?.let { SourceCounting.report(hit, hex, it) } }
+        changed(reports.count { merger.add(it, live = true) } > 0)
+    }
+
+    /** One round of counting: what the counter found, nothing when it failed (logged). */
+    private suspend fun countRound(counter: SourceCounter, hashes: List<String>): Map<String, Counted> {
+        val found = try {
+            counter.count(hashes)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Journal.d("Recherche", "Comptage des sources sans succès · ${e.message ?: e.javaClass.simpleName}")
+            emptyMap()
+        }
+        if (found.isNotEmpty()) Journal.d("Recherche", "Sources comptées : ${found.size} sur ${hashes.size}")
+        return found
+    }
 
     companion object {
         /** Merged results kept per search at most. */
@@ -383,8 +541,27 @@ internal class Merger(
     /** RS-62: the key of a version (its own hash) → the key of the group of its content. */
     private val alias = HashMap<String, String>()
 
-    /** True when the results changed. */
-    fun add(hit: SearchHit, live: Boolean = false): Boolean {
+    /**
+     * RS-15, RS-16: the private results (origin and link: a site with an account, a private
+     * tracker's magnet): never shown inside a fused result, never hinted.
+     */
+    private val privateLinks = HashSet<Pair<String, String>>()
+
+    /** RS-15: the hashes the public results of each group prove (their ids, what their links carry). */
+    private val proofs = HashMap<String, MutableSet<String>>()
+
+    /** RS-15: each fused result with the results it was built from, rebuilt only when one changed. */
+    private val fusedCache = HashMap<String, Pair<List<MergedHit>, MergedHit>>()
+
+    /** RS-16: the words of each title, computed once. */
+    private val wordsCache = HashMap<String, Set<String>>()
+
+    /**
+     * True when the results changed. [private]: the result comes from a site with an account; like
+     * a magnet naming a private tracker, its group is never fused with the other network's results
+     * nor hinted (RS-15, RS-16).
+     */
+    fun add(hit: SearchHit, live: Boolean = false, private: Boolean = false): Boolean {
         val own = hit.id?.key
         val group = hit.groupKey
         val joined = noteVersion(own, group)
@@ -397,6 +574,13 @@ internal class Merger(
         } else if (list.none { it.origin == hit.origin && it.link == hit.link }) {
             list += hit
         } else return joined
+        if (private || SearchProofs.privateMagnet(hit)) {
+            privateLinks += hit.origin to hit.link
+        } else {
+            val mine = proofs.getOrPut(key) { HashSet() }
+            own?.let { mine += it }
+            mine += SearchProofs.proofKeys(hit)
+        }
         merged.remove(key)
         return true
     }
@@ -429,19 +613,110 @@ internal class Merger(
         }
         merged.remove(own)
         merged.remove(group)
+        // RS-15: what the moved results were and proved follows them
+        proofs.remove(own)?.let { proofs.getOrPut(group) { HashSet() }.addAll(it) }
         return true
     }
 
-    fun sorted(): List<MergedHit> = groups.map { (key, list) -> merged.getOrPut(key) { build(key, list) } }
-        .filter { !hideFakes || (HitMark.FAKE !in it.check.marks && HitMark.SUSPECT !in it.check.marks) }
-        .sortedWith(compareBy<MergedHit> { waves[it.key] ?: 0 }.thenByDescending { it.score })
+    fun sorted(): List<MergedHit> {
+        val built = groups.map { (key, list) -> merged.getOrPut(key) { build(key, list) } }
+        val (all, wave) = fuse(built)
+        val shown = all.filter { !hideFakes || (HitMark.FAKE !in it.check.marks && HitMark.SUSPECT !in it.check.marks) }
+        // RS-16: a hint only, the two results stay apart; never for a result holding a private one
+        val noHint = shown.filter { it.links.any { l -> (l.origin to l.link) in privateLinks } }.mapTo(HashSet()) { it.key }
+        val hints = CrossHints.hints(shown, noHint) { h -> wordsCache.getOrPut(h.title) { CrossHints.words(h.title) } }
+        return shown.map { h -> hints[h.key]?.let { h.copy(maybeAlso = it) } ?: h }
+            .sortedWith(compareBy<MergedHit> { wave[it.key] ?: 0 }.thenByDescending { it.score })
+    }
+
+    /**
+     * RS-15: the results that share a proven hash shown as one, under the key of the first; each
+     * result's wave (the earliest of what it was built from). Done when shown, so the groups
+     * themselves (RS-62 versions, catalogues) stay as they are. The proofs come from public
+     * results only; the private results of a fused group are shown apart, under their own key,
+     * never inside the fused one. A group of several versions is not fused (its sources are not one
+     * file's).
+     */
+    private fun fuse(built: List<MergedHit>): Pair<List<MergedHit>, Map<String, Int>> {
+        val wave = HashMap<String, Int>()
+        val out = ArrayList<MergedHit>(built.size)
+        val isPrivate = { l: SearchHit -> (l.origin to l.link) in privateLinks }
+        for ((root, list) in components(built)) {
+            wave[root] = list.minOf { waves[it.key] ?: 0 }
+            if (list.size == 1) {
+                out += list[0]
+                continue
+            }
+            fusedHit(root, list) { !isPrivate(it) }?.let { out += it }
+            // a private result stays out of the fused one, under its own key
+            for (m in list.filter { it.links.any(isPrivate) }) {
+                val key = "private:" + m.key
+                wave[key] = waves[m.key] ?: 0
+                fusedHit(key, listOf(m), isPrivate)?.let { out += it }
+            }
+        }
+        fusedCache.keys.retainAll(out.mapTo(HashSet()) { it.key })
+        return out to wave
+    }
+
+    /** RS-15: the results joined by their proofs (union of the groups sharing a hash), by the key of the first. */
+    private fun components(built: List<MergedHit>): Map<String, List<MergedHit>> {
+        val parent = HashMap<String, String>()
+        fun find(k: String): String {
+            var r = k
+            while (true) r = parent[r]?.takeIf { it != r } ?: return r
+        }
+        // a proof joins results of the same size only: a magnet naming another file's hash proves nothing
+        val byProof = HashMap<String, String>()
+        val members = LinkedHashMap<String, MutableList<MergedHit>>()
+        val order = HashMap<String, Int>()
+        // the BitTorrent hash of each component: two torrents are two swarms, never one result
+        val torrent = HashMap<String, Set<ContentId.BtInfoHash>>()
+        for ((index, h) in built.withIndex()) {
+            order[h.key] = index
+            val mine = h.links.mapNotNullTo(HashSet()) { it.id as? ContentId.BtInfoHash }
+            val proofKeys = if (mine.size <= 1) proofs[h.key].orEmpty().map { it + "|" + h.size } else emptyList()
+            // the earliest result first: the fused one keeps its key from one publish to the next
+            val reached = proofKeys.mapNotNullTo(HashSet()) { byProof[it]?.let(::find) }.sortedBy { order.getValue(it) }
+            var root = h.key
+            var have: Set<ContentId.BtInfoHash> = mine
+            for (other in reached) {
+                val union = have + torrent[other].orEmpty()
+                if (union.size > 1) continue
+                have = union
+                if (root == h.key) root = other
+                else {
+                    members.remove(other)?.let { members.getValue(root) += it }
+                    parent[other] = root
+                }
+            }
+            if (root != h.key) parent[h.key] = root
+            members.getOrPut(root) { ArrayList() } += h
+            torrent[root] = have
+            proofKeys.forEach { byProof.putIfAbsent(it, root) }
+        }
+        return members
+    }
+
+    /** RS-15: one result built from the links of [list] that [keep] takes, kept while none of them changed. */
+    private fun fusedHit(root: String, list: List<MergedHit>, keep: (SearchHit) -> Boolean): MergedHit? {
+        val cached = fusedCache[root]
+        if (cached != null && cached.first.size == list.size && cached.first.indices.all { cached.first[it] === list[it] }) return cached.second
+        val hits = ArrayList<SearchHit>()
+        list.forEach { m -> m.links.forEach { l -> if (keep(l) && hits.none { it.origin == l.origin && it.link == l.link }) hits += l } }
+        if (hits.isEmpty()) return null
+        return build(root, hits).also { fusedCache[root] = list to it }
+    }
 
     private fun rel(title: String) = relevanceCache.getOrPut(title) { relevance(title) }
 
     private fun build(key: String, list: List<SearchHit>): MergedHit = run {
         // Catalogues describe the same swarm: take the best report, do not add them up.
-        val sources = list.maxOf { it.sources }
-        val complete = list.maxOf { it.completeSources }
+        // RS-15: a file proven on BitTorrent and on eMule has two swarms: their sources add up.
+        val bySwarm = SearchProofs.bySwarm(list) { it.sources }
+        val sources = if (bySwarm.isEmpty()) list.maxOf { it.sources } else bySwarm.values.sum()
+        val completeBySwarm = SearchProofs.bySwarm(list) { it.completeSources }
+        val complete = if (completeBySwarm.isEmpty()) list.maxOf { it.completeSources } else completeBySwarm.values.sum()
         val title = list.maxBy { rel(it.title) }.title
         val all = FakeCheck.inspect(list) + (runCatching { inspector?.inspect(list) }.getOrNull() ?: HitCheck()) +
             list.fold(HitCheck()) { all, h -> all + h.check }
@@ -471,6 +746,7 @@ internal class Merger(
                 (if (HitMark.DEAD in check.marks && sources == 0) DEAD_PENALTY else 0.0),
             check = check,
             meta = meta,
+            sourcesBySwarm = bySwarm,
         )
     }
 

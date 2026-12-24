@@ -37,9 +37,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.ed2k.EmuleHealth
 import fr.lillite.partage.ed2k.HealthAction
 import fr.lillite.partage.ed2k.HealthLevel
+import fr.lillite.partage.i18n.appText
 
 /** EM-12: the colour of a level, for the summary and the points. */
 @Composable
@@ -80,8 +82,8 @@ fun EmuleHealthScreen(vm: MainViewModel, close: () -> Unit) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("État d'eMule", Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
-                    TextButton(close) { Text("Fermer") }
+                    Text(appText(R.string.em_emulehealthscreen_etat_emule), Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
+                    TextButton(close) { Text(appText(R.string.em_emuledownloads_fermer)) }
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     Surface(color = healthColor(summary.level), modifier = Modifier.fillMaxWidth()) {
@@ -111,20 +113,20 @@ fun EmuleHealthScreen(vm: MainViewModel, close: () -> Unit) {
                         HorizontalDivider()
                     }
                     Row(Modifier.padding(8.dp)) {
-                        TextButton({ recommended = true }) { Text("Réglages recommandés") }
+                        TextButton({ recommended = true }) { Text(appText(R.string.em_emulehealthscreen_reglages_recommandes)) }
                         TextButton({
                             val e = settings.emule
                             val extra = listOf(
-                                "Profil : " + fr.lillite.partage.EmuleProfile.of(e.profile).label + if (e.profileAuto) " (automatique)" else "",
-                                "Réglages différents des recommandés : " + vm.emuleRecommendedChanges().joinToString { "${it.label} = ${it.before}" }.ifEmpty { "aucun" },
-                                "Ports : TCP ${state.ports.tcp} · UDP ${state.ports.udp}" + (state.ports.kad?.let { " · Kad $it" } ?: ""),
-                            ) + listOfNotNull(state.externalAddress?.let { "Adresse publique vue par la box : $it" })
+                                appText(R.string.em_emulehealthscreen_profil) + fr.lillite.partage.EmuleProfile.of(e.profile).shownLabel + if (e.profileAuto) appText(R.string.em_emulehealthscreen_automatique) else "",
+                                appText(R.string.em_emulehealthscreen_reglages_differents_recommandes) + vm.emuleRecommendedChanges().joinToString { "${it.label} = ${it.before}" }.ifEmpty { appText(R.string.em_emulekadtab_aucun) },
+                                appText(R.string.em_emulescreen_ports_tcp_udp, state.ports.tcp, state.ports.udp) + (state.ports.kad?.let { appText(R.string.em_emulescreen_kad2, it) } ?: ""),
+                            ) + listOfNotNull(state.externalAddress?.let { appText(R.string.em_emulescreen_adresse_publique_vue, it) })
                             clipboard.setText(AnnotatedString(EmuleHealth.report(input, extra, e.nickname)))
-                            vm.copyMessage("Diagnostic copié (adresses et pseudo masqués)")
-                        }) { Text("Copier le diagnostic") }
+                            vm.copyMessage(appText(R.string.em_emulehealthscreen_diagnostic_copie_adresses))
+                        }) { Text(appText(R.string.em_emulehealthscreen_copier_diagnostic)) }
                     }
                     // EM-15: the former « Connexion eMule » window, word for word
-                    Text("Détails techniques", Modifier.padding(start = 16.dp, top = 8.dp), fontWeight = FontWeight.SemiBold)
+                    Text(appText(R.string.em_emulehealthscreen_details_techniques), Modifier.padding(start = 16.dp, top = 8.dp), fontWeight = FontWeight.SemiBold)
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { ConnectionDetails(state) }
                 }
             }
@@ -134,14 +136,13 @@ fun EmuleHealthScreen(vm: MainViewModel, close: () -> Unit) {
     if (vpnHelp) {
         AlertDialog(
             onDismissRequest = { vpnHelp = false },
-            title = { Text("ID haute en données mobiles") },
+            title = { Text(appText(R.string.em_emulehealthscreen_haute_donnees_mobiles)) },
             text = {
                 Text(
-                    EmuleHealth.CGNAT + "\n\nRéglages › eMule › VPN : « Lier eMule au VPN », puis « Redirection de port du VPN » (Proton VPN par NAT-PMP, AirVPN par port fixe). " +
-                        "Sans VPN, eMule marche quand même en ID basse, et Kad trouve des sources grâce à un relais (buddy).",
+                    EmuleHealth.CGNAT + appText(R.string.em_emulehealthscreen_reglages_emule_vpn),
                 )
             },
-            confirmButton = { TextButton({ vpnHelp = false }) { Text("Compris") } },
+            confirmButton = { TextButton({ vpnHelp = false }) { Text(appText(R.string.em_emuledownloads_compris)) } },
         )
     }
 }

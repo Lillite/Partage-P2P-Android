@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lot L3: help and « Réglages recommandés » of Réglages › eMule (ui/EmuleSettingHelp.kt). -->
+<resources>
+    <string name="emule_aide_different">Différent de la valeur conseillée</string>
+    <string name="emule_aide_valeur_actuelle">Valeur actuelle : %1$s</string>
+    <string name="emule_aide_valeur_conseillee">Valeur conseillée : %1$s (profil automatique de ce téléphone : tout au maximum, sauf les vrais garde-fous du téléphone)</string>
+    <string name="emule_aide_personnel">Réglage personnel : « Réglages recommandés » n\'y touche jamais.</string>
+    <string name="emule_aide_compris">Compris</string>
+    <string name="emule_aide_recommandes">Réglages recommandés</string>
+    <string name="emule_aide_rien">Rien à changer : tes réglages eMule sont déjà ceux recommandés pour ce téléphone.</string>
+    <string name="emule_aide_explication">Ces réglages vont changer. Tes dossiers, ce que tu partages, ports, pseudo, amis, listes, VPN, forfait et messagerie restent tels quels ; la liste ci-dessous montre tout ce qui change. « Annuler » remet tout comme avant pendant 30 s.</string>
+    <string name="emule_aide_changement">%1$s : %2$s → %3$s</string>
+    <string name="emule_aide_fermer">Fermer</string>
+    <string name="emule_aide_appliquer">Appliquer</string>
+    <string name="emule_aide_annuler">Annuler</string>
+</resources>

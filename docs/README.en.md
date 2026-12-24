@@ -20,7 +20,11 @@ Index of the repository's documentation. It is written first for advanced develo
 | [CONTRIBUER.en.md](CONTRIBUER.en.md) | Contributor guide: project rules, review and merge, conventions, recipes (source, setting, feature, network, dependency), first contributions. |
 | [DEMARRER.en.md](DEMARRER.en.md) | Getting started: install, first launch, first search, first download, eMule, useful settings, common problems. |
 | [SITE.en.md](SITE.en.md) | The project's public website: pages, sources, publishing, checks, privacy, maintainer settings. |
-| [COMMUNAUTE.en.md](COMMUNAUTE.en.md) | Community rules: Discord, Discussions, issues and website comments. |
+| [COMMUNAUTE.en.md](COMMUNAUTE.en.md) | Community rules: Discord, Discussions, issues and website comments; repository settings for the maintainer (Discussions, support). |
+| [TRADUIRE.en.md](TRADUIRE.en.md) | Translating the app: where the texts are, rules, Weblate, pull request or issue, CI checks. |
+| [OPENSSF.en.md](OPENSSF.en.md) | OpenSSF Scorecard and prepared answers, criterion by criterion, for the Best Practices badge. |
+| [TABLEAUX.en.md](TABLEAUX.en.md) | Public dashboards updated by the CI: nightly interoperability with real clients, performance version by version, reproducible builds; README badges. |
+| [REPRODUCTIBLE.en.md](REPRODUCTIBLE.en.md) | Reproducible builds: rebuild a published APK bit for bit and compare it, signature aside. |
 | [DISCORD.en.md](DISCORD.en.md) | Discord server: the maintainer's step-by-step guide (channels, roles, AutoMod, invite, widget, robot webhooks). |
 | [FONCTIONS.en.md](FONCTIONS.en.md) | Features by network and by screen, pointing to the identifiers of ORIGINES.md. |
 | [PROTOCOLES.en.md](PROTOCOLES.en.md) | Protocols spoken (eD2k, Kad, BitTorrent and its BEPs, I2P, STUN…), engine and evidence for each. |
@@ -32,10 +36,20 @@ Index of the repository's documentation. It is written first for advanced develo
 | [../extension-rar/README.md](../extension-rar/README.md) | Separate RAR extension (UnRAR), licences. |
 | [../relais/README.md](../relais/README.md) | Bug-report relay (Cloudflare Worker). |
 
-## Planned (next documentation batches)
+## Community files (outside docs/)
 
-- **Pull request template** with the "contribution complies with INTERDITS.md" checkbox and a reminder of the update rules below (added with the repository's shared template).
-- Nightly interoperability, performance table and reproducible builds: published by a dedicated piece of work; this index will link to their pages as soon as they exist.
+- [README.md](../README.md) and [README.en.md](../README.en.md): project presentation.
+- [Pull request template](../.github/pull_request_template.md) with the "contribution
+  complies with INTERDITS.md" checkbox (checked at review), the "nothing removed" checkbox and a reminder of the update
+  rules below.
+- [Issue forms](../.github/ISSUE_TEMPLATE/) (eight, each with its confidentiality checkbox; blank
+  issues disabled) and [discussion forms](../.github/DISCUSSION_TEMPLATE/).
+- [CONTRIBUTING](../.github/CONTRIBUTING.md), [CODE_OF_CONDUCT](../.github/CODE_OF_CONDUCT.md),
+  [SUPPORT](../.github/SUPPORT.md) (recognised by GitHub, they point to these documents),
+  [SECURITY.md](../SECURITY.md), [FUNDING.yml](../.github/FUNDING.yml).
+- Check: `.github/scripts/verifier-communaute.py` ("Origines et confidentialité de la doc" robot)
+  checks these files, and that every robot of `.github/workflows/` is described in
+  [ROBOTS.en.md](ROBOTS.en.md).
 
 ## Reporting something missing
 
