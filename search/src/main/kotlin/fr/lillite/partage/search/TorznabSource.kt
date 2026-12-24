@@ -59,6 +59,9 @@ class TorznabSource(
     override val maxTitles = fr.lillite.partage.core.SearchSource.CAREFUL_TITLES
     override val variantPages = false
 
+    // RS-26: an indexer may front private sites: its hashes are never counted on public trackers or the DHT
+    override val countable = false
+
     /** One `t=caps` request at a time from this source (its pagers can start together). */
     private val capsLock = kotlinx.coroutines.sync.Mutex()
 

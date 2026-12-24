@@ -1006,7 +1006,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val demand = MutableStateFlow(INITIAL_DEMAND).also { searchDemand[id] = it }
         searchJobs[id] = viewModelScope.launch {
             // Building the sources can load the DHT index from disk: off the main thread.
-            val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.search(q, emule, bittorrent, mode, i2p) }
+            val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.search(q, emule, bittorrent, mode, i2p, count = true) }
             // Live while its tab is the one on screen: normal rhythm on Wi-Fi, three times slower on mobile data.
             val live = kotlinx.coroutines.flow.combine(searchScreenOpen, _currentSearch, app.prefs.settings, app.link) { open, cur, st, link ->
                 if (!st.liveSearch || !open || cur != id || link == Link.NONE) 0 else if (link == Link.MOBILE) 3 else 1
@@ -1224,6 +1224,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setBlockedWords(words: List<String>) = app.prefs.update { it.copy(blockedWords = words.map { w -> w.trim() }.filter { w -> w.isNotEmpty() }.distinct()) }
     fun setHideFakes(on: Boolean) = app.prefs.update { it.copy(hideFakes = on) }
     fun setLiveSearch(on: Boolean) = app.prefs.update { it.copy(liveSearch = on) }
+    fun setCountSearchSources(on: Boolean) = app.prefs.update { it.copy(countSearchSources = on) }
+    fun setCountSearchSourcesDht(on: Boolean) = app.prefs.update { it.copy(countSearchSourcesDht = on) }
     fun setShowOrigins(on: Boolean) = app.prefs.update { it.copy(showOrigins = on) }
 
     // ---- Lot R: sort, hide what is here, several at once, saved filters, a result's work, wishlist, series ----

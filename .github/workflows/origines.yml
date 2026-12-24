@@ -7,7 +7,9 @@
 #  - chaque lien relatif de docs/ mène à un fichier existant et à une ancre existante ;
 #  - docs/REGLAGES.md correspond aux réglages du code ;
 #  - la documentation publique ne contient rien des communautés privées (domaines et noms de
-#    trackers privés, passkeys, adresses IP réelles) ; les ressources de l'appli ne sont pas lues.
+#    trackers privés, passkeys, adresses IP réelles) ; les ressources de l'appli ne sont pas lues ;
+#  - fichiers de la communauté (verifier-communaute.py) : README, modèle de PR, formulaires de
+#    ticket et de discussion, chaque robot décrit dans docs/ROBOTS.md, index de docs/, TRADUIRE, OPENSSF.
 # Chaque semaine (et à la demande), les liens de PROJETS.md sont aussi vérifiés.
 name: Origines et confidentialité de la doc
 on:
@@ -38,6 +40,8 @@ jobs:
         run: python3 -m unittest discover -s .github/scripts -p "test_*.py" -v
       - name: Identifiants et dépendances documentés
         run: python3 .github/scripts/verifier-origines.py
+      - name: Fichiers de la communauté (README, modèle de PR, formulaires, robots décrits, OpenSSF, traduction)
+        run: python3 .github/scripts/verifier-communaute.py
       - name: Rien de privé dans la documentation
         run: python3 .github/scripts/verifier-confidentialite.py
         env:

@@ -36,3 +36,10 @@ body:
       label: Participation
       options:
         - label: Je veux bien aider à traduire cette langue.
+  - type: checkboxes
+    id: regles
+    attributes:
+      label: Confidentialité
+      options:
+        - label: Je n'ai cité aucun tracker privé ni communauté discrète, aucune passkey, aucune adresse IP ni aucun pseudo réel.
+          required: true
