@@ -3,20 +3,20 @@ package fr.lillite.partage.bittorrent
 import fr.lillite.partage.bittorrent.i2p.I2pDhtService
 import fr.lillite.partage.bittorrent.i2p.I2pUdpTracker
 import fr.lillite.partage.bittorrent.i2p.I2pUdpTrackers
+import fr.lillite.partage.bittorrent.importer.ImportLayout
+import fr.lillite.partage.bittorrent.importer.ImportedTorrent
+import fr.lillite.partage.bittorrent.importer.QbtBackup
 import fr.lillite.partage.bittorrent.mutable.Bep44
-import fr.lillite.partage.bittorrent.mutable.MutableHost
 import fr.lillite.partage.bittorrent.mutable.FolderLook
 import fr.lillite.partage.bittorrent.mutable.MutableFolder
 import fr.lillite.partage.bittorrent.mutable.MutableFolders
+import fr.lillite.partage.bittorrent.mutable.MutableHost
 import fr.lillite.partage.bittorrent.mutable.MutableLink
 import fr.lillite.partage.bittorrent.mutable.MutablePublication
 import fr.lillite.partage.bittorrent.mutable.MutablePublications
 import fr.lillite.partage.bittorrent.mutable.MutableRead
 import fr.lillite.partage.bittorrent.mutable.MutableTorrents
 import fr.lillite.partage.bittorrent.mutable.MutableValue
-import fr.lillite.partage.bittorrent.importer.ImportLayout
-import fr.lillite.partage.bittorrent.importer.ImportedTorrent
-import fr.lillite.partage.bittorrent.importer.QbtBackup
 import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Journal
@@ -486,7 +486,8 @@ class TorrentEngine(
         if (!automationStarted) { automationStarted = true; scope.launch(Dispatchers.IO) { automationLoop() } }
         if (!crawlerStarted) { crawlerStarted = true; startCrawler(); startScraper() }
         // LF-10: the BEP 46 links followed, read again while the session runs (never cancelled: it waits while stopped)
-        if (!mutableStarted) { mutableStarted = true; scope.launch(Dispatchers.IO) { mutableLoop() } }
+        if (!mutableStarted) { mutableStarted = true
+            scope.launch(Dispatchers.IO) { mutableLoop() } }
         // Loading the index parses the whole file: done here in the background, not by the first search.
         if (File(dataDir, "dht-index.jsonl").isFile) scope.launch(Dispatchers.IO) { runCatching { dhtIndex.size } }
     }
@@ -4773,7 +4774,8 @@ class TorrentEngine(
             val key = SwarmMerge.key(pair)
             // a source that cannot be read (moved, removed) is dropped, the others go on
             val n = runCatching { mergePair(pair, key, left) }
-                .onFailure { e -> mergeBad += key; Journal.w(TAG, "Fusion d'essaims : $key abandonnée (${e.message})") }
+                .onFailure { e -> mergeBad += key
+                    Journal.w(TAG, "Fusion d'essaims : $key abandonnée (${e.message})") }
                 .getOrDefault(0 to 0L)
             given += n.first
             left -= n.second
@@ -4991,7 +4993,9 @@ class TorrentEngine(
 
     /** The pages as last put and when every page was put: a change puts only its pages, 15 min apart at least. */
     @Volatile private var directoryPages: List<ByteArray> = emptyList()
+
     @Volatile private var directoryAllAt = 0L
+
     @Volatile private var directoryTriedAt = 0L
 
     /** LF-14: the user's list put again when it changed (15 min apart at least) or every hour, while the setting is on. */
@@ -5249,8 +5253,10 @@ class TorrentEngine(
     /** The candidate's .torrent: downloaded from its address, or its metadata asked of peers for a magnet. */
     private suspend fun crossFetch(link: String): ByteArray? = when {
         link.startsWith("magnet:", ignoreCase = true) -> fetchMetadata(link, CROSS_METADATA_S)?.torrentBytes
+
         link.startsWith("http://", ignoreCase = true) || link.startsWith("https://", ignoreCase = true) ->
             withContext(Dispatchers.IO) { fetchTorrent(link) }
+
         else -> null
     }
 
@@ -5366,7 +5372,8 @@ class TorrentEngine(
                 val (pk, salt) = items[i]
                 val read = runCatching { verifiedRaw(a.item().bencode(), a.signature(), a.seq(), pk, salt) }.getOrNull()
                 if (read != null) best[i].accumulateAndGet(read) { old, new -> if (old == null || (new != null && new.second > old.second)) new else old }
-                if (a.swig().authoritative) synchronized(ended) { if (!ended[i]) { ended[i] = true; over.countDown() } }
+                if (a.swig().authoritative) synchronized(ended) { if (!ended[i]) { ended[i] = true
+                    over.countDown() } }
             }
         }
         synchronized(sessionLock) {

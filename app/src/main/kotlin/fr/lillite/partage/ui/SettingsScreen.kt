@@ -195,10 +195,15 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "plan" -> AppPlanScreen(vm)
         "origins" -> OriginsScreen()
         "seedbox" -> SeedboxSettings(androidx.lifecycle.viewmodel.compose.viewModel())
+
         "bt-mutable" -> MutableTorrentsScreen(vm)
+
         "bt-crossseed" -> CrossSeedScreen(vm)
+
         "bt-avis" -> ReviewsScreen(vm)
+
         "bt-annuaire-torrents" -> TorrentDirectoryScreen(vm)
+
         "bt-import" -> BtImportScreen(vm)
         "bt-edit" -> BtEditScreen(vm)
         SettingsPages.QBT_PLUGINS -> QbtPluginsScreen(androidx.lifecycle.viewmodel.compose.viewModel(), androidx.lifecycle.viewmodel.compose.viewModel())

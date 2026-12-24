@@ -81,7 +81,7 @@ fun SimilarTab(vm: MainViewModel, id: String) {
                     Text(size + why + " · " + where, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     m.stars?.let { stars ->
                         Text(
-                            stringResource(R.string.lf_avis_etoiles, String.format(java.util.Locale.getDefault(), "%.1f", stars), m.reviews),
+                            stringResource(R.string.lf_avis_etoiles, String.format(androidx.compose.ui.platform.LocalConfiguration.current.locales[0], "%.1f", stars), m.reviews),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.testTag("semblables-avis"),
