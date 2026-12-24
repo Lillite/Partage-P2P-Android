@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import fr.lillite.partage.MainActivity
+import fr.lillite.partage.R
 import fr.lillite.partage.core.Category
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.SearchQuery
@@ -14,6 +15,7 @@ import fr.lillite.partage.core.SearchSnapshot
 import fr.lillite.partage.core.UnifiedSearch
 import fr.lillite.partage.core.search.Series
 import fr.lillite.partage.core.search.Wishlist
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -120,7 +122,7 @@ class Wishes(private val context: Context, dir: File) {
             if (pick != null && tryDownload(download, pick.link.link)) {
                 Journal.i(TAG, "Souhait « ${w.text} » trouvé : ${pick.hit.title}")
                 taken += pick.hit.title
-                notify("Souhait trouvé : ${w.text}", pick.hit.title, "souhait-${w.id}")
+                notify(appText(R.string.nt_souhait_trouve, w.text), pick.hit.title, "souhait-${w.id}")
                 changeWishes { l -> l.map { if (it.id == w.id) it.copy(lastCheck = now, gotTitle = pick.hit.title, gotAt = now) else it } }
             } else {
                 changeWishes { l -> l.map { if (it.id == w.id) it.copy(lastCheck = now) else it } }
@@ -186,13 +188,13 @@ class Wishes(private val context: Context, dir: File) {
     /** One notification per wish or episode, under its own tag: never in another feature's numbers. */
     private fun notify(title: String, text: String, tag: String) = runCatching {
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Liste de souhaits et séries", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, appText(R.string.nt_souhaits_canal), NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(
             context, 7600, Intent(context, MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val b = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(title).setContentText("Téléchargement lancé : $text").setContentIntent(open).setAutoCancel(true)
+            .setContentTitle(title).setContentText(appText(R.string.nt_telechargement_lance, text)).setContentIntent(open).setAutoCancel(true)
         val settings = (context.applicationContext as? fr.lillite.partage.PartageApp)?.prefs?.settings?.value
         if (settings != null) fr.lillite.partage.QuietHours.apply(context, settings, b, "souhait(s) trouvé(s)")
         nm.notify(tag, NOTIFY_ID, b.build())

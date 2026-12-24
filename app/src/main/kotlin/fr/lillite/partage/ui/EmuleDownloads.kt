@@ -64,18 +64,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.ed2k.AddOptions
 import fr.lillite.partage.ed2k.DownloadStatus
 import fr.lillite.partage.ed2k.Ed2kCategory
 import fr.lillite.partage.ed2k.Ed2kDownload
 import fr.lillite.partage.ed2k.Ed2kPriority
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
-private enum class Ed2kStateFilter(val label: String) {
-    ALL("Tous"), RUNNING("En cours"), WAITING("En file"), PAUSED("En pause"), DONE("Terminés");
+private enum class Ed2kStateFilter(@androidx.annotation.StringRes private val labelRes: Int) {
+    ALL(R.string.em_emuledownloads_tous), RUNNING(R.string.em_emuledownloads_cours), WAITING(R.string.em_emuledownloads_file), PAUSED(R.string.em_emuledownloads_pause), DONE(R.string.em_emuledownloads_termines);
+
+    /** Lot L3: read in the app's language when shown. */
+    val label: String get() = appText(labelRes)
 
     fun accepts(d: Ed2kDownload) = when (this) {
         ALL -> true
@@ -86,15 +91,19 @@ private enum class Ed2kStateFilter(val label: String) {
     }
 }
 
-private enum class Sort(val label: String, val comparator: Comparator<Ed2kDownload>) {
-    ADDED("Ajout", compareBy { it.added }),
-    NAME("Nom", compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }),
-    PROGRESS("Progression", compareByDescending { it.progress }),
-    SPEED("Vitesse", compareByDescending { it.downRate }),
-    SOURCES("Sources", compareByDescending { it.sources }),
-    PRIORITY("Priorité", compareByDescending { it.effectivePriority.value }),
-    SIZE("Taille", compareByDescending { it.size }),
-    REMAINING("Restant", compareBy { it.size - it.done }),
+private enum class Sort(@androidx.annotation.StringRes private val labelRes: Int, val comparator: Comparator<Ed2kDownload>) {
+    ADDED(R.string.em_emuledownloads_ajout, compareBy { it.added }),
+    NAME(R.string.em_emuledownloads_nom, compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }),
+    PROGRESS(R.string.em_emuledownloads_progression, compareByDescending { it.progress }),
+    SPEED(R.string.em_emuledownloads_vitesse, compareByDescending { it.downRate }),
+    SOURCES(R.string.em_emulescreen_sources, compareByDescending { it.sources }),
+    PRIORITY(R.string.em_emuledownloads_priorite, compareByDescending { it.effectivePriority.value }),
+    SIZE(R.string.em_emuledownloads_taille, compareByDescending { it.size }),
+    REMAINING(R.string.em_emuledownloads_restant, compareBy { it.size - it.done }),
+    ;
+
+    /** Lot L3: read in the app's language when shown. */
+    val label: String get() = appText(labelRes)
 }
 
 /** eMule › Transferts: filters by category and state, sort, multi-select, part bars. */
@@ -120,29 +129,29 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
             if (selecting) {
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton({ selected = emptySet() }) { Icon(Icons.Default.Close, "Fin de la sélection") }
-                        Text("${selected.size} choisi(s)", Modifier.weight(1f))
-                        IconButton({ vm.ed2kResume(selected) }) { Icon(Icons.Default.PlayArrow, "Reprendre") }
-                        IconButton({ vm.ed2kPause(selected) }) { Icon(Icons.Default.Pause, "Pause") }
-                        IconButton({ dialog = "delete" }) { Icon(Icons.Default.Delete, "Retirer") }
+                        IconButton({ selected = emptySet() }) { Icon(Icons.Default.Close, appText(R.string.em_emuledownloads_fin_selection)) }
+                        Text(appText(R.string.em_emuledownloads_choisi, selected.size), Modifier.weight(1f))
+                        IconButton({ vm.ed2kResume(selected) }) { Icon(Icons.Default.PlayArrow, appText(R.string.em_emuledownloads_reprendre)) }
+                        IconButton({ vm.ed2kPause(selected) }) { Icon(Icons.Default.Pause, appText(R.string.em_emuledownloads_pause2)) }
+                        IconButton({ dialog = "delete" }) { Icon(Icons.Default.Delete, appText(R.string.em_emuledownloads_retirer)) }
                         Box {
-                            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Plus d'actions") }
+                            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, appText(R.string.em_emuledownloads_plus_actions)) }
                             DropdownMenu(menu, { menu = false }) {
-                                DropdownMenuItem({ Text("Tout sélectionner") }, { selected = list.map { it.id }.toSet(); menu = false })
-                                DropdownMenuItem({ Text("Arrêter (oublie les sources)") }, { vm.ed2kStop(selected); menu = false })
-                                DropdownMenuItem({ Text("Priorité automatique") }, { vm.ed2kPriority(selected, null); menu = false })
+                                DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_tout_selectionner)) }, { selected = list.map { it.id }.toSet(); menu = false })
+                                DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_arreter_oublie_sources)) }, { vm.ed2kStop(selected); menu = false })
+                                DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_priorite_automatique)) }, { vm.ed2kPriority(selected, null); menu = false })
                                 Ed2kPriority.entries.reversed().forEach { p ->
-                                    DropdownMenuItem({ Text("Priorité ${p.label.lowercase()}") }, { vm.ed2kPriority(selected, p); menu = false })
+                                    DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_priorite2, p.label.lowercase())) }, { vm.ed2kPriority(selected, p); menu = false })
                                 }
-                                DropdownMenuItem({ Text("Catégorie…") }, { dialog = "category"; menu = false })
-                                DropdownMenuItem({ Text("Renommer en série…") }, { dialog = "rename"; menu = false })
+                                DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_categorie)) }, { dialog = "category"; menu = false })
+                                DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_renommer_serie)) }, { dialog = "rename"; menu = false })
                             }
                         }
                     }
                 }
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(category < 0, { category = -1 }, label = { Text("Toutes catégories") })
+                FilterChip(category < 0, { category = -1 }, label = { Text(appText(R.string.em_emuledownloads_toutes_categories)) })
                 categories.filter { it.id != 0 }.forEach { c ->
                     FilterChip(category == c.id, { category = if (category == c.id) -1 else c.id }, label = { Text(c.name) })
                 }
@@ -155,15 +164,15 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
                     }
                 }
                 Box {
-                    IconButton({ sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, "Trier") }
+                    IconButton({ sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, appText(R.string.em_emuledownloads_trier)) }
                     DropdownMenu(sortMenu, { sortMenu = false }) {
                         Sort.entries.forEach { s ->
                             DropdownMenuItem({ Text((if (s == sort) "✓ " else "") + s.label) }, { sort = s; sortMenu = false })
                         }
                         HorizontalDivider()
-                        DropdownMenuItem({ Text("Historique") }, { dialog = "history"; sortMenu = false })
-                        DropdownMenuItem({ Text("Catégories…") }, { dialog = "categories"; sortMenu = false })
-                        DropdownMenuItem({ Text("Retirer les terminés de la liste") }, { vm.ed2kClearFinished(); sortMenu = false })
+                        DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_historique)) }, { dialog = "history"; sortMenu = false })
+                        DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_categories)) }, { dialog = "categories"; sortMenu = false })
+                        DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_retirer_termines_liste)) }, { vm.ed2kClearFinished(); sortMenu = false })
                     }
                 }
             }
@@ -172,15 +181,15 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
             if (all.isNotEmpty() && !tipSeen.emuleFirstDownloadTip) {
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth().padding(8.dp), shape = MaterialTheme.shapes.medium) {
                     Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Les fichiers eMule démarrent parfois lentement : les sources arrivent en quelques minutes, c'est normal.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                        TextButton({ vm.update { it.copy(emuleFirstDownloadTip = true) } }) { Text("Compris") }
+                        Text(appText(R.string.em_emuledownloads_fichiers_emule_demarrent), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        TextButton({ vm.update { it.copy(emuleFirstDownloadTip = true) } }) { Text(appText(R.string.em_emuledownloads_compris)) }
                     }
                 }
             }
             if (list.isEmpty()) {
                 Text(
-                    if (all.isEmpty()) "Aucun téléchargement eMule. Cherche un fichier dans l'onglet Recherche (filtre eMule) ou ajoute un lien ed2k avec le bouton +."
-                    else "Aucun téléchargement avec ces filtres.",
+                    if (all.isEmpty()) appText(R.string.em_emuledownloads_aucun_telechargement_emule)
+                    else appText(R.string.em_emuledownloads_aucun_telechargement_ces),
                     Modifier.padding(16.dp),
                 )
                 // EM-24: three ways to start, while there is no eMule download at all
@@ -208,7 +217,7 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
         }
         if (!selecting) {
             FloatingActionButton({ dialog = "add" }, Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-                Icon(Icons.Default.Add, "Ajouter des liens ed2k")
+                Icon(Icons.Default.Add, appText(R.string.em_emuledownloads_ajouter_liens))
             }
         }
     }
@@ -248,19 +257,19 @@ private fun DownloadRow(d: Ed2kDownload, categories: List<Ed2kCategory>) {
 }
 
 private fun rowLine(d: Ed2kDownload): String {
-    if (d.finished) return "Terminé · ${Format.size(d.size)}" + (if (d.finishedAt > 0) " · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(d.finishedAt)) else "")
+    if (d.finished) return appText(R.string.em_emuledownloads_termine, Format.size(d.size)) + (if (d.finishedAt > 0) " · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(d.finishedAt)) else "")
     val pct = (d.progress * 100).toInt()
     val parts = mutableListOf("$pct %", "${Format.size(d.done)} / ${Format.size(d.size)}")
     when (d.status) {
         DownloadStatus.ACTIVE -> {
             if (d.downRate > 0) parts += "↓ " + Format.rate(d.downRate) + " · " + Format.eta(d.etaSeconds)
-            parts += "sources ${d.activeSources}/${d.sources}"
-            if (d.downRate == 0L && d.bestRank > 0) parts += "rang ${d.bestRank} en file"
+            parts += appText(R.string.em_emuledownloads_sources, d.activeSources, d.sources)
+            if (d.downRate == 0L && d.bestRank > 0) parts += appText(R.string.em_emuledownloads_rang_file, d.bestRank)
         }
         else -> parts += d.status.label
     }
-    parts += "priorité " + d.effectivePriority.label.lowercase() + if (d.autoPriority) " (auto)" else ""
-    if (d.sequential) parts += "dans l'ordre"
+    parts += appText(R.string.em_emuledownloads_priorite3) + d.effectivePriority.label.lowercase() + if (d.autoPriority) " (auto)" else ""
+    if (d.sequential) parts += appText(R.string.em_emuledownloads_ordre)
     return parts.joinToString(" · ")
 }
 
@@ -303,15 +312,15 @@ private fun DeleteDialog(count: Int, onConfirm: (Boolean) -> Unit, onClose: () -
     var files by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(if (count > 1) "Retirer $count téléchargements ?" else "Retirer ce téléchargement ?") },
+        title = { Text(if (count > 1) appText(R.string.em_emuledownloads_retirer_telechargements, count) else appText(R.string.em_emuledownloads_retirer_telechargement)) },
         text = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(files, { files = it })
-                Text("Supprimer aussi les fichiers (définitif)")
+                Text(appText(R.string.em_emuledownloads_supprimer_aussi_fichiers))
             }
         },
-        confirmButton = { TextButton({ onConfirm(files) }) { Text("Retirer") } },
-        dismissButton = { TextButton(onClose) { Text("Annuler") } },
+        confirmButton = { TextButton({ onConfirm(files) }) { Text(appText(R.string.em_emuledownloads_retirer)) } },
+        dismissButton = { TextButton(onClose) { Text(appText(R.string.em_emuledownloads_annuler)) } },
     )
 }
 
@@ -320,18 +329,18 @@ private fun DeleteDialog(count: Int, onConfirm: (Boolean) -> Unit, onClose: () -
 private fun CategoryPicker(categories: List<Ed2kCategory>, current: Int?, onPick: (Int) -> Unit, onClose: () -> Unit) {
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Catégorie") },
+        title = { Text(appText(R.string.em_emuledownloads_categorie2)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 categories.forEach { c ->
                     Row(Modifier.fillMaxWidth().clickable { onPick(c.id) }, verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(current == c.id, { onPick(c.id) })
-                        Text(if (c.id == 0) "Aucune (Tous)" else c.name)
+                        Text(if (c.id == 0) appText(R.string.em_emuledownloads_aucune_tous) else c.name)
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClose) { Text("Fermer") } },
+        confirmButton = { TextButton(onClose) { Text(appText(R.string.em_emuledownloads_fermer)) } },
     )
 }
 
@@ -345,21 +354,21 @@ private fun RenameManyDialog(items: List<Ed2kDownload>, onApply: (String, String
     val preview = fr.lillite.partage.ed2k.MassRename.apply(items.map { it.name }, find, replace, prefix, suffix, number.toIntOrNull())
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Renommer ${items.size} fichier(s)") },
+        title = { Text(appText(R.string.em_emuledownloads_renommer_fichier, items.size)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth(), label = { Text("Remplacer ce texte") }, singleLine = true)
-                OutlinedTextField(replace, { replace = it }, Modifier.fillMaxWidth(), label = { Text("par") }, singleLine = true)
-                OutlinedTextField(prefix, { prefix = it }, Modifier.fillMaxWidth(), label = { Text("Ajouter au début") }, singleLine = true)
-                OutlinedTextField(suffix, { suffix = it }, Modifier.fillMaxWidth(), label = { Text("Ajouter à la fin (avant l'extension)") }, singleLine = true)
-                OutlinedTextField(number, { number = it.filter(Char::isDigit).take(6) }, Modifier.fillMaxWidth(), label = { Text("Numéroter à partir de (vide : non)") }, singleLine = true)
-                Text("Aperçu", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
+                OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.em_emuledownloads_remplacer_texte)) }, singleLine = true)
+                OutlinedTextField(replace, { replace = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.em_emuledownloads_text)) }, singleLine = true)
+                OutlinedTextField(prefix, { prefix = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.em_emuledownloads_ajouter_debut)) }, singleLine = true)
+                OutlinedTextField(suffix, { suffix = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.em_emuledownloads_ajouter_fin_avant)) }, singleLine = true)
+                OutlinedTextField(number, { number = it.filter(Char::isDigit).take(6) }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.em_emuledownloads_numeroter_partir_vide)) }, singleLine = true)
+                Text(appText(R.string.em_emuledownloads_apercu), Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
                 preview.take(8).forEach { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 if (preview.size > 8) Text("…", style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = { TextButton({ onApply(find, replace, prefix, suffix, number.toIntOrNull()) }, enabled = items.isNotEmpty()) { Text("Renommer") } },
-        dismissButton = { TextButton(onClose) { Text("Annuler") } },
+        confirmButton = { TextButton({ onApply(find, replace, prefix, suffix, number.toIntOrNull()) }, enabled = items.isNotEmpty()) { Text(appText(R.string.em_emuledownloads_renommer)) } },
+        dismissButton = { TextButton(onClose) { Text(appText(R.string.em_emuledownloads_annuler)) } },
     )
 }
 
@@ -391,7 +400,7 @@ private fun AddEd2kDialog(vm: MainViewModel, categories: List<Ed2kCategory>, onC
         if (uri != null) scope.launch {
             vm.readCollection(uri)?.let { c ->
                 text = (text.lines().filter { it.isNotBlank() } + c.files.map { it.link() }).joinToString("\n")
-                collection = "« ${c.name} »" + (if (c.author.isNotBlank()) " de ${c.author}" else "") + " : ${c.files.size} fichier(s). Retire les lignes que tu ne veux pas."
+                collection = appText(R.string.em_citation, c.name) + (if (c.author.isNotBlank()) appText(R.string.em_emuledownloads_collection_auteur, c.author) else "") + appText(R.string.em_emuledownloads_fichier_retire_lignes, c.files.size)
             }
         }
     }
@@ -404,18 +413,18 @@ private fun AddEd2kDialog(vm: MainViewModel, categories: List<Ed2kCategory>, onC
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClose) { Icon(Icons.Default.Close, "Annuler") }
-                    Text("Ajouter à eMule", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    IconButton(onClose) { Icon(Icons.Default.Close, appText(R.string.em_emuledownloads_annuler)) }
+                    Text(appText(R.string.em_emuledownloads_ajouter_emule), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                     TextButton({ vm.ed2kAdd(links, opts); onClose() }, enabled = links.isNotEmpty()) {
-                        Text(if (links.size > 1) "Ajouter ${links.size} liens" else "Ajouter")
+                        Text(if (links.size > 1) appText(R.string.em_emuledownloads_ajouter_liens2, links.size) else appText(R.string.em_emuledownloads_ajouter))
                     }
                 }
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-                    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Liens ed2k://|file|… (un par ligne)") }, minLines = 3)
-                    TextButton({ pickCollection.launch(arrayOf("*/*")) }) { Text("Ouvrir une collection (.emulecollection)…") }
+                    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.em_emuledownloads_liens_file_ligne)) }, minLines = 3)
+                    TextButton({ pickCollection.launch(arrayOf("*/*")) }) { Text(appText(R.string.em_emuledownloads_ouvrir_collection_emulecollection)) }
                     collection?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     // named presets (CF-35): one tap fills category, priority, pause and order
-                    Text("Préréglages", Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
+                    Text(appText(R.string.em_emuledownloads_prereglages), Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         settings.emule.addPresets.forEach { p ->
                             FilterChip(presetName == p.name, {
@@ -426,23 +435,23 @@ private fun AddEd2kDialog(vm: MainViewModel, categories: List<Ed2kCategory>, onC
                                 sequential = p.sequential
                             }, label = { Text(p.name) })
                         }
-                        TextButton({ savingPreset = true }) { Text("Enregistrer ces choix…") }
+                        TextButton({ savingPreset = true }) { Text(appText(R.string.em_emuledownloads_enregistrer_ces_choix)) }
                     }
                     presetName?.let { n ->
-                        TextButton({ vm.removePreset(n); presetName = null }) { Text("Supprimer le préréglage « $n »") }
+                        TextButton({ vm.removePreset(n); presetName = null }) { Text(appText(R.string.em_emuledownloads_supprimer_prereglage, n)) }
                     }
-                    Text("Catégorie", Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
+                    Text(appText(R.string.em_emuledownloads_categorie2), Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
                     Row(Modifier.fillMaxWidth().clickable { category = null }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(category == null, { category = null }); Text("Automatique (règles des catégories)")
+                        RadioButton(category == null, { category = null }); Text(appText(R.string.em_emuledownloads_automatique_regles_categories))
                     }
                     categories.forEach { c ->
                         Row(Modifier.fillMaxWidth().clickable { category = c.id }, verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(category == c.id, { category = c.id }); Text(if (c.id == 0) "Aucune" else c.name)
+                            RadioButton(category == c.id, { category = c.id }); Text(if (c.id == 0) appText(R.string.em_emuledownloads_aucune) else c.name)
                         }
                     }
-                    Text("Priorité", Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
+                    Text(appText(R.string.em_emuledownloads_priorite), Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
                     Row(Modifier.fillMaxWidth().clickable { priority = null }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(priority == null, { priority = null }); Text("Automatique (haute si rare, basse si très répandu)")
+                        RadioButton(priority == null, { priority = null }); Text(appText(R.string.em_emuledownloads_automatique_haute_rare))
                     }
                     Ed2kPriority.entries.reversed().forEach { p ->
                         Row(Modifier.fillMaxWidth().clickable { priority = p }, verticalAlignment = Alignment.CenterVertically) {
@@ -450,23 +459,22 @@ private fun AddEd2kDialog(vm: MainViewModel, categories: List<Ed2kCategory>, onC
                         }
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(paused, { paused = it }); Text("Ajouter en pause")
+                        Checkbox(paused, { paused = it }); Text(appText(R.string.em_emuledownloads_ajouter_pause))
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(sequential, { sequential = it })
                         Column {
-                            Text("Télécharger dans l'ordre")
-                            Text("Pour lire une vidéo pendant le téléchargement ; moins bon pour les fichiers rares.", style = MaterialTheme.typography.bodySmall)
+                            Text(appText(R.string.em_emuledownloads_telecharger_ordre))
+                            Text(appText(R.string.em_emuledownloads_lire_video_pendant), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                    Text("Reprendre un téléchargement d'eMule ou d'aMule", fontWeight = FontWeight.SemiBold)
+                    Text(appText(R.string.em_emuledownloads_reprendre_telechargement_emule), fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Choisis d'abord le fichier NNN.part.met, puis le fichier NNN.part du même numéro (dossier Temp d'eMule). " +
-                            "Les parties déjà reçues sont vérifiées une à une, puis le téléchargement continue ici.",
+                        appText(R.string.em_emuledownloads_choisis_abord_fichier),
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    TextButton({ pickMet.launch(arrayOf("*/*")) }) { Text("Importer un .part.met et son .part…") }
+                    TextButton({ pickMet.launch(arrayOf("*/*")) }) { Text(appText(R.string.em_emuledownloads_importer_part_met)) }
                 }
             }
         }
@@ -478,21 +486,22 @@ private fun SavePresetDialog(initial: String, onSave: (String) -> Unit, onClose:
     var name by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Nouveau préréglage") },
+        title = { Text(appText(R.string.em_emuledownloads_nouveau_prereglage)) },
         text = {
             Column {
-                Text("Garde la catégorie (et son dossier), la priorité, la pause et l'ordre choisis, sous un nom.", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(name, { name = it.take(30) }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Nom (ex. Séries, Musique)") }, singleLine = true)
+                Text(appText(R.string.em_emuledownloads_garde_categorie_son), style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(name, { name = it.take(30) }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text(appText(R.string.em_emuledownloads_nom_series_musique)) }, singleLine = true)
             }
         },
-        confirmButton = { TextButton({ onSave(name.trim()); onClose() }, enabled = name.isNotBlank()) { Text("Enregistrer") } },
-        dismissButton = { TextButton(onClose) { Text("Annuler") } },
+        confirmButton = { TextButton({ onSave(name.trim()); onClose() }, enabled = name.isNotBlank()) { Text(appText(R.string.em_emuledownloads_enregistrer)) } },
+        dismissButton = { TextButton(onClose) { Text(appText(R.string.em_emuledownloads_annuler)) } },
     )
 }
 
 // ---------------------------------------------------------------- detail screen
 
-private val DETAIL_TABS = listOf("Infos", "Sources", "Parties", "Notes", "Liens")
+private val DETAIL_TABS: List<String>
+    get() = listOf(appText(R.string.em_emuledownloads_infos), appText(R.string.em_emulescreen_sources), appText(R.string.em_emuledownloads_parties), appText(R.string.em_emuledownloads_notes), appText(R.string.em_emuledownloads_liens))
 
 /** Full-screen detail of one eMule download: Infos, Sources, Parties, Notes, Liens. */
 @Composable
@@ -508,28 +517,28 @@ fun Ed2kDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
-                    Text(d?.name ?: "Téléchargement", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                    IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, appText(R.string.em_emuledownloads_retour)) }
+                    Text(d?.name ?: appText(R.string.em_emuledownloads_telechargement), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                     if (d != null && !d.finished) {
-                        if (d.status == DownloadStatus.ACTIVE) IconButton({ vm.ed2kPause(listOf(id)) }) { Icon(Icons.Default.Pause, "Pause") }
-                        else IconButton({ vm.ed2kResume(listOf(id)) }) { Icon(Icons.Default.PlayArrow, "Reprendre") }
+                        if (d.status == DownloadStatus.ACTIVE) IconButton({ vm.ed2kPause(listOf(id)) }) { Icon(Icons.Default.Pause, appText(R.string.em_emuledownloads_pause2)) }
+                        else IconButton({ vm.ed2kResume(listOf(id)) }) { Icon(Icons.Default.PlayArrow, appText(R.string.em_emuledownloads_reprendre)) }
                     }
-                    IconButton({ dialog = "delete" }) { Icon(Icons.Default.Delete, "Retirer") }
+                    IconButton({ dialog = "delete" }) { Icon(Icons.Default.Delete, appText(R.string.em_emuledownloads_retirer)) }
                     Box {
-                        IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Plus d'actions") }
+                        IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, appText(R.string.em_emuledownloads_plus_actions)) }
                         DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem({ Text(if (d?.finished == true) "Ouvrir" else "Aperçu (ouvrir le début)") }, { vm.ed2kOpen(id); menu = false })
+                            DropdownMenuItem({ Text(if (d?.finished == true) appText(R.string.em_emuledownloads_ouvrir) else appText(R.string.em_emuledownloads_apercu_ouvrir_debut)) }, { vm.ed2kOpen(id); menu = false })
                             if (d != null && !d.finished) {
-                                DropdownMenuItem({ Text("Arrêter (oublie les sources)") }, { vm.ed2kStop(listOf(id)); menu = false })
-                                DropdownMenuItem({ Text("Prendre les sources partagées maintenant (A4AF)") }, { vm.ed2kForceA4af(id); menu = false })
-                                DropdownMenuItem({ Text("Rendre les sources partagées (A4AF auto)") }, { vm.ed2kForceA4af(null); menu = false })
+                                DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_arreter_oublie_sources)) }, { vm.ed2kStop(listOf(id)); menu = false })
+                                DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_prendre_sources_partagees)) }, { vm.ed2kForceA4af(id); menu = false })
+                                DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_rendre_sources_partagees)) }, { vm.ed2kForceA4af(null); menu = false })
                                 if (d.name.lowercase().endsWith(".zip")) {
-                                    DropdownMenuItem({ Text("Récupérer l'archive partielle") }, { vm.ed2kRecover(id); menu = false })
+                                    DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_recuperer_archive_partielle)) }, { vm.ed2kRecover(id); menu = false })
                                 }
                             }
-                            DropdownMenuItem({ Text("Renommer…") }, { dialog = "rename"; menu = false })
-                            DropdownMenuItem({ Text("Dossier de destination…") }, { dialog = "folder"; menu = false })
-                            DropdownMenuItem({ Text("Catégorie…") }, { dialog = "category"; menu = false })
+                            DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_renommer2)) }, { dialog = "rename"; menu = false })
+                            DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_dossier_destination)) }, { dialog = "folder"; menu = false })
+                            DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_categorie)) }, { dialog = "category"; menu = false })
                         }
                     }
                 }
@@ -537,7 +546,7 @@ fun Ed2kDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit) {
                     DETAIL_TABS.forEachIndexed { i, name -> androidx.compose.material3.Tab(tab == i, { tab = i }, text = { Text(name) }) }
                 }
                 if (d == null) {
-                    Text("Ce téléchargement n'est plus dans la liste.", Modifier.padding(16.dp))
+                    Text(appText(R.string.em_emuledownloads_telechargement_plus_liste), Modifier.padding(16.dp))
                 } else {
                     Box(Modifier.weight(1f)) {
                         KeptPages(tab) { shown ->
@@ -560,19 +569,19 @@ fun Ed2kDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit) {
             var files by remember { mutableStateOf(false) }
             AlertDialog(
                 onDismissRequest = { dialog = null },
-                title = { Text("Retirer ce téléchargement ?") },
+                title = { Text(appText(R.string.em_emuledownloads_retirer_telechargement)) },
                 text = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(files, { files = it }); Text("Supprimer aussi le fichier (définitif)")
+                        Checkbox(files, { files = it }); Text(appText(R.string.em_emuledownloads_supprimer_aussi_fichier))
                     }
                 },
-                confirmButton = { TextButton({ vm.ed2kRemove(listOf(id), files); dialog = null; onClose() }) { Text("Retirer") } },
-                dismissButton = { TextButton({ dialog = null }) { Text("Annuler") } },
+                confirmButton = { TextButton({ vm.ed2kRemove(listOf(id), files); dialog = null; onClose() }) { Text(appText(R.string.em_emuledownloads_retirer)) } },
+                dismissButton = { TextButton({ dialog = null }) { Text(appText(R.string.em_emuledownloads_annuler)) } },
             )
         }
-        "rename" -> TextDialog("Renommer", "Nouveau nom", d?.name.orEmpty(), { vm.ed2kRename(id, it); dialog = null }) { dialog = null }
+        "rename" -> TextDialog(appText(R.string.em_emuledownloads_renommer), appText(R.string.em_emuledownloads_nouveau_nom), d?.name.orEmpty(), { vm.ed2kRename(id, it); dialog = null }) { dialog = null }
         "folder" -> SubFolderDialog(
-            vm, "Dossier de destination (dans le dossier eMule)", "", vm.engines.ed2k.downloadDir, close = { dialog = null },
+            vm, appText(R.string.em_emuledownloads_dossier_destination_dossier), "", vm.engines.ed2k.downloadDir, close = { dialog = null },
         ) { vm.ed2kFolder(id, it.ifBlank { null }); dialog = null }
         "category" -> CategoryPicker(categories, d?.category, { c -> vm.ed2kSetCategory(listOf(id), c); dialog = null }) { dialog = null }
     }
@@ -586,7 +595,7 @@ private fun TextDialog(title: String, label: String, initial: String, onOk: (Str
         title = { Text(title) },
         text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true) },
         confirmButton = { TextButton({ onOk(text.trim()) }) { Text("OK") } },
-        dismissButton = { TextButton(onClose) { Text("Annuler") } },
+        dismissButton = { TextButton(onClose) { Text(appText(R.string.em_emuledownloads_annuler)) } },
     )
 }
 
@@ -617,37 +626,41 @@ private fun InfosTab(vm: MainViewModel, d: Ed2kDownload, categories: List<Ed2kCa
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text(d.name, fontWeight = FontWeight.SemiBold)
         if (!d.finished && d.parts.isNotEmpty()) PartBar(d.parts, d.availability, Modifier.fillMaxWidth().height(14.dp).padding(vertical = 4.dp))
-        InfoLine("État", if (d.finished) "Terminé" else d.status.label)
+        InfoLine(appText(R.string.em_emuledownloads_etat), if (d.finished) appText(R.string.em_emuledownloads_termine2) else d.status.label)
         d.warnings.forEach { w -> Text("⚠ $w", Modifier.padding(vertical = 2.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-        InfoLine("Progression", "${(d.progress * 100).toInt()} % · ${Format.size(d.done)} sur ${Format.size(d.size)}")
+        InfoLine(appText(R.string.em_emuledownloads_progression), appText(R.string.em_emuledownloads_text2, (d.progress * 100).toInt(), Format.size(d.done), Format.size(d.size)))
         if (!d.finished) {
-            InfoLine("Vitesse", Format.rate(d.downRate) + if (d.downRate > 0) " · reste ${Format.eta(d.etaSeconds)}" else "")
-            InfoLine("Sources", "${d.sources} connues · ${d.activeSources} envoient · ${d.queuedSources} en file" + if (d.bestRank > 0) " (meilleur rang ${d.bestRank})" else "")
-            InfoLine("Parties", "${d.parts.count { it.toInt() == 2 }} complètes sur ${d.parts.size}")
+            InfoLine(appText(R.string.em_emuledownloads_vitesse), Format.rate(d.downRate) + if (d.downRate > 0) appText(R.string.em_emuledownloads_reste, Format.eta(d.etaSeconds)) else "")
+            InfoLine(
+                appText(R.string.em_emulescreen_sources),
+                appText(R.string.em_emuledownloads_connues_envoient_file, d.sources, d.activeSources, d.queuedSources) +
+                    if (d.bestRank > 0) appText(R.string.em_emuledownloads_meilleur_rang, d.bestRank) else "",
+            )
+            InfoLine(appText(R.string.em_emuledownloads_parties), appText(R.string.em_emuledownloads_completes, d.parts.count { it.toInt() == 2 }, d.parts.size))
         }
-        InfoLine("Ajouté", fmt.format(Date(d.added)))
-        if (d.finishedAt > 0) InfoLine("Terminé le", fmt.format(Date(d.finishedAt)))
-        InfoLine("Catégorie", categories.firstOrNull { it.id == d.category }?.name ?: "Tous")
+        InfoLine(appText(R.string.em_emuledownloads_ajoute), fmt.format(Date(d.added)))
+        if (d.finishedAt > 0) InfoLine(appText(R.string.em_emuledownloads_termine3), fmt.format(Date(d.finishedAt)))
+        InfoLine(appText(R.string.em_emuledownloads_categorie2), categories.firstOrNull { it.id == d.category }?.name ?: appText(R.string.em_emuledownloads_tous))
         info?.let { i ->
             InfoLine("MD4", i.md4.uppercase())
-            InfoLine("AICH", i.aich ?: "pas encore de racine de confiance")
-            i.path?.let { InfoLine("Fichier", it) }
+            InfoLine("AICH", i.aich ?: appText(R.string.em_emuledownloads_encore_racine_confiance))
+            i.path?.let { InfoLine(appText(R.string.em_emuledownloads_fichier), it) }
         }
         if (!d.finished) {
-            Text("Priorité", Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
+            Text(appText(R.string.em_emuledownloads_priorite), Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
             Row(Modifier.fillMaxWidth().clickable { vm.ed2kPriority(listOf(d.id), null) }, verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(d.autoPriority, { vm.ed2kPriority(listOf(d.id), null) })
-                Text("Automatique" + if (d.autoPriority) " (en ce moment : ${d.effectivePriority.label.lowercase()})" else "")
+                Text(appText(R.string.em_emuledownloads_automatique) + if (d.autoPriority) appText(R.string.em_emuledownloads_moment, d.effectivePriority.label.lowercase()) else "")
             }
             Ed2kPriority.entries.reversed().forEach { p ->
                 Row(Modifier.fillMaxWidth().clickable { vm.ed2kPriority(listOf(d.id), p) }, verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(!d.autoPriority && d.priority == p, { vm.ed2kPriority(listOf(d.id), p) }); Text(p.label)
                 }
             }
-            Text("Ordre des parties", Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
-            SwitchLine("Dans l'ordre", "Pour lire pendant le téléchargement ; les parties rares d'abord sinon.", d.sequential) { vm.ed2kSequential(d.id, it) }
-            SwitchLine("Première et dernière parties d'abord", "L'aperçu des vidéos et des archives marche plus tôt.", d.firstLast) { vm.ed2kFirstLast(d.id, it) }
-            SwitchLine("Sources partagées vers ce fichier (A4AF)", "Une source qui a aussi un autre de tes fichiers sert d'abord celui-ci.", d.a4af) { vm.ed2kA4af(d.id, it) }
+            Text(appText(R.string.em_emuledownloads_ordre_parties), Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
+            SwitchLine(appText(R.string.em_emuledownloads_ordre2), appText(R.string.em_emuledownloads_lire_pendant_telechargement), d.sequential) { vm.ed2kSequential(d.id, it) }
+            SwitchLine(appText(R.string.em_emuledownloads_premiere_derniere_parties), appText(R.string.em_emuledownloads_apercu_videos_archives), d.firstLast) { vm.ed2kFirstLast(d.id, it) }
+            SwitchLine(appText(R.string.em_emuledownloads_sources_partagees_vers), appText(R.string.em_emuledownloads_source_aussi_autre), d.a4af) { vm.ed2kA4af(d.id, it) }
             FileSettings(vm, d)
         }
     }
@@ -657,29 +670,29 @@ private fun InfosTab(vm: MainViewModel, d: Ed2kDownload, categories: List<Ed2kCa
 @Composable
 private fun FileSettings(vm: MainViewModel, d: Ed2kDownload) {
     var editing by remember { mutableStateOf<String?>(null) }
-    Text("Réglages de ce fichier", Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
-    Text("Ils remplacent les réglages généraux pour ce téléchargement seulement.", style = MaterialTheme.typography.bodySmall)
+    Text(appText(R.string.em_emuledownloads_reglages_fichier), Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
+    Text(appText(R.string.em_emuledownloads_ils_remplacent_reglages), style = MaterialTheme.typography.bodySmall)
     Row(Modifier.fillMaxWidth().clickable { editing = "max" }.padding(vertical = 6.dp)) {
-        Text("Sources au plus", Modifier.weight(1f))
-        Text(if (d.maxSources <= 0) "comme le réglage général" else d.maxSources.toString(), color = MaterialTheme.colorScheme.primary)
+        Text(appText(R.string.em_emuledownloads_sources_plus), Modifier.weight(1f))
+        Text(if (d.maxSources <= 0) appText(R.string.em_emuledownloads_comme_reglage_general) else d.maxSources.toString(), color = MaterialTheme.colorScheme.primary)
     }
     Row(Modifier.fillMaxWidth().clickable { editing = "nnp" }.padding(vertical = 6.dp)) {
-        Text("Retirer une source sans partie utile après", Modifier.weight(1f))
+        Text(appText(R.string.em_emuledownloads_retirer_source_sans), Modifier.weight(1f))
         Text(
-            when { d.dropNoNeeded < 0 -> "réglage général"; d.dropNoNeeded == 0 -> "jamais"; else -> "${d.dropNoNeeded} min" },
+            when { d.dropNoNeeded < 0 -> appText(R.string.em_emuledownloads_reglage_general); d.dropNoNeeded == 0 -> appText(R.string.em_emuledownloads_jamais); else -> appText(R.string.em_emuledownloads_min, d.dropNoNeeded) },
             color = MaterialTheme.colorScheme.primary,
         )
     }
     if (d.forbiddenCount > 0) Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("${d.forbiddenCount} source(s) retirée(s) pour de bon", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-        TextButton({ vm.ed2kUnforbidSources(d.id) }) { Text("Les reprendre") }
+        Text(appText(R.string.em_emuledownloads_source_retiree_bon, d.forbiddenCount), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        TextButton({ vm.ed2kUnforbidSources(d.id) }) { Text(appText(R.string.em_emuledownloads_reprendre2)) }
     }
     when (editing) {
-        "max" -> TextDialog("Sources au plus", "0 = comme le réglage général (illimité par défaut)", d.maxSources.coerceAtLeast(0).toString(), { t ->
+        "max" -> TextDialog(appText(R.string.em_emuledownloads_sources_plus), appText(R.string.em_emuledownloads_comme_reglage_general2), d.maxSources.coerceAtLeast(0).toString(), { t ->
             t.trim().toIntOrNull()?.let { vm.ed2kFileSettings(d.id, it.coerceAtLeast(0), d.dropNoNeeded) }
             editing = null
         }) { editing = null }
-        "nnp" -> TextDialog("Sans partie utile", "Minutes ; vide = réglage général, 0 = jamais", if (d.dropNoNeeded < 0) "" else d.dropNoNeeded.toString(), { t ->
+        "nnp" -> TextDialog(appText(R.string.em_emuledownloads_sans_partie_utile), appText(R.string.em_emuledownloads_minutes_vide_reglage), if (d.dropNoNeeded < 0) "" else d.dropNoNeeded.toString(), { t ->
             vm.ed2kFileSettings(d.id, d.maxSources, t.trim().toIntOrNull()?.coerceAtLeast(0) ?: -1)
             editing = null
         }) { editing = null }
@@ -709,57 +722,57 @@ private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Column(Modifier.padding(16.dp)) {
-                Text("${sources.size} sources · ${sources.count { it.connected }} connectées · ${sources.count { it.downRate > 0 }} envoient", fontWeight = FontWeight.SemiBold)
+                Text(appText(R.string.em_emuledownloads_sources_connectees_envoient, sources.size, sources.count { it.connected }, sources.count { it.downRate > 0 }), fontWeight = FontWeight.SemiBold)
                 val byOrigin = fr.lillite.partage.ed2k.SourceOrigin.entries.map { o -> o to sources.count { o in it.origins } }.filter { it.second > 0 }
-                if (byOrigin.isNotEmpty()) Text("Origine : " + byOrigin.joinToString(" · ") { "${it.first.label} ${it.second}" }, style = MaterialTheme.typography.bodySmall)
+                if (byOrigin.isNotEmpty()) Text(appText(R.string.em_emuledownloads_origine) + byOrigin.joinToString(" · ") { "${it.first.label} ${it.second}" }, style = MaterialTheme.typography.bodySmall)
                 sx?.let { s ->
                     Text(
-                        "Échange de sources (toute la session) : ${s.requestsSent} demandes, ${s.sourcesReceived} sources reçues ; ${s.requestsReceived} demandes reçues, ${s.sourcesSent} sources données",
+                        appText(R.string.em_emuledownloads_echange_sources_toute, s.requestsSent, s.sourcesReceived, s.requestsReceived, s.sourcesSent),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                if (!d.finished) TextButton({ adding = true }) { Text("Ajouter une source (IP:port)…") }
+                if (!d.finished) TextButton({ adding = true }) { Text(appText(R.string.em_emuledownloads_ajouter_source_port)) }
                 if (graph.size >= 2) {
-                    Text("Dernière heure : sources et vitesse (moyenne ${Format.rate(graph.sumOf { it.rate } / graph.size)})", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
+                    Text(appText(R.string.em_emuledownloads_derniere_heure_sources, Format.rate(graph.sumOf { it.rate } / graph.size)), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
                     SourceGraph(graph, Modifier.fillMaxWidth().height(72.dp).padding(vertical = 4.dp))
                 }
                 if (!d.finished) {
-                    Text("Retirer d'un coup les sources non connectées :", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
+                    Text(appText(R.string.em_emuledownloads_retirer_coup_sources), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
                     Row {
-                        TextButton({ vm.ed2kDropSources(d.id, 0) }) { Text("Sans partie utile") }
-                        TextButton({ vm.ed2kDropSources(d.id, 1) }) { Text("File pleine") }
-                        TextButton({ vm.ed2kDropSources(d.id, 3) }) { Text("Injoignables") }
+                        TextButton({ vm.ed2kDropSources(d.id, 0) }) { Text(appText(R.string.em_emuledownloads_sans_partie_utile)) }
+                        TextButton({ vm.ed2kDropSources(d.id, 1) }) { Text(appText(R.string.em_emuledownloads_file_pleine)) }
+                        TextButton({ vm.ed2kDropSources(d.id, 3) }) { Text(appText(R.string.em_emuledownloads_injoignables)) }
                     }
-                    if (dropped.isNotEmpty()) TextButton({ showDropped = !showDropped }) { Text("${dropped.size} source(s) mise(s) de côté" + if (showDropped) " ▾" else " ▸") }
-                    if (showDropped) dropped.take(200).forEach { (a, min) -> Text("$a · revient dans $min min", style = MaterialTheme.typography.bodySmall) }
+                    if (dropped.isNotEmpty()) TextButton({ showDropped = !showDropped }) { Text(appText(R.string.em_emuledownloads_source_mise_cote, dropped.size) + if (showDropped) " ▾" else " ▸") }
+                    if (showDropped) dropped.take(200).forEach { (a, min) -> Text(appText(R.string.em_emuledownloads_revient_min, a, min), style = MaterialTheme.typography.bodySmall) }
                 }
             }
             HorizontalDivider()
         }
-        if (sources.isEmpty()) item { Text(if (d.finished) "Fichier terminé : plus de sources." else "Aucune source pour l'instant. Elles arrivent des serveurs, de Kad et des autres clients.", Modifier.padding(16.dp)) }
+        if (sources.isEmpty()) item { Text(if (d.finished) appText(R.string.em_emuledownloads_fichier_termine_plus) else appText(R.string.em_emuledownloads_aucune_source_instant), Modifier.padding(16.dp)) }
         items(sorted, key = { it.address + ":" + it.port }) { s ->
             Column(Modifier.fillMaxWidth().clickable { picked = s }.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 val friend = s.userHash != null && s.userHash in friendHashes
                 Text(
-                    (if (friend) "★ " else "") + listOfNotNull(s.software, s.client?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { "Client pas encore contacté" } +
-                        " · " + vm.flagOf(s.country) + s.address + ":" + s.port + if (s.lowId) " (ID basse)" else "",
+                    (if (friend) "★ " else "") + listOfNotNull(s.software, s.client?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { appText(R.string.em_emuledownloads_client_encore_contacte) } +
+                        " · " + vm.flagOf(s.country) + s.address + ":" + s.port + if (s.lowId) appText(R.string.em_emuledownloads_basse) else "",
                     style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = if (friend) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified,
                 )
                 val state = when {
-                    s.downRate > 0 -> "envoie ↓ " + Format.rate(s.downRate)
-                    s.noNeededParts -> "n'a aucune partie utile"
-                    s.queueFull -> "file pleine"
-                    s.queueRank > 0 -> "en file, rang ${s.queueRank}"
-                    s.a4af -> "demandée pour un autre fichier (A4AF)"
-                    s.connected -> "connectée"
-                    s.failures > 0 -> "injoignable (${s.failures} échec(s))"
-                    else -> "en attente de connexion"
+                    s.downRate > 0 -> appText(R.string.em_emuledownloads_envoie) + Format.rate(s.downRate)
+                    s.noNeededParts -> appText(R.string.em_emuledownloads_aucune_partie_utile)
+                    s.queueFull -> appText(R.string.em_emuledownloads_file_pleine2)
+                    s.queueRank > 0 -> appText(R.string.em_emuledownloads_file_rang, s.queueRank)
+                    s.a4af -> appText(R.string.em_emuledownloads_demandee_autre_fichier)
+                    s.connected -> appText(R.string.em_emuledownloads_connectee)
+                    s.failures > 0 -> appText(R.string.em_emuledownloads_injoignable_echec, s.failures)
+                    else -> appText(R.string.em_emuledownloads_attente_connexion)
                 }
-                val parts = s.parts?.let { " · parties $it/${s.totalParts}" } ?: ""
+                val parts = s.parts?.let { appText(R.string.em_emuledownloads_parties2, it, s.totalParts) } ?: ""
                 Text(
-                    state + parts + (if (s.downloaded > 0) " · reçu ${Format.size(s.downloaded)}" else "") +
-                        " · " + s.origins.joinToString("+") { it.label } + if (s.obfuscation) " · chiffrée" else "",
+                    state + parts + (if (s.downloaded > 0) appText(R.string.em_emuledownloads_recu, Format.size(s.downloaded)) else "") +
+                        " · " + s.origins.joinToString("+") { it.label } + if (s.obfuscation) appText(R.string.em_emuledownloads_chiffree) else "",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -768,7 +781,7 @@ private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
     }
     picked?.let { s -> SourceDialog(vm, s, onForbid = if (d.finished) null else ({ vm.ed2kForbidSource(d.id, s.address, s.port) })) { picked = null } }
     if (adding) {
-        TextDialog("Ajouter des sources", "IP:port, séparées par des virgules", "", { t ->
+        TextDialog(appText(R.string.em_emuledownloads_ajouter_sources), appText(R.string.em_emuledownloads_port_separees_virgules), "", { t ->
             vm.ed2kAddSources(d.id, t.split(',', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() })
             adding = false
         }) { adding = false }
@@ -798,31 +811,31 @@ private fun SourceDialog(vm: MainViewModel, s: fr.lillite.partage.ed2k.SourceInf
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 listOfNotNull(
-                    "Logiciel : " + (s.software ?: "pas encore connu"),
-                    "Adresse : " + vm.flagOf(s.country) + s.address + ":" + s.port + if (s.lowId) " (ID basse)" else "",
-                    "Origine : " + s.origins.joinToString(", ") { it.label },
-                    s.parts?.let { "Parties : $it sur ${s.totalParts}" },
-                    if (s.downloaded > 0) "Reçu de lui : " + Format.size(s.downloaded) else null,
-                    if (s.queueRank > 0) "Ton rang dans sa file : ${s.queueRank}" else null,
-                    if (s.obfuscation) "Connexion chiffrée" else null,
-                    s.userHash?.let { "Empreinte : $it" },
+                    appText(R.string.em_emuledownloads_logiciel) + (s.software ?: appText(R.string.em_emuledownloads_encore_connu)),
+                    appText(R.string.em_emuledownloads_adresse) + vm.flagOf(s.country) + s.address + ":" + s.port + if (s.lowId) appText(R.string.em_emuledownloads_basse) else "",
+                    appText(R.string.em_emuledownloads_origine) + s.origins.joinToString(", ") { it.label },
+                    s.parts?.let { appText(R.string.em_emuledownloads_parties3, it, s.totalParts) },
+                    if (s.downloaded > 0) appText(R.string.em_emuledownloads_recu_lui) + Format.size(s.downloaded) else null,
+                    if (s.queueRank > 0) appText(R.string.em_emuledownloads_ton_rang_file, s.queueRank) else null,
+                    if (s.obfuscation) appText(R.string.em_emuledownloads_connexion_chiffree) else null,
+                    s.userHash?.let { appText(R.string.em_emuledownloads_empreinte, it) },
                 ).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-                if (!note.isNullOrBlank()) Text("Ta note : $note", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
-                if (s.lowId) Text("ID basse : il n'est joignable que par son serveur ou par Kad ; un message peut ne pas arriver.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                TextButton({ chatting = true }) { Text("Envoyer un message") }
-                TextButton({ vm.askShared(s.address, s.port, name) }) { Text("Voir ses fichiers partagés") }
-                TextButton({ vm.addFriend(name, s.address, s.port); vm.copyMessage("$name ajouté à tes amis") }) { Text("Ajouter en ami") }
+                if (!note.isNullOrBlank()) Text(appText(R.string.em_emuledownloads_note, note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                if (s.lowId) Text(appText(R.string.em_emuledownloads_basse_joignable_son), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                TextButton({ chatting = true }) { Text(appText(R.string.em_emuledownloads_envoyer_message)) }
+                TextButton({ vm.askShared(s.address, s.port, name) }) { Text(appText(R.string.em_emuledownloads_voir_ses_fichiers)) }
+                TextButton({ vm.addFriend(name, s.address, s.port); vm.copyMessage(appText(R.string.em_emuledownloads_ajoute_tes_amis, name)) }) { Text(appText(R.string.em_emuledownloads_ajouter_ami)) }
                 TextButton({
                     (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
                         .setPrimaryClip(android.content.ClipData.newPlainText("ed2k", fr.lillite.partage.core.Links.friendLink(name, s.address, s.port)))
-                    vm.copyMessage("Lien ami copié")
-                }) { Text("Copier son lien ami") }
-                TextButton({ noting = true }) { Text(if (note.isNullOrBlank()) "Ajouter une note privée" else "Modifier ta note") }
-                if (onForbid != null) TextButton({ onForbid(); vm.copyMessage("Source retirée : elle ne sera plus demandée pour ce fichier"); close() }) { Text("Retirer et ne plus la demander") }
-                TextButton({ banning = true }) { Text("Bannir…", color = MaterialTheme.colorScheme.error) }
+                    vm.copyMessage(appText(R.string.em_emuledownloads_lien_ami_copie))
+                }) { Text(appText(R.string.em_emuledownloads_copier_son_lien)) }
+                TextButton({ noting = true }) { Text(if (note.isNullOrBlank()) appText(R.string.em_emuledownloads_ajouter_note_privee) else appText(R.string.em_emuledownloads_modifier_note)) }
+                if (onForbid != null) TextButton({ onForbid(); vm.copyMessage(appText(R.string.em_emuledownloads_source_retiree_elle)); close() }) { Text(appText(R.string.em_emuledownloads_retirer_plus_demander)) }
+                TextButton({ banning = true }) { Text(appText(R.string.em_emuledownloads_bannir), color = MaterialTheme.colorScheme.error) }
             }
         },
-        confirmButton = { TextButton(close) { Text("Fermer") } },
+        confirmButton = { TextButton(close) { Text(appText(R.string.em_emuledownloads_fermer)) } },
     )
     if (chatting) {
         val existing = chats.firstOrNull { it.host == s.address && it.port == s.port }
@@ -835,12 +848,12 @@ private fun SourceDialog(vm: MainViewModel, s: fr.lillite.partage.ed2k.SourceInf
     if (noting) ClientNoteDialog(name, note.orEmpty(), save = { vm.setClientNote(noteKey, it) }) { noting = false }
     if (banning) androidx.compose.material3.AlertDialog(
         onDismissRequest = { banning = false },
-        title = { Text("Bannir $name ?") },
-        text = { Text("Plus aucun échange avec lui : ni envoi, ni téléchargement de ses parties. Si c'est la seule source d'un fichier rare, ce fichier s'arrête.") },
+        title = { Text(appText(R.string.em_emuledownloads_bannir2, name)) },
+        text = { Text(appText(R.string.em_emuledownloads_plus_aucun_echange)) },
         confirmButton = {
-            TextButton({ vm.ed2kBanClient(s.userHash, s.address, name, 24); banning = false; close() }) { Text("Bannir 24 h") }
+            TextButton({ vm.ed2kBanClient(s.userHash, s.address, name, 24); banning = false; close() }) { Text(appText(R.string.em_emuledownloads_bannir3)) }
         },
-        dismissButton = { TextButton({ banning = false }) { Text("Annuler") } },
+        dismissButton = { TextButton({ banning = false }) { Text(appText(R.string.em_emuledownloads_annuler)) } },
     )
 }
 
@@ -868,8 +881,8 @@ private fun SourceGraph(points: List<fr.lillite.partage.ed2k.GraphPoint>, modifi
         drawPath(line, count, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()))
     }
     Row {
-        Text("━ sources (max ${points.maxOf { it.sources }})", style = MaterialTheme.typography.labelSmall, color = count)
-        Text("   ▇ vitesse (max ${Format.rate(points.maxOf { it.rate })})", style = MaterialTheme.typography.labelSmall, color = speed)
+        Text(appText(R.string.em_emuledownloads_sources_max, points.maxOf { it.sources }), style = MaterialTheme.typography.labelSmall, color = count)
+        Text(appText(R.string.em_emuledownloads_vitesse_max, Format.rate(points.maxOf { it.rate })), style = MaterialTheme.typography.labelSmall, color = speed)
     }
 }
 
@@ -877,13 +890,13 @@ private fun SourceGraph(points: List<fr.lillite.partage.ed2k.GraphPoint>, modifi
 private fun PartsTab(d: Ed2kDownload) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         if (d.finished || d.parts.isEmpty()) {
-            Text("Toutes les parties sont là.")
+            Text(appText(R.string.em_emuledownloads_toutes_parties_sont))
             return@Column
         }
         val counts = IntArray(4).also { c -> d.parts.forEach { c[it.toInt().coerceIn(0, 3)]++ } }
-        Text("${d.parts.size} parties de 9,28 Mo : ${counts[2]} complètes, ${counts[1]} en cours, ${counts[0]} manquantes" + if (counts[3] > 0) ", ${counts[3]} corrompues en réparation" else "")
+        Text(appText(R.string.em_emuledownloads_parties_completes_cours, d.parts.size, counts[2], counts[1], counts[0]) + if (counts[3] > 0) appText(R.string.em_emuledownloads_corrompues_reparation, counts[3]) else "")
         val noSource = d.parts.indices.count { d.parts[it].toInt() == 0 && d.availability.getOrElse(it) { 0 } == 0 }
-        if (noSource > 0) Text("$noSource partie(s) manquante(s) qu'aucune source connectée n'a pour l'instant.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        if (noSource > 0) Text(appText(R.string.em_emuledownloads_partie_manquante_aucune, noSource), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         PartBar(d.parts, d.availability, Modifier.fillMaxWidth().height(24.dp).padding(vertical = 6.dp))
         Legend()
         // one cell per part, 20 per row, with the number of connected sources having it
@@ -913,12 +926,12 @@ private fun Legend() {
         }
     }
     Row(Modifier.horizontalScroll(rememberScrollState())) {
-        item(Color(0xFF2E7D32), "complète")
-        item(Color(0xFFF9A825), "en cours")
-        item(Color(0xFF1565C0), "chez des sources")
-        item(Color(0xFF8E24AA), "rare (une source)")
-        item(MaterialTheme.colorScheme.surfaceVariant, "chez aucune source")
-        item(Color(0xFFC62828), "corrompue")
+        item(Color(0xFF2E7D32), appText(R.string.em_emuledownloads_complete))
+        item(Color(0xFFF9A825), appText(R.string.em_emuledownloads_cours2))
+        item(Color(0xFF1565C0), appText(R.string.em_emuledownloads_chez_sources))
+        item(Color(0xFF8E24AA), appText(R.string.em_emuledownloads_rare_source))
+        item(MaterialTheme.colorScheme.surfaceVariant, appText(R.string.em_emuledownloads_chez_aucune_source))
+        item(Color(0xFFC62828), appText(R.string.em_emuledownloads_legende_corrompue))
     }
 }
 
@@ -932,8 +945,8 @@ private fun MyNoteEditor(vm: MainViewModel, md4: String) {
     var rating by remember(md4) { mutableIntStateOf(saved?.first ?: 0) }
     var comment by remember(md4) { mutableStateOf(saved?.second ?: "") }
     val changed = rating != (saved?.first ?: 0) || comment.trim() != (saved?.second ?: "")
-    Text("Ma note et mon commentaire", fontWeight = FontWeight.SemiBold)
-    Text("Visibles par ceux qui téléchargent ce fichier chez toi, puis publiés dans Kad quand il sera terminé.", style = MaterialTheme.typography.bodySmall)
+    Text(appText(R.string.em_emuledownloads_note_mon_commentaire), fontWeight = FontWeight.SemiBold)
+    Text(appText(R.string.em_emuledownloads_visibles_ceux_telechargent), style = MaterialTheme.typography.bodySmall)
     fr.lillite.partage.ed2k.KadNote.RATINGS.forEachIndexed { i, label ->
         Row(Modifier.fillMaxWidth().clickable { rating = i }, verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.material3.RadioButton(rating == i, { rating = i })
@@ -942,10 +955,10 @@ private fun MyNoteEditor(vm: MainViewModel, md4: String) {
     }
     androidx.compose.material3.OutlinedTextField(
         comment, { comment = it.take(fr.lillite.partage.ed2k.SharedFiles.MAX_COMMENT) },
-        Modifier.fillMaxWidth(), label = { Text("Commentaire") }, singleLine = true,
+        Modifier.fillMaxWidth(), label = { Text(appText(R.string.em_emuledownloads_commentaire)) }, singleLine = true,
         supportingText = { Text("${comment.length}/${fr.lillite.partage.ed2k.SharedFiles.MAX_COMMENT}") },
     )
-    TextButton({ vm.setNote(md4, rating, comment.trim()); vm.copyMessage("Note enregistrée") }, enabled = changed) { Text("Enregistrer ma note") }
+    TextButton({ vm.setNote(md4, rating, comment.trim()); vm.copyMessage(appText(R.string.em_emuledownloads_note_enregistree)) }, enabled = changed) { Text(appText(R.string.em_emuledownloads_enregistrer_note)) }
 }
 
 @Composable
@@ -961,10 +974,10 @@ private fun NotesTab(vm: MainViewModel, d: Ed2kDownload) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         val fromSources = remember(d.id, loading) { vm.commentsFor(d.id) }
         if (fromSources.isNotEmpty()) {
-            Text("Envoyés par les sources", fontWeight = FontWeight.SemiBold)
+            Text(appText(R.string.em_emuledownloads_envoyes_sources), fontWeight = FontWeight.SemiBold)
             fromSources.forEach { c ->
                 Text(
-                    c.client + " : " + fr.lillite.partage.ed2k.KadNote.RATINGS.getOrElse(c.rating) { "?" } + if (c.comment.isNotBlank()) " « ${c.comment} »" else "",
+                    appText(R.string.em_libelle_valeur, c.client, fr.lillite.partage.ed2k.KadNote.RATINGS.getOrElse(c.rating) { "?" }) + if (c.comment.isNotBlank()) " " + appText(R.string.em_citation, c.comment) else "",
                     Modifier.padding(vertical = 3.dp),
                     color = if (c.rating == 1) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 )
@@ -973,21 +986,21 @@ private fun NotesTab(vm: MainViewModel, d: Ed2kDownload) {
         }
         MyNoteEditor(vm, d.id)
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        Text("Notes et commentaires publiés dans Kad par ceux qui ont ce fichier.", style = MaterialTheme.typography.bodySmall)
-        TextButton({ load() }, enabled = !loading) { Text(if (loading) "Recherche dans Kad… (jusqu'à 40 s)" else "Chercher à nouveau") }
+        Text(appText(R.string.em_emuledownloads_notes_commentaires_publies), style = MaterialTheme.typography.bodySmall)
+        TextButton({ load() }, enabled = !loading) { Text(if (loading) appText(R.string.em_emuledownloads_recherche_kad_jusqu) else appText(R.string.em_emuledownloads_chercher_nouveau)) }
         val list = notes
         when {
             list == null -> {}
-            list.isEmpty() -> Text("Aucune note trouvée. Kad doit être connecté ; les fichiers peu répandus en ont rarement.")
+            list.isEmpty() -> Text(appText(R.string.em_emuledownloads_aucune_note_trouvee))
             else -> {
                 val rated = list.filter { it.rating > 0 }
-                if (rated.isNotEmpty()) Text("Moyenne : " + "%.1f".format(rated.map { it.rating }.average()) + " / 5 sur ${rated.size} note(s)", fontWeight = FontWeight.SemiBold)
+                if (rated.isNotEmpty()) Text(appText(R.string.em_emuledownloads_moyenne) + "%.1f".format(rated.map { it.rating }.average()) + appText(R.string.em_emuledownloads_note2, rated.size), fontWeight = FontWeight.SemiBold)
                 val fakes = list.count { it.rating == 1 }
-                if (fakes > 0) Text("⚠ $fakes personne(s) signalent un faux.", color = MaterialTheme.colorScheme.error)
+                if (fakes > 0) Text(appText(R.string.em_emuledownloads_personne_signalent_faux, fakes), color = MaterialTheme.colorScheme.error)
                 list.forEach { n ->
                     Column(Modifier.padding(vertical = 6.dp)) {
-                        Text(fr.lillite.partage.ed2k.KadNote.RATINGS.getOrElse(n.rating) { "?" } + if (n.comment.isNotBlank()) " : « ${n.comment} »" else "")
-                        if (n.fileName.isNotBlank() && n.fileName != d.name) Text("nommé « ${n.fileName} »", style = MaterialTheme.typography.bodySmall)
+                        Text(fr.lillite.partage.ed2k.KadNote.RATINGS.getOrElse(n.rating) { "?" }.let { r -> if (n.comment.isNotBlank()) appText(R.string.em_libelle_valeur, r, appText(R.string.em_citation, n.comment)) else r })
+                        if (n.fileName.isNotBlank() && n.fileName != d.name) Text(appText(R.string.em_emuledownloads_nomme, n.fileName), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -1000,12 +1013,12 @@ private fun LinksTab(vm: MainViewModel, d: Ed2kDownload) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var info by remember(d.id) { mutableStateOf<fr.lillite.partage.ed2k.Ed2kFileInfo?>(null) }
     androidx.compose.runtime.LaunchedEffect(d.id) { info = vm.ed2kFileInfo(d.id) }
-    val i = info ?: run { Text("Chargement…", Modifier.padding(16.dp)); return }
+    val i = info ?: run { Text(appText(R.string.em_emuledownloads_chargement), Modifier.padding(16.dp)); return }
     val formats = listOf(
-        "Lien ed2k" to i.link,
-        "Lien avec ma source" to i.linkWithSources,
-        "HTML" to "<a href=\"${i.link}\">${htmlEscape(i.name)}</a>",
-        "BBCode (forums)" to "[url=${i.link}]${i.name}[/url]",
+        appText(R.string.em_emuledownloads_lien) to i.link,
+        appText(R.string.em_emuledownloads_lien_source) to i.linkWithSources,
+        "HTML" to appText(R.string.em_emuledownloads_href, i.link, htmlEscape(i.name)),
+        appText(R.string.em_emuledownloads_bbcode_forums) to "[url=${i.link}]${i.name}[/url]",
     )
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         formats.forEach { (label, value) ->
@@ -1015,29 +1028,29 @@ private fun LinksTab(vm: MainViewModel, d: Ed2kDownload) {
                 TextButton({
                     (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
                         .setPrimaryClip(android.content.ClipData.newPlainText(label, value))
-                    vm.copyMessage("$label copié")
-                }) { Text("Copier") }
+                    vm.copyMessage(appText(R.string.em_emuledownloads_copie, label))
+                }) { Text(appText(R.string.em_emuledownloads_copier)) }
                 TextButton({
                     ctx.startActivity(
                         android.content.Intent.createChooser(
                             android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, value), null,
                         ),
                     )
-                }) { Text("Partager") }
+                }) { Text(appText(R.string.em_emuledownloads_partager)) }
             }
         }
-        Text("Rapport de fichier", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
-        Text("Résumé à coller sur un forum ou à envoyer à qui a partagé le fichier : progression, parties, sources par logiciel et par pays. Aucune adresse ni pseudo n'y figure.", style = MaterialTheme.typography.bodySmall)
+        Text(appText(R.string.em_emuledownloads_rapport_fichier), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+        Text(appText(R.string.em_emuledownloads_resume_coller_forum), style = MaterialTheme.typography.bodySmall)
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         Row {
             TextButton({
                 scope.launch {
                     val r = vm.ed2kReport(d.id) ?: return@launch
                     (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-                        .setPrimaryClip(android.content.ClipData.newPlainText("Rapport", r))
-                    vm.copyMessage("Rapport copié")
+                        .setPrimaryClip(android.content.ClipData.newPlainText(appText(R.string.em_emuledownloads_rapport), r))
+                    vm.copyMessage(appText(R.string.em_emuledownloads_rapport_copie))
                 }
-            }) { Text("Copier le rapport") }
+            }) { Text(appText(R.string.em_emuledownloads_copier_rapport)) }
             TextButton({
                 scope.launch {
                     val r = vm.ed2kReport(d.id) ?: return@launch
@@ -1047,10 +1060,10 @@ private fun LinksTab(vm: MainViewModel, d: Ed2kDownload) {
                         ),
                     )
                 }
-            }) { Text("Partager") }
+            }) { Text(appText(R.string.em_emuledownloads_partager)) }
         }
-        if (i.partHashes.isNotEmpty()) Text("Le lien ed2k contient les empreintes des ${i.partHashes.size} parties (p=) et la racine AICH (h=) quand elle est sûre.", style = MaterialTheme.typography.bodySmall)
-        Text("QR code", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+        if (i.partHashes.isNotEmpty()) Text(appText(R.string.em_emuledownloads_lien_contient_empreintes, i.partHashes.size), style = MaterialTheme.typography.bodySmall)
+        Text(appText(R.string.em_emuledownloads_code), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
         // the QR code holds the short link (without part hashes): a long one would not fit
         val short = fr.lillite.partage.core.Links.ed2kLink(i.name, i.size, i.md4, i.aich, emptyList(), emptyList())
         QrCode(short, Modifier.fillMaxWidth().padding(vertical = 8.dp).height(260.dp))
@@ -1069,7 +1082,7 @@ fun QrCode(text: String, modifier: Modifier) {
         }.getOrNull()
     }
     if (matrix == null) {
-        Text("Lien trop long pour un QR code.", style = MaterialTheme.typography.bodySmall)
+        Text(appText(R.string.em_emuledownloads_lien_trop_long), style = MaterialTheme.typography.bodySmall)
         return
     }
     Canvas(modifier) {
@@ -1097,24 +1110,24 @@ private fun HistoryScreen(vm: MainViewModel, onClose: () -> Unit) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClose) { Icon(Icons.Default.Close, "Fermer") }
-                    Text("Historique (${history.size})", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    TextButton({ clearing = true }, enabled = history.isNotEmpty()) { Text("Tout effacer") }
+                    IconButton(onClose) { Icon(Icons.Default.Close, appText(R.string.em_emuledownloads_fermer)) }
+                    Text(appText(R.string.em_emuledownloads_historique2, history.size), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    TextButton({ clearing = true }, enabled = history.isNotEmpty()) { Text(appText(R.string.em_emuledownloads_tout_effacer)) }
                 }
-                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("Filtrer") }, singleLine = true)
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text(appText(R.string.em_emuledownloads_filtrer)) }, singleLine = true)
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(list, key = { it.md4 + it.finished }) { h ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(h.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(
-                                    Format.size(h.size) + " · terminé le " + fmt.format(Date(h.finished)) +
+                                    Format.size(h.size) + appText(R.string.em_emuledownloads_termine4) + fmt.format(Date(h.finished)) +
                                         (categories.firstOrNull { it.id == h.category && it.id != 0 }?.let { " · ${it.name}" } ?: "") +
-                                        if (java.io.File(h.path).isFile) "" else " · fichier supprimé ou déplacé",
+                                        if (java.io.File(h.path).isFile) "" else appText(R.string.em_emuledownloads_fichier_supprime_deplace),
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }
-                            IconButton({ vm.ed2kRemoveHistory(h.md4) }) { Icon(Icons.Default.Delete, "Effacer de l'historique") }
+                            IconButton({ vm.ed2kRemoveHistory(h.md4) }) { Icon(Icons.Default.Delete, appText(R.string.em_emuledownloads_effacer_historique)) }
                         }
                         HorizontalDivider()
                     }
@@ -1125,10 +1138,10 @@ private fun HistoryScreen(vm: MainViewModel, onClose: () -> Unit) {
     if (clearing) {
         AlertDialog(
             onDismissRequest = { clearing = false },
-            title = { Text("Effacer tout l'historique ?") },
-            text = { Text("Les fichiers restent ; seule la liste est effacée.") },
-            confirmButton = { TextButton({ vm.ed2kClearHistory(); clearing = false }) { Text("Effacer") } },
-            dismissButton = { TextButton({ clearing = false }) { Text("Annuler") } },
+            title = { Text(appText(R.string.em_emuledownloads_effacer_tout_historique)) },
+            text = { Text(appText(R.string.em_emuledownloads_fichiers_restent_seule)) },
+            confirmButton = { TextButton({ vm.ed2kClearHistory(); clearing = false }) { Text(appText(R.string.em_emuledownloads_effacer)) } },
+            dismissButton = { TextButton({ clearing = false }) { Text(appText(R.string.em_emuledownloads_annuler)) } },
         )
     }
 }
@@ -1143,12 +1156,12 @@ private fun CategoriesScreen(vm: MainViewModel, onClose: () -> Unit) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClose) { Icon(Icons.Default.Close, "Fermer") }
-                    Text("Catégories eMule", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    TextButton({ editing = Ed2kCategory(0, "", color = CATEGORY_COLORS[categories.size % CATEGORY_COLORS.size]) }) { Text("Nouvelle") }
+                    IconButton(onClose) { Icon(Icons.Default.Close, appText(R.string.em_emuledownloads_fermer)) }
+                    Text(appText(R.string.em_emuledownloads_categories_emule), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    TextButton({ editing = Ed2kCategory(0, "", color = CATEGORY_COLORS[categories.size % CATEGORY_COLORS.size]) }) { Text(appText(R.string.em_emuledownloads_nouvelle)) }
                 }
                 Text(
-                    "Chaque catégorie a son dossier dans Téléchargements/eMule. Un nouveau téléchargement va dans la première catégorie dont une règle (extension ou mot du nom) correspond.",
+                    appText(R.string.em_emuledownloads_chaque_categorie_son),
                     Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
                 )
                 LazyColumn(Modifier.fillMaxSize()) {
@@ -1158,10 +1171,10 @@ private fun CategoriesScreen(vm: MainViewModel, onClose: () -> Unit) {
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                                 Text(c.name, fontWeight = FontWeight.Medium)
                                 Text(
-                                    "Dossier : " + c.folder.ifEmpty { "eMule" } +
-                                        (if (c.extensions.isNotEmpty()) " · extensions : " + c.extensions.joinToString(", ") else "") +
-                                        (if (c.words.isNotEmpty()) " · mots : " + c.words.joinToString(", ") else "") +
-                                        (c.priority?.let { " · priorité ${it.label.lowercase()}" } ?: ""),
+                                    appText(R.string.em_emuledownloads_dossier) + c.folder.ifEmpty { "eMule" } +
+                                        (if (c.extensions.isNotEmpty()) appText(R.string.em_emuledownloads_extensions) + c.extensions.joinToString(", ") else "") +
+                                        (if (c.words.isNotEmpty()) appText(R.string.em_emuledownloads_mots) + c.words.joinToString(", ") else "") +
+                                        (c.priority?.let { appText(R.string.em_emuledownloads_priorite4, it.label.lowercase()) } ?: ""),
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }
@@ -1186,14 +1199,14 @@ private fun CategoryEditor(vm: MainViewModel, c: Ed2kCategory, onClose: () -> Un
     fun split(s: String) = s.split(',').map { it.trim() }.filter { it.isNotEmpty() }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(if (c.id == 0) "Nouvelle catégorie" else "Catégorie") },
+        title = { Text(if (c.id == 0) appText(R.string.em_emuledownloads_nouvelle_categorie) else appText(R.string.em_emuledownloads_categorie2)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Nom") }, singleLine = true)
-                SubFolderField(vm, "Dossier", folder, { folder = it }, vm.engines.ed2k.downloadDir, emptyLabel = "Un dossier au nom de la catégorie")
-                OutlinedTextField(exts, { exts = it }, Modifier.fillMaxWidth(), label = { Text("Extensions (mkv, mp4…)") }, singleLine = true)
-                OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), label = { Text("Mots du nom") }, singleLine = true)
-                Text("Couleur", Modifier.padding(top = 8.dp))
+                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.em_emuledownloads_nom)) }, singleLine = true)
+                SubFolderField(vm, appText(R.string.em_emuledownloads_dossier2), folder, { folder = it }, vm.engines.ed2k.downloadDir, emptyLabel = appText(R.string.em_emuledownloads_dossier_nom_categorie))
+                OutlinedTextField(exts, { exts = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.em_emuledownloads_extensions_mkv)) }, singleLine = true)
+                OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.em_emuledownloads_mots_nom)) }, singleLine = true)
+                Text(appText(R.string.em_emuledownloads_couleur), Modifier.padding(top = 8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     CATEGORY_COLORS.forEach { k ->
                         Box(
@@ -1202,10 +1215,10 @@ private fun CategoryEditor(vm: MainViewModel, c: Ed2kCategory, onClose: () -> Un
                         ) { if (k == color) Text("✓", color = Color.White) }
                     }
                 }
-                Text("Priorité des nouveaux téléchargements", Modifier.padding(top = 8.dp))
+                Text(appText(R.string.em_emuledownloads_priorite_nouveaux_telechargements), Modifier.padding(top = 8.dp))
                 (listOf<Ed2kPriority?>(null) + Ed2kPriority.entries.reversed()).forEach { p ->
                     Row(Modifier.fillMaxWidth().clickable { priority = p }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(priority == p, { priority = p }); Text(p?.label ?: "Habituelle")
+                        RadioButton(priority == p, { priority = p }); Text(p?.label ?: appText(R.string.em_emuledownloads_habituelle))
                     }
                 }
             }
@@ -1214,12 +1227,12 @@ private fun CategoryEditor(vm: MainViewModel, c: Ed2kCategory, onClose: () -> Un
             TextButton({
                 vm.ed2kSaveCategory(c.copy(name = name.trim(), folder = folder.trim().ifEmpty { name.trim() }, extensions = split(exts), words = split(words), color = color, priority = priority))
                 onClose()
-            }, enabled = name.isNotBlank()) { Text("Enregistrer") }
+            }, enabled = name.isNotBlank()) { Text(appText(R.string.em_emuledownloads_enregistrer)) }
         },
         dismissButton = {
             Row {
-                if (c.id != 0) TextButton({ vm.ed2kDeleteCategory(c.id); onClose() }) { Text("Supprimer") }
-                TextButton(onClose) { Text("Annuler") }
+                if (c.id != 0) TextButton({ vm.ed2kDeleteCategory(c.id); onClose() }) { Text(appText(R.string.em_emuledownloads_supprimer)) }
+                TextButton(onClose) { Text(appText(R.string.em_emuledownloads_annuler)) }
             }
         },
     )
@@ -1233,9 +1246,9 @@ private fun EmuleFirstSteps(vm: MainViewModel) {
         uri?.let { vm.openCollection(it) }
     }
     Column(Modifier.padding(horizontal = 16.dp)) {
-        Text("Pour commencer", style = MaterialTheme.typography.titleSmall)
-        TextButton({ vm.update { it.copy(searchEmule = true) }; vm.goTo(fr.lillite.partage.Tabs.SEARCH) }) { Text("Chercher un fichier sur eMule") }
-        TextButton({ vm.checkClipboard(clipboard.getText()?.text, force = true) }) { Text("Coller un lien ed2k copié") }
-        TextButton({ collection.launch(arrayOf("*/*")) }) { Text("Importer une collection eMule") }
+        Text(appText(R.string.em_emuledownloads_commencer), style = MaterialTheme.typography.titleSmall)
+        TextButton({ vm.update { it.copy(searchEmule = true) }; vm.goTo(fr.lillite.partage.Tabs.SEARCH) }) { Text(appText(R.string.em_emuledownloads_chercher_fichier_emule)) }
+        TextButton({ vm.checkClipboard(clipboard.getText()?.text, force = true) }) { Text(appText(R.string.em_emuledownloads_coller_lien_copie)) }
+        TextButton({ collection.launch(arrayOf("*/*")) }) { Text(appText(R.string.em_emuledownloads_importer_collection_emule)) }
     }
 }

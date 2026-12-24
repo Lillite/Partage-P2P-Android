@@ -29,12 +29,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.BtDetail
 import fr.lillite.partage.bittorrent.BtFileTree
 import fr.lillite.partage.bittorrent.ChecksumFiles
 import fr.lillite.partage.bittorrent.PartSuffix
 import fr.lillite.partage.bittorrent.PartialZip
 import fr.lillite.partage.core.Format
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -56,10 +58,10 @@ internal fun FileToolItems(savePath: String, file: BtFileTree.Leaf, close: () ->
     val path = File(savePath, file.path)
     val ext = PartSuffix.remove(file.path).substringAfterLast('.', "").lowercase()
     if (file.done >= file.size && ext in setOf("nfo", "txt", "sfv", "md5", "diz")) {
-        DropdownMenuItem({ Text("Voir le texte") }, { open(FileTool.Text(path)); close() })
+        DropdownMenuItem({ Text(appText(R.string.ux_filetool_voir_texte)) }, { open(FileTool.Text(path)); close() })
     }
-    if (ext == "zip" && file.done > 0) DropdownMenuItem({ Text("Contenu de l'archive") }, { open(FileTool.Zip(path, file.size)); close() })
-    DropdownMenuItem({ Text("Déplacer ce fichier…") }, { open(FileTool.Move(file.index, path.name)); close() })
+    if (ext == "zip" && file.done > 0) DropdownMenuItem({ Text(appText(R.string.ux_filetool_contenu_archive)) }, { open(FileTool.Zip(path, file.size)); close() })
+    DropdownMenuItem({ Text(appText(R.string.ux_filetool_deplacer_fichier)) }, { open(FileTool.Move(file.index, path.name)); close() })
 }
 
 /** The dialog of [tool]. */
@@ -70,13 +72,13 @@ internal fun FileToolDialog(vm: MainViewModel, id: String, d: BtDetail, savePath
 
         is FileTool.Zip -> ZipDialog(tool, close)
 
-        is FileTool.Move -> FolderBrowserDialog(vm = vm, title = "Déplacer « ${tool.name} »", start = savePath, close = close, pick = { dir ->
-            vm.background { vm.copyMessage(if (vm.bt.moveFile(id, tool.index, dir.absolutePath)) "Déplacement demandé : le journal du torrent dira s'il a échoué" else "Déplacement impossible") }
+        is FileTool.Move -> FolderBrowserDialog(vm = vm, title = appText(R.string.ux_filetool_deplacer, tool.name), start = savePath, close = close, pick = { dir ->
+            vm.background { vm.copyMessage(if (vm.bt.moveFile(id, tool.index, dir.absolutePath)) appText(R.string.ux_filetool_deplacement_demande_journal) else appText(R.string.ux_filetool_deplacement_impossible)) }
             close()
         })
 
-        FileTool.Relocate -> FolderBrowserDialog(vm = vm, title = "Dossier où sont déjà les données", start = savePath, close = close, pick = { dir ->
-            vm.background { vm.bt.relocate(id, dir.absolutePath); vm.copyMessage("Vérification des données dans ${dir.name}") }
+        FileTool.Relocate -> FolderBrowserDialog(vm = vm, title = appText(R.string.ux_filetool_dossier_sont_deja), start = savePath, close = close, pick = { dir ->
+            vm.background { vm.bt.relocate(id, dir.absolutePath); vm.copyMessage(appText(R.string.ux_filetool_verification_donnees, dir.name)) }
             close()
         })
 
@@ -88,7 +90,7 @@ internal fun FileToolDialog(vm: MainViewModel, id: String, d: BtDetail, savePath
 @Composable
 private fun TextFileDialog(file: File, close: () -> Unit) {
     val text by produceState<String?>(null, file) {
-        value = withContext(Dispatchers.IO) { runCatching { ChecksumFiles.nfoText(head(file, 512 * 1024)) }.getOrElse { "Lecture impossible : ${it.message}" } }
+        value = withContext(Dispatchers.IO) { runCatching { ChecksumFiles.nfoText(head(file, 512 * 1024)) }.getOrElse { appText(R.string.ux_filetool_lecture_impossible, it.message) } }
     }
     AlertDialog(
         onDismissRequest = close,
@@ -96,11 +98,11 @@ private fun TextFileDialog(file: File, close: () -> Unit) {
         text = {
             SelectionContainer {
                 Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                    Text(text ?: "Lecture…", fontFamily = FontFamily.Monospace)
+                    Text(text ?: appText(R.string.ux_filetool_lecture), fontFamily = FontFamily.Monospace)
                 }
             }
         },
-        confirmButton = { TextButton(close) { Text("Fermer") } },
+        confirmButton = { TextButton(close) { Text(appText(R.string.ux_filetool_fermer)) } },
     )
 }
 
@@ -112,20 +114,20 @@ private fun ZipDialog(tool: FileTool.Zip, close: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Contenu de ${tool.file.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        title = { Text(appText(R.string.ux_filetool_contenu, tool.file.name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         text = {
             val list = entries
             when {
-                list == null -> Text("Lecture…")
+                list == null -> Text(appText(R.string.ux_filetool_lecture))
 
-                list.isEmpty() -> Text("Liste illisible pour l'instant : la fin de l'archive n'est pas encore téléchargée. « Premiers et derniers morceaux d'abord » la fait venir tôt.")
+                list.isEmpty() -> Text(appText(R.string.ux_filetool_liste_illisible_instant))
 
                 else -> LazyColumn(Modifier.heightIn(max = 480.dp)) {
                     itemsIndexed(list, key = { i, _ -> i }) { _, e -> Text("${e.name} · ${Format.size(e.size)}") }
                 }
             }
         },
-        confirmButton = { TextButton(close) { Text("Fermer") } },
+        confirmButton = { TextButton(close) { Text(appText(R.string.ux_filetool_fermer)) } },
     )
 }
 
@@ -137,20 +139,20 @@ private fun OrderDialog(vm: MainViewModel, id: String, d: BtDetail, close: () ->
     val names = remember(id) { d.files.associate { it.index to it.path.substringAfterLast('/') } }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Ordre de téléchargement") },
+        title = { Text(appText(R.string.ux_filetool_ordre_telechargement)) },
         text = {
             LazyColumn(Modifier.heightIn(max = 480.dp)) {
                 itemsIndexed(order, key = { _, i -> i }) { pos, i ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("${pos + 1}. ${names[i]}", Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        IconButton({ if (pos > 0) { order.removeAt(pos); order.add(pos - 1, i) } }, enabled = pos > 0) { Icon(Icons.Default.KeyboardArrowUp, "Monter ${names[i]}") }
-                        IconButton({ if (pos < order.size - 1) { order.removeAt(pos); order.add(pos + 1, i) } }, enabled = pos < order.size - 1) { Icon(Icons.Default.KeyboardArrowDown, "Descendre ${names[i]}") }
+                        IconButton({ if (pos > 0) { order.removeAt(pos); order.add(pos - 1, i) } }, enabled = pos > 0) { Icon(Icons.Default.KeyboardArrowUp, appText(R.string.ux_filetool_monter, names[i])) }
+                        IconButton({ if (pos < order.size - 1) { order.removeAt(pos); order.add(pos + 1, i) } }, enabled = pos < order.size - 1) { Icon(Icons.Default.KeyboardArrowDown, appText(R.string.ux_filetool_descendre, names[i])) }
                     }
                 }
             }
         },
-        confirmButton = { TextButton({ val o = order.toList(); vm.background { vm.bt.setFileOrder(id, o) }; close() }) { Text("Appliquer") } },
-        dismissButton = { TextButton(close) { Text("Annuler") } },
+        confirmButton = { TextButton({ val o = order.toList(); vm.background { vm.bt.setFileOrder(id, o) }; close() }) { Text(appText(R.string.ux_filetool_appliquer)) } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.ux_emuleschedule_annuler)) } },
     )
 }
 

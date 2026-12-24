@@ -425,6 +425,11 @@
     <string name="notes_kad_nomme">named “%1$s”</string>
     <string name="flux_direct_mots">Filter by words</string>
     <string name="flux_direct_mots_aide">Each word must begin a word of the name; “-word” leaves out the names that contain it.</string>
+    <string name="recherche_peut_etre_aussi">maybe also on %1$s</string>
+    <string name="recherche_peut_etre_aide">Same exact size and a close name on the other network: maybe the same file, without proof. The two results stay apart.</string>
+    <string name="recherche_voir_autre">Open the %1$s result</string>
+    <string name="recherche_sources_par_reseau">The same file, proven by its hash. Sources: BitTorrent %1$d · eMule %2$d</string>
+    <string name="recherche_telecharger_par">Download through %1$s</string>
     <string name="recherche_compter_sources">Count the results\' sources</string>
     <string name="recherche_compter_sources_aide">Many sites give only a magnet link, without sources. The app then asks the public trackers, in batches, never for a private torrent nor through a proxy.</string>
     <string name="recherche_compter_sources_dht">Also ask the DHT</string>
