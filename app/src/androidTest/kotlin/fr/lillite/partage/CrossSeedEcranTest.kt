@@ -117,7 +117,9 @@ class CrossSeedEcranTest {
             compose.onNode(hasText(ctx.getString(R.string.lf_cross_ajouter)), useUnmergedTree = true).performClick()
             attendre("ajout vérifié", hasText(ctx.getString(R.string.lf_cross_ajoute)), ms = 60_000)
             assertEquals(CrossSeedState.ADDED, e.torrent.crossSeeds.proposals.value.first { it.id == id }.state)
-            assertTrue(e.torrent.torrents.value.any { it.id == id && it.progress >= 1f })
+            // the list of torrents is refreshed about once a second: the engine judged it complete just before
+            runCatching { compose.waitUntil(10_000) { e.torrent.torrents.value.any { it.id == id && it.progress >= 1f } } }
+                .onFailure { throw AssertionError("torrent ajouté pas complet dans la liste : ${e.torrent.torrents.value.firstOrNull { it.id == id }}", it) }
             assertEquals(film.toList(), File(owned, "Mon.Film.2024.mkv").readBytes().toList())
             deuxThemes("cross-seed-ajoute")
         } finally {
