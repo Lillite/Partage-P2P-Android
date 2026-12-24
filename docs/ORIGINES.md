@@ -1354,6 +1354,7 @@ Cahier du lot 6 BitTorrent, médias, LG-1 à LG-23 (accepté d'avance le 24 déc
 | LG-21 |Textes FR et EN, réglages déclarés et documentés | Règles du projet | — | — | — | — | app | — | Réimplémentation | En cours, lot 6a |
 | LG-22 |Docs : famille LG, Media3 dans PROJETS, sécurité du flux vers la télé | Règles du projet | — | — | — | — | docs | — | Réimplémentation | En cours, lot 6a |
 | LG-23 |Inventaire des modules Media3 1.11.2 exploités ; HLS, DASH, RTSP et transformateur laissés hors de l'appli | AndroidX Media3 | — | — | — | — | app (build.gradle.kts) | — | Réimplémentation | En cours, lot 6a |
+
 ## LF
 
 Cahier du lot 5 de l'inventaire BitTorrent : échanger, créer, se retrouver, LF-1 à LF-26 (accepté d'avance le 23 déc. 2026). Trois PR : 5a import, export, éditeur, semblables, tablette (LF-1 à LF-9), 5b exclusivités par la DHT (LF-10 à LF-17), 5c communautés (LF-18 à LF-22) ; LF-23 à LF-26 communs.
