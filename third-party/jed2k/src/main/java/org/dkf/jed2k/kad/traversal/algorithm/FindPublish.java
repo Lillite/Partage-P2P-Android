@@ -43,4 +43,8 @@ public class FindPublish extends FindData {
     public String getName() {
         return "[find-publish " + request.getClass().getSimpleName() + "]";
     }
+
+    /** #235: one search of this target at a time (its answers name only the target). */
+    @Override
+    public boolean exclusiveTarget() { return true; }
 }

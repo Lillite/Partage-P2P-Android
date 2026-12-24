@@ -440,7 +440,7 @@ data class BtSettings(
 
     // Expert
     val alertQueueSize: Int = 5000,
-    /** 1 once the active limits were moved to this phone's measured safe value (RS-92, [withMeasuredActive]). */
+    /** [ActiveLimits.ACTIVE_REV] once the active limits were moved to this phone's measured safe value (RS-92, [withMeasuredActive]). */
     val activeRev: Int = 0,
     /** Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. */
     val rawOverrides: Map<String, String> = emptyMap(),

@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.feed
 
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.normalize
 import kotlinx.serialization.Serializable
 
@@ -96,12 +97,16 @@ data class FeedItem(
 }
 
 /** How the list is sorted (FX-5). */
-enum class FeedSort(val label: String) {
-    DATE("Date"),
-    SIZE("Taille"),
-    SEEDERS("Sources"),
-    NAME("Nom"),
-    SOURCE("Provenance"),
+enum class FeedSort(private val key: String) {
+    DATE("feed.sort.date"),
+    SIZE("feed.sort.size"),
+    SEEDERS("feed.sort.seeders"),
+    NAME("feed.sort.name"),
+    SOURCE("feed.sort.source"),
+    ;
+
+    /** The words shown for it, in the user's language (CF-62). */
+    val label: String get() = Texts.get(key)
 }
 
 /** The filters of the list (FX-4), all combinable; empty sets mean « all ». */

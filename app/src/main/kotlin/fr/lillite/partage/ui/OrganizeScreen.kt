@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.AllDone
 import fr.lillite.partage.bittorrent.BtOrganizeSettings
 import fr.lillite.partage.bittorrent.BtSettings
@@ -24,6 +25,7 @@ import fr.lillite.partage.bittorrent.EndAction
 import fr.lillite.partage.bittorrent.ExcludePatterns
 import fr.lillite.partage.bittorrent.StopCondition
 import fr.lillite.partage.core.Format
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -50,11 +52,11 @@ fun OrganizeScreen(vm: MainViewModel, bt: BtSettings) {
 @Composable
 private fun FoldersPart(vm: MainViewModel, o: BtOrganizeSettings, set: ((BtOrganizeSettings) -> BtOrganizeSettings) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp)) {
-        OrgTitle("Dossiers")
-        FolderField(vm, "Dossier des téléchargements en cours (LC-2)", o.incompleteFolder, { v -> set { it.copy(incompleteFolder = v) } }, emptyLabel = "Directement dans le dossier final")
-        OrgNote("Un torrent qui s'y télécharge rejoint son dossier final une fois complet. Un torrent dont les fichiers existent déjà garde leur place.")
-        FolderField(vm, "Copie de chaque .torrent ajouté (LC-6)", o.copyTorrentOnAdd, { v -> set { it.copy(copyTorrentOnAdd = v) } }, emptyLabel = "Aucune copie")
-        FolderField(vm, "Copie du .torrent des téléchargements terminés (LC-6)", o.copyTorrentOnFinish, { v -> set { it.copy(copyTorrentOnFinish = v) } }, emptyLabel = "Aucune copie")
+        OrgTitle(appText(R.string.ui_organizescreen_dossiers))
+        FolderField(vm, appText(R.string.ui_organizescreen_dossier_telechargements_cours), o.incompleteFolder, { v -> set { it.copy(incompleteFolder = v) } }, emptyLabel = appText(R.string.ui_organizescreen_directement_dossier_final))
+        OrgNote(appText(R.string.ui_organizescreen_torrent_telecharge_rejoint))
+        FolderField(vm, appText(R.string.ui_organizescreen_copie_chaque_torrent), o.copyTorrentOnAdd, { v -> set { it.copy(copyTorrentOnAdd = v) } }, emptyLabel = appText(R.string.ui_organizescreen_aucune_copie))
+        FolderField(vm, appText(R.string.ui_organizescreen_copie_torrent_telechargements), o.copyTorrentOnFinish, { v -> set { it.copy(copyTorrentOnFinish = v) } }, emptyLabel = appText(R.string.ui_organizescreen_aucune_copie))
         WriteTest(vm, listOf(vm.btFolderPath(), o.incompleteFolder).filter { it.isNotBlank() }.distinct())
     }
 }
@@ -70,66 +72,66 @@ internal fun WriteTest(vm: MainViewModel, folders: List<String>) {
         scope.launch {
             result = folders.map { path ->
                 val (r, advice) = vm.writeSpeed(File(path))
-                val speed = if (r.error != null) "échec (${r.error})" else Format.rate(r.bytesPerSecond)
-                "$path : $speed" + (advice?.let { "\n$it" } ?: "")
+                val speed = if (r.error != null) appText(R.string.ui_organizescreen_echec, r.error) else Format.rate(r.bytesPerSecond)
+                appText(R.string.em_libelle_valeur, path, speed) + (advice?.let { "\n$it" } ?: "")
             }
             running = false
         }
-    }, Modifier.padding(vertical = 8.dp), enabled = !running) { Text(if (running) "Mesure en cours…" else "Mesurer la vitesse d'écriture (LC-18)") }
+    }, Modifier.padding(vertical = 8.dp), enabled = !running) { Text(if (running) appText(R.string.ui_organizescreen_mesure_cours) else appText(R.string.ui_organizescreen_mesurer_vitesse_ecriture)) }
     result.forEach { Text(it, Modifier.padding(vertical = 2.dp)) }
 }
 
 @Composable
 private fun FilesPart(o: BtOrganizeSettings, set: ((BtOrganizeSettings) -> BtOrganizeSettings) -> Unit) {
     Column {
-        OrgTitle("Fichiers")
-        OrgNote("Fichiers à ne pas télécharger (LC-4) : « *.exe », « *sample* », « Extras/ »… Une étoile remplace n'importe quel texte.")
-        OrgTextList("Motif", o.excludePatterns, ExcludePatterns.SUGGESTED, { ExcludePatterns.regexOf(it) != null }) { v -> set { it.copy(excludePatterns = v) } }
-        OrgSwitch("Suffixe « .!pp » pendant le téléchargement (LC-5)", "Chaque fichier reprend son nom dès qu'il est complet.", o.partSuffix) { v -> set { it.copy(partSuffix = v) } }
-        OrgSwitch("Annoncer les fichiers à la galerie et à la musique (LC-7)", null, o.mediaScan) { v -> set { it.copy(mediaScan = v) } }
-        OrgSwitch("Prévenir des faux probables à l'ajout (LC-12)", "Exécutable dans une vidéo, archive à mot de passe, taille incohérente…", o.fakeWarnings) { v -> set { it.copy(fakeWarnings = v) } }
+        OrgTitle(appText(R.string.ui_organizescreen_fichiers))
+        OrgNote(appText(R.string.ui_organizescreen_fichiers_telecharger_exe))
+        OrgTextList(appText(R.string.ui_organizescreen_motif), o.excludePatterns, ExcludePatterns.SUGGESTED, { ExcludePatterns.regexOf(it) != null }) { v -> set { it.copy(excludePatterns = v) } }
+        OrgSwitch(appText(R.string.ui_organizescreen_suffixe_pendant_telechargement), appText(R.string.ui_organizescreen_chaque_fichier_reprend), o.partSuffix) { v -> set { it.copy(partSuffix = v) } }
+        OrgSwitch(appText(R.string.ui_organizescreen_annoncer_fichiers_galerie), null, o.mediaScan) { v -> set { it.copy(mediaScan = v) } }
+        OrgSwitch(appText(R.string.ui_organizescreen_prevenir_faux_probables), appText(R.string.ui_organizescreen_executable_video_archive), o.fakeWarnings) { v -> set { it.copy(fakeWarnings = v) } }
     }
 }
 
 @Composable
 private fun AddPart(o: BtOrganizeSettings, set: ((BtOrganizeSettings) -> BtOrganizeSettings) -> Unit) {
     Column {
-        OrgTitle("Ajout")
-        OrgChoice("Arrêt automatique (LC-11)", StopCondition.entries, o.stopCondition, { it.label }) { v -> set { it.copy(stopCondition = v) } }
+        OrgTitle(appText(R.string.ui_organizescreen_ajout))
+        OrgChoice(appText(R.string.ui_organizescreen_arret_automatique), StopCondition.entries, o.stopCondition, { it.label }) { v -> set { it.copy(stopCondition = v) } }
         OrgSwitch(
-            "Lien « xs= » des magnets (LC-14)",
-            "Récupère le .torrent indiqué (HTTPS seulement) s'il s'agit bien du même torrent. Jamais ailleurs que chez son tracker pour un torrent privé.",
+            appText(R.string.ui_organizescreen_lien_magnets),
+            appText(R.string.ui_organizescreen_recupere_torrent_indique),
             o.magnetExactSource,
         ) { v -> set { it.copy(magnetExactSource = v) } }
-        OrgSwitch("Liens « as= » des magnets en sources web (LC-14)", "Jamais pour un torrent privé.", o.magnetWebSeeds) { v -> set { it.copy(magnetWebSeeds = v) } }
+        OrgSwitch(appText(R.string.ui_organizescreen_liens_magnets_sources), appText(R.string.ui_organizescreen_jamais_torrent_prive), o.magnetWebSeeds) { v -> set { it.copy(magnetWebSeeds = v) } }
     }
 }
 
 @Composable
 private fun EndPart(o: BtOrganizeSettings, set: ((BtOrganizeSettings) -> BtOrganizeSettings) -> Unit) {
     Column {
-        OrgTitle("Fin des téléchargements")
-        OrgChoice("Action à la fin d'un téléchargement (LC-8)", EndAction.entries, o.finishAction, { it.label }) { v -> set { it.copy(finishAction = v) } }
-        OrgChoice("Quand tout est terminé (LC-10)", AllDone.Mode.entries, o.allDone, { it.label }) { v -> set { it.copy(allDone = v) } }
-        OrgSwitch("Attendre aussi la fin des partages (LC-10)", null, o.allDoneIncludesSeeding) { v -> set { it.copy(allDoneIncludesSeeding = v) } }
-        OrgChoice("Action à une limite de partage (LC-20)", EndAction.entries - EndAction.NOTHING, o.limitAction, { it.label }) { v -> set { it.copy(limitAction = v) } }
-        OrgNumber("Limite : minutes sans envoi (0 = jamais) (LC-20)", o.inactiveSeedMinutes, 0..525_600) { v -> set { it.copy(inactiveSeedMinutes = v) } }
-        OrgNote("Le ratio et la durée de partage généraux se règlent dans Réglages › BitTorrent › File d'attente ; ceux d'un torrent dans son détail.")
+        OrgTitle(appText(R.string.ui_organizescreen_fin_telechargements))
+        OrgChoice(appText(R.string.ui_organizescreen_action_fin_telechargement), EndAction.entries, o.finishAction, { it.label }) { v -> set { it.copy(finishAction = v) } }
+        OrgChoice(appText(R.string.ui_organizescreen_quand_tout_termine), AllDone.Mode.entries, o.allDone, { it.label }) { v -> set { it.copy(allDone = v) } }
+        OrgSwitch(appText(R.string.ui_organizescreen_attendre_aussi_fin), null, o.allDoneIncludesSeeding) { v -> set { it.copy(allDoneIncludesSeeding = v) } }
+        OrgChoice(appText(R.string.ui_organizescreen_action_limite_partage), EndAction.entries - EndAction.NOTHING, o.limitAction, { it.label }) { v -> set { it.copy(limitAction = v) } }
+        OrgNumber(appText(R.string.ui_organizescreen_limite_minutes_sans), o.inactiveSeedMinutes, 0..525_600) { v -> set { it.copy(inactiveSeedMinutes = v) } }
+        OrgNote(appText(R.string.ui_organizescreen_ratio_duree_partage))
     }
 }
 
 @Composable
 private fun WatchPart(vm: MainViewModel, o: BtOrganizeSettings, set: ((BtOrganizeSettings) -> BtOrganizeSettings) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp)) {
-        OrgTitle("Dossiers surveillés (LC-1)")
-        OrgNote("Chaque fichier .torrent ou .magnet déposé dans ces dossiers est ajouté, avec les règles ci-dessous.")
+        OrgTitle(appText(R.string.ui_organizescreen_dossiers_surveilles))
+        OrgNote(appText(R.string.ui_organizescreen_chaque_fichier_torrent))
         o.watchFolders.forEachIndexed { i, path ->
-            RemovableFolder(vm, "Dossier surveillé ${i + 1}", path, { v -> set { it.copy(watchFolders = it.watchFolders.map { p -> if (p == path) v else p }.distinct()) } }) {
+            RemovableFolder(vm, appText(R.string.ui_organizescreen_dossier_surveille, i + 1), path, { v -> set { it.copy(watchFolders = it.watchFolders.map { p -> if (p == path) v else p }.distinct()) } }) {
                 set { it.copy(watchFolders = it.watchFolders - path) }
             }
         }
-        FolderField(vm, "Ajouter un dossier surveillé", "", { v -> if (v.isNotBlank()) set { it.copy(watchFolders = (it.watchFolders + v).distinct()) } })
-        OrgSwitch("Supprimer le fichier une fois ajouté", "Sinon il est renommé « .added ».", o.watchDelete) { v -> set { it.copy(watchDelete = v) } }
-        OrgNumber("Secondes entre deux regards", o.watchSeconds, 15..3600) { v -> set { it.copy(watchSeconds = v) } }
+        FolderField(vm, appText(R.string.ui_organizescreen_ajouter_dossier_surveille), "", { v -> if (v.isNotBlank()) set { it.copy(watchFolders = (it.watchFolders + v).distinct()) } })
+        OrgSwitch(appText(R.string.ui_organizescreen_supprimer_fichier_fois), appText(R.string.ui_organizescreen_sinon_renomme_added), o.watchDelete) { v -> set { it.copy(watchDelete = v) } }
+        OrgNumber(appText(R.string.ui_organizescreen_secondes_entre_deux), o.watchSeconds, 15..3600) { v -> set { it.copy(watchSeconds = v) } }
     }
 }

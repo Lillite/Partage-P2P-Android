@@ -121,6 +121,9 @@ private val categories = listOf(
     Category.DOCUMENT to "Documents", Category.ARCHIVE to "Archives", Category.PROGRAM to "Logiciels", Category.IMAGE to "Images",
 )
 
+/** RS-32: the live feed is filtered this long after the last key typed. */
+private const val FILTER_DEBOUNCE_MS = 200L
+
 private val emuleModes = listOf("all" to "Tous", "server" to "Serveur", "global" to "Global", "kad" to "Kad")
 
 /** Filters typed in the panel, as text (empty = no filter). Sizes in Mo, duration in minutes. */
@@ -469,7 +472,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                         )
                     }
                 }
-                s.hits.firstOrNull { it.key == chosen }?.let { hit -> HitDialog(hit, vm, onWork = { workOfHit = true }) { chosen = null } }
+                s.hits.firstOrNull { it.key == chosen }?.let { hit -> HitDialog(hit, vm, onWork = { workOfHit = true }, onOpen = { chosen = it }) { chosen = null } }
             } else {
                 // Before any search: the sites can already be chosen.
                 if (settings.searchBittorrent) SearchSitesButton(vm, null, showSearchSites, { showSearchSites = it }, openQbt)
@@ -680,6 +683,8 @@ private fun HitRow(
             if (badgeOn) remember(hit.key) { btResultBadge(hit) }?.let { Badge(it.label, MaterialTheme.colorScheme.tertiary) }
             if (fresh) Badge("nouveau", MaterialTheme.colorScheme.primary)
             marks.forEach { Badge(it.label, markColor(it)) }
+            // RS-16: same exact size and a close name on the other network, without proof
+            hit.maybeAlso?.let { Badge(stringResource(R.string.recherche_peut_etre_aussi, swarmLabel(it.network)), MaterialTheme.colorScheme.secondary) }
             release.badges.forEach { Badge(it, MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         if (origins && hit.origins.isNotEmpty()) Text(
@@ -691,7 +696,7 @@ private fun HitRow(
 }
 
 @Composable
-private fun HitDialog(hit: MergedHit, vm: MainViewModel, onWork: (() -> Unit)? = null, close: () -> Unit) {
+private fun HitDialog(hit: MergedHit, vm: MainViewModel, onWork: (() -> Unit)? = null, onOpen: ((String) -> Unit)? = null, close: () -> Unit) {
     val md4 = hit.links.firstNotNullOfOrNull { (it.id as? ContentId.Ed2kHash)?.hex }
     AlertDialog(
         onDismissRequest = close,
@@ -700,6 +705,7 @@ private fun HitDialog(hit: MergedHit, vm: MainViewModel, onWork: (() -> Unit)? =
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
                 Text(Format.size(hit.size) + " · " + hit.sources + " sources (" + hit.completeSources + " complètes)")
                 Text("Réseaux : " + hit.networks.joinToString { it.label })
+                CrossNetwork(hit, vm, onOpen, close)
                 Text("Trouvé par : " + hit.origins.joinToString())
                 hit.meta?.let { m ->
                     val parts = listOfNotNull(
@@ -741,6 +747,30 @@ private fun HitDialog(hit: MergedHit, vm: MainViewModel, onWork: (() -> Unit)? =
         confirmButton = { TextButton({ vm.download(hit); close() }) { Text("Télécharger") } },
         dismissButton = { TextButton(close) { Text("Fermer") } },
     )
+}
+
+/** The name of a swarm: eD2k servers and Kad make the eMule one. */
+private fun swarmLabel(n: NetworkId): String = if (n == NetworkId.BITTORRENT) "BitTorrent" else "eMule"
+
+/**
+ * RS-15, RS-36: a file proven on both networks shows the sources of each and can be downloaded
+ * through either; RS-16: a file that may also be on the other network opens that result.
+ */
+@Composable
+private fun CrossNetwork(hit: MergedHit, vm: MainViewModel, onOpen: ((String) -> Unit)?, close: () -> Unit) {
+    val bt = hit.sourcesBySwarm[NetworkId.BITTORRENT]
+    val emule = hit.sourcesBySwarm[NetworkId.ED2K]
+    if (bt != null && emule != null) {
+        Text(stringResource(R.string.recherche_sources_par_reseau, bt, emule), color = MaterialTheme.colorScheme.secondary)
+        Row {
+            listOf(NetworkId.BITTORRENT, NetworkId.ED2K).forEach { net ->
+                TextButton({ vm.download(fr.lillite.partage.core.SearchProofs.onSwarm(hit, net)); close() }) { Text(stringResource(R.string.recherche_telecharger_par, swarmLabel(net))) }
+            }
+        }
+    }
+    val other = hit.maybeAlso ?: return
+    Text(stringResource(R.string.recherche_peut_etre_aide), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (onOpen != null) TextButton({ onOpen(other.key) }) { Text(stringResource(R.string.recherche_voir_autre, swarmLabel(other.network))) }
 }
 
 /** RS-35: the Kad notes of a search result, asked once when its card opens (kept 29 min). */
@@ -862,6 +892,16 @@ private fun SearchOptionsDialog(vm: MainViewModel, sourcesFirst: Boolean = false
                 }
                 Text("Ils portent la marque « Supprimé depuis » quand ils ne sont plus sur le téléphone. « Oublier » efface cette liste, rien d'autre.", style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_compter_sources), Modifier.weight(1f))
+                    Switch(settings.countSearchSources, { vm.setCountSearchSources(it) })
+                }
+                Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_compter_sources_aide), style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_compter_sources_dht), Modifier.weight(1f))
+                    Switch(settings.countSearchSourcesDht, { vm.setCountSearchSourcesDht(it) }, enabled = settings.countSearchSources)
+                }
+                Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_compter_sources_dht_aide), style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                     Text("Recherche en direct", Modifier.weight(1f))
                     Switch(settings.liveSearch, { vm.setLiveSearch(it) })
                 }
@@ -941,7 +981,22 @@ private fun LiveFeedDialog(vm: MainViewModel, close: () -> Unit) {
         items.filter { it.origin == fr.lillite.partage.core.FeedOrigin.SITES || it.origin == fr.lillite.partage.core.FeedOrigin.ACCOUNTS }
             .groupingBy { it.hit.origin }.eachCount().toList().sortedBy { it.first.lowercase() }
     }
-    val shown = remember(items, hidden, site) { items.filter { it.origin.name !in hidden && (site == null || it.hit.origin == site) } }
+    // RS-32: words and a category, read as the search reads them
+    var words by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf(Category.ALL) }
+    val filter = remember(words, category) { fr.lillite.partage.core.LiveFeedFilter(words, category) }
+    // filtered away from the main thread, a moment after the last key; each name read once
+    val names = remember { java.util.concurrent.ConcurrentHashMap<String, List<String>>() }
+    val shown by androidx.compose.runtime.produceState(items, items, hidden, site, filter) {
+        if (!filter.empty) delay(FILTER_DEBOUNCE_MS)
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            items.filter {
+                it.origin.name !in hidden && (site == null || it.hit.origin == site) &&
+                    (filter.empty || filter.matches(it.hit, names.getOrPut(it.hit.title) { fr.lillite.partage.core.LiveFeedFilter.wordsOf(it.hit.title) }))
+            }
+        }
+        if (names.size > 2 * fr.lillite.partage.core.LIVE_FEED_MAX) names.clear()
+    }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     androidx.compose.ui.window.Dialog(onDismissRequest = close, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
@@ -974,6 +1029,14 @@ private fun LiveFeedDialog(vm: MainViewModel, close: () -> Unit) {
                             }
                         }
                     }
+                }
+                OutlinedTextField(
+                    words, { words = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    singleLine = true, label = { Text(stringResource(R.string.flux_direct_mots)) },
+                    supportingText = { Text(stringResource(R.string.flux_direct_mots_aide)) },
+                )
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    categories.forEach { (c, label) -> FilterChip(category == c, { category = c }, label = { Text(label) }) }
                 }
                 val above by remember(shown) { androidx.compose.runtime.derivedStateOf {
                     shown.take(listState.firstVisibleItemIndex).count { clock - it.at < NEW_MS }

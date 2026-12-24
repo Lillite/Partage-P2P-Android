@@ -84,7 +84,7 @@ Versions fixées dans `gradle/libs.versions.toml`.
 | AndroidX Biometric | androidx.biometric:biometric | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.4.0 | Apache-2.0 | app (verrou par empreinte, visage ou code, CF-78) |
 | AndroidX Core | androidx.core:core-ktx | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.20.0 | Apache-2.0 | app |
 | AndroidX DataStore | androidx.datastore:datastore-preferences | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.3.0 | Apache-2.0 | déclarée dans le catalogue de versions seulement, non utilisée aujourd'hui (absente de l'appli) |
-| OkHttp | com.squareup.okhttp3:okhttp, mockwebserver3 | [github.com/square/okhttp](https://github.com/square/okhttp) | 5.5.1 | Apache-2.0 | search, core (HTTP) ; mockwebserver3 pour les tests |
+| OkHttp | com.squareup.okhttp3:okhttp, okhttp-brotli, mockwebserver3 | [github.com/square/okhttp](https://github.com/square/okhttp) | 5.5.1 | Apache-2.0 | search, core (HTTP) ; okhttp-brotli : réponses Brotli (PF-F4), avec le décodeur Brotli de Google org.brotli:dec 0.1.2 (MIT) ; mockwebserver3 pour les tests |
 | jsoup | org.jsoup:jsoup | [github.com/jhy/jsoup](https://github.com/jhy/jsoup) | 1.24.1 | MIT | search (pages HTML, sélecteurs Cardigann) |
 | Apache Commons Compress | org.apache.commons:commons-compress | [github.com/apache/commons-compress](https://github.com/apache/commons-compress) | 1.28.0 | Apache-2.0 | core/files (extraction : zip, 7z, tar…) |
 | XZ for Java | org.tukaani:xz | [github.com/tukaani-project/xz-java](https://github.com/tukaani-project/xz-java) | 1.12 | 0BSD | core/files (xz, 7z LZMA) |
@@ -146,6 +146,8 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 | i2psnark (projet I2P) | [github.com/i2p/i2p.i2p](https://github.com/i2p/i2p.i2p) | même version qu'I2P Java (2.14.1, `net-bittorrent/interop/i2psnark.sh`) | GPL-2.0 | DHT I2P de nos correctifs libtorrent contre le code d'i2psnark |
 | BiglyBT, cœur Java (DHT Vuze) | [github.com/BiglySoftware/BiglyBT](https://github.com/BiglySoftware/BiglyBT) | 4.2.0.0 (`biglybt` dans `libs.versions.toml`), compilé depuis les sources par `net-bittorrent/interop/biglybt-dht.sh`, piloté par `interop/biglybt-dht/BbtNode.java` | GPL-2.0 ou ultérieure | notre DHT Vuze (LD-40) contre un vrai nœud DHT de BiglyBT, dans les deux sens ; jamais dans l'APK |
 | qbittorrent-api (client Python de l'API web de qBittorrent) | [github.com/rmartin16/qbittorrent-api](https://github.com/rmartin16/qbittorrent-api) | 2026.11.0 (`qbittorrentApi` dans `libs.versions.toml`), installé dans un environnement Python à part par `net-bittorrent/interop/qbittorrent-api.sh`, piloté par `interop/qbittorrent-api/client.py` | MIT | notre API compatible qBittorrent (LE-14 à LE-26) pilotée par le client Python de référence de cette API, celui des scripts et outils d'automatisation ; jamais dans l'APK |
+| Playwright et Chromium (page web de l'appli) | [github.com/microsoft/playwright](https://github.com/microsoft/playwright) | 1.66.1 (`net-bittorrent/webui-tests/package-lock.json`), installé par `net-bittorrent/interop/webui-browser.sh` | Apache-2.0 | la page web du téléphone (LE-28 à LE-34) dans un vrai navigateur contre le vrai serveur : connexion, ajout, détail, réglage relu, langue, déconnexion, aucune violation de CSP, captures claires et sombres en trois tailles (`WebUiBrowserTest`, job « page-web » d'`interop.yml`) ; jamais dans l'APK |
+| axe-core | [github.com/dequelabs/axe-core](https://github.com/dequelabs/axe-core) | 4.14.1 (même fichier) | MPL-2.0 | accessibilité de chaque onglet de la page web (WCAG 2.0 à 2.2, niveaux A et AA) dans le même test ; jamais dans l'APK |
 | i2pd (image Docker) | [hub.docker.com/r/purplei2p/i2pd](https://hub.docker.com/r/purplei2p/i2pd) | `latest` | BSD-3-Clause | routeur SAM pour les tests I2P |
 | qBittorrent (qbittorrent-nox, libtorrent-rasterbar) | [image Docker qbittorrentofficial/qbittorrent-nox](https://hub.docker.com/r/qbittorrentofficial/qbittorrent-nox) ; [github.com/qbittorrent/qBittorrent](https://github.com/qbittorrent/qBittorrent) | dernière publiée, relevée chaque nuit (`.github/workflows/interop.yml`) | GPL-2.0 ou ultérieure | tableau d'interopérabilité BitTorrent : .torrent v1, v2, hybride, magnet, MSE/PE obligatoire, uTP seul, plusieurs fichiers, dans les deux sens (`ClientsExternesInteropTest`) |
 | Transmission (libtransmission) | [image Docker linuxserver/transmission](https://hub.docker.com/r/linuxserver/transmission) ; [github.com/transmission/transmission](https://github.com/transmission/transmission) | dernière publiée, relevée chaque nuit | GPL-2.0 ou GPL-3.0 | mêmes scénarios, piloté par son RPC |
@@ -183,7 +185,7 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 |---|---|---|---|
 | CodeQL | [github.com/github/codeql](https://github.com/github/codeql) | MIT (requêtes) | analyse de sécurité du code |
 | OpenSSF Scorecard | [github.com/ossf/scorecard](https://github.com/ossf/scorecard) | Apache-2.0 | bonnes pratiques du dépôt |
-| Dependabot | [github.com/dependabot/dependabot-core](https://github.com/dependabot/dependabot-core) | MIT (à confirmer) | mises à jour des dépendances |
+| Dependabot | [github.com/dependabot/dependabot-core](https://github.com/dependabot/dependabot-core) | MIT (fichier `LICENSE` du dépôt) | mises à jour des dépendances |
 | Environnement de compilation figé | image Docker eclipse-temurin (Temurin version 21.0.13.1+2, Ubuntu 24.04, épinglée par empreinte) ; [snapshot.ubuntu.com](https://snapshot.ubuntu.com) | GPL-2.0 avec exception Classpath (JDK) | compilations reproductibles de l'APK et du natif (`reproductible/Dockerfile`, `docs/REPRODUCTIBLE.md`) |
 | apksigcopier | [github.com/obfusk/apksigcopier](https://github.com/obfusk/apksigcopier) | GPL-3.0 ou ultérieure | APK recompilé comparé au publié, signature mise à part (`scripts/verifier-reproductible.sh`) |
 | diffoscope | [diffoscope.org](https://diffoscope.org) | GPL-3.0 ou ultérieure | rapport détaillé si deux compilations diffèrent (`.github/workflows/reproductibilite.yml`) |
@@ -209,6 +211,17 @@ Site du projet (cahier SI, `site.yml`, `publier-tableaux.yml`, `vitrine.yml`, [S
 | Discord (widget et invitation) | [discord.com](https://discord.com) | service propriétaire | serveur de discussion du développement, widget chargé seulement après un clic (SI-40) |
 | FFmpeg (paquet Ubuntu des machines GitHub) | [ffmpeg.org](https://ffmpeg.org) | LGPL-2.1 et GPL-2.0 selon les modules (libx264 : GPL-2.0) | vitrine du site (`vitrine.yml`, `vitrine.py`) : captures réduites, vidéo compressée en H.264, image d'attente, contrôle par ffprobe ; jamais dans l'appli |
 | screenrecord (Android) | [developer.android.com/studio/command-line/adb](https://developer.android.com/studio/command-line/adb#screenrecord) | Apache-2.0 | film du parcours de la vitrine sur l'émulateur (`VitrineTest`) |
+
+Présentation du dépôt et communauté (cahier DOC, lot 5 : [README](../README.md), [COMMUNAUTE.md](COMMUNAUTE.md), [TRADUIRE.md](TRADUIRE.md), [OPENSSF.md](OPENSSF.md)) :
+
+| Outil ou service | Lien | Licence | Rôle |
+|---|---|---|---|
+| Shields.io | [github.com/badges/shields](https://github.com/badges/shields) | MIT ou Apache-2.0 (au choix, README du projet) | badges du README (version, licence, tableaux publics) |
+| API de Scorecard | [scorecard.dev](https://scorecard.dev) ; [github.com/ossf/scorecard](https://github.com/ossf/scorecard) | Apache-2.0 | badge de la note Scorecard publiée par `scorecard.yml` |
+| OpenSSF Best Practices | [bestpractices.dev](https://www.bestpractices.dev/) ; [github.com/coreinfrastructure/best-practices-badge](https://github.com/coreinfrastructure/best-practices-badge) | MIT | auto-évaluation préparée dans [OPENSSF.md](OPENSSF.md) (badge une fois le projet créé par le mainteneur) |
+| GitHub Discussions et formulaires | [docs.github.com/discussions](https://docs.github.com/en/discussions) | service de GitHub | questions, idées, échanges ; formulaires `.github/DISCUSSION_TEMPLATE/` et `.github/ISSUE_TEMPLATE/` |
+| Weblate (Hosted Weblate, offre Libre) | [weblate.org](https://weblate.org) ; [github.com/WeblateOrg/weblate](https://github.com/WeblateOrg/weblate) | GPL-3.0-or-later | traduction dans le navigateur, propositions par pull request ([TRADUIRE.md](TRADUIRE.md)), une fois ouvert par le mainteneur |
+| Plateformes de soutien (format FUNDING.yml) | [docs.github.com : bouton Sponsor](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/displaying-a-sponsor-button-in-your-repository) | services | bouton « Sponsor » et page Communauté du site, aucune plateforme active tant que le mainteneur n'en a pas choisi |
 
 ## 8. Sources de données
 

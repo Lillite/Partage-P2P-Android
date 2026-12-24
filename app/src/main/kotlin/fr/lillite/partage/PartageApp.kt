@@ -55,9 +55,19 @@ class PartageApp : Application() {
     override fun onCreate() {
         super.onCreate()
         fr.lillite.partage.i18n.AppLanguage.applyToEngines(this)
+        // CF-62 (lot L3): the screens read their texts in the language of the app, from anywhere.
+        fr.lillite.partage.i18n.AppText.install(this)
         // The I2P router's own process (I2pService) needs none of the app: no engines, no journal.
         if (processName().endsWith(":i2p")) return
+        // PF-E4: Android 9 keeps the last screen in its accessibility pool after a rotation
+        fr.lillite.partage.diag.ViewLocationHolderFix.install(this)
         fr.lillite.partage.diag.Sections.trace(fr.lillite.partage.diag.Sections.LANCEMENT) { start() }
+    }
+
+    // PF-E2: display caches (posters, thumbnails) shrink or empty; engines and transfers untouched.
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        fr.lillite.partage.diag.DisplayCaches.trim(level)
     }
 
     /** Memory of the phone in bytes (0 when Android does not say). */
@@ -108,6 +118,8 @@ class PartageApp : Application() {
         crashes.appState = { fr.lillite.partage.diag.ReportContext.build(this) }
         fr.lillite.partage.diag.AppWatch.install(this)
         updater = fr.lillite.partage.update.Updater(this)
+        // PF-F1: posters and covers kept on disk as long as their site allows (public pictures only).
+        fr.lillite.partage.search.PublicImages.install(java.io.File(cacheDir, "images-publiques"))
         // PF-C15: the sites' definitions shipped in the app are read now, off the main thread.
         io.launch { runCatching { engines.sites.warm() } }
         // Daily check for a new version (when allowed), and its download on Wi-Fi when wanted.

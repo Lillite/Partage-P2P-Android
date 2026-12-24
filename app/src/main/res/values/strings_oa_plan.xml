@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cahier OA, lot 7 : plan de l'appli (OA-80). -->
+<resources>
+    <string name="oa_plan_intro">Toutes les pages de l\'appli, chacune à sa place. Un appui sur un nom ouvre la page ; ▸ déplie ce qu\'elle contient.</string>
+    <string name="oa_plan_deplier">Déplier</string>
+    <string name="oa_plan_replier">Replier</string>
+    <string name="oa_plan_deplie">déplié</string>
+    <string name="oa_plan_replie">replié</string>
+</resources>

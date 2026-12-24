@@ -113,6 +113,14 @@ class WebServerTest {
         server(WebAccess("motdepasse", codeCheck = { _, _ -> true })).use { srv ->
             assertEquals(401, send(srv.port, get("/read", basic("motdepasse"))).code)
         }
+        // the app's way: hashes only; a Basic password checked once is remembered, a wrong one never
+        server(WebAccess(passwordHash = PasswordHash.of("motdepasse"), guestHash = PasswordHash.of("invite123"))).use { srv ->
+            repeat(3) { assertEquals(200, send(srv.port, post("/write", "", basic("motdepasse"))).code) }
+            assertEquals(403, send(srv.port, post("/write", "", basic("invite123"))).code)
+            repeat(2) { assertEquals(401, send(srv.port, get("/read", basic("faux-mdp"))).code) }
+            // an empty password is a wrong one: 401, never a dropped connection
+            assertEquals(401, send(srv.port, get("/read", basic(""))).code)
+        }
     }
 
     @Test fun le6OnlyAllowedNetworksAreServed() {
@@ -144,7 +152,7 @@ class WebServerTest {
         for (a in listOf(send(srv.port, get("/rien")), send(srv.port, get("/public")))) {
             assertEquals("DENY", a.headers["x-frame-options"])
             assertEquals("nosniff", a.headers["x-content-type-options"])
-            assertEquals("no-referrer", a.headers["referrer-policy"])
+            assertEquals("same-origin", a.headers["referrer-policy"])
             assertTrue(a.headers.getValue("content-security-policy").contains("frame-ancestors 'none'"))
             assertEquals("no-store", a.headers["cache-control"])
         }

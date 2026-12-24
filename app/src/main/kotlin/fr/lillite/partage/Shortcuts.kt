@@ -6,6 +6,7 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import fr.lillite.partage.ed2k.Conversation
+import fr.lillite.partage.i18n.appText
 
 /**
  * Shortcuts of the app icon (CF-74): a long press shows Search, Torrents, eMule and the last
@@ -35,7 +36,7 @@ object Shortcuts {
 
     private fun btAction(context: Context, id: String, label: String, action: String, icon: Int) = ShortcutInfoCompat.Builder(context, id)
         .setShortLabel(label)
-        .setLongLabel("$label (BitTorrent)")
+        .setLongLabel(appText(R.string.raccourci_bt_long, label))
         .setIcon(IconCompat.createWithResource(context, icon))
         .setIntent(Intent(context, BtShortcutActivity::class.java).setAction(action))
         .build()
@@ -49,29 +50,30 @@ object Shortcuts {
     fun update(context: Context, conversations: List<Conversation>, discreet: Boolean, customDisplay: Boolean = false) {
         val chats = if (discreet) emptyList() else conversations.filter { it.messages.isNotEmpty() }
             .sortedByDescending { it.messages.last().time }.take(MAX_CHATS)
-        val signature = chats.map { it.key + it.name } + "discret=$discreet" + "affichage=$customDisplay"
+        // lot L3: the language too, so that the labels follow a change of language
+        val signature = chats.map { it.key + it.name } + "discret=$discreet" + "affichage=$customDisplay" + "langue=" + appText(R.string.raccourci_rechercher)
         if (signature == last) return
         last = signature
         val list = buildList {
             if (customDisplay) {
                 add(
                     ShortcutInfoCompat.Builder(context, "affichage-par-defaut")
-                        .setShortLabel("Affichage par défaut")
-                        .setLongLabel("Remettre l'affichage par défaut")
+                        .setShortLabel(appText(R.string.raccourci_affichage))
+                        .setLongLabel(appText(R.string.raccourci_affichage_long))
                         .setIcon(IconCompat.createWithResource(context, android.R.drawable.ic_menu_revert))
                         .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_DEFAULT_DISPLAY, true))
                         .build(),
                 )
             }
-            add(tab(context, Tabs.SEARCH, "Rechercher", android.R.drawable.ic_menu_search))
+            add(tab(context, Tabs.SEARCH, appText(R.string.raccourci_rechercher), android.R.drawable.ic_menu_search))
             add(tab(context, Tabs.TORRENTS, "Torrents", android.R.drawable.stat_sys_download))
             add(tab(context, Tabs.EMULE, "eMule", android.R.drawable.stat_sys_download_done))
-            add(tab(context, Tabs.FEED, "Flux", android.R.drawable.ic_menu_agenda)) // FX-25
+            add(tab(context, Tabs.FEED, appText(R.string.raccourci_flux), android.R.drawable.ic_menu_agenda)) // FX-25
             chats.forEach { c ->
                 add(
                     ShortcutInfoCompat.Builder(context, "conversation-${c.key.hashCode()}")
-                        .setShortLabel(c.name.take(24).ifBlank { "Conversation" })
-                        .setLongLabel("Écrire à ${c.name}".take(40))
+                        .setShortLabel(c.name.take(24).ifBlank { appText(R.string.raccourci_conversation) })
+                        .setLongLabel(appText(R.string.raccourci_ecrire, c.name).take(40))
                         .setIcon(IconCompat.createWithResource(context, android.R.drawable.stat_notify_chat))
                         .setLongLived(true)
                         .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(MessageActions.EXTRA_CHAT, c.key))
@@ -81,7 +83,8 @@ object Shortcuts {
             // CT-5: after the others, so that none of them is pushed out on launchers with few places
             add(
                 ShortcutInfoCompat.Builder(context, "creer-torrent")
-                    .setShortLabel(CreateTorrentWindow.Entry.ICON_SHORTCUT.label)
+                    // lot L3: CreateTorrentWindow.Entry.ICON_SHORTCUT.label, in the app's language
+                    .setShortLabel(appText(R.string.raccourci_creer_torrent))
                     .setIcon(IconCompat.createWithResource(context, android.R.drawable.ic_menu_add))
                     .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_CREATE, true))
                     .build(),
@@ -96,9 +99,9 @@ object Shortcuts {
                     .build(),
             )
             // LA-20: last, so that they never push out the ones above
-            add(btAction(context, "bt-magnet", "Ajouter un magnet", BtShortcutActivity.ACTION_MAGNET, android.R.drawable.ic_menu_add))
-            add(btAction(context, "bt-pause", "Tout mettre en pause", BtShortcutActivity.ACTION_PAUSE, android.R.drawable.ic_media_pause))
-            add(btAction(context, "bt-reprendre", "Tout reprendre", BtShortcutActivity.ACTION_RESUME, android.R.drawable.ic_media_play))
+            add(btAction(context, "bt-magnet", appText(R.string.raccourci_bt_magnet), BtShortcutActivity.ACTION_MAGNET, android.R.drawable.ic_menu_add))
+            add(btAction(context, "bt-pause", appText(R.string.raccourci_bt_pause), BtShortcutActivity.ACTION_PAUSE, android.R.drawable.ic_media_pause))
+            add(btAction(context, "bt-reprendre", appText(R.string.raccourci_bt_reprendre), BtShortcutActivity.ACTION_RESUME, android.R.drawable.ic_media_play))
         }.take(ShortcutManagerCompat.getMaxShortcutCountPerActivity(context).coerceAtLeast(4))
         runCatching { ShortcutManagerCompat.setDynamicShortcuts(context, list) }
             .onFailure { fr.lillite.partage.core.Journal.w("Interface", "Raccourcis de l'icône non mis à jour : ${it.message}") }

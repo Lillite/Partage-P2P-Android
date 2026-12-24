@@ -5,11 +5,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import fr.lillite.partage.BtTabSettings
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.BtTorrent
 import fr.lillite.partage.bittorrent.NetBadge
 import fr.lillite.partage.bittorrent.ProxyType
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.i18n.appText
 
 // What a torrent row of the BitTorrent tab shows (lot 1a), apart from how it is drawn (BtRows.kt).
 
@@ -53,22 +55,22 @@ fun btBadge(t: BtTorrent, i2pOn: Boolean): NetBadge {
 /** The first line under the name, with only the pieces of information the user asked for (LA-14). */
 fun btStatusLine(t: BtTorrent, s: BtTabSettings): String = buildList {
     add(torrentStateLabel(t.state))
-    add("${(t.progress * 100).toInt()} %")
+    add(appText(R.string.bt_pourcent, (t.progress * 100).toInt()))
     if (s.showSize) add("${Format.size(t.wantedDone)} / ${Format.size(t.totalWanted)}")
-    if (s.showQueue && t.queuePosition >= 0 && t.progress < 1f) add("file n° ${t.queuePosition + 1}")
+    if (s.showQueue && t.queuePosition >= 0 && t.progress < 1f) add(appText(R.string.bt_bttone_file, t.queuePosition + 1))
 }.joinToString(" · ")
 
 /** The second line: rates, peers, ratio, time left, as chosen (LA-14). Empty when nothing is shown. */
 fun btActivityLine(t: BtTorrent, s: BtTabSettings): String = buildList {
     if (s.showRates) add("↓ ${Format.rate(t.downRate)} · ↑ ${Format.rate(t.upRate)}")
-    if (s.showPeers) add("${t.peers} pairs (${t.seeds} complets)")
-    if (s.showRatio) add("ratio ${"%.2f".format(t.ratio)}")
-    if (s.showEta && t.progress < 1f) add("reste ${Format.eta(t.etaSeconds)}")
+    if (s.showPeers) add(appText(R.string.bt_bttone_pairs_complets, t.peers, t.seeds))
+    if (s.showRatio) add(appText(R.string.bt_bttone_ratio, "%.2f".format(t.ratio)))
+    if (s.showEta && t.progress < 1f) add(appText(R.string.bt_bttone_reste, Format.eta(t.etaSeconds)))
 }.joinToString(" · ")
 
 /** Labels under a torrent (category, tags, private, sequential). */
 fun btLabels(t: BtTorrent): List<String> =
-    listOfNotNull(t.category.ifBlank { null }) + t.tags + listOfNotNull(if (t.isPrivate) "privé" else null, if (t.sequential) "séquentiel" else null)
+    listOfNotNull(t.category.ifBlank { null }) + t.tags + listOfNotNull(if (t.isPrivate) appText(R.string.bt_bthistoryscreen_prive) else null, if (t.sequential) appText(R.string.bt_bttone_sequentiel) else null)
 
 /** True when the classic row shows exactly what the user chose: then it is kept as it is. */
 fun btUsesClassicRow(s: BtTabSettings): Boolean =

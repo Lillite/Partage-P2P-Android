@@ -32,7 +32,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.ed2k.IrcClient
+import fr.lillite.partage.i18n.appText
 
 /** eMule's IRC window: server messages, channels, private chats; ed2k links open the add dialog. */
 @Composable
@@ -49,20 +51,20 @@ fun EmuleIrcTab(vm: MainViewModel) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 when {
-                    st.connected -> "Connecté : ${st.nick}"
-                    st.connecting -> "Connexion…"
-                    st.error != null -> "Déconnecté : ${st.error}"
-                    else -> "Déconnecté"
+                    st.connected -> appText(R.string.ux_emuleirc_connecte, st.nick)
+                    st.connecting -> appText(R.string.ux_emuleirc_connexion)
+                    st.error != null -> appText(R.string.ux_emuleirc_deconnecte, st.error)
+                    else -> appText(R.string.ux_emuleirc_deconnecte2)
                 },
                 Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
             )
-            if (st.connected || st.connecting) TextButton({ vm.ircDisconnect() }) { Text("Quitter") }
-            else TextButton({ vm.ircReconnect() }) { Text("Se connecter") }
+            if (st.connected || st.connecting) TextButton({ vm.ircDisconnect() }) { Text(appText(R.string.ux_emuleirc_quitter)) }
+            else TextButton({ vm.ircReconnect() }) { Text(appText(R.string.ux_emuleirc_connecter)) }
         }
         if (st.connected) Row(Modifier.padding(horizontal = 8.dp)) {
-            TextButton({ joining = true }) { Text("Rejoindre un salon") }
-            TextButton({ vm.ircList(); listing = true }) { Text("Liste des salons") }
-            if (chat != null && chat.name != IrcClient.SERVER) TextButton({ vm.ircPart(chat.name); current = IrcClient.SERVER }) { Text("Fermer") }
+            TextButton({ joining = true }) { Text(appText(R.string.ux_emuleirc_rejoindre_salon)) }
+            TextButton({ vm.ircList(); listing = true }) { Text(appText(R.string.ux_emuleirc_liste_salons)) }
+            if (chat != null && chat.name != IrcClient.SERVER) TextButton({ vm.ircPart(chat.name); current = IrcClient.SERVER }) { Text(appText(R.string.ux_filetool_fermer)) }
         }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
@@ -73,7 +75,7 @@ fun EmuleIrcTab(vm: MainViewModel) {
             }
         }
         if (chat != null && chat.topic.isNotBlank()) Text(chat.topic, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, maxLines = 2)
-        if (chat != null && chat.users.isNotEmpty()) Text("${chat.users.size} personnes", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelSmall)
+        if (chat != null && chat.users.isNotEmpty()) Text(appText(R.string.ux_emuleirc_personnes, chat.users.size), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelSmall)
         HorizontalDivider()
         val list = rememberLazyListState()
         val lines = chat?.lines.orEmpty()
@@ -94,9 +96,9 @@ fun EmuleIrcTab(vm: MainViewModel) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 input, { input = it }, Modifier.weight(1f), singleLine = true, enabled = st.connected,
-                placeholder = { Text(if (chat?.name == IrcClient.SERVER) "Commande IRC (ex. /join #salon)" else "Message (/me, /msg pseudo …)") },
+                placeholder = { Text(if (chat?.name == IrcClient.SERVER) appText(R.string.ux_emuleirc_commande_irc_join) else appText(R.string.ux_emuleirc_message_msg_pseudo)) },
             )
-            TextButton({ chat?.let { vm.ircSay(it.name, input) }; input = "" }, enabled = st.connected && input.isNotBlank()) { Text("Envoyer") }
+            TextButton({ chat?.let { vm.ircSay(it.name, input) }; input = "" }, enabled = st.connected && input.isNotBlank()) { Text(appText(R.string.ux_emuleirc_envoyer)) }
         }
     }
 
@@ -104,17 +106,17 @@ fun EmuleIrcTab(vm: MainViewModel) {
         var name by remember { mutableStateOf("#") }
         AlertDialog(
             onDismissRequest = { joining = false },
-            title = { Text("Rejoindre un salon") },
+            title = { Text(appText(R.string.ux_emuleirc_rejoindre_salon)) },
             text = { OutlinedTextField(name, { name = it }, singleLine = true) },
-            confirmButton = { TextButton({ vm.ircJoin(name); current = name.trim(); joining = false }) { Text("Rejoindre") } },
-            dismissButton = { TextButton({ joining = false }) { Text("Annuler") } },
+            confirmButton = { TextButton({ vm.ircJoin(name); current = name.trim(); joining = false }) { Text(appText(R.string.ux_emuleirc_rejoindre)) } },
+            dismissButton = { TextButton({ joining = false }) { Text(appText(R.string.ux_emuleschedule_annuler)) } },
         )
     }
     if (listing) AlertDialog(
         onDismissRequest = { listing = false },
-        title = { Text("Salons (${st.channelList.size})") },
+        title = { Text(appText(R.string.ux_emuleirc_salons, st.channelList.size)) },
         text = {
-            if (st.channelList.isEmpty()) Text("Liste demandée au serveur…")
+            if (st.channelList.isEmpty()) Text(appText(R.string.ux_emuleirc_liste_demandee_serveur))
             else LazyColumn {
                 items(st.channelList.take(500)) { (n, users, topic) ->
                     Column(Modifier.fillMaxWidth().clickable { vm.ircJoin(n); current = n; listing = false }.padding(vertical = 6.dp)) {
@@ -124,6 +126,6 @@ fun EmuleIrcTab(vm: MainViewModel) {
                 }
             }
         },
-        confirmButton = { TextButton({ listing = false }) { Text("Fermer") } },
+        confirmButton = { TextButton({ listing = false }) { Text(appText(R.string.ux_filetool_fermer)) } },
     )
 }

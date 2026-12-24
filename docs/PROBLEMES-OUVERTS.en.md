@@ -10,6 +10,7 @@ a discussion first to agree on the approach.
 | Problem | Detail | Lead |
 |---|---|---|
 | Secrets in plain text in the settings | `Indexer.apiKey` and proxy passwords are in the settings JSON (web interface ones are sealed since lot 4a, LE-8) | seal them with `KeystoreSealer` like the other keys, migrating existing values |
+| Web interface passwords encrypted, not hashed | they are sealed by `KeystoreSealer` (reversible encryption) and compared in clear at login (`WebAuth.login`); the `crypto_password_storage` criterion of OpenSSF Best Practices asks for a slow, per-user salted hash ([OPENSSF.en.md](OPENSSF.en.md)) | keep a salted PBKDF2 or scrypt hash (the password itself is no longer needed once typed), migrating already sealed passwords at first start |
 
 ## Interface
 

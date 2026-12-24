@@ -9,6 +9,7 @@ import androidx.core.app.NotificationCompat
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.feed.FeedAlert
 import fr.lillite.partage.core.feed.FeedItem
+import fr.lillite.partage.i18n.appText
 
 /**
  * The notifications of the Flux alerts (FX-3): « ça vient de sortir ». A notification only:
@@ -22,7 +23,7 @@ object FeedAlerts {
         if (hits.isEmpty()) return
         runCatching {
             val nm = context.getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Alertes du Flux", NotificationManager.IMPORTANCE_DEFAULT))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, appText(R.string.ux_feedalerts_alertes_flux), NotificationManager.IMPORTANCE_DEFAULT))
             val settings = (context.applicationContext as? PartageApp)?.prefs?.settings?.value
             hits.forEach { (alert, items) ->
                 val open = Intent(context, MainActivity::class.java)
@@ -33,7 +34,7 @@ object FeedAlerts {
                 val pi = PendingIntent.getActivity(context, ("flux-alerte-" + alert.id).hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                 val b = NotificationCompat.Builder(context, CHANNEL)
                     .setSmallIcon(android.R.drawable.ic_menu_info_details)
-                    .setContentTitle("« ${alert.name} » est sorti" + if (items.size > 1) " (${items.size})" else "")
+                    .setContentTitle(appText(R.string.ux_feedalerts_sorti, alert.name) + if (items.size > 1) " (${items.size})" else "")
                     .setContentText(items.first().title)
                     .setStyle(NotificationCompat.InboxStyle().also { st -> items.take(5).forEach { st.addLine(it.title) } })
                     .setContentIntent(pi)
@@ -54,23 +55,23 @@ object FeedAlerts {
     fun notifyRule(context: Context, t: fr.lillite.partage.core.feed.RuleTake, problem: String?) {
         runCatching {
             val nm = context.getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(RULES_CHANNEL, "Règles du Flux", NotificationManager.IMPORTANCE_DEFAULT))
+            nm.createNotificationChannel(NotificationChannel(RULES_CHANNEL, appText(R.string.ux_feedalerts_regles_flux), NotificationManager.IMPORTANCE_DEFAULT))
             val settings = (context.applicationContext as? PartageApp)?.prefs?.settings?.value
             val open = Intent(context, MainActivity::class.java)
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .putExtra(TransferNotifications.EXTRA_TAB, Tabs.FEED)
             val pi = PendingIntent.getActivity(context, ("flux-regle-" + t.rule.id).hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val what = when {
-                problem != null -> "à voir : $problem"
-                t.action == fr.lillite.partage.core.feed.RuleAction.DOWNLOAD -> if (t.upgrade) "meilleure version téléchargée" else "téléchargement lancé"
-                t.action == fr.lillite.partage.core.feed.RuleAction.DOWNLOAD_PAUSED -> "ajouté en pause"
-                t.action == fr.lillite.partage.core.feed.RuleAction.FAVORITE -> "ajouté aux favoris"
-                t.manualOnly -> "à télécharger toi-même (flux privé)"
-                else -> "vient d'arriver"
+                problem != null -> appText(R.string.ux_feedalerts_voir, problem)
+                t.action == fr.lillite.partage.core.feed.RuleAction.DOWNLOAD -> if (t.upgrade) appText(R.string.ux_feedalerts_meilleure_version_telechargee) else appText(R.string.ux_feedalerts_telechargement_lance)
+                t.action == fr.lillite.partage.core.feed.RuleAction.DOWNLOAD_PAUSED -> appText(R.string.ux_feedalerts_ajoute_pause)
+                t.action == fr.lillite.partage.core.feed.RuleAction.FAVORITE -> appText(R.string.ux_feedalerts_ajoute_favoris)
+                t.manualOnly -> appText(R.string.ux_feedalerts_telecharger_toi_meme)
+                else -> appText(R.string.ux_feedalerts_vient_arriver)
             }
             val b = NotificationCompat.Builder(context, RULES_CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_info_details)
-                .setContentTitle("Règle « ${t.rule.name} » : $what")
+                .setContentTitle(appText(R.string.ux_feedalerts_regle, t.rule.name, what))
                 .setContentText(t.item.title)
                 .setContentIntent(pi)
                 .setAutoCancel(true)

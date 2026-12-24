@@ -40,6 +40,8 @@ object Backups {
         "medias/cles-medias.bin" to "partage-cles-medias",
         "rss-cles.bin" to "partage-flux-prives",
         "webui-totp.bin" to "partage-webui-totp",
+        // only the passwords' hashes and the API keys: a restored phone keeps its web interface
+        "webui-secrets.bin" to "partage-webui-secrets",
         "commande-code.bin" to "partage-commande",
         fr.lillite.partage.mutable.MutableKey.FILE to fr.lillite.partage.mutable.MutableKey.ALIAS,
     )
@@ -182,7 +184,16 @@ object Backups {
         for ((name, bytes) in parts) {
             runCatching {
                 when {
-                    name.startsWith("fichiers/") -> target(name.removePrefix("fichiers/")).let { f -> f.parentFile?.mkdirs(); atomic(f, bytes) }
+                    name.startsWith("fichiers/") -> {
+                        val rel = name.removePrefix("fichiers/")
+                        // an older backup may hold a file sealed by another phone's key: written only if this phone opens it
+                        val alias = SEALED[rel]
+                        if (alias != null && runCatching { KeystoreSealer(alias).open(bytes) }.isFailure) {
+                            Journal.i(TAG, "Fichier scellé par un autre téléphone ignoré : $rel")
+                            return@runCatching
+                        }
+                        target(rel).let { f -> f.parentFile?.mkdirs(); atomic(f, bytes) }
+                    }
 
                     name.startsWith("prives/") -> PrivateStore.writeBytes(target(name.removePrefix("prives/")), bytes)
 

@@ -8,6 +8,7 @@ import fr.lillite.partage.bittorrent.web.Caller
 import fr.lillite.partage.bittorrent.web.Cidr
 import fr.lillite.partage.bittorrent.web.HttpRequest
 import fr.lillite.partage.bittorrent.web.HttpResponse
+import fr.lillite.partage.bittorrent.web.PasswordHash
 import fr.lillite.partage.bittorrent.web.Right
 import fr.lillite.partage.bittorrent.web.Route
 import fr.lillite.partage.bittorrent.web.Router
@@ -57,8 +58,14 @@ class WebUiServer(
     hosts: List<String> = emptyList(),
     /** LE-14: the qBittorrent API; null = not served. */
     qbt: QbtSetup? = null,
+    /** LE-35: the temporary links to finished files; null = not served. */
+    private val shares: fr.lillite.partage.bittorrent.web.WebShares? = null,
     /** A route's failure, for the app's log. */
     onError: (String, Throwable) -> Unit = { _, _ -> },
+    /** The full account's password as a slow hash only (the app's way); [password] may then be "". */
+    passwordHash: PasswordHash? = null,
+    /** The guest's, the same way. */
+    guestHash: PasswordHash? = null,
 ) : AutoCloseable {
     /** Step of the last one-time code accepted, per account (full, guest): a code never serves twice. */
     private val lastTotpStep = HashMap<Boolean, Long>()
@@ -73,6 +80,8 @@ class WebUiServer(
             allowed = allowed,
             trusted = trusted,
             hosts = hosts,
+            passwordHash = passwordHash,
+            guestHash = guestHash,
         ),
         onLogin = { l -> runCatching { onLogin?.invoke(l.toEvent()) } },
     )
@@ -80,7 +89,19 @@ class WebUiServer(
     /** The qBittorrent API of this server, when served (its context holds the sync states). */
     val qbtApi: QbtApi? = qbt?.let { QbtApi(QbtContext(engine, it.hooks, it.stateDir), auth) }
 
-    private val server = WebServer(port, bindAll, auth, Router(pageRoutes() + qbtApi?.routes.orEmpty()), tls, onError = onError)
+    private val server = WebServer(
+        port, bindAll, auth,
+        Router(
+            pageRoutes() + qbtApi?.routes.orEmpty() + WebUiPage.routes(
+                engine, auth, shares,
+                // LE-31: a setting changed from the page is saved like one changed through the API
+                settings = qbt?.let { q -> { s: BtSettings -> engine.apply(s)
+                    q.hooks.settingsChanged(s) } },
+                emule = others.isNotEmpty(),
+            ),
+        ),
+        tls, onError = onError, openToAll = { shares?.openToAll() == true },
+    )
 
     val port: Int get() = server.port
     val secure: Boolean get() = server.secure
@@ -121,7 +142,10 @@ class WebUiServer(
 
     /** The routes of the first version (CF-84), same paths, same answers. */
     private fun pageRoutes(): List<Route> = listOf(
-        Route(Router.GET, "/", Right.PUBLIC) { _, c -> HttpResponse.html(if (c != null) PAGE else login(totpSecret != null)) },
+        // LE-28: the page's files are served under /ui/ (WebUiPage); here, the page or the sign-in
+        Route(Router.GET, "/", Right.PUBLIC) { r, c ->
+            if (c != null) WebUiPage.html("index.html") else WebUiPage.html("login.html", code = totpSecret != null, error = r.query.containsKey("erreur"))
+        },
         Route(Router.POST, "/login", Right.PUBLIC) { r, _ -> signIn(r) },
         Route(Router.POST, "/logout", Right.READ) { r, _ ->
             auth.logout(r)
@@ -198,32 +222,5 @@ class WebUiServer(
     companion object {
         /** Every address: the app narrows it with the « allowed networks » setting (LE-6). */
         val EVERYWHERE: List<Cidr> = listOfNotNull(Cidr.parse("0.0.0.0/0"), Cidr.parse("::/0"))
-        private const val STYLE = "body{font-family:system-ui,sans-serif;margin:0;background:#111;color:#eee}header{padding:12px 16px;background:#1d1d1d;display:flex;gap:12px;align-items:center;flex-wrap:wrap}" +
-            "input{padding:8px;border-radius:6px;border:1px solid #444;background:#222;color:#eee}button{padding:8px 12px;border-radius:6px;border:0;background:#3a6ea5;color:#fff;cursor:pointer}" +
-            "table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #2a2a2a;text-align:left;font-size:14px}progress{width:120px}.b{background:#333;margin-right:4px}"
-
-        private fun login(code: Boolean) = """<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Partage P2P</title><style>$STYLE</style>
-<body><header><b>Partage P2P</b></header><form method="post" action="/login" style="padding:16px;display:flex;gap:8px;flex-wrap:wrap">
-<input type="password" name="password" placeholder="Mot de passe" autofocus>""" +
-            (if (code) """<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Code à 6 chiffres">""" else "") +
-            """<button>Se connecter</button></form></body></html>"""
-
-        private val PAGE = """<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Partage P2P</title><style>$STYLE</style>
-<body><header><b>Partage P2P</b><span id="rates"></span><span id="ctl"><input id="link" size="50" placeholder="Lien magnet, ed2k:// ou adresse d'un .torrent"><button onclick="add()">Ajouter</button>
-<label><input type="checkbox" id="turtle" onchange="post('/api/turtle','on='+(this.checked?1:0))"> Vitesse réduite</label></span><span id="guest" hidden>Invité : lecture seule</span></header>
-<table><thead><tr><th>Nom</th><th>Réseau</th><th>État</th><th>Progression</th><th>Taille</th><th>↓</th><th>↑</th><th>Pairs</th><th>Ratio</th><th></th></tr></thead><tbody id="rows"></tbody></table>
-<script>
-const fmt=b=>{const u=['o','Kio','Mio','Gio','Tio'];let i=0;while(b>=1024&&i<4){b/=1024;i++}return b.toFixed(i?1:0)+' '+u[i]};
-const esc=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});if(!r.ok)alert(await r.text());refresh()}
-function act(id,d){if((d=='delete')&&!confirm('Supprimer aussi les fichiers ?'))return;post('/api/action','id='+id+'&do='+d)}
-function add(){const l=document.getElementById('link');post('/api/add','link='+encodeURIComponent(l.value));l.value=''}
-async function refresh(){const r=await fetch('/api/torrents');if(r.status==401){location.reload();return}const s=await r.json();
-document.getElementById('rates').textContent='↓ '+fmt(s.down)+'/s · ↑ '+fmt(s.up)+'/s';document.getElementById('turtle').checked=s.turtle;
-document.getElementById('ctl').hidden=!s.admin;document.getElementById('guest').hidden=s.admin;
-document.getElementById('rows').innerHTML=s.torrents.map(t=>'<tr><td>'+esc(t.name)+'</td><td>'+esc(t.net)+'</td><td>'+esc(t.state)+'</td><td><progress value="'+t.progress+'"></progress> '+Math.floor(t.progress*100)+' %</td><td>'+fmt(t.size)+'</td><td>'+fmt(t.down)+'/s</td><td>'+fmt(t.up)+'/s</td><td>'+t.peers+' ('+t.seeds+')</td><td>'+t.ratio.toFixed(2)+'</td><td>'+
-(!s.admin?[]:t.net=='BitTorrent'?['pause','resume','recheck','remove','delete']:['pause','resume','remove','delete']).map(d=>'<button class="b" onclick="act(\''+encodeURIComponent(t.id).replace(/'/g,'%27')+'\',\''+d+'\')">'+({pause:'Pause',resume:'Reprendre',recheck:'Vérifier',remove:'Retirer',delete:'Supprimer'})[d]+'</button>').join('')+'</td></tr>').join('')}
-refresh();setInterval(refresh,2000);
-</script></body></html>"""
     }
 }

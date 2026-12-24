@@ -11,6 +11,10 @@ name: Mesures des sources (banc RS)
 # fichiers distincts arrivés au Flux (une recherche Kad toutes les 20 s au plus, serveurs 1 par minute).
 # Lot 3 (RS-1 à RS-7, RS-34) : recherches eMule d'avant (A) contre celles du lot 3 (B), 20 recherches légales
 # par variante (serveurs TCP, Kad et UDP ensemble), fichiers distincts trouvés et apport de chaque ajout.
+# Lot 4b (RS-26, RS-27) : part des résultats sans sources qui en reçoivent par le scrape UDP des trackers
+# publics (B1) puis aussi par le scrape DHT (B2), sur des empreintes publiques entendues sur la DHT.
+# RS-92 sur Android (banc rs92) : le même coût d'un torrent actif, mesuré dans l'émulateur Android 17
+# (paliers de 50 à 1 000 torrents), comparé aux valeurs retenues dans l'appli (ActiveLimits.MEASURED).
 # Charge minimale : un seul nœud DHT à la fois, rythme normal d'un client. Chaque semaine et à la main.
 on:
   schedule:
@@ -30,7 +34,7 @@ on:
         required: false
         default: 'tout'
         type: choice
-        options: [tout, lot1, lot2, lot3, lot11, lot13, lot14, lot15]
+        options: [tout, lot1, lot2, lot3, lot11, lot13, lot14, lot15, lot4b, rs92]
   # Une PR qui change le banc ou ce fichier le lance une fois (la mesure accompagne la PR).
   pull_request:
     # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
@@ -39,8 +43,11 @@ on:
     paths:
       - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresDhtTest.kt'
       - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresActifsTest.kt'
+      - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresComptageTest.kt'
       - 'net-ed2k/src/test/kotlin/fr/lillite/partage/ed2k/MesuresEmuleTest.kt'
       - 'net-ed2k/src/test/kotlin/fr/lillite/partage/ed2k/MesuresRechercheEmuleTest.kt'
+      - 'app/src/androidTest/kotlin/fr/lillite/partage/MesuresActifsEmulateurTest.kt'
+      - '.github/scripts/mesures-android.sh'
       - '.github/workflows/mesures-sources.yml'
 permissions:
   contents: read
@@ -48,7 +55,8 @@ concurrency:
   # Groupe à part pour une PR en brouillon : son exécution sautée n'annule jamais celle d'une PR
   # prête (commit poussé juste avant le passage en prête, vu sur la PR 216).
   group: mesures-sources-${{ github.ref }}-${{ github.event.pull_request.draft && 'brouillon' || 'pret' }}
-  cancel-in-progress: false
+  # Une PR annule son exécution précédente, devenue sans objet ; jamais ailleurs.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   moteur:
     # Les bancs eMule (lots 3 et 15) n'ont pas besoin du moteur BitTorrent.
@@ -85,8 +93,8 @@ jobs:
           MESURES_MINUTES: ${{ github.event.inputs.minutes || '15' }}
           MESURES_TOURS: ${{ github.event.inputs.tours || '2' }}
           # Une PR mesure le lot en cours ; la passe hebdomadaire mesure tout.
-          MESURES_BANC: ${{ github.event.inputs.banc || (github.event_name == 'pull_request' && 'lot14') || 'tout' }}
-        run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*MesuresDhtTest*' --tests '*MesuresActifsTest*' --rerun --no-build-cache
+          MESURES_BANC: ${{ github.event.inputs.banc || (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'claude/rs-lot4b') && 'lot4b' || 'lot14')) || 'tout' }}
+        run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*MesuresDhtTest*' --tests '*MesuresActifsTest*' --tests '*MesuresComptageTest*' --rerun --no-build-cache
       - name: Résultats
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -146,3 +154,66 @@ jobs:
           name: mesures-rs-emule
           path: net-ed2k/build/mesures/
           retention-days: 90
+
+  android:
+    # RS-92 dans l'émulateur : chaque semaine, à la main (« tout » ou « rs92 »), sur une PR claude/rs-92*.
+    if: >-
+      ((github.event_name == 'schedule') ||
+      (github.event_name == 'workflow_dispatch' && (github.event.inputs.banc == 'tout' || github.event.inputs.banc == 'rs92')) ||
+      (github.event_name == 'pull_request' && startsWith(github.head_ref, 'claude/rs-92')))
+      && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    needs: moteur
+    name: Android 17 (RS-92)
+    # Le même émulateur que tests-android.yml pour Android 17 (voir ses notes sur ubuntu-26.04).
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Moteur natif (libtorrent pour Android)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: natif-*
+          path: native/out
+          merge-multiple: true
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: NDK de l'extension RAR (plusieurs essais)
+        uses: ./.github/actions/ndk
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+      - name: Image d'émulateur
+        id: image
+        run: .github/scripts/image-emulateur.sh 37 default
+      - name: Accélération matérielle (KVM) pour l'émulateur
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Compiler l'appli et les tests
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Banc RS-92 dans l'émulateur
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ steps.image.outputs.api }}
+          target: default
+          arch: x86_64
+          ram-size: 6144M
+          disk-size: 6000M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          disable-animations: true
+          script: .github/scripts/mesures-android.sh
+      - name: Résultats
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mesures-rs92-android
+          path: |
+            emulateur/
+            app/build/outputs/connected_android_test_additional_output/
+          retention-days: 90
+          if-no-files-found: ignore

@@ -15,4 +15,13 @@ public interface Listener {
      * the last request a node allows us in its minute (see {@link KadRequestPace}).
      */
     default boolean isBackground() { return false; }
+
+    /**
+     * #235: the search waits for another search of its target to end (one per target at a time);
+     * {@link #started} comes once it really starts. The application counts its delay from then.
+     */
+    default void waiting() { }
+
+    /** #235: a search that waited really starts now (never called for one that started at once). */
+    default void started() { }
 }

@@ -11,10 +11,16 @@ CF…) are explained at the top of ORIGINES.md.
 
 ## Tabs
 
-The bottom bar shows, in the order the user chooses (Réglages › Application, batterie et stockage ›
-Ordre des onglets — Settings › App, battery and storage › Tab order): **Accueil** (Home),
-**Recherche** (Search), **Torrents**, **eMule**, **Réglages** (Settings). The opening tab is
-adjustable (Search by default).
+The bottom bar shows 1 to 5 pages, in the order the user chooses (Réglages › Application,
+batterie et stockage › Ordre des onglets et barre du bas — Settings › App, battery and storage ›
+Tab order and bottom bar), then a fixed **Plus** (More) button that opens every other page. By
+default: **Accueil** (Home), **Flux** (Feeds), **Torrents**, **eMule**, the fifth place being kept
+for the next network; **Recherche** (Search), **Réglages** (Settings), **Mes fichiers** (My files)
+and **Tous les transferts** (All transfers) sit behind **Plus** or are opened by the Home cards.
+The opening tab is adjustable (Home by default). Each network has its **Outils** (Tools) and
+**Réglages** (Settings) sub-tabs (settings grouped by family: Profile, Connection, Rates,
+Security, Automation, Advanced). The universal search of the Settings finds any page and any
+setting by its name. Families: BB, OA.
 
 ### Accueil (Home)
 
@@ -32,10 +38,24 @@ messages, all transfers, my files, free space. Families: CF (lot S).
 | Work page (film, series, anime) from media databases | tap on a work | RE, CF |
 | Wider work search (more databases, retry without accents, article or subtitle) and file search under every title and language of the work | Œuvres › work page › "Titres cherchés ensemble" | OE |
 | Search history (deletable, can be turned off) | search field | RE |
-| Saved searches, wish list and followed series | Réglages › Liste de souhaits et séries | ED, CF |
+| Saved searches, wish list and followed series | Recherche › Liste de souhaits | ED, CF |
 | Voice search, multiple selection | search bar | CF |
 
+### Flux (Feeds)
+
+Sub-tabs: **Tout** (all), **Alertes** (alerts), **Flux** (feeds), **Règles** (rules).
+
+| Feature | Where | Families |
+|---|---|---|
+| Unified, de-duplicated list of everything that arrives (torrent RSS feeds, new items from DHT, Kad and sites), full-text search, filters saved as views, sorting, read / unread, favourites | Flux › Tout (all) | FX |
+| Item sheet and its actions (download, save or share the `.torrent`, search elsewhere) | tap on an item | FX, BU |
+| "Tell me when it comes out" alerts | Flux › Alertes | FX |
+| Feeds (adding with type detection and preview, folders, pause, OPML, health), automatic download rules (live preview, quality profiles, quotas, decision log; off for private feeds) | Flux › Flux (feeds) and Flux › Règles (rules); « Gérer les flux et les règles » (manage feeds and rules) button | FX, RE |
+
 ### Torrents
+
+Sub-tabs: **Torrents**, **Pairs et envois** (peers and uploads), **Statistiques** (statistics),
+**Journal** (log), **DHT**, **Outils** (tools), **Réglages** (settings).
 
 | Function | Where | Families |
 |---|---|---|
@@ -43,18 +63,18 @@ messages, all transfers, my files, free space. Families: CF (lot S).
 | Torrent page: Infos, Fichiers (files), Pairs (peers), Trackers, Pièces (pieces) | tap on a torrent | BT, BU |
 | Adding a magnet or a `.torrent` (preview, file choice, presets) | share to the app, Add button | BT, BU |
 | Save or share the `.torrent`, copy the magnet | torrent menu | BU |
-| Creating v1, v2 and hybrid torrents | Réglages › Créer un torrent | BT |
+| Creating v1, v2 and hybrid torrents | Torrents › Outils › Créer un torrent | BT |
 | Download history | Torrents tab | BU |
-| Public trackers added automatically (catalogue), rested when they fail | Réglages › Trackers publics | T |
-| Private trackers: login for search only | Réglages › Trackers privés | RE |
-| RSS feeds and automatic download (off for private feeds) | Réglages › Flux RSS | RE, FX |
-| Seedbox | Réglages › Seedbox | SB |
-| Raw libtorrent settings editor | Réglages › Éditeur brut libtorrent | BU |
+| Public trackers added automatically (catalogue), rested when they fail | Torrents › Outils › Trackers publics | T |
+| Private trackers: login for search only | Recherche › Sites › Comptes | RE |
+| RSS feeds and automatic download (off for private feeds) | Flux › Gestion des flux et règles | RE, FX |
+| Seedbox | Torrents › Outils › Seedbox | SB |
+| Raw libtorrent settings editor | Torrents › Réglages › Avancé › Éditeur brut libtorrent | BU |
 
 ### eMule
 
 Sub-tabs: **Transferts** (transfers), **Partagés** (shared), **Envois** (uploads), **Serveurs**
-(servers), **Kad**, **Clients**, **Statistiques** (statistics).
+(servers), **Kad**, **Clients**, **Statistiques** (statistics), then **Outils** (tools: eMule status, assistant) and **Réglages** (settings, by family).
 
 | Function | Where | Families |
 |---|---|---|
@@ -66,7 +86,7 @@ Sub-tabs: **Transferts** (transfers), **Partagés** (shared), **Envois** (upload
 | Clients met, private notes, actions on a source (message, files, friend, ban) | Clients | MOD |
 | Messaging (bubbles, receipts, attachments, send queue), Spam folder, blocks, friends | Clients › Messages, Spam, Amis; Messages card on Home | CF (lot M), MOD |
 | Directory of Partage P2P users, rooms | Clients › Annuaire Partage P2P | MOD, CF; [PP-02](specs/PP-02-annuaire-kad.en.md) |
-| Scheduler, reduced speed | Réglages › Vitesse réduite et planificateur | MOD |
+| Scheduler, reduced speed | Torrents › Réglages › Automatisation › Vitesse réduite et planificateur | MOD |
 | IRC chat (off by default) | IRC sub-tab once turned on | MOD |
 | Statistics and graphs | Statistiques | ED, MOD |
 

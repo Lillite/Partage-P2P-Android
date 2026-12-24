@@ -26,6 +26,21 @@ Commandes :
       avec le ticket de main : l'annotation vient du code de la PR. Une PR venue d'un fork garde
       son annotation, sans commentaire ni réouverture.
       Variables : GH_TOKEN, DEPOT, RUN_ID, HEAD_SHA, ROBOT, PR (numéro ou vide), FORK (true|false).
+      Sur une PR, c'est signaler-commit qui le fait, depuis le verdict : tests-instables.yml ne
+      traite plus que main, la nuit et la file de fusion.
+  signaler-commit --liste FICHIER --robots WORKFLOW
+      Lancé par le job de verdict (verdict.yml) d'un commit de PR, qui tourne déjà à la fin de
+      chaque robot : épargne un job, et donc une machine de la file, par robot terminé. À chaque
+      verdict, quel que soit son état, relit TOUTES les exécutions (non sautées) du commit des
+      robots listés dans WORKFLOW (tests-instables.yml, sous « workflows: »), jobs de toutes les
+      tentatives compris, et signale chaque rechute comme signaler, une seule fois par job
+      (marque sur le ticket). Seuls les jobs qui portent une annotation sont lus. Un verdict
+      remplacé dans la file (concurrence du verdict) ne perd donc rien : le verdict final relit
+      tout. Tant que le verdict est « en attente », seule l'exécution qui l'a déclenché est lue
+      (même coût d'API qu'avant) ; au verdict final, ou si le verdict n'a pas pu être calculé,
+      tout le commit est relu.
+      Variables : GH_TOKEN, DEPOT, SHA, ETAT (état du verdict, vide s'il a échoué), RUN_ID et
+      ROBOT (exécution et robot qui ont déclenché le verdict).
 """
 import argparse
 import json
@@ -33,6 +48,7 @@ import os
 import pathlib
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -137,9 +153,26 @@ def api(methode, chemin, corps=None):
         data=json.dumps(corps).encode() if corps is not None else None,
         headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}", "Accept": "application/vnd.github+json",
                  "X-GitHub-Api-Version": "2022-11-28"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        texte = r.read()
-    return json.loads(texte) if texte else None
+    for essai in range(4):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                texte = r.read()
+            return json.loads(texte) if texte else None
+        except urllib.error.HTTPError as e:
+            # Limite de débit de l'API (429, ou 403 avec le quota à zéro) : nouvel essai. Panne
+            # passagère (5xx) : nouvel essai d'une lecture seulement, jamais d'un POST, qui a pu
+            # être écrit (commentaire en double).
+            debit = e.code == 429 or (e.code == 403 and (e.headers or {}).get("X-RateLimit-Remaining") == "0")
+            if essai == 3 or not (debit or (e.code >= 500 and methode != "POST")):
+                raise
+        except (urllib.error.URLError, TimeoutError):
+            if essai == 3 or methode == "POST":
+                raise
+        time.sleep(ATTENTES[essai])
+    return None
+
+
+ATTENTES = (5, 20, 60)  # secondes entre deux essais d'un appel à l'API
 
 
 def cles_de(message):
@@ -156,22 +189,29 @@ def rechutes(depot, run):
     for page in range(1, 11):
         jobs = (api("GET", f"repos/{depot}/actions/runs/{run}/jobs?filter=latest&per_page=100&page={page}") or {}).get("jobs", [])
         for job in jobs:
-            avertissements = 0
-            for n in range(1, 11):
-                notes = api("GET", f"repos/{depot}/check-runs/{job['id']}/annotations?per_page=100&page={n}") or []
-                for note in notes:
-                    if note.get("annotation_level") != "warning":
-                        continue
-                    avertissements += 1
-                    if (note.get("title") or "") == TITRE:
-                        trouvees += [(int(job["id"]), str(job.get("name") or ""), cle) for cle in cles_de(note.get("message") or "")]
-                if len(notes) < 100:
-                    break
-            if avertissements >= LIMITE_AVERTISSEMENTS:
+            t, sature = rechutes_du_job(depot, job)
+            trouvees += t
+            if sature:
                 satures.append(str(job.get("name") or job["id"]))
         if len(jobs) < 100:
             break
     return trouvees, satures
+
+
+def rechutes_du_job(depot, job):
+    """([(id du job, nom du job, clé)], 10 avertissements atteints) d'un job (ou check run)."""
+    trouvees, avertissements = [], 0
+    for n in range(1, 11):
+        notes = api("GET", f"repos/{depot}/check-runs/{job['id']}/annotations?per_page=100&page={n}") or []
+        for note in notes:
+            if note.get("annotation_level") != "warning":
+                continue
+            avertissements += 1
+            if (note.get("title") or "") == TITRE:
+                trouvees += [(int(job["id"]), str(job.get("name") or ""), cle) for cle in cles_de(note.get("message") or "")]
+        if len(notes) < 100:
+            break
+    return trouvees, avertissements >= LIMITE_AVERTISSEMENTS
 
 
 def propre(texte, motif=r"[^\w .,()'«»:/-]"):
@@ -206,11 +246,95 @@ def deja_signale(depot, ticket, marque):
 
 
 def signaler(args):
+    return signaler_run(lire_liste(args.liste), os.environ["DEPOT"], re.sub(r"\D", "", os.environ["RUN_ID"]),
+                        os.environ.get("FORK") == "true", os.environ.get("ROBOT", ""), os.environ.get("HEAD_SHA", ""),
+                        os.environ.get("PR", ""))
+
+
+def robots_suivis(chemin):
+    """Noms des robots listés sous « workflows: » dans tests-instables.yml."""
+    noms, dedans = [], False
+    for ligne in pathlib.Path(chemin).read_text(encoding="utf-8").splitlines():
+        if re.match(r"^    workflows:\s*$", ligne):
+            dedans = True
+            continue
+        if dedans:
+            m = re.match(r"^      - (.+?)\s*$", ligne)
+            if m:
+                noms.append(m.group(1))
+            elif ligne.strip() and not ligne.lstrip().startswith("#"):
+                break
+    return noms
+
+
+def signaler_commit(args):
+    """Exécutions des robots suivis du commit (celle qui a déclenché un verdict en attente, toutes
+    au verdict final) : les jobs de toutes les tentatives qui portent au moins une annotation sont
+    lus, chaque rechute est commentée une fois (marque). Une erreur sur une exécution n'empêche
+    pas de lire les autres."""
     liste = lire_liste(args.liste)
+    robots = set(robots_suivis(args.robots))
+    if not robots:
+        print(f"::error::Aucun robot lu dans {args.robots}")
+        return 1
     depot = os.environ["DEPOT"]
-    run = re.sub(r"\D", "", os.environ["RUN_ID"])
-    fork = os.environ.get("FORK") == "true"
-    trouvees, satures = rechutes(depot, run)
+    sha = re.sub(r"[^0-9a-f]", "", os.environ["SHA"])
+    # Verdict en attente : seule l'exécution qui l'a déclenché est lue (le coût d'avant, quand un
+    # job à part la lisait). Verdict final, ou verdict qui n'a pas pu être calculé : tout le commit
+    # est relu, ce qui rattrape un verdict intermédiaire annulé dans la file.
+    seule = re.sub(r"\D", "", os.environ.get("RUN_ID", "")) if os.environ.get("ETAT") == "pending" else ""
+    suivies = {}  # id de l'exécution d'un robot suivi → exécution
+    if seule and not robots & {os.environ.get("ROBOT", "")}:
+        print("Verdict en attente déclenché par un robot qui ne lance pas ces tests : rien à lire")
+        return 0
+    for page in range(1, 11):
+        runs = (api("GET", f"repos/{depot}/actions/runs?head_sha={sha}&event=pull_request&per_page=100&page={page}")
+                or {}).get("workflow_runs", [])
+        for run in runs:
+            if seule and str(run.get("id")) != seule:
+                continue
+            if run.get("name") in robots and run.get("conclusion") != "skipped":
+                suivies[int(run["id"])] = run
+        if len(runs) < 100:
+            break
+    par_run = {}
+    for page in range(1, 11):
+        # filter=all : les jobs de chaque tentative (une relance remplace un job par un autre)
+        lot = (api("GET", f"repos/{depot}/commits/{sha}/check-runs?filter=all&per_page=100&page={page}")
+               or {}).get("check_runs", [])
+        for cr in lot:
+            # l'exécution d'un job, de n'importe quelle tentative, est dans son adresse
+            m = re.search(r"/actions/runs/(\d+)/job/", cr.get("details_url") or cr.get("html_url") or "")
+            run = suivies.get(int(m.group(1))) if m else None
+            if run is None or cr.get("status") != "completed":
+                continue
+            if int((cr.get("output") or {}).get("annotations_count") or 0) == 0:
+                continue  # aucune annotation, donc aucune rechute : rien à lire
+            par_run.setdefault(int(run["id"]), (run, []))[1].append(cr)
+        if len(lot) < 100:
+            break
+    code = 0
+    for run_id, (run, jobs) in sorted(par_run.items()):
+        prs = run.get("pull_requests") or []
+        fork = ((run.get("head_repository") or {}).get("full_name") or "") != depot
+        try:
+            trouvees, satures = [], []
+            for job in jobs:
+                t, sature = rechutes_du_job(depot, job)
+                trouvees += t
+                if sature:
+                    satures.append(str(job.get("name") or job["id"]))
+        except (urllib.error.URLError, OSError, KeyError, ValueError) as e:
+            print(f"::error::Exécution {run_id} ({propre(run.get('name') or '')}) non lue : {e}")
+            code = 1
+            continue
+        code = max(code, signaler_run(liste, depot, str(run_id), fork, run["name"], sha,
+                                      str(prs[0]["number"]) if prs else "", (trouvees, satures)))
+    return code
+
+
+def signaler_run(liste, depot, run, fork, robot, sha, pr, lues=None):
+    trouvees, satures = lues if lues is not None else rechutes(depot, run)
     code = 0
     for nom in satures:
         print(f"::error::Job « {propre(nom)} » : {LIMITE_AVERTISSEMENTS} avertissements ou plus, GitHub a pu en perdre ; "
@@ -225,8 +349,8 @@ def signaler(args):
         if fork:
             print(f"Rechute de {cle} sur une PR venue d'un fork : annotation seulement, pas de commentaire sur #{ticket}")
             continue
-        contexte = {"job": job, "nom_job": nom_job, "robot": os.environ.get("ROBOT", ""), "sha": os.environ.get("HEAD_SHA", ""),
-                    "pr": os.environ.get("PR", ""), "url": f"https://github.com/{depot}/actions/runs/{run}/job/{job}"}
+        contexte = {"job": job, "nom_job": nom_job, "robot": robot, "sha": sha,
+                    "pr": pr, "url": f"https://github.com/{depot}/actions/runs/{run}/job/{job}"}
         try:
             if deja_signale(depot, ticket, MARQUE.format(job=job, cle=cle)):
                 continue
@@ -251,8 +375,11 @@ def main(argv=None):
     v.add_argument("--souple", action="store_true")
     s = sous.add_parser("signaler")
     s.add_argument("--liste", required=True)
+    c = sous.add_parser("signaler-commit")
+    c.add_argument("--liste", required=True)
+    c.add_argument("--robots", required=True)
     args = p.parse_args(argv)
-    return {"verifier": verifier, "signaler": signaler}[args.commande](args)
+    return {"verifier": verifier, "signaler": signaler, "signaler-commit": signaler_commit}[args.commande](args)
 
 
 if __name__ == "__main__":
