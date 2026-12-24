@@ -56,7 +56,7 @@ class SpreadPagesTest {
         val options = src("ui/SearchScreen.kt").substringAfter("private fun SearchOptionsDialog(")
         // at the top when they were asked, at the end otherwise (the other search settings stay first)
         assertTrue(options.contains("if (sourcesFirst) SearchSourcesSection(vm)") && options.contains("if (!sourcesFirst) SearchSourcesSection(vm)"))
-        assertTrue(src("ui/NetworksScreen.kt").contains("votre adresse IP est visible des pairs"))
+        assertTrue(src("ui/NetworksScreen.kt").contains("R.string.up_networksscreen_bittorrent_votre_adresse"))
         // the choice of an eD2k server: eMule › Serveurs; the state of the engines: Tous les réseaux
         assertTrue(src("ui/EmuleServersTab.kt").contains("vm.connectEd2k("))
         assertTrue(src("ui/AllNetworksScreen.kt").contains("item(key = \"moteurs\") { EnginesStatus(vm) }"))
