@@ -27,6 +27,7 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -145,7 +146,9 @@ private fun AddFeedDialog(vm: MainViewModel, close: () -> Unit, added: () -> Uni
     var minutes by remember { mutableStateOf("30") }
     var privateFeed by remember { mutableStateOf(false) }
     var touched by remember { mutableStateOf(false) }
-    val sites = remember { vm.accountSitesForRss() }
+    // PF-C15: never a file read from the screen; our own sites come in once read off the main thread
+    val warmed by vm.siteCatalog.warmed.collectAsState()
+    val sites = remember(warmed) { vm.accountSitesForRss(readMissing = false) }
     AlertDialog(
         onDismissRequest = close,
         title = { Text(appText(R.string.flux_rss_flux_rss)) },

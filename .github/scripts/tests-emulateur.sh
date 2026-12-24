@@ -48,8 +48,19 @@ diagnostic_blocage() {
   echo "::endgroup::"
 }
 
+# PF-A4 : PARTAGE_TESTS_OPTIMISES=1 (parite-optimisee.yml) lance la même série sur la version
+# optimisée (variante optimiseeTests, R8, non débogable) au lieu du débogage. Le singe, lui, est
+# déjà fait sur la vraie version optimisée par parite-optimisee.sh.
+optimises=${PARTAGE_TESTS_OPTIMISES:-}
+if [ -n "$optimises" ]; then
+  taches=(:app:connectedOptimiseeTestsAndroidTest -Ppartage.testsOptimises)
+  echo "Tests Android sur la version optimisée (R8, non débogable)."
+else
+  taches=(:app:connectedDebugAndroidTest)
+fi
+
 lancer_tests() {
-  timeout --kill-after=60 20m ./gradlew :app:connectedDebugAndroidTest 2>&1 | tee emulateur/tests.txt
+  timeout --kill-after=60 20m ./gradlew "${taches[@]}" 2>&1 | tee emulateur/tests.txt
   status=${PIPESTATUS[0]}
   if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
     echo "::error::Les tests sur l'émulateur sont bloqués depuis 20 minutes (normalement 1 à 2). Diagnostic ci-dessous, capture d'écran dans l'artefact (blocage.png)."
@@ -280,6 +291,10 @@ singe() { # graine, nombre de gestes, [essai]
   fi
 }
 
+if [ -n "$optimises" ]; then
+  kill "$logcat" 2>/dev/null || true
+  exit "$status"
+fi
 ./gradlew :app:installDebug || status=$?
 # Lecture par le descripteur 3 : les « adb shell » du singe lisent l'entrée standard et
 # avaleraient sinon les lignes suivantes du fichier (graines sautées sans message).

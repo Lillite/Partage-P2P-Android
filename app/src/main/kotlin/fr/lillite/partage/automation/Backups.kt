@@ -47,6 +47,8 @@ object Backups {
         "commande-code.bin" to "partage-commande",
         // LF-20: the chat's identities, nicknames, rooms and blocked authors
         "chat-biglybt.bin" to "partage-chat-biglybt", "irc-annonces.bin" to "partage-irc-annonces",
+        // LH-9: the Tribler identity, so that a restored phone is the same peer for Tribler
+        "tribler-cle.bin" to "partage-tribler",
     )
 
     /** Not saved: downloads, logs, crash reports, the I2P router, caches, the eMule key (its own part), the seedboxes (their own part). */

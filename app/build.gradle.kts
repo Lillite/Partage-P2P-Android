@@ -79,7 +79,24 @@ android {
             buildConfigField("boolean", "OPTIMISEE", "true")
             ciBuild?.let { versionNameSuffix = "+build.$it" }
         }
+        // PF-A4 : les tests Android sur la version optimisée (R8, non débogable), lancés par
+        // parite-optimisee.yml avec -Ppartage.testsOptimises. Copie exacte de release, plus les règles
+        // de app/proguard-tests-android.pro : le code du projet et les bibliothèques que l'APK de test
+        // partage avec l'appli y sont gardés (R8 ne voit pas les tests). Ce job vérifie donc surtout
+        // l'appli non débogable, les ressources réduites et le renommage ; le retrait et l'optimisation
+        // par R8 sont vérifiés sur la vraie version publiée (job « parite »). Créé seulement avec la
+        // propriété : aucune autre compilation n'a de variante en plus.
+        if (providers.gradleProperty("partage.testsOptimises").isPresent) {
+            create("optimiseeTests") {
+                initWith(getByName("release"))
+                matchingFallbacks += "release"
+                proguardFile("proguard-tests-android.pro")
+                // l'APK de test lui-même passe aussi par R8 : ses propres règles
+                testProguardFile("proguard-apk-de-test.pro")
+            }
+        }
     }
+    if (providers.gradleProperty("partage.testsOptimises").isPresent) testBuildType = "optimiseeTests"
 
     // One APK per processor family keeps each download small.
     splits {
@@ -245,6 +262,8 @@ dependencies {
     implementation(project(":net-bittorrent"))
     implementation(project(":net-ed2k"))
     implementation(project(":net-i2p"))
+    // LH-1..12: the Tribler network (IPv8, Content Discovery), pure Kotlin
+    implementation(project(":net-tribler"))
     // Seulement le contrat d'échange avec l'extension RAR (Apache-2.0), jamais l'extension elle-même.
     implementation(project(":extension-rar-contrat"))
 

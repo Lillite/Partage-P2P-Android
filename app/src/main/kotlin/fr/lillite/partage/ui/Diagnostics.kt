@@ -184,7 +184,7 @@ fun DetailLevelDialog(close: () -> Unit) {
                 }
             }
         },
-        dismissButton = { TextButton({ Journal.clearLevel(cat); close() }) { Text("Arrêter") } },
+        dismissButton = { TextButton({ Journal.clearLevel(cat); close() }) { Text(appText(R.string.rq_diagnostics_arreter)) } },
     )
 }
 

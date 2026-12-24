@@ -272,9 +272,17 @@
 - "What's new" has a "Go there" button on each item, and a guided tour shows where things are since the reorganisation (to see again from Settings).
 
 ## 2026-12-24
+# Tribler network
+- BitTorrent searches also go through Tribler's network, with no site at all: each search goes to 20 Tribler users, and the torrents they know arrive in the results, with their sources and a magnet link.
+- Torrents learned on Tribler are kept (20,000 by default): found again at once on the next search, and offered to others. Never your downloads, never a private torrent.
+- Settings › BitTorrent › Peer discovery: Tribler network, answers to others, peers kept, torrents kept, UDP port.
+- BitTorrent › Advanced connection: the Tribler node's state (peers, torrents learned, packets, last search), what others see of a search, and why it is stopped.
+- The node stops with the kill switch (VPN), a proxy or the anonymous mode; its identity is sealed and backed up.
+
 # What's new in English
 - In English, "What's new" and the history of versions (Settings › What's new) are shown in English, dates included; an item not translated yet stays in French rather than showing a wrong text.
 - The window of a link copied or shared from another app, the search sources (Torznab indexers, bitmagnet, PeerTube, RSS feeds) and the state of the engines are also shown in English.
+- The Search tab (files and works, filters, a result's detail, saved searches, live new files, history, search settings), the media databases and the messages about .torrent files are also shown in English.
 
 # BiglyBT-compatible chat
 - Chat tab in the detail of a public torrent: the room of that download, the same as BiglyBT's and Vuze's, to talk with the others who have it.
