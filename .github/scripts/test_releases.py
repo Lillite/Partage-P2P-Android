@@ -535,6 +535,8 @@ class Discretion(unittest.TestCase):
         self.assertEqual(t.count(R.FIN), 1)
         en = (RACINE / R.NOUVEAUTES_EN).read_text(encoding="utf-8")
         self.assertEqual(R.sensibles_dans(en, noms), [])
+        for anglais in (False, True):  # base et fragments, tels que l'appli les affiche
+            self.assertEqual(R.sensibles_dans(R.nouveautes_locales(anglais=anglais), noms), [])
         # Le masque s'applique aussi au texte écrit à la main et aux commits.
         c = contexte_exemple(texte_main="Voir HDBits", commits=[{"sha": "0" * 40, "message": "Corrige Redacted", "url": "u"}],
                              noms=noms)
@@ -604,6 +606,69 @@ class JetonExpire(unittest.TestCase):
         flux = (RACINE / ".github/workflows/releases.yml").read_text(encoding="utf-8")
         self.assertEqual(len(re.findall(r"GH_TOKEN: \$\{\{ secrets\.JETON_RELEASES \|\| github\.token \}\}\n"
                                         r"(?: *#[^\n]*\n)* *GH_TOKEN_SECOURS: \$\{\{ github\.token \}\}", flux)), 2)
+
+
+class Fragments(unittest.TestCase):
+    """Nouveautés en fragments (un fichier par changement) : même assemblage que WhatsNew.assemble."""
+
+    def test_sans_fragment_la_base_octet_pour_octet(self):
+        for chemin in (R.NOUVEAUTES, R.NOUVEAUTES_EN):
+            base = (RACINE / chemin).read_text(encoding="utf-8")
+            self.assertEqual(R.assembler_nouveautes(base, []), base)
+        self.assertEqual(R.assembler_nouveautes("", []), "")
+        self.assertEqual(R.assembler_nouveautes("# A\n- a", []), "# A\n- a")
+
+    def test_fragments_apres_la_base_dans_l_ordre_des_noms(self):
+        base = "## 2026-12-24\n# Base\n- une ligne\n"
+        t = R.assembler_nouveautes(base, [("2026-12-26-b.txt", "## 2026-12-26\n# Deux\n- d\n\n"),
+                               ("2026-12-25-a.txt", "## 2026-12-25\n# Un\n- u")])
+        # exactement le texte de WhatsNewTest.fragmentsComeAfterTheBaseInNameOrder
+        self.assertEqual(t, base + "\n## 2026-12-25\n# Un\n- u\n\n## 2026-12-26\n# Deux\n- d\n")
+        self.assertEqual([(s.titre, s.date) for s in R.lire_sections(t)],
+                         [("Base", "2026-12-24"), ("Un", "2026-12-25"), ("Deux", "2026-12-26")])
+        self.assertEqual(R.assembler_nouveautes("# Base\n- x", [("2026-12-25-a.txt", "## 2026-12-25\n# Un\n- u")]),
+                         "# Base\n- x\n\n## 2026-12-25\n# Un\n- u\n")
+
+    def test_nouveautes_d_un_commit_lit_ses_fragments(self):
+        fichiers = {
+            R.NOUVEAUTES: "## 2026-12-24\n# Base\n- b\n",
+            R.FRAGMENTS + "/fr": '[{"name": "2026-12-25-b.txt", "type": "file"}, {"name": "2026-12-25-a.txt", "type": "file"},'
+                                 ' {"name": "LISEZMOI.md", "type": "file"}, {"name": "x.txt", "type": "dir"}]',
+            R.FRAGMENTS + "/fr/2026-12-25-a.txt": "## 2026-12-25\n# A\n- a\n",
+            R.FRAGMENTS + "/fr/2026-12-25-b.txt": "## 2026-12-25\n# B\n- b\n",
+        }
+        with mock.patch.object(R, "fichier_a", lambda ref, chemin: fichiers.get(chemin, "")):
+            self.assertEqual([s.titre for s in R.lire_sections(R.nouveautes_a("sha"))], ["Base", "A", "B"])
+            self.assertEqual(R.nouveautes_a("sha", anglais=True), "")  # dossier absent à ce commit : la base seule
+        # Lignes ajoutées entre deux versions : celles des fragments comptent comme celles de la base.
+        avant = "## 2026-12-24\n# Base\n- b\n"
+        with mock.patch.object(R, "fichier_a", lambda ref, chemin: fichiers.get(chemin, "")):
+            neuves = R.nouveautes_ajoutees(avant, R.nouveautes_a("sha"))
+        self.assertEqual([(s.titre, s.lignes) for s in neuves], [("A", ["a"]), ("B", ["b"])])
+
+    def test_dossier_illisible_ou_inattendu_sans_fragment(self):
+        for brut in ("", "pas du json", '{"message": "Not Found"}', "null"):
+            with mock.patch.object(R, "fichier_a", lambda ref, chemin, b=brut: b if chemin.endswith("/fr") else ""):
+                self.assertEqual(R.fragments_a("sha", "fr"), [])
+
+    def test_sources_locales(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = Path(d)
+            (r / R.NOUVEAUTES).parent.mkdir(parents=True)
+            (r / R.NOUVEAUTES).write_text("## 2026-12-24\n# Base\n- b\n", encoding="utf-8")
+            self.assertEqual(R.nouveautes_locales(r), "## 2026-12-24\n# Base\n- b\n")
+            (r / R.FRAGMENTS / "fr").mkdir(parents=True)
+            (r / R.FRAGMENTS / "fr" / "2026-12-25-a.txt").write_text("## 2026-12-25\n# A\n- a\n", encoding="utf-8")
+            (r / R.FRAGMENTS / "fr" / "notes.md").write_text("# non\n", encoding="utf-8")
+            self.assertEqual([s.titre for s in R.lire_sections(R.nouveautes_locales(r))], ["Base", "A"])
+            self.assertEqual(R.nouveautes_locales(r, anglais=True), "")
+
+    def test_traduction_lit_base_et_fragments(self):
+        with mock.patch.object(R, "nouveautes_locales", lambda racine=None, anglais=False:
+                               "## 2026-12-25\n# A\n- a\n" if not anglais else ""), redirect_stdout(io.StringIO()) as out:
+            R.main(["traduction"])
+        self.assertIn("sans traduction anglaise", out.getvalue())
+        self.assertIn("fragment anglais du même nom", out.getvalue())
 
 
 if __name__ == "__main__":

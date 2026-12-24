@@ -15,7 +15,7 @@ to batch L (CF-61, CF-62) of [ORIGINES.md](ORIGINES.md#cf) ([reader's guide](ORI
 | App screens, by area | `app/src/main/res/values/strings.xml` and `app/src/main/res/values/strings_<area>.xml` | Android resources | `app/src/main/res/values-<language>/` (same file names) |
 | Engines (unified search, eD2k, BitTorrent, engine settings) | `<module>/src/main/resources/fr/lillite/partage/<package>/i18n/messages.properties` for `core`, `search`, `net-ed2k`, `net-bittorrent` | Java Properties in UTF-8 | `messages_<language>.properties` next to it |
 | Extensions (separate APKs) | `extension-python/src/main/res/values/strings.xml`, `extension-rar/src/main/res/values/strings.xml` | Android resources | the module's `values-<language>/` |
-| What's new in each version | `app/src/main/assets/nouveautes.txt` | text, `# title` sections under a `## YYYY-MM-DD` date | `nouveautes-en.txt` (same sections, same order) |
+| What's new in each version | `app/src/main/assets/nouveautes.txt`, then one file per change in `app/src/main/assets/nouveautes/fr/` (`YYYY-MM-DD-subject.txt`, read in name order after the base file) | text, `# title` sections under a `## YYYY-MM-DD` date | `nouveautes-en.txt` and the file of the same name in `nouveautes/en/` (same sections, same order) |
 | Documentation | `docs/*.md` | Markdown | `docs/*.en.md` (English only today) |
 | Languages offered by Android 13+ | `app/src/main/res/xml/locales_config.xml` | XML | one line per language |
 
@@ -122,7 +122,8 @@ reviewed pull request.
 - `TextsTest`, `SearchTextsTest`, `Ed2kTextsTest`, `BtTextsTest` (engines): same keys and same
   `{0}` values in English.
 - `releases.py` ("Notes et ordre des releases" robot): warns if `nouveautes-en.txt` does not have
-  the same sections, in the same order, as `nouveautes.txt`.
+  the same sections, in the same order, as `nouveautes.txt`, files of `nouveautes/en/` and
+  `nouveautes/fr/` included.
 - `verifier-origines.py`: every document in `docs/` has its English version `.en.md`, linked both
   ways.
 - `verifier-communaute.py`: this document does mention every folder of translatable texts of the

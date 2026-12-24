@@ -40,7 +40,9 @@ LISTE = os.path.join("core", "src", "main", "resources", "fr", "lillite", "parta
 # Fichiers et dossiers de documentation publique (chemins relatifs à la racine).
 DOSSIERS_DOC = ["docs", os.path.join(".github", "ISSUE_TEMPLATE"), os.path.join(".github", "DISCUSSION_TEMPLATE"),
                 # textes du site public (cahier SI)
-                "site"]
+                "site",
+                # nouveautés en fragments (un fichier par changement, WhatsNew.FRAGMENTS), publiées comme nouveautes.txt
+                os.path.join("app", "src", "main", "assets", "nouveautes")]
 FICHIERS_DOC = [
     "README.md", "README.en.md", "CONTRIBUTING.md", "CONTRIBUTING.en.md", "CODE_OF_CONDUCT.md",
     "SECURITY.md", "SUPPORT.md", "GOVERNANCE.md", "CHANGELOG.md",
@@ -49,6 +51,7 @@ FICHIERS_DOC = [
     # Fichiers de la communauté reconnus par GitHub dans .github/ (cahier DOC, lot 5)
     os.path.join(".github", "CONTRIBUTING.md"), os.path.join(".github", "CODE_OF_CONDUCT.md"), os.path.join(".github", "SUPPORT.md"),
     os.path.join("app", "src", "main", "assets", "nouveautes.txt"),
+    os.path.join("app", "src", "main", "assets", "nouveautes-en.txt"),
     os.path.join("native", "README.md"), os.path.join("extension-rar", "README.md"), os.path.join("extension-python", "README.md"), os.path.join("relais", "README.md"),
 ]
 EXTENSIONS_DOC = (".md", ".txt", ".yml", ".yaml", ".html", ".csv", ".rst", ".json", ".svg", ".xml")

@@ -29,13 +29,52 @@ object WhatsNew {
     /** The sections of one day, for the history. */
     data class Day(val date: LocalDate?, val sections: List<Section>)
 
+    /**
+     * The folder of assets where each change adds its own small file (« nouveautes/fr/AAAA-MM-JJ-sujet.txt », its
+     * English twin under the same name in « nouveautes/en/ »), so that two changes made side by side never write at
+     * the same place of one shared file (no conflict). nouveautes.txt and nouveautes-en.txt stay the base, unchanged.
+     */
+    const val FRAGMENTS = "nouveautes"
+
+    /** A fragment's name: its day, then a subject in lower case (the order of the files is their order in the text). */
+    val FRAGMENT_NAME = Regex("\\d{4}-\\d{2}-\\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*\\.txt")
+
+    /**
+     * The full text of one language: [base], then each fragment (name to text) in name order, each on its own
+     * lines after a blank line. With no fragment it is [base] itself, byte for byte (nothing moves).
+     */
+    fun assemble(base: String, fragments: List<Pair<String, String>>): String {
+        if (fragments.isEmpty()) return base
+        val out = StringBuilder(base)
+        if (base.isNotEmpty() && !base.endsWith("\n")) out.append('\n')
+        fragments.sortedBy { it.first }.forEach { (_, text) -> out.append('\n').append(text.trimEnd('\n', '\r')).append('\n') }
+        return out.toString()
+    }
+
+    /** The same full text read from a folder of assets on disk (the sources, for the tests and the robots). */
+    fun assembled(assets: java.io.File, english: Boolean = false): String {
+        val base = java.io.File(assets, if (english) "nouveautes-en.txt" else "nouveautes.txt").readText()
+        val dir = java.io.File(assets, "$FRAGMENTS/" + if (english) "en" else "fr")
+        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".txt") }.orEmpty()
+        return assemble(base, files.map { it.name to it.readText() })
+    }
+
+    /** The full text of one language, from the app's assets. */
+    private fun assembled(context: Context, english: Boolean): String {
+        val assets = context.assets
+        val base = assets.open(if (english) "nouveautes-en.txt" else "nouveautes.txt").bufferedReader().use { it.readText() }
+        val dir = "$FRAGMENTS/" + if (english) "en" else "fr"
+        val names = runCatching { assets.list(dir)?.toList() }.getOrNull().orEmpty().filter { it.endsWith(".txt") }
+        return assemble(base, names.map { it to assets.open("$dir/$it").bufferedReader().use { r -> r.readText() } })
+    }
+
     fun read(context: Context): List<Section> = runCatching {
-        val french = context.assets.open("nouveautes.txt").bufferedReader().use { parse(it.readText()) }
-        // LG-6: in English, the sections of nouveautes-en.txt (same order, same lines: robot RL-24)
+        val french = parse(assembled(context, english = false))
+        // LG-6: in English, the sections of nouveautes-en.txt and its fragments (same order, same lines: robot RL-24)
         if (Texts.language == Texts.BASE) {
             french
         } else {
-            val english = runCatching { context.assets.open("nouveautes-en.txt").bufferedReader().use { parse(it.readText()) } }.getOrDefault(emptyList())
+            val english = runCatching { parse(assembled(context, english = true)) }.getOrDefault(emptyList())
             translated(french, english)
         }
     }.getOrDefault(emptyList())

@@ -279,6 +279,54 @@ def ecarts_traduction(fr: str, en: str) -> list[str]:
     return out
 
 
+
+# Fragments (un petit fichier par changement, même nom en français et en anglais) : voir WhatsNew.FRAGMENTS.
+FRAGMENTS = "app/src/main/assets/nouveautes"
+
+
+def assembler_nouveautes(base: str, fragments: list[tuple[str, str]]) -> str:
+    """Même assemblage que WhatsNew.assemble : la base, puis chaque fragment (nom, texte) dans l'ordre des
+    noms, sur ses propres lignes après une ligne vide. Sans fragment : la base elle-même, octet pour octet."""
+    if not fragments:
+        return base
+    out = base
+    if base and not base.endswith("\n"):
+        out += "\n"
+    for _, texte in sorted(fragments, key=lambda f: f[0]):
+        out += "\n" + texte.rstrip("\r\n") + "\n"
+    return out
+
+
+def fragments_locaux(dossier: Path) -> list[tuple[str, str]]:
+    if not dossier.is_dir():
+        return []
+    return [(f.name, f.read_text(encoding="utf-8")) for f in sorted(dossier.iterdir()) if f.is_file() and f.name.endswith(".txt")]
+
+
+def nouveautes_locales(racine: Path = RACINE, anglais: bool = False) -> str:
+    """Le texte complet d'une langue dans les sources (base et fragments)."""
+    base = racine / (NOUVEAUTES_EN if anglais else NOUVEAUTES)
+    texte = base.read_text(encoding="utf-8") if base.is_file() else ""
+    return assembler_nouveautes(texte, fragments_locaux(racine / FRAGMENTS / ("en" if anglais else "fr")))
+
+
+def fragments_a(ref: str, langue: str) -> list[tuple[str, str]]:
+    """Les fragments d'une langue à un commit ; aucun si le dossier n'existe pas encore à ce commit."""
+    try:
+        liste = json.loads(fichier_a(ref, f"{FRAGMENTS}/{langue}") or "null")
+    except ValueError:
+        return []
+    if not isinstance(liste, list):
+        return []
+    noms = sorted(e["name"] for e in liste
+                  if isinstance(e, dict) and e.get("type") == "file" and str(e.get("name", "")).endswith(".txt"))
+    return [(n, fichier_a(ref, f"{FRAGMENTS}/{langue}/{n}")) for n in noms]
+
+
+def nouveautes_a(ref: str, anglais: bool = False) -> str:
+    """Le texte complet d'une langue à un commit (base et fragments), tel que l'appli de ce commit l'affiche."""
+    return assembler_nouveautes(fichier_a(ref, NOUVEAUTES_EN if anglais else NOUVEAUTES), fragments_a(ref, "en" if anglais else "fr"))
+
 # ---------------------------------------------------------------- textes écrits à la main (docs/versions)
 
 def lire_texte_version(tag: str, dossier: Path = DOSSIER_VERSIONS) -> tuple[str | None, str | None]:
@@ -529,9 +577,9 @@ def contexte(tag: str, sha: str, releases: list[dict], titre: str = "", liste_gi
     base = prec["tag_name"] if prec else None
     commits = commits_entre(base, sha)
     prs = [p for p in (pr(n) for n in numeros_pr([c["message"] for c in commits])) if p]
-    fr_avant = fichier_a(base, NOUVEAUTES) if base else ""
-    en_avant = fichier_a(base, NOUVEAUTES_EN) if base else ""
-    fr, en = fichier_a(sha, NOUVEAUTES), fichier_a(sha, NOUVEAUTES_EN)
+    fr_avant = nouveautes_a(base) if base else ""
+    en_avant = nouveautes_a(base, anglais=True) if base else ""
+    fr, en = nouveautes_a(sha), nouveautes_a(sha, anglais=True)
     _, texte = lire_texte_version(tag)
     return Contexte(tag=tag, titre=titre, url_depot=f"https://github.com/{DEPOT}", precedente=prec, commits=commits,
                     prs=prs, texte_main=texte, nouveautes_fr=nouveautes_ajoutees(fr_avant, fr),
@@ -736,11 +784,14 @@ def cmd_toutes(a) -> int:
 
 def cmd_traduction(a) -> int:
     """RL-24 : avertit (sans bloquer) quand une nouveauté française n'a pas sa traduction anglaise."""
-    fr = Path(a.fr).read_text(encoding="utf-8")
-    en = Path(a.en).read_text(encoding="utf-8") if Path(a.en).is_file() else ""
+    if a.fr is None and a.en is None:  # les sources : base et fragments de chaque langue
+        fr, en = nouveautes_locales(), nouveautes_locales(anglais=True)
+    else:
+        fr = Path(a.fr or RACINE / NOUVEAUTES).read_text(encoding="utf-8")
+        en = Path(a.en).read_text(encoding="utf-8") if a.en and Path(a.en).is_file() else ""
     ecarts = ecarts_traduction(fr, en)
     for e in ecarts:
-        print(f"::warning file={NOUVEAUTES_EN}::{e} : ajoute la traduction dans nouveautes-en.txt (notes des releases en anglais)")
+        print(f"::warning file={NOUVEAUTES_EN}::{e} : ajoute la traduction dans nouveautes-en.txt ou dans le fragment anglais du même nom (notes des releases en anglais)")
     resume("Traduction anglaise des nouveautés : " + ("complète." if not ecarts else f"{len(ecarts)} écart(s)."))
     return 0
 
@@ -754,8 +805,8 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("--sauvegarde")
     o.add_argument("--hors-actions", action="store_true")
     tr = sp.add_parser("traduction")
-    tr.add_argument("--fr", default=str(RACINE / NOUVEAUTES))
-    tr.add_argument("--en", default=str(RACINE / NOUVEAUTES_EN))
+    tr.add_argument("--fr", help="un seul fichier français (par défaut : base et fragments des sources)")
+    tr.add_argument("--en", help="un seul fichier anglais (par défaut : base et fragments des sources)")
     n = sp.add_parser("notes")
     n.add_argument("--tag", required=True)
     n.add_argument("--sha")

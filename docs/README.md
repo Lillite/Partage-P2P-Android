@@ -76,6 +76,11 @@ jamais inventée : elle est listée dans la section « Origine non retrouvée »
    ni adresse, ni capture de compte, de passkey ou de résultat privé ; exemples avec des adresses
    IP de documentation (192.0.2.x, 198.51.100.x, 203.0.113.x), des pseudos et des empreintes
    inventés.
+5. Un changement visible de l'appli a son propre fichier de nouveautés,
+   `app/src/main/assets/nouveautes/fr/AAAA-MM-JJ-sujet.txt`, et son jumeau anglais du même nom dans
+   `nouveautes/en/` (première ligne `## AAAA-MM-JJ`, puis `# titre` et ses lignes `- …`). L'appli et les
+   notes de release les lisent après `nouveautes.txt` et `nouveautes-en.txt`, dans l'ordre des noms :
+   deux PR menées en même temps n'écrivent jamais au même endroit, donc jamais de conflit.
 
 Contrôles automatiques (workflow `.github/workflows/origines.yml`, à chaque pull request) :
 
