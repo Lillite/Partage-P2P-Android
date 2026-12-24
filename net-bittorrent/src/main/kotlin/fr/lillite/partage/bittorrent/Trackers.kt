@@ -51,8 +51,9 @@ object Trackers {
 
     fun valid(url: String): Boolean = try {
         val u = URI(url)
+        // UDP has no default port; http, https and wss do (80, 443, 443): « https://host/announce » is valid
         (u.scheme == "udp" || u.scheme == "https" || u.scheme == "http" || u.scheme == "wss") &&
-            !u.host.isNullOrBlank() && (u.port in 1..65535 || (u.scheme == "wss" && u.port == -1)) && url.length < 300
+            !u.host.isNullOrBlank() && (u.port in 1..65535 || (u.scheme != "udp" && u.port == -1)) && url.length < 300
     } catch (_: Exception) {
         false
     }

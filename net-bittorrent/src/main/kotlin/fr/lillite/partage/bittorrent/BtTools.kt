@@ -178,6 +178,11 @@ data class CreateRequest(
      * file the screen never listed cannot slip in.
      */
     val included: Set<String>? = null,
+    /**
+     * LF-7: patterns of files left out (« *.nfo », « Thumbs.db », « Extras/ »), as for the add
+     * (ExcludePatterns): a pattern with a slash looks at the path under [source], one without at the name.
+     */
+    val excludePatterns: List<String> = emptyList(),
     /** When the new torrent is shared at once: super-seeding (initial seeding), category and tags. */
     val seedSuperSeeding: Boolean = false,
     val seedCategory: String = "",
@@ -245,7 +250,15 @@ object CreateRules {
      * folder, so each answer walks up the path's folders with set lookups (never a scan of the list).
      * [root] (the chosen file or folder) is always accepted, even when its name is hidden.
      */
-    class Filter(root: String?, excluded: Set<String>, included: Set<String>?, private val skipHidden: Boolean) {
+    class Filter(
+        root: String?,
+        excluded: Set<String>,
+        included: Set<String>?,
+        private val skipHidden: Boolean,
+        patterns: List<String> = emptyList(),
+    ) {
+        private val patterns = patterns.map { it.trim() }.filter { it.isNotEmpty() }
+        private val folderPatterns = this.patterns.filter { it.endsWith('/') }
         private val root = root?.let { File(it).absolutePath.trimEnd('/') }
         private val excluded = excluded.mapTo(HashSet()) { File(it).absolutePath.trimEnd('/') }
         private val includedFiles = included?.mapTo(HashSet()) { File(it).absolutePath }
@@ -259,6 +272,7 @@ object CreateRules {
             val abs = f.path.trimEnd('/')
             if (abs == root) return true
             if (skipHidden && f.name.startsWith(".")) return false
+            if (patternExcluded(abs)) return false
             if (excluded.isNotEmpty()) {
                 var p: String? = abs
                 while (p != null && p != root) { if (p in excluded) return false; p = File(p).parent }
@@ -266,6 +280,20 @@ object CreateRules {
             val files = includedFiles ?: return true
             return abs in files || includedDirs!!.contains(abs)
         }
+
+        /** LF-7: a folder pattern (« Extras/ ») also matches the folder itself, so libtorrent skips it whole. */
+        private fun patternExcluded(abs: String): Boolean {
+            if (patterns.isEmpty() || root == null || !abs.startsWith("$root/")) return false
+            val rel = abs.removePrefix("$root/")
+            return ExcludePatterns.matches(rel, patterns) || ExcludePatterns.matches("$rel/x", folderPatterns)
+        }
+    }
+
+    /** LF-7: the files (paths under the chosen folder) that [patterns] leave out, shown before the creation. */
+    fun excludedByPatterns(relativePaths: List<String>, patterns: List<String>): List<String> {
+        val p = patterns.map { it.trim() }.filter { it.isNotEmpty() }
+        if (p.isEmpty()) return emptyList()
+        return relativePaths.filter { ExcludePatterns.matches(it, p) }
     }
 
     /** What is left out when only [keep] of [all] files are wanted. */
@@ -322,7 +350,7 @@ object TorrentCreator {
         r.similar.map { it.trim() }.filter { it.length == 40 && it.all { c -> c.isDigit() || c.lowercaseChar() in 'a'..'f' } }
             .forEach { b.addSimilarTorrent(Sha1Hash.parseHex(it)) }
         r.collections.map { it.trim() }.filter { it.isNotEmpty() }.forEach { b.addCollection(it) }
-        val filter = CreateRules.Filter(r.source.absolutePath, r.excluded, r.included, r.skipHidden)
+        val filter = CreateRules.Filter(r.source.absolutePath, r.excluded, r.included, r.skipHidden, r.excludePatterns)
         b.listener(object : TorrentBuilder.Listener {
             override fun accept(filename: String): Boolean =
                 !cancelled() && filter.accepts(filename)

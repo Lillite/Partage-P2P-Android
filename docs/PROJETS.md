@@ -300,12 +300,13 @@ dans [ORIGINES.md](ORIGINES.md).
 
 | Logiciel | Lien | Licence | Ce qui a été étudié |
 |---|---|---|---|
-| qBittorrent | [github.com/qbittorrent/qBittorrent](https://github.com/qbittorrent/qBittorrent) | GPL-2.0 ou ultérieure | réglages exposés, créateur de torrents, RSS, ajout automatique de trackers |
-| Transmission | [github.com/transmission/transmission](https://github.com/transmission/transmission) | GPL-2.0 ou GPL-3.0 | mémoire, uTP, test de port, liste de blocage |
+| qBittorrent | [github.com/qbittorrent/qBittorrent](https://github.com/qbittorrent/qBittorrent) | GPL-2.0 ou ultérieure | réglages exposés, créateur de torrents, RSS, ajout automatique de trackers ; format BT_backup (`bencoderesumedatastorage.cpp` : champs `qBt-*`, fichier `queue`) lu et écrit par l'import et l'export du lot 5a (LF-1, LF-5), motifs d'exclusion (LF-7) |
+| Transmission | [github.com/transmission/transmission](https://github.com/transmission/transmission) | GPL-2.0 ou GPL-3.0 | mémoire, uTP, test de port, liste de blocage ; format des fichiers `.resume` (`resume.cc`) lu par l'import du lot 5a (LF-2) |
 | BiglyBT (suite d'Azureus et Vuze) | [github.com/BiglySoftware/BiglyBT](https://github.com/BiglySoftware/BiglyBT) | GPL-2.0 | fusion d'essaims, AutoSpeed, rang de partage, modification de .torrent |
 | Deluge | [github.com/deluge-torrent/deluge](https://github.com/deluge-torrent/deluge) | GPL-3.0 | greffons, suivi de remplacement de torrents |
 | rTorrent | [github.com/rakshasa/rtorrent](https://github.com/rakshasa/rtorrent) | GPL-2.0 | interface XML-RPC |
 | ruTorrent | [github.com/Novik/ruTorrent](https://github.com/Novik/ruTorrent) | GPL-3.0 | greffons (cookies, flux, contrôle de remplacement) |
+| µTorrent (format resume.dat) | [bittorrent.org, BEP 3](https://www.bittorrent.org/beps/bep_0003.html) (bencodage) ; logiciel propriétaire, aucun code lu | propriétaire | format `resume.dat` (clés `path`, `caption`, `label`, `prio`, `started`, `added_on`, `completed_on`, `trackers`) tel que le lisent les outils de migration publics, pour l'import du lot 5a (LF-3) |
 | Flood | [github.com/jesec/flood](https://github.com/jesec/flood) | GPL-3.0 | interface web |
 | Tribler | [github.com/Tribler/tribler](https://github.com/Tribler/tribler) | GPL-3.0 | tunnels anonymes, recherche distribuée |
 | WebTorrent | [github.com/webtorrent/webtorrent](https://github.com/webtorrent/webtorrent) | MIT | pairs WebRTC, lecture en continu |
