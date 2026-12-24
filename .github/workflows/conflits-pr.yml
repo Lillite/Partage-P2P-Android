@@ -14,9 +14,10 @@ on:
 permissions:
   contents: read
 concurrency:
-  # Un push plus récent relit toutes les PR : l'exécution plus ancienne n'a plus rien à apprendre.
+  # Une exécution à la fois ; celle qui tourne finit toujours (jamais annulée, passage de l'heure compris),
+  # et seule la plus récente des exécutions en attente est gardée : elle relit toutes les PR.
   group: conflits-pr
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   signaler:
     runs-on: ubuntu-24.04
