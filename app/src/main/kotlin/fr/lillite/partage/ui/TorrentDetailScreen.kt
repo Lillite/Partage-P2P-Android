@@ -348,7 +348,10 @@ private fun FilesTab(vm: MainViewModel, id: String, d: BtDetail) {
                             }
                             DropdownMenuItem({ Text(appText(R.string.bt_torrentdetailscreen_renommer)) }, { renaming = f.index; open = false })
                             if (f.path.substringAfterLast('.', "").lowercase() in StreamServer.playable) {
-                                DropdownMenuItem({ Text(appText(R.string.bt_torrentdetailscreen_lire_pendant_telechargement)) }, { vm.play(id, f.index, f.path); open = false })
+                                DropdownMenuItem({ Text(appText(R.string.bt_torrentdetailscreen_lire_pendant_telechargement)) }, { vm.play(id, f.index, f.path)
+                                    open = false })
+                                DropdownMenuItem({ Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lecteur_lire_autre_appli)) }, { vm.playWith(id, f.index, f.path)
+                                    open = false })
                             }
                         }
                     }

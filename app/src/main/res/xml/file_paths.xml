@@ -4,4 +4,7 @@
     <!-- downloads, for previews and "open with" -->
     <external-files-path name="telechargements" path="Download/" />
     <files-path name="telechargements-internes" path="telechargements/" />
+    <!-- LG-7: the default BitTorrent and eMule folders are in the public Download folder;
+         a file there is handed to VLC, mpv or MX Player one URI at a time, read only -->
+    <external-path name="stockage" path="." />
 </paths>

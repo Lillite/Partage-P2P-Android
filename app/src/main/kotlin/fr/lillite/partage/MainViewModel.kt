@@ -1923,8 +1923,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Tools ----
 
-    /** Opens a file in the user's video or music player while it downloads. */
+    /**
+     * LG-1, LG-2: plays file [index] of torrent [id] in the built-in player (or the player chosen in
+     * Réglages › Lecteur), while it downloads, with its subtitles and the files after it.
+     */
     fun play(id: String, index: Int, path: String) {
+        app.io.launch {
+            val items = runCatching {
+                val d = bt.detail(id) ?: return@runCatching null
+                val save = bt.torrents.value.firstOrNull { it.id == id }?.savePath ?: return@runCatching null
+                // « .!pp » of unfinished files (PartSuffix) is not part of the name: titles, subtitles and the queue go by the real one
+                val files = d.files.map { fr.lillite.partage.player.PlayItems.TorrentFile(it.index, fr.lillite.partage.bittorrent.PartSuffix.remove(it.path), it.size, it.progress >= 1f) }
+                val current = files.firstOrNull { it.index == index } ?: return@runCatching null
+                fr.lillite.partage.player.PlayItems.ofTorrent(id, current, files, save, settings.value.player.subtitlesNearby) { bt.streamUrl(id, it) }
+            }.getOrNull()
+            if (items.isNullOrEmpty()) playWith(id, index, path)
+            else fr.lillite.partage.player.Play.open(app, items)
+        }
+    }
+
+    /** LG-1: a finished file (« Mes fichiers », a torrent's file) in the built-in player, with what follows it in its folder. */
+    fun playFile(f: java.io.File, key: String? = null, alone: Boolean = false) {
+        app.io.launch {
+            val items = fr.lillite.partage.player.PlayItems.ofFile(f, settings.value.player.subtitlesNearby)
+            val first = items.first().let { if (key == null) it else it.copy(key = key) }
+            fr.lillite.partage.player.Play.open(app, if (alone) listOf(first) else listOf(first) + items.drop(1))
+        }
+    }
+
+    /** LG-1: an eMule file in the built-in player: finished, or its start already downloaded (its parts in order). */
+    fun ed2kPlay(id: String) {
+        app.io.launch {
+            val f = runCatching { engines.ed2k.previewFile(id) }.getOrNull()
+            if (f == null) _message.value = fr.lillite.partage.i18n.appText(fr.lillite.partage.R.string.lecteur_apercu_impossible)
+            // alone: the files next to it in the eMule folder are other downloads, maybe unfinished
+            else playFile(f, fr.lillite.partage.core.media.ResumeBook.ed2kKey(id), alone = true)
+        }
+    }
+
+    /** Opens a file in the user's video or music player while it downloads (« Lire avec une autre appli »). */
+    fun playWith(id: String, index: Int, path: String) {
         val url = bt.streamUrl(id, index) ?: run { _message.value = "Fichier pas encore disponible"; return }
         val mime = fr.lillite.partage.bittorrent.StreamServer.mimeOf(path)
         val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
