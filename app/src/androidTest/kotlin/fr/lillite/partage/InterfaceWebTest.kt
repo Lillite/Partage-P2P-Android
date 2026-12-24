@@ -206,13 +206,14 @@ class InterfaceWebTest {
             assertEquals(403, https(port, cert, "/api/v2/torrents/stop", "hashes=all", mapOf("X-Api-Key" to key)).first)
 
             // LE-12: announced on the local network
-            val detailMdns = { " (cause : ${e.webUiMdns.problem ?: "aucune réponse d'Android"}, réglage : ${app.prefs.settings.value.webUiMdns}, interfaces : ${interfaces()})\n${journalNsd()}" }
+            val detailMdns = { " (cause : ${e.webUiMdns.problem ?: "aucune réponse d'Android"}, nom : ${e.webUiMdns.name.value}, réglage : ${app.prefs.settings.value.webUiMdns}, interfaces : ${interfaces()})\n${journalNsd()}" }
             if (multicast()) {
                 jusqua("annonce mDNS", 30_000, detailMdns) { e.webUiMdns.name.value != null }
             } else {
-                // No network that carries multicast (CI emulator with only dummy0): Android cannot announce
-                // anything, so the check is that the request is waiting for a network, not refused.
-                jusqua("annonce mDNS demandée, en attente d'un réseau", 10_000, detailMdns) { e.webUiMdns.waiting }
+                // No network that carries multicast (CI emulator with only dummy0): Android 17 keeps the
+                // request waiting for a network; Android 9's mdnsd accepts it at once all the same. Either
+                // is right; what must never happen is a refusal or no request at all.
+                jusqua("annonce mDNS demandée (en attente d'un réseau ou acceptée)", 10_000, detailMdns) { e.webUiMdns.waiting || e.webUiMdns.name.value != null }
             }
 
             // LE-13: the page, light and dark
