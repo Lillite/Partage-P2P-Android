@@ -113,6 +113,7 @@ object PageRegistry {
         add(route("traffic", "Trafic des deux réseaux", Place(S), keywords = listOf("données", "consommation", "mois")))
         add(route("commands", "Commande externe", Place(S), keywords = listOf("tasker", "automate", "intent")))
         add(route("webui", "Interface web", Place(S), keywords = listOf("navigateur", "sonarr", "radarr", "nzb360", "qbittorrent", "api", "https", "clé")))
+        add(route("remote-notify", "Notifications à distance", Place(S), keywords = listOf("telegram", "bot", "e-mail", "mail", "smtp", "alerte", "avis")))
         add(route("remote", "Piloter un autre Partage P2P", Place(S), keywords = listOf("tablette", "interface web", "distance")))
         // LG-10: the built-in player's settings, shared by BitTorrent, eMule and « Mes fichiers » (one place, OA-7)
         add(route("player-settings", "Lecteur", Place(S), keywords = listOf("vidéo", "film", "sous-titres", "audio", "vlc", "lecture", "reprise", "gestes", "image dans l'image", "décodage")))

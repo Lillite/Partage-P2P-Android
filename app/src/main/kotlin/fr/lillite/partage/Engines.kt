@@ -765,10 +765,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
             }
             applyEd2kLink()
             runCatching { context.getSystemService(android.app.NotificationManager::class.java).cancel(KILL_NOTIFY_ID) }
+            fr.lillite.partage.notify.RemoteNotify.vpnBack()
         }
     }
 
     private fun notifyKillSwitch(text: String) = runCatching {
+        // LE-46: told by Telegram or e-mail once the VPN is back (nothing leaves the phone while it is down)
+        fr.lillite.partage.notify.RemoteNotify.vpnCut()
         val nm = context.getSystemService(android.app.NotificationManager::class.java)
         nm.createNotificationChannel(android.app.NotificationChannel("securite", "Sécurité", android.app.NotificationManager.IMPORTANCE_HIGH))
         val open = android.content.Intent(context, MainActivity::class.java)
@@ -2032,6 +2035,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
             runCatching { fr.lillite.partage.core.security.PrivateStore.writeText(loginFile, webLogins.lines().joinToString("\n")) }
         }
         val failuresInARow = if (e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.OK) { webFailures.set(0); 0 } else webFailures.incrementAndGet()
+        // LE-46: told by Telegram or e-mail too, when chosen (a success, a lockout, the 3rd failure in a row)
+        if (e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.OK || e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.LOCKED || failuresInARow == 3) {
+            fr.lillite.partage.notify.RemoteNotify.post(
+                fr.lillite.partage.search.notify.NotifyEvent(
+                    fr.lillite.partage.search.notify.NotifyKind.WEB_LOGIN,
+                    detail = (if (e.guest) fr.lillite.partage.core.i18n.Texts.get("search.notify.guest") + ", " else "") + e.outcome.label + ", " + e.address,
+                ),
+            )
+        }
         if (!prefs.settings.value.webUiLoginAlert) return
         // Alert on each success, and on failures from the 3rd in a row (someone is guessing).
         val alert = e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.OK || failuresInARow == 3 ||

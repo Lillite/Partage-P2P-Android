@@ -69,6 +69,7 @@ Un test JVM (`AppPlanTest`) échoue quand ce fichier ne correspond plus au regis
   - Trafic des deux réseaux (`traffic`)
   - Commande externe (`commands`)
   - Interface web (`webui`)
+  - Notifications à distance (`remote-notify`)
   - Piloter un autre Partage P2P (`remote`)
   - Lecteur (`player-settings`)
   - Centre de santé (`sante`)
