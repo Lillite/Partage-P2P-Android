@@ -10,6 +10,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -102,7 +103,8 @@ class ChatBiglyBtEcranTest {
                     InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
                     compose.waitForIdle()
                 }
-                compose.onNode(hasText("https://example.org/page"), useUnmergedTree = true).performClick()
+                // the link itself, where it is drawn (not the middle of the line)
+                compose.onNode(hasText("https://example.org/page"), useUnmergedTree = true).performFirstLinkClick()
                 runCatching { compose.waitUntil(5_000) { vm.webLink.value != null } }
             }
             assertEquals("le lien attend la confirmation de son adresse", "example.org", vm.webLink.value?.host)
