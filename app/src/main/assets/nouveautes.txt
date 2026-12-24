@@ -251,3 +251,4 @@
 - « Ouvrir avec » VLC, mpv ou MX Player leur passe le titre, la position et les sous-titres, et garde la position au retour. Réglages › Lecteur pour tout choisir, y compris le lecteur par défaut.
 - « Lire sur la télé » : un Chromecast, une Google TV ou une télé DLNA du même Wi-Fi lit le film avec ses sous-titres ; le téléphone devient la télécommande et reprend à la même position. Rien ne passe par Internet ni par le VPN.
 - Sous-titres en ligne d'OpenSubtitles avec ta propre clé : d'abord ceux faits exactement pour ton fichier, chargés d'un appui.
+- Sous-titres ASS et SSA complets (styles, positions, karaoké, animations) dessinés par libass ; son AC-3, E-AC-3, DTS, TrueHD et vidéo AV1 lus même sans décodeur dans le téléphone, par FFmpeg et dav1d.

@@ -484,6 +484,9 @@
     <string name="lecteur_r_arriere_plan">Background audio</string>
     <string name="lecteur_r_arriere_plan_aide">Music goes on screen off or app left, with its notification and the headset buttons.</string>
     <string name="lecteur_r_decodage">Decoding</string>
+    <string name="lecteur_decodeurs_logiciels">Software decoders, after the phone\'s own: FFmpeg (AC-3, E-AC-3, DTS, TrueHD, FLAC, ALAC, Opus, Vorbis, MP3, H.264, HEVC) %1$s; AV1 by dav1d %2$s; full ASS subtitles by libass %3$s.</string>
+    <string name="lecteur_decodeur_present">present</string>
+    <string name="lecteur_decodeur_absent">missing</string>
     <string name="lecteur_r_defaut">Default player</string>
     <string name="lecteur_r_ecran">Keep the screen on</string>
     <string name="lecteur_r_ecran_aide">While a video plays.</string>

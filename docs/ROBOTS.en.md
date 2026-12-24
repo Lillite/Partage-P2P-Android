@@ -127,7 +127,7 @@ only on ready PRs"); the "Trigger" column applies to a ready PR.
 | Robot | File | Trigger | What it checks or produces |
 |---|---|---|---|
 | Build and tests | `build.yml` | every push and PR | native engine (4 targets, cached), all JVM tests including aMule and i2psnark interoperability, UnRAR native tests, debug APK signed with the fixed key; pre-release on every push to `main`, release on a `v*` tag |
-| Native engine | `moteur-natif.yml` | called by `build.yml` | building libtorrent and i2pd for 4 targets; SWIG bindings up to date |
+| Native engine | `moteur-natif.yml` | called by `build.yml` | building libtorrent and i2pd for 4 targets; SWIG bindings up to date; « Décodeurs » job: FFmpeg, dav1d and their JNI wrappers for the 3 Android targets, in the frozen environment, with the library sizes in the summary |
 | CodeQL | `codeql.yml` | push to `main`, PR to `main`, every Monday | security analysis (Java/Kotlin, actions) |
 | Android Lint | `lint.yml` | push to `main`, PR to `main` | permissions, too-recent APIs, leaks, accessibility |
 | Code quality | `qualite.yml` | push to `main`, merge queue, ready PR, by hand | Detekt with the ktlint rules (only new issues fail, baseline `config/detekt/baseline.xml`), test coverage by Kover module by module, 16 KB memory pages of the APK's native libraries |

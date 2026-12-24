@@ -37,7 +37,11 @@ object PlayerFactory {
             .setTargetBufferBytes(bufferBytes())
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
-        val player = ExoPlayer.Builder(context, renderers)
+        // LG-17: full ASS (styles, positions, karaoke) by libass when its library loads; else Media3's own
+        val ass = AssSupport.handler()
+        val builder = ExoPlayer.Builder(context, ass?.let { AssSupport.renderers(it, renderers) } ?: renderers)
+        ass?.let { builder.setMediaSourceFactory(AssSupport.sources(context, it)) }
+        val player = builder
             .setLoadControl(load)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
@@ -47,7 +51,33 @@ object PlayerFactory {
             .build()
         player.trackSelectionParameters = tracks(player, s, appLanguage)
         player.setPlaybackSpeed(s.speedPercent / 100f)
+        ass?.let { AssSupport.attach(player, it) }
+        player.addAnalyticsListener(DecoderNames(player))
         return player
+    }
+
+    /** LG-18: the decoders [player] is using now (MediaCodec names, « ffmpeg… », « libdav1d »). */
+    fun decoders(player: androidx.media3.common.Player): List<String> = synchronized(names) { names[player]?.values?.toList().orEmpty() }
+
+    private val names = java.util.WeakHashMap<androidx.media3.common.Player, MutableMap<Int, String>>()
+
+    private class DecoderNames(private val player: ExoPlayer) : androidx.media3.exoplayer.analytics.AnalyticsListener {
+        private fun put(type: Int, name: String?) = synchronized(names) {
+            val m = names.getOrPut(player) { mutableMapOf() }
+            if (name == null) m.remove(type) else m[type] = name
+        }
+
+        override fun onAudioDecoderInitialized(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, name: String, initializedTimestampMs: Long, initializationDurationMs: Long) = put(C.TRACK_TYPE_AUDIO, name)
+        override fun onVideoDecoderInitialized(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, name: String, initializedTimestampMs: Long, initializationDurationMs: Long) = put(C.TRACK_TYPE_VIDEO, name)
+        override fun onAudioDecoderReleased(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, name: String) = put(C.TRACK_TYPE_AUDIO, null)
+        override fun onVideoDecoderReleased(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, name: String) = put(C.TRACK_TYPE_VIDEO, null)
+    }
+
+    /** Releases [player] and what was made for it (libass). */
+    fun release(player: androidx.media3.common.Player) {
+        AssSupport.release(player)
+        synchronized(names) { names.remove(player) }
+        player.release()
     }
 
     /** LG-3: the preferred languages, and subtitles on or off. */

@@ -85,7 +85,7 @@ class PlaybackService : MediaSessionService() {
         val p = build(s)
         session?.player = p
         old.removeListener(idle)
-        old.release()
+        PlayerFactory.release(old)
         current = p
         return p
     }
@@ -114,7 +114,7 @@ class PlaybackService : MediaSessionService() {
         PlayerSaver.saveNow(this)
         scope.cancel()
         session?.run {
-            player.release()
+            PlayerFactory.release(player)
             release()
         }
         session = null

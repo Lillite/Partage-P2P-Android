@@ -268,6 +268,11 @@ dependencies {
     implementation(libs.media3.session)
     implementation(libs.media3.inspector)
     implementation(libs.media3.inspector.frame)
+    // Lot 6c (LG-18): FFmpeg and dav1d decoders, after the phone's own (DefaultRenderersFactory finds them).
+    implementation(project(":third-party:media3-decodeurs"))
+    // Lot 6c (LG-17): libass for ASS/SSA subtitles; media3-effect named so it stays on our Media3 version.
+    implementation(libs.ass.media)
+    implementation(libs.media3.effect)
     implementation(libs.coroutines.guava)
     implementation(libs.serialization.json)
     implementation(libs.slf4j.nop)
