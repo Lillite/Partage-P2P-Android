@@ -2,6 +2,7 @@ package fr.lillite.partage.player.tv
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,12 +45,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.R
 import fr.lillite.partage.core.media.PlayerGestures
+
+/** The start of a fingerprint, enough to tell it from the last one. */
+private const val CERT_SHOWN = 23
 
 /** LG-15: the TVs of the network, as they answer; one tap starts the file there. */
 @Composable
@@ -86,6 +91,15 @@ fun TvPicker(onPick: (TvDevice) -> Unit, onDismiss: () -> Unit) {
                     }
                 }
                 Text(stringResource(R.string.tele_aide), style = MaterialTheme.typography.bodySmall)
+                var forgotten by remember { mutableStateOf(false) }
+                TextButton(
+                    {
+                        TvPins(context).clear()
+                        forgotten = true
+                    },
+                    Modifier.testTag("tele-oublier"),
+                    enabled = !forgotten,
+                ) { Text(stringResource(if (forgotten) R.string.tele_teles_oubliees else R.string.tele_oublier_teles)) }
             }
         },
         confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.lecteur_fermer)) } },
@@ -95,14 +109,25 @@ fun TvPicker(onPick: (TvDevice) -> Unit, onDismiss: () -> Unit) {
 /** LG-15: the remote while the file plays on the TV; « Reprendre sur le téléphone » ends it there. */
 @Composable
 fun TvRemote(s: TvSession.State, onStop: () -> Unit) {
+    val context = LocalContext.current
     var seeking by remember { mutableStateOf(false) }
     var target by remember { mutableFloatStateOf(0f) }
-    Box(Modifier.fillMaxSize().background(Color(0xFF101418)).padding(24.dp).testTag("tele-telecommande"), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier.fillMaxSize().background(Color(0xFF101418))
+            // the player's gestures underneath (double tap, swipes) must not act while the TV plays
+            .pointerInput(Unit) { detectTapGestures { } }
+            .padding(24.dp).testTag("tele-telecommande"),
+        contentAlignment = Alignment.Center,
+    ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(if (s.device.kind == TvDevice.Kind.CHROMECAST) Icons.Filled.Cast else Icons.Filled.Tv, null, Modifier.size(56.dp), tint = Color.White)
             Text(stringResource(R.string.tele_en_cours, s.device.name), color = Color.White, style = MaterialTheme.typography.titleMedium)
             Text(s.title, color = Color(0xFFB0BEC5), maxLines = 2)
             s.error?.let { Text(stringResource(R.string.tele_erreur, it), color = Color(0xFFFF8A80), modifier = Modifier.testTag("tele-erreur")) }
+            s.newCertificate?.let { f ->
+                Text(stringResource(R.string.tele_certificat_change, f.take(CERT_SHOWN)), color = Color.White, style = MaterialTheme.typography.bodySmall)
+                Button({ TvSession.trustNewCertificate(context) }, Modifier.testTag("tele-garder-certificat")) { Text(stringResource(R.string.tele_garder_certificat)) }
+            }
             if (s.starting) LinearProgressIndicator(Modifier.fillMaxWidth())
             val d = s.durationMs.coerceAtLeast(1)
             Slider(

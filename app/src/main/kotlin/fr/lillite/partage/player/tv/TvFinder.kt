@@ -30,13 +30,33 @@ object TvFinder {
     private const val SSDP_ROUND_MS = 4_000L
     private const val SSDP_PAUSE_MS = 6_000L
 
-    /** The phone's interfaces, VPN ones marked (CastNet never opens a stream on them). */
+    /** The emulator's only network may be a mobile one: the emulator test lets it through, the app never. */
+    @Volatile internal var anyNetworkForTests = false
+
+    /**
+     * The phone's Wi-Fi and Ethernet addresses (a mobile network never has a TV), VPN ones marked
+     * (CastNet never uses them). Each carries its network: every socket to a TV is bound to it,
+     * or Android would send it into the VPN whatever its source address (LG-14, LG-20).
+     */
     fun interfaces(context: Context): List<CastNet.Iface> {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return emptyList()
-        return cm.allNetworks.flatMap { n ->
+
+        @Suppress("DEPRECATION") // allNetworks: the only list of every network on Android 9 to 11
+        val all = cm.allNetworks
+        return all.flatMap { n ->
+            val caps = cm.getNetworkCapabilities(n) ?: return@flatMap emptyList()
+            val vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            val lan = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            if (!lan && !vpn && !anyNetworkForTests) return@flatMap emptyList()
             val lp = cm.getLinkProperties(n) ?: return@flatMap emptyList()
-            val vpn = cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-            lp.linkAddresses.map { CastNet.Iface(lp.interfaceName.orEmpty(), it.address, it.prefixLength, vpn) }
+            lp.linkAddresses.map {
+                CastNet.Iface(
+                    lp.interfaceName.orEmpty(), it.address, it.prefixLength, vpn,
+                    sockets = n.socketFactory,
+                    bindUdp = { s -> n.bindSocket(s) },
+                    open = { u -> n.openConnection(u) },
+                )
+            }
         }
     }
 
@@ -63,7 +83,7 @@ object TvFinder {
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
             override fun onServiceFound(info: NsdServiceInfo) = resolver.add(info)
             override fun onServiceLost(info: NsdServiceInfo) {
-                found.values.removeAll { it.kind == TvDevice.Kind.CHROMECAST && it.name == info.serviceName }
+                found.values.removeAll { it.kind == TvDevice.Kind.CHROMECAST && it.service == info.serviceName }
                 publish()
             }
         }
@@ -73,9 +93,9 @@ object TvFinder {
             while (isActive) {
                 val locals = interfaces(context).filter { !it.vpn && it.address is Inet4Address && !it.address.isLoopbackAddress }
                 for (i in locals) {
-                    runCatching { Ssdp.discover(i.address, SSDP_ROUND_MS.toInt()) }.getOrDefault(emptyList()).forEach { a ->
+                    runCatching { Ssdp.discover(i.address, SSDP_ROUND_MS.toInt(), bind = i.bindUdp) }.getOrDefault(emptyList()).forEach { a ->
                         if (found.containsKey(a.usn)) return@forEach
-                        describe(a)?.let {
+                        describe(a, i)?.let {
                             found[it.id] = it
                             publish()
                         }
@@ -90,16 +110,16 @@ object TvFinder {
         }
     }.flowOn(Dispatchers.Main)
 
-    private fun describe(a: Ssdp.Answer): TvDevice? = runCatching {
-        val xml = TvHttp.get(a.location)
-        val r = UpnpRenderer.fromDescription(a.location, xml) ?: return null
+    private fun describe(a: Ssdp.Answer, i: CastNet.Iface): TvDevice? = runCatching {
+        val xml = TvHttp.get(a.location, i.open)
+        val r = UpnpRenderer.fromDescription(a.location, xml, UpnpRenderer.Http.over(open = i.open)) ?: return null
         TvDevice(a.usn.ifEmpty { a.location }, r.name.ifBlank { a.from.hostAddress.orEmpty() }, TvDevice.Kind.DLNA, a.from, java.net.URI(a.location).port, a.location)
     }.getOrNull()
 
     /** The renderer of a DLNA TV, its description read again (it may have changed address). */
-    suspend fun renderer(d: TvDevice): UpnpRenderer = withContext(Dispatchers.IO) {
+    suspend fun renderer(d: TvDevice, i: CastNet.Iface): UpnpRenderer = withContext(Dispatchers.IO) {
         val loc = requireNotNull(d.location) { "télé DLNA sans description" }
-        requireNotNull(UpnpRenderer.fromDescription(loc, TvHttp.get(loc))) { "cette télé ne lit plus de fichiers" }
+        requireNotNull(UpnpRenderer.fromDescription(loc, TvHttp.get(loc, i.open), UpnpRenderer.Http.over(open = i.open))) { "cette télé ne lit plus de fichiers" }
     }
 }
 
@@ -143,6 +163,6 @@ private class CastResolver(private val nsd: NsdManager?, private val onTv: (TvDe
         if (!CastNet.isTv(host)) return null
         fun txt(k: String) = s.attributes[k]?.let { String(it, Charsets.UTF_8) }
         val id = txt("id") ?: s.serviceName
-        return TvDevice(id, txt("fn") ?: s.serviceName, TvDevice.Kind.CHROMECAST, host, s.port, model = txt("md"))
+        return TvDevice(id, txt("fn") ?: s.serviceName, TvDevice.Kind.CHROMECAST, host, s.port, model = txt("md"), service = s.serviceName)
     }
 }

@@ -23,7 +23,11 @@ class OpenSubtitles(
 ) {
     /** One HTTP exchange; replaced by a fake server in the tests. */
     fun interface Http {
-        fun call(method: String, url: String, headers: Map<String, String>, body: String?): Pair<Int, String>
+        fun call(method: String, url: String, headers: Map<String, String>, body: String?): Pair<Int, String> =
+            bytes(method, url, headers, body).let { (code, b) -> code to b.decodeToString() }
+
+        /** The answer as it came, for a subtitle file whose encoding is guessed after. */
+        fun bytes(method: String, url: String, headers: Map<String, String>, body: String?): Pair<Int, ByteArray>
 
         companion object {
             val DEFAULT = Http { method, url, headers, body ->
@@ -37,8 +41,7 @@ class OpenSubtitles(
                     c.outputStream.use { it.write(body.toByteArray()) }
                 }
                 val code = c.responseCode
-                val text = (if (code < 400) c.inputStream else c.errorStream)?.use { it.readBytes().decodeToString() }.orEmpty()
-                code to text
+                code to ((if (code < 400) c.inputStream else c.errorStream)?.use { it.readBytes() } ?: ByteArray(0))
             }
         }
     }
@@ -73,6 +76,12 @@ class OpenSubtitles(
         val host = o["base_url"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
         val allowed = o["user"]?.jsonObject?.get("allowed_downloads")?.jsonPrimitive?.intOrNull
         return Account(token, host?.let { "https://$it" } ?: base, allowed).also { account = it }
+    }
+
+    /** The downloads the signed-in account has left today (GET /infos/user), or null when not said. */
+    fun remaining(): Int? {
+        val o = json(call("GET", host() + "/api/v1/infos/user", null))
+        return o["data"]?.jsonObject?.get("remaining_downloads")?.jsonPrimitive?.intOrNull
     }
 
     /** Uses an account signed in before (its token kept by the app). */
@@ -127,9 +136,10 @@ class OpenSubtitles(
     /** The subtitle text behind a download link, its encoding guessed ([SubtitleShift.decode]). */
     fun fetch(link: String): String {
         require(link.startsWith("https://")) { "lien non chiffré refusé" }
-        val r = http.call("GET", link, mapOf("User-Agent" to USER_AGENT), null)
+        val r = http.bytes("GET", link, mapOf("User-Agent" to USER_AGENT), null)
         if (r.first !in 200..299) throw Failure(r.first, "téléchargement refusé (${r.first})")
-        return r.second.ifEmpty { throw Failure(r.first, "fichier vide") }
+        if (r.second.isEmpty()) throw Failure(r.first, "fichier vide")
+        return SubtitleShift.decode(r.second)
     }
 
     private fun host(): String = account?.baseUrl ?: base
@@ -167,5 +177,20 @@ class OpenSubtitles(
          * the user's yes, given for that search. The hash alone says no name.
          */
         fun nameAllowed(privateTorrent: Boolean, userSaidYes: Boolean): Boolean = !privateTorrent || userSaidYes
+
+        /** The name to search by for [title] (its extension dropped), or null when [nameAllowed] says no. */
+        fun query(title: String, privateTorrent: Boolean, userSaidYes: Boolean): String? =
+            title.substringBeforeLast('.').takeIf { it.isNotBlank() && nameAllowed(privateTorrent, userSaidYes) }
+
+        /**
+         * A file whose hash may be asked: whole on disk ([expectedSize] when known), never a part
+         * still downloading (the hash of a sparse file says nothing).
+         */
+        fun hashable(file: java.io.File?, expectedSize: Long): Boolean =
+            file != null && file.isFile && !file.name.endsWith(".part") && file.length() >= HASH_MIN &&
+                (expectedSize <= 0 || file.length() == expectedSize)
+
+        /** One chunk of the hash (its first and last 64 KiB): a shorter file has no hash worth asking. */
+        private const val HASH_MIN = 64L * 1024
     }
 }

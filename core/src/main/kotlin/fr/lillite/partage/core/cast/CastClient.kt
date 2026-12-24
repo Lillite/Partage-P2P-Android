@@ -17,7 +17,13 @@ import kotlinx.serialization.json.put
  * (LG-14), then play, pause, seek, volume, subtitles and the state the TV says.
  */
 @Suppress("TooManyFunctions") // one function per remote button, as the TV's protocol has them
-class CastClient(private val host: String, private val port: Int = CastChannel.PORT, private val trust: CastTrust) : AutoCloseable {
+class CastClient(
+    private val host: String,
+    private val port: Int = CastChannel.PORT,
+    private val trust: CastTrust,
+    /** The TV's network (LG-14: never the VPN). */
+    private val sockets: javax.net.SocketFactory = javax.net.SocketFactory.getDefault(),
+) : AutoCloseable {
     /** What the TV says it plays. */
     data class State(
         val playerState: String = "IDLE",
@@ -47,7 +53,7 @@ class CastClient(private val host: String, private val port: Int = CastChannel.P
     @Volatile private var appSession: String? = null
 
     fun connect() {
-        val c = CastChannel.open(host, port, trust, ::message) { e -> onClosed(e) }
+        val c = CastChannel.open(host, port, trust, sockets, ::message) { e -> onClosed(e) }
         channel = c
         c.send(CastChannel.SENDER, CastChannel.RECEIVER, CastChannel.CONNECTION, """{"type":"CONNECT"}""")
     }

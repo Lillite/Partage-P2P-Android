@@ -83,7 +83,13 @@ Dialogue: 0,du texte
     private class FakeApi : OpenSubtitles.Http {
         val calls = ArrayList<Triple<String, String, Map<String, String>>>()
 
-        override fun call(method: String, url: String, headers: Map<String, String>, body: String?): Pair<Int, String> {
+        override fun bytes(method: String, url: String, headers: Map<String, String>, body: String?): Pair<Int, ByteArray> {
+            // a subtitle file in Windows-1252, as many are: its « é » must reach the page whole
+            if (url.startsWith("https://dl.")) return 200 to "Salut, café".toByteArray(charset("windows-1252"))
+            return text(method, url, headers, body).let { (c, t) -> c to t.toByteArray() }
+        }
+
+        private fun text(method: String, url: String, headers: Map<String, String>, body: String?): Pair<Int, String> {
             calls += Triple(method, url, headers)
             return when {
                 url.endsWith("/api/v1/login") -> 200 to """{"token":"jeton-1","base_url":"vip-api.opensubtitles.com","user":{"allowed_downloads":20}}"""
@@ -113,7 +119,7 @@ Dialogue: 0,du texte
         assertEquals(listOf(2L, 1L, 3L), found.map { it.fileId })
         val d = os.download(found.first().fileId)
         assertEquals(19, d.remaining)
-        assertTrue(os.fetch(d.link).contains("Salut"))
+        assertTrue(os.fetch(d.link).contains("Salut, café"))
         val e = runCatching { os.download(3) }.exceptionOrNull() as OpenSubtitles.Failure
         assertEquals(406, e.code)
         assertTrue(e.message!!.contains("allowed 20"))
@@ -125,6 +131,44 @@ Dialogue: 0,du texte
         assertFalse(OpenSubtitles.nameAllowed(privateTorrent = true, userSaidYes = false))
         assertTrue(OpenSubtitles.nameAllowed(privateTorrent = true, userSaidYes = true))
         assertTrue(OpenSubtitles.nameAllowed(privateTorrent = false, userSaidYes = false))
+        // what reaches OpenSubtitles: for a private torrent without the yes, the hash only
+        val api = FakeApi()
+        val os = OpenSubtitles("cle", api)
+        os.search("8e245d9679d31e12", 1_000_000, OpenSubtitles.query("Film.Prive.2025.mkv", privateTorrent = true, userSaidYes = false), listOf("fr"))
+        val asked = api.calls.single { it.second.contains("/subtitles?") }.second
+        assertTrue(asked.contains("moviehash=8e245d9679d31e12"))
+        assertFalse(asked.contains("query="))
+        os.search(null, null, OpenSubtitles.query("Film.Prive.2025.mkv", privateTorrent = true, userSaidYes = true), listOf("fr"))
+        assertTrue(api.calls.last().second.contains("query=film.prive.2025"))
+    }
+
+    @Test
+    fun onlyAWholeFileIsHashed() {
+        val dir = java.nio.file.Files.createTempDirectory("hash").toFile()
+        try {
+            val whole = java.io.File(dir, "film.mkv").apply { writeBytes(ByteArray(200 * 1024)) }
+            val part = java.io.File(dir, "film.mkv.part").apply { writeBytes(ByteArray(200 * 1024)) }
+            assertTrue(OpenSubtitles.hashable(whole, 200L * 1024))
+            assertTrue(OpenSubtitles.hashable(whole, -1))
+            assertFalse(OpenSubtitles.hashable(whole, 300L * 1024))
+            assertFalse(OpenSubtitles.hashable(part, -1))
+            assertFalse(OpenSubtitles.hashable(null, -1))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun srtTimesWithOneHourDigitAndBareSignsAreValidWebVtt() {
+        val v = SubtitleVtt.convert(
+            """1
+0:00:01,5 --> 0:00:02,000
+Tom & Jerry <i>2</i> < 3
+""",
+            "srt",
+        )
+        assertTrue(v, v.contains("00:00:01.500 --> 00:00:02.000"))
+        assertTrue(v, v.contains("Tom &amp; Jerry <i>2</i> &lt; 3"))
     }
 
     private companion object {

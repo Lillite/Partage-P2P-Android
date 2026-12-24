@@ -9,8 +9,8 @@ import javax.net.ssl.X509TrustManager
 /**
  * LG-13, LG-14: a Chromecast shows a certificate it made itself (no authority signs it), as VLC
  * and every sender without Google's SDK see it. So the first one seen on the local network is
- * kept by its SHA-256 fingerprint ([pin]), and a later change is refused ([check]): the same rule
- * as an SSH host key. The connection is only ever made to an address of the local network.
+ * kept by its SHA-256 fingerprint ([pin]), and a later change is refused ([check]) until the
+ * person accepts the new one ([Changed]): the same rule as an SSH host key. The connection is only ever made to an address of the local network.
  */
 class CastTrust(val pin: String?) {
     /** The fingerprint of the last handshake, to keep as [pin] the first time. */
@@ -24,10 +24,14 @@ class CastTrust(val pin: String?) {
         val cert = session.peerCertificates.firstOrNull() as? X509Certificate ?: throw javax.net.ssl.SSLPeerUnverifiedException("pas de certificat")
         val f = fingerprint(cert)
         seen = f
-        if (pin != null && !MessageDigest.isEqual(pin.toByteArray(), f.toByteArray())) {
-            throw javax.net.ssl.SSLPeerUnverifiedException("le certificat de cette télé a changé")
-        }
+        if (pin != null && !MessageDigest.isEqual(pin.toByteArray(), f.toByteArray())) throw Changed(f)
     }
+
+    /**
+     * The TV shows another certificate than the one kept. A Chromecast renews its own every day or
+     * two, so this is said to the person, who keeps the new one or not ([fingerprint] is the new one).
+     */
+    class Changed(val fingerprint: String) : javax.net.ssl.SSLPeerUnverifiedException("le certificat de cette télé a changé")
 
     /** Takes the chain as it comes; [check] then holds it to the kept fingerprint. */
     private class Keep : X509TrustManager {

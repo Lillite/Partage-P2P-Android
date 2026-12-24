@@ -27,6 +27,7 @@ import fr.lillite.partage.player.PlaybackService
 import fr.lillite.partage.player.PlayerActivity
 import fr.lillite.partage.player.tv.TvDevice
 import fr.lillite.partage.player.tv.TvFinder
+import fr.lillite.partage.player.tv.TvPins
 import fr.lillite.partage.player.tv.TvSession
 import fr.lillite.partage.search.Http
 import kotlinx.serialization.json.Json
@@ -76,10 +77,16 @@ class TeleTest {
     private val app get() = instr.targetContext.applicationContext as PartageApp
     private lateinit var film: File
     private lateinit var avant: UserSettings
+    private var coupureAvant: (() -> String?)? = null
 
     @Before
     fun prepare() {
         avant = app.prefs.settings.value
+        // the app's own VPN cut-off, put back after (other tests of this process rely on it)
+        coupureAvant = Http.KillSwitch.blocked
+        // each run makes a new certificate for the fake TV: the one kept by the last run is dropped
+        app.getSharedPreferences(TvPins.PREFS, 0).edit().clear().commit()
+        TvFinder.anyNetworkForTests = true
         app.prefs.update { it.copy(player = it.player.copy(defaultPlayer = DefaultPlayer.BUILT_IN, subtitleLanguages = listOf("fr"))) }
         val dir = File(app.filesDir, "telechargements/tele-essai").apply { mkdirs() }
         for (name in listOf("essai.mkv", "essai.fr.srt")) {
@@ -93,7 +100,8 @@ class TeleTest {
         // own thread: the test runner's, never the main one
         kotlinx.coroutines.runBlocking { TvSession.stop() }
         instr.runOnMainSync { PlaybackService.current?.stop() }
-        Http.KillSwitch.blocked = null
+        Http.KillSwitch.blocked = coupureAvant
+        TvFinder.anyNetworkForTests = false
         OnlineSubtitles.base = fr.lillite.partage.core.media.OpenSubtitles.BASE
         OnlineSubtitles.forget(app.engines.mediaKeys)
         app.prefs.update { avant }

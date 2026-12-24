@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -42,52 +43,88 @@ object TvSession {
         val hasSubtitles: Boolean = false,
         val error: String? = null,
         val starting: Boolean = true,
+        /** The TV showed another certificate than the one kept (a Chromecast renews its own): its fingerprint. */
+        val newCertificate: String? = null,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow<State?>(null)
     val state: StateFlow<State?> = _state.asStateFlow()
 
-    private var stream: CastStream? = null
-    private var cast: CastClient? = null
-    private var dlna: UpnpRenderer? = null
-    private var poll: Job? = null
+    @Volatile private var stream: CastStream? = null
+
+    @Volatile private var cast: CastClient? = null
+
+    @Volatile private var dlna: UpnpRenderer? = null
+
+    @Volatile private var poll: Job? = null
+
+    /** One number per start: a read of the TV that ends after a stop or a new start is dropped. */
+    private val session = java.util.concurrent.atomic.AtomicInteger()
+
+    /** Start and stop one at a time (both run on IO threads). */
+    private val lock = kotlinx.coroutines.sync.Mutex()
+
+    private class Asked(val device: TvDevice, val item: PlayItem, val positionMs: Long, val subtitle: SubFile?)
+
+    @Volatile private var asked: Asked? = null
 
     /** Starts [item] on [device] at [positionMs], with [subtitle] when one is shown on the phone. */
     fun start(context: Context, device: TvDevice, item: PlayItem, positionMs: Long, subtitle: SubFile?) {
         val app = context.applicationContext
+        val a = Asked(device, item, positionMs, subtitle)
+        asked = a
         scope.launch {
-            close()
-            _state.value = State(device, item.title, hasSubtitles = subtitle != null)
-            runCatching { open(app, device, item, positionMs, subtitle) }.onFailure { e ->
+            lock.withLock {
                 close()
-                _state.value = State(device, item.title, error = e.message ?: e.javaClass.simpleName, starting = false)
+                val n = session.incrementAndGet()
+                _state.value = State(device, item.title, hasSubtitles = subtitle != null)
+                runCatching { open(app, a, n) }.onFailure { e ->
+                    close()
+                    if (session.get() != n) return@onFailure
+                    _state.value = State(
+                        device, item.title, error = e.message ?: e.javaClass.simpleName, starting = false,
+                        newCertificate = (e as? CastTrust.Changed)?.fingerprint,
+                    )
+                }
             }
         }
     }
 
-    private suspend fun open(app: Context, device: TvDevice, item: PlayItem, positionMs: Long, subtitle: SubFile?) {
-        val local = CastNet.localFor(device.host, TvFinder.interfaces(app)) ?: error(app.getString(fr.lillite.partage.R.string.tele_pas_meme_reseau))
-        val s = CastStream(local, device.host).also { stream = it }
+    /** LG-13: the person keeps the TV's new certificate; the file starts again where it was asked. */
+    fun trustNewCertificate(context: Context) {
+        val s = _state.value ?: return
+        val f = s.newCertificate ?: return
+        val a = asked ?: return
+        TvPins(context.applicationContext)[s.device.id] = f
+        start(context, a.device, a.item, a.positionMs, a.subtitle)
+    }
+
+    private suspend fun open(app: Context, a: Asked, n: Int) {
+        val device = a.device
+        val item = a.item
+        val net = CastNet.ifaceFor(device.host, TvFinder.interfaces(app)) ?: error(app.getString(fr.lillite.partage.R.string.tele_pas_meme_reseau))
+        val s = CastStream(net.address, device.host).also { stream = it }
         val mime = item.mime ?: fr.lillite.partage.bittorrent.StreamServer.mimeOf(item.title)
         val url = s.add("media", item.title, media(app, item, mime))
-        val sub = subtitle?.let { f -> runCatching { SubtitleShift.decode(SubtitleSwap.read(app, f.uri)) }.getOrNull()?.let { f to it } }
-        val start = Start(device, url, mime, item.title, positionMs)
+        val sub = a.subtitle?.let { f -> runCatching { SubtitleShift.decode(SubtitleSwap.read(app, f.uri)) }.getOrNull()?.let { f to it } }
+        val start = Start(device, url, mime, item.title, a.positionMs, net)
         when (device.kind) {
             TvDevice.Kind.CHROMECAST -> openCast(app, s, start, sub)
             TvDevice.Kind.DLNA -> openDlna(s, start, sub)
         }
+        if (session.get() != n) return
         _state.value = _state.value?.copy(starting = false, subtitles = sub != null)
-        poll = scope.launch { follow() }
+        poll = scope.launch { follow(n) }
     }
 
-    private class Start(val device: TvDevice, val url: String, val mime: String, val title: String, val positionMs: Long)
+    private class Start(val device: TvDevice, val url: String, val mime: String, val title: String, val positionMs: Long, val net: CastNet.Iface)
 
     private fun openCast(app: Context, s: CastStream, st: Start, sub: Pair<SubFile, String>?) {
         val vtt = sub?.let { (f, text) -> f to s.add("st", "sous-titres.vtt", CastStream.Item.Text(SubtitleVtt.convert(text, f.ext), "text/vtt; charset=utf-8")) }
         val pins = TvPins(app)
         val trust = CastTrust(pins[st.device.id])
-        val c = CastClient(st.device.host.hostAddress!!, st.device.port, trust).also { cast = it }
+        val c = CastClient(requireNotNull(st.device.host.hostAddress), st.device.port, trust, st.net.sockets).also { cast = it }
         c.onClosed = { e -> if (cast === c) fail(e?.message ?: app.getString(fr.lillite.partage.R.string.tele_coupee)) }
         c.connect()
         trust.seen?.let { pins[st.device.id] = it }
@@ -98,7 +135,7 @@ object TvSession {
     private suspend fun openDlna(s: CastStream, st: Start, sub: Pair<SubFile, String>?) {
         // DLNA TVs read SRT only: another format stays on the phone rather than shown wrong on the TV
         val srt = sub?.takeIf { it.first.ext.equals("srt", true) }?.let { s.add("st", "sous-titres.srt", CastStream.Item.Text(it.second, "text/srt; charset=utf-8")) }
-        val r = TvFinder.renderer(st.device).also { dlna = it }
+        val r = TvFinder.renderer(st.device, st.net).also { dlna = it }
         r.load(st.url, st.mime, st.title, srt)
         if (st.positionMs > 0) seekWhenPlaying(r, st.positionMs)
     }
@@ -112,6 +149,8 @@ object TvSession {
 
             else -> {
                 val size = app.contentResolver.openFileDescriptor(u, "r")?.use { it.statSize } ?: -1
+                // a file whose size the phone cannot tell would reach the TV empty: said instead
+                require(size > 0) { app.getString(fr.lillite.partage.R.string.tele_taille_inconnue) }
                 CastStream.Item.Seekable(size, mime) { off ->
                     val pfd = requireNotNull(app.contentResolver.openFileDescriptor(u, "r")) { "fichier illisible" }
                     val input = android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd)
@@ -132,10 +171,11 @@ object TvSession {
         }
     }
 
-    private suspend fun follow() {
-        while (scope.isActive) {
+    private suspend fun follow(n: Int) {
+        while (scope.isActive && session.get() == n) {
             val st = _state.value ?: return
-            runCatching { _state.value = read(st) }
+            // read can take seconds (SOAP, the TV's answer): only written if nothing changed meanwhile
+            runCatching { read(st) }.onSuccess { r -> if (session.get() == n) _state.compareAndSet(st, r) }
             delay(POLL_MS)
         }
     }
@@ -190,11 +230,21 @@ object TvSession {
 
     /** Stops the TV and closes the stream; the position the TV was at, for the phone to go on (LG-15). */
     suspend fun stop(): Long = withContext(Dispatchers.IO) {
-        val at = _state.value?.positionMs ?: 0
-        runCatching { dlna?.stop() }
-        close()
-        _state.value = null
-        at
+        session.incrementAndGet()
+        lock.withLock {
+            val at = _state.value?.positionMs ?: 0
+            runCatching { dlna?.stop() }
+            close()
+            _state.value = null
+            asked = null
+            at
+        }
+    }
+
+    /** LG-14: the player leaves while a TV plays; nothing stays open for it. */
+    fun stopInBackground() {
+        if (_state.value == null) return
+        scope.launch { stop() }
     }
 
     private fun fail(why: String) {
@@ -219,11 +269,20 @@ object TvSession {
 
 /** LG-13: the certificate fingerprint of each Chromecast, kept at the first connection. */
 internal class TvPins(context: Context) {
-    private val prefs = context.getSharedPreferences("tele-empreintes", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     operator fun get(id: String): String? = prefs.getString(id, null)
 
     operator fun set(id: String, pin: String) {
         prefs.edit().putString(id, pin).apply()
+    }
+
+    /** « Oublier les télés connues »: every kept certificate dropped. */
+    fun clear() {
+        prefs.edit().clear().apply()
+    }
+
+    companion object {
+        const val PREFS = "tele-empreintes"
     }
 }

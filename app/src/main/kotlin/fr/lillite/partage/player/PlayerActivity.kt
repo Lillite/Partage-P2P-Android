@@ -365,6 +365,8 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         player?.removeListener(watcher)
+        // LG-14: leaving the player ends the TV's stream too (nothing stays open without a remote)
+        if (isFinishing) fr.lillite.partage.player.tv.TvSession.stopInBackground()
         // closing the screen ends a video; audio may go on in the background
         player?.let { p -> if (isFinishing && (p.videoSize.width > 0 || !settings.backgroundAudio)) {
             PlayerSaver.snapshot(p)?.let { PlayerSaver.save(this, it) }

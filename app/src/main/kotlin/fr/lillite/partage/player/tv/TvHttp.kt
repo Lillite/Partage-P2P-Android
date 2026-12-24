@@ -7,10 +7,11 @@ internal object TvHttp {
     private const val MAX = 256 * 1024
     private const val TIMEOUT_MS = 5_000
 
-    fun get(url: String): String {
+    /** [open] is the TV's network (Network.openConnection): never the VPN, LG-14. */
+    fun get(url: String, open: (java.net.URL) -> java.net.URLConnection): String {
         val u = java.net.URI(url)
         require(LocalHosts.isLocalAddress(java.net.InetAddress.getByName(u.host))) { "adresse hors du réseau local" }
-        val c = u.toURL().openConnection() as java.net.HttpURLConnection
+        val c = open(u.toURL()) as java.net.HttpURLConnection
         c.connectTimeout = TIMEOUT_MS
         c.readTimeout = TIMEOUT_MS
         c.instanceFollowRedirects = false

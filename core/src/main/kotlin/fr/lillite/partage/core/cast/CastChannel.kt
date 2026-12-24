@@ -104,13 +104,28 @@ class CastChannel(
         private const val CONNECT_MS = 8_000
 
         /** Opens the TLS connection to [host] (its certificate checked by [trust]) and the channel on it. */
-        fun open(host: String, port: Int, trust: CastTrust, onMessage: (CastMessage, JsonObject) -> Unit, onClosed: (Throwable?) -> Unit): CastChannel {
-            val raw = java.net.Socket()
-            raw.connect(InetSocketAddress(host, port), CONNECT_MS)
-            val s = trust.context().socketFactory.createSocket(raw, host, port, true) as SSLSocket
-            s.startHandshake()
-            trust.check(s.session)
-            return CastChannel(s, onMessage, onClosed)
+        fun open(
+            host: String,
+            port: Int,
+            trust: CastTrust,
+            sockets: javax.net.SocketFactory,
+            onMessage: (CastMessage, JsonObject) -> Unit,
+            onClosed: (Throwable?) -> Unit,
+        ): CastChannel {
+            val raw = sockets.createSocket()
+            try {
+                raw.connect(InetSocketAddress(host, port), CONNECT_MS)
+                // a host that takes TCP and says nothing in TLS must not hold the thread
+                raw.soTimeout = CONNECT_MS
+                val s = trust.context().socketFactory.createSocket(raw, host, port, true) as SSLSocket
+                s.startHandshake()
+                trust.check(s.session)
+                s.soTimeout = 0
+                return CastChannel(s, onMessage, onClosed)
+            } catch (e: java.io.IOException) {
+                runCatching { raw.close() }
+                throw e
+            }
         }
     }
 }

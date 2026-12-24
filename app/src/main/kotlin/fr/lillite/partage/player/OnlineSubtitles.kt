@@ -33,7 +33,7 @@ internal object OnlineSubtitles {
             val src = r.body.source()
             src.request(MAX_BYTES + 1)
             if (src.buffer.size > MAX_BYTES) throw java.io.IOException("réponse trop grande")
-            r.code to src.buffer.readUtf8()
+            r.code to src.buffer.readByteArray()
         }
     }
 

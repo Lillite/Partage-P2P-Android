@@ -9,15 +9,31 @@ import java.net.InetAddress
  * the local network; and only that TV may read it (the stream checks the peer's address).
  */
 object CastNet {
-    data class Iface(val name: String, val address: InetAddress, val prefix: Int, val vpn: Boolean)
+    /**
+     * One address of the phone. [sockets] opens TCP on that network, and [bindUdp] ties a UDP socket to it.
+     * On Android a socket follows the VPN unless it is bound to the network, whatever its source address.
+     */
+    data class Iface(
+        val name: String,
+        val address: InetAddress,
+        val prefix: Int,
+        val vpn: Boolean,
+        val sockets: javax.net.SocketFactory = javax.net.SocketFactory.getDefault(),
+        val bindUdp: (java.net.DatagramSocket) -> Unit = {},
+        /** Opens HTTP on that network (the default: the JVM's own). */
+        val open: (java.net.URL) -> java.net.URLConnection = { it.openConnection() },
+    )
 
     /** A TV is on the local network: private, link-local or ULA, not the phone itself. */
     fun isTv(a: InetAddress): Boolean = LocalHosts.isLocalAddress(a) && !a.isLoopbackAddress && !a.isAnyLocalAddress
 
     /** The phone's address to open the stream on for [tv], or null (then nothing is sent). */
-    fun localFor(tv: InetAddress, ifaces: List<Iface>): InetAddress? {
+    fun localFor(tv: InetAddress, ifaces: List<Iface>): InetAddress? = ifaceFor(tv, ifaces)?.address
+
+    /** The interface of [tv]'s network, or null: the stream and every connection to the TV go through it. */
+    fun ifaceFor(tv: InetAddress, ifaces: List<Iface>): Iface? {
         if (!isTv(tv)) return null
-        return ifaces.firstOrNull { !it.vpn && it.address.javaClass == tv.javaClass && sameSubnet(it.address, tv, it.prefix) }?.address
+        return ifaces.firstOrNull { !it.vpn && it.address.javaClass == tv.javaClass && sameSubnet(it.address, tv, it.prefix) }
     }
 
     fun sameSubnet(a: InetAddress, b: InetAddress, prefix: Int): Boolean {

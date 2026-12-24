@@ -580,6 +580,15 @@
     <string name="st_en_ligne_oublier">Forget the key and the account</string>
     <string name="st_en_ligne_cle_ok">Key accepted by OpenSubtitles.</string>
     <string name="st_en_ligne_quota">Downloads left today: %1$d</string>
+    <string name="tele_taille_inconnue">The phone does not know this file\'s size: the TV would get it empty. Open it from « My files ».</string>
+    <string name="tele_certificat_change">This TV shows a new certificate (fingerprint %1$s…). A Chromecast renews its own every day or two; if you are at home, on your network, you can keep it.</string>
+    <string name="tele_garder_certificat">Keep the new certificate and go on</string>
+    <string name="tele_oublier_teles">Forget known TVs</string>
+    <string name="tele_teles_oubliees">TVs forgotten: their certificate will be kept again at the next connection</string>
+    <string name="tele_fichier_indisponible">This file is not available for the TV yet.</string>
+    <string name="st_en_ligne_quota_jour">Downloads allowed a day: %1$d</string>
+    <string name="st_en_ligne_charge">Subtitles loaded.</string>
+    <string name="st_en_ligne_charge_quota">Subtitles loaded. Downloads left today: %1$d</string>
     <string name="st_en_ligne_vpn">The VPN is down: the search waits for it and will go on its own.</string>
     <string name="st_en_ligne_erreur">OpenSubtitles refused: %1$s</string>
     <string name="st_en_ligne_titre">Online subtitles</string>

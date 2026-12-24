@@ -13,6 +13,8 @@ data class TvDevice(
     /** DLNA only: the address of its description. */
     val location: String? = null,
     val model: String? = null,
+    /** Chromecast only: its mDNS service name, to see it go (onServiceLost names only that). */
+    val service: String? = null,
 ) {
     enum class Kind { CHROMECAST, DLNA }
 }

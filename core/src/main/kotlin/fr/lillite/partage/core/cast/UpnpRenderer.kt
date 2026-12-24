@@ -17,8 +17,17 @@ class UpnpRenderer(
         fun post(url: String, soapAction: String, body: String): Pair<Int, String>
 
         companion object {
-            val DEFAULT = Http { url, action, body ->
-                val c = java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection
+            val DEFAULT = over { it.openConnection() }
+
+            /**
+             * SOAP through [open] (the TV's network), to an address of the local network only, no
+             * redirection followed, the answer bounded.
+             */
+            fun over(allow: (java.net.InetAddress) -> Boolean = CastNet::isTv, open: (java.net.URL) -> java.net.URLConnection) = Http { url, action, body ->
+                val u = java.net.URI(url)
+                require(allow(java.net.InetAddress.getByName(u.host))) { "adresse hors du réseau local refusée" }
+                val c = open(u.toURL()) as java.net.HttpURLConnection
+                c.instanceFollowRedirects = false
                 c.requestMethod = "POST"
                 c.connectTimeout = TIMEOUT_MS
                 c.readTimeout = TIMEOUT_MS
@@ -27,7 +36,25 @@ class UpnpRenderer(
                 c.setRequestProperty("SOAPACTION", "\"$action\"")
                 c.outputStream.use { it.write(body.toByteArray()) }
                 val code = c.responseCode
-                code to ((if (code < 400) c.inputStream else c.errorStream)?.use { it.readBytes().decodeToString() }.orEmpty())
+                try {
+                    code to ((if (code < 400) c.inputStream else c.errorStream)?.use { bounded(it) }.orEmpty())
+                } finally {
+                    c.disconnect()
+                }
+            }
+
+            private const val MAX_ANSWER = 256 * 1024
+
+            private fun bounded(input: java.io.InputStream): String {
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8 * 1024)
+                while (true) {
+                    val r = input.read(buf)
+                    if (r < 0) break
+                    out.write(buf, 0, r)
+                    if (out.size() > MAX_ANSWER) throw java.io.IOException("réponse de la télé trop longue")
+                }
+                return out.toByteArray().decodeToString()
             }
         }
     }
@@ -95,7 +122,8 @@ class UpnpRenderer(
         /** Reads a device description (fetched from [location]) into a renderer, or null if it has no AVTransport. */
         fun fromDescription(location: String, xml: String, http: Http = Http.DEFAULT): UpnpRenderer? {
             val root = UpnpXml.parse(xml)
-            val base = UpnpXml.text(root, "URLBase")?.takeIf { it.isNotBlank() } ?: location
+            // URLBase is the device's word: kept only when it names the description's own host and port
+            val base = UpnpXml.text(root, "URLBase")?.trim()?.takeIf { it.isNotBlank() && sameOrigin(it, location) } ?: location
             val device = UpnpXml.find(root, "device") ?: return null
             val name = UpnpXml.text(device, "friendlyName").orEmpty().ifBlank { UpnpXml.text(device, "modelName").orEmpty() }
             val services = services(root)
@@ -118,6 +146,12 @@ class UpnpRenderer(
             UpnpXml.find(root, "device")?.let(::walk)
             return out
         }
+
+        private fun sameOrigin(a: String, b: String): Boolean = runCatching {
+            val x = java.net.URI(a)
+            val y = java.net.URI(b)
+            x.scheme == y.scheme && x.host == y.host && x.port == y.port
+        }.getOrDefault(false)
 
         /** A control address on the same host as the description only (never sent elsewhere). */
         fun resolve(base: String, path: String): String {

@@ -94,10 +94,25 @@ class CastClientTest {
             CastClient("127.0.0.1", tv.port, trust).use { it.connect() }
             assertEquals(CastTestTls.fingerprint(ks), trust.seen)
         }
-        FakeCastReceiver(CastTestTls.keyStore()).use { tv ->
+        val renewed = CastTestTls.keyStore()
+        FakeCastReceiver(renewed).use { tv ->
             val e = runCatching { CastClient("127.0.0.1", tv.port, CastTrust(CastTestTls.fingerprint(ks))).use { it.connect() } }.exceptionOrNull()
             assertNotNull(e)
             assertTrue(e!!.message.orEmpty(), e.message.orEmpty().contains("changé"))
+            // the new fingerprint is given, for the person to keep it or not
+            assertEquals(CastTestTls.fingerprint(renewed), (e as CastTrust.Changed).fingerprint)
+            // kept: the same TV is reached again
+            FakeCastReceiver(renewed).use { again -> CastClient("127.0.0.1", again.port, CastTrust(e.fingerprint)).use { it.connect() } }
+        }
+    }
+
+    @Test
+    fun aHostThatSaysNothingInTlsDoesNotHoldTheThread() {
+        java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress()).use { mute ->
+            val t0 = System.currentTimeMillis()
+            val e = runCatching { CastClient("127.0.0.1", mute.localPort, CastTrust(null)).use { it.connect() } }.exceptionOrNull()
+            assertTrue(e is java.io.IOException)
+            assertTrue(System.currentTimeMillis() - t0 < 12_000)
         }
     }
 }

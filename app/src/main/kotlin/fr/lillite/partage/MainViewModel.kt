@@ -1901,8 +1901,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val current = files.firstOrNull { it.index == index } ?: return@runCatching null
                 fr.lillite.partage.player.PlayItems.ofTorrent(id, current, files, save, settings.value.player.subtitlesNearby) { bt.streamUrl(id, it) }
             }.getOrNull()
-            if (items.isNullOrEmpty()) playWith(id, index, path)
-            else fr.lillite.partage.player.Play.open(app, items, tv = tv)
+            // « Lire sur la télé » never falls back to another app's player: it says why instead
+            if (items.isNullOrEmpty()) {
+                if (tv) _message.value = app.getString(R.string.tele_fichier_indisponible) else playWith(id, index, path)
+            } else {
+                fr.lillite.partage.player.Play.open(app, items, tv = tv)
+            }
         }
     }
 

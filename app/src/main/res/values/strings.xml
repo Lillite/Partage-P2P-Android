@@ -585,6 +585,15 @@
     <string name="st_en_ligne_oublier">Oublier la clé et le compte</string>
     <string name="st_en_ligne_cle_ok">Clé acceptée par OpenSubtitles.</string>
     <string name="st_en_ligne_quota">Téléchargements restants aujourd\'hui : %1$d</string>
+    <string name="tele_taille_inconnue">Le téléphone ne connaît pas la taille de ce fichier : la télé le recevrait vide. Ouvrez-le depuis « Mes fichiers ».</string>
+    <string name="tele_certificat_change">Cette télé présente un nouveau certificat (empreinte %1$s…). Un Chromecast renouvelle le sien tout seul tous les un ou deux jours ; si vous êtes chez vous, sur votre réseau, vous pouvez le garder.</string>
+    <string name="tele_garder_certificat">Garder le nouveau certificat et reprendre</string>
+    <string name="tele_oublier_teles">Oublier les télés connues</string>
+    <string name="tele_teles_oubliees">Télés oubliées : leur certificat sera repris à la prochaine connexion</string>
+    <string name="tele_fichier_indisponible">Ce fichier n\'est pas encore disponible pour la télé.</string>
+    <string name="st_en_ligne_quota_jour">Téléchargements autorisés par jour : %1$d</string>
+    <string name="st_en_ligne_charge">Sous-titres chargés.</string>
+    <string name="st_en_ligne_charge_quota">Sous-titres chargés. Téléchargements restants aujourd\'hui : %1$d</string>
     <string name="st_en_ligne_vpn">Le VPN est coupé : la recherche attend son retour et partira toute seule.</string>
     <string name="st_en_ligne_erreur">OpenSubtitles a refusé : %1$s</string>
     <string name="st_en_ligne_titre">Sous-titres en ligne</string>

@@ -16,7 +16,7 @@ object SubtitleVtt {
         val body = text.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
         val out = StringBuilder(HEADER)
         for (line in body.lines()) {
-            out.append(if (SRT_TIME.containsMatchIn(line)) line.replace(SRT_COMMA, "$1.$2") else line).append('\n')
+            out.append(if (SRT_TIME.containsMatchIn(line)) time(line) else text(line)).append('\n')
         }
         return out.toString()
     }
@@ -51,6 +51,15 @@ object SubtitleVtt {
         return vtt(start) + " --> " + vtt(end) + "\n" + t
     }
 
+    /** « 0:00:01,000 » and « 00:00:01,000 » both become « 00:00:01.000 », as WebVTT reads them. */
+    private fun time(line: String): String = line.replace(SRT_CLOCK) { m ->
+        val (h, rest, ms) = m.destructured
+        h.padStart(2, '0') + rest + "." + ms.padEnd(3, '0')
+    }
+
+    /** A bare « & » or « < » ends a WebVTT cue early: written as entities; tags such as <i> kept. */
+    private fun text(line: String): String = line.replace(BARE_AMP, "&amp;").replace(BARE_LT, "&lt;")
+
     private fun clock(v: String): Long? = ASS_TIME.matchEntire(v.trim())?.destructured?.let { (h, m, s, cs) ->
         ((h.toLong() * 60 + m.toLong()) * 60 + s.toLong()) * 1000 + cs.padEnd(3, '0').take(3).toLong()
     }
@@ -60,7 +69,9 @@ object SubtitleVtt {
     private const val HEADER = "WEBVTT\n\n"
     private val DEFAULT_FIELDS = listOf("layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text")
     private val SRT_TIME = Regex("""\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*-->""")
-    private val SRT_COMMA = Regex("""(\d{2}:\d{2}:\d{2}),(\d{1,3})""")
+    private val SRT_CLOCK = Regex("""(\d{1,2})(:\d{2}:\d{2})[,.](\d{1,3})""")
+    private val BARE_AMP = Regex("""&(?![a-zA-Z]+;|#\d+;)""")
+    private val BARE_LT = Regex("""<(?!/?(?:i|b|u|c|v|lang|ruby|rt)\b[^>]*>)""")
     private val ASS_TIME = Regex("""(\d+):(\d{2}):(\d{2})[.:](\d{1,3})""")
     private val TAGS = Regex("""\{[^}]*\}""")
 }

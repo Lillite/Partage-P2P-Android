@@ -87,14 +87,18 @@ internal fun OpenSubtitlesSettings(keys: MediaKeys) {
             if (busy) CircularProgressIndicator(Modifier.padding(start = 12.dp))
             if (hasKey) {
                 TextButton({
-                    OnlineSubtitles.forget(keys)
-                    status = null
+                    // six sealed writes: off the main thread
+                    scope.launch {
+                        withContext(Dispatchers.IO) { OnlineSubtitles.forget(keys) }
+                        status = null
+                    }
                 }, Modifier.testTag("opensubtitles-oublier")) { Text(stringResource(R.string.st_en_ligne_oublier)) }
             }
         }
         status?.let { c ->
             val text = when (c) {
                 is Checked.Quota -> stringResource(R.string.st_en_ligne_quota, c.left)
+                is Checked.PerDay -> stringResource(R.string.st_en_ligne_quota_jour, c.allowed)
                 Checked.KeyOk -> stringResource(R.string.st_en_ligne_cle_ok)
                 is Checked.Waiting -> stringResource(R.string.st_en_ligne_vpn)
                 is Checked.Refused -> stringResource(R.string.st_en_ligne_erreur, c.why)
@@ -107,6 +111,9 @@ internal fun OpenSubtitlesSettings(keys: MediaKeys) {
 /** What the check said. */
 private sealed interface Checked {
     data class Quota(val left: Int) : Checked
+
+    /** The account's downloads a day, when OpenSubtitles does not say how many are left. */
+    data class PerDay(val allowed: Int) : Checked
 
     data object KeyOk : Checked
 
@@ -125,7 +132,10 @@ private fun save(keys: MediaKeys, key: String, user: String, pass: String): Chec
         val a = OnlineSubtitles.signIn(keys)
         // a key alone: one search tells if OpenSubtitles accepts it
         if (a == null) OpenSubtitles(requireNotNull(keys[OnlineSubtitles.KEY]), OnlineSubtitles.http, OnlineSubtitles.base).search("0000000000000000", 1, null, emptyList())
-        a?.allowedDownloads?.let { Checked.Quota(it) } ?: Checked.KeyOk
+        if (a == null) return@runCatching Checked.KeyOk
+        val left = runCatching { OnlineSubtitles.client(keys).remaining() }.getOrNull()
+        left?.let { keys.set(OnlineSubtitles.QUOTA, it.toString()) }
+        left?.let { Checked.Quota(it) } ?: a.allowedDownloads?.let { Checked.PerDay(it) } ?: Checked.KeyOk
     }.getOrElse { Checked.Refused(it.message ?: it.javaClass.simpleName) }
 }
 
@@ -152,7 +162,8 @@ internal fun OnlineSubtitlesDialog(player: ExoPlayer, item: PlayItem, keys: Medi
     var found by remember { mutableStateOf<List<OpenSubtitles.Found>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var waiting by remember { mutableStateOf<String?>(null) }
-    var quota by remember { mutableStateOf<Int?>(null) }
+    // the downloads left as last said by OpenSubtitles (after a check or a download)
+    val quota = remember { keys[OnlineSubtitles.QUOTA]?.toIntOrNull() }
     var round by remember { mutableStateOf(0) }
     val noKey = !OnlineSubtitles.configured(keys)
     LaunchedEffect(byName, round) {
@@ -164,7 +175,7 @@ internal fun OnlineSubtitlesDialog(player: ExoPlayer, item: PlayItem, keys: Medi
             if (waiting == null) break
             delay(WAIT_MS)
         }
-        val r = withContext(Dispatchers.IO) { runCatching { search(keys, item, languages, byName && OpenSubtitles.nameAllowed(privateTorrent, byName)) } }
+        val r = withContext(Dispatchers.IO) { runCatching { search(keys, item, languages, OpenSubtitles.query(item.title, privateTorrent, byName)) } }
         r.onSuccess { found = it }.onFailure { error = it.message ?: it.javaClass.simpleName }
     }
     AlertDialog(
@@ -193,8 +204,9 @@ internal fun OnlineSubtitlesDialog(player: ExoPlayer, item: PlayItem, keys: Medi
                             scope.launch {
                                 val got = withContext(Dispatchers.IO) { runCatching { fetch(context, keys, f) } }
                                 got.onSuccess { (sub, left) ->
-                                    quota = left
                                     SubtitleSwap.add(player, item, sub)
+                                    val said = left?.let { context.getString(R.string.st_en_ligne_charge_quota, it) } ?: context.getString(R.string.st_en_ligne_charge)
+                                    android.widget.Toast.makeText(context, said, android.widget.Toast.LENGTH_LONG).show()
                                     close()
                                 }.onFailure { error = it.message }
                             }
@@ -220,11 +232,12 @@ internal fun OnlineSubtitlesDialog(player: ExoPlayer, item: PlayItem, keys: Medi
     )
 }
 
-/** By hash for a finished file on disk (says no name), by name when allowed. */
-private fun search(keys: MediaKeys, item: PlayItem, languages: List<String>, byName: Boolean): List<OpenSubtitles.Found> {
-    val file = item.path?.let(::java.io.File)?.takeIf { it.isFile && !item.isStream }
+/** By hash for a whole file on disk (a torrent's file once finished too; says no name), by [name] when allowed. */
+private fun search(keys: MediaKeys, item: PlayItem, languages: List<String>, name: String?): List<OpenSubtitles.Found> {
+    // a torrent's file is read from disk (file://) once finished: then its hash is whole
+    val finished = !item.isStream || item.uri.startsWith("file:")
+    val file = item.path?.takeIf { finished }?.let(::java.io.File)?.takeIf { OpenSubtitles.hashable(it, item.sizeBytes) }
     val hash = file?.let { runCatching { OpenSubtitlesHash.of(it) }.getOrNull() }
-    val name = item.title.substringBeforeLast('.').takeIf { byName }
     if (hash == null && name == null) return emptyList()
     val langs = languages.map { it.substringBefore('-').lowercase() }.ifEmpty { listOf(java.util.Locale.getDefault().language) }
     return withToken(keys) { it.search(hash, file?.length(), name, langs) }

@@ -47,7 +47,26 @@ class UpnpRendererTest {
 
     private fun renderer(tv: FakeTv): UpnpRenderer {
         val xml = java.net.URI(tv.base + "/desc.xml").toURL().readText()
-        return UpnpRenderer.fromDescription(tv.base + "/desc.xml", xml)!!
+        // the fake TV is on this machine: the test lets loopback through, the app never does
+        return UpnpRenderer.fromDescription(tv.base + "/desc.xml", xml, LOOPBACK)!!
+    }
+
+    @Test
+    fun aUrlBaseOnAnotherHostIsIgnored() {
+        val xml = """<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0"><URLBase>http://203.0.113.9:80/</URLBase>
+<device><friendlyName>T</friendlyName><serviceList><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>
+<controlURL>/avt</controlURL></service></serviceList></device></root>"""
+        val r = UpnpRenderer.fromDescription("http://192.168.1.20:9197/desc.xml", xml)!!
+        val f = UpnpRenderer::class.java.getDeclaredField("avTransport").apply { isAccessible = true }
+        assertEquals("http://192.168.1.20:9197/avt", f.get(r))
+    }
+
+    @Test
+    fun soapGoesOnlyToTheLocalNetwork() {
+        val e = runCatching { UpnpRenderer.Http.DEFAULT.post("http://203.0.113.9/avt", "a#b", "") }.exceptionOrNull()
+        assertTrue(e is IllegalArgumentException)
+        val l = runCatching { UpnpRenderer.Http.DEFAULT.post("http://127.0.0.1:1/avt", "a#b", "") }.exceptionOrNull()
+        assertTrue(l is IllegalArgumentException)
     }
 
     @Test
@@ -130,5 +149,7 @@ class UpnpRendererTest {
 <service><serviceType>urn:schemas-upnp-org:service:AVTransport:3</serviceType><controlURL>/ctl/avt</controlURL></service>
 <service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType><controlURL>ctl/rc</controlURL></service>
 </serviceList></device></root>"""
+
+        val LOOPBACK = UpnpRenderer.Http.over({ it.isLoopbackAddress }) { it.openConnection() }
     }
 }

@@ -41,9 +41,10 @@ object Ssdp {
      * Asks on [local] (the Wi-Fi or Ethernet address, never a VPN one, LG-14) and gathers the
      * answers for [waitMs]. Only answers whose description is on the sender's own address are kept.
      */
-    fun discover(local: InetAddress, waitMs: Int = 3_000, target: String = RENDERER): List<Answer> {
+    fun discover(local: InetAddress, waitMs: Int = 3_000, target: String = RENDERER, bind: (DatagramSocket) -> Unit = {}): List<Answer> {
         val found = LinkedHashMap<String, Answer>()
         DatagramSocket(InetSocketAddress(local, 0)).use { s ->
+            bind(s)
             s.soTimeout = 300
             val ask = search(target).toByteArray()
             val group = InetAddress.getByName(GROUP)
