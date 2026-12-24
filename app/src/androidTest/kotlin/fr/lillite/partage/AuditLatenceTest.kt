@@ -1,6 +1,7 @@
 package fr.lillite.partage
 
 import android.os.StrictMode
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -80,14 +81,24 @@ class AuditLatenceTest {
         auditer {
             repeat(2) {
                 compose.runOnUiThread { vm.openSiteSettings(site) }
-                compose.waitUntil("réglages du site $site affichés", 20_000) {
-                    compose.onAllNodes(hasTestTag("reglages-site"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                try {
+                    compose.waitUntil("réglages du site $site affichés", 20_000) { present("reglages-site") }
+                } catch (e: ComposeTimeoutException) {
+                    // what stood in the way, read off the main thread: the dialog asked for, still reading, or no definition
+                    val info = runCatching { vm.siteCatalog.info(site)?.name ?: "aucune" }.getOrElse { "erreur ${it.javaClass.name} : ${it.message}" }
+                    throw AssertionError(
+                        "${e.message} ; fenêtre demandée : ${vm.siteSettings.value} ; lecture en cours : ${present("reglages-site-lecture")} ; " +
+                            "définition lue par le test : $info ; introuvables : ${vm.siteCatalog.unavailable.value}",
+                        e,
+                    )
                 }
                 compose.runOnUiThread { vm.closeSiteSettings() }
                 compose.waitForIdle()
             }
         }
     }
+
+    private fun present(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     private fun auditer(tour: () -> Unit) {
         val points = ConcurrentHashMap<String, Int>()
