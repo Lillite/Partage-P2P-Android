@@ -66,6 +66,8 @@ class KadPublisher(
     private val now: () -> Long = { System.currentTimeMillis() },
     /** Media details of a file (MD4 hex), published with its keywords as eMule does. */
     private val media: (String) -> MediaInfo? = { null },
+    /** RS-44: the file's verified AICH root (20 bytes), published with its keywords to Kad 9+ nodes. */
+    private val aich: (KnownFile) -> ByteArray? = { null },
 ) {
     private val stateFile = File(dataDir, "kad-publish.tsv")
     /** "k:<keyword>", "s:<md4>", "n:<md4>" → next publish time (ms). */
@@ -185,7 +187,7 @@ class KadPublisher(
         }
     }
 
-    private fun keywordEntry(f: KnownFile): KadSearchEntry {
+    internal fun keywordEntry(f: KnownFile): KadSearchEntry {
         val e = KadSearchEntry(KadId(Hash.fromBytes(f.md4)))
         e.info.add(Tag.tag(Tag.TAG_FILENAME, null, f.name))
         e.info.add(Tag.varInt(Tag.TAG_FILESIZE, f.size))
@@ -201,6 +203,8 @@ class KadPublisher(
                 if (m.codec.isNotEmpty()) e.info.add(Tag.tag(Tag.TAG_MEDIA_CODEC, null, m.codec))
             }
         }
+        // eMule's last tag; the publish leaves it out for nodes older than Kad 9 (Publish.requestFor)
+        aich(f)?.takeIf { it.size == Aich.HASH }?.let { e.info.add(Tag.bsob(Tag.TAG_KADAICHHASHPUB, it)) }
         return e
     }
 

@@ -36,6 +36,9 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0011-request-allowed-fast-after-files-checked | +7 / −1 | `torrent.cpp` | fonction : `FermetureWebRtcTest.desPiecesAllowedFastRecuesPendantLaVerificationSontDemandeesEnsuite` |
 | libtorrent 0012-pin-v2-rehash-buffers | +43 / −7 | `aux_/disk_cache.hpp`, `disk_cache.cpp`, `pread_disk_io.cpp` | intégrité : banc C++ `native/tests/banc-hachage-v2.sh` (CI du moteur Linux) |
 | libtorrent 0013-webrtc-after-torrent-abort | +86 / −29 | `aux_/rtc_signaling.hpp`, `rtc_signaling.cpp`, `torrent.cpp`, `peer_list.cpp`, `tracker_manager.cpp` | reprise de libtorrent RC_2_1 ; non-régression : `FermetureWebRtcTest.deuxConnexionsWebRtcEntreLesMemesSessionsSeFermentSansErreur`, `SignalisationWebRtcFermeeTest` |
+| libtorrent 0014-ip-filter-disconnect-before-erase | +149 / −99 | `aux_/peer_list.hpp`, `peer_list.cpp`, `torrent.cpp`, `test_peer_list.cpp` | reprise de libtorrent RC_2_1 (RS-48) ; tests C++ `test_peer_list` (`native/tests/tests-libtorrent.sh`) |
+| libtorrent 0015-ip-port-filter-skip-i2p-peers | +122 / −12 | `peer_list.cpp`, `session_impl.cpp`, `torrent.cpp`, `test_peer_list.cpp` | reprise de libtorrent RC_2_1 (RS-48) ; tests C++ `test_peer_list` (`native/tests/tests-libtorrent.sh`) |
+| libtorrent 0016-port-filter-skip-webrtc-peers | +63 / −0 | `peer_list.cpp`, `test_peer_list.cpp` | reprise de libtorrent RC_2_1 (RS-48) ; tests C++ `test_peer_list`, `FiltresWebRtcTest.ignorerLesPortsPrivilegiesNeCoupePasUnPairWebRtc` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
 
@@ -321,7 +324,7 @@ compilée pour `linux-x86_64`.
   d'annonce WebSocket sans offres pour un torrent retiré, ni pendant l'arrêt de la session).
   L'empreinte de l'essaim de 0010 est gardée. Non repris (dépendent d'autres changements amont) :
   le refus des torrents SSL dans `rtc_allowed()`, `disconnect_and_erase()` des filtres d'IP et de
-  ports.
+  ports (repris depuis dans 0014).
 - **Vérification.** La course n'a pas été reproduite à la demande : le poste local ne joint pas
   les trackers publics, et le nouveau test
   `FermetureWebRtcTest.deuxConnexionsWebRtcEntreLesMemesSessionsSeFermentSansErreur` (deux
@@ -331,6 +334,95 @@ compilée pour `linux-x86_64`.
   `SignalisationWebRtcFermeeTest` (2) et `PerformanceTest` verts. Les tickets restent ouverts tant
   que la CI n'a pas tourné assez longtemps sans rechute.
 - **Amont.** Déjà corrigé dans libtorrent RC_2_1 (correctifs repris).
+
+### Nouveautés amont de RS-48 (filtres, DHT, I2P par torrent)
+
+Le cahier RS (RS-48) demandait de reprendre de libtorrent, sans changer de version (accord du fil
+BitTorrent : pas avant libtorrent 2.1.4 ou 2.2), le filtre d'IP appliqué aux pairs WebRTC et aux
+nœuds DHT, la protection de la DHT contre l'inondation par un même préfixe IPv6, et les drapeaux
+I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
+
+- **déjà dans libtorrent 2.1.3**, donc déjà dans le moteur, sans correctif :
+  [« apply the IP filter to WebRTC peers »](https://github.com/arvidn/libtorrent/commit/4e0cd613c871a408b9fe1a43bf7fe3874c45f9ae) (4e0cd613),
+  [« apply IP filter to DHT traffic »](https://github.com/arvidn/libtorrent/commit/abc121b1e91ee876552e048b5d19eccc8e05f299) (abc121b1, dès 2.1.1, réglage
+  `apply_filter_to_dht` vrai par défaut) et
+  [« mitigate IPv6 flooding of the DHT »](https://github.com/arvidn/libtorrent/commit/6089cdeead62cea6a610d2006c5496952ac9a972) (6089cdee : 16 pairs au plus par /56 IPv6 et
+  par torrent dans le stockage DHT). Leurs tests amont (`test_webtorrent_transfer`, `test_dht`,
+  `test_dht_storage`) passent sur libtorrent 2.1.3 avec nos correctifs 0001 à 0016 (en local, en
+  mode debug avec AddressSanitizer, et en CI par `native/tests/tests-libtorrent.sh`) ;
+- **repris** : les trois correctifs amont postérieurs à 2.1.3 qui corrigent ces filtres sur la
+  liste des pairs (0014 à 0016 ci-dessous) ;
+- **non repris** : [« new controls for i2p torrents and mixed mode, per torrent »](https://github.com/arvidn/libtorrent/commit/5a3b1433d5201c06b03593309858d35d9356a847)
+  (5a3b1433 : drapeaux `allow_i2p_peers` et `allow_clearnet_peers`, et PEX I2P sur tout torrent qui
+  admet I2P). Raisons : la décision de RS-48 ne les garde que si un banc montre un gain, et ce banc
+  n'est pas faisable en CI (il faut le vrai réseau I2P, sans tunnels hors ligne) ; le changement
+  touche l'API publique (`torrent_flags`, deux bits nouveaux, `torrent_handle`, données de reprise)
+  et les liaisons SWIG ; l'appli a déjà son modèle (marque `I2P_TORRENT` par torrent et réglage
+  `i2pMixed` de session, libtorrent `allow_i2p_mixed`), qui couvre « I2P seul » et « mixte ». Le
+  gain attendu (mixte pour un torrent, I2P seul pour un autre, au même moment ; PEX I2P sur un
+  torrent ordinaire) arrivera avec la montée en 2.1.4 ou 2.2.
+
+### 0014-ip-filter-disconnect-before-erase
+
+- **Problème.** `peer_list::apply_ip_filter()` et `apply_port_filter()` (appelés quand le filtre
+  d'IP change, quand le filtre de ports change ou quand « Ignorer les ports < 1024 » est activé)
+  coupaient puis effaçaient les pairs bloqués un par un. Couper une connexion rappelle
+  `torrent::remove_peer()`, qui touche au sélecteur de pièces ; or les entrées déjà effacées par les
+  tours précédents sont libérées mais encore connues du sélecteur de pièces et du module smart ban
+  jusqu'au `peers_erased()` final : lecture ou écriture dans une entrée libérée. Avec plusieurs
+  connexions par IP (le préréglage de l'appli), `connection_closed()` pouvait aussi effacer
+  l'entrée du pair qu'on était en train de couper. L'appli change le filtre en cours de route
+  (bannir une IP, listes de blocage, filtre par pays).
+- **Correctif.** Reprise de [« simplify and fix re-entrancy issiue in peer_list::apply_ip_filter()
+  and peer_list::apply_port_filter() »](https://github.com/arvidn/libtorrent/commit/f11dad34a957bc4ffdad1e4888870ba07d3c3be4) (f11dad34, RC_2_1, 18 déc.) : les pairs bloqués
+  sont d'abord relevés, puis tous coupés (chacun verrouillé pendant sa coupure, pour que
+  `connection_closed()` ne l'efface pas), puis seulement effacés (`disconnect_and_erase()`). Les deux
+  fonctions rendent la liste des adresses coupées au lieu de remplir un paramètre. C'est la partie
+  laissée de côté par 0013 (elle attendait l'effacement par pointeur, apporté par 0013).
+- **Vérification.** Tests C++ amont ajoutés à `test/test_peer_list.cpp` :
+  `ip_filter_disconnect_before_erase`, `port_filter_disconnect_before_erase`,
+  `ip_filter_incoming_multiple_connections_per_ip`. En local (CMake, debug, AddressSanitizer) :
+  `test_peer_list` 45 tests verts ; les deux premiers échouent si l'on remet la coupure et
+  l'effacement entrelacés de 2.1.3. En CI : `native/tests/tests-libtorrent.sh` contre le moteur
+  Linux compilé.
+- **Amont.** Déjà corrigé dans libtorrent RC_2_1 (correctif repris).
+
+### 0015-ip-port-filter-skip-i2p-peers
+
+- **Problème.** Un pair I2P n'a ni adresse IP ni port : sa fausse adresse est `0.0.0.0` et son
+  port 0. Le filtre d'IP (beaucoup de listes de blocage bloquent `0.0.0.0/8`) et le filtre des
+  ports privilégiés (« Ignorer les ports < 1024 ») effaçaient donc tous les pairs I2P de la liste et
+  coupaient leurs connexions ; une connexion I2P entrante était refusée de même par la session et
+  par le torrent. Une assertion de cohérence de la liste se trompait aussi en mode mixte (les pairs
+  I2P sont rangés après les pairs IP).
+- **Correctif.** Reprise de [« fix peer_list issue combining ip- and port filter with I2P torrents,
+  especially mixed mode »](https://github.com/arvidn/libtorrent/commit/00721b0f504cdf164db094a16d7927ad06ded5b5) (00721b0f, RC_2_1, 20 déc.) : les filtres d'IP et de ports
+  sautent les pairs I2P (`apply_ip_filter`, `apply_port_filter`, connexion entrante de la session et
+  du torrent, `torrent::update_peer_port()`). Non repris : la suppression d'un commentaire et
+  les tests amont qui dépendent de la recherche des destinations I2P par empreinte (e3ce3797, non
+  repris) ; les tests sont réécrits avec les destinations complètes de 2.1.3.
+- **Vérification.** Tests C++ `ip_filter_i2p`, `port_filter_i2p`, `mixed_ip_and_i2p_peers` dans
+  `test/test_peer_list.cpp`. En local : verts ; `ip_filter_i2p` et `port_filter_i2p` échouent sans
+  le correctif. Non testable par l'appli sans le réseau I2P.
+- **Amont.** Déjà corrigé dans libtorrent RC_2_1 (correctif repris).
+
+### 0016-port-filter-skip-webrtc-peers
+
+- **Problème.** Un pair WebRTC n'a pas de port d'écoute (0 dans la liste des pairs). Activer
+  « Ignorer les ports < 1024 » (`no_connect_privileged_ports`) ou poser un filtre de ports qui
+  couvre 0 coupait donc toutes les connexions WebRTC du torrent et effaçait leurs pairs, retrouvés
+  seulement à l'annonce WebTorrent suivante.
+- **Correctif.** Reprise de [« fix peer_list issue combining port filter with WebRTC peers »](https://github.com/arvidn/libtorrent/commit/ca0081dd028b863801b8b435f9ea2fb8c46db0b0)
+  (ca0081dd, RC_2_1, 20 déc.) : `apply_port_filter()` saute les pairs WebRTC (on ne les appelle
+  jamais, et le port distant d'une connexion WebRTC n'est pas un port de service).
+- **Vérification.** Tests C++ amont `port_filter_rtc`, `port_filter_rtc_connected` (verts en local,
+  en échec sans le correctif) ; test de l'appli
+  `FiltresWebRtcTest.ignorerLesPortsPrivilegiesNeCoupePasUnPairWebRtc` (deux sessions en WebRTC
+  par un tracker WebTorrent local, réglage activé en plein transfert : le pair reste et le fichier
+  arrive). `FiltresWebRtcTest.unPairWebRtcDUneAdresseBloqueeEstRefuse` garde en plus le filtre
+  d'IP WebRTC de 2.1.3 (le seeder bloque toutes les adresses : pas de métadonnées). Ces deux tests
+  ne tournent qu'en CI (moteur natif Linux).
+- **Amont.** Déjà corrigé dans libtorrent RC_2_1 (correctif repris).
 
 ## i2pd
 

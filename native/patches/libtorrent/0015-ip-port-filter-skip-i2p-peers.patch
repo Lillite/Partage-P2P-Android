@@ -1,0 +1,208 @@
+diff --git a/src/peer_list.cpp b/src/peer_list.cpp
+index 9b8cb76..50d0694 100644
+--- a/src/peer_list.cpp
++++ b/src/peer_list.cpp
+@@ -171,6 +171,10 @@ namespace libtorrent::aux {
+ 		{
+ 			if (p == m_locked_peer)
+ 				continue;
++#if TORRENT_USE_I2P
++			if (p->is_i2p_addr)
++				continue;
++#endif
+ 			if ((filter.access(p->address()) & ip_filter::blocked) == 0)
+ 				continue;
+ 			if (p->connection)
+@@ -204,6 +208,10 @@ namespace libtorrent::aux {
+ 		{
+ 			if (p == m_locked_peer)
+ 				continue;
++#if TORRENT_USE_I2P
++			if (p->is_i2p_addr)
++				continue;
++#endif
+ 			if ((filter.access(p->port) & port_filter::blocked) == 0)
+ 				continue;
+ 			if (p->connection)
+@@ -1435,7 +1443,7 @@ namespace libtorrent::aux {
+ 			if (i == m_peers.begin() + 1) prev = m_peers.begin();
+ 			if (prev != m_peers.end())
+ 			{
+-				TORRENT_ASSERT(!((*i)->address() < (*prev)->address()));
++				TORRENT_ASSERT(!peer_address_compare()(*i, *prev));
+ 			}
+ 			torrent_peer const& p = **i;
+ 			TORRENT_ASSERT(p.in_use);
+diff --git a/src/session_impl.cpp b/src/session_impl.cpp
+index 3226ad5..52c29d8 100644
+--- a/src/session_impl.cpp
++++ b/src/session_impl.cpp
+@@ -3218,11 +3218,15 @@ retry:
+ 		if (!is_local(endp.address()))
+ 			m_stats_counters.set_value(counters::has_incoming_connections, 1);
+ 
+-		// this filter is ignored if a single torrent
+-		// is set to ignore the filter, since this peer might be
+-		// for that torrent
+-		if (m_stats_counters[counters::non_filter_torrents] == 0
+-			&& m_ip_filter
++#if TORRENT_USE_I2P
++		bool const i2p = is_i2p(s);
++#else
++		bool const i2p = false;
++#endif
++		// i2p peers have no IP address to filter on. This filter is also
++		// ignored if a single torrent is set to ignore the filter, since this
++		// peer might be for that torrent
++		if (!i2p && m_stats_counters[counters::non_filter_torrents] == 0 && m_ip_filter
+ 			&& (m_ip_filter->access(endp.address()) & ip_filter::blocked))
+ 		{
+ #ifndef TORRENT_DISABLE_LOGGING
+diff --git a/src/torrent.cpp b/src/torrent.cpp
+index c70466b..9b0de63 100644
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -8210,8 +8210,11 @@ namespace {
+ 			< settings().get_int(settings_pack::connections_limit) || ignore_limit);
+ 
+ 		TORRENT_ASSERT(target.address() == peerinfo->address());
+-		TORRENT_ASSERT(!m_apply_ip_filter
+-			|| !m_ip_filter
++		TORRENT_ASSERT(
++#if TORRENT_USE_I2P
++			peerinfo->is_i2p_addr ||
++#endif
++			!m_apply_ip_filter || !m_ip_filter
+ 			|| (m_ip_filter->access(peerinfo->address()) & ip_filter::blocked) == 0);
+ 
+ 		// this is where we determine if we open a regular TCP connection
+@@ -8692,8 +8695,12 @@ namespace {
+ 
+ 		m_has_incoming = true;
+ 
+-		if (m_apply_ip_filter
+-			&& m_ip_filter
++#if TORRENT_USE_I2P
++		bool const i2p = aux::is_i2p(p->get_socket());
++#else
++		bool const i2p = false;
++#endif
++		if (!i2p && m_apply_ip_filter && m_ip_filter
+ 			&& m_ip_filter->access(p->remote().address()) & ip_filter::blocked)
+ 		{
+ 			if (m_ses.alerts().should_post<peer_blocked_alert>())
+@@ -12183,10 +12190,15 @@ namespace {
+ 		if (port <= 0 || port > 65535)
+ 			return false;
+ 
+-		if (m_ses.get_port_filter().access(std::uint16_t(port)) & port_filter::blocked)
++#if TORRENT_USE_I2P
++		bool const i2p = p->is_i2p_addr;
++#else
++		bool const i2p = false;
++#endif
++		if (!i2p && m_ses.get_port_filter().access(std::uint16_t(port)) & port_filter::blocked)
+ 			return false;
+ 
+-		if (settings().get_bool(settings_pack::no_connect_privileged_ports) && port < 1024)
++		if (!i2p && settings().get_bool(settings_pack::no_connect_privileged_ports) && port < 1024)
+ 			return false;
+ 
+ 		need_peer_list();
+diff --git a/test/test_peer_list.cpp b/test/test_peer_list.cpp
+index 73e2c47..5a26e00 100644
+--- a/test/test_peer_list.cpp
++++ b/test/test_peer_list.cpp
+@@ -1288,6 +1288,92 @@ TORRENT_TEST(double_connection_loose_i2p)
+ 	TEST_EQUAL(con_in->was_disconnected(), false);
+ }
+ 
++// i2p peers have no IP address or port, an IP filter must not apply to them
++TORRENT_TEST(ip_filter_i2p)
++{
++	torrent_state st = init_state();
++	mock_torrent t(&st);
++	peer_list p(allocator);
++	t.m_p = &p;
++
++	TEST_CHECK(add_i2p_peer(p, st, i2p_dest('b')) != nullptr);
++	TEST_CHECK(add_i2p_peer(p, st, i2p_dest('c')) != nullptr);
++	torrent_peer* const blocked = add_peer(p, st, ep("10.0.0.1", 4000));
++	torrent_peer* const allowed = add_peer(p, st, ep("11.0.0.1", 4000));
++	TEST_CHECK(blocked != nullptr);
++	TEST_CHECK(allowed != nullptr);
++	TEST_EQUAL(p.num_peers(), 4);
++	st.erased.clear();
++
++	// 0.0.0.0 is the address() of i2p peers
++	ip_filter filter;
++	filter.add_rule(addr4("0.0.0.0"), addr4("0.255.255.255"), ip_filter::blocked);
++	filter.add_rule(addr4("10.0.0.0"), addr4("10.255.255.255"), ip_filter::blocked);
++	std::vector<address> const banned = p.apply_ip_filter(filter, &st);
++
++	TEST_EQUAL(banned.size(), 0);
++	TEST_EQUAL(st.erased.size(), 1);
++	TEST_CHECK(st.erased.size() == 1 && st.erased[0] == blocked);
++	TEST_EQUAL(p.num_peers(), 3);
++	TEST_EQUAL(p.num_connect_candidates(), 3);
++	TEST_CHECK(!has_peer(p, ep("10.0.0.1", 4000)));
++	TEST_CHECK(has_peer(p, ep("11.0.0.1", 4000)));
++}
++
++TORRENT_TEST(port_filter_i2p)
++{
++	torrent_state st = init_state();
++	mock_torrent t(&st);
++	peer_list p(allocator);
++	t.m_p = &p;
++
++	TEST_CHECK(add_i2p_peer(p, st, i2p_dest('b')) != nullptr);
++	TEST_CHECK(add_i2p_peer(p, st, i2p_dest('c')) != nullptr);
++	torrent_peer* const blocked = add_peer(p, st, ep("10.0.0.1", 80));
++	torrent_peer* const allowed = add_peer(p, st, ep("11.0.0.1", 4000));
++	TEST_CHECK(blocked != nullptr);
++	TEST_CHECK(allowed != nullptr);
++	TEST_EQUAL(p.num_peers(), 4);
++	st.erased.clear();
++
++	// the same rule no_connect_privileged_ports installs
++	port_filter filter;
++	filter.add_rule(0, 1023, port_filter::blocked);
++	std::vector<tcp::endpoint> const banned = p.apply_port_filter(filter, &st);
++
++	TEST_EQUAL(banned.size(), 0);
++	TEST_EQUAL(st.erased.size(), 1);
++	TEST_CHECK(st.erased.size() == 1 && st.erased[0] == blocked);
++	TEST_EQUAL(p.num_peers(), 3);
++	TEST_EQUAL(p.num_connect_candidates(), 3);
++	TEST_CHECK(!has_peer(p, ep("10.0.0.1", 80)));
++	TEST_CHECK(has_peer(p, ep("11.0.0.1", 4000)));
++}
++
++// in mixed mode the list holds both IP and i2p peers. i2p peers sort after
++// all IP peers, even though their address() is 0.0.0.0
++TORRENT_TEST(mixed_ip_and_i2p_peers)
++{
++	torrent_state st = init_state();
++	mock_torrent t(&st);
++	peer_list p(allocator);
++	t.m_p = &p;
++
++	torrent_peer* const ip_peer = add_peer(p, st, ep("10.0.0.1", 4000));
++	torrent_peer* const i2p_peer = add_i2p_peer(p, st, i2p_dest('b'));
++	torrent_peer* const i2p_peer2 = add_i2p_peer(p, st, i2p_dest('c'));
++	torrent_peer* const ip_peer2 = add_peer(p, st, ep("11.0.0.1", 4000));
++	TEST_CHECK(ip_peer != nullptr);
++	TEST_CHECK(i2p_peer != nullptr);
++	TEST_CHECK(i2p_peer2 != nullptr);
++	TEST_CHECK(ip_peer2 != nullptr);
++	TEST_EQUAL(p.num_peers(), 4);
++	TEST_EQUAL(p.num_connect_candidates(), 4);
++
++	TEST_CHECK(has_peer(p, ep("10.0.0.1", 4000)));
++	TEST_CHECK(has_peer(p, ep("11.0.0.1", 4000)));
++}
++
+ // test double connection (we win)
+ TORRENT_TEST(double_connection_win_i2p)
+ {
