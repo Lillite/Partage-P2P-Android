@@ -21,6 +21,7 @@ on:
       - .github/workflows/releases.yml
       - app/src/main/assets/nouveautes.txt
       - app/src/main/assets/nouveautes-en.txt
+      - app/src/main/assets/nouveautes/**
       - search/src/main/kotlin/fr/lillite/partage/search/trackers/**
   schedule:
     - cron: '17 5 * * *'

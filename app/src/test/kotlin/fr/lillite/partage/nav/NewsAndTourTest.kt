@@ -10,7 +10,7 @@ import java.io.File
 class NewsAndTourTest {
     private val main = File("src/main")
     private fun src(name: String) = File(main, "kotlin/fr/lillite/partage/$name").readText()
-    private val titles = WhatsNew.parse(File(main, "assets/nouveautes.txt").readText()).map { it.title }
+    private val titles = WhatsNew.parse(WhatsNew.assembled(File(main, "assets"))).map { it.title }
 
     @Test fun oa75EveryLinkIsASectionAndOpensAPage() {
         NewsLinks.GO.forEach { (title, target) ->
@@ -26,7 +26,8 @@ class NewsAndTourTest {
         assertTrue(dialog.contains("NewsLinks.target(s.title)") && dialog.contains("vm.goToTarget(target)") && dialog.contains("vm.newsShown(sections.map { it.title })"))
         assertTrue(dialog.contains("vm.openSettings(\"news\")"))
         // the file keeps its format: the release notes are made from it
-        assertTrue(File(main, "assets/nouveautes.txt").readLines().none { it.startsWith("> ") })
+        assertTrue(WhatsNew.assembled(File(main, "assets")).lines().none { it.startsWith("> ") })
+        assertTrue(WhatsNew.assembled(File(main, "assets"), english = true).lines().none { it.startsWith("> ") })
     }
 
     @Test fun oa76OnceForAPhoneThatHadTheAppAndAgainFromReglages() {
