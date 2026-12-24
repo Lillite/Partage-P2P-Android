@@ -84,13 +84,20 @@ class KadVersionTest {
 
     // ---- verify keys and obfuscation ----
 
-    /** Vectors computed by hand (Python, MD5) from eMule's CPrefs::GetUDPVerifyKey. */
-    @Test fun verifyKeyFollowsEmuleDerivation() {
-        assertEquals(0x7DA2DABE, UdpObfuscation.verifyKey(0x12345678, endpointIp("10.77.0.2")))
-        assertEquals(0xF53CB0B4.toInt(), UdpObfuscation.verifyKey(0xDEADBEEF.toInt(), endpointIp("1.2.3.4")))
-        assertEquals(0xC220FB80.toInt(), UdpObfuscation.verifyKey(1, 0))
-        // the test's own copy of eMule's algorithm agrees
-        assertEquals(0x7DA2DABE, EmuleKadCrypt.verifyKey(0x12345678, byteArrayOf(10, 77, 0, 2)))
+    /**
+     * Vectors computed by hand (Python hmac/hashlib) for our own derivation: HMAC-SHA-256 keyed
+     * with the secret over the IP, first word modulo 0xFFFFFFFE, plus 1. Only we compute this key
+     * (the other client echoes it back as an opaque value), so it need not be eMule's MD5.
+     */
+    @Test fun verifyKeyIsOurHmacDerivation() {
+        assertEquals(0x5561E407, UdpObfuscation.verifyKey(0x12345678, endpointIp("10.77.0.2")))
+        assertEquals(0xB0B3325A.toInt(), UdpObfuscation.verifyKey(0xDEADBEEF.toInt(), endpointIp("1.2.3.4")))
+        assertEquals(0xCF0AB9AF.toInt(), UdpObfuscation.verifyKey(1, 0))
+        // never 0 (0 means "no key" on the wire), different per address and per secret
+        val keys = (0 until 256).map { UdpObfuscation.verifyKey(7, it) }
+        assertTrue(keys.none { it == 0 })
+        assertEquals(256, keys.toSet().size)
+        assertTrue(UdpObfuscation.verifyKey(7, 1) != UdpObfuscation.verifyKey(8, 1))
     }
 
     /**

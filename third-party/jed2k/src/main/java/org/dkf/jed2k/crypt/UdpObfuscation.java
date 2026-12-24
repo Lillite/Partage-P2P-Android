@@ -193,19 +193,23 @@ public final class UdpObfuscation {
 
     /**
      * Our verify key for [ip] (an Endpoint IP: first octet in the low byte, i.e. eMule's
-     * sin_addr.s_addr), from our persistent [secret], as eMule's CPrefs::GetUDPVerifyKey:
-     * MD5 of the 64-bit (secret << 32 | ip) in little-endian order, its four 32-bit words xored,
-     * modulo 0xFFFFFFFE, plus 1 (never 0). Stable per IP across restarts.
+     * sin_addr.s_addr), from our persistent [secret]. Only we ever compute it: the other client
+     * keeps it as an opaque 32-bit value and sends it back (eMule's nReceiverVerifyKey), so the
+     * derivation is ours to choose. eMule uses MD5 (CPrefs::GetUDPVerifyKey); we use
+     * HMAC-SHA-256 keyed with the secret over the little-endian IP, its first 32-bit word
+     * modulo 0xFFFFFFFE, plus 1 (never 0, as eMule). Stable per IP across restarts.
      */
     public static int verifyKey(int secret, int ip) {
-        byte[] b = new byte[8];
-        putLe(b, 0, ip);
-        putLe(b, 4, secret);
+        byte[] key = new byte[4];
+        putLe(key, 0, secret);
+        byte[] msg = new byte[4];
+        putLe(msg, 0, ip);
         try {
-            byte[] md5 = java.security.MessageDigest.getInstance("MD5").digest(b);
-            int x = getLe(md5, 0) ^ getLe(md5, 4) ^ getLe(md5, 8) ^ getLe(md5, 12);
-            return Integer.remainderUnsigned(x, 0xFFFFFFFE) + 1;
-        } catch (java.security.NoSuchAlgorithmException e) {
+            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"));
+            byte[] h = mac.doFinal(msg);
+            return Integer.remainderUnsigned(getLe(h, 0), 0xFFFFFFFE) + 1;
+        } catch (java.security.GeneralSecurityException e) {
             throw new IllegalStateException(e);
         }
     }

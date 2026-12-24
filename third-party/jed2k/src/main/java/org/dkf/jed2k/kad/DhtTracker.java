@@ -114,7 +114,7 @@ public class DhtTracker extends Thread {
         return s;
     }
 
-    /** Our verify key for [ip] (Endpoint order), eMule's CPrefs::GetUDPVerifyKey. */
+    /** Our verify key for [ip] (Endpoint order), as eMule's CPrefs::GetUDPVerifyKey but HMAC-SHA-256 ([UdpObfuscation#verifyKey]). */
     public int ourVerifyKey(int ip) {
         return org.dkf.jed2k.crypt.UdpObfuscation.verifyKey(getUdpKeySecret(), ip);
     }
