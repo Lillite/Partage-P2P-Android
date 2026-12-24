@@ -259,8 +259,8 @@ data class BtSettings(
      * libtorrent's values ([withMobileDhtStorage]).
      */
     val dhtMaxTorrents: Int = 10_000,
-    /** RS-22: peers kept for each torrent announced to us, IPv4 and IPv6 each (libtorrent: 500). */
-    val dhtMaxPeers: Int = 200,
+    /** RS-22: peers kept for each torrent announced to us, IPv4 and IPv6 each (libtorrent: 500, kept: never less than before). */
+    val dhtMaxPeers: Int = 500,
     /**
      * RS-22: BEP 44 items kept for the other nodes (libtorrent: 700), applied to the immutable and
      * the mutable table each: at about 1.2 to 1.3 kB an item, some 5 MB when both are full at 2 000.

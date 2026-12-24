@@ -14,7 +14,7 @@ class DhtStorageTest {
 
     @Test fun defaultsAndRangesStayWithinTheMemoryFigures() {
         val d = BtSettings()
-        assertEquals(Triple(10_000, 200, 2_000), Triple(d.dhtMaxTorrents, d.dhtMaxPeers, d.dhtMaxDhtItems))
+        assertEquals(Triple(10_000, 500, 2_000), Triple(d.dhtMaxTorrents, d.dhtMaxPeers, d.dhtMaxDhtItems))
         assertEquals(100..20_000, BtSettings.DHT_MAX_TORRENTS_RANGE)
         assertEquals(50..500, BtSettings.DHT_MAX_PEERS_RANGE)
         assertEquals(100..10_000, BtSettings.DHT_MAX_ITEMS_RANGE)
@@ -32,7 +32,7 @@ class DhtStorageTest {
     @Test fun theLargerStoreReachesTheSettingsPack() {
         val d = BtSettings()
         assertEquals(10_000, int(d, int_types.dht_max_torrents))
-        assertEquals(200, int(d, int_types.dht_max_peers))
+        assertEquals(500, int(d, int_types.dht_max_peers))
         assertEquals(2_000, int(d, int_types.dht_max_dht_items))
         val c = d.copy(dhtMaxTorrents = 15_000, dhtMaxPeers = 400, dhtMaxDhtItems = 800)
         assertEquals(15_000, int(c, int_types.dht_max_torrents))
@@ -45,8 +45,8 @@ class DhtStorageTest {
         assertEquals(2_000, m.dhtMaxTorrents)
         assertEquals(500, m.dhtMaxPeers)
         assertEquals(700, m.dhtMaxDhtItems)
-        // the default 200 peers is already under libtorrent's 500
-        assertEquals(200, BtSettings().withMobileDhtStorage().dhtMaxPeers)
+        // the default 500 peers is libtorrent's own value
+        assertEquals(500, BtSettings().withMobileDhtStorage().dhtMaxPeers)
         // a lower value chosen by the user stays
         val low = BtSettings(dhtMaxTorrents = 300, dhtMaxPeers = 100, dhtMaxDhtItems = 200).withMobileDhtStorage()
         assertEquals(Triple(300, 100, 200), Triple(low.dhtMaxTorrents, low.dhtMaxPeers, low.dhtMaxDhtItems))
