@@ -19,8 +19,11 @@
 # Liste par familles entières : au 3e passage, la règle Compose seule laissait retirer
 # androidx.collection.mutableIntObjectMapOf, que l'outil de test de Compose appelle.
 -keep,allowobfuscation class androidx.** { *; }
--keep,allowobfuscation class kotlin.** { *; }
--keep,allowobfuscation class kotlinx.** { *; }
+# Kotlin et kotlinx gardés tels quels, noms compris : au 4e passage (Android 9), l'APK de test
+# appelait ContinuationInterceptor.DefaultImpls.releaseInterceptedContinuation, introuvable sous
+# son nom renommé (NoSuchMethodError dans la mécanique des coroutines de l'outil de test).
+-keep class kotlin.** { *; }
+-keep class kotlinx.** { *; }
 -keep,allowobfuscation class okhttp3.** { *; }
 -keep,allowobfuscation class okio.** { *; }
 -keep,allowobfuscation class com.google.common.** { *; }
