@@ -204,6 +204,7 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
 
         "bt-annuaire-torrents" -> TorrentDirectoryScreen(vm)
 
+        "remotes" -> RemoteClientsScreen(androidx.lifecycle.viewmodel.compose.viewModel()) { go("seedbox") }
         "bt-import" -> BtImportScreen(vm)
         "bt-edit" -> BtEditScreen(vm)
         SettingsPages.QBT_PLUGINS -> QbtPluginsScreen(androidx.lifecycle.viewmodel.compose.viewModel(), androidx.lifecycle.viewmodel.compose.viewModel())
@@ -229,7 +230,11 @@ internal object SettingsPages {
 /** The title shown above a settings page (LD-39: the newer pages take theirs from the strings). */
 @Composable
 internal fun settingsTitle(p: String): String =
-    if (p == SettingsPages.QBT_PLUGINS) androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre) else pageTitle(p)
+    when (p) {
+        SettingsPages.QBT_PLUGINS -> androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre)
+        REMOTES_PAGE -> androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.distants_titre)
+        else -> pageTitle(p)
+    }
 
 internal fun pageTitle(p: String) = when (p) {
     "bt-reglages" -> "Réglages BitTorrent"
@@ -286,6 +291,7 @@ internal fun pageTitle(p: String) = when (p) {
     "bt-crossseed" -> "Cross-seed"
     "bt-avis" -> "Notes et avis"
     "bt-annuaire-torrents" -> "Annuaire des torrents"
+    REMOTES_PAGE -> "Clients distants"
     BT_IMPORT_PAGE -> "Importer et exporter la liste"
     BT_EDIT_PAGE -> "Modifier un .torrent"
     SettingsPages.QBT_PLUGINS -> "Extensions de recherche qBittorrent"

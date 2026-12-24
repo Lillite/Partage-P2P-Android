@@ -88,6 +88,22 @@ site's behaviour.
   405 or 421), those addresses have their own places (8 connections, 2 per address) and never take the
   local network's; once no such link is valid, they are cut again before anything is read.
 
+## Remote clients (qBittorrent, Transmission, another phone)
+
+- The « Remote clients » page (LE-37 to LE-45) goes through the same HTTP client as the rest of the app:
+  proxy, VPN cut and I2P guard respected; plain HTTP only on the local network, with a warning on screen
+  (HTTPS advised).
+- A certificate the phone does not know (self-signed, as on a NAS) is refused and its SHA-256 fingerprint
+  is shown. Once the user trusts it, that certificate is accepted for that client, host name included
+  (the fingerprint is the check); any other certificate the phone does not know is refused with the word
+  « changed », and the screen then advises not to accept (the main button is « Cancel », replacing the
+  fingerprint takes a ticked box). A certificate the phone recognises (public authority) is still accepted
+  with the usual host name check, and is not pinned (LE-44).
+- Passwords and API keys stay sealed by `KeystoreSealer` like the seedboxes'; the accepted fingerprint is
+  kept with the client's entry and follows the full backup.
+- The finish notification only asks the clients where the option is ticked (off by default), every
+  5 minutes.
+
 ## Remote notifications (Telegram, e-mail)
 
 - Everything is off until the user sets up their own bot or their own account (LE-46).

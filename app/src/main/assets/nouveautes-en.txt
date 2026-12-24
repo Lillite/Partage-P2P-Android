@@ -229,6 +229,14 @@
 - An advanced setting you changed always stays in sight, marked "changed", with a way back to its default value.
 - "Search everywhere" finds every setting, advanced ones included, and opens the page unfolded.
 
+# Drive a qBittorrent or a Transmission remotely
+- BitTorrent › Tools › « Remote clients »: the qBittorrent or Transmission of your computer, NAS or seedbox is driven from the phone, like another phone running Partage P2P with its web interface.
+- Torrent list with progress, speeds and state, sorted and filtered, refreshed every 2 seconds while the page is open.
+- Add a magnet or a .torrent (paused if you want), start, stop, remove with or without the files, recheck, reannounce, torrent and global limits, turtle mode.
+- Torrent details: files and their priority, trackers, peers.
+- Home-made certificate (NAS, computer): its fingerprint is shown once, you trust it, then it is accepted; if it changes, the app refuses, says so and advises you not to accept.
+- Option per client: a notification when one of its torrents finishes (off by default).
+
 # Health centre
 - Settings › Health centre, at the top of the list: one table for how each network, BitTorrent, eMule, the ports and NAT, the VPN, the free space, the battery, the permissions, the app's health and the crashes stand.
 - Each line says in words whether it is fine, to look at or to fix, with "Why" and a button to the page that solves it.

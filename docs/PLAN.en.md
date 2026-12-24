@@ -33,6 +33,7 @@ A JVM test (`AppPlanTest`) fails when this file no longer matches the register. 
     - Annuaire des torrents (`bt-annuaire-torrents`)
     - Cross-seed (`bt-crossseed`)
     - Torrents mutables (`bt-mutable`)
+    - Clients distants (`remotes`)
     - Index des torrents (`index`)
     - Importer et exporter la liste (`bt-import`)
     - Modifier un .torrent (`bt-edit`)
