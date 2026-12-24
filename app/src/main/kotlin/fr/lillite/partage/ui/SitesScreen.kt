@@ -241,7 +241,10 @@ fun SiteSettingsDialog(vm: MainViewModel, id: String, close: () -> Unit) {
         onDismissRequest = close,
         title = { Text(def?.name ?: id) },
         text = {
-            if (loaded == null) { LinearProgressIndicator(Modifier.fillMaxWidth().testTag("reglages-site-lecture")); return@AlertDialog }
+            if (loaded == null) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().testTag("reglages-site-lecture"))
+                return@AlertDialog
+            }
             if (def == null) {
                 val why = if (id in unavailable) R.string.ui_sitesscreen_definition_indisponible else R.string.ui_sitesscreen_definition_cours_telechargement
                 Text(appText(why))
