@@ -13,6 +13,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import fr.lillite.partage.search.cardigann.CardigannCatalog
+import fr.lillite.partage.search.cardigann.CardigannDefinition
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -85,7 +86,7 @@ class AuditLatenceTest {
                     compose.waitUntil("réglages du site $site affichés", 20_000) { present("reglages-site") }
                 } catch (e: ComposeTimeoutException) {
                     // what stood in the way, read off the main thread: the dialog asked for, still reading, or no definition
-                    val info = runCatching { vm.siteCatalog.info(site)?.name ?: "aucune" }.getOrElse { "erreur ${it.javaClass.name} : ${it.message}" }
+                    val info = runCatching { vm.siteCatalog.info(site)?.name ?: "aucune (${lectureDirecte(site)})" }.getOrElse { "erreur ${it.javaClass.name} : ${it.message}" }
                     throw AssertionError(
                         "${e.message} ; fenêtre demandée : ${vm.siteSettings.value} ; lecture en cours : ${present("reglages-site-lecture")} ; " +
                             "définition lue par le test : $info ; introuvables : ${vm.siteCatalog.unavailable.value}",
@@ -96,6 +97,16 @@ class AuditLatenceTest {
                 compose.waitForIdle()
             }
         }
+    }
+
+    /** The shipped definition read and parsed here, step by step: where it breaks when the catalog finds none. */
+    private fun lectureDirecte(site: String): String {
+        val texte = runCatching { CardigannCatalog::class.java.getResourceAsStream("/cardigann/$site.yml")?.use { String(it.readBytes(), Charsets.UTF_8) } }
+            .getOrElse { return "ressource illisible : $it" } ?: return "ressource absente de l'APK"
+        return runCatching { CardigannDefinition.parse(texte) }.fold(
+            { "ressource de ${texte.length} caractères, lue ici sans erreur" },
+            { e -> "ressource de ${texte.length} caractères, analyse en échec : $e ; " + e.stackTrace.take(8).joinToString(" < ") + (e.cause?.let { " ; cause : $it" } ?: "") },
+        )
     }
 
     private fun present(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
