@@ -20,6 +20,14 @@ permissions:
   contents: read
 jobs:
   signaler:
+    # Un robot entièrement sauté (PR en brouillon : robots lourds gardés) n'a lancé aucun test, donc
+    # aucune rechute à signaler : sans cette garde, chacune de ses fins occupait une machine de la
+    # file pour rien (près de la moitié des exécutions, mesuré le 23 déc.). Un robot annulé reste lu : un job fini
+    # avant l'annulation peut porter une annotation.
+    # Sur une PR, le job de verdict (verdict.yml), qui tourne déjà à la fin de chaque robot, fait ce
+    # signalement au verdict final (signaler-commit) : ce job ne garde que main, la nuit et la
+    # file de fusion, sans prendre une machine de plus par robot terminé d'une PR.
+    if: github.event.workflow_run.conclusion != 'skipped' && github.event.workflow_run.event != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

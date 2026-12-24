@@ -117,6 +117,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `showOrigins` | `Boolean` | `true` | Each result shows the sites and networks that gave it (« Trouvé sur »). |
 | `searchHistoryOff` | `Boolean` | `false` | The searches typed are not kept (history off); what was kept stays until cleared. |
 | `findRecentOff` | `Boolean` | `false` | OA-33: the universal search keeps no recent searches; what was kept stays until cleared. |
+| `openedPagesOff` | `Boolean` | `false` | OA-71: the pages and settings opened last are not kept; what was kept stays until cleared. |
 | `mediaDbsOff` | `Set<String>` | `emptySet()` | Media databases (works search) the user switched off; the others are asked when they have their key. |
 | `imdbFiles` | `Boolean` | `false` | IMDb's own files, kept on the phone: an option, off by default, fetched on Wi-Fi only. |
 | `workTitles` | `Int` | `12` | Titles of a work searched together by « Chercher les fichiers », the chosen one included (OE-7, OE-42): each source is asked them one after the other; private trackers 3 at most. |
@@ -142,6 +143,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `onboardingDone` | `Boolean` | `false` | The first-launch assistant was completed or skipped (CF-55). |
 | `emuleFirstDownloadTip` | `Boolean` | `false` | EM-25: the « eMule files sometimes start slowly » bubble was shown (once, at the first eMule download). |
 | `newsSeen` | `List<String>` | `emptyList()` | Titles of the « Nouveautés » sections already shown (CF-60). |
+| `tourSeen` | `Set<String>` | `emptySet()` | OA-76: the guided tours already shown (the one of the reorganisation: « oa »). |
 | **Notifications et Android** | | | |
 | `transferNotifications` | `Boolean` | `true` | One notification per running download, with progress, Pause and Open (CF-32). |
 | `liveUpdates` | `Boolean` | `true` | Android 16 and later: downloads as live updates in the status bar and on the lock screen (CF-69). |
@@ -589,7 +591,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | **Avancé** | | | | |
 | `alertQueueSize` | `Int` | `5000` | File d'alertes du moteur | — |
 | **Fin LD-40** | | | | |
-| `activeRev` | `Int` | `0` | — | 1 once the active limits were moved to this phone's measured safe value (RS-92, [withMeasuredActive]). |
+| `activeRev` | `Int` | `0` | — | [ActiveLimits.ACTIVE_REV] once the active limits were moved to this phone's measured safe value (RS-92, [withMeasuredActive]). |
 | `rawOverrides` | `Map<String, String>` | `emptyMap()` | — | Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. |
 | `organize` | `BtOrganizeSettings` | `BtOrganizeSettings()` | — | Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). |
 | `automation` | `BtAutomationSettings` | `BtAutomationSettings()` | — | Lot 3b: trackers, rates, planning, automation and security (Réglages › BitTorrent › Automatisation, Débits avancés, Sécurité). |

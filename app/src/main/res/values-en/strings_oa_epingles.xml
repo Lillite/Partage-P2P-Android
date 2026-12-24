@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cahier OA, lot 7: pinned and recent (OA-70, OA-71). -->
+<resources>
+    <string name="oa_epingles">Pinned</string>
+    <string name="oa_epingles_gerer">Manage pinned</string>
+    <string name="oa_epingles_aucun">Nothing pinned. A star at the top of a page, or a long press on a line of « Search everywhere », pins it here.</string>
+    <string name="oa_epingles_monter">Move %1$s up</string>
+    <string name="oa_epingles_descendre">Move %1$s down</string>
+    <string name="oa_epingles_retirer">Unpin %1$s</string>
+    <string name="oa_epingles_fermer">Close</string>
+    <string name="oa_epingler">Pin this page</string>
+    <string name="oa_desepingler">Unpin this page</string>
+    <string name="oa_epingler_ligne">Pin</string>
+    <string name="oa_desepingler_ligne">Unpin</string>
+    <string name="oa_epingle_marque">pinned</string>
+    <string name="oa_recents">Opened recently</string>
+    <string name="oa_recents_effacer">Clear</string>
+    <string name="oa_recents_garder">Remember the pages and settings opened</string>
+</resources>

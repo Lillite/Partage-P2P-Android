@@ -512,6 +512,8 @@
     <string name="distants_etat_MOVING">moving</string>
     <string name="distants_etat_ERROR">error</string>
     <string name="distants_etat_UNKNOWN">unknown state</string>
+    <string name="flux_direct_mots">Filter by words</string>
+    <string name="flux_direct_mots_aide">Each word must begin a word of the name; “-word” leaves out the names that contain it.</string>
     <!-- RS-37, RS-41 -->
     <string name="partout_titre">Search everywhere</string>
     <string name="partout_aide">Every safe source is on: the DHT and its exchanges, the torrents index and what fills it, scrapes, eMule source exchange and local index, server harvest, live search, results\' sources asked to the public trackers, Internet Archive, PeerTube, the Flux read in the background. Each source keeps its own switch. Turned off, each source goes back to what it was.</string>

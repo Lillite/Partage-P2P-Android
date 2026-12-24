@@ -258,3 +258,14 @@
 - Les lignes de Tous les réseaux, leurs familles, leurs choix et leurs valeurs s'affichent aussi en anglais ; la recherche de la page trouve les mots des deux langues.
 - Le glossaire (Réglages › Aide et glossaire) et les boutons « ? » des réglages s'affichent aussi en anglais, et trouvent les mots anglais des réglages.
 - Les notifications des téléchargements (progression, BitTorrent, fichiers terminés, archives, souhaits, recherches enregistrées, résumé des heures calmes) suivent la langue de l'appli.
+
+# Épingles, récents et plan de l'appli
+- Une étoile en haut de chaque page l'épingle ; un appui long sur une page ou un réglage de « Rechercher partout » aussi. Les épinglés sont en tête des Réglages, du sous-onglet Réglages de leur réseau et de la recherche, dans l'ordre que tu choisis.
+- « Ouverts récemment » : les 8 dernières pages et réglages ouverts, à effacer d'un geste ou à ne pas retenir.
+- Réglages › Plan de l'appli : toutes les pages, chacune à sa place, à déplier ; un appui ouvre la page.
+- « Quoi de neuf » a un bouton « Y aller » sur chaque nouveauté, et une visite guidée montre où sont les choses depuis la réorganisation (à revoir depuis Réglages).
+
+## 2026-12-24
+# Quoi de neuf en anglais
+- En anglais, « Quoi de neuf » et l'historique des versions (Réglages › Nouveautés) s'affichent en anglais, dates comprises ; une nouveauté pas encore traduite reste en français plutôt que d'afficher un mauvais texte.
+- La fenêtre d'un lien copié ou partagé depuis une autre appli, les sources de recherche (indexeurs Torznab, bitmagnet, PeerTube, flux RSS) et l'état des moteurs s'affichent aussi en anglais.

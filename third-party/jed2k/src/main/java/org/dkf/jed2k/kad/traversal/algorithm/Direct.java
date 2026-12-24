@@ -75,6 +75,15 @@ public abstract class Direct extends Traversal {
     @Override
     public boolean isBackground() { return sink != null && sink.isBackground(); }
 
+    @Override
+    public void resumed() { if (sink != null) sink.started(); }
+
+    @Override
+    public void queued() { if (sink != null) sink.waiting(); }
+
+    @Override
+    public void dropped() { if (sink != null) sink.process(new java.util.ArrayList<>()); }
+
     /** RS-34: nodes of this step asked a second time. */
     private final java.util.Set<KadId> retried = new java.util.HashSet<>();
 

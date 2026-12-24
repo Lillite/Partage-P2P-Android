@@ -253,6 +253,28 @@ class StringsTest {
         assertEquals("Health center: %1\$s item(s) to fix", en["rx_healthcenter_centre_sante_point"])
     }
 
+    /** Lot L3p: « Quoi de neuf » and its history, the links opened from another app, the search sources (LG-6). */
+    @Test
+    fun theNewsLinksAndSearchSourcesAreTranslated() {
+        val fr = texts("values")
+        val en = texts("values-en")
+        val literal = Regex(""""(?:[^"\\\n]|\\.)*"""")
+        val word = Regex("""\b(le|la|les|des|une|pour|avec|dans|aucun|aucune|sans)\b""")
+        for (name in listOf("ui/Socle.kt", "ui/NetworksScreen.kt", "MainActivity.kt")) {
+            val source = File("src/main/kotlin/fr/lillite/partage/$name").readText()
+            val used = Regex("""R\.string\.(up_\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+            assertTrue("$name lit ses textes", used.size >= 10)
+            for (key in used) assertTrue("$name : $key", key in fr && key in en)
+            val french = source.lines().filterNot { it.trimStart().startsWith("//") || it.trimStart().startsWith("*") }
+                .flatMap { line -> literal.findAll(line).map { it.value }.filter { word.containsMatchIn(it) }.toList() }
+            assertEquals("$name : textes français restés dans le code", emptyList<String>(), french)
+        }
+        // the screens of « Quoi de neuf » show the section in the app's language; its French title stays the key
+        val socle = File("src/main/kotlin/fr/lillite/partage/ui/Socle.kt").readText()
+        assertTrue(socle.contains("Text(s.shownTitle") && socle.contains("s.shownLines.forEach") && socle.contains("NewsLinks.target(s.title)"))
+        assertEquals("Premières versions", fr["up_socle_premieres_versions"])
+    }
+
     /** [data]: literals that are identifiers or data, not texts shown as they are (the families of eMule…). */
     private fun assertTranslated(vararg names: String, data: Set<String> = emptySet()) {
         val fr = texts("values")

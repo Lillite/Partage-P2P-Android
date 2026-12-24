@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.ui.AddTorrentScreen
 import fr.lillite.partage.ui.EmuleScreen
 import fr.lillite.partage.ui.SearchScreen
@@ -161,7 +162,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         // AF-25: « Affichage par défaut » from the icon, when a display setting made the app hard to read.
         if (intent?.getBooleanExtra(Shortcuts.EXTRA_DEFAULT_DISPLAY, false) == true) {
             vm.update { it.copy(display = DisplaySettings()) }
-            vm.copyMessage("Affichage remis par défaut (taille, échelle, couleurs) ; le reste de tes réglages est gardé")
+            vm.copyMessage(appText(R.string.up_mainactivity_affichage_remis_defaut))
             return
         }
         // OA-36: « Rechercher partout » from a long press on the app icon
@@ -186,17 +187,17 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 "piloter" -> { fr.lillite.partage.automation.Handovers.pendingRemote.value = uri.toString(); vm.openSettings("remote") }
             }
             // The add screen is itself the confirmation: nothing starts until "Ajouter".
-            "magnet" -> vm.openAddLink(uri.toString(), originDetail = "ouvert depuis une autre application")
+            "magnet" -> vm.openAddLink(uri.toString(), originDetail = appText(R.string.up_mainactivity_ouvert_depuis_autre))
             "ed2k" -> {
                 val label = fr.lillite.partage.core.Links.parse(uri.toString()).let {
                     when (it) {
-                        is fr.lillite.partage.core.ParsedLink.Magnet -> it.name ?: "Lien magnet"
+                        is fr.lillite.partage.core.ParsedLink.Magnet -> it.name ?: appText(R.string.up_mainactivity_lien_magnet)
                         is fr.lillite.partage.core.ParsedLink.Ed2kFile -> it.name
-                        is fr.lillite.partage.core.ParsedLink.Ed2kServer -> "Serveur eD2k ${it.host}:${it.port}"
-                        is fr.lillite.partage.core.ParsedLink.Ed2kServerList -> "Liste de serveurs eD2k"
-                        is fr.lillite.partage.core.ParsedLink.Ed2kNodesList -> "Contacts Kad (nodes.dat)"
+                        is fr.lillite.partage.core.ParsedLink.Ed2kServer -> appText(R.string.up_socle_serveur, it.host, it.port)
+                        is fr.lillite.partage.core.ParsedLink.Ed2kServerList -> appText(R.string.up_mainactivity_liste_serveurs)
+                        is fr.lillite.partage.core.ParsedLink.Ed2kNodesList -> appText(R.string.up_mainactivity_contacts_kad_nodes)
                         // a friend's QR code read by the phone's camera (CF-24)
-                        is fr.lillite.partage.core.ParsedLink.Ed2kFriend -> "Ajouter l'ami ${it.name} (${it.host}:${it.port})"
+                        is fr.lillite.partage.core.ParsedLink.Ed2kFriend -> appText(R.string.up_mainactivity_ajouter_ami, it.name, it.host, it.port)
                         else -> null
                     }
                 } ?: return
@@ -232,10 +233,10 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim() ?: return
         val link = Regex("(magnet:\\?\\S+|ed2k://\\S+)", RegexOption.IGNORE_CASE).find(text)?.value
         when {
-            link == null -> vm.copyMessage("Aucun lien magnet ou ed2k dans le texte partagé")
+            link == null -> vm.copyMessage(appText(R.string.up_mainactivity_aucun_lien_magnet))
             link.startsWith("magnet:", ignoreCase = true) -> vm.openAddLink(link)
             else -> vm.propose(MainViewModel.Pending.Link(link, fr.lillite.partage.core.Links.parse(link).let {
-                (it as? fr.lillite.partage.core.ParsedLink.Ed2kFile)?.name ?: "Lien ed2k"
+                (it as? fr.lillite.partage.core.ParsedLink.Ed2kFile)?.name ?: appText(R.string.up_mainactivity_lien)
             }))
         }
     }
@@ -319,7 +320,7 @@ private fun Root(vm: MainViewModel) {
             // EM-32: a message with « Annuler » stays 30 s
             val undo = vm.undo.value?.takeIf { it.first == text }?.second
             val undone = if (undo == null) { snackbar.showSnackbar(text); false } else kotlinx.coroutines.withTimeoutOrNull(30_000) {
-                snackbar.showSnackbar(text, actionLabel = "Annuler", duration = androidx.compose.material3.SnackbarDuration.Indefinite) ==
+                snackbar.showSnackbar(text, actionLabel = appText(R.string.up_mainactivity_annuler), duration = androidx.compose.material3.SnackbarDuration.Indefinite) ==
                     androidx.compose.material3.SnackbarResult.ActionPerformed
             } == true
             vm.messageShown()
@@ -339,10 +340,10 @@ private fun Root(vm: MainViewModel) {
     if (started) pending?.let { p ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { vm.confirmPending(false) },
-            title = { Text("Ajouter ce téléchargement ?") },
+            title = { Text(appText(R.string.up_mainactivity_ajouter_telechargement)) },
             text = { Text(p.label) },
-            confirmButton = { androidx.compose.material3.TextButton({ vm.confirmPending(true) }) { Text("Télécharger") } },
-            dismissButton = { androidx.compose.material3.TextButton({ vm.confirmPending(false) }) { Text("Annuler") } },
+            confirmButton = { androidx.compose.material3.TextButton({ vm.confirmPending(true) }) { Text(appText(R.string.up_mainactivity_telecharger)) } },
+            dismissButton = { androidx.compose.material3.TextButton({ vm.confirmPending(false) }) { Text(appText(R.string.up_mainactivity_annuler)) } },
         )
     }
     val addRequest by vm.addRequest.collectAsState()
@@ -360,15 +361,15 @@ private fun Root(vm: MainViewModel) {
         val ctx = LocalContext.current
         androidx.compose.material3.AlertDialog(
             onDismissRequest = vm::closeWebLink,
-            title = { Text("Ouvrir ce lien ?") },
-            text = { Text("Site réel : " + w.host + "\n\n" + w.url) },
+            title = { Text(appText(R.string.up_mainactivity_ouvrir_lien)) },
+            text = { Text(appText(R.string.up_mainactivity_site_reel) + w.host + "\n\n" + w.url) },
             confirmButton = {
                 androidx.compose.material3.TextButton({
                     vm.closeWebLink()
                     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, w.url.toUri())) }
-                }) { Text("Ouvrir") }
+                }) { Text(appText(R.string.up_mainactivity_ouvrir)) }
             },
-            dismissButton = { androidx.compose.material3.TextButton(vm::closeWebLink) { Text("Annuler") } },
+            dismissButton = { androidx.compose.material3.TextButton(vm::closeWebLink) { Text(appText(R.string.up_mainactivity_annuler)) } },
         )
     }
     val clip by vm.clipLink.collectAsState()
@@ -391,7 +392,10 @@ private fun Root(vm: MainViewModel) {
         // A new version: its window opens by itself, wherever the user is (Réglages › Mises à jour stays).
         val ctx = LocalContext.current
         val newsPending = remember(prefs.newsSeen) { WhatsNew.titles(ctx).any { it !in prefs.newsSeen } }
-        fr.lillite.partage.ui.UpdateDialog(vm, blocked = newsPending)
+        // OA-76: the tour of the reorganisation, once, after « Quoi de neuf »; the update window waits for both
+        val touring = !newsPending && fr.lillite.partage.nav.AppTour.ID !in prefs.tourSeen
+        fr.lillite.partage.ui.UpdateDialog(vm, blocked = newsPending || touring)
+        if (touring) fr.lillite.partage.ui.AppTourDialog(vm)
     }
     // BB-1 to BB-7: five chosen pages + « Plus » at the bottom; a side rail with every page on a wide screen
     val feedModel: FeedModel = androidx.lifecycle.viewmodel.compose.viewModel()
