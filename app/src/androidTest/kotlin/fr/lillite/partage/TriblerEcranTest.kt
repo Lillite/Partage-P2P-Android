@@ -60,6 +60,11 @@ class TriblerEcranTest {
         capturer("$nom-sombre")
     }
 
+    private fun tunnelsEnMarche(engines: Engines) {
+        runCatching { compose.waitUntil(20_000) { engines.triblerView().tunnels?.running == true } }
+            .onFailure { throw AssertionError("tunnels pas démarrés : ${engines.triblerView().tunnels?.missing}", it) }
+    }
+
     @Test
     fun etatViepriveeEtRaisonDeLArret() {
         val avant = app.prefs.settings.value
@@ -86,8 +91,7 @@ class TriblerEcranTest {
             deuxThemes("tribler")
 
             // LH-17: the tunnels run with the node (the engine is in the APK), and we carry nothing for others by default
-            runCatching { compose.waitUntil(20_000) { engines!!.triblerView().tunnels?.running == true } }
-                .onFailure { throw AssertionError("tunnels pas démarrés : ${engines!!.triblerView().tunnels?.missing}", it) }
+            tunnelsEnMarche(engines!!)
             compose.onNode(hasTestTag("connexion-avancee")).performScrollToNode(hasTestTag("tribler-relais"))
             attendre("circuits et relais", hasTestTag("tribler-relais") and hasText(ctx.getString(R.string.tribler_relais_off)))
             deuxThemes("tribler-tunnels")
