@@ -197,10 +197,12 @@ class TeleTest {
                 assertEquals("début du film servi à la télé", 206, tv.code(url, "bytes=0-1023"))
                 // another address of the phone (here loopback) is cut before any byte
                 Socket().use { s ->
-                    s.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
+                    // 127.0.0.1 in IPv4 (getLoopbackAddress() may be ::1, which cannot reach an IPv4 address)
+                    s.bind(InetSocketAddress(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), 0))
                     s.connect(InetSocketAddress(ici, java.net.URI(url).port), 3_000)
                     s.getOutputStream().write("GET ${java.net.URI(url).path} HTTP/1.1\r\n\r\n".toByteArray())
-                    assertEquals(-1, s.getInputStream().read())
+                    // closed or reset: either way, not a byte of the film
+                    assertEquals(-1, runCatching { s.getInputStream().read() }.getOrDefault(-1))
                 }
                 capturer("tele-telecommande")
                 compose.onNode(hasTestTag("tele-lecture")).performClick()
