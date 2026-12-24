@@ -241,3 +241,6 @@
 - Les avis sont regroupés par minute ; les noms des torrents ne sont envoyés que si tu l'actives, et jamais une adresse de tracker ni un passkey.
 - Le bot obéit à /liste, /vitesse, /pause, /reprise, /tortue, /ajouter (lien magnet) et /aide, seulement depuis ta conversation.
 - E-mail : réglages tout prêts pour Gmail, iCloud, Yahoo, Fastmail et Free, avec le lien vers la page du mot de passe d'application ; un message d'essai pour vérifier.
+
+# Flux en anglais
+- Le Flux, ses règles, ses profils de qualité et les flux RSS s'affichent en anglais quand l'appli est en anglais (Réglages › Apparence › Langue). Les noms des flux, des règles et des dossiers restent ceux que tu as choisis.

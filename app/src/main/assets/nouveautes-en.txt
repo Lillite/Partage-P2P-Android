@@ -212,3 +212,6 @@
 - Notices are gathered per minute; torrent names are only sent if you turn it on, and never a tracker address nor a passkey.
 - The bot obeys /list, /speed, /pause, /resume, /turtle, /add (magnet link) and /help, only from your conversation.
 - E-mail: ready-made settings for Gmail, iCloud, Yahoo, Fastmail and Free, with the link to the application password page; a test message to check.
+
+# The Feed in English
+- The Feed, its rules, its quality profiles and the RSS feeds show in English when the app is in English (Settings › Appearance › Language). The names of your feeds, rules and folders stay the ones you chose.
