@@ -40,7 +40,6 @@ slf4j = "2.0.20"
 junit = "4.13.2"
 # I2P core (tests: i2psnark DHT interoperability, net-bittorrent/interop/i2psnark.sh)
 i2p = "2.14.1"
-bouncycastle = "1.87"
 # BiglyBT core (tests only: Vuze DHT interoperability, net-bittorrent/interop/biglybt-dht.sh)
 biglybt = "4.2.0.0"
 # LF-18: the chat extension of BiglyBT, read and tested against (interop only, never shipped); it has no tags: a commit
@@ -108,7 +107,6 @@ slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 slf4j-nop = { module = "org.slf4j:slf4j-nop", version.ref = "slf4j" }
 junit = { module = "junit:junit", version.ref = "junit" }
 i2p-core = { module = "net.i2p:i2p", version.ref = "i2p" }
-bouncycastle-prov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
 junit5-bom = { module = "org.junit:junit-bom", version.ref = "junit5" }
 junit5-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
 junit5-launcher = { module = "org.junit.platform:junit-platform-launcher" }
