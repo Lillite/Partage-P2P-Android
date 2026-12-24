@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="system">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Partage P2P</title>
+<link rel="icon" href="/ui/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/ui/app.css">
+<script src="/ui/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main" data-i18n="skip">Aller au contenu</a>
+<header class="top">
+  <h1>Partage P2P</h1>
+  <div id="speeds" role="status" aria-live="off"></div>
+  <div class="tools">
+    <button id="turtle" type="button" aria-pressed="false" data-i18n="turtle" hidden>Mode tortue</button>
+    <label><span class="visually-hidden" data-i18n="language">Langue</span>
+      <select id="lang">
+        <option value="auto" data-i18n="langAuto">Langue du navigateur</option>
+        <option value="fr">Français</option>
+        <option value="en">English</option>
+      </select>
+    </label>
+    <label><span class="visually-hidden" data-i18n="theme">Thème</span>
+      <select id="theme">
+        <option value="system" data-i18n="themeSystem">Thème du système</option>
+        <option value="light" data-i18n="themeLight">Clair</option>
+        <option value="dark" data-i18n="themeDark">Sombre</option>
+      </select>
+    </label>
+    <button id="logout" type="button" data-i18n="logout">Se déconnecter</button>
+  </div>
+</header>
+<nav class="tabs" data-i18n-aria="sections" aria-label="Sections">
+  <div role="tablist" id="tabs"></div>
+</nav>
+<main id="main" tabindex="-1">
+  <section role="tabpanel" id="panel-torrents" aria-labelledby="tab-torrents"></section>
+  <section role="tabpanel" id="panel-emule" aria-labelledby="tab-emule" hidden></section>
+  <section role="tabpanel" id="panel-rss" aria-labelledby="tab-rss" hidden></section>
+  <section role="tabpanel" id="panel-search" aria-labelledby="tab-search" hidden></section>
+  <section role="tabpanel" id="panel-create" aria-labelledby="tab-create" hidden></section>
+  <section role="tabpanel" id="panel-shares" aria-labelledby="tab-shares" hidden></section>
+  <section role="tabpanel" id="panel-settings" aria-labelledby="tab-settings" hidden></section>
+</main>
+<dialog id="dlg" aria-labelledby="dlg-title"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

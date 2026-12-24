@@ -1,0 +1,13 @@
+{
+  "name": "partage-webui-tests",
+  "private": true,
+  "description": "Page web de Partage P2P dans un vrai navigateur (LE-28..LE-34) : Playwright et axe-core, jamais dans l'APK.",
+  "license": "UNLICENSED",
+  "scripts": {
+    "test": "node run.js"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "playwright": "1.66.1"
+  }
+}

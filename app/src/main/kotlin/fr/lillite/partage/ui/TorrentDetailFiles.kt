@@ -210,6 +210,8 @@ internal fun FilesTreeTab(vm: MainViewModel, id: String, t: BtTorrent, d: BtDeta
     var renamingFolder by remember { mutableStateOf<String?>(null) }
     var batch by remember { mutableStateOf(false) }
     var tool by remember { mutableStateOf<FileTool?>(null) }
+    // LE-36: the finished file a temporary link is being made for
+    var linking by remember { mutableStateOf<File?>(null) }
     Column(Modifier.fillMaxSize()) {
         FileTreeTools(tree, root, Modifier.padding(horizontal = 16.dp))
         Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -248,8 +250,12 @@ internal fun FilesTreeTab(vm: MainViewModel, id: String, t: BtTorrent, d: BtDeta
                     fileMenu = { file, close ->
                         val path = File(t.savePath, file.path)
                         if (file.progress >= 1f) {
-                            DropdownMenuItem({ Text("Ouvrir") }, { fr.lillite.partage.FinishedFiles.open(ctx, path); close() })
-                            DropdownMenuItem({ Text("Partager") }, { shareFile(ctx, path); close() })
+                            DropdownMenuItem({ Text("Ouvrir") }, { fr.lillite.partage.FinishedFiles.open(ctx, path)
+                                close() })
+                            DropdownMenuItem({ Text("Partager") }, { shareFile(ctx, path)
+                                close() })
+                            DropdownMenuItem({ Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.partage_menu)) }, { linking = path
+                                close() })
                         }
                         if (fr.lillite.partage.bittorrent.PartSuffix.remove(file.path).substringAfterLast('.', "").lowercase() in StreamServer.playable) {
                             DropdownMenuItem({ Text("Lire pendant le téléchargement") }, { vm.play(id, file.index, file.path); close() })
@@ -279,6 +285,7 @@ internal fun FilesTreeTab(vm: MainViewModel, id: String, t: BtTorrent, d: BtDeta
     }
     if (batch) BatchRenameDialog(vm, id, d) { batch = false }
     tool?.let { FileToolDialog(vm, id, d, t.savePath, it) { tool = null } }
+    linking?.let { WebShareDialog(vm, it, t.qbtHash) { linking = null } }
 }
 
 private fun shareFile(ctx: Context, file: File) = runCatching {
