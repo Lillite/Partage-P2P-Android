@@ -5,12 +5,21 @@ import fr.lillite.partage.bittorrent.BtProfile
 import fr.lillite.partage.bittorrent.BtSettings
 import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.i2p.I2pStatus
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /** RX-6, RX-7, RX-10: the exact state of each item, with its reason in words. */
 class NetworkStatesTest {
+    // lot L3: the sentences are read from the strings files; the test checks the French ones
+    @Before fun french() = fr.lillite.partage.i18n.SourceTexts.useFrench()
+
+    @After fun done() {
+        fr.lillite.partage.i18n.AppText.forTests = null
+    }
+
     private val s = UserSettings(bt = BtSettings.preset(BtProfile.BALANCED))
     private val up = NetContext(started = true, bt = EngineStatus(true, "BitTorrent actif"), emule = EngineStatus(true, "eMule actif"))
 

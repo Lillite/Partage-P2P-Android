@@ -39,11 +39,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.BtTabSettings
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.BtTorrent
 import fr.lillite.partage.bittorrent.NetBadge
 import fr.lillite.partage.bittorrent.ProxyType
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -86,7 +88,7 @@ private fun BadgeLine(b: NetBadge) {
         Modifier.padding(start = 16.dp, bottom = 6.dp)
             .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(4.dp))
             .padding(horizontal = 6.dp, vertical = 1.dp)
-            .semantics { contentDescription = "Réseau : ${b.label}" },
+            .semantics { contentDescription = appText(R.string.bt_btrows_reseau, b.label) },
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSecondaryContainer,
     )
@@ -99,7 +101,7 @@ private fun CompactRow(t: BtTorrent, s: BtTabSettings, paused: Boolean, toggle: 
             Text(t.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
             val extra = btActivityLine(t, s)
             Text(
-                "${(t.progress * 100).toInt()} %" + if (extra.isNotEmpty()) " · $extra" else "",
+                appText(R.string.bt_pourcent, (t.progress * 100).toInt()) + if (extra.isNotEmpty()) " · $extra" else "",
                 maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
             )
         }
@@ -120,13 +122,13 @@ private fun FullRow(t: BtTorrent, pieces: (String) -> FloatArray?, s: BtTabSetti
         btActivityLine(t, s).takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (detailed) {
             Text(
-                "Essaim : ${t.totalSeedsInSwarm} complets, ${t.totalPeersInSwarm} pairs · envoyé ${Format.size(t.uploadedTotal)} · reçu ${Format.size(t.downloadedTotal)}",
+                appText(R.string.bt_btrows_essaim_complets_pairs, t.totalSeedsInSwarm, t.totalPeersInSwarm, Format.size(t.uploadedTotal), Format.size(t.downloadedTotal)),
                 style = MaterialTheme.typography.labelSmall,
             )
-            Text("Dossier : ${t.savePath}", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(appText(R.string.bt_bthistoryscreen_dossier, t.savePath), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (t.trackerHosts.isNotEmpty()) {
                 val more = if (t.trackerHosts.size > 3) " (+${t.trackerHosts.size - 3})" else ""
-                Text("Trackers : " + t.trackerHosts.take(3).joinToString(", ") + more, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(appText(R.string.bt_btrows_trackers) + t.trackerHosts.take(3).joinToString(", ") + more, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (s.showLabels) btLabels(t).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
@@ -136,7 +138,7 @@ private fun FullRow(t: BtTorrent, pieces: (String) -> FloatArray?, s: BtTabSetti
 
 @Composable
 private fun PauseButton(paused: Boolean, toggle: () -> Unit) {
-    IconButton(toggle) { Icon(if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, if (paused) "Reprendre" else "Pause") }
+    IconButton(toggle) { Icon(if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, if (paused) appText(R.string.bt_btrows_reprendre) else appText(R.string.bt_btrows_pause)) }
 }
 
 /**
@@ -160,7 +162,7 @@ private fun PieceBar(pieces: (String) -> FloatArray?, t: BtTorrent, color: Color
     val back = MaterialTheme.colorScheme.surfaceVariant
     Canvas(
         Modifier.fillMaxWidth().padding(vertical = 4.dp).height(8.dp)
-            .semantics { contentDescription = "Morceaux reçus : ${(t.progress * 100).toInt()} %" },
+            .semantics { contentDescription = appText(R.string.bt_btrows_morceaux_recus, (t.progress * 100).toInt()) },
     ) {
         val w = size.width / cells.size
         drawRect(back)
@@ -179,18 +181,18 @@ fun btFinished(list: List<BtTorrent>): List<String> =
 fun RemoveFinishedDialog(vm: MainViewModel, ids: List<String>, onClose: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Retirer les terminés de la liste") },
+        title = { Text(appText(R.string.bt_btrows_retirer_termines_liste)) },
         text = {
             Text(
-                if (ids.isEmpty()) "Aucun torrent terminé à retirer."
-                else "${ids.size} torrent(s) terminé(s) quittent la liste et ne sont plus partagés. Les fichiers restent sur le téléphone et chaque torrent reste dans l'historique.",
+                if (ids.isEmpty()) appText(R.string.bt_btrows_aucun_torrent_termine)
+                else appText(R.string.bt_btrows_torrent_termine_quittent, ids.size),
             )
         },
         confirmButton = {
-            if (ids.isNotEmpty()) androidx.compose.material3.TextButton({ vm.background { ids.forEach { vm.bt.remove(it, false) } }; onClose() }) { Text("Retirer") }
-            else androidx.compose.material3.TextButton(onClose) { Text("Fermer") }
+            if (ids.isNotEmpty()) androidx.compose.material3.TextButton({ vm.background { ids.forEach { vm.bt.remove(it, false) } }; onClose() }) { Text(appText(R.string.bt_btautomationparts_retirer)) }
+            else androidx.compose.material3.TextButton(onClose) { Text(appText(R.string.bt_bittorrentscreen_fermer)) }
         },
-        dismissButton = { if (ids.isNotEmpty()) androidx.compose.material3.TextButton(onClose) { Text("Annuler") } },
+        dismissButton = { if (ids.isNotEmpty()) androidx.compose.material3.TextButton(onClose) { Text(appText(R.string.bt_addtorrentscreen_annuler)) } },
     )
 }
 

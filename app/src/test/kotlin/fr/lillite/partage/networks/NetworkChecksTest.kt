@@ -15,15 +15,24 @@ import fr.lillite.partage.ed2k.ServerLink
 import fr.lillite.partage.i2p.I2pStatus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 
 /** RX-14..18: what « Vérifier » measures, says and refuses to do. */
 class NetworkChecksTest {
+    // lot L3: the sentences are read from the strings files; the test checks the French ones
+    @Before fun french() = fr.lillite.partage.i18n.SourceTexts.useFrench()
+
+    @After fun done() {
+        fr.lillite.partage.i18n.AppText.forTests = null
+    }
+
     private val s = UserSettings(bt = BtSettings.preset(BtProfile.BALANCED))
     private val up = NetContext(started = true, bt = EngineStatus(true, "BitTorrent actif"), emule = EngineStatus(true, "eMule actif"))
 

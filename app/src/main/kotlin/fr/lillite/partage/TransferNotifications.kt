@@ -12,6 +12,7 @@ import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.i18n.appText
 import java.util.Calendar
 
 /**
@@ -41,14 +42,14 @@ object TransferNotifications {
         // Finished, paused or removed: their notification goes.
         (shown.keys - keys).forEach { k -> list.firstOrNull { it.network.name + it.id == k }?.let { nm.cancel(id(it)) } ?: nm.cancel(BASE + (k.hashCode() and 0x7FF)); shown.remove(k) }
         if (running.isEmpty()) return
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Progression des téléchargements", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, appText(R.string.nt_progression_canal), NotificationManager.IMPORTANCE_LOW))
         for (t in running) {
             val pct = (t.progress * 100).toInt()
             val text = when (t.state) {
-                TransferState.METADATA -> "Recherche des informations du torrent…"
-                TransferState.CHECKING -> "Vérification · $pct %"
-                else -> "$pct % · ${Format.size(t.doneBytes)} sur ${Format.size(t.totalBytes)} · ↓ ${Format.rate(t.downRate)}" +
-                    (t.etaSeconds?.takeIf { it > 0 }?.let { " · reste ${eta(it)}" } ?: "")
+                TransferState.METADATA -> appText(R.string.nt_recherche_infos)
+                TransferState.CHECKING -> appText(R.string.nt_verification, pct.toString())
+                else -> appText(R.string.nt_progression, pct.toString(), Format.size(t.doneBytes), Format.size(t.totalBytes), Format.rate(t.downRate)) +
+                    (t.etaSeconds?.takeIf { it > 0 }?.let { appText(R.string.nt_reste, eta(it)) } ?: "")
             }
             val key = t.network.name + t.id
             if (shown[key] == "$text|${settings.privateLockScreen}|${settings.liveUpdates}") continue
@@ -63,7 +64,7 @@ object TransferNotifications {
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val pause = PendingIntent.getService(context, id(t), Intent(context, TransferService::class.java).setAction(ACTION_PAUSE)
             .putExtra(EXTRA_NETWORK, t.network.name).putExtra(EXTRA_ID, t.id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val label = "${t.network.label} · téléchargement"
+        val label = appText(R.string.nt_telechargement_de, t.network.label)
         val b = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(t.name)
@@ -75,26 +76,26 @@ object TransferNotifications {
             .setSilent(true)
             .setGroup(GROUP)
             .setContentIntent(open)
-            .addAction(0, "Pause", pause)
-            .addAction(0, "Ouvrir", open)
+            .addAction(0, appText(R.string.nt_pause), pause)
+            .addAction(0, appText(R.string.nt_ouvrir), open)
         if (s.privateLockScreen) {
             b.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             b.setPublicVersion(NotificationCompat.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle(label).setContentText("$pct %").setProgress(100, pct, false).build())
+                .setContentTitle(label).setContentText(appText(R.string.nt_pourcent, pct.toString())).setProgress(100, pct, false).build())
         }
         // Android 16+: a live update (promoted ongoing notification) with a short text in the status bar.
         if (s.liveUpdates && android.os.Build.VERSION.SDK_INT >= 36 && t.state == TransferState.DOWNLOADING) {
             b.setRequestPromotedOngoing(true)
-            b.setShortCriticalText("$pct %")
+            b.setShortCriticalText(appText(R.string.nt_pourcent, pct.toString()))
         }
         return b.build()
     }
 
     private fun eta(s: Long): String = when {
-        s < 60 -> "$s s"
-        s < 3600 -> "${s / 60} min"
-        s < 86_400 -> "${s / 3600} h ${(s % 3600) / 60} min"
-        else -> "${s / 86_400} j"
+        s < 60 -> appText(R.string.nt_duree_s, s.toString())
+        s < 3600 -> appText(R.string.nt_duree_min, (s / 60).toString())
+        s < 86_400 -> appText(R.string.nt_duree_h_min, (s / 3600).toString(), ((s % 3600) / 60).toString())
+        else -> appText(R.string.nt_duree_j, (s / 86_400).toString())
     }
 
     fun cancelAll(context: Context) {
@@ -126,6 +127,24 @@ object QuietHours {
         return b.setSilent(true)
     }
 
+    /**
+     * Lot L3: the counters keep their French names (they are stored, and every part of the app
+     * passes its own); the summary shows them in the app's language. A name not listed shows as is.
+     */
+    private val summaryTexts = mapOf(
+        "message(s)" to R.string.nt_calme_messages,
+        "ami(s) connecté(s)" to R.string.nt_calme_amis,
+        "événement(s) eMule" to R.string.nt_calme_emule,
+        "événement(s) BitTorrent" to R.string.nt_calme_bt,
+        "alerte(s) du Flux" to R.string.nt_calme_flux_alertes,
+        "règle(s) du Flux" to R.string.nt_calme_flux_regles,
+        "alerte(s) de recherche" to R.string.nt_calme_recherches,
+        "fichier" to R.string.nt_calme_fichiers,
+        "souhait(s) trouvé(s)" to R.string.nt_calme_souhaits,
+    )
+
+    internal fun summaryLine(kind: String, n: Int): String = summaryTexts[kind]?.let { appText(it, n.toString()) } ?: "$n $kind"
+
     /** Once quiet hours are over: the summary of what arrived, then the counters start again. */
     fun summaryIfDue(context: Context, s: UserSettings) {
         if (active(s)) return
@@ -133,12 +152,12 @@ object QuietHours {
         val counts = p.all.mapNotNull { (k, v) -> (v as? Int)?.takeIf { it > 0 }?.let { k to it } }
         if (counts.isEmpty()) return
         p.edit { clear() }
-        val text = counts.joinToString(", ") { (k, n) -> "$n $k" }
+        val text = counts.joinToString(", ") { (k, n) -> summaryLine(k, n) }
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        nm.createNotificationChannel(NotificationChannel("resume", "Résumé des heures calmes", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel("resume", appText(R.string.nt_calme_canal), NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(context, 7900, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         nm.notify(7900, NotificationCompat.Builder(context, "resume").setSmallIcon(android.R.drawable.stat_notify_more)
-            .setContentTitle("Pendant les heures calmes").setContentText(text)
+            .setContentTitle(appText(R.string.nt_calme_titre)).setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true).build())
     }
 }

@@ -44,8 +44,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.ed2k.SharePriority
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.launch
 import fr.lillite.partage.ed2k.SharedEntry
 import kotlinx.coroutines.delay
@@ -58,7 +60,14 @@ private fun ticker(ms: Long): Int {
     return t
 }
 
-private enum class ShareSort(val label: String) { NAME("Nom"), SIZE("Taille"), REQUESTS("Demandes"), SENT("Envoyé"), PRIORITY("Priorité"), RARE("Les plus rares") }
+private enum class ShareSort(@androidx.annotation.StringRes private val labelRes: Int) {
+    NAME(R.string.em_emuledownloads_nom), SIZE(R.string.em_emuledownloads_taille), REQUESTS(R.string.em_emulesharingtabs_demandes),
+    SENT(R.string.em_emulesharingtabs_envoye), PRIORITY(R.string.em_emuledownloads_priorite), RARE(R.string.em_emulesharingtabs_plus_rares),
+    ;
+
+    /** Lot L3: read in the app's language when shown. */
+    val label: String get() = appText(labelRes)
+}
 
 /** Partagés: every shared file, hashing progress, priorities and ed2k links. */
 @Composable
@@ -91,7 +100,7 @@ fun EmuleSharedTab(vm: MainViewModel) {
     ) { uri -> uri?.let { u -> vm.writeCollection(u, shown.map { it.known.md4Hex }) } }
     if (copyAll) BatchLinksDialog(shown, { copyAll = false }) { text, n ->
         (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ed2k", text))
-        vm.copyMessage("$n lien(s) copié(s)")
+        vm.copyMessage(appText(R.string.em_emulesharingtabs_lien_copie, n))
         copyAll = false
     }
 
@@ -100,12 +109,12 @@ fun EmuleSharedTab(vm: MainViewModel) {
             Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Text(
-                        if (h.paused) "Hachage en pause (en attente du chargeur)" else "Hachage : ${h.name}",
+                        if (h.paused) appText(R.string.em_emulesharingtabs_hachage_pause_attente) else appText(R.string.em_emulesharingtabs_hachage, h.name),
                         style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (h.size > 0) LinearProgressIndicator({ (h.done.toFloat() / h.size).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(vertical = 4.dp))
                     Text(
-                        "${Format.size(h.done)} sur ${Format.size(h.size)}" + if (h.waiting > 0) " · ${h.waiting} fichier(s) en attente" else "",
+                        appText(R.string.em_emulesharingtabs_text, Format.size(h.done), Format.size(h.size)) + if (h.waiting > 0) appText(R.string.em_emulesharingtabs_fichier_attente, h.waiting) else "",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -113,19 +122,19 @@ fun EmuleSharedTab(vm: MainViewModel) {
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "${Format.count(files.size.toLong())} fichiers · ${Format.size(files.sumOf { it.known.size })}" +
-                    if (settings.emule.shareFolders.isNotEmpty()) " · ${settings.emule.shareFolders.size} dossier(s) en plus" else "",
+                appText(R.string.em_emulesharingtabs_fichiers, Format.count(files.size.toLong()), Format.size(files.sumOf { it.known.size })) +
+                    if (settings.emule.shareFolders.isNotEmpty()) appText(R.string.em_emulesharingtabs_dossier_plus, settings.emule.shareFolders.size) else "",
                 Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
             )
-            TextButton({ vm.rescanShared() }) { Text("Analyser") }
+            TextButton({ vm.rescanShared() }) { Text(appText(R.string.em_emulesharingtabs_analyser)) }
         }
         if (files.isNotEmpty()) Row(Modifier.padding(horizontal = 8.dp)) {
-            TextButton({ copyAll = true }) { Text("Copier les liens") }
-            TextButton({ makeCollection.launch("Partage P2P.emulecollection") }) { Text("Créer une collection") }
+            TextButton({ copyAll = true }) { Text(appText(R.string.em_emulesharingtabs_copier_liens)) }
+            TextButton({ makeCollection.launch(appText(R.string.em_emulesharingtabs_partage_emulecollection)) }) { Text(appText(R.string.em_emulesharingtabs_creer_collection)) }
         }
         OutlinedTextField(
             filter, { filter = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            singleLine = true, placeholder = { Text("Filtrer par nom") },
+            singleLine = true, placeholder = { Text(appText(R.string.em_emulesharingtabs_filtrer_nom)) },
         )
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
@@ -135,14 +144,14 @@ fun EmuleSharedTab(vm: MainViewModel) {
             ShareSort.entries.forEach { s -> FilterChip(sort == s, { sort = s }, label = { Text(s.label) }) }
         }
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(!session, { session = false }, label = { Text("Depuis toujours") })
-            FilterChip(session, { session = true }, label = { Text("Cette session") })
+            FilterChip(!session, { session = false }, label = { Text(appText(R.string.em_emulescreen_depuis_toujours)) })
+            FilterChip(session, { session = true }, label = { Text(appText(R.string.em_emulescreen_cette_session)) })
         }
         Box(Modifier.weight(1f)) {
             if (files.isEmpty()) {
                 Text(
-                    if (hashing != null) "Premier hachage en cours : les fichiers apparaissent une fois leur empreinte calculée."
-                    else "Rien de partagé pour l'instant. Tes téléchargements eMule terminés le sont d'office ; ajoute des dossiers dans Réglages › eMule › Partage.",
+                    if (hashing != null) appText(R.string.em_emulesharingtabs_premier_hachage_cours)
+                    else appText(R.string.em_emulesharingtabs_rien_partage_instant),
                     Modifier.padding(16.dp),
                 )
             } else {
@@ -168,10 +177,10 @@ private fun SharedRow(f: SharedEntry, session: Boolean, onClick: () -> Unit) {
         val acc = if (session) f.sessionAccepts.get() else f.accepts.get()
         val sent = if (session) f.sessionTransferred.get() else f.transferred.get()
         Text(
-            "${Format.size(k.size)} · priorité ${k.priority.label}" +
+            appText(R.string.em_emulesharingtabs_priorite, Format.size(k.size), k.priority.label) +
                 (if (k.priority == SharePriority.AUTO) " (${autoLabel(f)})" else "") +
-                " · $req demandes · $acc envois · ${Format.size(sent)} envoyés" +
-                (if (f.queued > 0) " · ${f.queued} en file" else "") + rarityLabel(f),
+                appText(R.string.em_emulesharingtabs_demandes_envois_envoyes, req, acc, Format.size(sent)) +
+                (if (f.queued > 0) appText(R.string.em_emulesharingtabs_file, f.queued) else "") + rarityLabel(f),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -185,7 +194,7 @@ private fun BatchLinksDialog(files: List<SharedEntry>, close: () -> Unit, copy: 
     var aich by remember { mutableStateOf(true) }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Copier ${files.size} lien(s)") },
+        title = { Text(appText(R.string.em_emulesharingtabs_copier_lien, files.size)) },
         text = {
             Column {
                 fr.lillite.partage.core.Links.LinkStyle.entries.forEach { s ->
@@ -194,9 +203,9 @@ private fun BatchLinksDialog(files: List<SharedEntry>, close: () -> Unit, copy: 
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.Checkbox(aich, { aich = it }); Text("Avec la racine AICH (h=)")
+                    androidx.compose.material3.Checkbox(aich, { aich = it }); Text(appText(R.string.em_emulesharingtabs_racine_aich))
                 }
-                Text("Ce sont les fichiers affichés : filtre la liste d'abord pour n'en copier qu'une partie.", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.em_emulesharingtabs_sont_fichiers_affiches), style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {
@@ -207,18 +216,18 @@ private fun BatchLinksDialog(files: List<SharedEntry>, close: () -> Unit, copy: 
                     fr.lillite.partage.core.Links.styled(link, k.name, k.size, style)
                 }
                 copy(text, files.size)
-            }) { Text("Copier") }
+            }) { Text(appText(R.string.em_emuledownloads_copier)) }
         },
-        dismissButton = { TextButton(close) { Text("Annuler") } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.em_emuledownloads_annuler)) } },
     )
 }
 
 /** Other copies Kad knows (looked up one file every 3 min, each once a day). */
 private fun rarityLabel(f: SharedEntry) = when (val n = f.networkSources) {
     -1 -> ""
-    0 -> " · rare : personne d'autre sur Kad"
-    in 1..2 -> " · rare : $n autre(s) source(s) sur Kad"
-    else -> " · $n autres sources sur Kad"
+    0 -> appText(R.string.em_emulesharingtabs_rare_personne_autre)
+    in 1..2 -> appText(R.string.em_emulesharingtabs_rare_autre_source, n)
+    else -> appText(R.string.em_emulesharingtabs_autres_sources_kad, n)
 }
 
 /** What AUTO means right now (eMule's rule: by the number of clients waiting for the file). */
@@ -243,12 +252,11 @@ private fun SharedDialog(vm: MainViewModel, f: SharedEntry, close: () -> Unit) {
         title = { Text(k.name, maxLines = 3, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("${Format.size(k.size)} · ${k.parts.size.coerceAtLeast(1)} partie(s)", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.em_emulesharingtabs_partie, Format.size(k.size), k.parts.size.coerceAtLeast(1)), style = MaterialTheme.typography.bodySmall)
                 Text("MD4 : ${k.md4Hex.uppercase()}", style = MaterialTheme.typography.bodySmall)
-                k.aichBase32?.let { Text("AICH : $it", style = MaterialTheme.typography.bodySmall) }
+                k.aichBase32?.let { Text(appText(R.string.em_emulesharingtabs_aich, it), style = MaterialTheme.typography.bodySmall) }
                 Text(
-                    "Depuis toujours : ${f.requests.get()} demandes, ${f.accepts.get()} envois, ${Format.size(f.transferred.get())}\n" +
-                        "Cette session : ${f.sessionRequests.get()} demandes, ${f.sessionAccepts.get()} envois, ${Format.size(f.sessionTransferred.get())}",
+                    appText(R.string.em_emulesharingtabs_depuis_toujours_demandes, f.requests.get(), f.accepts.get(), Format.size(f.transferred.get()), f.sessionRequests.get(), f.sessionAccepts.get(), Format.size(f.sessionTransferred.get())),
                     Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -256,43 +264,43 @@ private fun SharedDialog(vm: MainViewModel, f: SharedEntry, close: () -> Unit) {
                 val power = k.md4Hex.lowercase() in settings.emule.powerShare
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("PowerShare", fontWeight = FontWeight.SemiBold)
-                        Text("Servi avant la file d'attente, pour diffuser un fichier rare", style = MaterialTheme.typography.bodySmall)
+                        Text(appText(R.string.em_emulesharingtabs_powershare), fontWeight = FontWeight.SemiBold)
+                        Text(appText(R.string.em_emulesharingtabs_servi_avant_file), style = MaterialTheme.typography.bodySmall)
                     }
                     androidx.compose.material3.Switch(power, { vm.setPowerShare(k.md4Hex, it) })
                 }
                 val release = k.md4Hex.lowercase() in settings.emule.releaseFiles
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Bonus de sortie", fontWeight = FontWeight.SemiBold)
-                        Text("Tu viens de le publier : ses demandeurs comptent double temps d'attente", style = MaterialTheme.typography.bodySmall)
+                        Text(appText(R.string.em_emulesharingtabs_bonus_sortie), fontWeight = FontWeight.SemiBold)
+                        Text(appText(R.string.em_emulesharingtabs_viens_publier_ses), style = MaterialTheme.typography.bodySmall)
                     }
                     androidx.compose.material3.Switch(release, { vm.setReleaseBonus(k.md4Hex, it) })
                 }
                 var friendsOnly by remember(k.md4Hex) { mutableStateOf(vm.isFriendsOnly(k.md4Hex)) }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Amis seulement", fontWeight = FontWeight.SemiBold)
-                        Text("Ni serveurs ni Kad : seuls tes amis le voient et le téléchargent", style = MaterialTheme.typography.bodySmall)
+                        Text(appText(R.string.em_emulesharingtabs_amis_seulement), fontWeight = FontWeight.SemiBold)
+                        Text(appText(R.string.em_emulesharingtabs_serveurs_kad_seuls), style = MaterialTheme.typography.bodySmall)
                     }
                     androidx.compose.material3.Switch(friendsOnly, { friendsOnly = it; vm.setFriendsOnly(k.md4Hex, it) })
                 }
                 val spread = remember(k.md4Hex) { vm.spreadOf(k.md4Hex) }
-                Text("Diffusion (cette session)", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
-                if (spread == null) Text("Rien envoyé depuis le démarrage.", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.em_emulesharingtabs_diffusion_cette_session), Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
+                if (spread == null) Text(appText(R.string.em_emulesharingtabs_rien_envoye_depuis), style = MaterialTheme.typography.bodySmall)
                 else SpreadBar(spread)
-                Text("Priorité d'envoi", Modifier.padding(top = 10.dp), fontWeight = FontWeight.SemiBold)
+                Text(appText(R.string.em_emulesharingtabs_priorite_envoi), Modifier.padding(top = 10.dp), fontWeight = FontWeight.SemiBold)
                 listOf(SharePriority.AUTO, SharePriority.VERY_LOW, SharePriority.LOW, SharePriority.NORMAL, SharePriority.HIGH, SharePriority.RELEASE).forEach { p ->
                     Row(Modifier.fillMaxWidth().clickable { priority = p }, verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(priority == p, { priority = p })
                         Column {
                             Text(p.label.replaceFirstChar { it.uppercase() })
-                            if (p == SharePriority.AUTO) Text("Selon le nombre de clients en file pour ce fichier", style = MaterialTheme.typography.bodySmall)
-                            if (p == SharePriority.RELEASE) Text("Pour diffuser un fichier que tu publies : passe devant tout le reste", style = MaterialTheme.typography.bodySmall)
+                            if (p == SharePriority.AUTO) Text(appText(R.string.em_emulesharingtabs_selon_nombre_clients), style = MaterialTheme.typography.bodySmall)
+                            if (p == SharePriority.RELEASE) Text(appText(R.string.em_emulesharingtabs_diffuser_fichier_publies), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
-                Text("Ma note et mon commentaire (publiés dans Kad)", Modifier.padding(top = 10.dp), fontWeight = FontWeight.SemiBold)
+                Text(appText(R.string.em_emulesharingtabs_note_mon_commentaire), Modifier.padding(top = 10.dp), fontWeight = FontWeight.SemiBold)
                 fr.lillite.partage.ed2k.KadNote.RATINGS.forEachIndexed { i, label ->
                     Row(Modifier.fillMaxWidth().clickable { rating = i }, verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(rating == i, { rating = i })
@@ -301,19 +309,19 @@ private fun SharedDialog(vm: MainViewModel, f: SharedEntry, close: () -> Unit) {
                 }
                 androidx.compose.material3.OutlinedTextField(
                     comment, { comment = it.take(fr.lillite.partage.ed2k.SharedFiles.MAX_COMMENT) },
-                    Modifier.fillMaxWidth(), label = { Text("Commentaire") }, singleLine = true,
+                    Modifier.fillMaxWidth(), label = { Text(appText(R.string.em_emuledownloads_commentaire)) }, singleLine = true,
                     supportingText = { Text("${comment.length}/${fr.lillite.partage.ed2k.SharedFiles.MAX_COMMENT}") },
                 )
                 TextButton({
                     loadingNotes = true
                     scope.launch { others = runCatching { vm.kadNotes(k.md4Hex, k.size) }.getOrDefault(emptyList()); loadingNotes = false }
-                }, enabled = !loadingNotes) { Text(if (loadingNotes) "Recherche des notes dans Kad…" else "Voir les notes des autres (Kad)") }
+                }, enabled = !loadingNotes) { Text(if (loadingNotes) appText(R.string.em_emulesharingtabs_recherche_notes_kad) else appText(R.string.em_emulesharingtabs_voir_notes_autres)) }
                 others?.let { list ->
-                    if (list.isEmpty()) Text("Aucune note trouvée dans Kad.", style = MaterialTheme.typography.bodySmall)
+                    if (list.isEmpty()) Text(appText(R.string.em_emulesharingtabs_aucune_note_trouvee), style = MaterialTheme.typography.bodySmall)
                     list.forEach { n ->
                         Text(
-                            fr.lillite.partage.ed2k.KadNote.RATINGS[n.rating] + (if (n.comment.isNotBlank()) " : « ${n.comment} »" else "") +
-                                (if (n.fileName.isNotBlank() && n.fileName != k.name) "\n  (nommé ${n.fileName})" else ""),
+                            fr.lillite.partage.ed2k.KadNote.RATINGS[n.rating].let { r -> if (n.comment.isNotBlank()) appText(R.string.em_libelle_valeur, r, appText(R.string.em_citation, n.comment)) else r } +
+                                (if (n.fileName.isNotBlank() && n.fileName != k.name) appText(R.string.em_emulesharingtabs_nomme, n.fileName) else ""),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -321,10 +329,10 @@ private fun SharedDialog(vm: MainViewModel, f: SharedEntry, close: () -> Unit) {
                 Row(Modifier.padding(top = 8.dp)) {
                     TextButton({
                         (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ed2k", k.link()))
-                    }) { Text("Copier le lien ed2k") }
+                    }) { Text(appText(R.string.em_emulesharingtabs_copier_lien2)) }
                     TextButton({
                         ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, k.link()), null))
-                    }) { Text("Partager") }
+                    }) { Text(appText(R.string.em_emuledownloads_partager)) }
                 }
             }
         },
@@ -335,7 +343,7 @@ private fun SharedDialog(vm: MainViewModel, f: SharedEntry, close: () -> Unit) {
                 close()
             }) { Text("OK") }
         },
-        dismissButton = { TextButton(close) { Text("Fermer") } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.em_emuledownloads_fermer)) } },
     )
 }
 
@@ -357,7 +365,7 @@ private fun SpreadBar(counts: IntArray) {
     }
     val sent = counts.count { it > 0 }
     Text(
-        "$sent bloc(s) sur ${counts.size} envoyés au moins une fois · copie complète ${counts.minOrNull() ?: 0} fois · bloc le plus envoyé $max fois",
+        appText(R.string.em_emulesharingtabs_bloc_envoyes_moins, sent, counts.size, counts.minOrNull() ?: 0, max),
         style = MaterialTheme.typography.bodySmall,
     )
 }
@@ -374,30 +382,29 @@ fun EmuleUploadsTab(vm: MainViewModel) {
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 val off = when {
-                    !e.uploadEnabled -> "Envoi désactivé (Réglages › eMule › Envoi)"
-                    mobile && !e.uploadOnMobile -> "Envoi en pause sur données mobiles (Réglages › eMule › Envoi)"
+                    !e.uploadEnabled -> appText(R.string.em_emulesharingtabs_envoi_desactive_reglages)
+                    mobile && !e.uploadOnMobile -> appText(R.string.em_emulesharingtabs_envoi_pause_donnees)
                     else -> null
                 }
                 off?.let { Text(it, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error) }
                 val limit = if (mobile) e.uploadLimitMobile else e.uploadLimitWifi
                 Text(
-                    "↑ ${Format.rate(up.rate)}" + (if (limit > 0) " (limite $limit Ko/s)" else if (limit == fr.lillite.partage.AUTO_LIMIT) " (limite auto)" else "") +
-                        " · ${up.uploads.size}/${up.slots} slots" + (if (e.uploadSlots == 0) " auto" else "") +
-                        " · ${Format.count(up.queue.size.toLong())} en file · ${Format.size(up.sessionSent)} envoyés cette session",
+                    "↑ ${Format.rate(up.rate)}" + (if (limit > 0) appText(R.string.em_emulesharingtabs_limite, limit) else if (limit == fr.lillite.partage.AUTO_LIMIT) appText(R.string.em_emulesharingtabs_limite_auto) else "") +
+                        appText(R.string.em_emulesharingtabs_slots, up.uploads.size, up.slots) + (if (e.uploadSlots == 0) " auto" else "") +
+                        appText(R.string.em_emulesharingtabs_file_envoyes_cette, Format.count(up.queue.size.toLong()), Format.size(up.sessionSent)),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
             HorizontalDivider()
-            Text("Envois en cours", Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(appText(R.string.em_emulesharingtabs_envois_cours), Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
-        if (up.uploads.isEmpty()) item { Text("Personne en cours.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall) }
+        if (up.uploads.isEmpty()) item { Text(appText(R.string.em_emulesharingtabs_personne_cours), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall) }
         items(up.uploads, key = { "u" + it.client }) { u ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Text(u.file, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "${vm.flagOf(u.country)}${u.client} (${u.software}) · ${Format.rate(u.rate)} · ${Format.size(u.sent)} · ${duration((System.currentTimeMillis() - u.since) / 1000)}" +
-                        " · crédits ×${"%.1f".format(u.credit)}" +
-                        (u.remainingSec?.let { " · fin de session dans ${duration(it)}" } ?: "") +
+                    appText(R.string.em_emulesharingtabs_credits, vm.flagOf(u.country), u.client, u.software, Format.rate(u.rate), Format.size(u.sent), duration((System.currentTimeMillis() - u.since) / 1000), "%.1f".format(u.credit)) +
+                        (u.remainingSec?.let { appText(R.string.em_emulesharingtabs_fin_session, duration(it)) } ?: "") +
                         (u.reason?.let { " · $it" } ?: ""),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -405,20 +412,20 @@ fun EmuleUploadsTab(vm: MainViewModel) {
             HorizontalDivider()
         }
         item {
-            Text("File d'attente", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(appText(R.string.em_emulescreen_file_attente), Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Text(
-                "Score = attente en secondes × crédits × priorité du fichier ÷ 10 ; le meilleur score prend le prochain slot.",
+                appText(R.string.em_emulesharingtabs_score_attente_secondes),
                 Modifier.padding(horizontal = 16.dp),
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        if (up.queue.isEmpty()) item { Text("Personne en attente.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall) }
+        if (up.queue.isEmpty()) item { Text(appText(R.string.em_emulesharingtabs_personne_attente), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall) }
         items(up.queue, key = { "q" + it.client }) { w ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Text("${w.rank}. ${w.file}", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "${vm.flagOf(w.country)}${w.client} (${w.software}) · attend depuis ${duration(w.waitingSec)} · score ${Format.count(w.score)}" +
-                        (if (w.lowId) " · ID basse" else "") + (w.note?.let { " · $it" } ?: ""),
+                    appText(R.string.em_emulesharingtabs_attend_depuis_score, vm.flagOf(w.country), w.client, w.software, duration(w.waitingSec), Format.count(w.score)) +
+                        (if (w.lowId) appText(R.string.em_emulesharingtabs_basse) else "") + (w.note?.let { " · $it" } ?: ""),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -429,6 +436,6 @@ fun EmuleUploadsTab(vm: MainViewModel) {
 
 private fun duration(sec: Long): String = when {
     sec < 60 -> "$sec s"
-    sec < 3600 -> "${sec / 60} min"
-    else -> "${sec / 3600} h ${(sec % 3600) / 60} min"
+    sec < 3600 -> appText(R.string.em_emuledownloads_min, sec / 60)
+    else -> appText(R.string.em_emulesharingtabs_min, sec / 3600, (sec % 3600) / 60)
 }
