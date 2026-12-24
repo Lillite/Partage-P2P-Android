@@ -33,6 +33,8 @@ Un test JVM (`AppPlanTest`) échoue quand ce fichier ne correspond plus au regis
     - Annuaire des torrents (`bt-annuaire-torrents`)
     - Cross-seed (`bt-crossseed`)
     - Torrents mutables (`bt-mutable`)
+    - Annonces IRC (`bt-irc`)
+    - Salons de discussion BiglyBT (`bt-chat`)
     - Clients distants (`remotes`)
     - Index des torrents (`index`)
     - Importer et exporter la liste (`bt-import`)

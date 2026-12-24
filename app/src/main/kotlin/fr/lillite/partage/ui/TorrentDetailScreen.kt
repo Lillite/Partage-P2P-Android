@@ -175,8 +175,8 @@ fun TorrentDetailPane(vm: MainViewModel, id: String, onClose: () -> Unit, onDele
             }
         }
         PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
-            // LF-8: « Semblables » after the eight tabs of before
-            (tabs + stringResource(R.string.lf_semblables)).forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name) }) }
+            // LF-8: « Semblables » after the eight tabs of before; LF-20: the torrent's BiglyBT chat room last
+            (tabs + stringResource(R.string.lf_semblables) + appText(R.string.chat_bt_onglet)).forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name) }) }
         }
         val d = detail
         if (t == null || d == null) {
@@ -191,7 +191,8 @@ fun TorrentDetailPane(vm: MainViewModel, id: String, onClose: () -> Unit, onDele
                 5 -> GraphTab(vm, id)
                 6 -> JournalTab(vm, id)
                 7 -> AdvancedTab(adv)
-                else -> SimilarTab(vm, id)
+                8 -> SimilarTab(vm, id)
+                else -> BtChatTab(vm, id)
             }
         }
     }

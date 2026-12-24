@@ -1217,7 +1217,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openSiteSettings(id: String) {
         _siteSettings.value = id
-        if (engines.sites.definition(id) == null) app.io.launch { engines.sites.fetchNow(id) }
+        // PF-C15: checking for the definition reads the disk, so never on the main thread (a tap)
+        app.io.launch { if (engines.sites.definition(id) == null) engines.sites.fetchNow(id) }
     }
     fun closeSiteSettings() { _siteSettings.value = null }
 

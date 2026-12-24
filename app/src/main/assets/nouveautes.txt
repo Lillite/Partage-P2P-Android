@@ -283,6 +283,18 @@
 - En anglais, « Quoi de neuf » et l'historique des versions (Réglages › Nouveautés) s'affichent en anglais, dates comprises ; une nouveauté pas encore traduite reste en français plutôt que d'afficher un mauvais texte.
 - La fenêtre d'un lien copié ou partagé depuis une autre appli, les sources de recherche (indexeurs Torznab, bitmagnet, PeerTube, flux RSS) et l'état des moteurs s'affichent aussi en anglais.
 - L'onglet Recherche (fichiers et œuvres, filtres, détail d'un résultat, recherches enregistrées, nouveautés en direct, historique, réglages de la recherche), les bases de médias et les messages des fichiers .torrent s'affichent aussi en anglais.
+- Le nombre de sources, de saisons, d'épisodes et d'œuvres s'accorde au singulier (« 1 source », « 1 saison »), en français comme en anglais.
+
+# Chat compatible BiglyBT
+- Onglet Chat dans le détail d'un torrent public : le salon de ce téléchargement, le même que celui de BiglyBT et Vuze, pour parler avec les autres qui l'ont.
+- BitTorrent › Outils › Salons de discussion BiglyBT : les salons généraux de BiglyBT (dont celui de ta langue) et ceux que tu as rejoints.
+- Un pseudonyme et une identité par salon, rien ne relie deux salons ; bloquer un auteur, signaler un message, mots indésirables masqués, aucun lien ouvert sans confirmation.
+- Jamais pour un torrent privé ni un torrent I2P.
+
+# Annonces IRC
+- BitTorrent › Outils › Annonces IRC : l'appli écoute le salon d'annonces d'un tracker sur IRC (connexion chiffrée) et lit chaque annonce avec les définitions publiques d'autodl.
+- Filtres par nom, taille et catégorie ; ajout automatique de ce qui passe, journal de chaque annonce et de ce qui en a été fait.
+- La clé de ton compte est scellée par le coffre du téléphone et n'est jamais réaffichée.
 
 # Lecteur intégré
 - « Lire » sur un film ou une musique d'un torrent, d'eMule ou de « Mes fichiers » ouvre le lecteur de l'appli, en plein écran, même pendant le téléchargement : la barre montre ce qui est déjà là et un saut demande en priorité les morceaux visés.

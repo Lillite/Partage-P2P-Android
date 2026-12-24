@@ -93,6 +93,7 @@ import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.asMerged
 import fr.lillite.partage.core.search.ReleaseCriteria
 import fr.lillite.partage.core.search.ResultSort
+import fr.lillite.partage.i18n.appPlural
 import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.wishes.SavedFilter
 import fr.lillite.partage.wishes.WishCriteria
@@ -666,7 +667,7 @@ private fun HitRow(
             Text(Format.size(hit.size), style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.width(12.dp))
             Text(
-                appText(R.string.rq_searchscreen_sources, hit.sources) + if (hit.completeSources > 0) appText(R.string.rq_searchscreen_completes, hit.completeSources) else "",
+                appPlural(R.plurals.rq_pl_sources, hit.sources) + if (hit.completeSources > 0) appPlural(R.plurals.rq_pl_completes, hit.completeSources) else "",
                 style = MaterialTheme.typography.bodySmall, color = sourceColor(hit.sources),
             )
             hit.published?.let {
@@ -706,7 +707,7 @@ private fun HitDialog(hit: MergedHit, vm: MainViewModel, onWork: (() -> Unit)? =
         title = { Text(hit.title) },
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                Text(Format.size(hit.size) + " · " + hit.sources + appText(R.string.rq_searchscreen_sources2) + hit.completeSources + appText(R.string.rq_searchscreen_completes2))
+                Text(Format.size(hit.size) + " · " + appPlural(R.plurals.rq_pl_sources, hit.sources) + appPlural(R.plurals.rq_pl_completes, hit.completeSources))
                 Text(appText(R.string.rq_searchscreen_reseaux) + hit.networks.joinToString { it.label })
                 CrossNetwork(hit, vm, onOpen, close)
                 Text(appText(R.string.rq_searchscreen_trouve2) + hit.origins.joinToString())

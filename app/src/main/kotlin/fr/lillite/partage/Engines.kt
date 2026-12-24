@@ -752,6 +752,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         scope.launch { while (true) { kotlinx.coroutines.delay(30_000); runCatching { applyKillSwitch() } } }
         // LD-40: the Vuze DHT follows BitTorrent, its settings, the kill switch and the interface every 15 s
         scope.launch(Dispatchers.IO) { while (true) { kotlinx.coroutines.delay(15_000); runCatching { applyVuzeDht() }.onFailure { Journal.w("BitTorrent", "DHT Vuze", it) } } }
+        // LF-21: the IRC announce listeners follow their sources, the kill switch and BitTorrent every 15 s
+        scope.launch(Dispatchers.IO) { while (true) { applyIrc()
+            kotlinx.coroutines.delay(15_000) } }
         // LH-7, LH-10: the Tribler node follows BitTorrent, its settings and the kill switch the same way
         scope.launch(Dispatchers.IO) { while (true) { kotlinx.coroutines.delay(15_000)
             runCatching { tribler.apply() }.onFailure { Journal.w("Tribler", "Nœud Tribler", it) } } }
@@ -772,6 +775,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
         // LD-40: the Vuze DHT's own UDP socket stops with it, at once
         if (why != null && vuze != null) runCatching { applyVuzeDht() }
+        // LF-21: the IRC listeners too (nothing goes out while the VPN is down)
+        if (why != null) applyIrc()
         // LH-10: and the Tribler node's (its gate already refuses every packet)
         if (why != null) runCatching { tribler.apply() }
         if (why != null && !killed) {
@@ -1463,6 +1468,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val why = vuzeDhtBlocked(binds)
         val running = vuze
         if (running != null && (why != null || binds != vuzeOn)) {
+            // LF-18: the chat runs on the DHT's socket: it stops first
+            closeChat()
             runCatching { running.close() }
             vuze = null
             vuzeOn = emptyList()
@@ -1470,6 +1477,116 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (why != null && why.text != vuzeBlock?.text) Journal.i("BitTorrent", "DHT Vuze à l'arrêt : ${why.text}")
         vuzeBlock = why
         if (why == null && vuze == null) startVuzeDht(binds)
+        applyChat()
+    }
+
+    // ---- LF-21 and LF-22: IRC announces ----
+
+    // LF-21 and LF-22: the IRC announce sources, sealed with their secrets, and their listeners
+    val ircStore by lazy { fr.lillite.partage.irc.IrcAnnounceStore(File(context.filesDir, "irc-annonces.bin"), KeystoreSealer("partage-irc-annonces")) }
+    val ircAnnounces by lazy {
+        fr.lillite.partage.irc.IrcAnnounces(ircStore, ::ircBlocked, ::addIrcAnnounce, journal = { Journal.i("IRC", it) }, say = ::ircText)
+    }
+
+    /** The lines of a source's log, in the app's language. */
+    private fun ircText(kind: fr.lillite.partage.irc.IrcAnnounces.Kind, detail: String): String = context.getString(
+        when (kind) {
+            fr.lillite.partage.irc.IrcAnnounces.Kind.STARTING -> R.string.irc_journal_demarrage
+            fr.lillite.partage.irc.IrcAnnounces.Kind.STOPPED -> R.string.irc_journal_arret
+            fr.lillite.partage.irc.IrcAnnounces.Kind.STOPPED_BECAUSE -> R.string.irc_journal_arret_car
+            fr.lillite.partage.irc.IrcAnnounces.Kind.UNREADABLE -> R.string.irc_journal_illisible
+            fr.lillite.partage.irc.IrcAnnounces.Kind.FILTERED -> R.string.irc_journal_ecartee
+            fr.lillite.partage.irc.IrcAnnounces.Kind.NOT_AUTO -> R.string.irc_journal_annonce
+            fr.lillite.partage.irc.IrcAnnounces.Kind.ADDED -> R.string.irc_journal_ajoutee
+            fr.lillite.partage.irc.IrcAnnounces.Kind.FAILED -> R.string.irc_journal_echec
+        },
+        detail,
+    )
+
+    /** Why the announce listeners do not run: the kill switch, or BitTorrent turned off. */
+    fun ircBlocked(): String? = killSwitchReason() ?: if (!prefs.settings.value.bittorrent) context.getString(R.string.irc_annonces_bt_coupe) else null
+
+    /** Called on the listener's own thread: the .torrent is fetched with the definition's headers (cookie), then added. */
+    private fun addIrcAnnounce(feed: fr.lillite.partage.irc.IrcFeed, a: fr.lillite.partage.search.irc.AutodlAnnounces.Announce) {
+        val url = a.torrentUrl
+        require(url.startsWith("https://") || url.startsWith("http://")) { "lien de l'annonce non pris en charge" }
+        val opts = fr.lillite.partage.bittorrent.AddOptions(
+            category = feed.category, startPaused = feed.startPaused, tags = setOf("irc"),
+            origin = fr.lillite.partage.bittorrent.TorrentOrigin.IRC, originDetail = feed.title(),
+        )
+        ircBlocked()?.let { error(it) }
+        // own thread (the listener's): BitTorrent started if it is not yet, as the RSS rules do
+        kotlinx.coroutines.runBlocking {
+            ensureStarted()
+            torrent.addTorrentBytesEx(torrent.fetchTorrent(url, a.headers), opts)
+        }
+    }
+
+    /** Applied on each change of the sources and every 15 s (kill switch, BitTorrent switched). */
+    fun applyIrc() {
+        runCatching { ircAnnounces.apply() }.onFailure { Journal.w("IRC", "Annonces IRC", it) }
+    }
+
+    // ---- LF-18 and LF-20: BiglyBT's chat rooms, on the Vuze DHT's IPv4 node ----
+
+    /** Identities, nicknames, rooms joined and blocked authors, sealed by the keystore. */
+    val chatStore by lazy { fr.lillite.partage.chat.BtChatStore(File(context.filesDir, "chat-biglybt.bin"), KeystoreSealer("partage-chat-biglybt")) }
+
+    @Volatile private var chat: fr.lillite.partage.bittorrent.vuze.chat.VuzeChat? = null
+    private val _chatChanges = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /** Changes at each message received, so that an open room follows. */
+    val chatChanges: StateFlow<Int> = _chatChanges
+
+    /** The chat while it runs (the Vuze DHT runs and the setting allows it), or null. */
+    fun chat(): fr.lillite.partage.bittorrent.vuze.chat.VuzeChat? = chat
+
+    /** Why the chat does not run now (its setting, or the Vuze DHT's reason), or null while it runs. */
+    fun chatWhy(): String? = when {
+        !btSettings().vuzeChat -> context.getString(R.string.chat_bt_off)
+        chat == null -> vuzeBlock?.text ?: context.getString(R.string.chat_bt_starting)
+        else -> null
+    }
+
+    /** The room of torrent [id], or null: a private or I2P torrent never has one (LF-23). */
+    fun chatRoomOf(id: String): String? = runCatching { torrent.chatRoom(id) }.getOrNull()
+
+    /**
+     * Opens [room]; a general room is kept among the rooms joined (opened again at the next start), a
+     * torrent's room only while the app runs: it is not announced again for a torrent deleted since.
+     */
+    fun joinChat(room: String): Boolean {
+        val c = chat ?: return false
+        if (!c.open(room)) return false
+        if (!room.startsWith(fr.lillite.partage.bittorrent.vuze.chat.VuzeChat.DOWNLOAD_PREFIX)) chatStore.join(room)
+        return true
+    }
+
+    fun leaveChat(room: String) {
+        chatStore.leave(room)
+        chat?.close(room)
+    }
+
+    @Synchronized private fun applyChat() {
+        val service = vuze
+        if (service == null || !btSettings().vuzeChat) {
+            closeChat()
+            return
+        }
+        if (chat != null) return
+        val dht = service.mainDht ?: return
+        chat = fr.lillite.partage.bittorrent.vuze.chat.VuzeChat(dht, chatStore, log = { Journal.i("BitTorrent", it) }).also { c ->
+            c.onMessage = { _ -> _chatChanges.value++ }
+            chatStore.rooms().forEach { c.open(it) }
+        }
+        Journal.i("BitTorrent", "Chat BiglyBT démarré")
+    }
+
+    @Synchronized private fun closeChat() {
+        val c = chat ?: return
+        chat = null
+        runCatching { c.close() }
+        Journal.i("BitTorrent", "Chat BiglyBT arrêté")
     }
 
     /** Why the Vuze DHT must not run now, or null. */
@@ -2807,7 +2924,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             listOf(
                 fr.lillite.partage.search.RssFeedConnector(rss),
                 // FX-26: the live feed, for the origins the user turned on (none by default)
-                fr.lillite.partage.core.feed.LiveFeedConnector(feed, { flux.book.settings.liveOrigins }, { flux.book.settings.liveSince }),
+                fr.lillite.partage.core.feed.LiveFeedConnector(feed, { flux.book.settings.liveOrigins }, { flux.book.settings.liveSince }, ::fluxNotCountable),
             )
         }
     }
@@ -2859,6 +2976,100 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 kotlinx.coroutines.delay(60_000)
             }
         }
+    }
+
+    /** RS-43: keys of the Flux list on screen, first shown first (set by the Flux screen's model). */
+    @Volatile var fluxVisible: List<String> = emptyList()
+
+    /**
+     * RS-43: Flux tabs composed now (set by the Flux screen as it enters and leaves the composition):
+     * with the app in front ([appVisible]), the enrichment runs then whatever the reading mode.
+     */
+    val fluxScreens = java.util.concurrent.atomic.AtomicInteger()
+
+    /** RS-43: the Flux tab is on screen, the app in front. */
+    private val fluxScreenOpen: Boolean get() = fluxScreens.get() > 0 && appVisible
+
+    @Volatile private var fluxNotCountableCache: Pair<Long, Set<String>> = 0L to emptySet()
+
+    /**
+     * RS-43: names of the live feed's sources whose hashes are never counted (flagged not countable,
+     * as the Torznab ones), read again every minute at most (a source just added or flagged is
+     * taken into account within a minute).
+     */
+    private fun fluxNotCountable(): Set<String> {
+        val (at, names) = fluxNotCountableCache
+        val now = System.currentTimeMillis()
+        if (now - at < 60_000L) return names
+        val fresh = runCatching { feedSources().filter { (it as? SearchSource)?.countable == false }.map { it.name }.toSet() }.getOrDefault(names)
+        fluxNotCountableCache = now to fresh
+        return fresh
+    }
+
+    /**
+     * RS-43: the Flux's public torrents enriched: sources by the search's own counter (public
+     * trackers, then the DHT when countSearchSourcesDht is on), metadata by BEP 9 for the magnets
+     * only (never on mobile data), the local DHT index asked first. Never a private torrent.
+     */
+    val fluxEnricher: fr.lillite.partage.core.feed.FeedEnricher by lazy {
+        fr.lillite.partage.core.feed.FeedEnricher(
+            flux.store,
+            // no counter when the counting may not leave now (proxy, anonymous mode, VPN down, nothing
+            // to ask): the entries then stay « never counted » and are asked at a later pass
+            counter = {
+                val s = prefs.settings.value
+                torrent.searchSourceCounter.takeIf { s.fluxEnrich && s.bittorrent && torrent.searchCountAllowedNow(s.countSearchSourcesDht) }
+                    ?.also { c -> c.dhtOn = { prefs.settings.value.countSearchSourcesDht } }
+            },
+            metadata = {
+                if (prefs.settings.value.fluxEnrich && link == Link.WIFI) torrent::feedMetadata else null
+            },
+            privateSources = { flux.sources().filter { it.account }.map { it.id }.toSet() },
+            privateHash = { torrent.isPrivateTorrent(it) },
+            known = { torrent.indexedMeta(it) },
+        )
+    }
+
+    init {
+        // RS-43: one pass every 15 min on Wi-Fi (the RSS readers' rhythm), slower on mobile data or a
+        // poor link, none offline or while the transfers are held; with the sites' background reading
+        // off, only while the Flux screen is open.
+        scope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(120_000)
+            runCatching { markOldPrivateFluxEntries() }.onFailure { Journal.w("Flux", "Entrées privées d'avant : ${it.message}") }
+            while (true) {
+                var wait = 60_000L
+                try {
+                    val s = prefs.settings.value
+                    val f = fr.lillite.partage.core.feed.FeedEnrich.factor(
+                        s.fluxLiveMode, online = link != Link.NONE, mobile = link == Link.MOBILE,
+                        held = held.value != null && !holdOverridden, screenOpen = fluxScreenOpen, poorLink = s.poorLink,
+                    )
+                    if (s.fluxEnrich && s.bittorrent && f > 0) {
+                        fluxEnricher.pass(fluxVisible)
+                        wait = fr.lillite.partage.core.feed.FeedEnrich.PASS_MS * f
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Journal.w("Flux", "Entrées enrichies : ${e.message}")
+                }
+                kotlinx.coroutines.delay(wait)
+            }
+        }
+    }
+
+    /**
+     * RS-43: the entries kept from before the enrichment whose feed address looks private (a key in
+     * it, a sealed feed) are marked never to count, even when that feed is gone. Idempotent: run once
+     * per start, before the first pass.
+     */
+    private fun markOldPrivateFluxEntries() {
+        val sealed = fr.lillite.partage.search.RssAutomation.SEALED
+        val keys = flux.store.all().filter { i ->
+            !i.noCount && i.seen.any { s -> s.sourceId.startsWith(sealed) || fr.lillite.partage.search.RssAutomation.looksPrivate(s.sourceId) }
+        }.map { it.key }
+        if (keys.isNotEmpty()) flux.store.change(keys) { it.copy(noCount = true) }
     }
 
     /** Takes what the feeds hold into the Flux and notifies the alerts hit (FX-3). */

@@ -62,7 +62,8 @@ fun OnboardingScreen(vm: MainViewModel) {
     var step by rememberSaveable { mutableIntStateOf(0) }
     val settings by vm.settings.collectAsState()
     val steps = Step.entries.filter { it != Step.EMULE || settings.ed2k || settings.kad }
-    if (step >= steps.size) step = steps.size - 1
+    // Two quick taps on « Précédent » run before the button disappears (found by the monkey test): keep the step in range.
+    if (step !in steps.indices) step = step.coerceIn(0, steps.size - 1)
     val last = steps.size - 1
     // Drawn in the app's own window, not in a Dialog: a Compose dialog window that receives a key
     // (keyboard, remote, trackball) before its first layout crashes Compose on Android 9
@@ -73,7 +74,7 @@ fun OnboardingScreen(vm: MainViewModel) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
             LinearProgressIndicator({ (step + 1f) / steps.size }, Modifier.fillMaxWidth())
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                when (steps[step]) {
+                when (steps[step.coerceIn(0, steps.size - 1)]) {
                     Step.NETWORKS -> NetworksStep(vm)
                     Step.FOLDER -> FolderStep(vm)
                     Step.PERMISSIONS -> PermissionsStep()
@@ -85,8 +86,8 @@ fun OnboardingScreen(vm: MainViewModel) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ vm.finishOnboarding() }) { Text(appText(R.string.ui_onboarding_passer)) }
                 Spacer(Modifier.weight(1f))
-                if (step > 0) TextButton({ step-- }) { Text(appText(R.string.ui_onboarding_precedent)) }
-                Button({ if (step < last) step++ else vm.finishOnboarding() }) { Text(if (step < last) appText(R.string.ui_onboarding_suivant) else appText(R.string.ui_onboarding_commencer)) }
+                if (step > 0) TextButton({ step = (step - 1).coerceAtLeast(0) }) { Text(appText(R.string.ui_onboarding_precedent)) }
+                Button({ if (step < last) step = (step + 1).coerceAtMost(last) else vm.finishOnboarding() }) { Text(if (step < last) appText(R.string.ui_onboarding_suivant) else appText(R.string.ui_onboarding_commencer)) }
             }
         }
     }

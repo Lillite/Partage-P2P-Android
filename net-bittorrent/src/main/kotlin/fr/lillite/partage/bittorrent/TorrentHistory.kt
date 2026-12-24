@@ -20,6 +20,7 @@ enum class TorrentOrigin(private val labelKey: String) {
     DIRECTORY("bt.torrentHistory.annuairePartage"),
     SITE("bt.torrentOrigin.site.label"),
     RSS("bt.torrentOrigin.rss.label"),
+    IRC("bt.torrentOrigin.irc.label"),
     LINK("bt.torrentOrigin.link.label"),
     FILE("bt.torrentHistory.fichierTorrent"),
     CREATED("bt.torrentHistory.creation"),

@@ -65,6 +65,8 @@ dependencies {
     api(project(":third-party:libtorrent4j"))
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
+    // LF-18: ECDSA on prime192v2, the curve of BiglyBT's chat keys (Android and the JVM have no such curve)
+    implementation(libs.bouncycastle.prov)
     testImplementation(libs.junit)
     // LE-43: the remote-client code of the app drives this API, as it drives qBittorrent
     testImplementation(project(":search"))

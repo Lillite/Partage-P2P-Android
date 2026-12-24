@@ -572,6 +572,13 @@ data class UserSettings(
     val fluxLiveMode: String = "continu",
     /** DG-31: minutes between two readings of one site in the background (never below the site's own rhythm: 15 min public, 30 min with account). */
     val fluxLiveMinutes: Int = 15,
+    /**
+     * RS-43: the Flux's public torrents get their sources counted as the search's results are (same
+     * pace, same trackers, the DHT part with countSearchSourcesDht), and those a feed gives as a
+     * magnet only get their size and files from peers (BEP 9). Never a private torrent. On: its
+     * bench (rs43, 24 Dec.) took the complete entries from 0 % to 36 % (median of two rounds).
+     */
+    val fluxEnrich: Boolean = true,
     /** PeerTube videos through Sepia Search (the shared index of PeerTube servers), downloaded by their torrent. */
     val peertube: Boolean = true,
     val indexers: List<Indexer> = emptyList(),

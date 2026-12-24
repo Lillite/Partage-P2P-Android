@@ -206,6 +206,9 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "bt-avis" -> ReviewsScreen(vm)
 
         "bt-annuaire-torrents" -> TorrentDirectoryScreen(vm)
+        "bt-chat" -> BtChatRoomsScreen(vm)
+
+        "bt-irc" -> IrcAnnouncesScreen(vm)
 
         "remotes" -> RemoteClientsScreen(androidx.lifecycle.viewmodel.compose.viewModel()) { go("seedbox") }
         "bt-import" -> BtImportScreen(vm)
@@ -292,6 +295,7 @@ internal fun pageTitle(p: String) = when (p) {
     "origins" -> "Origines, projets et licences"
     "seedbox" -> "Seedbox"
     in BT_TOOL_TITLES -> BT_TOOL_TITLES.getValue(p)
+    in BT_CHAT_TITLES -> BT_CHAT_TITLES.getValue(p)
     REMOTES_PAGE -> "Clients distants"
     BT_IMPORT_PAGE -> "Importer et exporter la liste"
     BT_EDIT_PAGE -> "Modifier un .torrent"
@@ -305,6 +309,12 @@ internal val BT_TOOL_TITLES = mapOf(
     "bt-crossseed" to "Cross-seed",
     "bt-avis" to "Notes et avis",
     "bt-annuaire-torrents" to "Annuaire des torrents",
+)
+
+/** Titles of the BitTorrent chat and announce pages (lot 5c), kept apart so [pageTitle] stays short. */
+internal val BT_CHAT_TITLES = mapOf(
+    "bt-chat" to "Salons de discussion BiglyBT",
+    "bt-irc" to "Annonces IRC",
 )
 
 private const val ALL_NETWORKS_TITLE = "Tous les réseaux"

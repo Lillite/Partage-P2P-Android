@@ -1,0 +1,38 @@
+# Conflits des PR : après chaque push sur main, chaque PR prête que ce push a mise en conflit avec
+# main reçoit un commentaire (un seul par conflit), pour que le fil qui la suit le sache aussitôt.
+# Le robot lit et commente seulement : il ne fusionne ni ne résout rien (voir
+# .github/scripts/conflits-pr.py et docs/ROBOTS.md).
+name: Conflits des PR
+on:
+  push:
+    branches: [main]
+  # Rattrapage : un brouillon passé en prête, un nouveau commit encore en conflit, un calcul de GitHub
+  # inachevé ou un passage interrompu sont relus au plus tard dans l'heure (marque : jamais de doublon).
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # Une exécution à la fois ; celle qui tourne finit toujours (jamais annulée, passage de l'heure compris),
+  # et seule la plus récente des exécutions en attente est gardée : elle relit toutes les PR.
+  group: conflits-pr
+  cancel-in-progress: false
+jobs:
+  signaler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read        # comparaison des branches
+      pull-requests: read   # état de fusion et fichiers des PR
+      issues: write         # commentaire sur la PR
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Commentaire sur chaque PR prête devenue en conflit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPOT: ${{ github.repository }}
+          SHA_MAIN: ${{ github.sha }}
+        run: python3 -I .github/scripts/conflits-pr.py

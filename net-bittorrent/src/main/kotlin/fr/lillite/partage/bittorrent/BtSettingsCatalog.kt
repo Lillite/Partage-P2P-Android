@@ -306,6 +306,12 @@ object BtSettingsCatalog {
             "Chaque lien « btpk » suivi (BEP 46) est relu dans la DHT à ce rythme ; une nouvelle version est appliquée selon le choix fait pour ce lien.",
             "min", 5, 1440, { it.mutableCheckMinutes }, { b, v -> b.copy(mutableCheckMinutes = v) },
         )
+        bool(
+            "vuzeChat", S.DISCOVERY, "Chat BiglyBT",
+            "Salons de discussion de BiglyBT sur la DHT Vuze : un salon par torrent public et les salons généraux, " +
+                "rejoints seulement quand vous les ouvrez. Jamais pour un torrent privé ou I2P. Suit la DHT Vuze.",
+            { it.vuzeChat }, { b, v -> b.copy(vuzeChat = v) },
+        )
         bool("vuzeDhtIpv6", S.DISCOVERY, "DHT Vuze en IPv6", "Rejoint aussi le réseau IPv6 de la DHT Vuze (si le téléphone a une adresse IPv6).", { it.vuzeDhtIpv6 }, { b, v -> b.copy(vuzeDhtIpv6 = v) })
         bool(
             "tribler", S.DISCOVERY, "Réseau Tribler (recherche)",

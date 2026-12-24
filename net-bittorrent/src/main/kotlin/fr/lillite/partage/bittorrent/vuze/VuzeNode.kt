@@ -20,6 +20,8 @@ import java.util.concurrent.atomic.AtomicLong
  * store) and sends them for [VuzeLookup]. [external] is the address the others see: learnt from
  * the « address wrong » error a node sends when ours does not match its id.
  */
+// the node's whole life on one socket (asks, replies, data, its address as others see it): one class, as DHTTransportUDPImpl
+@Suppress("TooManyFunctions")
 class VuzeNode(
     private val socket: DatagramSocket,
     val network: Int = VuzeWire.NETWORK_V4,
@@ -64,6 +66,9 @@ class VuzeNode(
     @Volatile private var lastBadLog = 0L
 
     @Volatile private var open = true
+
+    /** LF-18: where the DATA packets go ([VuzeTransfer]); none dropped them. Called on the reading thread: never blocks. */
+    @Volatile var onData: ((VuzeAsk.Data, VuzeContact, Long) -> Unit)? = null
 
     // Ask timeouts. CompletableFuture.orTimeout exists on Android only from API 31 (the app runs from 28):
     // one daemon thread per node completes the overdue asks, and a cancelled timeout leaves the queue at once.
@@ -167,6 +172,28 @@ class VuzeNode(
         }.thenApply { r -> r?.also { onReply(to, it) } }
     }
 
+    /**
+     * LF-18: sends one DATA packet to [to] (no reply packet comes back: [VuzeTransfer] matches the
+     * other side's own packets by [connection]). False when it could not leave.
+     */
+    fun sendData(to: VuzeContact, connection: Long, data: VuzeAsk.Data): Boolean {
+        if (!reachable(to.address)) return false
+        val version = minOf(to.version, VuzeWire.VERSION)
+        val header = VuzeRequestHeader(version, VuzeWire.VENDOR_NONE, network, VuzeWire.VERSION, external, instanceId, clock())
+        return try {
+            val bytes = VuzeCodec.encode(VuzeRequest(connection, transactions.incrementAndGet(), header, data))
+            socket.send(DatagramPacket(bytes, bytes.size, to.address))
+            sent.incrementAndGet()
+            true
+        } catch (e: IOException) {
+            lastSendError = e
+            false
+        }
+    }
+
+    /** A new transfer connection id: top bit set, as every request's (DHTTransportUDPImpl.getConnectionID). */
+    fun newConnection(): Long = Long.MIN_VALUE or random.nextLong()
+
     private fun onReply(from: InetSocketAddress, r: VuzeReply) {
         if (r.answer is VuzeAnswer.Error) return
         table.seen(VuzeContact(from, r.header.version), clock())
@@ -204,6 +231,14 @@ class VuzeNode(
         }
         val request = VuzeCodec.decodeRequest(buf, length)?.takeIf { reachable(from) && it.header.network == network } ?: return
         if (from !in asked) routable = true
+        val data = request.ask as? VuzeAsk.Data
+        val seen = VuzeContact(from, request.header.originatorVersion)
+        if (data != null && VuzeContact(request.header.originator, request.header.originatorVersion).id.contentEquals(seen.id)) {
+            // a piece of a transfer: no reply packet. From a node whose address does not give its id,
+            // the « address wrong » error below instead, as BiglyBT does (it learns its address)
+            onData?.invoke(data, seen, request.connectionId)
+            return
+        }
         val started = clock()
         val answer = VuzeServer.answer(this, request, from)
         val version = minOf(request.header.version, VuzeWire.VERSION)
@@ -293,6 +328,9 @@ internal object VuzeServer {
                 // a wrong token stores nothing (DHTControlImpl does the same, silently)
                 VuzeAnswer.Store(ByteArray(a.keys.size) { VuzeWire.DIV_NONE.toByte() })
             }
+
+            // handled before (VuzeNode.onPacket): no reply packet exists for it
+            is VuzeAsk.Data -> VuzeAnswer.Error(0, null)
         }
     }
 }

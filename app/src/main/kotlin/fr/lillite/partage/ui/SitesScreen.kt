@@ -34,11 +34,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -47,6 +49,8 @@ import androidx.compose.ui.window.DialogProperties
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
 import fr.lillite.partage.i18n.appText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The app's own page for a site that wants a human first: Cloudflare's check, a captcha, or a
@@ -223,15 +227,32 @@ fun SiteSettingsDialog(vm: MainViewModel, id: String, close: () -> Unit) {
     val catalog = vm.siteCatalog
     val state by catalog.state.collectAsState()
     val secrets by catalog.secrets.collectAsState()
-    val def = remember(id, state) { catalog.info(id) }
+    // PF-C15: the definition is read off the main thread (a file on disk, parsed once). The last
+    // one read stays shown while a setting is changed, so the dialog never blinks.
+    // read again once a download of the definition ends (fetched), not only when a setting changes
+    val fetched by catalog.fetched.collectAsState()
+    val unavailable by catalog.unavailable.collectAsState()
+    val read by produceState<Pair<String, fr.lillite.partage.search.SiteInfo?>?>(null, id, state, fetched) {
+        value = id to withContext(Dispatchers.IO) { catalog.info(id) }
+    }
+    val loaded = read?.takeIf { it.first == id }
+    val def = loaded?.second
     AlertDialog(
         onDismissRequest = close,
         title = { Text(def?.name ?: id) },
         text = {
-            if (def == null) { Text(appText(R.string.ui_sitesscreen_definition_cours_telechargement)); return@AlertDialog }
+            if (loaded == null) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().testTag("reglages-site-lecture"))
+                return@AlertDialog
+            }
+            if (def == null) {
+                val why = if (id in unavailable) R.string.ui_sitesscreen_definition_indisponible else R.string.ui_sitesscreen_definition_cours_telechargement
+                Text(appText(why))
+                return@AlertDialog
+            }
             val required = def.requiredFields.toSet()
             val current = def.defaultConfig() + state.config[id].orEmpty()
-            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.heightIn(max = 480.dp).testTag("reglages-site").verticalScroll(rememberScrollState())) {
                 Text(
                     buildString {
                         append(if (def.type == "public") appText(R.string.ui_sitesscreen_site_public) else appText(R.string.ui_sitesscreen_site_compte_recherches, def.type))
