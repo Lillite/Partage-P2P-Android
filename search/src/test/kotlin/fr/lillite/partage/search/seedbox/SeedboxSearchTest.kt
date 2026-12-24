@@ -83,6 +83,13 @@ class SeedboxSearchTest {
 
     private fun paths(f: FakeQbt) = f.seen.map { it.url.encodedPath.removePrefix("/api/v2/") }
 
+    /** RS-26: a seedbox's plugins may search private sites: its results are never counted publicly. */
+    @Test fun rs26TheSeedboxResultsAreNeverCountedPublicly() {
+        val cfg = SeedboxConfig("sb1", "Ma seedbox", SeedboxKind.QBITTORRENT, "http://127.0.0.1:1/", "", key)
+        val src = SeedboxSearchSource(cfg, { QbittorrentClient(cfg, Seedboxes.baseUrl(cfg.url), http) })
+        assertEquals(false, src.countable)
+    }
+
     @Test fun resultsComeAsTheSeedboxFindsThemThenTheSearchIsRemoved() = runBlocking {
         val fake = FakeQbt(listOf(listOf(result(0), result(1)), emptyList(), listOf(result(2, magnet = false))))
         MockWebServer().use { s ->

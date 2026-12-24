@@ -1563,8 +1563,8 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accept
 | RS-23 |Éléments DHT BEP 44 (renvoi) | BEP 44 | — | libtorrent | — | BEP 44 | net-bittorrent | — | Réimplémentation | Prévu, fil BitTorrent (renvoi à BU-86) |
 | RS-24 |Abonnement BEP 46 dans l'onglet Flux | BEP 46 | — | libtorrent | — | BEP 46 | app + net-bittorrent | — | Réimplémentation | Prévu, lot 7 (sur l'API de BU-86) |
 | RS-25 |Publication BEP 46 (renvoi) | BEP 46 | — | libtorrent | — | BEP 46 | net-bittorrent | — | Réimplémentation | Prévu, fil BitTorrent (renvoi à BU-86) |
-| RS-26 |Scrape BEP 33 des résultats des sites | Cahier RS | — | — | — | BEP 33 | search + net-bittorrent | — | Réimplémentation | Prévu, lot 4+ |
-| RS-27 |Scrape UDP groupé des trackers pour les résultats | BEP 15, BEP 48 | — | — | — | BEP 15, BEP 48 | search | — | Réimplémentation | Prévu, lot 4+ |
+| RS-26 |Scrape BEP 33 des résultats des sites | Cahier RS | — | — | — | BEP 33 | core + net-bittorrent | — | Réimplémentation | Partiel, PR 250 (réglage « Demander aussi à la DHT », coupé par défaut : +1 point au banc, 88 % contre 87 % ; SearchSourceCounterTest) |
+| RS-27 |Scrape UDP groupé des trackers pour les résultats | BEP 15, BEP 48 | — | — | — | BEP 15, BEP 48 | core + net-bittorrent | — | Réimplémentation | Fait, PR 250 (banc : 87 % des résultats sans sources en reçoivent, contre 0 % ; 96 trackers UDP au catalogue ; SearchSourceCounterTest) |
 | RS-28 |Trackers WebSocket (WSS) pour les résultats et les pairs | WebTorrent | — | WebTorrent | — | WSS | net-bittorrent | — | Réimplémentation | Prévu, lot 9 |
 | RS-29 |Miroirs Internet Archive / Academic Torrents comme graines web | BEP 19 | — | — | — | BEP 19 | net-bittorrent | — | Réimplémentation | Fait, lot 4c |
 | RS-30 |Import des jeux de données publics (torrents-csv, bitmagnet, magnetico) | torrents-csv, bitmagnet, magnetico | — | — | bitmagnet, magnetico | — | net-bittorrent | — | Réimplémentation | Fait, PR 84 (IndexImportTest, IndexCoverageTest.rs30, DhtIndexTest.rs30) |

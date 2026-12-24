@@ -1817,12 +1817,30 @@ class TorrentEngine(
      * The swarm of one public torrent as the DHT knows it (BEP 33), or null if no node near it
      * keeps peers for it. Never for a torrent of ours that is private: its peers stay off the DHT.
      */
-    suspend fun dhtScrape(hash: String): DhtSwarm? {
+    suspend fun dhtScrape(hash: String, deadlineMs: Long = 12_000): DhtSwarm? {
         val h = hash.lowercase()
         if (!settings.dht || !settings.dhtScrape || !session.isRunning) return null
         if (withHandle(h) { it.torrentFile()?.isPrivate == true } == true) return null
-        return scraper.scrape(h)
+        return scraper.scrape(h, deadlineMs)
     }
+
+    /**
+     * RS-26, RS-27: counts the sources of the public search results that came without any (UDP
+     * scrape of the best public trackers, then the DHT). Never through a proxy, on a chosen
+     * interface (a VPN: the packets and their DNS would leave beside it), with the VPN cut, or in
+     * anonymous mode.
+     */
+    val searchSourceCounter: SearchSourceCounter = SearchSourceCounter(
+        trackers = ::searchTrackers,
+        dht = { h -> dhtScrape(h, SEARCH_DHT_SCRAPE_MS) },
+        allowed = ::searchCountAllowed,
+    )
+
+    /** RS-26, RS-27: the sources of search results may be counted from here, now. */
+    internal fun searchCountAllowed(): Boolean = session.isRunning && countRouteAllowed(settings) && vpnState() != VpnGuard.State.DOWN
+
+    /** The public trackers a search result's sources are asked to, best first (the bench uses them too). */
+    internal fun searchTrackers(): List<String> = publicTrackers.select(networkFor(emptyList()), familyChoice())
 
     /** Bench only (RS-10): distinct peer addresses a full DHT get_peers lookup returns for [hash]. */
     internal fun dhtPeerCount(hash: String, seconds: Int = 30): Int = runCatching {
@@ -5085,6 +5103,13 @@ class TorrentEngine(
 }
 
 private const val TAG = "BitTorrent"
+
+/** RS-26: a DHT scrape for a search result gives up sooner than one for the index (the page waits). */
+private const val SEARCH_DHT_SCRAPE_MS = 6_000L
+
+/** RS-26, RS-27: our own UDP scrape leaves straight from the phone: never with a proxy, a chosen interface or anonymous mode. */
+internal fun countRouteAllowed(s: BtSettings): Boolean =
+    s.proxyType == ProxyType.NONE && s.networkInterface.isBlank() && !s.anonymousMode
 
 /** LC-8: states of a torrent that still wants data. */
 private val WANTING = setOf(

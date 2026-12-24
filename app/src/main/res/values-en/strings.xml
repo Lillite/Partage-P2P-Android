@@ -423,4 +423,8 @@
         <item quantity="other">%1$d people report a fake.</item>
     </plurals>
     <string name="notes_kad_nomme">named “%1$s”</string>
+    <string name="recherche_compter_sources">Count the results\' sources</string>
+    <string name="recherche_compter_sources_aide">Many sites give only a magnet link, without sources. The app then asks the public trackers, in batches, never for a private torrent nor through a proxy.</string>
+    <string name="recherche_compter_sources_dht">Also ask the DHT</string>
+    <string name="recherche_compter_sources_dht_aide">For the results no public tracker knows: three per batch of results, one after the other. Off by default: in testing, the trackers gave the sources of 87% of the results, the DHT added only one point.</string>
 </resources>
