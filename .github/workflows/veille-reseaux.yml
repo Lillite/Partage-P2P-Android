@@ -20,6 +20,10 @@ on:
       - 'net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtSettings.kt'
 permissions:
   contents: read
+# Sur une PR, un nouveau commit annule l'auto-test périmé ; la veille du lundi n'est jamais annulée.
+concurrency:
+  group: veille-reseaux-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   autotest:
     runs-on: ubuntu-24.04
