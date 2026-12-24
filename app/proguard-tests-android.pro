@@ -27,3 +27,7 @@
 -keep,allowobfuscation class okhttp3.** { *; }
 -keep,allowobfuscation class okio.** { *; }
 -keep,allowobfuscation class com.google.common.** { *; }
+# Jsoup : l'appli s'en sert pour lire les pages des sites, et le cadre de vérification d'accessibilité
+# de l'outil de test de Compose s'en sert aussi (AccessibiliteTest) ; il n'est donc qu'une fois, dans
+# l'appli. Vu le 24 déc. (Android 17) : « Failed resolution of: Lorg/jsoup/Jsoup; ».
+-keep,allowobfuscation class org.jsoup.** { *; }
