@@ -159,13 +159,75 @@ def lire_reference(dossier: str) -> tuple[dict, int]:
 DERIVE_MAX = 0.10
 
 
+def ecarts(actuelles: dict, reference: dict, facteur: float | None):
+    """(test, mesure, valeur, référence, écart brut, écart corrigé, écart jugé) pour chaque mesure suivie."""
+    for (nom, metrique), v in sorted(actuelles.items()):
+        ref = reference.get((nom, metrique))
+        if not ref or (nom, metrique) == ETALON:
+            yield nom, metrique, v, ref, None, None, None
+            continue
+        brut = (v - ref) / ref
+        rc = (corrigee(metrique, v, facteur) - ref) / ref
+        yield nom, metrique, v, ref, brut, rc, ecart_juge(nom, metrique, brut, rc)
+
+
+def a_reverifier(actuelles: dict, reference: dict, facteur: float | None) -> list[str]:
+    """
+    PF-H9 sur une PR : les tests à mesurer aussi sur la référence, à machine égale, parce que la
+    comparaison avec les exécutions passées de main les dit dégradés. L'étalon en fait partie dès
+    qu'il y a un test, pour voir si la machine a changé de vitesse entre les deux mesures.
+    """
+    # Pour choisir, le plus grand des deux écarts : une lenteur qu'une machine rapide cache dans
+    # l'écart brut, ou qu'une machine lente gonfle, est revérifiée ; c'est la machine égale qui juge.
+    # Une mesure sans historique est revérifiée aussi : rien d'autre ne pourrait la juger.
+    tests = set()
+    for nom, metrique, _, ref, brut, rc, _ in ecarts(actuelles, reference, facteur):
+        if (nom, metrique) == ETALON:
+            continue
+        if ref is None or max(brut, rc) > seuil(metrique):
+            tests.add(nom)
+    tests.discard(ETALON[0])
+    return sorted(tests) + [ETALON[0]] if tests else []
+
+
+def lire_tests(dossier: str | None) -> set:
+    """Les tests mesurés sur la référence (tests.txt), quand seuls certains l'ont été."""
+    if not dossier:
+        return set()
+    f = pathlib.Path(dossier) / "tests.txt"
+    try:
+        return {ligne.strip() for ligne in f.read_text().splitlines() if ligne.strip()}
+    except OSError:
+        return set()
+
+
+def option(args: list, nom: str) -> str | None:
+    """Valeur de « nom DOSSIER », retirée de args."""
+    if nom not in args:
+        return None
+    i = args.index(nom)
+    valeur = args[i + 1] if i + 1 < len(args) else None
+    del args[i:i + 2]
+    return valeur
+
+
 def main() -> None:
     args = sys.argv[1:]
     meme_machine = "--meme-machine" in args
-    args = [a for a in args if a != "--meme-machine"]
+    liste = "--a-reverifier" in args
+    args = [a for a in args if a not in ("--meme-machine", "--a-reverifier")]
+    # PF-H9 : ces tests ont été revérifiés sur la référence, à machine égale (tableau suivant).
+    dossier_ref = option(args, "--reverifies")
+    # Seulement les tests vraiment mesurés sur la référence : un test listé mais sans mesure garde son alerte.
+    reverifies = lire_tests(dossier_ref) & {nom for nom, _ in lire(dossier_ref)} if dossier_ref else set()
     actuelles = lire(args[0])
     reference, n = lire_reference(args[1]) if len(args) > 1 else ({}, 0)
     facteur = None if meme_machine else facteur_machine(actuelles, reference)
+    if liste:
+        print("\n".join(a_reverifier(actuelles, reference, facteur)))
+        return
+    # Référence partielle (seuls les tests suspects mesurés) : le tableau ne montre qu'eux.
+    partielle = meme_machine and bool(lire_tests(args[1] if len(args) > 1 else None))
     if meme_machine and actuelles.get(ETALON) and reference.get(ETALON):
         derive = actuelles[ETALON] / reference[ETALON] - 1
         if abs(derive) > DERIVE_MAX:
@@ -181,27 +243,31 @@ def main() -> None:
               "par rapport à la référence ; les temps sont jugés après correction.\n")
     print("| Mesure | Test | Cette version | main | Écart brut | Écart corrigé |")
     print("|---|---|---:|---:|---:|---:|")
-    for (nom, metrique), v in sorted(actuelles.items()):
-        ref = reference.get((nom, metrique))
-        brut = ecart = ""
-        if ref and (nom, metrique) != ETALON:
-            brut = f"{(v - ref) / ref:+.0%}"
-            rc = (corrigee(metrique, v, facteur) - ref) / ref
-            r = ecart_juge(nom, metrique, (v - ref) / ref, rc)
-            ecart = f"{rc:+.0%}"
-            if r > seuil(metrique):
-                ecart += " (dégradé)"
+    for nom, metrique, v, ref, brut, rc, r in ecarts(actuelles, reference, facteur):
+        if partielle and ref is None:
+            continue
+        texte_brut = texte = ""
+        if r is not None:
+            texte_brut = f"{brut:+.0%}"
+            texte = f"{rc:+.0%}"
+            if r > seuil(metrique) and nom in reverifies:
+                # Rien n'est caché : l'écart reste au tableau, le verdict est celui de la machine égale.
+                texte += " (revérifié)"
+                print(f"::notice::{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%} contre les exécutions passées de main) : "
+                      "revérifié à machine égale, voir le tableau suivant.", file=sys.stderr)
+            elif r > seuil(metrique):
+                texte += " (dégradé)"
                 print(f"::warning::{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%} après correction)", file=sys.stderr)
             elif r < -seuil(metrique):
-                ecart += " (mieux)"
-            if r <= seuil(metrique) and (v - ref) / ref > seuil(metrique):
+                texte += " (mieux)"
+            if r <= seuil(metrique) and brut > seuil(metrique):
                 # Rien n'est caché : l'écart brut dépasse le seuil, la correction l'explique.
-                print(f"::notice::{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({(v - ref) / ref:+.0%} brut, "
+                print(f"::notice::{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({brut:+.0%} brut, "
                       f"{r:+.0%} après correction de la vitesse de la machine)", file=sys.stderr)
         elif ref:
-            brut = f"{(v - ref) / ref:+.0%}"
-            ecart = "étalon"
-        print(f"| {libelle(metrique)} | {nom} | {v:.1f} | {f'{ref:.1f}' if ref is not None else '–'} | {brut} | {ecart} |")
+            texte_brut = f"{(v - ref) / ref:+.0%}"
+            texte = "étalon"
+        print(f"| {libelle(metrique)} | {nom} | {v:.1f} | {f'{ref:.1f}' if ref is not None else '–'} | {texte_brut} | {texte} |")
     sans = actuelles.get(("demarrageSansProfil", "timeToInitialDisplayMs"))
     avec = actuelles.get(("demarrageAvecProfil", "timeToInitialDisplayMs"))
     if sans and avec:
