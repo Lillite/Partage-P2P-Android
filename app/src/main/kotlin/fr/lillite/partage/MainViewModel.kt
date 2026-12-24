@@ -24,6 +24,9 @@ import kotlinx.coroutines.launch
 /** Most titles of a work one search takes (OE-7: setting from 1 to 30). */
 const val MAX_WORK_TITLES = 30
 
+/** RS-42: gap between two sources asked when the live feed opens (dozens of indexers behind one Prowlarr). */
+private const val SCREEN_STAGGER_MS = 1_000L
+
 
 /** RS-35: the notes of a search result are asked of Kad again after this (eMule: one notes search per file and 29 min). */
 internal const val NOTES_KEEP_MS = 29 * 60_000L
@@ -958,7 +961,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     .stateIn(this, kotlinx.coroutines.flow.SharingStarted.Eagerly, 0)
                 val sources = fr.lillite.partage.core.feed.FeedBackground.screenSources(settings.value.fluxLiveMode, engines.feedSources())
                 val me = coroutineContext[kotlinx.coroutines.Job]
-                try { engines.feed.poll(sources, active) } finally { synchronized(feedLock) { if (feedJob === me || feedJob == null) engines.liveScreenOpen = false } }
+                // RS-42: a few seconds apart, not every indexer of a Prowlarr at the same moment
+                try { engines.feed.poll(sources, active, staggerMillis = SCREEN_STAGGER_MS) } finally { synchronized(feedLock) { if (feedJob === me || feedJob == null) engines.liveScreenOpen = false } }
             }
         }
     }

@@ -2122,7 +2122,28 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // DG-32: Sepia Search has no list of latest videos; without a server added, the PeerTube
         // feed reads Framatube's (its own videos and the servers it follows) instead of nothing.
         if (tubes.isEmpty() && s.peertube) list += fr.lillite.partage.search.PeerTubeSource(fr.lillite.partage.search.FluxRecommandes.PEERTUBE_NAME, fr.lillite.partage.search.FluxRecommandes.PEERTUBE_URL)
+        // RS-42: each Torznab indexer of the user (Jackett, Prowlarr, bitmagnet) gives its latest
+        // uploads too; never one reached through I2P, which the feed would ask in the clear
+        if (s.bittorrent) {
+            // nor Jackett's « all » indexer, which asks every tracker behind it at once
+            s.indexers.filter { it.enabled && it.kind !in NOT_TORZNAB && !fr.lillite.partage.search.I2pSites.isI2pUrl(it.url) && !jackettAll(it.url) }
+                .forEach { list += torznabOf(it) }
+        }
         return list
+    }
+
+    /**
+     * A Torznab indexer of the user. bitmagnet answers under /torznab (pages through offset); it
+     * is the user's own DHT crawler, public: its latest uploads are the sites' (RS-42). Any other
+     * may front private trackers: the sites with an account.
+     */
+    private fun torznabOf(it: Indexer): TorznabSource = if (it.kind == "bitmagnet") {
+        TorznabSource(
+            it.name, it.url.trimEnd('/').removeSuffix("/torznab/api").removeSuffix("/torznab") + "/torznab/api", it.apiKey,
+            feedOrigin = fr.lillite.partage.core.FeedOrigin.SITES,
+        )
+    } else {
+        TorznabSource(it.name, it.url, it.apiKey)
     }
 
     /**
@@ -2233,9 +2254,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 "rss" -> RssSearchSource(it.name, it.url, countable = false)
                 "peertube" -> fr.lillite.partage.search.PeerTubeSource(it.name, it.url.trimEnd('/'))
                 "page" -> fr.lillite.partage.search.MagnetPageSource(it.name, it.url, pages = if (it.url.contains("{p}")) 2 else 1, countable = false)
-                // bitmagnet answers Torznab under /torznab (pages through offset)
-                "bitmagnet" -> TorznabSource(it.name, it.url.trimEnd('/').removeSuffix("/torznab/api").removeSuffix("/torznab") + "/torznab/api", it.apiKey)
-                else -> TorznabSource(it.name, it.url, it.apiKey)
+                else -> torznabOf(it)
             } to fr.lillite.partage.search.I2pSites.isI2pUrl(it.url)
         }
     }
@@ -2743,7 +2762,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                     )
                     // Rebuilt when the choice, the rhythm or a site's settings (keys, mirror, session) change.
                     val key = listOf(want, s.fluxLiveMinutes, s.internetArchive, s.peertube, s.bittorrent, s.disabledSources,
-                        s.indexers.filter { it.kind == "peertube" }, sites.state.value, sites.secrets.value.hashCode())
+                        s.indexers.filter { it.kind !in setOf("rss", "page") }, sites.state.value, sites.secrets.value.hashCode())
                     if (key != running) {
                         job?.cancel(); running = key
                         val sources = if (want.isEmpty()) emptyList() else feedSources().filter { it.feedOrigin in want }
@@ -3389,3 +3408,9 @@ private const val LSD_PORT = 6771
 
 /** CX-56: how long after a network change I2P's peer test still speaks of the previous network. */
 private const val I2P_RETEST_MS = 10 * 60_000L
+
+/** RS-42: Jackett's aggregate indexer (/api/v2.0/indexers/all/…), which fans out to every tracker it fronts. */
+private fun jackettAll(url: String): Boolean = url.contains("/indexers/all/", ignoreCase = true)
+
+/** RS-42: the kinds of indexer that are not Torznab (every other kind is read as Torznab, as in the search). */
+private val NOT_TORZNAB = setOf("rss", "peertube", "page")
