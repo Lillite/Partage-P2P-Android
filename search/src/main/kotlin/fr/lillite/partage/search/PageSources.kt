@@ -154,6 +154,6 @@ object RssSources {
     fun limeTorrents() = RssSearchSource("LimeTorrents", "https://www.limetorrents.lol/searchrss/{q}/")
     fun torrentDownloads() = RssSearchSource("TorrentDownloads", "https://www.torrentdownloads.pro/rss.xml?type=search&search={q}")
     /** AnimeTosho left animetosho.org for animetosho.net (Prowlarr's definition, Dec. 2026): its Torznab feed, no key. */
-    fun animeTosho() = TorznabSource("AnimeTosho (anime)", "https://feed.animetosho.net/api/torznab", "")
+    fun animeTosho() = TorznabSource("AnimeTosho (anime)", "https://feed.animetosho.net/api/torznab", "", feedOrigin = fr.lillite.partage.core.FeedOrigin.SITES)
     fun all(): List<SearchSource> = listOf(bt4g(), limeTorrents(), torrentDownloads(), animeTosho(), RssSearchSource.nyaa())
 }

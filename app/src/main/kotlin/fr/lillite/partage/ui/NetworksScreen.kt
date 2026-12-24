@@ -33,7 +33,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.Indexer
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.core.EngineStatus
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.launch
 
 /**
@@ -51,10 +53,10 @@ fun EnginesStatus(vm: MainViewModel) {
     val ed2k by vm.ed2kStatus.collectAsState()
     val link by vm.link.collectAsState()
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-        Text("Connexion actuelle : " + when (link) {
-            fr.lillite.partage.Link.WIFI -> "Wi-Fi ou réseau illimité"
-            fr.lillite.partage.Link.MOBILE -> "données mobiles"
-            fr.lillite.partage.Link.NONE -> "aucune"
+        Text(appText(R.string.up_networksscreen_connexion_actuelle) + when (link) {
+            fr.lillite.partage.Link.WIFI -> appText(R.string.up_networksscreen_reseau_illimite)
+            fr.lillite.partage.Link.MOBILE -> appText(R.string.up_networksscreen_donnees_mobiles)
+            fr.lillite.partage.Link.NONE -> appText(R.string.up_networksscreen_aucune)
         }, style = MaterialTheme.typography.bodyMedium)
 
         val localOk by vm.localNetwork.collectAsState()
@@ -62,19 +64,18 @@ fun EnginesStatus(vm: MainViewModel) {
             val ctx = androidx.compose.ui.platform.LocalContext.current
             Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 Column(Modifier.padding(12.dp)) {
-                    Text("Accès au réseau local refusé", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
+                    Text(appText(R.string.up_networksscreen_acces_reseau_local), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
                     Text(
-                        "Sans lui, Android 17 bloque l'ouverture automatique du port sur ta box (UPnP, NAT-PMP), les pairs sur le même Wi-Fi, " +
-                            "la découverte locale et l'interface web. Internet fonctionne quand même, mais avec moins de pairs.",
+                        appText(R.string.up_networksscreen_sans_lui_android),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Row {
-                        TextButton({ (ctx as? fr.lillite.partage.MainActivity)?.askLocalNetwork() }) { Text("Autoriser") }
+                        TextButton({ (ctx as? fr.lillite.partage.MainActivity)?.askLocalNetwork() }) { Text(appText(R.string.up_networksscreen_autoriser)) }
                         TextButton({
                             runCatching {
                                 ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + ctx.packageName)))
                             }
-                        }) { Text("Réglages de l'appli") }
+                        }) { Text(appText(R.string.up_networksscreen_reglages_appli)) }
                     }
                 }
             }
@@ -82,7 +83,7 @@ fun EnginesStatus(vm: MainViewModel) {
         StatusCard("BitTorrent", bt)
         StatusCard("eMule (eD2k + Kad)", ed2k)
         Text(
-            "Sur BitTorrent et eD2k, votre adresse IP est visible des pairs. Utilisez un VPN si vous voulez la masquer.",
+            appText(R.string.up_networksscreen_bittorrent_votre_adresse),
             style = MaterialTheme.typography.bodySmall,
         )
     }
@@ -104,20 +105,19 @@ fun SearchSourcesSection(vm: MainViewModel) {
     var addIndexer by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().testTag("sources-recherche")) {
         Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_sources_recherche), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(vertical = 8.dp))
-        Toggle("Internet Archive", settings.internetArchive) { v -> vm.update { it.copy(internetArchive = v) } }
-        Toggle("PeerTube (Sepia Search)", settings.peertube) { v -> vm.update { it.copy(peertube = v) } }
+        EverywhereSwitch(vm, settings)
+        Toggle(appText(R.string.up_networksscreen_internet_archive), settings.internetArchive) { v -> vm.update { it.copy(internetArchive = v) } }
+        Toggle(appText(R.string.up_networksscreen_peertube_sepia_search), settings.peertube) { v -> vm.update { it.copy(peertube = v) } }
         Text(
-            "Les vidéos PeerTube se téléchargent par leur torrent, avec le serveur de la vidéo comme source permanente. " +
-                "Pour chercher aussi sur un serveur PeerTube précis, ajoutez-le comme source ci-dessous.",
+            appText(R.string.up_networksscreen_videos_peertube_telechargent),
             style = MaterialTheme.typography.bodySmall,
         )
         val publics = vm.engines.publicSources().map { it.name }
-        Toggle("Toutes les sources publiques (${publics.count { it !in settings.disabledSources }}/${publics.size})", publics.none { it in settings.disabledSources }) { v ->
+        Toggle(appText(R.string.up_networksscreen_toutes_sources_publiques, publics.count { it !in settings.disabledSources }, publics.size), publics.none { it in settings.disabledSources }) { v ->
             vm.update { it.copy(disabledSources = if (v) it.disabledSources - publics.toSet() else it.disabledSources + publics) }
         }
         Text(
-            "Les moteurs DHT (BTDigg, BT4G, Bitsearch, TorrentKitty, FileMood, DaMagNet…) trouvent aussi ce qu'aucun site ne publie. " +
-                "Les sites sans interface officielle sont lus comme des pages : si l'un change, il peut échouer sans gêner les autres.",
+            appText(R.string.up_networksscreen_moteurs_dht_btdigg),
             style = MaterialTheme.typography.bodySmall,
         )
         vm.engines.publicSources().forEach { src ->
@@ -127,12 +127,12 @@ fun SearchSourcesSection(vm: MainViewModel) {
         }
         settings.indexers.forEachIndexed { i, idx ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(idx.name + when (idx.kind) { "rss" -> " (RSS)"; "page" -> " (page web)"; "bitmagnet" -> " (bitmagnet)"; "peertube" -> " (PeerTube)"; else -> "" }, Modifier.weight(1f))
+                Text(idx.name + when (idx.kind) { "rss" -> " (RSS)"; "page" -> appText(R.string.up_networksscreen_page_web); "bitmagnet" -> " (bitmagnet)"; "peertube" -> " (PeerTube)"; else -> "" }, Modifier.weight(1f))
                 Switch(idx.enabled, { v -> vm.update { s -> s.copy(indexers = s.indexers.toMutableList().also { it[i] = idx.copy(enabled = v) }) } })
-                IconButton({ vm.update { s -> s.copy(indexers = s.indexers.filterIndexed { j, _ -> j != i }) } }) { Icon(Icons.Default.Delete, "Supprimer") }
+                IconButton({ vm.update { s -> s.copy(indexers = s.indexers.filterIndexed { j, _ -> j != i }) } }) { Icon(Icons.Default.Delete, appText(R.string.up_networksscreen_supprimer)) }
             }
         }
-        OutlinedButton({ addIndexer = true }) { Text("Ajouter un indexeur Torznab (Jackett, Prowlarr…), un flux RSS, un serveur PeerTube ou un site") }
+        OutlinedButton({ addIndexer = true }) { Text(appText(R.string.up_networksscreen_ajouter_indexeur_torznab)) }
     }
 
     if (addIndexer) {
@@ -150,13 +150,13 @@ fun SearchSourcesSection(vm: MainViewModel) {
         val valid = (importing || name.isNotBlank()) && fr.lillite.partage.core.LocalHosts.allowedUrl(url) && (!templated || url.contains("{q}")) && !busy
         AlertDialog(
             onDismissRequest = { addIndexer = false },
-            title = { Text("Nouvelle source") },
+            title = { Text(appText(R.string.up_networksscreen_nouvelle_source)) },
             text = {
                 Column {
                     listOf(
-                        "torznab" to "API Torznab", "bitmagnet" to "Serveur bitmagnet (chez toi)",
-                        "rss" to "Flux RSS de recherche", "page" to "Page de résultats avec liens magnet",
-                        "peertube" to "Serveur PeerTube",
+                        "torznab" to appText(R.string.up_networksscreen_api_torznab), "bitmagnet" to appText(R.string.up_networksscreen_serveur_bitmagnet_chez),
+                        "rss" to appText(R.string.up_networksscreen_flux_rss_recherche), "page" to appText(R.string.up_networksscreen_page_resultats_liens),
+                        "peertube" to appText(R.string.up_networksscreen_serveur_peertube),
                         "prowlarr" to androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.sources_import_prowlarr),
                         "jackett" to androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.sources_import_jackett),
                     ).forEach { (k, label) ->
@@ -169,28 +169,27 @@ fun SearchSourcesSection(vm: MainViewModel) {
                             Text(label)
                         }
                     }
-                    if (!importing) OutlinedTextField(name, { name = it }, label = { Text("Nom") }, singleLine = true)
+                    if (!importing) OutlinedTextField(name, { name = it }, label = { Text(appText(R.string.up_networksscreen_nom)) }, singleLine = true)
                     OutlinedTextField(url, { url = it.trim() }, label = { Text(when {
-                        templated -> "Adresse avec {q} à la place des mots" + (if (kind == "page") " ({p} : page)" else "")
-                        kind == "bitmagnet" -> "Adresse du serveur bitmagnet (http://192.168.x.x:3333…)"
-                        kind == "peertube" -> "Adresse du serveur PeerTube (https://…)"
+                        templated -> appText(R.string.up_networksscreen_adresse_q) + (if (kind == "page") appText(R.string.up_networksscreen_p_page) else "")
+                        kind == "bitmagnet" -> appText(R.string.up_networksscreen_adresse_serveur_bitmagnet)
+                        kind == "peertube" -> appText(R.string.up_networksscreen_adresse_serveur_peertube)
                         importing -> androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.sources_import_adresse)
-                        else -> "Adresse de l'API Torznab (https://… ou http:// en réseau local)"
+                        else -> appText(R.string.up_networksscreen_adresse_api_torznab)
                     }) }, singleLine = true)
                     if (kind == "bitmagnet") Text(
-                        "bitmagnet indexe le DHT en continu sur un PC ou un NAS : l'appli l'interroge comme un moteur de plus.",
+                        appText(R.string.up_networksscreen_bitmagnet_indexe_dht),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     if (url.isNotEmpty() && !fr.lillite.partage.core.LocalHosts.allowedUrl(url)) Text(
                         androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.sites_adresse_refusee),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
                     )
-                    if (kind == "torznab" || importing) OutlinedTextField(key, { key = it.trim() }, label = { Text("Clé API") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                    if (kind == "torznab" || importing) OutlinedTextField(key, { key = it.trim() }, label = { Text(appText(R.string.up_networksscreen_cle_api)) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                     if (importing) Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.sources_import_aide), style = MaterialTheme.typography.bodySmall)
                     importState?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("import-indexeurs-etat")) }
                     if (kind == "torznab") Text(
-                        "Où trouver la clé : Jackett l'affiche en haut de son tableau de bord (« API Key ») ; " +
-                            "Prowlarr dans Settings › General › Security › API Key. L'adresse Torznab d'un indexeur se copie avec son bouton « Copy Torznab Feed » (Jackett).",
+                        appText(R.string.up_networksscreen_trouver_cle_jackett),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -212,10 +211,10 @@ fun SearchSourcesSection(vm: MainViewModel) {
                         }
                     }, enabled = valid) { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.sources_import_bouton)) }
                 } else {
-                    TextButton({ vm.update { it.copy(indexers = it.indexers + Indexer(name.trim(), url, key, kind = kind)) }; addIndexer = false }, enabled = valid) { Text("Ajouter") }
+                    TextButton({ vm.update { it.copy(indexers = it.indexers + Indexer(name.trim(), url, key, kind = kind)) }; addIndexer = false }, enabled = valid) { Text(appText(R.string.up_socle_ajouter)) }
                 }
             },
-            dismissButton = { TextButton({ addIndexer = false }) { Text("Annuler") } },
+            dismissButton = { TextButton({ addIndexer = false }) { Text(appText(R.string.up_mainactivity_annuler)) } },
         )
     }
 }
@@ -238,4 +237,25 @@ private fun Toggle(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
         HelpButton(label)
         Switch(value, onChange)
     }
+}
+
+/** RS-41: « Chercher partout », every safe source on at once; each keeps its own switch. */
+@Composable
+private fun EverywhereSwitch(vm: MainViewModel, settings: fr.lillite.partage.UserSettings) {
+    // BitTorrent's settings exist once the engines started (first launch): nothing to show before
+    val bt = settings.bt ?: return
+    val off = fr.lillite.partage.networks.SearchEverywhere.off(settings, bt)
+    Toggle(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.partout_titre), off.isEmpty()) { v ->
+        vm.update { s ->
+            val b = s.bt ?: return@update s
+            if (v) fr.lillite.partage.networks.SearchEverywhere.turnOn(s, b) else fr.lillite.partage.networks.SearchEverywhere.turnOff(s, b)
+        }
+    }
+    Text(
+        if (off.isEmpty()) androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.partout_aide)
+        else androidx.compose.ui.res.pluralStringResource(fr.lillite.partage.R.plurals.partout_coupees, off.size, off.size),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.testTag("chercher-partout"),
+    )
+    TextButton({ vm.openSettings("where") }) { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.ou_ouvrir)) }
 }

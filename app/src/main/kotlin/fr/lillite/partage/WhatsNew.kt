@@ -2,6 +2,7 @@ package fr.lillite.partage
 
 import android.content.Context
 import androidx.core.content.edit
+import fr.lillite.partage.core.i18n.Texts
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -13,14 +14,46 @@ import java.util.Locale
  * first) groups them by that date. Each change adds its own section, written for the user.
  */
 object WhatsNew {
-    data class Section(val title: String, val lines: List<String>, val date: LocalDate? = null)
+    /**
+     * A section: [title] (French) is its key everywhere (sections seen, « Y aller »); [shownTitle] and
+     * [shownLines] are what the screen shows, in the app's language (LG-6), the French when no translation fits.
+     */
+    data class Section(
+        val title: String,
+        val lines: List<String>,
+        val date: LocalDate? = null,
+        val shownTitle: String = title,
+        val shownLines: List<String> = lines,
+    )
 
     /** The sections of one day, for the history. */
     data class Day(val date: LocalDate?, val sections: List<Section>)
 
     fun read(context: Context): List<Section> = runCatching {
-        context.assets.open("nouveautes.txt").bufferedReader().use { parse(it.readText()) }
+        val french = context.assets.open("nouveautes.txt").bufferedReader().use { parse(it.readText()) }
+        // LG-6: in English, the sections of nouveautes-en.txt (same order, same lines: robot RL-24)
+        if (Texts.language == Texts.BASE) {
+            french
+        } else {
+            val english = runCatching { context.assets.open("nouveautes-en.txt").bufferedReader().use { parse(it.readText()) } }.getOrDefault(emptyList())
+            translated(french, english)
+        }
     }.getOrDefault(emptyList())
+
+    /**
+     * LG-6: each French section takes the English one at the same place of the same day, if that day has as many
+     * sections and that section as many lines; otherwise the French one is shown (never a wrong translation).
+     */
+    fun translated(french: List<Section>, english: List<Section>): List<Section> {
+        val byDay = english.groupBy { it.date }
+        val place = HashMap<LocalDate?, Int>()
+        val frDays = french.groupingBy { it.date }.eachCount()
+        return french.map { s ->
+            val n = place.merge(s.date, 1, Int::plus)!! - 1
+            val en = byDay[s.date]?.takeIf { it.size == frDays[s.date] }?.getOrNull(n)
+            if (en == null || en.lines.size != s.lines.size) s else s.copy(shownTitle = en.title, shownLines = en.lines)
+        }
+    }
 
     fun parse(text: String): List<Section> {
         val out = ArrayList<Section>()
@@ -46,9 +79,9 @@ object WhatsNew {
             .map { (d, s) -> Day(d, s.sortedByDescending { it.index }.map { it.value }) }
             .sortedWith(compareByDescending<Day> { it.date ?: LocalDate.MIN })
 
-    /** « 9 décembre 2026 ». */
-    fun label(date: LocalDate?): String =
-        date?.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.FRENCH)) ?: "Premières versions"
+    /** « 9 décembre 2026 » (in [locale]); [first] for the sections before the first date. */
+    fun label(date: LocalDate?, locale: Locale = Locale.FRENCH, first: String = "Premières versions"): String =
+        date?.format(DateTimeFormatter.ofPattern("d MMMM yyyy", locale)) ?: first
 
     fun titles(context: Context): List<String> = read(context).map { it.title }
 

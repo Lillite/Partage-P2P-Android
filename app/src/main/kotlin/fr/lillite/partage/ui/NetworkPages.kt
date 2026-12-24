@@ -77,7 +77,15 @@ internal fun NetworkPageHost(vm: MainViewModel, tab: String, sub: String, root: 
     Column(Modifier.fillMaxSize()) {
         if (page == null) {
             // OA-36: at the top of a network's Réglages, « Rechercher partout » limited to that network
-            NETWORK_SCOPE[tab]?.takeIf { sub == "Réglages" }?.let { network -> FindInNetwork(vm, network) }
+            NETWORK_SCOPE[tab]?.takeIf { sub == "Réglages" }?.let { network ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.foundation.layout.Box(Modifier.weight(1f)) { FindInNetwork(vm, network) }
+                    // OA-70: the star of the sub-tab itself (bt-reglages, emule)
+                    SUB_ROOT_ROUTES[tab]?.let { PinStar(vm, it) }
+                }
+                // OA-70: the pins of this network at the top of its Réglages
+                PinsBlock(vm, network, recents = false)
+            }
             // OA-31: the root of eMule's Réglages is its settings page (« emule »), BitTorrent's its catalogue (« bt »)
             androidx.compose.runtime.CompositionLocalProvider(LocalFindPage provides FIND_ROOTS["$tab/$sub"]) {
                 root(query) {
@@ -86,13 +94,19 @@ internal fun NetworkPageHost(vm: MainViewModel, tab: String, sub: String, root: 
                 }
             }
         } else {
-            LaunchedEffect(page) { fr.lillite.partage.core.Journal.action("$sub $tab : $page") }
+            LaunchedEffect(page) {
+                fr.lillite.partage.core.Journal.action("$sub $tab : $page")
+                // OA-71: the page shown is the first of the recent ones
+                vm.pageShown(page)
+            }
             Row(Modifier.fillMaxWidth().padding(4.dp).testTag("page-$sub-$tab"), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({
                     vm.findReturnUsed()
                     back()
                 }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_retour)) }
-                Text(settingsTitle(page), style = MaterialTheme.typography.titleLarge)
+                Text(settingsTitle(page), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                // OA-70: the star pins the page at the top of Réglages, of this network's Réglages and of the search
+                PinStar(vm, page)
             }
             val prefs by vm.settings.collectAsState()
             val bt = prefs.bt ?: vm.btSettings()
@@ -107,6 +121,9 @@ internal fun NetworkPageHost(vm: MainViewModel, tab: String, sub: String, root: 
         }
     }
 }
+
+/** OA-70: the route of the Réglages sub-tab of each network, pinned by the star at its top. */
+private val SUB_ROOT_ROUTES = mapOf(fr.lillite.partage.Tabs.TORRENTS to "bt-reglages", fr.lillite.partage.Tabs.EMULE to "emule")
 
 /** The first part of the places of a network's lines in « Rechercher partout » (« BitTorrent › Réglages › … »). */
 internal val NETWORK_SCOPE = mapOf(fr.lillite.partage.Tabs.TORRENTS to "BitTorrent", fr.lillite.partage.Tabs.EMULE to "eMule")

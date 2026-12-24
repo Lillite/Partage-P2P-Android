@@ -138,6 +138,8 @@ object PageRegistry {
         add(route("news", "Nouveautés", Place(S), keywords = listOf("quoi de neuf", "versions")))
         add(route("backup", "Sauvegarde des réglages", Place(S), keywords = listOf("exporter", "importer", "json")))
         add(route("help", "Aide et glossaire", Place(S), keywords = listOf("glossaire", "id basse", "ratio", "mot")))
+        // OA-80: the plan of the app, computed from this register (AppPlan), next to the help
+        add(route("plan", "Plan de l'appli", Place(S), keywords = listOf("plan", "arborescence", "toutes les pages", "carte de l'appli", "où est")))
         add(route("origins", "Origines, projets et licences", Place(S), keywords = listOf("licence", "projets", "sources")))
         add(route("library", "Mes fichiers", Place(S), Place(Host.HOME, "Mes fichiers")))
         add(route("transfers", "Tous les transferts", Place(S), Place(Host.HOME, "Tous les transferts")))
@@ -155,6 +157,8 @@ object PageRegistry {
                 keywords = listOf("sources de recherche", "internet archive", "peertube", "sources publiques", "indexeur", "torznab", "jackett", "prowlarr", "bitmagnet", "flux rss de recherche"),
             ),
         )
+        // RS-37: what each source of the search did (answers, mute, blocked, what it alone brings)
+        add(route("where", "Où je cherche", Place(Host.SEARCH, "Réglages de la recherche › Où je cherche"), keywords = listOf("sources mortes", "muet", "bloqué", "répond", "ce qu'apporte chaque site", "état des sites")))
         // LD-39: the qBittorrent search plugins, sites of the search like the others
         add(route("qbt-plugins", "Extensions de recherche qBittorrent", Place(S), Place(Host.SEARCH, "Sites › Extensions qBittorrent"), keywords = listOf("qbittorrent", "python", "plugin", "extension", "nova")))
         add(route("wishes", "Liste de souhaits et séries", Place(S), Place(Host.SEARCH, "Liste de souhaits"), keywords = listOf("souhait", "série", "épisode")))

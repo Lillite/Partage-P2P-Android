@@ -1004,10 +1004,15 @@ class Ed2kEngine(
         val adaptive = tuning.adaptiveWait
         val came = java.util.concurrent.ConcurrentLinkedQueue<KadSearchEntry>()
         val lastAt = java.util.concurrent.atomic.AtomicLong(started)
+        // #235: one Kad search per file at a time, this one may wait for another one to end first
+        val queued = java.util.concurrent.atomic.AtomicBoolean(false)
+        val reallyStarted = java.util.concurrent.atomic.AtomicBoolean(false)
         // VF-20: each node's answer can be shown as it comes, the full list still ends the search
         val listener = object : org.dkf.jed2k.kad.PartialListener {
             override fun process(data: List<KadSearchEntry>?) { done.complete(data?.toList() ?: emptyList()) }
             override fun isBackground() = background
+            override fun waiting() { queued.set(true) }
+            override fun started() { reallyStarted.set(true) }
             override fun partial(data: List<KadSearchEntry>?) {
                 if (done.isCompleted || data == null) return
                 // kept only for RS-5 (what came before a search ran out of time)
@@ -1019,10 +1024,22 @@ class Ed2kEngine(
         // DG-23: the same search still running waits for its end (within the search's own delay) instead of 0 result
         KadAsk.launch(KAD_SEARCH_WAIT / 2) { start(listener) }
             ?.let { Journal.w(TAG, "Recherche Kad impossible : ${KadAsk.describe(it)}"); return emptyList() }
+        // #235: waiting for another search of this file (one search and its step, ~35 s at most) does
+        // not eat the answers' delay: it counts from the real start
+        var from = started
+        if (queued.get()) {
+            withTimeoutOrNull(KAD_SEARCH_WAIT) { while (!reallyStarted.get() && !done.isCompleted) delay(100) }
+            if (!reallyStarted.get() && !done.isCompleted) {
+                Journal.w(TAG, "Recherche Kad : toujours en attente d'une autre recherche du même fichier après ${KAD_SEARCH_WAIT / 1000} s")
+                return emptyList()
+            }
+            from = System.currentTimeMillis()
+            lastAt.set(from)
+        }
         // 40 s in all: at most half waiting for the same search to end, the rest (20 s at least) for the answers
-        val left = (KAD_SEARCH_WAIT - (System.currentTimeMillis() - started)).coerceAtLeast(KAD_SEARCH_WAIT / 2)
+        val left = (KAD_SEARCH_WAIT - (System.currentTimeMillis() - from)).coerceAtLeast(KAD_SEARCH_WAIT / 2)
         // RS-5: slow nodes still answering: listened to on, never past 60 s, no request sent again
-        val answer = withTimeoutOrNull(left) { done.await() } ?: if (adaptive) KadWait.listenOn(done, started, lastAt::get) else null
+        val answer = withTimeoutOrNull(left) { done.await() } ?: if (adaptive) KadWait.listenOn(done, from, lastAt::get) else null
         if (answer != null || !adaptive) return answer.orEmpty()
         return came.toList().also { late -> searchGains.lateAnswers.addAndGet(late.distinctBy { it.hash.toString() }.size.toLong()) }
     }
