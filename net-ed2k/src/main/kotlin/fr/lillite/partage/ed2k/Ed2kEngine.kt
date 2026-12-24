@@ -1139,6 +1139,8 @@ class Ed2kEngine(
         uploads.uploadBanned = { u -> bans.find(u, null, forUpload = true) != null }
         uploads.onGranted = antiLeech::served
         uploads.friendSlot = community::hasFriendSlot
+        uploads.aichRoot = aich::verifiedRoot
+        uploads.aichParts = aich::partHashesOf
         uploads.mayGet = { u, md4 -> community.privateFiles.mayGet(md4, u, community::isFriend) }
         uploads.onSxAbuse = antiLeech::sxAbuse
         uploads.country = geoIp::country

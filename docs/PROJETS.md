@@ -300,12 +300,13 @@ dans [ORIGINES.md](ORIGINES.md).
 
 | Logiciel | Lien | Licence | Ce qui a été étudié |
 |---|---|---|---|
-| qBittorrent | [github.com/qbittorrent/qBittorrent](https://github.com/qbittorrent/qBittorrent) | GPL-2.0 ou ultérieure | réglages exposés, créateur de torrents, RSS, ajout automatique de trackers |
-| Transmission | [github.com/transmission/transmission](https://github.com/transmission/transmission) | GPL-2.0 ou GPL-3.0 | mémoire, uTP, test de port, liste de blocage |
+| qBittorrent | [github.com/qbittorrent/qBittorrent](https://github.com/qbittorrent/qBittorrent) | GPL-2.0 ou ultérieure | réglages exposés, créateur de torrents, RSS, ajout automatique de trackers ; format BT_backup (`bencoderesumedatastorage.cpp` : champs `qBt-*`, fichier `queue`) lu et écrit par l'import et l'export du lot 5a (LF-1, LF-5), motifs d'exclusion (LF-7) |
+| Transmission | [github.com/transmission/transmission](https://github.com/transmission/transmission) | GPL-2.0 ou GPL-3.0 | mémoire, uTP, test de port, liste de blocage ; format des fichiers `.resume` (`resume.cc`) lu par l'import du lot 5a (LF-2) |
 | BiglyBT (suite d'Azureus et Vuze) | [github.com/BiglySoftware/BiglyBT](https://github.com/BiglySoftware/BiglyBT) | GPL-2.0 | fusion d'essaims, AutoSpeed, rang de partage, modification de .torrent |
 | Deluge | [github.com/deluge-torrent/deluge](https://github.com/deluge-torrent/deluge) | GPL-3.0 | greffons, suivi de remplacement de torrents |
 | rTorrent | [github.com/rakshasa/rtorrent](https://github.com/rakshasa/rtorrent) | GPL-2.0 | interface XML-RPC |
 | ruTorrent | [github.com/Novik/ruTorrent](https://github.com/Novik/ruTorrent) | GPL-3.0 | greffons (cookies, flux, contrôle de remplacement) |
+| µTorrent (format resume.dat) | [bittorrent.org, BEP 3](https://www.bittorrent.org/beps/bep_0003.html) (bencodage) ; logiciel propriétaire, aucun code lu | propriétaire | format `resume.dat` (clés `path`, `caption`, `label`, `prio`, `started`, `added_on`, `completed_on`, `trackers`) tel que le lisent les outils de migration publics, pour l'import du lot 5a (LF-3) |
 | Flood | [github.com/jesec/flood](https://github.com/jesec/flood) | GPL-3.0 | interface web |
 | Tribler | [github.com/Tribler/tribler](https://github.com/Tribler/tribler) | GPL-3.0 | tunnels anonymes, recherche distribuée |
 | WebTorrent | [github.com/webtorrent/webtorrent](https://github.com/webtorrent/webtorrent) | MIT | pairs WebRTC, lecture en continu |
@@ -344,6 +345,8 @@ dans [ORIGINES.md](ORIGINES.md).
 | Protocole eD2k et Kad | pas de norme publique ; référence = code d'eMule et d'aMule | familles ED, MOD, P |
 | Propositions I2P (SAM 3.3, datagrammes) | [geti2p.net/spec/proposals](https://geti2p.net/spec/proposals) | DHT I2P, sous-sessions |
 | API UDP d'AniDB | [wiki.anidb.net/UDP_API_Definition](https://wiki.anidb.net/UDP_API_Definition) | identification des épisodes en mode prudent |
+| API des bots Telegram | [core.telegram.org/bots/api](https://core.telegram.org/bots/api) | `getMe`, `sendMessage`, `getUpdates` en appel long (LE-47, LE-48), par OkHttp ; aucune bibliothèque Telegram ajoutée |
+| SMTP et extensions | RFC [5321](https://www.rfc-editor.org/rfc/rfc5321), [3207](https://www.rfc-editor.org/rfc/rfc3207) (STARTTLS), [8314](https://www.rfc-editor.org/rfc/rfc8314) (TLS implicite), [4954](https://www.rfc-editor.org/rfc/rfc4954) et [4616](https://www.rfc-editor.org/rfc/rfc4616) (AUTH PLAIN, LOGIN), [2047](https://www.rfc-editor.org/rfc/rfc2047) (sujet), [3834](https://www.rfc-editor.org/rfc/rfc3834) (`Auto-Submitted`) | client SMTP maison de `search/.../notify/Smtp.kt` (LE-49), sans bibliothèque de courrier |
 
 ## Tenir ce document à jour
 

@@ -51,6 +51,11 @@ data class AddOptions(
     val stopCondition: StopCondition? = null,
     /** LC-8, LC-9: what happens once complete, null = the general setting. */
     val endAction: EndAction? = null,
+    /**
+     * LF-1 to LF-3: the files are where another client left them: no rule, category or incomplete
+     * folder moves them, no « .!pp » suffix and no exclusion pattern changes what it chose.
+     */
+    val keepPlace: Boolean = false,
 )
 
 data class TorrentFileEntry(val index: Int, val path: String, val size: Long, val padding: Boolean)
