@@ -84,6 +84,20 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `webUiHosts` | `String` | `WEB_UI_HOST_NAMES` | LE-6: names the browser or client may use besides IP addresses, localhost and « .local », one per line, « *.lan » for a whole suffix; by default the private suffixes of home networks and Tailscale. |
 | `webUiMdns` | `Boolean` | `true` | LE-12: the web interface announced on the local network (mDNS « Partage P2P »). |
 | `webUiQbtApi` | `Boolean` | `true` | LE-14: the qBittorrent-compatible API under /api/v2 (Sonarr, Radarr, nzb360, LunaSea…). |
+| **LE-46..LE-51: notifications by Telegram and e-mail, all off until the user sets one up** | | | |
+| `remoteNotifyKinds` | `Set<String>` | `REMOTE_NOTIFY_KINDS` | LE-46: what is told (NotifyKind keys): all kinds, but nothing is sent before a channel is on. |
+| `remoteNotifyNames` | `Boolean` | `false` | LE-51: torrent names in the messages (off: only « Téléchargement terminé »). |
+| `remoteNotifyDiskMiB` | `Int` | `1024` | LE-46: free space (MiB) under which « disque presque plein » is told. |
+| `telegramOn` | `Boolean` | `false` | LE-47: Telegram on; the bot token is sealed apart (notify-secrets.bin), never here. |
+| `telegramChat` | `Long` | `0` | LE-47: the conversation the bot writes to and obeys (0 = none chosen). |
+| `telegramCommands` | `Boolean` | `false` | LE-48: the bot's commands (/liste, /pause…), only from [telegramChat]. |
+| `mailOn` | `Boolean` | `false` | LE-49: e-mail on; the application password is sealed apart. |
+| `smtpHost` | `String` | `""` | — |
+| `smtpPort` | `Int` | `587` | — |
+| `smtpTls` | `Boolean` | `false` | LE-49: TLS from the first byte (465); false = STARTTLS (587). |
+| `smtpUser` | `String` | `""` | — |
+| `mailFrom` | `String` | `""` | — |
+| `mailTo` | `String` | `""` | One address, or several separated by commas. |
 | `bt` | `BtSettings?` | `null` | Every BitTorrent engine setting; null until first launch picks the profile that suits the phone. |
 | `bittorrent` | `Boolean` | `true` | — |
 | `ed2k` | `Boolean` | `true` | — |
@@ -472,8 +486,8 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `dhtAggressiveLookups` | `Boolean` | `true` | Recherches DHT agressives | Interroge plus de nœuds à la fois. |
 | `dhtReadOnly` | `Boolean` | `false` | DHT en lecture seule (BEP 43) | Cherche et s'annonce comme d'habitude, mais ne répond plus aux autres nœuds : moins de trafic et de batterie, les mêmes pairs trouvés. |
 | `dhtReadOnlyOnMobile` | `Boolean` | `true` | DHT en lecture seule en données mobiles | Seulement en 4G/5G. Derrière l'adresse partagée de l'opérateur (CGNAT), les autres nœuds ne peuvent pas nous joindre : en lecture seule (BEP 43), on ne leur fait pas perdre de temps. Nos propres recherches de pairs ne changent pas, aucun pair n'est perdu. |
-| `webtorrent` | `Boolean` | `true` | WebTorrent (pairs des navigateurs) | Échange aussi avec les essaims WebTorrent des navigateurs (WebRTC), par les trackers wss://. |
-| `addWebTorrentTrackers` | `Boolean` | `true` | Trackers WebTorrent publics | Ajoute aux torrents publics les trackers WebTorrent en service (liste vérifiée chaque jour) pour rencontrer les pairs des navigateurs. Jamais aux torrents privés. |
+| `webtorrent` | `Boolean` | `true` | WebTorrent (pairs des navigateurs) | Échange aussi avec les essaims WebTorrent des navigateurs (WebRTC), par les trackers wss://. Coupé en mode anonyme et derrière un proxy des pairs ou des trackers : une connexion WebRTC montrerait l'adresse du téléphone. |
+| `addWebTorrentTrackers` | `Boolean` | `true` | Trackers WebTorrent publics | Ajoute aux torrents publics les trackers WebTorrent en service (liste vérifiée chaque jour) pour rencontrer les pairs des navigateurs. Jamais aux torrents privés, aux torrents I2P ni en mode anonyme. |
 | `webtorrentOffers` | `Int` | `10` | WebTorrent : offres par annonce | Connexions WebRTC proposées à chaque annonce à un tracker WebTorrent. |
 | `webtorrentTimeoutSeconds` | `Int` | `120` | WebTorrent : délai de connexion | — |
 | `webtorrentStunServer` | `String` | `"stun.l.google.com:19302"` | WebTorrent : serveur STUN | hôte:port. Sert à traverser les box (NAT) pour les connexions WebRTC. |
@@ -566,7 +580,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `seedTimeLimitMinutes` | `Int` | `0` | Durée de partage max. | 0 = sans limite. |
 | **Sécurité et confidentialité** | | | | |
 | `encryption` | `Encryption` | `Encryption.PREFERRED` | Chiffrement | Obligatoire : moins de pairs, mais trafic plus difficile à brider ou inspecter. |
-| `anonymousMode` | `Boolean` | `false` | Mode anonyme | Masque le nom et la version du client. À laisser coupé avec les trackers privés : ils refusent souvent un client sans nom. |
+| `anonymousMode` | `Boolean` | `false` | Mode anonyme | Masque le nom et la version du client et coupe WebTorrent (WebRTC). À laisser coupé avec les trackers privés : ils refusent souvent un client sans nom. |
 | `proxyType` | `ProxyType` | `ProxyType.NONE` | Proxy | Fait passer le trafic par un serveur intermédiaire. I2P : réseau anonyme via un routeur I2P (SAM). |
 | `proxyHost` | `String` | `""` | Proxy : adresse | — |
 | `proxyPort` | `Int` | `0` | Proxy : port | — |

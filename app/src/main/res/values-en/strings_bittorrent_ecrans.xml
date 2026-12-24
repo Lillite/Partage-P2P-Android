@@ -329,6 +329,7 @@
     <string name="bt_btlogtab_plus_details_min">More detail (30 min)</string>
     <string name="bt_btlogtab_rien_cette_categorie">Nothing in this category since startup.</string>
     <string name="bt_btpeerstab_pairs_torrent_servis">%1$s peers on %2$s torrent(s) · %3$s served at %4$s · %5$s serving us at %6$s</string>
+    <string name="bt_btpeerstab_part_webtorrent">Browser peers (WebTorrent): %1$s of %2$s (%3$s%%)</string>
     <string name="bt_btpeerstab_adresse_client_torrent">Address, client, or torrent</string>
     <string name="bt_btpeerstab_trier_pairs">Sort peers</string>
     <string name="bt_btpeerstab_lecture_pairs">Loading peers…</string>
@@ -513,6 +514,8 @@
     <string name="bt_torrentdetailscreen_temps_restant">Time remaining</string>
     <string name="bt_torrentdetailscreen_termine">completed</string>
     <string name="bt_torrentdetailscreen_dont_complets">%1$s, including %2$s seeds</string>
+    <string name="bt_torrentdetailscreen_pairs_webtorrent">Browser peers (WebTorrent)</string>
+    <string name="bt_torrentdetailscreen_part_webtorrent">%1$s of %2$s (%3$s%%)</string>
     <string name="bt_torrentdetailscreen_essaim">Swarm</string>
     <string name="bt_torrentdetailscreen_complets_pairs_connus">%1$s seeds · %2$s known peers · %3$s to contact</string>
     <string name="bt_torrentdetailscreen_disponibilite">Availability</string>

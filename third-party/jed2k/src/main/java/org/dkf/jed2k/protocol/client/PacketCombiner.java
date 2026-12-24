@@ -85,7 +85,12 @@ public class PacketCombiner extends org.dkf.jed2k.protocol.PacketCombiner {
         OP_REQUESTPARTS_I64         (0xA3), // <HASH 16><start[3] 8*3><end[3] 8*3>
         OP_MULTIPACKET_EXT          (0xA4),
         OP_CHATCAPTCHAREQ           (0xA5),
-        OP_CHATCAPTCHARES           (0xA6);
+        OP_CHATCAPTCHARES           (0xA6),
+        // eMule 0.50 file identifiers (CT_EMULE_MISCOPTIONS2 bit 13)
+        OP_MULTIPACKET_EXT2         (0xA9), // <FileIdentifier><sub-op>*
+        OP_MULTIPACKETANSWER_EXT2   (0xB0), // <FileIdentifier><sub-answer>*
+        OP_HASHSETREQUEST2          (0xB1), // <FileIdentifier><options 1>
+        OP_HASHSETANSWER2           (0xB2); // <FileIdentifier><options 1>[MD4 set][AICH set]
 
         public final byte value;
 
@@ -168,6 +173,11 @@ public class PacketCombiner extends org.dkf.jed2k.protocol.PacketCombiner {
         addHandlerClient(ProtocolType.OP_EMULEPROT.value, ExtendedClientTcp.OP_COMPRESSEDPART_I64.value, CompressedPart64.class);
 
         addHandlerClient(ProtocolType.OP_EDONKEYPROT.value, StandardClientTcp.OP_END_OF_DOWNLOAD.value, EndDownload.class);
+
+        addHandlerClient(ProtocolType.OP_EMULEPROT.value, ExtendedClientTcp.OP_MULTIPACKET_EXT2.value, MultiPacketExt2.class);
+        addHandlerClient(ProtocolType.OP_EMULEPROT.value, ExtendedClientTcp.OP_MULTIPACKETANSWER_EXT2.value, MultiPacketAnswerExt2.class);
+        addHandlerClient(ProtocolType.OP_EMULEPROT.value, ExtendedClientTcp.OP_HASHSETREQUEST2.value, HashSetRequest2.class);
+        addHandlerClient(ProtocolType.OP_EMULEPROT.value, ExtendedClientTcp.OP_HASHSETANSWER2.value, HashSetAnswer2.class);
     }
 
     @Override

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.test.core.app.ActivityScenario
@@ -99,7 +100,15 @@ class LecteurTest {
         assertEquals("sous-titres voisins", listOf("essai.fr.srt"), items.first().subtitles.map { it.label })
         val intent = Intent(app, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_TICKET, PlayRequests.put(PlayRequests.Request(items, 0)))
         val s = ActivityScenario.launch<PlayerActivity>(intent)
-        runCatching { compose.waitUntil(30_000) { main { PlaybackService.current?.playbackState == Player.STATE_READY } } }
+        // the player of this opening, not the one a previous test left in the service: same queue, ready
+        runCatching {
+            compose.waitUntil(30_000) {
+                main {
+                    val p = PlaybackService.current
+                    p != null && p.mediaItemCount == items.size && p.currentMediaItem?.mediaId == items.first().key && p.playbackState == Player.STATE_READY
+                }
+            }
+        }
             .onFailure { throw AssertionError("lecteur pas prêt après 30 s : état ${main { PlaybackService.current?.playbackState }}, erreur ${main { PlaybackService.current?.playerError?.message }}", it) }
         instr.runOnMainSync { PlaybackService.current!!.pause() }
         attendre("commandes du lecteur", hasTestTag("lecteur-lecture"))
@@ -137,7 +146,8 @@ class LecteurTest {
             // LG-1: 1.5× from the speed list
             compose.onNode(hasTestTag("lecteur-vitesse")).performClick()
             attendre("vitesses", hasTestTag("vitesse-150"))
-            compose.onNode(hasTestTag("vitesse-150")).performClick()
+            // the list of speeds scrolls on a small screen: 1.5× brought into view before the tap
+            compose.onNode(hasTestTag("vitesse-150")).performScrollTo().performClick()
             compose.waitUntil(5_000) { main { p.playbackParameters.speed } == 1.5f }
 
             // LG-8: the facts, read by the inspector
@@ -214,11 +224,16 @@ class LecteurTest {
             ouvrir().use {
                 val p = main { PlaybackService.current!! }
                 assertEquals("file de lecture", 2, main { p.mediaItemCount })
+                // an older place of the first file, kept: « Suivant » must write the place it is left at over it
+                ResumeStore.of(app).put(ResumeBook.Entry(key, "essai.mkv", 5_000, -1, System.currentTimeMillis(), film.absolutePath))
+                assertEquals(5_000L, ResumeStore.of(app).get(key)?.positionMs)
                 instr.runOnMainSync { p.seekTo(3_000) }
                 compose.waitUntil(5_000) { main { p.currentPosition } >= 2_900 }
                 instr.runOnMainSync { p.seekToNextMediaItem() }
                 attendre("titre du fichier suivant", hasText("essai2.mkv"))
-                compose.waitUntil(5_000) { (ResumeStore.of(app).get(key)?.positionMs ?: 0) >= 2_900 }
+                // the test file lasts 6 s: left at 3 s, it is within the last 30 s, so the place written is
+                // « nothing to resume » (ResumeBook.worthKeeping, tested on long files in MediaCoreTest): the old place goes
+                compose.waitUntil(5_000) { ResumeStore.of(app).get(key) == null }
             }
         } finally {
             ResumeStore.of(app).forget(key)

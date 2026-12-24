@@ -177,7 +177,10 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "remote" -> RemoteDevicesScreen(vm)
 
         "webui" -> WebUiScreen(vm)
+
         "player-settings" -> fr.lillite.partage.player.PlayerSettingsScreen(vm)
+
+        "remote-notify" -> RemoteNotifyScreen(vm)
 
         "files" -> FilesSettingsScreen(vm)
         "library" -> LibraryScreen(vm)
@@ -195,6 +198,9 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "plan" -> AppPlanScreen(vm)
         "origins" -> OriginsScreen()
         "seedbox" -> SeedboxSettings(androidx.lifecycle.viewmodel.compose.viewModel())
+        "remotes" -> RemoteClientsScreen(androidx.lifecycle.viewmodel.compose.viewModel()) { go("seedbox") }
+        "bt-import" -> BtImportScreen(vm)
+        "bt-edit" -> BtEditScreen(vm)
         SettingsPages.QBT_PLUGINS -> QbtPluginsScreen(androidx.lifecycle.viewmodel.compose.viewModel(), androidx.lifecycle.viewmodel.compose.viewModel())
         // OA-19: the BitTorrent settings as a whole (the sub-tab opens them itself)
         "bt-reglages" -> BtSettingsHome(vm, bt) { go(it) }
@@ -218,7 +224,11 @@ internal object SettingsPages {
 /** The title shown above a settings page (LD-39: the newer pages take theirs from the strings). */
 @Composable
 internal fun settingsTitle(p: String): String =
-    if (p == SettingsPages.QBT_PLUGINS) androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre) else pageTitle(p)
+    when (p) {
+        SettingsPages.QBT_PLUGINS -> androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre)
+        REMOTES_PAGE -> androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.distants_titre)
+        else -> pageTitle(p)
+    }
 
 internal fun pageTitle(p: String) = when (p) {
     "bt-reglages" -> "Réglages BitTorrent"
@@ -246,6 +256,7 @@ internal fun pageTitle(p: String) = when (p) {
     "remote" -> "Piloter un autre Partage P2P"
     "webui" -> "Interface web"
     "player-settings" -> "Lecteur"
+    REMOTE_NOTIFY_PAGE -> "Notifications à distance"
     "files" -> "Fichiers terminés"
     "library" -> "Mes fichiers"
     "transfers" -> "Tous les transferts"
@@ -271,6 +282,9 @@ internal fun pageTitle(p: String) = when (p) {
     "plan" -> "Plan de l'appli"
     "origins" -> "Origines, projets et licences"
     "seedbox" -> "Seedbox"
+    REMOTES_PAGE -> "Clients distants"
+    BT_IMPORT_PAGE -> "Importer et exporter la liste"
+    BT_EDIT_PAGE -> "Modifier un .torrent"
     SettingsPages.QBT_PLUGINS -> "Extensions de recherche qBittorrent"
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
 }
@@ -346,6 +360,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Commande externe", "Tasker, Automate : pause, reprise, ajout d'un lien, profil, état des transferts") { open("commands") }
             Entry("Piloter un autre Partage P2P", "Une tablette ou un second téléphone, par son interface web") { open("remote") }
             Entry(stringResource(R.string.webui_titre), stringResource(R.string.webui_resume)) { open("webui") }
+            Entry(stringResource(R.string.rn_titre), stringResource(R.string.rn_resume)) { open(REMOTE_NOTIFY_PAGE) }
             HorizontalDivider()
             // OA-26: the files settings, settings of the app; Mes fichiers and Tous les transferts are on the Accueil
             Text("Fichiers", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -765,6 +780,7 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
             HorizontalDivider()
             // LE-13: everything of the web interface is on its own page (passwords sealed, HTTPS, keys, networks)
             Entry(stringResource(R.string.webui_titre), stringResource(R.string.webui_resume)) { vm.openSettings("webui") }
+            Entry(stringResource(R.string.rn_titre), stringResource(R.string.rn_resume)) { vm.openSettings(REMOTE_NOTIFY_PAGE) }
             HorizontalDivider()
             Entry(stringResource(R.string.lecteur_reglages_titre), stringResource(R.string.lecteur_reglages_resume)) { vm.openSettings("player-settings") }
             HorizontalDivider()

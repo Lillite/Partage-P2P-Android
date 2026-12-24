@@ -34,6 +34,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import fr.lillite.partage.R
+import fr.lillite.partage.i18n.appText
 
 /* Small building blocks of the « Organisation » page (lot 3a). */
 
@@ -54,7 +56,7 @@ internal fun OrgSwitch(label: String, help: String?, value: Boolean, onChange: (
         // LC-24: the whole line toggles the switch
         Modifier.fillMaxWidth().toggleable(value, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .semantics(mergeDescendants = true) { stateDescription = if (value) "activé" else "désactivé" },
+            .semantics(mergeDescendants = true) { stateDescription = appText(if (value) R.string.ac_active else R.string.ac_desactive) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

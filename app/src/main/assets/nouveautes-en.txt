@@ -229,12 +229,26 @@
 - An advanced setting you changed always stays in sight, marked "changed", with a way back to its default value.
 - "Search everywhere" finds every setting, advanced ones included, and opens the page unfolded.
 
+# Drive a qBittorrent or a Transmission remotely
+- BitTorrent › Tools › « Remote clients »: the qBittorrent or Transmission of your computer, NAS or seedbox is driven from the phone, like another phone running Partage P2P with its web interface.
+- Torrent list with progress, speeds and state, sorted and filtered, refreshed every 2 seconds while the page is open.
+- Add a magnet or a .torrent (paused if you want), start, stop, remove with or without the files, recheck, reannounce, torrent and global limits, turtle mode.
+- Torrent details: files and their priority, trackers, peers.
+- Home-made certificate (NAS, computer): its fingerprint is shown once, you trust it, then it is accepted; if it changes, the app refuses, says so and advises you not to accept.
+- Option per client: a notification when one of its torrents finishes (off by default).
+
 # Health centre
 - Settings › Health centre, at the top of the list: one table for how each network, BitTorrent, eMule, the ports and NAT, the VPN, the free space, the battery, the permissions, the app's health and the crashes stand.
 - Each line says in words whether it is fine, to look at or to fix, with "Why" and a button to the page that solves it.
 - "Repair everything" first shows the list of what it will do (start a stopped network, reopen eMule's ports, reconnect to a server, reload the lists) and changes no setting.
 - Its Diagnostic part gathers the log, the crashes and reports, and "Keep the app alive".
 - The Home "Networks" card opens the Centre and shows its summary; a point to fix marks Settings.
+
+# Remote notifications
+- Settings › Remote notifications: your own Telegram bot or your own e-mail account tell you about a torrent added, finished or in error, a tracker down, a disk almost full, a sign-in to the web interface, a VPN cut and an update.
+- Notices are gathered per minute; torrent names are only sent if you turn it on, and never a tracker address nor a passkey.
+- The bot obeys /list, /speed, /pause, /resume, /turtle, /add (magnet link) and /help, only from your conversation.
+- E-mail: ready-made settings for Gmail, iCloud, Yahoo, Fastmail and Free, with the link to the application password page; a test message to check.
 
 # The Feed in English
 - The Feed, its rules, its quality profiles and the RSS feeds show in English when the app is in English (Settings › Appearance › Language). The names of your feeds, rules and folders stay the ones you chose.
@@ -273,3 +287,7 @@
 - « Open with » VLC, mpv or MX Player passes them the title, the position and the subtitles, and keeps the position on return. Settings › Player to choose everything, the default player included.
 - « Play on TV »: a Chromecast, a Google TV or a DLNA TV on the same Wi-Fi plays the film with its subtitles; the phone becomes the remote and takes over at the same position. Nothing goes through the Internet or the VPN.
 - Online subtitles from OpenSubtitles with your own key: first those made exactly for your file, loaded in one tap.
+
+# TalkBack, tablet and keyboard
+- TalkBack: section titles can be browsed as headings, the switch settings of Appearance, eMule, files, Protection, updates and the web interface are read as one item with their state, the rows of torrents and eMule downloads offer pause, resume and selection in the actions menu, and those of the Feed offer selection, without a long press.
+- On a tablet or an unfolded phone, the detail of a torrent or an eMule download (tabs and “All transfers”) opens beside the list instead of covering it, and the messages show the conversations on the left and the open one on the right; the border between the list and the detail moves with a finger, or with TalkBack's actions (“Widen the list”, “Widen the detail”), and the back gesture closes the open pane. With a keyboard, the torrent and eMule download lists understand Ctrl+F (search), Ctrl+A (select all), Space (pause or resume the selection), Delete or Backspace (remove, after confirmation) and Escape (end the selection). On a phone, nothing changes.

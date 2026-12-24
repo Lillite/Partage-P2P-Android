@@ -229,12 +229,26 @@
 - Un réglage avancé que tu as changé reste toujours visible, marqué « modifié », avec de quoi revenir à sa valeur par défaut.
 - « Rechercher partout » trouve tous les réglages, avancés compris, et ouvre la page dépliée.
 
+# Piloter un qBittorrent ou un Transmission à distance
+- BitTorrent › Outils › « Clients distants » : le qBittorrent ou le Transmission de ton ordinateur, de ton NAS ou de ta seedbox se pilote depuis le téléphone, comme un autre téléphone qui fait tourner Partage P2P avec son interface web.
+- Liste des torrents avec progression, vitesses et état, triée et filtrée, mise à jour toutes les 2 secondes tant que la page est ouverte.
+- Ajouter un aimant ou un .torrent (en pause si tu veux), démarrer, arrêter, supprimer avec ou sans les fichiers, revérifier, réannoncer, limites du torrent et globales, mode tortue.
+- Détail d'un torrent : fichiers et leur priorité, trackers, pairs.
+- Certificat fait maison (NAS, ordinateur) : son empreinte est montrée une fois, tu lui fais confiance, puis il est accepté ; s'il change, l'appli refuse, le dit et te conseille de ne pas accepter.
+- Option par client : une notification quand un de ses torrents se termine (désactivée par défaut).
+
 # Centre de santé
 - Réglages › Centre de santé, en haut de la liste : un seul tableau pour l'état de chaque réseau, BitTorrent, eMule, les ports et le NAT, le VPN, l'espace libre, la batterie, les autorisations, la santé de l'appli et les plantages.
 - Chaque ligne dit en mots si c'est bon, à voir ou à corriger, avec « Pourquoi » et un bouton vers la page qui règle le problème.
 - « Tout réparer » montre d'abord la liste de ce qu'il va faire (démarrer un réseau arrêté, rouvrir les ports d'eMule, se reconnecter à un serveur, recharger les listes) et ne change aucun réglage.
 - Sa partie Diagnostic réunit le journal, les plantages et rapports, et « Garder l'appli active ».
 - La carte « Réseaux » de l'Accueil ouvre le Centre et montre son résumé ; un point à corriger marque Réglages.
+
+# Notifications à distance
+- Réglages › Notifications à distance : ton propre bot Telegram ou ton propre compte e-mail te préviennent d'un torrent ajouté, terminé ou en erreur, d'un tracker en panne, d'un disque presque plein, d'une connexion à l'interface web, d'une coupure VPN et d'une mise à jour.
+- Les avis sont regroupés par minute ; les noms des torrents ne sont envoyés que si tu l'actives, et jamais une adresse de tracker ni un passkey.
+- Le bot obéit à /liste, /vitesse, /pause, /reprise, /tortue, /ajouter (lien magnet) et /aide, seulement depuis ta conversation.
+- E-mail : réglages tout prêts pour Gmail, iCloud, Yahoo, Fastmail et Free, avec le lien vers la page du mot de passe d'application ; un message d'essai pour vérifier.
 
 # Flux en anglais
 - Le Flux, ses règles, ses profils de qualité et les flux RSS s'affichent en anglais quand l'appli est en anglais (Réglages › Apparence › Langue). Les noms des flux, des règles et des dossiers restent ceux que tu as choisis.
@@ -273,3 +287,7 @@
 - « Ouvrir avec » VLC, mpv ou MX Player leur passe le titre, la position et les sous-titres, et garde la position au retour. Réglages › Lecteur pour tout choisir, y compris le lecteur par défaut.
 - « Lire sur la télé » : un Chromecast, une Google TV ou une télé DLNA du même Wi-Fi lit le film avec ses sous-titres ; le téléphone devient la télécommande et reprend à la même position. Rien ne passe par Internet ni par le VPN.
 - Sous-titres en ligne d'OpenSubtitles avec ta propre clé : d'abord ceux faits exactement pour ton fichier, chargés d'un appui.
+
+# TalkBack, tablette et clavier
+- TalkBack : les titres de sections se parcourent comme des titres, les réglages à interrupteur d'Apparence, d'eMule, des fichiers, de Protection, des mises à jour et de l'interface web sont lus d'un bloc avec leur état, les lignes des torrents et des téléchargements eMule proposent pause, reprise et sélection dans le menu d'actions, et celles du Flux la sélection, sans appui long.
+- Sur tablette ou téléphone déplié, le détail d'un torrent ou d'un téléchargement eMule (onglets et « Tous les transferts ») s'ouvre à côté de la liste au lieu de la couvrir, et la messagerie montre les conversations à gauche et celle ouverte à droite ; la séparation entre la liste et le détail se déplace au doigt, ou par les actions de TalkBack (« Élargir la liste », « Élargir le détail »), et le geste retour referme le panneau ouvert. Avec un clavier, les listes de torrents et de téléchargements eMule comprennent Ctrl+F (chercher), Ctrl+A (tout sélectionner), Espace (pause ou reprise de la sélection), Suppr ou Retour arrière (retirer, avec confirmation) et Échap (fin de la sélection). Sur téléphone, rien ne change.

@@ -41,6 +41,7 @@ peuvent pas garantir le comportement de chaque site.
 | Clé du certificat HTTPS de l'interface web | clé EC P-256 créée dans le coffre Android, jamais exportable ; un certificat importé (PKCS#12) est scellé dans `webui-cert-importe.bin` (LE-3) |
 | Clé et compte OpenSubtitles (LG-16) | scellés avec les clés des bases de médias (`medias/cles-medias.bin`), jamais réaffichés ; « Oublier » efface la clé, le compte et le jeton |
 | Empreinte du certificat de chaque Chromecast (LG-13) | préférences privées `tele-empreintes` (une empreinte n'est pas un secret) : gardée au premier contact ; un certificat changé ensuite arrête la lecture tant que la personne ne garde pas le nouveau (un Chromecast renouvelle le sien tous les un ou deux jours) ; « Oublier les télés connues » les efface. Authentification d'appareil CASTV2 prévue : ticket #287 |
+| Jeton du bot Telegram, mot de passe d'application de l'e-mail | scellés par `KeystoreSealer` dans `notify-secrets.bin`, jamais réaffichés (LE-47, LE-49) |
 | Clé API d'un indexeur Torznab, mots de passe de proxy | **en clair** dans les préférences privées de l'appli (problème ouvert, voir [PROBLEMES-OUVERTS.md](PROBLEMES-OUVERTS.md)) |
 | Journal | les secrets reconnus (clés, passkeys, mots de passe) sont masqués à l'écriture |
 
@@ -90,6 +91,44 @@ peuvent pas garantir le comportement de chaque site.
   lui répond 404 (jamais 405 ni 421), ces adresses ont leurs propres places (8 connexions, 2 par
   adresse) et ne prennent jamais celles du réseau local ; dès qu'aucun lien de ce genre n'est valable,
   elles sont de nouveau coupées avant toute lecture.
+
+## Clients distants (qBittorrent, Transmission, autre téléphone)
+
+- La page « Clients distants » (LE-37 à LE-45) passe par le même client HTTP que tout le reste de l'appli :
+  proxy, coupure VPN et garde I2P respectés ; HTTP en clair seulement sur le réseau local, avec un
+  avertissement à l'écran (HTTPS conseillé).
+- Un certificat que le téléphone ne connaît pas (autosigné, comme sur un NAS) est refusé, et son empreinte
+  SHA-256 est montrée. Une fois que l'utilisateur lui fait confiance, ce certificat est accepté pour ce client,
+  nom d'hôte compris (l'empreinte est la vérification) ; tout autre certificat inconnu du téléphone est
+  refusé avec le mot « changé », et l'écran conseille alors de ne pas accepter (le bouton principal est
+  « Annuler », remplacer l'empreinte demande une case à cocher). Un certificat reconnu par le téléphone
+  (autorité publique) reste accepté avec la vérification habituelle du nom d'hôte, et n'est pas épinglé (LE-44).
+- Les mots de passe et clés d'API restent scellés par `KeystoreSealer` comme ceux des seedbox ; l'empreinte
+  acceptée est gardée avec la fiche du client et suit la sauvegarde complète.
+- La notification de fin interroge seulement les clients où l'option est cochée (désactivée par défaut),
+  toutes les 5 minutes.
+
+## Notifications à distance (Telegram, e-mail)
+
+- Tout est coupé tant que l'utilisateur n'a pas mis son propre bot ou son propre compte (LE-46).
+- Le jeton du bot et le mot de passe d'application sont scellés par `KeystoreSealer` dans
+  `notify-secrets.bin`, jamais réaffichés, jamais écrits dans le journal (leur `toString` est masqué) ;
+  un message d'erreur réseau qui contiendrait l'adresse de l'API (donc le jeton) est remplacé (LE-47).
+- Les messages ne contiennent ni adresse de tracker, ni passkey, ni lien : les adresses et toute suite
+  de 24 caractères alphanumériques ou plus sont retirées ; les noms de torrents ne sont envoyés que si
+  l'utilisateur l'active (coupé par défaut) (LE-51).
+- Le bot n'obéit qu'à la conversation privée choisie (jamais un groupe, dont tous les membres
+  pourraient commander) ; un message d'ailleurs est ignoré et noté au journal, une ligne par conversation
+  et par heure. Les messages envoyés pendant que l'appli était fermée ne sont jamais exécutés.
+  `/ajouter` n'accepte qu'un lien magnet. `/liste` donne les noms des torrents même si l'option des noms
+  est coupée : c'est une demande explicite, depuis ta seule conversation (LE-48).
+- E-mail : STARTTLS obligatoire quand il est choisi (un serveur qui ne le propose pas est refusé, jamais
+  de repli en clair), nom du certificat vérifié, adresses refusées si elles contiennent un retour à la
+  ligne (injection de commandes SMTP) (LE-49).
+- Telegram passe par le client HTTP de l'appli ; l'e-mail ouvre sa propre connexion (DNS du système)
+  après avoir vérifié la coupure VPN. Pendant une coupure rien ne sort : les avis attendent (6 h au
+  plus) sans compter d'essai, et la coupure est racontée au retour du VPN (LE-50).
+- Le rapport de diagnostic ne contient ni les adresses e-mail ni la conversation Telegram.
 
 ## Rapports de bug et diagnostic
 

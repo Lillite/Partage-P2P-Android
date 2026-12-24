@@ -269,7 +269,7 @@ ou si un envoi sur main peut annuler une exécution nocturne.
 ### Verdict « en attente » après la fin du dernier robot
 
 « Tous les robots » se recalcule à la fin de chaque robot, mais ce calcul est lui-même un job qui
-attend une machine libre. Le compte gratuit a 20 machines en tout pour le dépôt : quand la file est
+attend une machine libre. Le compte a 40 machines en tout pour le dépôt (38 jobs en même temps mesurés le 24 déc. 2026) : quand la file est
 pleine (64 exécutions en attente le 22 déc. 2026), le dernier calcul attend son tour comme les
 autres, de quelques minutes à plus d'une demi-heure (17 min pour la PR 161). Le statut affiche alors
 encore l'avant-dernier état (« 1 robot(s) en cours : … ») alors que ce robot est fini. Rien n'est
@@ -312,7 +312,13 @@ python3 -m unittest discover -s .github/scripts -p "test_*.py"
 python3 .github/scripts/verifier-origines.py
 python3 .github/scripts/verifier-confidentialite.py
 python3 .github/scripts/reglages.py            # --ecrire pour régénérer docs/REGLAGES.md
+python3 .github/scripts/textes-en-dur.py       # --detail pour la liste, --ecrire pour baisser le cliquet
 ```
+
+Le robot « aucun texte en dur » (LG-10) compte, fichier par fichier, les textes d'écran encore
+écrits en dur dans `app/src/main/kotlin` et les compare à `config/textes-en-dur.txt`. Un texte
+ajouté en dur le fait échouer : il va dans `res/values*/strings_<zone>.xml` et s'affiche par
+`appText` ou `stringResource`. Le cliquet ne fait que baisser.
 
 Le contrôle de confidentialité refuse aussi les noms de personnes listés dans la variable
 `PARTAGE_NOMS_PRIVES` (secret facultatif du dépôt en CI) ; ces noms ne sont jamais écrits dans le

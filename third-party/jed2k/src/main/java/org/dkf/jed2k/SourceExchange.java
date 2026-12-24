@@ -57,12 +57,16 @@ public final class SourceExchange {
         return who + "/" + file;
     }
 
-    /** Asks [c] for the sources of [t] when eMule's rules allow it. */
-    boolean maybeAsk(PeerConnection c, Transfer t) {
-        if (!session.settings.sourceExchange || t == null) return false;
+    /**
+     * Whether eMule's rules allow asking [c] for the sources of [t] now: -1 when not, else the
+     * request to make, 0 for SX1 (OP_REQUESTSOURCES) or the SX2 version (OP_REQUESTSOURCES2).
+     * Changes nothing: call [markAsked] once the request is sent.
+     */
+    int wantAsk(PeerConnection c, Transfer t) {
+        if (!session.settings.sourceExchange || t == null) return -1;
         boolean sx2 = c.remoteSupportsSx2();
-        if (!sx2 && c.remoteSx1Version() < 2) return false;
-        if (t.numSources() >= t.sourceLimit()) return false;
+        if (!sx2 && c.remoteSx1Version() < 2) return -1;
+        if (t.numSources() >= t.sourceLimit()) return -1;
         long now = Time.currentTime();
         String k = key(c, t.getHash());
         Long last = asked.get(k);
@@ -74,12 +78,26 @@ public final class SourceExchange {
         if (n <= RARE_FILE / 5) ok = sinceClient > clientReask();
         else if (n <= RARE_FILE) ok = sinceClient > clientReask() && sinceFile > FILE_REASK;
         else ok = sinceClient > clientReask() * COMMON_PENALTY && sinceFile > FILE_REASK * COMMON_PENALTY;
-        if (!ok) return false;
-        asked.put(k, now);
+        if (!ok) return -1;
+        return sx2 ? VERSION : 0;
+    }
+
+    /** A source request for [t] went to [c] (on its own or inside a multipacket). */
+    void markAsked(PeerConnection c, Transfer t) {
+        long now = Time.currentTime();
+        asked.put(key(c, t.getHash()), now);
         askedFile.put(t.getHash(), now);
-        byte[] h = t.getHash().getValue();
         log.debug("[sx] ask {} for sources of {}", c.getEndpoint(), t.getHash());
         requestsSent++;
+    }
+
+    /** Asks [c] for the sources of [t] when eMule's rules allow it. */
+    boolean maybeAsk(PeerConnection c, Transfer t) {
+        int v = wantAsk(c, t);
+        if (v < 0) return false;
+        boolean sx2 = v > 0;
+        markAsked(c, t);
+        byte[] h = t.getHash().getValue();
         if (sx2) {
             // inside OP_MULTIPACKET, like aMule: aMule 2.3.3 drops a lone OP_REQUESTSOURCES2 (it
             // checks its size as if it were SX1), eMule reads both forms
@@ -207,7 +225,8 @@ public final class SourceExchange {
         return !session.blocked(ep);
     }
 
-    private void onRequest(PeerConnection c, int version, byte[] hb) {
+    /** A request for the sources of [hb]: [version] 0 for SX1, else the SX2 version asked for. */
+    void onRequest(PeerConnection c, int version, byte[] hb) {
         requestsReceived++;
         if (!session.settings.sourceExchange) return;
         Hash hash = Hash.fromBytes(hb);
