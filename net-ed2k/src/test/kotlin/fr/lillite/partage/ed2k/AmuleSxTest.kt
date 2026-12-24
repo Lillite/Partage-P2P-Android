@@ -288,7 +288,14 @@ class AmuleSxTest {
         bRate = 0
         waitFor("B demande le rappel d'aMule au serveur", 300_000, { b.uploadState.value.toString() + "\nJOURNAL\n" + fr.lillite.partage.core.Journal.recent().filter { "eMule client" in it || "Slot" in it }.takeLast(200).joinToString("\n") }) { 5 in fake.callbacks }
         // The callback itself: aMule connects to B and data flows on that connection.
-        waitFor("aMule rappelle B et reçoit des données", 120_000, { b.uploadState.value.toString() + "\n" + amuleLog() }) {
+        // #289: when it times out, what each side did with the callback (the server relayed it or
+        // not, the TCP connections to B, B's own log), not only B's queue.
+        waitFor("aMule rappelle B et reçoit des données", 120_000, {
+            b.uploadState.value.toString() + "\nRAPPELS (faux serveur)\n" + fake.callbackLog.joinToString("\n") +
+                "\nCONNEXIONS TCP (changements)\n" + tcpLog.joinToString("\n") + "\nJOURNAL\n" +
+                fr.lillite.partage.core.Journal.recent().filter { "eMule client" in it || "eMule serveur" in it || "10.77.0." in it || "Slot" in it || "Rappel" in it }
+                    .takeLast(200).joinToString("\n") + "\n" + amuleLog()
+        }) {
             // C took the whole file from B first: anything beyond went to aMule.
             b.uploadState.value.uploads.any { it.client == "sx" && it.sent > 0 } || b.uploadState.value.sessionSent > data.size
         }

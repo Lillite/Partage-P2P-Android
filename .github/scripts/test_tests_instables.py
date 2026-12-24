@@ -7,6 +7,7 @@ import pathlib
 import re
 import tempfile
 import unittest
+import urllib.error
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
@@ -244,6 +245,185 @@ class Signalement(Base):
         self.assertIn("main ou une branche", corps)
 
 
+class SignalementDuCommit(Base):
+    ENV = {"GH_TOKEN": "x", "DEPOT": "o/d", "SHA": "abcdef0123456789", "ETAT": "failure", "RUN_ID": "11",
+           "ROBOT": "Compilation et tests"}
+    RECHUTE = Signalement.RECHUTE
+
+    @staticmethod
+    def execution(i, nom, conclusion="success", depot="o/d", pr=77):
+        return {"id": i, "name": nom, "status": "completed", "conclusion": conclusion, "check_suite_id": 1000 + i,
+                "head_repository": {"full_name": depot}, "pull_requests": [{"number": pr}] if pr else []}
+
+    @staticmethod
+    def job(i, run, nom="build", notes=1, statut="completed"):
+        return {"id": i, "name": nom, "status": statut, "check_suite": {"id": 1000 + run},
+                "details_url": f"https://github.com/o/d/actions/runs/{run}/job/{i}", "output": {"annotations_count": notes}}
+
+    def commit(self, runs, jobs, notes, env=None, etat="open", commentaires=(), erreur_job=None):
+        """notes : id du job → annotations (niveau, titre, message)."""
+        appels = []
+
+        def api(methode, chemin, corps=None):
+            appels.append((methode, chemin, corps))
+            if "/actions/runs?head_sha=" in chemin:
+                return {"workflow_runs": runs}
+            if "/check-runs?filter=all" in chemin:
+                return {"check_runs": jobs}
+            if "/annotations?" in chemin:
+                job = int(chemin.split("/check-runs/")[1].split("/")[0])
+                if job == erreur_job:
+                    raise urllib.error.URLError("panne")
+                return [{"annotation_level": n, "title": t, "message": m} for n, t, m in notes.get(job, [])]
+            if "/comments?" in chemin:
+                return list(commentaires)
+            if methode == "GET":
+                return {"state": etat}
+            return {}
+        sortie = io.StringIO()
+        robots = self.tmp / "ti.yml"
+        robots.write_text("on:\n  workflow_run:\n    workflows:\n      # commentaire\n      - Compilation et tests\n"
+                          "      - Qualité du code\n    types: [completed]\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {**self.ENV, **(env or {})}), mock.patch.object(ti, "api", side_effect=api), \
+                redirect_stdout(sortie):
+            code = ti.main(["signaler-commit", "--liste", str(self.liste), "--robots", str(robots)])
+        return code, appels, sortie.getvalue()
+
+    @staticmethod
+    def jobs_lus(appels):
+        return sorted(int(c.split("/check-runs/")[1].split("/")[0]) for m, c, _ in appels if "/annotations?" in c)
+
+    @staticmethod
+    def posts(appels):
+        return [a for a in appels if a[0] == "POST"]
+
+    def test_verdict_final_relit_tout_le_commit_toutes_tentatives_jobs_annotes_seulement(self):
+        runs = [self.execution(11, "Compilation et tests"), self.execution(12, "Qualité du code", "cancelled"),
+                self.execution(13, "Qualité du code", "skipped"), self.execution(15, "Android Lint")]
+        jobs = [self.job(1, 11), self.job(2, 11, notes=0), self.job(3, 12, "detekt"), self.job(4, 13),
+                self.job(5, 15), self.job(6, 11, statut="in_progress"),
+                self.job(7, 11, "build (tentative 1)")]  # job d'une tentative remplacée par une relance
+        jobs[-1]["check_suite"] = {"id": 999}  # rattaché à son exécution par son adresse, pas par sa suite
+        code, appels, _ = self.commit(runs, jobs, {7: [self.RECHUTE]})
+        self.assertEqual(code, 0)
+        self.assertEqual(self.jobs_lus(appels), [1, 3, 7])
+        self.assertTrue(any("check-runs?filter=all" in c for _, c, _ in appels))
+        self.assertTrue(any("head_sha=abcdef0123456789&event=pull_request" in c for _, c, _ in appels))
+        posts = self.posts(appels)
+        self.assertEqual(len(posts), 1)
+        corps = posts[0][2]["body"]
+        self.assertTrue(corps.startswith("<!-- tests-instables:7:fr.x.T.unSeulEchec -->"))
+        self.assertIn("https://github.com/o/d/actions/runs/11/job/7", corps)
+        self.assertIn("Compilation et tests › build (tentative 1)", corps)
+        self.assertIn("PR #77", corps)
+
+    def test_verdict_qui_a_echoue_relit_aussi_tout(self):
+        runs = [self.execution(11, "Compilation et tests"), self.execution(12, "Qualité du code")]
+        _, appels, _ = self.commit(runs, [self.job(1, 11), self.job(3, 12)], {}, env={"ETAT": ""})
+        self.assertEqual(self.jobs_lus(appels), [1, 3])
+
+    def test_verdict_en_attente_ne_lit_que_l_execution_qui_l_a_declenche(self):
+        runs = [self.execution(11, "Compilation et tests"), self.execution(12, "Qualité du code")]
+        _, appels, _ = self.commit(runs, [self.job(1, 11), self.job(3, 12)], {1: [self.RECHUTE]},
+                                   env={"ETAT": "pending", "RUN_ID": "11"})
+        self.assertEqual(self.jobs_lus(appels), [1])
+        self.assertEqual(len(self.posts(appels)), 1)
+
+    def test_verdict_en_attente_d_un_robot_non_suivi_ne_lit_rien(self):
+        code, appels, sortie = self.commit([self.execution(11, "Compilation et tests")], [self.job(1, 11)], {},
+                                           env={"ETAT": "pending", "RUN_ID": "15", "ROBOT": "Android Lint"})
+        self.assertEqual((code, appels), (0, []))
+        self.assertIn("rien à lire", sortie)
+
+    def test_deja_signale_au_verdict_precedent_pas_de_second_commentaire(self):
+        deja = {"user": {"login": "github-actions[bot]"}, "body": "<!-- tests-instables:1:fr.x.T.unSeulEchec -->\ntexte"}
+        _, appels, _ = self.commit([self.execution(11, "Compilation et tests")], [self.job(1, 11)], {1: [self.RECHUTE]},
+                                   commentaires=[deja])
+        self.assertFalse([a for a in appels if a[0] in ("POST", "PATCH")])
+
+    def test_une_erreur_sur_une_execution_n_empeche_pas_les_autres(self):
+        runs = [self.execution(11, "Compilation et tests"), self.execution(12, "Qualité du code")]
+        code, appels, sortie = self.commit(runs, [self.job(1, 11), self.job(3, 12)], {3: [self.RECHUTE]}, erreur_job=1)
+        self.assertEqual(code, 1)
+        self.assertIn("::error::Exécution 11", sortie)
+        self.assertEqual(len(self.posts(appels)), 1)
+        self.assertIn("/actions/runs/12/job/3", self.posts(appels)[0][2]["body"])
+
+    def test_pr_venue_d_un_fork_ni_commentaire_ni_reouverture(self):
+        _, appels, sortie = self.commit([self.execution(11, "Compilation et tests", depot="autre/d")], [self.job(1, 11)],
+                                        {1: [self.RECHUTE]}, etat="closed")
+        self.assertFalse([a for a in appels if a[0] in ("POST", "PATCH")])
+        self.assertIn("fork", sortie)
+
+    def test_job_a_dix_avertissements_rend_le_verdict_rouge(self):
+        code, _, sortie = self.commit([self.execution(11, "Compilation et tests")], [self.job(1, 11)],
+                                      {1: [self.RECHUTE] + [("warning", "Autre", "x")] * 9})
+        self.assertEqual(code, 1)
+        self.assertIn("a pu en perdre", sortie)
+
+    def test_liste_de_robots_vide_est_une_erreur(self):
+        robots = self.tmp / "vide.yml"
+        robots.write_text("on:\n  push:\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, self.ENV), mock.patch.object(ti, "api", side_effect=AssertionError("aucun appel")), \
+                redirect_stdout(io.StringIO()):
+            self.assertEqual(ti.main(["signaler-commit", "--liste", str(self.liste), "--robots", str(robots)]), 1)
+
+    def test_la_vraie_liste_de_robots_est_lue(self):
+        robots = ti.robots_suivis(os.path.join(RACINE, ".github", "workflows", "tests-instables.yml"))
+        self.assertIn("Compilation et tests", robots)
+        self.assertIn("Mesures des sources (banc RS)", robots)
+
+
+class AppelsApi(unittest.TestCase):
+    def test_panne_passagere_ou_limite_de_debit_nouvel_essai(self):
+        reponses = [urllib.error.HTTPError("u", 502, "x", {}, None),
+                    urllib.error.HTTPError("u", 403, "x", {"X-RateLimit-Remaining": "0"}, None)]
+
+        class Reponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return b'{"ok": 1}'
+
+        def ouvrir(req, timeout):
+            if reponses:
+                raise reponses.pop(0)
+            return Reponse()
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "x"}), mock.patch.object(ti.urllib.request, "urlopen", side_effect=ouvrir), \
+                mock.patch.object(ti.time, "sleep") as dort:
+            self.assertEqual(ti.api("GET", "x"), {"ok": 1})
+        self.assertEqual(dort.call_count, 2)
+
+    def test_un_post_n_est_pas_relance_apres_une_panne(self):
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "x"}), \
+                mock.patch.object(ti.urllib.request, "urlopen", side_effect=urllib.error.HTTPError("u", 502, "x", {}, None)), \
+                mock.patch.object(ti.time, "sleep") as dort:
+            with self.assertRaises(urllib.error.HTTPError):
+                ti.api("POST", "x", {"body": "b"})
+        dort.assert_not_called()
+
+    def test_un_refus_403_hors_limite_de_debit_n_est_pas_relance(self):
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "x"}), \
+                mock.patch.object(ti.urllib.request, "urlopen",
+                                  side_effect=urllib.error.HTTPError("u", 403, "x", {"X-RateLimit-Remaining": "42"}, None)), \
+                mock.patch.object(ti.time, "sleep") as dort:
+            with self.assertRaises(urllib.error.HTTPError):
+                ti.api("GET", "x")
+        dort.assert_not_called()
+
+    def test_erreur_definitive_sans_nouvel_essai(self):
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "x"}), \
+                mock.patch.object(ti.urllib.request, "urlopen", side_effect=urllib.error.HTTPError("u", 404, "x", {}, None)), \
+                mock.patch.object(ti.time, "sleep") as dort:
+            with self.assertRaises(urllib.error.HTTPError):
+                ti.api("GET", "x")
+        dort.assert_not_called()
+
+
 class Branchement(unittest.TestCase):
     def test_gradle_appelle_le_script_et_garde_le_mode_strict_sans_python(self):
         with open(os.path.join(RACINE, "build.gradle.kts"), encoding="utf-8") as fh:
@@ -274,8 +454,26 @@ class Branchement(unittest.TestCase):
         with open(os.path.join(RACINE, ".github", "workflows", "tests-instables.yml"), encoding="utf-8") as fh:
             signal = fh.read()
         gardes = re.findall(r"^    if: (.+)$", signal, re.M)
-        self.assertEqual(gardes, ["github.event.workflow_run.conclusion != 'skipped'"])
+        self.assertEqual(gardes, ["github.event.workflow_run.conclusion != 'skipped' && github.event.workflow_run.event != 'pull_request'"])
         self.assertNotIn("cancelled", gardes[0])
+
+    def test_sur_une_pr_le_verdict_signale_au_verdict_final(self):
+        workflows = os.path.join(RACINE, ".github", "workflows")
+        with open(os.path.join(workflows, "verdict.yml"), encoding="utf-8") as fh:
+            verdict = fh.read()
+        self.assertIn("issues: write", verdict)
+        etape = verdict[verdict.index("- name: Tests instables signalés"):]
+        etape = etape[:etape.index("\n  revoir:")]
+        self.assertIn("if: always() && github.event.workflow_run.event != 'merge_group'", etape)
+        self.assertIn("ETAT: ${{ steps.verdict.outputs.etat }}", etape)
+        self.assertIn("RUN_ID: ${{ github.event.workflow_run.id }}", etape)
+        self.assertIn("signaler-commit --liste config/tests-instables.txt --robots .github/workflows/tests-instables.yml", etape)
+        self.assertNotIn("continue-on-error", etape)  # un signalement manqué se voit (job rouge)
+        # chaque robot suivi déclenche aussi le verdict : aucune fin de robot de PR n'est perdue
+        robots = ti.robots_suivis(os.path.join(workflows, "tests-instables.yml"))
+        self.assertGreaterEqual(len(robots), 6)
+        for nom in robots:
+            self.assertIn(f"      - {nom}\n", verdict[:verdict.index("types: [completed]")], nom)
 
 if __name__ == "__main__":
     unittest.main()

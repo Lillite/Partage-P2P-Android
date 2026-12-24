@@ -18,6 +18,7 @@ A JVM test (`AppPlanTest`) fails when this file no longer matches the register. 
   - Réglages de la recherche
     - Sources
       - Sources de la recherche (`search-sources`)
+    - Où je cherche (`where`)
   - Liste de souhaits
     - Liste de souhaits et séries (`wishes`)
 - **Feed** (tab `feed`)

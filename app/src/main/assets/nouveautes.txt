@@ -264,3 +264,7 @@
 - Réglages › BitTorrent › Découverte de pairs : réseau Tribler, réponses aux autres, pairs gardés, torrents gardés, port UDP.
 - BitTorrent › Connexion avancée : état du nœud Tribler (pairs, torrents appris, paquets, dernière recherche), ce que voient les autres d'une recherche, et pourquoi il est arrêté.
 - Le nœud s'arrête avec la coupure générale (VPN), un proxy ou le mode anonyme ; son identité est scellée et sauvegardée.
+
+# Quoi de neuf en anglais
+- En anglais, « Quoi de neuf » et l'historique des versions (Réglages › Nouveautés) s'affichent en anglais, dates comprises ; une nouveauté pas encore traduite reste en français plutôt que d'afficher un mauvais texte.
+- La fenêtre d'un lien copié ou partagé depuis une autre appli, les sources de recherche (indexeurs Torznab, bitmagnet, PeerTube, flux RSS) et l'état des moteurs s'affichent aussi en anglais.

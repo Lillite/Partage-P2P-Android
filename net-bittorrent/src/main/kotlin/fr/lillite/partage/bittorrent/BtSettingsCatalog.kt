@@ -22,6 +22,14 @@ sealed class SettingItem(val key: String, val section: Section, label: String, h
     /** The help in the user's language (empty when the setting has none). */
     val help: String get() = if (frenchHelp.isEmpty()) "" else Texts.translation("bt.setting.$key.help") ?: frenchHelp
 
+    /** LE-31: the label and the help in [language], whatever the app speaks (the web page follows the browser). */
+    fun textsIn(language: String): Pair<String, String> = if (language == Texts.BASE) {
+        frenchLabel to frenchHelp
+    } else {
+        val t = Texts.table(language)
+        (t["bt.setting.$key.label"] ?: frenchLabel) to (if (frenchHelp.isEmpty()) "" else t["bt.setting.$key.help"] ?: frenchHelp)
+    }
+
     class Bool(key: String, section: Section, label: String, help: String, val get: (BtSettings) -> Boolean, val set: (BtSettings, Boolean) -> BtSettings) :
         SettingItem(key, section, label, help)
 
@@ -34,6 +42,10 @@ sealed class SettingItem(val key: String, val section: Section, label: String, h
 
         /** The unit in the user's language (KiB/s for Kio/s…). */
         val unit: String get() = if (frenchUnit.isEmpty()) "" else Texts.translation("bt.unit.$frenchUnit") ?: frenchUnit
+
+        /** LE-31: the unit in [language]. */
+        fun unitIn(language: String): String =
+            if (frenchUnit.isEmpty() || language == Texts.BASE) frenchUnit else Texts.table(language)["bt.unit.$frenchUnit"] ?: frenchUnit
     }
 
     class Choice(key: String, section: Section, label: String, help: String, options: List<String>, val get: (BtSettings) -> Int, val set: (BtSettings, Int) -> BtSettings) :
@@ -42,6 +54,10 @@ sealed class SettingItem(val key: String, val section: Section, label: String, h
 
         /** The choices in the user's language. */
         val options: List<String> get() = frenchOptions.mapIndexed { i, o -> Texts.translation("bt.setting.$key.option.$i") ?: o }
+
+        /** LE-31: the choices in [language]. */
+        fun optionsIn(language: String): List<String> =
+            if (language == Texts.BASE) frenchOptions else frenchOptions.mapIndexed { i, o -> Texts.table(language)["bt.setting.$key.option.$i"] ?: o }
     }
 
     class Text(key: String, section: Section, label: String, help: String, val secret: Boolean = false, val get: (BtSettings) -> String, val set: (BtSettings, String) -> BtSettings) :
@@ -79,6 +95,14 @@ sealed class SettingItem(val key: String, val section: Section, label: String, h
 
         val title: String get() = Texts.translation("bt.section.${name.lowercase()}.title") ?: frenchTitle
         val summary: String get() = Texts.translation("bt.section.${name.lowercase()}.summary") ?: frenchSummary
+
+        /** LE-31: the title and the summary in [language]. */
+        fun textsIn(language: String): Pair<String, String> = if (language == Texts.BASE) {
+            frenchTitle to frenchSummary
+        } else {
+            val t = Texts.table(language)
+            (t["bt.section.${name.lowercase()}.title"] ?: frenchTitle) to (t["bt.section.${name.lowercase()}.summary"] ?: frenchSummary)
+        }
     }
 }
 
