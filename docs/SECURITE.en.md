@@ -39,6 +39,8 @@ site's behaviour.
 | Site keys, media database keys, VirusTotal key, private RSS feed addresses, seedbox access | sealed by `KeystoreSealer` (AES-256-GCM, key generated inside the Android Keystore, never exportable) |
 | Web interface passwords and its API keys | sealed by `KeystoreSealer` in `webui-secrets.bin`; the old settings field is only emptied once the sealed file reads back the same (LE-8) |
 | Web interface HTTPS certificate key | EC P-256 key made in the Android Keystore, never exportable; an imported certificate (PKCS#12) is sealed in `webui-cert-importe.bin` (LE-3) |
+| OpenSubtitles key and account (LG-16) | sealed with the media database keys (`medias/cles-medias.bin`), never shown again; « Oublier » erases the key, the account and the token |
+| Certificate fingerprint of each Chromecast (LG-13) | private preferences `tele-empreintes` (a fingerprint is no secret): kept at the first contact, a certificate changed afterwards is refused |
 | Torznab indexer API key, proxy passwords | **plain text** in the app's private preferences (open problem, see [PROBLEMES-OUVERTS.en.md](PROBLEMES-OUVERTS.en.md)) |
 | Log | recognised secrets (keys, passkeys, passwords) are masked when written |
 
@@ -84,6 +86,8 @@ site's behaviour.
 | VPN | eMule can be bound to the VPN interface; VPN Guard checks the country of the public address (Cloudflare `cdn-cgi/trace`); IPv6 extensions and NAT traversal are off under VPN |
 | Obfuscation | eMule protocol encryption; MSE/PE for BitTorrent |
 | Less safe eMule servers | usurpers, seized or dead addresses, fake servers of the IP filter: shown with their reason, never used on their own; connection only when the user picks one, after a warning; the list of shared files is not published to them, except to those the user added (setting on by default); the server.met export leaves them out; no status request unless the user agrees (SV requirements, [ORIGINES](ORIGINES.md#sv)) |
+| Playing on the TV (LG-12 to LG-15, LG-19, LG-20) | the stream for the TV (`CastStream`) only exists while it plays: opened on the phone's address in the TV's network (never a VPN interface, never a TV outside the local network), it cuts before any byte every connection from another address than the chosen TV's, and each path carries a random 128-bit token of its own session; relaying a file still downloading only reads the phone's local stream (127.0.0.1); DLNA descriptions are read without DOCTYPE and their control addresses must stay on the same device; the Chromecast is reached in TLS, its certificate kept at the first contact |
+| Online subtitles (LG-16, LG-19, LG-20) | through the common HTTP client: VPN cut-off applied (the search waits), HTTPS only to the Internet; search by hash first (no name sent); for a file of a private torrent, searching by name needs a box ticked each time |
 | Partage P2P extensions | sent to recognised clients ([specs](specs/README.en.md)); sent and accepted only after a Hello that proves a Partage P2P client; recognition still does not authenticate (a client can imitate it); IPv6 goes through the IP filter |
 
 ## App and updates

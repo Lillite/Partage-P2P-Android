@@ -280,6 +280,12 @@ IMDb est couvert par ses fichiers officiels ci-dessus.
 | Gutendex (Projet Gutenberg) | [gutendex.com](https://gutendex.com/) | `/books?search=` : livres libres, auteurs | téléchargement direct des livres (déjà possible par le lien) |
 | Simkl | [simkl.docs.apiary.io](https://simkl.docs.apiary.io/) | `/search/all` (clé client), tous les titres, identifiants croisés | synchronisation de listes (compte) |
 
+### Sous-titres en ligne (LG-16)
+
+| Service | Documentation | Exploité | Non exploité (raison) |
+|---|---|---|---|
+| OpenSubtitles.com REST API v1 | [opensubtitles.stoplight.io/docs/opensubtitles-api](https://opensubtitles.stoplight.io/docs/opensubtitles-api) | `POST /login` (jeton, hôte attribué, téléchargements du jour), `GET /subtitles` (empreinte OpenSubtitles + taille, puis nom, langues triées en minuscules), `POST /download` (lien, quota restant, remise à zéro), drapeaux des résultats (empreinte exacte, traduction automatique ou par IA, malentendants, nombre de téléchargements) ; clé et compte de l'utilisateur, page des clés : [opensubtitles.com/consumers](https://www.opensubtitles.com/consumers) | envoi de sous-titres, `/features` et `/discover` (catalogue, hors sujet), conversion côté serveur (faite dans l'appli : `SubtitleVtt`) |
+
 ## 9. Logiciels étudiés (modèles de fonctions)
 
 Aucun code n'en est copié, sauf mention. Les fonctions qui en viennent sont rattachées à chacun
@@ -343,6 +349,8 @@ dans [ORIGINES.md](ORIGINES.md).
 | Protocole eD2k et Kad | pas de norme publique ; référence = code d'eMule et d'aMule | familles ED, MOD, P |
 | Propositions I2P (SAM 3.3, datagrammes) | [geti2p.net/spec/proposals](https://geti2p.net/spec/proposals) | DHT I2P, sous-sessions |
 | API UDP d'AniDB | [wiki.anidb.net/UDP_API_Definition](https://wiki.anidb.net/UDP_API_Definition) | identification des épisodes en mode prudent |
+| Protocole Cast v2 (CASTV2) | pas de norme publique ; référence = [cast_channel.proto de Chromium](https://source.chromium.org/chromium/chromium/src/+/main:third_party/openscreen/src/cast/common/channel/proto/cast_channel.proto) et le récepteur multimédia par défaut de Google | LG-13 : trames, espaces de noms connexion, pouls, récepteur, média ; sans le SDK Google |
+| UPnP AV (MediaRenderer 1, AVTransport 1, RenderingControl 1) et SSDP | [openconnectivity.org (UPnP AV)](https://openconnectivity.org/developer/specifications/upnp-resources/upnp/) | LG-12 : M-SEARCH, description, SOAP, DIDL-Lite ; sous-titres par `sec:CaptionInfoEx` (usage des télés Samsung) |
 
 ## Tenir ce document à jour
 

@@ -124,7 +124,7 @@ private fun save(keys: MediaKeys, key: String, user: String, pass: String): Chec
     return runCatching {
         val a = OnlineSubtitles.signIn(keys)
         // a key alone: one search tells if OpenSubtitles accepts it
-        if (a == null) OpenSubtitles(requireNotNull(keys[OnlineSubtitles.KEY]), OnlineSubtitles.http).search("0000000000000000", 1, null, emptyList())
+        if (a == null) OpenSubtitles(requireNotNull(keys[OnlineSubtitles.KEY]), OnlineSubtitles.http, OnlineSubtitles.base).search("0000000000000000", 1, null, emptyList())
         a?.allowedDownloads?.let { Checked.Quota(it) } ?: Checked.KeyOk
     }.getOrElse { Checked.Refused(it.message ?: it.javaClass.simpleName) }
 }

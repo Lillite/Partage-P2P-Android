@@ -21,6 +21,9 @@ internal object OnlineSubtitles {
     const val QUOTA = "opensubtitles.quota"
     private const val MAX_BYTES = 4L * 1024 * 1024
 
+    /** The API's address; the emulator test points it at its fake server. */
+    @Volatile internal var base = OpenSubtitles.BASE
+
     /** Requests through the shared client: VPN cut-off, HTTPS only to the Internet, bounded answers. */
     val http = OpenSubtitles.Http { method, url, headers, body ->
         val b = Request.Builder().url(url)
@@ -41,7 +44,7 @@ internal object OnlineSubtitles {
 
     /** A client with the key, signed in with the account when there is one (the token kept between uses). */
     fun client(keys: MediaKeys): OpenSubtitles {
-        val os = OpenSubtitles(requireNotNull(keys[KEY]) { "clé OpenSubtitles absente" }, http)
+        val os = OpenSubtitles(requireNotNull(keys[KEY]) { "clé OpenSubtitles absente" }, http, base)
         val token = keys[TOKEN]
         val base = keys[BASE]
         if (token != null && base != null) os.use(OpenSubtitles.Account(token, base, keys[QUOTA]?.toIntOrNull()))
@@ -50,7 +53,7 @@ internal object OnlineSubtitles {
     }
 
     /** Signs in with the account kept (if any); keeps the token and the day's downloads. */
-    fun signIn(keys: MediaKeys, os: OpenSubtitles = OpenSubtitles(requireNotNull(keys[KEY]), http)): OpenSubtitles.Account? {
+    fun signIn(keys: MediaKeys, os: OpenSubtitles = OpenSubtitles(requireNotNull(keys[KEY]), http, base)): OpenSubtitles.Account? {
         val user = keys[USER] ?: return null
         val pass = keys[PASSWORD] ?: return null
         val a = os.login(user, pass)
