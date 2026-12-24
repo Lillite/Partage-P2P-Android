@@ -93,8 +93,15 @@ class ChatBiglyBtEcranTest {
             attendre("notre message", hasText("https://example.org/page"), ms = 20_000)
             deuxThemes("chat-biglybt-salon")
             // the line can be drawn anew (its state changes once sent): a tap during that is tapped again
-            repeat(3) {
+            // on a loaded emulator a tap can last past the long-press delay and open the line's menu instead
+            // (the line copies and blocks on a long press): the menu is closed and the tap made again
+            val copier = hasText(ctx.getString(R.string.chat_bt_copier))
+            repeat(5) {
                 if (vm.webLink.value != null) return@repeat
+                if (compose.onAllNodes(copier).fetchSemanticsNodes().isNotEmpty()) {
+                    InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                    compose.waitForIdle()
+                }
                 compose.onNode(hasText("https://example.org/page"), useUnmergedTree = true).performClick()
                 runCatching { compose.waitUntil(5_000) { vm.webLink.value != null } }
             }
