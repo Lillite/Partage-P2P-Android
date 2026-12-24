@@ -27,6 +27,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -493,6 +494,8 @@ class TorrentEngine(
         trackerJob = null
         fullScrapeJob?.cancel()
         fullScrapeJob = null
+        webTorrentJob?.cancel()
+        webTorrentJob = null
         restoring.clear()
         ftpSeeds.stopAll()
         bep17Seeds.stopAll()
@@ -527,6 +530,7 @@ class TorrentEngine(
         val portBack = newSettings.listenPort == 0 && settings.listenPort != 0
         val filterChanged = newSettings.ipFilterEnabled != settings.ipFilterEnabled
         val lanChanged = newSettings.limitLanPeers != settings.limitLanPeers
+        val webTorrentChanged = webTorrentInputs(newSettings) != webTorrentInputs(settings)
         val a0 = settings.automation
         settings = newSettings
         applyAutomationChange(a0, newSettings.automation)
@@ -537,6 +541,31 @@ class TorrentEngine(
             syncI2pDht()
             session.applySettings(effectivePack())
             forEachHandle { applyPerTorrent(it) }
+            // RS-28: the WebTorrent trackers follow the change now, not at the next round of trackerLoop
+            if (webTorrentChanged) webTorrentPass()
+        }
+    }
+
+    /** The settings [webTorrentAllowed] reads. */
+    private fun webTorrentInputs(s: BtSettings) =
+        listOf(s.webtorrent, s.addWebTorrentTrackers, s.anonymousMode, s.proxyType, s.proxyPeers, s.proxyTrackers, s.i2pMixed)
+
+    @Volatile private var webTorrentJob: Job? = null
+
+    /** Every torrent brought in line with [webTorrentAllowed], one change every 2 s (as trackerLoop). */
+    private fun webTorrentPass() {
+        webTorrentJob?.cancel()
+        webTorrentJob = scope.launch {
+            val ids = synchronized(sessionLock) {
+                if (!session.isRunning) emptyList() else TorrentHandle.all(session.swig()).filter { it.isValid }.map { idOf(it) }
+            }
+            for (id in ids) {
+                // a newer pass or stop() cancelled this one: no more change on its behalf
+                ensureActive()
+                if (id in fetching || id in restoring) continue
+                val changed = withHandle(id) { h -> runCatching { syncPublicTrackers(h) }.getOrDefault(0) } ?: 0
+                if (changed > 0) delay(2_000)
+            }
         }
     }
 
@@ -2667,7 +2696,7 @@ class TorrentEngine(
                 flags = PeerFlags.of(p.flags(), src),
                 source = PeerFlags.source(src),
                 connection = when (p.connectionType()) {
-                    org.libtorrent4j.PeerInfo.ConnectionType.WEB_SEED, org.libtorrent4j.PeerInfo.ConnectionType.HTTP_SEED -> "web seed"
+                    org.libtorrent4j.PeerInfo.ConnectionType.WEB_SEED, org.libtorrent4j.PeerInfo.ConnectionType.HTTP_SEED -> PeerFlags.WEB_SEED
                     else -> PeerFlags.transport(p.flags())
                 },
                 encryption = when (p.connectionType()) {
@@ -2992,6 +3021,8 @@ class TorrentEngine(
         if (on) h.setFlags(TorrentFlags.I2P_TORRENT) else h.unsetFlags(TorrentFlags.I2P_TORRENT)
         // RS-29: the archive mirrors added by the app are clearnet: they go with the mark
         if (on) (mirrorSeedsAdded.remove(id).orEmpty()).forEach { h.removeUrlSeed(it) }
+        // RS-28: no WebTorrent tracker on a torrent kept on I2P; back when the mark is taken off
+        runCatching { if (on) dropWebTorrentTrackers(h) else addPublicTrackers(h) }
         torrentLog.add(id, if (on) "Marqué torrent I2P" else "Réseaux du réglage général")
         true
     } ?: false
@@ -3182,7 +3213,7 @@ class TorrentEngine(
                     torrentId = id, torrentName = name, privateTorrent = private,
                     address = p.ip(), client = p.client().ifBlank { "?" },
                     flags = PeerFlags.of(p.flags(), src), source = PeerFlags.source(src),
-                    connection = if (web) "web seed" else PeerFlags.transport(p.flags()),
+                    connection = if (web) PeerFlags.WEB_SEED else PeerFlags.transport(p.flags()),
                     encryption = if (web) "" else PeerFlags.encryption(p.flags()),
                     progress = p.progress(), downRate = p.downSpeed(), upRate = p.upSpeed(),
                     downloaded = p.totalDownload(), uploaded = p.totalUpload(),
@@ -3726,7 +3757,7 @@ class TorrentEngine(
                 }
                 for (id in ids) {
                     if (rounds > 0 && id !in restoring) continue
-                    val added = synchronized(sessionLock) { handle(id)?.let { h -> if (id !in fetching) runCatching { addPublicTrackers(h) }.getOrDefault(0) else 0 } ?: 0 }
+                    val added = synchronized(sessionLock) { handle(id)?.let { h -> if (id !in fetching) runCatching { syncPublicTrackers(h) }.getOrDefault(0) else 0 } ?: 0 }
                     restoring -= id
                     if (added > 0) delay(2_000)
                 }
@@ -3883,7 +3914,7 @@ class TorrentEngine(
     /** « Actualiser maintenant » : a new catalogue, then every public torrent completed at once. Blocking. */
     fun refreshPublicTrackers(): PublicTrackers.Status {
         publicTrackers.refresh(force = true)
-        synchronized(sessionLock) { if (session.isRunning) forEachHandle { addPublicTrackers(it) } }
+        synchronized(sessionLock) { if (session.isRunning) forEachHandle { syncPublicTrackers(it) } }
         return publicTrackers.status()
     }
 
@@ -3907,22 +3938,22 @@ class TorrentEngine(
     /**
      * What this torrent can reach. A torrent of the I2P network stays on I2P unless mixed torrents
      * are allowed, and I2P trackers go to the other torrents only when they are (the same rule as
-     * the I2P DHT).
+     * the I2P DHT). WebTorrent trackers only where [webTorrentAllowed] (RS-28).
      */
-    private fun networkFor(trackerUrls: List<String>): NetworkContext {
+    private fun networkFor(trackerUrls: List<String>, privateTorrent: Boolean = false, i2pFlag: Boolean = false): NetworkContext {
         val now = System.currentTimeMillis()
         if (now - interfacesAt > 60_000) { interfaces = PublicTrackers.interfaces(); interfacesAt = now }
         val (v6, ygg) = interfaces
         val i2pRunning = settings.i2pBuiltIn || settings.proxyType == ProxyType.I2P
-        val i2pTorrent = trackerUrls.any { isI2pUrl(it) }
+        val i2pTorrent = trackerUrls.any(::isI2pUrl)
         if (i2pTorrent && !settings.i2pMixed) return NetworkContext(ipv4 = false, ipv6 = false, i2p = i2pRunning, webTorrent = false, yggdrasil = false)
         return NetworkContext(
             ipv4 = true, ipv6 = v6, i2p = i2pRunning && (settings.i2pMixed || i2pTorrent),
-            webTorrent = settings.webtorrent, yggdrasil = ygg,
+            webTorrent = webTorrentAllowed(settings, privateTorrent, i2pFlag, trackerUrls), yggdrasil = ygg,
         )
     }
 
-    private fun isI2pUrl(url: String) = runCatching { URI(url).host?.lowercase()?.endsWith(".i2p") == true }.getOrDefault(false)
+    private fun i2pFlag(h: TorrentHandle) = h.flags.and_(TorrentFlags.I2P_TORRENT).non_zero()
 
     /**
      * Adds to a public torrent every public tracker it does not have yet, in one tier after its own
@@ -3946,7 +3977,7 @@ class TorrentEngine(
         val urls = existing.map { it.url() }
         val have = urls.mapTo(HashSet()) { TrackerUrl.parse(it)?.key ?: it }
         val catalogue = if (!catalogueOn()) emptyList() else
-            publicTrackers.select(networkFor(urls), familyChoice()) + (if (settings.addFallbackTrackers) personalTrackers else emptyList())
+            publicTrackers.select(networkFor(urls, i2pFlag = i2pFlag(h)), familyChoice()) + (if (settings.addFallbackTrackers) personalTrackers else emptyList())
         val add = ArrayList<String>()
         val mine = ArrayList<String>()
         // the user's own trackers first (never rested nor pruned by the catalogue), then the catalogue
@@ -3968,12 +3999,35 @@ class TorrentEngine(
         return add.size + mine.size
     }
 
+    /**
+     * RS-28: [addPublicTrackers], and the WebTorrent trackers the app added taken off a torrent
+     * where they are no longer allowed ([webTorrentAllowed]: marked I2P, anonymous mode, behind a
+     * proxy, WebTorrent turned off). Only the app's own: those the torrent brought stay. Returns how many changed.
+     */
+    private fun syncPublicTrackers(h: TorrentHandle): Int {
+        val allowed = webTorrentAllowed(settings, isPrivate(h), i2pFlag(h), h.trackers().map { it.url() })
+        return (if (allowed) 0 else dropWebTorrentTrackers(h)) + addPublicTrackers(h)
+    }
+
+    /** RS-28: the WebTorrent trackers the app added to this torrent taken off. Returns how many. */
+    private fun dropWebTorrentTrackers(h: TorrentHandle): Int {
+        val urls = h.trackers().map { it.url() }.toHashSet()
+        val ours = publicTrackers.addedTo(idOf(h)).filter { isWebTorrentTracker(it) && it in urls }
+        ours.forEach { h.removeTracker(it) }
+        // no longer the app's: the same address added by hand later is the user's own
+        if (ours.isNotEmpty()) publicTrackers.removedFrom(idOf(h), ours)
+        if (ours.isNotEmpty()) Journal.d(TAG, "${idOf(h)} : ${ours.size} tracker(s) WebTorrent ajouté(s) par l'appli retiré(s)")
+        return ours.size
+    }
+
     /** Puts back trackers whose rest is over (or that the torrent needs now). */
     private fun putBack(h: TorrentHandle, urls: List<String>) {
         if (urls.isEmpty() || isPrivate(h)) return
         val have = h.trackers().map { it.url() }.toHashSet()
         val tier = ((h.trackers().maxOfOrNull { it.tier() } ?: 0)).toShort()
-        urls.filter { it !in have && !publicTrackers.isUserRemoved(idOf(h), it) }.forEach { u -> h.addTracker(AnnounceEntry(u).also { it.tier(tier) }) }
+        // RS-28: a WebTorrent tracker that rested comes back only where it is still allowed
+        val webTorrent = webTorrentAllowed(settings, false, i2pFlag(h), have.toList())
+        urls.filter { it !in have && !publicTrackers.isUserRemoved(idOf(h), it) && (webTorrent || !isWebTorrentTracker(it)) }.forEach { u -> h.addTracker(AnnounceEntry(u).also { it.tier(tier) }) }
     }
 
     /** Once a minute: trackers whose 24 hours of rest are over come back. */
@@ -4092,7 +4146,7 @@ class TorrentEngine(
         val urls = h.trackers().map { it.url() }
         // ours in the catalogue's order of quality, then those it does not rank (just answered,
         // resting, harvested): the 20 first are kept
-        val ranked = publicTrackers.select(networkFor(urls), familyChoice()).filter { it in ours && it in urls }
+        val ranked = publicTrackers.select(networkFor(urls, i2pFlag = i2pFlag(h)), familyChoice()).filter { it in ours && it in urls }
         val best = (ranked + urls.filter { it in ours && it !in ranked }).take(20).toSet()
         val keep = urls.filter { it !in ours || it in best }.toSet()
         val q = full.substringAfter('?', "")
