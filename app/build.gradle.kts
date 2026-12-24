@@ -91,6 +91,8 @@ android {
                 initWith(getByName("release"))
                 matchingFallbacks += "release"
                 proguardFile("proguard-tests-android.pro")
+                // l'APK de test lui-même passe aussi par R8 : ses propres règles
+                testProguardFile("proguard-apk-de-test.pro")
             }
         }
     }
