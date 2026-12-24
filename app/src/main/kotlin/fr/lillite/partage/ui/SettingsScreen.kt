@@ -168,7 +168,7 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "remote" -> RemoteDevicesScreen(vm)
 
         "webui" -> WebUiScreen(vm)
-        REMOTE_NOTIFY_PAGE -> RemoteNotifyScreen(vm)
+        "remote-notify" -> RemoteNotifyScreen(vm)
 
         "files" -> FilesSettingsScreen(vm)
         "library" -> LibraryScreen(vm)

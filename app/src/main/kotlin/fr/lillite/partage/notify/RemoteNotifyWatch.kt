@@ -5,6 +5,7 @@ import fr.lillite.partage.UserSettings
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.search.notify.NotifyEvent
 import fr.lillite.partage.search.notify.NotifyKind
 import fr.lillite.partage.search.notify.OnceUntilBack
@@ -84,7 +85,7 @@ internal object RemoteNotifyWatch {
                 val s = RemoteNotify.settings()
                 if (s != null && NotifyKind.UPDATE.key in s.remoteNotifyKinds && RemoteNotify.channels().isNotEmpty()) {
                     told = st.release.tag
-                    runCatching { file.writeText(st.release.tag) }
+                    runCatching { file.writeBytesAtomically(st.release.tag.toByteArray()) }
                     RemoteNotify.post(NotifyEvent(NotifyKind.UPDATE, detail = st.release.tag))
                 }
             }
