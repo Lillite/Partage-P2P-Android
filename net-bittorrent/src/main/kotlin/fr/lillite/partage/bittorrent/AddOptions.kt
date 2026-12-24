@@ -56,6 +56,11 @@ data class AddOptions(
      * no « .!pp » suffix, so that libtorrent checks the files where they are.
      */
     val inPlace: Boolean = false,
+    /**
+     * LF-1 to LF-3: the files are where another client left them: no rule, category or incomplete
+     * folder moves them, no « .!pp » suffix and no exclusion pattern changes what it chose.
+     */
+    val keepPlace: Boolean = false,
 )
 
 data class TorrentFileEntry(val index: Int, val path: String, val size: Long, val padding: Boolean)

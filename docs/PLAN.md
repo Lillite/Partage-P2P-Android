@@ -34,6 +34,8 @@ Un test JVM (`AppPlanTest`) échoue quand ce fichier ne correspond plus au regis
     - Cross-seed (`bt-crossseed`)
     - Torrents mutables (`bt-mutable`)
     - Index des torrents (`index`)
+    - Importer et exporter la liste (`bt-import`)
+    - Modifier un .torrent (`bt-edit`)
   - Statistiques (`stats`)
   - Réglages (`bt-reglages`)
     - Connexion (`CONNECTION`)
