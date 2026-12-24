@@ -6,3 +6,6 @@
 # la base des pays et le filtre IP lus en même temps (ticket #192).
 583 3000
 655 3000
+# 1203 : Android 17, deux appuis rapides sur « Précédent » de l'assistant de premier lancement
+# (étape -1, IndexOutOfBoundsException dans OnboardingScreen).
+1203 3000
