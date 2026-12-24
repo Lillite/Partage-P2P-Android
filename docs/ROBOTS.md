@@ -204,7 +204,8 @@ exception, pour ne plus bloquer toutes les PR sur un défaut déjà suivi :
   **une** fois puis réussit à sa relance unique ne fait pas échouer la tâche ;
 - cette rechute est toujours signalée, quel que soit le robot : message dans le journal de Gradle,
   annotation « Test instable connu » dans le job et la PR (une par tâche de tests), puis commentaire
-  sur le ticket par `tests-instables.yml` (une fois par job ; ticket rouvert s'il était fermé). Pour
+  sur le ticket par `tests-instables.yml` (une fois par job ; ticket rouvert s'il était fermé ; rien
+  n'est lancé après un robot entièrement sauté, qui n'a lancé aucun test). Pour
   une PR venue d'un fork, l'annotation reste, sans commentaire ni réouverture du ticket. GitHub ne
   garde que 10 avertissements par étape : un job qui les atteint fait échouer le signalement, pour
   qu'une rechute perdue se voie. Une PR du dépôt peut imprimer elle-même une telle annotation : au
