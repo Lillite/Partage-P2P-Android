@@ -24,8 +24,9 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read        # comparaison des branches
-      pull-requests: read   # état de fusion et fichiers des PR
-      issues: write         # commentaire sur la PR
+      # État de fusion, fichiers et commentaire sur la PR : commenter une PR par l'API des tickets
+      # exige le droit d'écriture sur les PR (le droit d'écriture des tickets seul ne suffit pas : 403 vu le 24 déc. 2026).
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -368,6 +368,9 @@ private fun FileActions(vm: MainViewModel, item: Library.Item, close: () -> Unit
                 if (fr.lillite.partage.core.media.SubtitleNeighbours.isMedia(item.file.name)) {
                     Button({ vm.playFile(item.file)
                         close() }, Modifier.fillMaxWidth().testTag("fichier-lire")) { Text(stringResource(fr.lillite.partage.R.string.lecteur_lire)) }
+                    // LG-15: straight to the TVs of the network
+                    OutlinedButton({ vm.playFile(item.file, tv = true)
+                        close() }, Modifier.fillMaxWidth().testTag("fichier-tele")) { Text(stringResource(fr.lillite.partage.R.string.tele_lire_sur)) }
                     // LG-8, LG-9: its facts and a contact sheet without playing it
                     Row(Modifier.fillMaxWidth()) {
                         OutlinedButton({ media = fr.lillite.partage.player.MediaTool(fr.lillite.partage.player.PlayItems.single(item.file), sheet = false) }, Modifier.weight(1f).testTag("fichier-infos-media")) {

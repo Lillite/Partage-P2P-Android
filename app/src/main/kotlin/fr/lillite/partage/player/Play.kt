@@ -10,10 +10,11 @@ import java.io.File
 /** LG-7: how the app opens a media file: the built-in player, VLC or the choice, as the settings say. */
 object Play {
     /** Opens [items] from [start] in [PlayerActivity], which follows « Lecteur par défaut ». */
-    fun open(context: Context, items: List<PlayItem>, start: Int = 0, forceBuiltIn: Boolean = false) {
+    fun open(context: Context, items: List<PlayItem>, start: Int = 0, forceBuiltIn: Boolean = false, tv: Boolean = false) {
         if (items.isEmpty()) return
         PlayerSaver.preload(context)
-        val ticket = PlayRequests.put(PlayRequests.Request(items, start.coerceIn(0, items.size - 1), forceBuiltIn))
+        // LG-15: « Lire sur la télé » opens the built-in player with the list of TVs, whatever the default player
+        val ticket = PlayRequests.put(PlayRequests.Request(items, start.coerceIn(0, items.size - 1), forceBuiltIn || tv, tv))
         context.startActivity(
             Intent(context, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_TICKET, ticket)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),

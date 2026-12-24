@@ -58,6 +58,7 @@ class PlayerActivity : ComponentActivity() {
     private var inPip by mutableStateOf(false)
     private var asking by mutableStateOf(false)
     private var request: PlayRequests.Request? = null
+    private var openTv by mutableStateOf(false)
     private var settings by mutableStateOf(PlayerSettings())
     private var resume by mutableStateOf<ResumeOffer?>(null)
     private var externalFor: PlayItem? = null
@@ -88,6 +89,7 @@ class PlayerActivity : ComponentActivity() {
         val app = application as PartageApp
         settings = app.prefs.settings.value.player.clamped()
         request = PlayRequests.take(intent.getStringExtra(EXTRA_TICKET))
+        openTv = request?.tv == true
         WindowCompat.setDecorFitsSystemWindows(window, false)
         immersive()
         // LG-10: the settings changed while the player is open apply here too (seek step, gestures, style)
@@ -105,6 +107,7 @@ class PlayerActivity : ComponentActivity() {
                     onAnswer = ::answer, onOutside = { item, pkg -> outsideFromPlayer(item, pkg) },
                     onClose = { finish() }, onRotation = ::rotation, onPip = ::enterPip,
                     resume = resume, onResume = ::resumeAnswer,
+                    openTv = openTv, onTvOpened = { openTv = false },
                 )
             }
         }
@@ -360,6 +363,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         PlayRequests.take(intent.getStringExtra(EXTRA_TICKET))?.let { r ->
+            openTv = r.tv
             if (player != null) load(r) else {
                 request = r
                 connect()
@@ -369,6 +373,17 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         player?.removeListener(watcher)
+        // LG-14: leaving the player ends the TV's stream too (nothing stays open without a remote),
+        // and the place to resume is where the TV was (LG-5), saved just below
+        if (isFinishing) {
+            fr.lillite.partage.player.tv.TvSession.state.value?.positionMs?.takeIf { it > 0 }?.let { at ->
+                player?.let { p ->
+                    p.seekTo(at)
+                    PlayerSaver.snapshot(p)?.let { PlayerSaver.save(this, it) }
+                }
+            }
+            fr.lillite.partage.player.tv.TvSession.stopInBackground()
+        }
         // closing the screen ends a video; audio may go on in the background
         player?.let { p -> if (isFinishing && (p.videoSize.width > 0 || !settings.backgroundAudio)) {
             PlayerSaver.snapshot(p)?.let { PlayerSaver.save(this, it) }

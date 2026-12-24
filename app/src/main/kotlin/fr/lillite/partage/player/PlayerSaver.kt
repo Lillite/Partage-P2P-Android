@@ -81,7 +81,7 @@ object PlayerSaver {
 
 /** The queues handed to [PlayerActivity]: too big for an Intent, they wait here by a ticket. */
 object PlayRequests {
-    data class Request(val items: List<PlayItem>, val start: Int, val forceBuiltIn: Boolean = false)
+    data class Request(val items: List<PlayItem>, val start: Int, val forceBuiltIn: Boolean = false, val tv: Boolean = false)
 
     private val waiting = java.util.concurrent.ConcurrentHashMap<String, Request>()
 
