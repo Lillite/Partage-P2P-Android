@@ -184,7 +184,7 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "help" -> GlossaryScreen()
         "origins" -> OriginsScreen()
         "seedbox" -> SeedboxSettings(androidx.lifecycle.viewmodel.compose.viewModel())
-        REMOTES_PAGE -> RemoteClientsScreen(androidx.lifecycle.viewmodel.compose.viewModel()) { go("seedbox") }
+        "remotes" -> RemoteClientsScreen(androidx.lifecycle.viewmodel.compose.viewModel()) { go("seedbox") }
         SettingsPages.QBT_PLUGINS -> QbtPluginsScreen(androidx.lifecycle.viewmodel.compose.viewModel(), androidx.lifecycle.viewmodel.compose.viewModel())
         // OA-19: the BitTorrent settings as a whole (the sub-tab opens them itself)
         "bt-reglages" -> BtSettingsHome(vm, bt) { go(it) }

@@ -2,6 +2,7 @@ package fr.lillite.partage
 
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -35,6 +37,7 @@ import java.security.Signature
 import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
+import kotlin.concurrent.thread
 
 /**
  * Lot 4c on the phone: the page « Clients distants » (LE-37) shows a qBittorrent's state and its
@@ -58,6 +61,7 @@ class ClientsDistantsTest {
     @After fun down() {
         listOf("test-qbt", "test-qbt-tls").forEach(store::remove)
         servers.forEach { runCatching { it.close() } }
+        fronts.forEach { runCatching { it.close() } }
     }
 
     private fun fake(): Dispatcher = object : Dispatcher() {
@@ -69,11 +73,40 @@ class ClientsDistantsTest {
         }
     }
 
-    private fun serveur(https: SSLContext?): MockWebServer = MockWebServer().apply {
+    private fun serveur(): MockWebServer = MockWebServer().apply {
         dispatcher = fake()
-        https?.let { useHttps(it.socketFactory) }
         start(InetAddress.getByName("127.0.0.1"), 0)
     }.also { servers += it }
+
+    private val fronts = mutableListOf<java.net.ServerSocket>()
+
+    /**
+     * TLS in front of [backend], by the platform's own server socket. MockWebServer's TLS reads
+     * the names asked by the client, which Android 9's TLS gives as null without SNI (an address).
+     */
+    private fun tlsFront(ctx: SSLContext, backend: Int): Int {
+        val ss = ctx.serverSocketFactory.createServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        fronts += ss
+        thread(isDaemon = true) {
+            while (!ss.isClosed) {
+                val c = runCatching { ss.accept() }.getOrNull() ?: break
+                thread(isDaemon = true) {
+                    runCatching {
+                        (c as javax.net.ssl.SSLSocket).startHandshake()
+                        val b = java.net.Socket("127.0.0.1", backend)
+                        thread(isDaemon = true) { pipe(c.getInputStream(), b.getOutputStream(), b) }
+                        pipe(b.getInputStream(), c.getOutputStream(), c)
+                    }.onFailure { runCatching { c.close() } }
+                }
+            }
+        }
+        return ss.localPort
+    }
+
+    private fun pipe(from: java.io.InputStream, to: java.io.OutputStream, close: java.net.Socket) {
+        runCatching { from.copyTo(to) }
+        runCatching { close.close() }
+    }
 
     private fun attendre(etape: String, attendu: SemanticsMatcher, ms: Long = 20_000) {
         runCatching { compose.waitUntil(ms) { compose.onAllNodes(attendu, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
@@ -97,7 +130,7 @@ class ClientsDistantsTest {
     }
 
     @Test fun le37Le38EtatEtListeRafraichie() {
-        val s = serveur(https = null)
+        val s = serveur()
         store.save(SeedboxConfig("test-qbt", "NAS du salon", SeedboxKind.QBITTORRENT, "http://127.0.0.1:${s.port}", "admin", "motdepasse"))
         compose.runOnUiThread { vm.openSettings("remotes") }
         attendre("état du client", hasTestTag("distant-etat"))
@@ -114,7 +147,8 @@ class ClientsDistantsTest {
             if (compose.onAllNodes(menu, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) return@repeat
             // the row itself is brought into view (it is composed: found above), at each try since the list is drawn again
             runCatching { compose.onNode(hasTestTag("distant-aa")).performScrollTo() }
-            compose.onNode(hasTestTag("distant-aa")).performClick()
+            // its click action, not a touch: a touch outside the visible window cannot be injected
+            compose.onNode(hasTestTag("distant-aa")).performSemanticsAction(SemanticsActions.OnClick)
             runCatching { compose.waitUntil(5_000) { compose.onAllNodes(menu, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
         }
         attendre("menu du torrent", menu)
@@ -123,8 +157,8 @@ class ClientsDistantsTest {
 
     @Test fun le44CertificatInconnuPuisAccepte() {
         val (ctx, fingerprint) = selfSigned()
-        val s = serveur(https = ctx)
-        store.save(SeedboxConfig("test-qbt-tls", "Ordinateur", SeedboxKind.QBITTORRENT, "https://127.0.0.1:${s.port}", "admin", "motdepasse"))
+        val port = tlsFront(ctx, serveur().port)
+        store.save(SeedboxConfig("test-qbt-tls", "Ordinateur", SeedboxKind.QBITTORRENT, "https://127.0.0.1:$port", "admin", "motdepasse"))
         compose.runOnUiThread { vm.openSettings("remotes") }
         attendre("question du certificat", hasTestTag("distant-certificat"))
         attendre("empreinte montrée", hasText(fingerprint, substring = true))
