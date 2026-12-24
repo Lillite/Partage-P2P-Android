@@ -92,7 +92,7 @@ class FindPlacesTest {
 
     @Test fun oa36FromANetworkAndFromTheIcon() {
         val pages = src("ui/NetworkPages.kt")
-        assertTrue(pages.contains("""NETWORK_SCOPE[tab]?.takeIf { sub == "Réglages" }?.let { network -> FindInNetwork(vm, network) }"""))
+        assertTrue(pages.contains("""NETWORK_SCOPE[tab]?.takeIf { sub == "Réglages" }?.let { network ->""") && pages.contains("FindInNetwork(vm, network)"))
         assertTrue(pages.contains("vm.openFind(scope = network)"))
         assertEquals(mapOf(fr.lillite.partage.Tabs.TORRENTS to "BitTorrent", fr.lillite.partage.Tabs.EMULE to "eMule"), fr.lillite.partage.ui.NETWORK_SCOPE)
         // limited to the network's lines, until « Chercher dans toute l'appli »

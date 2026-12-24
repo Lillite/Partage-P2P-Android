@@ -2498,6 +2498,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** OA-33/OA-34: the recent searches of « Rechercher partout », in their own private file (never in the settings). */
     val findRecent = fr.lillite.partage.core.find.FindRecentList(File(context.filesDir, "recherches-partout.txt"))
 
+    /** OA-70, OA-71: the pinned pages and settings, and those opened last (private files, in the full backup). */
+    val pins = fr.lillite.partage.core.find.FindEntryList(File(context.filesDir, "epingles.txt"), fr.lillite.partage.core.find.FindPins.PIN_MAX)
+    val recentPages = fr.lillite.partage.core.find.FindEntryList(File(context.filesDir, "pages-recentes.txt"), fr.lillite.partage.core.find.FindPins.RECENT_MAX)
+
     init {
         // Right away (a search at start-up), then at each change.
         searchHistory.enabled = !prefs.settings.value.searchHistoryOff

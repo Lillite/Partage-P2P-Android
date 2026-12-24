@@ -1047,6 +1047,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 engines.searchReach.clear()
                 engines.feed.clear()
                 engines.findRecent.clear()
+                engines.recentPages.clear()
             }.onSuccess { done += "recherches" }
             runCatching { engines.ed2k.community.conversations.value.map { it.key }.forEach(engines.ed2k.community::forget) }.onSuccess { done += "conversations" }
             runCatching { engines.downloadLog.clear(); engines.torrent.history.clear() }.onSuccess { done += "historiques" }
@@ -1092,6 +1093,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val findRecent get() = engines.findRecent.items
     fun clearFindRecent() = background { engines.findRecent.clear() }
     fun setFindRecentOff(off: Boolean) = app.prefs.update { it.copy(findRecentOff = off) }
+
+    /** OA-70: the pinned pages and settings, in the order chosen. */
+    val pins get() = engines.pins.items
+    fun togglePin(e: fr.lillite.partage.core.find.FindEntry) = background { engines.pins.toggle(e) }
+    fun movePin(id: String, by: Int) = background { engines.pins.move(id, by) }
+
+    /** OA-71: the pages and settings opened last, unless the user turned it off. */
+    val recentPages get() = engines.recentPages.items
+    fun addRecentPage(e: fr.lillite.partage.core.find.FindEntry) = background { if (!settings.value.openedPagesOff) engines.recentPages.pushFront(e) }
+    fun clearRecentPages() = background { engines.recentPages.clear() }
+    fun setOpenedPagesOff(off: Boolean) = app.prefs.update { it.copy(openedPagesOff = off) }
+
+    /** OA-71: a settings page shown (in Réglages or in a network tab) becomes the first recent page. */
+    fun pageShown(route: String) {
+        val e = fr.lillite.partage.find.findPageEntry(route) ?: return
+        // a setting just opened on this page is already the first recent line: the page does not take a second place
+        val head = engines.recentPages.items.value.firstOrNull()?.id
+        if (head != null && head.startsWith("set:" + e.id.removePrefix("route:") + ":")) return
+        addRecentPage(e)
+    }
 
 
     /**
@@ -2557,7 +2578,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }.getOrElse { runCatching { engines.downloadRoot.usableSpace }.getOrDefault(0L) }
     fun totalSpace(): Long = runCatching { engines.downloadRoot.totalSpace }.getOrDefault(0L)
 
-    fun finishOnboarding() = update { it.copy(onboardingDone = true, newsSeen = WhatsNew.titles(app)) }
+    fun finishOnboarding() = update { it.copy(onboardingDone = true, newsSeen = WhatsNew.titles(app), tourSeen = it.tourSeen + fr.lillite.partage.nav.AppTour.ID) }
+
+    /** OA-76: the tour of the reorganisation shown (or skipped); « Revoir la visite guidée » shows it again. */
+    fun tourDone() = update { it.copy(tourSeen = it.tourSeen + fr.lillite.partage.nav.AppTour.ID) }
+    fun tourAgain() = update { it.copy(tourSeen = it.tourSeen - fr.lillite.partage.nav.AppTour.ID) }
+
+    /** OA-75, OA-76: « Y aller »: a tab, a page of the register, or « Rechercher partout ». */
+    fun goToTarget(target: String) {
+        when {
+            target == fr.lillite.partage.nav.NewsLinks.FIND -> openFind()
+            target.startsWith("tab:") -> goTo(target.removePrefix("tab:"))
+            target.startsWith("route:") -> openSettings(target.removePrefix("route:"))
+        }
+    }
     /** The sections that came with the installed version, marked « Nouveau » in the history until the next update. */
     val newsFresh: Set<String> = app.prefs.settings.value.let { WhatsNew.fresh(app, it.newsSeen, it.onboardingDone) }
     fun newsShown(titles: List<String>) = update { it.copy(newsSeen = (it.newsSeen + titles).distinct()) }

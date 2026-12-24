@@ -137,6 +137,8 @@ object PageRegistry {
         add(route("news", "Nouveautés", Place(S), keywords = listOf("quoi de neuf", "versions")))
         add(route("backup", "Sauvegarde des réglages", Place(S), keywords = listOf("exporter", "importer", "json")))
         add(route("help", "Aide et glossaire", Place(S), keywords = listOf("glossaire", "id basse", "ratio", "mot")))
+        // OA-80: the plan of the app, computed from this register (AppPlan), next to the help
+        add(route("plan", "Plan de l'appli", Place(S), keywords = listOf("plan", "arborescence", "toutes les pages", "carte de l'appli", "où est")))
         add(route("origins", "Origines, projets et licences", Place(S), keywords = listOf("licence", "projets", "sources")))
         add(route("library", "Mes fichiers", Place(S), Place(Host.HOME, "Mes fichiers")))
         add(route("transfers", "Tous les transferts", Place(S), Place(Host.HOME, "Tous les transferts")))
