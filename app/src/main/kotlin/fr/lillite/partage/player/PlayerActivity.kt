@@ -78,6 +78,11 @@ class PlayerActivity : ComponentActivity() {
         if (player == null) finish()
     }
 
+    // CF-62: the player in the language chosen for the app, like every other screen (its texts and the facts of the file)
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(fr.lillite.partage.i18n.AppLanguage.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as PartageApp

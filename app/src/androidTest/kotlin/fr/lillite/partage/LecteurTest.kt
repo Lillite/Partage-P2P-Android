@@ -224,11 +224,16 @@ class LecteurTest {
             ouvrir().use {
                 val p = main { PlaybackService.current!! }
                 assertEquals("file de lecture", 2, main { p.mediaItemCount })
+                // an older place of the first file, kept: « Suivant » must write the place it is left at over it
+                ResumeStore.of(app).put(ResumeBook.Entry(key, "essai.mkv", 5_000, -1, System.currentTimeMillis(), film.absolutePath))
+                assertEquals(5_000L, ResumeStore.of(app).get(key)?.positionMs)
                 instr.runOnMainSync { p.seekTo(3_000) }
                 compose.waitUntil(5_000) { main { p.currentPosition } >= 2_900 }
                 instr.runOnMainSync { p.seekToNextMediaItem() }
                 attendre("titre du fichier suivant", hasText("essai2.mkv"))
-                compose.waitUntil(5_000) { (ResumeStore.of(app).get(key)?.positionMs ?: 0) >= 2_900 }
+                // the test file lasts 6 s: left at 3 s, it is within the last 30 s, so the place written is
+                // « nothing to resume » (ResumeBook.worthKeeping, tested on long files in MediaCoreTest): the old place goes
+                compose.waitUntil(5_000) { ResumeStore.of(app).get(key) == null }
             }
         } finally {
             ResumeStore.of(app).forget(key)
