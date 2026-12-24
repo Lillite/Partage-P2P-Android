@@ -26,6 +26,12 @@ enum class EmuleProfile(val label: String, val help: String) {
         "Chiffrement exigé, aucune liste de fichiers montrée, pas de buddy ni de serveurs secondaires, messages des amis seulement",
     );
 
+    /** Lot L3: [label] in the app's language (the French stays for the journal and the tests). */
+    val shownLabel: String get() = EmuleCatalogTexts.of("profile.$name.label") ?: label
+
+    /** Lot L3: [help] in the app's language. */
+    val shownHelp: String get() = EmuleCatalogTexts.of("profile.$name.help") ?: help
+
     /**
      * [e] with this profile's values. No profile limits sources: profiles change the load
      * (connections, servers), never what can be found (maintainer's rule, 9 Dec. 2026).

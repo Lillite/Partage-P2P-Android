@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lot L3: shortcuts of the app icon (Shortcuts.kt). -->
+<resources>
+    <string name="raccourci_affichage">Affichage par défaut</string>
+    <string name="raccourci_affichage_long">Remettre l\'affichage par défaut</string>
+    <string name="raccourci_rechercher">Rechercher</string>
+    <string name="raccourci_flux">Flux</string>
+    <string name="raccourci_conversation">Conversation</string>
+    <string name="raccourci_ecrire">Écrire à %1$s</string>
+    <string name="raccourci_bt_long">%1$s (BitTorrent)</string>
+    <string name="raccourci_bt_magnet">Ajouter un magnet</string>
+    <string name="raccourci_bt_pause">Tout mettre en pause</string>
+    <string name="raccourci_bt_reprendre">Tout reprendre</string>
+    <string name="raccourci_creer_torrent">Créer un torrent</string>
+</resources>

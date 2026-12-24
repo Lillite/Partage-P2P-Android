@@ -42,12 +42,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.AddOptions
 import fr.lillite.partage.bittorrent.BtFileTree
 import fr.lillite.partage.bittorrent.FilePriority
 import fr.lillite.partage.bittorrent.TorrentFileEntry
 import fr.lillite.partage.bittorrent.TorrentPreview
 import fr.lillite.partage.core.Format
+import fr.lillite.partage.i18n.appText
 
 /** Full-screen add screen: torrent details, files to download, folder, category and options. */
 @Composable
@@ -83,8 +85,8 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ vm.cancelAdd() }) { Icon(Icons.Default.Close, "Annuler") }
-                    Text("Ajouter un torrent", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    IconButton({ vm.cancelAdd() }) { Icon(Icons.Default.Close, appText(R.string.bt_addtorrentscreen_annuler)) }
+                    Text(appText(R.string.bt_addtorrentscreen_ajouter_torrent), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                     val canAdd = req.magnet != null || preview != null
                     Button(
                         onClick = {
@@ -119,7 +121,7 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                         },
                         enabled = canAdd,
                         modifier = Modifier.padding(end = 8.dp),
-                    ) { Text("Ajouter") }
+                    ) { Text(appText(R.string.bt_addtorrentscreen_ajouter)) }
                 }
                 if (req.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 // In addition to « Ajouter » : keep the .torrent on the device, share it, copy the magnet.
@@ -130,7 +132,7 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                             preview != null -> torrentFiles.fromBytes(preview.torrentBytes, req.magnet, goal)
                             req.magnet != null && (!req.loading || goal == fr.lillite.partage.TorrentFilesModel.Goal.MAGNET || goal == fr.lillite.partage.TorrentFilesModel.Goal.SEEDBOX) ->
                                 torrentFiles.fromLink(req.magnet, req.label, goal)
-                            req.loading -> vm.copyMessage("Le fichier .torrent sera prêt dès que la liste des fichiers aura été reçue des pairs")
+                            req.loading -> vm.copyMessage(appText(R.string.bt_addtorrentscreen_fichier_torrent_sera))
                         }
                     },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -143,16 +145,16 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                         if (preview != null) {
                             val wanted = files.indices.filter { priorities.getOrNull(it) != FilePriority.SKIP }.sumOf { files[it].size }
                             Text(
-                                "${Format.size(wanted)} sélectionnés sur ${Format.size(preview.totalSize)} · ${files.count { !it.padding }} fichiers · " +
-                                    "torrent ${preview.version}" + if (preview.isPrivate) " · privé" else "",
+                                appText(R.string.bt_addtorrentscreen_selectionnes_fichiers_torrent, Format.size(wanted), Format.size(preview.totalSize), files.count { !it.padding }, preview.version) +
+                                    if (preview.isPrivate) appText(R.string.bt_addtorrentscreen_prive) else "",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             Text(
-                                "${preview.pieces} pièces de ${Format.size(preview.pieceLength.toLong())} · empreinte ${preview.v1Hash ?: preview.v2Hash}",
+                                appText(R.string.bt_addtorrentscreen_pieces_empreinte, preview.pieces, Format.size(preview.pieceLength.toLong()), preview.v1Hash ?: preview.v2Hash),
                                 style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         } else if (req.loading) {
-                            Text(if (req.magnet == null) "Lecture du fichier .torrent…" else "Recherche de la liste des fichiers auprès des pairs…", style = MaterialTheme.typography.bodySmall)
+                            Text(if (req.magnet == null) appText(R.string.bt_addtorrentscreen_lecture_fichier_torrent) else appText(R.string.bt_addtorrentscreen_recherche_liste_fichiers), style = MaterialTheme.typography.bodySmall)
                         }
                         req.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 
@@ -172,21 +174,21 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                             p.stopCondition?.let { stop = it }
                             p.endAction?.let { end = it }
                         }
-                        FolderField(vm, "Dossier de destination", savePath, { savePath = it }, Modifier.padding(top = 12.dp))
-                        OutlinedTextField(category, { category = it }, label = { Text("Catégorie") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        FolderField(vm, appText(R.string.bt_addtorrentscreen_dossier_destination), savePath, { savePath = it }, Modifier.padding(top = 12.dp))
+                        OutlinedTextField(category, { category = it }, label = { Text(appText(R.string.bt_addtorrentscreen_categorie)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         if (categories.isNotEmpty()) {
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 categories.forEach { c -> AssistChip(onClick = { category = c }, label = { Text(c) }) }
                             }
                         }
-                        OutlinedTextField(tags, { tags = it }, label = { Text("Étiquettes (séparées par des virgules)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(tags, { tags = it }, label = { Text(appText(R.string.bt_addtorrentscreen_etiquettes_separees_virgules)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
-                        Option("Démarrer tout de suite", start) { start = it }
-                        Option("Téléchargement séquentiel (lecture pendant le téléchargement)", sequential) { sequential = it }
-                        Option("Placer en haut de la file d'attente", top) { top = it }
-                        if (req.magnet == null) Option("Ne pas vérifier les fichiers déjà présents", skipCheck) { skipCheck = it }
-                        Option("Super-seeding (pour diffuser un fichier qu'on est seul à avoir)", superSeed) { superSeed = it }
-                        Option("Premiers et derniers morceaux d'abord (aperçu plus tôt)", firstLast) { firstLast = it }
+                        Option(appText(R.string.bt_addtorrentscreen_demarrer_tout_suite), start) { start = it }
+                        Option(appText(R.string.bt_addtorrentscreen_telechargement_sequentiel_lecture), sequential) { sequential = it }
+                        Option(appText(R.string.bt_addtorrentscreen_placer_haut_file), top) { top = it }
+                        if (req.magnet == null) Option(appText(R.string.bt_addtorrentscreen_verifier_fichiers_deja), skipCheck) { skipCheck = it }
+                        Option(appText(R.string.bt_addtorrentscreen_super_seeding_diffuser), superSeed) { superSeed = it }
+                        Option(appText(R.string.bt_addtorrentscreen_premiers_derniers_morceaux), firstLast) { firstLast = it }
                         if (preview != null) {
                             AddNameAndLayout(name, { name = it }, layout, { layout = it }, savePath, preview)
                             FreeSpaceLine(savePath, preview, priorities)
@@ -197,9 +199,9 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                         if (preview != null) {
                             HorizontalDivider(Modifier.padding(vertical = 8.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Fichiers", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                                TextButton({ files.indices.forEach { if (!files[it].padding) priorities[it] = FilePriority.NORMAL } }) { Text("Tout") }
-                                TextButton({ files.indices.forEach { priorities[it] = FilePriority.SKIP } }) { Text("Rien") }
+                                Text(appText(R.string.bt_addtorrentscreen_fichiers), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                                TextButton({ files.indices.forEach { if (!files[it].padding) priorities[it] = FilePriority.NORMAL } }) { Text(appText(R.string.bt_addtorrentscreen_tout)) }
+                                TextButton({ files.indices.forEach { priorities[it] = FilePriority.SKIP } }) { Text(appText(R.string.bt_addtorrentscreen_rien)) }
                             }
                             FileTreeTools(tree, treeRoot)
                         }
@@ -302,22 +304,25 @@ data class AddLimits(
 @Composable
 private fun AddLimitsFields(l: AddLimits, set: (AddLimits) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    TextButton({ open = !open }) { Text(if (open) "Masquer les limites de ce torrent" else "Limites de ce torrent (débits, connexions, partage)") }
+    TextButton({ open = !open }) { Text(if (open) appText(R.string.bt_addtorrentscreen_masquer_limites_torrent) else appText(R.string.bt_addtorrentscreen_limites_torrent_debits)) }
     if (!open) return
     val digits = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
     val decimal = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal)
-    Text("Vide = réglage général.", style = MaterialTheme.typography.bodySmall)
+    Text(appText(R.string.bt_addtorrentscreen_vide_reglage_general), style = MaterialTheme.typography.bodySmall)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(l.down, { set(l.copy(down = it.filter(Char::isDigit))) }, Modifier.weight(1f), label = { Text("Réception (Ko/s)") }, singleLine = true, keyboardOptions = digits)
-        OutlinedTextField(l.up, { set(l.copy(up = it.filter(Char::isDigit))) }, Modifier.weight(1f), label = { Text("Envoi (Ko/s)") }, singleLine = true, keyboardOptions = digits)
+        OutlinedTextField(l.down, { set(l.copy(down = it.filter(Char::isDigit))) }, Modifier.weight(1f), label = { Text(appText(R.string.bt_addtorrentscreen_reception)) }, singleLine = true, keyboardOptions = digits)
+        OutlinedTextField(l.up, { set(l.copy(up = it.filter(Char::isDigit))) }, Modifier.weight(1f), label = { Text(appText(R.string.bt_addtorrentscreen_envoi)) }, singleLine = true, keyboardOptions = digits)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(l.conns, { set(l.copy(conns = it.filter(Char::isDigit))) }, Modifier.weight(1f), label = { Text("Connexions") }, singleLine = true, keyboardOptions = digits)
-        OutlinedTextField(l.slots, { set(l.copy(slots = it.filter(Char::isDigit))) }, Modifier.weight(1f), label = { Text("Envois simultanés") }, singleLine = true, keyboardOptions = digits)
+        OutlinedTextField(l.conns, { set(l.copy(conns = it.filter(Char::isDigit))) }, Modifier.weight(1f), label = { Text(appText(R.string.bt_addtorrentscreen_connexions)) }, singleLine = true, keyboardOptions = digits)
+        OutlinedTextField(l.slots, { set(l.copy(slots = it.filter(Char::isDigit))) }, Modifier.weight(1f), label = { Text(appText(R.string.bt_addtorrentscreen_envois_simultanes)) }, singleLine = true, keyboardOptions = digits)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(l.ratioText, { set(l.copy(ratioText = it.filter { c -> c.isDigit() || c == ',' || c == '.' })) }, Modifier.weight(1f), label = { Text("Ratio puis pause") }, singleLine = true, keyboardOptions = decimal)
-        OutlinedTextField(l.minutes, { set(l.copy(minutes = it.filter(Char::isDigit))) }, Modifier.weight(1f), label = { Text("Partage (minutes)") }, singleLine = true, keyboardOptions = digits)
+        OutlinedTextField(
+            l.ratioText, { set(l.copy(ratioText = it.filter { c -> c.isDigit() || c == ',' || c == '.' })) }, Modifier.weight(1f),
+            label = { Text(appText(R.string.bt_addtorrentscreen_ratio_puis_pause)) }, singleLine = true, keyboardOptions = decimal,
+        )
+        OutlinedTextField(l.minutes, { set(l.copy(minutes = it.filter(Char::isDigit))) }, Modifier.weight(1f), label = { Text(appText(R.string.bt_addtorrentscreen_partage_minutes)) }, singleLine = true, keyboardOptions = digits)
     }
 }
 
@@ -330,8 +335,8 @@ private fun AddNameAndLayout(
     savePath: String,
     preview: TorrentPreview,
 ) {
-    OutlinedTextField(name, setName, label = { Text("Nom du torrent") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
-    Text("Disposition du contenu", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+    OutlinedTextField(name, setName, label = { Text(appText(R.string.bt_addtorrentscreen_nom_torrent)) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+    Text(appText(R.string.bt_addtorrentscreen_disposition_contenu), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         fr.lillite.partage.bittorrent.BtLayout.Mode.entries.forEach { m ->
             androidx.compose.material3.FilterChip(m == layout, { setLayout(m) }, label = { Text(m.label) })
@@ -340,7 +345,7 @@ private fun AddNameAndLayout(
     val where = remember(savePath, name, layout, preview.id) {
         fr.lillite.partage.bittorrent.BtLayout.preview(savePath, preview.files.map { it.path }, preview.files.map { it.padding }, preview.name, name, layout)
     }
-    Text("Arrivera dans : $where", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text(appText(R.string.bt_addtorrentscreen_arrivera, where), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
 
 /** LB-6: the space the chosen files need against what is free where they land. */
@@ -351,7 +356,7 @@ private fun FreeSpaceLine(savePath: String, preview: TorrentPreview, priorities:
     if (free < 0) return
     val short = wanted > free
     Text(
-        (if (short) "Espace insuffisant : " else "Espace libre : ") + "${Format.size(free)} disponibles, ${Format.size(wanted)} nécessaires",
+        (if (short) appText(R.string.bt_addtorrentscreen_espace_insuffisant) else appText(R.string.bt_addtorrentscreen_espace_libre)) + appText(R.string.bt_addtorrentscreen_disponibles_necessaires, Format.size(free), Format.size(wanted)),
         color = if (short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodySmall,
     )

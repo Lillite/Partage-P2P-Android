@@ -1,5 +1,6 @@
 package fr.lillite.partage
 
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,12 +37,16 @@ class CreateTorrentWindow {
     fun close() { _open.value = null }
 
     /** Every place that opens the window, in the order the cahier lists them (CT-1, CT-4, CT-5, CT-6, CT-7). */
-    enum class Entry(val label: String) {
-        TORRENTS_MENU("Créer un torrent"),
-        HOME("Créer un torrent"),
-        ICON_SHORTCUT("Créer un torrent"),
-        SHARE_SHEET("Créer un torrent avec ces fichiers"),
-        BANNER("Création en cours"),
+    enum class Entry(val label: String, @androidx.annotation.StringRes private val labelRes: Int) {
+        TORRENTS_MENU("Créer un torrent", R.string.raccourci_creer_torrent),
+        HOME("Créer un torrent", R.string.raccourci_creer_torrent),
+        ICON_SHORTCUT("Créer un torrent", R.string.raccourci_creer_torrent),
+        SHARE_SHEET("Créer un torrent avec ces fichiers", R.string.nt_creer_torrent_fichiers),
+        BANNER("Création en cours", R.string.nt_creation_cours),
+        ;
+
+        /** Lot L3: [label] in the app's language ([label] stays the French reference). */
+        val shownLabel: String get() = appText(labelRes)
     }
 }
 

@@ -38,15 +38,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.BtReach
 import fr.lillite.partage.bittorrent.ProxyType
 import fr.lillite.partage.core.Format
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The sub-tabs of the BitTorrent tab (LA-1), in order; Réglages last, after Outils (OA-19). */
 internal val BT_SUB_TABS = listOf("Torrents", "Pairs et envois", "Statistiques", "Journal", "DHT", "Outils", "Réglages")
+
+/** The name of a sub-tab in the app's language: [BT_SUB_TABS] are ids (a page asks for its sub-tab by name, lot L3). */
+internal fun btTabLabel(name: String): String = when (name) {
+    "Torrents" -> appText(R.string.bt_bittorrentscreen_torrents)
+    "Pairs et envois" -> appText(R.string.bt_bittorrentscreen_pairs_envois)
+    "Statistiques" -> appText(R.string.bt_bittorrentscreen_statistiques)
+    "Journal" -> appText(R.string.bt_bittorrentscreen_journal)
+    "Outils" -> appText(R.string.bt_bittorrentscreen_outils)
+    "Réglages" -> appText(R.string.bt_bittorrentscreen_reglages)
+    else -> name
+}
 
 /**
  * The BitTorrent tab (lot 1a): a status banner always visible, then seven sub-tabs, as the eMule
@@ -67,7 +80,7 @@ fun BitTorrentScreen(vm: MainViewModel, modifier: Modifier) {
     Column(modifier.fillMaxSize()) {
         BtStatusBanner(vm) { connection = true }
         PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp, modifier = Modifier.testTag("sous-onglets-bittorrent")) {
-            BT_SUB_TABS.forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name) }) }
+            BT_SUB_TABS.forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(btTabLabel(name)) }) }
         }
         Box(Modifier.weight(1f)) {
             KeptPages(BT_SUB_TABS[tab]) { shown ->
@@ -136,8 +149,8 @@ internal fun rememberBtBanner(vm: MainViewModel, portTest: Boolean? = null): BtB
         runningMinutes = vm.bt.sessionStartedAt.takeIf { it > 0 }?.let { (System.currentTimeMillis() - it) / 60_000 } ?: 0,
     )
     val i2p = when {
-        bt.i2pBuiltIn -> "I2P intégré"
-        bt.proxyType == ProxyType.I2P -> "I2P par une appli externe"
+        bt.i2pBuiltIn -> appText(R.string.bt_bittorrentscreen_integre)
+        bt.proxyType == ProxyType.I2P -> appText(R.string.bt_bittorrentscreen_appli_externe)
         else -> null
     }
     return BtBannerState(input, free, i2p)
@@ -156,17 +169,17 @@ fun BtStatusBanner(vm: MainViewModel, onClick: () -> Unit) {
         BtReach.Level.UNKNOWN -> MaterialTheme.colorScheme.tertiaryContainer
         else -> MaterialTheme.colorScheme.surfaceVariant
     }
-    val line2 = "↓ ${Format.rate(stats.downloadRate)} · ↑ ${Format.rate(stats.uploadRate)} · ${stats.peers} pairs · ${stats.dhtNodes} nœuds DHT"
+    val line2 = appText(R.string.bt_bittorrentscreen_pairs_nuds_dht, Format.rate(stats.downloadRate), Format.rate(stats.uploadRate), stats.peers, stats.dhtNodes)
     val line3 = buildList {
-        if (st.input.listenPort > 0) add("port ${st.input.listenPort}")
+        if (st.input.listenPort > 0) add(appText(R.string.bt_bittorrentscreen_port, st.input.listenPort))
         st.input.externalIps.forEach { add(it) }
-        if (st.freeBytes >= 0) add("${Format.size(st.freeBytes)} libres")
+        if (st.freeBytes >= 0) add(appText(R.string.bt_bittorrentscreen_libres, Format.size(st.freeBytes)))
         st.i2p?.let { add(it) }
     }.joinToString(" · ")
     Surface(
         color = bg,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("bandeau-bittorrent")
-            .semantics(mergeDescendants = true) { contentDescription = "État de BitTorrent : ${level.label}. $line2. $line3. Touchez pour les détails de connexion." },
+            .semantics(mergeDescendants = true) { contentDescription = appText(R.string.bt_bittorrentscreen_etat_bittorrent_touchez, level.label, line2, line3) },
     ) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)) {
             Column(Modifier.weight(1f)) {
@@ -185,7 +198,12 @@ fun BtStatusBanner(vm: MainViewModel, onClick: () -> Unit) {
                 contentPadding = PaddingValues(horizontal = 8.dp),
                 colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
             ) {
-                Text(when { byHand -> "Tortue : oui"; stats.altSpeedActive -> "Tortue : planifiée"; else -> "Tortue : non" }, style = MaterialTheme.typography.labelSmall)
+                val turtle = when {
+                    byHand -> appText(R.string.bt_bittorrentscreen_tortue_oui)
+                    stats.altSpeedActive -> appText(R.string.bt_bittorrentscreen_tortue_planifiee)
+                    else -> appText(R.string.bt_bittorrentscreen_tortue_non)
+                }
+                Text(turtle, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -202,30 +220,31 @@ fun BtConnectionWindow(vm: MainViewModel, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Connexion BitTorrent") },
+        title = { Text(appText(R.string.bt_bittorrentscreen_connexion_bittorrent)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(BtReach.level(st.input).label, fontWeight = FontWeight.SemiBold)
-                Text("Port d'écoute : " + if (st.input.listenPort > 0) st.input.listenPort.toString() else "aucun", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.bt_bittorrentscreen_port_ecoute) + if (st.input.listenPort > 0) st.input.listenPort.toString() else appText(R.string.bt_mot_aucun), style = MaterialTheme.typography.bodySmall)
                 listens.values.sortedBy { it.type + it.address }.forEach { l ->
-                    Text("• ${l.type} ${l.address}:${l.port} " + if (l.ok) "ouvert" else "échec (${l.error})", style = MaterialTheme.typography.bodySmall)
+                    Text("• ${l.type} ${l.address}:${l.port} " + if (l.ok) appText(R.string.bt_bittorrentscreen_ouvert) else appText(R.string.bt_bittorrentscreen_echec, l.error), style = MaterialTheme.typography.bodySmall)
                 }
-                Text("Ouverture sur la box", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
-                if (mappings.isEmpty()) Text(if (st.input.upnpOn || st.input.natpmpOn) "Pas encore de réponse de la box (UPnP, NAT-PMP)." else "UPnP et NAT-PMP sont coupés dans les réglages.", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.bt_bittorrentscreen_ouverture_box), Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
+                if (mappings.isEmpty()) Text(if (st.input.upnpOn || st.input.natpmpOn) appText(R.string.bt_bittorrentscreen_encore_reponse_box) else appText(R.string.bt_bittorrentscreen_upnp_nat_pmp), style = MaterialTheme.typography.bodySmall)
                 mappings.values.sortedBy { it.transport + it.protocol }.forEach { Text("• " + BtReach.mappingLine(it), style = MaterialTheme.typography.bodySmall) }
-                Text("Connexions entrantes : " + if (st.input.incomingConnections) "oui, des pairs nous joignent" else "aucune pour l'instant", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
-                Text("Adresse vue par les autres : " + st.input.externalIps.ifEmpty { listOf("pas encore connue") }.joinToString(", "), style = MaterialTheme.typography.bodySmall)
-                if (st.input.vpn) Text("Un VPN est actif.", style = MaterialTheme.typography.bodySmall)
-                if (st.input.cgnat) Text("Adresse partagée par l'opérateur (CGNAT) détectée.", style = MaterialTheme.typography.bodySmall)
+                val incoming = if (st.input.incomingConnections) appText(R.string.bt_bittorrentscreen_oui_pairs_nous) else appText(R.string.bt_bittorrentscreen_aucune_instant)
+                Text(appText(R.string.bt_bittorrentscreen_connexions_entrantes) + incoming, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.bt_bittorrentscreen_adresse_vue_autres) + st.input.externalIps.ifEmpty { listOf(appText(R.string.bt_bittorrentscreen_encore_connue)) }.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+                if (st.input.vpn) Text(appText(R.string.bt_bittorrentscreen_vpn_actif), style = MaterialTheme.typography.bodySmall)
+                if (st.input.cgnat) Text(appText(R.string.bt_bittorrentscreen_adresse_partagee_operateur), style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Text("Test du port", fontWeight = FontWeight.SemiBold)
+                Text(appText(R.string.bt_bittorrentscreen_test_port), fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Un service public (ifconfig.co, le même que pour eMule) essaie de se connecter au port ${st.input.listenPort} : il voit ton adresse publique, rien d'autre. Rien n'est envoyé tant que tu n'appuies pas.",
+                    appText(R.string.bt_bittorrentscreen_service_public_ifconfig, st.input.listenPort),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 test?.let { (ip, open, detail) ->
                     Text(
-                        when (open) { true -> "Port ouvert"; false -> "Port fermé"; null -> "Test impossible" } + " · $detail" + (ip?.let { " · vu depuis $it" } ?: ""),
+                        portVerdict(open) + " · $detail" + (ip?.let { appText(R.string.bt_bittorrentscreen_depuis, it) } ?: ""),
                         style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -237,15 +256,15 @@ fun BtConnectionWindow(vm: MainViewModel, onClose: () -> Unit) {
                             test = withContext(Dispatchers.IO) { fr.lillite.partage.ed2k.PortTest.tcp(port) }
                             testing = false
                         }
-                    }, enabled = !testing && st.input.listenPort > 0) { Text(if (testing) "Test en cours…" else "Tester le port") }
-                    TextButton({ vm.background { vm.bt.reopenNetwork() } }, enabled = st.input.running) { Text("Rouvrir les ports") }
+                    }, enabled = !testing && st.input.listenPort > 0) { Text(if (testing) appText(R.string.bt_bittorrentscreen_test_cours) else appText(R.string.bt_bittorrentscreen_tester_port)) }
+                    TextButton({ vm.background { vm.bt.reopenNetwork() } }, enabled = st.input.running) { Text(appText(R.string.bt_bittorrentscreen_rouvrir_ports)) }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Text("Que faire ?", fontWeight = FontWeight.SemiBold)
+                Text(appText(R.string.bt_bittorrentscreen_faire), fontWeight = FontWeight.SemiBold)
                 BtReach.advice(st.input).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
             }
         },
-        confirmButton = { TextButton(onClose) { Text("Fermer") } },
+        confirmButton = { TextButton(onClose) { Text(appText(R.string.bt_bittorrentscreen_fermer)) } },
     )
 }
 
@@ -254,4 +273,11 @@ internal fun vpnActive(context: android.content.Context): Boolean {
     val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return false
     val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
     return caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)
+}
+
+/** The verdict of the port test in the app's language. */
+private fun portVerdict(open: Boolean?): String = when (open) {
+    true -> appText(R.string.bt_bittorrentscreen_port_ouvert)
+    false -> appText(R.string.bt_bittorrentscreen_port_ferme)
+    null -> appText(R.string.bt_bittorrentscreen_test_impossible)
 }

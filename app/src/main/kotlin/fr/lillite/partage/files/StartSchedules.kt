@@ -2,9 +2,11 @@ package fr.lillite.partage.files
 
 import android.content.Context
 import androidx.core.content.edit
+import fr.lillite.partage.R
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.TransferEngine
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -59,8 +61,8 @@ class StartSchedules(context: Context, private val engines: () -> List<TransferE
     companion object {
         private const val TAG = "Programmation"
         fun describe(s: Schedule): String = listOfNotNull(
-            s.at?.let { "à " + java.text.SimpleDateFormat("EEE d MMM HH:mm", java.util.Locale.FRANCE).format(java.util.Date(it)) },
-            if (s.wifi) "en Wi-Fi" else null,
-        ).joinToString(", ").ifEmpty { "dès que possible" }
+            s.at?.let { appText(R.string.nt_programme_a, java.text.SimpleDateFormat("EEE d MMM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it))) },
+            if (s.wifi) appText(R.string.nt_programme_wifi) else null,
+        ).joinToString(", ").ifEmpty { appText(R.string.nt_programme_asap) }
     }
 }

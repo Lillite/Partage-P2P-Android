@@ -1,20 +1,26 @@
 package fr.lillite.partage.networks
 
+import fr.lillite.partage.R
 import fr.lillite.partage.UserSettings
 import fr.lillite.partage.core.EngineStatus
+import fr.lillite.partage.i18n.appText
 
 /** RX-6: what an item really does right now, always said in words (never a colour alone). */
-enum class StateKind(val label: String) {
-    RUNNING("En marche"),
-    ON("Activé"),
-    WAITING("Activé, en attente"),
-    NO_EFFECT("Activé mais sans effet"),
-    OFF("Coupé"),
-    ERROR("Erreur"),
+enum class StateKind(@androidx.annotation.StringRes private val labelRes: Int) {
+    RUNNING(R.string.rx_networkstates_marche),
+    ON(R.string.rx_networkstates_active),
+    WAITING(R.string.rx_networkstates_active_attente),
+    NO_EFFECT(R.string.rx_networkstates_active_mais_sans),
+    OFF(R.string.rx_networkstates_coupe),
+    ERROR(R.string.rx_networkstates_erreur),
+    ;
+
+    /** Lot L3: read in the app's language when shown. */
+    val label: String get() = appText(labelRes)
 }
 
 data class ItemState(val kind: StateKind, val reason: String? = null) {
-    val text: String get() = if (reason == null) kind.label else kind.label + " : " + reason
+    val text: String get() = if (reason == null) kind.label else kind.label + appText(R.string.rx_deux_points) + reason
 }
 
 /** State of the built-in I2P router, read from its own process (see I2pService). */
@@ -67,7 +73,7 @@ object NetworkStates {
     private fun compute(item: NetItem, s: UserSettings, c: NetContext, memo: MutableMap<String, ItemState>): ItemState {
         if (!item.isOn(s)) {
             // BitTorrent turned off while it runs: it stops at the next start only (RX-10)
-            return if (item.id == "bt" && c.bt.running) ItemState(StateKind.OFF, "BitTorrent tourne encore jusqu'au redémarrage des réseaux") else ItemState(StateKind.OFF)
+            return if (item.id == "bt" && c.bt.running) ItemState(StateKind.OFF, appText(R.string.rx_networkstates_bittorrent_tourne_encore)) else ItemState(StateKind.OFF)
         }
         val blocked = parentBlock(item, s, c, memo) ?: holdBack(item, s, c)
         if (blocked != null) return ItemState(StateKind.NO_EFFECT, blocked)
@@ -89,10 +95,10 @@ object NetworkStates {
     private fun holdBack(item: NetItem, s: UserSettings, c: NetContext): String? {
         val network = item.family in BT_FAMILIES || (item.family in EMULE_FAMILIES && item.id !in STARTED_ONLY)
         return when {
-            network && s.wifiOnly && c.mobile -> "en pause, « Wi-Fi uniquement » est activé et le téléphone est en données mobiles"
-            Need.LOCAL_NETWORK in item.needs && !c.localNetwork -> "Android refuse l'accès au réseau local à l'appli"
-            Need.WIFI in item.needs && c.mobile -> "seulement en Wi-Fi : en données mobiles, il n'y a ni box ni réseau local"
-            (network || item.id in STARTED_ONLY) && !c.started -> "les réseaux sont arrêtés"
+            network && s.wifiOnly && c.mobile -> appText(R.string.rx_networkstates_pause_uniquement_active)
+            Need.LOCAL_NETWORK in item.needs && !c.localNetwork -> appText(R.string.rx_networkstates_android_refuse_acces)
+            Need.WIFI in item.needs && c.mobile -> appText(R.string.rx_networkstates_seulement_donnees_mobiles)
+            (network || item.id in STARTED_ONLY) && !c.started -> appText(R.string.rx_networkstates_reseaux_sont_arretes)
             else -> modeBlock(item, s)
         }
     }
@@ -100,8 +106,8 @@ object NetworkStates {
     /** « eMule en données mobiles » only counts when eMule's network mode leaves the choice to it (Engines.ed2kAllowed). */
     private fun modeBlock(item: NetItem, s: UserSettings): String? = when {
         item.id != "emule.mobile" -> null
-        s.emule.networkMode == 1 -> "eMule est réglé sur « Wi-Fi seulement » (Réglages › eMule › Connexion)"
-        s.emule.networkMode == 2 -> "eMule est réglé sur « données mobiles seulement » : il y tourne de toute façon"
+        s.emule.networkMode == 1 -> appText(R.string.rx_networkstates_emule_regle_seulement)
+        s.emule.networkMode == 2 -> appText(R.string.rx_networkstates_emule_regle_donnees)
         else -> null
     }
 
@@ -131,15 +137,15 @@ object NetworkStates {
 
     /** Items with a state of their own, read from the context. */
     private val own: Map<String, (UserSettings, NetContext) -> ItemState> = mapOf(
-        "bt" to { s, c -> if (neverStarted(s, c)) ItemState(StateKind.WAITING, "démarrera au prochain démarrage des réseaux") else OwnStates.engine(c.bt, "BitTorrent") },
+        "bt" to { s, c -> if (neverStarted(s, c)) ItemState(StateKind.WAITING, appText(R.string.rx_networkstates_demarrera_prochain_demarrage)) else OwnStates.engine(c.bt, "BitTorrent") },
         "emule" to { _, c -> OwnStates.engine(c.emule, "eMule") },
         "i2p.router" to { _, c -> OwnStates.router(c.i2p) },
-        "i2p.sam" to { _, c -> if (c.samAnswers == true) ItemState(StateKind.RUNNING) else ItemState(StateKind.WAITING, if (c.samAnswers == false) "le pont SAM ne répond pas encore" else null) },
+        "i2p.sam" to { _, c -> if (c.samAnswers == true) ItemState(StateKind.RUNNING) else ItemState(StateKind.WAITING, if (c.samAnswers == false) appText(R.string.rx_networkstates_pont_sam_repond) else null) },
         "community.irc" to { _, c -> OwnStates.irc(c) },
         "services.webui" to { _, c -> OwnStates.webUi(c) },
         "emule.vpnOnly" to { _, c -> OwnStates.vpn(c) },
         "link.killSwitch" to { _, c -> OwnStates.vpn(c) },
-        "link.local" to { _, c -> if (c.localNetwork) ItemState(StateKind.ON, "accordé") else ItemState(StateKind.ERROR, "refusé : à autoriser") },
+        "link.local" to { _, c -> if (c.localNetwork) ItemState(StateKind.ON, appText(R.string.rx_networkstates_accorde)) else ItemState(StateKind.ERROR, appText(R.string.rx_networkstates_refuse_autoriser)) },
     )
 
     /** The first parent that keeps the item from acting, in words; null when every parent is fine. */
@@ -147,7 +153,7 @@ object NetworkStates {
         val all = item.parents.mapNotNull { NetworkCatalog.item(it) }.firstNotNullOfOrNull { p ->
             val ps = stateOf(p, s, c, memo)
             when (ps.kind) {
-                StateKind.OFF -> "« ${p.title} » est coupé"
+                StateKind.OFF -> appText(R.string.rx_networkstates_coupe2, p.shownTitle)
                 StateKind.NO_EFFECT -> ps.reason
                 else -> null
             }
@@ -158,7 +164,10 @@ object NetworkStates {
     private fun anyParentBlock(item: NetItem, s: UserSettings, c: NetContext, memo: MutableMap<String, ItemState>): String? {
         if (item.anyParent.isEmpty()) return null
         val ps = item.anyParent.mapNotNull { NetworkCatalog.item(it) }
-        if (ps.none { it.isOn(s) }) return ps.joinToString(" et ") { "« ${it.title} »" } + if (ps.size > 1) " sont coupés" else " est coupé"
+        if (ps.none { it.isOn(s) }) {
+            val names = ps.joinToString(appText(R.string.rx_networkstates_et)) { appText(R.string.rx_networkstates_citation, it.shownTitle) }
+            return names + if (ps.size > 1) appText(R.string.rx_networkstates_sont_coupes) else appText(R.string.rx_networkstates_coupe3)
+        }
         val live = ps.filter { it.isOn(s) }.map { stateOf(it, s, c, memo) }
         return if (live.all { it.kind == StateKind.NO_EFFECT }) live.first().reason else null
     }
@@ -166,9 +175,9 @@ object NetworkStates {
     /** A part of an engine runs when the engine does; while it starts, it waits with it. */
     private fun follow(root: ItemState): ItemState = when (root.kind) {
         StateKind.RUNNING -> ItemState(StateKind.RUNNING)
-        StateKind.ERROR -> ItemState(StateKind.NO_EFFECT, "le moteur est en erreur")
+        StateKind.ERROR -> ItemState(StateKind.NO_EFFECT, appText(R.string.rx_networkstates_moteur_erreur))
         StateKind.NO_EFFECT -> root
-        StateKind.OFF -> ItemState(StateKind.NO_EFFECT, "le moteur est coupé")
+        StateKind.OFF -> ItemState(StateKind.NO_EFFECT, appText(R.string.rx_networkstates_moteur_coupe))
         else -> ItemState(StateKind.WAITING, root.reason)
     }
 }
@@ -183,16 +192,16 @@ private object OwnStates {
 
     fun router(r: I2pRouterState?): ItemState = when {
         r?.error != null -> ItemState(StateKind.ERROR, r.error)
-        r == null || !r.bound -> ItemState(StateKind.WAITING, "le routeur démarre")
-        r.status == null -> ItemState(StateKind.WAITING, "le routeur démarre")
+        r == null || !r.bound -> ItemState(StateKind.WAITING, appText(R.string.rx_networkstates_routeur_demarre))
+        r.status == null -> ItemState(StateKind.WAITING, appText(R.string.rx_networkstates_routeur_demarre))
         r.status.ready -> ItemState(StateKind.RUNNING)
-        else -> ItemState(StateKind.WAITING, "le routeur rejoint le réseau I2P (${r.status.knownRouters} routeurs connus)")
+        else -> ItemState(StateKind.WAITING, appText(R.string.rx_networkstates_routeur_rejoint_reseau, r.status.knownRouters))
     }
 
     fun irc(c: NetContext) = when {
         c.ircConnected -> ItemState(StateKind.RUNNING)
         c.ircError != null -> ItemState(StateKind.ERROR, c.ircError)
-        else -> ItemState(StateKind.WAITING, "pas connecté")
+        else -> ItemState(StateKind.WAITING, appText(R.string.rx_networkstates_connecte))
     }
 
     fun webUi(c: NetContext) = when {
@@ -201,5 +210,5 @@ private object OwnStates {
         else -> ItemState(StateKind.WAITING)
     }
 
-    fun vpn(c: NetContext) = if (c.vpn) ItemState(StateKind.RUNNING) else ItemState(StateKind.WAITING, "aucun VPN en marche")
+    fun vpn(c: NetContext) = if (c.vpn) ItemState(StateKind.RUNNING) else ItemState(StateKind.WAITING, appText(R.string.rx_networkstates_aucun_vpn_marche))
 }

@@ -33,8 +33,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import fr.lillite.partage.R
 import fr.lillite.partage.core.security.AppLock
 import fr.lillite.partage.core.security.LockMode
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -87,7 +89,7 @@ fun lockUnavailable(context: android.content.Context): String? {
     return when (BiometricManager.from(context).canAuthenticate(AUTHENTICATORS)) {
         BiometricManager.BIOMETRIC_SUCCESS -> null
         BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED, BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE ->
-            "Le téléphone n'a ni empreinte, ni visage, ni code de verrouillage : ajoute-en un dans les réglages d'Android pour que le verrou fonctionne."
+            appText(R.string.ux_applockui_telephone_empreinte_visage)
         else -> null
     }
 }
@@ -98,8 +100,8 @@ fun askUnlock(activity: FragmentActivity, onDone: (Boolean) -> Unit) {
         override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { onDone(false) }
     })
     val info = BiometricPrompt.PromptInfo.Builder()
-        .setTitle("Partage P2P est verrouillée")
-        .setSubtitle("Empreinte, visage ou code du téléphone")
+        .setTitle(appText(R.string.ux_applockui_partage_verrouillee))
+        .setSubtitle(appText(R.string.ux_applockui_empreinte_visage_code))
         .setAllowedAuthenticators(AUTHENTICATORS)
         .build()
     runCatching { prompt.authenticate(info) }.onFailure { onDone(false) }
@@ -136,9 +138,9 @@ private fun LockScreen(messages: Boolean) {
     ) {
         Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Default.Lock, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(if (messages) "Messages verrouillés" else "Partage P2P est verrouillée", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLarge)
-            Text("Les transferts continuent en arrière-plan.", Modifier.padding(top = 8.dp), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
-            Button({ activity?.let { a -> askUnlock(a) {} } }, Modifier.padding(top = 24.dp), enabled = activity != null) { Text("Déverrouiller") }
+            Text(if (messages) appText(R.string.ux_applockui_messages_verrouilles) else appText(R.string.ux_applockui_partage_verrouillee), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLarge)
+            Text(appText(R.string.ux_applockui_transferts_continuent_arriere), Modifier.padding(top = 8.dp), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+            Button({ activity?.let { a -> askUnlock(a) {} } }, Modifier.padding(top = 24.dp), enabled = activity != null) { Text(appText(R.string.ux_applockui_deverrouiller)) }
         }
     }
 }

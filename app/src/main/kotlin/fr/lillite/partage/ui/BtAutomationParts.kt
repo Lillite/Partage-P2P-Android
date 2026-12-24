@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.PartageApp
+import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.BtAutomationSettings
 import fr.lillite.partage.bittorrent.BtSettings
 import fr.lillite.partage.bittorrent.ClientBans
@@ -33,6 +34,7 @@ import fr.lillite.partage.bittorrent.SpeedAdvice
 import fr.lillite.partage.bittorrent.TrackerRule
 import fr.lillite.partage.bittorrent.VpnGuard
 import fr.lillite.partage.core.Format
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,15 +51,15 @@ private fun kibOf(v: Int) = if (v <= 0) 0 else (v / 1024).coerceAtLeast(1)
 @Composable
 internal fun TrackerRulesPart(vm: MainViewModel, a: BtAutomationSettings, set: ((BtAutomationSettings) -> BtAutomationSettings) -> Unit) {
     var editing by remember { mutableStateOf<Int?>(null) }
-    OrgTitle("Réglages par tracker (LD-6)")
-    OrgNote("Appliqués à l'ajout, là où l'écran d'ajout et les règles n'ont rien choisi.")
+    OrgTitle(appText(R.string.bt_btautomationparts_reglages_tracker))
+    OrgNote(appText(R.string.bt_btautomationparts_appliques_ajout_ecran))
     a.trackerRules.forEachIndexed { i, r ->
         Row(Modifier.padding(horizontal = 8.dp)) {
             TextButton({ editing = i }, Modifier.weight(1f)) { Text(r.host + (if (r.category.isNotBlank()) " → ${r.category}" else "")) }
-            TextButton({ set { it.copy(trackerRules = it.trackerRules.filterIndexed { j, _ -> j != i }) } }) { Text("Retirer") }
+            TextButton({ set { it.copy(trackerRules = it.trackerRules.filterIndexed { j, _ -> j != i }) } }) { Text(appText(R.string.bt_btautomationparts_retirer)) }
         }
     }
-    TextButton({ editing = -1 }, Modifier.padding(horizontal = 8.dp)) { Text("Ajouter un réglage par tracker") }
+    TextButton({ editing = -1 }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.bt_btautomationparts_ajouter_reglage_tracker)) }
     editing?.let { i ->
         val old = a.trackerRules.getOrNull(i) ?: TrackerRule("")
         var host by remember(i) { mutableStateOf(old.host) }
@@ -68,15 +70,15 @@ internal fun TrackerRulesPart(vm: MainViewModel, a: BtAutomationSettings, set: (
         var up by remember(i) { mutableStateOf(kibOf(old.uploadLimit).toString()) }
         AlertDialog(
             onDismissRequest = { editing = null },
-            title = { Text("Réglage par tracker") },
+            title = { Text(appText(R.string.bt_btautomationparts_reglage_tracker)) },
             text = {
                 Column {
-                    OutlinedTextField(host, { host = it.trim() }, singleLine = true, label = { Text("Hôte du tracker (tracker.exemple.org)") })
-                    OutlinedTextField(cat, { cat = it }, singleLine = true, label = { Text("Catégorie") })
-                    OutlinedTextField(ratio, { ratio = it }, singleLine = true, label = { Text("Ratio à atteindre (vide = général)") })
-                    OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit) }, singleLine = true, label = { Text("Minutes de partage (vide = général)") })
-                    OutlinedTextField(down, { down = it.filter(Char::isDigit) }, singleLine = true, label = { Text("Réception (Kio/s, 0 = aucune)") })
-                    OutlinedTextField(up, { up = it.filter(Char::isDigit) }, singleLine = true, label = { Text("Envoi (Kio/s, 0 = aucune)") })
+                    OutlinedTextField(host, { host = it.trim() }, singleLine = true, label = { Text(appText(R.string.bt_btautomationparts_hote_tracker_tracker)) })
+                    OutlinedTextField(cat, { cat = it }, singleLine = true, label = { Text(appText(R.string.bt_addtorrentscreen_categorie)) })
+                    OutlinedTextField(ratio, { ratio = it }, singleLine = true, label = { Text(appText(R.string.bt_btautomationparts_ratio_atteindre_vide)) })
+                    OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit) }, singleLine = true, label = { Text(appText(R.string.bt_btautomationparts_minutes_partage_vide)) })
+                    OutlinedTextField(down, { down = it.filter(Char::isDigit) }, singleLine = true, label = { Text(appText(R.string.bt_btautomationparts_reception_kio_aucune)) })
+                    OutlinedTextField(up, { up = it.filter(Char::isDigit) }, singleLine = true, label = { Text(appText(R.string.bt_btautomationparts_envoi_kio_aucune)) })
                 }
             },
             confirmButton = {
@@ -87,9 +89,9 @@ internal fun TrackerRulesPart(vm: MainViewModel, a: BtAutomationSettings, set: (
                     )
                     set { s -> s.copy(trackerRules = if (i < 0) s.trackerRules + r else s.trackerRules.mapIndexed { j, x -> if (j == i) r else x }) }
                     editing = null
-                }, enabled = host.contains('.')) { Text("Enregistrer") }
+                }, enabled = host.contains('.')) { Text(appText(R.string.bt_btautomationparts_enregistrer)) }
             },
-            dismissButton = { TextButton({ editing = null }) { Text("Annuler") } },
+            dismissButton = { TextButton({ editing = null }) { Text(appText(R.string.bt_addtorrentscreen_annuler)) } },
         )
     }
 }
@@ -105,31 +107,31 @@ fun BtRatesScreen(vm: MainViewModel, bt: BtSettings) {
         item { GroupsPart(a, set) }
         item {
             HorizontalDivider()
-            OrgTitle("Réseau local et µTP (LD-11)")
-            OrgSwitch("Pairs du réseau local hors limites", "Les appareils de la maison ne comptent pas dans les limites.", !bt.limitLanPeers) { v -> vm.updateBt { it.copy(limitLanPeers = !v) } }
-            OrgNumber("Limite des connexions µTP : réception (Kio/s, 0 = aucune)", kibOf(a.utpDownloadLimit), 0..1_000_000) { v -> set { it.copy(utpDownloadLimit = v * 1024) } }
-            OrgNumber("Limite des connexions µTP : envoi (Kio/s, 0 = aucune)", kibOf(a.utpUploadLimit), 0..1_000_000) { v -> set { it.copy(utpUploadLimit = v * 1024) } }
-            OrgNote("Ces limites s'ajoutent aux limites générales (la plus basse l'emporte).")
+            OrgTitle(appText(R.string.bt_btautomationparts_reseau_local))
+            OrgSwitch(appText(R.string.bt_btautomationparts_pairs_reseau_local), appText(R.string.bt_btautomationparts_appareils_maison_comptent), !bt.limitLanPeers) { v -> vm.updateBt { it.copy(limitLanPeers = !v) } }
+            OrgNumber(appText(R.string.bt_btautomationparts_limite_connexions_reception), kibOf(a.utpDownloadLimit), 0..1_000_000) { v -> set { it.copy(utpDownloadLimit = v * 1024) } }
+            OrgNumber(appText(R.string.bt_btautomationparts_limite_connexions_envoi), kibOf(a.utpUploadLimit), 0..1_000_000) { v -> set { it.copy(utpUploadLimit = v * 1024) } }
+            OrgNote(appText(R.string.bt_btautomationparts_ces_limites_ajoutent))
         }
         item {
             HorizontalDivider()
-            OrgTitle("Envoi réglé selon la latence (LD-12)")
-            OrgNote(if (bt.autoUploadLimit) "Actif : l'envoi baisse quand la latence monte, comme l'USS d'eMule." else "Coupé dans Réglages › BitTorrent › Vitesse.")
-            OrgNumber("Jamais en dessous de (Kio/s)", a.autoUpload.floorKiB, 1..100_000) { v -> set { it.copy(autoUpload = it.autoUpload.copy(floorKiB = v)) } }
-            OrgNumber("Jamais au-dessus de (Kio/s, 0 = sans plafond)", a.autoUpload.ceilingKiB, 0..1_000_000) { v -> set { it.copy(autoUpload = it.autoUpload.copy(ceilingKiB = v)) } }
-            OrgNumber("Latence en plus tolérée (ms)", a.autoUpload.highDeltaMs, 20..2000) { v -> set { it.copy(autoUpload = it.autoUpload.copy(highDeltaMs = v)) } }
+            OrgTitle(appText(R.string.bt_btautomationparts_envoi_regle_selon))
+            OrgNote(if (bt.autoUploadLimit) appText(R.string.bt_btautomationparts_actif_envoi_baisse) else appText(R.string.bt_btautomationparts_coupe_reglages_bittorrent))
+            OrgNumber(appText(R.string.bt_btautomationparts_jamais_dessous_kio), a.autoUpload.floorKiB, 1..100_000) { v -> set { it.copy(autoUpload = it.autoUpload.copy(floorKiB = v)) } }
+            OrgNumber(appText(R.string.bt_btautomationparts_jamais_dessus_kio), a.autoUpload.ceilingKiB, 0..1_000_000) { v -> set { it.copy(autoUpload = it.autoUpload.copy(ceilingKiB = v)) } }
+            OrgNumber(appText(R.string.bt_btautomationparts_latence_plus_toleree), a.autoUpload.highDeltaMs, 20..2000) { v -> set { it.copy(autoUpload = it.autoUpload.copy(highDeltaMs = v)) } }
         }
         item { HorizontalDivider(); SpeedTestPart(vm) }
         item {
             HorizontalDivider()
-            OrgTitle("Données mobiles, chargeur, itinérance, appels")
-            OrgNumber("Données mobiles : réception (Kio/s, 0 = les limites générales) (LD-14)", kibOf(n.mobileDownload), 0..1_000_000) { v -> netF { x -> x.copy(mobileDownload = v * 1024) } }
-            OrgNumber("Données mobiles : envoi (Kio/s, 0 = les limites générales)", kibOf(n.mobileUpload), 0..1_000_000) { v -> netF { x -> x.copy(mobileUpload = v * 1024) } }
-            OrgSwitch("Partager seulement en Wi-Fi (LD-15)", "Le téléchargement continue sur les données mobiles.", n.uploadOnlyOnWifi) { v -> netF { x -> x.copy(uploadOnlyOnWifi = v) } }
-            OrgSwitch("Partager seulement sur chargeur (LD-15)", null, n.uploadOnlyCharging) { v -> netF { x -> x.copy(uploadOnlyCharging = v) } }
-            OrgChoice("En itinérance (LD-17)", NetworkLimits.Roaming.entries, n.roaming, { it.label }) { v -> netF { x -> x.copy(roaming = v) } }
-            OrgChoice("Pendant un appel (LD-18)", NetworkLimits.CallMode.entries, n.duringCall, { it.label }) { v -> netF { x -> x.copy(duringCall = v) } }
-            OrgSwitch("Aussi quand une autre appli joue du son (vidéo, musique)", null, n.duringMedia) { v -> netF { x -> x.copy(duringMedia = v) } }
+            OrgTitle(appText(R.string.bt_btautomationparts_donnees_mobiles_chargeur))
+            OrgNumber(appText(R.string.bt_btautomationparts_donnees_mobiles_reception), kibOf(n.mobileDownload), 0..1_000_000) { v -> netF { x -> x.copy(mobileDownload = v * 1024) } }
+            OrgNumber(appText(R.string.bt_btautomationparts_donnees_mobiles_envoi), kibOf(n.mobileUpload), 0..1_000_000) { v -> netF { x -> x.copy(mobileUpload = v * 1024) } }
+            OrgSwitch(appText(R.string.bt_btautomationparts_partager_seulement), appText(R.string.bt_btautomationparts_telechargement_continue_donnees), n.uploadOnlyOnWifi) { v -> netF { x -> x.copy(uploadOnlyOnWifi = v) } }
+            OrgSwitch(appText(R.string.bt_btautomationparts_partager_seulement_chargeur), null, n.uploadOnlyCharging) { v -> netF { x -> x.copy(uploadOnlyCharging = v) } }
+            OrgChoice(appText(R.string.bt_btautomationparts_itinerance), NetworkLimits.Roaming.entries, n.roaming, { it.label }) { v -> netF { x -> x.copy(roaming = v) } }
+            OrgChoice(appText(R.string.bt_btautomationparts_pendant_appel), NetworkLimits.CallMode.entries, n.duringCall, { it.label }) { v -> netF { x -> x.copy(duringCall = v) } }
+            OrgSwitch(appText(R.string.bt_btautomationparts_aussi_quand_autre), null, n.duringMedia) { v -> netF { x -> x.copy(duringMedia = v) } }
         }
         item { HorizontalDivider(); QuotaPart(vm, a, set) }
     }
@@ -144,32 +146,32 @@ private fun GroupsPart(a: BtAutomationSettings, set: SetA) {
     var down by remember { mutableStateOf("") }
     var up by remember { mutableStateOf("") }
     Column {
-        OrgTitle("Priorités et groupes de débit (LD-8 à LD-10)")
-        OrgNote("La priorité de chaque torrent (haute, normale, basse) se choisit dans son menu. Un groupe partage une limite entre tous ses torrents : une catégorie, une étiquette, ou des torrents choisis à la main.")
+        OrgTitle(appText(R.string.bt_btautomationparts_priorites_groupes_debit))
+        OrgNote(appText(R.string.bt_btautomationparts_priorite_chaque_torrent))
         a.rateGroups.forEach { g ->
             Row(Modifier.padding(horizontal = 8.dp)) {
                 Text(
-                    "${g.name} : " + listOfNotNull(
-                        g.category.takeIf { it.isNotBlank() }?.let { "catégorie $it" },
-                        g.tag.takeIf { it.isNotBlank() }?.let { "étiquette $it" },
-                        g.members.size.takeIf { it > 0 }?.let { "$it torrent(s)" },
+                    appText(R.string.bt_libelle, g.name) + listOfNotNull(
+                        g.category.takeIf { it.isNotBlank() }?.let { appText(R.string.bt_btautomationparts_categorie, it) },
+                        g.tag.takeIf { it.isNotBlank() }?.let { appText(R.string.bt_btautomationparts_etiquette, it) },
+                        g.members.size.takeIf { it > 0 }?.let { appText(R.string.bt_btautomationparts_torrent, it) },
                     ).joinToString(", ") +
                         " · ${if (g.downloadLimit > 0) Format.rate(g.downloadLimit.toLong()) else "∞"} / ${if (g.uploadLimit > 0) Format.rate(g.uploadLimit.toLong()) else "∞"}",
                     Modifier.weight(1f).padding(8.dp),
                 )
-                TextButton({ set { it.copy(rateGroups = it.rateGroups - g) } }) { Text("Retirer") }
+                TextButton({ set { it.copy(rateGroups = it.rateGroups - g) } }) { Text(appText(R.string.bt_btautomationparts_retirer)) }
             }
         }
-        OutlinedTextField(name, { name = it }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text("Nom du groupe") })
-        OutlinedTextField(cat, { cat = it }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text("Catégorie (facultatif)") })
-        OutlinedTextField(tag, { tag = it }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text("Étiquette (facultatif)") })
-        OutlinedTextField(down, { down = it.filter(Char::isDigit) }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text("Réception partagée (Kio/s)") })
-        OutlinedTextField(up, { up = it.filter(Char::isDigit) }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text("Envoi partagé (Kio/s)") })
+        OutlinedTextField(name, { name = it }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text(appText(R.string.bt_btautomationparts_nom_groupe)) })
+        OutlinedTextField(cat, { cat = it }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text(appText(R.string.bt_btautomationparts_categorie_facultatif)) })
+        OutlinedTextField(tag, { tag = it }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text(appText(R.string.bt_btautomationparts_etiquette_facultatif)) })
+        OutlinedTextField(down, { down = it.filter(Char::isDigit) }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text(appText(R.string.bt_btautomationparts_reception_partagee_kio)) })
+        OutlinedTextField(up, { up = it.filter(Char::isDigit) }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text(appText(R.string.bt_btautomationparts_envoi_partage_kio)) })
         TextButton({
             val g = RateGroup(name.trim(), cat.trim(), tag.trim(), emptySet(), (down.toIntOrNull() ?: 0) * 1024, (up.toIntOrNull() ?: 0) * 1024)
             set { it.copy(rateGroups = it.rateGroups.filter { x -> x.name != g.name } + g) }
             name = ""; cat = ""; tag = ""; down = ""; up = ""
-        }, Modifier.padding(horizontal = 8.dp), enabled = name.isNotBlank()) { Text("Ajouter le groupe") }
+        }, Modifier.padding(horizontal = 8.dp), enabled = name.isNotBlank()) { Text(appText(R.string.bt_btautomationparts_ajouter_groupe)) }
     }
 }
 
@@ -181,21 +183,21 @@ private fun SpeedTestPart(vm: MainViewModel) {
     var advice by remember { mutableStateOf<SpeedAdvice.Advice?>(null) }
     var error by remember { mutableStateOf("") }
     Column {
-        OrgTitle("Test de débit (LD-13)")
-        OrgNote("Télécharge puis envoie quelques mégaoctets de données sans valeur vers le test public de Cloudflare (speed.cloudflare.com). Rien n'est appliqué sans votre accord.")
+        OrgTitle(appText(R.string.bt_btautomationparts_test_debit))
+        OrgNote(appText(R.string.bt_btautomationparts_telecharge_puis_envoie))
         Button({
             running = true; error = ""; advice = null
             scope.launch {
                 runCatching { withContext(Dispatchers.IO) { measure() } }
-                    .onSuccess { (d, u) -> advice = SpeedAdvice.of(d, u) }.onFailure { error = it.message ?: "échec" }
+                    .onSuccess { (d, u) -> advice = SpeedAdvice.of(d, u) }.onFailure { error = it.message ?: appText(R.string.bt_btautomationparts_echec) }
                 running = false
             }
-        }, Modifier.padding(horizontal = 16.dp), enabled = !running) { Text(if (running) "Mesure en cours…" else "Mesurer le débit") }
+        }, Modifier.padding(horizontal = 16.dp), enabled = !running) { Text(if (running) appText(R.string.bt_btautomationparts_mesure_cours) else appText(R.string.bt_btautomationparts_mesurer_debit)) }
         advice?.let { ad ->
             OrgNote(ad.explanation)
-            TextButton({ vm.updateBt { it.copy(downloadLimit = ad.downloadLimit, uploadLimit = ad.uploadLimit) } }, Modifier.padding(horizontal = 8.dp)) { Text("Appliquer ces limites") }
+            TextButton({ vm.updateBt { it.copy(downloadLimit = ad.downloadLimit, uploadLimit = ad.uploadLimit) } }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.bt_btautomationparts_appliquer_ces_limites)) }
         }
-        if (error.isNotEmpty()) OrgNote("Mesure impossible : $error")
+        if (error.isNotEmpty()) OrgNote(appText(R.string.bt_btautomationparts_mesure_impossible, error))
     }
 }
 
@@ -226,12 +228,12 @@ private fun QuotaPart(vm: MainViewModel, a: BtAutomationSettings, set: SetA) {
     val watch = (vm.getApplication<PartageApp>()).btAutomation
     val used by watch.quota.collectAsState()
     Column(Modifier.padding(bottom = 16.dp)) {
-        OrgTitle("Quota mensuel de données mobiles (LD-16)")
-        OrgNumber("Quota BitTorrent par mois (Mio, 0 = aucun)", (q.bytes / (1024 * 1024)).toInt(), 0..10_000_000) { v -> set { it.copy(quota = it.quota.copy(bytes = v * 1024L * 1024)) } }
-        OrgNumber("Jour où le compte repart", q.startDay, 1..28) { v -> set { it.copy(quota = it.quota.copy(startDay = v)) } }
-        OrgNumber("Alerte à (%)", q.warnPercent, 1..100) { v -> set { it.copy(quota = it.quota.copy(warnPercent = v)) } }
-        OrgNote("Utilisé ce mois-ci : ${Format.size(used.used)}" + if (q.bytes > 0) " sur ${Format.size(q.bytes)} ; pause sur les données mobiles une fois atteint." else "")
-        TextButton({ watch.resetQuota() }, Modifier.padding(horizontal = 8.dp)) { Text("Remettre le compte à zéro") }
+        OrgTitle(appText(R.string.bt_btautomationparts_quota_mensuel_donnees))
+        OrgNumber(appText(R.string.bt_btautomationparts_quota_bittorrent_mois), (q.bytes / (1024 * 1024)).toInt(), 0..10_000_000) { v -> set { it.copy(quota = it.quota.copy(bytes = v * 1024L * 1024)) } }
+        OrgNumber(appText(R.string.bt_btautomationparts_jour_compte_repart), q.startDay, 1..28) { v -> set { it.copy(quota = it.quota.copy(startDay = v)) } }
+        OrgNumber(appText(R.string.bt_btautomationparts_alerte), q.warnPercent, 1..100) { v -> set { it.copy(quota = it.quota.copy(warnPercent = v)) } }
+        OrgNote(appText(R.string.bt_btautomationparts_utilise_mois, Format.size(used.used)) + if (q.bytes > 0) appText(R.string.bt_btautomationparts_pause_donnees_mobiles, Format.size(q.bytes)) else "")
+        TextButton({ watch.resetQuota() }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.bt_btautomationparts_remettre_compte_zero)) }
     }
 }
 
@@ -251,65 +253,65 @@ fun BtSecurityScreen(vm: MainViewModel, bt: BtSettings) {
     }
     LazyColumn(Modifier.fillMaxSize().testTag("bt-securite")) {
         item {
-            OrgTitle("Pairs qui ne font que prendre")
+            OrgTitle(appText(R.string.bt_btautomationparts_pairs_font_prendre))
             OrgSwitch(
-                "Bannir les sangsues 3 h (LD-26)",
-                "Clients connus pour ne jamais envoyer, progression qui recule ou impossible. Un pair qui vous a envoyé quoi que ce soit n'est jamais banni.",
+                appText(R.string.bt_btautomationparts_bannir_sangsues),
+                appText(R.string.bt_btautomationparts_clients_connus_jamais),
                 a.leechBan,
             ) { v -> set { it.copy(leechBan = v) } }
-            OrgNote("Clients bannis par expression régulière sur leur nom (LD-27) :")
-            OrgTextList("Expression (ex. ^BadClient)", a.clientBans, emptyList(), { ClientBans.invalid(listOf(it)).isEmpty() }) { v -> set { it.copy(clientBans = v) } }
+            OrgNote(appText(R.string.bt_btautomationparts_clients_bannis_expression))
+            OrgTextList(appText(R.string.bt_btautomationparts_expression_badclient), a.clientBans, emptyList(), { ClientBans.invalid(listOf(it)).isEmpty() }) { v -> set { it.copy(clientBans = v) } }
         }
         item {
             HorizontalDivider()
-            OrgTitle("Filtre par pays (LD-28)")
-            OrgChoice("Mode", CountryFilter.Mode.entries, a.countryFilter.mode, { it.label }) { v -> set { it.copy(countryFilter = it.countryFilter.copy(mode = v)) } }
-            OrgTextList("Code du pays (FR, US…)", a.countryFilter.countries.toList(), listOf("FR", "BE", "CH", "CA", "US", "DE", "NL"), { it.trim().length == 2 && it.all(Char::isLetter) }) { v ->
+            OrgTitle(appText(R.string.bt_btautomationparts_filtre_pays))
+            OrgChoice(appText(R.string.bt_btautomationparts_mode), CountryFilter.Mode.entries, a.countryFilter.mode, { it.label }) { v -> set { it.copy(countryFilter = it.countryFilter.copy(mode = v)) } }
+            OrgTextList(appText(R.string.bt_btautomationparts_code_pays), a.countryFilter.countries.toList(), listOf("FR", "BE", "CH", "CA", "US", "DE", "NL"), { it.trim().length == 2 && it.all(Char::isLetter) }) { v ->
                 set { it.copy(countryFilter = it.countryFilter.copy(countries = v.map { c -> c.uppercase() }.toSet())) }
             }
-            OrgNote("Base des pays de l'appli (IPv4 et IPv6). Une adresse sans pays connu (réseau local) n'est jamais bloquée. Plages bloquées : ${state.countryRanges}.")
+            OrgNote(appText(R.string.bt_btautomationparts_base_pays_appli, state.countryRanges))
         }
         item {
             HorizontalDivider()
-            OrgTitle("Listes de blocage (LD-29)")
-            OrgTextList("Adresse HTTPS d'une liste (P2P, DAT, CIDR, gzip)", a.blocklistUrls, emptyList(), { it.startsWith("https://") }) { v -> set { it.copy(blocklistUrls = v) } }
-            OrgNumber("Mise à jour toutes les (heures)", a.blocklistRefreshHours, 1..720) { v -> set { it.copy(blocklistRefreshHours = v) } }
-            OrgNote("Fusionnées sans doublon : ${state.blocklistRanges} plages, en plus du filtre IP existant.")
-            TextButton({ scope.launch { vm.engines.torrent.refreshBlocklistsNow() } }, Modifier.padding(horizontal = 8.dp)) { Text("Mettre à jour maintenant") }
+            OrgTitle(appText(R.string.bt_btautomationparts_listes_blocage))
+            OrgTextList(appText(R.string.bt_btautomationparts_adresse_https_liste), a.blocklistUrls, emptyList(), { it.startsWith("https://") }) { v -> set { it.copy(blocklistUrls = v) } }
+            OrgNumber(appText(R.string.bt_btautomationparts_mise_jour_toutes), a.blocklistRefreshHours, 1..720) { v -> set { it.copy(blocklistRefreshHours = v) } }
+            OrgNote(appText(R.string.bt_btautomationparts_fusionnees_sans_doublon, state.blocklistRanges))
+            TextButton({ scope.launch { vm.engines.torrent.refreshBlocklistsNow() } }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.bt_btautomationparts_mettre_jour_maintenant)) }
         }
         item {
             HorizontalDivider()
             OrgTitle("VPN")
             OrgSwitch(
-                "Tout couper si l'interface choisie disparaît (LD-30)",
-                "Avec une interface choisie dans Réglages › BitTorrent › Connexion (tun0 pour un VPN) : tout passe en pause et reprend à son retour ; aucun paquet ne sort ailleurs.",
+                appText(R.string.bt_btautomationparts_tout_couper_interface),
+                appText(R.string.bt_btautomationparts_interface_choisie_reglages),
                 a.vpnKillSwitch,
             ) { v -> set { it.copy(vpnKillSwitch = v) } }
             OrgNote(
                 when (state.vpn) {
-                    VpnGuard.State.OFF -> "Aucune interface choisie : le VPN n'est pas surveillé."
-                    VpnGuard.State.UP -> "Interface présente : BitTorrent passe par elle."
-                    VpnGuard.State.DOWN -> "Interface absente : tout est en pause."
+                    VpnGuard.State.OFF -> appText(R.string.bt_btautomationparts_aucune_interface_choisie)
+                    VpnGuard.State.UP -> appText(R.string.bt_btautomationparts_interface_presente_bittorrent)
+                    VpnGuard.State.DOWN -> appText(R.string.bt_btautomationparts_interface_absente_tout)
                 },
             )
-            OrgSwitch("Demander un port au VPN par NAT-PMP (LD-31)", "La méthode de Proton VPN (passerelle 10.2.0.1), renouvelée toute seule.", a.vpnNatPmp) { v -> set { it.copy(vpnNatPmp = v) } }
+            OrgSwitch(appText(R.string.bt_btautomationparts_demander_port_vpn), appText(R.string.bt_btautomationparts_methode_proton_vpn), a.vpnNatPmp) { v -> set { it.copy(vpnNatPmp = v) } }
             var gw by remember(a.vpnGateway) { mutableStateOf(a.vpnGateway) }
             // saved by its button: each typed letter would reconfigure the engine
-            OutlinedTextField(gw, { gw = it.trim() }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text("Passerelle du VPN") })
-            TextButton({ set { s -> s.copy(vpnGateway = gw) } }, Modifier.padding(horizontal = 8.dp), enabled = gw != a.vpnGateway && gw.isNotBlank()) { Text("Enregistrer la passerelle") }
-            OrgNumber("Port ouvert par un autre VPN (0 = aucun)", a.vpnForwardedPort, 0..65535) { v -> set { it.copy(vpnForwardedPort = v) } }
-            OrgNote(if (state.forwardedPort > 0) "Port écouté : ${state.forwardedPort}" else state.forwardError.ifBlank { "Aucun port demandé au VPN." })
+            OutlinedTextField(gw, { gw = it.trim() }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text(appText(R.string.bt_btautomationparts_passerelle_vpn)) })
+            TextButton({ set { s -> s.copy(vpnGateway = gw) } }, Modifier.padding(horizontal = 8.dp), enabled = gw != a.vpnGateway && gw.isNotBlank()) { Text(appText(R.string.bt_btautomationparts_enregistrer_passerelle)) }
+            OrgNumber(appText(R.string.bt_btautomationparts_port_ouvert_autre), a.vpnForwardedPort, 0..65535) { v -> set { it.copy(vpnForwardedPort = v) } }
+            OrgNote(if (state.forwardedPort > 0) appText(R.string.bt_btautomationparts_port_ecoute, state.forwardedPort) else state.forwardError.ifBlank { appText(R.string.bt_btautomationparts_aucun_port_demande) })
         }
         item {
             HorizontalDivider()
-            OrgTitle("Routeur I2P intégré (LD-32)")
+            OrgTitle(appText(R.string.bt_btautomationparts_routeur_integre))
             OrgNote(
-                if (!bt.i2pBuiltIn) "Coupé." else if (i2pReady) "Prêt : le pont SAM répond."
-                else "Démarrage en cours (le premier réamorçage peut prendre une minute par serveur ; il ne bloque plus rien).",
+                if (!bt.i2pBuiltIn) appText(R.string.bt_btautomationparts_coupe) else if (i2pReady) appText(R.string.bt_btautomationparts_pret_pont_sam)
+                else appText(R.string.bt_btautomationparts_demarrage_cours_premier),
             )
         }
         item {
-            OrgNote("Torrents privés : ces protections s'appliquent à eux comme aux autres ; aucun tracker ni aucune source n'y est jamais ajouté.")
+            OrgNote(appText(R.string.bt_btautomationparts_torrents_prives_ces))
         }
     }
 }
