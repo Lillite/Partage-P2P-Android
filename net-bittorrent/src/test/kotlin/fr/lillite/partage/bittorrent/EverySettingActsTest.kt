@@ -25,6 +25,7 @@ class EverySettingActsTest {
         "dhtIndexer" to "TorrentEngine : explorateur DHT",
         "vuzeDht" to "Engines.applyVuzeDht : DHT Vuze/BiglyBT (VuzeService), hors libtorrent",
         "vuzeDhtIpv6" to "Engines.applyVuzeDht : nœud IPv6 de la DHT Vuze (vuzeDhtBinds)",
+        "vuzeChat" to "Engines.applyChat : chat BiglyBT (azmsgsync) sur la DHT Vuze, hors libtorrent",
         "dhtIndexerOnMobile" to "Engines.torrentSettings",
         "dhtPassiveHarvest" to "TorrentEngine.onPassiveHash : alertes dht_get_peers / dht_announce",
         "dhtCrawlBoost" to "TorrentEngine.crawlBoosted : rythme du robot et récupérations parallèles",
