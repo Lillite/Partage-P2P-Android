@@ -169,6 +169,9 @@ object PageRegistry {
         add(route("stats", "Statistiques", Place(S), Place(BT, "Statistiques"), keywords = listOf("totaux", "ratio", "depuis toujours")))
         // RS-72: the torrents index as a whole (contents, protection, freshness, browse, export)
         add(route("index", "Index des torrents", Place(S), Place(BT, "Outils"), keywords = listOf("index", "dht", "hors ligne", "exporter", "importer", "morts", "suspects")))
+        // LF-1..7: lists of other clients brought in or sent out, a .torrent edited
+        add(route("bt-import", "Importer et exporter la liste", Place(S), Place(BT, "Outils"), keywords = listOf("qbittorrent", "transmission", "µtorrent", "utorrent", "bt_backup", "resume.dat", "migrer", "exporter", "zip")))
+        add(route("bt-edit", "Modifier un .torrent", Place(S), Place(BT, "Outils"), keywords = listOf("éditeur", "trackers", "commentaire", "web seeds", "privé", "source")))
         add(route("ipfilter", "Filtre IP et pairs bannis", Place(S), Place(BT, "Réglages › Sécurité"), keywords = listOf("peerguardian", "cidr", "blocage", "bannis", "listes emule", "téléchargement automatique")))
         add(route("bt-security", "Sécurité BitTorrent", Place(S), Place(BT, "Réglages › Sécurité"), keywords = listOf("sangsues", "clients bannis", "pays", "listes de blocage", "coupure vpn", "nat-pmp", "état d'i2p")))
         add(route("schedule", "Vitesse réduite et planificateur", Place(S), Place(BT, "Réglages › Automatisation"), keywords = listOf("tortue", "horaires", "planificateur", "jours et heures")))

@@ -70,4 +70,11 @@ class StrictModeTextTest {
         now = 60_000
         assertTrue(t.allow("UDP/6881"))
     }
+
+    /** PF-D1 : Android 9 redémarre sur un signalement de trafic en clair tardif : détection dès Android 10. */
+    @Test fun traficEnClairSurveilleDesAndroid10() {
+        assertFalse(StrictModeText.cleartextCheck(28))
+        assertTrue(StrictModeText.cleartextCheck(29))
+        assertTrue(StrictModeText.cleartextCheck(37))
+    }
 }

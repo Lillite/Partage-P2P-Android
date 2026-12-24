@@ -59,6 +59,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -88,9 +89,20 @@ private val tabs: List<String>
 /** Full-screen detail of one torrent: Infos, Files, Peers, Trackers, Pieces. Refreshed every second. */
 @Composable
 fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDelete: () -> Unit, onCategory: () -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) { TorrentDetailPane(vm, id, onClose, onDelete, onCategory) }
+    }
+}
+
+/**
+ * The detail of one torrent: in its own full-screen window on a phone, beside the list on a wide
+ * screen (LF-9). [onClose] closes the window, or empties the side pane.
+ */
+@Composable
+fun TorrentDetailPane(vm: MainViewModel, id: String, onClose: () -> Unit, onDelete: () -> Unit, onCategory: () -> Unit, modifier: Modifier = Modifier) {
     val torrents by vm.torrents.collectAsState()
     val t = torrents.firstOrNull { it.id == id }
-    var detail by remember { mutableStateOf<BtDetail?>(null) }
+    var detail by remember(id) { mutableStateOf<BtDetail?>(null) }
     var tab by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<String?>(null) }
@@ -107,83 +119,84 @@ fun TorrentDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit, onDe
         }
     }
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, appText(R.string.bt_torrentdetailscreen_retour)) }
-                    Text(t?.name ?: appText(R.string.bt_torrentdetailscreen_torrent), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                    // LA-17: on which network this torrent finds its peers, when I2P is on
-                    val badgeOn = btBadgeShown(vm.settings.collectAsState().value)
-                    if (t != null && badgeOn) {
-                        Text(btBadge(t, true).label, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
-                    }
-                    if (t != null) {
-                        if (t.state == TransferState.PAUSED || t.state == TransferState.FINISHED) {
-                            IconButton({ vm.background { vm.bt.resume(id) } }) { Icon(Icons.Default.PlayArrow, appText(R.string.bt_btrows_reprendre)) }
-                        } else {
-                            IconButton({ vm.background { vm.bt.pause(id) } }) { Icon(Icons.Default.Pause, appText(R.string.bt_btrows_pause)) }
+    Column(modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, appText(R.string.bt_torrentdetailscreen_retour)) }
+            Text(t?.name ?: appText(R.string.bt_torrentdetailscreen_torrent), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            // LA-17: on which network this torrent finds its peers, when I2P is on
+            val badgeOn = btBadgeShown(vm.settings.collectAsState().value)
+            if (t != null && badgeOn) {
+                Text(btBadge(t, true).label, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+            }
+            if (t != null) {
+                if (t.state == TransferState.PAUSED || t.state == TransferState.FINISHED) {
+                    IconButton({ vm.background { vm.bt.resume(id) } }) { Icon(Icons.Default.PlayArrow, appText(R.string.bt_btrows_reprendre)) }
+                } else {
+                    IconButton({ vm.background { vm.bt.pause(id) } }) { Icon(Icons.Default.Pause, appText(R.string.bt_btrows_pause)) }
+                }
+            }
+            IconButton({ onClose(); onDelete() }) { Icon(Icons.Default.Delete, appText(R.string.bt_seedboxui_supprimer)) }
+            androidx.compose.foundation.layout.Box {
+                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, appText(R.string.bt_torrentdetailscreen_plus_actions)) }
+                DropdownMenu(menu, { menu = false }) {
+                    fun item(label: String, action: () -> Unit) = @Composable { DropdownMenuItem({ Text(label) }, { action(); menu = false }) }
+                    item(appText(R.string.bt_torrentdetailscreen_forcer_demarrage)) { vm.background { vm.bt.forceStart(id) } }()
+                    val seqLabel = if (t?.sequential == true) appText(R.string.bt_torrentdetailscreen_desactiver_sequentiel) else appText(R.string.bt_seedboxui_telechargement_sequentiel)
+                    item(seqLabel) { val s = t?.sequential != true; vm.background { vm.bt.setSequential(id, s) } }()
+                    item(appText(R.string.bt_torrentdetailscreen_reverifier_fichiers)) { vm.background { vm.bt.recheck(id) } }()
+                    item(appText(R.string.bt_torrentdetailscreen_reannoncer)) { vm.background { vm.bt.reannounce(id) } }()
+                    item(appText(R.string.bt_torrentdetailscreen_haut_file)) { vm.background { vm.bt.queueTop(id) } }()
+                    item(appText(R.string.bt_torrentdetailscreen_bas_file)) { vm.background { vm.bt.queueBottom(id) } }()
+                    item(appText(R.string.bt_torrentdetailscreen_enregistrer_fichier_torrent)) { torrentFiles.fromTransfer(id, t?.name ?: appText(R.string.bt_torrentdetailscreen_torrent), fr.lillite.partage.TorrentFilesModel.Goal.SAVE) }()
+                    item(appText(R.string.bt_torrentdetailscreen_partager_fichier_torrent)) { torrentFiles.fromTransfer(id, t?.name ?: appText(R.string.bt_torrentdetailscreen_torrent), fr.lillite.partage.TorrentFilesModel.Goal.SHARE) }()
+                    item(appText(R.string.bt_torrentdetailscreen_envoyer_seedbox)) { torrentFiles.fromTransfer(id, t?.name ?: appText(R.string.bt_torrentdetailscreen_torrent), fr.lillite.partage.TorrentFilesModel.Goal.SEEDBOX) }()
+                    item(appText(R.string.bt_torrentdetailscreen_limites_debit)) { dialog = "limits" }()
+                    item(appText(R.string.bt_torrentdetailscreen_deplacer_fichiers)) { dialog = "move" }()
+                    item(appText(R.string.bt_torrentdetailscreen_categorie_etiquettes)) { onClose(); onCategory() }()
+                    item(appText(R.string.bt_torrentdetailscreen_copier_lien_magnet)) {
+                        (detail?.magnetShort ?: detail?.magnet)?.let {
+                            (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(appText(R.string.bt_bthistoryscreen_magnet), it))
+                            vm.copyMessage(appText(R.string.bt_torrentdetailscreen_lien_magnet_court))
                         }
-                    }
-                    IconButton({ onClose(); onDelete() }) { Icon(Icons.Default.Delete, appText(R.string.bt_seedboxui_supprimer)) }
-                    androidx.compose.foundation.layout.Box {
-                        IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, appText(R.string.bt_torrentdetailscreen_plus_actions)) }
-                        DropdownMenu(menu, { menu = false }) {
-                            fun item(label: String, action: () -> Unit) = @Composable { DropdownMenuItem({ Text(label) }, { action(); menu = false }) }
-                            item(appText(R.string.bt_torrentdetailscreen_forcer_demarrage)) { vm.background { vm.bt.forceStart(id) } }()
-                            val seqLabel = if (t?.sequential == true) appText(R.string.bt_torrentdetailscreen_desactiver_sequentiel) else appText(R.string.bt_seedboxui_telechargement_sequentiel)
-                            item(seqLabel) { val s = t?.sequential != true; vm.background { vm.bt.setSequential(id, s) } }()
-                            item(appText(R.string.bt_torrentdetailscreen_reverifier_fichiers)) { vm.background { vm.bt.recheck(id) } }()
-                            item(appText(R.string.bt_torrentdetailscreen_reannoncer)) { vm.background { vm.bt.reannounce(id) } }()
-                            item(appText(R.string.bt_torrentdetailscreen_haut_file)) { vm.background { vm.bt.queueTop(id) } }()
-                            item(appText(R.string.bt_torrentdetailscreen_bas_file)) { vm.background { vm.bt.queueBottom(id) } }()
-                            item(appText(R.string.bt_torrentdetailscreen_enregistrer_fichier_torrent)) { torrentFiles.fromTransfer(id, t?.name ?: appText(R.string.bt_torrentdetailscreen_torrent), fr.lillite.partage.TorrentFilesModel.Goal.SAVE) }()
-                            item(appText(R.string.bt_torrentdetailscreen_partager_fichier_torrent)) { torrentFiles.fromTransfer(id, t?.name ?: appText(R.string.bt_torrentdetailscreen_torrent), fr.lillite.partage.TorrentFilesModel.Goal.SHARE) }()
-                            item(appText(R.string.bt_torrentdetailscreen_envoyer_seedbox)) { torrentFiles.fromTransfer(id, t?.name ?: appText(R.string.bt_torrentdetailscreen_torrent), fr.lillite.partage.TorrentFilesModel.Goal.SEEDBOX) }()
-                            item(appText(R.string.bt_torrentdetailscreen_limites_debit)) { dialog = "limits" }()
-                            item(appText(R.string.bt_torrentdetailscreen_deplacer_fichiers)) { dialog = "move" }()
-                            item(appText(R.string.bt_torrentdetailscreen_categorie_etiquettes)) { onClose(); onCategory() }()
-                            item(appText(R.string.bt_torrentdetailscreen_copier_lien_magnet)) {
-                                (detail?.magnetShort ?: detail?.magnet)?.let {
-                                    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(appText(R.string.bt_bthistoryscreen_magnet), it))
-                                    vm.copyMessage(appText(R.string.bt_torrentdetailscreen_lien_magnet_court))
-                                }
-                            }()
-                            item(appText(R.string.bt_torrentdetailscreen_copier_lien_magnet2)) {
-                                detail?.magnet?.let {
-                                    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(appText(R.string.bt_bthistoryscreen_magnet), it))
-                                    vm.copyMessage(appText(R.string.bt_torrentdetailscreen_lien_magnet_complet))
-                                }
-                            }()
-                            // Lot 1b: QR code (LB-7), more values to copy (LB-8)
-                            item(appText(R.string.bt_torrentdetailscreen_code_lien_magnet)) { dialog = "qr" }()
-                            CopyMenuItems(vm, t, detail) { menu = false }
+                    }()
+                    item(appText(R.string.bt_torrentdetailscreen_copier_lien_magnet2)) {
+                        detail?.magnet?.let {
+                            (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(appText(R.string.bt_bthistoryscreen_magnet), it))
+                            vm.copyMessage(appText(R.string.bt_torrentdetailscreen_lien_magnet_complet))
                         }
-                    }
+                    }()
+                    // Lot 1b: QR code (LB-7), more values to copy (LB-8)
+                    item(appText(R.string.bt_torrentdetailscreen_code_lien_magnet)) { dialog = "qr" }()
+                    // LF-6: trackers, web seeds, comment… of its .torrent
+                    item(stringResource(R.string.lf_editer_menu)) { dialog = "edit" }()
+                    CopyMenuItems(vm, t, detail) { menu = false }
                 }
-                PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
-                    tabs.forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name) }) }
-                }
-                val d = detail
-                if (t == null || d == null) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                } else KeptPages(tab) { shown ->
-                    when (shown) {
-                        0 -> InfoTab(t, d) { InfoExtras(vm, t, d, adv) }
-                        1 -> FilesTreeTab(vm, id, t, d, tree) { FilesTab(vm, id, d) }
-                        2 -> PeersTab(vm, id, d, peerView)
-                        3 -> TrackersTab(vm, id, d)
-                        4 -> PiecesTab(d) { PiecesExtras(vm, id, d) }
-                        5 -> GraphTab(vm, id)
-                        6 -> JournalTab(vm, id)
-                        else -> AdvancedTab(adv)
-                    }
-                }
+            }
+        }
+        PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
+            // LF-8: « Semblables » after the eight tabs of before
+            (tabs + stringResource(R.string.lf_semblables)).forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name) }) }
+        }
+        val d = detail
+        if (t == null || d == null) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        } else KeptPages(tab) { shown ->
+            when (shown) {
+                0 -> InfoTab(t, d) { InfoExtras(vm, t, d, adv) }
+                1 -> FilesTreeTab(vm, id, t, d, tree) { FilesTab(vm, id, d) }
+                2 -> PeersTab(vm, id, d, peerView)
+                3 -> TrackersTab(vm, id, d)
+                4 -> PiecesTab(d) { PiecesExtras(vm, id, d) }
+                5 -> GraphTab(vm, id)
+                6 -> JournalTab(vm, id)
+                7 -> AdvancedTab(adv)
+                else -> SimilarTab(vm, id)
             }
         }
     }
 
     when (dialog) {
+        "edit" -> TorrentEditDialog(vm, id) { dialog = null }
         "limits" -> {
             var down by remember { mutableStateOf("") }
             var up by remember { mutableStateOf("") }

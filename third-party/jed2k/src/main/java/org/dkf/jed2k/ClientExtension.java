@@ -8,6 +8,12 @@ public interface ClientExtension {
     /** Secure identification level we announce in the Hello (eMule: 3 = v1 and v2, 0 = none). */
     default int secureIdentLevel() { return 0; }
 
+    /**
+     * The AICH root of [md4] we may put in our file identifier: only one we trust without a vote
+     * (from the link). A wrong root makes eMule take it for another file. Null when none.
+     */
+    default byte[] aichRootFor(org.dkf.jed2k.protocol.Hash md4) { return null; }
+
     /** Hello exchange done (either direction), before any file request is sent. */
     default void onHelloDone(PeerConnection c) {}
 

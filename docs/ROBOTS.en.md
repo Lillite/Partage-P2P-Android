@@ -267,7 +267,7 @@ push to main can cancel a nightly run.
 ### Verdict "pending" after the last robot has finished
 
 "Tous les robots" is recomputed at the end of each robot, but that computation is itself a job that
-waits for a free machine. The free account has 20 machines in total for the repository: when the
+waits for a free machine. The account has 40 machines in total for the repository (38 jobs at once measured on 24 Dec 2026): when the
 queue is full (64 runs waiting on 22 Dec 2026), the last computation waits its turn like the others,
 from a few minutes to over half an hour (17 min for PR 161). The status then still shows the
 previous state ("1 robot(s) en cours : …") although that robot has finished. Nothing is lost: the
