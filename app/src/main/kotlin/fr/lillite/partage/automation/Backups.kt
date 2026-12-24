@@ -43,6 +43,8 @@ object Backups {
         // only the passwords' hashes and the API keys: a restored phone keeps its web interface
         "webui-secrets.bin" to "partage-webui-secrets",
         "commande-code.bin" to "partage-commande",
+        // LH-9: the Tribler identity, so that a restored phone is the same peer for Tribler
+        "tribler-cle.bin" to "partage-tribler",
     )
 
     /** Not saved: downloads, logs, crash reports, the I2P router, caches, the eMule key (its own part), the seedboxes (their own part). */

@@ -733,6 +733,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         scope.launch { while (true) { kotlinx.coroutines.delay(30_000); runCatching { applyKillSwitch() } } }
         // LD-40: the Vuze DHT follows BitTorrent, its settings, the kill switch and the interface every 15 s
         scope.launch(Dispatchers.IO) { while (true) { kotlinx.coroutines.delay(15_000); runCatching { applyVuzeDht() }.onFailure { Journal.w("BitTorrent", "DHT Vuze", it) } } }
+        // LH-7, LH-10: the Tribler node follows BitTorrent, its settings and the kill switch the same way
+        scope.launch(Dispatchers.IO) { while (true) { kotlinx.coroutines.delay(15_000); runCatching { tribler.apply() }.onFailure { Journal.w("Tribler", "Nœud Tribler", it) } } }
     }
 
     @Volatile private var killed = false
@@ -750,6 +752,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
         // LD-40: the Vuze DHT's own UDP socket stops with it, at once
         if (why != null && vuze != null) runCatching { applyVuzeDht() }
+        // LH-10: and the Tribler node's (its gate already refuses every packet)
+        if (why != null) runCatching { tribler.apply() }
         if (why != null && !killed) {
             killed = true
             Journal.w("Réseaux", why)
@@ -1011,7 +1015,36 @@ class Engines(private val context: Context, val prefs: Prefs) {
         declareEmulePorts(s)
         declareI2pPorts(s, btIpv4)
         declareVuzePorts()
+        declareTriblerPorts()
     }
+
+    /** LH-11: the Tribler node's UDP port, opened by the registry (UPnP, NAT-PMP, PCP) like the Vuze DHT's. */
+    private fun declareTriblerPorts() {
+        val port = tribler.view().status?.port?.takeIf { it > 0 }
+        portRegistry.declare(
+            "Tribler",
+            if (port == null) emptyList() else listOf(
+                fr.lillite.partage.core.net.PortDecl("Tribler", fr.lillite.partage.core.net.MapProtocol.UDP, port, "réseau Tribler (IPv8)", ipv4 = true, ipv6 = false, opener = fr.lillite.partage.core.net.Opener.REGISTRY),
+            ),
+        )
+    }
+
+    /** LH-7 to LH-11: the Tribler node (net-tribler), run as the Vuze DHT is: with BitTorrent, stopped by the kill switch. */
+    val tribler by lazy {
+        fr.lillite.partage.tribler.TriblerHost(
+            dir = context.filesDir,
+            settings = ::btSettings,
+            btRunning = { started && prefs.settings.value.bittorrent && torrent.isRunning },
+            killSwitch = ::killSwitchReason,
+            takenPorts = ::otherNetworksPorts,
+            prepare = ::bindToChosenNetwork,
+            bindAddress = { btSettings().vuzeDhtBinds().firstOrNull { it is java.net.Inet4Address } },
+            version = "Partage P2P ${appVersionName()}".trim(),
+            sealer = runCatching { KeystoreSealer("partage-tribler") }.getOrNull(),
+        )
+    }
+
+    fun triblerView(): fr.lillite.partage.tribler.TriblerView = tribler.view()
 
     /** eMule's ports: it opens them itself (CX-31 to CX-37); listed for the IPv6 firewall and the screens. */
     private fun declareEmulePorts(s: UserSettings) {
@@ -2254,6 +2287,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (s.peertube) list += fr.lillite.partage.search.PeerTubeSource()
         if (!s.bittorrent) return
         list += publicSources().filter { it.name !in s.disabledSources }
+        // LH-7: Tribler's decentralised search, while its node runs
+        if (btSettings().tribler && "Tribler" !in s.disabledSources) list += fr.lillite.partage.tribler.TriblerSearchSource { tribler.current() }
         if (torrent.dhtIndex.size > 0) list += fr.lillite.partage.bittorrent.DhtIndexSource(torrent.dhtIndex) { torrent.scrapeSoon(it) }
         if (s.ed2k && ed2k.indexPeers().isNotEmpty()) {
             // RS-31: what other users share joins our index too, once its metadata is read from the swarm (hashes only).

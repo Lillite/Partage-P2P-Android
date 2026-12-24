@@ -481,4 +481,21 @@
     <string name="recherche_compter_sources_aide">Beaucoup de sites ne donnent qu\'un lien magnet, sans sources. L\'appli les demande alors aux trackers publics, par paquets, jamais pour un torrent privé ni à travers un proxy.</string>
     <string name="recherche_compter_sources_dht">Demander aussi à la DHT</string>
     <string name="recherche_compter_sources_dht_aide">Pour les résultats qu\'aucun tracker public ne connaît : trois par paquet de résultats, l\'un après l\'autre. Coupé par défaut : à l\'essai, les trackers donnaient les sources de 87 % des résultats, la DHT n\'en ajoutait qu\'un point.</string>
+    <!-- LH-11, LH-12 : réseau Tribler -->
+    <string name="tribler_titre">Réseau Tribler</string>
+    <string name="tribler_aide">La recherche décentralisée de Tribler, sans aucun site : vos recherches BitTorrent partent aussi vers des utilisateurs de Tribler, et les torrents qu\'ils connaissent arrivent dans les résultats. Son port UDP est dans l\'état des ports ci-dessus.</string>
+    <string name="tribler_marche">En marche (port UDP %1$d)</string>
+    <string name="tribler_demarrage">Démarrage en cours…</string>
+    <string name="tribler_pairs">Pairs Tribler connus : %1$d</string>
+    <string name="tribler_connus">Torrents appris sur Tribler : %1$d</string>
+    <string name="tribler_paquets">Paquets envoyés : %1$d, reçus : %2$d</string>
+    <string name="tribler_derniere">Dernière recherche : envoyée à %1$d pairs, %2$d ont répondu</string>
+    <string name="tribler_arret">À l\'arrêt : %1$s</string>
+    <string name="tribler_pourquoi_bt">BitTorrent est arrêté</string>
+    <string name="tribler_pourquoi_coupure">coupure générale (VPN coupé)</string>
+    <string name="tribler_pourquoi_port">le port UDP %1$d est pris par une autre appli (un autre sera tiré)</string>
+    <string name="tribler_pourquoi_reglage">coupé dans les réglages (Découverte de pairs)</string>
+    <string name="tribler_pourquoi_proxy">un proxy est réglé pour BitTorrent : Tribler passerait à côté</string>
+    <string name="tribler_pourquoi_anonyme">mode anonyme de BitTorrent</string>
+    <string name="tribler_vie_privee">Ce que voient les utilisateurs de Tribler : les mots de chaque recherche et votre adresse IP (comme pour toute recherche sans site). Jamais vos téléchargements : on ne leur propose que des torrents appris sur Tribler, jamais un torrent privé.</string>
 </resources>

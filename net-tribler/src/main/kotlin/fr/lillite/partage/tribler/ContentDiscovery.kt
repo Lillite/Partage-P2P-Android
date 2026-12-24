@@ -26,7 +26,8 @@ class ContentDiscovery(
     private val answerOthers: () -> Boolean = { true },
     private val version: String = "Partage P2P",
     bootstrap: () -> List<InetSocketAddress> = { Bootstrap.resolve() },
-) : Community(node, COMMUNITY_ID, bootstrap) {
+    maxPeers: Int = 30,
+) : Community(node, COMMUNITY_ID, bootstrap, maxPeers) {
 
     /** One search in flight: its number with each peer, what came back. */
     class Search(val text: String, val onResults: (Ipv8Peer, List<TorrentMetadata>) -> Unit) {
@@ -43,9 +44,14 @@ class ContentDiscovery(
     private val nextId = AtomicInteger(Random.nextInt(1, Int.MAX_VALUE / 2))
     private val serving = AtomicBoolean(false)
 
+    /** The last search sent (LH-11: how many peers it reached and how many answered, never its words on screen). */
+    @Volatile var last: Search? = null
+        private set
+
     /** LH-3: sends [text] to up to [QUERY_PEERS] peers; results come through [Search.onResults]. */
     fun search(text: String, onResults: (Ipv8Peer, List<TorrentMetadata>) -> Unit): Search {
         val s = Search(text, onResults)
+        last = s
         val fts = ftsQuery(text) ?: return s
         val json = """{"first": 1, "last": 50, "sort_by": null, "sort_desc": true, "hide_xxx": false, "category": null, "txt_filter": ${JsonPrimitive(fts)}}"""
         for (p in peers().shuffled().take(QUERY_PEERS)) {

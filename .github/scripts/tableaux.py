@@ -101,6 +101,7 @@ CLASSES_CLIENTS = {
     "I2psnarkInteropTest": ("I2P", "i2psnark"),
     "VuzeBiglyBtInteropTest": ("DHT Vuze", "BiglyBT"),
     "QbtApiInteropTest": ("API qBittorrent", "qbittorrent-api"),
+    "TriblerInteropTest": ("Tribler", "Tribler"),
 }
 # Méthode de test -> libellé lisible (une méthode inconnue garde son nom)
 LIBELLES = {
@@ -122,6 +123,7 @@ LIBELLES = {
     "ourDhtAndI2psnarkTalk": "DHT I2P : échanges KRPC signés",
     "bothWays": "DHT Vuze : ping, table, écriture et lecture de pairs dans les deux sens",
     "qbittorrentApiDrivesOurApi": "API qBittorrent : connexion, ajout, lectures, actions, synchronisation, clé d'API",
+    "searchBothWaysWithRealTribler": "Tribler : découverte, recherche dans les deux sens, signatures et santé",
 }
 
 

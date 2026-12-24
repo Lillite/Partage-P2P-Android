@@ -472,4 +472,21 @@
     <string name="recherche_compter_sources_aide">Many sites give only a magnet link, without sources. The app then asks the public trackers, in batches, never for a private torrent nor through a proxy.</string>
     <string name="recherche_compter_sources_dht">Also ask the DHT</string>
     <string name="recherche_compter_sources_dht_aide">For the results no public tracker knows: three per batch of results, one after the other. Off by default: in testing, the trackers gave the sources of 87% of the results, the DHT added only one point.</string>
+    <!-- LH-11, LH-12 : réseau Tribler -->
+    <string name="tribler_titre">Tribler network</string>
+    <string name="tribler_aide">Tribler\'s decentralised search, with no site at all: your BitTorrent searches also go to Tribler users, and the torrents they know arrive in the results. Its UDP port is in the port status above.</string>
+    <string name="tribler_marche">Running (UDP port %1$d)</string>
+    <string name="tribler_demarrage">Starting…</string>
+    <string name="tribler_pairs">Tribler peers known: %1$d</string>
+    <string name="tribler_connus">Torrents learned on Tribler: %1$d</string>
+    <string name="tribler_paquets">Packets sent: %1$d, received: %2$d</string>
+    <string name="tribler_derniere">Last search: sent to %1$d peers, %2$d answered</string>
+    <string name="tribler_arret">Stopped: %1$s</string>
+    <string name="tribler_pourquoi_bt">BitTorrent is stopped</string>
+    <string name="tribler_pourquoi_coupure">kill switch (VPN down)</string>
+    <string name="tribler_pourquoi_port">UDP port %1$d is taken by another app (another one will be drawn)</string>
+    <string name="tribler_pourquoi_reglage">turned off in the settings (Peer discovery)</string>
+    <string name="tribler_pourquoi_proxy">a proxy is set for BitTorrent: Tribler would go around it</string>
+    <string name="tribler_pourquoi_anonyme">BitTorrent anonymous mode</string>
+    <string name="tribler_vie_privee">What Tribler users see: the words of each search and your IP address (as for any search without a site). Never your downloads: only torrents learned on Tribler are offered to them, never a private torrent.</string>
 </resources>

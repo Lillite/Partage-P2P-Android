@@ -25,7 +25,7 @@ dependencies {
 }
 
 tasks.test {
-    // LH-3, LH-21: the interop test drives a real py-ipv8 when the CI gives its Python (property tribler.python)
-    System.getProperty("tribler.python")?.let { systemProperty("tribler.python", it) }
+    // LH-3, LH-21: the interop test drives the real Tribler when the CI gives its Python and its sources
+    for (p in listOf("tribler.python", "tribler.src")) System.getProperty(p)?.let { systemProperty(p, it) }
     testLogging { events("passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

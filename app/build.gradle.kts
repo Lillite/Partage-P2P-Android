@@ -245,6 +245,8 @@ dependencies {
     implementation(project(":net-bittorrent"))
     implementation(project(":net-ed2k"))
     implementation(project(":net-i2p"))
+    // LH-1..12: the Tribler network (IPv8, Content Discovery), pure Kotlin
+    implementation(project(":net-tribler"))
     // Seulement le contrat d'échange avec l'extension RAR (Apache-2.0), jamais l'extension elle-même.
     implementation(project(":extension-rar-contrat"))
 

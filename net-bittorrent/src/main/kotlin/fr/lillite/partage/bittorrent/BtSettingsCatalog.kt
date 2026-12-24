@@ -237,6 +237,20 @@ object BtSettingsCatalog {
             { it.vuzeDht }, { b, v -> b.copy(vuzeDht = v) },
         )
         bool("vuzeDhtIpv6", S.DISCOVERY, "DHT Vuze en IPv6", "Rejoint aussi le réseau IPv6 de la DHT Vuze (si le téléphone a une adresse IPv6).", { it.vuzeDhtIpv6 }, { b, v -> b.copy(vuzeDhtIpv6 = v) })
+        bool(
+            "tribler", S.DISCOVERY, "Réseau Tribler (recherche)",
+            "Cherche aussi sur le réseau de Tribler, sans aucun site : chaque recherche part vers 20 utilisateurs de Tribler, " +
+                "qui voient ses mots. Se coupe seul avec un proxy ou le mode anonyme, suit l'interface choisie (VPN).",
+            { it.tribler }, { b, v -> b.copy(tribler = v) },
+        )
+        bool(
+            "triblerAnswer", S.DISCOVERY, "Répondre aux recherches Tribler",
+            "Répond aux recherches des autres avec les seuls torrents appris sur Tribler : jamais vos téléchargements, jamais un torrent privé.",
+            { it.triblerAnswer }, { b, v -> b.copy(triblerAnswer = v) },
+        )
+        num("triblerStoreSize", S.DISCOVERY, "Torrents Tribler gardés", "Retrouvés aussitôt à la recherche suivante, et proposés aux autres.", "", 1_000, 200_000, { it.triblerStoreSize }, { b, v -> b.copy(triblerStoreSize = v) })
+        num("triblerMaxPeers", S.DISCOVERY, "Pairs Tribler", "Utilisateurs de Tribler gardés en contact (30 comme Tribler) ; chaque recherche part vers 20 d'entre eux.", "", 5, 100, { it.triblerMaxPeers }, { b, v -> b.copy(triblerMaxPeers = v) })
+        num("triblerPort", S.DISCOVERY, "Port UDP de Tribler", "0 : tiré une fois au hasard, puis gardé.", "", 0, 65_535, { it.triblerPort }, { b, v -> b.copy(triblerPort = v) })
         bool("webtorrent", S.DISCOVERY, "WebTorrent (pairs des navigateurs)", "Échange aussi avec les essaims WebTorrent des navigateurs (WebRTC), par les trackers wss://.", { it.webtorrent }, { b, v -> b.copy(webtorrent = v) })
         bool("addWebTorrentTrackers", S.DISCOVERY, "Trackers WebTorrent publics", "Ajoute aux torrents publics les trackers WebTorrent en service (liste vérifiée chaque jour) pour rencontrer les pairs des navigateurs. Jamais aux torrents privés.", { it.addWebTorrentTrackers }, { b, v -> b.copy(addWebTorrentTrackers = v) })
         num("webtorrentOffers", S.DISCOVERY, "WebTorrent : offres par annonce", "Connexions WebRTC proposées à chaque annonce à un tracker WebTorrent.", "", 1, 100, { it.webtorrentOffers }, { b, v -> b.copy(webtorrentOffers = v) })

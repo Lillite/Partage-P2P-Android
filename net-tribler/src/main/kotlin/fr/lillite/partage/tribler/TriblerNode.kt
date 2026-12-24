@@ -25,16 +25,29 @@ class TriblerNode(
     version: String = "Partage P2P",
     storeCapacity: Int = TriblerStore.DEFAULT_CAPACITY,
     bootstrap: () -> List<java.net.InetSocketAddress> = { Bootstrap.resolve() },
+    maxPeers: Int = 30,
 ) : AutoCloseable {
     val node = Ipv8Node(key, port, gate)
     val store = TriblerStore(storeCapacity)
-    val discovery = ContentDiscovery(node, store, answerOthers, version, bootstrap)
+    val discovery = ContentDiscovery(node, store, answerOthers, version, bootstrap, maxPeers)
     @Volatile private var timer: ScheduledExecutorService? = null
 
     /** What the status page shows (LH-11). */
-    data class Status(val running: Boolean, val port: Int, val peers: Int, val known: Int, val received: Long, val sent: Long)
+    data class Status(
+        val running: Boolean,
+        val port: Int,
+        val peers: Int,
+        val known: Int,
+        val received: Long,
+        val sent: Long,
+        val lastAsked: Int = 0,
+        val lastAnswered: Int = 0,
+    )
 
-    fun status() = Status(timer != null, node.localPort, discovery.peerCount(), store.size(), node.received.get(), node.sent.get())
+    fun status(): Status {
+        val l = discovery.last
+        return Status(timer != null, node.localPort, discovery.peerCount(), store.size(), node.received.get(), node.sent.get(), l?.peersAsked?.get() ?: 0, l?.peersAnswered?.get() ?: 0)
+    }
 
     @Synchronized fun start() {
         if (timer != null) return
@@ -88,8 +101,11 @@ class TriblerSearchSource(private val tribler: () -> TriblerNode?) : SearchSourc
                 delay(STEP_MS)
                 waited += STEP_MS
             }
-            t.discovery.search(query.text) { _, entries -> entries.forEach(::emit) }
-            delay(ANSWER_WAIT_MS)
+            // no peer at all (no network, kill switch): nothing to wait for
+            if (t.discovery.peerCount() > 0) {
+                t.discovery.search(query.text) { _, entries -> entries.forEach(::emit) }
+                delay(ANSWER_WAIT_MS)
+            }
             close()
         }
         awaitClose { job.cancel() }
