@@ -25,7 +25,7 @@ jobs:
     permissions:
       contents: read        # comparaison des branches
       # État de fusion, fichiers et commentaire sur la PR : commenter une PR par l'API des tickets
-      # exige le droit d'écriture sur les PR (le seul droit d'écriture des tickets est refusé : 403 vu le 24 déc.).
+      # exige le droit d'écriture sur les PR (le droit d'écriture des tickets seul ne suffit pas : 403 vu le 24 déc. 2026).
       pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
