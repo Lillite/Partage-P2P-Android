@@ -26,8 +26,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -47,7 +47,7 @@ internal const val SPLIT_MAX = 0.7f
 
 /**
  * LF-9 / GE-2: the width a list screen really gets (a navigation rail takes its own) and the share
- * of it the list keeps. Measured on the screen itself, the screen's width until then. The share is
+ * of it the list keeps. Measured on the screen itself, the window's width until then. The share is
  * kept on rotation; [wide] says whether the detail goes beside the list or covers it.
  */
 @Stable
@@ -89,9 +89,10 @@ class ListDetailState internal constructor(
 @Composable
 fun rememberListDetail(): ListDetailState {
     val density = LocalDensity.current.density
-    val screen = LocalConfiguration.current.screenWidthDp
-    // a new screen size (rotation, fold) forgets the last measure until the next one
-    val measured = remember(density, screen) { mutableIntStateOf(0) }
+    // the window's width until the screen is measured (a split screen or a free window counts)
+    val screen = (LocalWindowInfo.current.containerSize.width / density).toInt()
+    // kept across a change of window size: onSizeChanged gives the new width at the next layout
+    val measured = remember { mutableIntStateOf(0) }
     val share = rememberSaveable { mutableFloatStateOf(0.5f) }
     return remember(density, screen) { ListDetailState(density, screen, measured, share) }
 }

@@ -99,6 +99,7 @@ class EnginesProbe(private val vm: MainViewModel) : NetworkProbe {
                 dhtNodes = t.stats.value.dhtNodes,
                 // the names only, and never beside a proxy, I2P or the anonymous mode (same rule as at start)
                 deadRouters = if (DhtRoutersCheck.allowed(bt)) DhtRoutersCheck.check(bt.dhtBootstrapNodes).dead else null,
+                skippedRouters = t.bootstrapPlan.value.skipped,
             )
 
             Check.DHT_INDEX -> Measure(indexed = t.dhtIndex.size)

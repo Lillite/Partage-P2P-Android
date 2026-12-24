@@ -142,11 +142,158 @@ public class NodeImpl implements ReqDispatcher {
     }
 
     public void addNode(final Endpoint ep, final KadId id) throws JED2KException {
-        Kad2HelloReq hello = new Kad2HelloReq();
-        hello.setKid(getSelf());
-        hello.getVersion().assign(PacketCombiner.KADEMLIA_VERSION);
-        hello.getPortTcp().assign(tcpPort);
+        // its version is unknown: eMule then writes its hello for a node of its own version
+        Kad2HelloReq hello = myDetails(new Kad2HelloReq(), kadVersion() & 0xFF, false);
         invoke(hello, ep, new NullObserver(new Single(this, id), ep, id, 0, (byte)0));
+    }
+
+    // ---- RS-44: Kad version 0x0a duties (eMule 0.72a) ----
+
+    /** The Kad version we announce (0x0a, or 0x05 in the fallback). */
+    public byte kadVersion() {
+        final DhtTracker t = tracker;
+        return t != null ? t.getKadVersion() : PacketCombiner.KADEMLIA_VERSION;
+    }
+
+    /** The 0x05 fallback (KadConfig.legacyKad05): the old packets only. */
+    public boolean legacyKad() {
+        return (kadVersion() & 0xFF) < PacketCombiner.KADEMLIA_VERSION6_49aBETA;
+    }
+
+    /**
+     * Our hello (eMule's SendMyDetails) for a node of [targetVersion] (0: unknown): Kad ID, TCP
+     * port, version, and for nodes of Kad 8 or more TAG_KADMISCOPTIONS when we are firewalled or
+     * ask for a KADEMLIA2_HELLO_RES_ACK: bit 0 UDP firewalled, bit 1 TCP firewalled, bit 2 ACK wanted.
+     * Bit 0 stays clear: eMule sets it only from a conclusive UDP firewall test (CUDPFirewallTester,
+     * KADEMLIA2_FIREWALLUDP answers to its OP_FWCHECKUDPREQ, or its 6-minute timeout), and we run
+     * none; what we know of UDP ({@link FirewallCheck#isUdpOpen}: requests from nodes we never wrote
+     * to) can only prove the port open, never closed. Claiming it would also make eMule drop us
+     * from its table (AddContact_KADEMLIA2).
+     */
+    <T extends Kad2Hello> T myDetails(final T h, int targetVersion, boolean requestAck) {
+        h.setKid(getSelf());
+        h.getPortTcp().assign(tcpPort);
+        h.getVersion().assign(kadVersion());
+        if (!legacyKad() && targetVersion >= PacketCombiner.KADEMLIA_VERSION_049) {
+            final boolean tcpFirewalled = isFirewalled();
+            final boolean udpFirewalled = false; // no conclusive UDP test of ours: see above
+            if (requestAck || tcpFirewalled || udpFirewalled) {
+                int misc = (requestAck ? 0x04 : 0) | (tcpFirewalled ? 0x02 : 0) | (udpFirewalled ? 0x01 : 0);
+                h.getInfo().add(Tag.tag(Tag.TAG_KADMISCOPTIONS, null, (byte) misc).kadForm());
+            }
+        }
+        return h;
+    }
+
+    /** What a hello says beyond the ID (eMule's AddContact_KADEMLIA2). */
+    static final class HelloOptions {
+        boolean udpFirewalled;
+        boolean tcpFirewalled;
+        /** Only from a node of Kad 8 or more. */
+        boolean requestsAck;
+    }
+
+    static HelloOptions helloOptions(final Kad2Hello h) {
+        HelloOptions o = new HelloOptions();
+        final int version = h.getVersion().intValue() & 0xFF;
+        for (final Tag t : h.getInfo()) {
+            if (t.getId() != Tag.TAG_KADMISCOPTIONS || t.isRawValue()) continue;
+            int v;
+            try {
+                v = t.intValue();
+            } catch (JED2KException | RuntimeException e) {
+                continue;
+            }
+            o.udpFirewalled = (v & 0x01) != 0;
+            o.tcpFirewalled = (v & 0x02) != 0;
+            o.requestsAck = (v & 0x04) != 0 && version >= (PacketCombiner.KADEMLIA_VERSION_049 & 0xFF);
+        }
+        return o;
+    }
+
+    /** The Kad ID our request to [o]'s node is keyed with: only for nodes of Kad 6+ whose ID we really know. */
+    static KadId cryptTarget(final Observer o) {
+        if (o == null || (o.getVersion() & 0xFF) < PacketCombiner.KADEMLIA_VERSION6_49aBETA) return null;
+        final KadId id = o.getId();
+        return id == null || id.isAllZeros() ? null : id;
+    }
+
+    /** A HELLO_RES of ours that asked for a KADEMLIA2_HELLO_RES_ACK: the contact it would add. */
+    private static final class AckWanted {
+        final KadId id;
+        final Endpoint ep;
+        final int tcpPort;
+        final byte version;
+        final long at;
+        AckWanted(KadId id, Endpoint ep, int tcpPort, byte version, long at) {
+            this.id = id; this.ep = ep; this.tcpPort = tcpPort; this.version = version; this.at = at;
+        }
+    }
+
+    /** How long a HELLO_RES waits for its ACK (eMule tracks sent packets about as long). */
+    public static final long ACK_WAIT_MS = 180_000;
+    private final LinkedHashMap<Integer, AckWanted> acksWanted = new LinkedHashMap<Integer, AckWanted>(64, 0.75f, false) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Integer, AckWanted> e) { return size() > 1024; }
+    };
+
+    /** Contacts that HELLO_RES_ACK proved and that are in our table now (tests, Kad screen). */
+    private int verifiedByAck = 0;
+
+    public int getVerifiedByAck() { return verifiedByAck; }
+
+    /** KADEMLIA2_HELLO_RES_ACK we sent (nodes of Kad 8+ that asked to verify us). */
+    private int helloAcksSent = 0;
+
+    public int getHelloAcksSent() { return helloAcksSent; }
+
+    /**
+     * KADEMLIA2_HELLO_RES_ACK: the node we asked for it in our HELLO_RES proves its IP (the packet
+     * carries the verify key we gave it), and goes into our table, as eMule's VerifyContact.
+     */
+    void processHelloResAck(final Kad2HelloResAck ack, final Endpoint ep) {
+        final AckWanted w = acksWanted.get(ep.getIP());
+        if (w == null || Time.currentTime() - w.at > ACK_WAIT_MS) {
+            log.debug("[node] unrequested HELLO_RES_ACK from {}", ep);
+            return;
+        }
+        if (!tracker.currentValidReceiverKey()) {
+            log.debug("[node] HELLO_RES_ACK from {} without our verify key, ignored", ep);
+            return;
+        }
+        acksWanted.remove(ep.getIP());
+        if (!ack.getKid().equals(w.id)) {
+            log.debug("[node] HELLO_RES_ACK from {} for another ID", ep);
+            return;
+        }
+        if (table.nodeSeen(w.id, w.ep, w.tcpPort, w.version) || table.findNode(w.ep) != null) verifiedByAck++;
+        log.debug("[node] contact {} verified by HELLO_RES_ACK", ep);
+    }
+
+    /**
+     * OP_FWCHECKUDPREQ (eMule's CUpDownClient::ProcessFirewallCheckUDPRequest): KADEMLIA2_FIREWALLUDP
+     * to the intern port, and to the extern one when it is set and different, keyed with the sender
+     * key the request carried; error 1 when the result may be biased (we know that client already).
+     */
+    void answerUdpFirewallCheck(final java.net.InetAddress ip, int internPort, int externPort, int senderKey, boolean busy) {
+        if (legacyKad() || tracker == null || ip == null || internPort <= 0 || internPort > 0xFFFF) return;
+        final InetSocketAddress to = new InetSocketAddress(ip, internPort);
+        if (!guard.allowRequest(to, KadGuard.Kind.FIREWALL)) {
+            log.debug("[node] UDP firewall check of {} over the limit", ip);
+            return;
+        }
+        final boolean known = busy || table.hasIp(Endpoint.fromInet(to).getIP());
+        tracker.write(new Kad2FirewalledUdp(known, internPort), to, null, senderKey);
+        if (externPort > 0 && externPort <= 0xFFFF && externPort != internPort) {
+            tracker.write(new Kad2FirewalledUdp(known, externPort), new InetSocketAddress(ip, externPort), null, senderKey);
+        }
+        log.debug("[node] answered UDP firewall check of {} ({}/{})", ip, internPort, externPort);
+    }
+
+    /** OP_KAD_FWTCPCHECK_ACK over TCP: counted only from a node we asked (eMule's IsKadFirewallCheckIP). */
+    void tcpFirewallAck(final java.net.InetAddress ip) {
+        if (legacyKad() || ip == null) return;
+        if (!firewall.ack(Endpoint.fromInet(new InetSocketAddress(ip, 0)))) log.debug("[node] unrequested TCP firewall ack from {}", ip);
     }
 
     /**
@@ -155,10 +302,7 @@ public class NodeImpl implements ReqDispatcher {
      * @throws JED2KException
      */
     public void addKadNode(final KadEntry entry) throws JED2KException {
-        Kad2HelloReq hello = new Kad2HelloReq();
-        hello.setKid(getSelf());
-        hello.getVersion().assign(PacketCombiner.KADEMLIA_VERSION);
-        hello.getPortTcp().assign(tcpPort);
+        Kad2HelloReq hello = myDetails(new Kad2HelloReq(), entry.getVersion() & 0xFF, false);
         invoke(hello, entry.getKadEndpoint().getEndpoint()
                 , new NullObserver(new Single(this, entry.getKid())
                         , entry.getKadEndpoint().getEndpoint()
@@ -533,6 +677,11 @@ public class NodeImpl implements ReqDispatcher {
             return;
         }
 
+        if (s instanceof Kad2HelloResAck) {
+            if (!legacyKad()) processHelloResAck((Kad2HelloResAck) s, ep);
+            return;
+        }
+
         Observer o = rpc.incoming(s, ep);
 
         if (o != null) {
@@ -544,10 +693,23 @@ public class NodeImpl implements ReqDispatcher {
 
             if (s instanceof Kad2HelloRes) {
                 Kad2HelloRes res = (Kad2HelloRes)s;
-                table.nodeSeen(res.getKid()
-                        , o.getEndpoint()
-                        , res.getPortTcp().intValue()
-                        , res.getVersion().byteValue());
+                final HelloOptions opts = helloOptions(res);
+                // eMule adds no UDP firewalled node to its table (AddContact_KADEMLIA2)
+                if (legacyKad() || !opts.udpFirewalled) {
+                    table.nodeSeen(res.getKid()
+                            , o.getEndpoint()
+                            , res.getPortTcp().intValue()
+                            , res.getVersion().byteValue());
+                }
+                if (!legacyKad() && opts.requestsAck) {
+                    // the three-way handshake: keyed with the sender key of that HELLO_RES only
+                    if (tracker.currentSenderKey() == 0) {
+                        log.debug("[node] {} asks for HELLO_RES_ACK without a sender key", address);
+                    } else {
+                        tracker.write(new Kad2HelloResAck(getSelf()), address, null, tracker.currentSenderKey());
+                        helloAcksSent++;
+                    }
+                }
             }
             else if (s instanceof Kad2BootstrapRes) {
                 // update self in routing table
@@ -571,14 +733,23 @@ public class NodeImpl implements ReqDispatcher {
     }
 
     private void sendSearchResult(final InetSocketAddress address, final KadId target, final Collection<IndexedImpl.Published> publishes) {
+        sendSearchResult(address, target, publishes, false);
+    }
+
+    /** [keywords]: keyword answers, with the AICH hashes publishers reported (Kad 9). */
+    private void sendSearchResult(final InetSocketAddress address, final KadId target, final Collection<IndexedImpl.Published> publishes, boolean keywords) {
         if (publishes != null) {
             int collected = 0;
             int bytesAllocated = 0;
             Kad2SearchRes keywordsSearchRes = new Kad2SearchRes(self, target);
+            // the packet's own bytes (header, both IDs, result count): the limit holds the whole packet
+            // (the 0x05 fallback keeps its old count, header only)
+            final int head = KadPacketHeader.KAD_SIZE + (legacyKad() ? 0 : keywordsSearchRes.bytesCount());
 
             for(final IndexedImpl.Published p: publishes) {
+                final KadSearchEntry e = keywords && !legacyKad() ? index.resultEntry(p) : p.getEntry();
                 // limit was reached - send packet
-                if (collected > 50 || (bytesAllocated + p.getEntry().bytesCount() + KadPacketHeader.KAD_SIZE) > tracker.getOutputBufferLimit()) {
+                if (collected > 50 || (bytesAllocated + e.bytesCount() + head) > tracker.getOutputBufferLimit()) {
                     assert bytesAllocated <= tracker.getOutputBufferLimit();
                     tracker.write(keywordsSearchRes, address);
                     keywordsSearchRes = new Kad2SearchRes(self, target);
@@ -586,9 +757,9 @@ public class NodeImpl implements ReqDispatcher {
                     bytesAllocated = 0;
                 }
 
-                keywordsSearchRes.getResults().add(p.getEntry());
+                keywordsSearchRes.getResults().add(e);
                 ++collected;
-                bytesAllocated += p.getEntry().bytesCount();
+                bytesAllocated += e.bytesCount();
             }
 
             assert collected >= 0;
@@ -621,7 +792,7 @@ public class NodeImpl implements ReqDispatcher {
                 return false;
             }
 
-            if (tracker.write(s, ep.toInetSocketAddress())) {
+            if (tracker.write(s, ep.toInetSocketAddress(), legacyKad() ? null : cryptTarget(o))) {
                 // register transaction if packet was sent
                 rpc.invoke(o);
                 o.setWasSent(true);
@@ -693,11 +864,25 @@ public class NodeImpl implements ReqDispatcher {
     public void process(Kad2HelloReq p, InetSocketAddress address) {
         assert tracker != null;
         final Endpoint ep = Endpoint.fromInet(address);
-        Kad2HelloRes hello = new Kad2HelloRes();
-        hello.setKid(getSelf());
-        hello.getPortTcp().assign(tcpPort);
-        hello.getVersion().assign(PacketCombiner.KADEMLIA_VERSION);
-        tracker.write(hello, address);
+        final int version = p.getVersion().intValue() & 0xFF;
+        boolean requestAck = false;
+        if (!legacyKad() && version >= PacketCombiner.KADEMLIA_VERSION6_49aBETA && !helloOptions(p).udpFirewalled) {
+            // eMule's Process_KADEMLIA2_HELLO_REQ: a node whose packet carries the verify key we
+            // gave it has proved its IP; one of Kad 8+ that has not is asked for a HELLO_RES_ACK
+            final Pair<NodeEntry, RoutingTable.RoutingTableBucket> known = table.findNode(ep);
+            final boolean verified = tracker.currentValidReceiverKey()
+                    || (known != null && known.left.getId().equals(p.getKid()) && known.left.isPinged());
+            if (verified) {
+                table.nodeSeen(p.getKid(), ep, p.getPortTcp().intValue(), (byte) version);
+            } else if (version >= (PacketCombiner.KADEMLIA_VERSION_049 & 0xFF)) {
+                requestAck = true;
+                acksWanted.remove(ep.getIP());
+                acksWanted.put(ep.getIP(), new AckWanted(p.getKid(), ep, p.getPortTcp().intValue(), (byte) version, Time.currentTime()));
+            }
+        }
+        Kad2HelloRes hello = myDetails(new Kad2HelloRes(), version, requestAck);
+        // keyed with its Kad ID (and its sender key) for Kad 6+, as eMule's SendMyDetails
+        tracker.write(hello, address, legacyKad() || version < PacketCombiner.KADEMLIA_VERSION6_49aBETA ? null : p.getKid());
         log.debug("[node] >> {}: {}", ep, hello);
     }
 
@@ -754,7 +939,7 @@ public class NodeImpl implements ReqDispatcher {
         if (!entries.isEmpty()) {
             Kad2BootstrapRes kbr = new Kad2BootstrapRes();
             kbr.setKid(getSelf());
-            kbr.setVersion(Unsigned.uint8(PacketCombiner.KADEMLIA_VERSION));
+            kbr.setVersion(Unsigned.uint8(kadVersion()));
             kbr.setPortTcp(Unsigned.uint16(tcpPort));
 
             for (NodeEntry ne : entries) {
@@ -786,6 +971,11 @@ public class NodeImpl implements ReqDispatcher {
             }
         }
 
+        // RS-44 (Kad 9): as eMule's storer, result tags (TAG_PUBLISHINFO, TAG_KADAICHHASHRESULT) are
+        // filtered, and the publisher's TAG_KADAICHHASHPUB is kept apart, never in the tag list
+        final List<byte[]> aichs = new ArrayList<>();
+        for (final KadSearchEntry kse : p.getSources()) aichs.add(legacyKad() ? null : takeAich(kse));
+
         if (storagePoint != null) {
             log.debug("[node] store publish keys request in storage {}"
                     , storagePoint);
@@ -793,10 +983,14 @@ public class NodeImpl implements ReqDispatcher {
         }
 
         int count = 0;
+        int i = 0;
+        final Long publisher = address != null && address.getAddress() instanceof java.net.Inet4Address
+                ? (long) Endpoint.fromInet(address).getIP() & 0xFFFFFFFFL : null;
         for(KadSearchEntry kse: p.getSources()) {
+            final byte[] aich = aichs.get(i++);
             // real publish request - temporary write it to local index
             if (index != null && address != null) {
-                index.addKeyword(p.getKeywordId(), kse, Time.currentTime());
+                index.addKeyword(p.getKeywordId(), kse, Time.currentTime(), legacyKad() ? null : publisher, aich);
                 count++;
                 java.util.function.Consumer<KadSearchEntry> listener = tracker.publishListener;
                 if (listener != null) {
@@ -896,7 +1090,7 @@ public class NodeImpl implements ReqDispatcher {
                 }
                 found = kept;
             }
-            sendSearchResult(address, p.getTarget(), found);
+            sendSearchResult(address, p.getTarget(), found, true);
         } else {
             log.debug("[node] index is not created, unable to answer for search keywords {}", p.getTarget());
         }
@@ -918,6 +1112,29 @@ public class NodeImpl implements ReqDispatcher {
 
     public InetSocketAddress getStoragePoint() {
         return storagePoint;
+    }
+
+    /**
+     * Takes the result-only tags (TAG_PUBLISHINFO, TAG_KADAICHHASHRESULT) and TAG_KADAICHHASHPUB out
+     * of a published keyword entry; returns the first well-formed AICH hash (20 bytes), or null
+     * (eMule's Process_KADEMLIA2_PUBLISH_KEY_REQ and CEntry::AddTag).
+     */
+    static byte[] takeAich(final KadSearchEntry kse) {
+        byte[] aich = null;
+        for (final Iterator<Tag> it = kse.getInfo().iterator(); it.hasNext(); ) {
+            final Tag t = it.next();
+            if (t.getId() == Tag.TAG_PUBLISHINFO || t.getId() == Tag.TAG_KADAICHHASHRESULT) {
+                it.remove();
+            } else if (t.getId() == Tag.TAG_KADAICHHASHPUB) {
+                it.remove();
+                try {
+                    if (aich == null && t.isRawValue() && t.bsobValue().length == 20) aich = t.bsobValue().clone();
+                } catch (JED2KException | RuntimeException e) {
+                    // a bad tag is dropped
+                }
+            }
+        }
+        return aich;
     }
 
     private void addSourceIp(final KadSearchEntry entry, final Endpoint ep) {

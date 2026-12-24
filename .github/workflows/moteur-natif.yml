@@ -56,6 +56,13 @@ jobs:
         if: matrix.cible == 'linux-x86_64' && steps.cache.outputs.cache-hit != 'true'
         timeout-minutes: 30
         run: native/tests/banc-hachage-v2.sh 300 4
+      # Correctifs 0013 à 0016 et protections reprises de l'amont (RS-48, docs/CORRECTIFS.md) :
+      # tests C++ de libtorrent (liste des pairs, filtre d'IP en DHT et en WebRTC, anti-inondation
+      # IPv6 de la DHT), compilés contre les mêmes bibliothèques statiques.
+      - name: Tests C++ de libtorrent (filtres, DHT, liste des pairs)
+        if: matrix.cible == 'linux-x86_64' && steps.cache.outputs.cache-hit != 'true'
+        timeout-minutes: 45
+        run: native/tests/tests-libtorrent.sh
       # Le hachage des pièces (SHA-1, SHA-256) doit passer par les instructions ARMv8 :
       # OpenSSL les choisit à l'exécution, encore faut-il qu'elles soient compilées.
       - name: Hachage matériel ARMv8 présent

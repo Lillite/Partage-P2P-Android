@@ -108,8 +108,11 @@ La mesure uTP de `PerformanceTest` dépend du plafond des tampons de socket du s
 - **Pas d'IPv6 sur les machines GitHub** : un nœud qui n'a qu'une adresse IPv6 (`router.silotis.us`)
   ne peut pas y être pingué. La « Veille nœuds DHT » l'affiche « NON TESTABLE » au lieu de « SILENCE ».
   Un nœud muet plusieurs lundis de suite est ajouté à `MUETS_CONNUS` (`.github/scripts/dht_amorcage.py`)
-  avec son constat : il reste dans l'appli, apparaît chaque lundi comme « MUET CONNU », et seul un
-  nouveau nœud muet ouvre un ticket (#104).
+  et à `DhtBootstrap.CATALOGUE_MUTE` (l'auto-test vérifie qu'ils concordent) avec son constat : il reste
+  dans l'appli, sauté au démarrage (RS-38), apparaît chaque lundi comme « MUET CONNU », et seul un
+  nouveau nœud muet ouvre un ticket (#104). Il sort aussi de `DhtBootstrap.CATALOGUE_ALIVE` s'il y était :
+  le tableau marque un nœud de ce catalogue qui ne répond plus, et l'auto-test vérifie que chacun est
+  dans `DHT_ROUTERS` (donc pingué chaque lundi) et n'est pas un muet connu.
 - **Artefact à plusieurs chemins** : `upload-artifact` range les fichiers sous l'ancêtre commun
   de ses chemins (`resultats/junit/…` avec `eai-logs/…` pour eMuleAI, ou avec `journaux/…` pour
   BitTorrent), pas à la racine. Un script qui
