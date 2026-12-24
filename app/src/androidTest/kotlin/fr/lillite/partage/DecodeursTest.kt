@@ -155,7 +155,7 @@ class DecodeursTest {
             // and the AC-3 track is really there but has no decoder left: not supported, not chosen
             val audio = main { PlaybackService.current!!.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO } }
             assertEquals("une piste AC-3 vue", 1, audio.size)
-            assertTrue("AC-3 sans décodeur en matériel seulement", main { !audio[0].isSupported(0) && !audio[0].isSelected })
+            assertTrue("AC-3 sans décodeur en matériel seulement", main { !audio[0].isTrackSupported(0) && !audio[0].isSelected })
         }
     }
 
