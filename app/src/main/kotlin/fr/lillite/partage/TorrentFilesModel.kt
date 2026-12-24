@@ -163,7 +163,7 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
                     throw e
                 } catch (e: Exception) {
                     _step.value = null
-                    _message.value = appText(R.string.rq_torrentfilesmodel_partage_impossible, Journal.redact(e.message ?: "erreur"))
+                    _message.value = appText(R.string.rq_torrentfilesmodel_partage_impossible, Journal.redact(e.message ?: appText(R.string.rq_torrentfilesmodel_erreur)))
                     return
                 }
                 _step.value = Step.Share(file, ready.info)
@@ -213,7 +213,7 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
                             fr.lillite.partage.search.seedbox.SendResult.Added -> appText(R.string.rq_torrentfilesmodel_envoye, c.name)
                         }
                     },
-                    { "${c.name} : " + Journal.redact(it.message ?: "échec") },
+                    { appText(R.string.rq_torrentfilesmodel_nom_raison, c.name, Journal.redact(it.message ?: appText(R.string.rq_torrentfilesmodel_echec))) },
                 ).also { Journal.i(TAG, "Seedbox ${c.kind.label} : $it") }
             }
             ensureActive()
@@ -256,9 +256,9 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
             }.fold(
                 {
                     appText(R.string.rq_torrentfilesmodel_fichier_torrent_enregistre) + ready.info.fileName +
-                        if (ready.info.isPersonal) ". Torrent privé : il contient votre clé personnelle, ne le donnez à personne." else ""
+                        if (ready.info.isPersonal) appText(R.string.rq_torrentfilesmodel_torrent_prive_cle) else ""
                 },
-                { appText(R.string.rq_torrentfilesmodel_enregistrement_impossible, Journal.redact(it.message ?: "erreur")) },
+                { appText(R.string.rq_torrentfilesmodel_enregistrement_impossible, Journal.redact(it.message ?: appText(R.string.rq_torrentfilesmodel_erreur))) },
             )
         }
     }
@@ -280,7 +280,7 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
                         val name = TorrentFiles.inspect(bytes).fileName
                         val doc = DocumentsContract.createDocument(app.contentResolver, parent, MIME, name) ?: error(appText(R.string.rq_torrentfilesmodel_dossier_refuse))
                         app.contentResolver.openOutputStream(doc, "w")!!.use { it.write(bytes) }
-                    }.onSuccess { ok++ }.onFailure { failed += id.take(8) + " (" + Journal.redact(it.message ?: "erreur") + ")" }
+                    }.onSuccess { ok++ }.onFailure { failed += id.take(8) + " (" + Journal.redact(it.message ?: appText(R.string.rq_torrentfilesmodel_erreur)) + ")" }
                 }
                 ok to failed
             }

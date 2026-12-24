@@ -523,7 +523,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
         AlertDialog(
             onDismissRequest = { addLink = false },
             title = { Text(appText(R.string.rq_searchscreen_ajouter_lien)) },
-            text = { OutlinedTextField(link, { link = it }, label = { Text("magnet:, ed2k:// ou adresse d'un .torrent") }) },
+            text = { OutlinedTextField(link, { link = it }, label = { Text(appText(R.string.rq_searchscreen_champ_lien)) }) },
             confirmButton = { TextButton({ vm.openAddLink(link.trim()); addLink = false }, enabled = link.isNotBlank()) { Text(appText(R.string.rq_searchscreen_telecharger)) } },
             dismissButton = { TextButton({ addLink = false }) { Text(appText(R.string.rq_searchscreen_annuler)) } },
         )

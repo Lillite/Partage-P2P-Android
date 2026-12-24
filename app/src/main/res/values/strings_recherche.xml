@@ -206,4 +206,9 @@
     <string name="rq_organizeparts_de_a">De %1$s à %2$s</string>
     <string name="rq_searchscreen_origine_il_y_a">%1$s · %2$s · il y a %3$s</string>
     <string name="rq_diagnostics_arreter">Arrêter</string>
+    <string name="rq_torrentfilesmodel_torrent_prive_cle">". Torrent privé : il contient votre clé personnelle, ne le donnez à personne."</string>
+    <string name="rq_torrentfilesmodel_erreur">erreur</string>
+    <string name="rq_torrentfilesmodel_echec">échec</string>
+    <string name="rq_torrentfilesmodel_nom_raison">%1$s : %2$s</string>
+    <string name="rq_searchscreen_champ_lien">magnet:, ed2k:// ou adresse d\'un .torrent</string>
 </resources>
