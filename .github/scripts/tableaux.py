@@ -101,6 +101,7 @@ CLASSES_CLIENTS = {
     "I2psnarkInteropTest": ("I2P", "i2psnark"),
     "VuzeBiglyBtInteropTest": ("DHT Vuze", "BiglyBT"),
     "QbtApiInteropTest": ("API qBittorrent", "qbittorrent-api"),
+    "TriblerInteropTest": ("Tribler", "Tribler"),
     "RemoteQbtInteropTest": ("Clients distants", "qBittorrent"),
     "RemoteTransmission40InteropTest": ("Clients distants", "Transmission 4.0"),
     "RemoteTransmissionInteropTest": ("Clients distants", "Transmission"),
@@ -126,6 +127,7 @@ LIBELLES = {
     "bothWays": "DHT Vuze : ping, table, écriture et lecture de pairs dans les deux sens",
     "drivesTheRealClient": "Pilotage à distance : état, ajout, fichiers, démarrer et arrêter, limites, tortue, suppression",
     "qbittorrentApiDrivesOurApi": "API qBittorrent : connexion, ajout, lectures, actions, synchronisation, clé d'API",
+    "searchBothWaysWithRealTribler": "Tribler : découverte, recherche dans les deux sens, signatures et santé",
 }
 
 
