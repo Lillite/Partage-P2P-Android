@@ -198,6 +198,8 @@ public final class Tag implements Serializable {
     public static final byte TAG_QTIME           = (byte)0x16;
     public static final byte TAG_PARTS           = (byte)0x17;
     public static final byte TAG_PUBLISHINFO     = (byte)0x33;  // <uint32>
+    public static final byte TAG_KADAICHHASHPUB  = (byte)0x36;  // <AICH hash> (bsob, publishing only)
+    public static final byte TAG_KADAICHHASHRESULT = (byte)0x37; // <count 1>{<popularity 1><AICH hash 20>} (bsob, results only)
     public static final byte TAG_MEDIA_ARTIST    = (byte)0xD0;  // <string>
     public static final byte TAG_MEDIA_ALBUM     = (byte)0xD1;  // <string>
     public static final byte TAG_MEDIA_TITLE     = (byte)0xD2;  // <string>
@@ -798,6 +800,12 @@ public final class Tag implements Serializable {
         if (value >= 0 && value <= 0xFFFF) return new Tag(TAGTYPE_UINT16, id, null, uint16((int) value));
         if (value >= 0 && value <= 0xFFFFFFFFL) return new Tag(TAGTYPE_UINT32, id, null, uint32((int) value));
         return new Tag(TAGTYPE_UINT64, id, null, (org.dkf.jed2k.protocol.UInt64) new org.dkf.jed2k.protocol.UInt64().assign(value));
+    }
+
+    /** A BSOB tag (eMule's CKadTagBsob): at most 255 bytes. */
+    public static Tag bsob(byte id, byte[] value) {
+        if (value.length > 255) throw new IllegalArgumentException("bsob over 255 bytes");
+        return new Tag(TAGTYPE_BSOB, id, null, new ByteContainer<UInt8>(uint8(), value.clone()));
     }
 
     public static Tag tag(byte id, String name, short value) {

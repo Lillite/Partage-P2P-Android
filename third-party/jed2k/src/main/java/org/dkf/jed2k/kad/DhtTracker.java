@@ -43,17 +43,169 @@ public class DhtTracker extends Thread {
     private ByteBuffer outgoingBuffer = null;
     private LinkedList<Serializable> outgoingOrder = null;
     private LinkedList<InetSocketAddress> outgoingAddresses = null;
+    /** RS-44: per queued packet, its obfuscation: null (plain) or {receiver's Kad ID on the wire or null, receiver key}. */
+    private LinkedList<Object[]> outgoingCrypt = null;
     private PacketCombiner combiner = null;
     private PacketHeader incomingHeader = null;
     private int localAddress = 0;
 
     private static int OUTPUT_BUFFER_LIMIT = 8128;
-    private static int INPUT_BUFFER_LIMIT = 8128;
+    /** eMule's client UDP receive buffer (CClientUDPSocket::OnReceive): room for 8128 bytes plus Kad obfuscation. */
+    private static int INPUT_BUFFER_LIMIT = 8192;
 
     /** Local address to bind to (a VPN's), null for any. Set before start. */
     public volatile InetAddress bindAddress = null;
     /** Buddy and callback packets go there (the application owns the TCP side). */
     public volatile KadBuddyListener buddyListener = null;
+
+    // ---- RS-44: Kad version and UDP verify keys (eMule 0.49a+) ----
+
+    private volatile byte kadVersion = org.dkf.jed2k.protocol.kad.PacketCombiner.KADEMLIA_VERSION;
+    private volatile int udpKeySecret = 0;
+    private final java.util.Random cryptRandom = new java.security.SecureRandom();
+    /** Sender keys other nodes gave us, per IP (Endpoint order): {key, our external IP when received}. */
+    private final java.util.Map<Integer, int[]> theirKeys = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<Integer, int[]>(256, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<Integer, int[]> e) { return size() > 20_000; }
+            });
+    /** Obfuscated packets: {received keyed with our Kad ID, with our verify key, sent obfuscated}. */
+    private final java.util.concurrent.atomic.AtomicLongArray obfuscated = new java.util.concurrent.atomic.AtomicLongArray(3);
+
+    /** RS-44 diagnosis: {Kad packets received keyed with our Kad ID, with our verify key, Kad packets sent obfuscated}. */
+    public long[] getObfuscationCounts() {
+        return new long[]{obfuscated.get(0), obfuscated.get(1), obfuscated.get(2)};
+    }
+
+    /** The packet being dispatched (tracker thread): its source and its verify keys. */
+    private InetSocketAddress currentFrom = null;
+    private int currentSenderKey = 0;
+    private boolean currentValidReceiverKey = false;
+
+    /**
+     * The Kad version we announce (hellos, bootstrap answers, the TCP hello's misc options 2):
+     * {@link org.dkf.jed2k.protocol.kad.PacketCombiner#KADEMLIA_VERSION} with every duty it implies,
+     * or {@link org.dkf.jed2k.protocol.kad.PacketCombiner#KADEMLIA_VERSION_LEGACY} (0x05): the old
+     * behaviour, all plain, no keys. Set before start.
+     */
+    public void setKadVersion(byte version) { kadVersion = version; }
+
+    public byte getKadVersion() { return kadVersion; }
+
+    /** The 0x05 fallback: no obfuscation of ours, no verify keys, no TCP Kad opcodes, no AICH. */
+    public boolean isLegacyKad() { return (kadVersion & 0xFF) < org.dkf.jed2k.protocol.kad.PacketCombiner.KADEMLIA_VERSION6_49aBETA; }
+
+    /**
+     * Our persistent secret for the UDP verify keys (eMule's KadUDPKey in preferences.ini): kept
+     * with the Kad state so the key we give each IP stays the same across restarts (eMule refuses an
+     * update of our contact with another key). Set before start; 0 draws a new one.
+     */
+    public void setUdpKeySecret(int secret) { udpKeySecret = secret; }
+
+    public int getUdpKeySecret() {
+        int s = udpKeySecret;
+        if (s == 0) {
+            synchronized (cryptRandom) {
+                s = udpKeySecret;
+                while (s == 0) s = cryptRandom.nextInt();
+                udpKeySecret = s;
+            }
+        }
+        return s;
+    }
+
+    /** Our verify key for [ip] (Endpoint order), eMule's CPrefs::GetUDPVerifyKey. */
+    public int ourVerifyKey(int ip) {
+        return org.dkf.jed2k.crypt.UdpObfuscation.verifyKey(getUdpKeySecret(), ip);
+    }
+
+    /**
+     * The sender key [ip] gave us, as eMule's CKadUDPKey::GetKeyValue: 0 when none, or when our
+     * external IP now is not the one we had when we got it (known or not, 0 included).
+     */
+    int theirKey(int ip) {
+        int[] k = theirKeys.get(ip);
+        if (k == null) return 0;
+        return k[1] == node.getFirewall().getExternalIp() ? k[0] : 0;
+    }
+
+    /**
+     * Keeps the sender key a packet from [ip] carried, by eMule's rule for a contact's UDP key
+     * (CRoutingZone::Add): a key we hold (valid for our current IP) is only replaced by a packet
+     * that proves the IP (it carries the verify key we gave it); otherwise a packet may store a key
+     * only where we hold none, so a spoofed packet cannot take a victim's key over.
+     */
+    void keepSenderKey(int ip, int senderKey, boolean validReceiverKey) {
+        if (ip == 0 || senderKey == 0) return;
+        final int held = theirKey(ip);
+        if (held != 0 && held != senderKey && !validReceiverKey) {
+            log.debug("[tracker] sender key change from {} without our verify key, kept the old one", ip);
+            return;
+        }
+        theirKeys.put(ip, new int[]{senderKey, node.getFirewall().getExternalIp()});
+    }
+
+    /** The packet being dispatched came with this sender key (0: plain or none). */
+    int currentSenderKey() { return currentSenderKey; }
+
+    /** The packet being dispatched carried the verify key we gave its IP: the IP is proved. */
+    boolean currentValidReceiverKey() { return currentValidReceiverKey; }
+
+    private static int ipOf(final InetSocketAddress a) {
+        return a != null && a.getAddress() instanceof java.net.Inet4Address ? Endpoint.fromInet(a).getIP() : 0;
+    }
+
+    private byte[] ourIdWire() {
+        try {
+            ByteBuffer idWire = ByteBuffer.allocate(16);
+            node.getSelf().put(idWire);
+            return idWire.array();
+        } catch (JED2KException e) {
+            return null;
+        }
+    }
+
+    private static byte[] idWire(final KadId id) {
+        if (id == null || id.isAllZeros()) return null;
+        try {
+            ByteBuffer b = ByteBuffer.allocate(16);
+            id.put(b);
+            return b.array();
+        } catch (JED2KException e) {
+            return null;
+        }
+    }
+
+    /**
+     * An obfuscated packet: the client form (our user hash) or the two Kad forms (our Kad ID,
+     * the verify key we gave the sender), tried in eMule's order, the marker bits first
+     * (DecryptReceivedClient). Null when none fits; for Kad, [keys] gets the verify keys.
+     */
+    private byte[] decryptIncoming(final byte[] raw, final InetSocketAddress address, final org.dkf.jed2k.crypt.UdpObfuscation.KadPlain[] keys) {
+        int ip = ipOf(address);
+        int start = (raw[0] & 0x01) != 0 ? 1 : (raw[0] & 0x02);
+        for (int t = 0; t < 3; t++) {
+            switch ((start + t) % 3) {
+                case 0: {
+                    org.dkf.jed2k.crypt.UdpObfuscation.KadPlain k = org.dkf.jed2k.crypt.UdpObfuscation.decryptKadKeys(raw, raw.length, ourIdWire());
+                    if (k != null) { keys[0] = k; return k.packet; }
+                    break;
+                }
+                case 1: {
+                    byte[] plain = decryptClientFrom(raw, node.getClientHash(), address);
+                    if (plain != null) return plain;
+                    break;
+                }
+                default: {
+                    if (ip == 0) break;
+                    org.dkf.jed2k.crypt.UdpObfuscation.KadPlain k = org.dkf.jed2k.crypt.UdpObfuscation.decryptKadVerifyKeyKeys(raw, raw.length, ourVerifyKey(ip));
+                    if (k != null) { keys[0] = k; return k.packet; }
+                    break;
+                }
+            }
+        }
+        return null;
+    }
 
     public DhtTracker(int listenPort
             , final KadId id
@@ -95,6 +247,7 @@ public class DhtTracker extends Thread {
             outgoingBuffer.order(ByteOrder.LITTLE_ENDIAN);
             outgoingOrder = new LinkedList<>();
             outgoingAddresses = new LinkedList<>();
+            outgoingCrypt = new LinkedList<>();
             combiner = new org.dkf.jed2k.protocol.kad.PacketCombiner();
             incomingHeader = new KadPacketHeader();
 
@@ -167,8 +320,13 @@ public class DhtTracker extends Thread {
         }
     }
 
+    /**
+     * The most a Kad packet of ours may hold before obfuscation: our buffer, less the 16 bytes
+     * obfuscation adds (unless {@link #isLegacyKad()}: never obfuscated), so the datagram stays
+     * within what we (8192) and eMule receive.
+     */
     public int getOutputBufferLimit() {
-        return OUTPUT_BUFFER_LIMIT;
+        return isLegacyKad() ? OUTPUT_BUFFER_LIMIT : OUTPUT_BUFFER_LIMIT - org.dkf.jed2k.crypt.UdpObfuscation.KAD_OVERHEAD;
     }
 
     public int getInputBufferLimit() {
@@ -233,25 +391,26 @@ public class DhtTracker extends Thread {
             incomingBuffer.flip();
             final KadGuard guard = node.getGuard();
             if (!guard.acceptFrom(address)) return;
+            currentFrom = address;
+            currentSenderKey = 0;
+            currentValidReceiverKey = false;
             if (incomingBuffer.hasRemaining() && org.dkf.jed2k.crypt.UdpObfuscation.maybeEncrypted(incomingBuffer.get(incomingBuffer.position()))) {
-                // an obfuscated client UDP packet (eMule encrypts its answers to clients that support it)
-                Hash ours = node.getClientHash();
+                // an obfuscated packet: client UDP (eMule's answers to clients that support it) or Kad,
+                // keyed with our Kad ID (the one in our hello) or with the verify key we gave the sender
                 byte[] raw = new byte[incomingBuffer.remaining()];
                 incomingBuffer.get(raw);
-                byte[] plain = decryptClientFrom(raw, ours, address);
+                org.dkf.jed2k.crypt.UdpObfuscation.KadPlain[] keys = new org.dkf.jed2k.crypt.UdpObfuscation.KadPlain[1];
+                byte[] plain = decryptIncoming(raw, address, keys);
                 if (plain == null) {
-                    // eMule's Kad packets to us are keyed with our Kad id (the id we sent in our hello)
-                    try {
-                        java.nio.ByteBuffer idWire = java.nio.ByteBuffer.allocate(16);
-                        node.getSelf().put(idWire);
-                        plain = org.dkf.jed2k.crypt.UdpObfuscation.decryptKad(raw, raw.length, idWire.array());
-                    } catch (JED2KException e) {
-                        plain = null;
-                    }
-                }
-                if (plain == null) {
-                    log.debug("[tracker] undecodable packet from {} hash {} raw {}", address, ours, org.dkf.jed2k.Utils.byte2String(raw));
+                    log.debug("[tracker] undecodable packet from {} hash {} raw {}", address, node.getClientHash(), org.dkf.jed2k.Utils.byte2String(raw));
                     return;
+                }
+                if (keys[0] != null) {
+                    obfuscated.incrementAndGet(keys[0].byReceiverKey ? 1 : 0);
+                    int ip = ipOf(address);
+                    currentSenderKey = keys[0].senderKey;
+                    currentValidReceiverKey = ip != 0 && keys[0].receiverKey != 0 && keys[0].receiverKey == ourVerifyKey(ip);
+                    keepSenderKey(ip, keys[0].senderKey, currentValidReceiverKey);
                 }
                 incomingBuffer.clear();
                 incomingBuffer.put(plain);
@@ -316,6 +475,9 @@ public class DhtTracker extends Thread {
             //log.error("packet dump \n{}", HexDump.dump(incomingBuffer.array()));
         } finally {
             incomingBuffer.clear();
+            currentFrom = null;
+            currentSenderKey = 0;
+            currentValidReceiverKey = false;
 
             if (outgoingOrder.isEmpty()) {
                 log.debug("[tracker] set interests to OP_READ since outgoing order is empty");
@@ -330,6 +492,7 @@ public class DhtTracker extends Thread {
 
         Serializable packet = outgoingOrder.poll();
         InetSocketAddress ep = outgoingAddresses.poll();
+        Object[] crypt = outgoingCrypt.poll();
         assert packet != null;
         outgoingBuffer.clear();
         assert outgoingBuffer.remaining() == outgoingBuffer.capacity();
@@ -339,6 +502,14 @@ public class DhtTracker extends Thread {
             if (packet instanceof RawDatagram) packet.put(outgoingBuffer);
             else combiner.pack(packet, outgoingBuffer);
             outgoingBuffer.flip();
+            if (crypt != null) {
+                byte[] plain = new byte[outgoingBuffer.remaining()];
+                outgoingBuffer.get(plain);
+                byte[] enc = org.dkf.jed2k.crypt.UdpObfuscation.encryptKad(plain, (byte[]) crypt[0], (Integer) crypt[1], ourVerifyKey(ipOf(ep)), cryptRandom);
+                channel.send(ByteBuffer.wrap(enc != null ? enc : plain), ep);
+                if (enc != null) obfuscated.incrementAndGet(2);
+                return true;
+            }
             channel.send(outgoingBuffer, ep);
             return true;
         }
@@ -371,16 +542,53 @@ public class DhtTracker extends Thread {
      * expect this method will write data immediately - need to be verified
      */
     public boolean write(final Serializable packet, final InetSocketAddress ep) {
+        final Object[] c = nextCrypt.get();
+        nextCrypt.remove();
+        return enqueue(packet, ep, c == null ? null : (KadId) c[0], c == null ? null : (Integer) c[1]);
+    }
+
+    /** The obfuscation [write] applies to its packet, given by the overloads below (they go through it). */
+    private final ThreadLocal<Object[]> nextCrypt = new ThreadLocal<>();
+
+    /**
+     * [write] obfuscated as eMule's Kad does (unless {@link #isLegacyKad()}): keyed with
+     * [cryptTarget], the receiver's Kad ID (a node of Kad 6 or more whose ID we know), else with
+     * the verify key it gave us (the one of the packet being answered, when [ep] sent it); both
+     * verify keys go along. Plain when there is neither.
+     */
+    public boolean write(final Serializable packet, final InetSocketAddress ep, final KadId cryptTarget) {
+        return write(packet, ep, cryptTarget, null);
+    }
+
+    /** [write] with the receiver key given ([receiverKey] null: the one we know for [ep]). */
+    boolean write(final Serializable packet, final InetSocketAddress ep, final KadId cryptTarget, final Integer receiverKey) {
+        nextCrypt.set(new Object[]{cryptTarget, receiverKey});
+        try {
+            return write(packet, ep);
+        } finally {
+            nextCrypt.remove();
+        }
+    }
+
+    private boolean enqueue(final Serializable packet, final InetSocketAddress ep, final KadId cryptTarget, final Integer receiverKey) {
         if (outgoingOrder == null) {
             log.error("outgoing order is null! tracker is not started");
             return false;
         }
 
         if (ep.getAddress() != null) node.getFirewall().wrote(Endpoint.fromInet(ep).getIP());
+        Object[] crypt = null;
+        int ip = ipOf(ep);
+        if (!isLegacyKad() && !(packet instanceof RawDatagram) && ip != 0) {
+            int rk = receiverKey != null ? receiverKey : (ep.equals(currentFrom) ? currentSenderKey : theirKey(ip));
+            byte[] id = idWire(cryptTarget);
+            if (id != null || rk != 0) crypt = new Object[]{id, rk};
+        }
         boolean wasInProgress = !outgoingOrder.isEmpty();
         log.debug("[tracker] write was in progress {}", wasInProgress);
         outgoingOrder.add(packet);
         outgoingAddresses.add(ep);
+        outgoingCrypt.add(crypt);
 
         // writing in progress, no need additional actions here
         if (wasInProgress) return true;
@@ -597,7 +805,12 @@ public class DhtTracker extends Thread {
         }
     }
 
-    /** Kad protections: IP filter, bans, LAN contacts, request limits. */
+    /** RS-44: hello ACKs: {contacts we verified by their HELLO_RES_ACK, HELLO_RES_ACK we sent}. */
+    public synchronized int[] getHelloAckCounts() {
+        return new int[]{node.getVerifiedByAck(), node.getHelloAcksSent()};
+    }
+
+        /** Kad protections: IP filter, bans, LAN contacts, request limits. */
     public KadGuard getGuard() {
         return node.getGuard();
     }
@@ -690,6 +903,20 @@ public class DhtTracker extends Thread {
         });
     }
 
+    /**
+     * RS-44: OP_FWCHECKUDPREQ (TCP, Kad 6+) from a client connected to us from [ip]: answer with
+     * KADEMLIA2_FIREWALLUDP to its intern and (when other) extern Kad port, keyed with [senderKey]
+     * as eMule's CUpDownClient::ProcessFirewallCheckUDPRequest; [busy]: we already transfer with it.
+     */
+    public void answerUdpFirewallCheck(final InetAddress ip, final int internPort, final int externPort, final int senderKey, final boolean busy) {
+        commands.add(() -> node.answerUdpFirewallCheck(ip, internPort, externPort, senderKey, busy));
+    }
+
+    /** RS-44: OP_KAD_FWTCPCHECK_ACK (TCP, Kad 7+) from [ip]: our TCP port was reached by a node we asked. */
+    public void tcpFirewallAck(final InetAddress ip) {
+        commands.add(() -> node.tcpFirewallAck(ip));
+    }
+
     /** Our eD2k user hash and connect options: enables the periodic firewall check. */
     public synchronized void setClientInfo(final Hash clientHash, byte connectOptions, int tcpPort) {
         node.setClientInfo(clientHash, connectOptions, tcpPort);
@@ -747,8 +974,8 @@ public class DhtTracker extends Thread {
 
     public synchronized void hello(final InetSocketAddress ep) {
         Kad2HelloReq hello = new Kad2HelloReq();
-        hello.getKid().assign(Hash.EMULE);
-        hello.getVersion().assign(org.dkf.jed2k.protocol.kad.PacketCombiner.KADEMLIA_VERSION);
+        hello.setKid(node.getSelf());
+        hello.getVersion().assign(kadVersion);
         hello.getPortTcp().assign(listenPort);
         write(hello, ep);
     }

@@ -386,6 +386,11 @@ public class PeerConnection extends Connection {
             value |= 1 << FILE_IDENT_OFFSET;
         }
 
+        /** eMule's Kad version nibble (bits 0 to 3). */
+        public void setKadVersion(int version) {
+            value = (value & ~0x0F) | (version & 0x0F);
+        }
+
         public void setCaptcha() {
             value |= 1 << CAPTHA_OFFSET;
         }
@@ -530,6 +535,10 @@ public class PeerConnection extends Connection {
         // with this bit eMule no longer sends OP_REQUESTFILENAME, OP_SETREQFILEID nor
         // OP_HASHSETREQUEST to us, only OP_MULTIPACKET_EXT2 and OP_HASHSETREQUEST2 (answered below)
         if (session.settings.fileIdentifiers) mo2.setFileIdentifiers();
+        // RS-44: our Kad version, as eMule announces it (it decides OP_FWCHECKUDPREQ and the TCP
+        // OP_KAD_FWTCPCHECK_ACK, which we answer and read); 0 without Kad or in the 0x05 fallback
+        org.dkf.jed2k.kad.DhtTracker kad = session.getDhtTracker();
+        if (kad != null && !kad.isLegacyKad()) mo2.setKadVersion(kad.getKadVersion());
 
         hello.properties.add(Tag.tag(Tag.CT_EMULE_VERSION, null, (int)Utils.makeFullED2KVersion(ClientSoftware.SO_AMULE.value,
                 session.getModMajorVersion(),
@@ -797,6 +806,10 @@ public class PeerConnection extends Connection {
     @Override
     public void onUnknownPacket(org.dkf.jed2k.protocol.UnknownPacket value) throws JED2KException {
         log.debug("{} << packet {}", endpoint, value);
+        if (value.payload != null && value.protocol == (byte) 0xC5 && (value.opcode == OP_FWCHECKUDPREQ || value.opcode == OP_KAD_FWTCPCHECK_ACK)) {
+            onKadTcp(value.opcode, value.payload);
+            return;
+        }
         if (value.payload != null && value.protocol == (byte) 0xC5 && session.sourceExchange.onPacket(this, value.opcode, value.payload)) return;
         if (value.payload != null && value.protocol == (byte) 0xC5 && value.opcode == OP_FILEINCSTATUS) {
             onFileIncStatus(value.payload);
@@ -1364,6 +1377,38 @@ public class PeerConnection extends Connection {
 
     /** eMule mods' OP_FILEINCSTATUS (OP_EMULEPROT): hash, part count, bits of the parts started. */
     public static final byte OP_FILEINCSTATUS = (byte) 0x8E;
+    /** Kad 6+: {@code <intern Kad port 2><extern Kad port 2><sender verify key 4>}, answered over Kad UDP. */
+    public static final byte OP_FWCHECKUDPREQ = (byte) 0xA7;
+    /** Kad 7+: empty, our TCP port was reached by a node we asked (replaces KADEMLIA_FIREWALLED_ACK_RES). */
+    public static final byte OP_KAD_FWTCPCHECK_ACK = (byte) 0xA8;
+
+    /**
+     * RS-44: eMule's TCP Kad opcodes (ListenSocket.cpp), handled only when our hello announced
+     * a Kad version that implies them (not in the 0x05 fallback, which announces none).
+     */
+    private void onKadTcp(byte opcode, byte[] payload) {
+        org.dkf.jed2k.kad.DhtTracker kad = session.getDhtTracker();
+        if (kad == null || kad.isLegacyKad()) return;
+        // the address the connection comes from (eMule's GetConnectIP), not the hello's: a Kad-only
+        // client announces a low ID there
+        java.net.InetSocketAddress from = socketAddress();
+        java.net.InetAddress ip = from != null ? from.getAddress() : null;
+        // bridged peers (IPv6 links, NAT traversal) come through the loopback: not their address
+        if (!(ip instanceof java.net.Inet4Address) || ip.isLoopbackAddress() || ip.isAnyLocalAddress()) return;
+        if (opcode == OP_KAD_FWTCPCHECK_ACK) {
+            kad.tcpFirewallAck(ip);
+            return;
+        }
+        if (payload.length < 8) return;
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(payload).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        int intern = b.getShort() & 0xFFFF;
+        int extern = b.getShort() & 0xFFFF;
+        int senderKey = b.getInt();
+        // eMule tells the asker its result may be biased when it already transfers with it
+        boolean busy = transfer != null || uploadTag != null;
+        kad.answerUdpFirewallCheck(ip, intern, extern, senderKey, busy);
+    }
+
     /** Parts the source has started without having them whole (OP_FILEINCSTATUS). */
     private BitField remoteIncomplete = null;
     private boolean incompleteCounted = false;
