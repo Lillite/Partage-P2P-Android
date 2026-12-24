@@ -70,6 +70,7 @@ import fr.lillite.partage.bittorrent.BtTorrent
 import fr.lillite.partage.bittorrent.FilePriority
 import fr.lillite.partage.bittorrent.StreamServer
 import fr.lillite.partage.bittorrent.PeerFlags
+import fr.lillite.partage.bittorrent.WebTorrentShare
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.i18n.appText
@@ -292,6 +293,11 @@ private fun InfoTab(t: BtTorrent, d: BtDetail, extras: @Composable () -> Unit = 
             Line(appText(R.string.bt_btstatstab_debits), "↓ ${Format.rate(t.downRate)} · ↑ ${Format.rate(t.upRate)}")
             Line(appText(R.string.bt_torrentdetailscreen_temps_restant), if (t.progress >= 1f) appText(R.string.bt_torrentdetailscreen_termine) else Format.eta(t.etaSeconds))
             Line(appText(R.string.bt_btstatstab_pairs_connectes), appText(R.string.bt_torrentdetailscreen_dont_complets, t.peers, t.seeds))
+            // RS-28: how many of them came from browsers (WebRTC)
+            WebTorrentShare.of(d.peers.map { it.connection }).let { w ->
+                val share = appText(R.string.bt_torrentdetailscreen_part_webtorrent, w.webTorrent, w.peers, w.percent)
+                Line(appText(R.string.bt_torrentdetailscreen_pairs_webtorrent), share)
+            }
             Line(appText(R.string.bt_torrentdetailscreen_essaim), appText(R.string.bt_torrentdetailscreen_complets_pairs_connus, t.totalSeedsInSwarm, t.totalPeersInSwarm, d.connectCandidates))
             Line(appText(R.string.bt_torrentdetailscreen_disponibilite), appText(R.string.bt_torrentdetailscreen_copies, "%.2f".format(d.distributedCopies)))
             Line(appText(R.string.bt_torrentdetailscreen_recu_envoye), "${Format.size(t.downloadedTotal)} / ${Format.size(t.uploadedTotal)}")

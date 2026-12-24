@@ -98,10 +98,11 @@ object Backups {
         runCatching { out["emule-identite.txt"] = engines.ed2k.exportIdentity().toByteArray() }
         runCatching {
             val arr = org.json.JSONArray()
-            fr.lillite.partage.SeedboxStore(context).list.value.forEach { b ->
+            fr.lillite.partage.SeedboxStore.shared(context).list.value.forEach { b ->
                 arr.put(org.json.JSONObject().put("id", b.id).put("name", b.name).put("kind", b.kind.name).put("url", b.url)
                     .put("username", b.username).put("secret", b.secret).put("folder", b.defaults.folder).put("label", b.defaults.label)
-                    .put("paused", b.defaults.paused).put("sequential", b.defaults.sequential))
+                    .put("paused", b.defaults.paused).put("sequential", b.defaults.sequential)
+                    .put("pin", b.certPin).put("notify", b.notifyFinished))
             }
             if (arr.length() > 0) out["secrets/seedbox.json"] = arr.toString().toByteArray()
         }
@@ -211,7 +212,7 @@ object Backups {
                     name == "secrets/virustotal.txt" -> engines.fileKeys.virusTotal = String(bytes)
 
                     name == "secrets/seedbox.json" -> {
-                        val store = fr.lillite.partage.SeedboxStore(context)
+                        val store = fr.lillite.partage.SeedboxStore.shared(context)
                         val arr = org.json.JSONArray(String(bytes))
                         for (i in 0 until arr.length()) {
                             val o = arr.getJSONObject(i)
@@ -219,6 +220,8 @@ object Backups {
                             store.save(fr.lillite.partage.search.seedbox.SeedboxConfig(
                                 o.getString("id"), o.getString("name"), kind, o.getString("url"), o.optString("username"), o.optString("secret"),
                                 fr.lillite.partage.search.seedbox.SendOptions(o.optString("folder"), o.optString("label"), o.optBoolean("paused"), o.optBoolean("sequential")),
+                                certPin = o.optString("pin"),
+                                notifyFinished = o.optBoolean("notify"),
                             ))
                         }
                     }

@@ -200,6 +200,7 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
 
         "bt-irc" -> IrcAnnouncesScreen(vm)
 
+        "remotes" -> RemoteClientsScreen(androidx.lifecycle.viewmodel.compose.viewModel()) { go("seedbox") }
         "bt-import" -> BtImportScreen(vm)
         "bt-edit" -> BtEditScreen(vm)
         SettingsPages.QBT_PLUGINS -> QbtPluginsScreen(androidx.lifecycle.viewmodel.compose.viewModel(), androidx.lifecycle.viewmodel.compose.viewModel())
@@ -225,7 +226,11 @@ internal object SettingsPages {
 /** The title shown above a settings page (LD-39: the newer pages take theirs from the strings). */
 @Composable
 internal fun settingsTitle(p: String): String =
-    if (p == SettingsPages.QBT_PLUGINS) androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre) else pageTitle(p)
+    when (p) {
+        SettingsPages.QBT_PLUGINS -> androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre)
+        REMOTES_PAGE -> androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.distants_titre)
+        else -> pageTitle(p)
+    }
 
 internal fun pageTitle(p: String) = when (p) {
     "bt-reglages" -> "Réglages BitTorrent"
@@ -278,13 +283,19 @@ internal fun pageTitle(p: String) = when (p) {
     "plan" -> "Plan de l'appli"
     "origins" -> "Origines, projets et licences"
     "seedbox" -> "Seedbox"
-    "bt-chat" -> "Salons de discussion BiglyBT"
-    "bt-irc" -> "Annonces IRC"
+    in BT_CHAT_TITLES -> BT_CHAT_TITLES.getValue(p)
+    REMOTES_PAGE -> "Clients distants"
     BT_IMPORT_PAGE -> "Importer et exporter la liste"
     BT_EDIT_PAGE -> "Modifier un .torrent"
     SettingsPages.QBT_PLUGINS -> "Extensions de recherche qBittorrent"
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
 }
+
+/** Titles of the BitTorrent chat and announce pages (lot 5c), kept apart so [pageTitle] stays short. */
+internal val BT_CHAT_TITLES = mapOf(
+    "bt-chat" to "Salons de discussion BiglyBT",
+    "bt-irc" to "Annonces IRC",
+)
 
 private const val ALL_NETWORKS_TITLE = "Tous les réseaux"
 private const val ALL_NETWORKS_SUMMARY = "Chaque réseau et sous-réseau (BitTorrent, I2P et i2pd, eMule, Kad, IRC…), activé ou non, avec un test pour chacun ; état des moteurs, Wi-Fi uniquement, connexion instable"

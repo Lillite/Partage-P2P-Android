@@ -568,7 +568,8 @@ data class BtSettings(
         i(int_types.dht_upload_rate_limit, dhtUploadRateLimitKiB.coerceIn(1, 1024) * 1024)
         b(bool_types.dht_aggressive_lookups, dhtAggressiveLookups)
         b(bool_types.dht_read_only, dhtReadOnly)
-        i(int_types.max_webtorrent_offers, if (webtorrent) webtorrentOffers.coerceIn(1, 100) else 0)
+        // RS-28: no WebRTC offer in anonymous mode
+        i(int_types.max_webtorrent_offers, webTorrentOffers(this))
         i(int_types.webtorrent_connection_timeout, webtorrentTimeoutSeconds.coerceIn(5, 3600))
         s(string_types.webtorrent_stun_server, webtorrentStunServer.trim())
         i(int_types.max_web_seed_connections, maxWebSeedConnections.coerceIn(0, 100))
