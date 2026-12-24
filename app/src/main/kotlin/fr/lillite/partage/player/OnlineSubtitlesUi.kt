@@ -236,7 +236,7 @@ internal fun OnlineSubtitlesDialog(player: ExoPlayer, item: PlayItem, keys: Medi
 private fun search(keys: MediaKeys, item: PlayItem, languages: List<String>, name: String?): List<OpenSubtitles.Found> {
     // a torrent's file is read from disk (file://) once finished: then its hash is whole
     val finished = !item.isStream || item.uri.startsWith("file:")
-    val file = item.path?.takeIf { finished }?.let(::java.io.File)?.takeIf { OpenSubtitles.hashable(it, item.sizeBytes) }
+    val file = item.path?.takeIf { finished }?.let { java.io.File(it) }?.takeIf { OpenSubtitles.hashable(it, item.sizeBytes) }
     val hash = file?.let { runCatching { OpenSubtitlesHash.of(it) }.getOrNull() }
     if (hash == null && name == null) return emptyList()
     val langs = languages.map { it.substringBefore('-').lowercase() }.ifEmpty { listOf(java.util.Locale.getDefault().language) }

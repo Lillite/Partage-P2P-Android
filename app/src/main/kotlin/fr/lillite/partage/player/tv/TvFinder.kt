@@ -160,12 +160,13 @@ private class CastResolver(private val nsd: NsdManager?, private val onTv: (TvDe
     }
 
     @Synchronized private fun next() {
-        if (busy || nsd == null) return
+        val manager = nsd
+        if (busy || manager == null) return
         val info = queue.removeFirstOrNull() ?: return
         busy = true
         @Suppress("DEPRECATION") // resolveService works on every Android from 9; its replacement needs Android 14
         runCatching {
-            nsd.resolveService(
+            manager.resolveService(
                 info,
                 object : NsdManager.ResolveListener {
                     override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = done()
