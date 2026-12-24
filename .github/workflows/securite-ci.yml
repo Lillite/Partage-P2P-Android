@@ -20,7 +20,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: securite-ci-${{ github.ref }}
+  # Une exécution nocturne n'est jamais annulée par un envoi sur main (groupe à part).
+  group: securite-ci-${{ github.event_name == 'schedule' && 'nuit' || 'envoi' }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   actionlint:

@@ -128,10 +128,37 @@ class NavigationTest {
     }
 
     @Test
-    @Suppress("ExplicitGarbageCollectionCall") // voulu : on force le ramasse-miettes pour voir si l'écran est libéré
     fun lAncienEcranEstLibereApresUneRotation() {
         // Fuite de mémoire classique : un objet de longue durée (moteur, service…) garde une
         // référence à l'écran. Après une rotation, l'ancien écran doit pouvoir être libéré.
+        assertLibereApresRotation("l'ouverture")
+    }
+
+    /** PF-E4 : même contrôle de fuite, page par page : chaque onglet, Réglages (par « Plus ») et la recherche de fichiers. */
+    @Test
+    fun chaquePageEstLibereeApresUneRotation() {
+        ONGLETS.forEach { nom ->
+            onglet(nom).performClick()
+            compose.waitForIdle()
+            assertLibereApresRotation("l'onglet $nom")
+        }
+        AUTRES_PAGES.forEach { nom ->
+            onglet("Plus").performClick()
+            compose.waitForIdle()
+            compose.onAllNodesWithText(nom).onLast().performClick()
+            compose.waitForIdle()
+            assertLibereApresRotation("la page $nom")
+        }
+        // la recherche de fichiers, ouverte depuis l'Accueil (page à part)
+        onglet("Accueil").performClick()
+        compose.waitForIdle()
+        compose.onNode(hasTestTag("accueil-fichiers")).performClick()
+        compose.waitForIdle()
+        assertLibereApresRotation("la recherche de fichiers")
+    }
+
+    @Suppress("ExplicitGarbageCollectionCall") // voulu : on force le ramasse-miettes pour voir si l'écran est libéré
+    private fun assertLibereApresRotation(ou: String) {
         var ancien: java.lang.ref.WeakReference<MainActivity>? = null
         compose.activityRule.scenario.onActivity { ancien = java.lang.ref.WeakReference(it) }
         compose.activityRule.scenario.recreate()
@@ -142,7 +169,18 @@ class NavigationTest {
             Runtime.getRuntime().runFinalization()
             Thread.sleep(200)
         }
-        org.junit.Assert.assertNull("L'ancien écran est resté en mémoire après la rotation (fuite)", ancien?.get())
+        if (ancien?.get() != null) {
+            // Ce qui garde l'ancien écran : le tas va à la CI, qui écrit le chemin dans le journal
+            // (tests-emulateur.sh, resume-tas-gardiens.py --chemins).
+            runCatching {
+                val f = java.io.File(compose.activity.cacheDir, "fuite.hprof")
+                android.os.Debug.dumpHprofData(f.path)
+                androidx.test.services.storage.TestStorage().openOutputFile("fuites/fuite-${ou.replace(Regex("[^A-Za-z0-9]+"), "-")}.hprof")
+                    .use { out -> f.inputStream().use { it.copyTo(out) } }
+                f.delete()
+            }
+        }
+        org.junit.Assert.assertNull("L'ancien écran est resté en mémoire après une rotation sur $ou (fuite)", ancien?.get())
     }
 
     private companion object {
