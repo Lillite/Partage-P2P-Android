@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -30,7 +32,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,10 +49,10 @@ import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.ed2k.SharePriority
-import fr.lillite.partage.i18n.appText
-import kotlinx.coroutines.launch
 import fr.lillite.partage.ed2k.SharedEntry
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Recomposes every [ms]: upload figures live in atomic counters, not in flows. */
 @Composable
@@ -202,8 +204,8 @@ private fun BatchLinksDialog(files: List<SharedEntry>, close: () -> Unit, copy: 
                         RadioButton(style == s, { style = s }); Text(s.label)
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.Checkbox(aich, { aich = it }); Text(appText(R.string.em_emulesharingtabs_racine_aich))
+                Row(Modifier.toggleable(aich, role = Role.Checkbox, onValueChange = { aich = it }), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(aich, null); Text(appText(R.string.em_emulesharingtabs_racine_aich))
                 }
                 Text(appText(R.string.em_emulesharingtabs_sont_fichiers_affiches), style = MaterialTheme.typography.bodySmall)
             }
@@ -262,28 +264,31 @@ private fun SharedDialog(vm: MainViewModel, f: SharedEntry, close: () -> Unit) {
                 )
                 val settings by vm.settings.collectAsState()
                 val power = k.md4Hex.lowercase() in settings.emule.powerShare
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().toggleable(power, role = Role.Switch, onValueChange = { vm.setPowerShare(k.md4Hex, it) }).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(appText(R.string.em_emulesharingtabs_powershare), fontWeight = FontWeight.SemiBold)
                         Text(appText(R.string.em_emulesharingtabs_servi_avant_file), style = MaterialTheme.typography.bodySmall)
                     }
-                    androidx.compose.material3.Switch(power, { vm.setPowerShare(k.md4Hex, it) })
+                    androidx.compose.material3.Switch(power, null)
                 }
                 val release = k.md4Hex.lowercase() in settings.emule.releaseFiles
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().toggleable(release, role = Role.Switch, onValueChange = { vm.setReleaseBonus(k.md4Hex, it) }).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(appText(R.string.em_emulesharingtabs_bonus_sortie), fontWeight = FontWeight.SemiBold)
                         Text(appText(R.string.em_emulesharingtabs_viens_publier_ses), style = MaterialTheme.typography.bodySmall)
                     }
-                    androidx.compose.material3.Switch(release, { vm.setReleaseBonus(k.md4Hex, it) })
+                    androidx.compose.material3.Switch(release, null)
                 }
                 var friendsOnly by remember(k.md4Hex) { mutableStateOf(vm.isFriendsOnly(k.md4Hex)) }
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth().toggleable(friendsOnly, role = Role.Switch, onValueChange = { friendsOnly = it; vm.setFriendsOnly(k.md4Hex, it) }).padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Column(Modifier.weight(1f)) {
                         Text(appText(R.string.em_emulesharingtabs_amis_seulement), fontWeight = FontWeight.SemiBold)
                         Text(appText(R.string.em_emulesharingtabs_serveurs_kad_seuls), style = MaterialTheme.typography.bodySmall)
                     }
-                    androidx.compose.material3.Switch(friendsOnly, { friendsOnly = it; vm.setFriendsOnly(k.md4Hex, it) })
+                    androidx.compose.material3.Switch(friendsOnly, null)
                 }
                 val spread = remember(k.md4Hex) { vm.spreadOf(k.md4Hex) }
                 Text(appText(R.string.em_emulesharingtabs_diffusion_cette_session), Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)

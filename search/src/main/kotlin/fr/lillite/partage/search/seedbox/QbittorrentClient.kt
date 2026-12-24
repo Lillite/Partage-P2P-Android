@@ -32,7 +32,8 @@ internal class QbittorrentClient(
     private var cookie: String? = null
     private val lock = Mutex()
 
-    private fun url(path: String) = Seedboxes.resolve(base, "api/v2/$path")
+    private fun url(path: String, query: Map<String, String> = emptyMap()) =
+        Seedboxes.resolve(base, "api/v2/$path").newBuilder().apply { query.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
     private fun referer() = base.newBuilder().encodedPath("/").query(null).build().toString()
 
     private suspend fun login() {
@@ -53,27 +54,42 @@ internal class QbittorrentClient(
             ?: throw SeedboxException(Texts.get("search.seedbox.qb.noSession"))
     }
 
-    private suspend fun request(path: String, body: RequestBody? = null): String = lock.withLock {
+    /** LE-41: one call of the Web API, logged in first (API key, or a session renewed once when it expired). */
+    internal suspend fun request(path: String, body: RequestBody? = null, query: Map<String, String> = emptyMap()): String = lock.withLock {
         if (apiKey == null && cookie == null) login()
         repeat(2) { attempt ->
-            val b = Request.Builder().url(url(path)).header("Referer", referer())
+            val b = Request.Builder().url(url(path, query)).header("Referer", referer())
             if (apiKey != null) b.header("Authorization", "Bearer $apiKey") else b.header("Cookie", cookie!!)
             if (body != null) b.post(body)
             val (resp, text) = Seedboxes.call(http, b.build())
             when {
                 resp.isSuccessful -> return text
                 // Session expired: one new login, then the same request again.
-                resp.code == 403 && apiKey == null && attempt == 0 -> { cookie = null; login() }
-                resp.code == 401 || resp.code == 403 ->
-                    throw SeedboxException(if (apiKey != null) Texts.get("search.seedbox.qb.apiKey") else Texts.get("search.seedbox.qb.refused"))
-                resp.code == 409 && path == "torrents/add" ->
-                    throw if (text.contains("exist", true) || text.contains("already", true) || text.isBlank()) DuplicateSignal()
-                    else SeedboxException(Texts.get("search.seedbox.qb.notAdded", text.trim().take(160)))
-                resp.code == 415 -> throw SeedboxException(Texts.get("search.seedbox.qb.invalid"))
-                else -> throw SeedboxException(Texts.get("search.seedbox.qb.answered", resp.code, text.trim().take(120).let { if (it.isEmpty()) "" else Texts.get("search.seedbox.detail", it) }))
+                resp.code == 403 && apiKey == null && attempt == 0 -> {
+                    cookie = null
+                    login()
+                }
+
+                else -> throw failure(resp.code, text, path)
             }
         }
         throw SeedboxException(Texts.get("search.seedbox.qb.refused"))
+    }
+
+    /** What a refused call says, by HTTP code. */
+    private fun failure(code: Int, text: String, path: String): Exception = when {
+        code == 401 || code == 403 -> SeedboxException(if (apiKey != null) Texts.get("search.seedbox.qb.apiKey") else Texts.get("search.seedbox.qb.refused"))
+
+        code == 409 && path == "torrents/add" ->
+            if (text.contains("exist", true) || text.contains("already", true) || text.isBlank()) {
+                DuplicateSignal()
+            } else {
+                SeedboxException(Texts.get("search.seedbox.qb.notAdded", text.trim().take(160)))
+            }
+
+        code == 415 -> SeedboxException(Texts.get("search.seedbox.qb.invalid"))
+
+        else -> SeedboxException(Texts.get("search.seedbox.qb.answered", code, text.trim().take(120).let { if (it.isEmpty()) "" else Texts.get("search.seedbox.detail", it) }))
     }
 
     private class DuplicateSignal : RuntimeException()

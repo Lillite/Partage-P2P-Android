@@ -312,7 +312,13 @@ python3 -m unittest discover -s .github/scripts -p "test_*.py"
 python3 .github/scripts/verifier-origines.py
 python3 .github/scripts/verifier-confidentialite.py
 python3 .github/scripts/reglages.py            # --ecrire pour régénérer docs/REGLAGES.md
+python3 .github/scripts/textes-en-dur.py       # --detail pour la liste, --ecrire pour baisser le cliquet
 ```
+
+Le robot « aucun texte en dur » (LG-10) compte, fichier par fichier, les textes d'écran encore
+écrits en dur dans `app/src/main/kotlin` et les compare à `config/textes-en-dur.txt`. Un texte
+ajouté en dur le fait échouer : il va dans `res/values*/strings_<zone>.xml` et s'affiche par
+`appText` ou `stringResource`. Le cliquet ne fait que baisser.
 
 Le contrôle de confidentialité refuse aussi les noms de personnes listés dans la variable
 `PARTAGE_NOMS_PRIVES` (secret facultatif du dépôt en CI) ; ces noms ne sont jamais écrits dans le

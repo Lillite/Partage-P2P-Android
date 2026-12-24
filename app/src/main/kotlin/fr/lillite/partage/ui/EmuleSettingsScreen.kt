@@ -8,13 +8,13 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -38,8 +38,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.Display
 import fr.lillite.partage.MainViewModel
@@ -1047,7 +1050,7 @@ private fun FamilyTitle(text: String) {
 @Composable
 private fun Heading(text: String) {
     HorizontalDivider()
-    Text(text, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    Text(text, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp).semantics { heading() }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1055,7 +1058,9 @@ private fun Heading(text: String) {
 private fun Switch2(title: String, summary: String, value: Boolean, onChange: (Boolean) -> Unit) {
     val help = settingHelp(title)
     Row(
-        Modifier.fillMaxWidth().findMark(title).combinedClickable(onClick = { onChange(!value) }, onLongClick = help.open).rowPadding(16.dp, 10.dp),
+        // AC-4: one TalkBack stop with the switch's role and state; the long press (help) stays
+        Modifier.fillMaxWidth().findMark(title).combinedClickable(role = Role.Switch, onLongClickLabel = appText(R.string.ac_aide), onClick = { onChange(!value) }, onLongClick = help.open)
+            .semantics(mergeDescendants = true) { toggleableState = ToggleableState(value) }.rowPadding(16.dp, 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -1064,7 +1069,7 @@ private fun Switch2(title: String, summary: String, value: Boolean, onChange: (B
             Display.summary(LocalDisplay.current, summary)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         HelpButton("$title $summary")
-        Switch(value, onChange)
+        Switch(value, null)
     }
 }
 

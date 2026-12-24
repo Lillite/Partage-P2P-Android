@@ -7,18 +7,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -56,11 +52,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -111,11 +109,6 @@ private enum class SortKey(@androidx.annotation.StringRes private val labelRes: 
     }
 }
 
-/** LF-9: from this width (Material « expanded » class) list and detail are side by side. */
-internal const val WIDE_DP = 840
-private const val SPLIT_MIN = 0.3f
-private const val SPLIT_MAX = 0.7f
-
 /** The torrent list: search, filters, sort, multiple selection, queue and the add button. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -136,7 +129,11 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
     var sort by rememberSaveable { mutableStateOf(SortKey.QUEUE) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var movingMany by remember { mutableStateOf(setOf<String>()) }
-    var actionsFor by remember { mutableStateOf<BtTorrent?>(null) }
+    // GE-3/GE-5: the open torrent is kept by id, so it stays open across a rotation or a fold
+    var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    val open = openId?.let { id -> torrents.firstOrNull { it.id == id } }
+    // a torrent removed while its detail is open (from the selection bar beside it): the detail closes
+    androidx.compose.runtime.LaunchedEffect(openId, torrents) { if (openId != null && torrents.isNotEmpty() && open == null) openId = null }
     var deleting by remember { mutableStateOf<Set<String>>(emptySet()) }
     var categoryFor by remember { mutableStateOf<Set<String>>(emptySet()) }
     var addMenu by remember { mutableStateOf(false) }
@@ -167,24 +164,45 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
     val ids = selected.intersect(torrents.map { it.id }.toSet())
     val torrentFiles: fr.lillite.partage.TorrentFilesModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val selecting = ids.isNotEmpty()
-    // LF-9: on a wide screen (tablet, unfolded phone) the detail stays beside the list
-    // the width this screen really gets (a navigation rail takes its own), the screen's until measured
-    val density = androidx.compose.ui.platform.LocalDensity.current.density
-    var measuredPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    val widthDp = if (measuredPx > 0) (measuredPx / density).toInt() else androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-    val wide = widthDp >= WIDE_DP
-    var paneId by rememberSaveable { mutableStateOf<String?>(null) }
-    val pane = paneId?.takeIf { wide && torrents.any { t -> t.id == it } }
-    // the share of the width the list keeps: moved by the handle between both, kept on rotation
-    var split by rememberSaveable { androidx.compose.runtime.mutableFloatStateOf(0.5f) }
-    val paneWidth = (widthDp * (1 - split)).dp
-    val sepLabel = androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lf_separation)
-    val dragSplit = androidx.compose.foundation.gestures.rememberDraggableState { px ->
-        split = (split + px / density / widthDp).coerceIn(SPLIT_MIN, SPLIT_MAX)
+    // GE-6: keyboard shortcuts (Ctrl+F search, Ctrl+A select all, Space pause or resume, Delete, Escape)
+    val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var focusSearch by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(focusSearch) {
+        if (focusSearch) {
+            kotlinx.coroutines.delay(50) // the field comes back once the selection bar has gone
+            runCatching { searchFocus.requestFocus() }
+            focusSearch = false
+        }
     }
+    fun pauseOrResume() {
+        val chosen = torrents.filter { it.id in ids }
+        val resume = chosen.all { it.state == TransferState.PAUSED || it.state == TransferState.FINISHED }
+        vm.background { chosen.forEach { if (resume) vm.bt.resume(it.id) else vm.bt.pause(it.id) } }
+    }
+    val keys = Modifier.onKeyEvent { e ->
+        if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+        when (ListKeys.action(e.key, e.isCtrlPressed, selecting)) {
+            ListKeys.Action.SEARCH -> { selected = emptySet(); focusSearch = true }
+            ListKeys.Action.SELECT_ALL -> selected = shown.map { it.id }.toSet()
+            ListKeys.Action.PAUSE_OR_RESUME -> pauseOrResume()
+            ListKeys.Action.DELETE -> deleting = ids
+            ListKeys.Action.END_SELECTION -> selected = emptySet()
+            null -> return@onKeyEvent false
+        }
+        true
+    }
+    // LF-9 / GE-2: on a wide screen (tablet, unfolded phone) the detail stays beside the list
+    val layout = rememberListDetail()
+    val wide = layout.wide
 
-    Box(modifier.fillMaxSize().onSizeChanged { measuredPx = it.width }) {
-        Column(Modifier.fillMaxSize().padding(end = if (pane != null) paneWidth else 0.dp).testTag("liste-torrents")) {
+    ListDetailLayout(
+        layout, paneOpen = open != null, onClosePane = { openId = null }, modifier.then(keys).keyboardFocusHere(), listTag = "liste-torrents",
+        pane = {
+            // keyed by id: another torrent starts on its own first tab, never with the previous one's figures
+            open?.let { t -> androidx.compose.runtime.key(t.id) { TorrentDetailPane(vm, t.id, onClose = { openId = null }, onDelete = { deleting = setOf(t.id) }, onCategory = { categoryFor = setOf(t.id) }) } }
+        },
+    ) {
+        Column(Modifier.fillMaxSize()) {
             HeldBanner(vm)
             CreationBanner(vm)
             if (selecting) {
@@ -214,7 +232,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
             } else {
                 Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
-                        query, { query = it }, Modifier.weight(1f), singleLine = true,
+                        query, { query = it }, Modifier.weight(1f).focusRequester(searchFocus), singleLine = true,
                         placeholder = { Text(appText(R.string.bt_torrentsscreen_rechercher_torrents)) },
                         leadingIcon = { Icon(Icons.Default.Search, null) },
                         trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Default.Close, appText(R.string.bt_bthistoryscreen_effacer)) } },
@@ -278,18 +296,20 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
                 }
                 items(shown.distinctBy { it.id }, key = { it.id }) { t ->
                     val isSel = t.id in ids
+                    val paused = t.state == TransferState.PAUSED || t.state == TransferState.FINISHED
                     Box(
                         Modifier.fillMaxWidth()
                             .background(if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
                             .combinedClickable(
-                                onClick = {
-                                    when {
-                                        selecting -> selected = if (isSel) selected - t.id else selected + t.id
-                                        wide -> paneId = t.id
-                                        else -> actionsFor = t
-                                    }
-                                },
+                                // AC-3: TalkBack says what a tap and a long press do
+                                onClickLabel = appText(if (!selecting) R.string.ac_ouvrir_actions else if (isSel) R.string.ac_deselectionner else R.string.ac_selectionner),
+                                onLongClickLabel = appText(R.string.ac_selectionner),
+                                onClick = { if (selecting) selected = if (isSel) selected - t.id else selected + t.id else openId = t.id },
                                 onLongClick = { selected = selected + t.id },
+                            )
+                            .rowActions(
+                                appText(if (paused) R.string.bt_btrows_reprendre else R.string.bt_btrows_pause) to { vm.background { if (paused) vm.bt.resume(t.id) else vm.bt.pause(t.id) } },
+                                appText(if (isSel) R.string.ac_action_deselectionner else R.string.ac_action_selectionner) to { selected = if (isSel) selected - t.id else selected + t.id },
                             ),
                     ) { BtListRow(t, vm, btTab, i2p) { TorrentRow(t, vm) } }
                     HorizontalDivider()
@@ -304,23 +324,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
             )
         }
 
-        if (pane != null) {
-            // LF-9: the handle between list and detail, dragged sideways
-            Box(
-                Modifier.align(Alignment.CenterEnd).padding(end = paneWidth - 8.dp).width(16.dp).fillMaxHeight()
-                    .draggable(dragSplit, androidx.compose.foundation.gestures.Orientation.Horizontal)
-                    .testTag("separation")
-                    .semantics { contentDescription = sepLabel },
-                contentAlignment = Alignment.Center,
-            ) { Box(Modifier.width(4.dp).height(48.dp).background(MaterialTheme.colorScheme.outlineVariant, androidx.compose.foundation.shape.RoundedCornerShape(2.dp))) }
-            androidx.compose.material3.Surface(
-                Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(paneWidth).testTag("detail-cote"),
-                tonalElevation = 1.dp,
-            ) {
-                TorrentDetailPane(vm, pane, onClose = { paneId = null }, onDelete = { deleting = setOf(pane) }, onCategory = { categoryFor = setOf(pane) })
-            }
-        }
-        Box(Modifier.align(Alignment.BottomEnd).padding(end = (if (pane != null) paneWidth else 0.dp) + 16.dp, bottom = 44.dp)) {
+        Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 44.dp)) {
             FloatingActionButton({ addMenu = true }) { Icon(Icons.Default.Add, appText(R.string.bt_addtorrentscreen_ajouter_torrent)) }
             DropdownMenu(addMenu, { addMenu = false }) {
                 DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_coller_lien_magnet)) }, { pasteLink = true; addMenu = false })
@@ -336,7 +340,9 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
     if (display) BtDisplayDialog(vm) { display = false }
     removeDone?.let { RemoveFinishedDialog(vm, it) { removeDone = null } }
 
-    actionsFor?.let { t -> TorrentDetailScreen(vm, t.id, onClose = { actionsFor = null }, onDelete = { deleting = setOf(t.id) }, onCategory = { categoryFor = setOf(t.id) }) }
+    open?.takeIf { !wide }?.let { t ->
+        androidx.compose.runtime.key(t.id) { TorrentDetailScreen(vm, t.id, onClose = { openId = null }, onDelete = { deleting = setOf(t.id) }, onCategory = { categoryFor = setOf(t.id) }) }
+    }
 
     if (pasteLink) {
         val clip = remember { (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString().orEmpty() }

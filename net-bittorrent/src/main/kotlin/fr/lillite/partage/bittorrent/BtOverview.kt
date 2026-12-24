@@ -27,7 +27,7 @@ data class GlobalPeer(
     /** It is sending to us right now (flag D). */
     val downloading: Boolean get() = downRate > 0 || flags.split(' ').contains("D")
     val i2p: Boolean get() = connection.startsWith("I2P") || address.endsWith(".i2p")
-    val webTorrent: Boolean get() = connection.startsWith("WebTorrent")
+    val webTorrent: Boolean get() = connection.startsWith(PeerFlags.WEBTORRENT)
 }
 
 /** Filters and sort orders of the « Pairs et envois » view. */
@@ -59,7 +59,11 @@ object PeerView {
         }
     }
 
-    data class Totals(val peers: Int, val uploading: Int, val downloading: Int, val torrents: Int, val upRate: Long, val downRate: Long)
+    data class Totals(
+        val peers: Int, val uploading: Int, val downloading: Int, val torrents: Int, val upRate: Long, val downRate: Long,
+        /** RS-28: share of the peers that came from browsers (WebRTC). */
+        val webTorrent: WebTorrentShare = WebTorrentShare(0, 0),
+    )
 
     fun totals(list: List<GlobalPeer>) = Totals(
         peers = list.size,
@@ -68,6 +72,7 @@ object PeerView {
         torrents = list.map { it.torrentId }.distinct().size,
         upRate = list.sumOf { it.upRate.toLong() },
         downRate = list.sumOf { it.downRate.toLong() },
+        webTorrent = WebTorrentShare.of(list.map { it.connection }),
     )
 
     /** [list] filtered, matched against [query] (address, client, torrent) and sorted. */

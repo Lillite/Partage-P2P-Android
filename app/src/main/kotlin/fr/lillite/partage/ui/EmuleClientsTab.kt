@@ -3,6 +3,7 @@ package fr.lillite.partage.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,12 +12,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -35,19 +35,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import fr.lillite.partage.R
-import fr.lillite.partage.i18n.appText
-import fr.lillite.partage.security.findActivity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.ed2k.Ed2kState
 import fr.lillite.partage.ed2k.Friend
 import fr.lillite.partage.ed2k.RemoteFiles
+import fr.lillite.partage.i18n.appText
+import fr.lillite.partage.security.findActivity
 
 /** Clients: messages, friends (with their slot and their files), and our own friend link (ED-66, ED-67). */
 @Composable
@@ -266,9 +270,9 @@ private fun FriendEditDialog(vm: MainViewModel, f: Friend, close: () -> Unit) {
             Column {
                 OutlinedTextField(alias, { alias = it.take(40) }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.em_emuleclientstab_nom_affiche_vide)) }, singleLine = true)
                 OutlinedTextField(group, { group = it.take(30) }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text(appText(R.string.em_emuleclientstab_groupe_famille_travail)) }, singleLine = true)
-                Row(verticalAlignment = Alignment.CenterVertically) { Text(appText(R.string.em_emuleclientstab_favori), Modifier.weight(1f)); Switch(favorite, { favorite = it }) }
-                Row(verticalAlignment = Alignment.CenterVertically) { Text(appText(R.string.em_emuleclientstab_prevenir_quand_connecte), Modifier.weight(1f)); Switch(notify, { notify = it }) }
-                Row(verticalAlignment = Alignment.CenterVertically) { Text(appText(R.string.em_emuleclientstab_signaler_ses_nouveaux), Modifier.weight(1f)); Switch(watch, { watch = it }) }
+                DialogSwitch(appText(R.string.em_emuleclientstab_favori), favorite) { favorite = it }
+                DialogSwitch(appText(R.string.em_emuleclientstab_prevenir_quand_connecte), notify) { notify = it }
+                DialogSwitch(appText(R.string.em_emuleclientstab_signaler_ses_nouveaux), watch) { watch = it }
             }
         },
         confirmButton = {
@@ -281,9 +285,18 @@ private fun FriendEditDialog(vm: MainViewModel, f: Friend, close: () -> Unit) {
     )
 }
 
+/** AC-4: a switch of the friend window, read with its label and state as one item. */
+@Composable
+private fun DialogSwitch(label: String, value: Boolean, set: (Boolean) -> Unit) {
+    Row(Modifier.toggleable(value, role = Role.Switch, onValueChange = set), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Switch(value, null)
+    }
+}
+
 @Composable
 private fun SectionTitle(t: String) =
-    Text(t, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+    Text(t, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp).semantics { heading() }, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
 
 private const val MET_SHOWN = 300
 
