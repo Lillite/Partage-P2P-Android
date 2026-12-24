@@ -61,6 +61,7 @@ internal class DiagnosticSections(private val app: PartageApp) {
             val st = cpu.state.value
             w("Limite du processeur : ${st.mode} (réglage ${app.prefs.settings.value.cpuLimit.target} %) · " + CpuText.line(st))
         }
+        w(Locks.line())
     }
 
     private fun writeNetworks(w: (String) -> Unit) {

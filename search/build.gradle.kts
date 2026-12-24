@@ -18,6 +18,8 @@ dependencies {
     // LD-39: the result lines and plugin headers of qBittorrent plugins, shared with the Python extension
     api(project(":extension-python-contrat"))
     api(libs.okhttp)
+    // PF-F4: Brotli answers (as browsers ask for them), gzip kept
+    implementation(libs.okhttp.brotli)
     implementation(libs.jsoup)
     implementation(libs.snakeyaml)
     implementation(libs.serialization.json)

@@ -115,10 +115,11 @@ class Mesures {
         changerDOnglet()
     }
 
+    /** Images de la recherche (PF-C14) et mémoire au plus haut pendant le défilement des résultats (PF-E1). */
     @Test
     fun fluiditeRecherche() = rule.measureRepeated(
         packageName = PAQUET,
-        metrics = listOf(FrameTimingMetric()),
+        metrics = listOf(FrameTimingMetric(), MemoryUsageMetric(MemoryUsageMetric.Mode.Max)),
         compilationMode = avecProfil,
         startupMode = StartupMode.WARM,
         iterations = ITERATIONS,
