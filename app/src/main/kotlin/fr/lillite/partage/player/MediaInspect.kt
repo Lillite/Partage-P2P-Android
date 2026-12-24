@@ -13,6 +13,7 @@ import androidx.media3.common.Metadata
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.inspector.MetadataRetriever
 import androidx.media3.inspector.frame.FrameExtractor
+import fr.lillite.partage.R
 import fr.lillite.partage.core.media.ContactSheet
 import fr.lillite.partage.core.media.MediaFacts
 import fr.lillite.partage.core.media.PlayerGestures
@@ -30,18 +31,18 @@ object MediaInspect {
     /** LG-8: the words of the media sheet in the app's language. */
     fun words(context: Context): MediaFacts.Words {
         val r = context.resources
-        val fr = r.configuration.locales[0].language == "fr"
+        val french = r.configuration.locales[0].language == "fr"
         return MediaFacts.Words(
-            video = r.getString(fr.lillite.partage.R.string.lecteur_type_video),
-            audio = r.getString(fr.lillite.partage.R.string.lecteur_type_audio),
-            text = r.getString(fr.lillite.partage.R.string.lecteur_type_texte),
-            other = r.getString(fr.lillite.partage.R.string.lecteur_type_autre),
-            mono = r.getString(fr.lillite.partage.R.string.lecteur_mono),
-            stereo = r.getString(fr.lillite.partage.R.string.lecteur_stereo),
-            channels = r.getString(fr.lillite.partage.R.string.lecteur_canaux),
-            fps = r.getString(fr.lillite.partage.R.string.lecteur_ips),
+            video = r.getString(R.string.lecteur_type_video),
+            audio = r.getString(R.string.lecteur_type_audio),
+            text = r.getString(R.string.lecteur_type_texte),
+            other = r.getString(R.string.lecteur_type_autre),
+            mono = r.getString(R.string.lecteur_mono),
+            stereo = r.getString(R.string.lecteur_stereo),
+            channels = r.getString(R.string.lecteur_canaux),
+            fps = r.getString(R.string.lecteur_ips),
             locale = r.configuration.locales[0],
-            quote = if (fr) MediaFacts.Words.FR.quote else MediaFacts.Words.EN.quote,
+            quote = if (french) MediaFacts.Words.FR.quote else MediaFacts.Words.EN.quote,
         )
     }
 

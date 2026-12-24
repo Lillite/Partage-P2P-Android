@@ -37,7 +37,7 @@ site's behaviour.
 | Data | Storage |
 |---|---|
 | Site keys, media database keys, VirusTotal key, private RSS feed addresses, seedbox access | sealed by `KeystoreSealer` (AES-256-GCM, key generated inside the Android Keystore, never exportable) |
-| Web interface passwords and its API keys | sealed by `KeystoreSealer` in `webui-secrets.bin`; the old settings field is only emptied once the sealed file reads back the same (LE-8) |
+| Web interface passwords and its API keys | the passwords are never kept, even sealed: only their salted PBKDF2-HMAC-SHA512 hash (100,000 rounds, 16-byte salt, 64 bytes, qBittorrent's scheme); hashes and keys sealed by `KeystoreSealer` in `webui-secrets.bin`, saved in the encrypted backup; a file from an earlier version is hashed when first read; the old settings field is only emptied once the sealed file reads back the same (LE-8). A password sent with Basic and already checked is recognised by its HMAC under a key drawn at start-up, in memory only; at most two hashes computed at a time, so that a burst of wrong passwords cannot hold the phone. Going back to an earlier app version closes the web interface until a password is chosen again |
 | Web interface HTTPS certificate key | EC P-256 key made in the Android Keystore, never exportable; an imported certificate (PKCS#12) is sealed in `webui-cert-importe.bin` (LE-3) |
 | OpenSubtitles key and account (LG-16) | sealed with the media database keys (`medias/cles-medias.bin`), never shown again; « Oublier » erases the key, the account and the token |
 | Certificate fingerprint of each Chromecast (LG-13) | private preferences `tele-empreintes` (a fingerprint is no secret): kept at the first contact; a certificate changed afterwards stops playback until the person keeps the new one (a Chromecast renews its own every day or two); « Forget known TVs » erases them. CASTV2 device authentication planned: issue #287 |
@@ -63,10 +63,29 @@ site's behaviour.
   prefer the `Authorization: Bearer` or `X-Api-Key` header.
 - Writes by cookie or Basic need `Origin` or `Referer` equal to `Host` (CSRF, LE-10).
 - Headers: Content-Security-Policy with no outside source, `X-Frame-Options: DENY`, `nosniff`,
-  `no-referrer`, `no-store` for the API, HSTS over HTTPS (LE-9).
+  `same-origin` (no referrer to another site; `no-referrer` would make the sign-in form send `Origin: null`, refused), `no-store` for the API, HSTS over HTTPS (LE-9).
 - Optional HTTPS on the same port, TLS 1.2 and 1.3 only, SHA-256 fingerprint of the certificate shown in
   the app to check it in the browser (LE-3). The address of a private RSS feed is never returned by the
   API ([PP-08](specs/PP-08-api-qbittorrent.en.md)).
+- The web page (LE-28 to LE-34) runs no inline script or style: the CSP is
+  `script-src 'self'; style-src 'self'`, and no text coming from the phone (torrent, feed or file name)
+  is read as HTML. A secret of the settings is never sent to the page.
+- Temporary link (LE-35, LE-36): a 128-bit random token in the address `/s/<token>`, compared in constant
+  time and never written to the log, valid until its date (366 days at most) or its number of downloads,
+  revocable; an unknown, revoked or expired link gets the same 404 answer. Only an account that may write
+  sees the links. The count goes by the bytes really sent: a download counts each time an address has
+  received as many bytes as the file holds, however they were asked; a HEAD, a messaging app's preview
+  or a refused range count nothing. A limited link has a budget of bytes for everyone together: its
+  number of downloads times the file's size, plus a margin for resumes (a tenth of the file, at least 64 KiB, always under one file);
+  once the number is reached, the link closes.
+  Each answer books its bytes, and the booking is written to the disk before they leave: neither
+  simultaneous requests, nor a crash, nor a restart yield more whole copies than the count. What a cut
+  answer did not send goes back to the budget. A preview spends only its bytes and blocks nobody. A
+  file changed since the link was made is no longer served (410).
+- Only the administrator opens a link "to every network". It lets an address outside the allowed
+  networks in for this link only: before any other check, any other address asked answers it 404 (never
+  405 or 421), those addresses have their own places (8 connections, 2 per address) and never take the
+  local network's; once no such link is valid, they are cut again before anything is read.
 
 ## Bug reports and diagnostics
 

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cahier OA, lot 7: "What's new" and guided tour (OA-75, OA-76). -->
+<resources>
+    <string name="oa_y_aller">Go there</string>
+    <string name="oa_visite_etape">Step %1$d of %2$d</string>
+    <string name="oa_visite_suivant">Next</string>
+    <string name="oa_visite_passer">Skip</string>
+    <string name="oa_visite_fin">Done</string>
+    <string name="oa_visite_revoir">See the guided tour again</string>
+    <string name="oa_visite_revoir_texte">Where things are since the reorganisation: search, network settings, Health centre, pins</string>
+    <string name="oa_visite_1_titre">Search is on Home</string>
+    <string name="oa_visite_1_texte">Home has two buttons: "Search everywhere" finds a page, a setting, a transfer or a friend; "File search" searches eMule, BitTorrent and the sites.</string>
+    <string name="oa_visite_2_titre">Each network\'s settings are in its tab</string>
+    <string name="oa_visite_2_texte">BitTorrent and eMule each have their "Tools" and "Settings" sub-tabs, sorted by family. Settings keeps only the app\'s own.</string>
+    <string name="oa_visite_3_titre">All networks and the Health centre are in Settings</string>
+    <string name="oa_visite_3_texte">At the top of Settings: the Health centre, which says what works and what does not, with "Repair everything", then "All networks", with a Settings button on each network. The log and reports are in the Centre.</string>
+    <string name="oa_visite_4_titre">Pin what you use</string>
+    <string name="oa_visite_4_texte">The star at the top of a page pins it at the top of Settings and of the search. Settings › Map of the app shows every page at its place.</string>
+</resources>

@@ -1,7 +1,9 @@
 package fr.lillite.partage.ed2k
 
+import org.dkf.jed2k.ServerConnection
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -121,6 +123,27 @@ class SocketsEmuleTest {
         val ms = System.currentTimeMillis() - t0
         println("Mesure CX-41 : lien serveur muet coupé en $ms ms (ping toutes les 2 s ; 60 s dans l'appli, coupure en 90 s)")
         assertTrue(ms < 10_000)
+    }
+
+    /**
+     * Ticket #268: with pings every 2 s on one-second ticks, the next ping can leave just after 3 s
+     * of silence; the link stays until a ping goes unanswered, and dies when one does.
+     */
+    @Test fun serverLinkWaitsForAnUnansweredPing() {
+        val t = 100_000L
+        // last answer 3.1 s ago, the next ping not sent yet: alive (the old rule cut it here)
+        assertFalse(ServerConnection.linkTimedOut(t, t - 3_100, t - 3_100, 2))
+        // a ping sent 1 s ago, still unanswered: alive (a slow machine answers late)
+        assertFalse(ServerConnection.linkTimedOut(t, t - 4_000, t - 1_000, 2))
+        // a ping unanswered for 2.5 s after 5 s of silence: dead
+        assertTrue(ServerConnection.linkTimedOut(t, t - 5_000, t - 2_500, 2))
+        // the app's interval: a ping unanswered for 31 s after 91 s of silence, as before (90 s)
+        assertTrue(ServerConnection.linkTimedOut(t + 91_000, t, t + 60_000, 60))
+        assertFalse(ServerConnection.linkTimedOut(t + 89_000, t, t + 60_000, 60))
+        // silent past 90 s but the ping just left: wait for its answer
+        assertFalse(ServerConnection.linkTimedOut(t + 91_000, t, t + 80_000, 60))
+        // pings off: never
+        assertFalse(ServerConnection.linkTimedOut(t + 1_000_000, t, t, 0))
     }
 
     /** Keep-alive on the server link by default, off with the setting; buffers set when chosen. */

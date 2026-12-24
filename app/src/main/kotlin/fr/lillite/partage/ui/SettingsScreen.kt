@@ -85,7 +85,13 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
         from = null
     }
     BackHandler(enabled = page != null) { back() }
-    androidx.compose.runtime.LaunchedEffect(page) { page?.let { fr.lillite.partage.core.Journal.action("réglages : $it") } }
+    androidx.compose.runtime.LaunchedEffect(page) {
+        page?.let {
+            fr.lillite.partage.core.Journal.action("réglages : $it")
+            // OA-71: the page shown is the first of the recent ones
+            vm.pageShown(it)
+        }
+    }
     val asked by vm.settingsPage.collectAsState()
     androidx.compose.runtime.LaunchedEffect(asked) {
         asked?.let { (p, q) -> go(p); query = q; vm.settingsPageShown() }
@@ -99,7 +105,9 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
                     back()
                 }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
                 // LD-39: the new pages take their title from the strings (French and English)
-                Text(settingsTitle(page!!), style = MaterialTheme.typography.titleLarge)
+                Text(settingsTitle(page!!), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                // OA-70: the star pins the page at the top of Réglages and of the search
+                PinStar(vm, page!!)
             }
         }
         // the settings list comes back where it was left; a sub-page opens at its top (KeptPages)
@@ -147,6 +155,7 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "schedule" -> SchedulerScreen(vm)
         "stats" -> StatsScreen(vm)
         "index" -> IndexScreen(vm)
+        "where" -> WhereScreen(vm)
         "rss" -> RssScreen(vm)
         // JD-2: the four old pages are parts of one page, opened where the old one was
         "diagnostic", "crashes", "journal", "health", "bug" -> DiagnosticHubScreen(vm, p)
@@ -183,6 +192,7 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         BtAutomationPages.SECURITY -> BtSecurityScreen(vm, bt)
         "backup" -> Backup(vm, bt)
         "help" -> GlossaryScreen()
+        "plan" -> AppPlanScreen(vm)
         "origins" -> OriginsScreen()
         "seedbox" -> SeedboxSettings(androidx.lifecycle.viewmodel.compose.viewModel())
         SettingsPages.QBT_PLUGINS -> QbtPluginsScreen(androidx.lifecycle.viewmodel.compose.viewModel(), androidx.lifecycle.viewmodel.compose.viewModel())
@@ -251,12 +261,14 @@ internal fun pageTitle(p: String) = when (p) {
     "schedule" -> "Vitesse réduite et planificateur"
     "stats" -> "Statistiques"
     "index" -> "Index des torrents"
+    "where" -> "Où je cherche"
     "rss" -> "Flux RSS et téléchargement automatique"
     "raw" -> "Éditeur brut libtorrent"
     "organize" -> "Organisation des téléchargements"
     in BtAutomationPages.titles -> BtAutomationPages.titles.getValue(p)
     "backup" -> "Sauvegarde des réglages"
     "help" -> "Aide et glossaire"
+    "plan" -> "Plan de l'appli"
     "origins" -> "Origines, projets et licences"
     "seedbox" -> "Seedbox"
     SettingsPages.QBT_PLUGINS -> "Extensions de recherche qBittorrent"
@@ -279,7 +291,10 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
                 Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.find_shortcut_long), Modifier.padding(start = 8.dp))
             }
         }
-        item {
+        // OA-70, OA-71: the pinned pages and settings, then those opened last
+        if (query.isBlank()) item(key = "epingles") { PinsBlock(vm, null, recents = true) }
+        // a key: the field keeps its focus when the pins above it leave at the first letter typed
+        item(key = "champ") {
             OutlinedTextField(
                 query, onQuery, Modifier.fillMaxWidth().padding(12.dp), singleLine = true,
                 placeholder = { Text("Rechercher un réglage") },
@@ -349,6 +364,12 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Nouveautés", "Tout ce qui a changé, version après version, des plus récentes aux plus anciennes") { open("news") }
             Entry("Sauvegarde", "Exporter ou importer tous les réglages en JSON") { open("backup") }
             Entry("Aide et glossaire", "ID basse, ratio, DHT, Kad, source… chaque mot expliqué simplement") { open("help") }
+            Entry("Plan de l'appli", "Toutes les pages de l'appli, chacune à sa place, à déplier ; un appui ouvre la page") { open("plan") }
+            // OA-76: the guided tour of the reorganisation, again
+            Entry(
+                androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_visite_revoir),
+                androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_visite_revoir_texte),
+            ) { vm.tourAgain() }
             Entry("Origines, projets et licences", "D'où vient chaque fonction, chaque projet utilisé avec son lien, sa version et sa licence") { open("origins") }
             // SI-64 : page Communauté du site du projet, dans le navigateur
             CommunauteEntry()

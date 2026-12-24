@@ -27,6 +27,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
+import fr.lillite.partage.i18n.appText
 
 /** What Android and the phone's maker do to apps in the background, checked now (CF-76). */
 private data class KeepState(val optimized: Boolean, val restricted: Boolean, val bucket: Int)
@@ -44,15 +46,15 @@ private fun keepState(c: Context): KeepState {
 /** Steps of the phone's maker, in simple words (paths from dontkillmyapp.com, checked). */
 private fun makerSteps(): Pair<String, List<String>> = when (Build.MANUFACTURER.lowercase()) {
     "oneplus" -> "OnePlus" to listOf(
-        "Ouvre les applis récentes, appuie longuement sur Partage P2P et touche le cadenas : l'appli est « verrouillée » et ne sera plus fermée.",
-        "Réglages > Batterie > Optimisation de la batterie : en haut à droite, choisis « Toutes les applis », puis Partage P2P > « Ne pas optimiser ».",
-        "Dans le même écran, menu à trois points > Optimisation avancée : coupe « Optimisation approfondie » si l'appli s'arrête encore.",
-        "OnePlus remet parfois ces réglages à zéro après une mise à jour du téléphone : vérifie-les de temps en temps.",
+        appText(R.string.diag_keepalive_ouvre_applis_recentes),
+        appText(R.string.diag_keepalive_reglages_batterie_optimisation),
+        appText(R.string.diag_keepalive_meme_ecran_menu),
+        appText(R.string.diag_keepalive_oneplus_remet_parfois),
     )
     else -> Build.MANUFACTURER to listOf(
-        "Verrouille l'appli dans les applis récentes si ton téléphone le permet (appui long sur sa fenêtre).",
-        "Dans les réglages de batterie du téléphone, choisis « Ne pas optimiser » ou « Sans restriction » pour Partage P2P.",
-        "Si le téléphone a un « lancement automatique » ou une « gestion des applis en arrière-plan », autorise Partage P2P.",
+        appText(R.string.diag_keepalive_verrouille_appli_applis),
+        appText(R.string.diag_keepalive_reglages_batterie_telephone),
+        appText(R.string.diag_keepalive_telephone_lancement_automatique),
     )
 }
 
@@ -65,14 +67,20 @@ fun KeepAliveScreen(vm: MainViewModel) {
     val (maker, steps) = remember { makerSteps() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text(
-            "Pour télécharger écran éteint, Android et le fabricant du téléphone doivent laisser l'appli tourner. Voici où tu en es.",
+            appText(R.string.diag_keepalive_telecharger_ecran_eteint),
             style = MaterialTheme.typography.bodyMedium,
         )
         Card(Modifier.padding(vertical = 8.dp)) {
             Column(Modifier.padding(12.dp)) {
-                Text((if (st.optimized) "À faire : " else "Fait : ") + "optimisation de la batterie " + if (st.optimized) "active" else "désactivée pour l'appli")
-                Text((if (st.restricted) "À faire : " else "Fait : ") + "activité en arrière-plan " + if (st.restricted) "restreinte par Android" else "autorisée")
-                if (st.bucket >= 40) Text("À surveiller : Android range l'appli parmi celles peu utilisées (groupe ${st.bucket}).")
+                Text(
+                    (if (st.optimized) appText(R.string.diag_keepalive_faire) else appText(R.string.diag_keepalive_fait)) + appText(R.string.diag_keepalive_optimisation_batterie) +
+                        if (st.optimized) appText(R.string.diag_keepalive_active) else appText(R.string.diag_keepalive_desactivee_appli),
+                )
+                Text(
+                    (if (st.restricted) appText(R.string.diag_keepalive_faire) else appText(R.string.diag_keepalive_fait)) + appText(R.string.diag_keepalive_activite_arriere_plan) +
+                        if (st.restricted) appText(R.string.diag_keepalive_restreinte_android) else appText(R.string.diag_keepalive_autorisee),
+                )
+                if (st.bucket >= 40) Text(appText(R.string.diag_keepalive_surveiller_android_range, st.bucket))
             }
         }
         if (st.optimized) Button({
@@ -84,17 +92,17 @@ fun KeepAliveScreen(vm: MainViewModel) {
                 ctx.startActivity(ask)
             }.onFailure { runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }
             fr.lillite.partage.core.Journal.action("assistant anti-arrêt : batterie")
-        }) { Text("Ne plus optimiser la batterie de l'appli") }
+        }) { Text(appText(R.string.diag_keepalive_plus_optimiser_batterie)) }
         OutlinedButton({
             runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${ctx.packageName}".toUri())) }
-        }, Modifier.padding(top = 8.dp)) { Text("Ouvrir les réglages Android de l'appli") }
-        Text("Sur ton téléphone ($maker)", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
+        }, Modifier.padding(top = 8.dp)) { Text(appText(R.string.diag_keepalive_ouvrir_reglages_android)) }
+        Text(appText(R.string.diag_keepalive_ton_telephone, maker), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
         steps.forEachIndexed { i, s -> Text("${i + 1}. $s", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium) }
         TextButton({
             val page = if (Build.MANUFACTURER.equals("oneplus", true)) "https://dontkillmyapp.com/oneplus" else "https://dontkillmyapp.com/"
             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, page.toUri())) }
-        }) { Text("Le guide complet pour chaque téléphone (dontkillmyapp.com)") }
-        TextButton({ refresh++ }) { Text("Vérifier à nouveau") }
+        }) { Text(appText(R.string.diag_keepalive_guide_complet_chaque)) }
+        TextButton({ refresh++ }) { Text(appText(R.string.diag_keepalive_verifier_nouveau)) }
     }
 }
 
@@ -105,9 +113,9 @@ fun ExternalStopDialog(vm: MainViewModel) {
     val w = why ?: return
     AlertDialog(
         onDismissRequest = { vm.crashes.externalStopSeen(); why = null },
-        title = { Text("L'appli a été arrêtée") },
-        text = { Text("La dernière fois, l'appli a été arrêtée de l'extérieur ($w) : par toi, ou par le gestionnaire de batterie du téléphone. Les transferts se sont alors interrompus. L'assistant explique comment l'éviter.") },
-        confirmButton = { TextButton({ vm.crashes.externalStopSeen(); why = null; vm.openSettings("keepalive") }) { Text("Ouvrir l'assistant") } },
-        dismissButton = { TextButton({ vm.crashes.externalStopSeen(); why = null }) { Text("Plus tard") } },
+        title = { Text(appText(R.string.diag_keepalive_appli_ete_arretee)) },
+        text = { Text(appText(R.string.diag_keepalive_derniere_fois_appli, w)) },
+        confirmButton = { TextButton({ vm.crashes.externalStopSeen(); why = null; vm.openSettings("keepalive") }) { Text(appText(R.string.diag_keepalive_ouvrir_assistant)) } },
+        dismissButton = { TextButton({ vm.crashes.externalStopSeen(); why = null }) { Text(appText(R.string.diag_keepalive_plus_tard)) } },
     )
 }

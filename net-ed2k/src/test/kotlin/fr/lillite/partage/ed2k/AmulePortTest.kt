@@ -78,6 +78,8 @@ class AmulePortTest {
                     "redirige.bin reçu par aMule par le port public $public (redémarrages : $restarts)",
                     base.amulecmd(ec, "show dl") + base.amuleLog(),
                     "--- faux serveur ---", "paquets ${fake.packets}, sources demandées ${fake.sourceRequests}, ports ${fake.loginPorts}",
+                    // ticket #254: aMule had the source and dropped it, nothing reached us; did it connect at all?
+                    "--- redirection de la box ---", "octets transmis à aMule : ${forwarded.get()}", forwardLog.joinToString("\n").ifEmpty { "aucune connexion reçue" },
                     "--- notre journal ---", journal,
                 ).joinToString("\n"),
                 random, target.takeIf { it.isFile }?.readBytes(),
@@ -158,14 +160,21 @@ class AmulePortTest {
         return java.nio.ByteBuffer.allocate(16).put(0).put((128 + req[1]).toByte()).putShort(0).putInt(5).putShort(b.getShort(4)).putShort(ext).putInt(7200).array()
     }
 
+    /** What the box's forwarding saw (ticket #254: did aMule's connection ever reach it, and us?). */
+    private val forwardLog = java.util.concurrent.ConcurrentLinkedQueue<String>()
+
     /** The box's forwarding: [lan]:[public] to [lan]:[port]; [count] adds the bytes sent back (our upload). */
     private fun forwarder(lan: java.net.InetAddress, public: Int, port: Int, count: java.util.concurrent.atomic.AtomicLong): ServerSocket {
         val forward = ServerSocket(public, 10, lan)
         Thread({
             while (!forward.isClosed) {
                 val inside = runCatching { forward.accept() }.getOrNull() ?: break
-                val to = runCatching { java.net.Socket(lan, port) }.getOrNull()
-                if (to == null) inside.close() else { pump(inside, to, null); pump(to, inside, count) }
+                val at = java.time.LocalTime.now().withNano(0)
+                val to = runCatching { java.net.Socket(lan, port) }
+                to.onSuccess { forwardLog += "$at connexion de ${inside.remoteSocketAddress} transmise au port $port" }
+                    .onFailure { forwardLog += "$at connexion de ${inside.remoteSocketAddress} NON transmise au port $port : $it" }
+                val ok = to.getOrNull()
+                if (ok == null) inside.close() else { pump(inside, ok, null); pump(ok, inside, count) }
             }
         }, "redirection-accept").apply { isDaemon = true; start() }
         return forward

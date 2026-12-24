@@ -2,12 +2,21 @@ package fr.lillite.partage.ui
 
 import fr.lillite.partage.EmuleSettings
 import fr.lillite.partage.EmuleSettingsCatalog
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /** CX-31, CX-33, CX-34 and CX-41: the port and socket settings of Réglages › eMule › Connexion. */
 class PortSettingsTest {
+    // the labels are read from res/values (lot L3): the JVM test reads their French
+    @Before fun french() = fr.lillite.partage.i18n.SourceTexts.useFrench()
+
+    @After fun done() {
+        fr.lillite.partage.i18n.AppText.forTests = null
+    }
+
     /** Factory values: every method on, a 2 h lease, the 10-minute check on (maximum by default). */
     @Test fun factoryValuesAreTheMaximum() {
         val e = EmuleSettings()

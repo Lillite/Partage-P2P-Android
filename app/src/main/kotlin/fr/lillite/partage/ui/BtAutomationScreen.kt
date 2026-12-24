@@ -32,16 +32,17 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.AutoRemove
 import fr.lillite.partage.bittorrent.BtAutomationSettings
 import fr.lillite.partage.bittorrent.BtSettings
 import fr.lillite.partage.bittorrent.GridAction
 import fr.lillite.partage.bittorrent.Trackers
 import fr.lillite.partage.bittorrent.WeekGrid
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
 
 private fun kib(v: Int) = if (v <= 0) 0 else (v / 1024).coerceAtLeast(1)
 
@@ -59,17 +60,22 @@ fun BtAutomationScreen(vm: MainViewModel, bt: BtSettings) {
         item { HorizontalDivider(); RemovePart(vm, a, set) }
         item {
             HorizontalDivider()
-            OrgTitle("File et torrents bloqués")
-            OrgSwitch("Partage intelligent (LD-21)", "Les torrents dont vous êtes la seule source restent actifs, même file pleine (trois au plus).", a.smartSeeding) { v -> set { it.copy(smartSeeding = v) } }
-            OrgNumber("Relancer un téléchargement sans pair après (minutes, 0 = jamais) (LD-22)", a.stallMinutes, 0..1440) { v -> set { it.copy(stallMinutes = v) } }
-            OrgNumber("Revérifier les torrents terminés tous les (jours, 0 = jamais) (LD-23)", a.recheckDays, 0..365) { v -> set { it.copy(recheckDays = v) } }
-            OrgNote("Une revérification à la fois, seulement sur chargeur.")
+            OrgTitle(appText(R.string.bt_btautomationscreen_file_torrents_bloques))
+            OrgSwitch(appText(R.string.bt_btautomationscreen_partage_intelligent), appText(R.string.bt_btautomationscreen_torrents_dont_vous), a.smartSeeding) { v -> set { it.copy(smartSeeding = v) } }
+            OrgNumber(appText(R.string.bt_btautomationscreen_relancer_telechargement_sans), a.stallMinutes, 0..1440) { v -> set { it.copy(stallMinutes = v) } }
+            OrgNumber(appText(R.string.bt_btautomationscreen_reverifier_torrents_termines), a.recheckDays, 0..365) { v -> set { it.copy(recheckDays = v) } }
+            OrgNote(appText(R.string.bt_btautomationscreen_reverification_fois_seulement))
         }
         item {
             HorizontalDivider()
-            OrgTitle("Extraction des archives (LD-25)")
-            OrgChoice("Extraire les archives des torrents", listOf(null, true, false), a.extract, { if (it == null) "Comme Réglages › Fichiers" else if (it) "Oui" else "Non" }) { v -> set { it.copy(extract = v) } }
-            OrgTextList("Seulement ces catégories (vide = toutes)", a.extractCategories.toList(), emptyList(), { it.isNotBlank() }) { v -> set { it.copy(extractCategories = v.toSet()) } }
+            OrgTitle(appText(R.string.bt_btautomationscreen_extraction_archives))
+            OrgChoice(
+                appText(R.string.bt_btautomationscreen_extraire_archives_torrents), listOf(null, true, false), a.extract,
+                {
+                    if (it == null) appText(R.string.bt_btautomationscreen_comme_reglages_fichiers) else if (it) appText(R.string.bt_btautomationscreen_oui) else appText(R.string.bt_btautomationscreen_non)
+                },
+            ) { v -> set { it.copy(extract = v) } }
+            OrgTextList(appText(R.string.bt_btautomationscreen_seulement_ces_categories), a.extractCategories.toList(), emptyList(), { it.isNotBlank() }) { v -> set { it.copy(extractCategories = v.toSet()) } }
         }
         item { HorizontalDivider(); TrackersPart(vm, a, set) }
     }
@@ -81,10 +87,10 @@ private fun GridPart(a: BtAutomationSettings, set: SetAuto) {
     val g = a.grid
     var brush by remember { mutableStateOf(GridAction.PAUSE) }
     Column(Modifier.padding(bottom = 8.dp)) {
-        OrgTitle("Planificateur de la semaine (LD-19)")
-        OrgSwitch("Utiliser la grille", "En plus du planificateur simple, qui reste tel quel.", g.enabled) { v -> set { it.copy(grid = it.grid.copy(enabled = v)) } }
-        OrgChoice("Action posée d'un appui", GridAction.entries, brush, { it.label }) { brush = it }
-        val days = listOf("lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim.")
+        OrgTitle(appText(R.string.bt_btautomationscreen_planificateur_semaine))
+        OrgSwitch(appText(R.string.bt_btautomationscreen_utiliser_grille), appText(R.string.bt_btautomationscreen_plus_planificateur_simple), g.enabled) { v -> set { it.copy(grid = it.grid.copy(enabled = v)) } }
+        OrgChoice(appText(R.string.bt_btautomationscreen_action_posee_appui), GridAction.entries, brush, { it.label }) { brush = it }
+        val days = listOf(R.string.bt_jour_lun, R.string.bt_jour_mar, R.string.bt_jour_mer, R.string.bt_jour_jeu, R.string.bt_jour_ven, R.string.bt_jour_sam, R.string.bt_jour_dim).map { appText(it) }
         for (d in 1..7) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 1.dp)) {
                 Text(days[d - 1], Modifier.width(36.dp), style = MaterialTheme.typography.labelSmall)
@@ -92,7 +98,7 @@ private fun GridPart(a: BtAutomationSettings, set: SetAuto) {
                     val act = g.at(d, h)
                     Box(
                         Modifier.size(11.dp).padding(0.5.dp).background(colorOf(act)).border(0.5.dp, MaterialTheme.colorScheme.outline)
-                            .semantics { contentDescription = "${days[d - 1]} $h h : ${act.label}" }
+                            .semantics { contentDescription = appText(R.string.bt_grille_case, days[d - 1], h, act.label) }
                             .clickable { set { it.copy(grid = it.grid.with(listOf(d), listOf(h), if (act == brush) GridAction.FULL else brush)) } },
                     )
                 }
@@ -103,9 +109,11 @@ private fun GridPart(a: BtAutomationSettings, set: SetAuto) {
                 Row { Box(Modifier.size(10.dp).background(colorOf(act))); Text(" " + act.label, style = MaterialTheme.typography.labelSmall) }
             }
         }
-        OrgNumber("Limites réduites : réception (Kio/s, 0 = aucune)", kib(g.reducedDownload), 0..1_000_000) { v -> set { it.copy(grid = it.grid.copy(reducedDownload = v * 1024)) } }
-        OrgNumber("Limites réduites : envoi (Kio/s, 0 = aucune)", kib(g.reducedUpload), 0..1_000_000) { v -> set { it.copy(grid = it.grid.copy(reducedUpload = v * 1024)) } }
-        TextButton({ set { it.copy(grid = WeekGrid(enabled = g.enabled, reducedDownload = g.reducedDownload, reducedUpload = g.reducedUpload)) } }, Modifier.padding(horizontal = 8.dp)) { Text("Tout remettre en pleine vitesse") }
+        OrgNumber(appText(R.string.bt_btautomationscreen_limites_reduites_reception), kib(g.reducedDownload), 0..1_000_000) { v -> set { it.copy(grid = it.grid.copy(reducedDownload = v * 1024)) } }
+        OrgNumber(appText(R.string.bt_btautomationscreen_limites_reduites_envoi), kib(g.reducedUpload), 0..1_000_000) { v -> set { it.copy(grid = it.grid.copy(reducedUpload = v * 1024)) } }
+        TextButton({ set { it.copy(grid = WeekGrid(enabled = g.enabled, reducedDownload = g.reducedDownload, reducedUpload = g.reducedUpload)) } }, Modifier.padding(horizontal = 8.dp)) {
+            Text(appText(R.string.bt_btautomationscreen_tout_remettre_pleine))
+        }
     }
 }
 
@@ -125,22 +133,22 @@ private fun RemovePart(vm: MainViewModel, a: BtAutomationSettings, set: SetAuto)
     val upd: ((AutoRemove) -> AutoRemove) -> Unit = { f -> set { it.copy(autoRemove = f(it.autoRemove)) } }
     var preview by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
     Column {
-        OrgTitle("Suppression automatique (LD-20)")
-        OrgSwitch("Retirer les torrents terminés tout seuls", "Coupé par défaut. Seulement les torrents complets.", r.enabled) { v -> upd { x -> x.copy(enabled = v) } }
-        OrgNumber("Au ratio (x100, 0 = non)", (r.ratio * 100).toInt(), 0..100_000) { v -> upd { x -> x.copy(ratio = v / 100f) } }
-        OrgNumber("Terminés depuis (jours, 0 = non)", r.ageDays, 0..3650) { v -> upd { x -> x.copy(ageDays = v) } }
-        OrgNumber("Quand l'espace libre passe sous (Mio, 0 = non)", r.minFreeMiB.toInt(), 0..10_000_000) { v -> upd { x -> x.copy(minFreeMiB = v.toLong()) } }
-        OrgSwitch("Supprimer aussi les fichiers", "Sans cela, seul le torrent est retiré (l'espace n'est pas libéré).", r.withFiles) { v -> upd { x -> x.copy(withFiles = v) } }
-        OrgTextList("Catégories jamais retirées", r.keepCategories.toList(), emptyList(), { it.isNotBlank() }) { v -> upd { x -> x.copy(keepCategories = v.toSet()) } }
+        OrgTitle(appText(R.string.bt_btautomationscreen_suppression_automatique))
+        OrgSwitch(appText(R.string.bt_btautomationscreen_retirer_torrents_termines), appText(R.string.bt_btautomationscreen_coupe_defaut_seulement), r.enabled) { v -> upd { x -> x.copy(enabled = v) } }
+        OrgNumber(appText(R.string.bt_btautomationscreen_ratio_non), (r.ratio * 100).toInt(), 0..100_000) { v -> upd { x -> x.copy(ratio = v / 100f) } }
+        OrgNumber(appText(R.string.bt_btautomationscreen_termines_depuis_jours), r.ageDays, 0..3650) { v -> upd { x -> x.copy(ageDays = v) } }
+        OrgNumber(appText(R.string.bt_btautomationscreen_quand_espace_libre), r.minFreeMiB.toInt(), 0..10_000_000) { v -> upd { x -> x.copy(minFreeMiB = v.toLong()) } }
+        OrgSwitch(appText(R.string.bt_btautomationscreen_supprimer_aussi_fichiers), appText(R.string.bt_btautomationscreen_sans_cela_seul), r.withFiles) { v -> upd { x -> x.copy(withFiles = v) } }
+        OrgTextList(appText(R.string.bt_btautomationscreen_categories_jamais_retirees), r.keepCategories.toList(), emptyList(), { it.isNotBlank() }) { v -> upd { x -> x.copy(keepCategories = v.toSet()) } }
         OrgSwitch(
-            "Retirer aussi les torrents privés",
-            "Coupé par défaut : leur tracker demande souvent une durée de partage. Les fichiers d'un torrent que vous n'avez pas téléchargé (vos propres fichiers partagés) ne sont jamais supprimés.",
+            appText(R.string.bt_btautomationscreen_retirer_aussi_torrents),
+            appText(R.string.bt_btautomationscreen_coupe_defaut_leur),
             r.includePrivate,
         ) { v -> upd { x -> x.copy(includePrivate = v) } }
         val previewScope = rememberCoroutineScope()
-        TextButton({ previewScope.launch { preview = withContext(Dispatchers.IO) { vm.engines.torrent.autoRemovePreview(r) } } }, Modifier.padding(horizontal = 8.dp)) { Text("Aperçu de ce qui serait retiré maintenant") }
+        TextButton({ previewScope.launch { preview = withContext(Dispatchers.IO) { vm.engines.torrent.autoRemovePreview(r) } } }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.bt_btautomationscreen_apercu_serait_retire)) }
         preview?.let { list ->
-            if (list.isEmpty()) OrgNote("Rien ne serait retiré.") else list.forEach { (name, why) -> OrgNote("$name : $why") }
+            if (list.isEmpty()) OrgNote(appText(R.string.bt_btautomationscreen_rien_serait_retire)) else list.forEach { (name, why) -> OrgNote(appText(R.string.em_libelle_valeur, name, why)) }
         }
     }
 }
@@ -153,23 +161,27 @@ private fun TrackersPart(vm: MainViewModel, a: BtAutomationSettings, set: SetAut
     var to by remember { mutableStateOf("") }
     var result by remember { mutableStateOf("") }
     Column(Modifier.padding(bottom = 16.dp)) {
-        OrgTitle("Trackers")
-        OrgNote("Liste personnelle ajoutée à tous les torrents publics, en plus du catalogue (LD-4). Jamais aux torrents privés.")
-        OrgTextList("Adresse d'un tracker", a.userTrackers, emptyList(), { Trackers.valid(it.trim()) }) { v -> set { it.copy(userTrackers = v) } }
+        OrgTitle(appText(R.string.bt_btautomationscreen_trackers))
+        OrgNote(appText(R.string.bt_btautomationscreen_liste_personnelle_ajoutee))
+        OrgTextList(appText(R.string.bt_btautomationscreen_adresse_tracker), a.userTrackers, emptyList(), { Trackers.valid(it.trim()) }) { v -> set { it.copy(userTrackers = v) } }
         OrgSwitch(
-            "Retirer les trackers morts ajoutés par l'appli (LD-5)",
-            "Selon le catalogue du jour ; jamais ceux du .torrent ; chaque retrait est noté dans le journal du torrent.",
+            appText(R.string.bt_btautomationscreen_retirer_trackers_morts),
+            appText(R.string.bt_btautomationscreen_selon_catalogue_jour),
             a.pruneDeadTrackers,
         ) { v -> set { it.copy(pruneDeadTrackers = v) } }
-        OrgSwitch("Avertir quand un torrent est remplacé (LD-7)", "Message du tracker (« unregistered », « trumped »…) ou nouvelle version dans un flux.", a.supersededWarnings) { v -> set { it.copy(supersededWarnings = v) } }
+        OrgSwitch(appText(R.string.bt_btautomationscreen_avertir_quand_torrent), appText(R.string.bt_btautomationscreen_message_tracker_unregistered), a.supersededWarnings) { v -> set { it.copy(supersededWarnings = v) } }
         TrackerRulesPart(vm, a, set)
-        OrgTitle("Remplacer un tracker partout (LD-3)")
-        OrgNote("Une adresse entière, ou seulement un nom d'hôte. Un torrent privé n'est changé que si l'ancienne adresse est déjà la sienne (changement de passkey).")
-        OutlinedTextField(from, { from = it }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text("Ancienne adresse ou hôte") })
-        OutlinedTextField(to, { to = it }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text("Nouvelle adresse ou hôte") })
+        OrgTitle(appText(R.string.bt_btautomationscreen_remplacer_tracker_partout))
+        OrgNote(appText(R.string.bt_btautomationscreen_adresse_entiere_seulement))
+        OutlinedTextField(from, { from = it }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text(appText(R.string.bt_btautomationscreen_ancienne_adresse_hote)) })
+        OutlinedTextField(to, { to = it }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text(appText(R.string.bt_btautomationscreen_nouvelle_adresse_hote)) })
         Row(Modifier.padding(horizontal = 8.dp)) {
-            TextButton({ scope.launch { result = "${withContext(Dispatchers.IO) { vm.engines.torrent.replaceTracker(from, to, dryRun = true) }} torrent(s) seraient changés" } }, enabled = from.isNotBlank() && to.isNotBlank()) { Text("Aperçu") }
-            Button({ scope.launch { result = "${withContext(Dispatchers.IO) { vm.engines.torrent.replaceTracker(from, to) }} torrent(s) changés" } }, enabled = from.isNotBlank() && to.isNotBlank()) { Text("Remplacer") }
+            TextButton({
+                scope.launch { result = appText(R.string.bt_btautomationscreen_torrent_seraient_changes, withContext(Dispatchers.IO) { vm.engines.torrent.replaceTracker(from, to, dryRun = true) }) }
+            }, enabled = from.isNotBlank() && to.isNotBlank()) { Text(appText(R.string.bt_btautomationscreen_apercu)) }
+            Button({
+                scope.launch { result = appText(R.string.bt_btautomationscreen_torrent_changes, withContext(Dispatchers.IO) { vm.engines.torrent.replaceTracker(from, to) }) }
+            }, enabled = from.isNotBlank() && to.isNotBlank()) { Text(appText(R.string.bt_btautomationscreen_remplacer)) }
         }
         if (result.isNotEmpty()) OrgNote(result)
     }
