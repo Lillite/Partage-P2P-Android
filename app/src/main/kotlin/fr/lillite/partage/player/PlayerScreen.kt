@@ -83,7 +83,7 @@ import fr.lillite.partage.core.media.Aspect
 import fr.lillite.partage.core.media.Availability
 import fr.lillite.partage.core.media.PlayerGestures
 import fr.lillite.partage.core.media.PlayerSettings
-import fr.lillite.partage.player.tv.TvCasting
+import fr.lillite.partage.player.tv.tvCasting
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
