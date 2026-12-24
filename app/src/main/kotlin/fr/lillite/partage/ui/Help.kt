@@ -29,13 +29,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import fr.lillite.partage.R
+import fr.lillite.partage.core.i18n.Texts
+import fr.lillite.partage.i18n.appText
 
 /**
  * Built-in help (CF-59): the words of file sharing in plain French. Each entry says what the word
  * means and what it changes for the user; [forText] finds the entries a setting's text mentions.
  */
 object Glossary {
-    data class Term(val word: String, val text: String, val also: List<String> = emptyList())
+    data class Term(val word: String, val text: String, val also: List<String> = emptyList()) {
+        /** Lot L3: the key of this entry in glossaire_<lang>.properties, made from [word]. */
+        val key: String by lazy { slug(word) }
+
+        /** [word] in the app's language (the French stays the reference: the search of the app reads it). */
+        val shownWord: String get() = GlossaryTexts.of("$key.word") ?: word
+
+        /** [text] in the app's language. */
+        val shownText: String get() = GlossaryTexts.of("$key.text") ?: text
+
+        /** The spellings of the entry in other languages, so that a « ? » finds the word in an English setting too. */
+        val otherSpellings: List<String> by lazy {
+            GlossaryTexts.languages.flatMap { l -> GlossaryTexts.table(l).let { t -> listOfNotNull(t["$key.word"]) + t["$key.also"].orEmpty().split(',') } }
+                .map { it.trim() }.filter { it.isNotEmpty() }
+        }
+    }
 
     val terms: List<Term> = listOf(
         Term("ID haute / ID basse", "Ce que le serveur eMule dit de toi. ID haute : les autres peuvent se connecter à toi, tu reçois plus de sources. ID basse : ton port n'est pas joignable depuis Internet (box, opérateur, VPN), seuls ceux qui ont une ID haute peuvent t'envoyer. Ouvrir le port (UPnP ou à la main sur la box) donne l'ID haute.", listOf("id haute", "id basse", "lowid", "highid")),
@@ -86,26 +104,57 @@ object Glossary {
      * One pattern per entry (its word and its other spellings), compiled once: compiling them again for every
      * « ? » of a long settings page held the main thread long enough for an ANR (seen by the monkey on API 28).
      */
-    private val patterns: List<Pair<Term, Regex>> by lazy {
-        terms.map { term ->
-            val words = (listOf(term.word) + term.also).joinToString("|") { Regex.escape(it.lowercase()) }
-            term to Regex("(^|[^\\p{L}])(?:$words)($|[^\\p{L}])")
-        }
+    private fun patternsOf(spellings: (Term) -> List<String>): List<Pair<Term, Regex>> = terms.map { term ->
+        val words = spellings(term).distinct().joinToString("|") { Regex.escape(it.lowercase()) }
+        term to Regex("(^|[^\\p{L}])(?:$words)($|[^\\p{L}])")
     }
+
+    /** In French: the French spellings only, as before lot L3 (« part » or « torrents » in a French text stay plain words). */
+    private val patterns: List<Pair<Term, Regex>> by lazy { patternsOf { listOf(it.word) + it.also } }
+
+    /** Lot L3: in another language, its spellings too, so that the « ? » shows on English settings. */
+    private val allPatterns: List<Pair<Term, Regex>> by lazy { patternsOf { listOf(it.word) + it.also + it.otherSpellings } }
 
     private val cache = java.util.concurrent.ConcurrentHashMap<String, List<Term>>()
 
     /** The entries a setting's [text] speaks of. */
-    fun forText(text: String): List<Term> = cache.getOrPut(text) {
+    fun forText(text: String): List<Term> = cache.getOrPut(Texts.language + "\u0000" + text) {
         val t = " " + text.lowercase() + " "
-        patterns.filter { (_, re) -> re.containsMatchIn(t) }.map { it.first }
+        (if (Texts.language == Texts.BASE) patterns else allPatterns).filter { (_, re) -> re.containsMatchIn(t) }.map { it.first }
     }
 
     fun search(q: String): List<Term> {
         val s = q.trim().lowercase()
         if (s.isEmpty()) return terms
-        return terms.filter { it.word.lowercase().contains(s) || it.also.any { a -> a.contains(s) } || it.text.lowercase().contains(s) }
+        return terms.filter {
+            it.word.lowercase().contains(s) || it.also.any { a -> a.contains(s) } || it.text.lowercase().contains(s) ||
+                it.shownWord.lowercase().contains(s) || it.shownText.lowercase().contains(s) || it.otherSpellings.any { a -> a.lowercase().contains(s) }
+        }
     }
+
+    /** Lower case without accents and with dashes: « Tracker privé » → « tracker-prive ». */
+    internal fun slug(word: String): String =
+        java.text.Normalizer.normalize(word.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+            .replace(Regex("[^a-z0-9]+"), "-").trim('-')
+}
+
+/**
+ * Lot L3: the glossary in other languages, in glossaire_<lang>.properties (keys <slug>.word, .text,
+ * .also with other spellings separated by commas). The French stays written in [Glossary].
+ */
+internal object GlossaryTexts {
+    const val PATH = "/fr/lillite/partage/i18n/glossaire"
+
+    /** The languages that have a table (French apart). */
+    val languages = listOf("en")
+
+    private val tables = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
+
+    fun table(language: String): Map<String, String> =
+        if (language == Texts.BASE) emptyMap() else tables.getOrPut(language) { Texts.moduleTable(PATH, language) }
+
+    /** The text of [key] in the app's language; null in French. */
+    fun of(key: String): String? = table(Texts.language)[key]
 }
 
 /** A small « ? » next to a setting: the words it uses, explained (CF-59). Shows nothing when no word is known. */
@@ -114,7 +163,7 @@ fun HelpButton(text: String) {
     val terms = remember(text) { Glossary.forText(text) }
     if (terms.isEmpty()) return
     var open by remember { mutableStateOf(false) }
-    IconButton({ open = true }) { Icon(Icons.AutoMirrored.Filled.HelpOutline, "Aide") }
+    IconButton({ open = true }) { Icon(Icons.AutoMirrored.Filled.HelpOutline, appText(R.string.ui_help_aide)) }
     if (open) TermsDialog(terms) { open = false }
 }
 
@@ -122,16 +171,16 @@ fun HelpButton(text: String) {
 fun TermsDialog(terms: List<Glossary.Term>, close: () -> Unit) {
     AlertDialog(
         onDismissRequest = close,
-        title = { Text(if (terms.size == 1) terms[0].word else "Les mots de ce réglage") },
+        title = { Text(if (terms.size == 1) terms[0].shownWord else appText(R.string.ui_help_mots_reglage)) },
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
                 terms.forEach { t ->
-                    if (terms.size > 1) Text(t.word, Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
-                    Text(t.text, style = MaterialTheme.typography.bodyMedium)
+                    if (terms.size > 1) Text(t.shownWord, Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
+                    Text(t.shownText, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         },
-        confirmButton = { TextButton(close) { Text("Compris") } },
+        confirmButton = { TextButton(close) { Text(appText(R.string.ui_help_compris)) } },
     )
 }
 
@@ -141,12 +190,12 @@ fun GlossaryScreen() {
     var q by rememberSaveable { mutableStateOf("") }
     var shown by remember { mutableStateOf<Glossary.Term?>(null) }
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(12.dp), singleLine = true, label = { Text("Chercher un mot") })
+        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(12.dp), singleLine = true, label = { Text(appText(R.string.ui_help_chercher_mot)) })
         LazyColumn(Modifier.fillMaxSize()) {
             items(Glossary.search(q), key = { it.word }) { t ->
                 Column(Modifier.fillMaxWidth().clickable { shown = t }.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Text(t.word, fontWeight = FontWeight.SemiBold)
-                    Text(t.text, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                    Text(t.shownWord, fontWeight = FontWeight.SemiBold)
+                    Text(t.shownText, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                 }
                 HorizontalDivider()
             }

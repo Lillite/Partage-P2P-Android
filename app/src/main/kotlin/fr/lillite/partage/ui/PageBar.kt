@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import fr.lillite.partage.R
 import fr.lillite.partage.Display
 import fr.lillite.partage.Tabs
+import fr.lillite.partage.i18n.appText
 
 /** The icon of a page, in the bar, the rail and the « Plus » panel. */
 fun pageIcon(id: String): ImageVector = when (id) {
@@ -122,8 +123,8 @@ fun PageBar(order: List<String>, size: Int, current: String, badge: (String) -> 
         NavigationBarItem(
             current in more, openMore,
             { BadgedBox(badge = { Tabs.moreBadge(order, badge, size).let { if (it > 0) Badge { Text(badgeText(it)) } } }) { Icon(Icons.Default.MoreHoriz, null) } },
-            Modifier.barLabelSemantics("Plus"),
-            label = barLabel("Plus"), alwaysShowLabel = Display.showLabel(look, selected = false),
+            Modifier.barLabelSemantics(appText(R.string.ux_pagebar_plus)),
+            label = barLabel(appText(R.string.ux_pagebar_plus)), alwaysShowLabel = Display.showLabel(look, selected = false),
         )
     }
 }
@@ -151,13 +152,13 @@ fun PageRail(
             NavigationRailItem(
                 current in more, openMore,
                 { BadgedBox(badge = { Tabs.moreBadge(order, badge, size).let { if (it > 0) Badge { Text(badgeText(it)) } } }) { Icon(Icons.Default.MoreHoriz, null) } },
-                Modifier.barLabelSemantics("Plus"),
-                label = barLabel("Plus"), alwaysShowLabel = Display.showLabel(look, selected = false),
+                Modifier.barLabelSemantics(appText(R.string.ux_pagebar_plus)),
+                label = barLabel(appText(R.string.ux_pagebar_plus)), alwaysShowLabel = Display.showLabel(look, selected = false),
             )
         }
         NavigationRailItem(
-            false, customize, { Icon(Icons.Default.DragHandle, null) }, Modifier.barLabelSemantics("Ordre"),
-            label = barLabel("Ordre"), alwaysShowLabel = Display.showLabel(look, selected = false),
+            false, customize, { Icon(Icons.Default.DragHandle, null) }, Modifier.barLabelSemantics(appText(R.string.ux_pagebar_ordre)),
+            label = barLabel(appText(R.string.ux_pagebar_ordre)), alwaysShowLabel = Display.showLabel(look, selected = false),
         )
     }
 }
@@ -171,7 +172,7 @@ fun PageRail(
 fun MorePages(order: List<String>, size: Int, current: String, badge: (String) -> Int, open: (String) -> Unit, customize: () -> Unit, close: () -> Unit) {
     ModalBottomSheet(onDismissRequest = close) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding()) {
-            Text("Autres pages", style = MaterialTheme.typography.titleMedium)
+            Text(appText(R.string.ux_pagebar_autres_pages), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
             val more = Tabs.more(order, size)
             // rows of four tiles: the panel grows with the pages, nothing hidden behind an inner scroll
@@ -194,11 +195,11 @@ fun MorePages(order: List<String>, size: Int, current: String, badge: (String) -
                     repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
-            if (more.isEmpty()) Text("Toutes les pages sont dans la barre.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (more.isEmpty()) Text(appText(R.string.ux_pagebar_toutes_pages_sont), color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             OutlinedButton({ close(); customize() }, Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.DragHandle, null)
-                Text("  Personnaliser la barre")
+                Text(appText(R.string.ux_pagebar_personnaliser_barre))
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -232,7 +233,7 @@ fun PageBarDialog(
     fun move(from: Int, to: Int) { order = Tabs.move(order, from, to) }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Barre du bas") },
+        title = { Text(appText(R.string.ux_pagebar_barre_bas)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
@@ -251,7 +252,7 @@ fun PageBarDialog(
                         Icon(Icons.Default.Add, stringResource(R.string.oa_barre_plus))
                     }
                 }
-                Text("Dans la barre", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(appText(R.string.ux_pagebar_barre), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 order.forEachIndexed { i, id ->
                     if (i == size) {
                         Column(Modifier.fillMaxWidth().height(headerHeight), verticalArrangement = Arrangement.Center) {
@@ -269,7 +270,7 @@ fun PageBarDialog(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(
-                                Icons.Default.DragHandle, "Faire glisser",
+                                Icons.Default.DragHandle, appText(R.string.ux_pagebar_faire_glisser),
                                 Modifier.size(32.dp).pointerInput(id) {
                                     detectDragGestures(
                                         onDragStart = { dragged = id; offset = 0f },
@@ -301,8 +302,8 @@ fun PageBarDialog(
                                     )
                                 }
                             }
-                            IconButton({ move(i, i - 1) }, enabled = i > 0) { Icon(Icons.Default.KeyboardArrowUp, "Monter") }
-                            IconButton({ move(i, i + 1) }, enabled = i < order.size - 1) { Icon(Icons.Default.KeyboardArrowDown, "Descendre") }
+                            IconButton({ move(i, i - 1) }, enabled = i > 0) { Icon(Icons.Default.KeyboardArrowUp, appText(R.string.ux_pagebar_monter)) }
+                            IconButton({ move(i, i + 1) }, enabled = i < order.size - 1) { Icon(Icons.Default.KeyboardArrowDown, appText(R.string.ux_pagebar_descendre)) }
                         }
                     }
                 }
@@ -315,11 +316,11 @@ fun PageBarDialog(
                 }
             }
         },
-        confirmButton = { TextButton({ save(order, size, rail); close() }) { Text("Enregistrer") } },
+        confirmButton = { TextButton({ save(order, size, rail); close() }) { Text(appText(R.string.ux_emuleschedule_enregistrer)) } },
         dismissButton = {
             Row {
-                TextButton({ order = Tabs.ALL; size = Tabs.DEFAULT_BAR; rail = false }) { Text("Par défaut") }
-                TextButton(close) { Text("Annuler") }
+                TextButton({ order = Tabs.ALL; size = Tabs.DEFAULT_BAR; rail = false }) { Text(appText(R.string.ux_pagebar_defaut)) }
+                TextButton(close) { Text(appText(R.string.ux_emuleschedule_annuler)) }
             }
         },
     )

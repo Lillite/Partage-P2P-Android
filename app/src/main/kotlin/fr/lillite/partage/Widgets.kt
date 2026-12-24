@@ -9,6 +9,7 @@ import android.content.Intent
 import android.view.View
 import android.widget.RemoteViews
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.i18n.appText
 
 /**
  * Home screen widgets (CF-72), in Material You colours, next to the speed widget: the running
@@ -46,15 +47,15 @@ class TransfersWidget : AppWidgetProvider() {
             val list = app.engines.transfers.value.filter { it.state in setOf(TransferState.DOWNLOADING, TransferState.STALLED, TransferState.QUEUED, TransferState.METADATA, TransferState.CHECKING) }
                 .sortedByDescending { it.downRate }
             val v = RemoteViews(context.packageName, R.layout.widget_transferts)
-            v.setTextViewText(R.id.titre, if (list.isEmpty()) "Partage P2P" else "Partage P2P · ${list.size} en cours")
-            v.setTextViewText(R.id.vide, if (list.isEmpty()) "Aucun téléchargement en cours" else "")
+            v.setTextViewText(R.id.titre, if (list.isEmpty()) "Partage P2P" else appText(R.string.ux_widgets_partage_cours, list.size))
+            v.setTextViewText(R.id.vide, if (list.isEmpty()) appText(R.string.ux_widgets_aucun_telechargement_cours) else "")
             v.setViewVisibility(R.id.vide, if (list.isEmpty()) View.VISIBLE else View.GONE)
             rows.forEachIndexed { i, (row, name, bar) ->
                 val t = list.getOrNull(i)
                 v.setViewVisibility(row, if (t == null) View.GONE else View.VISIBLE)
                 if (t != null) {
                     val pct = (t.progress * 100).toInt()
-                    v.setTextViewText(name, (if (discreet) "Téléchargement ${i + 1}" else t.name) + " · $pct %")
+                    v.setTextViewText(name, (if (discreet) appText(R.string.ux_widgets_telechargement, i + 1) else t.name) + " · $pct %")
                     v.setProgressBar(bar, 100, pct, t.state == TransferState.METADATA)
                 }
             }
@@ -77,11 +78,11 @@ class MessagesWidget : AppWidgetProvider() {
             val latest = chats.filter { it.unread > 0 }.maxByOrNull { it.messages.lastOrNull()?.time ?: 0 }
             val discreet = app.prefs.settings.value.discreetMessages
             val v = RemoteViews(context.packageName, R.layout.widget_messages)
-            v.setTextViewText(R.id.nombre, if (unread == 0) "Aucun message" else "$unread non lu" + if (unread > 1) "s" else "")
+            v.setTextViewText(R.id.nombre, if (unread == 0) appText(R.string.ux_widgets_aucun_message) else if (unread > 1) appText(R.string.ux_widgets_non_lus, unread) else appText(R.string.ux_widgets_non, unread))
             v.setTextViewText(R.id.detail, when {
-                latest == null -> "Messagerie Partage P2P"
-                discreet -> "Nouveau message"
-                else -> "De ${latest.name}"
+                latest == null -> appText(R.string.ux_widgets_messagerie_partage)
+                discreet -> appText(R.string.ux_widgets_nouveau_message)
+                else -> appText(R.string.ux_widgets_de, latest.name)
             })
             v.setOnClickPendingIntent(R.id.widget_racine, Widgets.open(context, 7102) {
                 if (latest != null) putExtra(MessageActions.EXTRA_CHAT, latest.key) else putExtra(TransferNotifications.EXTRA_TAB, Tabs.EMULE)
@@ -135,8 +136,8 @@ class FluxWidget : AppWidgetProvider() {
                 .filter { i -> i.seen.any { it.sourceId !in muted } }.take(rows.size)
             val discreet = app.prefs.settings.value.privateLockScreen
             val v = RemoteViews(context.packageName, R.layout.widget_flux)
-            v.setTextViewText(R.id.titre, if (unread == 0) "Flux" else "Flux · $unread non lu" + if (unread > 1) "s" else "")
-            v.setTextViewText(R.id.vide, if (latest.isEmpty()) "Rien de reçu pour l'instant" else "")
+            v.setTextViewText(R.id.titre, if (unread == 0) appText(R.string.ux_widgets_flux) else if (unread > 1) appText(R.string.ux_widgets_flux_non_lus, unread) else appText(R.string.ux_widgets_flux_non, unread))
+            v.setTextViewText(R.id.vide, if (latest.isEmpty()) appText(R.string.ux_widgets_rien_recu_instant) else "")
             v.setViewVisibility(R.id.vide, if (latest.isEmpty()) View.VISIBLE else View.GONE)
             rows.forEachIndexed { i, row ->
                 val item = latest.getOrNull(i)

@@ -8,8 +8,12 @@ import java.nio.BufferUnderflowException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-enum class ServerPriority(val met: Long, val label: String) {
-    HIGH(1, "haute"), NORMAL(0, "normale"), LOW(2, "basse");
+enum class ServerPriority(val met: Long, private val labelKey: String) {
+    HIGH(1, "ed2k.serverPriority.high"), NORMAL(0, "ed2k.serverPriority.normal"), LOW(2, "ed2k.serverPriority.low");
+
+    /** The priority in the language of the app (CF-62, lot L3). */
+    val label: String get() = Texts.get(labelKey)
+
     companion object { fun ofMet(v: Long?) = entries.firstOrNull { it.met == v } ?: NORMAL }
 }
 

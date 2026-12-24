@@ -2115,6 +2115,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         bittorrent: Boolean = prefs.settings.value.searchBittorrent,
         mode: String = prefs.settings.value.emuleSearchMode,
         i2p: Boolean = bittorrent && prefs.settings.value.searchI2p,
+        /** RS-26: filled with the names of the sources reached over I2P (their hashes are never counted). */
+        i2pNames: MutableSet<String>? = null,
     ): List<SearchSource> {
         val s = prefs.settings.value
         val text = query?.text.orEmpty()
@@ -2136,6 +2138,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             // LD-41: the sites on I2P follow the I2P chip (searches run by the app itself: with
             // BitTorrent, as before), the others the BitTorrent one
             list += web.filter { (_, onI2p) -> if (onI2p) i2p else bittorrent }.map { it.first }
+            i2pNames?.addAll(web.filter { it.second }.map { it.first.name })
         }
         return list
     }
@@ -2174,6 +2177,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val on = searchSources(q, emule = s.searchEmule, bittorrent = true)
         // a named source is searched only when it is on in the app, with the same I2P and VPN routing (PP-08)
         val list = if (names == null) on else searchSources(q, emule = true, bittorrent = true).filter { it.name in names }
+        // no counting for a remote control's search: its client reads the result list once
         return UnifiedSearch(list, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes, carefulTitles = s.carefulTitles).run(q)
     }
 
@@ -2204,9 +2208,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         qbtSources(s, list)
         s.indexers.filter { it.enabled }.forEach {
             list += when (it.kind) {
-                "rss" -> RssSearchSource(it.name, it.url)
+                // RS-26: a feed or a page the user added may be a private site's: never counted publicly
+                "rss" -> RssSearchSource(it.name, it.url, countable = false)
                 "peertube" -> fr.lillite.partage.search.PeerTubeSource(it.name, it.url.trimEnd('/'))
-                "page" -> fr.lillite.partage.search.MagnetPageSource(it.name, it.url, pages = if (it.url.contains("{p}")) 2 else 1)
+                "page" -> fr.lillite.partage.search.MagnetPageSource(it.name, it.url, pages = if (it.url.contains("{p}")) 2 else 1, countable = false)
                 // bitmagnet answers Torznab under /torznab (pages through offset)
                 "bitmagnet" -> TorznabSource(it.name, it.url.trimEnd('/').removeSuffix("/torznab/api").removeSuffix("/torznab") + "/torznab/api", it.apiKey)
                 else -> TorznabSource(it.name, it.url, it.apiKey)
@@ -2325,14 +2330,24 @@ class Engines(private val context: Context, val prefs: Prefs) {
         bittorrent: Boolean = prefs.settings.value.searchBittorrent,
         mode: String = prefs.settings.value.emuleSearchMode,
         i2p: Boolean = bittorrent && prefs.settings.value.searchI2p,
+        /** RS-26, RS-27: the sources of the results without any are counted (the search screen only). */
+        count: Boolean = false,
     ): UnifiedSearch {
         val s = prefs.settings.value
-        val sources = searchSources(query, emule, bittorrent, mode, i2p)
+        val onI2p = HashSet<String>()
+        val sources = searchSources(query, emule, bittorrent, mode, i2p, onI2p)
         return UnifiedSearch(
             sources, inspector = searchInspector, blockedWords = s.blockedWords, hideFakes = s.hideFakes,
             carefulTitles = s.carefulTitles, parallel = cpuParallel(sources.size),
+            counter = sourceCounter(bittorrent).takeIf { count }, notCountable = onI2p,
         )
     }
+
+    /** RS-26, RS-27: the counter of the sources of the results without any, when the setting is on and BitTorrent searched. */
+    private fun sourceCounter(bittorrent: Boolean): fr.lillite.partage.core.SourceCounter? =
+        torrent.searchSourceCounter.takeIf { bittorrent && prefs.settings.value.countSearchSources }
+            // read at each round: a change of the setting reaches the searches already open
+            ?.also { c -> c.dhtOn = { prefs.settings.value.countSearchSourcesDht } }
 
     /**
      * A message (ED-67, CF-5): one notification per conversation, shown as a conversation by

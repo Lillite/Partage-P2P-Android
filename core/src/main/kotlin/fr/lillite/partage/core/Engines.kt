@@ -39,6 +39,13 @@ interface SearchSource {
     /** Whether the other titles of a work also get their further pages (OE-6); never on careful sites. */
     val variantPages: Boolean get() = liveEveryMillis != LiveSearch.CAREFUL_MS && liveEveryMillis != LiveSearch.HEAVY_MS
 
+    /**
+     * RS-26, RS-27: whether the hashes of its results without sources may be counted on the public
+     * trackers and the DHT. Never for a site with an account; sources that may front private sites
+     * (Torznab indexers) say no too.
+     */
+    val countable: Boolean get() = !withAccount
+
     companion object {
         /** Titles of a work asked of a site with an account, main title included (OE-7). */
         const val CAREFUL_TITLES = 3

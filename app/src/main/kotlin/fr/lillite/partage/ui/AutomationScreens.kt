@@ -52,6 +52,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.RemoteDevice
 import fr.lillite.partage.automation.Backups
 import fr.lillite.partage.automation.ExternalCommands
@@ -64,6 +65,7 @@ import fr.lillite.partage.core.automation.NetworkRule
 import fr.lillite.partage.core.automation.SettingsDiff
 import fr.lillite.partage.core.backup.BackupRotation
 import fr.lillite.partage.core.stats.TrafficHistory
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -94,41 +96,41 @@ fun ChangedSettingsScreen(vm: MainViewModel) {
     val history = remember(s, count) { center.history.all() }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(tab == 0, { tab = 0 }, { Text("Ce que j'ai changé (${changes.size})") })
-            FilterChip(tab == 1, { tab = 1 }, { Text("Historique (${history.size})") })
+            FilterChip(tab == 0, { tab = 0 }, { Text(appText(R.string.auto_ecran_change, changes.size)) })
+            FilterChip(tab == 1, { tab = 1 }, { Text(appText(R.string.auto_ecran_historique, history.size)) })
         }
         LazyColumn(Modifier.fillMaxSize()) {
             if (tab == 0) {
-                item { ASmall("Les réglages qui ne sont plus à leur valeur d'origine. « Remettre » rend la valeur par défaut à ce seul réglage.") }
-                if (changes.isEmpty()) item { ASmall("Tout est aux valeurs d'origine.") }
+                item { ASmall(appText(R.string.auto_ecran_reglages_sont_plus)) }
+                if (changes.isEmpty()) item { ASmall(appText(R.string.auto_ecran_tout_valeurs_origine)) }
                 items(changes, key = { "c:" + it.path }) { c ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(settingLabel(c.path), style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                "Origine : ${SettingsDiff.show(c.path, c.before)} · Maintenant : ${SettingsDiff.show(c.path, c.after)}",
+                                appText(R.string.auto_ecran_origine_maintenant, SettingsDiff.show(c.path, c.before), SettingsDiff.show(c.path, c.after)),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        TextButton({ center.revert(c.path) }) { Text("Remettre") }
+                        TextButton({ center.revert(c.path) }) { Text(appText(R.string.auto_ecran_remettre)) }
                     }
                 }
             } else {
                 item {
-                    ASmall("Chaque modification de réglage, la plus récente en haut (1 000 au plus). Les mots de passe et clés n'y laissent aucune valeur.")
-                    if (history.isNotEmpty()) TextButton({ clear = true }, Modifier.padding(horizontal = 8.dp)) { Text("Effacer l'historique") }
+                    ASmall(appText(R.string.auto_ecran_chaque_modification_reglage))
+                    if (history.isNotEmpty()) TextButton({ clear = true }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.auto_ecran_effacer_historique)) }
                 }
-                if (history.isEmpty()) item { ASmall("Aucune modification enregistrée pour l'instant.") }
+                if (history.isEmpty()) item { ASmall(appText(R.string.auto_ecran_aucune_modification_enregistree)) }
                 items(history.withIndex().toList(), key = { "h:" + it.index + ":" + it.value.at + it.value.path }) { (_, e) ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(settingLabel(e.path), style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                dateTime(e.at) + " · " + if (e.secret) "valeur masquée" else "${e.before ?: "—"} → ${e.after ?: "—"}",
+                                dateTime(e.at) + " · " + if (e.secret) appText(R.string.auto_ecran_valeur_masquee) else "${e.before ?: "—"} → ${e.after ?: "—"}",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (!e.secret) TextButton({ center.undo(e) }) { Text("Revenir") }
+                        if (!e.secret) TextButton({ center.undo(e) }) { Text(appText(R.string.auto_ecran_revenir)) }
                     }
                 }
             }
@@ -136,10 +138,10 @@ fun ChangedSettingsScreen(vm: MainViewModel) {
     }
     if (clear) AlertDialog(
         onDismissRequest = { clear = false },
-        title = { Text("Effacer l'historique ?") },
-        text = { Text("Les réglages ne changent pas : seule la liste des modifications passées est effacée.") },
-        confirmButton = { TextButton({ center.clearHistory(); clear = false }) { Text("Effacer") } },
-        dismissButton = { TextButton({ clear = false }) { Text("Annuler") } },
+        title = { Text(appText(R.string.auto_ecran_effacer_historique2)) },
+        text = { Text(appText(R.string.auto_ecran_reglages_changent_seule)) },
+        confirmButton = { TextButton({ center.clearHistory(); clear = false }) { Text(appText(R.string.fichiers_ecran_effacer)) } },
+        dismissButton = { TextButton({ clear = false }) { Text(appText(R.string.outils_ecran_annuler)) } },
     )
 }
 
@@ -168,7 +170,7 @@ fun FullBackupScreen(vm: MainViewModel) {
         scope.launch {
             note = withContext(Dispatchers.IO) {
                 runCatching { Backups.exportTo(ctx, vm.engines, vm.settingsStore, uri, pw) }
-                    .fold({ "Sauvegarde écrite. Garde bien le mot de passe : sans lui, elle ne peut pas être relue." }, { "Échec : " + (it.message ?: "erreur") })
+                    .fold({ appText(R.string.auto_ecran_sauvegarde_ecrite_garde) }, { appText(R.string.auto_ecran_echec) + (it.message ?: appText(R.string.auto_ecran_erreur)) })
             }
             pw.fill(' '); busy = false
         }
@@ -181,72 +183,70 @@ fun FullBackupScreen(vm: MainViewModel) {
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        ATitle("Sauvegarde complète en un fichier")
+        ATitle(appText(R.string.auto_ecran_sauvegarde_complete_fichier))
         ASmall(
-            "Réglages, identité eMule, torrents et leur avancement, amis, conversations, notes, recherches enregistrées, souhaits, sites et leurs clés : " +
-                "tout dans un seul fichier chiffré (AES-256) par ton mot de passe. Les fichiers téléchargés eux-mêmes n'y sont pas.",
+            appText(R.string.auto_ecran_reglages_identite_emule),
         )
         // RS-71: the torrents index goes in too, as a consistent copy
         ASmall(pluralStringResource(fr.lillite.partage.R.plurals.sauvegarde_index, Backups.MAX_INDEX_MIB, Backups.MAX_INDEX_MIB))
-        OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("Mot de passe (8 caractères min.)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-        OutlinedTextField(confirm, { confirm = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("Le même, encore une fois") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+        OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text(appText(R.string.auto_ecran_mot_passe_caracteres)) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+        OutlinedTextField(confirm, { confirm = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text(appText(R.string.auto_ecran_meme_encore_fois)) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ export.launch(BackupRotation.name(java.time.LocalDateTime.now())) }, enabled = !busy && password.length >= 8 && password == confirm) { Text("Exporter…") }
-            OutlinedButton({ open.launch(arrayOf("*/*")) }, enabled = !busy) { Text("Restaurer…") }
+            Button({ export.launch(BackupRotation.name(java.time.LocalDateTime.now())) }, enabled = !busy && password.length >= 8 && password == confirm) { Text(appText(R.string.auto_ecran_exporter)) }
+            OutlinedButton({ open.launch(arrayOf("*/*")) }, enabled = !busy) { Text(appText(R.string.auto_ecran_restaurer)) }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
         note?.let { ASmall(it) }
 
         HorizontalDivider(Modifier.padding(top = 8.dp))
-        ATitle("Sauvegarde automatique")
-        listOf(0 to "Jamais", 1 to "Chaque jour", 7 to "Chaque semaine").forEach { (d, label) ->
+        ATitle(appText(R.string.auto_ecran_sauvegarde_automatique))
+        listOf(0 to appText(R.string.auto_ecran_jamais), 1 to appText(R.string.auto_ecran_chaque_jour), 7 to appText(R.string.auto_ecran_chaque_semaine)).forEach { (d, label) ->
             Row(Modifier.fillMaxWidth().selectable(s.backupEveryDays == d) { vm.update { it.copy(backupEveryDays = d) } }.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(s.backupEveryDays == d, null); Text(label, Modifier.padding(start = 8.dp))
             }
         }
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Dossier : " + if (s.backupFolder.isBlank()) "aucun" else Uri.decode(s.backupFolder.substringAfterLast('/')), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            TextButton({ folder.launch(null) }) { Text("Choisir…") }
+            Text(appText(R.string.auto_ecran_dossier) + if (s.backupFolder.isBlank()) appText(R.string.auto_ecran_aucun) else Uri.decode(s.backupFolder.substringAfterLast('/')), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            TextButton({ folder.launch(null) }) { Text(appText(R.string.auto_ecran_choisir)) }
         }
         ASmall(
-            "Google Drive : sur beaucoup de téléphones, Drive ne se laisse pas choisir comme dossier (il apparaît grisé). Dans ce cas, garde un dossier du téléphone, " +
-                "ou utilise « Exporter… » ci-dessus, qui propose Drive pour un fichier.",
+            appText(R.string.auto_ecran_google_drive_beaucoup),
         )
-        Text("Garder les ${s.backupKeep} dernières", Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.titleSmall)
+        Text(appText(R.string.auto_ecran_garder_dernieres, s.backupKeep), Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.titleSmall)
         Row(Modifier.padding(horizontal = 8.dp)) {
             listOf(3, 5, 10, 20, 30).forEach { n -> TextButton({ vm.update { it.copy(backupKeep = n) } }, enabled = s.backupKeep != n) { Text("$n") } }
         }
-        ASmall("Seuls nos fichiers « partage-p2p-….ppsav » de ce dossier sont supprimés, jamais un autre.")
+        ASmall(appText(R.string.auto_ecran_seuls_nos_fichiers))
         OutlinedTextField(
             schedPass, { schedPass = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            label = { Text(if (hasSchedPass) "Mot de passe enregistré (le changer)" else "Mot de passe des sauvegardes automatiques") },
+            label = { Text(if (hasSchedPass) appText(R.string.auto_ecran_mot_passe_enregistre) else appText(R.string.auto_ecran_mot_passe_sauvegardes)) },
             singleLine = true, visualTransformation = PasswordVisualTransformation(),
-            supportingText = { Text("Gardé chiffré par le coffre d'Android, jamais dans les réglages ni dans une sauvegarde.") },
+            supportingText = { Text(appText(R.string.auto_ecran_garde_chiffre_coffre)) },
         )
         Row(Modifier.padding(horizontal = 8.dp)) {
             TextButton({
                 val pw = schedPass.toCharArray(); schedPass = ""
                 scope.launch { withContext(Dispatchers.IO) { Backups.setSchedulePassword(ctx, pw) }; pw.fill(' '); hasSchedPass = true }
-            }, enabled = schedPass.length >= 8) { Text("Enregistrer le mot de passe") }
+            }, enabled = schedPass.length >= 8) { Text(appText(R.string.auto_ecran_enregistrer_mot_passe)) }
             TextButton({
                 busy = true
                 scope.launch {
                     val ok = withContext(Dispatchers.IO) { Backups.runIfDue(ctx, vm.engines, vm.settingsStore, force = true) }
-                    note = if (ok) "Sauvegarde écrite dans le dossier." else "Échec : " + (Backups.lastError.value ?: "erreur")
+                    note = if (ok) appText(R.string.auto_ecran_sauvegarde_ecrite_dossier) else appText(R.string.auto_ecran_echec) + (Backups.lastError.value ?: appText(R.string.auto_ecran_erreur))
                     busy = false
                 }
-            }, enabled = !busy && hasSchedPass && s.backupFolder.isNotBlank()) { Text("Sauvegarder maintenant") }
+            }, enabled = !busy && hasSchedPass && s.backupFolder.isNotBlank()) { Text(appText(R.string.auto_ecran_sauvegarder_maintenant)) }
         }
         ASmall(
-            (if (s.lastBackupAt > 0) "Dernière sauvegarde : " + dateTime(s.lastBackupAt) else "Aucune sauvegarde automatique pour l'instant.") +
-                (lastError?.let { "\nDernière erreur : $it" } ?: ""),
+            (if (s.lastBackupAt > 0) appText(R.string.auto_ecran_derniere_sauvegarde) + dateTime(s.lastBackupAt) else appText(R.string.auto_ecran_aucune_sauvegarde_automatique)) +
+                (lastError?.let { appText(R.string.auto_ecran_derniere_erreur, it) } ?: ""),
         )
     }
 
     restoreUri?.let { uri ->
         AlertDialog(
             onDismissRequest = { restoreUri = null },
-            title = { Text("Mot de passe de la sauvegarde") },
+            title = { Text(appText(R.string.auto_ecran_mot_passe_sauvegarde)) },
             text = { OutlinedTextField(restorePass, { restorePass = it }, singleLine = true, visualTransformation = PasswordVisualTransformation()) },
             confirmButton = {
                 TextButton({
@@ -254,19 +254,19 @@ fun FullBackupScreen(vm: MainViewModel) {
                     restoreUri = null; busy = true
                     scope.launch {
                         withContext(Dispatchers.IO) { runCatching { Backups.readFrom(ctx, uri, pw) } }
-                            .onSuccess { readParts = it }.onFailure { note = "Échec : " + (it.message ?: "erreur") }
+                            .onSuccess { readParts = it }.onFailure { note = appText(R.string.auto_ecran_echec) + (it.message ?: appText(R.string.auto_ecran_erreur)) }
                         pw.fill(' '); busy = false
                     }
-                }, enabled = restorePass.isNotEmpty()) { Text("Ouvrir") }
+                }, enabled = restorePass.isNotEmpty()) { Text(appText(R.string.outils_ecran_ouvrir)) }
             },
-            dismissButton = { TextButton({ restoreUri = null }) { Text("Annuler") } },
+            dismissButton = { TextButton({ restoreUri = null }) { Text(appText(R.string.outils_ecran_annuler)) } },
         )
     }
     readParts?.let { parts ->
         AlertDialog(
             onDismissRequest = { readParts = null },
-            title = { Text("Restaurer cette sauvegarde ?") },
-            text = { Text(Backups.summary(parts) + ".\n\nLes réseaux s'arrêtent, les données de ce téléphone sont remplacées par celles de la sauvegarde, puis l'appli redémarre.") },
+            title = { Text(appText(R.string.auto_ecran_restaurer_cette_sauvegarde)) },
+            text = { Text(appText(R.string.auto_ecran_restaurer_explication, Backups.summary(parts))) },
             confirmButton = {
                 TextButton({
                     readParts = null; busy = true
@@ -275,9 +275,9 @@ fun FullBackupScreen(vm: MainViewModel) {
                         withContext(Dispatchers.IO) { runCatching { Backups.restore(ctx, vm.engines, vm.settingsStore, parts) } }
                         withContext(Dispatchers.IO) { Backups.restart(ctx) }
                     }
-                }) { Text("Restaurer") }
+                }) { Text(appText(R.string.fichiers_ecran_restaurer)) }
             },
-            dismissButton = { TextButton({ readParts = null }) { Text("Annuler") } },
+            dismissButton = { TextButton({ readParts = null }) { Text(appText(R.string.outils_ecran_annuler)) } },
         )
     }
 }
@@ -317,66 +317,65 @@ fun HandoverScreen(vm: MainViewModel) {
         pending?.let { l ->
             // Literal addresses only (see Handover.isLocal): no name lookup here.
             val offer = remember(l) { fr.lillite.partage.core.backup.Handover.Offer.parse(l) }
-            ATitle("Code reçu d'un autre appareil")
+            ATitle(appText(R.string.auto_ecran_code_recu_autre))
             if (offer == null) {
-                ASmall("Ce code n'est pas valable : il doit venir d'un appareil du même réseau Wi-Fi.")
-                TextButton({ Handovers.pendingLink.value = null }, Modifier.padding(horizontal = 8.dp)) { Text("Fermer") }
+                ASmall(appText(R.string.auto_ecran_code_valable_doit))
+                TextButton({ Handovers.pendingLink.value = null }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.outils_ecran_fermer)) }
             } else {
                 val sync = offer.mode == "sync"
                 ASmall(
-                    "Appareil : ${offer.host}\n" + if (sync) "Synchroniser avec cet appareil : amis, recherches enregistrées, souhaits, séries et réglages communs sont mis en commun, rien n'est retiré."
-                    else "Récupérer tout depuis l'ancien téléphone : TOUTES les données de ce téléphone (réglages, identité eMule, amis, conversations, torrents) sont remplacées, puis l'appli redémarre.",
+                    appText(R.string.auto_ecran_appareil, offer.host) + if (sync) appText(R.string.auto_ecran_synchroniser_cet_appareil)
+                    else appText(R.string.auto_ecran_recuperer_tout_depuis),
                 )
-                if (!sync) ASmall("Ne continue que si tu viens toi-même d'afficher ce code sur ton ancien téléphone. Un lien ouvert depuis une page web ou un message ne doit jamais servir ici.")
+                if (!sync) ASmall(appText(R.string.auto_ecran_continue_viens_toi))
                 Row(Modifier.padding(horizontal = 8.dp)) {
-                    TextButton({ if (sync) receive(l) else confirmMove = l }) { Text(if (sync) "Synchroniser" else "Tout récupérer…") }
-                    TextButton({ Handovers.pendingLink.value = null }) { Text("Ignorer") }
+                    TextButton({ if (sync) receive(l) else confirmMove = l }) { Text(if (sync) appText(R.string.auto_ecran_synchroniser) else appText(R.string.auto_ecran_tout_recuperer)) }
+                    TextButton({ Handovers.pendingLink.value = null }) { Text(appText(R.string.auto_ecran_ignorer)) }
                 }
             }
             HorizontalDivider()
         }
-        ATitle("Passer à un nouveau téléphone")
+        ATitle(appText(R.string.auto_ecran_passer_nouveau_telephone))
         ASmall(
-            "Sur l'ancien téléphone : « Montrer le code ». Sur le nouveau, connecté au même Wi-Fi : lis le code avec l'appareil photo. " +
-                "Tout passe par le Wi-Fi de la maison, chiffré, sans serveur extérieur ; le code ne sert qu'une fois et s'éteint au bout de 15 minutes.",
+            appText(R.string.auto_ecran_ancien_telephone_montrer),
         )
         Row(Modifier.fillMaxWidth().selectable(withTransfers) { withTransfers = !withTransfers }.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(withTransfers, null); Text("Avec les transferts en cours (les morceaux déjà reçus)", Modifier.padding(start = 8.dp))
+            Checkbox(withTransfers, null); Text(appText(R.string.auto_ecran_transferts_cours_morceaux), Modifier.padding(start = 8.dp))
         }
         Row(Modifier.padding(horizontal = 8.dp)) {
-            TextButton({ offer("move") }) { Text("Montrer le code (ancien téléphone)") }
+            TextButton({ offer("move") }) { Text(appText(R.string.auto_ecran_montrer_code_ancien)) }
         }
         HorizontalDivider()
-        ATitle("Synchroniser deux appareils")
-        ASmall("Amis, recherches enregistrées, liste de souhaits, séries suivies et réglages communs (recherche, affichage). Les listes s'additionnent ; pour un réglage, le plus récent gagne.")
-        Row(Modifier.padding(horizontal = 8.dp)) { TextButton({ offer("sync") }) { Text("Montrer le code de synchronisation") } }
+        ATitle(appText(R.string.auto_ecran_synchroniser_deux_appareils))
+        ASmall(appText(R.string.auto_ecran_amis_recherches_enregistrees))
+        Row(Modifier.padding(horizontal = 8.dp)) { TextButton({ offer("sync") }) { Text(appText(R.string.auto_ecran_montrer_code_synchronisation)) } }
 
         link?.let { l ->
             QrCode(l, Modifier.fillMaxWidth().height(260.dp).padding(16.dp))
-            ASmall("Pas d'appareil photo ? Copie ce lien sur l'autre appareil :")
+            ASmall(appText(R.string.auto_ecran_appareil_photo_copie))
             SelectionContainer { Text(l, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall) }
-            TextButton({ Handovers.close(); link = null }, Modifier.padding(horizontal = 8.dp)) { Text("Fermer le code") }
+            TextButton({ Handovers.close(); link = null }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.auto_ecran_fermer_code)) }
         }
         HorizontalDivider()
-        ATitle("Coller un lien reçu")
+        ATitle(appText(R.string.auto_ecran_coller_lien_recu))
         OutlinedTextField(pasted, { pasted = it.trim() }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("partagep2p://passage?…") }, singleLine = true)
-        TextButton({ Handovers.pendingLink.value = pasted; pasted = "" }, Modifier.padding(horizontal = 8.dp), enabled = pasted.startsWith("partagep2p://passage?")) { Text("Continuer") }
+        TextButton({ Handovers.pendingLink.value = pasted; pasted = "" }, Modifier.padding(horizontal = 8.dp), enabled = pasted.startsWith("partagep2p://passage?")) { Text(appText(R.string.auto_ecran_continuer)) }
 
         progress?.let { p ->
             HorizontalDivider()
             Text(p.text, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
             if (p.total > 0) LinearProgressIndicator({ (p.done.toFloat() / p.total).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-            p.error?.let { ASmall("Erreur : $it") }
+            p.error?.let { ASmall(appText(R.string.auto_ecran_erreur2, it)) }
         }
-        error?.let { ASmall("Erreur : $it") }
+        error?.let { ASmall(appText(R.string.auto_ecran_erreur2, it)) }
     }
     confirmMove?.let { l ->
         AlertDialog(
             onDismissRequest = { confirmMove = null },
-            title = { Text("Remplacer toutes les données de ce téléphone ?") },
-            text = { Text("Réglages, identité eMule, amis, conversations, torrents, recherches et clés de ce téléphone sont remplacés par ceux de l'autre appareil. Ce qui est ici sans être là-bas est perdu.") },
-            confirmButton = { TextButton({ confirmMove = null; receive(l) }) { Text("Remplacer") } },
-            dismissButton = { TextButton({ confirmMove = null }) { Text("Annuler") } },
+            title = { Text(appText(R.string.auto_ecran_remplacer_toutes_donnees)) },
+            text = { Text(appText(R.string.auto_ecran_reglages_identite_emule2)) },
+            confirmButton = { TextButton({ confirmMove = null; receive(l) }) { Text(appText(R.string.auto_ecran_remplacer)) } },
+            dismissButton = { TextButton({ confirmMove = null }) { Text(appText(R.string.outils_ecran_annuler)) } },
         )
     }
 }
@@ -391,47 +390,49 @@ fun NetworkProfilesScreen(vm: MainViewModel) {
     var addRule by remember { mutableStateOf(false) }
     val location = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { addRule = true }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        ATitle("Profils")
-        ASmall("Un profil garde une partie des réglages (vitesses, eMule, BitTorrent…) tels qu'ils sont au moment où tu le crées, pour les remettre d'un coup.")
+        ATitle(appText(R.string.auto_ecran_profils))
+        ASmall(appText(R.string.auto_ecran_profil_garde_partie))
         s.profiles.forEach { p ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(p.name, Modifier.weight(1f))
-                TextButton({ center.applyProfile(p.id, "à la main") }) { Text("Appliquer") }
-                TextButton({ vm.update { it.copy(profiles = it.profiles.filterNot { x -> x.id == p.id }, networkRules = it.networkRules.map { r -> if (r.profile == p.id) r.copy(profile = "") else r }) } }) { Text("Supprimer") }
+                TextButton({ center.applyProfile(p.id, "à la main") }) { Text(appText(R.string.auto_ecran_appliquer)) }
+                TextButton({
+                    vm.update { it.copy(profiles = it.profiles.filterNot { x -> x.id == p.id }, networkRules = it.networkRules.map { r -> if (r.profile == p.id) r.copy(profile = "") else r }) }
+                }) { Text(appText(R.string.auto_ecran_supprimer)) }
             }
         }
-        TextButton({ newProfile = true }, Modifier.padding(horizontal = 8.dp)) { Text("Nouveau profil à partir des réglages actuels…") }
+        TextButton({ newProfile = true }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.auto_ecran_nouveau_profil_partir)) }
         HorizontalDivider()
-        ATitle("Selon le réseau")
+        ATitle(appText(R.string.auto_ecran_selon_reseau))
         val now by center.network.collectAsState()
-        ASmall("Réseau actuel : " + center.label(now) + if (now.vpn) " (VPN actif)" else "")
+        ASmall(appText(R.string.auto_ecran_reseau_actuel) + center.shownLabel(now) + if (now.vpn) appText(R.string.auto_ecran_vpn_actif) else "")
         s.networkRules.forEach { r ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(matchLabel(r.match))
                     Text(
-                        (s.profiles.firstOrNull { it.id == r.profile }?.name?.let { "Profil « $it »" } ?: "Aucun profil") + if (r.requireVpn) " · VPN exigé" else "",
+                        (s.profiles.firstOrNull { it.id == r.profile }?.name?.let { appText(R.string.auto_ecran_profil, it) } ?: appText(R.string.auto_ecran_aucun_profil)) + if (r.requireVpn) appText(R.string.auto_ecran_vpn_exige) else "",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                TextButton({ vm.update { it.copy(networkRules = it.networkRules - r) } }) { Text("Retirer") }
+                TextButton({ vm.update { it.copy(networkRules = it.networkRules - r) } }) { Text(appText(R.string.fichiers_ecran_retirer)) }
             }
         }
         TextButton({
             // The Wi-Fi name needs the location permission: asked only here, when a rule is added.
             location.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
-        }, Modifier.padding(horizontal = 8.dp)) { Text("Ajouter une règle…") }
-        ASmall("Android ne donne le nom du Wi-Fi qu'avec l'autorisation de localisation. Sans elle, aucune règle Wi-Fi ne s'applique (un Wi-Fi sans nom n'est jamais pris pour un Wi-Fi public).")
+        }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.auto_ecran_ajouter_regle)) }
+        ASmall(appText(R.string.auto_ecran_android_donne_nom))
     }
     if (newProfile) ProfileDialog(vm) { newProfile = false }
     if (addRule) NetworkRuleDialog(vm, center.currentSsid()) { addRule = false }
 }
 
 private fun matchLabel(m: String) = when {
-    m.startsWith("wifi:") -> "Wi-Fi « ${m.removePrefix("wifi:")} »"
-    m == "wifi-public" -> "Tout autre Wi-Fi (public)"
-    m == "mobile" -> "Données mobiles"
-    m == "ethernet" -> "Câble"
+    m.startsWith("wifi:") -> appText(R.string.auto_ecran_wifi_nomme, m.removePrefix("wifi:"))
+    m == "wifi-public" -> appText(R.string.auto_ecran_tout_autre_public)
+    m == "mobile" -> appText(R.string.auto_ecran_donnees_mobiles)
+    m == "ethernet" -> appText(R.string.auto_ecran_cable)
     else -> m
 }
 
@@ -439,18 +440,18 @@ private fun matchLabel(m: String) = when {
 private fun ProfileDialog(vm: MainViewModel, onClose: () -> Unit) {
     var name by remember { mutableStateOf("") }
     val groups = listOf(
-        "bt.altSpeed" to "Vitesse réduite BitTorrent", "emule.altRates" to "Vitesse réduite eMule",
-        "bt." to "Tous les réglages BitTorrent", "emule." to "Tous les réglages eMule",
-        "wifiOnly" to "Wi-Fi uniquement", "chargingOnly" to "Uniquement sur chargeur", "vpnKillSwitch" to "Coupure si le VPN tombe",
+        "bt.altSpeed" to appText(R.string.auto_ecran_vitesse_reduite_bittorrent), "emule.altRates" to appText(R.string.auto_ecran_vitesse_reduite_emule),
+        "bt." to appText(R.string.auto_ecran_tous_reglages_bittorrent), "emule." to appText(R.string.auto_ecran_tous_reglages_emule),
+        "wifiOnly" to appText(R.string.auto_ecran_uniquement), "chargingOnly" to appText(R.string.auto_ecran_uniquement_chargeur), "vpnKillSwitch" to appText(R.string.auto_ecran_coupure_vpn_tombe),
     )
     var chosen by remember { mutableStateOf(setOf("bt.", "emule.")) }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Nouveau profil") },
+        title = { Text(appText(R.string.auto_ecran_nouveau_profil)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(name, { name = it }, label = { Text("Nom (Maison, Travail…)") }, singleLine = true)
-                Text("Réglages gardés, à leur valeur actuelle :", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(name, { name = it }, label = { Text(appText(R.string.auto_ecran_nom_maison_travail)) }, singleLine = true)
+                Text(appText(R.string.auto_ecran_reglages_gardes_leur), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
                 groups.forEach { (k, label) ->
                     Row(Modifier.fillMaxWidth().selectable(k in chosen) { chosen = if (k in chosen) chosen - k else chosen + k }, verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(k in chosen, null); Text(label)
@@ -463,9 +464,9 @@ private fun ProfileDialog(vm: MainViewModel, onClose: () -> Unit) {
                 val p = vm.engines.automation.profileFromCurrent(name, chosen.toList())
                 vm.update { it.copy(profiles = it.profiles + p) }
                 onClose()
-            }, enabled = name.isNotBlank() && chosen.isNotEmpty()) { Text("Créer") }
+            }, enabled = name.isNotBlank() && chosen.isNotEmpty()) { Text(appText(R.string.auto_ecran_creer)) }
         },
-        dismissButton = { TextButton(onClose) { Text("Annuler") } },
+        dismissButton = { TextButton(onClose) { Text(appText(R.string.outils_ecran_annuler)) } },
     )
 }
 
@@ -478,19 +479,19 @@ private fun NetworkRuleDialog(vm: MainViewModel, ssid: String?, onClose: () -> U
     val choices = listOfNotNull(ssid?.let { "wifi:$it" }, "wifi-public", "mobile", "ethernet")
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Règle réseau") },
+        title = { Text(appText(R.string.auto_ecran_regle_reseau)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (ssid == null) Text("Nom du Wi-Fi actuel inconnu (pas de Wi-Fi ou autorisation refusée).", style = MaterialTheme.typography.bodySmall)
+                if (ssid == null) Text(appText(R.string.auto_ecran_nom_actuel_inconnu), style = MaterialTheme.typography.bodySmall)
                 choices.forEach { m ->
                     Row(Modifier.fillMaxWidth().selectable(match == m) { match = m }, verticalAlignment = Alignment.CenterVertically) { RadioButton(match == m, null); Text(matchLabel(m)) }
                 }
-                Text("Profil appliqué", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
-                (listOf("" to "Aucun") + s.profiles.map { it.id to it.name }).forEach { (id, n) ->
+                Text(appText(R.string.auto_ecran_profil_applique), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
+                (listOf("" to appText(R.string.auto_ecran_aucun2)) + s.profiles.map { it.id to it.name }).forEach { (id, n) ->
                     Row(Modifier.fillMaxWidth().selectable(profile == id) { profile = id }, verticalAlignment = Alignment.CenterVertically) { RadioButton(profile == id, null); Text(n) }
                 }
                 Row(Modifier.fillMaxWidth().selectable(vpn) { vpn = !vpn }, verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(vpn, null); Text("Exiger un VPN : rien ne tourne sans lui sur ce réseau")
+                    Checkbox(vpn, null); Text(appText(R.string.auto_ecran_exiger_vpn_rien))
                 }
             }
         },
@@ -498,9 +499,9 @@ private fun NetworkRuleDialog(vm: MainViewModel, ssid: String?, onClose: () -> U
             TextButton({
                 vm.update { it.copy(networkRules = it.networkRules.filterNot { r -> r.match == match } + NetworkRule(match, profile, vpn)) }
                 onClose()
-            }) { Text("Ajouter") }
+            }) { Text(appText(R.string.auto_ecran_ajouter)) }
         },
-        dismissButton = { TextButton(onClose) { Text("Annuler") } },
+        dismissButton = { TextButton(onClose) { Text(appText(R.string.outils_ecran_annuler)) } },
     )
 }
 
@@ -511,19 +512,19 @@ fun AutoRulesScreen(vm: MainViewModel) {
     val s by vm.settings.collectAsState()
     var edit by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        ATitle("Arrêter l'appli quand tout est fini")
-        listOf(0 to "Non", 1 to "Quand tous les téléchargements sont finis", 2 to "Quand tout est fini et que chaque torrent a atteint le ratio").forEach { (v, label) ->
+        ATitle(appText(R.string.auto_ecran_arreter_appli_quand))
+        listOf(0 to appText(R.string.auto_ecran_non), 1 to appText(R.string.auto_ecran_quand_tous_telechargements), 2 to appText(R.string.auto_ecran_quand_tout_fini)).forEach { (v, label) ->
             Row(Modifier.fillMaxWidth().selectable(s.stopWhenDone == v) { vm.update { it.copy(stopWhenDone = v) } }.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(s.stopWhenDone == v, null); Text(label, Modifier.padding(start = 8.dp))
             }
         }
         if (s.stopWhenDone == 2) Row(Modifier.padding(horizontal = 8.dp)) {
-            listOf(0.5f, 1f, 1.5f, 2f, 3f, 5f).forEach { r -> TextButton({ vm.update { it.copy(stopRatio = r) } }, enabled = s.stopRatio != r) { Text("ratio $r") } }
+            listOf(0.5f, 1f, 1.5f, 2f, 3f, 5f).forEach { r -> TextButton({ vm.update { it.copy(stopRatio = r) } }, enabled = s.stopRatio != r) { Text(appText(R.string.auto_ecran_ratio, r)) } }
         }
-        ASmall("Pour BitTorrent et eMule ensemble. Les transferts mis en pause à la main ne comptent pas. Ouvrir l'appli ne l'arrête jamais aussitôt : seulement après des téléchargements.")
+        ASmall(appText(R.string.auto_ecran_bittorrent_emule_ensemble))
         HorizontalDivider()
-        ATitle("Règles « si… alors… »")
-        if (s.autoRules.isEmpty()) ASmall("Aucune règle. Exemples : chargeur branché → vitesse maximale ; téléchargement fini → déplacer et partager ; batterie sous 20 % → profil économe.")
+        ATitle(appText(R.string.auto_ecran_regles_alors))
+        if (s.autoRules.isEmpty()) ASmall(appText(R.string.auto_ecran_aucune_regle_exemples))
         s.autoRules.forEach { r ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -531,10 +532,10 @@ fun AutoRulesScreen(vm: MainViewModel) {
                     Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                 )
                 Switch(r.enabled, { v -> vm.update { it.copy(autoRules = it.autoRules.map { x -> if (x.id == r.id) x.copy(enabled = v) else x }) } })
-                TextButton({ vm.update { it.copy(autoRules = it.autoRules.filterNot { x -> x.id == r.id }) } }) { Text("Retirer") }
+                TextButton({ vm.update { it.copy(autoRules = it.autoRules.filterNot { x -> x.id == r.id }) } }) { Text(appText(R.string.fichiers_ecran_retirer)) }
             }
         }
-        TextButton({ edit = true }, Modifier.padding(horizontal = 8.dp)) { Text("Nouvelle règle…") }
+        TextButton({ edit = true }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.auto_ecran_nouvelle_regle)) }
     }
     if (edit) RuleDialog(vm) { edit = false }
 }
@@ -560,10 +561,10 @@ private fun RuleDialog(vm: MainViewModel, onClose: () -> Unit) {
     val targetOk = when (action) { "PROFILE" -> s.profiles.any { it.id == target }; "MOVE_AND_SHARE" -> target.isNotBlank() && trigger == "DOWNLOAD_DONE"; else -> true }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Nouvelle règle") },
+        title = { Text(appText(R.string.auto_ecran_nouvelle_regle2)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Si…", style = MaterialTheme.typography.titleSmall)
+                Text(appText(R.string.auto_ecran_si), style = MaterialTheme.typography.titleSmall)
                 AutoRules.TRIGGERS.forEach { (k, label) ->
                     Row(Modifier.fillMaxWidth().selectable(trigger == k) {
                         trigger = k
@@ -573,21 +574,21 @@ private fun RuleDialog(vm: MainViewModel, onClose: () -> Unit) {
                         RadioButton(trigger == k, null); Text(label)
                     }
                 }
-                if (needsValue) OutlinedTextField(value, { value = it.take(5) }, label = { Text(if (trigger == "TIME") "Heure (HH:MM)" else "Seuil (%)") }, singleLine = true)
-                if (trigger == "DOWNLOAD_DONE") OutlinedTextField(filter, { filter = it }, label = { Text("Seulement si le nom contient (facultatif)") }, singleLine = true)
-                Text("Alors…", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
+                if (needsValue) OutlinedTextField(value, { value = it.take(5) }, label = { Text(if (trigger == "TIME") appText(R.string.auto_ecran_heure) else appText(R.string.auto_ecran_seuil)) }, singleLine = true)
+                if (trigger == "DOWNLOAD_DONE") OutlinedTextField(filter, { filter = it }, label = { Text(appText(R.string.auto_ecran_seulement_nom_contient)) }, singleLine = true)
+                Text(appText(R.string.auto_ecran_alors), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
                 AutoRules.ACTIONS.filterKeys { it != "MOVE_AND_SHARE" || trigger == "DOWNLOAD_DONE" }.forEach { (k, label) ->
                     Row(Modifier.fillMaxWidth().selectable(action == k) { action = k; target = "" }, verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(action == k, null); Text(label)
                     }
                 }
                 if (action == "PROFILE") {
-                    if (s.profiles.isEmpty()) Text("Crée d'abord un profil (Profils et règles réseau).", style = MaterialTheme.typography.bodySmall)
+                    if (s.profiles.isEmpty()) Text(appText(R.string.auto_ecran_cree_abord_profil), style = MaterialTheme.typography.bodySmall)
                     s.profiles.forEach { p -> Row(Modifier.fillMaxWidth().selectable(target == p.id) { target = p.id }, verticalAlignment = Alignment.CenterVertically) { RadioButton(target == p.id, null); Text(p.name) } }
                 }
                 if (action == "MOVE_AND_SHARE") Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (target.isBlank()) "Aucun dossier" else Uri.decode(target.substringAfterLast('/')), Modifier.weight(1f))
-                    TextButton({ folder.launch(null) }) { Text("Choisir…") }
+                    Text(if (target.isBlank()) appText(R.string.auto_ecran_aucun_dossier) else Uri.decode(target.substringAfterLast('/')), Modifier.weight(1f))
+                    TextButton({ folder.launch(null) }) { Text(appText(R.string.auto_ecran_choisir)) }
                 }
             }
         },
@@ -596,9 +597,9 @@ private fun RuleDialog(vm: MainViewModel, onClose: () -> Unit) {
                 val r = AutoRule(java.util.UUID.randomUUID().toString(), "", true, trigger, if (needsValue) number else 0, filter.trim(), action, target)
                 vm.update { it.copy(autoRules = it.autoRules + r) }
                 onClose()
-            }, enabled = valueOk && targetOk) { Text("Ajouter") }
+            }, enabled = valueOk && targetOk) { Text(appText(R.string.auto_ecran_ajouter)) }
         },
-        dismissButton = { TextButton(onClose) { Text("Annuler") } },
+        dismissButton = { TextButton(onClose) { Text(appText(R.string.outils_ecran_annuler)) } },
     )
 }
 
@@ -616,44 +617,44 @@ fun TrafficScreen(vm: MainViewModel) {
     val bars = remember(period, net, tick) { traffic.bars(period, today, count, net) }
     val summary = remember(tick) { traffic.monthSummary(today, Format::size) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        ATitle("Bilan du mois")
+        ATitle(appText(R.string.auto_ecran_bilan_mois))
         ASmall(summary)
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TrafficHistory.Period.entries.forEach { p -> FilterChip(period == p, { period = p }, { Text(p.label) }) }
         }
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(net == null, { net = null }, { Text("Les deux") })
-            FilterChip(net == TrafficHistory.Net.BITTORRENT, { net = TrafficHistory.Net.BITTORRENT }, { Text("BitTorrent") })
-            FilterChip(net == TrafficHistory.Net.ED2K, { net = TrafficHistory.Net.ED2K }, { Text("eMule") })
+            FilterChip(net == null, { net = null }, { Text(appText(R.string.auto_ecran_deux)) })
+            FilterChip(net == TrafficHistory.Net.BITTORRENT, { net = TrafficHistory.Net.BITTORRENT }, { Text(appText(R.string.auto_ecran_bittorrent)) })
+            FilterChip(net == TrafficHistory.Net.ED2K, { net = TrafficHistory.Net.ED2K }, { Text(appText(R.string.auto_ecran_emule)) })
         }
         val wifi = MaterialTheme.colorScheme.primary
         val mobile = MaterialTheme.colorScheme.tertiary
         val other = MaterialTheme.colorScheme.outline
-        ATitle("Reçu")
+        ATitle(appText(R.string.outils_ecran_recu))
         TrafficBars(bars, { it.down }, wifi, mobile, other)
-        ATitle("Envoyé")
+        ATitle(appText(R.string.outils_ecran_envoye))
         TrafficBars(bars, { it.up }, wifi, mobile, other)
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Legend(wifi, "Wi-Fi"); Legend(mobile, "Données mobiles"); Legend(other, "Autre")
+            Legend(wifi, "Wi-Fi"); Legend(mobile, appText(R.string.auto_ecran_donnees_mobiles)); Legend(other, appText(R.string.auto_ecran_autre))
         }
         HorizontalDivider()
         bars.asReversed().forEach { b ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
                 Text(periodLabel(period, b.from), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                 Text(
-                    "↓ ${Format.size(b.all.down)} (Wi-Fi ${Format.size(b.wifi.down)}, mobile ${Format.size(b.mobile.down)}) · ↑ ${Format.size(b.all.up)}",
+                    appText(R.string.auto_ecran_mobile, Format.size(b.all.down), Format.size(b.wifi.down), Format.size(b.mobile.down), Format.size(b.all.up)),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
-        ASmall("Compté depuis l'installation de cette version, toutes les minutes, jour par jour et selon la connexion utilisée.")
+        ASmall(appText(R.string.auto_ecran_compte_depuis_installation))
     }
 }
 
 private fun periodLabel(p: TrafficHistory.Period, d: LocalDate): String = when (p) {
-    TrafficHistory.Period.DAY -> d.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.FRANCE))
-    TrafficHistory.Period.WEEK -> "Semaine du " + d.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.FRANCE))
-    TrafficHistory.Period.MONTH -> d.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", java.util.Locale.FRANCE))
+    TrafficHistory.Period.DAY -> d.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", fr.lillite.partage.core.i18n.Texts.locale))
+    TrafficHistory.Period.WEEK -> appText(R.string.auto_ecran_semaine) + d.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", fr.lillite.partage.core.i18n.Texts.locale))
+    TrafficHistory.Period.MONTH -> d.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", fr.lillite.partage.core.i18n.Texts.locale))
     TrafficHistory.Period.YEAR -> d.year.toString()
 }
 
@@ -666,7 +667,7 @@ private fun TrafficBars(
     other: androidx.compose.ui.graphics.Color,
 ) {
     val max = bars.maxOfOrNull { pick(it.all) }?.coerceAtLeast(1L) ?: 1L
-    Text("Maximum : " + Format.size(max), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelSmall)
+    Text(appText(R.string.auto_ecran_maximum) + Format.size(max), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelSmall)
     Canvas(Modifier.fillMaxWidth().height(120.dp).padding(horizontal = 16.dp, vertical = 4.dp)) {
         if (bars.isEmpty()) return@Canvas
         val slot = size.width / bars.size
@@ -701,8 +702,8 @@ fun ExternalCommandScreen(vm: MainViewModel) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Accepter les commandes de Tasker, Automate…", style = MaterialTheme.typography.bodyLarge)
-                Text("Coupé par défaut. Chaque commande doit porter le code secret ci-dessous.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(appText(R.string.auto_ecran_accepter_commandes_tasker), style = MaterialTheme.typography.bodyLarge)
+                Text(appText(R.string.auto_ecran_coupe_defaut_chaque), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(s.externalCommands, { v ->
                 vm.update { it.copy(externalCommands = v) }
@@ -716,20 +717,13 @@ fun ExternalCommandScreen(vm: MainViewModel) {
             })
         }
         if (s.externalCommands) {
-            ATitle("Code secret")
+            ATitle(appText(R.string.auto_ecran_code_secret))
             SelectionContainer { Text(code ?: "—", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium) }
-            TextButton({ scope.launch { code = withContext(Dispatchers.IO) { ExternalCommands.newCode(ctx) } } }, Modifier.padding(horizontal = 8.dp)) { Text("Changer le code (l'ancien ne marche plus)") }
+            TextButton({ scope.launch { code = withContext(Dispatchers.IO) { ExternalCommands.newCode(ctx) } } }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.auto_ecran_changer_code_ancien)) }
         }
-        ATitle("Comment s'en servir")
+        ATitle(appText(R.string.auto_ecran_comment_servir))
         ASmall(
-            "Dans Tasker : action « Envoyer une intention » (Send Intent), cible « Broadcast Receiver ».\n" +
-                "Action : ${ExternalCommands.ACTION}\n" +
-                "Extras : code:<ton code>, commande:<pause | reprise | lien | profil | etat>, valeur:<le lien magnet ou ed2k, ou le nom du profil>\n\n" +
-                "Dans Automate : bloc « Broadcast send », même action et mêmes extras.\n\n" +
-                "Réponse : un broadcast ${ExternalCommands.ACTION_STATE} avec actifs, en_pause, termines, recu_octets_s, envoye_octets_s et resultat " +
-                "(Tasker : évènement « Intention reçue »). Aucun nom de fichier n'en sort.\n\n" +
-                "Pourquoi un code et pas une autorisation Android : Android ne laisse une appli demander une autorisation déclarée par une autre " +
-                "que si elle l'inscrit dans son propre manifeste, ce que Tasker et Automate ne peuvent pas faire. Le code joue ce rôle.",
+            appText(R.string.auto_ecran_tasker_action_envoyer, ExternalCommands.ACTION, ExternalCommands.ACTION_STATE),
         )
     }
 }
@@ -748,43 +742,42 @@ fun RemoteDevicesScreen(vm: MainViewModel) {
         pending?.let { l ->
             val u = l.toUri()
             val url = u.getQueryParameter("u").orEmpty()
-            val name = u.getQueryParameter("n").orEmpty().ifBlank { "Autre appareil" }
-            ATitle("Ajouter cet appareil ?")
+            val name = u.getQueryParameter("n").orEmpty().ifBlank { appText(R.string.auto_ecran_autre_appareil) }
+            ATitle(appText(R.string.auto_ecran_ajouter_cet_appareil))
             ASmall("$name · $url")
             Row(Modifier.padding(horizontal = 8.dp)) {
                 TextButton({
                     if (remoteOk(url)) vm.update { it.copy(remoteDevices = it.remoteDevices.filterNot { d -> d.url == url } + RemoteDevice(name, url)) }
                     Handovers.pendingRemote.value = null
-                }, enabled = remoteOk(url)) { Text("Ajouter") }
-                TextButton({ Handovers.pendingRemote.value = null }) { Text("Ignorer") }
+                }, enabled = remoteOk(url)) { Text(appText(R.string.auto_ecran_ajouter)) }
+                TextButton({ Handovers.pendingRemote.value = null }) { Text(appText(R.string.auto_ecran_ignorer)) }
             }
-            if (!remoteOk(url)) ASmall("Adresse refusée : seules les adresses du réseau local (http://192.168…, 10…) sont acceptées.")
+            if (!remoteOk(url)) ASmall(appText(R.string.auto_ecran_adresse_refusee_seules))
             HorizontalDivider()
         }
-        ATitle("Piloter un autre Partage P2P")
+        ATitle(appText(R.string.auto_ecran_piloter_autre_partage))
         ASmall(
-            "Sur l'autre appareil (tablette, second téléphone) : Réglages › Application › Interface web, active-la puis « Montrer le code pour piloter ». " +
-                "Lis le code avec l'appareil photo de celui-ci, ou entre son adresse. Son interface web s'ouvre ici, avec son mot de passe.",
+            appText(R.string.auto_ecran_autre_appareil_tablette),
         )
-        if (s.remoteDevices.isEmpty()) ASmall("Aucun appareil.")
+        if (s.remoteDevices.isEmpty()) ASmall(appText(R.string.auto_ecran_aucun_appareil))
         s.remoteDevices.forEach { d ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(d.name)
                     Text(d.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                TextButton({ open = d }, enabled = remoteOk(d.url)) { Text("Ouvrir") }
-                TextButton({ vm.update { it.copy(remoteDevices = it.remoteDevices - d) } }) { Text("Retirer") }
+                TextButton({ open = d }, enabled = remoteOk(d.url)) { Text(appText(R.string.outils_ecran_ouvrir)) }
+                TextButton({ vm.update { it.copy(remoteDevices = it.remoteDevices - d) } }) { Text(appText(R.string.fichiers_ecran_retirer)) }
             }
         }
         HorizontalDivider()
-        ATitle("Ajouter à la main")
-        OutlinedTextField(addName, { addName = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("Nom") }, singleLine = true)
-        OutlinedTextField(addUrl, { addUrl = it.trim() }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("Adresse (http://192.168.1.20:8080)") }, singleLine = true)
+        ATitle(appText(R.string.auto_ecran_ajouter_main))
+        OutlinedTextField(addName, { addName = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text(appText(R.string.fichiers_ecran_nom)) }, singleLine = true)
+        OutlinedTextField(addUrl, { addUrl = it.trim() }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text(appText(R.string.auto_ecran_adresse_http)) }, singleLine = true)
         TextButton({
-            vm.update { it.copy(remoteDevices = it.remoteDevices.filterNot { d -> d.url == addUrl } + RemoteDevice(addName.ifBlank { "Autre appareil" }, addUrl)) }
+            vm.update { it.copy(remoteDevices = it.remoteDevices.filterNot { d -> d.url == addUrl } + RemoteDevice(addName.ifBlank { appText(R.string.auto_ecran_autre_appareil) }, addUrl)) }
             addName = ""; addUrl = ""
-        }, Modifier.padding(horizontal = 8.dp), enabled = remoteOk(addUrl)) { Text("Ajouter") }
+        }, Modifier.padding(horizontal = 8.dp), enabled = remoteOk(addUrl)) { Text(appText(R.string.auto_ecran_ajouter)) }
     }
 }
 
@@ -800,7 +793,7 @@ private fun RemoteWebView(d: RemoteDevice, onClose: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(d.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            TextButton(onClose) { Text("Fermer") }
+            TextButton(onClose) { Text(appText(R.string.outils_ecran_fermer)) }
         }
         androidx.compose.ui.viewinterop.AndroidView(
             factory = { c ->
@@ -818,7 +811,7 @@ private fun RemoteWebView(d: RemoteDevice, onClose: () -> Unit) {
 
                     // Scripts, images and requests too: nothing leaves the local network.
                     override fun shouldInterceptRequest(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? =
-                        if (remoteOk(request.url.toString())) null else android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Refusé", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
+                        if (remoteOk(request.url.toString())) null else android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
                 }
                 if (remoteOk(d.url)) w.loadUrl(d.url)
                 w
@@ -834,12 +827,12 @@ private fun RemoteWebView(d: RemoteDevice, onClose: () -> Unit) {
 fun PilotQr(addresses: List<String>) {
     var shown by remember { mutableStateOf(false) }
     TextButton({ shown = !shown }, Modifier.padding(horizontal = 8.dp), enabled = addresses.isNotEmpty()) {
-        Text(if (shown) "Cacher le code" else "Montrer le code pour piloter depuis un autre Partage P2P")
+        Text(if (shown) appText(R.string.auto_ecran_cacher_code) else appText(R.string.auto_ecran_montrer_code_piloter))
     }
     if (shown) addresses.firstOrNull { remoteOk(it) }?.let { a ->
         val link = "partagep2p://piloter?u=" + Uri.encode(a) + "&n=" + Uri.encode(android.os.Build.MODEL.orEmpty())
         QrCode(link, Modifier.fillMaxWidth().height(240.dp).padding(16.dp))
-        ASmall("Le code ne contient que l'adresse : le mot de passe de l'interface web reste demandé.")
+        ASmall(appText(R.string.auto_ecran_code_contient_adresse))
     }
 }
 

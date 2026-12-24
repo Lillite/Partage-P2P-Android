@@ -10,6 +10,7 @@ import fr.lillite.partage.core.Category
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.UnifiedSearch
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -123,7 +124,7 @@ class SavedSearches(private val context: Context, private val file: File) {
 
     private fun notify(s: SavedSearch, titles: List<String>) = runCatching {
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Recherches enregistrées", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, appText(R.string.nt_recherches_canal), NotificationManager.IMPORTANCE_DEFAULT))
         val open = Intent(context, MainActivity::class.java)
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(EXTRA_SAVED, s.id)
@@ -131,7 +132,7 @@ class SavedSearches(private val context: Context, private val file: File) {
         val settings = (context.applicationContext as? PartageApp)?.prefs?.settings?.value
         val b = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_search)
-            .setContentTitle("« ${s.text} » : ${titles.size} nouveau(x) résultat(s)")
+            .setContentTitle(appText(R.string.nt_nouveaux_resultats, s.text, titles.size.toString()))
             .setContentText(titles.first())
             .setStyle(NotificationCompat.InboxStyle().also { st -> titles.take(5).forEach { st.addLine(it) } })
             .setContentIntent(pi)

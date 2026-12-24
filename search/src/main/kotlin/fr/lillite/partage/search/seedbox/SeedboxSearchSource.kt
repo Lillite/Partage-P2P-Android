@@ -57,6 +57,10 @@ class SeedboxSearchSource internal constructor(
     // (again every 30 min while the search is open, 3 titles of a work, no further pages of them)
     override val liveEveryMillis: Long = fr.lillite.partage.core.LiveSearch.HEAVY_MS
 
+    // RS-26: the seedbox's plugins may search private sites (a Jackett plugin, a tracker with an
+    // account): its hashes are never counted on the public trackers or the DHT
+    override val countable = false
+
     override fun search(query: SearchQuery): Flow<SearchHit> = flow {
         if (query.recent || query.text.isBlank()) return@flow
         val qb = client()
