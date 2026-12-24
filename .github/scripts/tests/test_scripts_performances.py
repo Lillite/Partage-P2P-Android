@@ -248,6 +248,53 @@ class ComparerMesures(unittest.TestCase):
                                     capture_output=True, text=True, check=True)
             self.assertIn("(dégradé)", sortie.stdout)
 
+    def test_annotations_reunies_au_dela_de_la_limite_de_github(self):
+        """GitHub garde 10 annotations par niveau et par étape : 12 écarts donnent 4 annotations
+        seules puis une qui cite les 8 autres, aucun écart perdu."""
+        messages = [f"écart {i}" for i in range(12)]
+        sortie = io.StringIO()
+        comparer.annoncer("warning", messages, sortie)
+        lignes = sortie.getvalue().splitlines()
+        self.assertEqual(comparer.ANNOTATIONS_SEULES + 1, len(lignes))
+        self.assertLess(len(lignes), 10)
+        self.assertTrue(all(l.startswith("::warning::") for l in lignes))
+        morceaux = [m for l in lignes for m in l.removeprefix("::warning::").split("%0A")]
+        self.assertEqual(messages, [m for m in morceaux if m in messages])  # chacun une fois, dans l'ordre
+        self.assertIn(f"{12 - comparer.ANNOTATIONS_SEULES} autres écarts", lignes[-1])
+        # Pire cas du job « mesures » : 4 avertissements du NDK et de CMake, plus ceux-ci, sous 10.
+        self.assertLessEqual(4 + len(lignes), 9)
+        # Premier cas regroupé : ANNOTATIONS_SEULES + 2 écarts.
+        sortie = io.StringIO()
+        comparer.annoncer("warning", messages[:comparer.ANNOTATIONS_SEULES + 2], sortie)
+        self.assertEqual(comparer.ANNOTATIONS_SEULES + 1, len(sortie.getvalue().splitlines()))
+        self.assertIn("2 autres écarts", sortie.getvalue().splitlines()[-1])
+        # Un « % » d'un message ne devient jamais un retour à la ligne.
+        sortie = io.StringIO()
+        comparer.annoncer("warning", ["a (+20%0A)"], sortie)
+        self.assertEqual("::warning::a (+20%250A)", sortie.getvalue().strip())
+        # Jusqu'à ANNOTATIONS_SEULES + 1 écarts : une annotation chacun, comme avant.
+        for n in (0, 1, comparer.ANNOTATIONS_SEULES + 1):
+            sortie = io.StringIO()
+            comparer.annoncer("notice", messages[:n], sortie)  # sans « % » : texte inchangé
+            self.assertEqual([f"::notice::{m}" for m in messages[:n]], sortie.getvalue().splitlines())
+
+    def test_douze_degradations_toutes_annoncees(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            def ecrire(d, facteur):
+                pathlib.Path(d, "m.json").write_text(json.dumps({"benchmarks": [
+                    {"name": "etalonMachine", "metrics": {"timeToInitialDisplayMs": {"median": 400.0}}}] + [
+                    {"name": f"demarrage{i}", "metrics": {"timeToInitialDisplayMs": {"median": 100.0 * facteur}}}
+                    for i in range(12)]}))
+            ecrire(a, 2.0)
+            ecrire(b, 1.0)
+            sortie = subprocess.run([sys.executable, str(ICI / "comparer-mesures.py"), a, b],
+                                    capture_output=True, text=True, check=True)
+            self.assertEqual(12, sortie.stdout.count("(dégradé)"))
+            avert = [l for l in sortie.stderr.splitlines() if l.startswith("::warning::")]
+            self.assertEqual(comparer.ANNOTATIONS_SEULES + 1, len(avert))
+            for i in range(12):
+                self.assertIn(f"(demarrage{i})", sortie.stderr)
+
     def test_reference_mediane_des_executions(self):
         """Ticket #172 : une exécution isolée de main, lente ou rapide, ne fait plus de fausse alerte."""
         with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
