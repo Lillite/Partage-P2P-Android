@@ -14,6 +14,15 @@ public interface UploadHandler {
     boolean onFileStatusRequest(PeerConnection c, Hash hash);
     /** OP_HASHSETREQUEST: answer with the part hashes; false = unknown. */
     boolean onHashSetRequest(PeerConnection c, Hash hash);
+    /**
+     * OP_MULTIPACKET_EXT2 (eMule 0.50 file identifiers): answer with OP_MULTIPACKETANSWER_EXT2
+     * (c.sendPacket), then whatever follows a name or a status (comments, ICS), if we share the
+     * file and the identifier matches ours; false = not shared or another file (the connection
+     * then answers OP_FILEREQANSNOFIL). The source request inside is handled by the connection.
+     */
+    default boolean onMultiPacketExt2(PeerConnection c, org.dkf.jed2k.protocol.client.MultiPacketExt2 m) { return false; }
+    /** OP_HASHSETREQUEST2: answer with OP_HASHSETANSWER2 (c.sendPacket); false = not answered (nothing is sent). */
+    default boolean onHashSetRequest2(PeerConnection c, org.dkf.jed2k.protocol.client.HashSetRequest2 r) { return false; }
     /** OP_STARTUPLOADREQ: queue the client or give it a slot. [hash] may be null (old clients). */
     void onStartUpload(PeerConnection c, Hash hash);
     /** OP_REQUESTPARTS: up to three ranges [begin, end) of the file. */

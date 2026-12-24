@@ -36,6 +36,12 @@ public class Settings {
      * have started, read theirs, and pick parts to finish them, then spread them (see PiecePicker).
      */
     public boolean ics = true;
+    /**
+     * eMule 0.50 file identifiers (CT_EMULE_MISCOPTIONS2 bit 13): we announce them, answer
+     * OP_MULTIPACKET_EXT2 and OP_HASHSETREQUEST2, and use them to ask clients that announce them.
+     * Off: neither announced nor used (the old requests only), should a client misbehave with them.
+     */
+    public boolean fileIdentifiers = true;
     public int sourceExchangeMaxAnswer = 500;
     /** Dropping of useless sources: no needed part for this long (minutes, 0: never). */
     public int dropNoNeededMinutes = 30;
