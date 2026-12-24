@@ -71,6 +71,7 @@ A JVM test (`AppPlanTest`) fails when this file no longer matches the register. 
   - Trafic des deux réseaux (`traffic`)
   - Commande externe (`commands`)
   - Interface web (`webui`)
+  - Notifications à distance (`remote-notify`)
   - Piloter un autre Partage P2P (`remote`)
   - Centre de santé (`sante`)
     - Diagnostic
