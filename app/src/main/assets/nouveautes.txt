@@ -238,3 +238,14 @@
 
 # Flux en anglais
 - Le Flux, ses règles, ses profils de qualité et les flux RSS s'affichent en anglais quand l'appli est en anglais (Réglages › Apparence › Langue). Les noms des flux, des règles et des dossiers restent ceux que tu as choisis.
+
+## 2026-12-24
+# Lecteur intégré
+- « Lire » sur un film ou une musique d'un torrent, d'eMule ou de « Mes fichiers » ouvre le lecteur de l'appli, en plein écran, même pendant le téléchargement : la barre montre ce qui est déjà là et un saut demande en priorité les morceaux visés.
+- Pistes audio, vidéo et sous-titres au choix, langues préférées, chapitres, vitesse de 0,25× à 4×, sauts de 10 s réglables.
+- Les sous-titres du même nom ou du dossier Subs se chargent tout seuls ; on peut en ajouter un fichier, régler taille, couleur, fond, hauteur et décalage.
+- La lecture reprend où tu l'avais laissée, même après avoir renommé le fichier ; « Reprendre » en haut de « Mes fichiers ».
+- Gestes : glisser pour avancer, pour le volume ou la luminosité, double appui pour sauter, pincer pour zoomer ; format d'image, verrou de l'écran, rotation bloquée.
+- Image dans l'image, musique en arrière-plan avec sa notification et les boutons du casque.
+- Infos du média (codecs, résolution, HDR, canaux, débit) et planche de 9 à 16 captures à enregistrer ou partager.
+- « Ouvrir avec » VLC, mpv ou MX Player leur passe le titre, la position et les sous-titres, et garde la position au retour. Réglages › Lecteur pour tout choisir, y compris le lecteur par défaut.

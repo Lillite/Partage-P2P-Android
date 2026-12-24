@@ -209,3 +209,14 @@
 
 # The Feed in English
 - The Feed, its rules, its quality profiles and the RSS feeds show in English when the app is in English (Settings › Appearance › Language). The names of your feeds, rules and folders stay the ones you chose.
+
+## 2026-12-24
+# Built-in player
+- « Play » on a film or a song of a torrent, of eMule or of « My files » opens the app's player, full screen, even while it downloads: the bar shows what is already there and a jump asks first for the pieces it needs.
+- Audio, video and subtitle tracks to choose, preferred languages, chapters, speed from 0.25× to 4×, adjustable 10 s jumps.
+- Subtitles of the same name or in the Subs folder load by themselves; you can add a file and set size, colour, background, height and delay.
+- Playback resumes where you left it, even after renaming the file; « Continue watching » at the top of « My files ».
+- Gestures: swipe to seek, for volume or brightness, double tap to jump, pinch to zoom; picture format, touch lock, rotation lock.
+- Picture in picture, music in the background with its notification and the headset buttons.
+- Media info (codecs, resolution, HDR, channels, bit rate) and a contact sheet of 9 to 16 frames to save or share.
+- « Open with » VLC, mpv or MX Player passes them the title, the position and the subtitles, and keeps the position on return. Settings › Player to choose everything, the default player included.
