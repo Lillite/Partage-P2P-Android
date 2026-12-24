@@ -32,6 +32,8 @@ A JVM test (`AppPlanTest`) fails when this file no longer matches the register. 
     - Annonces IRC (`bt-irc`)
     - Salons de discussion BiglyBT (`bt-chat`)
     - Index des torrents (`index`)
+    - Importer et exporter la liste (`bt-import`)
+    - Modifier un .torrent (`bt-edit`)
   - Statistiques (`stats`)
   - Réglages (`bt-reglages`)
     - Connexion (`CONNECTION`)

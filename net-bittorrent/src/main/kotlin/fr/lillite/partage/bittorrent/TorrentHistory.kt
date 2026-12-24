@@ -25,6 +25,9 @@ enum class TorrentOrigin(private val labelKey: String) {
     FILE("bt.torrentHistory.fichierTorrent"),
     CREATED("bt.torrentHistory.creation"),
     WEB_UI("bt.torrentOrigin.webUi.label"),
+
+    /** LF-1 to LF-3: taken over from another client. */
+    IMPORT("bt.torrentOrigin.import.label"),
     HISTORY("bt.torrentOrigin.history.label"),
     UNKNOWN("bt.torrentHistory.inconnue"),
     ;
