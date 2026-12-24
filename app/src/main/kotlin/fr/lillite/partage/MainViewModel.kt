@@ -1011,7 +1011,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val live = kotlinx.coroutines.flow.combine(searchScreenOpen, _currentSearch, app.prefs.settings, app.link) { open, cur, st, link ->
                 if (!st.liveSearch || !open || cur != id || link == Link.NONE) 0 else if (link == Link.MOBILE) 3 else 1
             }.stateIn(this, kotlinx.coroutines.flow.SharingStarted.Eagerly, 0)
-            s.run(q, demand, live).collect { snap -> _searchTabs.update { tabs -> tabs.map { if (it.id == id) it.copy(snapshot = snap) else it } } }
+            var noted = false
+            s.run(q, demand, live).collect { snap ->
+                _searchTabs.update { tabs -> tabs.map { if (it.id == id) it.copy(snapshot = snap) else it } }
+                // RS-37: each search counts once in « Où je cherche », when its first round is over
+                if (!noted && snap.finished) {
+                    noted = true
+                    // off the search's own job: a tab closed right after still counts
+                    app.io.launch { runCatching { engines.searchReach.record(snap) } }
+                }
+            }
         }
     }
 
@@ -1038,6 +1047,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val done = ArrayList<String>()
             runCatching {
                 engines.searchHistory.clear()
+                // RS-37: the names of the sites asked go too (accounts included)
+                engines.searchReach.clear()
                 engines.feed.clear()
                 engines.findRecent.clear()
             }.onSuccess { done += "recherches" }
