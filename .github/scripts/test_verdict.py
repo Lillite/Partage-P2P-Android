@@ -421,6 +421,26 @@ class RobotsLourdsSurPrPretes(unittest.TestCase):
                 self.assertTrue(texte_if == GARDE or texte_if.endswith(") && (%s)" % GARDE),
                                 "%s : job %s, garde absente ou mal reliée : %s" % (f, nom, texte_if))
 
+    # Workflows qui portent un statut requis par la règle « Protection de main » (build, lint,
+    # « Analyse (java-kotlin) » ; « Tous les robots » vient du verdict).
+    PORTENT_UN_STATUT_REQUIS = ("build.yml", "codeql.yml", "lint.yml")
+
+    def test_aucun_job_garde_n_a_un_nom_de_matrice(self):
+        """PR 241 : une tâche sautée en brouillon garde son nom brut (« Analyse (${{ matrix.language }}) ») ;
+        si cette exécution arrive après la vraie, GitHub ne voit plus le statut requis et refuse la
+        fusion. Tout job gardé d'un workflow qui porte un statut requis a donc un nom fixe."""
+        dossier = os.path.join(ICI, "..", "workflows")
+        for f in self.PORTENT_UN_STATUT_REQUIS:
+            texte = open(os.path.join(dossier, f), encoding="utf-8").read()
+            if verdict.GARDE_BROUILLON not in texte:
+                continue
+            jobs = texte.split("\njobs:\n", 1)[1]
+            for nom, bloc in zip(re.findall(r"^  ([A-Za-z0-9_-]+):$", jobs, flags=re.M),
+                                 re.split(r"^  [A-Za-z0-9_-]+:$", jobs, flags=re.M)[1:]):
+                titre = re.search(r"^    name: (.*)$", bloc, flags=re.M)
+                self.assertFalse(titre and "${{" in titre.group(1),
+                                 "%s : job %s gardé au nom variable (%s) : lui donner un nom fixe" % (f, nom, titre and titre.group(1)))
+
     def test_brouillon_lu_sur_la_pr(self):
         sha = "a" * 40
         with mock.patch.object(verdict, "api", return_value=[{"state": "open", "draft": True, "head": {"sha": sha}}]):
