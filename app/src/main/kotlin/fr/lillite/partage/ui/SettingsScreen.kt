@@ -287,16 +287,21 @@ internal fun pageTitle(p: String) = when (p) {
     "plan" -> "Plan de l'appli"
     "origins" -> "Origines, projets et licences"
     "seedbox" -> "Seedbox"
-    "bt-mutable" -> "Torrents mutables"
-    "bt-crossseed" -> "Cross-seed"
-    "bt-avis" -> "Notes et avis"
-    "bt-annuaire-torrents" -> "Annuaire des torrents"
+    in BT_TOOL_TITLES -> BT_TOOL_TITLES.getValue(p)
     REMOTES_PAGE -> "Clients distants"
     BT_IMPORT_PAGE -> "Importer et exporter la liste"
     BT_EDIT_PAGE -> "Modifier un .torrent"
     SettingsPages.QBT_PLUGINS -> "Extensions de recherche qBittorrent"
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
 }
+
+/** Titles of the BitTorrent tool pages (lot 5), kept apart so [pageTitle] stays short. */
+internal val BT_TOOL_TITLES = mapOf(
+    "bt-mutable" to "Torrents mutables",
+    "bt-crossseed" to "Cross-seed",
+    "bt-avis" to "Notes et avis",
+    "bt-annuaire-torrents" to "Annuaire des torrents",
+)
 
 private const val ALL_NETWORKS_TITLE = "Tous les réseaux"
 private const val ALL_NETWORKS_SUMMARY = "Chaque réseau et sous-réseau (BitTorrent, I2P et i2pd, eMule, Kad, IRC…), activé ou non, avec un test pour chacun ; état des moteurs, Wi-Fi uniquement, connexion instable"
