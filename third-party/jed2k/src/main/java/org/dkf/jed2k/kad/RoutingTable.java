@@ -697,6 +697,11 @@ public class RoutingTable {
     // the return value indicates if the table needs a refresh.
     // if true, the node should refresh the table (i.e. do a find_node
     // on its own id)
+    /** A contact of this IP (Endpoint order) is in the table. */
+    public boolean hasIp(int ip) {
+        return ips.contains(ip);
+    }
+
     public boolean nodeSeen(final KadId id, final Endpoint ep, int tcpPort, byte version) {
         return addNode(new NodeEntry(id, ep, true, tcpPort, version));
     }

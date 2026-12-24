@@ -6,6 +6,7 @@ import org.dkf.jed2k.kad.traversal.observer.Observer;
 import org.dkf.jed2k.kad.traversal.observer.PublishObserver;
 import org.dkf.jed2k.protocol.Endpoint;
 import org.dkf.jed2k.protocol.Serializable;
+import org.dkf.jed2k.protocol.kad.Kad2PublishKeysReq;
 import org.dkf.jed2k.protocol.kad.KadId;
 
 /**
@@ -32,7 +33,16 @@ public class Publish extends Direct {
     @Override
     public boolean invoke(Observer o) {
         asked++;
-        return nodeImpl.invoke(request, o.getEndpoint(), o);
+        return nodeImpl.invoke(requestFor(o.getVersion() & 0xFF), o.getEndpoint(), o);
+    }
+
+    /** RS-44: TAG_KADAICHHASHPUB goes only to nodes of Kad 9 or more (eMule's Search.cpp), never in the 0x05 fallback. */
+    Serializable requestFor(int targetVersion) {
+        if (request instanceof Kad2PublishKeysReq) {
+            Kad2PublishKeysReq r = (Kad2PublishKeysReq) request;
+            return nodeImpl.legacyKad() ? r.withoutAich() : r.forVersion(targetVersion);
+        }
+        return request;
     }
 
     @Override

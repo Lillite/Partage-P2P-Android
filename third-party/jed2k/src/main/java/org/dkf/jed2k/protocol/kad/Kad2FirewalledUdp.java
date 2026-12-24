@@ -17,6 +17,22 @@ public class Kad2FirewalledUdp implements Serializable {
     byte errorCode;
     UInt16 portTcp = Unsigned.uint16();
 
+    public Kad2FirewalledUdp() {
+    }
+
+    /**
+     * KADEMLIA2_FIREWALLUDP as eMule answers OP_FWCHECKUDPREQ: [alreadyKnown] when the result may be
+     * biased (we know the asker already), then the UDP port the packet was sent to.
+     */
+    public Kad2FirewalledUdp(boolean alreadyKnown, int port) {
+        this.errorCode = (byte) (alreadyKnown ? 1 : 0);
+        this.portTcp.assign(port);
+    }
+
+    public int getErrorCode() { return errorCode & 0xFF; }
+
+    public int getPort() { return portTcp.intValue(); }
+
     @Override
     public ByteBuffer get(ByteBuffer src) throws JED2KException {
         try {

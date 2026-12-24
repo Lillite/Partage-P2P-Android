@@ -54,6 +54,8 @@ data class Measure(
     val btFirewalled: Boolean? = null,
     val dhtNodes: Long? = null,
     val deadRouters: List<String>? = null,
+    /** RS-38: bootstrap nodes skipped at this start (still in the list). */
+    val skippedRouters: List<String>? = null,
     val indexed: Int? = null,
     val trackers: PublicTrackers.Status? = null,
     val proxyReachable: Boolean? = null,

@@ -253,6 +253,71 @@ class TorrentEngine(
     @Volatile internal var dhtEarlySaves = 0
         private set
 
+    /** RS-38: host names that did not resolve at the previous start ([DhtBootstrap.recordOf]). */
+    private val bootstrapRecordFile = File(dataDir, "dht-amorcage-muets.txt")
+    /** RS-38: those host names, read once per start: the start list stays the same during a run. */
+    @Volatile private var bootstrapDead: Set<String> = emptySet()
+
+    private val _bootstrapPlan = MutableStateFlow(DhtBootstrap.planFor(settings, emptySet()))
+
+    /**
+     * RS-38: the bootstrap nodes of this run, those skipped (kept in the list) and those added from
+     * the catalogue; follows the settings ([apply]).
+     */
+    val bootstrapPlan: StateFlow<DhtBootstrap.Plan> = _bootstrapPlan.asStateFlow()
+
+    /** RS-38: the plan from the settings and the record, the record ignored where it cannot be refreshed ([DhtBootstrap.planFor]). */
+    private fun refreshBootstrapPlan() { _bootstrapPlan.value = DhtBootstrap.planFor(settings, bootstrapDead) }
+
+    /** RS-38: reads the record of the previous start, once per start, and says what this start skips and adds. */
+    private fun loadBootstrapRecord() {
+        bootstrapDead = runCatching { if (bootstrapRecordFile.isFile) DhtBootstrap.parseRecord(bootstrapRecordFile.readText()) else emptySet() }.getOrDefault(emptySet())
+        refreshBootstrapPlan()
+        val p = _bootstrapPlan.value
+        if (p.skipped.isEmpty() && p.added.isEmpty()) return
+        Journal.i(TAG, "Nœuds d'amorçage : ${p.skipped.size} muet(s) sauté(s) (${p.skipped.joinToString()}), gardés dans la liste ; ${p.added.size} ajouté(s) du catalogue")
+    }
+
+    /** RS-38: what the check at start found ([DhtRoutersCheck.run]), used from the next start on; never beside a proxy, I2P or the anonymous mode. */
+    fun recordBootstrapCheck(r: DhtRoutersCheck.Result) {
+        if (!DhtRoutersCheck.allowed(settings)) return
+        val text = DhtBootstrap.recordOf(r) ?: return
+        runCatching { bootstrapRecordFile.writeTextAtomically(text) }.onFailure { Journal.w(TAG, "Nœuds d'amorçage muets non enregistrés : ${it.message}") }
+    }
+
+    private val _dhtHundredNodes = MutableStateFlow(DhtBootstrap.HundredNodes())
+
+    /**
+     * Time from the session start to 100 DHT nodes in the routing table, and whether the session
+     * started from a saved table (measure of RS-38: a start that skips mute bootstrap nodes should
+     * get there sooner). Reset by [stop].
+     */
+    val dhtHundredNodes: StateFlow<DhtBootstrap.HundredNodes> = _dhtHundredNodes.asStateFlow()
+
+    /** RS-22: the lower DHT storage limits sent while the stored peers pass [DhtStorageGuard.budget], null otherwise. */
+    @Volatile private var dhtStorageLimits: DhtStorageGuard.Limits? = null
+
+    /** RS-22: whether [DhtStorageGuard] holds the DHT storage limits down now. */
+    val dhtStorageGuarded: Boolean get() = dhtStorageLimits != null
+
+    /** RS-22: reads the stored DHT peers (`dht.dht_peers`, posted every 2 s) and lowers or restores the limits. */
+    private fun dhtStorageWatch() {
+        if (!settings.dht && dhtStorageLimits == null) return
+        val peers = insights.counters.value["dht.dht_peers"] ?: return
+        val budget = DhtStorageGuard.budget()
+        val was = dhtStorageLimits != null
+        val on = DhtStorageGuard.guarded(was, peers, budget)
+        if (on == was) return
+        dhtStorageLimits = if (on) DhtStorageGuard.limits(budget) else null
+        val l = dhtStorageLimits
+        if (l != null) {
+            Journal.i(TAG, "DHT : $peers pairs stockés pour les autres nœuds (budget $budget), limites abaissées à ${l.torrents} torrents et ${l.peers} pairs par torrent")
+        } else {
+            Journal.i(TAG, "DHT : $peers pairs stockés pour les autres nœuds, limites réglées rétablies")
+        }
+        session.applySettings(effectivePack())
+    }
+
     /** Port libtorrent listens on (TCP and UDP, IPv4 and IPv6), or 0 while stopped. */
     val listenPort: Int get() = if (session.isRunning) sessionPort else 0
 
@@ -426,11 +491,17 @@ class TorrentEngine(
     override fun start(): Unit = synchronized(sessionLock) {
         if (session.isRunning) return
         dhtSavedEarly = false; portRedrawn = false; startGen++
+        _dhtHundredNodes.value = DhtBootstrap.HundredNodes()
+        dhtStorageLimits = null
+        loadBootstrapRecord()
         val t0 = System.currentTimeMillis()
         Journal.i(TAG, "Démarrage : libtorrent ${runCatching { org.libtorrent4j.LibTorrent.version() }.getOrDefault("?")}, profil ${settings.profile}, dossier ${downloadDir.absolutePath}")
         dataDir.mkdirs(); downloadDir.mkdirs()
         val params = if (stateFile.isFile) runCatching { SessionParams(stateFile.readBytes()) }.getOrNull() else null
         val sp = params ?: SessionParams()
+        // RS-38: whether the routing table starts from the saved one (shown beside the time to 100 nodes)
+        val fromSaved = params != null && runCatching { params.swig().getDht_state().let { it.getNodes().size + it.getNodes6().size } > 0 }.getOrDefault(false)
+        _dhtHundredNodes.value = DhtBootstrap.HundredNodes(fromSaved = fromSaved)
         sessionPort = startPort()
         leftPorts.clear()
         Journal.i(TAG, "État de session " + (if (params != null) "restauré" else "neuf") + ", port $sessionPort" + if (portFromMemory) " (gardé du démarrage précédent)" else "")
@@ -488,6 +559,8 @@ class TorrentEngine(
     override fun stop(): Unit = synchronized(sessionLock) {
         if (!session.isRunning) return
         Journal.i(TAG, "Arrêt demandé")
+        _dhtHundredNodes.value = DhtBootstrap.HundredNodes()
+        dhtStorageLimits = null
         ticker?.cancel()
         ticker = null
         trackerJob?.cancel()
@@ -537,6 +610,7 @@ class TorrentEngine(
         if (filterChanged && session.isRunning) applyIpFilter()
         if (lanChanged && session.isRunning) applyPeerClasses()
         if (portChanged) sessionPort = newSettings.listenPort else if (portBack) sessionPort = startPort()
+        refreshBootstrapPlan()
         if (session.isRunning) {
             syncI2pDht()
             session.applySettings(effectivePack())
@@ -585,7 +659,7 @@ class TorrentEngine(
     private fun effectivePack(): org.libtorrent4j.SettingsPack {
         val alt = altNow()
         altActive = alt
-        val base = if (alt) settings.copy(downloadLimit = settings.altDownloadLimit, uploadLimit = settings.altUploadLimit) else settings
+        val base = packBase(settings, alt, _bootstrapPlan.value, dhtStorageLimits)
         // LD-12: floor and ceiling of the latency limit chosen by the user
         val bounds = settings.automation.autoUpload
         val auto = if (base.autoUploadLimit) bounds.bound(autoUploadApplied).let { if (it > 0) it.coerceAtLeast(bounds.floorKiB * 1024) else it } else 0
@@ -1949,7 +2023,7 @@ class TorrentEngine(
         if (now - liveNodesAskedAt <= 30_000) return
         liveNodesAskedAt = now
         synchronized(sessionLock) { if (session.isRunning) runCatching { session.postDhtStats() } }
-        val targets = bootstrapTargets(settings.dhtBootstrapNodes.ifEmpty { BtSettings.DHT_ROUTERS }, hasGlobalIpv6()) { h ->
+        val targets = bootstrapTargets(_bootstrapPlan.value.start.ifEmpty { BtSettings.DHT_ROUTERS }, hasGlobalIpv6()) { h ->
             runCatching { java.net.InetAddress.getAllByName(h).toList() }.getOrDefault(emptyList())
         }
         synchronized(crawlNodes) { targets.forEach { crawlNodes.add(it) } }
@@ -3349,6 +3423,15 @@ class TorrentEngine(
                     if (n % 600 == 300) saveSessionState()
                     // CX-17: the DHT table is saved as soon as it first holds enough nodes, not only after
                     // 5 then every 10 minutes: a kill in the first minutes no longer loses a fresh table.
+                    // RS-38: time to 100 DHT nodes, read from the stats libtorrent already posts every 2 s
+                    val hundred = _dhtHundredNodes.value
+                    if (hundred.ms == 0L && runCatching { session.dhtNodes() }.getOrDefault(0) >= DHT_HUNDRED_NODES) {
+                        val ms = (System.currentTimeMillis() - sessionStartedAt).coerceAtLeast(1)
+                        _dhtHundredNodes.value = hundred.copy(ms = ms)
+                        Journal.i(TAG, "$DHT_HUNDRED_NODES nœuds DHT atteints en $ms ms (table ${if (hundred.fromSaved) "enregistrée" else "neuve"})")
+                    }
+                    // RS-22: memory guard of the DHT store (libtorrent has no global cap)
+                    if (n % 10 == 6) runCatching { dhtStorageWatch() }
                     if (!dhtSavedEarly && n % 5 == 2 && runCatching { session.dhtNodes() }.getOrDefault(0) >= dhtEarlySaveNodes) {
                         dhtSavedEarly = true
                         saveSessionState()
@@ -5444,6 +5527,9 @@ internal const val REMEMBERED_PEERS = 10
 
 /** Nodes in the DHT table at which it is saved early, once per start (CX-17). */
 internal const val DHT_EARLY_SAVE_NODES = 50
+
+/** RS-38: routing table size whose time from the start is measured ([TorrentEngine.dhtHundredNodes]). */
+const val DHT_HUNDRED_NODES = 100
 
 /** BEP 51 samples asked per second by the DHT crawler, normally and on the charger (RS-13). */
 internal const val CRAWL_RATE = 4

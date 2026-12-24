@@ -751,4 +751,17 @@
     <string name="tribler_pourquoi_proxy">a proxy is set for BitTorrent: Tribler would go around it</string>
     <string name="tribler_pourquoi_anonyme">BitTorrent anonymous mode</string>
     <string name="tribler_vie_privee">What Tribler users see: the words of each search and your IP address (as for any search without a site). Never your downloads: only torrents learned on Tribler are offered to them, never a private torrent.</string>
+    <!-- RS-38: bootstrap nodes skipped at start (kept in the list) and added from the catalogue -->
+    <string name="bt_btdhttab_amorcage_sautes">Bootstrap nodes skipped at start (mute, kept in the list)</string>
+    <string name="bt_btdhttab_amorcage_aucun">none</string>
+    <plurals name="bt_btdhttab_amorcage_ajoutes">
+        <item quantity="one">%1$d live node added from the catalogue: %2$s</item>
+        <item quantity="other">%1$d live nodes added from the catalogue: %2$s</item>
+    </plurals>
+    <string name="bt_btdhttab_cent_noeuds">100 DHT nodes reached in</string>
+    <string name="bt_btdhttab_cent_noeuds_pas_encore">not yet</string>
+    <string name="bt_btdhttab_secondes_depuis">%1$d s (%2$s)</string>
+    <string name="bt_btdhttab_table_enregistree">saved DHT table</string>
+    <string name="bt_btdhttab_table_neuve">fresh DHT table</string>
+    <string name="rx_verdicts_amorcage_sautes">" · skipped at start (mute, kept in the list): %1$s"</string>
 </resources>
