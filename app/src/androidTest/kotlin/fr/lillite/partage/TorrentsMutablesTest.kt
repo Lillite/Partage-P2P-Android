@@ -49,9 +49,22 @@ class TorrentsMutablesTest {
     private val ctx get() = compose.activity
 
     private fun attendre(etape: String, attendu: SemanticsMatcher, ms: Long = 15_000) {
-        runCatching { compose.waitUntil(ms) { compose.onAllNodes(attendu, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
-            .onFailure { throw AssertionError("$etape : ${attendu.description} absent après ${ms / 1000} s", it) }
+        // the page is a lazy list: a line below the screen (or under the keyboard) is not drawn
+        // until the list is scrolled to it, so each try also scrolls the page there
+        val fin = System.currentTimeMillis() + ms
+        while (compose.onAllNodes(attendu, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
+            if (System.currentTimeMillis() > fin) throw AssertionError("$etape : ${attendu.description} absent après ${ms / 1000} s")
+            if (compose.onAllNodes(hasTestTag(PAGE)).fetchSemanticsNodes().size == 1) {
+                runCatching { compose.onNode(hasTestTag(PAGE)).performScrollToNode(attendu) }
+            }
+            Thread.sleep(POLL_MS)
+        }
         compose.waitForIdle()
+    }
+
+    private companion object {
+        const val PAGE = "torrents-mutables"
+        const val POLL_MS = 250L
     }
 
     private fun capturer(nom: String) {
@@ -110,6 +123,9 @@ class TorrentsMutablesTest {
             attendre("refus", hasText(ctx.getString(R.string.lf_mutable_pas_un_lien)))
 
             // published under the sealed key
+            // the keyboard of the link field can hide the button: the list is brought to it first
+            attendre("bouton publier", hasTestTag("mutable-publier"))
+            compose.onNode(hasTestTag("torrents-mutables")).performScrollToNode(hasTestTag("mutable-publier"))
             compose.onNode(hasTestTag("mutable-publier")).performClick()
             attendre("choix du torrent", hasTestTag("mutable-choix"))
             compose.onNode(hasText(e.torrent.torrents.value.first { it.id == id }.name), useUnmergedTree = true).performClick()

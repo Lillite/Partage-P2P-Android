@@ -10,6 +10,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -46,9 +47,22 @@ class CrossSeedEcranTest {
     private val ctx get() = compose.activity
 
     private fun attendre(etape: String, attendu: SemanticsMatcher, ms: Long = 15_000) {
-        runCatching { compose.waitUntil(ms) { compose.onAllNodes(attendu, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
-            .onFailure { throw AssertionError("$etape : ${attendu.description} absent après ${ms / 1000} s", it) }
+        // the page is a lazy list: a line below the screen (or under the keyboard) is not drawn
+        // until the list is scrolled to it, so each try also scrolls the page there
+        val fin = System.currentTimeMillis() + ms
+        while (compose.onAllNodes(attendu, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
+            if (System.currentTimeMillis() > fin) throw AssertionError("$etape : ${attendu.description} absent après ${ms / 1000} s")
+            if (compose.onAllNodes(hasTestTag(PAGE)).fetchSemanticsNodes().size == 1) {
+                runCatching { compose.onNode(hasTestTag(PAGE)).performScrollToNode(attendu) }
+            }
+            Thread.sleep(POLL_MS)
+        }
         compose.waitForIdle()
+    }
+
+    private companion object {
+        const val PAGE = "cross-seed"
+        const val POLL_MS = 250L
     }
 
     private fun capturer(nom: String) {
