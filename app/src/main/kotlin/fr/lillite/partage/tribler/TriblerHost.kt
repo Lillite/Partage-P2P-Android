@@ -31,6 +31,8 @@ data class TunnelView(
     val hold: fr.lillite.partage.tribler.tunnels.RelayHold? = fr.lillite.partage.tribler.tunnels.RelayHold.OFF,
     val ourRate: Long = 0,
     val carriedRate: Long = 0,
+    /** LH-18: searches leave through a circuit (tunnels running and the setting on). */
+    val searchThroughTunnels: Boolean = false,
 )
 
 /**
@@ -89,7 +91,7 @@ class TriblerHost(
     private fun tunnelView(n: TriblerNode?): TunnelView {
         val missing = fr.lillite.partage.tribler.tunnels.TunnelTransports.unavailable()?.let { it.message ?: it.javaClass.simpleName }
         val engine = n?.tunnelEngine() ?: return TunnelView(false, missing)
-        return TunnelView(true, null, engine.counts(), relayFlags, policy.hold, ourRate, policy.carriedPerSecond)
+        return TunnelView(true, null, engine.counts(), relayFlags, policy.hold, ourRate, policy.carriedPerSecond, settings().triblerSearchThroughTunnels)
     }
 
     /** LH-16, LH-17: the relay's flags again, and our circuits' rate (every [apply], so every 15 s). */
@@ -157,7 +159,17 @@ class TriblerHost(
             }
         }
         // LH-13: with the tunnels, one socket for both (the engine takes it over); our flags follow the relay rules
-        val tunnels = if (want.tunnels) fr.lillite.partage.tribler.TunnelOptions(flags = { relayFlags }, descriptor = descriptor) else null
+        // LH-18: searches through a circuit of the same length as an anonymous torrent's, while the setting says so
+        val tunnels = if (want.tunnels) {
+            fr.lillite.partage.tribler.TunnelOptions(
+                flags = { relayFlags },
+                descriptor = descriptor,
+                searchThroughTunnels = { settings().triblerSearchThroughTunnels },
+                searchHops = { settings().triblerHops },
+            )
+        } else {
+            null
+        }
         val n = TriblerNode(key(), port, gate, answerOthers = { settings().triblerAnswer }, version = version, storeCapacity = want.storeSize, maxPeers = want.maxPeers, tunnels = tunnels)
         runCatching { n.start() }
             .onSuccess {

@@ -158,7 +158,12 @@ fn open_node(env: &mut JNIEnv, receiver: &JObject, opened: Opened) -> Result<jlo
             let _ = VM.set(vm);
         }
         let receiver = env.new_global_ref(receiver).map_err(|e| e.to_string())?;
-        let settings = Arc::new(ArcSwap::from_pointee(EndpointSettings::default()));
+        // Every IPv8 packet (py-ipv8 prefixes start with 0x00 0x02: version 2) that no Rust community
+        // takes goes to Kotlin: Content Discovery and the walk share this socket (LH-3, LH-13).
+        let settings = Arc::new(ArcSwap::from_pointee(EndpointSettings {
+            prefixes: vec![vec![0x00, 0x02]],
+            ..EndpointSettings::default()
+        }));
         let s = settings.load_full();
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()

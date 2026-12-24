@@ -395,14 +395,15 @@ jobs:
         run: |
           # à part : un échec du clone ou de pip arrête l'étape (sinon les tests seraient sautés, job vert)
           test -f native/out/linux-x86_64/libpartagetunnels.so
-          proprietes="$(net-tribler/interop/tunnels.sh)"
+          # Tribler's sources too (TunnelSearchTest runs its Content Discovery); the tunnels' Python comes last and is kept
+          proprietes="$(net-tribler/interop/tribler.sh) $(net-tribler/interop/tunnels.sh)"
           echo "PROPRIETES=$proprietes" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/resultats"
           printf '{"tunnels-tribler": "py-ipv8 %s, ipv8-rust-tunnels %s"}\n' "$(sed -n 's/^pyipv8Commit = "\(.\{8\}\).*"/\1/p' gradle/libs.versions.toml)" "$(sed -n 's/^ipv8-rust-tunnels=//p' native/versions.properties)" > "$RUNNER_TEMP/resultats/versions-tunnels.json"
-      - name: Circuits, sorties et téléchargement anonyme contre py-ipv8
+      - name: Circuits, sorties, recherche par un circuit et téléchargement anonyme
         run: |
           # shellcheck disable=SC2086 # plusieurs propriétés -D, séparées exprès
-          ./gradlew :net-tribler:test --tests '*TunnelInteropTest*' $PROPRIETES
+          ./gradlew :net-tribler:test --tests '*TunnelInteropTest*' --tests '*TunnelSearchTest*' $PROPRIETES
           # shellcheck disable=SC2086
           ./gradlew :net-bittorrent:testDebugUnitTest --tests '*AnonymousDownloadTest*' $PROPRIETES
       - name: Résultats

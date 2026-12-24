@@ -55,7 +55,9 @@ fun TriblerSection(vm: MainViewModel) {
 
             else -> Text(stringResource(R.string.tribler_demarrage), Modifier.padding(top = 4.dp).testTag("tribler-etat"), style = MaterialTheme.typography.titleSmall)
         }
-        Text(stringResource(R.string.tribler_vie_privee), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // LH-18: with a circuit, the peers see the exit's address and a key drawn for each search
+        val privacy = if (view.tunnels.searchThroughTunnels) R.string.tribler_vie_privee_tunnel else R.string.tribler_vie_privee
+        Text(stringResource(privacy), Modifier.padding(top = 4.dp).testTag("tribler-vie-privee"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TunnelsBlock(view.tunnels, remember(view) { runCatching { vm.bt.anonymousWaiting().size }.getOrDefault(0) })
     }
 }

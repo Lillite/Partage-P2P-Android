@@ -502,6 +502,7 @@
     <string name="tribler_pourquoi_proxy">un proxy est réglé pour BitTorrent : Tribler passerait à côté</string>
     <string name="tribler_pourquoi_anonyme">mode anonyme de BitTorrent</string>
     <string name="tribler_vie_privee">Ce que voient les utilisateurs de Tribler : les mots de chaque recherche et votre adresse IP (comme pour toute recherche sans site). Jamais vos téléchargements : on ne leur propose que des torrents appris sur Tribler, jamais un torrent privé.</string>
+    <string name="tribler_vie_privee_tunnel">Vos recherches Tribler partent par un circuit des tunnels : les utilisateurs de Tribler voient leurs mots, mais l\'adresse de la sortie et une clé tirée pour chaque recherche, jamais votre adresse IP ni votre clé. Sans circuit prêt en 15 s, la recherche part en direct, comme sans tunnels. Jamais vos téléchargements : on ne leur propose que des torrents appris sur Tribler.</string>
     <string name="tribler_anonyme_ajout">Anonyme (tunnels de Tribler)</string>
     <string name="tribler_anonyme_relais">Relais :</string>
     <string name="tribler_anonyme_aide">Le torrent passe par des relais du réseau Tribler : les autres voient l\'adresse du dernier relais, jamais la vôtre. Plus lent ; chaque relais en plus divise encore la vitesse. Sa liste de fichiers est demandée par les tunnels aussi. Pour qu\'aucune demande ne parte en clair, cochez avant d\'ouvrir le lien (Réglages › BitTorrent : « Nouveaux torrents anonymes »).</string>

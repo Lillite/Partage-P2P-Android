@@ -104,6 +104,7 @@ CLASSES_CLIENTS = {
     "TriblerInteropTest": ("Tribler", "Tribler"),
     "TunnelInteropTest": ("Tunnels Tribler", "py-ipv8"),
     "AnonymousDownloadTest": ("Tunnels Tribler", "py-ipv8"),
+    "TunnelSearchTest": ("Tunnels Tribler", "Tribler"),
 }
 # Méthode de test -> libellé lisible (une méthode inconnue garde son nom)
 LIBELLES = {
@@ -127,6 +128,7 @@ LIBELLES = {
     "qbittorrentApiDrivesOurApi": "API qBittorrent : connexion, ajout, lectures, actions, synchronisation, clé d'API",
     "searchBothWaysWithRealTribler": "Tribler : découverte, recherche dans les deux sens, signatures et santé",
     "circuitThroughRealTunnelNodes": "Tunnels : circuit construit par de vrais nœuds py-ipv8, données à travers la sortie",
+    "searchesTriblerThroughACircuit": "Tunnels : recherche Content Discovery par un circuit, clé jetable, adresse de la sortie",
     "downloadsThroughRealTunnels": "Tunnels : téléchargement BitTorrent anonyme réel (1 relais), attente, reprise, retrait",
 }
 

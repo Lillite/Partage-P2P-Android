@@ -19,3 +19,6 @@ propcache==0.5.4
 typing_extensions==4.16.0
 webargs==5.5.3
 yarl==1.25.1
+# and what Tribler's Content Discovery needs (TunnelSearchTest runs tribler-pair.py with the same Python)
+lz4==4.4.5
+pony==0.7.20
