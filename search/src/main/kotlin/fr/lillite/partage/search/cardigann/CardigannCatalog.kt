@@ -61,12 +61,18 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
 
     fun enabledIds(s: State = _state.value): Set<String> = s.enabled ?: DEFAULT_ON
 
-    /** Sites shown to the user: the downloaded list and ours, without the known traps. */
-    fun sites(): List<Site> {
+    /**
+     * Sites shown to the user: the downloaded list and ours, without the known traps.
+     * [readMissing] false (screens, on the main thread): our own definitions not read yet by
+     * [warm] are left out for that moment instead of being read from the screen (PF-C15, seen by
+     * the latency audit on the optimized build); [warmed] tells the screen to ask again.
+     */
+    fun sites(readMissing: Boolean = true): List<Site> {
         val list = _state.value.sites.filter { it.id !in BLOCKED }
         val known = list.map { it.id }.toSet()
         val natives = NativeTrackers.ALL.filter { it.id !in known }.map { siteOf(it) }
-        return (list + BUILTIN.filter { it !in known }.mapNotNull { builtin(it) }.map { siteOf(it) } + natives).sortedBy { it.name.lowercase() }
+        val ours = BUILTIN.filter { it !in known }.mapNotNull { if (readMissing || _warmed.value) builtin(it) else parsed[it]?.second }
+        return (list + ours.map { siteOf(it) } + natives).sortedBy { it.name.lowercase() }
     }
 
     /** What the settings screen shows for a site: its definition, or the tracker coded in the app. */
@@ -226,7 +232,18 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
      * (PF-C15): read on first use, the list of sites parsed them from the screen, a few hundred
      * resource reads on the main thread. The same definitions, kept as before.
      */
-    fun warm() { BUILTIN.forEach { builtin(it) } }
+    fun warm() {
+        try {
+            BUILTIN.forEach { builtin(it) }
+        } finally {
+            _warmed.value = true
+        }
+    }
+
+    private val _warmed = MutableStateFlow(false)
+
+    /** True once [warm] has read our own definitions: from then on [sites] never reads a file for them. */
+    val warmed: StateFlow<Boolean> = _warmed.asStateFlow()
 
     private fun builtin(id: String): CardigannDefinition? {
         if (id !in BUILTIN) return null
