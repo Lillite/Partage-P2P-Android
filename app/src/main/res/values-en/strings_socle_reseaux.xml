@@ -6,7 +6,7 @@
     <string name="up_socle_serveur">eD2k server %1$s:%2$s</string>
     <string name="up_socle_ami_emule">eMule friend: %1$s</string>
     <string name="up_socle_lien_copie">Link copied</string>
-    <string name="up_socle_copie_autre_appli">Copied in another app. Add it?</string>
+    <string name="up_socle_copie_autre_appli">Copied from another app. Add it?</string>
     <string name="up_socle_prereglage">With a preset:</string>
     <string name="up_socle_desactivable_reglages_application">Can be turned off in Settings › Application.</string>
     <string name="up_socle_ajouter">Add</string>
@@ -19,7 +19,7 @@
     <string name="up_socle_nouveau">"  New"</string>
     <string name="up_socle_reprendre">" Resume"</string>
     <string name="up_socle_pause">" Pause"</string>
-    <string name="up_mainactivity_affichage_remis_defaut">Display reset to default (size, scale, colours); the rest of your settings is kept</string>
+    <string name="up_mainactivity_affichage_remis_defaut">Display reset to default (size, scale, colours); the rest of your settings are kept</string>
     <string name="up_mainactivity_ouvert_depuis_autre">opened from another app</string>
     <string name="up_mainactivity_lien_magnet">Magnet link</string>
     <string name="up_mainactivity_liste_serveurs">eD2k server list</string>

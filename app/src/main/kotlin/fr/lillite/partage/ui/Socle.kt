@@ -123,7 +123,7 @@ fun NewsHistoryScreen(fresh: Set<String>) {
         }
         days.forEach { d ->
             item(key = "jour-" + (d.date?.toString() ?: "debut")) {
-                Text(WhatsNew.label(d.date, java.util.Locale.getDefault(), appText(R.string.up_socle_premieres_versions)), Modifier.padding(top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
+                Text(WhatsNew.label(d.date, fr.lillite.partage.core.i18n.Texts.numbers(), appText(R.string.up_socle_premieres_versions)), Modifier.padding(top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
             }
             d.sections.forEach { s ->
                 item(key = "section-" + s.title) {
