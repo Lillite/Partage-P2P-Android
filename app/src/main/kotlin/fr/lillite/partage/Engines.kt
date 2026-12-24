@@ -765,10 +765,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
             }
             applyEd2kLink()
             runCatching { context.getSystemService(android.app.NotificationManager::class.java).cancel(KILL_NOTIFY_ID) }
+            fr.lillite.partage.notify.RemoteNotify.vpnBack()
         }
     }
 
     private fun notifyKillSwitch(text: String) = runCatching {
+        // LE-46: told by Telegram or e-mail once the VPN is back (nothing leaves the phone while it is down)
+        fr.lillite.partage.notify.RemoteNotify.vpnCut()
         val nm = context.getSystemService(android.app.NotificationManager::class.java)
         nm.createNotificationChannel(android.app.NotificationChannel("securite", "Sécurité", android.app.NotificationManager.IMPORTANCE_HIGH))
         val open = android.content.Intent(context, MainActivity::class.java)
@@ -1800,6 +1803,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
     @Volatile var webUiProblem: fr.lillite.partage.webui.WebUiProblem? = null
         private set
 
+    /** LE-35: temporary links to finished files, sealed on the disk; each download is logged. */
+    val webShares by lazy {
+        fr.lillite.partage.bittorrent.web.WebShares(File(context.filesDir, "webui-shares.bin")) { sh, d -> Journal.i("Interface web", "Lien temporaire « ${sh.name} » téléchargé depuis ${d.address}") }
+    }
+
     /** The web interface's server listens now (RX: read from the server itself, not from the settings). */
     val webUiRunning: Boolean get() = webUi != null
 
@@ -1970,6 +1978,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 trusted = fr.lillite.partage.bittorrent.web.Cidr.parseList(s.webUiTrusted),
                 hosts = s.webUiHosts.lines().map { it.trim() }.filter { it.isNotEmpty() },
                 qbt = if (s.webUiQbtApi) fr.lillite.partage.bittorrent.QbtSetup(qbtHooks, File(context.filesDir, "qbt-api")) else null,
+                shares = webShares,
                 // a browser that refuses the certificate ends its handshake: a warning, not an error
                 onError = { what, e -> if (e is java.io.IOException) Journal.w("Interface web", what, e) else Journal.e("Interface web", what, e) },
             )
@@ -2026,6 +2035,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
             runCatching { fr.lillite.partage.core.security.PrivateStore.writeText(loginFile, webLogins.lines().joinToString("\n")) }
         }
         val failuresInARow = if (e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.OK) { webFailures.set(0); 0 } else webFailures.incrementAndGet()
+        // LE-46: told by Telegram or e-mail too, when chosen (a success, a lockout, the 3rd failure in a row)
+        if (e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.OK || e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.LOCKED || failuresInARow == 3) {
+            fr.lillite.partage.notify.RemoteNotify.post(
+                fr.lillite.partage.search.notify.NotifyEvent(
+                    fr.lillite.partage.search.notify.NotifyKind.WEB_LOGIN,
+                    detail = (if (e.guest) fr.lillite.partage.core.i18n.Texts.get("search.notify.guest") + ", " else "") + e.outcome.label + ", " + e.address,
+                ),
+            )
+        }
         if (!prefs.settings.value.webUiLoginAlert) return
         // Alert on each success, and on failures from the 3rd in a row (someone is guessing).
         val alert = e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.OK || failuresInARow == 3 ||

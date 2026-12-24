@@ -101,4 +101,18 @@ class CreateRulesTest {
         val pub = req.copy(isPrivate = false)
         assertEquals(pub, CreateRules.sanitize(pub))
     }
+
+    @Test fun lf7PatternsLeaveFilesAndFoldersOutOfACreatedTorrent() {
+        val f = CreateRules.Filter("/src", emptySet(), null, skipHidden = true, patterns = listOf("*.nfo", "Thumbs.db", "Extras/", "sub/*.txt"))
+        assertTrue(f.accepts("/src"))
+        assertTrue(f.accepts("/src/film.mkv"))
+        assertFalse(f.accepts("/src/film.NFO"))
+        assertFalse(f.accepts("/src/a/Thumbs.db"))
+        assertFalse(f.accepts("/src/Extras"))
+        assertFalse(f.accepts("/src/a/Extras/b.mkv"))
+        assertFalse(f.accepts("/src/sub/notes.txt"))
+        assertTrue(f.accepts("/src/notes.txt"))
+        assertEquals(listOf("a.nfo", "x/Extras/y"), CreateRules.excludedByPatterns(listOf("a.nfo", "b.mkv", "x/Extras/y"), listOf("*.nfo", "Extras/", " ")))
+        assertTrue(CreateRules.excludedByPatterns(listOf("a"), listOf(" ")).isEmpty())
+    }
 }
