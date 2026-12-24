@@ -95,19 +95,25 @@ their list. The profile's "See their torrents" button follows the member and ope
 ## File roots (LF-17)
 
 So that another user's "Similar" tab finds a torrent holding the same file under another name,
-every public v2 or hybrid torrent of the list says, in the Vuze DHT, under the BEP 52 root of each
+every public hybrid (v1 and v2) torrent of the list says, in the Vuze DHT, under the BEP 52 root of each
 of its biggest files (at most 8, of 1 MiB and more): "this file is in that torrent". The value is
-put again every 4 hours, like the reviews (a value lives 8 hours in the Vuze DHT).
+put again every 4 hours, like the reviews (a value lives 8 hours in the Vuze DHT), and as soon as a torrent comes into the list. The
+Vuze DHT keeps one value per sender and key: when two torrents of the list hold the same file, the
+biggest torrent is said.
 
 - Key: the 32 bytes of the root followed by `partage-racine` in ASCII; the DHT target is its SHA-1.
 - Value: version (1 byte, 1), v1 info hash of the torrent (20 bytes), total size of the torrent
   (big-endian u64), name length (1 byte) then the name in UTF-8, at most 200 bytes, cut between two
-  characters. Any other length, version or an all-zero hash is ignored.
+  characters. Any other length, version or an all-zero hash is ignored. When reading, at most
+  20 values are kept per root, control and direction characters are taken out of the name, and a
+  name holding an unwanted word or a link is left out.
 
 A value is a claim, not a proof: the line is shown as "content announced by another user", never
 as "same content", and libtorrent checks every piece once the torrent is added. The tab also shows
-the average stars of the reviews of each torrent found (at most 20 torrents, read in the Vuze DHT),
-and never reads the reviews of a private torrent.
+the average stars of the reviews of each torrent found (at most 20 torrents, read in the Vuze DHT).
+Nothing is looked up when the starting torrent is private, I2P or without DHT, nor for a history
+line (its flags are no longer known) or a torrent of the list that may not go out. The local list
+is shown at once; the Vuze DHT lookups take 20 seconds at most.
 
 ## Private torrents
 

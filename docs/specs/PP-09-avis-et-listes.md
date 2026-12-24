@@ -97,20 +97,27 @@ qu'il le mette. La fiche ne porte plus ce tag dès qu'il coupe la publication de
 ## Racines de fichiers (LF-17)
 
 Pour que l'onglet « Semblables » d'un autre utilisateur trouve un torrent qui contient le même
-fichier sous un autre nom, chaque torrent public v2 ou hybride de la liste dit, dans la DHT Vuze,
+fichier sous un autre nom, chaque torrent public hybride (v1 et v2) de la liste dit, dans la DHT Vuze,
 sous la racine BEP 52 de chacun de ses plus gros fichiers (au plus 8, de 1 Mio et plus) : « ce
 fichier est dans tel torrent ». La valeur est remise toutes les 4 heures, comme les avis (une valeur
-vit 8 heures dans la DHT Vuze).
+vit 8 heures dans la DHT Vuze), et dès qu'un torrent arrive dans la liste. La DHT Vuze ne garde
+qu'une valeur par émetteur et par clé : quand deux torrents de la liste ont le même fichier, c'est le
+plus gros torrent qui est dit.
 
 - Clé : les 32 octets de la racine suivis de `partage-racine` en ASCII ; la cible DHT est son SHA-1.
 - Valeur : version (1 octet, 1), empreinte v1 du torrent (20 octets), taille totale du torrent
   (u64 gros-boutiste), longueur du nom (1 octet) puis le nom en UTF-8, 200 octets au plus, coupé
-  entre deux caractères. Toute autre longueur, version ou empreinte nulle est ignorée.
+  entre deux caractères. Toute autre longueur, version ou empreinte nulle est ignorée. À la lecture,
+  20 valeurs au plus sont gardées par racine, les caractères de contrôle et de direction sont
+  retirés du nom, et un nom qui contient un mot indésirable ou un lien est écarté.
 
 Une valeur est une affirmation, pas une preuve : la ligne s'affiche comme « contenu annoncé par un
 autre utilisateur », jamais comme « même contenu », et c'est libtorrent qui vérifie chaque pièce
 une fois le torrent ajouté. L'onglet montre aussi la moyenne des étoiles des avis de chaque torrent
-trouvé (au plus 20 torrents, lus dans la DHT Vuze), sans jamais lire les avis d'un torrent privé.
+trouvé (au plus 20 torrents, lus dans la DHT Vuze). Rien n'est cherché quand le torrent de
+départ est privé, I2P ou sans DHT, ni pour une ligne de l'historique (ses drapeaux ne sont plus
+connus) ou un torrent de la liste qui ne peut pas sortir. La liste locale s'affiche tout de suite ;
+les recherches dans la DHT Vuze durent 20 secondes au plus.
 
 ## Torrents privés
 

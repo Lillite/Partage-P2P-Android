@@ -75,12 +75,12 @@ class SimilarVuzeTest {
             assertTrue(until(30_000) { a.torrents.value.count { it.totalSize > 0 } == 2 && b.torrents.value.count { it.totalSize > 0 } == 2 })
 
             // the first user says the roots of their public torrent and reviews it
-            a.rootsDue()
+            a.rootsDue(force = true)
             assertEquals("", a.writeReview(open, 5, "Très bonne copie"))
 
             // the second user finds it by the root of the common file, whatever the names
             var found: SimilarTorrents.Match? = null
-            assertTrue("racine jamais lue", until(30_000) { b.similarTo(mine).firstOrNull { it.facts.where == SIMILAR_VUZE }.also { found = it } != null })
+            assertTrue("racine jamais lue", until(30_000) { runBlocking { b.similarWithRoots(mine) }.firstOrNull { it.facts.where == SIMILAR_VUZE }.also { found = it } != null })
             val m = found!!
             assertEquals(SimilarTorrents.Why.ANNOUNCED_CONTENT, m.why)
             assertEquals("Le.Film.2019", m.facts.name)
@@ -88,14 +88,25 @@ class SimilarVuzeTest {
 
             // and the stars of its reviews (LF-13)
             var withStars: SimilarTorrents.Match? = null
-            assertTrue("avis jamais lus", until(30_000) { runBlocking { b.similarReviews(listOf(m)) }.single().also { withStars = it }.stars != null })
+            assertTrue("avis jamais lus", until(30_000) { runBlocking { b.similarReviews(mine, listOf(m)) }.single().also { withStars = it }.stars != null })
             assertEquals(5.0, withStars!!.stars!!, 0.0)
             assertEquals(1, withStars!!.reviews)
 
+            // the local list does not wait for the DHT Vuze
+            assertTrue(b.similarTo(mine).none { it.facts.where == SIMILAR_VUZE })
+
             // LF-23: the private torrent was never said, its common file finds nothing
             Thread.sleep(2_000)
-            assertTrue(b.similarTo(alsoSecret).none { it.facts.where == SIMILAR_VUZE })
+            assertTrue(b.similarWithRoots(alsoSecret).none { it.facts.where == SIMILAR_VUZE })
             assertNotNull(b.torrents.value.firstOrNull { it.id == alsoSecret })
+
+            // LF-23: from a private torrent of the second user, nothing at all is asked in the DHT Vuze
+            val closed = create(b, root, "b-prive", "copie2.mkv", film, private = true)
+            assertTrue(until(30_000) { b.torrents.value.any { it.id == closed && it.totalSize > 0 } })
+            val before = b.similarLookups.get()
+            val fromClosed = b.similarWithRoots(closed)
+            b.similarReviews(closed, fromClosed + m)
+            assertEquals("aucune recherche pour un torrent privé", before, b.similarLookups.get())
         } finally {
             a.close()
             b.close()

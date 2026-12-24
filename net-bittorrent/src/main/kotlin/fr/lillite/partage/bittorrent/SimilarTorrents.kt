@@ -56,8 +56,17 @@ object SimilarTorrents {
             .forEach { m ->
                 val key = (m.facts.v1Hash ?: m.facts.v2Hash ?: m.facts.id).lowercase()
                 val had = best[key]
-                // a torrent already in the list stays the list's line (nothing to add)
-                if (had == null || (had.facts.where != SIMILAR_LIST && m.why.ordinal < had.why.ordinal)) best[key] = m
+                when {
+                    had == null -> best[key] = m
+
+                    m.why.ordinal >= had.why.ordinal -> Unit
+
+                    // a torrent of the list or the history keeps its line (its .torrent, its trackers),
+                    // only the surer reason is taken: a line said by others never replaces it
+                    had.facts.where == SIMILAR_LIST || had.facts.where == SIMILAR_HISTORY -> best[key] = had.copy(why = m.why, sharedFiles = m.sharedFiles)
+
+                    else -> best[key] = m
+                }
             }
         return best.values.asSequence()
             .sortedWith(compareBy<Match>({ it.why.ordinal }, { -it.sharedFiles }, { it.facts.name }))

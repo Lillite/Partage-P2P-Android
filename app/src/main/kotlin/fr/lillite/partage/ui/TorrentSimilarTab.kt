@@ -43,10 +43,13 @@ fun SimilarTab(vm: MainViewModel, id: String) {
     val res = LocalResources.current
     val scope = rememberCoroutineScope()
     val matches by produceState<List<SimilarTorrents.Match>?>(null, id) {
-        val found = withContext(Dispatchers.IO) { runCatching { vm.bt.similarTo(id) }.getOrDefault(emptyList()) }
-        value = found
-        // the stars come after: the list is shown at once, never held by the reviews
-        if (found.isNotEmpty()) value = runCatching { vm.bt.similarReviews(found) }.getOrDefault(found)
+        // the local list at once, then the torrents found by their file roots, then the stars:
+        // the DHT Vuze never holds back what is already known
+        val local = withContext(Dispatchers.IO) { keepOnError(emptyList()) { vm.bt.similarTo(id) } }
+        value = local
+        val more = keepOnError(local) { vm.bt.similarWithRoots(id) }
+        value = more
+        if (more.isNotEmpty()) value = keepOnError(more) { vm.bt.similarReviews(id, more) }
     }
     val list = matches
     if (list == null) {
@@ -100,6 +103,16 @@ fun SimilarTab(vm: MainViewModel, id: String) {
             HorizontalDivider()
         }
     }
+}
+
+/** [f]'s answer, or [keep] when it fails; leaving the tab still stops it (cancellation goes through). */
+private suspend fun <T> keepOnError(keep: T, f: suspend () -> T): T = try {
+    f()
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") e: Exception) {
+    // the tab keeps what it already has: a lookup that failed only means fewer lines
+    keep
 }
 
 /**

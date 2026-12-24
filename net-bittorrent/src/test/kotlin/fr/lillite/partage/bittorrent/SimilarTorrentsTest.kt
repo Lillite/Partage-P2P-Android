@@ -42,16 +42,23 @@ class SimilarTorrentsTest {
             me,
             listOf(
                 inList.copy(name = "Film"),
-                Facts("cc", "Copie", v1Hash = "cc", where = SIMILAR_DHT),
+                Facts("cc", "Film", v1Hash = "cc", where = SIMILAR_DHT),
+                Facts("ee", "Film", v1Hash = "ee", where = SIMILAR_HISTORY),
+                Facts("ee", "Autre", v1Hash = "EE", fileRoots = setOf("r1"), where = SIMILAR_VUZE, claimed = true),
                 Facts("cc", "Copie", v1Hash = "CC", fileRoots = setOf("r1"), where = SIMILAR_VUZE, claimed = true),
                 Facts("bb", "Dans la liste", v1Hash = "bb", fileRoots = setOf("r1"), where = SIMILAR_VUZE, claimed = true),
                 Facts("dd", "Prouvé", v2Hash = "dd", fileRoots = setOf("r1"), where = SIMILAR_LIST),
             ),
         )
-        assertEquals(listOf("dd", "cc", "bb"), got.map { it.facts.id })
-        assertEquals(listOf(Why.SAME_CONTENT, Why.ANNOUNCED_CONTENT, Why.SAME_NAME), got.map { it.why })
-        assertEquals(SIMILAR_VUZE, got[1].facts.where)
+        assertEquals(listOf("dd", "cc", "bb", "ee"), got.map { it.facts.id })
+        assertEquals(listOf(Why.SAME_CONTENT, Why.ANNOUNCED_CONTENT, Why.ANNOUNCED_CONTENT, Why.ANNOUNCED_CONTENT), got.map { it.why })
+        // a line of the list or the history keeps its place and name, it only takes the surer reason
         assertEquals(SIMILAR_LIST, got[2].facts.where)
+        assertEquals("Film", got[2].facts.name)
+        assertEquals(SIMILAR_HISTORY, got[3].facts.where)
+        assertEquals("Film", got[3].facts.name)
+        // the DHT line (same name) is replaced by the surer claim, whatever the case of the hash
+        assertEquals(SIMILAR_VUZE, got[1].facts.where)
         val stars = SimilarTorrents.withReviews(got, mapOf("cc" to listOf(5, 4), "bb" to emptyList()))
         assertEquals(4.5, stars[1].stars!!, 0.0)
         assertEquals(2, stars[1].reviews)
