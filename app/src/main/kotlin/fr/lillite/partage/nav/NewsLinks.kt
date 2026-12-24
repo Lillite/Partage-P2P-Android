@@ -38,6 +38,8 @@ object NewsLinks {
         "Centre de santé" to "route:sante",
         "Épingles, récents et plan de l'appli" to "route:plan",
         "Notifications à distance" to "route:remote-notify",
+        "Chat compatible BiglyBT" to "route:bt-chat",
+        "Annonces IRC" to "route:bt-irc",
     )
 
     /** Where « Y aller » leads for the section [title], or null when it has no button. */

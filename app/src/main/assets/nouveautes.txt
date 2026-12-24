@@ -267,3 +267,14 @@
 # Quoi de neuf en anglais
 - En anglais, « Quoi de neuf » et l'historique des versions (Réglages › Nouveautés) s'affichent en anglais, dates comprises ; une nouveauté pas encore traduite reste en français plutôt que d'afficher un mauvais texte.
 - La fenêtre d'un lien copié ou partagé depuis une autre appli, les sources de recherche (indexeurs Torznab, bitmagnet, PeerTube, flux RSS) et l'état des moteurs s'affichent aussi en anglais.
+
+# Chat compatible BiglyBT
+- Onglet Chat dans le détail d'un torrent public : le salon de ce téléchargement, le même que celui de BiglyBT et Vuze, pour parler avec les autres qui l'ont.
+- BitTorrent › Outils › Salons de discussion BiglyBT : les salons généraux de BiglyBT (dont celui de ta langue) et ceux que tu as rejoints.
+- Un pseudonyme et une identité par salon, rien ne relie deux salons ; bloquer un auteur, signaler un message, mots indésirables masqués, aucun lien ouvert sans confirmation.
+- Jamais pour un torrent privé ni un torrent I2P.
+
+# Annonces IRC
+- BitTorrent › Outils › Annonces IRC : l'appli écoute le salon d'annonces d'un tracker sur IRC (connexion chiffrée) et lit chaque annonce avec les définitions publiques d'autodl.
+- Filtres par nom, taille et catégorie ; ajout automatique de ce qui passe, journal de chaque annonce et de ce qui en a été fait.
+- La clé de ton compte est scellée par le coffre du téléphone et n'est jamais réaffichée.

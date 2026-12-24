@@ -112,6 +112,24 @@ peuvent pas garantir le comportement de chaque site.
   plus) sans compter d'essai, et la coupure est racontée au retour du VPN (LE-50).
 - Le rapport de diagnostic ne contient ni les adresses e-mail ni la conversation Telegram.
 
+## Chat BiglyBT et annonces IRC
+
+- Chat (LF-18, LF-20) : chaque salon a sa propre identité (clé de signature ECDSA) et son propre
+  pseudonyme, scellés par `KeystoreSealer` dans `chat-biglybt.bin` (gardé par les sauvegardes) ;
+  rien ne relie deux salons. Comme chez BiglyBT, la clé d'un salon découle de son nom, qui est
+  public : un salon n'est pas privé. Les messages des autres sont vérifiés par leur
+  signature, les auteurs bloqués et les mots indésirables masqués ; un lien (magnet, ed2k, web)
+  ne s'ouvre qu'après confirmation (écran d'ajout ou adresse réelle montrée d'abord).
+- Le salon d'un téléchargement n'existe jamais pour un torrent privé, I2P ou sans empreinte v1
+  (LF-23) ; il n'est pas gardé d'un démarrage à l'autre. Les salons I2P (LF-19) ne sont pas encore
+  ouverts (ticket #283).
+- Annonces IRC (LF-21, LF-22) : connexion TLS avec le nom du certificat vérifié (le clair n'existe
+  que si l'utilisateur coupe TLS lui-même). La clé du compte, le mot de passe du serveur et celui de
+  NickServ sont scellés dans `irc-annonces.bin`. Le lien d'un torrent n'est construit en https que
+  si la définition l'impose. L'appli n'écrit jamais dans le salon d'annonces : elle envoie seulement
+  l'identification et les commandes prévues par la définition (invitation), puis écoute. Pendant
+  une coupure VPN, rien n'est envoyé, pas même le mot de passe du serveur.
+
 ## Rapports de bug et diagnostic
 
 - `ReportScrubber` retire d'un rapport : clés, passkeys, mots de passe, adresses IP, noms de

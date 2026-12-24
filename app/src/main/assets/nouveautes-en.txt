@@ -267,3 +267,14 @@
 # What's new in English
 - In English, "What's new" and the history of versions (Settings › What's new) are shown in English, dates included; an item not translated yet stays in French rather than showing a wrong text.
 - The window of a link copied or shared from another app, the search sources (Torznab indexers, bitmagnet, PeerTube, RSS feeds) and the state of the engines are also shown in English.
+
+# BiglyBT-compatible chat
+- Chat tab in the detail of a public torrent: the room of that download, the same as BiglyBT's and Vuze's, to talk with the others who have it.
+- BitTorrent › Tools › BiglyBT chat rooms: BiglyBT's general rooms (yours in your language among them) and the ones you joined.
+- One nickname and one identity per room, nothing ties two rooms; block an author, report a message, unwanted words hidden, no link opened without confirmation.
+- Never for a private torrent nor an I2P torrent.
+
+# IRC announces
+- BitTorrent › Tools › IRC announces: the app listens to a tracker's announce channel on IRC (encrypted connection) and reads each announce with autodl's public definitions.
+- Filters by name, size and category; what passes is added by itself, with a log of each announce and of what was done with it.
+- Your account key is sealed by the phone's keystore and never shown again.
