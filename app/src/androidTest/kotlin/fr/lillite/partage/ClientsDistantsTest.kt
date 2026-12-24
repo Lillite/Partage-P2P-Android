@@ -145,10 +145,14 @@ class ClientsDistantsTest {
         val menu = hasText(app.getString(R.string.distants_arreter))
         repeat(3) {
             if (compose.onAllNodes(menu, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) return@repeat
-            // the row itself is brought into view (it is composed: found above), at each try since the list is drawn again
-            runCatching { compose.onNode(hasTestTag("distant-aa")).performScrollTo() }
-            // its click action, not a touch: a touch outside the visible window cannot be injected
-            compose.onNode(hasTestTag("distant-aa")).performSemanticsAction(SemanticsActions.OnClick)
+            // the row is there again (the page is drawn anew after the theme change and at each refresh)
+            val row = hasTestTag("distant-aa")
+            runCatching { compose.waitUntil(10_000) { compose.onAllNodes(row).fetchSemanticsNodes().size == 1 } }
+            // brought into view at each try, since the list is drawn again
+            runCatching { compose.onNode(row).performScrollTo() }
+            // its click action, not a touch: a touch outside the visible window cannot be injected; a row
+            // replaced between the lookup and the action is tried again (the menu check below says if it worked)
+            runCatching { compose.onNode(row).performSemanticsAction(SemanticsActions.OnClick) }
             runCatching { compose.waitUntil(5_000) { compose.onAllNodes(menu, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
         }
         attendre("menu du torrent", menu)

@@ -34,7 +34,9 @@ class RemoteTlsTest {
         return SSLContext.getInstance("TLS").apply { init(kmf.keyManagers, null, null) } to store.getCertificate(alias) as X509Certificate
     }
 
-    private fun get(http: OkHttpClient, s: MockWebServer) = http.newCall(Request.Builder().url(s.url("/")).build()).execute().use { it.code }
+    // by its address too: s.url() names the host « localhost », which can resolve to ::1 where nothing listens
+    private fun get(http: OkHttpClient, s: MockWebServer) =
+        http.newCall(Request.Builder().url(s.url("/").newBuilder().host("127.0.0.1").build()).build()).execute().use { it.code }
 
     @Test fun anUnknownCertificateIsRefusedWithItsFingerprintThenTrusted() {
         val (ctx, cert) = selfSigned("a")
