@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -99,7 +100,7 @@ class ImportEditeurTest {
             }
             try {
                 attendre("$nom ($theme) : $attendu") { present(attendu) }
-            } catch (e: AssertionError) {
+            } catch (e: ComposeTimeoutException) {
                 // what the page shows instead (an error, « no .torrent », a bar still turning), so the cause is in the job's log
                 throw AssertionError("${e.message} ; à l'écran : ${texteALEcran()} ; dernière erreur d'export : ${vm.bt.lastExportError}", e)
             }
