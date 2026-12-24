@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Vérifie la version optimisée (R8) de l'appli contre la version de débogage du même passage.
 
-Cahier performances et fluidité, PF-A1, A8, A9, A13, A14 et B10. Pour chaque famille de
+Cahier performances et fluidité, PF-A1, A5, A8, A9, A13, A14 et B10. Pour chaque famille de
 processeurs (et l'APK universel) :
 - l'APK optimisé existe ;
 - même paquet, même versionCode, même versionName, même certificat de signature que le débogage ;
 - il n'est pas débogable, mais reste mesurable par adb (profileable shell) ;
 - code (dex) et bibliothèques natives rangés sans compression (lus en place par Android) ;
 - bibliothèques natives dépouillées (aucune section .debug_*), symboles gardés à part ;
-- profil de démarrage intégré (assets/dexopt) quand le dépôt en contient un.
+- profil de démarrage intégré (assets/dexopt) quand le dépôt en contient un ;
+- rien retiré du manifeste (écrans, services, récepteurs, autorisations, liens ouverts : PF-A5).
 Usage : verifier-release.py <dossier APK debug> <dossier APK release> [<dossier sorties Gradle de app>]
 Code de sortie 1 si un contrôle échoue (bloquant : la version optimisée ne doit rien changer).
 """
@@ -106,6 +107,33 @@ def profileable_shell(xmltree: str) -> bool:
     """Vrai si le manifeste (aapt2 dump xmltree) déclare <profileable android:shell="true">."""
     bloc = xmltree.split("E: profileable", 1)
     return len(bloc) == 2 and re.search(r"A: [^\n]*shell[^\n]*=(true|0xffffffff|\(type 0x12\)0xffffffff)", bloc[1].split("E: ", 1)[0]) is not None
+
+
+# PF-A5 : ce que l'appli offre au système, d'après son manifeste : écrans, services, récepteurs,
+# fournisseurs, autorisations, matériel, actions et liens ouverts (magnet:, ed2k:…). La version
+# optimisée doit tout garder : R8 ne doit rien retirer de ce que voit l'utilisateur ou Android.
+INVENTORIES = {"activity", "activity-alias", "service", "receiver", "provider", "uses-permission",
+               "permission", "uses-feature", "action", "category"}
+_ATTR = re.compile(r'A: \S*?:(name|scheme|host|mimeType)\(0x[0-9a-f]+\)="([^"]*)"')
+
+
+def inventaire(xmltree: str) -> set:
+    """(genre, nom) de chaque élément du manifeste (aapt2 dump xmltree) qui compte pour l'utilisateur."""
+    vus, element = set(), None
+    for ligne in xmltree.splitlines():
+        t = ligne.strip()
+        if t.startswith("E: "):
+            element = t[3:].split(" ", 1)[0]
+            continue
+        m = _ATTR.search(t)
+        if not m or element is None:
+            continue
+        attr, valeur = m.groups()
+        if attr == "name" and element in INVENTORIES:
+            vus.add((element, valeur))
+        elif element == "data" and attr != "name":
+            vus.add((attr, valeur))
+    return vus
 
 
 def certificat(texte: str) -> str | None:
@@ -231,6 +259,11 @@ def main() -> int:
         if cd is None or cd != cr:
             ici.append(f"certificat différent ou absent ({cd} / {cr})")
         ici += controle_zip(r)
+        # PF-A5 : rien retiré du manifeste (écrans, services, autorisations, liens ouverts…)
+        manque = inventaire(lancer(aapt2, "dump", "xmltree", "--file", "AndroidManifest.xml", d)) - inventaire(
+            lancer(aapt2, "dump", "xmltree", "--file", "AndroidManifest.xml", r))
+        if manque:
+            ici.append("retiré du manifeste : " + ", ".join(f"{g} {n}" for g, n in sorted(manque)[:20]))
         # assets/dexopt/baseline.prof existe toujours (profils d'AndroidX) : présence seulement.
         if not a_profil(r):
             ici.append("aucun profil (assets/dexopt/baseline.prof) dans l'APK")

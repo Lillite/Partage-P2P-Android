@@ -36,6 +36,9 @@ RELEASES = [
      "published_at": "2026-12-16T05:47:08Z", "html_url": "https://github.com/Lillite/Partage-P2P-Android/releases/tag/v1.0.0-alpha1-build.01223",
      "body": "<!-- notes-completes:debut -->\n## Nouveautés\n- Une **nouvelle** page\n\n## What's new\n- A new page\n",
      "assets": [
+         # PF-A15 : l'APK de débogage publié à côté, rangé en premier exprès (jamais recommandé)
+         {"name": "PartageP2P-v1.0.0-alpha1-build.01223-arm64-v8a-debug.apk", "size": 150000000, "digest": "sha256:" + "4" * 64,
+          "browser_download_url": "https://example.invalid/debug.apk"},
          {"name": "PartageP2P-v1.0.0-alpha1-build.01223-arm64-v8a.apk", "size": 127028540, "digest": "sha256:" + "1" * 64,
           "browser_download_url": "https://github.com/Lillite/Partage-P2P-Android/releases/download/v1.0.0-alpha1-build.01223/PartageP2P-v1.0.0-alpha1-build.01223-arm64-v8a.apk"},
          {"name": "PartageP2P-v1.0.0-alpha1-build.01223-universal.apk", "size": 181763356, "digest": "sha256:" + "2" * 64,
@@ -288,6 +291,14 @@ class SiteTest(unittest.TestCase):
         self.assertIn("pré-version", t)
         self.assertIn("127,0 Mo", t)
         self.assertIn("127.0 MB", self.lire("en/index.html"))
+
+    def test_pf_a15_le_debogage_n_est_jamais_recommande(self):
+        self.assertEqual(self.site.recommande(RELEASES[0])["name"], "PartageP2P-v1.0.0-alpha1-build.01223-arm64-v8a.apk")
+        t = self.lire("telecharger.html")
+        ligne = t.split("arm64-v8a-debug.apk</a>", 1)[1].split("</tr>", 1)[0]
+        self.assertIn("version de débogage", ligne)
+        self.assertNotIn("conseillé", ligne)
+        self.assertIn("debug build", self.lire("en/telecharger.html"))
 
     def test_si13_chiffres_vivants(self):
         ch = self.site.chiffres()

@@ -2140,9 +2140,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Sites with an account that are on, with whether the user is connected: their latest uploads can become a feed. */
-    fun accountSitesForRss(): List<Pair<fr.lillite.partage.search.cardigann.CardigannCatalog.Site, Boolean>> {
+    fun accountSitesForRss(readMissing: Boolean = true): List<Pair<fr.lillite.partage.search.cardigann.CardigannCatalog.Site, Boolean>> {
         val on = engines.sites.enabledIds()
-        return engines.sites.sites().filter { it.needsAccount && it.id in on }.map { it to siteConnected(it) }.sortedWith(compareBy({ !it.second }, { it.first.name.lowercase() }))
+        return engines.sites.sites(readMissing).filter { it.needsAccount && it.id in on }.map { it to siteConnected(it) }.sortedWith(compareBy({ !it.second }, { it.first.name.lowercase() }))
     }
 
     fun refreshRss() {

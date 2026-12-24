@@ -89,7 +89,7 @@ internal fun OrgNumber(label: String, value: Int, range: IntRange, onChange: (In
     OutlinedTextField(
         text, { t -> text = t.filter { it.isDigit() }.take(6); text.toIntOrNull()?.takeIf { it in range }?.let(onChange) },
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), singleLine = true, label = { Text(label) },
-        supportingText = { Text("De ${range.first} à ${range.last}") },
+        supportingText = { Text(appText(R.string.rq_organizeparts_de_a, range.first, range.last)) },
         isError = text.toIntOrNull()?.let { it !in range } ?: true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
     )
@@ -103,12 +103,12 @@ internal fun OrgTextList(label: String, values: List<String>, suggestions: List<
     Column(Modifier.padding(horizontal = 16.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             values.forEach { v ->
-                InputChip(true, { onChange(values - v) }, { Text(v) }, trailingIcon = { Icon(Icons.Default.Close, "Retirer $v") })
+                InputChip(true, { onChange(values - v) }, { Text(v) }, trailingIcon = { Icon(Icons.Default.Close, appText(R.string.rq_organizeparts_retirer, v)) })
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(entry, { entry = it }, Modifier.weight(1f), singleLine = true, label = { Text(label) }, isError = entry.isNotBlank() && !valid(entry))
-            TextButton({ if (valid(entry) && entry.trim() !in values) { onChange(values + entry.trim()); entry = "" } }, enabled = entry.isNotBlank() && valid(entry)) { Text("Ajouter") }
+            TextButton({ if (valid(entry) && entry.trim() !in values) { onChange(values + entry.trim()); entry = "" } }, enabled = entry.isNotBlank() && valid(entry)) { Text(appText(R.string.rq_searchscreen_ajouter)) }
         }
         val left = suggestions.filter { it !in values }
         if (left.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

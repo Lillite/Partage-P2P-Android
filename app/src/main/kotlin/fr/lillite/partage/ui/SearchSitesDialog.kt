@@ -85,8 +85,10 @@ private fun stateText(st: SourceState?): String? = when (st) {
 fun SearchSitesButton(vm: MainViewModel, sources: Map<String, SourceState>?, open: Boolean, setOpen: (Boolean) -> Unit, onExtensions: (() -> Unit)? = null) {
     val settings by vm.settings.collectAsState()
     val catalogState by vm.siteCatalog.state.collectAsState()
-    val ticked = remember(settings.disabledSources, catalogState) {
-        val ids = vm.siteCatalog.sites().map { it.id }.toSet()
+    // PF-C15: never a file read from the screen; our own sites come in once read off the main thread
+    val warmed by vm.siteCatalog.warmed.collectAsState()
+    val ticked = remember(settings.disabledSources, catalogState, warmed) {
+        val ids = vm.siteCatalog.sites(readMissing = false).map { it.id }.toSet()
         vm.engines.publicSources().count { it.name !in settings.disabledSources } + vm.siteCatalog.enabledIds(catalogState).count { it in ids }
     }
     val failed = sources?.values?.count { it is SourceState.Failed || it == SourceState.TimedOut } ?: 0
@@ -124,12 +126,13 @@ fun SearchSitesDialog(vm: MainViewModel, sources: Map<String, SourceState>, onEx
     var onlyTicked by rememberSaveable { mutableStateOf(false) }
     var why by remember { mutableStateOf<Pair<String, String>?>(null) }
 
-    val lines = remember(settings.disabledSources, catalogState, accesses, secrets) {
+    val warmed by catalog.warmed.collectAsState()
+    val lines = remember(settings.disabledSources, catalogState, accesses, secrets, warmed) {
         val enabled = catalog.enabledIds(catalogState)
         val builtIn = vm.engines.publicSources().map { src ->
             SiteLine("app:" + src.name, src.name, appText(R.string.ui_searchsitesdialog_integree_appli), src.name !in settings.disabledSources, null, false, false, null)
         }
-        val sites = catalog.sites().map { s ->
+        val sites = catalog.sites(readMissing = false).map { s ->
             SiteLine(s.id, s.name, listOf(s.description, s.language).filter { it.isNotBlank() }.joinToString(" · "), s.id in enabled, s.id,
                 s.needsAccount, s.needsAccount && vm.siteConnected(s), s.links.firstOrNull())
         }

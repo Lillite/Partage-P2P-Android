@@ -272,9 +272,17 @@
 - « Quoi de neuf » a un bouton « Y aller » sur chaque nouveauté, et une visite guidée montre où sont les choses depuis la réorganisation (à revoir depuis Réglages).
 
 ## 2026-12-24
+# Réseau Tribler
+- Les recherches BitTorrent passent aussi par le réseau de Tribler, sans aucun site : chaque recherche part vers 20 utilisateurs de Tribler, et les torrents qu'ils connaissent arrivent dans les résultats, avec leurs sources et un lien magnet.
+- Les torrents appris sur Tribler sont gardés (20 000 par défaut) : retrouvés aussitôt à la recherche suivante, et proposés aux autres. Jamais vos téléchargements, jamais un torrent privé.
+- Réglages › BitTorrent › Découverte de pairs : réseau Tribler, réponses aux autres, pairs gardés, torrents gardés, port UDP.
+- BitTorrent › Connexion avancée : état du nœud Tribler (pairs, torrents appris, paquets, dernière recherche), ce que voient les autres d'une recherche, et pourquoi il est arrêté.
+- Le nœud s'arrête avec la coupure générale (VPN), un proxy ou le mode anonyme ; son identité est scellée et sauvegardée.
+
 # Quoi de neuf en anglais
 - En anglais, « Quoi de neuf » et l'historique des versions (Réglages › Nouveautés) s'affichent en anglais, dates comprises ; une nouveauté pas encore traduite reste en français plutôt que d'afficher un mauvais texte.
 - La fenêtre d'un lien copié ou partagé depuis une autre appli, les sources de recherche (indexeurs Torznab, bitmagnet, PeerTube, flux RSS) et l'état des moteurs s'affichent aussi en anglais.
+- L'onglet Recherche (fichiers et œuvres, filtres, détail d'un résultat, recherches enregistrées, nouveautés en direct, historique, réglages de la recherche), les bases de médias et les messages des fichiers .torrent s'affichent aussi en anglais.
 
 # Lecteur intégré
 - « Lire » sur un film ou une musique d'un torrent, d'eMule ou de « Mes fichiers » ouvre le lecteur de l'appli, en plein écran, même pendant le téléchargement : la barre montre ce qui est déjà là et un saut demande en priorité les morceaux visés.

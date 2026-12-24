@@ -27,7 +27,7 @@ object SettingLevels {
         // Connexion
         "listenPort", "upnp", "natpmp", "ipVersion", "networkInterface", "connectionsLimit", "connectionsPerTorrent",
         // Découverte de pairs (RS-22: dhtMaxTorrents, dhtMaxPeers and dhtMaxDhtItems stay advanced)
-        "dht", "pex", "lsd", "addFallbackTrackers", "dhtIndexer",
+        "dht", "pex", "lsd", "addFallbackTrackers", "dhtIndexer", "tribler",
         // Débits
         "downloadLimit", "uploadLimit", "altSpeed", "schedule",
         // Téléchargement et file d'attente

@@ -48,7 +48,7 @@ import kotlinx.coroutines.delay
 
 /** CX-43: the networks with a « Connexion avancée » page, the owners of their ports (« DHT Vuze »: the Vuze DHT of BitTorrent, its own UDP port) and the page of their other settings. */
 enum class AdvancedNetwork(val route: String, val owners: Set<String>, val settingsRoute: String) {
-    BITTORRENT("bt-connexion-avancee", setOf("BitTorrent", "I2P", "DHT Vuze"), "CONNECTION"),
+    BITTORRENT("bt-connexion-avancee", setOf("BitTorrent", "I2P", "DHT Vuze", "Tribler"), "CONNECTION"),
     EMULE("emule-connexion-avancee", setOf("eMule"), "emule"),
 }
 
@@ -74,6 +74,8 @@ fun AdvancedConnectionScreen(vm: MainViewModel, network: AdvancedNetwork) {
         PortsSection(vm, network.owners)
         // LD-43: the Vuze DHT of BitTorrent, its state and why it stops
         if (network == AdvancedNetwork.BITTORRENT) VuzeDhtSection(vm)
+        // LH-11: the Tribler node, its state and why it stops
+        if (network == AdvancedNetwork.BITTORRENT) TriblerSection(vm)
         Spacer(Modifier.padding(4.dp))
         Text(stringResource(R.string.cx_max_title), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.cx_max_help), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

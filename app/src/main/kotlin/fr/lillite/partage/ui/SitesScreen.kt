@@ -143,7 +143,9 @@ fun SitesDialog(vm: MainViewModel, accountsFirst: Boolean = false, close: () -> 
     var onlyAccounts by rememberSaveable { mutableStateOf(accountsFirst) }
     val secrets by catalog.secrets.collectAsState()
     val enabled = catalog.enabledIds(state)
-    val sites = remember(state) { catalog.sites() }
+    // PF-C15: never a file read from the screen; our own sites come in once read off the main thread
+    val warmed by catalog.warmed.collectAsState()
+    val sites = remember(state, warmed) { catalog.sites(readMissing = false) }
     fun hostOf(u: String?) = u?.substringAfter("://")?.substringBefore('/')?.removePrefix("www.")
     /** Signed in on the site (an access kept), or a key of it entered. */
     fun connected(s: fr.lillite.partage.search.cardigann.CardigannCatalog.Site): Boolean {

@@ -1,0 +1,4 @@
+# LH-21: what Tribler's Content Discovery needs to run alone (interop test), at fixed versions.
+pyipv8==3.2.1
+pony==0.7.20
+lz4==4.4.5
