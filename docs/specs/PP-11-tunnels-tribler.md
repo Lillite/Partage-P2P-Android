@@ -62,7 +62,7 @@ la même chose, torrent par torrent, sans changer le téléchargement normal.
 
 - Chaque torrent anonyme rejoint l'essaim caché de Tribler (`joinSwarm`, points d'introduction et de
   rendez-vous du moteur) : en téléchargement, et en partage une fois complet ; il le quitte en pause ou au retrait.
-- Le moteur signale une source cachée par une adresse virtuelle (`circuit_id_to_ip`, port 1024) : elle est
+- Le moteur signale une source cachée par une adresse virtuelle tirée du numéro du circuit (`circuit_id_to_ip` du moteur, port 1024) : elle est
   ajoutée au torrent anonyme (`connect_peer`) et joignable seulement par le circuit de rendez-vous.
 
 ## Recherches par un circuit (LH-18)

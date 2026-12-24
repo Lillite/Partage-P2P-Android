@@ -45,6 +45,16 @@ def _module(nom: str, fichier: str):
 
 _md = _module("markdown_site", "markdown_site.py")
 Convertisseur, entete_yaml, texte_brut = _md.Convertisseur, _md.entete_yaml, _md.texte_brut
+
+
+def extrait(texte: str, n: int) -> str:
+    """Les n premiers caractères, coupés à la fin d'un mot : un mot tronqué (« ip » de « ipv8 ») collé
+    au texte suivant de l'index de recherche pourrait former un nom surveillé par le contrôle de confidentialité."""
+    if len(texte) <= n:
+        return texte
+    coupe = texte[:n]
+    espace = coupe.rfind(" ")
+    return (coupe[:espace] if espace > 0 else coupe).rstrip() + " …"
 _vitrine = _module("vitrine_site", "vitrine.py")
 
 # SI-36 : illustrations du guide de démarrage, par numéro de section (le même en FR et en EN) :
@@ -384,7 +394,7 @@ class Site:
                 outils = (f"<p class=\"outils-doc note\"><a href=\"{self.gh}/blob/main/{source}\">{E(t('voir_source', lang))}</a> · "
                           f"<a href=\"{self.gh}/edit/main/{source}\">{E(t('modifier', lang))}</a></p>")
                 lignes_tableau = corps.count("<tr>")
-                desc = texte_brut(md)[:180]
+                desc = extrait(texte_brut(md), 180)
                 self.page(lang, sortie, titre, desc, f"<article class=\"doc\">{note}{corps}</article>{outils}", "documentation",
                           sorties["en" if lang == "fr" else "fr"], commentaires=cle, filtre=lignes_tableau > 25)
                 infos[lang] = {"titre": titre, "sortie": sortie}
@@ -398,12 +408,12 @@ class Site:
     def indexer(self, lang: str, sortie: str, titre: str, md: str, conv: Convertisseur) -> None:
         """Une entrée pour le document entier, puis une par section (titre, ancre, début du texte)."""
         u = sortie[len(PREFIXE[lang]):]
-        self.index_recherche[lang].append({"t": titre, "u": u, "x": texte_brut(md)[:300]})
+        self.index_recherche[lang].append({"t": titre, "u": u, "x": extrait(texte_brut(md), 300)})
         sections = re.split(r"^ {0,3}#{1,6}[ \t]+.*$", md, flags=re.M)[1:]
         for (niveau, nom, ancre), texte in zip(conv.titres, sections):
             if niveau == 1 and nom == titre:
                 continue
-            self.index_recherche[lang].append({"t": f"{titre} › {nom}", "u": f"{u}#{ancre}", "x": texte_brut(texte)[:300]})
+            self.index_recherche[lang].append({"t": f"{titre} › {nom}", "u": f"{u}#{ancre}", "x": extrait(texte_brut(texte), 300)})
 
     def doc(self, depuis: str, lang: str, nom: str) -> str:
         """Lien de la page `depuis` vers le document docs/<nom> dans la langue de la page ;

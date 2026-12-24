@@ -655,7 +655,8 @@ class TorrentEngine(
         runCatching { session.pause() }
         awaitingResume.clear()
         runCatching { anonymous.pause() }
-        forEachHandle(anonymousToo = true) { if (it.needSaveResumeData()) { awaitingResume += idOf(it); it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) } }
+        forEachHandle(anonymousToo = true) { if (it.needSaveResumeData()) { awaitingResume += idOf(it)
+            it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) } }
         val deadline = System.currentTimeMillis() + 10_000
         while (awaitingResume.isNotEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(20)
         val missing = awaitingResume.size
@@ -1300,7 +1301,8 @@ class TorrentEngine(
             session
         } else {
             synchronized(sessionLock) { anonymous.sessionFor(anonymousHops, settings, anonymousTunnels) }
-                ?: run { fetching -= keys; error("Les tunnels anonymes ne sont pas encore prêts : réessayez dans un instant") }
+                ?: run { fetching -= keys
+                    error("Les tunnels anonymes ne sont pas encore prêts : réessayez dans un instant") }
         }
         try {
             h = synchronized(sessionLock) {
@@ -2510,7 +2512,8 @@ class TorrentEngine(
         keepPrivateTrackersOnly(h)
         // LH-14: a magnet that turns out private never goes on behind the tunnels (its tracker would see the exit)
         if (anonymous.isAnonymous(idOf(h)) && isPrivate(h)) {
-            runCatching { h.unsetFlags(TorrentFlags.AUTO_MANAGED); h.pause() }
+            runCatching { h.unsetFlags(TorrentFlags.AUTO_MANAGED)
+                h.pause() }
             errors[idOf(h)] = "Torrent privé : jamais par les tunnels anonymes. Retirez-le puis ajoutez-le sans l'option « Anonyme »."
             Journal.w(TAG, "Torrent anonyme ${idOf(h)} privé d'après ses métadonnées : mis en pause")
         }

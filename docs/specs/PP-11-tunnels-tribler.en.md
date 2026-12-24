@@ -62,7 +62,7 @@ P2P offers the same, torrent by torrent, without changing the normal download.
 
 - Each anonymous torrent joins Tribler's hidden swarm (`joinSwarm`, the engine's introduction and rendezvous
   points): while downloading, and while seeding once complete; it leaves when paused or removed.
-- The engine reports a hidden source by a virtual address (`circuit_id_to_ip`, port 1024): it is added to the
+- The engine reports a hidden source by a virtual address derived from the circuit number (the engine's `circuit_id_to_ip`, port 1024): it is added to the
   anonymous torrent (`connect_peer`) and reachable only through the rendezvous circuit.
 
 ## Searches through a circuit (LH-18)

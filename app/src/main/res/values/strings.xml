@@ -902,7 +902,7 @@
     <string name="tribler_anonyme_aide">Le torrent passe par des relais du réseau Tribler : les autres voient l\'adresse du dernier relais, jamais la vôtre. Plus lent ; chaque relais en plus divise encore la vitesse. Sa liste de fichiers est demandée par les tunnels aussi. Pour qu\'aucune demande ne parte en clair, cochez avant d\'ouvrir le lien (Réglages › BitTorrent : « Nouveaux torrents anonymes »).</string>
     <string name="tribler_anonyme_prive">Un torrent privé n\'est jamais anonyme : son tracker verrait l\'adresse d\'un relais à la place de la vôtre.</string>
     <string name="tribler_anonyme_coupe">Anonyme : indisponible, le réseau Tribler ou ses tunnels sont coupés (Réglages › BitTorrent).</string>
-    <string name="tribler_anonyme_badge">Anonyme · %1$d relais</string>
+    <string name="tribler_anonyme_badge">Anonyme · relais : %1$d</string>
     <string name="tribler_anonyme_ligne">Anonyme</string>
     <string name="tribler_tunnels_titre">Tunnels anonymes</string>
     <string name="tribler_tunnels_absent">Indisponibles sur cet appareil : %1$s</string>
@@ -910,7 +910,7 @@
     <string name="tribler_tunnels_circuits">Circuits prêts : %1$d · en construction : %2$d · cachés : %3$d</string>
     <string name="tribler_tunnels_pairs">Relais connus : %1$d</string>
     <string name="tribler_tunnels_debit">Par vos circuits : %1$s</string>
-    <string name="tribler_relais_actif">Pour les autres : %1$d circuits relayés, %2$d sorties, %3$s</string>
+    <string name="tribler_relais_actif">Pour les autres : circuits relayés : %1$d, sorties : %2$d, %3$s</string>
     <string name="tribler_relais_off">Pour les autres : rien (relais et sortie désactivés).</string>
     <string name="tribler_relais_wifi">Pour les autres : en pause hors Wi-Fi.</string>
     <string name="tribler_relais_charge">Pour les autres : en pause hors charge.</string>
