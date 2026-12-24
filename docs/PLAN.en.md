@@ -30,6 +30,8 @@ A JVM test (`AppPlanTest`) fails when this file no longer matches the register. 
     - Trackers publics (`trackers`)
     - Seedbox (`seedbox`)
     - Index des torrents (`index`)
+    - Importer et exporter la liste (`bt-import`)
+    - Modifier un .torrent (`bt-edit`)
   - Statistiques (`stats`)
   - Réglages (`bt-reglages`)
     - Connexion (`CONNECTION`)
