@@ -73,7 +73,6 @@ import org.dkf.jed2k.protocol.Hash
 import org.dkf.jed2k.protocol.SearchEntry
 import org.dkf.jed2k.protocol.UInt32
 import org.dkf.jed2k.protocol.kad.KadId
-import org.dkf.jed2k.protocol.kad.PacketCombiner as KadPackets
 import org.dkf.jed2k.protocol.kad.KadNodesDat
 import org.dkf.jed2k.protocol.kad.KadSearchEntry
 import org.dkf.jed2k.protocol.server.search.SearchRequest
@@ -85,6 +84,7 @@ import java.net.URI
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
+import org.dkf.jed2k.protocol.kad.PacketCombiner as KadPackets
 
 /**
  * SOCKS5 proxy (eMule's Proxy settings) for every outgoing TCP connection: servers and
