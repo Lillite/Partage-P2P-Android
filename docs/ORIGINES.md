@@ -63,6 +63,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [LC](#lc) | Cahier du lot 3a, l'organisation des téléchargements, LC-1 à LC-27 (accepté d'avance le 14 déc. 2026) |
 | [LD](#ld) | Cahier du lot 3b, automatisation, débits, trackers et sécurité, LD-1 à LD-38 (accepté d'avance le 14 déc. 2026) |
 | [LE](#le) | Cahier du lot 4, télécommande : serveur web, API compatible qBittorrent, pilotage de clients distants, LE-1 à LE-51 (accepté d'avance le 22 déc. 2026) |
+| [LG](#lg) | Cahier du lot 6 BitTorrent, médias : lecteur intégré, télé, sous-titres, infos et captures, LG-1 à LG-23 (accepté d'avance le 24 déc. 2026) |
 | [LF](#lf) | Cahier du lot 5, échanger, créer, se retrouver : import et export de listes, éditeur de .torrent, semblables, tablette, torrents mutables, chat, LF-1 à LF-26 (accepté d'avance le 23 déc. 2026) |
 | [AF](#af) | Personnaliser l'affichage, AF-1 à AF-30 (accepté d'avance le 10 déc. 2026) |
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) |
@@ -501,9 +502,9 @@ Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc.
 | BU-86 |Torrents mutables : un dossier publié qui se met à jour, suivi par ses abonnés via la DHT (BEP 46) | aucun client grand public | — | — | — | DHT, BEP 46 | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Fait (PR 277, LF-10, LF-11) |
 | BU-87 |Cross-seed : réutiliser des fichiers déjà présents pour un autre torrent | BiglyBT swarm merging, outils cross-seed | — | BiglyBT | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Fait (PR 277, LF-16) |
 | BU-88 |Lecture pendant le téléchargement par un serveur local, dans n'importe quel lecteur | Flud, µTorrent | — | µTorrent, Flud | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : µTorrent + Flud | Réimplémentation | Fait avant l'inventaire (PR 2 à 14) |
-| BU-89 |Lecteur intégré (Media3) avec sous-titres et reprise | µTorrent, BiglyBT | — | BiglyBT, µTorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : BiglyBT + µTorrent | Réimplémentation | Prévu, lot 6 de l'inventaire BitTorrent (À faire) |
+| BU-89 |Lecteur intégré (Media3) avec sous-titres et reprise | µTorrent, BiglyBT | — | BiglyBT, µTorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : BiglyBT + µTorrent | Réimplémentation | En cours, lot 6a (LG-1 à LG-11) |
 | BU-90 |Envoi vers la télé (DLNA, Chromecast) | BiglyBT media server | — | BiglyBT | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Prévu, lot 6 de l'inventaire BitTorrent (À faire) |
-| BU-91 |Infos des médias (durée, codec, résolution) | ruTorrent mediainfo | — | ruTorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Prévu, lot 6 de l'inventaire BitTorrent (À faire) |
+| BU-91 |Infos des médias (durée, codec, résolution) | ruTorrent mediainfo | — | ruTorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | En cours, lot 6a (LG-1 à LG-11) |
 | BU-92 |Totaux depuis toujours et session, ratio, pairs, nœuds DHT | qBittorrent | — | qBittorrent | — | DHT | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Fait, PR 71 (lot 1a, LA-6) |
 | BU-93 |Graphiques dans le temps : débits, pairs, DHT, disque | qBittorrent, Tixati, BiglyBT | — | qBittorrent, BiglyBT, Tixati | — | DHT | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : qBittorrent + BiglyBT + Tixati | Réimplémentation | Fait, PR 71 (lot 1a, LA-8) |
 | BU-94 |Statistiques détaillées du moteur (cache, files disque, pairs par état, gaspillage) | qBittorrent, BiglyBT | — | qBittorrent, BiglyBT | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : qBittorrent + BiglyBT | Réimplémentation | Fait, PR 71 (lot 1a, LA-7) |
@@ -540,7 +541,7 @@ Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc.
 | BU-125 |Lecture d'un magnet avec source exacte (xs=, as=) : récupérer le .torrent par HTTP sans attendre la DHT | aria2, spécification magnet | — | aria2 | — | magnet, DHT | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Fait (PR 99) |
 | BU-126 |Fichier par fichier : pointer vers un fichier déjà sur le téléphone, déplacer un seul fichier | BiglyBT, Vuze | — | BiglyBT, Vuze | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : BiglyBT + Vuze | Réimplémentation | Fait (PR 99) |
 | BU-127 |Afficher les .nfo, vérifier les .sfv et .md5 fournis dans le torrent | ruTorrent (NFO, Checksfv) | — | ruTorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Fait (PR 99) |
-| BU-128 |Vignettes et captures des vidéos | ruTorrent (Screenshots) | — | ruTorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Prévu, lot 6 de l'inventaire BitTorrent (À faire) |
+| BU-128 |Vignettes et captures des vidéos | ruTorrent (Screenshots) | — | ruTorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | En cours, lot 6a (LG-1 à LG-11) |
 | BU-129 |Sous-titres : recherche et téléchargement pour le lecteur intégré | BitLord, Popcorn Time | — | Popcorn Time, BitLord | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : Popcorn Time + BitLord | Réimplémentation | Prévu, lot 6 de l'inventaire BitTorrent (À faire) |
 | BU-130 |Récupérer une archive partielle (zip, rar incomplets) | eMule de l'appli | eMule | — | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Fait (PR 99) |
 | BU-131 |Renommage en série des fichiers d'un torrent (motif, numérotation) | eMule de l'appli, ruTorrent | eMule | ruTorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : eMule + ruTorrent | Réimplémentation | Fait, PR 91 (lot 1b, LB-23) |
@@ -1292,6 +1293,35 @@ Cahier du lot 4 de l'inventaire BitTorrent : télécommande, LE-1 à LE-51 (acce
 | LE-50 | Envois par le proxy et la coupure VPN, nouveaux essais espacés | Cahier du lot 4 | — | qBittorrent | — | — | — | — | Réimplémentation | Fait (PR 272) |
 | LE-51 | Aucun contenu privé dans les messages | Cahier du lot 4 | — | qBittorrent | — | — | — | — | Réimplémentation | Fait (PR 272) |
 
+## LG
+
+Cahier du lot 6 BitTorrent, médias, LG-1 à LG-23 (accepté d'avance le 24 déc. 2026, demande du mainteneur). Couvre BU-89, BU-90, BU-91, BU-128 et BU-129.
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| LG-1 |Lecteur intégré : vidéo et audio, plein écran, vitesse 0,25× à 4×, sauts réglables, image dans l'image, audio en arrière-plan avec session média | µTorrent, BiglyBT (lecteur intégré) ; AndroidX Media3 | — | — | — | — | app (player/PlayerActivity, PlaybackService, PlayerFactory) + core (core/media) | — | Réimplémentation | En cours, lot 6a |
+| LG-2 |Lecture pendant le téléchargement : flux local, pièces visées demandées en urgence, parties déjà là sous la barre, message quand une pièce manque | µTorrent, BiglyBT (lecture en flux) | — | — | — | — | net-bittorrent (StreamServer, fileAvailability) + core (media/Availability) + app (player) | — | Réimplémentation | En cours, lot 6a |
+| LG-3 |Pistes audio, vidéo et sous-titres, langues préférées (langue de l'appli puis anglais), chapitres MKV et MP4 | VLC, mpv ; AndroidX Media3 1.11 (chapitres) | — | — | — | — | app (player/PlayerMenus) + core (media/PlayerSettings) | — | Réimplémentation | En cours, lot 6a |
+| LG-4 |Sous-titres voisins (même nom, dossier Subs), ajout par le sélecteur, taille, couleur, fond, hauteur, décalage | VLC, MX Player, mpv | — | — | — | — | core (media/SubtitleNeighbours, SubtitleShift) + app (player) | — | Réimplémentation | En cours, lot 6a |
+| LG-5 |Reprise par fichier (empreinte et index, ou chemin), liste « Reprendre » dans « Mes fichiers », fichier suivant du torrent ou du dossier | VLC, MX Player, Kodi | — | — | — | — | core (media/ResumeBook, PlayQueue) + app (player/ResumeStore, ResumeRow) | — | Réimplémentation | En cours, lot 6a |
+| LG-6 |Gestes : glisser pour avancer, volume, luminosité, double appui, pincer ; format d'image ; verrou ; rotation | MX Player, VLC | — | — | — | — | core (media/PlayerGestures) + app (player/PlayerScreen) | — | Réimplémentation | En cours, lot 6a |
+| LG-7 |« Ouvrir avec » enrichi : VLC, mpv, MX Player reçoivent titre, position, sous-titres et rendent la position ; lecteur par défaut | VLC « Android Player Intents », mpv-android, MX Player API | — | — | — | — | core (media/ExternalPlayers) + app (player/Play) | — | Réimplémentation | En cours, lot 6a |
+| LG-8 |Infos des médias lues sans lancer la lecture : conteneur, durée, débit, codec, résolution, HDR, canaux, langues, chapitres | ruTorrent mediainfo ; AndroidX Media3 (inspecteur) | — | — | — | — | core (media/MediaFacts) + app (player/MediaInspect) | — | Réimplémentation | En cours, lot 6a |
+| LG-9 |Planche de 9 à 16 captures, enregistrée ou partagée, aussi sur un fichier en cours | ruTorrent (Screenshots) ; AndroidX Media3 (inspector-frame) | — | — | — | — | core (media/ContactSheet) + app (player/MediaInspect) | — | Réimplémentation | En cours, lot 6a |
+| LG-10 |Page Réglages › Lecteur commune à BitTorrent, eMule et « Mes fichiers » | Demande du mainteneur | — | — | — | — | core (media/PlayerSettings) + app (player/PlayerSettingsScreen) | — | Réimplémentation | En cours, lot 6a |
+| LG-11 |Accessibilité du lecteur : commandes nommées, style des sous-titres du système | Android (accessibilité, CaptioningManager) | — | — | — | — | app (player) | — | Réimplémentation | En cours, lot 6a |
+| LG-12 |Télés DLNA/UPnP : recherche SSDP, AVTransport, RenderingControl | BiglyBT media server, VLC | — | — | — | — | core | — | Réimplémentation | Prévu, lot 6b |
+| LG-13 |Chromecast et Google TV par le protocole CASTV2 écrit dans le moteur | VLC, pychromecast | — | — | — | — | core | — | Réimplémentation | Prévu, lot 6b |
+| LG-14 |Flux vers la télé ouvert au seul appareil choisi, avec jeton, jamais sur le VPN ni Internet | Conception Partage P2P | — | — | — | — | net-bittorrent | — | Réimplémentation | Prévu, lot 6b |
+| LG-15 |Écran télé : appareils, télécommande, reprise sur le téléphone | BiglyBT, VLC | — | — | — | — | app | — | Réimplémentation | Prévu, lot 6b |
+| LG-16 |Sous-titres en ligne OpenSubtitles.com par empreinte puis par nom, clé de l'utilisateur | Popcorn Time, BitLord, VLC (VLSub) | — | — | — | — | core + app | — | Réimplémentation | Prévu, lot 6b |
+| LG-17 |Sous-titres ASS complets par libass | mpv, VLC | — | — | — | — | app (natif) | — | Réimplémentation | Prévu, lot 6b |
+| LG-18 |Décodeurs logiciels FFmpeg et dav1d (extensions Media3) compilés en CI | AndroidX Media3 (extensions) | — | — | — | — | app (natif) | — | Réimplémentation | Prévu, lot 6b |
+| LG-19 |Torrent privé : rien vers une télé hors du réseau local, aucune recherche de sous-titres par nom sans accord | Règle « torrent privé » du projet | — | — | — | — | core | — | Réimplémentation | Prévu, lot 6b |
+| LG-20 |Coupure VPN : sous-titres en ligne en attente, télé du réseau local permise | Règle de coupure VPN du projet | — | — | — | — | core | — | Réimplémentation | Prévu, lot 6b |
+| LG-21 |Textes FR et EN, réglages déclarés et documentés | Règles du projet | — | — | — | — | app | — | Réimplémentation | En cours, lot 6a |
+| LG-22 |Docs : famille LG, Media3 dans PROJETS, sécurité du flux vers la télé | Règles du projet | — | — | — | — | docs | — | Réimplémentation | En cours, lot 6a |
+| LG-23 |Inventaire des modules Media3 1.11.2 exploités ; HLS, DASH, RTSP et transformateur laissés hors de l'appli | AndroidX Media3 | — | — | — | — | app (build.gradle.kts) | — | Réimplémentation | En cours, lot 6a |
 ## LF
 
 Cahier du lot 5 de l'inventaire BitTorrent : échanger, créer, se retrouver, LF-1 à LF-26 (accepté d'avance le 23 déc. 2026). Trois PR : 5a import, export, éditeur, semblables, tablette (LF-1 à LF-9), 5b exclusivités par la DHT (LF-10 à LF-17), 5c communautés (LF-18 à LF-22) ; LF-23 à LF-26 communs.

@@ -168,6 +168,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `preReleases` | `Boolean` | `true` | Offer test versions (pre-releases) too: every published version is one until v1.0.0. |
 | `autoDownloadUpdate` | `Boolean` | `true` | Download a new version as soon as it is found (installation still asks, unless Android allows it silently). |
 | `files` | `FilesSettings` | `FilesSettings()` | What happens to finished files (lot F). |
+| `player` | `fr.lillite.partage.core.media.PlayerSettings` | `fr.lillite.partage.core.media.PlayerSettings()` | The built-in player (cahier LG, Réglages › Lecteur), shared by BitTorrent, eMule and « Mes fichiers ». |
 | `btTab` | `BtTabSettings` | `BtTabSettings()` | The BitTorrent tab: list layout, units, notifications (lot 1a, LA-4, LA-14 to LA-21). |
 | `defaultsRev` | `Int` | `0` | 1 once the defaults of 9 Dec. 2026 (« tout à fond ») were applied to settings saved before ([maxed]); 2 once the DHT routers added that day were given to them. |
 | `everywhereBefore` | `Set<String>` | `emptySet()` | RS-41: the sources « Chercher partout » turned on, that were off before (to put back when it goes off). |
@@ -897,6 +898,36 @@ Où : champ de type `SavedFilter` d'un réglage ci-dessus. Code : `app/src/main/
 | `kinds` | `Set<String>` | `emptySet()` | — |
 | `minRes` | `Int` | `0` | — |
 | `lang` | `String` | `""` | — |
+
+## Réglages imbriqués : `PlayerSettings` (`PlayerSettings`)
+
+Où : champ de type `PlayerSettings` d'un réglage ci-dessus. Code : `core/src/main/kotlin/fr/lillite/partage/core/media/PlayerSettings.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `defaultPlayer` | `DefaultPlayer` | `DefaultPlayer.BUILT_IN` | LG-7: which player opens a media file: [DefaultPlayer.BUILT_IN], [DefaultPlayer.VLC] or [DefaultPlayer.ASK]. |
+| `decoding` | `Decoding` | `Decoding.AUTO` | Decoding: hardware decoders first, software ones as a fallback ([Decoding.AUTO]), or one kind only. |
+| `bufferSeconds` | `Int` | `120` | Seconds of media buffered ahead (15 to 300); more is smoother on a slow torrent. |
+| `audioLanguages` | `List<String>` | `emptyList()` | LG-3: preferred audio languages, BCP 47 tags by order; empty = the app's language then English. |
+| `subtitleLanguages` | `List<String>` | `emptyList()` | LG-3: preferred subtitle languages; empty = the app's language then English. |
+| `subtitlesOn` | `Boolean` | `true` | LG-3: subtitles shown by default when a track in a preferred language exists. |
+| `subtitlesNearby` | `Boolean` | `true` | LG-4: subtitle files next to the film (same name, Subs folder) loaded by themselves. |
+| `subtitleScale` | `Int` | `100` | LG-4: size of the subtitles in percent of the system's caption size (50 to 300). |
+| `subtitleColor` | `Long` | `0xFFFFFFFF` | LG-4: colour of the subtitle text, ARGB. |
+| `subtitleBackground` | `Boolean` | `false` | LG-4: a dark box behind the subtitle text. |
+| `subtitleBottom` | `Int` | `8` | LG-4: height of the subtitles above the bottom, in percent of the picture (0 to 40). |
+| `subtitleSystemStyle` | `Boolean` | `false` | LG-11: the system's caption settings (size, colours) are followed instead of the ones above. |
+| `resume` | `Boolean` | `true` | LG-5: the position is kept per file and offered at the next opening. |
+| `resumeWithoutAsking` | `Boolean` | `true` | LG-5: resume without asking (otherwise a « Reprendre à … » button is shown). |
+| `playNext` | `Boolean` | `true` | LG-5: the next file of the same torrent or folder starts at the end. |
+| `seekSeconds` | `Int` | `10` | LG-1: seconds of the back and forward buttons and of a double tap (5 to 60). |
+| `gestures` | `Boolean` | `true` | LG-6: swipe gestures (seek, volume, brightness), double tap and pinch to zoom. |
+| `aspect` | `Aspect` | `Aspect.FIT` | LG-6: picture format at opening. |
+| `rotation` | `Rotation` | `Rotation.FOLLOW_VIDEO` | LG-6: rotation of the screen while a video plays. |
+| `pictureInPicture` | `Boolean` | `true` | LG-1: picture in picture when leaving the app during a video. |
+| `backgroundAudio` | `Boolean` | `true` | LG-1: audio keeps playing screen off or app left, with its notification. |
+| `speedPercent` | `Int` | `100` | LG-1: speed of a new playback in percent (25 to 400). |
+| `keepScreenOn` | `Boolean` | `true` | LG-1: the screen stays on while a video plays. |
 
 ## Réglages imbriqués : `RateSchedule` (`RateSchedule`)
 

@@ -115,6 +115,8 @@ object PageRegistry {
         add(route("webui", "Interface web", Place(S), keywords = listOf("navigateur", "sonarr", "radarr", "nzb360", "qbittorrent", "api", "https", "clé")))
         add(route("remote-notify", "Notifications à distance", Place(S), keywords = listOf("telegram", "bot", "e-mail", "mail", "smtp", "alerte", "avis")))
         add(route("remote", "Piloter un autre Partage P2P", Place(S), keywords = listOf("tablette", "interface web", "distance")))
+        // LG-10: the built-in player's settings, shared by BitTorrent, eMule and « Mes fichiers » (one place, OA-7)
+        add(route("player-settings", "Lecteur", Place(S), keywords = listOf("vidéo", "film", "sous-titres", "audio", "vlc", "lecture", "reprise", "gestes", "image dans l'image", "décodage")))
         add(route("files", "Fichiers terminés", Place(S), Place(S, "Fichiers"), keywords = listOf("renommer", "rangement", "extraction", "virustotal")))
         add(route("fingerprint", "Empreintes d'un fichier", Place(S), Place(S, "Fichiers"), keywords = listOf("ed2k", "sha-1", "sha-256", "hash")))
         add(route("space", "Place occupée", Place(S), Place(S, "Fichiers"), keywords = listOf("stockage", "restes")))
