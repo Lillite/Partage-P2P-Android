@@ -522,5 +522,5 @@
     <string name="tribler_relais_charge">Pour les autres : en pause hors charge.</string>
     <string name="tribler_relais_plafond">Pour les autres : plafond atteint, aucun nouveau circuit pendant 5 minutes.</string>
     <string name="tribler_tunnels_attente">Torrents anonymes en attente d\'un circuit : %1$d</string>
-    <string name="tribler_tunnels_aide">Aucun circuit n\'est construit tant qu\'aucun torrent anonyme n\'en a besoin. Ce qui passe par les tunnels est chiffré de bout en bout jusqu\'au dernier relais ; celui-ci voit vers où il va, pas qui le demande.</string>
+    <string name="tribler_tunnels_aide">Aucun circuit n\'est construit tant qu\'aucun torrent anonyme n\'en a besoin, sauf si la recherche passe par les tunnels : quelques circuits restent alors prêts pour elle. Ce qui passe par les tunnels est chiffré de bout en bout jusqu\'au dernier relais ; celui-ci voit vers où il va, pas qui le demande.</string>
 </resources>

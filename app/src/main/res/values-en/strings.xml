@@ -513,5 +513,5 @@
     <string name="tribler_relais_charge">For others: paused while not charging.</string>
     <string name="tribler_relais_plafond">For others: ceiling reached, no new circuit for 5 minutes.</string>
     <string name="tribler_tunnels_attente">Anonymous torrents waiting for a circuit: %1$d</string>
-    <string name="tribler_tunnels_aide">No circuit is built while no anonymous torrent needs one. What goes through the tunnels is encrypted end to end up to the last relay; that relay sees where it goes, not who asks for it.</string>
+    <string name="tribler_tunnels_aide">No circuit is built while no anonymous torrent needs one, unless search goes through the tunnels: a few circuits are then kept ready for it. What goes through the tunnels is encrypted end to end up to the last relay; that relay sees where it goes, not who asks for it.</string>
 </resources>

@@ -113,7 +113,11 @@ class TriblerNode(
     /** LH-18: an open association on the search's SOCKS5 server, so that its circuits stay built between searches. */
     @Volatile private var searchKeeper: Ipv8Transport? = null
 
-    private fun keepSearchCircuits() {
+    /** Set by [close]: a round of the timer that was already running opens nothing after it. */
+    @Volatile private var closed = false
+
+    @Synchronized private fun keepSearchCircuits() {
+        if (closed) return
         val want = tunnels?.searchThroughTunnels?.invoke() == true && tunnelEngine() != null
         val k = searchKeeper
         if (!want) {
@@ -154,8 +158,17 @@ class TriblerNode(
         return TunnelSearch(port, store, { discovery.peers().map { it.address } }, versionOf) { tunnelEngine()?.counts()?.let { it.ready > 0 } == true }
     }
 
-    @Synchronized override fun close() {
-        timer?.shutdownNow()
+    override fun close() {
+        closed = true
+        // the timer's rounds finish first (outside the lock, which keepSearchCircuits takes)
+        timer?.let { t ->
+            t.shutdownNow()
+            runCatching { t.awaitTermination(CLOSE_WAIT_MS, TimeUnit.MILLISECONDS) }
+        }
+        closeLocked()
+    }
+
+    @Synchronized private fun closeLocked() {
         timer = null
         searchKeeper?.close()
         searchKeeper = null
@@ -171,6 +184,7 @@ class TriblerNode(
         const val HEALTH_MS = 5_000L
         private const val MAX_HOPS = 3
         private const val KEEP_MS = 5_000L
+        private const val CLOSE_WAIT_MS = 2_000L
     }
 }
 

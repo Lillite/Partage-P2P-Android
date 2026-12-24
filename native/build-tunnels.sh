@@ -20,9 +20,12 @@ mkdir -p "$WORK" "$OUT"
 export LC_ALL=C TZ=UTC
 umask 022
 
-# the crate, at its commit (a fetch of that commit only), patched once
+# the crate, at its commit (a fetch of that commit only), patched once; taken again when the commit
+# or any patch changes (the patches' own hash is kept beside the clone)
 src=$WORK/ipv8-rust-tunnels
-if [ ! -d "$src/.git" ] || [ "$(git -C "$src" rev-parse HEAD 2>/dev/null)" != "$COMMIT" ]; then
+stamp=$(cat "$here"/patches/ipv8-rust-tunnels/*.patch | sha256sum | cut -c1-64)
+if [ ! -d "$src/.git" ] || [ "$(git -C "$src" rev-parse HEAD 2>/dev/null)" != "$COMMIT" ] \
+  || [ "$(cat "$src.patches" 2>/dev/null)" != "$stamp" ]; then
   rm -rf "$src"
   git init -q "$src"
   git -C "$src" remote add origin https://github.com/Tribler/ipv8-rust-tunnels.git
@@ -31,6 +34,7 @@ if [ ! -d "$src/.git" ] || [ "$(git -C "$src" rev-parse HEAD 2>/dev/null)" != "$
   for p in "$here"/patches/ipv8-rust-tunnels/*.patch; do
     git -C "$src" apply --whitespace=nowarn "$p"
   done
+  echo "$stamp" > "$src.patches"
 fi
 # the facade reads the crate at ../work/ipv8-rust-tunnels: the same place whatever WORK is
 if [ "$WORK" != "$here/work" ]; then

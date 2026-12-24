@@ -30,6 +30,7 @@ enum class RelayHold { OFF, NOT_WIFI, NOT_CHARGING, CEILING }
 class RelayPolicy {
     private var lastTotal = -1L
     private var lastAt = 0L
+    /** (start of the interval, its bytes): the average is taken over the time the samples really cover. */
     private val samples = ArrayDeque<Pair<Long, Long>>()
     private var heldUntil = 0L
 
@@ -57,12 +58,16 @@ class RelayPolicy {
         return if (hold == null) wanted else 0
     }
 
-    /** The engine's sums only cover what is open now: a drop (a circuit closed) counts as nothing, never as negative. */
+    /**
+     * The engine's sums only cover what is open now: after a drop (a circuit closed) only what the open
+     * circuits carry counts (at most their total), never a negative amount.
+     */
     private fun sample(total: Long, now: Long) {
-        if (lastTotal >= 0 && now > lastAt) samples.addLast(now to (total - lastTotal).coerceAtLeast(0))
+        if (lastTotal >= 0 && now > lastAt) samples.addLast(lastAt to if (total >= lastTotal) total - lastTotal else total)
         lastTotal = total
         lastAt = now
-        while (samples.isNotEmpty() && samples.first().first < now - WINDOW_MS) samples.removeFirst()
+        // an interval is kept while it ends inside the window; the span starts where the oldest one starts
+        while (samples.size > 1 && samples[1].first <= now - WINDOW_MS) samples.removeFirst()
         val span = (now - (samples.firstOrNull()?.first ?: now)).coerceAtLeast(MIN_SPAN_MS)
         carriedPerSecond = samples.sumOf { it.second } * 1000 / span
     }

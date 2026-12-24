@@ -50,6 +50,20 @@ class RelayPolicyTest {
         assertNull(p.hold)
     }
 
+    @Test fun averageOverTheTimeReallyCovered() {
+        val p = RelayPolicy()
+        val rules = RelayRules(relay = true, ceilingKiB = 0)
+        p.flags(rules, true, true, TunnelCounts(relayBytes = 0), 0)
+        p.flags(rules, true, true, TunnelCounts(relayBytes = 1_024_000), 10_000)
+        // a circuit closed: the sum dropped, what the open ones carried since still counts
+        p.flags(rules, true, true, TunnelCounts(relayBytes = 512_000), 20_000)
+        assertEquals((1_024_000L + 512_000) * 1000 / 20_000, p.carriedPerSecond)
+        // later on: the intervals that ended before the window no longer count, and the span is the time the rest covers
+        p.flags(rules, true, true, TunnelCounts(relayBytes = 1_024_000), 140_000)
+        p.flags(rules, true, true, TunnelCounts(relayBytes = 1_536_000), 150_000)
+        assertEquals((512_000L + 512_000) * 1000 / 130_000, p.carriedPerSecond)
+    }
+
     @Test fun noCeilingAtZero() {
         val p = RelayPolicy()
         val rules = RelayRules(relay = true, ceilingKiB = 0)

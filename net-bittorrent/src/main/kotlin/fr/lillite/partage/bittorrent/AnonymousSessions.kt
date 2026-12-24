@@ -25,8 +25,8 @@ interface AnonymousTunnels {
     /** Port of a SOCKS5 server on 127.0.0.1 whose traffic goes through [hops] relays; 0 while there is none. */
     fun socksPort(hops: Int): Int
 
-    /** LH-15: also look for (or offer, when [seeding]) [infohash] through hidden services. */
-    fun joinSwarm(infohash: ByteArray, hops: Int, seeding: Boolean)
+    /** LH-15: also look for (or offer, when [seeding]) [infohash] through hidden services; false when the engine refused. */
+    fun joinSwarm(infohash: ByteArray, hops: Int, seeding: Boolean): Boolean
 
     fun leaveSwarm(infohash: ByteArray)
 }
@@ -96,6 +96,18 @@ internal class AnonymousSessions(
         save()
     }
 
+    /**
+     * A magnet's id changed when its file list came (v1 to the truncated v2 of a hybrid torrent): the
+     * list follows, so that a restart still puts it behind the tunnels.
+     */
+    fun rename(old: String, new: String) {
+        if (old == new) return
+        val n = hops.remove(old) ?: return
+        hops[new] = n
+        pending.remove(old)?.let { pending[new] = it }
+        save()
+    }
+
     /** [id] was removed: forgotten everywhere. */
     fun forget(id: String) {
         pending.remove(id)
@@ -107,11 +119,14 @@ internal class AnonymousSessions(
             .onFailure { Journal.w(TAG, "Liste des torrents anonymes non enregistrée", it) }
     }
 
-    /** The torrent [id] in whichever anonymous session holds it. */
+    /** The torrent [id] in whichever anonymous session holds it (all of them are looked at, whatever the list says). */
     fun find(id: String): TorrentHandle? {
-        val n = hops[id] ?: return null
-        val s = sessions[n]?.takeIf { it.isRunning } ?: return null
-        return runCatching { s.find(Sha1Hash.parseHex(id)) }.getOrNull()?.takeIf { it.isValid }
+        val hash = runCatching { Sha1Hash.parseHex(id) }.getOrNull() ?: return null
+        return sessions.values.filter { it.isRunning }.firstNotNullOfOrNull { s -> runCatching { s.find(hash) }.getOrNull()?.takeIf { it.isValid } }
+    }
+
+    private fun holder(h: TorrentHandle): SessionManager? = sessions.values.firstOrNull { s ->
+        s.isRunning && runCatching { s.find(h.infoHash())?.isValid == true }.getOrDefault(false)
     }
 
     /** Every torrent of the anonymous sessions. */
@@ -134,7 +149,7 @@ internal class AnonymousSessions(
 
     /** Removes [h] from the session that holds it. */
     fun remove(id: String, h: TorrentHandle, deleteFiles: Boolean) {
-        val s = sessions[hops[id] ?: 0] ?: return
+        val s = holder(h) ?: sessions[hops[id] ?: 0] ?: return
         if (deleteFiles) s.remove(h, org.libtorrent4j.swig.session_handle.delete_files) else s.remove(h)
     }
 
@@ -150,15 +165,17 @@ internal class AnonymousSessions(
         if (running != null) {
             // the tunnels came back on another port: the session follows (its torrents are added again by [refresh])
             Journal.i(TAG, "Tunnels à $n relais sur un nouveau port SOCKS5 : session anonyme rouverte")
-            running.applySettings(pack(base, socks))
+            running.applySettings(pack(base, socks, limits))
             socksOf[n] = socks
             return running
         }
         val s = SessionManager(false)
         s.addListener(filter)
         val params = SessionParams()
-        params.settings = pack(base, socks)
+        params.settings = pack(base, socks, limits)
         s.start(params)
+        // started while everything is paused (pause button, schedule, network rule): paused too
+        if (paused) runCatching { s.pause() }
         sessions[n] = s
         socksOf[n] = socks
         Journal.i(TAG, "Session anonyme à $n relais démarrée (SOCKS5 127.0.0.1:$socks)")
@@ -189,10 +206,41 @@ internal class AnonymousSessions(
 
     /** The settings of each running session again (rates, connections…), proxy kept. */
     fun apply(base: BtSettings) {
-        sessions.forEach { (n, s) -> if (s.isRunning) socksOf[n]?.let { s.applySettings(pack(base, it)) } }
+        sessions.forEach { (n, s) -> if (s.isRunning) socksOf[n]?.let { s.applySettings(pack(base, it, limits)) } }
     }
 
-    fun pause() = sessions.values.forEach { if (it.isRunning) runCatching { it.pause() } }
+    /**
+     * Each session's share of the global rates (download, upload in bytes/s; 0 unlimited), set by the
+     * engine from its effective limits (schedule, alternative rates, automation): the clear session and the
+     * anonymous ones together never go past what the user chose.
+     */
+    @Volatile var limits: Pair<Int, Int> = 0 to 0
+        private set
+
+    fun setLimits(dl: Int, ul: Int) {
+        if (limits == dl to ul) return
+        limits = dl to ul
+        val p = SettingsPack()
+        p.setInteger(int_types.download_rate_limit.swigValue(), dl)
+        p.setInteger(int_types.upload_rate_limit.swigValue(), ul)
+        sessions.values.forEach { if (it.isRunning) runCatching { it.applySettings(p) } }
+    }
+
+    /** How many anonymous sessions run (the global rates are shared with them). */
+    fun runningCount() = sessions.values.count { it.isRunning }
+
+    @Volatile private var paused = false
+
+    /** LH-14: the general pause (button, schedule, network rules, kill switch) holds the anonymous torrents too. */
+    fun pause() {
+        paused = true
+        sessions.values.forEach { if (it.isRunning) runCatching { it.pause() } }
+    }
+
+    fun resume() {
+        paused = false
+        sessions.values.forEach { if (it.isRunning) runCatching { it.resume() } }
+    }
 
     /** Closes every anonymous session (their resume data were asked for and written by the engine before). */
     fun stop() {
@@ -202,6 +250,7 @@ internal class AnonymousSessions(
         }
         sessions.clear()
         socksOf.clear()
+        paused = false
     }
 
     /** Download and upload rates of the anonymous sessions, bytes per second. */
@@ -219,8 +268,10 @@ internal class AnonymousSessions(
          * The settings of an anonymous session: the user's (rates, connections, queue…) with everything that
          * could leave beside the tunnels shut, as Tribler does for its sessions with relays.
          */
-        fun pack(base: BtSettings, socks: Int): SettingsPack {
+        fun pack(base: BtSettings, socks: Int, limits: Pair<Int, Int> = base.downloadLimit to base.uploadLimit): SettingsPack {
             val p = base.copy(
+                downloadLimit = limits.first,
+                uploadLimit = limits.second,
                 proxyType = ProxyType.NONE,
                 i2pBuiltIn = false,
                 networkInterface = "",
@@ -231,6 +282,8 @@ internal class AnonymousSessions(
             fun b(k: bool_types, v: Boolean) = p.setBoolean(k.swigValue(), v)
             fun i(k: int_types, v: Int) = p.setInteger(k.swigValue(), v)
             fun s(k: string_types, v: String) = p.setString(k.swigValue(), v)
+            // with a SOCKS5 proxy libtorrent listens through the proxy, not on this address: nothing listens
+            // on the Internet either way (µTP is carried by the UDP association of the tunnels)
             s(string_types.listen_interfaces, "127.0.0.1:0")
             s(string_types.outgoing_interfaces, "")
             // libtorrent proxy_type_t: 2 = socks5 (the tunnels ask for no password)

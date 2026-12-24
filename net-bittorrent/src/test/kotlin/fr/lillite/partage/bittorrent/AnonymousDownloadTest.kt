@@ -49,9 +49,7 @@ class AnonymousDownloadTest {
     /** What the app's AnonymousTunnelsLink does: one SOCKS5 port per number of relays, kept. */
     private fun link(engine: TunnelTransport, ports: ConcurrentHashMap<Int, Int>) = object : AnonymousTunnels {
         override fun socksPort(hops: Int) = ports.getOrPut(hops) { engine.socks5(0, hops) }
-        override fun joinSwarm(infohash: ByteArray, hops: Int, seeding: Boolean) {
-            engine.joinSwarm(infohash, hops, seeding)
-        }
+        override fun joinSwarm(infohash: ByteArray, hops: Int, seeding: Boolean) = engine.joinSwarm(infohash, hops, seeding)
         override fun leaveSwarm(infohash: ByteArray) = engine.leaveSwarm(infohash)
     }
 

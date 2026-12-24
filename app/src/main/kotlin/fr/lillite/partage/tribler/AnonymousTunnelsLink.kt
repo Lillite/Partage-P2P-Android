@@ -20,9 +20,7 @@ class AnonymousTunnelsLink(private val engine: TunnelTransport) : AnonymousTunne
         return p
     }
 
-    override fun joinSwarm(infohash: ByteArray, hops: Int, seeding: Boolean) {
-        engine.joinSwarm(infohash, hops, seeding)
-    }
+    override fun joinSwarm(infohash: ByteArray, hops: Int, seeding: Boolean) = engine.joinSwarm(infohash, hops, seeding)
 
     override fun leaveSwarm(infohash: ByteArray) = engine.leaveSwarm(infohash)
 }

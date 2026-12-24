@@ -51,6 +51,8 @@ struct Node {
     tx_outbound: flume::Sender<(SocketAddr, Buffer)>,
     community: ArcSwapOption<TunnelCommunity>,
     socks_servers: Arc<ArcSwap<HashMap<SocketAddr, Socks5Server>>>,
+    /// Address of the node's own socket: the exit sockets bind to the same interface (never another one).
+    local_ip: std::net::IpAddr,
     /// The Kotlin object that receives the packets (kept alive while the node is open).
     _receiver: GlobalRef,
 }
@@ -74,6 +76,8 @@ fn guarded<T>(
 ) -> T {
     match catch_unwind(AssertUnwindSafe(|| f(env))) {
         Ok(Ok(v)) => v,
+        // a Java exception already pending (from a JNI call) is kept: throwing on top of it is undefined
+        Ok(Err(_)) | Err(_) if env.exception_check().unwrap_or(true) => fallback,
         Ok(Err(e)) => {
             let _ = env.throw_new("java/lang/IllegalStateException", e);
             fallback
@@ -183,6 +187,10 @@ fn open_node(env: &mut JNIEnv, receiver: &JObject, opened: Opened) -> Result<jlo
                 Arc::new(tokio::net::UdpSocket::from_std(std_socket).map_err(|e| e.to_string())?)
             }
         };
+        let local_ip = socket
+            .local_addr()
+            .map(|a| a.ip())
+            .unwrap_or(std::net::IpAddr::from([0, 0, 0, 0]));
         let (tx_outbound, rx_outbound) = flume::bounded::<(SocketAddr, Buffer)>(4096);
         let manager = TaskManager::new(runtime.handle().clone());
 
@@ -229,6 +237,7 @@ fn open_node(env: &mut JNIEnv, receiver: &JObject, opened: Opened) -> Result<jlo
             tx_outbound,
             community: ArcSwapOption::empty(),
             socks_servers: Arc::new(ArcSwap::from_pointee(HashMap::new())),
+            local_ip,
             _receiver: receiver,
         };
         Ok(Box::into_raw(Box::new(node)) as jlong)
@@ -362,8 +371,13 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_sta
         settings.min_circuits = min_circuits.clamp(0, 32) as u8;
         settings.max_circuits = max_circuits.clamp(settings.min_circuits as jint, 32) as u8;
         settings.peer_flags = flags_of(flags);
-        // the default exit socket is [::]:0, which fails on a phone without IPv6: IPv4 like the rest
-        settings.exit_addr = SocketAddr::from(([0, 0, 0, 0], 0));
+        // the default exit socket is [::]:0, which fails on a phone without IPv6: IPv4 like the rest, and
+        // on the interface of the node's own socket when one was chosen (an exit never leaves by another one)
+        let exit_ip = match n.local_ip {
+            std::net::IpAddr::V4(v4) => std::net::IpAddr::V4(v4),
+            _ => std::net::IpAddr::from([0, 0, 0, 0]),
+        };
+        settings.exit_addr = SocketAddr::new(exit_ip, 0);
         let settings = Arc::new(ArcSwap::from_pointee(settings));
         let handle_rt = n.manager.handle.clone();
         let _guard = handle_rt.enter();
