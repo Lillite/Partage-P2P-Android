@@ -31,6 +31,7 @@ class MutableTorrentsTest {
         override fun hasFiles(id: String) = withFiles
         var up = true
         override fun running() = up
+
         /** A hybrid torrent added by its v1 info-hash is known by its v2 one once its files came. */
         val renamed = HashMap<String, String>()
         override fun currentId(id: String): String? = (renamed[id] ?: id).takeIf { inList(it) }

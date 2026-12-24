@@ -24,7 +24,12 @@ class ReviewsEngineTest {
     private fun options(port: Int, peer: Int) = BtSettings(
         listenPort = port, dht = true, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false,
         addWebTorrentTrackers = false, dhtBootstrapNodes = listOf("$lan:$peer"), crossSeed = false, swarmMerge = false,
-        rawOverrides = mapOf("dht_restrict_routing_ips" to "false", "dht_restrict_search_ips" to "false", "dht_ignore_dark_internet" to "false"),
+        // every node of the test shares one address: libtorrent's flood guard (5 DHT packets a second per
+        // address, then 5 minutes blocked) would take the whole test network for an attacker
+        rawOverrides = mapOf(
+            "dht_restrict_routing_ips" to "false", "dht_restrict_search_ips" to "false", "dht_ignore_dark_internet" to "false",
+            "dht_block_ratelimit" to "100000",
+        ),
     )
 
     private fun until(ms: Long, ok: () -> Boolean): Boolean {
