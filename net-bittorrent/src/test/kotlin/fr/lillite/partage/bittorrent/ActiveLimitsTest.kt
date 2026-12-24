@@ -65,7 +65,7 @@ class ActiveLimitsTest {
         // still at the shipped values: they move
         val moved = old.withMeasuredActive()
         assertEquals(maxOf(200, d), moved.activeLimit)
-        assertEquals(1, moved.activeRev)
+        assertEquals(ActiveLimits.ACTIVE_REV, moved.activeRev)
         // set by the user (here lower on purpose): kept
         val mine = old.copy(activeLimit = 7, activeSeeds = 9).withMeasuredActive()
         assertEquals(7, mine.activeLimit)
@@ -74,6 +74,24 @@ class ActiveLimitsTest {
         // once only: a later choice of the user is never moved again
         val later = moved.copy(activeLimit = 200).withMeasuredActive()
         assertEquals(200, later.activeLimit)
+    }
+
+    @Test fun rs92aTheAndroidBenchLowersOnlyWhatTheOldCostSet() {
+        ActiveLimits.phone = ActiveLimits.Phone(16 * gib, 32_768)
+        val was = ActiveLimits.default(16 * gib, 32_768, ActiveLimits.MEASURED_REV1)
+        val now = ActiveLimits.default(16 * gib, 32_768)
+        assertEquals("100 ms / 70 µs", 1428, was)
+        assertEquals("100 ms / 120 µs (émulateur Android)", 833, now)
+        val rev1 = BtSettings.preset(BtProfile.MAX_SPEED).copy(activeLimit = was, activeDownloads = was, activeSeeds = 5000, activeRev = 1)
+        val moved = rev1.withMeasuredActive()
+        // set by the old cost: now the Android value
+        assertEquals(now, moved.activeLimit)
+        assertEquals(now, moved.activeDownloads)
+        // set by the user: kept, even far above the safe value
+        assertEquals(5000, moved.activeSeeds)
+        assertEquals(ActiveLimits.ACTIVE_REV, moved.activeRev)
+        // once only
+        assertEquals(moved.copy(activeLimit = was), moved.copy(activeLimit = was).withMeasuredActive())
     }
 
     @Test fun rs92cTheSettingsGoUpToTheCeiling() {
