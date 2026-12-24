@@ -41,6 +41,7 @@ site's behaviour.
 | Web interface HTTPS certificate key | EC P-256 key made in the Android Keystore, never exportable; an imported certificate (PKCS#12) is sealed in `webui-cert-importe.bin` (LE-3) |
 | Mutable torrents publishing key (BEP 46) | 32-byte ed25519 seed sealed by `KeystoreSealer` in `mutable-cle.bin`, kept by the backups; every published link is signed with it, and every value read from the DHT has its signature checked by the app before use; a private torrent is never published (LF-10, LF-11) |
 | Keys of the reviews and of the list of torrents ([PP-09](specs/PP-09-avis-et-listes.en.md)) | drawn from the same sealed seed by SHA-256(seed + use), one key per use, never written in clear; every review read has its signature checked with the key of the torrent read; nothing is written to or read from a DHT for a private torrent (LF-13, LF-14, LF-23) |
+| Telegram bot token, e-mail application password | sealed by `KeystoreSealer` in `notify-secrets.bin`, never shown again (LE-47, LE-49) |
 | Torznab indexer API key, proxy passwords | **plain text** in the app's private preferences (open problem, see [PROBLEMES-OUVERTS.en.md](PROBLEMES-OUVERTS.en.md)) |
 | Log | recognised secrets (keys, passkeys, passwords) are masked when written |
 
@@ -86,6 +87,28 @@ site's behaviour.
   networks in for this link only: before any other check, any other address asked answers it 404 (never
   405 or 421), those addresses have their own places (8 connections, 2 per address) and never take the
   local network's; once no such link is valid, they are cut again before anything is read.
+
+## Remote notifications (Telegram, e-mail)
+
+- Everything is off until the user sets up their own bot or their own account (LE-46).
+- The bot token and the application password are sealed by `KeystoreSealer` in `notify-secrets.bin`,
+  never shown again, never written to the log (their `toString` is masked); a network error message
+  that would hold the API address (hence the token) is replaced (LE-47).
+- Messages hold no tracker address, no passkey, no link: addresses and any run of 24 or more
+  alphanumeric characters are removed; torrent names are only sent if the user turns it on (off by
+  default) (LE-51).
+- The bot only obeys the chosen private conversation (never a group, whose members could all
+  command); a message from anywhere else is ignored and logged, one line per conversation and per hour.
+  Messages sent while the app was closed are never run. `/add` only accepts a magnet link. `/list`
+  gives the torrent names even with the names option off: it is an explicit request, from your own
+  conversation only (LE-48).
+- E-mail: STARTTLS is required when chosen (a server that does not offer it is refused, never a fallback
+  to plain text), the certificate name is checked, addresses holding a line break are refused (SMTP
+  command injection) (LE-49).
+- Telegram goes through the app's HTTP client; e-mail opens its own connection (system DNS) after
+  checking the VPN kill switch. Nothing leaves during a cut: notices wait (6 h at most) without spending
+  a try, and the cut is told once the VPN is back (LE-50).
+- The diagnostic report holds neither the e-mail addresses nor the Telegram conversation.
 
 ## Bug reports and diagnostics
 

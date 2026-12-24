@@ -41,6 +41,7 @@ peuvent pas garantir le comportement de chaque site.
 | Clé du certificat HTTPS de l'interface web | clé EC P-256 créée dans le coffre Android, jamais exportable ; un certificat importé (PKCS#12) est scellé dans `webui-cert-importe.bin` (LE-3) |
 | Clé de publication des torrents mutables (BEP 46) | graine ed25519 de 32 octets scellée par `KeystoreSealer` dans `mutable-cle.bin`, gardée par les sauvegardes ; chaque lien publié est signé par cette clé, et chaque valeur lue dans la DHT voit sa signature vérifiée par l'appli avant usage ; un torrent privé n'est jamais publié (LF-10, LF-11) |
 | Clés des avis et de la liste de torrents ([PP-09](specs/PP-09-avis-et-listes.md)) | tirées de la même graine scellée par SHA-256(graine + usage), une clé par usage, jamais écrites en clair ; chaque avis lu voit sa signature vérifiée avec la clé du torrent lu ; rien n'est écrit ni lu dans une DHT pour un torrent privé (LF-13, LF-14, LF-23) |
+| Jeton du bot Telegram, mot de passe d'application de l'e-mail | scellés par `KeystoreSealer` dans `notify-secrets.bin`, jamais réaffichés (LE-47, LE-49) |
 | Clé API d'un indexeur Torznab, mots de passe de proxy | **en clair** dans les préférences privées de l'appli (problème ouvert, voir [PROBLEMES-OUVERTS.md](PROBLEMES-OUVERTS.md)) |
 | Journal | les secrets reconnus (clés, passkeys, mots de passe) sont masqués à l'écriture |
 
@@ -90,6 +91,28 @@ peuvent pas garantir le comportement de chaque site.
   lui répond 404 (jamais 405 ni 421), ces adresses ont leurs propres places (8 connexions, 2 par
   adresse) et ne prennent jamais celles du réseau local ; dès qu'aucun lien de ce genre n'est valable,
   elles sont de nouveau coupées avant toute lecture.
+
+## Notifications à distance (Telegram, e-mail)
+
+- Tout est coupé tant que l'utilisateur n'a pas mis son propre bot ou son propre compte (LE-46).
+- Le jeton du bot et le mot de passe d'application sont scellés par `KeystoreSealer` dans
+  `notify-secrets.bin`, jamais réaffichés, jamais écrits dans le journal (leur `toString` est masqué) ;
+  un message d'erreur réseau qui contiendrait l'adresse de l'API (donc le jeton) est remplacé (LE-47).
+- Les messages ne contiennent ni adresse de tracker, ni passkey, ni lien : les adresses et toute suite
+  de 24 caractères alphanumériques ou plus sont retirées ; les noms de torrents ne sont envoyés que si
+  l'utilisateur l'active (coupé par défaut) (LE-51).
+- Le bot n'obéit qu'à la conversation privée choisie (jamais un groupe, dont tous les membres
+  pourraient commander) ; un message d'ailleurs est ignoré et noté au journal, une ligne par conversation
+  et par heure. Les messages envoyés pendant que l'appli était fermée ne sont jamais exécutés.
+  `/ajouter` n'accepte qu'un lien magnet. `/liste` donne les noms des torrents même si l'option des noms
+  est coupée : c'est une demande explicite, depuis ta seule conversation (LE-48).
+- E-mail : STARTTLS obligatoire quand il est choisi (un serveur qui ne le propose pas est refusé, jamais
+  de repli en clair), nom du certificat vérifié, adresses refusées si elles contiennent un retour à la
+  ligne (injection de commandes SMTP) (LE-49).
+- Telegram passe par le client HTTP de l'appli ; l'e-mail ouvre sa propre connexion (DNS du système)
+  après avoir vérifié la coupure VPN. Pendant une coupure rien ne sort : les avis attendent (6 h au
+  plus) sans compter d'essai, et la coupure est racontée au retour du VPN (LE-50).
+- Le rapport de diagnostic ne contient ni les adresses e-mail ni la conversation Telegram.
 
 ## Rapports de bug et diagnostic
 
