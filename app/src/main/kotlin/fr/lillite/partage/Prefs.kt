@@ -683,6 +683,8 @@ data class UserSettings(
     val autoDownloadUpdate: Boolean = true,
     /** What happens to finished files (lot F). */
     val files: FilesSettings = FilesSettings(),
+    /** The built-in player (cahier LG, Réglages › Lecteur), shared by BitTorrent, eMule and « Mes fichiers ». */
+    val player: fr.lillite.partage.core.media.PlayerSettings = fr.lillite.partage.core.media.PlayerSettings(),
     /** The BitTorrent tab: list layout, units, notifications (lot 1a, LA-4, LA-14 to LA-21). */
     val btTab: BtTabSettings = BtTabSettings(),
     /**

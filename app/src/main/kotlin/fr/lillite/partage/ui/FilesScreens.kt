@@ -228,6 +228,7 @@ fun LibraryScreen(vm: MainViewModel) {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), placeholder = { Text("Chercher dans mes fichiers") }, singleLine = true)
+            fr.lillite.partage.player.ResumeRow(vm, reload)
             val all = items.orEmpty()
             FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
                 FilterChip(type == null, { type = null }, { Text("Tout (${all.size})") })
@@ -322,6 +323,10 @@ private fun FileActions(vm: MainViewModel, item: Library.Item, close: () -> Unit
                 verdicts[item.file.path]?.let { Text(verdictText(it), color = verdictColor(it)) }
                 status?.let { Text(it, Modifier.padding(top = 6.dp)) }
                 Spacer(Modifier.padding(4.dp))
+                // LG-1: a film or a song plays in the built-in player (or the one chosen in Réglages › Lecteur)
+                if (fr.lillite.partage.core.media.SubtitleNeighbours.isMedia(item.file.name)) {
+                    Button({ vm.playFile(item.file); close() }, Modifier.fillMaxWidth().testTag("fichier-lire")) { Text(stringResource(fr.lillite.partage.R.string.lecteur_lire)) }
+                }
                 Button({ if (settings.files.warnDangerous && danger.level != Danger.Level.NONE) warn = danger else { vm.openFile(item.file); close() } }, Modifier.fillMaxWidth()) { Text("Ouvrir") }
                 OutlinedButton({ vm.shareFile(item.file) }, Modifier.fillMaxWidth()) { Text("Partager") }
                 if (archive && Extractor.kindOf(item.file) == Extractor.Kind.RAR && vm.rarExtension() !is fr.lillite.partage.files.RarExtension.State.Ready) {

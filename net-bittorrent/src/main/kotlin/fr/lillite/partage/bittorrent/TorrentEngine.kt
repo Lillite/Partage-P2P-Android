@@ -874,6 +874,15 @@ class TorrentEngine(
         return srv.url(id, index, f.name)
     }
 
+    /**
+     * LG-2: which parts of file [index] are already downloaded, in [buckets] slices, for the
+     * progress bar of the built-in player; null when the torrent or the file is unknown.
+     */
+    fun fileAvailability(id: String, index: Int, buckets: Int = 200): BooleanArray? {
+        val f = streamSource.file(id, index) ?: return null
+        return fr.lillite.partage.core.media.Availability.buckets(f.offset, f.size, f.pieceLength, buckets) { streamSource.have(id, it) }
+    }
+
     // ---- Torrent creation ----
 
     /**

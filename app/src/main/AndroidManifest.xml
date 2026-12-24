@@ -15,6 +15,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- LG-1: the built-in player goes on in the background for audio (Media3 session) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Android 16+: downloads shown as live updates (CF-69). -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
@@ -119,6 +121,26 @@
         <!-- « Télécharger avec Partage P2P » in any app's Share menu (CF-75): a text holding magnet or ed2k
              links, a .torrent file or an eMule collection. The menu entry « Envoyer à un ami » stays as it is. -->
         <!-- LA-20: target of the BitTorrent icon shortcuts, never started by other apps -->
+        <!-- LG-1 to LG-11: the built-in player, full screen, picture in picture -->
+        <activity
+            android:name=".player.PlayerActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.lecteur"
+            android:autoRemoveFromRecents="true"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+        <!-- LG-1: the player's session (notification, headset, Bluetooth, lock screen) -->
+        <service
+            android:name=".player.PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
         <activity
             android:name=".BtShortcutActivity"
             android:exported="false"

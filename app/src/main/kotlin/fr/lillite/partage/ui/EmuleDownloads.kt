@@ -518,6 +518,9 @@ fun Ed2kDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit) {
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Plus d'actions") }
                         DropdownMenu(menu, { menu = false }) {
+                            if (d != null && fr.lillite.partage.core.media.SubtitleNeighbours.isMedia(d.name)) {
+                                DropdownMenuItem({ Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lecteur_lire)) }, { vm.ed2kPlay(id); menu = false })
+                            }
                             DropdownMenuItem({ Text(if (d?.finished == true) "Ouvrir" else "Aperçu (ouvrir le début)") }, { vm.ed2kOpen(id); menu = false })
                             if (d != null && !d.finished) {
                                 DropdownMenuItem({ Text("Arrêter (oublie les sources)") }, { vm.ed2kStop(listOf(id)); menu = false })

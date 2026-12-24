@@ -323,6 +323,7 @@ private fun FilesTab(vm: MainViewModel, id: String, d: BtDetail) {
                             DropdownMenuItem({ Text("Renommer…") }, { renaming = f.index; open = false })
                             if (f.path.substringAfterLast('.', "").lowercase() in StreamServer.playable) {
                                 DropdownMenuItem({ Text("Lire pendant le téléchargement") }, { vm.play(id, f.index, f.path); open = false })
+                                DropdownMenuItem({ Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lecteur_lire_autre_appli)) }, { vm.playWith(id, f.index, f.path); open = false })
                             }
                         }
                     }
