@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -86,9 +87,16 @@ fun WhatsNewDialog(vm: MainViewModel, seen: List<String>) {
         title = { Text(if (version != null) "Nouveautés de la version $version" else "Nouveautés") },
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                sections.forEach { s ->
+                sections.forEachIndexed { n, s ->
                     Text(s.title, Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                     s.lines.forEach { Text("• $it", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall) }
+                    // OA-75: « Y aller » opens the new function at its place (the window is then seen)
+                    fr.lillite.partage.nav.NewsLinks.target(s.title)?.let { target ->
+                        TextButton({
+                            vm.newsShown(sections.map { it.title })
+                            vm.goToTarget(target)
+                        }, Modifier.testTag("nouveautes-y-aller-$n")) { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_y_aller)) }
+                    }
                 }
             }
         },

@@ -20,6 +20,11 @@ permissions:
   contents: read
 jobs:
   signaler:
+    # Un robot entièrement sauté (PR en brouillon : robots lourds gardés) n'a lancé aucun test, donc
+    # aucune rechute à signaler : sans cette garde, chacune de ses fins occupait une machine de la
+    # file pour rien (près de la moitié des exécutions, mesuré le 23 déc.). Un robot annulé reste lu : un job fini
+    # avant l'annulation peut porter une annotation.
+    if: github.event.workflow_run.conclusion != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

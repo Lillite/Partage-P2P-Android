@@ -434,6 +434,8 @@
         <item quantity="other">%1$d personnes signalent un faux.</item>
     </plurals>
     <string name="notes_kad_nomme">nommé « %1$s »</string>
+    <string name="flux_direct_mots">Filtrer par mots</string>
+    <string name="flux_direct_mots_aide">Chaque mot doit commencer un mot du nom ; « -mot » écarte les noms qui le contiennent.</string>
     <!-- RS-37, RS-41 -->
     <string name="partout_titre">Chercher partout</string>
     <string name="partout_aide">Toutes les sources sûres sont allumées : DHT et ses échanges, index des torrents et ce qui le remplit, scrapes, échange de sources et index local eMule, moisson des serveurs, recherche en direct, sources des résultats demandées aux trackers publics, Internet Archive, PeerTube, Flux lu en arrière-plan. Chaque source garde son propre interrupteur. Coupé, chaque source revient comme avant.</string>

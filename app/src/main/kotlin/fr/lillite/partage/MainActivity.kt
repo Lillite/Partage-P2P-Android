@@ -391,7 +391,10 @@ private fun Root(vm: MainViewModel) {
         // A new version: its window opens by itself, wherever the user is (Réglages › Mises à jour stays).
         val ctx = LocalContext.current
         val newsPending = remember(prefs.newsSeen) { WhatsNew.titles(ctx).any { it !in prefs.newsSeen } }
-        fr.lillite.partage.ui.UpdateDialog(vm, blocked = newsPending)
+        // OA-76: the tour of the reorganisation, once, after « Quoi de neuf »; the update window waits for both
+        val touring = !newsPending && fr.lillite.partage.nav.AppTour.ID !in prefs.tourSeen
+        fr.lillite.partage.ui.UpdateDialog(vm, blocked = newsPending || touring)
+        if (touring) fr.lillite.partage.ui.AppTourDialog(vm)
     }
     // BB-1 to BB-7: five chosen pages + « Plus » at the bottom; a side rail with every page on a wide screen
     val feedModel: FeedModel = androidx.lifecycle.viewmodel.compose.viewModel()

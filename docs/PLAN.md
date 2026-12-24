@@ -1,0 +1,89 @@
+# Plan de l'appli
+
+*English: [PLAN.en.md](PLAN.en.md).*
+
+Toutes les pages de l'appli, chacune à sa place unique, **générées depuis le code** (le registre des pages, `app/src/main/kotlin/fr/lillite/partage/nav/PageRegistry.kt`). L'appli montre le même arbre dans Réglages › Plan de l'appli. Chaque page donne la route qui l'ouvre (`openSettings`) ou son onglet, et ses anciennes routes, qui marchent toujours.
+
+Un test JVM (`AppPlanTest`) échoue quand ce fichier ne correspond plus au registre. Pour le régénérer : `PLAN_ECRIRE=1 ./gradlew :app:testDebugUnitTest --tests '*AppPlanTest*'`.
+
+- **Accueil** (onglet `home`)
+  - Mes fichiers (onglet `files`), aussi : `library`
+  - Tous les transferts (onglet `transfers`), aussi : `transfers`
+- **Recherche** (onglet `search`)
+  - Sites
+    - Comptes
+      - Trackers privés (`privatetrackers`)
+    - Extensions qBittorrent
+      - Extensions de recherche qBittorrent (`qbt-plugins`)
+  - Réglages de la recherche
+    - Sources
+      - Sources de la recherche (`search-sources`)
+  - Liste de souhaits
+    - Liste de souhaits et séries (`wishes`)
+- **Flux** (onglet `feed`)
+  - Gestion des flux et règles
+    - Flux RSS et téléchargement automatique (`rss`)
+- **BitTorrent** (onglet `torrents`)
+  - Outils
+    - Créer un torrent (`create`)
+    - Trackers publics (`trackers`)
+    - Seedbox (`seedbox`)
+    - Index des torrents (`index`)
+  - Statistiques (`stats`)
+  - Réglages (`bt-reglages`)
+    - Connexion (`CONNECTION`)
+      - Découverte de pairs (`DISCOVERY`)
+      - Connexion avancée
+        - Connexion avancée BitTorrent (`bt-connexion-avancee`)
+    - Débits (`RATES`)
+      - Débits avancés BitTorrent (`bt-rates`)
+      - Téléchargement et file d'attente (`QUEUE`)
+      - Disque et mémoire (`DISK`)
+      - Partage (`SEEDING`)
+    - Sécurité
+      - Filtre IP et pairs bannis (`ipfilter`)
+      - Sécurité BitTorrent (`bt-security`)
+      - Sécurité et confidentialité (`SECURITY`)
+    - Automatisation
+      - Vitesse réduite et planificateur (`schedule`)
+      - Automatisation BitTorrent (`bt-automation`)
+      - Organisation des téléchargements (`organize`)
+    - Avancé (`ADVANCED`)
+      - Éditeur brut libtorrent (`raw`)
+- **eMule** (onglet `emule`)
+  - Réglages (`emule`)
+    - Connexion
+      - Connexion avancée
+        - Connexion avancée eMule (`emule-connexion-avancee`)
+  - Outils (`emule-outils`)
+- **Réglages** (onglet `settings`)
+  - Application, batterie et stockage (`app`)
+  - Apparence et affichage (`display`)
+  - Protection (`protection`)
+  - Ce que j'ai changé (`changes`)
+  - Sauvegarde complète (`fullbackup`)
+  - Nouveau téléphone et synchronisation (`passage`)
+  - Profils et règles réseau (`netprofiles`)
+  - Règles automatiques (`rules`)
+  - Trafic des deux réseaux (`traffic`)
+  - Commande externe (`commands`)
+  - Interface web (`webui`)
+  - Piloter un autre Partage P2P (`remote`)
+  - Centre de santé (`sante`)
+    - Diagnostic
+      - Garder l'appli active (`keepalive`)
+      - Journal, plantages et rapports (`diagnostic`), anciennes routes : `bug`, `crashes`, `health`, `journal`
+  - Mises à jour (`update`)
+  - Nouveautés (`news`)
+  - Sauvegarde des réglages (`backup`)
+  - Aide et glossaire (`help`)
+  - Plan de l'appli (`plan`)
+  - Origines, projets et licences (`origins`)
+  - Fichiers
+    - Fichiers terminés (`files`)
+    - Empreintes d'un fichier (`fingerprint`)
+    - Place occupée (`space`)
+    - Corbeille (`trash`)
+  - Tous les réseaux (`allnetworks`), anciennes routes : `networks`
+    - État des ports
+      - État des ports de chaque réseau (`ports-tous-les-reseaux`)
