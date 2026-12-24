@@ -10,6 +10,7 @@ bienvenue ; ouvrez d'abord une discussion pour convenir de l'approche.
 | Problème | Détail | Piste |
 |---|---|---|
 | Secrets en clair dans les réglages | `Indexer.apiKey` et mots de passe de proxy sont dans le JSON des réglages (ceux de l'interface web sont scellés depuis le lot 4a, LE-8) | les sceller par `KeystoreSealer` comme les autres clés, avec migration des valeurs existantes |
+| Mots de passe de l'interface web chiffrés, pas hachés | ils sont scellés par `KeystoreSealer` (chiffrement réversible) et comparés en clair à la connexion (`WebAuth.login`) ; le critère `crypto_password_storage` d'OpenSSF Best Practices demande un hachage lent salé par utilisateur ([OPENSSF.md](OPENSSF.md)) | garder un hachage PBKDF2 ou scrypt salé (le mot de passe lui-même n'est plus nécessaire après sa saisie), migration des mots de passe déjà scellés au premier démarrage |
 
 ## Interface
 

@@ -9,13 +9,19 @@ import javax.xml.parsers.DocumentBuilderFactory
 
 /** CF-62 (LG-2, LG-11): every French text of the app has its English translation, with the same values. */
 class StringsTest {
+    /** Every text of [folder]: strings.xml and the files of each part of the app (strings_flux.xml…, lot L3). */
     private fun texts(folder: String): Map<String, String> {
-        val file = File("src/main/res/$folder/strings.xml")
-        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
-        val nodes = doc.getElementsByTagName("string")
-        return (0 until nodes.length).map { nodes.item(it) as org.w3c.dom.Element }
-            .filter { it.getAttribute("translatable") != "false" }
-            .associate { it.getAttribute("name") to it.textContent }
+        val files = File("src/main/res/$folder").listFiles { f -> f.name.matches(Regex("""strings(_\w+)?\.xml""")) }.orEmpty().sortedBy { it.name }
+        assertTrue("$folder : strings.xml", files.any { it.name == "strings.xml" })
+        val all = mutableMapOf<String, String>()
+        for (file in files) {
+            val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
+            val nodes = doc.getElementsByTagName("string")
+            (0 until nodes.length).map { nodes.item(it) as org.w3c.dom.Element }
+                .filter { it.getAttribute("translatable") != "false" }
+                .forEach { assertTrue("${file.name} : ${it.getAttribute("name")} en double", all.put(it.getAttribute("name"), it.textContent) == null) }
+        }
+        return all
     }
 
     private fun values(text: String): Set<String> = Regex("""%(\d+\$)?[sdf]""").findAll(text).map { it.value }.toSet()
@@ -27,6 +33,27 @@ class StringsTest {
         assertTrue(fr.isNotEmpty())
         assertEquals("textes sans traduction anglaise, ou en trop", fr.keys, en.keys)
         for ((name, text) in fr) assertEquals("valeurs de $name", values(text), values(en.getValue(name)))
+    }
+
+    /** Lot L3: every text a screen of the Flux names exists in French and in English, and no French sentence stays in its code. */
+    @Test
+    fun theFluxScreensAreTranslated() {
+        val fr = texts("values")
+        val en = texts("values-en")
+        for (name in listOf("FeedScreen", "FeedRulesScreen", "RssScreen")) {
+            val source = File("src/main/kotlin/fr/lillite/partage/ui/$name.kt").readText()
+            val used = Regex("""R\.string\.(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+            assertTrue("$name lit ses textes", used.size > 40)
+            for (key in used) assertTrue("$name : $key", key in fr && key in en)
+            // A text shown to the user is never written in French in the code any more (identifiers and data apart).
+            val literal = Regex(""""(?:[^"\\\n]|\\.)*"""")
+            val word = Regex("""\b(le|la|les|des|une|pour|avec|dans|aucun|aucune|sans)\b""")
+            val french = source.lines().filterNot { it.trimStart().startsWith("//") || it.trimStart().startsWith("*") }
+                .flatMap { line -> literal.findAll(line).map { it.value }.filter { word.containsMatchIn(it) }.toList() }
+            assertEquals("$name : textes français restés dans le code", emptyList<String>(), french)
+        }
+        assertEquals("Règle « %1\$s »", fr["flux_regles_regle"])
+        assertEquals("Rule « %1\$s »", en["flux_regles_regle"])
     }
 
     @Test

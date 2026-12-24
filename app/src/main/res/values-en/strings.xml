@@ -428,4 +428,8 @@
     <string name="recherche_voir_autre">Open the %1$s result</string>
     <string name="recherche_sources_par_reseau">The same file, proven by its hash. Sources: BitTorrent %1$d · eMule %2$d</string>
     <string name="recherche_telecharger_par">Download through %1$s</string>
+    <string name="recherche_compter_sources">Count the results\' sources</string>
+    <string name="recherche_compter_sources_aide">Many sites give only a magnet link, without sources. The app then asks the public trackers, in batches, never for a private torrent nor through a proxy.</string>
+    <string name="recherche_compter_sources_dht">Also ask the DHT</string>
+    <string name="recherche_compter_sources_dht_aide">For the results no public tracker knows: three per batch of results, one after the other. Off by default: in testing, the trackers gave the sources of 87% of the results, the DHT added only one point.</string>
 </resources>
