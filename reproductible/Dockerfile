@@ -46,7 +46,7 @@ ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
 RUN curl -fsSL --retry 5 -o /tmp/rustup-init "https://static.rust-lang.org/rustup/archive/${RUSTUP}/x86_64-unknown-linux-gnu/rustup-init" \
  && echo "${RUSTUP_SHA256}  /tmp/rustup-init" | sha256sum -c - \
  && chmod +x /tmp/rustup-init && /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain "$RUST" \
-      --target aarch64-linux-android armv7-linux-androideabi x86_64-linux-android \
+      --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android \
  && rm /tmp/rustup-init && chmod -R a+rwX /opt/rustup /opt/cargo
 
 WORKDIR /src
