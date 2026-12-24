@@ -8,6 +8,7 @@ import fr.lillite.partage.bittorrent.web.Caller
 import fr.lillite.partage.bittorrent.web.Cidr
 import fr.lillite.partage.bittorrent.web.HttpRequest
 import fr.lillite.partage.bittorrent.web.HttpResponse
+import fr.lillite.partage.bittorrent.web.PasswordHash
 import fr.lillite.partage.bittorrent.web.Right
 import fr.lillite.partage.bittorrent.web.Route
 import fr.lillite.partage.bittorrent.web.Router
@@ -59,6 +60,10 @@ class WebUiServer(
     qbt: QbtSetup? = null,
     /** A route's failure, for the app's log. */
     onError: (String, Throwable) -> Unit = { _, _ -> },
+    /** The full account's password as a slow hash only (the app's way); [password] may then be "". */
+    passwordHash: PasswordHash? = null,
+    /** The guest's, the same way. */
+    guestHash: PasswordHash? = null,
 ) : AutoCloseable {
     /** Step of the last one-time code accepted, per account (full, guest): a code never serves twice. */
     private val lastTotpStep = HashMap<Boolean, Long>()
@@ -73,6 +78,8 @@ class WebUiServer(
             allowed = allowed,
             trusted = trusted,
             hosts = hosts,
+            passwordHash = passwordHash,
+            guestHash = guestHash,
         ),
         onLogin = { l -> runCatching { onLogin?.invoke(l.toEvent()) } },
     )

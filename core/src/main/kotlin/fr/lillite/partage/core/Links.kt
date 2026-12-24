@@ -13,6 +13,10 @@ sealed interface ParsedLink {
         val trackers: List<String>,
         val webSeeds: List<String>,
         val raw: String,
+        /** RS-15: xt=urn:ed2k: of a multi-hash magnet, the same file proven on eMule. */
+        val ed2k: ContentId.Ed2kHash? = null,
+        /** RS-15: xt=urn:aich: of the magnet (the eMule AICH root, base32). */
+        val aich: String? = null,
     ) : ParsedLink
 
     data class Ed2kFile(
@@ -70,6 +74,7 @@ object Links {
             }
         }
         if (v1 == null && v2 == null) return null
+        val xts = params.filter { it.first.startsWith("xt") }.map { it.second }
         return ParsedLink.Magnet(
             infoHash = v1,
             v2Hash = v2,
@@ -78,8 +83,23 @@ object Links {
             trackers = params.filter { it.first.startsWith("tr") }.map { it.second }.filter(::isTrackerUrl).distinct(),
             webSeeds = params.filter { it.first == "ws" }.map { it.second }.filter { it.startsWith("http") }.distinct(),
             raw = s,
+            ed2k = ed2kOf(xts),
+            aich = aichOf(xts),
         )
     }
+
+    /** The eD2k hash among a magnet's xt values (urn:ed2k: or urn:ed2khash:), lower-case hex. */
+    private fun ed2kOf(xts: List<String>): ContentId.Ed2kHash? = xts.firstNotNullOfOrNull { v ->
+        when {
+            v.startsWith("urn:ed2k:", true) -> v.substring(9)
+            v.startsWith("urn:ed2khash:", true) -> v.substring(13)
+            else -> null
+        }?.lowercase()?.takeIf { ContentId.HEX32.matches(it) }
+    }?.let { ContentId.Ed2kHash(it) }
+
+    /** The AICH root among a magnet's xt values (urn:aich:), upper-case base32. */
+    private fun aichOf(xts: List<String>): String? =
+        xts.firstOrNull { it.startsWith("urn:aich:", true) }?.substring(9)?.uppercase()?.takeIf { Regex("[A-Z2-7]{32}").matches(it) }
 
     /**
      * A magnet that only names an eD2k file: xt=urn:ed2k:MD4 (or urn:ed2khash:), xl= size and
@@ -92,16 +112,10 @@ object Links {
             if (k.isEmpty()) null else k.lowercase() to decode(it.substringAfter('='))
         }
         val xts = params.filter { it.first.startsWith("xt") }.map { it.second }
-        val hex = xts.firstNotNullOfOrNull { v ->
-            when {
-                v.startsWith("urn:ed2k:", true) -> v.substring(9)
-                v.startsWith("urn:ed2khash:", true) -> v.substring(13)
-                else -> null
-            }?.lowercase()?.takeIf { ContentId.HEX32.matches(it) }
-        } ?: return null
+        val hex = ed2kOf(xts)?.hex ?: return null
         val size = params.firstOrNull { it.first == "xl" }?.second?.toLongOrNull()?.takeIf { it > 0 } ?: return null
         val name = params.firstOrNull { it.first == "dn" }?.second?.takeIf { it.isNotBlank() } ?: return null
-        val aich = xts.firstOrNull { it.startsWith("urn:aich:", true) }?.substring(9)?.uppercase()?.takeIf { Regex("[A-Z2-7]{32}").matches(it) }
+        val aich = aichOf(xts)
         return ParsedLink.Ed2kFile(ContentId.Ed2kHash(hex), safeName(name), size, emptyList(), aich)
     }
 

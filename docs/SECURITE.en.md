@@ -37,7 +37,7 @@ site's behaviour.
 | Data | Storage |
 |---|---|
 | Site keys, media database keys, VirusTotal key, private RSS feed addresses, seedbox access | sealed by `KeystoreSealer` (AES-256-GCM, key generated inside the Android Keystore, never exportable) |
-| Web interface passwords and its API keys | sealed by `KeystoreSealer` in `webui-secrets.bin`; the old settings field is only emptied once the sealed file reads back the same (LE-8) |
+| Web interface passwords and its API keys | the passwords are never kept, even sealed: only their salted PBKDF2-HMAC-SHA512 hash (100,000 rounds, 16-byte salt, 64 bytes, qBittorrent's scheme); hashes and keys sealed by `KeystoreSealer` in `webui-secrets.bin`, saved in the encrypted backup; a file from an earlier version is hashed when first read; the old settings field is only emptied once the sealed file reads back the same (LE-8). A password sent with Basic and already checked is recognised by its HMAC under a key drawn at start-up, in memory only; at most two hashes computed at a time, so that a burst of wrong passwords cannot hold the phone. Going back to an earlier app version closes the web interface until a password is chosen again |
 | Web interface HTTPS certificate key | EC P-256 key made in the Android Keystore, never exportable; an imported certificate (PKCS#12) is sealed in `webui-cert-importe.bin` (LE-3) |
 | Telegram bot token, e-mail application password | sealed by `KeystoreSealer` in `notify-secrets.bin`, never shown again (LE-47, LE-49) |
 | Torznab indexer API key, proxy passwords | **plain text** in the app's private preferences (open problem, see [PROBLEMES-OUVERTS.en.md](PROBLEMES-OUVERTS.en.md)) |
