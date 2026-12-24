@@ -221,4 +221,4 @@
 - Media info (codecs, resolution, HDR, channels, bit rate) and a contact sheet of 9 to 16 frames to save or share.
 - « Open with » VLC, mpv or MX Player passes them the title, the position and the subtitles, and keeps the position on return. Settings › Player to choose everything, the default player included.
 - « Play on TV »: a Chromecast, a Google TV or a DLNA TV on the same Wi-Fi plays the film with its subtitles; the phone becomes the remote and takes over at the same position. Nothing goes through the Internet or the VPN.
-- Online subtitles from OpenSubtitles.com with your own key: first those made exactly for your file, loaded in one tap.
+- Online subtitles from OpenSubtitles with your own key: first those made exactly for your file, loaded in one tap.
