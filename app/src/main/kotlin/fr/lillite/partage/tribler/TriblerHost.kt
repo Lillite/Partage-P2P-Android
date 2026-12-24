@@ -17,7 +17,23 @@ enum class TriblerStopKind { BT_STOPPED, KILL_SWITCH, SETTINGS, NO_INTERFACE, NO
 data class TriblerBlock(val kind: TriblerStopKind, val text: String, val reason: TriblerStopReason? = null, val port: Int = 0)
 
 /** What the screen shows: the node's status when it runs, else why it is stopped. */
-data class TriblerView(val status: TriblerNode.Status?, val block: TriblerBlock?)
+data class TriblerView(val status: TriblerNode.Status?, val block: TriblerBlock?, val tunnels: TunnelView? = null)
+
+/**
+ * LH-17: the tunnels as the screen shows them: off (and why), or what runs. [ourRate] is what our
+ * circuits carry now, [carriedRate] what we carry for others (both bytes per second).
+ */
+data class TunnelView(
+    val running: Boolean,
+    val missing: String? = null,
+    val counts: fr.lillite.partage.tribler.tunnels.TunnelCounts = fr.lillite.partage.tribler.tunnels.TunnelCounts(),
+    val flags: Int = 0,
+    val hold: fr.lillite.partage.tribler.tunnels.RelayHold? = fr.lillite.partage.tribler.tunnels.RelayHold.OFF,
+    val ourRate: Long = 0,
+    val carriedRate: Long = 0,
+    /** LH-18: searches leave through a circuit (tunnels running and the setting on). */
+    val searchThroughTunnels: Boolean = false,
+)
 
 /**
  * LH-7 to LH-11: the Tribler node of the app. Runs while BitTorrent runs and the settings allow it;
@@ -38,7 +54,26 @@ class TriblerHost(
     private val chosenInterface: () -> String,
     private val version: String,
     private val sealer: fr.lillite.partage.ed2k.SecretSealer?,
+    /** LH-16: on Wi-Fi or Ethernet now, and charging: the relay for others needs both by default. */
+    private val onWifi: () -> Boolean = { false },
+    private val charging: () -> Boolean = { false },
+    /** LH-13: the socket the gate opened, as a file descriptor the tunnel engine takes over (Android: a dup). */
+    private val descriptor: ((DatagramSocket) -> Int)? = null,
+    /** LH-14: the tunnel engine of the node now (null: none), for the anonymous BitTorrent sessions. */
+    private val onTunnels: (fr.lillite.partage.tribler.tunnels.TunnelTransport?) -> Unit = {},
 ) {
+    /** LH-16: what we do for others, from the settings, the network, the charger and the ceiling. */
+    private val policy = fr.lillite.partage.tribler.tunnels.RelayPolicy()
+
+    @Volatile private var relayFlags = 0
+
+    /** LH-17: the rate of our circuits, from their byte sums between two looks. */
+    @Volatile private var ourRate = 0L
+
+    private var lastOur = -1L
+
+    private var lastOurAt = 0L
+
     @Volatile private var node: TriblerNode? = null
 
     @Volatile private var block: TriblerBlock? = null
@@ -46,9 +81,30 @@ class TriblerHost(
     @Volatile private var running: Want? = null
 
     /** What the running node was started with: any change restarts it. */
-    private data class Want(val port: Int, val storeSize: Int, val maxPeers: Int, val bind: InetAddress?, val chosen: String)
+    private data class Want(val port: Int, val storeSize: Int, val maxPeers: Int, val bind: InetAddress?, val chosen: String, val tunnels: Boolean)
 
-    fun view() = TriblerView(node?.status()?.takeIf { it.running }, block)
+    fun view(): TriblerView {
+        val n = node
+        return TriblerView(n?.status()?.takeIf { it.running }, block, tunnelView(n))
+    }
+
+    private fun tunnelView(n: TriblerNode?): TunnelView {
+        val missing = fr.lillite.partage.tribler.tunnels.TunnelTransports.unavailable()?.let { it.message ?: it.javaClass.simpleName }
+        val engine = n?.tunnelEngine() ?: return TunnelView(false, missing)
+        return TunnelView(true, null, engine.counts(), relayFlags, policy.hold, ourRate, policy.carriedPerSecond, settings().triblerSearchThroughTunnels)
+    }
+
+    /** LH-16, LH-17: the relay's flags again, and our circuits' rate (every [apply], so every 15 s). */
+    private fun followTunnels(s: BtSettings) {
+        val engine = node?.tunnelEngine()
+        val counts = engine?.counts() ?: fr.lillite.partage.tribler.tunnels.TunnelCounts()
+        val now = System.currentTimeMillis()
+        val rules = fr.lillite.partage.tribler.tunnels.RelayRules(s.triblerRelay, s.triblerExit, s.triblerRelayWifiCharging, s.triblerRelayCeilingKiB)
+        relayFlags = policy.flags(rules, onWifi(), charging(), counts, now)
+        if (lastOur >= 0 && now > lastOurAt) ourRate = (counts.ourBytes - lastOur).coerceAtLeast(0) * 1000 / (now - lastOurAt)
+        lastOur = counts.ourBytes
+        lastOurAt = now
+    }
 
     /** The running node, for the search; null when stopped. */
     fun current(): TriblerNode? = node
@@ -58,8 +114,11 @@ class TriblerHost(
         val binds = bindAddress()
         val why = blocked(s, binds)
         val n = node
-        val want = Want(port(s), s.triblerStoreSize, s.triblerMaxPeers, binds.firstOrNull { it == null || it is java.net.Inet4Address }, chosenInterface())
+        val tunnels = s.triblerTunnels && fr.lillite.partage.tribler.tunnels.TunnelTransports.unavailable() == null
+        val want = Want(port(s), s.triblerStoreSize, s.triblerMaxPeers, binds.firstOrNull { it == null || it is java.net.Inet4Address }, chosenInterface(), tunnels)
+        followTunnels(s)
         if (n != null && (why != null || want != running)) {
+            runCatching { onTunnels(null) }
             runCatching { n.close() }
             node = null
             running = null
@@ -99,13 +158,27 @@ class TriblerHost(
                 return socket
             }
         }
-        val n = TriblerNode(key(), port, gate, answerOthers = { settings().triblerAnswer }, version = version, storeCapacity = want.storeSize, maxPeers = want.maxPeers)
+        // LH-13: with the tunnels, one socket for both (the engine takes it over); our flags follow the relay rules
+        // LH-18: searches through a circuit of the same length as an anonymous torrent's, while the setting says so
+        val tunnels = if (want.tunnels) {
+            fr.lillite.partage.tribler.TunnelOptions(
+                flags = { relayFlags },
+                descriptor = descriptor,
+                searchThroughTunnels = { settings().triblerSearchThroughTunnels },
+                searchHops = { settings().triblerHops },
+            )
+        } else {
+            null
+        }
+        val n = TriblerNode(key(), port, gate, answerOthers = { settings().triblerAnswer }, version = version, storeCapacity = want.storeSize, maxPeers = want.maxPeers, tunnels = tunnels)
         runCatching { n.start() }
             .onSuccess {
                 node = n
                 running = want
                 failures = 0
-                Journal.i("Tribler", "Nœud Tribler en marche sur le port UDP $port")
+                lastOur = -1
+                Journal.i("Tribler", "Nœud Tribler en marche sur le port UDP $port" + if (tunnels != null) ", tunnels anonymes prêts" else "")
+                runCatching { onTunnels(n.tunnelEngine()) }
             }
             .onFailure { e ->
                 runCatching { n.close() }
@@ -165,6 +238,7 @@ class TriblerHost(
     }
 
     @Synchronized fun close() {
+        runCatching { onTunnels(null) }
         runCatching { node?.close() }
         node = null
         running = null

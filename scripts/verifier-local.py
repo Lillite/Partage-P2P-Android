@@ -43,7 +43,7 @@ MIROIR_MAVEN = "https://maven-central.storage-download.googleapis.com/maven2/"
 # limité à leurs groupes. Sans accès à dl.google.com, le bilan dit lequel manque.
 GOOGLE_MAVEN = 'google { content { includeGroupByRegex("androidx\\\\..*"); includeGroupByRegex("com\\\\.google\\\\.android\\\\..*") } }'
 # Modules du miroir JVM, dans l'ordre des dépendances.
-MODULES = ["third-party/jed2k", "third-party/libtorrent4j", "core", "extension-python-contrat", "search", "net-i2p", "net-ed2k", "net-bittorrent"]
+MODULES = ["third-party/jed2k", "third-party/libtorrent4j", "core", "extension-python-contrat", "search", "net-i2p", "net-ed2k", "net-tribler", "net-bittorrent"]
 # Les dépendances Android n'existent pas sur la JVM : leur équivalent JVM (même bibliothèque).
 EQUIVALENTS = {"coroutines-android": "coroutines-core"}
 CONFIGS = ("api", "implementation", "compileOnly", "runtimeOnly", "testImplementation", "testRuntimeOnly", "testCompileOnly",

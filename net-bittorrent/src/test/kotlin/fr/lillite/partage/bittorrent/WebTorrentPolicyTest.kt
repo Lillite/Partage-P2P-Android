@@ -107,4 +107,12 @@ class WebTorrentPolicyTest {
         assertEquals(WebTorrentShare(1, 4), t.webTorrent)
         assertEquals(25, t.webTorrent.percent)
     }
+
+    /** LH-14: a torrent sent through the Tribler tunnels never gets WebTorrent, whatever else says yes. */
+    @Test fun neverForATorrentThroughTheTunnels() {
+        val public = listOf("udp://tracker.example:6969/announce")
+        assertTrue(webTorrentAllowed(on, false, false, public, anonymousTorrent = false))
+        assertFalse(webTorrentAllowed(on, false, false, public, anonymousTorrent = true))
+        assertFalse(webTorrentAllowed(on.copy(i2pMixed = true), false, false, emptyList(), anonymousTorrent = true))
+    }
 }

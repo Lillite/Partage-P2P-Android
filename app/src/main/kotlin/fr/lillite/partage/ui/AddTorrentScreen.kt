@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -191,6 +192,7 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                         if (req.magnet == null) Option(appText(R.string.bt_addtorrentscreen_verifier_fichiers_deja), skipCheck) { skipCheck = it }
                         Option(appText(R.string.bt_addtorrentscreen_super_seeding_diffuser), superSeed) { superSeed = it }
                         Option(appText(R.string.bt_addtorrentscreen_premiers_derniers_morceaux), firstLast) { firstLast = it }
+                        AddAnonymous(vm, req)
                         if (preview != null) {
                             AddNameAndLayout(name, { name = it }, layout, { layout = it }, savePath, preview)
                             FreeSpaceLine(savePath, preview, priorities)
@@ -265,6 +267,42 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * LH-14: « Anonyme » through the Tribler tunnels, and how many relays. Never offered for a private
+ * torrent; said plainly when the tunnels are off. Its file list is then asked through them too.
+ */
+@Composable
+private fun AddAnonymous(vm: MainViewModel, req: MainViewModel.AddRequest) {
+    val bt = remember { vm.btSettings() }
+    val small = MaterialTheme.typography.bodySmall
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    if (req.preview?.isPrivate == true) {
+        Text(appText(R.string.tribler_anonyme_prive), Modifier.padding(vertical = 2.dp), style = small, color = muted)
+        return
+    }
+    if (!bt.tribler || !bt.triblerTunnels) {
+        Text(appText(R.string.tribler_anonyme_coupe), Modifier.padding(vertical = 2.dp), style = small, color = muted)
+        return
+    }
+    Column(Modifier.fillMaxWidth().testTag("ajout-anonyme")) {
+        Option(appText(R.string.tribler_anonyme_ajout), req.anonymousHops > 0) { on -> vm.setAddAnonymous(if (on) bt.triblerHops.coerceIn(1, 3) else 0) }
+        if (req.anonymousHops > 0) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(appText(R.string.tribler_anonyme_relais), style = small)
+                for (n in 1..3) {
+                    androidx.compose.material3.FilterChip(
+                        selected = req.anonymousHops == n,
+                        onClick = { vm.setAddAnonymous(n) },
+                        label = { Text("$n") },
+                        modifier = Modifier.testTag("ajout-anonyme-$n"),
+                    )
+                }
+            }
+            Text(appText(R.string.tribler_anonyme_aide), style = small, color = muted)
         }
     }
 }

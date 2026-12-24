@@ -367,6 +367,28 @@ data class BtSettings(
     val triblerPort: Int = 0,
     // ---- fin LH-7 à LH-10
 
+    // ---- LH-13 à LH-18 (tunnels anonymes de Tribler, lot 7b)
+    /**
+     * Runs Tribler's tunnels with the Tribler node, for the torrents marked anonymous: no circuit is
+     * built while none needs one. Needs the Tribler node (see [tribler]).
+     */
+    val triblerTunnels: Boolean = true,
+    /** Relays of a new anonymous torrent, 1 to 3 (1, as Tribler: each relay divides the speed). */
+    val triblerHops: Int = 1,
+    /** New torrents are anonymous unless the add screen says otherwise. */
+    val triblerAnonymousByDefault: Boolean = false,
+    /** LH-16: relay the circuits of other Tribler users (off: we carry nobody). */
+    val triblerRelay: Boolean = false,
+    /** LH-16: be an exit for others: their traffic leaves from our address (off by default). */
+    val triblerExit: Boolean = false,
+    /** LH-16: relay (and exit) only on Wi-Fi or Ethernet, while charging. */
+    val triblerRelayWifiCharging: Boolean = true,
+    /** LH-16: what we carry for others at most, KiB/s on average over a minute (above it: no new circuit for 5 min); 0: none. */
+    val triblerRelayCeilingKiB: Int = 512,
+    /** LH-18: Tribler searches leave through a circuit (and a key drawn for them) while the tunnels have one. */
+    val triblerSearchThroughTunnels: Boolean = true,
+    // ---- fin LH-13 à LH-18
+
     // Rates
     val downloadLimit: Int = 0,
     val uploadLimit: Int = 0,

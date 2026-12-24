@@ -74,7 +74,7 @@ class AmuleKadTest {
             [eMule]
             Nick=kad
             Address=$AMULE
-            Port=${freeTcp(AMULE)}
+            Port=${AmulePorts.tcp(AMULE, reserved = setOf(udp))}
             UDPPort=$udp
             UDPEnable=1
             NewVersionCheck=0

@@ -21,7 +21,7 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
 /**
- * LH-11, LH-12: the Tribler node on BitTorrent's « Connexion avancée » page, with its state, what
+ * LH-11, LH-12, LH-17: the Tribler node on BitTorrent's « Connexion avancée » page, with its state, what
  * Tribler peers see of a search, and, when the setting is off, why it stops in plain words; then the
  * « Tribler » source in the search. Captures light and dark go with the CI reports
  * (connected_android_test_additional_output/…/captures/).
@@ -60,6 +60,11 @@ class TriblerEcranTest {
         capturer("$nom-sombre")
     }
 
+    private fun tunnelsEnMarche(engines: Engines) {
+        runCatching { compose.waitUntil(20_000) { engines.triblerView().tunnels?.running == true } }
+            .onFailure { throw AssertionError("tunnels pas démarrés : ${engines.triblerView().tunnels?.missing}", it) }
+    }
+
     @Test
     fun etatViepriveeEtRaisonDeLArret() {
         val avant = app.prefs.settings.value
@@ -82,8 +87,15 @@ class TriblerEcranTest {
             compose.onNode(hasTestTag("connexion-avancee")).performScrollToNode(hasTestTag("tribler"))
             attendre("section Tribler", hasText(ctx.getString(R.string.tribler_titre)))
             attendre("état du nœud", hasText(ctx.getString(R.string.tribler_marche, port)))
-            attendre("ce que voient les pairs", hasText(ctx.getString(R.string.tribler_vie_privee)))
+            // LH-18: when the searches go through a circuit, the page says so instead
+            attendre("ce que voient les pairs", hasText(ctx.getString(R.string.tribler_vie_privee)) or hasText(ctx.getString(R.string.tribler_vie_privee_tunnel)))
             deuxThemes("tribler")
+
+            // LH-17: the tunnels run with the node (the engine is in the APK), and we carry nothing for others by default
+            tunnelsEnMarche(engines!!)
+            compose.onNode(hasTestTag("connexion-avancee")).performScrollToNode(hasTestTag("tribler-relais"))
+            attendre("circuits et relais", hasTestTag("tribler-relais") and hasText(ctx.getString(R.string.tribler_relais_off)))
+            deuxThemes("tribler-tunnels")
 
             // the same key and port at the next start
             val cle = java.io.File(ctx.filesDir, fr.lillite.partage.tribler.TriblerHost.KEY_FILE).readBytes()

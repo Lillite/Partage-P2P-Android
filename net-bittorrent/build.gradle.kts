@@ -37,6 +37,11 @@ android.testOptions.unitTests.all {
     it.systemProperty("i2psnark.classes", rootProject.file("build/i2psnark/classes").absolutePath)
     it.systemProperty("biglybt.classes", rootProject.file("build/biglybt/classes").absolutePath)
     it.systemProperty("qbtapi.python", rootProject.file("build/qbittorrent-api/venv/bin/python").absolutePath)
+    // LH-14 (AnonymousDownloadTest): Tribler's tunnel engine (libpartagetunnels.so, beside libtorrent4j.so)
+    // and the three py-ipv8 tunnel nodes that net-tribler/interop/tunnels.sh prepares
+    it.systemProperty("java.library.path", desktopNative.parentFile.absolutePath)
+    it.systemProperty("tribler.interop", rootProject.file("net-tribler/interop").absolutePath)
+    for (p in listOf("tribler.python", "tribler.pyipv8", "tunnels.log")) System.getProperty(p)?.let { v -> it.systemProperty(p, v) }
     // LE-28..LE-34: Playwright and axe-core from interop/webui-browser.sh; the captures where CI collects them
     it.systemProperty("webui.tests", project.file("webui-tests").absolutePath)
     it.systemProperty("webui.require", (findProperty("webui.require") as String?) ?: "false")
@@ -71,6 +76,8 @@ dependencies {
     // LE-43: the remote-client code of the app drives this API, as it drives qBittorrent
     testImplementation(project(":search"))
     testImplementation(libs.coroutines.test)
+    // LH-14: the anonymous download test drives the real tunnels of Tribler (pure Kotlin module)
+    testImplementation(project(":net-tribler"))
     // i2psnark's DHT, compiled by interop/i2psnark.sh, runs on I2P's core library
     testImplementation(libs.i2p.core)
 }

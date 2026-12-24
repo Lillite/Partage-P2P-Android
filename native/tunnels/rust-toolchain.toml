@@ -1,0 +1,6 @@
+# LH-13: the Rust of the tunnel engine, the same everywhere (CI, frozen environment, any machine):
+# rustup installs this exact version; the Android targets come with it.
+[toolchain]
+channel = "1.97.0"
+profile = "minimal"
+targets = ["aarch64-linux-android", "armv7-linux-androideabi", "x86_64-linux-android", "x86_64-unknown-linux-gnu"]

@@ -788,5 +788,15 @@ class SiteTest(unittest.TestCase):
         self.assertIn("Join the server", self.lire("en/communaute.html", self.sortie2))
 
 
+
+class ExtraitTest(unittest.TestCase):
+    def test_coupe_a_la_fin_d_un_mot(self):
+        texte = "correctif native/patches/ipv8-rust-tunnels du moteur"
+        court = S.extrait(texte, 30)
+        self.assertTrue(court.endswith(" …"))
+        self.assertNotIn("ip", court.split()[-2])
+        self.assertTrue(texte.startswith(court[:-2]))
+        self.assertEqual("court", S.extrait("court", 300))
+
 if __name__ == "__main__":
     unittest.main()

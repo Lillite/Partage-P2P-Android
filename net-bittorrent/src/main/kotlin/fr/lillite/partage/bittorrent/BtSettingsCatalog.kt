@@ -327,6 +327,33 @@ object BtSettingsCatalog {
         num("triblerStoreSize", S.DISCOVERY, "Torrents Tribler gardés", "Gardés tant que le nœud tourne, retrouvés à la recherche suivante.", "", 1_000, 50_000, { it.triblerStoreSize }, { b, v -> b.copy(triblerStoreSize = v) })
         num("triblerMaxPeers", S.DISCOVERY, "Pairs Tribler", "Utilisateurs de Tribler gardés en contact (30 comme Tribler) ; chaque recherche part vers 20 d'entre eux.", "", 5, 100, { it.triblerMaxPeers }, { b, v -> b.copy(triblerMaxPeers = v) })
         num("triblerPort", S.DISCOVERY, "Port UDP de Tribler", "0 : tiré une fois au hasard, puis gardé.", "", 0, 65_535, { it.triblerPort }, { b, v -> b.copy(triblerPort = v) })
+        bool("triblerTunnels", S.DISCOVERY, "Tunnels anonymes de Tribler",
+            "Pour les torrents marqués anonymes : ils passent par des relais du réseau Tribler, qui cachent votre adresse. " +
+                "Aucun circuit n'est construit tant qu'aucun torrent n'en a besoin.",
+            { it.triblerTunnels }, { b, v -> b.copy(triblerTunnels = v) },
+        )
+        num("triblerHops", S.DISCOVERY, "Relais d'un torrent anonyme", "1 comme Tribler ; chaque relais en plus cache mieux mais divise la vitesse.", "", 1, 3, { it.triblerHops }, { b, v -> b.copy(triblerHops = v) })
+        bool("triblerAnonymousByDefault", S.DISCOVERY, "Nouveaux torrents anonymes",
+            "Chaque nouveau torrent passe par les tunnels, sauf avis contraire à l'ajout. Jamais un torrent privé.",
+            { it.triblerAnonymousByDefault }, { b, v -> b.copy(triblerAnonymousByDefault = v) },
+        )
+        bool("triblerRelay", S.DISCOVERY, "Relayer pour les autres",
+            "Transporte les circuits chiffrés d'autres utilisateurs de Tribler (vous ne voyez ni leur contenu ni leur destination). Consomme du débit et de la batterie.",
+            { it.triblerRelay }, { b, v -> b.copy(triblerRelay = v) },
+        )
+        bool("triblerExit", S.DISCOVERY, "Nœud de sortie pour les autres",
+            "Le trafic d'autres utilisateurs sort sur Internet depuis VOTRE adresse : c'est vous que l'on voit. À n'activer qu'en connaissance de cause.",
+            { it.triblerExit }, { b, v -> b.copy(triblerExit = v) },
+        )
+        bool("triblerRelayWifiCharging", S.DISCOVERY, "Relais seulement en Wi-Fi et en charge", "Relais et sortie s'arrêtent en données mobiles ou sur batterie.", { it.triblerRelayWifiCharging }, { b, v -> b.copy(triblerRelayWifiCharging = v) })
+        num("triblerRelayCeilingKiB", S.DISCOVERY, "Plafond du relais",
+            "Débit moyen sur une minute porté pour les autres ; au-delà, aucun nouveau circuit pendant 5 min. 0 : sans plafond.",
+            "Kio/s", 0, 100_000, { it.triblerRelayCeilingKiB }, { b, v -> b.copy(triblerRelayCeilingKiB = v) },
+        )
+        bool("triblerSearchThroughTunnels", S.DISCOVERY, "Recherches Tribler par un circuit",
+            "Quand les tunnels ont un circuit, une recherche Tribler part par lui, avec une clé tirée pour elle : les pairs voient ses mots, pas votre adresse.",
+            { it.triblerSearchThroughTunnels }, { b, v -> b.copy(triblerSearchThroughTunnels = v) },
+        )
         bool("webtorrent", S.DISCOVERY, "WebTorrent (pairs des navigateurs)",
             "Échange aussi avec les essaims WebTorrent des navigateurs (WebRTC), par les trackers wss://. " +
                 "Coupé en mode anonyme et derrière un proxy des pairs ou des trackers : une connexion WebRTC montrerait l'adresse du téléphone.",

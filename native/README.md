@@ -103,6 +103,12 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   `test_webtorrent_transfer` : correctifs 0013 à 0016, filtre d'IP en DHT et en WebRTC,
   anti-inondation IPv6 de la DHT) ; échoue sur un seul test en échec, ou arrêté après 10 min
   (`timeout 600`, fin de sa sortie affichée).
+- `tunnels/` : moteur des tunnels anonymes de Tribler (LH-13), ipv8-rust-tunnels (GPL-3) au commit de
+  `versions.properties` avec le correctif `patches/ipv8-rust-tunnels/0001-pyo3-facultatif.patch`
+  (sans Python), et sa façade JNI, compilés par `build-tunnels.sh` en `libpartagetunnels.so`
+  (appelé à la fin de `build-native.sh`, même NDK). Rust : version exacte de
+  `tunnels/rust-toolchain.toml`, toutes les caisses figées par `tunnels/Cargo.lock`. Côté Kotlin :
+  `net-tribler`, paquet `tunnels`.
 - `i2pd/` : routeur I2P intégré (i2pd, BSD-3, PurpleI2P) et son pont JNI `jni.cpp`, compilés par
   le même script en `libi2pd4j.so` avec les mêmes Boost et OpenSSL. Côté Kotlin : module `:net-i2p`.
   Correctif `patches/i2pd/0001-sam-subsession-datagram-version.patch` : dans une session MASTER,

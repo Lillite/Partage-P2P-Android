@@ -40,6 +40,8 @@ data class BtTorrent(
     val error: String?,
     /** LE-18: the v1 info-hash (SHA-1, 40 hex), what qBittorrent clients call « hash »; null for a v2-only torrent. */
     val v1Hash: String? = null,
+    /** LH-14, LH-17: relays of the Tribler tunnels this torrent goes through; 0 = in the clear. */
+    val anonymousHops: Int = 0,
 ) {
     /** LE-18: the hash a qBittorrent client knows this torrent by: v1, else the v2 hash cut to 40 characters, like qBittorrent. */
     val qbtHash: String get() = v1Hash ?: id.take(40)

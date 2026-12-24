@@ -53,7 +53,8 @@ class AmuleInteropTest {
         val cfg = File(root, "amule").apply { mkdirs() }
         if (servers.isNotEmpty()) File(cfg, "server.met").writeBytes(ServerMet.write(servers))
         val tmp = File(root, "amule-tmp").apply { mkdirs() }
-        val tcp = if (port > 0) port else freePort()
+        // #318: never a TCP port whose server UDP port (+3) is taken: amuled would crash
+        val tcp = if (port > 0) port else AmulePorts.tcp()
         val ec = freePort()
         val password = MessageDigest.getInstance("MD5").digest(EC_PASSWORD.toByteArray()).joinToString("") { "%02x".format(it) }
         File(cfg, "amule.conf").writeText(
@@ -61,7 +62,7 @@ class AmuleInteropTest {
             [eMule]
             Nick=interop
             Port=$tcp
-            UDPPort=${freePort()}
+            UDPPort=${AmulePorts.udp(tcp)}
             UDPEnable=1
             NewVersionCheck=0
             SeeShare=$seeShare
@@ -111,6 +112,10 @@ class AmuleInteropTest {
     private fun sharedHash(ec: Int, name: String, timeoutMs: Long = 60_000): String {
         val until = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < until) {
+            // amuled stopped (a fatal error, #318): said at once with its log, instead of waiting out the delay
+            check(amule?.isAlive != false) {
+                listOf("amuled s'est arrêté avant de partager $name :", amuleLog(), "--- sortie d'amuled ---", amuledOutput()).joinToString("\n")
+            }
             val p = ProcessBuilder("amulecmd", "-h", "127.0.0.1", "-p", ec.toString(), "-P", EC_PASSWORD, "-c", "show shared")
                 .redirectErrorStream(true).start()
             val out = p.inputStream.bufferedReader().readText()
@@ -120,6 +125,9 @@ class AmuleInteropTest {
         }
         error("aMule n'a pas partagé $name à temps :\n" + amuleLog())
     }
+
+    /** What amuled printed (its crash report goes there, not to its log file). */
+    private fun amuledOutput(): String = runCatching { File(root, "amuled.log").readText().takeLast(4_000) }.getOrDefault("(pas de sortie)")
 
     /**
      * aMule's own log (its config folder), the place where it says why it refused a client;
@@ -357,8 +365,13 @@ class AmuleInteropTest {
             if (restarts < 10 && watch.stalled()) {
                 restarts++
                 println("aMule ne lit plus sa connexion (bogue Asio d'aMule 2.3.3) : redémarrage $restarts")
-                amule?.let { p -> p.destroy(); if (!p.waitFor(20, TimeUnit.SECONDS)) p.destroyForcibly() }
+                amule?.let { p ->
+                    p.destroy()
+                    if (!p.waitFor(20, TimeUnit.SECONDS)) p.destroyForcibly().waitFor(10, TimeUnit.SECONDS)
+                }
                 watch.reset()
+                // #318: same TCP port (the link names it), so wait for its server UDP port (+3) to be free again
+                AmulePorts.waitUdpFree(amulePort + AmulePorts.SERVER_UDP_OFFSET)
                 startAmule(shared, port = amulePort)
             }
         }

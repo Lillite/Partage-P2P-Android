@@ -744,7 +744,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val originDetail: String = "",
         /** Which opening this sheet belongs to: a late result of an older one never lands on it. */
         val token: Long = 0,
+        /** LH-14: through the Tribler tunnels with this many relays (0: in the clear); its file list is asked through them too. */
+        val anonymousHops: Int = 0,
     )
+
+    /** LH-14: the hops a new torrent starts with (Réglages › BitTorrent: « Nouveaux torrents anonymes »). */
+    private fun defaultAnonymousHops(): Int = btSettings().let { if (it.triblerAnonymousByDefault && it.triblerTunnels && it.tribler) it.triblerHops.coerceIn(1, 3) else 0 }
+
+    /**
+     * LH-14: « Anonyme » switched on the add sheet. A file list still being asked in the clear is stopped
+     * and asked again through the tunnels (what was already asked cannot be taken back: the help says so).
+     */
+    fun setAddAnonymous(hops: Int) {
+        val r = _addRequest.value ?: return
+        val was = r.anonymousHops
+        _addRequest.value = r.copy(anonymousHops = hops.coerceIn(0, 3))
+        val magnet = r.magnet ?: return
+        if (r.loading && (was > 0) != (hops > 0)) fetchPreview(r.token, magnet, hops)
+    }
+
+    private fun fetchPreview(token: Long, magnet: String, hops: Int) {
+        metadataJob?.cancel()
+        _addRequest.value?.takeIf { it.token == token }?.let { _addRequest.value = it.copy(loading = true, error = null) }
+        metadataJob = viewModelScope.launch {
+            val result = runCatching {
+                if (!engines.started) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.start() }
+                engines.torrent.fetchMetadata(magnet, timeoutSeconds = 90, anonymousHops = hops)
+            }
+            if (coroutineContext[Job]?.isActive == false) return@launch
+            updateAdd(token) { it.copy(
+                preview = result.getOrNull(),
+                loading = false,
+                error = result.exceptionOrNull()?.message
+                    ?: if (result.getOrNull() == null) "Aucun pair n'a encore envoyé la liste des fichiers. Vous pouvez ajouter le torrent quand même." else null,
+            ) }
+        }
+    }
 
     private val _addRequest = MutableStateFlow<AddRequest?>(null)
     private val addTokens = java.util.concurrent.atomic.AtomicLong()
@@ -763,27 +798,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         originDetail: String = "",
     ) {
         // LF-10: a BEP 46 link (« xs=urn:btpk: »), opened, shared, pasted or sent in a message, is followed
-        fr.lillite.partage.bittorrent.mutable.MutableLink.parse(link)?.let { m ->
-            followMutable(m)
-            return
+        val mutable = fr.lillite.partage.bittorrent.mutable.MutableLink.parse(link)
+        if (mutable != null) followMutable(mutable) else openAddOtherLink(link, label, origin, originDetail)
+    }
+
+    /** A details page of a search result, read with the site's cookies, then opened as its magnet or .torrent. */
+    private fun openSitePage(
+        link: String,
+        label: String?,
+        origin: fr.lillite.partage.bittorrent.TorrentOrigin,
+        originDetail: String,
+    ) {
+        _message.value = "Lecture de la page du site…"
+        viewModelScope.launch {
+            runCatching { fr.lillite.partage.search.SearchDownloads.resolve(link.trim()) }
+                .onSuccess { r ->
+                    _message.value = null
+                    when (r) {
+                        is fr.lillite.partage.search.SearchDownloads.Result.Magnet -> openAddLink(r.uri, label, siteOrigin(origin), originDetail.ifBlank { hostOf(link) })
+                        is fr.lillite.partage.search.SearchDownloads.Result.Torrent -> openAddFile(r.bytes, siteOrigin(origin), originDetail.ifBlank { hostOf(link) })
+                    }
+                }
+                .onFailure { e ->
+                    if (e is fr.lillite.partage.core.NeedsVerification) { _message.value = e.message; openVerification(e.url) }
+                    else _message.value = "Échec : " + (e.message ?: "lien illisible")
+                }
         }
+    }
+
+    private fun openAddOtherLink(
+        link: String,
+        label: String?,
+        origin: fr.lillite.partage.bittorrent.TorrentOrigin,
+        originDetail: String,
+    ) {
         // A result's details page, or a site opened in the app's page: the link is read with its cookies first.
         if (fr.lillite.partage.search.SearchDownloads.handles(link.trim())) {
-            _message.value = "Lecture de la page du site…"
-            viewModelScope.launch {
-                runCatching { fr.lillite.partage.search.SearchDownloads.resolve(link.trim()) }
-                    .onSuccess { r ->
-                        _message.value = null
-                        when (r) {
-                            is fr.lillite.partage.search.SearchDownloads.Result.Magnet -> openAddLink(r.uri, label, siteOrigin(origin), originDetail.ifBlank { hostOf(link) })
-                            is fr.lillite.partage.search.SearchDownloads.Result.Torrent -> openAddFile(r.bytes, siteOrigin(origin), originDetail.ifBlank { hostOf(link) })
-                        }
-                    }
-                    .onFailure { e ->
-                        if (e is fr.lillite.partage.core.NeedsVerification) { _message.value = e.message; openVerification(e.url) }
-                        else _message.value = "Échec : " + (e.message ?: "lien illisible")
-                    }
-            }
+            openSitePage(link, label, origin, originDetail)
             return
         }
         val parsed = fr.lillite.partage.core.Links.parse(link.trim())
@@ -800,14 +851,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val name = label ?: (parsed as? fr.lillite.partage.core.ParsedLink.Magnet)?.name ?: "Torrent"
         val magnet = (parsed as? fr.lillite.partage.core.ParsedLink.Magnet)?.raw
         val token = addTokens.incrementAndGet()
-        _addRequest.value = AddRequest(magnet = magnet, label = name, loading = true, origin = origin, originDetail = originDetail, token = token)
+        val hops = defaultAnonymousHops()
+        _addRequest.value = AddRequest(magnet = magnet, label = name, loading = true, origin = origin, originDetail = originDetail, token = token, anonymousHops = hops)
         previewJob?.cancel()
         metadataJob?.cancel()
+        // LH-14: a magnet's file list is asked through the tunnels when it is to be anonymous
+        if (magnet != null) {
+            fetchPreview(token, magnet, hops)
+            return
+        }
         metadataJob = viewModelScope.launch {
             val result = runCatching {
                 if (!engines.started) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.start() }
-                if (magnet != null) engines.torrent.fetchMetadata(magnet, timeoutSeconds = 90)
-                else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     engines.torrent.preview(engines.torrent.fetchTorrent((parsed as fr.lillite.partage.core.ParsedLink.TorrentUrl).url))
                 }
             }
@@ -841,12 +897,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // Each opening has its own token: a late result (reading cannot be interrupted, and two
         // files with the same origin give equal sheets) only lands on the sheet it was made for.
         val token = addTokens.incrementAndGet()
-        _addRequest.value = AddRequest(magnet = null, label = "Fichier .torrent", loading = true, origin = origin, originDetail = originDetail, token = token)
+        _addRequest.value = AddRequest(magnet = null, label = "Fichier .torrent", loading = true, origin = origin, originDetail = originDetail, token = token, anonymousHops = defaultAnonymousHops())
         previewJob?.cancel()
         metadataJob?.cancel()
         previewJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
             val r = runCatching { engines.torrent.preview(bytes) }.fold(
-                { AddRequest(magnet = null, label = it.name, preview = it, origin = origin, originDetail = originDetail, token = token) },
+                { AddRequest(magnet = null, label = it.name, preview = it, origin = origin, originDetail = originDetail, token = token, anonymousHops = _addRequest.value?.takeIf { r -> r.token == token }?.anonymousHops ?: defaultAnonymousHops()) },
                 { AddRequest(magnet = null, label = "Fichier .torrent", error = it.message ?: "Fichier invalide", token = token) },
             )
             if (coroutineContext[Job]?.isActive == false) return@launch
@@ -865,7 +921,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun confirmAdd(choices: fr.lillite.partage.bittorrent.AddOptions) {
         val r = _addRequest.value ?: return
-        val opts = choices.copy(origin = r.origin, originDetail = r.originDetail)
+        // the sheet's own choice, always given (0 included): « Nouveaux torrents anonymes » only chose its start
+        val opts = choices.copy(origin = r.origin, originDetail = r.originDetail, anonymousHops = if (r.preview?.isPrivate == true) 0 else r.anonymousHops)
         val pendingMeta = metadataJob
         _addRequest.value = null
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {

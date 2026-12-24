@@ -21,6 +21,8 @@ bouncycastle = "1.87"
 # LH-21: the Tribler that the interop test runs (its Content Discovery community), at a fixed commit
 tribler = "8.4.3+main"
 triblerCommit = "2e24bdf645a9ce34eb24e06d6d6b55536fd2b2c2"
+# LH-21: py-ipv8 at the commit Tribler 8.4 uses (tunnel interop: net-tribler/interop/tunnels.sh)
+pyipv8Commit = "5b165e802d1ec2315b3ea5ba3abe27ba313a9eb9"
 compose-bom = "2026.12.00"
 # Cahier LG (lot 6, médias) : lecteur intégré AndroidX Media3 (Apache 2.0), ExoPlayer, interface, session, inspecteur
 media3 = "1.11.2"

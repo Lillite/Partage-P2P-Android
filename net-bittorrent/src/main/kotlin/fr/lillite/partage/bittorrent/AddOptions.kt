@@ -51,6 +51,8 @@ data class AddOptions(
     val stopCondition: StopCondition? = null,
     /** LC-8, LC-9: what happens once complete, null = the general setting. */
     val endAction: EndAction? = null,
+    /** LH-14: through the Tribler tunnels, with this many relays (1 to 3); 0 = in the clear; null = « Nouveaux torrents anonymes ». */
+    val anonymousHops: Int? = null,
     /**
      * LF-16: the files are already in [savePath] (cross-seed): no rule, category or incomplete folder,
      * no « .!pp » suffix, so that libtorrent checks the files where they are.
