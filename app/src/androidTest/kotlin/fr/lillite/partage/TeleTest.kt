@@ -3,6 +3,8 @@ package fr.lillite.partage
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrElse
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
@@ -109,9 +111,25 @@ class TeleTest {
 
     private fun attendre(etape: String, attendu: SemanticsMatcher, ms: Long = 20_000) {
         runCatching { compose.waitUntil(ms) { compose.onAllNodes(attendu, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
-            .onFailure { throw AssertionError("$etape : ${attendu.description} absent après ${ms / 1000} s", it) }
+            .onFailure { throw AssertionError("$etape : ${attendu.description} absent après ${ms / 1000} s ; à l'écran : ${textes()}", it) }
         compose.waitForIdle()
     }
+
+    /** Opens the online search; a tap lost while the menu is drawn anew is made again. */
+    private fun chercherEnLigne() {
+        repeat(3) {
+            if (compose.onAllNodes(hasTestTag("sous-titres-en-ligne"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) return
+            val bouton = compose.onAllNodes(hasTestTag("sous-titres-chercher-en-ligne")).fetchSemanticsNodes().isNotEmpty()
+            if (bouton) compose.onNode(hasTestTag("sous-titres-chercher-en-ligne")).performClick()
+            runCatching { compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("sous-titres-en-ligne"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
+        }
+    }
+
+    /** The texts on screen, for a failure that says what was shown instead. */
+    private fun textes(): String = runCatching {
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes()
+            .flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }.joinToString(" | ") { it.text.take(80) }
+    }.getOrElse { "illisibles (${it.message})" }
 
     private fun capturer(nom: String) {
         compose.waitForIdle()
@@ -138,8 +156,18 @@ class TeleTest {
     }
 
     /** The emulator's own address on its network (never loopback, never a VPN). */
-    private fun adresse(): InetAddress = TvFinder.interfaces(app).firstOrNull { !it.vpn && it.address is Inet4Address && !it.address.isLoopbackAddress }?.address
-        ?: throw AssertionError("aucune adresse réseau sur l'émulateur : ${TvFinder.interfaces(app)}")
+    private fun adresse(): InetAddress {
+        fun found() = TvFinder.interfaces(app).firstOrNull { !it.vpn && it.address is Inet4Address && !it.address.isLoopbackAddress }?.address
+        // the emulator's network can come up after the app: waited for, then its state is said
+        runCatching { compose.waitUntil(30_000) { found() != null } }
+        return found() ?: throw AssertionError("aucune adresse réseau sur l'émulateur : ${TvFinder.interfaces(app)} ; réseaux : ${reseaux()}")
+    }
+
+    @Suppress("DEPRECATION") // allNetworks: the list the app reads on Android 9 to 11
+    private fun reseaux(): String {
+        val cm = app.getSystemService(android.net.ConnectivityManager::class.java) ?: return "pas de ConnectivityManager"
+        return cm.allNetworks.joinToString { n -> "${cm.getNetworkCapabilities(n)} / ${cm.getLinkProperties(n)?.linkAddresses}" }.ifEmpty { "aucun" }
+    }
 
     @Test
     fun chromecastRecoitLeFilmSeulLuiLitLeFluxEtLeTelephoneReprend() {
@@ -201,7 +229,7 @@ class TeleTest {
             ouvrir().use {
                 compose.onNode(hasTestTag("lecteur-sous-titres")).performClick()
                 attendre("bouton de recherche en ligne", hasTestTag("sous-titres-chercher-en-ligne"))
-                compose.onNode(hasTestTag("sous-titres-chercher-en-ligne")).performClick()
+                chercherEnLigne()
                 attendre("attente du VPN", hasTestTag("sous-titres-vpn"))
                 assertEquals("rien n'est parti pendant la coupure", 0, api.requestCount)
                 Http.KillSwitch.blocked = null
@@ -215,7 +243,7 @@ class TeleTest {
             ouvrir().use {
                 compose.onNode(hasTestTag("lecteur-sous-titres")).performClick()
                 attendre("bouton de recherche en ligne", hasTestTag("sous-titres-chercher-en-ligne"))
-                compose.onNode(hasTestTag("sous-titres-chercher-en-ligne")).performClick()
+                chercherEnLigne()
                 attendre("résultat", hasTestTag("sous-titres-resultat-0"), 15_000)
                 capturer("sous-titres-en-ligne-sombre")
             }
