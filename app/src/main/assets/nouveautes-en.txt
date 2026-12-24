@@ -14,8 +14,8 @@
 - Conversations are saved, and pending messages go out on their own as soon as the other person is back.
 - Attachments shared with the recipient only, downloaded automatically when they come from a friend.
 - Reply straight from the notification, unread message counter on the eMule tab.
-- Block a sender, « This is spam », a filter that learns, known spammer tricks recognised.
-- Friends online, favourites, groups, QR code of your friend link; directory with profile, interests, sorting and rooms.
+- Block a sender, « This is spam », a filter that learns, known spammer tricks recognized.
+- Friends online, favorites, groups, QR code of your friend link; directory with profile, interests, sorting and rooms.
 - Files shared with your friends only.
 
 # Home, setup assistant and help
@@ -31,7 +31,7 @@
 # Notifications, widgets and updates
 - One notification per download with its progress, and Pause and Open buttons; live progress on Android 16.
 - Quiet hours: no sound at night, a summary in the morning. Discreet lock screen: no file name or contact name.
-- Widgets in your phone's colours: transfers in progress, unread messages, search bar.
+- Widgets in your phone's colors: transfers in progress, unread messages, search bar.
 - Quick settings tiles: reduced speeds, eMule, BitTorrent, add the copied link.
 - Long press on the icon: the tabs and your latest conversations.
 - « Download with Partage P2P » in other apps' Share menu (.torrent, collections, links).
@@ -123,7 +123,7 @@
 - Peers and uploads: every peer of all your torrents, with country and client, filters and sorting; long press to ban.
 - Statistics: charts over 1 hour, 24 hours and 30 days, volumes per day and per month (Wi-Fi and mobile data apart), per tracker and per category, engine counters explained.
 - Notifications: download finished, torrent in error, disk almost full.
-- The list your way: Comfortable, Compact or Detailed (pieces bar), information of your choice, colours by state, swipe to pause, "Remove finished from the list".
+- The list your way: Comfortable, Compact or Detailed (pieces bar), information of your choice, colors by state, swipe to pause, "Remove finished from the list".
 - Public, I2P or I2P + public badge on torrents and search results (when I2P is on).
 - Units of your choice (KB, KiB, kB; Mbit/s) and icon shortcuts "Add a magnet", "Pause all", "Resume all".
 
@@ -142,7 +142,7 @@
 - Text size from 70 to 160 %, linked to Android's or independent, and scale of the whole interface from 70 to 130 %.
 - One-tap presets: Standard, Compact, Very compact (minimal) and Large comfort.
 - Button size, list row height, bottom bar labels and setting descriptions that can be hidden.
-- Pure black for AMOLED screens, accent colour of your choice (swatches, free hue or a colour taken from a picture), palette style, contrast and Material colour generation.
+- Pure black for AMOLED screens, accent color of your choice (swatches, free hue or a color taken from a picture), palette style, contrast and Material color generation.
 - Font, bolder text and square or rounded corners.
 - After a size change, "Keep this display?": without an answer, the previous display comes back after 15 seconds.
 - "Undo changes", "Reset display", and as a fallback a long press on the icon: "Default display".
@@ -156,8 +156,8 @@
 - Info: comment, author, date and source of the torrent, time left before the target ratio, DHT, PEX and local discovery per torrent (greyed out for a private torrent), I2P only, super-seeding, report to copy or share.
 - QR code of the magnet link, more values to copy, and "Move…" for several selected torrents at once.
 
-# Organising BitTorrent downloads
-- New page Settings › BitTorrent › Organisation: folder for downloads in progress (the files join their final folder once complete), folder per category and subcategory, copy of the .torrent files when added and when finished.
+# Organizing BitTorrent downloads
+- New page Settings › BitTorrent › Organization: folder for downloads in progress (the files join their final folder once complete), folder per category and subcategory, copy of the .torrent files when added and when finished.
 - Files not to download by pattern ("*.exe", "*sample*"…), ".!pp" suffix on incomplete files, finished files announced to the gallery, automatic check of .sfv and .md5 files.
 - Watched folders: a .torrent or .magnet dropped in is added on its own.
 - Add rules (by tracker, name, label or category) and presets offered in the add window, which also warns about probable fakes.
@@ -176,11 +176,11 @@
 - I2P no longer stays stuck at start when a reseed server does not answer.
 - A private torrent never gets a tracker added or replaced by the app.
 
-# Origins, projects and licences
+# Origins, projects and licenses
 - New page in Settings › Application: where each function of the app comes from (eMule, BitTorrent, tools, protocols or our own), with its state (done, in progress, planned).
 - Search without worrying about accents or capitals, filters by state, origin and family, full details in one tap.
-- Every project used, with its link, version and licence, and those really inside the app grouped by licence.
-- The full text of the app's GPL licence, readable offline.
+- Every project used, with its link, version and license, and those really inside the app grouped by license.
+- The full text of the app's GPL license, readable offline.
 - "Report a gap" opens a ready-to-fill issue when an origin is missing or looks wrong.
 
 ## 2026-12-14
@@ -237,12 +237,12 @@
 - Home-made certificate (NAS, computer): its fingerprint is shown once, you trust it, then it is accepted; if it changes, the app refuses, says so and advises you not to accept.
 - Option per client: a notification when one of its torrents finishes (off by default).
 
-# Health centre
-- Settings › Health centre, at the top of the list: one table for how each network, BitTorrent, eMule, the ports and NAT, the VPN, the free space, the battery, the permissions, the app's health and the crashes stand.
+# Health center
+- Settings › Health center, at the top of the list: one table for how each network, BitTorrent, eMule, the ports and NAT, the VPN, the free space, the battery, the permissions, the app's health and the crashes stand.
 - Each line says in words whether it is fine, to look at or to fix, with "Why" and a button to the page that solves it.
 - "Repair everything" first shows the list of what it will do (start a stopped network, reopen eMule's ports, reconnect to a server, reload the lists) and changes no setting.
 - Its Diagnostic part gathers the log, the crashes and reports, and "Keep the app alive".
-- The Home "Networks" card opens the Centre and shows its summary; a point to fix marks Settings.
+- The Home "Networks" card opens the Center and shows its summary; a point to fix marks Settings.
 
 # Remote notifications
 - Settings › Remote notifications: your own Telegram bot or your own e-mail account tell you about a torrent added, finished or in error, a tracker down, a disk almost full, a sign-in to the web interface, a VPN cut and an update.
@@ -254,7 +254,7 @@
 - The Feed, its rules, its quality profiles and the RSS feeds show in English when the app is in English (Settings › Appearance › Language). The names of your feeds, rules and folders stay the ones you chose.
 - The tools (create a torrent, IP filter, statistics, trackers), My files (trash, space used, hashes, RAR extension) and the automation (backups, moving to a new phone, profiles and rules, traffic summary, Tasker) show in English too.
 - Settings › Appearance and display and the eMule settings show in English too, and "Search everywhere" finds the settings in the language of the app.
-- The help of each eMule setting, the profiles, the icon's shortcuts, the Journal and diagnostic page, "Keep the app active", the Health centre and Protection show in English too.
+- The help of each eMule setting, the profiles, the icon's shortcuts, the Journal and diagnostic page, "Keep the app active", the Health center and Protection show in English too.
 - The eMule tab (transfers, shared, uploads, servers, Kad, clients, directory), the eMule state page and its assistant show in English too.
 - The BitTorrent tab (list, torrent detail, adding, statistics, DHT, automation, seedbox) shows in English too.
 - Home, All networks, the first-start assistant, the Updates page, messages, organizing downloads, the folder browser, the search sites, the wish list and Origins show in English too.
@@ -269,18 +269,19 @@
 - A star at the top of each page pins it; so does a long press on a page or a setting in "Search everywhere". Pinned lines are at the top of Settings, of their network's Settings sub-tab and of the search, in the order you choose.
 - "Opened recently": the last 8 pages and settings opened, cleared in one tap or not remembered at all.
 - Settings › Map of the app: every page, each at its place, to unfold; a tap opens the page.
-- "What's new" has a "Go there" button on each item, and a guided tour shows where things are since the reorganisation (to see again from Settings).
+- "What's new" has a "Go there" button on each item, and a guided tour shows where things are since the reorganization (to see again from Settings).
 
 ## 2026-12-24
 # What's new in English
 - In English, "What's new" and the history of versions (Settings › What's new) are shown in English, dates included; an item not translated yet stays in French rather than showing a wrong text.
 - The window of a link copied or shared from another app, the search sources (Torznab indexers, bitmagnet, PeerTube, RSS feeds) and the state of the engines are also shown in English.
 - The Search tab (files and works, filters, a result's detail, saved searches, live new files, history, search settings), the media databases and the messages about .torrent files are also shown in English.
+- The number of sources, seasons, episodes and works agrees in the singular ("1 source", "1 season"), in French and in English; the English spelling is now the same everywhere (favorite, color, center).
 
 # Built-in player
 - « Play » on a film or a song of a torrent, of eMule or of « My files » opens the app's player, full screen, even while it downloads: the bar shows what is already there and a jump asks first for the pieces it needs.
 - Audio, video and subtitle tracks to choose, preferred languages, chapters, speed from 0.25× to 4×, adjustable 10 s jumps.
-- Subtitles of the same name or in the Subs folder load by themselves; you can add a file and set size, colour, background, height and delay.
+- Subtitles of the same name or in the Subs folder load by themselves; you can add a file and set size, color, background, height and delay.
 - Playback resumes where you left it, even after renaming the file; « Continue watching » at the top of « My files ».
 - Gestures: swipe to seek, for volume or brightness, double tap to jump, pinch to zoom; picture format, touch lock, rotation lock.
 - Picture in picture, music in the background with its notification and the headset buttons.

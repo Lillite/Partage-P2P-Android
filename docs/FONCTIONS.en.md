@@ -47,7 +47,7 @@ Sub-tabs: **Tout** (all), **Alertes** (alerts), **Flux** (feeds), **Règles** (r
 
 | Feature | Where | Families |
 |---|---|---|
-| Unified, de-duplicated list of everything that arrives (torrent RSS feeds, new items from DHT, Kad and sites), full-text search, filters saved as views, sorting, read / unread, favourites | Flux › Tout (all) | FX |
+| Unified, de-duplicated list of everything that arrives (torrent RSS feeds, new items from DHT, Kad and sites), full-text search, filters saved as views, sorting, read / unread, favorites | Flux › Tout (all) | FX |
 | Item sheet and its actions (download, save or share the `.torrent`, search elsewhere) | tap on an item | FX, BU |
 | "Tell me when it comes out" alerts | Flux › Alertes | FX |
 | Feeds (adding with type detection and preview, folders, pause, OPML, health), automatic download rules (live preview, quality profiles, quotas, decision log; off for private feeds) | Flux › Flux (feeds) and Flux › Règles (rules); « Gérer les flux et les règles » (manage feeds and rules) button | FX, RE |

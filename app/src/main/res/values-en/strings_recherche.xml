@@ -65,11 +65,7 @@
     <string name="rq_searchscreen_appliquer">Apply</string>
     <string name="rq_searchscreen_effacer_filtres">Clear the filters</string>
     <string name="rq_searchscreen_serveurs_kad_appliquent">eD2k servers and Kad apply all these filters; BitTorrent knows neither the codec, the bitrate nor the length, and its results are filtered only on what it gives.</string>
-    <string name="rq_searchscreen_sources">%1$s sources</string>
-    <string name="rq_searchscreen_completes">" (%1$s complete)"</string>
     <string name="rq_searchscreen_trouve">"Found on: "</string>
-    <string name="rq_searchscreen_sources2">" sources ("</string>
-    <string name="rq_searchscreen_completes2">" complete)"</string>
     <string name="rq_searchscreen_reseaux">"Networks: "</string>
     <string name="rq_searchscreen_trouve2">"Found by: "</string>
     <string name="rq_searchscreen_codec2">codec %1$s</string>
@@ -142,11 +138,8 @@
     <string name="rq_worksscreen_bases">Databases</string>
     <string name="rq_worksscreen_cherche_uvre_film">Search for a work (film, series, anime, album, book, game): the media databases answer together, one card per work. Tap a card, then “Search for the files”: its titles (French, original, Japanese…) and its IMDb, TMDB or TVDB numbers go to every network. “Databases”: choose the databases and enter the keys.</string>
     <string name="rq_worksscreen_rien_sous_texte">Nothing under this text: trying “%1$s”.</string>
-    <string name="rq_worksscreen_uvres_bases_ont">%1$s works · %2$s/%3$s databases answered</string>
     <string name="rq_worksscreen_erreur">%1$s failed</string>
     <string name="rq_worksscreen_aucune_base_active">No database on: open “Databases”.</string>
-    <string name="rq_worksscreen_saisons">%1$s seasons</string>
-    <string name="rq_worksscreen_episodes">%1$s episodes</string>
     <string name="rq_worksscreen_note">"Rating: "</string>
     <string name="rq_worksscreen_duree">"Length: "</string>
     <string name="rq_worksscreen_selon">"According to: "</string>
@@ -211,4 +204,25 @@
     <string name="rq_torrentfilesmodel_echec">failed</string>
     <string name="rq_torrentfilesmodel_nom_raison">%1$s: %2$s</string>
     <string name="rq_searchscreen_champ_lien">magnet:, ed2k:// or address of a .torrent</string>
+    <string name="rq_worksscreen_bases_ont_repondu">" · %1$s/%2$s databases answered"</string>
+    <plurals name="rq_pl_sources">
+        <item quantity="one">%1$d source</item>
+        <item quantity="other">%1$d sources</item>
+    </plurals>
+    <plurals name="rq_pl_completes">
+        <item quantity="one">" (%1$d complete)"</item>
+        <item quantity="other">" (%1$d complete)"</item>
+    </plurals>
+    <plurals name="rq_pl_oeuvres">
+        <item quantity="one">%1$d work</item>
+        <item quantity="other">%1$d works</item>
+    </plurals>
+    <plurals name="rq_pl_saisons">
+        <item quantity="one">%1$d season</item>
+        <item quantity="other">%1$d seasons</item>
+    </plurals>
+    <plurals name="rq_pl_episodes">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
 </resources>

@@ -57,7 +57,7 @@
     <string name="emr_desactive_kad_seul">Off: Kad only</string>
     <string name="emr_connexion_automatique">Automatic connection</string>
     <string name="emr_demarrage_apres_coupure">At start and after a drop</string>
-    <string name="emr_serveurs_favoris_seulement">Favourite servers only</string>
+    <string name="emr_serveurs_favoris_seulement">Favorite servers only</string>
     <string name="emr_connexions_tcp_utilisent">TCP connections use only the static servers</string>
     <string name="emr_serveurs_secondaires">Secondary servers on Wi-Fi</string>
     <string name="emr_connexions_plus_serveur">Connections besides the main server: sources and callbacks from each</string>
@@ -505,7 +505,7 @@
     <string name="emr_minutes_moins2">Minutes, 40 at least</string>
     <string name="emr_nom_voient_autres">The name the other clients see (50 characters at most)</string>
     <string name="emr_mod_affiche">Displayed mod</string>
-    <string name="emr_lettres_chiffres_espaces">Letters, digits, spaces, dots and hyphens, for example \"Partage v1.2\". The anti-leechers of eMuleAI and many mods block uploads to a mod with a suspicious name (punctuation, a letter right after a digit as in \"P2P\"). Never \"eMule\": Partage P2P stays honest about what it is. The name always starts with \"Partage\" (\"Partage MyMod\"): that is how two Partage P2P recognise each other</string>
+    <string name="emr_lettres_chiffres_espaces">Letters, digits, spaces, dots and hyphens, for example \"Partage v1.2\". The anti-leechers of eMuleAI and many mods block uploads to a mod with a suspicious name (punctuation, a letter right after a digit as in \"P2P\"). Never \"eMule\": Partage P2P stays honest about what it is. The name always starts with \"Partage\" (\"Partage MyMod\"): that is how two Partage P2P recognize each other</string>
     <string name="emr_caracteres_plus">50 characters at most</string>
     <string name="emr_emule_interdit">\"eMule\" is not allowed</string>
     <string name="emr_nom_refuse_anti">Name refused by the anti-leechers: remove the punctuation, or separate a digit from the letter after it</string>
@@ -513,7 +513,7 @@
     <string name="emr_hote_port_separes">host:port separated by commas; empty = the built-in servers</string>
     <string name="emr_meme_tcp2">0 = the same as TCP</string>
     <string name="emr_nom_interface_tun">Name of the interface (tun0, wg0…); empty = the active VPN, whatever its name</string>
-    <string name="emr_chiffre_echanges_emule">Encrypts the exchanges (eMule\'s RC4) so that internet providers cannot recognise nor throttle eMule. It is not anonymity.</string>
+    <string name="emr_chiffre_echanges_emule">Encrypts the exchanges (eMule\'s RC4) so that internet providers cannot recognize nor throttle eMule. It is not anonymity.</string>
     <string name="emr_derniers_blocages">Latest blocks</string>
     <string name="emr_aucun_blocage_instant">No block so far</string>
     <string name="emr_aucun_client_banni">No banned client</string>
@@ -556,7 +556,7 @@
     <string name="emr_sert_graphiques_envoi">↓ %1$s · ↑ %2$s (%3$s). Used by the graphs, the adaptive upload and the automatic limit</string>
     <string name="emr_capacite_envoi_ligne">80 %% of the upload capacity of the line: %1$s</string>
     <string name="emr_capacite_envoi_ligne2" formatted="false">80 % of the upload capacity of the line; no limit while it is not measured</string>
-    <string name="emr_tous_serveurs_connus">All known servers, with users, files and ping: connection, favourites, priority, adding and importing server.met (the same list as the eMule › Servers tab)</string>
+    <string name="emr_tous_serveurs_connus">All known servers, with users, files and ping: connection, favorites, priority, adding and importing server.met (the same list as the eMule › Servers tab)</string>
     <string name="emr_serveurs_emule">eMule servers</string>
     <string name="emr_min">%1$s min</string>
     <string name="emr_systeme_regle_android">System (set by Android)</string>

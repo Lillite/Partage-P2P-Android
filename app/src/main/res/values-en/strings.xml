@@ -223,7 +223,7 @@
     <string name="qbt_python_autre_cle">The installed Python extension is signed by another key than the app: it would refuse to talk to it. Uninstall it, then install the app\'s one.</string>
     <string name="qbt_python_prete">Python extension %1$s installed (Python %2$s).</string>
     <string name="qbt_python_demarre">Starting Python…</string>
-    <string name="qbt_python_a_propos">About and licences</string>
+    <string name="qbt_python_a_propos">About and licenses</string>
     <string name="qbt_installation_recherche">Looking for the extension in the published versions…</string>
     <string name="qbt_installation_telechargement">Downloading: %1$d %%</string>
     <string name="qbt_installation_android">Android asks you to confirm the installation.</string>
@@ -544,12 +544,12 @@
     <string name="lecteur_r_section_st">Subtitle appearance</string>
     <string name="lecteur_r_st_actifs">Subtitles shown</string>
     <string name="lecteur_r_st_actifs_aide">When a track exists in a preferred language.</string>
-    <string name="lecteur_r_st_couleur">Text colour</string>
+    <string name="lecteur_r_st_couleur">Text color</string>
     <string name="lecteur_r_st_fond">Dark background</string>
     <string name="lecteur_r_st_fond_aide">A dark box behind the text, easier to read on a bright picture.</string>
     <string name="lecteur_r_st_hauteur">Height above the bottom</string>
     <string name="lecteur_r_st_systeme">System caption style</string>
-    <string name="lecteur_r_st_systeme_aide">Size and colours chosen in Android\'s accessibility settings.</string>
+    <string name="lecteur_r_st_systeme_aide">Size and colors chosen in Android\'s accessibility settings.</string>
     <string name="lecteur_r_st_taille">Size</string>
     <string name="lecteur_r_st_voisins">Subtitles next to the film</string>
     <string name="lecteur_r_st_voisins_aide">The .srt, .ass, .vtt files of the same name or in the Subs folder are loaded by themselves.</string>
