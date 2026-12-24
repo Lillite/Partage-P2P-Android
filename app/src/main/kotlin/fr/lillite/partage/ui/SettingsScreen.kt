@@ -206,6 +206,7 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "bt-avis" -> ReviewsScreen(vm)
 
         "bt-annuaire-torrents" -> TorrentDirectoryScreen(vm)
+
         "bt-chat" -> BtChatRoomsScreen(vm)
 
         "bt-irc" -> IrcAnnouncesScreen(vm)

@@ -99,7 +99,7 @@ class MutableEngineTest {
         try {
             r.start()
             nodes.drop(2).forEach { it.start() }
-            until(60_000) { r.dhtNodeCount() >= 2 }
+            assertTrue("rendez-vous sans nœuds", until(60_000) { r.dhtNodeCount() >= 2 })
             publisher.start()
             reader.start()
             assertTrue("DHT de test pas formée", until(120_000) { publisher.dhtNodeCount() >= 2 && reader.dhtNodeCount() >= 2 })

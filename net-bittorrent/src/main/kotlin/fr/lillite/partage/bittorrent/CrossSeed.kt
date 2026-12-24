@@ -64,14 +64,24 @@ object CrossSeed {
     fun sizeFits(size: Long, total: Long): Boolean = size > 0 && total > 0 && kotlin.math.abs(size - total) * 100 <= total
 
     /** The words searched for a torrent's name: its separators turned into spaces, its extension dropped. */
-    fun query(name: String): String = stem(name).split(SEPARATORS).filter { it.isNotBlank() }.joinToString(" ")
+    fun query(name: String): String = searchStem(name).split(SEPARATORS).filter { it.isNotBlank() }.joinToString(" ")
 
     private val SEPARATORS = Regex("[^\\p{L}\\p{N}]+")
 
     private fun base(path: String) = path.substringAfterLast('/').substringAfterLast('\\')
+    private fun extension(path: String) = base(path).substringAfterLast('.', "").lowercase().takeIf { it.length in 1..5 }.orEmpty()
 
-    // a year or a part number (« Film.2024 », « .001 ») is not a file type: kept in the name
-    private fun extension(path: String) = base(path).substringAfterLast('.', "").lowercase().takeIf { it.length in 1..5 && it.any(Char::isLetter) }.orEmpty()
+    /**
+     * The name searched for: a year or a part number at the end (« Film.2024 », « .001 ») is not a
+     * file type and stays. Files are still matched by their full extension ([close]: two parts of
+     * one archive never pair).
+     */
+    private fun searchStem(name: String): String {
+        val b = base(name)
+        val ext = extension(name).takeIf { e -> e.any(Char::isLetter) }.orEmpty()
+        return if (ext.isEmpty()) b else b.dropLast(ext.length + 1)
+    }
+
     private fun stem(path: String): String {
         val b = base(path)
         val ext = extension(path)

@@ -58,7 +58,7 @@ class ReviewsEngineTest {
             // bootstrap (libtorrent never asks its routers again once its first lookup came back empty)
             r.start()
             nodes.drop(2).forEach { it.start() }
-            until(60_000) { r.dhtNodeCount() >= 2 }
+            assertTrue("rendez-vous sans nœuds", until(60_000) { r.dhtNodeCount() >= 2 })
             member.start()
             reader.start()
             assertTrue("DHT de test pas formée", until(120_000) { member.dhtNodeCount() >= 2 && reader.dhtNodeCount() >= 2 })

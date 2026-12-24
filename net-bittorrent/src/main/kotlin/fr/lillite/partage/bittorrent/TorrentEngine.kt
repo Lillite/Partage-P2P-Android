@@ -428,7 +428,6 @@ class TorrentEngine(
             if (alert is org.libtorrent4j.alerts.CacheFlushedAlert) { synchronized(alertLock) { if (!closing) onFlushed(alert) }; return }
             if (alert is org.libtorrent4j.alerts.ListenFailedAlert) { synchronized(alertLock) { if (!closing) onListenFailed(alert) }; return }
             if (alert is org.libtorrent4j.alerts.ListenSucceededAlert) { synchronized(alertLock) { if (!closing) onListenSucceeded(alert) }; return }
-            if (alert is org.libtorrent4j.alerts.HashFailedAlert) { runCatching { mergeHashFailed(idOf(alert.handle()), alert.pieceIndex()) }; return }
             if (alert is org.libtorrent4j.alerts.SaveResumeDataFailedAlert) { runCatching { awaitingResume -= idOf(alert.handle()) }; return }
             synchronized(alertLock) {
                 if (closing) return
@@ -438,6 +437,9 @@ class TorrentEngine(
 
         private fun handleAlert(alert: Alert<*>) {
             when (alert) {
+                // LF-15: a piece given by swarm merging and refused settles its pair (under the lock: never while closing)
+                is org.libtorrent4j.alerts.HashFailedAlert -> mergeHashFailed(idOf(alert.handle()), alert.pieceIndex())
+
                 is AddTorrentAlert -> {
                     val err = alert.error()
                     if (err.isError) { Journal.w(TAG, "Ajout refusé par libtorrent : ${err.message}"); return }
@@ -4984,15 +4986,27 @@ class TorrentEngine(
     /** Pairs whose data libtorrent refused (a false match): never tried again until restart. */
     private val mergeBad: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
-    /** When each pair last gave pieces, and which, to tell a false match (none of them kept). */
-    private val mergeGiven = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Int>>>()
+    /**
+     * When each pair last gave pieces, and which, to tell a false match (none of them kept). Each
+     * piece is noted before it is given: libtorrent may refuse it before the pass ends.
+     */
+    private val mergeGiven = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, MutableList<Int>>>()
 
-    /** LF-15: the pieces given by swarm merging that libtorrent refused (« torrent:piece »), until their pair is judged. */
-    private val mergeFailed: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    /** LF-15: the pairs one of whose last pieces libtorrent refused, until they are judged. */
+    private val mergeFailedKeys: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
-    /** LF-15: a refused piece is noted only when swarm merging gave it (a download's own bad pieces are not ours to judge). */
+    /**
+     * LF-15: a refused piece counts only against the pair that gave it and not judged yet (a
+     * download's own bad pieces, or an older gift already settled, are not held against another source).
+     */
     private fun mergeHashFailed(torrent: String, piece: Int) {
-        if (mergeGiven.any { (k, v) -> k.startsWith("$torrent:") && piece in v.second }) mergeFailed += "$torrent:$piece"
+        mergeGiven.forEach { (k, v) -> if (k.startsWith("$torrent:") && piece in v.second) mergeFailedKeys += k }
+    }
+
+    /** LF-15: the notes of pairs whose torrents left or that are no longer chosen (nothing kept for ever). */
+    private fun mergeForget(live: Set<String>) {
+        mergeGiven.keys.removeIf { it !in live }
+        mergeFailedKeys.removeIf { it !in live }
     }
 
     /** LF-15: the pairs found false and dropped (test hook and diagnostics). */
@@ -5043,7 +5057,9 @@ class TorrentEngine(
         val s = settings
         var left = budget
         var given = 0
-        for (pair in SwarmMerge.pairs(mergeFiles(), s.swarmMergeSameName, s.swarmMergeTolerance.toLong(), s.swarmMergeAllCopies, mergeBad)) {
+        val pairs = SwarmMerge.pairs(mergeFiles(), s.swarmMergeSameName, s.swarmMergeTolerance.toLong(), s.swarmMergeAllCopies, mergeBad)
+        mergeForget(pairs.map(SwarmMerge::key).toSet())
+        for (pair in pairs) {
             if (left <= 0) break
             val key = SwarmMerge.key(pair)
             // a source that cannot be read (moved, removed) is dropped, the others go on
@@ -5067,7 +5083,9 @@ class TorrentEngine(
             Triple(ti.pieceLength(), total, SwarmMerge.piecesIn(t, ti.pieceLength(), total).filter { !h.havePiece(it) })
         } ?: return 0 to 0L
         val (pieceLength, total, wanted) = plan
-        val pieces = ArrayList<Int>()
+        val pieces = java.util.concurrent.CopyOnWriteArrayList<Int>()
+        mergeGiven[key] = System.currentTimeMillis() to pieces
+        mergeFailedKeys -= key
         var read = 0L
         java.io.RandomAccessFile(pair.source.path, "r").use { src ->
             for (p in wanted) {
@@ -5075,11 +5093,15 @@ class TorrentEngine(
                 if (read + len > budget) break
                 val bytes = mergeBytes(src, p, pieceLength, total, t.offset) ?: continue
                 read += bytes.size
-                if (!mergeGive(t.torrent, p, bytes)) break
+                // noted first: libtorrent may refuse it before this loop ends
                 pieces += p
+                if (!mergeGive(t.torrent, p, bytes)) {
+                    pieces.remove(p)
+                    break
+                }
             }
         }
-        if (pieces.isNotEmpty()) mergeGiven[key] = System.currentTimeMillis() to pieces
+        if (pieces.isEmpty()) mergeGiven.remove(key)
         return pieces.size to read
     }
 
@@ -5099,19 +5121,17 @@ class TorrentEngine(
         val before = mergeGiven[key] ?: return true
         val age = System.currentTimeMillis() - before.first
         // still hashing (a busy phone, a busy disk): waited for, up to two minutes
-        val id = idOf(h)
         // a piece libtorrent refused (hash failed) settles it at once; otherwise a missing piece may still be hashing
-        val failed = before.second.any { "$id:$it" in mergeFailed }
+        val failed = key in mergeFailedKeys
         val missing = failed || before.second.any { !h.havePiece(it) }
         val waiting = !failed && (age < MERGE_SETTLE_MS || h.status().state() == TorrentStatus.State.CHECKING_FILES || (missing && age < MERGE_SETTLE_MAX_MS))
         if (waiting) return false
         val refused = missing
         mergeGiven.remove(key)
-        before.second.forEach { mergeFailed -= "$id:$it" }
-        if (refused) {
-            mergeBad += key
-            SwarmMerge.contentKey(pair)?.let { mergeBad += it }
-        }
+        mergeFailedKeys -= key
+        if (refused) mergeBad += key
+        // only a real refusal of its bytes condemns every copy of them, not a piece still missing after the wait
+        if (failed) SwarmMerge.contentKey(pair)?.let { mergeBad += it }
         return !refused
     }
 
@@ -5406,7 +5426,7 @@ class TorrentEngine(
         }
         crossFailedAt.remove(ownedId)
         crossSeeds.searched(ownedId)
-        return found.filter { CrossSeed.sizeFits(it.size, owned.total) }.distinctBy { it.link }.take(CROSS_MAX_CANDIDATES)
+        return found.filter { CrossSeed.sizeFits(it.size, owned.total) || CrossSeed.sizeFits(it.size, owned.padded) }.distinctBy { it.link }.take(CROSS_MAX_CANDIDATES)
             .count { crossTry(ownedId, owned.private, it) }
     }
 
@@ -5507,7 +5527,8 @@ class TorrentEngine(
     /** Ignores proposal [id]: it is not proposed again. */
     fun crossSeedIgnore(id: String) = crossSeeds.state(id, CrossSeedState.IGNORED)
 
-    private class CrossOwned(val name: String, val total: Long, val files: List<SeedEntry?>, val paths: List<String>, val private: Boolean)
+    /** [total]: the files' own size; [padded]: with a v2 or hybrid torrent's pad files (some indexers give that one). */
+    private class CrossOwned(val name: String, val total: Long, val files: List<SeedEntry?>, val paths: List<String>, val private: Boolean, val padded: Long)
 
     /** [ownedId]'s files when they are all there (a cross-seed never fills a gap), where they are now (renames followed). */
     private fun crossOwned(ownedId: String): CrossOwned? = withHandle(ownedId) { h ->
@@ -5521,7 +5542,7 @@ class TorrentEngine(
         }
         // the size an indexer gives is the files' own: the pad files of a v2 or hybrid torrent are left out
         val content = (0 until fs.numFiles()).filterNot { fs.padFileAt(it) }.sumOf { fs.fileSize(it) }
-        CrossOwned(ti.name(), content, entries, paths, isPrivate(h))
+        CrossOwned(ti.name(), content, entries, paths, isPrivate(h), ti.totalSize())
     }
 
     /** The renames that put each file of [bytes] on its partner of [ownedId], or null when one has none. */
@@ -6772,8 +6793,6 @@ private const val MERGE_BUDGET = 64L shl 20
 
 /** LF-15: the longest a piece given may stay unchecked before the pair is judged false. */
 private const val MERGE_SETTLE_MAX_MS = 2 * 60_000L
-private const val MUTABLE_REANNOUNCE_FIRST_MS = 15_000L
-private const val MUTABLE_REANNOUNCES = 5
 
 /** LF-15: time libtorrent is given to check the pieces of a pair before they are judged. */
 private const val MERGE_SETTLE_MS = 10_000L
@@ -6961,3 +6980,7 @@ private const val SEEN_AGAIN_EVERY_MS = 60_000L
 private const val SCRAPE_SPACING_MS = 2_000L
 private const val SCRAPE_BACKGROUND_SPACING_MS = 10_000L
 private const val SEARCH_PRIORITY = 1000
+
+// LF-10, LF-11: the torrent of a followed link asks the DHT again after 15 s, then twice as long, five times at most
+private const val MUTABLE_REANNOUNCE_FIRST_MS = 15_000L
+private const val MUTABLE_REANNOUNCES = 5
