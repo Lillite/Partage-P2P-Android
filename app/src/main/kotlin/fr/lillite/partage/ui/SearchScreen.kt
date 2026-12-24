@@ -93,6 +93,7 @@ import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.asMerged
 import fr.lillite.partage.core.search.ReleaseCriteria
 import fr.lillite.partage.core.search.ResultSort
+import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.wishes.SavedFilter
 import fr.lillite.partage.wishes.WishCriteria
 import kotlinx.coroutines.delay
@@ -116,15 +117,21 @@ private fun NewGlow(lit: Boolean, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxWidth().background(color)) { content() }
 }
 
-private val categories = listOf(
-    Category.ALL to "Tout", Category.VIDEO to "Vidéo", Category.AUDIO to "Audio",
-    Category.DOCUMENT to "Documents", Category.ARCHIVE to "Archives", Category.PROGRAM to "Logiciels", Category.IMAGE to "Images",
-)
+private val categories
+    get() = listOf(
+        Category.ALL to appText(R.string.rq_searchscreen_tout), Category.VIDEO to appText(R.string.rq_searchscreen_video), Category.AUDIO to appText(R.string.rq_searchscreen_audio),
+        Category.DOCUMENT to appText(R.string.rq_searchscreen_documents), Category.ARCHIVE to appText(R.string.rq_searchscreen_archives),
+        Category.PROGRAM to appText(R.string.rq_searchscreen_logiciels), Category.IMAGE to appText(R.string.rq_searchscreen_images),
+    )
 
 /** RS-32: the live feed is filtered this long after the last key typed. */
 private const val FILTER_DEBOUNCE_MS = 200L
 
-private val emuleModes = listOf("all" to "Tous", "server" to "Serveur", "global" to "Global", "kad" to "Kad")
+private val emuleModes
+    get() = listOf(
+        "all" to appText(R.string.rq_searchscreen_tous), "server" to appText(R.string.rq_searchscreen_serveur),
+        "global" to appText(R.string.rq_searchscreen_global), "kad" to "Kad",
+    )
 
 /** Filters typed in the panel, as text (empty = no filter). Sizes in Mo, duration in minutes. */
 private data class Filters(
@@ -272,18 +279,18 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                     onValueChange = { text = it },
                     modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused },
                     singleLine = true,
-                    label = { Text(if (worksMode) "Film, série, animé, album, livre, jeu…" else "Mots-clés, empreinte ou lien ed2k", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                    label = { Text(if (worksMode) appText(R.string.rq_searchscreen_film_serie_anime) else appText(R.string.rq_searchscreen_mots_cles_empreinte), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                     leadingIcon = { Icon(Icons.Default.Search, null) },
                     trailingIcon = {
-                        if (text.isNotEmpty()) IconButton({ text = "" }) { Icon(Icons.Default.Close, "Effacer") }
-                        else if (voice != null) IconButton(voice) { Icon(Icons.Default.Mic, "Recherche vocale") }
+                        if (text.isNotEmpty()) IconButton({ text = "" }) { Icon(Icons.Default.Close, appText(R.string.rq_searchscreen_effacer)) }
+                        else if (voice != null) IconButton(voice) { Icon(Icons.Default.Mic, appText(R.string.rq_searchscreen_recherche_vocale)) }
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { run() }),
                 )
-                IconButton({ run(newTab = true) }, enabled = text.isNotBlank()) { Icon(Icons.Default.Add, "Chercher dans un nouvel onglet") }
-                IconButton({ addLink = true }) { Icon(Icons.Default.AddLink, "Ajouter un lien") }
-                IconButton({ wishing = true }, enabled = text.isNotBlank() && !worksMode) { Icon(Icons.Default.StarBorder, "Ajouter à ma liste de souhaits") }
+                IconButton({ run(newTab = true) }, enabled = text.isNotBlank()) { Icon(Icons.Default.Add, appText(R.string.rq_searchscreen_chercher_nouvel_onglet)) }
+                IconButton({ addLink = true }) { Icon(Icons.Default.AddLink, appText(R.string.rq_searchscreen_ajouter_lien)) }
+                IconButton({ wishing = true }, enabled = text.isNotBlank() && !worksMode) { Icon(Icons.Default.StarBorder, appText(R.string.rq_searchscreen_ajouter_liste_souhaits)) }
             }
             val pastShown = suggestions.filterNot { it.text.equals(text.trim(), ignoreCase = true) && it.kind == (if (worksMode) fr.lillite.partage.core.SearchKind.WORKS else fr.lillite.partage.core.SearchKind.FILES) }
             if (focused && pastShown.isNotEmpty()) {
@@ -300,17 +307,17 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                                 run()
                             }, onRemove = { vm.removePastSearch(p) })
                         }
-                        TextButton({ focus.clearFocus(); showHistory = true }) { Text("Tout l'historique") }
+                        TextButton({ focus.clearFocus(); showHistory = true }) { Text(appText(R.string.rq_searchscreen_tout_historique)) }
                     }
                 }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(!worksMode, { worksMode = false }, label = { Text("Fichiers") })
-                FilterChip(worksMode, { worksMode = true; if (text.isNotBlank()) vm.searchWorks(text) }, label = { Text("Œuvres") })
+                FilterChip(!worksMode, { worksMode = false }, label = { Text(appText(R.string.rq_searchscreen_fichiers)) })
+                FilterChip(worksMode, { worksMode = true; if (text.isNotBlank()) vm.searchWorks(text) }, label = { Text(appText(R.string.rq_searchscreen_uvres)) })
                 androidx.compose.material3.VerticalDivider(Modifier.height(24.dp))
                 // ED-18: which networks to ask, remembered
                 val both = settings.searchEmule && settings.searchBittorrent && settings.searchI2p
-                FilterChip(both, { vm.setSearchNetworks(true, true, settings.emuleSearchMode); vm.setSearchI2p(true) }, label = { Text("Tout") }, modifier = Modifier.testTag("puce-tout"))
+                FilterChip(both, { vm.setSearchNetworks(true, true, settings.emuleSearchMode); vm.setSearchI2p(true) }, label = { Text(appText(R.string.rq_searchscreen_tout)) }, modifier = Modifier.testTag("puce-tout"))
                 FilterChip(settings.searchEmule, {
                     // at least one network stays ticked
                     val e = !settings.searchEmule
@@ -323,26 +330,26 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                 // LD-41: the search sites on I2P (« .i2p » addresses), through the I2P router only
                 FilterChip(settings.searchI2p, { vm.setSearchI2p(!settings.searchI2p) }, modifier = Modifier.testTag("puce-i2p"), label = { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_i2p)) })
                 IconButton({ showFilters = !showFilters }) {
-                    Icon(Icons.Default.FilterList, "Filtres", tint = if (filters.active > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Default.FilterList, appText(R.string.rq_searchscreen_filtres), tint = if (filters.active > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton({ showFeed = true }) { Icon(Icons.Default.NewReleases, "Nouveautés en direct") }
-                IconButton({ showHistory = true }) { Icon(Icons.Default.History, "Historique des recherches") }
-                IconButton({ showSaved = true }) { Icon(Icons.Default.Bookmarks, "Recherches enregistrées") }
+                IconButton({ showFeed = true }) { Icon(Icons.Default.NewReleases, appText(R.string.rq_searchscreen_nouveautes_direct)) }
+                IconButton({ showHistory = true }) { Icon(Icons.Default.History, appText(R.string.rq_searchscreen_historique_recherches)) }
+                IconButton({ showSaved = true }) { Icon(Icons.Default.Bookmarks, appText(R.string.rq_searchscreen_recherches_enregistrees)) }
                 // OA-23: the wish list's page, among the other lists (history, saved searches); not beside the field, whose row has no room left
                 IconButton({ showWishes = true }, Modifier.testTag("ouvrir-souhaits")) {
                     Icon(Icons.AutoMirrored.Filled.List, androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_ouvrir_souhaits))
                 }
-                if (current != null) IconButton({ vm.saveSearch(current) }) { Icon(Icons.Default.BookmarkAdd, "Enregistrer cette recherche") }
+                if (current != null) IconButton({ vm.saveSearch(current) }) { Icon(Icons.Default.BookmarkAdd, appText(R.string.rq_searchscreen_enregistrer_cette_recherche)) }
                 // FX-24: the same words followed in the Flux (alert on what the feeds bring)
                 if (current != null) {
                     val flux: fr.lillite.partage.FeedModel = androidx.lifecycle.viewmodel.compose.viewModel()
-                    IconButton({ flux.followSearch(current.query.text, vm::copyMessage) }) { Icon(Icons.Default.RssFeed, "Suivre dans le Flux") }
+                    IconButton({ flux.followSearch(current.query.text, vm::copyMessage) }) { Icon(Icons.Default.RssFeed, appText(R.string.rq_searchscreen_suivre_flux)) }
                 }
-                IconButton({ showOptions = true }) { Icon(Icons.Default.Settings, "Réglages de la recherche") }
+                IconButton({ showOptions = true }) { Icon(Icons.Default.Settings, appText(R.string.rq_searchscreen_reglages_recherche)) }
             }
             if (settings.searchEmule) {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("eMule :", style = MaterialTheme.typography.labelMedium)
+                    Text(appText(R.string.rq_searchscreen_emule2), style = MaterialTheme.typography.labelMedium)
                     emuleModes.forEach { (m, label) ->
                         FilterChip(settings.emuleSearchMode == m, { vm.setSearchNetworks(settings.searchEmule, settings.searchBittorrent, m) }, label = { Text(label) })
                     }
@@ -354,9 +361,9 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                 // Said up front, instead of three eMule sources failing in silence.
                 androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), shape = MaterialTheme.shapes.small) {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        Text("eMule est coupé en données mobiles : la recherche eMule ne donnera rien tant qu'il est en pause.", style = MaterialTheme.typography.bodySmall)
+                        Text(appText(R.string.rq_searchscreen_emule_coupe_donnees), style = MaterialTheme.typography.bodySmall)
                         androidx.compose.material3.TextButton({ vm.allowEmuleOnMobile() }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                            Text("Autoriser eMule en données mobiles")
+                            Text(appText(R.string.rq_searchscreen_autoriser_emule_donnees))
                         }
                     }
                 }
@@ -418,9 +425,9 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                         item(key = "entete") {
                             val empty = s.finished && s.hits.isEmpty() && s.sources.isEmpty()
                             Text(
-                                if (empty) "Aucune source pour cette recherche : coche un réseau, ou active Kad pour chercher une empreinte."
-                                else "${hits.size}${if (s.hasMore) "+" else ""} résultats" + (if (hits.size != s.hits.size) " (sur ${s.hits.size})" else "") +
-                                    (if (!s.finished) " · la liste se complète en direct" else if (settings.liveSearch) " · en direct : les nouveaux fichiers arrivent seuls" else ""),
+                                if (empty) appText(R.string.rq_searchscreen_aucune_source_cette)
+                                else appText(R.string.rq_searchscreen_resultats, hits.size, if (s.hasMore) "+" else "") + (if (hits.size != s.hits.size) appText(R.string.rq_searchscreen_text, s.hits.size) else "") +
+                                    (if (!s.finished) appText(R.string.rq_searchscreen_liste_complete_direct) else if (settings.liveSearch) appText(R.string.rq_searchscreen_direct_nouveaux_fichiers) else ""),
                                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium,
                             )
                             if (s.hits.isNotEmpty()) SortAndOwnedRow(vm)
@@ -437,15 +444,15 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                         }
                         item(key = "suite") {
                             val text = when {
-                                s.capped -> "Limite de ${fr.lillite.partage.core.UnifiedSearch.MAX_HITS} résultats atteinte pour cet onglet (au-delà, l'appli manquerait de mémoire). Ajoute un mot ou un filtre pour voir le reste."
-                                s.hasMore -> "D'autres résultats existent : ils arrivent tout seuls quand tu descends."
-                                !s.finished -> "Recherche en cours…"
-                                s.hits.isNotEmpty() -> "Tous les résultats que les sources donnent sont chargés."
+                                s.capped -> appText(R.string.rq_searchscreen_limite_resultats_atteinte, fr.lillite.partage.core.UnifiedSearch.MAX_HITS)
+                                s.hasMore -> appText(R.string.rq_searchscreen_autres_resultats_existent)
+                                !s.finished -> appText(R.string.rq_searchscreen_recherche_cours)
+                                s.hits.isNotEmpty() -> appText(R.string.rq_searchscreen_tous_resultats_sources)
                                 else -> null
                             }
                             if (text != null) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                                 Text(text, style = MaterialTheme.typography.bodySmall)
-                                if (s.hasMore) TextButton({ vm.wantResults(current.id, Int.MAX_VALUE) }) { Text("Tout charger") }
+                                if (s.hasMore) TextButton({ vm.wantResults(current.id, Int.MAX_VALUE) }) { Text(appText(R.string.rq_searchscreen_tout_charger)) }
                             }
                         }
                     }
@@ -458,7 +465,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                         shadowElevation = 3.dp,
                     ) {
                         Text(
-                            "▲ $above nouveau${if (above > 1) "x" else ""} plus haut",
+                            appText(if (above > 1) R.string.rq_searchscreen_nouveaux_plus_haut else R.string.rq_searchscreen_nouveau_plus_haut, above),
                             Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium,
                         )
                     }
@@ -477,10 +484,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                 // Before any search: the sites can already be chosen.
                 if (settings.searchBittorrent) SearchSitesButton(vm, null, showSearchSites, { showSearchSites = it }, openQbt)
                 Text(
-                    "Une recherche interroge en même temps eMule (serveurs, recherche globale, Kad) et BitTorrent (moteurs publics, index DHT, " +
-                        "Internet Archive, tes indexeurs). Les résultats identiques sont regroupés et classés par pertinence puis par sources.\n\n" +
-                        "Opérateurs : AND, OR, NOT, des guillemets pour une expression exacte et des parenthèses, par exemple " +
-                        "« (voyage OR trip) NOT cam ». Une empreinte eD2k (32 caractères) ou un lien ed2k cherche ce fichier sur Kad.",
+                    appText(R.string.rq_searchscreen_recherche_interroge_meme),
                     Modifier.padding(16.dp),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -518,10 +522,10 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
         var link by rememberSaveable { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { addLink = false },
-            title = { Text("Ajouter un lien") },
+            title = { Text(appText(R.string.rq_searchscreen_ajouter_lien)) },
             text = { OutlinedTextField(link, { link = it }, label = { Text("magnet:, ed2k:// ou adresse d'un .torrent") }) },
-            confirmButton = { TextButton({ vm.openAddLink(link.trim()); addLink = false }, enabled = link.isNotBlank()) { Text("Télécharger") } },
-            dismissButton = { TextButton({ addLink = false }) { Text("Annuler") } },
+            confirmButton = { TextButton({ vm.openAddLink(link.trim()); addLink = false }, enabled = link.isNotBlank()) { Text(appText(R.string.rq_searchscreen_telecharger)) } },
+            dismissButton = { TextButton({ addLink = false }) { Text(appText(R.string.rq_searchscreen_annuler)) } },
         )
     }
     if (showSaved) SavedDialog(vm) { showSaved = false }
@@ -552,15 +556,15 @@ private fun SearchTabs(tabs: List<MainViewModel.SearchTab>, current: Long, vm: M
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(120.dp),
                     )
                 },
-                trailingIcon = { Icon(Icons.Default.Close, "Fermer l'onglet", Modifier.clickable { vm.closeSearchTab(t.id) }) },
+                trailingIcon = { Icon(Icons.Default.Close, appText(R.string.rq_searchscreen_fermer_onglet), Modifier.clickable { vm.closeSearchTab(t.id) }) },
             )
         }
     }
 }
 
 private fun tabLabel(text: String) = when {
-    text.startsWith("related::", true) -> "Liés à " + text.substringAfter("::").take(8)
-    text.startsWith("ed2k://", true) -> "Lien ed2k"
+    text.startsWith("related::", true) -> appText(R.string.rq_searchscreen_lies) + text.substringAfter("::").take(8)
+    text.startsWith("ed2k://", true) -> appText(R.string.rq_searchscreen_lien)
     else -> text
 }
 
@@ -575,34 +579,34 @@ private fun FiltersPanel(f: Filters, onChange: (Filters) -> Unit, saved: List<Sa
             keyboardActions = KeyboardActions(onSearch = { onApply() }),
         )
         FlowRow {
-            field(f.minMb, "Taille min (Mo)") { onChange(f.copy(minMb = it)) }
-            field(f.maxMb, "Taille max (Mo)") { onChange(f.copy(maxMb = it)) }
-            field(f.ext, "Extension", number = false) { onChange(f.copy(ext = it)) }
-            field(f.minSources, "Sources min") { onChange(f.copy(minSources = it)) }
-            field(f.minComplete, "Complètes min") { onChange(f.copy(minComplete = it)) }
-            field(f.codec, "Codec", number = false) { onChange(f.copy(codec = it)) }
-            field(f.minBitrate, "Débit min (kbit/s)") { onChange(f.copy(minBitrate = it)) }
-            field(f.minMinutes, "Durée min (min)") { onChange(f.copy(minMinutes = it)) }
+            field(f.minMb, appText(R.string.rq_searchscreen_taille_min)) { onChange(f.copy(minMb = it)) }
+            field(f.maxMb, appText(R.string.rq_searchscreen_taille_max)) { onChange(f.copy(maxMb = it)) }
+            field(f.ext, appText(R.string.rq_searchscreen_extension), number = false) { onChange(f.copy(ext = it)) }
+            field(f.minSources, appText(R.string.rq_searchscreen_sources_min)) { onChange(f.copy(minSources = it)) }
+            field(f.minComplete, appText(R.string.rq_searchscreen_completes_min)) { onChange(f.copy(minComplete = it)) }
+            field(f.codec, appText(R.string.rq_searchscreen_codec), number = false) { onChange(f.copy(codec = it)) }
+            field(f.minBitrate, appText(R.string.rq_searchscreen_debit_min_kbit)) { onChange(f.copy(minBitrate = it)) }
+            field(f.minMinutes, appText(R.string.rq_searchscreen_duree_min_min)) { onChange(f.copy(minMinutes = it)) }
         }
         // Read from the names, applied at once to the results shown.
-        Text("Type", style = MaterialTheme.typography.labelMedium)
+        Text(appText(R.string.rq_searchscreen_type), style = MaterialTheme.typography.labelMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ContentKind.entries.filter { it != ContentKind.UNKNOWN }.forEach { k ->
                 FilterChip(k in f.kinds, { onChange(f.copy(kinds = if (k in f.kinds) f.kinds - k else f.kinds + k)) }, label = { Text(k.label) })
             }
         }
-        Text("Qualité et langue", style = MaterialTheme.typography.labelMedium)
+        Text(appText(R.string.rq_searchscreen_qualite_langue), style = MaterialTheme.typography.labelMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(720 to "720p+", 1080 to "1080p+", 2160 to "4K").forEach { (r, label) ->
                 FilterChip(f.minRes == r, { onChange(f.copy(minRes = if (f.minRes == r) 0 else r)) }, label = { Text(label) })
             }
-            listOf("fr" to "Français", "multi" to "MULTI", "vostfr" to "VOSTFR", "en" to "Anglais", "ja" to "Japonais").forEach { (l, label) ->
+            listOf("fr" to appText(R.string.rq_searchscreen_francais), "multi" to "MULTI", "vostfr" to "VOSTFR", "en" to appText(R.string.rq_searchscreen_anglais), "ja" to appText(R.string.rq_searchscreen_japonais)).forEach { (l, label) ->
                 FilterChip(f.lang == l, { onChange(f.copy(lang = if (f.lang == l) "" else l)) }, label = { Text(label) })
             }
         }
         Row {
-            TextButton(onApply) { Text("Appliquer") }
-            TextButton({ onChange(Filters()); onApply() }, enabled = f.active > 0) { Text("Effacer les filtres") }
+            TextButton(onApply) { Text(appText(R.string.rq_searchscreen_appliquer)) }
+            TextButton({ onChange(Filters()); onApply() }, enabled = f.active > 0) { Text(appText(R.string.rq_searchscreen_effacer_filtres)) }
         }
         // CF-40: these filters kept under a name, applied again with one touch
         SavedFiltersRow(
@@ -612,8 +616,7 @@ private fun FiltersPanel(f: Filters, onChange: (Filters) -> Unit, saved: List<Sa
             onDelete = { vm.deleteFilter(it) },
         )
         Text(
-            "Les serveurs eD2k et Kad appliquent tous ces filtres ; BitTorrent ne connaît ni le codec, ni le débit, ni la durée, " +
-                "et ses résultats ne sont filtrés que sur ce qu'il donne.",
+            appText(R.string.rq_searchscreen_serveurs_kad_appliquent),
             style = MaterialTheme.typography.bodySmall,
         )
     }
@@ -663,7 +666,7 @@ private fun HitRow(
             Text(Format.size(hit.size), style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.width(12.dp))
             Text(
-                "${hit.sources} sources" + if (hit.completeSources > 0) " (${hit.completeSources} complètes)" else "",
+                appText(R.string.rq_searchscreen_sources, hit.sources) + if (hit.completeSources > 0) appText(R.string.rq_searchscreen_completes, hit.completeSources) else "",
                 style = MaterialTheme.typography.bodySmall, color = sourceColor(hit.sources),
             )
             hit.published?.let {
@@ -688,7 +691,7 @@ private fun HitRow(
             release.badges.forEach { Badge(it, MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         if (origins && hit.origins.isNotEmpty()) Text(
-            "Trouvé sur : " + hit.origins.joinToString(", "),
+            appText(R.string.rq_searchscreen_trouve) + hit.origins.joinToString(", "),
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
@@ -703,23 +706,23 @@ private fun HitDialog(hit: MergedHit, vm: MainViewModel, onWork: (() -> Unit)? =
         title = { Text(hit.title) },
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                Text(Format.size(hit.size) + " · " + hit.sources + " sources (" + hit.completeSources + " complètes)")
-                Text("Réseaux : " + hit.networks.joinToString { it.label })
+                Text(Format.size(hit.size) + " · " + hit.sources + appText(R.string.rq_searchscreen_sources2) + hit.completeSources + appText(R.string.rq_searchscreen_completes2))
+                Text(appText(R.string.rq_searchscreen_reseaux) + hit.networks.joinToString { it.label })
                 CrossNetwork(hit, vm, onOpen, close)
-                Text("Trouvé par : " + hit.origins.joinToString())
+                Text(appText(R.string.rq_searchscreen_trouve2) + hit.origins.joinToString())
                 hit.meta?.let { m ->
                     val parts = listOfNotNull(
-                        m.codec?.takeIf { it.isNotBlank() }?.let { "codec $it" },
-                        m.duration.takeIf { it > 0 }?.let { "durée ${it / 60} min ${it % 60} s" },
-                        m.bitrate.takeIf { it > 0 }?.let { "$it kbit/s" },
-                        m.rating.takeIf { it > 0 }?.let { "note $it/5" },
+                        m.codec?.takeIf { it.isNotBlank() }?.let { appText(R.string.rq_searchscreen_codec2, it) },
+                        m.duration.takeIf { it > 0 }?.let { appText(R.string.rq_searchscreen_duree_min, it / 60, it % 60) },
+                        m.bitrate.takeIf { it > 0 }?.let { appText(R.string.rq_searchscreen_kbit, it) },
+                        m.rating.takeIf { it > 0 }?.let { appText(R.string.rq_searchscreen_note, it) },
                     )
                     if (parts.isNotEmpty()) Text(parts.joinToString(" · "))
                 }
-                hit.published?.let { Text("Publié le " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it))) }
+                hit.published?.let { Text(appText(R.string.rq_searchscreen_publie) + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it))) }
                 if (hit.check.marks.isNotEmpty()) Text(hit.check.marks.joinToString { it.label }, color = MaterialTheme.colorScheme.secondary)
                 // CF-42: which film, series, anime… this file is, from the media databases
-                if (onWork != null) TextButton({ vm.lookUpWork(hit.title); onWork() }) { Text("Fiche de l'œuvre") }
+                if (onWork != null) TextButton({ vm.lookUpWork(hit.title); onWork() }) { Text(appText(R.string.rq_searchscreen_fiche_uvre)) }
                 hit.check.reasons.forEach { Text("⚠ $it", color = MaterialTheme.colorScheme.error) }
                 // RS-62, RS-69: what the index knows besides (other versions, first seen), not a warning
                 hit.check.dead?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
@@ -727,15 +730,15 @@ private fun HitDialog(hit: MergedHit, vm: MainViewModel, onWork: (() -> Unit)? =
                 if (md4 != null) {
                     // RS-35: what Kad users say of this file (ratings, fakes), before downloading it
                     ResultNotes(vm, md4, hit.size, hit.title)
-                    Text("Empreinte eD2k : $md4", style = MaterialTheme.typography.bodySmall)
+                    Text(appText(R.string.rq_searchscreen_empreinte, md4), style = MaterialTheme.typography.bodySmall)
                     // AniDB: which anime, episode and group, only when asked, one request kept for good
                     val anidb by vm.aniDbIds.collectAsState()
-                    anidb[md4]?.let { Text("AniDB : $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
+                    anidb[md4]?.let { Text(appText(R.string.rq_searchscreen_anidb, it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
                     if (vm.hasAniDbAccount && anidb[md4] == null && fr.lillite.partage.core.UnifiedSearch.categoryOf(hit.title).let { it == null || it == fr.lillite.partage.core.Category.VIDEO })
-                        TextButton({ vm.identifyOnAniDb(md4, hit.size) }) { Text("Identifier sur AniDB") }
+                        TextButton({ vm.identifyOnAniDb(md4, hit.size) }) { Text(appText(R.string.rq_searchscreen_identifier_anidb)) }
                     Row {
-                        TextButton({ vm.relatedSearch(md4); close() }) { Text("Fichiers liés") }
-                        if (HitMark.FAKE !in hit.check.marks) TextButton({ vm.markFake(hit); close() }) { Text("Marquer comme faux") }
+                        TextButton({ vm.relatedSearch(md4); close() }) { Text(appText(R.string.rq_searchscreen_fichiers_lies)) }
+                        if (HitMark.FAKE !in hit.check.marks) TextButton({ vm.markFake(hit); close() }) { Text(appText(R.string.rq_searchscreen_marquer_comme_faux)) }
                     }
                 }
                 // BitTorrent results: the .torrent can also be saved, shared or its magnet copied.
@@ -744,8 +747,8 @@ private fun HitDialog(hit: MergedHit, vm: MainViewModel, onWork: (() -> Unit)? =
                 }
             }
         },
-        confirmButton = { TextButton({ vm.download(hit); close() }) { Text("Télécharger") } },
-        dismissButton = { TextButton(close) { Text("Fermer") } },
+        confirmButton = { TextButton({ vm.download(hit); close() }) { Text(appText(R.string.rq_searchscreen_telecharger)) } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.rq_searchscreen_fermer)) } },
     )
 }
 
@@ -813,34 +816,34 @@ private fun SavedDialog(vm: MainViewModel, close: () -> Unit) {
     val settings by vm.settings.collectAsState()
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Recherches enregistrées") },
+        title = { Text(appText(R.string.rq_searchscreen_recherches_enregistrees)) },
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                if (saved.isEmpty()) Text("Aucune. Lance une recherche puis touche l'icône « Enregistrer » : tu seras prévenu quand de nouveaux résultats apparaissent.")
+                if (saved.isEmpty()) Text(appText(R.string.rq_searchscreen_aucune_lance_recherche))
                 saved.forEach { s ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).clickable { vm.openSaved(s.id); close() }.padding(vertical = 6.dp)) {
                             Text(tabLabel(s.text), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val nets = listOfNotNull("eMule".takeIf { s.emule }, "BitTorrent".takeIf { s.bittorrent }).joinToString(" + ")
                             Text(
-                                nets + (if (s.fresh.isNotEmpty()) " · ${s.fresh.size} nouveau(x)" else "") +
-                                    (if (s.lastCheck > 0) " · vérifiée " + android.text.format.DateUtils.getRelativeTimeSpanString(s.lastCheck) else ""),
+                                nets + (if (s.fresh.isNotEmpty()) appText(R.string.rq_searchscreen_nouveau, s.fresh.size) else "") +
+                                    (if (s.lastCheck > 0) appText(R.string.rq_searchscreen_verifiee) + android.text.format.DateUtils.getRelativeTimeSpanString(s.lastCheck) else ""),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (s.fresh.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         Switch(s.alert, { vm.setSavedAlert(s.id, it) })
-                        IconButton({ vm.removeSavedSearch(s.id) }) { Icon(Icons.Default.Close, "Supprimer") }
+                        IconButton({ vm.removeSavedSearch(s.id) }) { Icon(Icons.Default.Close, appText(R.string.rq_searchscreen_supprimer)) }
                     }
                 }
                 if (saved.isNotEmpty()) Text(
-                    "Les recherches avec l'alerte activée sont relancées toutes les ${settings.savedSearchHours} h quand l'appli tourne.",
+                    appText(R.string.rq_searchscreen_recherches_alerte_activee, settings.savedSearchHours),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
         },
-        confirmButton = { TextButton({ vm.checkSavedNow(); close() }, enabled = saved.any { it.alert }) { Text("Vérifier maintenant") } },
-        dismissButton = { TextButton(close) { Text("Fermer") } },
+        confirmButton = { TextButton({ vm.checkSavedNow(); close() }, enabled = saved.any { it.alert }) { Text(appText(R.string.rq_searchscreen_verifier_maintenant)) } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.rq_searchscreen_fermer)) } },
     )
 }
 
@@ -859,38 +862,38 @@ private fun SearchOptionsDialog(vm: MainViewModel, sourcesFirst: Boolean = false
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importFakes(it) } }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Réglages de la recherche") },
+        title = { Text(appText(R.string.rq_searchscreen_reglages_recherche)) },
         text = {
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Sites de recherche (Prowlarr, Jackett…)", Modifier.weight(1f))
-                    TextButton({ showSites = true }) { Text("Choisir") }
+                    Text(appText(R.string.rq_searchscreen_sites_recherche_prowlarr), Modifier.weight(1f))
+                    TextButton({ showSites = true }) { Text(appText(R.string.rq_searchscreen_choisir)) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Trackers privés (tes comptes)", Modifier.weight(1f))
-                    TextButton({ showAccounts = true }) { Text("Ajouter") }
+                    Text(appText(R.string.rq_searchscreen_trackers_prives_tes), Modifier.weight(1f))
+                    TextButton({ showAccounts = true }) { Text(appText(R.string.rq_searchscreen_ajouter)) }
                 }
                 // OA-23: the sources of « Réseaux et sources », one by one, and the indexers added by hand:
                 // first when they were asked (Tous les réseaux, their old route), else at the end
                 if (sourcesFirst) SearchSourcesSection(vm)
-                OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), label = { Text("Mots interdits (séparés par des virgules)") })
-                Text("Un résultat dont le nom contient l'un de ces mots n'est jamais affiché, quel que soit le réseau.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.rq_searchscreen_mots_interdits_separes)) })
+                Text(appText(R.string.rq_searchscreen_resultat_dont_nom), style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                    Text("Masquer les faux et les suspects", Modifier.weight(1f))
+                    Text(appText(R.string.rq_searchscreen_masquer_faux_suspects), Modifier.weight(1f))
                     Switch(settings.hideFakes, { vm.setHideFakes(it) })
                 }
-                Text("Sinon ils restent affichés en rouge, en fin de liste, avec la raison dans le détail.", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.rq_searchscreen_sinon_ils_restent), style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                    Text("Afficher les sites d'origine", Modifier.weight(1f))
+                    Text(appText(R.string.rq_searchscreen_afficher_sites_origine), Modifier.weight(1f))
                     Switch(settings.showOrigins, { vm.setShowOrigins(it) })
                 }
-                Text("Sous chaque résultat : les sites et réseaux qui l'ont donné (« Trouvé sur »), pour découvrir d'où viennent les fichiers.", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.rq_searchscreen_sous_chaque_resultat), style = MaterialTheme.typography.bodySmall)
                 var forgot by remember { mutableStateOf(false) }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                    Text("Fichiers déjà téléchargés ici", Modifier.weight(1f))
-                    TextButton({ vm.clearDownloadLog(); forgot = true }, enabled = !forgot) { Text(if (forgot) "Oubliés" else "Oublier") }
+                    Text(appText(R.string.rq_searchscreen_fichiers_deja_telecharges), Modifier.weight(1f))
+                    TextButton({ vm.clearDownloadLog(); forgot = true }, enabled = !forgot) { Text(if (forgot) appText(R.string.rq_searchscreen_oublies) else appText(R.string.rq_searchscreen_oublier)) }
                 }
-                Text("Ils portent la marque « Supprimé depuis » quand ils ne sont plus sur le téléphone. « Oublier » efface cette liste, rien d'autre.", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.rq_searchscreen_ils_portent_marque), style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                     Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_compter_sources), Modifier.weight(1f))
                     Switch(settings.countSearchSources, { vm.setCountSearchSources(it) })
@@ -902,18 +905,16 @@ private fun SearchOptionsDialog(vm: MainViewModel, sourcesFirst: Boolean = false
                 }
                 Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_compter_sources_dht_aide), style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                    Text("Recherche en direct", Modifier.weight(1f))
+                    Text(appText(R.string.rq_searchscreen_recherche_direct), Modifier.weight(1f))
                     Switch(settings.liveSearch, { vm.setLiveSearch(it) })
                 }
                 Text(
-                    "Tant que l'écran de recherche est ouvert, les sources sont réinterrogées pour montrer les fichiers publiés depuis : " +
-                        "toutes les 10 min pour un site public, 20 min pour un site à compte, 30 min pour la recherche globale eD2k, chaque minute pour les index du téléphone. " +
-                        "Trois fois moins souvent en données mobiles. Rien quand l'écran est fermé.",
+                    appText(R.string.rq_searchscreen_tant_ecran_recherche),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 OutlinedTextField(
                     hours, { hours = it.filter { c -> c.isDigit() }.take(3) }, Modifier.fillMaxWidth().padding(top = 8.dp),
-                    label = { Text("Vérifier les recherches enregistrées toutes les (heures)") }, singleLine = true,
+                    label = { Text(appText(R.string.rq_searchscreen_verifier_recherches_enregistrees)) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
                 // LD-41: the sites on I2P, and the router that reaches them
@@ -924,15 +925,15 @@ private fun SearchOptionsDialog(vm: MainViewModel, sourcesFirst: Boolean = false
                 )
                 Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_i2p_proxy_aide), style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                    Text("Liste des faux : ${fakes.size} fichier(s)", Modifier.weight(1f))
-                    TextButton({ importer.launch(arrayOf("*/*")) }) { Text("Importer") }
-                    TextButton({ showFakes = !showFakes; fakes = vm.fakeList() }, enabled = fakes.isNotEmpty()) { Text(if (showFakes) "Masquer" else "Voir") }
+                    Text(appText(R.string.rq_searchscreen_liste_faux_fichier, fakes.size), Modifier.weight(1f))
+                    TextButton({ importer.launch(arrayOf("*/*")) }) { Text(appText(R.string.rq_searchscreen_importer)) }
+                    TextButton({ showFakes = !showFakes; fakes = vm.fakeList() }, enabled = fakes.isNotEmpty()) { Text(if (showFakes) appText(R.string.rq_searchscreen_masquer) else appText(R.string.rq_searchscreen_voir)) }
                 }
-                Text("Importe un fakes.txt d'eMule, une liste de liens ed2k ou d'empreintes.", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.rq_searchscreen_importe_fakes_txt), style = MaterialTheme.typography.bodySmall)
                 if (showFakes) fakes.forEach { f ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(f.name.ifBlank { f.md4 }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                        IconButton({ vm.removeFake(f.md4); fakes = fakes.filterNot { it.md4 == f.md4 } }) { Icon(Icons.Default.Close, "Retirer") }
+                        IconButton({ vm.removeFake(f.md4); fakes = fakes.filterNot { it.md4 == f.md4 } }) { Icon(Icons.Default.Close, appText(R.string.rq_searchscreen_retirer)) }
                     }
                 }
                 if (!sourcesFirst) SearchSourcesSection(vm)
@@ -944,9 +945,9 @@ private fun SearchOptionsDialog(vm: MainViewModel, sourcesFirst: Boolean = false
                 hours.toIntOrNull()?.let { vm.setSavedSearchHours(it) }
                 if (i2pProxy.isEmpty() || validProxy(i2pProxy)) vm.setI2pHttpProxy(i2pProxy)
                 close()
-            }) { Text("Enregistrer") }
+            }) { Text(appText(R.string.rq_searchscreen_enregistrer)) }
         },
-        dismissButton = { TextButton(close) { Text("Annuler") } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.rq_searchscreen_annuler)) } },
     )
 }
 
@@ -1003,12 +1004,11 @@ private fun LiveFeedDialog(vm: MainViewModel, close: () -> Unit) {
         androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Nouveautés en direct", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    TextButton(close) { Text("Fermer") }
+                    Text(appText(R.string.rq_searchscreen_nouveautes_direct), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    TextButton(close) { Text(appText(R.string.rq_searchscreen_fermer)) }
                 }
                 Text(
-                    "Les fichiers que ton téléphone voit passer, en direct. Aucun réseau ne montre tout ce qui est ajouté dans le monde : " +
-                        "seulement ce qui arrive à tes nœuds DHT et Kad, et ce que les sites listent comme nouveau (toutes les 15 min, 30 pour les sites à compte).",
+                    appText(R.string.rq_searchscreen_fichiers_ton_telephone),
                     Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
                 )
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1017,13 +1017,13 @@ private fun LiveFeedDialog(vm: MainViewModel, close: () -> Unit) {
                     }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
-                    TextButton({ hidden = emptySet(); site = null }) { Text("Tout") }
-                    TextButton({ hidden = fr.lillite.partage.core.FeedOrigin.entries.map { it.name }.toSet() - fr.lillite.partage.core.FeedOrigin.DHT.name }) { Text("DHT seule") }
-                    TextButton({ hidden = fr.lillite.partage.core.FeedOrigin.entries.map { it.name }.toSet() - fr.lillite.partage.core.FeedOrigin.KAD.name }) { Text("Kad seul") }
+                    TextButton({ hidden = emptySet(); site = null }) { Text(appText(R.string.rq_searchscreen_tout)) }
+                    TextButton({ hidden = fr.lillite.partage.core.FeedOrigin.entries.map { it.name }.toSet() - fr.lillite.partage.core.FeedOrigin.DHT.name }) { Text(appText(R.string.rq_searchscreen_dht_seule)) }
+                    TextButton({ hidden = fr.lillite.partage.core.FeedOrigin.entries.map { it.name }.toSet() - fr.lillite.partage.core.FeedOrigin.KAD.name }) { Text(appText(R.string.rq_searchscreen_kad_seul)) }
                     Box {
-                        TextButton({ siteMenu = true }, enabled = siteCounts.isNotEmpty()) { Text("Site : " + (site ?: "tous") + " ▾") }
+                        TextButton({ siteMenu = true }, enabled = siteCounts.isNotEmpty()) { Text(appText(R.string.rq_searchscreen_site) + (site ?: appText(R.string.rq_searchscreen_tous2)) + " ▾") }
                         androidx.compose.material3.DropdownMenu(siteMenu, { siteMenu = false }) {
-                            androidx.compose.material3.DropdownMenuItem({ Text("Tous les sites") }, { site = null; siteMenu = false })
+                            androidx.compose.material3.DropdownMenuItem({ Text(appText(R.string.rq_searchscreen_tous_sites)) }, { site = null; siteMenu = false })
                             siteCounts.forEach { (name, n) ->
                                 androidx.compose.material3.DropdownMenuItem({ Text("$name ($n)") }, { site = name; siteMenu = false })
                             }
@@ -1045,8 +1045,7 @@ private fun LiveFeedDialog(vm: MainViewModel, close: () -> Unit) {
                     LazyColumn(Modifier.fillMaxSize(), state = listState) {
                         if (shown.isEmpty()) item(key = "vide") {
                             Text(
-                                "Rien pour l'instant. Les torrents du DHT arrivent quand l'index DHT tourne (Réglages BitTorrent), les fichiers Kad quand eMule est connecté à Kad, " +
-                                    "et les sites dès leur première réponse.",
+                                appText(R.string.rq_searchscreen_rien_instant_torrents),
                                 Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -1057,7 +1056,7 @@ private fun LiveFeedDialog(vm: MainViewModel, close: () -> Unit) {
                                 Column {
                                     HitRow(merged, fresh = lit) { chosen = merged }
                                     Text(
-                                        "${item.origin.label} · ${item.hit.origin} · il y a ${feedAgo(clock - item.at)}",
+                                        appText(R.string.rq_searchscreen_origine_il_y_a, item.origin.label, item.hit.origin, feedAgo(clock - item.at)),
                                         Modifier.padding(start = 16.dp, bottom = 6.dp), style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -1073,7 +1072,10 @@ private fun LiveFeedDialog(vm: MainViewModel, close: () -> Unit) {
                         color = MaterialTheme.colorScheme.primaryContainer,
                         shadowElevation = 3.dp,
                     ) {
-                        Text("▲ $above nouveau${if (above > 1) "x" else ""} plus haut", Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            appText(if (above > 1) R.string.rq_searchscreen_nouveaux_plus_haut else R.string.rq_searchscreen_nouveau_plus_haut, above),
+                            Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium,
+                        )
                     }
                 }
             }
@@ -1084,7 +1086,7 @@ private fun LiveFeedDialog(vm: MainViewModel, close: () -> Unit) {
 
 private fun feedAgo(ms: Long): String = when {
     ms < 60_000 -> "${(ms / 1000).coerceAtLeast(0)} s"
-    ms < 3_600_000 -> "${ms / 60_000} min"
+    ms < 3_600_000 -> appText(R.string.rq_searchscreen_min, ms / 60_000)
     else -> "${ms / 3_600_000} h"
 }
 
@@ -1097,14 +1099,14 @@ private fun PastSearchRow(p: fr.lillite.partage.core.PastSearch, onPick: () -> U
             Text(p.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
             Text(pastWhere(p), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        IconButton(onRemove) { Icon(Icons.Default.Close, "Retirer de l'historique") }
+        IconButton(onRemove) { Icon(Icons.Default.Close, appText(R.string.rq_searchscreen_retirer_historique)) }
     }
 }
 
 private fun pastWhere(p: fr.lillite.partage.core.PastSearch): String =
-    if (p.kind == fr.lillite.partage.core.SearchKind.WORKS) "Œuvres"
+    if (p.kind == fr.lillite.partage.core.SearchKind.WORKS) appText(R.string.rq_searchscreen_uvres)
     else listOfNotNull(
-        when { p.emule && p.bittorrent -> "Tout"; p.emule -> "eMule"; else -> "BitTorrent" },
+        when { p.emule && p.bittorrent -> appText(R.string.rq_searchscreen_tout); p.emule -> "eMule"; else -> "BitTorrent" },
         if (p.emule) emuleModes.firstOrNull { it.first == p.mode }?.second else null,
     ).joinToString(" · ")
 
@@ -1123,23 +1125,23 @@ private fun SearchHistoryDialog(vm: MainViewModel, onPick: (fr.lillite.partage.c
         androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Historique des recherches (${history.size})", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    TextButton({ clearing = true }, enabled = history.isNotEmpty()) { Text("Tout effacer") }
-                    TextButton(close) { Text("Fermer") }
+                    Text(appText(R.string.rq_searchscreen_historique_recherches2, history.size), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    TextButton({ clearing = true }, enabled = history.isNotEmpty()) { Text(appText(R.string.rq_searchscreen_tout_effacer)) }
+                    TextButton(close) { Text(appText(R.string.rq_searchscreen_fermer)) }
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ne pas enregistrer l'historique", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Text(appText(R.string.rq_searchscreen_enregistrer_historique), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     androidx.compose.material3.Switch(settings.searchHistoryOff, { vm.setSearchHistoryOff(it) })
                 }
                 Text(
-                    "Fichiers (eMule, Kad, BitTorrent, sites) et Œuvres. Gardé seulement sur ton téléphone : jamais dans un diagnostic ni un rapport." +
-                        if (settings.searchHistoryOff) " Les nouvelles recherches ne sont plus gardées." else "",
+                    appText(R.string.rq_searchscreen_fichiers_emule_kad) +
+                        if (settings.searchHistoryOff) appText(R.string.rq_searchscreen_nouvelles_recherches_sont) else "",
                     Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
                 )
-                OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), singleLine = true, label = { Text("Chercher dans l'historique") })
+                OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), singleLine = true, label = { Text(appText(R.string.rq_searchscreen_chercher_historique)) })
                 LazyColumn(Modifier.fillMaxSize()) {
                     if (shown.isEmpty()) item(key = "vide") {
-                        Text(if (history.isEmpty()) "Aucune recherche gardée." else "Rien ne correspond.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
+                        Text(if (history.isEmpty()) appText(R.string.rq_searchscreen_aucune_recherche_gardee) else appText(R.string.rq_searchscreen_rien_correspond), Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
                     }
                     items(shown, key = { it.key }) { p ->
                         PastSearchRow(p, onPick = { onPick(p) }, onRemove = { vm.removePastSearch(p) })
@@ -1151,10 +1153,10 @@ private fun SearchHistoryDialog(vm: MainViewModel, onPick: (fr.lillite.partage.c
     }
     if (clearing) androidx.compose.material3.AlertDialog(
         onDismissRequest = { clearing = false },
-        title = { Text("Effacer tout l'historique ?") },
-        text = { Text("Les ${history.size} recherches gardées sont effacées du téléphone. Les recherches enregistrées (signets) ne sont pas touchées.") },
-        confirmButton = { TextButton({ vm.clearSearchHistory(); clearing = false }) { Text("Effacer") } },
-        dismissButton = { TextButton({ clearing = false }) { Text("Annuler") } },
+        title = { Text(appText(R.string.rq_searchscreen_effacer_tout_historique)) },
+        text = { Text(appText(R.string.rq_searchscreen_recherches_gardees_sont, history.size)) },
+        confirmButton = { TextButton({ vm.clearSearchHistory(); clearing = false }) { Text(appText(R.string.rq_searchscreen_effacer)) } },
+        dismissButton = { TextButton({ clearing = false }) { Text(appText(R.string.rq_searchscreen_annuler)) } },
     )
 }
 

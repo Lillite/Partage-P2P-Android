@@ -275,6 +275,7 @@
 # What's new in English
 - In English, "What's new" and the history of versions (Settings › What's new) are shown in English, dates included; an item not translated yet stays in French rather than showing a wrong text.
 - The window of a link copied or shared from another app, the search sources (Torznab indexers, bitmagnet, PeerTube, RSS feeds) and the state of the engines are also shown in English.
+- The Search tab (files and works, filters, a result's detail, saved searches, live new files, history, search settings), the media databases and the messages about .torrent files are also shown in English.
 
 # TalkBack, tablet and keyboard
 - TalkBack: section titles can be browsed as headings, the switch settings of Appearance, eMule, files, Protection, updates and the web interface are read as one item with their state, the rows of torrents and eMule downloads offer pause, resume and selection in the actions menu, and those of the Feed offer selection, without a long press.

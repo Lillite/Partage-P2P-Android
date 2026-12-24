@@ -12,6 +12,7 @@ import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.ParsedLink
 import fr.lillite.partage.core.TorrentFiles
+import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.search.SearchDownloads
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -101,7 +102,7 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
     fun fromTransfer(id: String, label: String, goal: Goal) {
         run(label, fromPeers = false, goal) {
             engines.torrent.exportTorrent(id)
-                ?: error("Le fichier .torrent n'est pas encore disponible : la liste des fichiers n'a pas encore été reçue des pairs")
+                ?: error(appText(R.string.rq_torrentfilesmodel_fichier_torrent_encore))
         }
     }
 
@@ -138,7 +139,7 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
                 val why = Journal.redact(e.message ?: e.javaClass.simpleName)
                 Journal.w(TAG, "Fichier .torrent impossible : $why")
                 _step.value = null
-                _message.value = "Fichier .torrent impossible : $why"
+                _message.value = appText(R.string.rq_torrentfilesmodel_fichier_torrent_impossible, why)
             }
         }
     }
@@ -162,7 +163,7 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
                     throw e
                 } catch (e: Exception) {
                     _step.value = null
-                    _message.value = "Partage impossible : " + Journal.redact(e.message ?: "erreur")
+                    _message.value = appText(R.string.rq_torrentfilesmodel_partage_impossible, Journal.redact(e.message ?: "erreur"))
                     return
                 }
                 _step.value = Step.Share(file, ready.info)
@@ -207,9 +208,9 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
                 r.fold(
                     {
                         when (it) {
-                            fr.lillite.partage.search.seedbox.SendResult.Duplicate -> "${c.name} : déjà présent"
-                            fr.lillite.partage.search.seedbox.SendResult.AddedWithoutLabel -> "Envoyé à ${c.name} (étiquette non appliquée : extension Label absente)"
-                            fr.lillite.partage.search.seedbox.SendResult.Added -> "Envoyé à ${c.name}"
+                            fr.lillite.partage.search.seedbox.SendResult.Duplicate -> appText(R.string.rq_torrentfilesmodel_deja_present, c.name)
+                            fr.lillite.partage.search.seedbox.SendResult.AddedWithoutLabel -> appText(R.string.rq_torrentfilesmodel_envoye_etiquette_non, c.name)
+                            fr.lillite.partage.search.seedbox.SendResult.Added -> appText(R.string.rq_torrentfilesmodel_envoye, c.name)
                         }
                     },
                     { "${c.name} : " + Journal.redact(it.message ?: "échec") },
@@ -249,15 +250,15 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
             _message.value = runCatching {
                 withContext(Dispatchers.IO) {
                     val out = runCatching { app.contentResolver.openOutputStream(uri, "wt") }.getOrNull()
-                        ?: app.contentResolver.openOutputStream(uri, "w") ?: error("emplacement refusé")
+                        ?: app.contentResolver.openOutputStream(uri, "w") ?: error(appText(R.string.rq_torrentfilesmodel_emplacement_refuse))
                     out.use { it.write(ready.bytes) }
                 }
             }.fold(
                 {
-                    "Fichier .torrent enregistré : " + ready.info.fileName +
+                    appText(R.string.rq_torrentfilesmodel_fichier_torrent_enregistre) + ready.info.fileName +
                         if (ready.info.isPersonal) ". Torrent privé : il contient votre clé personnelle, ne le donnez à personne." else ""
                 },
-                { "Enregistrement impossible : " + Journal.redact(it.message ?: "erreur") },
+                { appText(R.string.rq_torrentfilesmodel_enregistrement_impossible, Journal.redact(it.message ?: "erreur")) },
             )
         }
     }
@@ -275,16 +276,16 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
                 val failed = mutableListOf<String>()
                 ids.forEach { id ->
                     runCatching {
-                        val bytes = engines.torrent.exportTorrent(id) ?: error("pas encore de liste de fichiers")
+                        val bytes = engines.torrent.exportTorrent(id) ?: error(appText(R.string.rq_torrentfilesmodel_encore_liste_fichiers))
                         val name = TorrentFiles.inspect(bytes).fileName
-                        val doc = DocumentsContract.createDocument(app.contentResolver, parent, MIME, name) ?: error("dossier refusé")
+                        val doc = DocumentsContract.createDocument(app.contentResolver, parent, MIME, name) ?: error(appText(R.string.rq_torrentfilesmodel_dossier_refuse))
                         app.contentResolver.openOutputStream(doc, "w")!!.use { it.write(bytes) }
                     }.onSuccess { ok++ }.onFailure { failed += id.take(8) + " (" + Journal.redact(it.message ?: "erreur") + ")" }
                 }
                 ok to failed
             }
-            _message.value = "$ok fichier(s) .torrent enregistré(s)" +
-                if (failed.isNotEmpty()) " ; ${failed.size} impossible(s) : " + failed.take(3).joinToString() else ""
+            _message.value = appText(R.string.rq_torrentfilesmodel_fichier_torrent_enregistre2, ok) +
+                if (failed.isNotEmpty()) appText(R.string.rq_torrentfilesmodel_impossible, failed.size) + failed.take(3).joinToString() else ""
         }
     }
 
@@ -300,11 +301,11 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
                 if (goal == Goal.MAGNET || goal == Goal.SEEDBOX) throw MagnetOnly(p)
                 if (!engines.started) engines.start()
                 val preview = engines.torrent.fetchMetadata(p.raw, timeoutSeconds = 120)
-                    ?: error("aucun pair n'a encore envoyé la liste des fichiers. Réessayez plus tard, ou copiez le magnet")
+                    ?: error(appText(R.string.rq_torrentfilesmodel_aucun_pair_encore))
                 TorrentFiles.complete(preview.torrentBytes, p.trackers, p.webSeeds)
             }
             is ParsedLink.TorrentUrl -> engines.torrent.fetchTorrent(p.url)
-            else -> error("ce lien n'est pas un torrent")
+            else -> error(appText(R.string.rq_torrentfilesmodel_lien_torrent))
         }
     }
 
@@ -329,7 +330,7 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
             clip.description.extras = android.os.PersistableBundle().apply { putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true) }
         }
         (app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
-        _message.value = "Lien magnet copié"
+        _message.value = appText(R.string.rq_torrentfilesmodel_lien_magnet_copie)
     }
 
     companion object {

@@ -275,6 +275,7 @@
 # Quoi de neuf en anglais
 - En anglais, « Quoi de neuf » et l'historique des versions (Réglages › Nouveautés) s'affichent en anglais, dates comprises ; une nouveauté pas encore traduite reste en français plutôt que d'afficher un mauvais texte.
 - La fenêtre d'un lien copié ou partagé depuis une autre appli, les sources de recherche (indexeurs Torznab, bitmagnet, PeerTube, flux RSS) et l'état des moteurs s'affichent aussi en anglais.
+- L'onglet Recherche (fichiers et œuvres, filtres, détail d'un résultat, recherches enregistrées, nouveautés en direct, historique, réglages de la recherche), les bases de médias et les messages des fichiers .torrent s'affichent aussi en anglais.
 
 # TalkBack, tablette et clavier
 - TalkBack : les titres de sections se parcourent comme des titres, les réglages à interrupteur d'Apparence, d'eMule, des fichiers, de Protection, des mises à jour et de l'interface web sont lus d'un bloc avec leur état, les lignes des torrents et des téléchargements eMule proposent pause, reprise et sélection dans le menu d'actions, et celles du Flux la sélection, sans appui long.
