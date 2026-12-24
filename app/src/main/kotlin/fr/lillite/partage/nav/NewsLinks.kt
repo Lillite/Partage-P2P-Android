@@ -38,6 +38,7 @@ object NewsLinks {
         "Centre de santé" to "route:sante",
         "Épingles, récents et plan de l'appli" to "route:plan",
         "Réseau Tribler" to "route:bt-connexion-avancee",
+        "Notifications à distance" to "route:remote-notify",
     )
 
     /** Where « Y aller » leads for the section [title], or null when it has no button. */

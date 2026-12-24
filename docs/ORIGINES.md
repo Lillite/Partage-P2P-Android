@@ -554,7 +554,7 @@ Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc.
 | BU-139 |Vue « essaim » : carte des pairs et de leur progression | Azureus (vue 3D de l'essaim), Tixati | — | Azureus, Tixati | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : Azureus + Tixati | Réimplémentation | Fait, PR 91 (lot 1b, LB-26) |
 | BU-140 |Fenêtre DHT : nœuds, recherches en cours, éléments stockés | Tixati, KTorrent | — | KTorrent, Tixati | — | DHT | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : KTorrent + Tixati | Réimplémentation | Fait, PR 71 (lot 1a, LA-12) |
 | BU-141 |Liens HTTP et FTP directs avec reprise, et sources HTTP ajoutées à un torrent (Metalink) | aria2, BitComet, Free Download Manager | — | BitComet, aria2, Free Download Manager | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : BitComet + aria2 + Free Download Manager | Réimplémentation | Reporté (décision du mainteneur du 9 déc. : téléchargement web direct plus tard, futur chantier DDL) |
-| BU-142 |Notifications vers Telegram ou par e-mail, et commandes par bot | Deluge (Telegramer), ruTorrent (XMPP) | — | Deluge, ruTorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : Deluge + ruTorrent | Réimplémentation | Prévu, lot 4 de l'inventaire BitTorrent (À faire, priorité basse) |
+| BU-142 |Notifications vers Telegram ou par e-mail, et commandes par bot | Deluge (Telegramer), ruTorrent (XMPP) | — | Deluge, ruTorrent | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : Deluge + ruTorrent | Réimplémentation | Fait (PR 272, LE-46 à LE-51) |
 | BU-143 |Mise à jour automatique d'une liste de trackers publics et dédoublonnage des trackers morts | qBittorrent Enhanced, Transmission 4 | — | qBittorrent, Transmission | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : qBittorrent + Transmission | Réimplémentation | Fait (PR 103, LD-5) |
 | BU-144 |Partage d'un dossier : un torrent créé et tenu à jour automatiquement | Azureus (Share Hoster), BiglyBT | — | BiglyBT, Azureus | — | — | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | Combine : BiglyBT + Azureus | Réimplémentation | Prévu, lot 5 de l'inventaire BitTorrent (À faire (avec BU-86)) |
 | BU-145 |Torrents I2P seuls ou mixtes, choisis torrent par torrent | BiglyBT (réseaux par torrent) | — | BiglyBT | — | I2P | net-bittorrent + libtorrent 2.1.3 (via libtorrent4j) | — | Réimplémentation | Fait, PR 20 (lot 2, moteur) ; complété PR 91 (lot 1b, LB-27) |
@@ -1285,12 +1285,12 @@ Cahier du lot 4 de l'inventaire BitTorrent : télécommande, LE-1 à LE-51 (acce
 | LE-43 | Pilotage d'un autre Partage P2P par l'API du lot 4a | Cahier du lot 4 | — | qBittorrent | — | — | — | — | Réimplémentation | Prévu, lot 4c de l'inventaire BitTorrent (À faire) |
 | LE-44 | Connexion sûre aux clients distants (empreinte épinglée, scellés, proxy, coupure VPN) | Cahier du lot 4 | — | qBittorrent | — | — | — | — | Réimplémentation | Prévu, lot 4c de l'inventaire BitTorrent (À faire) |
 | LE-45 | Notification de fin d'un torrent distant | Cahier du lot 4 | — | qBittorrent | — | — | — | — | Réimplémentation | Prévu, lot 4c de l'inventaire BitTorrent (À faire) |
-| LE-46 | Événements notifiés, regroupés par 60 s | Cahier du lot 4 | — | qBittorrent | — | — | — | — | Réimplémentation | Prévu, lot 4c de l'inventaire BitTorrent (À faire) |
-| LE-47 | Notifications Telegram | Cahier du lot 4 | — | qBittorrent | — | — | — | — | Réimplémentation | Prévu, lot 4c de l'inventaire BitTorrent (À faire) |
-| LE-48 | Commandes du bot Telegram | Cahier du lot 4 | — | qBittorrent | — | — | — | — | Réimplémentation | Prévu, lot 4c de l'inventaire BitTorrent (À faire) |
-| LE-49 | Notifications par e-mail (SMTP) | Cahier du lot 4 | — | qBittorrent | — | — | — | — | Réimplémentation | Prévu, lot 4c de l'inventaire BitTorrent (À faire) |
-| LE-50 | Envois par le proxy et la coupure VPN, nouveaux essais espacés | Cahier du lot 4 | — | qBittorrent | — | — | — | — | Réimplémentation | Prévu, lot 4c de l'inventaire BitTorrent (À faire) |
-| LE-51 | Aucun contenu privé dans les messages | Cahier du lot 4 | — | qBittorrent | — | — | — | — | Réimplémentation | Prévu, lot 4c de l'inventaire BitTorrent (À faire) |
+| LE-46 | Événements notifiés, regroupés par 60 s | Cahier du lot 4 | — | qBittorrent | — | — | — | — | Réimplémentation | Fait (PR 272) |
+| LE-47 | Notifications Telegram | Cahier du lot 4 | — | qBittorrent | — | — | — | — | Réimplémentation | Fait (PR 272) |
+| LE-48 | Commandes du bot Telegram | Cahier du lot 4 | — | qBittorrent | — | — | — | — | Réimplémentation | Fait (PR 272) |
+| LE-49 | Notifications par e-mail (SMTP) | Cahier du lot 4 | — | qBittorrent | — | — | — | — | Réimplémentation | Fait (PR 272) |
+| LE-50 | Envois par le proxy et la coupure VPN, nouveaux essais espacés | Cahier du lot 4 | — | qBittorrent | — | — | — | — | Réimplémentation | Fait (PR 272) |
+| LE-51 | Aucun contenu privé dans les messages | Cahier du lot 4 | — | qBittorrent | — | — | — | — | Réimplémentation | Fait (PR 272) |
 
 ## LH
 
