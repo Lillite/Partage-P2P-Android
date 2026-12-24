@@ -21,6 +21,8 @@ import socket
 import sys
 
 SOURCE = "net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtSettings.kt"
+# Catalogue lu par l'appli (RS-38) : ses muets sont sautés au démarrage, gardés dans la liste.
+CATALOGUE_APPLI = "net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/DhtBootstrap.kt"
 
 # Nœuds muets depuis au moins deux lundis de suite, gardés dans BtSettings.DHT_ROUTERS (rien n'est
 # retiré) : « hôte:port » -> constat. Le sortir d'ici dès qu'il répond de nouveau.
@@ -48,6 +50,22 @@ def routers(text):
     for host, port in re.findall(r'"([A-Za-z0-9.-]+):(\d{1,5})"', m.group(1)):
         out.append((host, int(port)))
     return out
+
+
+def muets_appli(text):
+    """Clés de DhtBootstrap.CATALOGUE_MUTE dans le code de l'appli."""
+    m = re.search(r"val CATALOGUE_MUTE\b.*?linkedMapOf\((.*?)\n\s*\)", text, re.S)
+    if not m:
+        raise SystemExit("CATALOGUE_MUTE introuvable dans " + CATALOGUE_APPLI)
+    return set(re.findall(r'"([A-Za-z0-9.-]+:\d{1,5})"\s*to', m.group(1)))
+
+
+def vivants_appli(text):
+    """Nœuds de DhtBootstrap.CATALOGUE_ALIVE : l'appli les ajoute à une liste de nœuds publics."""
+    m = re.search(r"val CATALOGUE_ALIVE\b.*?listOf\((.*?)\n\s*\)", text, re.S)
+    if not m:
+        raise SystemExit("CATALOGUE_ALIVE introuvable dans " + CATALOGUE_APPLI)
+    return set(re.findall(r'"([A-Za-z0-9.-]+:\d{1,5})"', m.group(1)))
 
 
 def ping_packet(node_id, tid=b"pp"):
@@ -95,17 +113,23 @@ def check(host, port, tries=2, timeout=3.0):
     return "SILENCE", detail
 
 
-def classer(host, port, state, detail):
-    """État affiché et si la ligne compte comme une panne nouvelle."""
+def classer(host, port, state, detail, vivants=frozenset()):
+    """État affiché et si la ligne compte comme une panne nouvelle.
+
+    vivants : DhtBootstrap.CATALOGUE_ALIVE (RS-38), que l'appli ajoute au démarrage ; un de ces
+    nœuds qui ne répond plus est signalé pour qu'on l'en sorte aussi.
+    """
     cle = f"{host}:{port}"
     if state == "OK":
         if cle in MUETS_CONNUS:
-            return "OK", detail + " (de nouveau en service : le sortir de MUETS_CONNUS)", False
+            return "OK", detail + " (de nouveau en service : le sortir de MUETS_CONNUS et de DhtBootstrap.CATALOGUE_MUTE)", False
         return state, detail, False
     if state == "NON TESTABLE":
         return state, detail, False
     if cle in MUETS_CONNUS:
         return "MUET CONNU", f"{state} : {detail} ; {MUETS_CONNUS[cle]}", False
+    if cle in vivants:
+        return state, detail + " (dans DhtBootstrap.CATALOGUE_ALIVE : l'en sortir s'il reste muet)", True
     return state, detail, True
 
 
@@ -123,6 +147,21 @@ def selftest():
     for cle in MUETS_CONNUS:
         h, p = cle.rsplit(":", 1)
         assert (h, int(p)) in listes, cle + " absent de DHT_ROUTERS"
+    # RS-38 : l'appli saute au démarrage les mêmes muets que ceux de ce robot.
+    with open(CATALOGUE_APPLI, encoding="utf-8") as f:
+        appli = muets_appli(f.read())
+    assert appli == set(MUETS_CONNUS), "CATALOGUE_MUTE (appli) et MUETS_CONNUS diffèrent : %s" % sorted(appli ^ set(MUETS_CONNUS))
+    # RS-38 : les vivants que l'appli ajoute sont pingués ici chaque lundi, et aucun n'est un muet connu.
+    with open(CATALOGUE_APPLI, encoding="utf-8") as f:
+        vivants = vivants_appli(f.read())
+    assert vivants, "CATALOGUE_ALIVE vide"
+    cles = {f"{h}:{p}" for h, p in listes}
+    hors_liste = sorted(vivants - cles)
+    assert not hors_liste, "CATALOGUE_ALIVE hors de DHT_ROUTERS (jamais pingués) : %s" % hors_liste
+    assert not vivants & set(MUETS_CONNUS), "CATALOGUE_ALIVE et MUETS_CONNUS se recoupent : %s" % sorted(vivants & set(MUETS_CONNUS))
+    assert "CATALOGUE_ALIVE" in classer("v.example", 1, "SILENCE", "x", {"v.example:1"})[1]
+    assert classer("v.example", 1, "SILENCE", "x", {"v.example:1"})[2] is True
+    assert "CATALOGUE_ALIVE" not in classer("v.example", 1, "OK", "x", {"v.example:1"})[1]
     assert classer("a.example", 1, "SILENCE", "x")[2] is True
     assert classer("a.example", 1, "DNS", "x")[2] is True
     assert classer("a.example", 1, "NON TESTABLE", "x")[2] is False
@@ -167,11 +206,13 @@ def main():
         return 0
     with open(SOURCE, encoding="utf-8") as f:
         nodes = routers(f.read())
+    with open(CATALOGUE_APPLI, encoding="utf-8") as f:
+        vivants = vivants_appli(f.read())
     print("| Nœud | État | Détail |")
     print("| --- | --- | --- |")
     bad = ok = connus = 0
     for host, port in nodes:
-        state, detail, nouveau = classer(host, port, *check(host, port))
+        state, detail, nouveau = classer(host, port, *check(host, port), vivants)
         bad += nouveau
         ok += state == "OK"
         connus += state == "MUET CONNU"

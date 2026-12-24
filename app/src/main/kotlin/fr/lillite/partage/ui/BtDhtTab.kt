@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -39,6 +40,8 @@ fun BtDhtTab(vm: MainViewModel) {
     val dht by vm.bt.insights.dht.collectAsState()
     val counters by vm.bt.insights.counters.collectAsState()
     val crawl by vm.bt.crawl.collectAsState()
+    val plan by vm.bt.bootstrapPlan.collectAsState()
+    val hundred by vm.bt.dhtHundredNodes.collectAsState()
     var running by remember { mutableStateOf(false) }
     var i2p by remember { mutableStateOf<fr.lillite.partage.bittorrent.i2p.I2pDhtService.Status?>(null) }
     var showNodes by rememberSaveable { mutableStateOf(false) }
@@ -63,6 +66,14 @@ fun BtDhtTab(vm: MainViewModel) {
         StatLine(appText(R.string.bt_btdhttab_pairs_stockes_autres), (counters["dht.dht_peers"] ?: 0L).toString())
         StatLine(appText(R.string.bt_btdhttab_elements_fixes_modifiables), "${counters["dht.dht_immutable_data"] ?: 0} / ${counters["dht.dht_mutable_data"] ?: 0}")
         Text(appText(R.string.bt_btdhttab_torrents_prives_utilisent), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // RS-38: the bootstrap nodes this start left out (still in the list) and those it added
+        StatLine(appText(R.string.bt_btdhttab_amorcage_sautes), plan.skipped.joinToString().ifEmpty { appText(R.string.bt_btdhttab_amorcage_aucun) })
+        if (plan.added.isNotEmpty()) Text(pluralStringResource(R.plurals.bt_btdhttab_amorcage_ajoutes, plan.added.size, plan.added.size, plan.added.joinToString()), style = MaterialTheme.typography.bodySmall)
+        val table = appText(if (hundred.fromSaved) R.string.bt_btdhttab_table_enregistree else R.string.bt_btdhttab_table_neuve)
+        StatLine(
+            appText(R.string.bt_btdhttab_cent_noeuds),
+            if (hundred.ms > 0) appText(R.string.bt_btdhttab_secondes_depuis, ((hundred.ms + 999) / 1000).toInt(), table) else appText(R.string.bt_btdhttab_cent_noeuds_pas_encore),
+        )
 
         if (dht.isEmpty() && running) Text(appText(R.string.bt_btdhttab_demande_table_routage), style = MaterialTheme.typography.bodySmall)
         dht.values.sortedBy { it.isV6 }.forEach { node ->
