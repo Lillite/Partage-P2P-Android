@@ -66,6 +66,18 @@ data class FeedItem(
     val later: Boolean = false,
     /** Masked by the user (FX-10): out of every list unless asked. */
     val hidden: Boolean = false,
+    /** RS-43: files of the torrent once its metadata is known (BEP 9 or the local DHT index), -1 before. */
+    val files: Int = -1,
+    /** RS-43: when the app last counted its sources on the public trackers and the DHT (0: never). */
+    val countedAt: Long = 0,
+    /** RS-43: when the app last asked peers for its metadata (BEP 9), whatever the answer (0: never). */
+    val metaTriedAt: Long = 0,
+    /**
+     * RS-43: never counted nor asked to peers: it came from a source that keeps its hashes private
+     * (a site with an account, a source flagged not countable, I2P), or its metadata showed a private
+     * torrent. Sticky: a later public copy of the same release does not clear it.
+     */
+    val noCount: Boolean = false,
 ) {
     /** What the search looks in (FX-2): title, category, release group and description. */
     val searchable: String by lazy(LazyThreadSafetyMode.NONE) {
@@ -103,6 +115,15 @@ enum class FeedSort(private val key: String) {
     SEEDERS("feed.sort.seeders"),
     NAME("feed.sort.name"),
     SOURCE("feed.sort.source"),
+
+    /** RS-43: the whole swarm (sources and clients), the real popularity; the unknown ones last. */
+    POPULARITY("feed.sort.popularity"),
+
+    /** RS-43: the smallest first, the unknown sizes last. */
+    SIZE_ASC("feed.sort.sizeAsc"),
+
+    /** RS-43: the most files first, the unknown counts last. */
+    FILES("feed.sort.files"),
     ;
 
     /** The words shown for it, in the user's language (CF-62). */
