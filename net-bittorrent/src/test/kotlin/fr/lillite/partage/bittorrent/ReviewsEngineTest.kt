@@ -49,8 +49,13 @@ class ReviewsEngineTest {
         val nodes = (0 until 4).map { i -> TorrentEngine(File(root, "n$i"), File(root, "n$i/dl"), options(TestPorts.free(), rendezvous)) }
         val (member, reader) = nodes[0] to nodes[1]
         try {
+            // the others first, so the rendezvous can hand them to the member and the reader when they
+            // bootstrap (libtorrent never asks its routers again once its first lookup came back empty)
             r.start()
-            nodes.forEach { it.start() }
+            nodes.drop(2).forEach { it.start() }
+            until(60_000) { r.dhtNodeCount() >= 2 }
+            member.start()
+            reader.start()
             assertTrue("DHT de test pas formée", until(120_000) { member.dhtNodeCount() >= 2 && reader.dhtNodeCount() >= 2 })
             val seed = ByteArray(32) { (it + 3).toByte() }
             member.mutableSeed = { seed }

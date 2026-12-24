@@ -410,6 +410,7 @@ class TorrentEngine(
             AlertType.ALERTS_DROPPED.swig(),
             AlertType.LISTEN_FAILED.swig(),
             AlertType.LISTEN_SUCCEEDED.swig(),
+            AlertType.HASH_FAILED.swig(),
         )
 
         override fun alert(alert: Alert<*>) {
@@ -427,6 +428,7 @@ class TorrentEngine(
             if (alert is org.libtorrent4j.alerts.CacheFlushedAlert) { synchronized(alertLock) { if (!closing) onFlushed(alert) }; return }
             if (alert is org.libtorrent4j.alerts.ListenFailedAlert) { synchronized(alertLock) { if (!closing) onListenFailed(alert) }; return }
             if (alert is org.libtorrent4j.alerts.ListenSucceededAlert) { synchronized(alertLock) { if (!closing) onListenSucceeded(alert) }; return }
+            if (alert is org.libtorrent4j.alerts.HashFailedAlert) { runCatching { mergeHashFailed(idOf(alert.handle()), alert.pieceIndex()) }; return }
             if (alert is org.libtorrent4j.alerts.SaveResumeDataFailedAlert) { runCatching { awaitingResume -= idOf(alert.handle()) }; return }
             synchronized(alertLock) {
                 if (closing) return
@@ -4779,7 +4781,9 @@ class TorrentEngine(
 
         override suspend fun add(infoHash: String, name: String, savePath: String?): String {
             val dn = if (name.isBlank()) "" else "&dn=" + java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")
-            return addMagnet("magnet:?xt=urn:btih:$infoHash$dn", AddOptions(savePath = savePath, origin = TorrentOrigin.MUTABLE)).id
+            val id = addMagnet("magnet:?xt=urn:btih:$infoHash$dn", AddOptions(savePath = savePath, origin = TorrentOrigin.MUTABLE)).id
+            announceUntilFiles(id)
+            return id
         }
 
         override fun removeKeepingFiles(id: String) = remove(id, deleteFiles = false)
@@ -4795,7 +4799,24 @@ class TorrentEngine(
         override fun running(): Boolean = session.isRunning
     }
 
-    /** LF-11: the links this phone publishes (their key is sealed by the app, given by [mutableSeed]). */
+    /**
+     * LF-10, LF-11: a version just published is often read before its publisher's DHT announce is
+     * stored, and libtorrent asks the DHT again only at its next announce (10 minutes): the torrent
+     * of a followed link asks again after 15 s, 30 s, 1, 2 and 4 minutes, until its files came.
+     */
+    private fun announceUntilFiles(id: String) {
+        scope.launch(Dispatchers.IO) {
+            var wait = MUTABLE_REANNOUNCE_FIRST_MS
+            repeat(MUTABLE_REANNOUNCES) {
+                delay(wait)
+                wait *= 2
+                val more = withHandle(id) { h -> (!h.status().hasMetadata()).also { if (it) h.forceDHTAnnounce() } } ?: false
+                if (!more) return@launch
+            }
+        }
+    }
+
+    /** LF-10, LF-11: the links this phone publishes (their key is sealed by the app, given by [mutableSeed]). */
     val publications: MutablePublications by lazy { MutablePublications(File(dataDir, "mutable-publies.json")) }
 
     /**
@@ -4874,6 +4895,14 @@ class TorrentEngine(
     /** When each pair last gave pieces, and which, to tell a false match (none of them kept). */
     private val mergeGiven = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Int>>>()
 
+    /** LF-15: the pieces given by swarm merging that libtorrent refused (« torrent:piece »), until their pair is judged. */
+    private val mergeFailed: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** LF-15: a refused piece is noted only when swarm merging gave it (a download's own bad pieces are not ours to judge). */
+    private fun mergeHashFailed(torrent: String, piece: Int) {
+        if (mergeGiven.any { (k, v) -> k.startsWith("$torrent:") && piece in v.second }) mergeFailed += "$torrent:$piece"
+    }
+
     /** LF-15: the pairs found false and dropped (test hook and diagnostics). */
     internal fun mergeRefused(): Set<String> = mergeBad.toSet()
 
@@ -4941,7 +4970,7 @@ class TorrentEngine(
         val t = pair.target
         val plan = withHandle(t.torrent) { h ->
             val ti = h.torrentFile() ?: return@withHandle null
-            if (!mergeJudged(h, key)) return@withHandle null
+            if (!mergeJudged(h, key, pair)) return@withHandle null
             val total = ti.totalSize()
             Triple(ti.pieceLength(), total, SwarmMerge.piecesIn(t, ti.pieceLength(), total).filter { !h.havePiece(it) })
         } ?: return 0 to 0L
@@ -4974,16 +5003,23 @@ class TorrentEngine(
      * good as soon as one of them was refused (a true copy never is: same bytes, same hash), so a
      * false or half-false match is never read again.
      */
-    private fun mergeJudged(h: TorrentHandle, key: String): Boolean {
+    private fun mergeJudged(h: TorrentHandle, key: String, pair: MergePair): Boolean {
         val before = mergeGiven[key] ?: return true
         val age = System.currentTimeMillis() - before.first
         // still hashing (a busy phone, a busy disk): waited for, up to two minutes
-        val missing = before.second.any { !h.havePiece(it) }
-        val waiting = age < MERGE_SETTLE_MS || h.status().state() == TorrentStatus.State.CHECKING_FILES || (missing && age < MERGE_SETTLE_MAX_MS)
+        val id = idOf(h)
+        // a piece libtorrent refused (hash failed) settles it at once; otherwise a missing piece may still be hashing
+        val failed = before.second.any { "$id:$it" in mergeFailed }
+        val missing = failed || before.second.any { !h.havePiece(it) }
+        val waiting = !failed && (age < MERGE_SETTLE_MS || h.status().state() == TorrentStatus.State.CHECKING_FILES || (missing && age < MERGE_SETTLE_MAX_MS))
         if (waiting) return false
         val refused = missing
         mergeGiven.remove(key)
-        if (refused) mergeBad += key
+        before.second.forEach { mergeFailed -= "$id:$it" }
+        if (refused) {
+            mergeBad += key
+            SwarmMerge.contentKey(pair)?.let { mergeBad += it }
+        }
         return !refused
     }
 
@@ -5391,7 +5427,9 @@ class TorrentEngine(
         val entries = (0 until fs.numFiles()).map { i ->
             if (fs.padFileAt(i)) null else SeedEntry(paths[i], fs.fileSize(i)).takeIf { progress.getOrElse(i) { 0L } >= fs.fileSize(i) }
         }
-        CrossOwned(ti.name(), ti.totalSize(), entries, paths, isPrivate(h))
+        // the size an indexer gives is the files' own: the pad files of a v2 or hybrid torrent are left out
+        val content = (0 until fs.numFiles()).filterNot { fs.padFileAt(it) }.sumOf { fs.fileSize(it) }
+        CrossOwned(ti.name(), content, entries, paths, isPrivate(h))
     }
 
     /** The renames that put each file of [bytes] on its partner of [ownedId], or null when one has none. */
@@ -5591,6 +5629,8 @@ class TorrentEngine(
             check(settings.dht) { fr.lillite.partage.core.i18n.Texts.get("bt.mutable.dhtOff") }
             check(session.dhtNodes() > 0) { fr.lillite.partage.core.i18n.Texts.get("bt.mutable.noDht") }
             session.dhtPutItem(keys.first, keys.second, value, salt)
+            // its followers look for its peers as soon as they read the new version: announced now, not at the next round
+            withHandle(id) { it.forceDHTAnnounce() }
         }
         return MutableLink(keys.first, salt, name)
     }
@@ -6637,6 +6677,8 @@ private const val MERGE_BUDGET = 64L shl 20
 
 /** LF-15: the longest a piece given may stay unchecked before the pair is judged false. */
 private const val MERGE_SETTLE_MAX_MS = 2 * 60_000L
+private const val MUTABLE_REANNOUNCE_FIRST_MS = 15_000L
+private const val MUTABLE_REANNOUNCES = 5
 
 /** LF-15: time libtorrent is given to check the pieces of a pair before they are judged. */
 private const val MERGE_SETTLE_MS = 10_000L

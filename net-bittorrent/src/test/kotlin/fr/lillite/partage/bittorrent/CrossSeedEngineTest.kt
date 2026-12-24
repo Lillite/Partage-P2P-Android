@@ -185,7 +185,7 @@ class CrossSeedEngineTest {
             val otherId = ids.single()
             e.addTorrentBytes(other, AddOptions(savePath = File(root, "a-moi").path, startPaused = true))
             assertEquals(CrossSeedState.IGNORED, e.crossSeedAdd(otherId))
-            assertTrue(e.transfers.value.any { it.id == otherId })
+            assertTrue("torrent ajouté absent de la liste", until(10_000) { e.transfers.value.any { it.id == otherId } })
             assertTrue(!e.keepsFiles(otherId))
         } finally {
             server?.close()

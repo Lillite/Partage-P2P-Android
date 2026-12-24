@@ -43,6 +43,9 @@ class CrossSeedTest {
     @Test fun queryAndSizeFilter() {
         assertEquals("Mon Film 2024 1080p", CrossSeed.query("Mon.Film.2024.1080p.mkv"))
         assertEquals("Un dossier", CrossSeed.query("Un_dossier"))
+        // a folder ending with a year or a part number keeps it: neither is a file type
+        assertEquals("Mon Film 2024", CrossSeed.query("Mon.Film.2024"))
+        assertEquals("archive 7z 001", CrossSeed.query("archive.7z.001"))
         assertTrue(CrossSeed.sizeFits(1_400_000_000, 1_398_000_000))
         assertFalse(CrossSeed.sizeFits(1_500_000_000, 1_398_000_000))
         assertFalse(CrossSeed.sizeFits(0, 10))

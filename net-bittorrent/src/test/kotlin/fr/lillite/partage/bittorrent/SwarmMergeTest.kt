@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -46,6 +47,16 @@ class SwarmMergeTest {
         val first = SwarmMerge.pairs(listOf(target, b, c), false, 0, false).single()
         assertEquals("b", first.source.torrent)
         assertEquals("c", SwarmMerge.pairs(listOf(target, b, c), false, 0, false, refused = setOf(SwarmMerge.key(first))).single().source.torrent)
+        // a v1 target that refused a v2 file refuses every other copy of it (same file root), not other bytes
+        val root = "ef".repeat(32)
+        val v2b = b.copy(root = root)
+        val v2c = c.copy(root = root.uppercase())
+        val v2 = SwarmMerge.pairs(listOf(target, v2b, v2c), false, 0, false).single()
+        assertEquals("b", v2.source.torrent)
+        val refused = setOf(SwarmMerge.key(v2), SwarmMerge.contentKey(v2)!!)
+        assertTrue(SwarmMerge.pairs(listOf(target, v2b, v2c), false, 0, false, refused).isEmpty())
+        assertEquals("d", SwarmMerge.pairs(listOf(target, v2b, f("d", 700 * mib, 700 * mib)), false, 0, false, refused).single().source.torrent)
+        assertNull(SwarmMerge.contentKey(first))
     }
 
     @Test fun onlyPiecesWhollyInTheFile() {

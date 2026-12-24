@@ -69,7 +69,8 @@ object CrossSeed {
     private val SEPARATORS = Regex("[^\\p{L}\\p{N}]+")
 
     private fun base(path: String) = path.substringAfterLast('/').substringAfterLast('\\')
-    private fun extension(path: String) = base(path).substringAfterLast('.', "").lowercase().takeIf { it.length in 1..5 }.orEmpty()
+    // a year or a part number (« Film.2024 », « .001 ») is not a file type: kept in the name
+    private fun extension(path: String) = base(path).substringAfterLast('.', "").lowercase().takeIf { it.length in 1..5 && it.any(Char::isLetter) }.orEmpty()
     private fun stem(path: String): String {
         val b = base(path)
         val ext = extension(path)

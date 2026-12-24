@@ -45,13 +45,23 @@ object SwarmMerge {
         // a file another torrent uses too (a cross-seed of it) is never written into: a false match would spoil both
         val shared = files.groupBy { it.path }.filterValues { l -> l.map { it.torrent }.distinct().size > 1 }.keys
         return files.filter { needs(it, allCopies) && it.path !in shared }.mapNotNull { t ->
-            complete.firstOrNull { it.torrent != t.torrent && matches(t, it, sameName, tolerance) && key(MergePair(t, it)) !in refused }
+            complete.firstOrNull { s ->
+                val p = MergePair(t, s)
+                s.torrent != t.torrent && matches(t, s, sameName, tolerance) && key(p) !in refused && contentKey(p) !in refused
+            }
                 ?.let { MergePair(t, it) }
         }
     }
 
     /** The name of a pair, to remember it was refused. */
     fun key(p: MergePair): String = "${p.target.torrent}:${p.target.index}<${p.source.torrent}:${p.source.index}"
+
+    /**
+     * The name of what the pair's source holds, when it is a v2 file: the same bytes under its file
+     * root, wherever they are. A target that refused them refuses every other copy of them too
+     * (another torrent that got them from the first, a cross-seed); null for a v1 source.
+     */
+    fun contentKey(p: MergePair): String? = p.source.root?.let { "${p.target.torrent}:${p.target.index}<root:${it.lowercase()}" }
 
     private fun needs(t: MergeFile, allCopies: Boolean): Boolean = t.canTake && t.done < t.size && t.size >= MIN_SIZE && (t.wanted || allCopies)
 

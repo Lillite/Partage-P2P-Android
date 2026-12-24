@@ -31,6 +31,9 @@ class MutableTorrentsTest {
         override fun hasFiles(id: String) = withFiles
         var up = true
         override fun running() = up
+        /** A hybrid torrent added by its v1 info-hash is known by its v2 one once its files came. */
+        val renamed = HashMap<String, String>()
+        override fun currentId(id: String): String? = (renamed[id] ?: id).takeIf { inList(it) }
     }
 
     @Test fun aLinkIsFollowedUpdatedAndNeverGoesBack() = runBlocking {
@@ -132,6 +135,34 @@ class MutableTorrentsTest {
         host.item = MutableRead("f".repeat(40), 12)
         m.check(link.key)
         assertTrue("f".repeat(40) in host.list)
+    }
+
+    @Test fun theReplacedTorrentIsFoundAfterItsIdChanged() = runBlocking {
+        val host = Host()
+        val m = following(host)
+        m.setPolicy(link.key, MutableUpdate.REPLACE)
+        // the first version got its files: libtorrent now names it by its v2 info-hash
+        val v2 = "a".repeat(64)
+        host.list.remove("d".repeat(40))
+        host.list[v2] = "/dl"
+        host.renamed["d".repeat(40)] = v2
+        m.settle()
+        assertEquals(v2, m.subscriptions.value.single().torrentId)
+        // the new version comes before its files: the old one waits under its new name, then leaves
+        host.withFiles = false
+        host.item = MutableRead("e".repeat(40), 4)
+        m.check(link.key)
+        assertEquals(v2, m.subscriptions.value.single().replaces)
+        // the one waiting to leave renamed meanwhile (another check of its files): still found
+        val again = "b".repeat(64)
+        host.list.remove(v2)
+        host.list[again] = "/dl"
+        host.renamed[v2] = again
+        host.withFiles = true
+        m.settle()
+        assertFalse(again in host.list)
+        assertEquals(listOf(again), host.removed)
+        assertEquals("", m.subscriptions.value.single().replaces)
     }
 
     @Test fun engineErrorsAreSaid() = runBlocking {

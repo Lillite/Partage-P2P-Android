@@ -223,6 +223,11 @@ class MutableTorrents(private val file: File, private val host: MutableHost, pri
             val now = host.currentId(s.torrentId)
             if (now != null && now != s.torrentId) update(s.key) { if (it.torrentId == s.torrentId) it.copy(torrentId = now) else it }
         }
+        // the torrent waiting to leave changes too (a hybrid one added by its v1 info-hash): else it would never be found again
+        for (s in state.value.filter { it.replaces.isNotEmpty() }) {
+            val now = host.currentId(s.replaces)
+            if (now != null && now != s.replaces) update(s.key) { if (it.replaces == s.replaces) it.copy(replaces = now) else it }
+        }
     }
 
     /** The old torrents whose new version has its files leave the list (their files stay). */

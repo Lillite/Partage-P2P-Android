@@ -41,11 +41,16 @@ class SwarmMergeEngineTest {
             File(b, "lisez-moi.txt").writeText("autre torrent")
             val bBytes = e.createTorrent(CreateRequest(b, addPublicTrackers = false), seed = false)
             val bId = e.addTorrentBytes(bBytes, AddOptions(savePath = File(root, "b-dl").path))
-            // C: a file of the same size, other bytes: a false match
+            // C: a v1 file of the same size, other bytes: a false match only its pieces can tell
             val c = File(root, "c-src").apply { mkdirs() }
             File(c, "film.mkv").writeBytes(ByteArray(film.size) { (it * 17).toByte() })
-            val cId = e.addTorrentBytes(e.createTorrent(CreateRequest(c, addPublicTrackers = false), seed = false), AddOptions(savePath = File(root, "c-dl").path))
-            assertTrue("listes de fichiers pas prêtes", until(30_000) { e.mergeFiles().count { it.name == "film.mkv" } == 3 })
+            val cBytes = e.createTorrent(CreateRequest(c, addPublicTrackers = false, version = TorrentVersion.V1), seed = false)
+            val cId = e.addTorrentBytes(cBytes, AddOptions(savePath = File(root, "c-dl").path))
+            // D: the same false copy as a v2 file (hybrid): its file root differs, so it is never even tried
+            val d = File(root, "d-src").apply { mkdirs() }
+            File(d, "film.mkv").writeBytes(ByteArray(film.size) { (it * 17).toByte() })
+            val dId = e.addTorrentBytes(e.createTorrent(CreateRequest(d, addPublicTrackers = false), seed = false), AddOptions(savePath = File(root, "d-dl").path))
+            assertTrue("listes de fichiers pas prêtes", until(30_000) { e.mergeFiles().count { it.name == "film.mkv" } == 4 })
 
             // passes until B's film is complete from A; C keeps nothing
             assertTrue("pièces jamais passées de A à B", until(60_000) {
@@ -61,6 +66,8 @@ class SwarmMergeEngineTest {
             })
             assertEquals(0, e.mergeSwarmsOnce())
             assertEquals(0L, e.mergeFiles().first { it.torrent == cId }.done)
+            assertEquals(0L, e.mergeFiles().first { it.torrent == dId }.done)
+            assertTrue("faux voisin v2 essayé", e.mergeRefused().none { it.startsWith("$dId:") })
         } finally {
             e.close()
             root.deleteRecursively()
