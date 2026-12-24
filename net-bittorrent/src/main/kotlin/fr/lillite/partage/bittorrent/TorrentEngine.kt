@@ -711,7 +711,9 @@ class TorrentEngine(
         webTorrentJob?.cancel()
         webTorrentJob = scope.launch {
             val ids = synchronized(sessionLock) {
-                if (!session.isRunning) emptyList() else TorrentHandle.all(session.swig()).filter { it.isValid }.map { idOf(it) }
+                if (!session.isRunning) emptyList()
+                // LH-14: the anonymous torrents too, so that the app's WebTorrent trackers leave them
+                else (TorrentHandle.all(session.swig()) + anonymous.all()).filter { it.isValid }.map { idOf(it) }.distinct()
             }
             for (id in ids) {
                 // a newer pass or stop() cancelled this one: no more change on its behalf
@@ -4209,7 +4211,12 @@ class TorrentEngine(
      * are allowed, and I2P trackers go to the other torrents only when they are (the same rule as
      * the I2P DHT). WebTorrent trackers only where [webTorrentAllowed] (RS-28).
      */
-    private fun networkFor(trackerUrls: List<String>, privateTorrent: Boolean = false, i2pFlag: Boolean = false): NetworkContext {
+    private fun networkFor(
+        trackerUrls: List<String>,
+        privateTorrent: Boolean = false,
+        i2pFlag: Boolean = false,
+        anonymousTorrent: Boolean = false,
+    ): NetworkContext {
         val now = System.currentTimeMillis()
         if (now - interfacesAt > 60_000) { interfaces = PublicTrackers.interfaces(); interfacesAt = now }
         val (v6, ygg) = interfaces
@@ -4218,7 +4225,7 @@ class TorrentEngine(
         if (i2pTorrent && !settings.i2pMixed) return NetworkContext(ipv4 = false, ipv6 = false, i2p = i2pRunning, webTorrent = false, yggdrasil = false)
         return NetworkContext(
             ipv4 = true, ipv6 = v6, i2p = i2pRunning && (settings.i2pMixed || i2pTorrent),
-            webTorrent = webTorrentAllowed(settings, privateTorrent, i2pFlag, trackerUrls), yggdrasil = ygg,
+            webTorrent = webTorrentAllowed(settings, privateTorrent, i2pFlag, trackerUrls, anonymousTorrent), yggdrasil = ygg,
         )
     }
 
@@ -4246,7 +4253,8 @@ class TorrentEngine(
         val urls = existing.map { it.url() }
         val have = urls.mapTo(HashSet()) { TrackerUrl.parse(it)?.key ?: it }
         val catalogue = if (!catalogueOn()) emptyList() else
-            publicTrackers.select(networkFor(urls, i2pFlag = i2pFlag(h)), familyChoice()) + (if (settings.addFallbackTrackers) personalTrackers else emptyList())
+            publicTrackers.select(networkFor(urls, i2pFlag = i2pFlag(h), anonymousTorrent = anonymous.isAnonymous(id)), familyChoice()) +
+                (if (settings.addFallbackTrackers) personalTrackers else emptyList())
         val add = ArrayList<String>()
         val mine = ArrayList<String>()
         // the user's own trackers first (never rested nor pruned by the catalogue), then the catalogue
@@ -4415,7 +4423,8 @@ class TorrentEngine(
         val urls = h.trackers().map { it.url() }
         // ours in the catalogue's order of quality, then those it does not rank (just answered,
         // resting, harvested): the 20 first are kept
-        val ranked = publicTrackers.select(networkFor(urls, i2pFlag = i2pFlag(h)), familyChoice()).filter { it in ours && it in urls }
+        val ranked = publicTrackers.select(networkFor(urls, i2pFlag = i2pFlag(h), anonymousTorrent = anonymous.isAnonymous(id)), familyChoice())
+            .filter { it in ours && it in urls }
         val best = (ranked + urls.filter { it in ours && it !in ranked }).take(20).toSet()
         val keep = urls.filter { it !in ours || it in best }.toSet()
         val q = full.substringAfter('?', "")
