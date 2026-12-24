@@ -78,7 +78,7 @@ class InterfaceWebTest {
     }
 
     private fun jusqua(etape: String, ms: Long, detail: () -> String = { "" }, ok: () -> Boolean) {
-        runCatching { compose.waitUntil(ms) { ok() } }.onFailure { throw AssertionError("$etape : pas après ${ms / 1000} s${detail()}", it) }
+        runCatching { compose.waitUntil(ms) { ok() } }.onFailure { throw AssertionError(lisible("$etape : pas après ${ms / 1000} s${detail()}"), it) }
     }
 
     private fun capturer(nom: String) {
@@ -111,6 +111,13 @@ class InterfaceWebTest {
         return seen!!
     }
 
+    /**
+     * A message the test report can hold: the server's journal may quote the first bytes of a
+     * connection (0x16 for a TLS hello), which the XML of the results refuses, and then no result
+     * is read at all. Control characters are written « \uXXXX ».
+     */
+    private fun lisible(s: String) = s.map { c -> if (c < ' ' && c != '\n' && c != '\t') "\\u%04x".format(c.code) else c.toString() }.joinToString("")
+
     /** How the server's last connections ended, set once the engines are known. */
     private var connexions: () -> String = { "inconnues" }
 
@@ -122,7 +129,7 @@ class InterfaceWebTest {
         val serveur = fr.lillite.partage.core.Journal.recent().filter { "Interface web" in it }.takeLast(4).joinToString(" || ") { entry ->
             entry.lines().filter { !it.trimStart().startsWith("at ") && !it.trimStart().startsWith("...") }.joinToString(" | ") { it.trim() }
         }
-        throw AssertionError("HTTPS refusé, connexions vues par le serveur : ${connexions()} ; journal : ${serveur.ifEmpty { "rien" }}", e)
+        throw AssertionError(lisible("HTTPS refusé, connexions vues par le serveur : ${connexions()} ; journal : ${serveur.ifEmpty { "rien" }}"), e)
     }
 
     private fun https(port: Int, cert: X509Certificate, path: String, body: String? = null, headers: Map<String, String> = emptyMap()): Pair<Int, String> {
@@ -168,7 +175,15 @@ class InterfaceWebTest {
             jusqua("moteurs démarrés et interface en marche", 90_000, { " (démarrés : ${e.started}, erreur : ${e.webUiError})" }) { e.webUiRunning }
             jusqua("mots de passe retirés des réglages", 10_000) { app.prefs.settings.value.webUiPassword.isEmpty() }
             assertEquals("", app.prefs.settings.value.webUiGuestPassword)
-            assertEquals("motdepasse", e.webUiSecrets.state.value.password)
+            // only the hash is kept (PBKDF2, like qBittorrent), never the password, even sealed
+            assertEquals("", e.webUiSecrets.state.value.password)
+            assertTrue(e.webUiSecrets.state.value.passwordHash()!!.matches("motdepasse"))
+            // Android's own provider gives qBittorrent's value (reference computed outside the app), and refuses nothing
+            val reference = fr.lillite.partage.bittorrent.web.PasswordHash.parse(
+                "AAECAwQFBgcICQoLDA0ODw==:UC4grCR8uxnR4Gzyoule02IP9X8mRb7SaEfCylvs19kyzc76Vdb/0xQlSKu43sz2Dl4vz2SIZymUO3PvTxIfVQ==",
+            )!!
+            assertTrue(reference.matches("adminadmin"))
+            assertFalse(reference.matches(""))
             val sealed = File(app.filesDir, "webui-secrets.bin").readBytes().decodeToString(throwOnInvalidSequence = false)
             assertFalse("mot de passe en clair sur le disque", sealed.contains("motdepasse"))
 
@@ -191,13 +206,14 @@ class InterfaceWebTest {
             assertEquals(403, https(port, cert, "/api/v2/torrents/stop", "hashes=all", mapOf("X-Api-Key" to key)).first)
 
             // LE-12: announced on the local network
-            val detailMdns = { " (cause : ${e.webUiMdns.problem ?: "aucune réponse d'Android"}, réglage : ${app.prefs.settings.value.webUiMdns}, interfaces : ${interfaces()})\n${journalNsd()}" }
+            val detailMdns = { " (cause : ${e.webUiMdns.problem ?: "aucune réponse d'Android"}, nom : ${e.webUiMdns.name.value}, réglage : ${app.prefs.settings.value.webUiMdns}, interfaces : ${interfaces()})\n${journalNsd()}" }
             if (multicast()) {
                 jusqua("annonce mDNS", 30_000, detailMdns) { e.webUiMdns.name.value != null }
             } else {
-                // No network that carries multicast (CI emulator with only dummy0): Android cannot announce
-                // anything, so the check is that the request is waiting for a network, not refused.
-                jusqua("annonce mDNS demandée, en attente d'un réseau", 10_000, detailMdns) { e.webUiMdns.waiting }
+                // No network that carries multicast (CI emulator with only dummy0): Android 17 keeps the
+                // request waiting for a network; Android 9's mdnsd accepts it at once all the same. Either
+                // is right; what must never happen is a refusal or no request at all.
+                jusqua("annonce mDNS demandée (en attente d'un réseau ou acceptée)", 10_000, detailMdns) { e.webUiMdns.waiting || e.webUiMdns.name.value != null }
             }
 
             // LE-13: the page, light and dark
