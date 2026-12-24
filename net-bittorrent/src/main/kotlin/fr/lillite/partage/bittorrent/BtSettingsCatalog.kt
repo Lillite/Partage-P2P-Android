@@ -246,7 +246,11 @@ object BtSettingsCatalog {
             { it.dhtUploadRateLimitKiB }, { b, v -> b.copy(dhtUploadRateLimitKiB = v) },
         )
         bool("dht", S.DISCOVERY, "DHT", "Trouve des pairs sans tracker. Augmente un peu l'usage de la batterie.", { it.dht }, { b, v -> b.copy(dht = v) })
-        text("dhtBootstrapNodes", S.DISCOVERY, "Nœuds d'amorçage DHT", "hôte:port séparés par des virgules.", { it.dhtBootstrapNodes.joinToString(",") }, { b, v -> b.copy(dhtBootstrapNodes = v.split(',').map { it.trim() }.filter { it.isNotEmpty() }) })
+        text("dhtBootstrapNodes", S.DISCOVERY, "Nœuds d'amorçage DHT",
+            "hôte:port séparés par des virgules. Un nœud muet (catalogue de la veille, ou introuvable au démarrage précédent) reste dans la liste " +
+                "mais est sauté au démarrage, marqué dans l'onglet DHT ; les nœuds vivants du catalogue s'ajoutent à une liste de nœuds publics.",
+            get = { it.dhtBootstrapNodes.joinToString(",") }, set = { b, v -> b.copy(dhtBootstrapNodes = v.split(',').map { it.trim() }.filter { it.isNotEmpty() }) },
+        )
         bool("dhtExtendedRoutingTable", S.DISCOVERY, "Table DHT étendue", "Garde plus de nœuds : recherches plus rapides.", { it.dhtExtendedRoutingTable }, { b, v -> b.copy(dhtExtendedRoutingTable = v) })
         bool("dhtAggressiveLookups", S.DISCOVERY, "Recherches DHT agressives", "Interroge plus de nœuds à la fois.", { it.dhtAggressiveLookups }, { b, v -> b.copy(dhtAggressiveLookups = v) })
         num("dhtMaxPeersReply", S.DISCOVERY, "Pairs par réponse DHT", "", "", 10, 500, { it.dhtMaxPeersReply }, { b, v -> b.copy(dhtMaxPeersReply = v) })
@@ -297,6 +301,26 @@ object BtSettingsCatalog {
             "dhtIgnoreDarkInternet", S.DISCOVERY, "DHT : ignorer les adresses inutilisées",
             "Écarte les nœuds annoncés sur des adresses que personne ne devrait utiliser.",
             { it.dhtIgnoreDarkInternet }, { b, v -> b.copy(dhtIgnoreDarkInternet = v) },
+        )
+        num("dhtMaxTorrents", S.DISCOVERY, "DHT : torrents gardés pour les autres nœuds",
+            "Torrents dont la DHT garde les annonces pour les autres nœuds (libtorrent : 2 000). Ne change pas ce qu'entend l'index DHT " +
+                "(une annonce lui parvient avant d'être gardée) : donne de meilleures réponses aux autres nœuds, qui nous gardent alors dans leurs tables. " +
+                "La limite atteinte, les annonces de nouveaux torrents sont ignorées ; chaque pair s'efface 45 minutes après sa dernière annonce. " +
+                "Au-delà de 100 000 pairs gardés (environ 4 Mo, moins sur un téléphone à peu de mémoire), l'appli abaisse d'elle-même cette limite " +
+                "et la suivante, puis les rétablit. En données mobiles ou sur une connexion faible, 2 000 au plus : les nouvelles annonces sont refusées, " +
+                "celles déjà gardées s'effacent en 45 minutes au plus.",
+            "", BtSettings.DHT_MAX_TORRENTS_RANGE.first, BtSettings.DHT_MAX_TORRENTS_RANGE.last, { it.dhtMaxTorrents }, { b, v -> b.copy(dhtMaxTorrents = v) },
+        )
+        num("dhtMaxPeers", S.DISCOVERY, "DHT : pairs gardés par torrent",
+            "Pairs gardés pour chaque torrent annoncé chez nous, IPv4 et IPv6 chacun (libtorrent : 500). Environ 40 octets par pair. " +
+                "Une réponse DHT en donne au plus « Pairs par réponse DHT ». En données mobiles ou sur une connexion faible, 500 au plus.",
+            "pairs", BtSettings.DHT_MAX_PEERS_RANGE.first, BtSettings.DHT_MAX_PEERS_RANGE.last, { it.dhtMaxPeers }, { b, v -> b.copy(dhtMaxPeers = v) },
+        )
+        num("dhtMaxDhtItems", S.DISCOVERY, "DHT : éléments gardés (BEP 44)",
+            "Éléments que la DHT garde pour les autres nœuds (libtorrent : 700), limite appliquée à la table des éléments fixes et à celle des " +
+                "modifiables chacune. Environ 1,2 à 1,3 Ko par élément : quelque 5 Mo à 2 000 quand les deux sont pleines. " +
+                "En données mobiles ou sur une connexion faible, 700 au plus : seuls les nouveaux éléments sont refusés.",
+            "", BtSettings.DHT_MAX_ITEMS_RANGE.first, BtSettings.DHT_MAX_ITEMS_RANGE.last, { it.dhtMaxDhtItems }, { b, v -> b.copy(dhtMaxDhtItems = v) },
         )
         bool("announceToAllTrackers", S.DISCOVERY, "Annoncer à tous les trackers", "Contacte tous les trackers en même temps au lieu d'un seul.", { it.announceToAllTrackers }, { b, v -> b.copy(announceToAllTrackers = v) })
         bool("announceToAllTiers", S.DISCOVERY, "Annoncer à tous les niveaux", "", { it.announceToAllTiers }, { b, v -> b.copy(announceToAllTiers = v) })
