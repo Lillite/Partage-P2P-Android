@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -157,6 +159,21 @@ class ClientsDistantsTest {
             // replaced between the lookup and the action is tried again (the menu check below says if it worked)
             runCatching { compose.onNode(row).performSemanticsAction(SemanticsActions.OnClick) }
             runCatching { compose.waitUntil(5_000) { compose.onAllNodes(menu, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
+            // a real touch as well, once the row is in view (the action alone is not always enough)
+            if (compose.onAllNodes(menu, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
+                runCatching { compose.onNode(row).performTouchInput { click() } }
+                runCatching { compose.waitUntil(5_000) { compose.onAllNodes(menu, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
+            }
+        }
+        if (compose.onAllNodes(menu, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
+            // what the screen holds, so a failure says why the menu did not open
+            val rows = compose.onAllNodes(hasTestTag("distant-aa")).fetchSemanticsNodes()
+            val list = compose.onAllNodes(hasTestTag("distant-liste")).fetchSemanticsNodes()
+            val roots = compose.onAllNodes(isRoot()).fetchSemanticsNodes().size
+            throw AssertionError(
+                "menu du torrent absent : lignes ${rows.size} ${rows.map { it.boundsInRoot }}, " +
+                    "liste ${list.map { it.boundsInRoot }}, fenêtres $roots, relevés ${lists.get()}",
+            )
         }
         attendre("menu du torrent", menu)
         attendre("arrêter dans le menu", hasText(compose.activity.getString(R.string.distants_arreter)))
