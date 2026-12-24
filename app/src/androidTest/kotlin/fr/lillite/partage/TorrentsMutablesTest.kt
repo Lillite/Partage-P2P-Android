@@ -48,6 +48,14 @@ class TorrentsMutablesTest {
     private val vm get() = ViewModelProvider(compose.activity)[MainViewModel::class.java]
     private val ctx get() = compose.activity
 
+    /** Types a link in « Suivre un lien » and taps Suivre; both lower than a small screen, brought into view first. */
+    private fun suivre(link: String) {
+        compose.onNode(hasTestTag(PAGE)).performScrollToNode(hasTestTag("mutable-lien"))
+        compose.onNode(hasTestTag("mutable-lien")).performTextReplacement(link)
+        compose.onNode(hasTestTag(PAGE)).performScrollToNode(hasTestTag("mutable-suivre"))
+        compose.onNode(hasTestTag("mutable-suivre")).performClick()
+    }
+
     private fun attendre(etape: String, attendu: SemanticsMatcher, ms: Long = 15_000) {
         // the page is a lazy list: a line below the screen (or under the keyboard) is not drawn
         // until the list is scrolled to it, so each try also scrolls the page there
@@ -118,10 +126,7 @@ class TorrentsMutablesTest {
             deuxThemes("torrents-mutables-vide")
 
             // a usual magnet is no BEP 46 link: said in plain words (the field is lower than a small screen: scrolled to first)
-            compose.onNode(hasTestTag("torrents-mutables")).performScrollToNode(hasTestTag("mutable-lien"))
-            compose.onNode(hasTestTag("mutable-lien")).performTextReplacement("magnet:?xt=urn:btih:" + "a".repeat(40))
-            compose.onNode(hasTestTag("torrents-mutables")).performScrollToNode(hasTestTag("mutable-suivre"))
-            compose.onNode(hasTestTag("mutable-suivre")).performClick()
+            suivre("magnet:?xt=urn:btih:" + "a".repeat(40))
             attendre("refus", hasText(ctx.getString(R.string.lf_mutable_pas_un_lien)))
 
             // published under the sealed key
@@ -146,7 +151,9 @@ class TorrentsMutablesTest {
             val partage = File(ctx.cacheDir, "dossier-partage").apply { mkdirs() }
             // a file written less than a minute ago is still being written for the app (MutableFolders.STABLE_MS):
             // the test file is dated two minutes back, as a file left alone would be
-            File(partage, "notes.txt").apply { writeText("version 1"); setLastModified(System.currentTimeMillis() - 120_000) }
+            val notes = File(partage, "notes.txt")
+            notes.writeText("version 1")
+            notes.setLastModified(System.currentTimeMillis() - 120_000)
             // own thread: the instrumentation thread, never the main one
             runBlocking { e.torrent.shareFolder(partage, "Dossier de test") }
             compose.waitUntil(30_000) { e.torrent.folders.list.value.isNotEmpty() }
@@ -156,10 +163,7 @@ class TorrentsMutablesTest {
             deuxThemes("torrents-mutables-dossier")
 
             // followed back from its link: kept even while the DHT of the emulator says nothing
-            compose.onNode(hasTestTag("torrents-mutables")).performScrollToNode(hasTestTag("mutable-lien"))
-            compose.onNode(hasTestTag("mutable-lien")).performTextReplacement(link.toMagnet())
-            compose.onNode(hasTestTag("torrents-mutables")).performScrollToNode(hasTestTag("mutable-suivre"))
-            compose.onNode(hasTestTag("mutable-suivre")).performClick()
+            suivre(link.toMagnet())
             attendre("lien suivi", hasTestTag("mutable-suivi"), ms = 40_000)
             assertEquals(link.key, e.torrent.mutables.subscriptions.value.single().key)
             assertEquals(link, MutableLink.parse(e.torrent.mutables.subscriptions.value.single().magnet))
