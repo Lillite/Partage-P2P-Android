@@ -244,6 +244,12 @@
 - Its Diagnostic part gathers the log, the crashes and reports, and "Keep the app alive".
 - The Home "Networks" card opens the Centre and shows its summary; a point to fix marks Settings.
 
+# Remote notifications
+- Settings › Remote notifications: your own Telegram bot or your own e-mail account tell you about a torrent added, finished or in error, a tracker down, a disk almost full, a sign-in to the web interface, a VPN cut and an update.
+- Notices are gathered per minute; torrent names are only sent if you turn it on, and never a tracker address nor a passkey.
+- The bot obeys /list, /speed, /pause, /resume, /turtle, /add (magnet link) and /help, only from your conversation.
+- E-mail: ready-made settings for Gmail, iCloud, Yahoo, Fastmail and Free, with the link to the application password page; a test message to check.
+
 # The Feed in English
 - The Feed, its rules, its quality profiles and the RSS feeds show in English when the app is in English (Settings › Appearance › Language). The names of your feeds, rules and folders stay the ones you chose.
 - The tools (create a torrent, IP filter, statistics, trackers), My files (trash, space used, hashes, RAR extension) and the automation (backups, moving to a new phone, profiles and rules, traffic summary, Tasker) show in English too.

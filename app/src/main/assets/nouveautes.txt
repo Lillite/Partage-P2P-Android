@@ -244,6 +244,12 @@
 - Sa partie Diagnostic réunit le journal, les plantages et rapports, et « Garder l'appli active ».
 - La carte « Réseaux » de l'Accueil ouvre le Centre et montre son résumé ; un point à corriger marque Réglages.
 
+# Notifications à distance
+- Réglages › Notifications à distance : ton propre bot Telegram ou ton propre compte e-mail te préviennent d'un torrent ajouté, terminé ou en erreur, d'un tracker en panne, d'un disque presque plein, d'une connexion à l'interface web, d'une coupure VPN et d'une mise à jour.
+- Les avis sont regroupés par minute ; les noms des torrents ne sont envoyés que si tu l'actives, et jamais une adresse de tracker ni un passkey.
+- Le bot obéit à /liste, /vitesse, /pause, /reprise, /tortue, /ajouter (lien magnet) et /aide, seulement depuis ta conversation.
+- E-mail : réglages tout prêts pour Gmail, iCloud, Yahoo, Fastmail et Free, avec le lien vers la page du mot de passe d'application ; un message d'essai pour vérifier.
+
 # Flux en anglais
 - Le Flux, ses règles, ses profils de qualité et les flux RSS s'affichent en anglais quand l'appli est en anglais (Réglages › Apparence › Langue). Les noms des flux, des règles et des dossiers restent ceux que tu as choisis.
 - Les outils (créer un torrent, filtre IP, statistiques, trackers), Mes fichiers (corbeille, place occupée, empreintes, extension RAR) et l'automatisation (sauvegardes, passage à un nouveau téléphone, profils et règles, bilan du trafic, Tasker) s'affichent aussi en anglais.
