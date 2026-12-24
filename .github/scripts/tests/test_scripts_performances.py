@@ -107,6 +107,23 @@ class VerifierRelease(unittest.TestCase):
         self.assertEqual(("fr.lillite.partage", "1234", "1.0.0-alpha1+build.234", True), (b["paquet"], b["versionCode"], b["versionName"], b["debogable"]))
         self.assertFalse(verif.badging("package: name='a' versionCode='1' versionName='x'\n")["debogable"])
 
+    def test_inventaire_du_manifeste(self):
+        """PF-A5 : écrans, services, autorisations et liens ouverts lus dans le manifeste."""
+        arbre = ("N: android=http://schemas.android.com/apk/res/android\n"
+                 "  E: uses-permission (line=5)\n    A: http://schemas.android.com/apk/res/android:name(0x01010003)=\"android.permission.INTERNET\" (Raw: \"android.permission.INTERNET\")\n"
+                 "  E: application (line=44)\n    A: http://schemas.android.com/apk/res/android:name(0x01010003)=\"fr.lillite.partage.PartageApp\"\n"
+                 "    E: activity (line=62)\n      A: http://schemas.android.com/apk/res/android:name(0x01010003)=\"fr.lillite.partage.MainActivity\"\n"
+                 "      E: intent-filter (line=70)\n        E: action (line=71)\n          A: http://schemas.android.com/apk/res/android:name(0x01010003)=\"android.intent.action.VIEW\"\n"
+                 "        E: data (line=73)\n          A: http://schemas.android.com/apk/res/android:scheme(0x01010027)=\"magnet\"\n"
+                 "    E: service (line=80)\n      A: http://schemas.android.com/apk/res/android:name(0x01010003)=\"fr.lillite.partage.TransferService\"\n")
+        inv = verif.inventaire(arbre)
+        self.assertEqual({("uses-permission", "android.permission.INTERNET"), ("activity", "fr.lillite.partage.MainActivity"),
+                          ("action", "android.intent.action.VIEW"), ("scheme", "magnet"),
+                          ("service", "fr.lillite.partage.TransferService")}, inv)
+        # un service disparu de la version optimisée est vu
+        sans = arbre.replace("E: service", "E: autre")
+        self.assertEqual({("service", "fr.lillite.partage.TransferService")}, inv - verif.inventaire(sans))
+
     def test_profileable(self):
         arbre = ("N: android=http://schemas.android.com/apk/res/android\n  E: application (line=44)\n"
                  "    E: profileable (line=58)\n      A: http://schemas.android.com/apk/res/android:shell(0x01010594)=true\n"

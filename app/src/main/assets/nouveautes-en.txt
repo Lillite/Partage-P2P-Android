@@ -289,6 +289,7 @@
 # What's new in English
 - In English, "What's new" and the history of versions (Settings › What's new) are shown in English, dates included; an item not translated yet stays in French rather than showing a wrong text.
 - The window of a link copied or shared from another app, the search sources (Torznab indexers, bitmagnet, PeerTube, RSS feeds) and the state of the engines are also shown in English.
+- The Search tab (files and works, filters, a result's detail, saved searches, live new files, history, search settings), the media databases and the messages about .torrent files are also shown in English.
 
 # Built-in player
 - « Play » on a film or a song of a torrent, of eMule or of « My files » opens the app's player, full screen, even while it downloads: the bar shows what is already there and a jump asks first for the pieces it needs.

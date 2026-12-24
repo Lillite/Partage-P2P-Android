@@ -7,7 +7,7 @@ This guide goes from installing to the first download, without changing any sett
 ## 1. Install
 
 1. On the phone, open the site's [Download](https://lillite.github.io/Partage-P2P-Android/en/telecharger.html) page, or the latest [GitHub release](https://github.com/Lillite/Partage-P2P-Android/releases).
-2. Take the **arm64-v8a** APK: it fits almost all recent phones. The other files are for older 32-bit phones (armeabi-v7a), emulators (x86_64) or all of them at once (universal, larger).
+2. Take the **arm64-v8a** APK: it fits almost all recent phones. The other files are for older 32-bit phones (armeabi-v7a), emulators (x86_64) or all of them at once (universal, larger). Files ending in “-debug.apk” are the debug build, larger, kept for diagnostics: take the file without “-debug”.
 3. Open the file. Android asks you to allow installs from the browser or file manager: allow it for that app only.
 4. Optional but recommended: check the file with its SHA-256 checksum or its signature (Download page, and [REPRODUCTIBLE.en.md](REPRODUCTIBLE.en.md) to rebuild it yourself).
 

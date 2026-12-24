@@ -87,12 +87,7 @@ class Updater(private val app: PartageApp) {
     private fun versionCode(p: PackageInfo): Long = if (Build.VERSION.SDK_INT >= 28) p.longVersionCode else p.versionCode.toLong()
 
     /** The APK for this phone: its first supported ABI, else the universal one. */
-    fun pickAsset(r: Release): Asset? {
-        // The extensions (RAR, Python) are other apps, published next to ours: never taken for an update of this one.
-        val apks = r.assets.filter { a -> a.name.endsWith(".apk") && Extension.entries.none { a.name.startsWith(it.prefix) } }
-        return Build.SUPPORTED_ABIS.firstNotNullOfOrNull { abi -> apks.firstOrNull { it.name.endsWith("-$abi.apk") } }
-            ?: apks.firstOrNull { it.name.endsWith("-universal.apk") }
-    }
+    fun pickAsset(r: Release): Asset? = chooseApk(r, Build.SUPPORTED_ABIS.toList())
 
     /** Looks for a newer version. [auto]: the daily check, which says nothing when there is none. */
     suspend fun check(auto: Boolean = false): State = withContext(Dispatchers.IO) {
@@ -376,6 +371,18 @@ class Updater(private val app: PartageApp) {
     }
 
     companion object {
+        /**
+         * The APK for [abis], best first, else the universal one. The extensions (RAR, Python) are
+         * other apps, published next to ours: never taken for an update of this one. PF-A15: the
+         * published APK is the optimized one; the debug one, published too (« -debug.apk »), is
+         * never taken by the update.
+         */
+        internal fun chooseApk(r: Release, abis: List<String>): Asset? {
+            val apks = r.assets.filter { a -> a.name.endsWith(".apk") && Extension.entries.none { a.name.startsWith(it.prefix) } }
+            return abis.firstNotNullOfOrNull { abi -> apks.firstOrNull { it.name.endsWith("-$abi.apk") } }
+                ?: apks.firstOrNull { it.name.endsWith("-universal.apk") }
+        }
+
         const val EXTRA_UPDATE = "mise-a-jour"
         const val EXTRA_EXTENSION = "extension-rar"
         /** Which extension a PackageInstaller result is about ([Extension] name; absent: RAR, as before). */
