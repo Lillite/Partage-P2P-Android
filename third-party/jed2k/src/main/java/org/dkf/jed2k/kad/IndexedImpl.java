@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -96,6 +97,52 @@ public class IndexedImpl implements Indexed {
         public void decrease() { totalNotes--; }
     }
 
+    /**
+     * RS-44: eMule's CKeyEntry::s_mapGlobalPublishIPs, publisher records per /24 block over the
+     * whole keyword index (the trust value's divisor), with a cap on the records tracked in all.
+     */
+    public static final class PublishTracking {
+        /** Publisher records the whole index tracks at most (each entry holds up to 100). */
+        public static final int MAX_TRACKED_PUBLISHERS = 20_000;
+        private final HashMap<Integer, Integer> perSubnet = new HashMap<>();
+        private int total = 0;
+
+        /** /24 block of an IP in Endpoint order (first octet in the low byte). */
+        static int subnet(long ip) { return (int) ip & 0x00FFFFFF; }
+
+        /** One record of [ip] more (false, nothing changed: the cap is reached) or less. */
+        boolean adjust(long ip, boolean increase) {
+            final int key = subnet(ip);
+            if (increase) {
+                if (total >= MAX_TRACKED_PUBLISHERS) return false;
+                perSubnet.merge(key, 1, Integer::sum);
+                total++;
+                return true;
+            }
+            final Integer n = perSubnet.get(key);
+            if (n == null) return false;
+            if (n <= 1) perSubnet.remove(key); else perSubnet.put(key, n - 1);
+            total--;
+            return true;
+        }
+
+        /** Records of [ip]'s /24 block. */
+        int count(long ip) {
+            final Integer n = perSubnet.get(subnet(ip));
+            return n == null ? 0 : n;
+        }
+
+        /** Publisher records tracked in all. */
+        public int total() { return total; }
+    }
+
+    private final PublishTracking tracking = new PublishTracking();
+
+    public PublishTracking getPublishTracking() { return tracking; }
+
+    /** [p] as a keyword search answers it (TAG_PUBLISHINFO, TAG_KADAICHHASHRESULT). */
+    public KadSearchEntry resultEntry(final Published p) { return p.resultEntry(tracking); }
+
     private class IndexTimedLinkedHashMap<K, V extends Timed> extends TimedLinkedHashMap<K, V> {
         private final Decreaser dec;
 
@@ -108,7 +155,10 @@ public class IndexedImpl implements Indexed {
         @Override
         protected boolean removeEldestEntry(Map.Entry<K,V> eldest) {
             boolean remove =  !isEmpty() && (super.removeEldestEntry(eldest) || dec.overfilled());
-            if (remove) dec.decrease();
+            if (remove) {
+                dec.decrease();
+                if (eldest.getValue() instanceof Published) ((Published) eldest.getValue()).releaseAll(tracking);
+            }
             return remove;
         }
     }
@@ -116,6 +166,28 @@ public class IndexedImpl implements Indexed {
     public static class Published implements Timed {
         private final KadSearchEntry entry;
         private long lastActiveTime;
+        /**
+         * RS-44 (Kad 9): the publishers (by IP) of this file, as eMule's CKeyEntry tracks them
+         * (m_pliPublishingIPs): oldest publish first, at most {@link #MAX_PUBLISHERS}, each with the
+         * index of the AICH hash it reported in {@link #aichSlots} (-1: none) and its last publish. The distinct hashes
+         * and their popularity (publishers that report each) are kept up to date on every insert,
+         * replacement and expiry (eMule's AddRemoveAICHHash), so a result never rescans publishers.
+         */
+        private java.util.LinkedHashMap<Long, long[]> publishers = null;
+        private byte[][] aichSlots = null;
+        private int[] aichPopularity = null;
+        private int aichSlotCount = 0;
+        /** eMule tracks at most 100 publishers per entry (Entry.cpp, "max 100 IPs"). */
+        public static final int MAX_PUBLISHERS = 100;
+        /**
+         * Distinct AICH hashes kept per entry: one more than a result can carry; a new hash past it
+         * only takes the place of one no publisher reports any more (normal files have exactly one).
+         */
+        public static final int MAX_AICH_SLOTS = 12;
+        /** eMule's TAG_KADAICHHASHRESULT holds at most 11 hashes (a Kad bsob tag stays under 250 bytes). */
+        public static final int MAX_AICH_RESULTS = 11;
+        /** eMule's PUBLISHPOINTSSPERSUBNET: the trust points of one /24 block. */
+        static final float PUBLISH_POINTS_PER_SUBNET = 10f;
 
         public Published(final KadSearchEntry entry, long lastActiveTime) {
             this.entry = entry;
@@ -128,6 +200,166 @@ public class IndexedImpl implements Indexed {
 
         public long getLastActiveTime() {
             return this.lastActiveTime;
+        }
+
+        /** Publishers tracked for this file now. */
+        public int publisherCount() {
+            return publishers == null ? 0 : publishers.size();
+        }
+
+        private int aichSlot(final byte[] aich) {
+            for (int i = 0; i < aichSlotCount; i++) if (java.util.Arrays.equals(aichSlots[i], aich)) return i;
+            return -1;
+        }
+
+        /** eMule's AddRemoveAICHHash(hash, true): the slot of [aich], one more publisher; -1 when no room. */
+        private int addAich(final byte[] aich) {
+            if (aichSlots == null) {
+                aichSlots = new byte[MAX_AICH_SLOTS][];
+                aichPopularity = new int[MAX_AICH_SLOTS];
+            }
+            int i = aichSlot(aich);
+            if (i < 0) {
+                if (aichSlotCount < MAX_AICH_SLOTS) {
+                    i = aichSlotCount++;
+                } else {
+                    for (int j = 0; j < aichSlotCount && i < 0; j++) if (aichPopularity[j] == 0) i = j;
+                    if (i < 0) return -1;
+                }
+                aichSlots[i] = aich.clone();
+                aichPopularity[i] = 0;
+            }
+            aichPopularity[i]++;
+            return i;
+        }
+
+        private void removeAich(int slot) {
+            if (slot >= 0 && aichPopularity[slot] > 0) aichPopularity[slot]--;
+        }
+
+        private void forget(final Long publisher, final PublishTracking tracking) {
+            final long[] rec = publishers.remove(publisher);
+            if (rec == null) return;
+            removeAich((int) rec[0]);
+            tracking.adjust(publisher, false);
+        }
+
+        /**
+         * [publisher] (IP, Endpoint order) published this file at [now] with [aich] (20 bytes) or
+         * without (null), as eMule's CKeyEntry::MergeIPsAndFilenames: a known publisher moves to the
+         * end with its new hash; a new one is added (the oldest goes past {@link #MAX_PUBLISHERS},
+         * or when [tracking] is full no new one is tracked). Publishers silent for
+         * {@link #KADEMLIAREPUBLISHTIMEK} go first (eMule's CleanUpTrackedPublishers).
+         */
+        void published(long publisher, final byte[] aich, long now, final PublishTracking tracking) {
+            if (publishers == null) {
+                publishers = new java.util.LinkedHashMap<>(4, 0.75f, false);
+            }
+            cleanUp(now, tracking);
+            final Long key = publisher;
+            final long[] rec = publishers.remove(key);
+            if (rec != null) {
+                final int slot = (int) rec[0];
+                final byte[] old = slot >= 0 ? aichSlots[slot] : null;
+                if (aich == null) {
+                    removeAich(slot);
+                    rec[0] = -1;
+                } else if (old == null || !java.util.Arrays.equals(old, aich)) {
+                    removeAich(slot);
+                    rec[0] = addAich(aich);
+                }
+                rec[1] = now;
+                publishers.put(key, rec);
+                return;
+            }
+            if (!tracking.adjust(key, true)) return;
+            publishers.put(key, new long[]{aich == null ? -1 : addAich(aich), now});
+            if (publishers.size() > MAX_PUBLISHERS) forget(publishers.keySet().iterator().next(), tracking);
+        }
+
+        /** Drops the publishers whose last publish is older than {@link #KADEMLIAREPUBLISHTIMEK} (oldest first). */
+        void cleanUp(long now, final PublishTracking tracking) {
+            if (publishers == null) return;
+            while (!publishers.isEmpty()) {
+                final Map.Entry<Long, long[]> head = publishers.entrySet().iterator().next();
+                if (now < head.getValue()[1] + KADEMLIAREPUBLISHTIMEK) break;
+                forget(head.getKey(), tracking);
+            }
+        }
+
+        /** This entry leaves the index: its publishers leave the global tracking. */
+        void releaseAll(final PublishTracking tracking) {
+            if (publishers == null) return;
+            for (final Long p : publishers.keySet()) tracking.adjust(p, false);
+            publishers.clear();
+            aichSlots = null;
+            aichPopularity = null;
+            aichSlotCount = 0;
+        }
+
+        /**
+         * The AICH hashes reported for this file with their popularity (publishers that report
+         * each, more than 0), in slot order; at most {@link #MAX_AICH_RESULTS}.
+         */
+        public List<Map.Entry<byte[], Integer>> aichHashes() {
+            List<Map.Entry<byte[], Integer>> out = new java.util.ArrayList<>();
+            for (int i = 0; i < aichSlotCount && out.size() < MAX_AICH_RESULTS; i++) {
+                if (aichPopularity[i] > 0) out.add(new java.util.AbstractMap.SimpleEntry<>(aichSlots[i].clone(), aichPopularity[i]));
+            }
+            return out;
+        }
+
+        /**
+         * eMule's CKeyEntry::RecalcualteTrustValue: each tracked publisher adds
+         * {@link #PUBLISH_POINTS_PER_SUBNET} divided by the publisher records its /24 block holds in
+         * the whole index (so one block that publishes many entries gives each little trust).
+         */
+        public float trustValue(final PublishTracking tracking) {
+            float trust = 0;
+            if (publishers == null) return trust;
+            for (final Long p : publishers.keySet()) {
+                int n = tracking.count(p);
+                if (n > 0) trust += PUBLISH_POINTS_PER_SUBNET / n;
+            }
+            return trust;
+        }
+
+        /**
+         * eMule's TAG_PUBLISHINFO value {@code <names 8><publishers 8><trust*100 16>}. We keep one
+         * name per entry (the first publish's tag list), so names is 1; trust*100 is clamped to
+         * 0xFFFF where eMule's cast to uint16 would wrap.
+         */
+        public long publishInfo(final PublishTracking tracking) {
+            final long names = 1;
+            final long pubs = Math.min(publisherCount(), 255);
+            final long trust = Math.min(0xFFFF, (long) (100 * trustValue(tracking)));
+            return (names << 24) | (pubs << 16) | trust;
+        }
+
+        /**
+         * The entry as a keyword search answers it (eMule's WriteTagListWithPublishInfo): the
+         * stored tags, then TAG_PUBLISHINFO, then TAG_KADAICHHASHRESULT
+         * {@code <count><{<popularity><hash 20>}>} once any publisher reported an AICH hash (written
+         * even with count 0, as eMule). The stored entry alone when no publisher is tracked.
+         */
+        public KadSearchEntry resultEntry(final PublishTracking tracking) {
+            if (publisherCount() == 0) return entry;
+            KadSearchEntry r = new KadSearchEntry(entry.getKid());
+            for (org.dkf.jed2k.protocol.tag.Tag t : entry.getInfo()) r.getInfo().add(t);
+            r.getInfo().add(org.dkf.jed2k.protocol.tag.Tag.varInt(org.dkf.jed2k.protocol.tag.Tag.TAG_PUBLISHINFO, publishInfo(tracking)).kadForm());
+            if (aichSlotCount > 0) {
+                List<Map.Entry<byte[], Integer>> hashes = aichHashes();
+                byte[] v = new byte[1 + hashes.size() * 21];
+                v[0] = (byte) hashes.size();
+                int at = 1;
+                for (Map.Entry<byte[], Integer> e : hashes) {
+                    v[at] = (byte) Math.min(255, e.getValue());
+                    System.arraycopy(e.getKey(), 0, v, at + 1, 20);
+                    at += 21;
+                }
+                r.getInfo().add(org.dkf.jed2k.protocol.tag.Tag.bsob(org.dkf.jed2k.protocol.tag.Tag.TAG_KADAICHHASHRESULT, v));
+            }
+            return r;
         }
 
         public void setLastActiveTime(long lastActiveTime) {
@@ -232,6 +464,14 @@ public class IndexedImpl implements Indexed {
 
     @Override
     public int addKeyword(KadId resourceId, final KadSearchEntry entry, long lastActivityTime) {
+        return addKeyword(resourceId, entry, lastActivityTime, null, null);
+    }
+
+    /**
+     * [addKeyword] from [publisher] (its IP, null: unknown), which reported [aich] for the file
+     * (TAG_KADAICHHASHPUB, null: none).
+     */
+    public int addKeyword(KadId resourceId, final KadSearchEntry entry, long lastActivityTime, final Long publisher, final byte[] aich) {
 
         Map<KadId, Published> bucket = keywords.get(resourceId);
 
@@ -257,6 +497,8 @@ public class IndexedImpl implements Indexed {
             bucket.put(entry.getKid(), fe);
             totalKeywordFiles++;
         }
+        // tracked only while in the index (an entry evicted at once by its own insert has nobody to release it)
+        if (publisher != null && bucket.containsKey(entry.getKid())) fe.published(publisher, aich, lastActivityTime, tracking);
 
         assert entry != null;
         return totalKeywordFiles*100/KAD_MAX_KEYWORD_FILES; // zero?

@@ -177,6 +177,9 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "remote" -> RemoteDevicesScreen(vm)
 
         "webui" -> WebUiScreen(vm)
+
+        "player-settings" -> fr.lillite.partage.player.PlayerSettingsScreen(vm)
+
         "remote-notify" -> RemoteNotifyScreen(vm)
 
         "files" -> FilesSettingsScreen(vm)
@@ -257,6 +260,7 @@ internal fun pageTitle(p: String) = when (p) {
     "commands" -> "Commande externe"
     "remote" -> "Piloter un autre Partage P2P"
     "webui" -> "Interface web"
+    "player-settings" -> "Lecteur"
     REMOTE_NOTIFY_PAGE -> "Notifications à distance"
     "files" -> "Fichiers terminés"
     "library" -> "Mes fichiers"
@@ -380,6 +384,8 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Text("Application", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Entry("Apparence et affichage", "Taille du texte, échelle, mode compact, boutons, thème noir, couleur d'accent, police, aperçu en direct") { open("display") }
             Entry("Application, batterie et stockage", "Thème, pause sur batterie faible, chargeur uniquement, démarrage avec le téléphone, dossier") { open("app") }
+            // LG-10: the built-in player, shared by BitTorrent, eMule and « Mes fichiers »
+            Entry(stringResource(R.string.lecteur_reglages_titre), stringResource(R.string.lecteur_reglages_resume)) { open("player-settings") }
             // OA-52: the log, the crash reports, the app's health and « Garder l'appli active » are in the Centre de santé
             Entry("Mises à jour", "Chercher une nouvelle version, la vérifier et l'installer sans passer par le navigateur") { open("update") }
             Entry("Nouveautés", "Tout ce qui a changé, version après version, des plus récentes aux plus anciennes") { open("news") }
@@ -787,6 +793,8 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
             // LE-13: everything of the web interface is on its own page (passwords sealed, HTTPS, keys, networks)
             Entry(stringResource(R.string.webui_titre), stringResource(R.string.webui_resume)) { vm.openSettings("webui") }
             Entry(stringResource(R.string.rn_titre), stringResource(R.string.rn_resume)) { vm.openSettings(REMOTE_NOTIFY_PAGE) }
+            HorizontalDivider()
+            Entry(stringResource(R.string.lecteur_reglages_titre), stringResource(R.string.lecteur_reglages_resume)) { vm.openSettings("player-settings") }
             HorizontalDivider()
             Column(Modifier.padding(horizontal = 16.dp)) {
                 FolderField(

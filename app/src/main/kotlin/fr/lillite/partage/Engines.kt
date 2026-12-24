@@ -901,8 +901,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 try {
                     startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
                     // DG-11: names the DHT bootstrap hosts that no longer resolve (libtorrent does not).
+                    // RS-38: the whole list is checked (skipped nodes too); the next start skips those found dead.
                     val bt = torrentSettings(link)
-                    if (fr.lillite.partage.bittorrent.DhtRoutersCheck.allowed(bt)) scope.launch(Dispatchers.IO) { runCatching { fr.lillite.partage.bittorrent.DhtRoutersCheck.run(bt.dhtBootstrapNodes) } }
+                    if (fr.lillite.partage.bittorrent.DhtRoutersCheck.allowed(bt)) {
+                        scope.launch(Dispatchers.IO) { runCatching { torrent.recordBootstrapCheck(fr.lillite.partage.bittorrent.DhtRoutersCheck.run(bt.dhtBootstrapNodes)) } }
+                    }
                 } finally { android.os.Trace.endSection() }
             }
             steps += fr.lillite.partage.core.ParallelStart.Step("eMule") {
@@ -3195,7 +3198,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val indexerAllowed = indexerAllowed(l, bt)
         val readOnlyDht = bt.dhtReadOnly || (l == Link.MOBILE && bt.dhtReadOnlyOnMobile)
         // RS-12: the higher DHT ceiling is for a good Wi-Fi link; mobile data and a poor link keep libtorrent's 8 Kio/s.
-        val capped = if (l == Link.MOBILE || prefs.settings.value.poorLink) chosen.withMobileDhtCap() else chosen
+        // RS-22: and libtorrent's DHT storage limits (the larger store is for Wi-Fi).
+        val capped = if (l == Link.MOBILE || prefs.settings.value.poorLink) chosen.withMobileDhtCap().withMobileDhtStorage() else chosen
         val out = capped.copy(dhtIndexer = chosen.dhtIndexer && indexerAllowed, dhtReadOnly = readOnlyDht)
         // CX-60: on the port the VPN forwards when BitTorrent gets it (the user's port is kept in the settings)
         val ported = vpnPorts.bittorrent?.let { out.copy(listenPort = it, randomPortOnStart = false) } ?: out

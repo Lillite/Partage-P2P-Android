@@ -29,3 +29,10 @@
 -keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
 # Contrat de l'extension RAR : ses constantes passent entre deux APK, elles ne doivent pas bouger.
 -keep class fr.lillite.partage.rar.contrat.** { *; }
+
+# LG-3, LG-8: the player reads chapters by the names of Media3's chapter entries
+# (fr.lillite.partage.player.MediaInspect): keep those names and their fields.
+-keep class androidx.media3.extractor.metadata.Chapter { *; }
+-keep class * implements androidx.media3.extractor.metadata.Chapter { *; }
+-keep class androidx.media3.extractor.mkv.MatroskaExtractor$ChapterEntry { *; }
+-dontwarn androidx.media3.extractor.metadata.Chapter

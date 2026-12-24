@@ -48,7 +48,9 @@ object Verdicts {
     private fun dht(i: In): CheckResult {
         val dead = i.m.deadRouters.orEmpty()
         val nodes = i.m.dhtNodes ?: 0
-        val text = appText(R.string.rx_verdicts_nuds_dht2, nodes) + if (dead.isEmpty()) "" else appText(R.string.rx_verdicts_nuds_amorcage_introuvables, dead.joinToString())
+        val skipped = i.m.skippedRouters.orEmpty()
+        val text = appText(R.string.rx_verdicts_nuds_dht2, nodes) + (if (dead.isEmpty()) "" else appText(R.string.rx_verdicts_nuds_amorcage_introuvables, dead.joinToString())) +
+            if (skipped.isEmpty()) "" else appText(R.string.rx_verdicts_amorcage_sautes, skipped.joinToString())
         return i.okIf(nodes > 0, text, appText(R.string.rx_verdicts_dht_remplit_minute))
     }
 

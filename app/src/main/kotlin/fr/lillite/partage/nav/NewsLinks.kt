@@ -37,6 +37,7 @@ object NewsLinks {
         "Réglages essentiels ou tous" to "route:display",
         "Centre de santé" to "route:sante",
         "Épingles, récents et plan de l'appli" to "route:plan",
+        "Lecteur intégré" to "route:player-settings",
         "Notifications à distance" to "route:remote-notify",
         "Chat compatible BiglyBT" to "route:bt-chat",
         "Annonces IRC" to "route:bt-irc",
