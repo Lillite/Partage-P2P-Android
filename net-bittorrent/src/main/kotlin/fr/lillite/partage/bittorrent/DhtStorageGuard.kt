@@ -11,10 +11,13 @@ package fr.lillite.partage.bittorrent
  * Plain Kotlin, tested on the JVM.
  */
 object DhtStorageGuard {
-    /** Memory of one stored peer (libtorrent's peer_entry: endpoint, time, seed flag), in bytes. */
+    /**
+     * Memory of one stored peer (libtorrent's peer_entry: endpoint, time, seed flag), in bytes. The
+     * vectors that hold them grow by doubling and shrink late, so the heap can take up to twice this.
+     */
     const val PEER_ENTRY_BYTES = 40
 
-    /** Stored peers allowed before the guard lowers the limits: 100 000, about 4 MB. */
+    /** Stored peers allowed before the guard lowers the limits: 100 000, about 4 MB (up to 8 MB of heap). */
     const val PEER_BUDGET = 100_000
 
     /** Share of the phone's memory the stored peers may take (1/256: 4 MiB on a 1 GiB phone). */
@@ -50,8 +53,11 @@ object DhtStorageGuard {
     }
 
     /**
-     * Limits whose new entries fit [budget] at worst: [GUARD_PEERS] peers in each of the two
-     * families of a torrent, and as many torrents as the budget then holds.
+     * Limits that cap new growth past [budget]: [GUARD_PEERS] peers in each of the two families of a
+     * torrent, and no new torrent beyond what the budget holds at that rate. Torrents and peers
+     * already stored are not trimmed (libtorrent has no eviction): re-announces keep them, the rest
+     * expire 45 minutes after their last announce, so the store falls back towards the budget
+     * without a hard bound.
      */
     fun limits(budget: Int): Limits = Limits(
         torrents = (budget / (2 * GUARD_PEERS)).coerceIn(BtSettings.DHT_MAX_TORRENTS_RANGE),

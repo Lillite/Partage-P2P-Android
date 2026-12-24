@@ -306,7 +306,7 @@ object BtSettingsCatalog {
             "Torrents dont la DHT garde les annonces pour les autres nœuds (libtorrent : 2 000). Ne change pas ce qu'entend l'index DHT " +
                 "(une annonce lui parvient avant d'être gardée) : donne de meilleures réponses aux autres nœuds, qui nous gardent alors dans leurs tables. " +
                 "La limite atteinte, les annonces de nouveaux torrents sont ignorées ; chaque pair s'efface 45 minutes après sa dernière annonce. " +
-                "Au-delà de 100 000 pairs gardés (environ 4 Mo, moins sur un téléphone à peu de mémoire), l'appli abaisse d'elle-même cette limite " +
+                "Au-delà de 100 000 pairs gardés (environ 4 Mo, jusqu'au double avec la réserve des listes, moins sur un téléphone à peu de mémoire), l'appli freine d'elle-même la croissance en abaissant cette limite " +
                 "et la suivante, puis les rétablit. En données mobiles ou sur une connexion faible, 2 000 au plus : les nouvelles annonces sont refusées, " +
                 "celles déjà gardées s'effacent en 45 minutes au plus.",
             "", BtSettings.DHT_MAX_TORRENTS_RANGE.first, BtSettings.DHT_MAX_TORRENTS_RANGE.last, { it.dhtMaxTorrents }, { b, v -> b.copy(dhtMaxTorrents = v) },

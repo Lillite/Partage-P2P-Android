@@ -57,7 +57,7 @@ class DhtStorageGuardTest {
     @Test fun theLowerLimitsFitTheBudgetAndNeverRaiseTheUsersOwn() {
         val l = DhtStorageGuard.limits(100_000)
         assertEquals(DhtStorageGuard.Limits(torrents = 1_000, peers = 50), l)
-        // new entries at worst: torrents × peers × two families, within the budget
+        // new torrents at the guard rate fit the budget; stored ones are not trimmed (no eviction in libtorrent)
         assertTrue(2L * l.torrents * l.peers <= 100_000)
         assertEquals(BtSettings.DHT_MAX_TORRENTS_RANGE.first, DhtStorageGuard.limits(1).torrents)
         val user = BtSettings()

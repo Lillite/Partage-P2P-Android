@@ -298,6 +298,7 @@ class TorrentEngine(
 
     /** RS-22: reads the stored DHT peers (`dht.dht_peers`, posted every 2 s) and lowers or restores the limits. */
     private fun dhtStorageWatch() {
+        if (!settings.dht && dhtStorageLimits == null) return
         val peers = insights.counters.value["dht.dht_peers"] ?: return
         val budget = DhtStorageGuard.budget()
         val was = dhtStorageLimits != null
