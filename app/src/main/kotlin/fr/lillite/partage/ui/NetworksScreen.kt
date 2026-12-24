@@ -104,6 +104,7 @@ fun SearchSourcesSection(vm: MainViewModel) {
     var addIndexer by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().testTag("sources-recherche")) {
         Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_sources_recherche), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(vertical = 8.dp))
+        EverywhereSwitch(vm, settings)
         Toggle("Internet Archive", settings.internetArchive) { v -> vm.update { it.copy(internetArchive = v) } }
         Toggle("PeerTube (Sepia Search)", settings.peertube) { v -> vm.update { it.copy(peertube = v) } }
         Text(
@@ -238,4 +239,25 @@ private fun Toggle(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
         HelpButton(label)
         Switch(value, onChange)
     }
+}
+
+/** RS-41: « Chercher partout », every safe source on at once; each keeps its own switch. */
+@Composable
+private fun EverywhereSwitch(vm: MainViewModel, settings: fr.lillite.partage.UserSettings) {
+    // BitTorrent's settings exist once the engines started (first launch): nothing to show before
+    val bt = settings.bt ?: return
+    val off = fr.lillite.partage.networks.SearchEverywhere.off(settings, bt)
+    Toggle(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.partout_titre), off.isEmpty()) { v ->
+        vm.update { s ->
+            val b = s.bt ?: return@update s
+            if (v) fr.lillite.partage.networks.SearchEverywhere.turnOn(s, b) else fr.lillite.partage.networks.SearchEverywhere.turnOff(s, b)
+        }
+    }
+    Text(
+        if (off.isEmpty()) androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.partout_aide)
+        else androidx.compose.ui.res.pluralStringResource(fr.lillite.partage.R.plurals.partout_coupees, off.size, off.size),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.testTag("chercher-partout"),
+    )
+    TextButton({ vm.openSettings("where") }) { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.ou_ouvrir)) }
 }
