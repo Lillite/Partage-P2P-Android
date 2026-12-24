@@ -65,11 +65,7 @@
     <string name="rq_searchscreen_appliquer">Appliquer</string>
     <string name="rq_searchscreen_effacer_filtres">Effacer les filtres</string>
     <string name="rq_searchscreen_serveurs_kad_appliquent">Les serveurs eD2k et Kad appliquent tous ces filtres ; BitTorrent ne connaît ni le codec, ni le débit, ni la durée, et ses résultats ne sont filtrés que sur ce qu\'il donne.</string>
-    <string name="rq_searchscreen_sources">%1$s sources</string>
-    <string name="rq_searchscreen_completes">" (%1$s complètes)"</string>
     <string name="rq_searchscreen_trouve">"Trouvé sur : "</string>
-    <string name="rq_searchscreen_sources2">" sources ("</string>
-    <string name="rq_searchscreen_completes2">" complètes)"</string>
     <string name="rq_searchscreen_reseaux">"Réseaux : "</string>
     <string name="rq_searchscreen_trouve2">"Trouvé par : "</string>
     <string name="rq_searchscreen_codec2">codec %1$s</string>
@@ -142,11 +138,8 @@
     <string name="rq_worksscreen_bases">Bases</string>
     <string name="rq_worksscreen_cherche_uvre_film">Cherche une œuvre (film, série, animé, album, livre, jeu) : les bases de médias répondent ensemble, une fiche par œuvre. Touche une fiche puis « Chercher les fichiers » : ses titres (français, original, japonais…) et ses numéros IMDb, TMDB ou TVDB partent vers tous les réseaux. « Bases » : choisir les bases et entrer les clés.</string>
     <string name="rq_worksscreen_rien_sous_texte">Rien sous ce texte : essai avec « %1$s ».</string>
-    <string name="rq_worksscreen_uvres_bases_ont">%1$s œuvres · %2$s/%3$s bases ont répondu</string>
     <string name="rq_worksscreen_erreur">%1$s en erreur</string>
     <string name="rq_worksscreen_aucune_base_active">Aucune base active : ouvre « Bases ».</string>
-    <string name="rq_worksscreen_saisons">%1$s saisons</string>
-    <string name="rq_worksscreen_episodes">%1$s épisodes</string>
     <string name="rq_worksscreen_note">"Note : "</string>
     <string name="rq_worksscreen_duree">"Durée : "</string>
     <string name="rq_worksscreen_selon">"Selon : "</string>
@@ -211,4 +204,25 @@
     <string name="rq_torrentfilesmodel_echec">échec</string>
     <string name="rq_torrentfilesmodel_nom_raison">%1$s : %2$s</string>
     <string name="rq_searchscreen_champ_lien">magnet:, ed2k:// ou adresse d\'un .torrent</string>
+    <string name="rq_worksscreen_bases_ont_repondu">" · %1$s/%2$s bases ont répondu"</string>
+    <plurals name="rq_pl_sources">
+        <item quantity="one">%1$d source</item>
+        <item quantity="other">%1$d sources</item>
+    </plurals>
+    <plurals name="rq_pl_completes">
+        <item quantity="one">" (%1$d complète)"</item>
+        <item quantity="other">" (%1$d complètes)"</item>
+    </plurals>
+    <plurals name="rq_pl_oeuvres">
+        <item quantity="one">%1$d œuvre</item>
+        <item quantity="other">%1$d œuvres</item>
+    </plurals>
+    <plurals name="rq_pl_saisons">
+        <item quantity="one">%1$d saison</item>
+        <item quantity="other">%1$d saisons</item>
+    </plurals>
+    <plurals name="rq_pl_episodes">
+        <item quantity="one">%1$d épisode</item>
+        <item quantity="other">%1$d épisodes</item>
+    </plurals>
 </resources>

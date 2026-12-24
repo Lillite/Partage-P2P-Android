@@ -25,9 +25,9 @@
     <string name="outils_ecran_fichier_pieces">%1$s file(s), %2$s · pieces of %3$s</string>
     <string name="outils_ecran_environ_pieces">" · about %1$s pieces"</string>
     <string name="outils_ecran_trackers_ligne_ligne">Trackers (one per line, empty line = next tier)</string>
-    <string name="outils_ecran_trackers_non_reconnus">Trackers not recognised (udp, http, https or wss expected)</string>
+    <string name="outils_ecran_trackers_non_reconnus">Trackers not recognized (udp, http, https or wss expected)</string>
     <string name="outils_ecran_web_seeds_ligne">Web seeds (one per line)</string>
-    <string name="outils_ecran_web_seeds_non">Web seeds not recognised (http or https addresses expected)</string>
+    <string name="outils_ecran_web_seeds_non">Web seeds not recognized (http or https addresses expected)</string>
     <string name="outils_ecran_commentaire">Comment</string>
     <string name="outils_ecran_source_facultatif">Source (optional)</string>
     <string name="outils_ecran_etiquette_demandee_certains">A label some private trackers ask for: the same files then give a torrent of their own.</string>
@@ -46,9 +46,9 @@
     <string name="outils_ecran_sans_attributs_fichier">No file attributes (executable, hidden)</string>
     <string name="outils_ecran_aligner_fichiers_pieces">Align the files on the pieces (as in v2)</string>
     <string name="outils_ecran_noeuds_dht_hote">DHT nodes (host:port, one per line)</string>
-    <string name="outils_ecran_noeuds_non_reconnus">Nodes not recognised</string>
+    <string name="outils_ecran_noeuds_non_reconnus">Nodes not recognized</string>
     <string name="outils_ecran_torrents_similaires_empreinte">Similar torrents (v1 hash, one per line)</string>
-    <string name="outils_ecran_empreintes_non_reconnues">Hashes not recognised (40 hexadecimal characters)</string>
+    <string name="outils_ecran_empreintes_non_reconnues">Hashes not recognized (40 hexadecimal characters)</string>
     <string name="outils_ecran_collections_ligne">Collections (one per line)</string>
     <string name="outils_ecran_calcul_empreintes">"Hashing %1$s… "</string>
     <string name="outils_ecran_pieces">%1$s %% (%2$s / %3$s pieces)</string>
@@ -267,10 +267,10 @@
     <string name="fichiers_ecran_jour">%1$s day</string>
     <string name="fichiers_ecran_extension_rar">RAR extension</string>
     <string name="fichiers_ecran_installee_version_archives">Installed (version %1$s). RAR archives are extracted, even protected by a password or in several parts.</string>
-    <string name="fichiers_ecran_propos_licence">About and licence</string>
+    <string name="fichiers_ecran_propos_licence">About and license</string>
     <string name="fichiers_ecran_mettre_jour">Update</string>
     <string name="fichiers_ecran_extension_rar_installee">A RAR extension is installed, but signed by another key than the app: they refuse to talk to each other. Uninstall it, then install the one that goes with this version of the app.</string>
-    <string name="fichiers_ecran_archives_rar_compris">RAR archives (including password-protected ones, RAR 5 and RAR 7) open with a small separate app, the RAR extension, published with each version of Partage P2P. It is separate because it uses UnRAR, under a licence the main app cannot include. It has no access to the Internet or to your files.</string>
+    <string name="fichiers_ecran_archives_rar_compris">RAR archives (including password-protected ones, RAR 5 and RAR 7) open with a small separate app, the RAR extension, published with each version of Partage P2P. It is separate because it uses UnRAR, under a license the main app cannot include. It has no access to the Internet or to your files.</string>
     <string name="fichiers_ecran_autorise_abord_partage">First allow Partage P2P to install apps:</string>
     <string name="fichiers_ecran_autoriser">Allow</string>
     <string name="fichiers_ecran_installer_extension_rar">Install the RAR extension</string>
@@ -326,7 +326,7 @@
     <string name="auto_ecran_dossier">"Folder: "</string>
     <string name="auto_ecran_aucun">none</string>
     <string name="auto_ecran_choisir">Choose…</string>
-    <string name="auto_ecran_google_drive_beaucoup">Google Drive: on many phones, Drive cannot be chosen as a folder (it shows greyed out). Then keep a folder of the phone, or use « Export… » above, which offers Drive for a file.</string>
+    <string name="auto_ecran_google_drive_beaucoup">Google Drive: on many phones, Drive cannot be chosen as a folder (it shows grayed out). Then keep a folder of the phone, or use « Export… » above, which offers Drive for a file.</string>
     <string name="auto_ecran_garder_dernieres">Keep the last %1$s</string>
     <string name="auto_ecran_seuls_nos_fichiers">Only our « partage-p2p-….ppsav » files in this folder are deleted, never another one.</string>
     <string name="auto_ecran_mot_passe_enregistre">Password saved (change it)</string>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- CF-62 (lot L3): the texts of this part of the app, in English. -->
 <resources>
-    <string name="apparence_ecran_impossible_lire_couleur">Could not read a colour from this image</string>
+    <string name="apparence_ecran_impossible_lire_couleur">Could not read a color from this image</string>
     <string name="apparence_ecran_langue">Language</string>
     <string name="apparence_ecran_automatique_suit_langue">\"Automatic\" follows the language of the phone once its translation is complete, French otherwise. The English translation is in progress: some texts stay in French. Notifications and widgets change language at the next start of the app.</string>
     <string name="apparence_ecran_reglages_affiches">Settings shown</string>
@@ -19,22 +19,22 @@
     <string name="apparence_ecran_libelles_barre_bas">Labels of the bottom bar</string>
     <string name="apparence_ecran_masquer_descriptions">Hide descriptions</string>
     <string name="apparence_ecran_textes_explication_sous">The explanations under each setting disappear; the help button stays</string>
-    <string name="apparence_ecran_theme_couleurs">Theme and colours</string>
+    <string name="apparence_ecran_theme_couleurs">Theme and colors</string>
     <string name="apparence_ecran_theme">Theme</string>
     <string name="apparence_ecran_telephone">Phone</string>
     <string name="apparence_ecran_clair">Light</string>
     <string name="apparence_ecran_sombre">Dark</string>
     <string name="apparence_ecran_noir_pur_mode">Pure black in dark mode</string>
     <string name="apparence_ecran_fond_noir_ecrans">Black background for AMOLED screens: easier on the eyes at night and saves power</string>
-    <string name="apparence_ecran_couleurs_fond_ecran">Wallpaper colours</string>
-    <string name="apparence_ecran_remplacees_couleur_accent">Replaced by the accent colour; choose \"None\" to get them back</string>
+    <string name="apparence_ecran_couleurs_fond_ecran">Wallpaper colors</string>
+    <string name="apparence_ecran_remplacees_couleur_accent">Replaced by the accent color; choose \"None\" to get them back</string>
     <string name="apparence_ecran_material_you_android">Material You (Android 12 and later)</string>
-    <string name="apparence_ecran_couleur_accent">Accent colour</string>
-    <string name="apparence_ecran_couleur_tiree_image">Colour taken from an image</string>
+    <string name="apparence_ecran_couleur_accent">Accent color</string>
+    <string name="apparence_ecran_couleur_tiree_image">Color taken from an image</string>
     <string name="apparence_ecran_style_palette">Palette style</string>
-    <string name="apparence_ecran_couleur_accent2">" (with an accent colour)"</string>
+    <string name="apparence_ecran_couleur_accent2">" (with an accent color)"</string>
     <string name="apparence_ecran_contraste">Contrast</string>
-    <string name="apparence_ecran_generation_couleurs">Colour generation</string>
+    <string name="apparence_ecran_generation_couleurs">Color generation</string>
     <string name="apparence_ecran_texte_formes">Text and shapes</string>
     <string name="apparence_ecran_police">Font</string>
     <string name="apparence_ecran_texte_plus_gras">Bolder text</string>
@@ -44,14 +44,14 @@
     <string name="apparence_ecran_annuler_changements">Undo the changes</string>
     <string name="apparence_ecran_revenir_affichage_avait">Go back to the display there was when this page opened</string>
     <string name="apparence_ecran_reinitialiser_affichage">Reset the display</string>
-    <string name="apparence_ecran_tout_revient_comme">Everything goes back to how it was at installation: size, scale, colours, theme and font</string>
+    <string name="apparence_ecran_tout_revient_comme">Everything goes back to how it was at installation: size, scale, colors, theme and font</string>
     <string name="apparence_ecran_appli_devient_difficile">If the app becomes hard to read: long press on its icon, then \"Affichage par défaut\" (default display).</string>
     <string name="apparence_ecran_garder_cet_affichage">Keep this display?</string>
     <string name="apparence_ecran_sans_reponse_affichage">Without an answer, the previous display comes back in %1$s s.</string>
     <string name="apparence_ecran_garder">Keep</string>
     <string name="apparence_ecran_revenir">Revert</string>
     <string name="apparence_ecran_reinitialiser_affichage2">Reset the display?</string>
-    <string name="apparence_ecran_taille_texte_echelle">Text size, scale, buttons, rows, colours, theme and font go back to how they were at installation. Your other settings do not change.</string>
+    <string name="apparence_ecran_taille_texte_echelle">Text size, scale, buttons, rows, colors, theme and font go back to how they were at installation. Your other settings do not change.</string>
     <string name="apparence_ecran_reinitialiser">Reset</string>
     <string name="apparence_ecran_annuler">Cancel</string>
     <string name="apparence_ecran_apercu_affichage">Display preview</string>
@@ -107,7 +107,7 @@
     <string name="apparence_choix_rose">Pink</string>
     <string name="apparence_choix_mauve">Mauve</string>
     <string name="apparence_choix_brun">Brown</string>
-    <string name="apparence_choix_gris_bleu">Blue grey</string>
+    <string name="apparence_choix_gris_bleu">Blue gray</string>
     <string name="apparence_choix_compact">Compact</string>
     <string name="apparence_choix_tres_compact">Very compact</string>
     <string name="apparence_choix_grand_confort">Extra comfort</string>

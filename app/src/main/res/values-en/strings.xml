@@ -223,16 +223,16 @@
     <string name="qbt_python_autre_cle">The installed Python extension is signed by another key than the app: it would refuse to talk to it. Uninstall it, then install the app\'s one.</string>
     <string name="qbt_python_prete">Python extension %1$s installed (Python %2$s).</string>
     <string name="qbt_python_demarre">Starting Python…</string>
-    <string name="qbt_python_a_propos">About and licences</string>
+    <string name="qbt_python_a_propos">About and licenses</string>
     <string name="qbt_installation_recherche">Looking for the extension in the published versions…</string>
     <string name="qbt_installation_telechargement">Downloading: %1$d %%</string>
     <string name="qbt_installation_android">Android asks you to confirm the installation.</string>
     <string name="qbt_installation_faite">Python extension installed.</string>
     <string name="qbt_installees">Installed (%1$d)</string>
-    <string name="qbt_aucune">No plugin installed. Add some from a catalogue, a file or an address.</string>
+    <string name="qbt_aucune">No plugin installed. Add some from a catalog, a file or an address.</string>
     <string name="qbt_ajouter">Add</string>
-    <string name="qbt_catalogue_officiel">qBittorrent\'s official catalogue</string>
-    <string name="qbt_catalogue_communaute">Community catalogue</string>
+    <string name="qbt_catalogue_officiel">qBittorrent\'s official catalog</string>
+    <string name="qbt_catalogue_communaute">Community catalog</string>
     <string name="qbt_depuis_fichier">From a file</string>
     <string name="qbt_depuis_adresse">From an address</string>
     <string name="qbt_adresse_aide">Address of a .py file (https://…)</string>
@@ -260,8 +260,8 @@
     <string name="qbt_champ_sha256">SHA-256: %1$s</string>
     <string name="qbt_champ_categories">Categories: %1$s</string>
     <string name="qbt_champ_telechargement">Has its own .torrent download (the site\'s cookies)</string>
-    <string name="qbt_origine_officielle">qBittorrent\'s official catalogue</string>
-    <string name="qbt_origine_communaute">community catalogue</string>
+    <string name="qbt_origine_officielle">qBittorrent\'s official catalog</string>
+    <string name="qbt_origine_communaute">community catalog</string>
     <string name="qbt_origine_fichier">file on the phone</string>
     <string name="qbt_origine_lien">address typed by hand</string>
     <string name="qbt_inconnue">unknown</string>
@@ -272,7 +272,7 @@
     <string name="qbt_details">Details</string>
     <string name="qbt_mettre_a_jour">Update to %1$s</string>
     <string name="qbt_maj_chercher">Look for updates</string>
-    <string name="qbt_maj_aucune">All your plugins from the catalogues are up to date.</string>
+    <string name="qbt_maj_aucune">All your plugins from the catalogs are up to date.</string>
     <plurals name="qbt_maj_dispo">
         <item quantity="one">%1$d update available.</item>
         <item quantity="other">%1$d updates available.</item>
@@ -544,12 +544,12 @@
     <string name="lecteur_r_section_st">Subtitle appearance</string>
     <string name="lecteur_r_st_actifs">Subtitles shown</string>
     <string name="lecteur_r_st_actifs_aide">When a track exists in a preferred language.</string>
-    <string name="lecteur_r_st_couleur">Text colour</string>
+    <string name="lecteur_r_st_couleur">Text color</string>
     <string name="lecteur_r_st_fond">Dark background</string>
     <string name="lecteur_r_st_fond_aide">A dark box behind the text, easier to read on a bright picture.</string>
     <string name="lecteur_r_st_hauteur">Height above the bottom</string>
     <string name="lecteur_r_st_systeme">System caption style</string>
-    <string name="lecteur_r_st_systeme_aide">Size and colours chosen in Android\'s accessibility settings.</string>
+    <string name="lecteur_r_st_systeme_aide">Size and colors chosen in Android\'s accessibility settings.</string>
     <string name="lecteur_r_st_taille">Size</string>
     <string name="lecteur_r_st_voisins">Subtitles next to the film</string>
     <string name="lecteur_r_st_voisins_aide">The .srt, .ass, .vtt files of the same name or in the Subs folder are loaded by themselves.</string>
@@ -863,7 +863,7 @@
     <string name="recherche_compter_sources_dht_aide">For the results no public tracker knows: three per batch of results, one after the other. Off by default: in testing, the trackers gave the sources of 87% of the results, the DHT added only one point.</string>
     <!-- LH-11, LH-12 : réseau Tribler -->
     <string name="tribler_titre">Tribler network</string>
-    <string name="tribler_aide">Tribler\'s decentralised search, with no site at all: your BitTorrent searches also go to Tribler users, and the torrents they know arrive in the results. Its UDP port is in the port status above.</string>
+    <string name="tribler_aide">Tribler\'s decentralized search, with no site at all: your BitTorrent searches also go to Tribler users, and the torrents they know arrive in the results. Its UDP port is in the port status above.</string>
     <string name="tribler_marche">Running (UDP port %1$d)</string>
     <string name="tribler_demarrage">Starting…</string>
     <string name="tribler_pairs">Tribler peers known: %1$d</string>
@@ -880,12 +880,12 @@
     <string name="tribler_pourquoi_proxy">a proxy is set for BitTorrent: Tribler would go around it</string>
     <string name="tribler_pourquoi_anonyme">BitTorrent anonymous mode</string>
     <string name="tribler_vie_privee">What Tribler users see: the words of each search and your IP address (as for any search without a site). Never your downloads: only torrents learned on Tribler are offered to them, never a private torrent.</string>
-    <!-- RS-38: bootstrap nodes skipped at start (kept in the list) and added from the catalogue -->
+    <!-- RS-38: bootstrap nodes skipped at start (kept in the list) and added from the catalog -->
     <string name="bt_btdhttab_amorcage_sautes">Bootstrap nodes skipped at start (mute, kept in the list)</string>
     <string name="bt_btdhttab_amorcage_aucun">none</string>
     <plurals name="bt_btdhttab_amorcage_ajoutes">
-        <item quantity="one">%1$d live node added from the catalogue: %2$s</item>
-        <item quantity="other">%1$d live nodes added from the catalogue: %2$s</item>
+        <item quantity="one">%1$d live node added from the catalog: %2$s</item>
+        <item quantity="other">%1$d live nodes added from the catalog: %2$s</item>
     </plurals>
     <string name="bt_btdhttab_cent_noeuds">100 DHT nodes reached in</string>
     <string name="bt_btdhttab_cent_noeuds_pas_encore">not yet</string>
