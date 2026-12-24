@@ -128,24 +128,31 @@ def rang(r):
     return (r.get("conclusion") != "skipped", r["created_at"], r.get("id", 0))
 
 
-def remplacante(annulee, runs):
-    """Une exécution réussie du même robot pour ce commit qui a pris la place de [annulee], ou None.
+def remplacante(annulee, runs, noms_lourds=frozenset()):
+    """L'exécution réussie du même robot pour ce commit qui a pris la place de [annulee], ou None.
 
-    Deux événements à la même seconde (passage en prête et modification du texte, par exemple)
-    lancent deux exécutions ; le groupe de concurrence en annule une. Celle qui réussit compte à sa
-    place seulement si elle a été lancée au plus tôt en même temps (created_at) et finie après le
-    lancement de l'annulée : dans un groupe qui annule l'exécution en cours, elle est donc entrée
-    après elle, et a lu un texte de PR au moins aussi récent. Un ancien succès, fini avant (le texte
-    a pu changer depuis), ne cache jamais une annulation."""
+    Deux événements à la même seconde (passage en prête et modification du texte, PR 310) lancent
+    deux exécutions ; le groupe de concurrence annule la première entrée, avant qu'elle ait lancé
+    un seul pas, et garde la dernière, celle de l'événement le plus récent. Sa réussite compte à la
+    place de l'annulée seulement si :
+      - l'annulée n'a jamais lancé de pas (jamais_lancee, relevé par executions) : une exécution
+        arrêtée en cours de route, ou à la main pendant qu'elle tournait, reste un échec ;
+      - la réussie a été lancée au plus tôt en même temps (created_at) : un succès plus ancien,
+        dont l'événement porte un texte de PR qui a pu changer depuis, ne cache jamais l'annulée ;
+      - le robot n'est pas un robot lourd : une exécution d'un événement de brouillon réussit en
+        sautant ses jobs lourds et ne vaut pas l'exécution « prête ».
+    Ni une annulation seule ni un vrai échec ne sont jamais remplacés."""
+    if not annulee.get("jamais_lancee") or annulee["name"] in noms_lourds:
+        return None
     for r in runs:
         if (r is not annulee and r["name"] == annulee["name"] and r["status"] == "completed"
                 and r.get("conclusion") == "success" and r.get("head_sha") == annulee.get("head_sha")
-                and r["created_at"] >= annulee["created_at"] and r["updated_at"] >= annulee["created_at"]):
+                and r["created_at"] >= annulee["created_at"]):
             return r
     return None
 
 
-def derniers(runs):
+def derniers(runs, noms_lourds=frozenset()):
     """La dernière exécution de chaque robot (une PR rouverte peut en avoir deux pour un commit).
     Une dernière exécution annulée cède la place à sa remplaçante réussie (voir remplacante)."""
     par = {}
@@ -156,7 +163,7 @@ def derniers(runs):
             par[r["name"]] = r
     for nom, r in list(par.items()):
         if r["status"] == "completed" and r.get("conclusion") == "cancelled":
-            s = remplacante(r, runs)
+            s = remplacante(r, runs, noms_lourds)
             if s is not None:
                 par[nom] = s
     return par
@@ -181,7 +188,7 @@ def decider(runs, attendus, maintenant, regles=None, brouillon=False, noms_lourd
     """(état, description, secondes à attendre avant de relire ; 0 = verdict final).
     brouillon : le commit est la tête d'une PR ouverte en brouillon. noms_lourds : robots sautés en
     brouillon ; une exécution « skipped » de l'un d'eux date du brouillon et ne compte pas comme verte."""
-    par = derniers(runs)
+    par = derniers(runs, noms_lourds)
     manquants = sorted(attendus - set(par))
     en_cours = sorted(n for n, r in par.items() if r["status"] != "completed")
     rouges = [r for n, r in sorted(par.items()) if r["status"] == "completed" and r["conclusion"] not in VERTS]
@@ -261,6 +268,12 @@ def executions(depot, sha, evenement, avec_cible=True):
             if len(lot) < 100:
                 break
             page += 1
+    # Une exécution annulée avant d'avoir lancé le moindre pas (dans la file du groupe de
+    # concurrence) : voir remplacante. Quelques appels seulement, pour les seules annulées.
+    for r in runs:
+        if r.get("status") == "completed" and r.get("conclusion") == "cancelled":
+            jobs = api("GET", "repos/%s/actions/runs/%s/attempts/%s/jobs?per_page=100" % (depot, r["id"], r.get("run_attempt", 1)))["jobs"]
+            r["jamais_lancee"] = not any(j.get("steps") for j in jobs)
     return runs
 
 
