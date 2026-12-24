@@ -31,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -245,7 +246,8 @@ fun BtChatRoomsScreen(vm: MainViewModel) {
         }
         return
     }
-    val language = VuzeChat.languageRoom(java.util.Locale.getDefault())
+    // the app's language as Compose sees it (follows a change of language without a restart)
+    val language = VuzeChat.languageRoom(LocalConfiguration.current.locales[0])
     val suggested = (VuzeChat.GENERAL_ROOMS + language).filter { it !in joined }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("chat-bt-salons")) {
         item {
