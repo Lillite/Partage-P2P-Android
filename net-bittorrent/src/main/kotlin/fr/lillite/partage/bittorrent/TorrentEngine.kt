@@ -555,11 +555,18 @@ class TorrentEngine(
         // a new session has none of the classes of the one before
         utpClass = -1
         applyUtpClass()
+        startLoopsOnce()
+    }
+
+    /** The loops started with the first session and kept across restarts (they wait while it is stopped). */
+    private fun startLoopsOnce() {
         if (!automationStarted) { automationStarted = true; scope.launch(Dispatchers.IO) { automationLoop() } }
         if (!crawlerStarted) { crawlerStarted = true; startCrawler(); startScraper() }
         // LF-10: the BEP 46 links followed, read again while the session runs (never cancelled: it waits while stopped)
-        if (!mutableStarted) { mutableStarted = true
-            scope.launch(Dispatchers.IO) { mutableLoop() } }
+        if (!mutableStarted) {
+            mutableStarted = true
+            scope.launch(Dispatchers.IO) { mutableLoop() }
+        }
         // Loading the index parses the whole file: done here in the background, not by the first search.
         if (File(dataDir, "dht-index.jsonl").isFile) scope.launch(Dispatchers.IO) { runCatching { dhtIndex.size } }
     }
