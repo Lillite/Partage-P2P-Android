@@ -231,6 +231,41 @@ class ComparerMesures(unittest.TestCase):
                                     capture_output=True, text=True, check=True)
             self.assertIn("(dégradé)", sortie.stdout)
 
+    def test_reference_mediane_des_executions(self):
+        """Ticket #172 : une exécution isolée de main, lente ou rapide, ne fait plus de fausse alerte."""
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            def ecrire(d, image):
+                pathlib.Path(d).mkdir(parents=True, exist_ok=True)
+                pathlib.Path(d, "m.json").write_text(json.dumps({"benchmarks": [
+                    {"name": "etalonMachine", "metrics": {"timeToInitialDisplayMs": {"median": 400.0}}},
+                    {"name": "fluiditeRecherche", "sampledMetrics": {"frameDurationCpuMs": {"P50": image}}},
+                ]}))
+            # Série réelle de main (22-23 déc.) : 9,9 puis 8,3 ; la 3e, rapide, faisait l'alerte.
+            for run, image in (("101", 14.5), ("102", 9.7), ("103", 12.0), ("104", 17.8), ("105", 8.3)):
+                ecrire(f"{b}/{run}", image)
+            ref, n = comparer.lire_reference(b)
+            self.assertEqual(5, n)
+            self.assertEqual(12.0, ref[("fluiditeRecherche", "frameDurationCpuMs")])
+            ecrire(a, 13.4)
+            sortie = subprocess.run([sys.executable, str(ICI / "comparer-mesures.py"), a, b],
+                                    capture_output=True, text=True, check=True)
+            self.assertNotIn("(dégradé)", sortie.stdout)
+            self.assertIn("médiane des 5 dernières exécutions", sortie.stdout)
+            # Une vraie lenteur durable reste vue.
+            ecrire(a, 20.0)
+            sortie = subprocess.run([sys.executable, str(ICI / "comparer-mesures.py"), a, b],
+                                    capture_output=True, text=True, check=True)
+            self.assertIn("(dégradé)", sortie.stdout)
+            # Seules les HISTORIQUE plus récentes comptent ; l'ancienne référence unique reste lue.
+            ecrire(f"{b}/100", 99.0)
+            self.assertEqual(12.0, comparer.lire_reference(b)[0][("fluiditeRecherche", "frameDurationCpuMs")])
+        with tempfile.TemporaryDirectory() as b:
+            ecrire(b, 9.9)
+            ref, n = comparer.lire_reference(b)
+            self.assertEqual((9.9, 1), (ref[("fluiditeRecherche", "frameDurationCpuMs")], n))
+            self.assertEqual(({}, 0), comparer.lire_reference(b + "/absent"))
+        self.assertEqual(2.5, comparer.mediane([1.0, 4.0, 2.0, 3.0]))
+
     def test_ecart_juge(self):
         # démarrages : l'écart corrigé décide, comme le démarrage de l'étalon
         self.assertEqual(0.25, comparer.ecart_juge("demarrageTiede", "timeToInitialDisplayMs", -0.02, 0.25))

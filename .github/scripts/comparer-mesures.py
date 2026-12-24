@@ -122,13 +122,46 @@ def lire(dossier: str) -> dict:
     return valeurs
 
 
+# Ticket #172 : une seule exécution de main pour référence ne suffit pas. Le même code donne, d'une
+# exécution à l'autre, de 8,3 à 17,8 ms par image pour la recherche (22-23 déc.), bien au-delà de
+# ce que l'étalon explique. La référence est donc la médiane des HISTORIQUE dernières exécutions
+# de main, mesure par mesure (étalon compris) : une exécution isolée lente ou rapide ne fait plus
+# une fausse alerte, une vraie lenteur durable reste vue.
+HISTORIQUE = 5
+
+
+def mediane(valeurs: list) -> float:
+    v = sorted(valeurs)
+    n = len(v)
+    return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
+
+
+def lire_reference(dossier: str) -> tuple[dict, int]:
+    """
+    Médiane, mesure par mesure, des exécutions gardées dans [dossier] : un sous-dossier par
+    exécution (les HISTORIQUE plus récentes), ou les fichiers à la racine (ancienne référence
+    unique, encore lue). Rend aussi le nombre d'exécutions lues.
+    """
+    racine = pathlib.Path(dossier)
+    if not racine.is_dir():
+        return {}, 0
+    executions = [lire(str(d)) for d in sorted((d for d in racine.iterdir() if d.is_dir()), key=lambda d: int(d.name) if d.name.isdigit() else -1)[-HISTORIQUE:]]
+    if any(racine.glob("*.json")):
+        executions.append(lire(dossier))
+    executions = [e for e in executions if e]
+    cles = {k for e in executions for k in e}
+    return {k: mediane([e[k] for e in executions if k in e]) for k in cles}, len(executions)
+
+
 def main() -> None:
     actuelles = lire(sys.argv[1])
-    reference = lire(sys.argv[2]) if len(sys.argv) > 2 else {}
+    reference, n = lire_reference(sys.argv[2]) if len(sys.argv) > 2 else ({}, 0)
     facteur = facteur_machine(actuelles, reference)
     print("## Performances (émulateur, médianes)\n")
     if not reference:
         print("Pas encore de mesures de main pour comparer : celles-ci serviront de référence.\n")
+    if n > 1:
+        print(f"Référence : médiane des {n} dernières exécutions de main, mesure par mesure.\n")
     if facteur is not None:
         print(f"Vitesse de la machine (étalon : démarrage des Réglages d'Android) : ×{facteur:.2f} "
               "par rapport à la référence ; les temps sont jugés après correction.\n")

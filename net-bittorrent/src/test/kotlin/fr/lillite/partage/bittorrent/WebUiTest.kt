@@ -25,7 +25,8 @@ class WebUiTest {
         val engine = TorrentEngine(File(root, "data"), File(root, "dl"), BtSettings(listenPort = port, dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false))
         try {
             engine.start()
-            WebUiServer(engine, 0, "motdepasse", bindAll = false, guestPassword = "invite123").use { srv ->
+            val shares = fr.lillite.partage.bittorrent.web.WebShares(File(root, "liens.bin"))
+            WebUiServer(engine, 0, "motdepasse", bindAll = false, guestPassword = "invite123", shares = shares).use { srv ->
                 val base = "http://127.0.0.1:${srv.port}"
                 assertEquals(401, req(base, "/api/torrents").responseCode)
                 assertTrue(req(base, "/").inputStream.readBytes().decodeToString().contains("Mot de passe"))
@@ -72,6 +73,11 @@ class WebUiTest {
                 assertTrue(seen, seen.contains(hash) && seen.contains("\"admin\":false"))
                 assertEquals(403, req(base, "/api/action", "POST", "id=$hash&do=resume", guest).responseCode)
                 assertEquals(403, req(base, "/api/add", "POST", "link=x", guest).responseCode)
+                // LE-35: a link is a key to a file: a guest never sees one, and never makes one
+                shares.create(File(root, "a.bin").apply { writeBytes(ByteArray(10)) }, "", 3_600_000, 0, anyNetwork = false)
+                assertEquals(403, req(base, "/api/ui/shares", cookie = guest).responseCode)
+                assertEquals(200, req(base, "/api/ui/shares", cookie = cookie).responseCode)
+                assertEquals(403, req(base, "/api/ui/shares/create", "POST", "hash=$hash&file=0", guest).responseCode)
                 repeat(5) { req(base, "/login", "POST", "password=faux").responseCode }
                 assertEquals(429, req(base, "/login", "POST", "password=motdepasse").responseCode)
             }

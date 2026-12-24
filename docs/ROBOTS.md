@@ -260,10 +260,16 @@ est annulée au passage suivant en prête : du temps de machine seulement, jamai
 exécution réelle du même robot, puis par date et, à date égale, par numéro d'exécution. Sur une PR
 ouverte avant ce correctif, le contournement reste valable : repasser en brouillon, puis en prête.
 
+Chaque robot lancé sur les PR annule son exécution précédente de la même PR quand un nouveau
+commit arrive, pour ne pas garder une machine de la file pour une tête périmée. Une exécution
+nocturne (planifiée) n'est jamais annulée par un envoi sur main : elle a son propre groupe. Le test
+`.github/scripts/tests/test_concurrence_pr.py` échoue si un robot de PR n'a pas cette annulation,
+ou si un envoi sur main peut annuler une exécution nocturne.
+
 ### Verdict « en attente » après la fin du dernier robot
 
 « Tous les robots » se recalcule à la fin de chaque robot, mais ce calcul est lui-même un job qui
-attend une machine libre. Le compte gratuit a 20 machines en tout pour le dépôt : quand la file est
+attend une machine libre. Le compte a 40 machines en tout pour le dépôt (38 jobs en même temps mesurés le 24 déc. 2026) : quand la file est
 pleine (64 exécutions en attente le 22 déc. 2026), le dernier calcul attend son tour comme les
 autres, de quelques minutes à plus d'une demi-heure (17 min pour la PR 161). Le statut affiche alors
 encore l'avant-dernier état (« 1 robot(s) en cours : … ») alors que ce robot est fini. Rien n'est
