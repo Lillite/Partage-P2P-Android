@@ -39,8 +39,9 @@ MAX_JOBS = 6
 MAX_ANNOTATIONS = 5
 HORODATAGE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z ")
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
-# GitHub recopie en cyan (ESC[36;1m) chaque ligne du script d'une étape avant de le lancer : un
-# « echo "::error::…" » du script n'est pas une erreur survenue, seulement du code affiché.
+# GitHub recopie en cyan (ESC[36;1m) chaque ligne du script d'une étape, dans le groupe
+# « ##[group]Run … » qui précède son lancement : un « echo "::error::…" » de ce script n'est pas une
+# erreur survenue, seulement du code affiché. Hors de ce groupe, une ligne cyan reste lue.
 SCRIPT_AFFICHE = re.compile(r"^\x1b\[36;1m")
 
 
@@ -67,10 +68,15 @@ def nettoyer(ligne):
 def lignes_erreur(journal, maximum=MAX_LIGNES):
     """Les premières lignes d'erreur d'un journal de job, sans doublon, dans l'ordre."""
     vues, out = set(), []
+    dans_run = False
     for brute in journal.splitlines():
         sans_date = HORODATAGE.sub("", brute)
         propre = ANSI.sub("", sans_date)
-        if SCRIPT_AFFICHE.match(sans_date) or not MOTIFS.search(propre):
+        if propre.startswith("##[group]Run "):
+            dans_run = True
+        elif propre.startswith("##[endgroup]"):
+            dans_run = False
+        if (dans_run and SCRIPT_AFFICHE.match(sans_date)) or not MOTIFS.search(propre):
             continue
         ligne = nettoyer(brute).strip()
         if not ligne or ligne in vues:
