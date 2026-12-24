@@ -271,7 +271,7 @@ class FermetureWebRtcTest {
 
     /** Tracker WebTorrent minimal : annonces, relais des offres vers les autres pairs du même
      *  torrent, relais des réponses vers le pair visé (to_peer_id). */
-    private class TrackerWebTorrent(private val couperApresOffre: Boolean = false) : AutoCloseable {
+    internal class TrackerWebTorrent(private val couperApresOffre: Boolean = false) : AutoCloseable {
         private val serveur = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
         val url = "ws://127.0.0.1:${serveur.localPort}/announce"
         private val pairs = CopyOnWriteArrayList<Pair>()
