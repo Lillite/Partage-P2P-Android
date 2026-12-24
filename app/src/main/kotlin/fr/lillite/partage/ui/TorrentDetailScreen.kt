@@ -290,6 +290,8 @@ private fun InfoTab(t: BtTorrent, d: BtDetail, extras: @Composable () -> Unit = 
             d.v1Hash?.let { Line(appText(R.string.bt_torrentdetailscreen_empreinte), it) }
             d.v2Hash?.let { Line(appText(R.string.bt_torrentdetailscreen_empreinte2), it) }
             Line(appText(R.string.bt_torrentdetailscreen_prive), if (t.isPrivate) appText(R.string.bt_torrentdetailscreen_oui_dht_pex) else appText(R.string.bt_btdhttab_non))
+            // LH-17: through the Tribler tunnels or in the clear
+            Line(appText(R.string.tribler_anonyme_ligne), if (t.anonymousHops > 0) appText(R.string.tribler_anonyme_badge, t.anonymousHops) else appText(R.string.bt_btdhttab_non))
             Line(appText(R.string.bt_torrentdetailscreen_dossier), t.savePath)
             Line(appText(R.string.bt_torrentdetailscreen_file_attente), if (t.queuePosition >= 0) appText(R.string.bt_torrentdetailscreen_numero, t.queuePosition + 1) else appText(R.string.bt_torrentdetailscreen_hors_file))
             Line(appText(R.string.bt_addtorrentscreen_categorie), t.category.ifBlank { "—" })

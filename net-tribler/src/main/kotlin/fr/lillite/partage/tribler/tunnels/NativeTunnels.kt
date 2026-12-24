@@ -10,6 +10,9 @@ internal object NativeTunnels {
     /** Packets of the socket that are not tunnel cells (the communities' own). */
     interface Receiver {
         fun onPacket(ip: String, port: Int, data: ByteArray)
+
+        /** LH-15: a hidden seeder of [infohash] reached by an end-to-end circuit, at a virtual [ip]:[port] to dial by SOCKS5. */
+        fun onSeeder(infohash: ByteArray, ip: String, port: Int)
     }
 
     @Volatile private var loaded: Throwable? = null
@@ -42,6 +45,9 @@ internal object NativeTunnels {
     @JvmStatic external fun setPeers(handle: Long, ips: Array<String>, ports: IntArray, keys: Array<ByteArray>, flags: IntArray): Int
 
     @JvmStatic external fun setWan(handle: Long, ip: String, port: Int)
+
+    /** LH-16: what we do for others now (relay, exits); 0: the engine ignores every circuit others ask of us. */
+    @JvmStatic external fun setFlags(handle: Long, flags: Int)
 
     /** A SOCKS5 server on 127.0.0.1:[port] (0: any) whose traffic goes through [hops] relays; returns its port. */
     @JvmStatic external fun socks5(handle: Long, port: Int, hops: Int): Int

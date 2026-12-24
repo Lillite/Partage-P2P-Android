@@ -41,6 +41,11 @@ class TunnelWireTest {
     @Test fun theEnginesCountsAreRead() {
         val c = TunnelCounts.parse("""{"running":true,"ready":2,"building":1,"hidden":0,"relays":3,"exits":0,"peers":17}""")
         assertEquals(TunnelCounts(true, 2, 1, 0, 3, 0, 17), c)
+        // LH-16, LH-17: the byte sums, beyond what an Int holds
+        val b = TunnelCounts.parse("""{"running":true,"ready":1,"building":0,"hidden":0,"relays":0,"exits":0,"peers":3,"ourBytes":5000000000,"relayBytes":12,"exitBytes":7}""")
+        assertEquals(5_000_000_000L, b.ourBytes)
+        assertEquals(12L, b.relayBytes)
+        assertEquals(7L, b.exitBytes)
         assertTrue(!TunnelCounts.parse("""{"running":false}""").running)
         assertEquals(TunnelCounts(), TunnelCounts.parse("pas du JSON"))
     }

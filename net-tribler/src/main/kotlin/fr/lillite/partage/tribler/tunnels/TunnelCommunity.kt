@@ -58,6 +58,9 @@ class TunnelCommunity(
 
     @Volatile private var pushed = 0L
 
+    /** The flags the engine has now (-1: not told yet): a change of [ourFlags] is given to it at the next tick. */
+    @Volatile private var engineFlags = -1
+
     override fun introExtra(): ByteArray = TunnelFlags.encode(ourFlags())
 
     override fun onIntroExtra(peer: Ipv8Peer, extra: ByteArray) {
@@ -79,6 +82,9 @@ class TunnelCommunity(
     /** Runs with the walk: trims the list as Tribler does, then hands the peers to the engine. */
     fun tick(now: Long = System.currentTimeMillis()) {
         trim()
+        // LH-16: the engine takes circuits for others only with flags: told at once when they change
+        val f = ourFlags()
+        if (f != engineFlags) transport()?.let { it.setFlags(f); engineFlags = f }
         if (now - pushed < PUSH_MS) return
         pushed = now
         val t = transport() ?: return

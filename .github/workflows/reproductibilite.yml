@@ -34,6 +34,8 @@ on:
       - 'native/versions.properties'
       - 'native/patches/**'
       - 'native/i2pd/**'
+      - 'native/tunnels/**'
+      - 'native/build-tunnels.sh'
       - 'extension-rar/build.gradle.kts'
       - 'extension-python/build.gradle.kts'
       - 'app/build.gradle.kts'

@@ -102,6 +102,8 @@ CLASSES_CLIENTS = {
     "VuzeBiglyBtInteropTest": ("DHT Vuze", "BiglyBT"),
     "QbtApiInteropTest": ("API qBittorrent", "qbittorrent-api"),
     "TriblerInteropTest": ("Tribler", "Tribler"),
+    "TunnelInteropTest": ("Tunnels Tribler", "py-ipv8"),
+    "AnonymousDownloadTest": ("Tunnels Tribler", "py-ipv8"),
 }
 # Méthode de test -> libellé lisible (une méthode inconnue garde son nom)
 LIBELLES = {
@@ -124,6 +126,8 @@ LIBELLES = {
     "bothWays": "DHT Vuze : ping, table, écriture et lecture de pairs dans les deux sens",
     "qbittorrentApiDrivesOurApi": "API qBittorrent : connexion, ajout, lectures, actions, synchronisation, clé d'API",
     "searchBothWaysWithRealTribler": "Tribler : découverte, recherche dans les deux sens, signatures et santé",
+    "circuitThroughRealTunnelNodes": "Tunnels : circuit construit par de vrais nœuds py-ipv8, données à travers la sortie",
+    "downloadsThroughRealTunnels": "Tunnels : téléchargement BitTorrent anonyme réel (1 relais), attente, reprise, retrait",
 }
 
 

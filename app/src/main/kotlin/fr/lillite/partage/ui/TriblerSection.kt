@@ -56,7 +56,39 @@ fun TriblerSection(vm: MainViewModel) {
             else -> Text(stringResource(R.string.tribler_demarrage), Modifier.padding(top = 4.dp).testTag("tribler-etat"), style = MaterialTheme.typography.titleSmall)
         }
         Text(stringResource(R.string.tribler_vie_privee), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TunnelsBlock(view.tunnels, remember(view) { runCatching { vm.bt.anonymousWaiting().size }.getOrDefault(0) })
     }
+}
+
+/** LH-17: the tunnels: circuits, relays, rates, what we carry for others and why not, torrents waiting. */
+@Composable
+private fun TunnelsBlock(t: fr.lillite.partage.tribler.TunnelView?, waiting: Int) {
+    val small = MaterialTheme.typography.bodyMedium
+    Text(stringResource(R.string.tribler_tunnels_titre), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall)
+    when {
+        t == null || !t.running -> Text(
+            if (t?.missing != null) stringResource(R.string.tribler_tunnels_absent, t.missing) else stringResource(R.string.tribler_tunnels_arret),
+            Modifier.testTag("tribler-tunnels"),
+            style = small,
+        )
+
+        else -> Column(Modifier.testTag("tribler-tunnels")) {
+            val c = t.counts
+            Text(stringResource(R.string.tribler_tunnels_circuits, c.ready, c.building, c.hidden), style = small)
+            Text(stringResource(R.string.tribler_tunnels_pairs, c.peers), style = small)
+            Text(stringResource(R.string.tribler_tunnels_debit, fr.lillite.partage.core.Format.rate(t.ourRate)), style = small)
+            val relay = when (t.hold) {
+                null -> stringResource(R.string.tribler_relais_actif, c.relays, c.exits, fr.lillite.partage.core.Format.rate(t.carriedRate))
+                fr.lillite.partage.tribler.tunnels.RelayHold.OFF -> stringResource(R.string.tribler_relais_off)
+                fr.lillite.partage.tribler.tunnels.RelayHold.NOT_WIFI -> stringResource(R.string.tribler_relais_wifi)
+                fr.lillite.partage.tribler.tunnels.RelayHold.NOT_CHARGING -> stringResource(R.string.tribler_relais_charge)
+                fr.lillite.partage.tribler.tunnels.RelayHold.CEILING -> stringResource(R.string.tribler_relais_plafond)
+            }
+            Text(relay, Modifier.testTag("tribler-relais"), style = small)
+        }
+    }
+    if (waiting > 0) Text(stringResource(R.string.tribler_tunnels_attente, waiting), style = small)
+    Text(stringResource(R.string.tribler_tunnels_aide), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable

@@ -17,12 +17,23 @@ import kotlin.concurrent.write
  * socket is closed and the engine binds the same address itself.
  */
 class TunnelTransports(private val descriptor: ((DatagramSocket) -> Int)? = null) : Ipv8TransportFactory {
+    companion object {
+        /** Why the tunnel engine cannot run here (its library is absent), or null when it can. */
+        fun unavailable(): Throwable? = NativeTunnels.load()
+    }
+
     override fun open(socket: DatagramSocket, onPacket: (InetSocketAddress, ByteArray) -> Unit): Ipv8Transport {
         NativeTunnels.load()?.let { throw IllegalStateException("moteur des tunnels absent : ${it.message}", it) }
+        val seeders = java.util.concurrent.atomic.AtomicReference<(ByteArray, InetSocketAddress) -> Unit>()
         val receiver = object : NativeTunnels.Receiver {
             override fun onPacket(ip: String, port: Int, data: ByteArray) {
                 // a packet the node cannot place is dropped here, never thrown into the engine
                 runCatching { onPacket(InetSocketAddress(InetAddress.getByName(ip), port), data) }
+            }
+
+            override fun onSeeder(infohash: ByteArray, ip: String, port: Int) {
+                // a virtual address (1.x.x.x from the circuit id): only libtorrent's SOCKS5 dials it
+                runCatching { seeders.get()?.invoke(infohash, InetSocketAddress(InetAddress.getByName(ip), port)) }
             }
         }
         val handle = if (descriptor != null) {
@@ -39,7 +50,7 @@ class TunnelTransports(private val descriptor: ((DatagramSocket) -> Int)? = null
             NativeTunnels.open(ip, port, receiver)
         }
         check(handle != 0L) { "moteur des tunnels non ouvert" }
-        return TunnelTransport(handle)
+        return TunnelTransport(handle, seeders)
     }
 }
 
@@ -47,8 +58,14 @@ class TunnelTransports(private val descriptor: ((DatagramSocket) -> Int)? = null
  * One open engine. Calls share a read lock and [close] takes the write lock, so the handle is never
  * used once freed; every call after the close answers « nothing ».
  */
-class TunnelTransport internal constructor(handle: Long) : Ipv8Transport {
+class TunnelTransport internal constructor(
+    handle: Long,
+    private val seeders: java.util.concurrent.atomic.AtomicReference<(ByteArray, InetSocketAddress) -> Unit> = java.util.concurrent.atomic.AtomicReference(),
+) : Ipv8Transport {
     private val lock = ReentrantReadWriteLock()
+
+    /** LH-15: who hears of hidden seeders (the anonymous BitTorrent session adds them as peers). */
+    fun onSeeder(listener: ((infohash: ByteArray, at: InetSocketAddress) -> Unit)?) = seeders.set(listener)
 
     @Volatile private var handle: Long = handle
 
@@ -81,6 +98,9 @@ class TunnelTransport internal constructor(handle: Long) : Ipv8Transport {
         val ip = wan.address?.hostAddress ?: return
         call(Unit) { NativeTunnels.setWan(it, ip, wan.port) }
     }
+
+    /** LH-16: our flags while running (the relay follows Wi-Fi, the charger and its ceiling). */
+    fun setFlags(flags: Int) = call(Unit) { NativeTunnels.setFlags(it, flags) }
 
     /** A local SOCKS5 server through [hops] relays; its port, or 0 when it could not start. */
     fun socks5(port: Int, hops: Int): Int = call(0) { NativeTunnels.socks5(it, port, hops) }.coerceAtLeast(0)
@@ -119,6 +139,10 @@ data class TunnelCounts(
     val relays: Int = 0,
     val exits: Int = 0,
     val peers: Int = 0,
+    /** Bytes of the circuits, relays and exits open now (closed ones leave these sums). */
+    val ourBytes: Long = 0,
+    val relayBytes: Long = 0,
+    val exitBytes: Long = 0,
 ) {
     companion object {
         private val FIELD = Regex(""""(\w+)":(true|false|\d+)""")
@@ -127,7 +151,8 @@ data class TunnelCounts(
         fun parse(json: String): TunnelCounts {
             val m = FIELD.findAll(json).associate { it.groupValues[1] to it.groupValues[2] }
             fun n(k: String) = m[k]?.toIntOrNull() ?: 0
-            return TunnelCounts(m["running"] == "true", n("ready"), n("building"), n("hidden"), n("relays"), n("exits"), n("peers"))
+            fun l(k: String) = m[k]?.toLongOrNull() ?: 0L
+            return TunnelCounts(m["running"] == "true", n("ready"), n("building"), n("hidden"), n("relays"), n("exits"), n("peers"), l("ourBytes"), l("relayBytes"), l("exitBytes"))
         }
     }
 }

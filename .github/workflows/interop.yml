@@ -28,6 +28,13 @@ on:
       - 'net-bittorrent/interop/**'
       - 'net-tribler/interop/**'
       - 'net-tribler/src/test/kotlin/fr/lillite/partage/tribler/TriblerInteropTest.kt'
+      - 'net-tribler/src/test/kotlin/fr/lillite/partage/tribler/tunnels/**'
+      - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/AnonymousDownloadTest.kt'
+      - 'net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/AnonymousSessions.kt'
+      - 'net-tribler/src/main/kotlin/fr/lillite/partage/tribler/tunnels/**'
+      - 'native/tunnels/**'
+      - 'native/build-tunnels.sh'
+      - 'native/patches/ipv8-rust-tunnels/**'
       - '.github/workflows/interop.yml'
       - '.github/scripts/tableaux.py'
       - '.github/scripts/publier-tableaux.sh'
@@ -360,9 +367,59 @@ jobs:
           path: ${{ runner.temp }}/resultats/
           retention-days: 30
 
+  tunnels-tribler:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    name: Tunnels anonymes contre Tribler
+    needs: moteur
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # libpartagetunnels.so (moteur Rust des tunnels) et libtorrent4j.so (téléchargement anonyme réel)
+      - name: Moteur natif (tunnels et libtorrent pour les tests JVM)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: natif-linux-x86_64
+          path: native/out
+          merge-multiple: true
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+      - name: Trois nœuds py-ipv8 (sources au commit de Tribler 8.4, moteur Rust de PyPI)
+        run: |
+          # à part : un échec du clone ou de pip arrête l'étape (sinon les tests seraient sautés, job vert)
+          test -f native/out/linux-x86_64/libpartagetunnels.so
+          proprietes="$(net-tribler/interop/tunnels.sh)"
+          echo "PROPRIETES=$proprietes" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/resultats"
+          printf '{"tunnels-tribler": "py-ipv8 %s, ipv8-rust-tunnels %s"}\n' "$(sed -n 's/^pyipv8Commit = "\(.\{8\}\).*"/\1/p' gradle/libs.versions.toml)" "$(sed -n 's/^ipv8-rust-tunnels=//p' native/versions.properties)" > "$RUNNER_TEMP/resultats/versions-tunnels.json"
+      - name: Circuits, sorties et téléchargement anonyme contre py-ipv8
+        run: |
+          # shellcheck disable=SC2086 # plusieurs propriétés -D, séparées exprès
+          ./gradlew :net-tribler:test --tests '*TunnelInteropTest*' $PROPRIETES
+          # shellcheck disable=SC2086
+          ./gradlew :net-bittorrent:testDebugUnitTest --tests '*AnonymousDownloadTest*' $PROPRIETES
+      - name: Résultats
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/resultats/junit"
+          cp net-tribler/build/test-results/test/*.xml net-bittorrent/build/test-results/testDebugUnitTest/*.xml "$RUNNER_TEMP/resultats/junit/" 2>/dev/null || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: interop-tunnels-tribler
+          path: ${{ runner.temp }}/resultats/
+          retention-days: 30
+
   matrice:
     name: Matrice et publication
-    needs: [bittorrent, amule, emuleai, i2psnark, biglybt-dht, qbittorrent-api, tribler]
+    needs: [bittorrent, amule, emuleai, i2psnark, biglybt-dht, qbittorrent-api, tribler, tunnels-tribler]
     if: (always()) && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -390,6 +447,7 @@ jobs:
           R_BIGLYBT_DHT: ${{ needs.biglybt-dht.result }}
           R_QBT_API: ${{ needs.qbittorrent-api.result }}
           R_TRIBLER: ${{ needs.tribler.result }}
+          R_TUNNELS: ${{ needs.tunnels-tribler.result }}
         run: |
           absent() { # job résultat réseau client
             # Aucun job n'est sauté exprès ici : « skipped » veut dire que le moteur natif a échoué, et doit
@@ -404,6 +462,7 @@ jobs:
           absent biglybt-dht "$R_BIGLYBT_DHT" "DHT Vuze" BiglyBT
           absent qbittorrent-api "$R_QBT_API" "API qBittorrent" qbittorrent-api
           absent tribler "$R_TRIBLER" Tribler Tribler
+          absent tunnels-tribler "$R_TUNNELS" "Tunnels Tribler" py-ipv8
       - name: Ajouter cette nuit au tableau
         env:
           # Seul main écrit (nuit, lancement manuel complet depuis main) ; PR, autres branches et lancement

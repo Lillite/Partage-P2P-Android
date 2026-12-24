@@ -11,16 +11,20 @@
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock};
 
 extern crate _rust as ipv8_rust_tunnels;
 
 use arc_swap::{ArcSwap, ArcSwapOption};
-use jni::objects::{GlobalRef, JByteArray, JClass, JIntArray, JObject, JObjectArray, JString, JValue};
+use jni::objects::{
+    GlobalRef, JByteArray, JClass, JIntArray, JObject, JObjectArray, JString, JValue,
+};
 use jni::sys::{jboolean, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::{JNIEnv, JavaVM};
 use tokio::runtime::Runtime;
 
+use ipv8_rust_tunnels::community::hiddenservices::E2ECallback;
 use ipv8_rust_tunnels::community::hiddenservices::HiddenServiceState;
 use ipv8_rust_tunnels::community::routing::circuit::{CircuitState, CircuitType};
 use ipv8_rust_tunnels::community::routing::peer::{PeerCache, PeerFlag};
@@ -55,13 +59,19 @@ static VM: OnceLock<JavaVM> = OnceLock::new();
 
 fn init_logging() {
     let _ = tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()))
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
+        )
         .with_target(false)
         .try_init();
 }
 
 /// Runs [f], turning a panic into [fallback] (and a Java exception where the env allows it).
-fn guarded<T>(env: &mut JNIEnv, fallback: T, f: impl FnOnce(&mut JNIEnv) -> Result<T, String>) -> T {
+fn guarded<T>(
+    env: &mut JNIEnv,
+    fallback: T,
+    f: impl FnOnce(&mut JNIEnv) -> Result<T, String>,
+) -> T {
     match catch_unwind(AssertUnwindSafe(|| f(env))) {
         Ok(Ok(v)) => v,
         Ok(Err(e)) => {
@@ -69,7 +79,10 @@ fn guarded<T>(env: &mut JNIEnv, fallback: T, f: impl FnOnce(&mut JNIEnv) -> Resu
             fallback
         }
         Err(_) => {
-            let _ = env.throw_new("java/lang/IllegalStateException", "panique dans le moteur des tunnels");
+            let _ = env.throw_new(
+                "java/lang/IllegalStateException",
+                "panique dans le moteur des tunnels",
+            );
             fallback
         }
     }
@@ -86,7 +99,9 @@ fn node<'a>(handle: jlong) -> Result<&'a Node, String> {
 
 fn address(env: &mut JNIEnv, ip: &JString, port: jint) -> Result<SocketAddr, String> {
     let ip: String = env.get_string(ip).map_err(|e| e.to_string())?.into();
-    let ip: IpAddr = ip.parse().map_err(|e: std::net::AddrParseError| e.to_string())?;
+    let ip: IpAddr = ip
+        .parse()
+        .map_err(|e: std::net::AddrParseError| e.to_string())?;
     let port = u16::try_from(port).map_err(|_| "port hors limites".to_string())?;
     Ok(SocketAddr::new(ip.to_canonical(), port))
 }
@@ -124,7 +139,8 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_ope
             return Err("descripteur de socket invalide".to_string());
         }
         // SAFETY: the caller hands over a descriptor it no longer uses (a dup of its socket)
-        let std_socket = unsafe { <std::net::UdpSocket as std::os::fd::FromRawFd>::from_raw_fd(fd) };
+        let std_socket =
+            unsafe { <std::net::UdpSocket as std::os::fd::FromRawFd>::from_raw_fd(fd) };
         open_node(env, &receiver, Opened::Socket(std_socket))
     })
 }
@@ -152,9 +168,13 @@ fn open_node(env: &mut JNIEnv, receiver: &JObject, opened: Opened) -> Result<jlo
             .map_err(|e| e.to_string())?;
         let _guard = runtime.enter();
         let socket = match opened {
-            Opened::Address(addr) => ipv8_rust_tunnels::util::create_socket(addr).map_err(|e| format!("{e:?}"))?,
+            Opened::Address(addr) => {
+                ipv8_rust_tunnels::util::create_socket(addr).map_err(|e| format!("{e:?}"))?
+            }
             Opened::Socket(std_socket) => {
-                std_socket.set_nonblocking(true).map_err(|e| e.to_string())?;
+                std_socket
+                    .set_nonblocking(true)
+                    .map_err(|e| e.to_string())?;
                 Arc::new(tokio::net::UdpSocket::from_std(std_socket).map_err(|e| e.to_string())?)
             }
         };
@@ -166,9 +186,19 @@ fn open_node(env: &mut JNIEnv, receiver: &JObject, opened: Opened) -> Result<jlo
             deliver(&target, from, data);
         }));
         let pool = WorkerPool::start_with(&manager, s.worker_tasks, Some(callback));
-        let router = Arc::new(PacketRouter::new(HashMap::new(), settings.clone(), pool.tx_rust(), pool.tx_python()));
+        let router = Arc::new(PacketRouter::new(
+            HashMap::new(),
+            settings.clone(),
+            pool.tx_rust(),
+            pool.tx_python(),
+        ));
         let capacity = s.worker_tasks * 128;
-        let listener = Arc::new(PacketListener::new(socket, router, Arc::new(Stats::new()), BufferPool::new(capacity, 2048)));
+        let listener = Arc::new(PacketListener::new(
+            socket,
+            router,
+            Arc::new(Stats::new()),
+            BufferPool::new(capacity, 2048),
+        ));
         for i in 0..s.recv_tasks {
             let l = listener.clone();
             manager.spawn(&format!("udp-listen-{i}"), async move {
@@ -200,10 +230,44 @@ fn open_node(env: &mut JNIEnv, receiver: &JObject, opened: Opened) -> Result<jlo
     }
 }
 
+/// A hidden seeder reached by an end-to-end circuit: `receiver.onSeeder(byte[] infohash, String ip, int port)`,
+/// where ip:port is the circuit's virtual address that libtorrent dials through our SOCKS5 server.
+fn e2e_callback(target: GlobalRef) -> E2ECallback {
+    E2ECallback::Rust(Arc::new(
+        move |infohash: [u8; 20], ip: IpAddr, port: u16| {
+            let vm = VM.get().ok_or_else(|| "machine Java absente".to_string())?;
+            let mut env = vm
+                .attach_current_thread_as_daemon()
+                .map_err(|e| e.to_string())?;
+            env.with_local_frame(8, |env| -> jni::errors::Result<()> {
+                let ih = env.byte_array_from_slice(&infohash)?;
+                let text = env.new_string(ip.to_string())?;
+                let r = env.call_method(
+                    target.as_obj(),
+                    "onSeeder",
+                    "([BLjava/lang/String;I)V",
+                    &[
+                        JValue::Object(&ih),
+                        JValue::Object(&text),
+                        JValue::Int(port as jint),
+                    ],
+                );
+                if r.is_err() || env.exception_check().unwrap_or(false) {
+                    let _ = env.exception_clear();
+                }
+                Ok(())
+            })
+            .map_err(|e| e.to_string())
+        },
+    ))
+}
+
 /// A packet for Kotlin: attached to the JVM once per engine thread (kept attached).
 fn deliver(target: &GlobalRef, from: SocketAddr, data: &[u8]) {
     let Some(vm) = VM.get() else { return };
-    let Ok(mut env) = vm.attach_current_thread_as_daemon() else { return };
+    let Ok(mut env) = vm.attach_current_thread_as_daemon() else {
+        return;
+    };
     let _ = env.with_local_frame(8, |env| -> jni::errors::Result<()> {
         let ip = env.new_string(from.ip().to_canonical().to_string())?;
         let bytes = env.byte_array_from_slice(data)?;
@@ -211,7 +275,11 @@ fn deliver(target: &GlobalRef, from: SocketAddr, data: &[u8]) {
             target.as_obj(),
             "onPacket",
             "(Ljava/lang/String;I[B)V",
-            &[JValue::Object(&ip), JValue::Int(from.port() as jint), JValue::Object(&bytes)],
+            &[
+                JValue::Object(&ip),
+                JValue::Int(from.port() as jint),
+                JValue::Object(&bytes),
+            ],
         );
         if r.is_err() || env.exception_check().unwrap_or(false) {
             let _ = env.exception_clear();
@@ -226,7 +294,9 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_loc
     _class: JClass,
     handle: jlong,
 ) -> jint {
-    guarded(&mut env, -1, |_| Ok(node(handle)?.listener.local_addr().port() as jint))
+    guarded(&mut env, -1, |_| {
+        Ok(node(handle)?.listener.local_addr().port() as jint)
+    })
 }
 
 /// Sends one datagram (the discovery of the communities, written by Kotlin).
@@ -243,7 +313,16 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_sen
         let n = node(handle)?;
         let to = address(env, &ip, port)?;
         let bytes = env.convert_byte_array(&data).map_err(|e| e.to_string())?;
-        Ok(if n.tx_outbound.try_send((to, Buffer::new(bytes, None))).is_ok() { JNI_TRUE } else { JNI_FALSE })
+        Ok(
+            if n.tx_outbound
+                .try_send((to, Buffer::new(bytes, None)))
+                .is_ok()
+            {
+                JNI_TRUE
+            } else {
+                JNI_FALSE
+            },
+        )
     })
 }
 
@@ -278,20 +357,32 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_sta
         settings.min_circuits = min_circuits.clamp(0, 32) as u8;
         settings.max_circuits = max_circuits.clamp(settings.min_circuits as jint, 32) as u8;
         settings.peer_flags = flags_of(flags);
+        // the default exit socket is [::]:0, which fails on a phone without IPv6: IPv4 like the rest
+        settings.exit_addr = SocketAddr::from(([0, 0, 0, 0], 0));
         let settings = Arc::new(ArcSwap::from_pointee(settings));
         let handle_rt = n.manager.handle.clone();
         let _guard = handle_rt.enter();
         let community = Arc::new(TunnelCommunity {
             prefix,
-            rt: RoutingTable::new(n.tx_outbound.clone(), sk, settings, TaskManager::new(handle_rt.clone())),
+            rt: RoutingTable::new(
+                n.tx_outbound.clone(),
+                sk,
+                settings,
+                TaskManager::new(handle_rt.clone()),
+            ),
             request_cache: RequestCache::new(),
             peer_cache: PeerCache::new(),
             self_handle: OnceLock::new(),
             socks_servers: n.socks_servers.clone(),
             local_addr: n.listener.local_addr(),
-            hs_state: Arc::new(HiddenServiceState::with_callback(None)),
+            hs_state: Arc::new(HiddenServiceState::with_callback(Some(e2e_callback(
+                n._receiver.clone(),
+            )))),
         });
-        community.self_handle.set(Arc::clone(&community)).map_err(|_| "communauté déjà liée".to_string())?;
+        community
+            .self_handle
+            .set(Arc::clone(&community))
+            .map_err(|_| "communauté déjà liée".to_string())?;
         let router = n.listener.router();
         let mut active = router.communities.load_full().as_ref().clone();
         active.insert(prefix, Community::Tunnel(community.clone()));
@@ -302,15 +393,43 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_sta
     })
 }
 
+/// LH-16: what we do for others, changed while running (relay only on Wi-Fi and charging, the rate
+/// ceiling…): with no flag, a CREATE from another peer is ignored by the engine itself.
+#[no_mangle]
+pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_setFlags(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    flags: jint,
+) {
+    guarded(&mut env, (), |_| {
+        let c = community(handle)?;
+        let mut s = (**c.rt.settings.load()).clone();
+        s.peer_flags = flags_of(flags);
+        c.rt.settings.store(Arc::new(s));
+        Ok(())
+    })
+}
+
 fn flags_of(bits: jint) -> HashSet<PeerFlag> {
-    [PeerFlag::Relay, PeerFlag::ExitBt, PeerFlag::ExitIpv8, PeerFlag::SpeedTest, PeerFlag::ExitBackup, PeerFlag::ExitHttp]
-        .into_iter()
-        .filter(|f| bits & (*f as jint) != 0)
-        .collect()
+    [
+        PeerFlag::Relay,
+        PeerFlag::ExitBt,
+        PeerFlag::ExitIpv8,
+        PeerFlag::SpeedTest,
+        PeerFlag::ExitBackup,
+        PeerFlag::ExitHttp,
+    ]
+    .into_iter()
+    .filter(|f| bits & (*f as jint) != 0)
+    .collect()
 }
 
 fn community(handle: jlong) -> Result<Arc<TunnelCommunity>, String> {
-    node(handle)?.community.load_full().ok_or_else(|| "tunnels non démarrés".to_string())
+    node(handle)?
+        .community
+        .load_full()
+        .ok_or_else(|| "tunnels non démarrés".to_string())
 }
 
 /// The peers of the tunnel community, as the discovery knows them (replaces the previous list).
@@ -329,18 +448,37 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_set
         let n = env.get_array_length(&ips).map_err(|e| e.to_string())? as usize;
         let mut port_buf = vec![0; n];
         let mut flag_buf = vec![0; n];
-        env.get_int_array_region(&ports, 0, &mut port_buf).map_err(|e| e.to_string())?;
-        env.get_int_array_region(&flags, 0, &mut flag_buf).map_err(|e| e.to_string())?;
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+        env.get_int_array_region(&ports, 0, &mut port_buf)
+            .map_err(|e| e.to_string())?;
+        env.get_int_array_region(&flags, 0, &mut flag_buf)
+            .map_err(|e| e.to_string())?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
         let mut entries = Vec::with_capacity(n);
         for i in 0..n {
-            let ip: JString = env.get_object_array_element(&ips, i as i32).map_err(|e| e.to_string())?.into();
-            let Ok(addr) = address(env, &ip, port_buf[i]) else { continue };
-            let key: JByteArray = env.get_object_array_element(&keys, i as i32).map_err(|e| e.to_string())?.into();
+            let ip: JString = env
+                .get_object_array_element(&ips, i as i32)
+                .map_err(|e| e.to_string())?
+                .into();
+            let Ok(addr) = address(env, &ip, port_buf[i]) else {
+                continue;
+            };
+            let key: JByteArray = env
+                .get_object_array_element(&keys, i as i32)
+                .map_err(|e| e.to_string())?
+                .into();
             let key = env.convert_byte_array(&key).map_err(|e| e.to_string())?;
-            let Ok(public_key) = PublicKey::from_bytes(&key) else { continue };
+            let Ok(public_key) = PublicKey::from_bytes(&key) else {
+                continue;
+            };
             entries.push(CachedNode {
-                peer: Peer { address: addr, public_key, private_key: None },
+                peer: Peer {
+                    address: addr,
+                    public_key,
+                    private_key: None,
+                },
                 metadata: flags_of(flag_buf[i]),
                 last_seen: now,
             });
@@ -362,7 +500,11 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_set
 ) {
     guarded(&mut env, (), |env| {
         let addr = address(env, &ip, port)?;
-        community(handle)?.rt.runtime.my_estimated_wan.store(Some(Arc::new(addr)));
+        community(handle)?
+            .rt
+            .runtime
+            .my_estimated_wan
+            .store(Some(Arc::new(addr)));
         Ok(())
     })
 }
@@ -381,7 +523,10 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_soc
         let n = node(handle)?;
         let port = u16::try_from(port).map_err(|_| "port hors limites".to_string())?;
         let hops = hops.clamp(1, 3) as u8;
-        let got = n.manager.handle.block_on(async move { c.start_socks5_server(port, hops).await })?;
+        let got = n
+            .manager
+            .handle
+            .block_on(async move { c.start_socks5_server(port, hops).await })?;
         Ok(got as jint)
     })
 }
@@ -415,7 +560,9 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_lea
     infohash: JByteArray,
 ) {
     guarded(&mut env, (), |env| {
-        let ih = env.convert_byte_array(&infohash).map_err(|e| e.to_string())?;
+        let ih = env
+            .convert_byte_array(&infohash)
+            .map_err(|e| e.to_string())?;
         community(handle)?.leave_swarm(&ih);
         Ok(())
     })
@@ -433,13 +580,50 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_cou
             None => "{\"running\":false}".to_string(),
             Some(c) => {
                 let circuits = c.rt.circuits.load();
-                let ready = circuits.values().filter(|x| x.state() == CircuitState::Ready && x.circuit_type == CircuitType::Data).count();
-                let building = circuits.values().filter(|x| x.state() == CircuitState::Extending).count();
-                let hidden = circuits.values().filter(|x| x.circuit_type != CircuitType::Data).count();
+                let ready = circuits
+                    .values()
+                    .filter(|x| {
+                        x.state() == CircuitState::Ready && x.circuit_type == CircuitType::Data
+                    })
+                    .count();
+                let building = circuits
+                    .values()
+                    .filter(|x| x.state() == CircuitState::Extending)
+                    .count();
+                let hidden = circuits
+                    .values()
+                    .filter(|x| x.circuit_type != CircuitType::Data)
+                    .count();
+                // bytes of what is open now (a closed circuit leaves the sums: the caller keeps its own totals)
+                let ours: u64 = circuits
+                    .values()
+                    .map(|x| {
+                        x.stats.bytes_up.load(Ordering::Relaxed)
+                            + x.stats.bytes_down.load(Ordering::Relaxed)
+                    })
+                    .sum();
+                let relays = c.rt.relays.load();
+                let mut seen = HashSet::new();
+                let relayed: u64 = relays
+                    .values()
+                    .filter(|r| seen.insert(r.circuit_id_fw))
+                    .map(|r| {
+                        r.stats.bytes_up.load(Ordering::Relaxed)
+                            + r.stats.bytes_down.load(Ordering::Relaxed)
+                    })
+                    .sum();
+                let exits = c.rt.exits.load();
+                let exited: u64 = exits
+                    .values()
+                    .map(|e| {
+                        e.stats.bytes_up.load(Ordering::Relaxed)
+                            + e.stats.bytes_down.load(Ordering::Relaxed)
+                    })
+                    .sum();
                 format!(
-                    "{{\"running\":true,\"ready\":{ready},\"building\":{building},\"hidden\":{hidden},\"relays\":{},\"exits\":{},\"peers\":{}}}",
-                    c.rt.relays.load().len(),
-                    c.rt.exits.load().len(),
+                    "{{\"running\":true,\"ready\":{ready},\"building\":{building},\"hidden\":{hidden},\"relays\":{},\"exits\":{},\"peers\":{},\"ourBytes\":{ours},\"relayBytes\":{relayed},\"exitBytes\":{exited}}}",
+                    seen.len(),
+                    exits.len(),
                     c.peer_cache.entries.lock().map(|e| e.len()).unwrap_or(0),
                 )
             }
