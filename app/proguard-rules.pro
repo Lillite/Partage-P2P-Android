@@ -27,6 +27,11 @@
 # Annotations, signatures génériques et classes internes lues par kotlinx.serialization et par
 # les bibliothèques (Json, snakeyaml en mode sûr).
 -keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
+# SnakeYAML lit les définitions des sites de recherche (Cardigann). Optimisé par R8, son
+# initialisation statique échoue (vu le 24 déc. par AuditLatenceTest sur la version optimisée :
+# NoClassDefFoundError après ExceptionInInitializerError dans CardigannDefinition.loader), et plus
+# aucune définition intégrée ne se lit. Gardé tel quel : il se sert de noms de classes et d'énumérations.
+-keep class org.yaml.snakeyaml.** { *; }
 # Contrat de l'extension RAR : ses constantes passent entre deux APK, elles ne doivent pas bouger.
 -keep class fr.lillite.partage.rar.contrat.** { *; }
 
