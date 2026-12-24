@@ -111,6 +111,8 @@ export PARTAGE_REPRO_SDK=${PARTAGE_REPRO_SDK:-$travail/sdk}
 for cible in android-arm64 android-arm android-x86_64; do
   echo "Moteur natif : $cible (long)…"
   "$src/reproductible/compiler.sh" native/build-native.sh "$cible"
+  echo "Décodeurs FFmpeg et dav1d : $cible…"
+  "$src/reproductible/compiler.sh" native/build-decodeurs.sh "$cible"
 done
 echo "APK…"
 "$src/reproductible/compiler.sh" ./gradlew --no-daemon --no-build-cache :app:assembleDebug :extension-rar:assembleDebug :extension-python:assembleDebug

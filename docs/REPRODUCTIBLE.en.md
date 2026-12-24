@@ -32,6 +32,7 @@ It prints `REPRODUCTIBLE` (exit code 0) or the differences (exit code 1). If the
 | Java/Kotlin libraries | exact versions from `gradle/libs.versions.toml` |
 | Android tools | NDK, CMake: the project's exact versions, installed in the environment; platform and build-tools fixed by AGP |
 | Native engine (libtorrent, Boost, OpenSSL, i2pd) | sources checked by sha256 or commit (`native/versions.properties`), NDK r30 checked by sha256, paths erased (`-ffile-prefix-map`), fixed date (`source_date_epoch`), UTC time zone, C locale |
+| Player decoders (FFmpeg, dav1d, cpu_features, Media3 JNI wrappers) | `native/build-decodeurs.sh` in the same environment: checked commits (`native/decodeurs/versions.properties`), same NDK, same erased paths, same fixed date; Meson and NASM come from the frozen Ubuntu packages |
 | Repository path | always mounted on `/src` in the environment: the machine's folder does not matter |
 
 The CI publishes its APKs from this same environment (`reproductible/compiler.sh`, called by `build.yml` and `moteur-natif.yml`).

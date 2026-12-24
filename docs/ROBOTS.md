@@ -130,7 +130,7 @@ prêtes ») ; la colonne « Déclenchement » vaut pour une PR prête.
 | Robot | Fichier | Déclenchement | Ce qu'il vérifie ou produit |
 |---|---|---|---|
 | Compilation et tests | `build.yml` | chaque push et PR | moteur natif (4 cibles, en cache), tous les tests JVM dont l'interopérabilité aMule et i2psnark, tests natifs d'UnRAR, APK de débogage signé par la clé fixe ; pré-release à chaque push sur `main`, release sur étiquette `v*` |
-| Moteur natif | `moteur-natif.yml` | appelé par `build.yml` | compilation de libtorrent et d'i2pd pour 4 cibles ; liaisons SWIG à jour |
+| Moteur natif | `moteur-natif.yml` | appelé par `build.yml` | compilation de libtorrent et d'i2pd pour 4 cibles ; liaisons SWIG à jour ; job « Décodeurs » : FFmpeg, dav1d et leurs enveloppes JNI pour les 3 cibles Android, dans l'environnement figé, avec la taille des bibliothèques dans le résumé |
 | CodeQL | `codeql.yml` | push sur `main`, PR vers `main`, chaque lundi | analyse de sécurité (Java/Kotlin, actions) |
 | Android Lint | `lint.yml` | push sur `main`, PR vers `main` | permissions, API trop récentes, fuites, accessibilité |
 | Qualité du code | `qualite.yml` | push sur `main`, file de fusion, PR prête, à la main | Detekt avec les règles ktlint (seuls les nouveaux défauts échouent, ligne de base `config/detekt/baseline.xml`), couverture des tests par Kover module par module, pages mémoire de 16 Ko des bibliothèques natives de l'APK |

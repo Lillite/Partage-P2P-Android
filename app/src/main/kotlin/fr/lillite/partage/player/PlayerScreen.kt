@@ -222,7 +222,11 @@ private fun Picture(player: ExoPlayer, s: PlayerSettings, aspect: Aspect, zoom: 
                 Aspect.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 Aspect.STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL
             }
-            v.subtitleView?.let { style(it, s) }
+            v.subtitleView?.let {
+                style(it, s)
+                // LG-17: libass draws ASS over the picture, in the SubtitleView of this player
+                AssSupport.show(it, player)
+            }
         },
         modifier = Modifier.fillMaxSize().graphicsLayer {
             val r = when (aspect) {

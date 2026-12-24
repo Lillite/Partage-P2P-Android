@@ -32,6 +32,7 @@ Il affiche `REPRODUCTIBLE` (code 0) ou les différences (code 1). En cas d'écar
 | Bibliothèques Java/Kotlin | versions exactes de `gradle/libs.versions.toml` |
 | Outils Android | NDK, CMake : versions exactes du projet, installées dans l'environnement ; plateforme et build-tools fixés par AGP |
 | Moteur natif (libtorrent, Boost, OpenSSL, i2pd) | sources vérifiées par sha256 ou commit (`native/versions.properties`), NDK r30 vérifié par sha256, chemins effacés (`-ffile-prefix-map`), date fixe (`source_date_epoch`), fuseau UTC, langue C |
+| Décodeurs du lecteur (FFmpeg, dav1d, cpu_features, enveloppes JNI de Media3) | `native/build-decodeurs.sh` dans le même environnement : commits vérifiés (`native/decodeurs/versions.properties`), même NDK, mêmes chemins effacés, même date fixe ; Meson et NASM viennent des paquets Ubuntu figés |
 | Chemin du dépôt | toujours monté sur `/src` dans l'environnement : le dossier de la machine ne compte pas |
 
 La CI publie ses APK depuis ce même environnement (`reproductible/compiler.sh`, appelé par `build.yml` et `moteur-natif.yml`).

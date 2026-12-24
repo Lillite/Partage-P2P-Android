@@ -23,7 +23,7 @@ RUN printf 'Acquire::Retries "10";\nAcquire::http::Timeout "120";\nAcquire::http
  && apt-get update --snapshot "$SNAPSHOT" \
  && apt-get install -y --no-install-recommends --snapshot "$SNAPSHOT" \
       git curl ca-certificates unzip xz-utils zip perl make cmake ninja-build python3 python3-pip \
-      build-essential file python3-click \
+      build-essential file python3-click meson nasm \
  && rm -rf /var/lib/apt/lists/*
 
 # Outils de comparaison (vérification par empreinte) : apksigcopier 1.1.1 ; sa seule dépendance,

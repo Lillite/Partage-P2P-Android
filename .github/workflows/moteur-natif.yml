@@ -91,6 +91,60 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  # Décodeurs logiciels du lecteur intégré (lot 6c, LG-18) : FFmpeg (décodeurs seuls, LGPL) et
+  # dav1d (AV1) avec les enveloppes JNI d'androidx/media, pour les 3 ABI de l'APK. Versions dans
+  # native/decodeurs/versions.properties (à part : un changement ici ne recompile pas libtorrent).
+  # Le nom de l'artefact commence par « natif- » : tous les robots qui prennent le moteur natif
+  # (pattern natif-*) reçoivent aussi les décodeurs, sans rien changer chez eux.
+  decodeurs:
+    name: Décodeurs (${{ matrix.cible }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        cible: [android-arm64, android-arm, android-x86_64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache des décodeurs compilés
+        id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: native/out/decodeurs
+          key: decodeurs-${{ matrix.cible }}-${{ hashFiles('native/decodeurs/**', 'native/build-decodeurs.sh', 'native/versions.properties', 'reproductible/Dockerfile', 'reproductible/compiler.sh') }}
+      # Dans l'APK : compilés dans l'environnement figé (Meson et NASM y sont), comme libtorrent,
+      # pour que scripts/verifier-reproductible.sh retrouve les mêmes octets.
+      - name: Environnement figé en cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/repro-images
+          key: repro-image-${{ hashFiles('reproductible/Dockerfile') }}
+      - name: Compiler FFmpeg, dav1d et leurs enveloppes JNI
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          CIBLE: ${{ matrix.cible }}
+          PARTAGE_REPRO_IMAGES: ${{ runner.temp }}/repro-images
+        run: reproductible/compiler.sh native/build-decodeurs.sh "$CIBLE"
+      - name: Taille des bibliothèques
+        run: ls -la native/out/decodeurs/jniLibs/*/ | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: natif-decodeurs-${{ matrix.cible }}
+          path: |
+            native/out
+            !native/out/**/*.debug
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: symboles-decodeurs-${{ matrix.cible }}
+          path: native/out/**/*.debug
+          if-no-files-found: ignore
+          retention-days: 30
+
   # Les liaisons Java (third-party/libtorrent4j) sont générées par SWIG depuis les en-têtes de
   # libtorrent : ce job les régénère et échoue si celles du dépôt ne correspondent plus.
   liaisons:

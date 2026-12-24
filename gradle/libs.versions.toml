@@ -26,6 +26,8 @@ pyipv8Commit = "5b165e802d1ec2315b3ea5ba3abe27ba313a9eb9"
 compose-bom = "2026.12.00"
 # Cahier LG (lot 6, médias) : lecteur intégré AndroidX Media3 (Apache 2.0), ExoPlayer, interface, session, inspecteur
 media3 = "1.11.2"
+assMedia = "0.6.0-rc01"
+checkerQual = "4.5.0"
 activity = "1.13.0"
 lifecycle = "2.11.1"
 navigation = "2.10.2"
@@ -79,6 +81,15 @@ media3-ui = { module = "androidx.media3:media3-ui", version.ref = "media3" }
 media3-session = { module = "androidx.media3:media3-session", version.ref = "media3" }
 media3-inspector = { module = "androidx.media3:media3-inspector", version.ref = "media3" }
 media3-inspector-frame = { module = "androidx.media3:media3-inspector-frame", version.ref = "media3" }
+# lot 6c: the decoder base of the FFmpeg and dav1d renderers, and the effect pipeline ass-media draws on
+# (named here so that every Media3 module stays on the same version)
+media3-decoder = { module = "androidx.media3:media3-decoder", version.ref = "media3" }
+# @Nullable and @GuardedBy of the Media3 decoder sources (Media3 declares the same library itself)
+androidx-annotation = { module = "androidx.annotation:annotation", version = "1.9.1" }
+media3-effect = { module = "androidx.media3:media3-effect", version.ref = "media3" }
+# lot 6c (LG-17): libass for Android and its Media3 extension (MIT), built on Media3 1.11
+ass-media = { module = "io.github.peerless2012:ass-media", version.ref = "assMedia" }
+checker-qual = { module = "org.checkerframework:checker-qual", version.ref = "checkerQual" }
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 bouncycastle-prov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
 
