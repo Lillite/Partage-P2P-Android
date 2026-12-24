@@ -1,7 +1,13 @@
 # Interopérabilité
 
-65/65 cases réussies (2026-12-23T07:01:25+00:00).
+66/66 cases réussies (2026-12-24T07:08:35+00:00).
 
+
+## API qBittorrent
+
+| Client | Version | Scénario | Résultat |
+|---|---|---|---|
+| qbittorrent-api | qbittorrent-api 2026.11.0 | API qBittorrent : connexion, ajout, lectures, actions, synchronisation, clé d'API | Réussi |
 
 ## BitTorrent
 
