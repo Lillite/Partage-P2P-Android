@@ -26,25 +26,36 @@ class FausseApi:
         self.commentaires = commentaires or {}
         self.calculs = calculs or {}   # numéro -> nombre de lectures où mergeable vaut encore None
         self.postes = []
+        self.fermees = set()
+        self.casse = set()
+        self.chemins = []
 
     def __call__(self, methode, chemin, corps=None):
+        self.chemins.append(chemin)
         if methode == "POST":
             n = int(chemin.split("/")[-2])
             self.postes.append((n, corps["body"]))
             self.commentaires.setdefault(n, []).append({"body": corps["body"]})
             return {}
-        if "/pulls?state=open" in chemin:
-            return [dict(p, mergeable=None) for p in self.prs.values()] if chemin.endswith("page=1") else []
+        if "/pulls?state=open&base=main" in chemin:
+            # 100 par page : la 2e page porte le reste (pagination)
+            liste = [dict(p, mergeable=None) for p in self.prs.values()]
+            page = int(chemin.rsplit("page=", 1)[1])
+            return liste[(page - 1) * 100:page * 100]
         if chemin.endswith("/files?per_page=100&page=1"):
             return [{"filename": "docs/ORIGINES.md"}, {"filename": "app/A.kt"}]
         if "/comments" in chemin:
             n = int(chemin.split("/")[-2])
+            if n in self.casse:
+                raise C.urllib.error.URLError("coupure")
             return self.commentaires.get(n, []) if chemin.endswith("page=1") else []
         if "/compare/main..." in chemin:
             return {"merge_base_commit": {"sha": "c" * 40}}
-        if "/compare/" in chemin:
+        if f"/compare/{'c' * 40}...main" in chemin:  # côté main : depuis le point de départ de la branche
             return {"files": [{"filename": "docs/ORIGINES.md"}, {"filename": "docs/ROBOTS.md"}]}
         n = int(chemin.split("/")[-1])
+        if n in self.fermees:
+            return dict(self.prs[n], state="closed")
         if self.calculs.get(n, 0) > 0:
             self.calculs[n] -= 1
             return dict(self.prs[n], mergeable=None)
@@ -119,12 +130,88 @@ class ConflitsPr(unittest.TestCase):
         ecritures = [(m, c) for m, c in appels if m != "GET"]
         self.assertEqual(ecritures, [("POST", "repos/o/d/issues/305/comments")])
 
+    def test_toutes_les_pages_de_pr_sont_lues(self):
+        f = FausseApi([pr(n, mergeable=True, etat="clean") for n in range(1, 101)] + [pr(500)])
+        lancer(f)
+        self.assertEqual([n for n, _ in f.postes], [500])
+
+    def test_seules_les_pr_vers_main_sont_lues(self):
+        f = FausseApi([pr(305)])
+        lancer(f)
+        self.assertTrue(any("pulls?state=open&base=main" in c for c in f.chemins))
+
+    def test_une_pr_fermee_en_route_est_oubliee(self):
+        f = FausseApi([pr(305)])
+        f.fermees.add(305)
+        lancer(f)
+        self.assertEqual(f.postes, [])
+
+    def test_une_erreur_sur_une_pr_n_arrete_pas_les_suivantes(self):
+        f = FausseApi([pr(305), pr(306)])
+        f.casse.add(305)
+        with mock.patch.object(C, "api", f), redirect_stdout(io.StringIO()) as sortie:
+            code = C.principal("o/d", "d" * 40, dormir=lambda s: None)
+        self.assertEqual([n for n, _ in f.postes], [306])
+        self.assertEqual(code, 1)
+        self.assertIn("::warning::PR 305", sortie.getvalue())
+
+    def test_liste_coupee_a_300_fichiers_dite(self):
+        self.assertIn("peut-être incomplète", C.texte(pr(1), ["a"], "d" * 40, coupee=True))
+        self.assertNotIn("incomplète", C.texte(pr(1), ["a"], "d" * 40))
+
     def test_le_workflow_ne_demande_que_le_droit_de_commenter(self):
         y = (ICI.parent / "workflows" / "conflits-pr.yml").read_text(encoding="utf-8")
         self.assertIn("issues: write", y)
         for droit in ("contents: write", "pull-requests: write", "actions: write"):
             self.assertNotIn(droit, y)
         self.assertIn("branches: [main]", y)
+
+
+class Api(unittest.TestCase):
+    """Nouveaux essais : une lecture est refaite, une écriture jamais (pas de commentaire en double)."""
+
+    def setUp(self):
+        self.env = mock.patch.dict(C.os.environ, {"GH_TOKEN": "x"})
+        self.env.start()
+        self.sommeil = mock.patch.object(C.time, "sleep", lambda s: None)
+        self.sommeil.start()
+
+    def tearDown(self):
+        self.env.stop()
+        self.sommeil.stop()
+
+    @staticmethod
+    def erreur(code, entetes=None):
+        return C.urllib.error.HTTPError("u", code, "x", entetes or {}, None)
+
+    def test_post_jamais_refait_apres_une_panne_ou_un_delai(self):
+        for e in (self.erreur(502), TimeoutError("délai"), ConnectionResetError("coupée")):
+            with mock.patch.object(C.urllib.request, "urlopen", side_effect=e) as u:
+                with self.assertRaises(Exception):
+                    C.api("POST", "repos/o/d/issues/1/comments", {"body": "x"})
+                self.assertEqual(u.call_count, 1, e)
+
+    def test_lecture_refaite_apres_une_panne(self):
+        reponse = mock.MagicMock()
+        reponse.__enter__.return_value.read.return_value = b'{"ok": 1}'
+        for e in (self.erreur(502), TimeoutError("délai"), ConnectionResetError("coupée")):
+            with mock.patch.object(C.urllib.request, "urlopen", side_effect=[e, reponse]) as u:
+                self.assertEqual(C.api("GET", "repos/o/d/pulls/1"), {"ok": 1})
+                self.assertEqual(u.call_count, 2, e)
+
+    def test_limite_secondaire_attendue_meme_pour_un_post(self):
+        reponse = mock.MagicMock()
+        reponse.__enter__.return_value.read.return_value = b"{}"
+        with mock.patch.object(C.urllib.request, "urlopen",
+                               side_effect=[self.erreur(403, {"Retry-After": "60"}), reponse]) as u:
+            C.api("POST", "repos/o/d/issues/1/comments", {"body": "x"})
+            self.assertEqual(u.call_count, 2)
+
+    def test_refus_de_droit_jamais_refait(self):
+        with mock.patch.object(C.urllib.request, "urlopen", side_effect=self.erreur(403)) as u:
+            with self.assertRaises(C.urllib.error.HTTPError):
+                C.api("GET", "repos/o/d/pulls/1")
+            self.assertEqual(u.call_count, 1)
 
 
 if __name__ == "__main__":

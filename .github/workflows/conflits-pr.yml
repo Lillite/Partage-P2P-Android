@@ -6,6 +6,10 @@ name: Conflits des PR
 on:
   push:
     branches: [main]
+  # Rattrapage : un brouillon passé en prête, un nouveau commit encore en conflit, un calcul de GitHub
+  # inachevé ou un passage interrompu sont relus au plus tard dans l'heure (marque : jamais de doublon).
+  schedule:
+    - cron: '23 * * * *'
   workflow_dispatch:
 permissions:
   contents: read

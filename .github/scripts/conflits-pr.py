@@ -9,7 +9,9 @@ verte que GitHub refuse de fusionner (cas de la PR 305, 24 déc. 2026).
 
 Un seul commentaire par conflit : il porte la marque <!-- conflit-main:<tête de la PR> -->. Tant que
 la tête de la PR ne change pas, aucun nouveau commentaire, même si main avance encore. Un nouveau
-commit sur la PR qui reste ou redevient en conflit en reçoit un nouveau.
+commit sur la PR qui reste ou redevient en conflit en reçoit un nouveau au passage suivant (push sur
+main, ou passage de chaque heure, qui rattrape aussi un brouillon passé en prête et un calcul de
+GitHub encore inachevé au passage précédent).
 
 Le robot ne fait que lire et commenter : il ne fusionne rien, ne résout rien, ne pousse rien.
 """
@@ -41,10 +43,12 @@ def api(methode: str, chemin: str, corps=None):
             return json.loads(texte) if texte else None
         except urllib.error.HTTPError as e:
             # Limite de débit ou panne passagère d'une lecture : nouvel essai ; jamais un POST (doublon).
-            debit = e.code == 429 or (e.code == 403 and (e.headers or {}).get("X-RateLimit-Remaining") == "0")
+            entetes = e.headers or {}
+            debit = e.code == 429 or (e.code == 403 and (entetes.get("X-RateLimit-Remaining") == "0"
+                                                         or entetes.get("Retry-After") is not None))
             if essai == 3 or not (debit or (e.code >= 500 and methode != "POST")):
                 raise
-        except (urllib.error.URLError, TimeoutError):
+        except (urllib.error.URLError, OSError):  # dont délai dépassé et connexion coupée pendant la lecture
             if essai == 3 or methode == "POST":
                 raise
         time.sleep(ATTENTES[essai])
@@ -63,17 +67,28 @@ def pages(chemin: str) -> list:
         n += 1
 
 
-def etat_fusion(depot: str, numero: int, dormir=time.sleep) -> dict | None:
-    """La PR une fois que GitHub a calculé mergeable (None tant qu'il calcule) ; None s'il n'a pas fini."""
+def etats_fusion(depot: str, numeros: list[int], dormir=time.sleep) -> tuple[dict[int, dict], list[int]]:
+    """Les PR dont GitHub a calculé mergeable (None tant qu'il calcule), et celles encore en calcul.
+    Une première lecture de chaque PR lance tous les calculs ensemble ; les attentes ne relisent
+    ensuite que les PR pas encore calculées (une fermée en route est oubliée)."""
+    prets: dict[int, dict] = {}
+    restants = list(numeros)
     for attente in (0, *CALCUL):
+        if not restants:
+            break
         if attente:
             dormir(attente)
-        p = api("GET", f"repos/{depot}/pulls/{numero}")
-        if p is None or p.get("state") != "open":
-            return None
-        if p.get("mergeable") is not None:
-            return p
-    return None
+        encore = []
+        for n in restants:
+            p = api("GET", f"repos/{depot}/pulls/{n}")
+            if p is None or p.get("state") != "open":
+                continue
+            if p.get("mergeable") is None:
+                encore.append(n)
+            else:
+                prets[n] = p
+        restants = encore
+    return prets, restants
 
 
 def en_conflit(p: dict) -> bool:
@@ -87,7 +102,7 @@ def deja_signale(commentaires: list, sha: str) -> bool:
     return any(marque in (c.get("body") or "") for c in commentaires)
 
 
-def fichiers_des_deux_cotes(depot: str, p: dict) -> list[str]:
+def fichiers_des_deux_cotes(depot: str, p: dict) -> tuple[list[str], bool]:
     """Fichiers changés par la PR et aussi sur main depuis le point de départ de la branche : les
     candidats au conflit (git seul sait lesquels se chevauchent ; la liste aide le fil à commencer)."""
     try:
@@ -95,13 +110,15 @@ def fichiers_des_deux_cotes(depot: str, p: dict) -> list[str]:
         base = cmp_pr["merge_base_commit"]["sha"]
         cmp_main = api("GET", f"repos/{depot}/compare/{base}...{p['base']['ref']}")
         cote_pr = {f["filename"] for f in pages(f"repos/{depot}/pulls/{p['number']}/files")}
-        cote_main = {f["filename"] for f in cmp_main.get("files") or []}
-        return sorted(cote_pr & cote_main)
-    except (urllib.error.HTTPError, urllib.error.URLError, KeyError, TypeError):
-        return []
+        fichiers_main = cmp_main.get("files") or []
+        cote_main = {f["filename"] for f in fichiers_main}
+        # La comparaison de GitHub s'arrête à 300 fichiers : liste alors peut-être incomplète.
+        return sorted(cote_pr & cote_main), len(fichiers_main) >= 300
+    except (urllib.error.HTTPError, urllib.error.URLError, OSError, KeyError, TypeError):
+        return [], False
 
 
-def texte(p: dict, fichiers: list[str], sha_main: str) -> str:
+def texte(p: dict, fichiers: list[str], sha_main: str, coupee: bool = False) -> str:
     lignes = [
         MARQUE.format(sha=p["head"]["sha"]),
         f"**Conflit avec `{p['base']['ref']}`** : GitHub ne peut plus fusionner cette PR "
@@ -111,7 +128,8 @@ def texte(p: dict, fichiers: list[str], sha_main: str) -> str:
         "puis laisser les robots repasser. Ce robot ne fusionne ni ne résout rien lui-même.",
     ]
     if fichiers:
-        lignes += ["", "Fichiers changés des deux côtés depuis le départ de la branche :", ""]
+        lignes += ["", "Fichiers changés des deux côtés depuis le départ de la branche"
+                   + (" (liste peut-être incomplète : plus de 300 fichiers changés sur main)" if coupee else "") + " :", ""]
         lignes += [f"- `{f}`" for f in fichiers[:MAX_FICHIERS]]
         if len(fichiers) > MAX_FICHIERS:
             lignes.append(f"- … et {len(fichiers) - MAX_FICHIERS} autres")
@@ -120,29 +138,30 @@ def texte(p: dict, fichiers: list[str], sha_main: str) -> str:
 
 
 def principal(depot: str, sha_main: str, dormir=time.sleep) -> int:
-    signalees = 0
-    for resume in pages(f"repos/{depot}/pulls?state=open"):
-        if resume.get("draft"):
+    # Seules les PR vers main : un push sur main ne change rien aux autres.
+    pretes = [r["number"] for r in pages(f"repos/{depot}/pulls?state=open&base=main") if not r.get("draft")]
+    prets, en_calcul = etats_fusion(depot, pretes, dormir)
+    for n in en_calcul:
+        print(f"PR {n} : état de fusion pas encore calculé par GitHub, relue au prochain passage")
+    signalees, erreurs = 0, 0
+    for n in pretes:
+        p = prets.get(n)
+        if p is None or not en_conflit(p):
             continue
-        p = etat_fusion(depot, resume["number"], dormir)
-        if p is None:
-            if resume.get("state") == "open":
-                print(f"PR {resume['number']} : état de fusion pas encore calculé, lue au prochain push")
-            continue
-        if not en_conflit(p):
-            continue
-        sha = p["head"]["sha"]
-        commentaires = pages(f"repos/{depot}/issues/{p['number']}/comments")
-        if deja_signale(commentaires, sha):
-            print(f"PR {p['number']} : conflit déjà signalé pour {sha[:8]}")
-            continue
-        api("POST", f"repos/{depot}/issues/{p['number']}/comments",
-            {"body": texte(p, fichiers_des_deux_cotes(depot, p), sha_main)})
-        signalees += 1
-        print(f"PR {p['number']} : conflit signalé")
-    print(f"{signalees} PR signalée(s)")
-    return 0
-
+        try:
+            sha = p["head"]["sha"]
+            if deja_signale(pages(f"repos/{depot}/issues/{n}/comments"), sha):
+                print(f"PR {n} : conflit déjà signalé pour {sha[:8]}")
+                continue
+            fichiers, coupee = fichiers_des_deux_cotes(depot, p)
+            api("POST", f"repos/{depot}/issues/{n}/comments", {"body": texte(p, fichiers, sha_main, coupee)})
+            signalees += 1
+            print(f"PR {n} : conflit signalé")
+        except Exception as e:  # une PR en erreur n'empêche pas de lire les suivantes
+            erreurs += 1
+            print(f"::warning::PR {n} : signal du conflit impossible ({type(e).__name__}: {e})")
+    print(f"{signalees} PR signalée(s), {erreurs} erreur(s)")
+    return 1 if erreurs else 0
 
 if __name__ == "__main__":
     sys.exit(principal(os.environ["DEPOT"], os.environ.get("SHA_MAIN", "")))
