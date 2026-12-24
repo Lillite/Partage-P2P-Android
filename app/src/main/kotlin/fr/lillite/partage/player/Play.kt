@@ -12,6 +12,7 @@ object Play {
     /** Opens [items] from [start] in [PlayerActivity], which follows « Lecteur par défaut ». */
     fun open(context: Context, items: List<PlayItem>, start: Int = 0, forceBuiltIn: Boolean = false) {
         if (items.isEmpty()) return
+        PlayerSaver.preload(context)
         val ticket = PlayRequests.put(PlayRequests.Request(items, start.coerceIn(0, items.size - 1), forceBuiltIn))
         context.startActivity(
             Intent(context, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_TICKET, ticket)
@@ -37,7 +38,18 @@ object Play {
         val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, item.mime ?: fr.lillite.partage.FinishedFiles.mime(item.title))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         l.packageName?.let { i.setPackage(it) }
-        for ((k, v) in l.extras) {
+        // VLC gives the position back only from its video activity (its « Android Player Intents » page)
+        val mime = item.mime ?: fr.lillite.partage.FinishedFiles.mime(item.title)
+        if (mime.startsWith("video/")) l.component?.let { c -> android.content.ComponentName.unflattenFromString(c)?.let { i.component = it } }
+        extras(i, l.extras)
+        // the grant must reach the subtitle file too
+        if (subs.isNotEmpty()) i.clipData = android.content.ClipData.newRawUri("", uri).apply { subs.forEach { addItem(android.content.ClipData.Item(Uri.parse(it))) } }
+        return i
+    }
+
+    /** The extras of [ExternalPlayers.Launch] as Intent extras (lists of addresses as Parcelable[] of Uri). */
+    private fun extras(i: Intent, extras: Map<String, Any>) {
+        for ((k, v) in extras) {
             when (v) {
                 is String -> i.putExtra(k, v)
                 is Long -> i.putExtra(k, v)
@@ -46,9 +58,6 @@ object Play {
                 is List<*> -> i.putExtra(k, v.map { Uri.parse(it.toString()) as android.os.Parcelable }.toTypedArray())
             }
         }
-        // the grant must reach the subtitle file too
-        if (subs.isNotEmpty()) i.clipData = android.content.ClipData.newRawUri("", uri).apply { subs.forEach { addItem(android.content.ClipData.Item(Uri.parse(it))) } }
-        return i
     }
 
     private fun shareable(context: Context, uri: String): Uri {

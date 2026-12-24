@@ -1,17 +1,12 @@
 package fr.lillite.partage.player
 
-import android.app.Activity
-import android.content.Context
-import android.media.AudioManager
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +32,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.ScreenLockRotation
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -66,7 +62,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -91,7 +86,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** What the player shows over the picture, changed by the gestures (LG-6). */
-private class Overlay {
+internal class Overlay {
     var controls by mutableStateOf(true)
     var locked by mutableStateOf(false)
     var hint by mutableStateOf<String?>(null)
@@ -111,6 +106,8 @@ internal fun PlayerScreen(
     onClose: () -> Unit,
     onRotation: (Boolean) -> Unit,
     onPip: () -> Unit,
+    resume: ResumeOffer? = null,
+    onResume: (Boolean) -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize().background(Color.Black).testTag("lecteur")) {
         if (asking) AskDialog(items.firstOrNull(), onAnswer)
@@ -119,13 +116,14 @@ internal fun PlayerScreen(
             return@Box
         }
         val o = remember { Overlay() }
+        val state = rememberPlayerState(player)
         var aspect by remember { mutableStateOf(settings.aspect) }
         Picture(player, settings, aspect, o.zoom)
         if (inPip) return@Box
         if (settings.gestures) Gestures(player, settings, o)
         else Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { o.controls = !o.controls }) })
-        LaunchedEffect(o.controls, player.isPlaying) {
-            if (o.controls && player.isPlaying) {
+        LaunchedEffect(o.controls, state.playing) {
+            if (o.controls && state.playing) {
                 delay(HIDE_MS)
                 o.controls = false
             }
@@ -137,8 +135,16 @@ internal fun PlayerScreen(
                 o.hint = null
             }
         }
-        val current = items.firstOrNull { it.key == player.currentMediaItem?.mediaId }
+        val current = items.firstOrNull { it.key == state.mediaId }
+        resume?.let { r -> ResumeChip(r, onResume) }
         Missing(player, current)
+        state.error?.let { e ->
+            Text(
+                stringResource(R.string.lecteur_erreur, e),
+                Modifier.align(Alignment.Center).background(Color(0xCC000000), RoundedCornerShape(8.dp)).padding(16.dp).testTag("lecteur-erreur"),
+                color = Color.White,
+            )
+        }
         if (o.locked) {
             IconButton({
                 o.locked = false
@@ -150,7 +156,7 @@ internal fun PlayerScreen(
         }
         AnimatedVisibility(o.controls, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
             Controls(
-                player, settings, current, items, o,
+                player, state, settings, current, items, o,
                 aspect = aspect, onAspect = {
                     aspect = it
                     o.zoom = 1f
@@ -158,6 +164,25 @@ internal fun PlayerScreen(
                 onOutside = onOutside, onClose = onClose, onRotation = onRotation, onPip = onPip,
             )
         }
+    }
+}
+
+/** LG-5: « Reprendre à hh:mm », offered when the settings ask before resuming a file. */
+internal data class ResumeOffer(val key: String, val positionMs: Long)
+
+@Composable
+private fun ResumeChip(r: ResumeOffer, onResume: (Boolean) -> Unit) {
+    Box(Modifier.fillMaxSize().padding(bottom = 140.dp), contentAlignment = Alignment.BottomCenter) {
+        Row(Modifier.background(Color(0xCC000000), RoundedCornerShape(8.dp)).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton({ onResume(true) }, Modifier.testTag("lecteur-reprendre-a")) {
+                Text(stringResource(R.string.lecteur_reprendre_a, PlayerGestures.clock(r.positionMs)), color = Color.White)
+            }
+            TextButton({ onResume(false) }) { Text(stringResource(R.string.lecteur_depuis_debut), color = Color.White) }
+        }
+    }
+    LaunchedEffect(r) {
+        delay(RESUME_OFFER_MS)
+        onResume(false)
     }
 }
 
@@ -193,8 +218,10 @@ private fun Picture(player: ExoPlayer, s: PlayerSettings, aspect: Aspect, zoom: 
             val v = player.videoSize
             val native = if (v.width > 0 && v.height > 0) v.width * v.pixelWidthHeightRatio / v.height else 0f
             val stretch = if (r > 0f && native > 0f) r / native else 1f
-            scaleX = zoom * stretch
-            scaleY = zoom
+            // « Zoom » goes a step further than « Remplir », which only crops to the screen
+            val extra = if (aspect == Aspect.ZOOM) ZOOM_STEP else 1f
+            scaleX = zoom * stretch * extra
+            scaleY = zoom * extra
         },
     )
 }
@@ -211,100 +238,6 @@ private fun style(v: SubtitleView, s: PlayerSettings) {
         v.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * s.subtitleScale / 100f)
     }
     v.setBottomPaddingFraction(s.subtitleBottom / 100f)
-}
-
-/** LG-6: swipes seek, set the brightness (left) and the volume (right); double tap jumps; pinch zooms. */
-@Composable
-private fun Gestures(player: ExoPlayer, s: PlayerSettings, o: Overlay) {
-    val context = LocalContext.current
-    val slop = with(LocalDensity.current) { PlayerGestures.SLOP_DP.dp.toPx() }
-    val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-    Box(
-        Modifier.fillMaxSize()
-            .pointerInput(o.locked) {
-                if (o.locked) return@pointerInput
-                detectTransformGestures(panZoomLock = true) { _, _, z, _ -> if (z != 1f) o.zoom = PlayerGestures.zoom(o.zoom, z) }
-            }
-            .pointerInput(o.locked) {
-                detectTapGestures(
-                    onTap = { o.controls = !o.controls },
-                    onDoubleTap = { p ->
-                        if (o.locked) return@detectTapGestures
-                        when (PlayerGestures.tap(p.x, size.width.toFloat())) {
-                            PlayerGestures.Tap.BACK -> {
-                                player.seekBack()
-                                o.hint = PlayerGestures.delta(-s.seekSeconds * 1000L)
-                            }
-
-                            PlayerGestures.Tap.FORWARD -> {
-                                player.seekForward()
-                                o.hint = PlayerGestures.delta(s.seekSeconds * 1000L)
-                            }
-
-                            PlayerGestures.Tap.TOGGLE -> if (player.isPlaying) player.pause() else player.play()
-                        }
-                    },
-                )
-            }
-            .pointerInput(o.locked) {
-                if (o.locked) return@pointerInput
-                var start = Offset.Zero
-                var moved = Offset.Zero
-                var axis = PlayerGestures.Axis.NONE
-                var from = 0L
-                var level = 0f
-                detectDragGestures(
-                    onDragStart = { p ->
-                        start = p
-                        moved = Offset.Zero
-                        axis = PlayerGestures.Axis.NONE
-                        from = player.currentPosition
-                    },
-                    onDragEnd = { if (axis == PlayerGestures.Axis.SEEK) player.seekTo(PlayerGestures.seekTarget(from, player.duration.coerceAtLeast(0), moved.x, size.width.toFloat())) },
-                ) { change, drag ->
-                    change.consume()
-                    moved += drag
-                    if (axis == PlayerGestures.Axis.NONE) {
-                        axis = PlayerGestures.axis(start.x, size.width.toFloat(), moved.x, moved.y, slop)
-                        level = when (axis) {
-                            PlayerGestures.Axis.VOLUME -> audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                            PlayerGestures.Axis.BRIGHTNESS -> brightness(context)
-                            else -> 0f
-                        }
-                    }
-                    val h = size.height.toFloat()
-                    when (axis) {
-                        PlayerGestures.Axis.SEEK -> {
-                            val t = PlayerGestures.seekTarget(from, player.duration.coerceAtLeast(0), moved.x, size.width.toFloat())
-                            o.hint = PlayerGestures.clock(t) + "  (" + PlayerGestures.delta(t - from) + ")"
-                        }
-
-                        PlayerGestures.Axis.VOLUME -> {
-                            val v = PlayerGestures.level(level, moved.y, h)
-                            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                            audio.setStreamVolume(AudioManager.STREAM_MUSIC, (v * max).toInt(), 0)
-                            o.hint = context.getString(R.string.lecteur_volume, (v * 100).toInt())
-                        }
-
-                        PlayerGestures.Axis.BRIGHTNESS -> {
-                            val v = PlayerGestures.level(level, moved.y, h)
-                            (context as? Activity)?.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = v.coerceAtLeast(MIN_BRIGHTNESS) } }
-                            o.hint = context.getString(R.string.lecteur_luminosite, (v * 100).toInt())
-                        }
-
-                        PlayerGestures.Axis.NONE -> Unit
-                    }
-                }
-            },
-    )
-}
-
-private fun brightness(context: Context): Float {
-    val w = (context as? Activity)?.window ?: return DEFAULT_BRIGHTNESS
-    val b = w.attributes.screenBrightness
-    if (b >= 0) return b
-    return runCatching { android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) / MAX_SYSTEM_BRIGHTNESS }
-        .getOrDefault(DEFAULT_BRIGHTNESS)
 }
 
 /** LG-2: a clear message while the player waits for a part of the file that is not downloaded yet. */
@@ -329,6 +262,7 @@ private fun Missing(player: ExoPlayer, item: PlayItem?) {
 @Composable
 private fun Controls(
     player: ExoPlayer,
+    state: PlayerState,
     s: PlayerSettings,
     item: PlayItem?,
     items: List<PlayItem>,
@@ -340,7 +274,6 @@ private fun Controls(
     onRotation: (Boolean) -> Unit,
     onPip: () -> Unit,
 ) {
-    val state = rememberPlayerState(player)
     var menu by remember { mutableStateOf<PlayerMenu?>(null) }
     var more by remember { mutableStateOf(false) }
     var rotationLocked by remember { mutableStateOf(false) }
@@ -382,8 +315,8 @@ private fun Controls(
             }
         }
         Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ player.seekToPreviousMediaItem() }, enabled = state.hasPrevious) { Icon(Icons.Filled.SkipPrevious, stringResource(R.string.lecteur_precedent), tint = Color.White) }
-            IconButton({ player.seekBack() }) { Icon(Icons.Filled.Replay10, stringResource(R.string.lecteur_reculer, s.seekSeconds), tint = Color.White) }
+            IconButton({ player.seekToPrevious() }, enabled = state.hasPrevious) { Icon(Icons.Filled.SkipPrevious, stringResource(R.string.lecteur_precedent), tint = Color.White) }
+            IconButton({ step(player, -s.seekSeconds) }) { Icon(Icons.Filled.Replay10, stringResource(R.string.lecteur_reculer, s.seekSeconds), tint = Color.White) }
             IconButton({ if (player.isPlaying) player.pause() else {
                 if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
                 player.play()
@@ -394,7 +327,7 @@ private fun Controls(
                     Modifier.size(56.dp), tint = Color.White,
                 )
             }
-            IconButton({ player.seekForward() }) { Icon(Icons.Filled.Forward10, stringResource(R.string.lecteur_avancer, s.seekSeconds), tint = Color.White) }
+            IconButton({ step(player, s.seekSeconds) }) { Icon(Icons.Filled.Forward10, stringResource(R.string.lecteur_avancer, s.seekSeconds), tint = Color.White) }
             IconButton({ player.seekToNextMediaItem() }, enabled = state.hasNext) { Icon(Icons.Filled.SkipNext, stringResource(R.string.lecteur_suivant), tint = Color.White) }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -419,7 +352,7 @@ private fun Controls(
                     rotationLocked = !rotationLocked
                     onRotation(rotationLocked)
                 }) {
-                    Icon(if (rotationLocked) Icons.Filled.Lock else Icons.Filled.ScreenRotation, stringResource(if (rotationLocked) R.string.lecteur_rotation_libre else R.string.lecteur_rotation_bloquer), tint = Color.White)
+                    Icon(if (rotationLocked) Icons.Filled.ScreenLockRotation else Icons.Filled.ScreenRotation, stringResource(if (rotationLocked) R.string.lecteur_rotation_libre else R.string.lecteur_rotation_bloquer), tint = Color.White)
                 }
                 if (s.pictureInPicture && state.video) IconButton(onPip) { Icon(Icons.Filled.PictureInPictureAlt, stringResource(R.string.lecteur_image_dans_image), tint = Color.White) }
                 IconButton({ o.locked = true }) { Icon(Icons.Filled.LockOpen, stringResource(R.string.lecteur_verrouiller), tint = Color.White) }
@@ -504,8 +437,7 @@ private const val HIDE_MS = 4_000L
 private const val HINT_MS = 1_200L
 private const val POLL_MS = 1_000L
 private const val AVAILABILITY_MS = 2_000L
-private const val MIN_BRIGHTNESS = 0.01f
-private const val DEFAULT_BRIGHTNESS = 0.5f
-private const val MAX_SYSTEM_BRIGHTNESS = 255f
 private const val RATIO_16_9 = 16f / 9f
 private const val RATIO_4_3 = 4f / 3f
+private const val ZOOM_STEP = 1.25f
+private const val RESUME_OFFER_MS = 10_000L

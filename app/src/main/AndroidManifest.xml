@@ -54,6 +54,11 @@
     <queries>
         <package android:name="fr.lillite.partage.rar" />
         <package android:name="fr.lillite.partage.python" />
+        <!-- LG-7: outside players the built-in player can hand a file to -->
+        <package android:name="org.videolan.vlc" />
+        <package android:name="is.xyz.mpv" />
+        <package android:name="com.mxtech.videoplayer.ad" />
+        <package android:name="com.mxtech.videoplayer.pro" />
         <!-- Voice search (CF-41): Android's own speech recognition, if the phone has one -->
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />

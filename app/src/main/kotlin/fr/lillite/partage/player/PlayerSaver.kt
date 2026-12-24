@@ -1,6 +1,8 @@
 package fr.lillite.partage.player
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import fr.lillite.partage.core.media.ResumeBook
@@ -11,7 +13,8 @@ import java.util.concurrent.Executors
  * position is read on the main thread (Media3's rule) and written on a thread of its own.
  */
 object PlayerSaver {
-    @Volatile var items: Map<String, PlayItem> = emptyMap()
+    /** Written on the main thread; Compose state, so the player screen follows a subtitle change. */
+    var items: Map<String, PlayItem> by androidx.compose.runtime.mutableStateOf(emptyMap())
 
     private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "lecteur-reprise").apply { isDaemon = true } }
 
@@ -30,9 +33,40 @@ object PlayerSaver {
         )
     }
 
+    /** Keeps [e], unless « Reprendre la lecture » is off. */
     fun save(context: Context, e: ResumeBook.Entry) {
         val app = context.applicationContext
+        if ((app as? fr.lillite.partage.PartageApp)?.prefs?.settings?.value?.player?.resume == false) return
         writer.execute { ResumeStore.of(app).put(e) }
+    }
+
+    /** Reads the positions' file ahead, off the main thread, so the player finds it loaded. */
+    fun preload(context: Context) {
+        val app = context.applicationContext
+        writer.execute { ResumeStore.of(app) }
+    }
+
+    /**
+     * LG-5: the file [old] was left for another one: finished ([finished], the queue went on by
+     * itself) it leaves « Reprendre », else its position is kept. Main thread.
+     */
+    fun left(context: Context, p: Player, old: Player.PositionInfo, finished: Boolean) {
+        val id = old.mediaItem?.mediaId?.takeIf { it.isNotEmpty() } ?: return
+        val app = context.applicationContext
+        if (finished) {
+            writer.execute { ResumeStore.of(app).forget(id) }
+            return
+        }
+        val w = androidx.media3.common.Timeline.Window()
+        val duration = if (old.mediaItemIndex < p.currentTimeline.windowCount) p.currentTimeline.getWindow(old.mediaItemIndex, w).durationMs else C.TIME_UNSET
+        val item = items[id]
+        save(
+            context,
+            ResumeBook.Entry(
+                key = id, title = item?.title ?: old.mediaItem?.mediaMetadata?.title?.toString().orEmpty(), positionMs = old.positionMs,
+                durationMs = if (duration == C.TIME_UNSET) -1 else duration, updatedAt = System.currentTimeMillis(), source = item?.path ?: item?.uri.orEmpty(),
+            ),
+        )
     }
 
     /** Saves what the service's player shows, if anything. Main thread. */

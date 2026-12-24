@@ -27,6 +27,24 @@ import kotlinx.coroutines.withContext
  */
 @OptIn(UnstableApi::class)
 object MediaInspect {
+    /** LG-8: the words of the media sheet in the app's language. */
+    fun words(context: Context): MediaFacts.Words {
+        val r = context.resources
+        val fr = r.configuration.locales[0].language == "fr"
+        return MediaFacts.Words(
+            video = r.getString(fr.lillite.partage.R.string.lecteur_type_video),
+            audio = r.getString(fr.lillite.partage.R.string.lecteur_type_audio),
+            text = r.getString(fr.lillite.partage.R.string.lecteur_type_texte),
+            other = r.getString(fr.lillite.partage.R.string.lecteur_type_autre),
+            mono = r.getString(fr.lillite.partage.R.string.lecteur_mono),
+            stereo = r.getString(fr.lillite.partage.R.string.lecteur_stereo),
+            channels = r.getString(fr.lillite.partage.R.string.lecteur_canaux),
+            fps = r.getString(fr.lillite.partage.R.string.lecteur_ips),
+            locale = r.configuration.locales[0],
+            quote = if (fr) MediaFacts.Words.FR.quote else MediaFacts.Words.EN.quote,
+        )
+    }
+
     data class Facts(val durationMs: Long, val tracks: List<MediaFacts.Track>, val chapters: List<MediaFacts.Chapter>)
 
     suspend fun facts(context: Context, uri: String): Facts = withContext(Dispatchers.Main) {
@@ -71,7 +89,7 @@ object MediaInspect {
     }
 
     private fun chapter(e: Metadata.Entry): MediaFacts.Chapter? {
-        if (e.javaClass.simpleName != "Chapter") return null
+        if (!isChapter(e.javaClass)) return null
         fun field(vararg names: String): Any? = names.firstNotNullOfOrNull { n ->
             runCatching { e.javaClass.getField(n).get(e) }.getOrNull()
                 ?: runCatching { e.javaClass.getMethod("get" + n.replaceFirstChar { it.uppercase() }).invoke(e) }.getOrNull()
@@ -80,6 +98,14 @@ object MediaInspect {
         val startMs = startUs?.let { it / 1000 } ?: (field("startTimeMs") as? Number)?.toLong() ?: return null
         val title = (field("title", "name") as? CharSequence)?.toString().orEmpty()
         return MediaFacts.Chapter(startMs, title)
+    }
+
+    /** A chapter entry: the type, one of its parents or interfaces is named « Chapter » (kept by R8, see proguard-rules.pro). */
+    private fun isChapter(c: Class<*>?): Boolean {
+        if (c == null || c == Any::class.java) return false
+        val n = c.simpleName
+        if (n == "Chapter" || n.endsWith("ChapterEntry")) return true
+        return c.interfaces.any { isChapter(it) } || isChapter(c.superclass)
     }
 
     /**
@@ -91,11 +117,19 @@ object MediaInspect {
         val frames = ArrayList<Pair<Long, Bitmap>>()
         FrameExtractor.Builder(context, MediaItem.fromUri(uri)).build().use { x ->
             for ((i, t) in times.withIndex()) {
-                frames += t to x.getFrame(t).await().bitmap
+                frames += t to small(x.getFrame(t).await().bitmap)
                 progress(i + 1)
             }
         }
         withContext(Dispatchers.Default) { draw(frames, count) }
+    }
+
+    /** One cell of the sheet, scaled down as soon as it arrives: 16 full 4K frames would not fit in memory. */
+    private fun small(b: Bitmap): Bitmap {
+        if (b.width <= CELL_W) return b
+        val s = Bitmap.createScaledBitmap(b, CELL_W, (CELL_W.toFloat() * b.height / b.width).toInt().coerceAtLeast(1), true)
+        if (s !== b) b.recycle()
+        return s
     }
 
     private fun draw(frames: List<Pair<Long, Bitmap>>, count: Int): Bitmap {

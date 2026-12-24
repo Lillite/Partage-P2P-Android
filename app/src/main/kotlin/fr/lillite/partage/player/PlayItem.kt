@@ -6,7 +6,16 @@ import fr.lillite.partage.core.media.SubtitleNeighbours
 import java.io.File
 
 /** LG-4: a subtitle file the player loads next to the film. */
-data class SubFile(val uri: String, val mime: String, val language: String?, val label: String, val forced: Boolean = false, val ext: String = "srt")
+data class SubFile(
+    val uri: String,
+    val mime: String,
+    val language: String?,
+    val label: String,
+    val forced: Boolean = false,
+    val ext: String = "srt",
+    /** A file added by hand: chosen at once (LG-4), whatever its language. */
+    val added: Boolean = false,
+)
 
 /**
  * One file the built-in player plays: a finished file (file:// of the downloads folder or a
@@ -42,6 +51,9 @@ object PlayItems {
             item(f, if (nearby) subtitles(dir, n, names) else emptyList())
         }
     }
+
+    /** One file alone, for its media sheet or its contact sheet (LG-8, LG-9). No disk listing. */
+    fun single(f: File): PlayItem = item(f, emptyList())
 
     private fun item(f: File, subs: List<SubFile>) = PlayItem(
         key = ResumeBook.fileKey(f.absolutePath), title = f.name, uri = android.net.Uri.fromFile(f).toString(),
@@ -86,10 +98,10 @@ object PlayItems {
         val names = inFolder.map { rel(it.path) }
         val byName = inFolder.associateBy { rel(it.path) }
         val queue = listOf(rel(current.path)) + PlayQueue.after(rel(current.path), names.filter { '/' !in it })
-        return queue.mapNotNull { n ->
-            val f = byName[n] ?: return@mapNotNull null
+        val all = queue.map { n ->
+            val f = byName[n] ?: return@map null
             val onDisk = File(savePath, f.path)
-            val uri = if (f.done && onDisk.isFile) android.net.Uri.fromFile(onDisk).toString() else url(f.index) ?: return@mapNotNull null
+            val uri = if (f.done && onDisk.isFile) android.net.Uri.fromFile(onDisk).toString() else url(f.index) ?: return@map null
             val subs = if (!nearby) emptyList() else SubtitleNeighbours.find(n, names).mapNotNull { s ->
                 val sf = byName[s.path] ?: return@mapNotNull null
                 val sd = File(savePath, sf.path)
@@ -101,5 +113,7 @@ object PlayItems {
                 torrentId = id, fileIndex = f.index, path = onDisk.absolutePath, sizeBytes = f.size,
             )
         }
+        // the file asked for comes first or nothing plays: never the next episode in its place
+        return if (all.firstOrNull() == null) emptyList() else all.filterNotNull()
     }
 }

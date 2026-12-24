@@ -66,9 +66,9 @@ internal fun PlayerMenus(m: PlayerMenu, player: ExoPlayer, s: PlayerSettings, it
         PlayerMenu.CHAPTERS -> ChapterDialog(player, close)
         PlayerMenu.SPEED -> SpeedDialog(player, close)
         PlayerMenu.INFO -> InfoDialog(item, player, close)
-        PlayerMenu.SHEET -> item?.let { SheetDialog(it, player, close) } ?: close()
+        PlayerMenu.SHEET -> if (item != null) SheetDialog(item, player, close) else LaunchedEffect(Unit) { close() }
         PlayerMenu.QUEUE -> QueueDialog(player, items, close)
-        PlayerMenu.OUTSIDE -> item?.let { OutsideDialog(it, onOutside, close) } ?: close()
+        PlayerMenu.OUTSIDE -> if (item != null) OutsideDialog(item, onOutside, close) else LaunchedEffect(Unit) { close() }
     }
 }
 
@@ -87,9 +87,9 @@ internal fun Choice(text: String, selected: Boolean, enabled: Boolean = true, ta
 }
 
 /** LG-3: a track's name: its label, language and what it is. */
-internal fun trackName(f: androidx.media3.common.Format, index: Int): String {
+internal fun trackName(f: androidx.media3.common.Format, index: Int, words: MediaFacts.Words): String {
     val lang = f.language?.takeIf { it != "und" }?.let { Locale.forLanguageTag(it).getDisplayName(Locale.getDefault()) }
-    val facts = MediaFacts.line(MediaInspect.track(f)).substringAfter(" : ")
+    val facts = MediaFacts.facts(MediaInspect.track(f), words)
     return listOfNotNull(f.label, lang, facts).distinct().joinToString(" · ").ifBlank { "#${index + 1}" }
 }
 
@@ -97,6 +97,8 @@ internal fun trackName(f: androidx.media3.common.Format, index: Int): String {
 @OptIn(UnstableApi::class)
 @Composable
 private fun TrackDialog(player: ExoPlayer, type: Int, title: Int, close: () -> Unit) {
+    val context = LocalContext.current
+    val words = remember { MediaInspect.words(context) }
     val groups = player.currentTracks.groups.filter { it.type == type }
     AlertDialog(
         onDismissRequest = close,
@@ -109,7 +111,7 @@ private fun TrackDialog(player: ExoPlayer, type: Int, title: Int, close: () -> U
                     for (i in 0 until g.length) {
                         val f = g.getTrackFormat(i)
                         val k = n++
-                        Choice(trackName(f, k), g.isTrackSelected(i), g.isTrackSupported(i), "piste-$type-$k") {
+                        Choice(trackName(f, k, words), g.isTrackSelected(i), g.isTrackSupported(i), "piste-$type-$k") {
                             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                                 .setTrackTypeDisabled(type, false)
                                 .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
@@ -140,10 +142,11 @@ private fun SubtitleDialog(player: ExoPlayer, item: PlayItem?, close: () -> Unit
             context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
         }.getOrNull() ?: uri.lastPathSegment.orEmpty()
         val ext = name.substringAfterLast('.', "srt")
-        val sub = SubFile(uri.toString(), SubtitleNeighbours.mimeOf(ext), SubtitleNeighbours.languageOf(name.substringBeforeLast('.').substringAfterLast('.')), name, ext = ext)
+        val sub = SubFile(uri.toString(), SubtitleNeighbours.mimeOf(ext), SubtitleNeighbours.languageOf(name.substringBeforeLast('.').substringAfterLast('.')), name, ext = ext, added = true)
         SubtitleSwap.add(player, item, sub)
         close()
     }
+    val words = remember { MediaInspect.words(context) }
     val groups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
     val off = player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) || groups.none { it.isSelected }
     AlertDialog(
@@ -159,7 +162,7 @@ private fun SubtitleDialog(player: ExoPlayer, item: PlayItem?, close: () -> Unit
                 groups.forEach { g ->
                     for (i in 0 until g.length) {
                         val k = n++
-                        Choice(trackName(g.getTrackFormat(i), k), !off && g.isTrackSelected(i), g.isTrackSupported(i), "sous-titres-$k") {
+                        Choice(trackName(g.getTrackFormat(i), k, words), !off && g.isTrackSelected(i), g.isTrackSupported(i), "sous-titres-$k") {
                             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                                 .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
@@ -177,7 +180,8 @@ private fun SubtitleDialog(player: ExoPlayer, item: PlayItem?, close: () -> Unit
                     TextButton({
                         scope.launch {
                             SubtitleDelays.set(item.key, offset)
-                            SubtitleSwap.shifted(context, player, item, offset)
+                            val failed = SubtitleSwap.shifted(context, player, item, offset)
+                            if (failed > 0) android.widget.Toast.makeText(context, context.getString(R.string.lecteur_decalage_echec, failed), android.widget.Toast.LENGTH_LONG).show()
                             close()
                         }
                     }) { Text(stringResource(R.string.lecteur_appliquer)) }
@@ -211,33 +215,68 @@ internal object SubtitleDelays {
 
 /** Changing the subtitles of the file playing: its MediaItem is rebuilt, the position kept. */
 internal object SubtitleSwap {
-    fun add(player: ExoPlayer, item: PlayItem, sub: SubFile) = replace(player, item.copy(subtitles = listOf(sub) + item.subtitles), selectFirst = true)
+    fun add(player: ExoPlayer, item: PlayItem, sub: SubFile) = replace(player, item.copy(subtitles = listOf(sub) + item.subtitles.map { it.copy(added = false) }), select = sub)
 
-    /** LG-4: each subtitle file of [item] rewritten [offsetMs] later (a copy in the cache, the original untouched). */
-    suspend fun shifted(context: android.content.Context, player: ExoPlayer, item: PlayItem, offsetMs: Long) {
+    /**
+     * LG-4: each subtitle file of [item] rewritten [offsetMs] later (a copy in the cache, the
+     * original untouched; the local stream read too, any encoding written back as UTF-8).
+     * Returns how many files could not be read (they stay as they were).
+     */
+    suspend fun shifted(context: android.content.Context, player: ExoPlayer, item: PlayItem, offsetMs: Long): Int {
         val dir = File(context.cacheDir, "lecteur-sous-titres").apply { mkdirs() }
+        var failed = 0
         val subs = withContext(Dispatchers.IO) {
             item.subtitles.map { s ->
                 val original = SubtitleDelays.original(s)
                 runCatching {
-                    val text = context.contentResolver.openInputStream(android.net.Uri.parse(original.uri))!!.use { it.readBytes().decodeToString() }
+                    val text = SubtitleShift.decode(read(context, original.uri))
                     val out = File(dir, "${original.uri.hashCode().toUInt()}-$offsetMs.${original.ext}")
                     out.writeBytesAtomically(SubtitleShift.shift(text, original.ext, offsetMs).toByteArray())
                     original.copy(uri = android.net.Uri.fromFile(out).toString()).also { SubtitleDelays.remember(it, original) }
-                }.getOrDefault(s)
+                }.getOrElse {
+                    failed++
+                    s
+                }
             }
         }
-        replace(player, item.copy(subtitles = subs), selectFirst = false)
+        replace(player, item.copy(subtitles = subs), select = null)
+        return failed
     }
 
-    private fun replace(player: ExoPlayer, item: PlayItem, selectFirst: Boolean) {
+    /** The bytes of a subtitle file: content:// or file:// by the resolver, the local stream by HTTP. */
+    private fun read(context: android.content.Context, uri: String): ByteArray {
+        val u = android.net.Uri.parse(uri)
+        if (u.scheme == "http" || u.scheme == "https") {
+            val c = java.net.URL(uri).openConnection().apply {
+                connectTimeout = READ_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+            }
+            return c.getInputStream().use { it.readBytes() }
+        }
+        return requireNotNull(context.contentResolver.openInputStream(u)) { "illisible" }.use { it.readBytes() }
+    }
+
+    private fun replace(player: ExoPlayer, item: PlayItem, select: SubFile?) {
         val i = player.currentMediaItemIndex
         val pos = player.currentPosition
         PlayerSaver.items = PlayerSaver.items + (item.key to item)
         player.replaceMediaItem(i, PlayerActivity.mediaItem(item))
         player.seekTo(i, pos)
-        if (selectFirst) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
+        if (select == null) return
+        // the file added is chosen over any track picked before, as soon as the tracks are known
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).clearOverridesOfType(C.TRACK_TYPE_TEXT).build()
+        val id = PlayerActivity.subtitleId(select)
+        player.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                val g = tracks.groups.firstOrNull { gr -> gr.type == C.TRACK_TYPE_TEXT && (0 until gr.length).any { gr.getTrackFormat(it).id?.contains(id) == true } } ?: return
+                player.removeListener(this)
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
+            }
+        })
     }
+
+    private const val READ_TIMEOUT_MS = 15_000
 }
 
 /** LG-3: the chapters of the file (Matroska, MP4), each a jump. */
@@ -270,11 +309,12 @@ private fun ChapterDialog(player: ExoPlayer, close: () -> Unit) {
 
 /** LG-8: the facts of the file, read by the inspector (also before the file is finished). */
 @Composable
-private fun InfoDialog(item: PlayItem?, player: ExoPlayer, close: () -> Unit) {
+internal fun InfoDialog(item: PlayItem?, player: ExoPlayer?, close: () -> Unit) {
     val context = LocalContext.current
     var facts by remember { mutableStateOf<MediaInspect.Facts?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
-    val uri = item?.uri ?: player.currentMediaItem?.localConfiguration?.uri?.toString()
+    val uri = item?.uri ?: player?.currentMediaItem?.localConfiguration?.uri?.toString()
+    val words = remember { MediaInspect.words(context) }
     LaunchedEffect(uri) {
         if (uri == null) return@LaunchedEffect
         runCatching { MediaInspect.facts(context, uri) }.onSuccess { facts = it }.onFailure { failed = it.message ?: it.javaClass.simpleName }
@@ -291,8 +331,8 @@ private fun InfoDialog(item: PlayItem?, player: ExoPlayer, close: () -> Unit) {
                         val name = item?.title.orEmpty()
                         Text(stringResource(R.string.lecteur_infos_conteneur, MediaFacts.container(name)))
                         if (f.durationMs > 0) Text(stringResource(R.string.lecteur_infos_duree, PlayerGestures.clock(f.durationMs)))
-                        MediaFacts.overallRate(item?.sizeBytes ?: -1, f.durationMs)?.let { Text(stringResource(R.string.lecteur_infos_debit, MediaFacts.rate(it))) }
-                        f.tracks.forEach { Text(MediaFacts.line(it)) }
+                        MediaFacts.overallRate(item?.sizeBytes ?: -1, f.durationMs)?.let { Text(stringResource(R.string.lecteur_infos_debit, MediaFacts.rate(it, words))) }
+                        f.tracks.forEach { Text(MediaFacts.line(it, words)) }
                         if (f.chapters.isNotEmpty()) Text(stringResource(R.string.lecteur_infos_chapitres, f.chapters.size))
                     }
 
@@ -308,7 +348,7 @@ private fun InfoDialog(item: PlayItem?, player: ExoPlayer, close: () -> Unit) {
 
 /** LG-9: the contact sheet: 9, 12 or 16 frames, saved where the user picks, or shared. */
 @Composable
-private fun SheetDialog(item: PlayItem, player: ExoPlayer, close: () -> Unit) {
+internal fun SheetDialog(item: PlayItem, player: ExoPlayer?, close: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var count by remember { mutableIntStateOf(ContactSheet.MIN) }
@@ -347,7 +387,7 @@ private fun SheetDialog(item: PlayItem, player: ExoPlayer, close: () -> Unit) {
                 TextButton({
                     done = 0
                     scope.launch {
-                        val d = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: runCatching { MediaInspect.facts(context, item.uri).durationMs }.getOrDefault(-1)
+                        val d = player?.duration?.takeIf { it != C.TIME_UNSET && it > 0 } ?: runCatching { MediaInspect.facts(context, item.uri).durationMs }.getOrDefault(-1)
                         runCatching { MediaInspect.sheet(context, item.uri, d, count) { done = it } }
                             .onSuccess { sheet = it }.onFailure {
                                 failed = it.message ?: it.javaClass.simpleName

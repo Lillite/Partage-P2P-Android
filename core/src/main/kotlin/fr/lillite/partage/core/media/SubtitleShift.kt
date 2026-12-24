@@ -9,6 +9,28 @@ object SubtitleShift {
     private val SRT_VTT = Regex("""(?<![\d:.,])(?:(\d{1,2}):)?(\d{2}):(\d{2})([,.])(\d{3})(?!\d)""")
     private val ASS = Regex("""(?<![\d:.])(\d):(\d{2}):(\d{2})\.(\d{2})(?!\d)""")
 
+    /**
+     * LG-4: the text of a subtitle file: UTF-8 or UTF-16 by their mark, UTF-8 when it reads as
+     * such, else Windows-1252 (most old French and English SRT files), never replacement marks.
+     */
+    fun decode(bytes: ByteArray): String {
+        fun starts(vararg b: Int) = bytes.size >= b.size && b.indices.all { bytes[it] == b[it].toByte() }
+        return when {
+            starts(0xEF, 0xBB, 0xBF) -> String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+
+            starts(0xFF, 0xFE) -> String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+
+            starts(0xFE, 0xFF) -> String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+
+            else -> runCatching {
+                Charsets.UTF_8.newDecoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                    .decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+            }.getOrElse { String(bytes, charset("windows-1252")) }
+        }
+    }
+
     fun shift(text: String, ext: String, offsetMs: Long): String {
         if (offsetMs == 0L) return text
         return when (ext.lowercase()) {

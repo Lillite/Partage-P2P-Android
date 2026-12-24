@@ -542,4 +542,18 @@
     <string name="lecteur_reprendre">Reprendre</string>
     <string name="lecteur_vlc">VLC</string>
     <string name="lecteur_volume">Volume %1$d %%</string>
+    <string name="lecteur_reprendre_a">Reprendre à %1$s</string>
+    <string name="lecteur_depuis_debut">Depuis le début</string>
+    <string name="lecteur_decalage_echec">%1$d fichier(s) de sous-titres n\'ont pas pu être lus : leur décalage n\'a pas changé.</string>
+    <string name="lecteur_erreur">Lecture impossible : %1$s. Réessaie avec Lecture, ou « Ouvrir avec » une autre appli.</string>
+    <string name="lecteur_type_video">Vidéo</string>
+    <string name="lecteur_type_audio">Audio</string>
+    <string name="lecteur_type_texte">Sous-titres</string>
+    <string name="lecteur_type_autre">Autre</string>
+    <string name="lecteur_mono">mono</string>
+    <string name="lecteur_stereo">stéréo</string>
+    <string name="lecteur_canaux">%1$d canaux</string>
+    <string name="lecteur_ips">i/s</string>
+    <string name="lecteur_infos_media">Infos du média</string>
+    <string name="lecteur_planche_menu">Planche de captures</string>
 </resources>

@@ -16,12 +16,14 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
@@ -37,6 +39,7 @@ import fr.lillite.partage.core.media.ExternalPlayers
 import fr.lillite.partage.core.media.PlayerSettings
 import fr.lillite.partage.core.media.ResumeBook
 import fr.lillite.partage.core.media.Rotation
+import kotlinx.coroutines.launch
 
 /**
  * LG-1 to LG-11: the built-in player, full screen. It opens a queue handed by [Play.open], or the
@@ -52,7 +55,8 @@ class PlayerActivity : ComponentActivity() {
     private var inPip by mutableStateOf(false)
     private var asking by mutableStateOf(false)
     private var request: PlayRequests.Request? = null
-    private lateinit var settings: PlayerSettings
+    private var settings by mutableStateOf(PlayerSettings())
+    private var resume by mutableStateOf<ResumeOffer?>(null)
     private var externalFor: PlayItem? = null
 
     private val external = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -64,7 +68,9 @@ class PlayerActivity : ComponentActivity() {
             ExternalPlayers.position(b.get("extra_position")) ?: ExternalPlayers.position(b.get("position"))
         }
         if (item != null && pos != null) {
-            PlayerSaver.save(this, ResumeBook.Entry(item.key, item.title, pos, -1, System.currentTimeMillis(), item.path ?: item.uri))
+            // the duration the built-in player saw, so a file seen to its end leaves « Reprendre »
+            val duration = ResumeStore.of(this).get(item.key)?.durationMs ?: -1
+            PlayerSaver.save(this, ResumeBook.Entry(item.key, item.title, pos, duration, System.currentTimeMillis(), item.path ?: item.uri))
         }
         if (player == null) finish()
     }
@@ -76,21 +82,36 @@ class PlayerActivity : ComponentActivity() {
         request = PlayRequests.take(intent.getStringExtra(EXTRA_TICKET))
         WindowCompat.setDecorFitsSystemWindows(window, false)
         immersive()
+        // LG-10: the settings changed while the player is open apply here too (seek step, gestures, style)
+        lifecycleScope.launch {
+            app.prefs.settings.collect { settings = it.player.clamped() }
+        }
         route(request)
         setContent {
-            MaterialTheme(colorScheme = if (dark(app)) darkColorScheme() else lightColorScheme()) {
+            val theme by app.prefs.settings.collectAsState()
+            MaterialTheme(colorScheme = if (dark(theme.theme)) darkColorScheme() else lightColorScheme()) {
                 PlayerScreen(
                     player = player, settings = settings, inPip = inPip, asking = asking,
-                    items = request?.items ?: PlayerSaver.items.values.toList(),
+                    // while asking, the file asked about; then the queue playing (it follows subtitle changes)
+                    items = if (asking) request?.let { listOf(it.items[it.start]) }.orEmpty() else PlayerSaver.items.values.toList(),
                     onAnswer = ::answer, onOutside = { item, pkg -> outsideFromPlayer(item, pkg) },
                     onClose = { finish() }, onRotation = ::rotation, onPip = ::enterPip,
+                    resume = resume, onResume = ::resumeAnswer,
                 )
             }
         }
     }
 
+    /** « Reprendre à … » answered: jump there, or stay at the start. */
+    private fun resumeAnswer(yes: Boolean) {
+        val r = resume ?: return
+        resume = null
+        val p = player ?: return
+        if (yes && p.currentMediaItem?.mediaId == r.key) p.seekTo(r.positionMs)
+    }
+
     @androidx.compose.runtime.Composable
-    private fun dark(app: PartageApp): Boolean = when (app.prefs.settings.value.theme) {
+    private fun dark(theme: String): Boolean = when (theme) {
         "dark" -> true
         "light" -> false
         else -> isSystemInDarkTheme()
@@ -125,7 +146,8 @@ class PlayerActivity : ComponentActivity() {
 
     private fun openOutside(item: PlayItem, pkg: String?, positionMs: Long) {
         externalFor = item
-        val intent = Play.external(this, item, pkg, positionMs, -1, item.subtitles.firstOrNull())
+        val duration = ResumeStore.of(this).get(item.key)?.durationMs ?: -1
+        val intent = Play.external(this, item, pkg, positionMs, duration, item.subtitles.firstOrNull())
         val launched = runCatching {
             external.launch(if (pkg == null) Intent.createChooser(intent, getString(fr.lillite.partage.R.string.lecteur_ouvrir_avec)) else intent)
         }.isSuccess
@@ -152,45 +174,87 @@ class PlayerActivity : ComponentActivity() {
         controller = f
         f.addListener({
             if (isDestroyed) return@addListener
-            val p = PlaybackService.current ?: return@addListener finish()
-            request?.let { load(p, it) }
+            val r = request
             request = null
-            p.addListener(watcher)
-            player = p
-            follow(p.videoSize)
+            if (r != null) load(r) else attach(PlaybackService.current ?: return@addListener finish())
         }, mainExecutor)
     }
 
-    private fun load(p: ExoPlayer, r: PlayRequests.Request) {
+    /** Shows [p]: the service's player, or the new one it built for new settings. */
+    private fun attach(p: ExoPlayer) {
+        if (p === player) return
+        player?.removeListener(watcher)
+        p.addListener(watcher)
+        player = p
+        follow(p.videoSize)
+    }
+
+    private fun load(r: PlayRequests.Request) {
+        val p = PlaybackService.instance?.fresh(settings) ?: PlaybackService.current ?: return finish()
         PlayerSaver.saveNow(this)
+        attach(p)
         PlayerSaver.items = r.items.associateBy { it.key }
         val start = r.items[r.start]
-        p.setMediaItems(r.items.map(::mediaItem), r.start, startPosition(start))
+        p.setMediaItems(r.items.map(::mediaItem), r.start, arrive(p, start.key))
         p.repeatMode = Player.REPEAT_MODE_OFF
         p.pauseAtEndOfMediaItems = !settings.playNext
         p.prepare()
         p.playWhenReady = true
     }
 
+    /**
+     * LG-3, LG-5: a file starts: its own audio and subtitle languages come back, and its position
+     * is returned (resume without asking) or offered (« Reprendre à … »). Returns where to start.
+     */
+    private fun arrive(p: ExoPlayer, key: String): Long {
+        val saved = if (settings.resume) ResumeStore.of(this).get(key) else null
+        val lang = resources.configuration.locales[0].language
+        p.trackSelectionParameters = PlayerFactory.tracks(p, settings, lang).buildUpon().apply {
+            saved?.audioLanguage?.let { setPreferredAudioLanguages(it, *settings.audioOrder(lang).toTypedArray()) }
+            saved?.subtitleLanguage?.let {
+                setPreferredTextLanguages(it, *settings.subtitleOrder(lang).toTypedArray())
+                setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false)
+            }
+        }.build()
+        val at = saved?.positionMs ?: 0
+        resume = if (at > 0 && !settings.resumeWithoutAsking) ResumeOffer(key, at) else null
+        return if (settings.resumeWithoutAsking) at else 0
+    }
+
     private val watcher = object : Player.Listener {
-        override fun onVideoSizeChanged(videoSize: VideoSize) = follow(videoSize)
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            follow(videoSize)
+            screenOn()
+        }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             val p = player ?: return
-            if (settings.keepScreenOn && isPlaying && p.videoSize.width > 0) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            screenOn()
             if (!isPlaying) PlayerSaver.snapshot(p)?.let { PlayerSaver.save(this@PlayerActivity, it) }
             updatePip()
         }
 
+        /** LG-5: the file left keeps its position, or leaves « Reprendre » when the queue went on by itself. */
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            val p = player ?: return
+            if (oldPosition.mediaItem?.mediaId == newPosition.mediaItem?.mediaId) return
+            PlayerSaver.left(this@PlayerActivity, p, oldPosition, reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION)
+        }
+
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val p = player ?: return
-            // the next file starts where it was left (LG-5)
-            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && settings.resume) {
-                val key = mediaItem?.mediaId ?: return
-                ResumeStore.of(this@PlayerActivity).get(key)?.let { p.seekTo(it.positionMs) }
-            }
+            // a queue loaded by [load] has already been through [arrive]
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return
+            val key = mediaItem?.mediaId ?: return
+            val at = arrive(p, key)
+            if (at > 0) p.seekTo(at)
         }
+    }
+
+    private fun screenOn() {
+        val p = player ?: return
+        if (settings.keepScreenOn && p.isPlaying && p.videoSize.width > 0) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     /** LG-6: rotation that follows the picture, the phone, or stays put. */
@@ -254,6 +318,14 @@ class PlayerActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPip = isInPictureInPictureMode
+        // the picture-in-picture window closed (not brought back full screen): a video stops there
+        if (!isInPictureInPictureMode && lifecycle.currentState == androidx.lifecycle.Lifecycle.State.CREATED) {
+            player?.let { p ->
+                PlayerSaver.snapshot(p)?.let { PlayerSaver.save(this, it) }
+                if (p.videoSize.width > 0 || !settings.backgroundAudio) p.pause()
+            }
+            finish()
+        }
     }
 
     override fun onStop() {
@@ -280,8 +352,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         PlayRequests.take(intent.getStringExtra(EXTRA_TICKET))?.let { r ->
-            val p = player
-            if (p != null) load(p, r) else {
+            if (player != null) load(r) else {
                 request = r
                 connect()
             }
@@ -294,6 +365,8 @@ class PlayerActivity : ComponentActivity() {
         player?.let { p -> if (isFinishing && (p.videoSize.width > 0 || !settings.backgroundAudio)) {
             PlayerSaver.snapshot(p)?.let { PlayerSaver.save(this, it) }
             p.stop()
+            // nothing left to play: the service ends once this screen lets go of it
+            PlaybackService.instance?.stopSelf()
         } }
         player = null
         controller?.let { MediaController.releaseFuture(it) }
@@ -305,6 +378,9 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_TICKET = "lecteur.ticket"
         private const val PIP_MIN = 0.42f
         private const val PIP_MAX = 2.39f
+
+        /** The id of a subtitle file's track, to find it again among the tracks (LG-4). */
+        fun subtitleId(s: SubFile): String = "sous-titres-" + s.uri.hashCode().toUInt()
 
         /** The MediaItem of [item]: its key as id (LG-5), its title, its subtitles (LG-4). */
         fun mediaItem(item: PlayItem): MediaItem = MediaItem.Builder()
@@ -318,7 +394,14 @@ class PlayerActivity : ComponentActivity() {
                         .setMimeType(s.mime.ifEmpty { MimeTypes.APPLICATION_SUBRIP })
                         .setLanguage(s.language)
                         .setLabel(s.label)
-                        .setSelectionFlags(if (s.forced) androidx.media3.common.C.SELECTION_FLAG_FORCED else 0)
+                        .setSelectionFlags(
+                            when {
+                                s.added -> androidx.media3.common.C.SELECTION_FLAG_DEFAULT
+                                s.forced -> androidx.media3.common.C.SELECTION_FLAG_FORCED
+                                else -> 0
+                            },
+                        )
+                        .setId(subtitleId(s))
                         .build()
                 },
             )

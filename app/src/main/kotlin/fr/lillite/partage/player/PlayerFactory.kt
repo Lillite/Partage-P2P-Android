@@ -32,7 +32,10 @@ object PlayerFactory {
         val buffer = s.bufferSeconds.coerceIn(PlayerSettings.MIN_BUFFER, PlayerSettings.MAX_BUFFER) * 1000
         val load = DefaultLoadControl.Builder()
             .setBufferDurationsMs(minOf(MIN_BUFFER_MS, buffer), buffer, START_MS, REBUFFER_MS)
-            .setPrioritizeTimeOverSizeThresholds(true)
+            // the seconds asked are a goal under a memory cap: a 4K remux at 80 Mbit/s would need
+            // 500 MB for 50 s, more than the app's heap
+            .setTargetBufferBytes(bufferBytes())
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
         val player = ExoPlayer.Builder(context, renderers)
             .setLoadControl(load)
@@ -58,12 +61,20 @@ object PlayerFactory {
     private fun selector(d: Decoding): MediaCodecSelector = MediaCodecSelector { mime, secure, tunneling ->
         val all = MediaCodecUtil.getDecoderInfos(mime, secure, tunneling)
         when (d) {
-            Decoding.HARDWARE_ONLY -> all.filter { it.hardwareAccelerated }.ifEmpty { all }
+            // only the phone's own decoders, as the setting says: none = « format not supported »
+            Decoding.HARDWARE_ONLY -> all.filter { it.hardwareAccelerated }
+
             Decoding.SOFTWARE_FIRST -> all.sortedBy { it.hardwareAccelerated }
+
             Decoding.AUTO -> all
         }
     }
 
+    /** A quarter of the app's heap, between 32 and 150 MB. */
+    private fun bufferBytes(): Int = (Runtime.getRuntime().maxMemory() / 4).coerceIn(MIN_BUFFER_BYTES, MAX_BUFFER_BYTES).toInt()
+
+    private const val MIN_BUFFER_BYTES = 32L * 1024 * 1024
+    private const val MAX_BUFFER_BYTES = 150L * 1024 * 1024
     private const val MIN_BUFFER_MS = 50_000
     private const val START_MS = 2_500
     private const val REBUFFER_MS = 5_000

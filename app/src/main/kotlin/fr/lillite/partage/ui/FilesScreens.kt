@@ -310,6 +310,8 @@ private fun FileActions(vm: MainViewModel, item: Library.Item, close: () -> Unit
     var warn by remember { mutableStateOf<Danger.Verdict?>(null) }
     var password by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
+    var media by remember { mutableStateOf<fr.lillite.partage.player.MediaTool?>(null) }
+    fr.lillite.partage.player.MediaToolDialog(media) { media = null }
     val danger = remember(item.name) { Danger.check(item.name) }
     val archive = remember(item.file.path) { Extractor.kindOf(item.file) != null || Regex("(?i)\\.7z\\.001$").containsMatchIn(item.name) }
 
@@ -326,6 +328,15 @@ private fun FileActions(vm: MainViewModel, item: Library.Item, close: () -> Unit
                 // LG-1: a film or a song plays in the built-in player (or the one chosen in Réglages › Lecteur)
                 if (fr.lillite.partage.core.media.SubtitleNeighbours.isMedia(item.file.name)) {
                     Button({ vm.playFile(item.file); close() }, Modifier.fillMaxWidth().testTag("fichier-lire")) { Text(stringResource(fr.lillite.partage.R.string.lecteur_lire)) }
+                    // LG-8, LG-9: its facts and a contact sheet without playing it
+                    Row(Modifier.fillMaxWidth()) {
+                        OutlinedButton({ media = fr.lillite.partage.player.MediaTool(fr.lillite.partage.player.PlayItems.single(item.file), sheet = false) }, Modifier.weight(1f).testTag("fichier-infos-media")) {
+                            Text(stringResource(fr.lillite.partage.R.string.lecteur_infos_media))
+                        }
+                        OutlinedButton({ media = fr.lillite.partage.player.MediaTool(fr.lillite.partage.player.PlayItems.single(item.file), sheet = true) }, Modifier.weight(1f).testTag("fichier-planche")) {
+                            Text(stringResource(fr.lillite.partage.R.string.lecteur_planche_menu))
+                        }
+                    }
                 }
                 Button({ if (settings.files.warnDangerous && danger.level != Danger.Level.NONE) warn = danger else { vm.openFile(item.file); close() } }, Modifier.fillMaxWidth()) { Text("Ouvrir") }
                 OutlinedButton({ vm.shareFile(item.file) }, Modifier.fillMaxWidth()) { Text("Partager") }

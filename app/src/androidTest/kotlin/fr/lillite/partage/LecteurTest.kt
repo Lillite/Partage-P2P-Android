@@ -142,8 +142,10 @@ class LecteurTest {
 
             // LG-8: the facts, read by the inspector
             compose.onNode(hasTestTag("lecteur-infos")).performClick()
-            attendre("infos du média", hasText("Vidéo : H.264", substring = true))
-            attendre("pistes audio dans les infos", hasText("« VO »", substring = true))
+            val words = MediaInspect.words(app)
+            attendre("infos du média", hasText(words.video, substring = true))
+            attendre("codec dans les infos", hasText("H.264", substring = true))
+            attendre("pistes audio dans les infos", hasText(words.quote("VO"), substring = true))
             capturer("lecteur-infos-clair")
             compose.onNode(hasText(app.getString(R.string.lecteur_fermer))).performClick()
 
@@ -185,5 +187,42 @@ class LecteurTest {
         assertNotNull(ResumeStore.of(app).get(key))
         assertEquals(key, ResumeStore.of(app).recent(1).single().key)
         ResumeStore.of(app).forget(key)
+    }
+
+    @Test
+    fun vlcDepuisLeDossierPublicDesTelechargements() {
+        // LG-7: the default BitTorrent and eMule folders are in the public Download folder: the
+        // file goes through the FileProvider too (never a file:// that Android refuses), and the
+        // video activity of VLC is named so it gives the position back
+        val f = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "BitTorrent/essai.mkv")
+        val item = fr.lillite.partage.player.PlayItem(ResumeBook.fileKey(f.absolutePath), "essai.mkv", android.net.Uri.fromFile(f).toString(), mime = "video/x-matroska")
+        val i = Play.external(app, item, ExternalPlayers.VLC, 0, -1, null)
+        assertEquals("content", i.data?.scheme)
+        assertEquals("org.videolan.vlc.gui.video.VideoPlayerActivity", i.component?.className)
+        assertTrue(i.getBooleanExtra("from_start", false))
+    }
+
+    @Test
+    fun fichierSuivantGardeLaPositionEtChangeLeTitre() {
+        // LG-5: « Suivant » keeps where the first file was left, and the screen follows the new file
+        val second = File(film.parentFile, "essai2.mkv")
+        film.copyTo(second, overwrite = true)
+        app.prefs.update { it.copy(theme = "light", player = it.player.copy(resume = true, resumeWithoutAsking = true)) }
+        val key = ResumeBook.fileKey(film.absolutePath)
+        ResumeStore.of(app).forget(key)
+        try {
+            ouvrir().use {
+                val p = main { PlaybackService.current!! }
+                assertEquals("file de lecture", 2, main { p.mediaItemCount })
+                instr.runOnMainSync { p.seekTo(3_000) }
+                compose.waitUntil(5_000) { main { p.currentPosition } >= 2_900 }
+                instr.runOnMainSync { p.seekToNextMediaItem() }
+                attendre("titre du fichier suivant", hasText("essai2.mkv"))
+                compose.waitUntil(5_000) { (ResumeStore.of(app).get(key)?.positionMs ?: 0) >= 2_900 }
+            }
+        } finally {
+            ResumeStore.of(app).forget(key)
+            second.delete()
+        }
     }
 }

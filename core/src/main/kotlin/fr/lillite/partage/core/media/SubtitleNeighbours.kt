@@ -6,7 +6,8 @@ package fr.lillite.partage.core.media
  * (also « Subs/Film/2_English.srt », the layout of many releases).
  */
 object SubtitleNeighbours {
-    val EXTENSIONS = setOf("srt", "ass", "ssa", "vtt", "ttml", "dfxp", "xml", "sub", "smi")
+    /** The kinds Media3 reads from a file (« .sub » MicroDVD/VobSub, « .smi » SAMI and any « .xml » are not). */
+    val EXTENSIONS = setOf("srt", "ass", "ssa", "vtt", "ttml", "dfxp")
     private val SUB_FOLDERS = setOf("subs", "sub", "subtitles", "subtitle", "sous-titres", "st")
 
     /** A subtitle file found: its path relative to the film's folder, language tag, flags. */

@@ -1894,7 +1894,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val items = runCatching {
                 val d = bt.detail(id) ?: return@runCatching null
                 val save = bt.torrents.value.firstOrNull { it.id == id }?.savePath ?: return@runCatching null
-                val files = d.files.map { fr.lillite.partage.player.PlayItems.TorrentFile(it.index, it.path, it.size, it.progress >= 1f) }
+                // « .!pp » of unfinished files (PartSuffix) is not part of the name: titles, subtitles and the queue go by the real one
+                val files = d.files.map { fr.lillite.partage.player.PlayItems.TorrentFile(it.index, fr.lillite.partage.bittorrent.PartSuffix.remove(it.path), it.size, it.progress >= 1f) }
                 val current = files.firstOrNull { it.index == index } ?: return@runCatching null
                 fr.lillite.partage.player.PlayItems.ofTorrent(id, current, files, save, settings.value.player.subtitlesNearby) { bt.streamUrl(id, it) }
             }.getOrNull()
@@ -1904,10 +1905,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** LG-1: a finished file (« Mes fichiers », a torrent's file) in the built-in player, with what follows it in its folder. */
-    fun playFile(f: java.io.File, key: String? = null) {
+    fun playFile(f: java.io.File, key: String? = null, alone: Boolean = false) {
         app.io.launch {
             val items = fr.lillite.partage.player.PlayItems.ofFile(f, settings.value.player.subtitlesNearby)
-            fr.lillite.partage.player.Play.open(app, if (key == null) items else listOf(items.first().copy(key = key)) + items.drop(1))
+            val first = items.first().let { if (key == null) it else it.copy(key = key) }
+            fr.lillite.partage.player.Play.open(app, if (alone) listOf(first) else listOf(first) + items.drop(1))
         }
     }
 
@@ -1916,7 +1918,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.io.launch {
             val f = runCatching { engines.ed2k.previewFile(id) }.getOrNull()
             if (f == null) _message.value = "Aperçu pas encore possible : il faut la première partie complète"
-            else playFile(f, fr.lillite.partage.core.media.ResumeBook.ed2kKey(id))
+            // alone: the files next to it in the eMule folder are other downloads, maybe unfinished
+            else playFile(f, fr.lillite.partage.core.media.ResumeBook.ed2kKey(id), alone = true)
         }
     }
 

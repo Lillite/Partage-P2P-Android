@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -146,9 +147,12 @@ private fun Value(title: Int, value: String, onClick: () -> Unit) {
 @Composable
 private fun Steps(title: Int, value: Int, min: Int, max: Int, step: Int, unit: String, onChange: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-        Text(stringResource(title) + " : $value $unit", style = MaterialTheme.typography.titleMedium)
+        // the setting is written when the finger lifts, not at each notch
+        var moving by remember(value) { mutableStateOf(value) }
+        Text(stringResource(title) + " : $moving $unit", style = MaterialTheme.typography.titleMedium)
         Slider(
-            value.toFloat(), { onChange(((it - min) / step).toInt() * step + min) },
+            moving.toFloat(), { moving = ((it - min) / step).toInt() * step + min },
+            onValueChangeFinished = { if (moving != value) onChange(moving) },
             valueRange = min.toFloat()..max.toFloat(), steps = ((max - min) / step - 1).coerceAtLeast(0),
         )
     }
@@ -157,14 +161,19 @@ private fun Steps(title: Int, value: Int, min: Int, max: Int, step: Int, unit: S
 /** LG-3: the preferred languages, typed as « fr, en » (empty: the app's language then English). */
 @Composable
 private fun LanguageField(title: Int, value: List<String>, onChange: (List<String>) -> Unit) {
-    var text by remember(value) { mutableStateOf(value.joinToString(", ")) }
+    // typed freely, kept when the field is left or « Terminé » pressed (never rewritten while typing)
+    var text by remember { mutableStateOf(value.joinToString(", ")) }
+    fun commit() {
+        val tags = text.split(',', ' ', ';').mapNotNull { Languages.tag(it) }
+        if (tags != value) onChange(tags)
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         OutlinedTextField(
-            text, { t ->
-                text = t
-                onChange(t.split(',', ' ', ';').mapNotNull { Languages.tag(it) })
-            },
-            Modifier.fillMaxWidth(), label = { Text(stringResource(title)) }, singleLine = true,
+            text, { text = it },
+            Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) commit() },
+            label = { Text(stringResource(title)) }, singleLine = true,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { commit() }),
             supportingText = { Text(stringResource(R.string.lecteur_r_langues_aide)) },
         )
     }

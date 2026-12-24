@@ -24,6 +24,12 @@ internal class PlayerState {
     var video by mutableStateOf(false)
     var tracks by mutableStateOf(androidx.media3.common.Tracks.EMPTY)
 
+    /** The key of the file playing ([PlayItem.key]): the title, the parts bar and the menus follow it. */
+    var mediaId by mutableStateOf<String?>(null)
+
+    /** Why playback stopped, said on screen (a part not there yet, a format the phone cannot read…). */
+    var error by mutableStateOf<String?>(null)
+
     fun read(p: Player) {
         playing = p.isPlaying
         position = p.currentPosition
@@ -33,6 +39,8 @@ internal class PlayerState {
         hasPrevious = p.hasPreviousMediaItem() || p.currentPosition > PREVIOUS_RESTARTS_MS
         video = p.videoSize.width > 0
         tracks = p.currentTracks
+        mediaId = p.currentMediaItem?.mediaId
+        error = p.playerError?.let { e -> e.cause?.message?.takeIf { it.isNotBlank() } ?: e.errorCodeName }
     }
 
     private companion object {

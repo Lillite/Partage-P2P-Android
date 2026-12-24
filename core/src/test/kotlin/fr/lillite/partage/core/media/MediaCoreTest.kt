@@ -137,6 +137,11 @@ class MediaCoreTest {
         assertEquals("Matroska", MediaFacts.container("a.MKV"))
         assertEquals(8_000_000L, MediaFacts.overallRate(1_000_000, 1_000))
         assertEquals("Dolby Vision", MediaFacts.hdr(v.copy(dolbyVision = true)))
+        // the app's English texts: the same sheet in English
+        assertEquals("Video: H.265 (HEVC), 3840×2160, 23.976 fps, HDR10, 18.2 Mbit/s", MediaFacts.line(v, MediaFacts.Words.EN))
+        assertEquals("Audio: E-AC-3, 5.1, 48 kHz, 640 kbit/s, fr, “VFF”", MediaFacts.line(a, MediaFacts.Words.EN))
+        assertEquals("3 channels", MediaFacts.channels(3, MediaFacts.Words.EN))
+        assertEquals("stéréo", MediaFacts.channels(2))
     }
 
     @Test
@@ -180,6 +185,15 @@ class AvailabilityTest {
 private const val NL = "\n"
 
 class SubtitleShiftTest {
+    @Test
+    fun oldSubtitleFilesKeepTheirAccents() {
+        val word = "Été à Noël"
+        assertEquals(word, SubtitleShift.decode(word.toByteArray(Charsets.UTF_8)))
+        assertEquals(word, SubtitleShift.decode(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + word.toByteArray(Charsets.UTF_8)))
+        assertEquals(word, SubtitleShift.decode(word.toByteArray(charset("windows-1252"))))
+        assertEquals(word, SubtitleShift.decode(byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + word.toByteArray(Charsets.UTF_16LE)))
+    }
+
     @Test
     fun timesMoveAndTextStays() {
         fun lines(vararg l: String) = l.joinToString(NL)
