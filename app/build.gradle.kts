@@ -80,11 +80,12 @@ android {
             ciBuild?.let { versionNameSuffix = "+build.$it" }
         }
         // PF-A4 : les tests Android sur la version optimisée (R8, non débogable), lancés par
-        // parite-optimisee.yml avec -Ppartage.testsOptimises. Copie exacte de release, plus une seule
-        // règle : le code de l'appli que les tests appellent directement reste en place (R8 ne voit
-        // pas les tests et retirerait ces fonctions). Les bibliothèques, elles, sont réduites et
-        // optimisées comme dans l'APK publié. Créé seulement avec la propriété : aucune autre
-        // compilation n'a de variante en plus.
+        // parite-optimisee.yml avec -Ppartage.testsOptimises. Copie exacte de release, plus les règles
+        // de app/proguard-tests-android.pro : le code du projet et les bibliothèques que l'APK de test
+        // partage avec l'appli y sont gardés (R8 ne voit pas les tests). Ce job vérifie donc surtout
+        // l'appli non débogable, les ressources réduites et le renommage ; le retrait et l'optimisation
+        // par R8 sont vérifiés sur la vraie version publiée (job « parite »). Créé seulement avec la
+        // propriété : aucune autre compilation n'a de variante en plus.
         if (providers.gradleProperty("partage.testsOptimises").isPresent) {
             create("optimiseeTests") {
                 initWith(getByName("release"))

@@ -248,11 +248,19 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
     private fun builtin(id: String): CardigannDefinition? {
         if (id !in BUILTIN) return null
         parsed[id]?.let { return it.second }
-        val text = CardigannCatalog::class.java.getResourceAsStream("/cardigann/$id.yml")?.use { String(it.readBytes(), Charsets.UTF_8) } ?: return null
-        val d = runCatching { CardigannDefinition.parse(text) }.getOrNull() ?: return null
+        if (id in unreadable) return null
+        val text = CardigannCatalog::class.java.getResourceAsStream("/cardigann/$id.yml")?.use { String(it.readBytes(), Charsets.UTF_8) }
+        val d = text?.let { t -> runCatching { CardigannDefinition.parse(t) }.getOrNull() }
+        if (d == null) {
+            // read once: a missing or broken definition is never read again (from a screen above all)
+            unreadable += id
+            return null
+        }
         parsed[id] = 0L to d
         return d
     }
+
+    private val unreadable: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     private fun siteOf(d: CardigannDefinition) = Site(d.id, d.name, d.description, d.type, d.language, d.links, d.login != null)
     private fun siteOf(t: NativeTracker) = Site(t.id, t.name, t.description, t.type, t.language, t.links, t.needsSession)
