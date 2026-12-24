@@ -36,6 +36,9 @@ class CastStream internal constructor(bind: InetAddress, private val allowed: In
         data class Relayed(val url: String, override val mime: String) : Item
 
         data class Text(val body: String, override val mime: String) : Item
+
+        /** A file the phone opens at an offset (a content:// of « Mes fichiers »), [size] bytes long. */
+        class Seekable(val size: Long, override val mime: String, val open: (Long) -> java.io.InputStream) : Item
     }
 
     private val token = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
@@ -106,6 +109,7 @@ class CastStream internal constructor(bind: InetAddress, private val allowed: In
             is Item.Text -> bytes(out, item.body.toByteArray(), item.mime, headers["range"], head)
             is Item.OnDisk -> disk(out, item, headers["range"], head)
             is Item.Relayed -> relay(out, item, headers["range"], head)
+            is Item.Seekable -> seekable(out, item, headers["range"], head)
         }
     }
 
@@ -146,17 +150,31 @@ class CastStream internal constructor(bind: InetAddress, private val allowed: In
         out.flush()
     }
 
+    private fun seekable(out: OutputStream, item: Item.Seekable, range: String?, head: Boolean) {
+        val size = item.size
+        val r = range?.let { parseRange(it, size) }
+        if (range != null && r == null && size > 0) return status(out, 416)
+        val (s, e) = r ?: (0L to size - 1)
+        write(out, start(if (r != null) 206 else 200, item.mime, if (size <= 0L) 0 else e - s + 1, r?.let { "bytes $s-$e/$size" }))
+        if (!head && size > 0L) item.open(s).use { pump(it, e - s + 1, out) }
+        out.flush()
+    }
+
     private fun copy(file: File, s: Long, e: Long, out: OutputStream) {
         java.io.RandomAccessFile(file, "r").use { f ->
             f.seek(s)
-            val buf = ByteArray(BUF)
-            var left = e - s + 1
-            while (left > 0) {
-                val n = f.read(buf, 0, minOf(left, buf.size.toLong()).toInt())
-                if (n < 0) break
-                out.write(buf, 0, n)
-                left -= n
-            }
+            pump(java.nio.channels.Channels.newInputStream(f.channel), e - s + 1, out)
+        }
+    }
+
+    private fun pump(input: java.io.InputStream, length: Long, out: OutputStream) {
+        val buf = ByteArray(BUF)
+        var left = length
+        while (left > 0) {
+            val n = input.read(buf, 0, minOf(left, buf.size.toLong()).toInt())
+            if (n < 0) break
+            out.write(buf, 0, n)
+            left -= n
         }
     }
 

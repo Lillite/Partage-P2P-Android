@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
@@ -91,6 +92,9 @@ internal class Overlay {
     var locked by mutableStateOf(false)
     var hint by mutableStateOf<String?>(null)
     var zoom by mutableFloatStateOf(1f)
+
+    /** LG-15: the list of TVs is open. */
+    var tv by mutableStateOf(false)
 }
 
 @OptIn(UnstableApi::class)
@@ -108,6 +112,8 @@ internal fun PlayerScreen(
     onPip: () -> Unit,
     resume: ResumeOffer? = null,
     onResume: (Boolean) -> Unit = {},
+    openTv: Boolean = false,
+    onTvOpened: () -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize().background(Color.Black).testTag("lecteur")) {
         if (asking) AskDialog(items.firstOrNull(), onAnswer)
@@ -136,6 +142,13 @@ internal fun PlayerScreen(
             }
         }
         val current = items.firstOrNull { it.key == state.mediaId }
+        LaunchedEffect(openTv) {
+            if (openTv) {
+                o.tv = true
+                onTvOpened()
+            }
+        }
+        if (TvCasting(player, current, o)) return@Box
         resume?.let { r -> ResumeChip(r, onResume) }
         Missing(player, current)
         state.error?.let { e ->
@@ -283,6 +296,7 @@ private fun Controls(
             Text(item?.title ?: player.mediaMetadata.title?.toString().orEmpty(), Modifier.weight(1f), color = Color.White, maxLines = 1)
             IconButton({ menu = PlayerMenu.AUDIO }, Modifier.testTag("lecteur-audio")) { Icon(Icons.Filled.Audiotrack, stringResource(R.string.lecteur_pistes_audio), tint = Color.White) }
             IconButton({ menu = PlayerMenu.SUBTITLES }, Modifier.testTag("lecteur-sous-titres")) { Icon(Icons.Filled.Subtitles, stringResource(R.string.lecteur_sous_titres), tint = Color.White) }
+            IconButton({ o.tv = true }, Modifier.testTag("lecteur-tele")) { Icon(Icons.Filled.Cast, stringResource(R.string.tele_lire_sur), tint = Color.White) }
             IconButton({ menu = PlayerMenu.INFO }, Modifier.testTag("lecteur-infos")) { Icon(Icons.Filled.Info, stringResource(R.string.lecteur_infos), tint = Color.White) }
             Box {
                 IconButton({ more = true }, Modifier.testTag("lecteur-plus")) { Icon(Icons.Filled.MoreVert, stringResource(R.string.lecteur_plus), tint = Color.White) }

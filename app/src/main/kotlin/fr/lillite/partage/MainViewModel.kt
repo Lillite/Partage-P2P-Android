@@ -1891,7 +1891,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * LG-1, LG-2: plays file [index] of torrent [id] in the built-in player (or the player chosen in
      * Réglages › Lecteur), while it downloads, with its subtitles and the files after it.
      */
-    fun play(id: String, index: Int, path: String) {
+    fun play(id: String, index: Int, path: String, tv: Boolean = false) {
         app.io.launch {
             val items = runCatching {
                 val d = bt.detail(id) ?: return@runCatching null
@@ -1902,16 +1902,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 fr.lillite.partage.player.PlayItems.ofTorrent(id, current, files, save, settings.value.player.subtitlesNearby) { bt.streamUrl(id, it) }
             }.getOrNull()
             if (items.isNullOrEmpty()) playWith(id, index, path)
-            else fr.lillite.partage.player.Play.open(app, items)
+            else fr.lillite.partage.player.Play.open(app, items, tv = tv)
         }
     }
 
     /** LG-1: a finished file (« Mes fichiers », a torrent's file) in the built-in player, with what follows it in its folder. */
-    fun playFile(f: java.io.File, key: String? = null, alone: Boolean = false) {
+    fun playFile(f: java.io.File, key: String? = null, alone: Boolean = false, tv: Boolean = false) {
         app.io.launch {
             val items = fr.lillite.partage.player.PlayItems.ofFile(f, settings.value.player.subtitlesNearby)
             val first = items.first().let { if (key == null) it else it.copy(key = key) }
-            fr.lillite.partage.player.Play.open(app, if (alone) listOf(first) else listOf(first) + items.drop(1))
+            fr.lillite.partage.player.Play.open(app, if (alone) listOf(first) else listOf(first) + items.drop(1), tv = tv)
         }
     }
 

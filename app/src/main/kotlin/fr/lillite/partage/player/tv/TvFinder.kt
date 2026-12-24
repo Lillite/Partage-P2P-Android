@@ -1,0 +1,148 @@
+package fr.lillite.partage.player.tv
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import fr.lillite.partage.core.cast.CastNet
+import fr.lillite.partage.core.cast.Ssdp
+import fr.lillite.partage.core.cast.UpnpRenderer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.Inet4Address
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * LG-12, LG-13: the TVs of the network the phone is on. Chromecasts answer mDNS
+ * (_googlecast._tcp, their name in the « fn » record), DLNA TVs answer an SSDP search for
+ * MediaRenderer. Nothing is asked on a VPN interface; the search stops with the list.
+ */
+object TvFinder {
+    private const val CAST_SERVICE = "_googlecast._tcp."
+    private const val SSDP_ROUND_MS = 4_000L
+    private const val SSDP_PAUSE_MS = 6_000L
+
+    /** The phone's interfaces, VPN ones marked (CastNet never opens a stream on them). */
+    fun interfaces(context: Context): List<CastNet.Iface> {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return emptyList()
+        return cm.allNetworks.flatMap { n ->
+            val lp = cm.getLinkProperties(n) ?: return@flatMap emptyList()
+            val vpn = cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            lp.linkAddresses.map { CastNet.Iface(lp.interfaceName.orEmpty(), it.address, it.prefixLength, vpn) }
+        }
+    }
+
+    /** The TVs found so far, updated as they answer, while collected. */
+    fun find(context: Context): Flow<List<TvDevice>> = callbackFlow {
+        val found = ConcurrentHashMap<String, TvDevice>()
+        fun publish() {
+            trySend(found.values.sortedBy { it.name.lowercase() })
+        }
+        val wifi = context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
+        val lock = wifi?.createMulticastLock("partage-tele")?.apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+        val nsd = context.getSystemService(NsdManager::class.java)
+        val resolver = CastResolver(nsd) { d ->
+            found[d.id] = d
+            publish()
+        }
+        val listener = object : NsdManager.DiscoveryListener {
+            override fun onDiscoveryStarted(serviceType: String) = Unit
+            override fun onDiscoveryStopped(serviceType: String) = Unit
+            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
+            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
+            override fun onServiceFound(info: NsdServiceInfo) = resolver.add(info)
+            override fun onServiceLost(info: NsdServiceInfo) {
+                found.values.removeAll { it.kind == TvDevice.Kind.CHROMECAST && it.name == info.serviceName }
+                publish()
+            }
+        }
+        runCatching { nsd?.discoverServices(CAST_SERVICE, NsdManager.PROTOCOL_DNS_SD, listener) }
+        publish()
+        launch(Dispatchers.IO) {
+            while (isActive) {
+                val locals = interfaces(context).filter { !it.vpn && it.address is Inet4Address && !it.address.isLoopbackAddress }
+                for (i in locals) {
+                    runCatching { Ssdp.discover(i.address, SSDP_ROUND_MS.toInt()) }.getOrDefault(emptyList()).forEach { a ->
+                        if (found.containsKey(a.usn)) return@forEach
+                        describe(a)?.let {
+                            found[it.id] = it
+                            publish()
+                        }
+                    }
+                }
+                delay(SSDP_PAUSE_MS)
+            }
+        }
+        awaitClose {
+            runCatching { nsd?.stopServiceDiscovery(listener) }
+            runCatching { lock?.release() }
+        }
+    }.flowOn(Dispatchers.Main)
+
+    private fun describe(a: Ssdp.Answer): TvDevice? = runCatching {
+        val xml = TvHttp.get(a.location)
+        val r = UpnpRenderer.fromDescription(a.location, xml) ?: return null
+        TvDevice(a.usn.ifEmpty { a.location }, r.name.ifBlank { a.from.hostAddress.orEmpty() }, TvDevice.Kind.DLNA, a.from, java.net.URI(a.location).port, a.location)
+    }.getOrNull()
+
+    /** The renderer of a DLNA TV, its description read again (it may have changed address). */
+    suspend fun renderer(d: TvDevice): UpnpRenderer = withContext(Dispatchers.IO) {
+        val loc = requireNotNull(d.location) { "télé DLNA sans description" }
+        requireNotNull(UpnpRenderer.fromDescription(loc, TvHttp.get(loc))) { "cette télé ne lit plus de fichiers" }
+    }
+}
+
+/** mDNS answers resolved one at a time (Android before 14 refuses two resolutions at once). */
+private class CastResolver(private val nsd: NsdManager?, private val onTv: (TvDevice) -> Unit) {
+    private val queue = ArrayDeque<NsdServiceInfo>()
+    private var busy = false
+
+    @Synchronized fun add(info: NsdServiceInfo) {
+        queue.addLast(info)
+        next()
+    }
+
+    @Synchronized private fun next() {
+        if (busy || nsd == null) return
+        val info = queue.removeFirstOrNull() ?: return
+        busy = true
+        @Suppress("DEPRECATION") // resolveService works on every Android from 9; its replacement needs Android 14
+        runCatching {
+            nsd.resolveService(
+                info,
+                object : NsdManager.ResolveListener {
+                    override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = done()
+                    override fun onServiceResolved(s: NsdServiceInfo) {
+                        tv(s)?.let(onTv)
+                        done()
+                    }
+                },
+            )
+        }.onFailure { done() }
+    }
+
+    @Synchronized private fun done() {
+        busy = false
+        next()
+    }
+
+    @Suppress("DEPRECATION") // host: the only address field before Android 14
+    private fun tv(s: NsdServiceInfo): TvDevice? {
+        val host = s.host ?: return null
+        if (!CastNet.isTv(host)) return null
+        fun txt(k: String) = s.attributes[k]?.let { String(it, Charsets.UTF_8) }
+        val id = txt("id") ?: s.serviceName
+        return TvDevice(id, txt("fn") ?: s.serviceName, TvDevice.Kind.CHROMECAST, host, s.port, model = txt("md"))
+    }
+}

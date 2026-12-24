@@ -88,6 +88,21 @@ class CastStreamTest {
     }
 
     @Test
+    fun aFileOpenedAtAnOffsetLikeAContentUri() {
+        val data = ByteArray(5_000) { (it % 97).toByte() }
+        val opened = ArrayList<Long>()
+        CastStream(lo, lo, lanOnly = false).use { s ->
+            val url = s.add("c", "doc.mp4", CastStream.Item.Seekable(data.size.toLong(), "video/mp4") { off -> data.inputStream(off.toInt(), data.size - off.toInt()).also { opened += off } })
+            val (code, h, body) = get(url, "bytes=4000-")
+            assertEquals(206, code)
+            assertEquals("bytes 4000-4999/5000", h["content-range"])
+            assertEquals(1_000, body.size)
+            assertEquals((4000 % 97).toByte(), body[0])
+            assertEquals(listOf(4000L), opened)
+        }
+    }
+
+    @Test
     fun theAppsConstructorRefusesATvOutsideTheLocalNetwork() {
         assertTrue(runCatching { CastStream(lo, InetAddress.getByName("8.8.8.8")) }.isFailure)
         assertTrue(runCatching { CastStream(lo, lo) }.isFailure)

@@ -75,6 +75,10 @@ fun PlayerSettingsScreen(vm: MainViewModel) {
         }
         Steps(R.string.lecteur_r_st_hauteur, p.subtitleBottom, 0, PlayerSettings.MAX_BOTTOM, 2, "%") { v -> set { it.copy(subtitleBottom = v) } }
         HorizontalDivider()
+        // LG-16: subtitles from OpenSubtitles.com, with the user's own key and account
+        Header(R.string.st_en_ligne_section)
+        OpenSubtitlesSettings(vm.engines.mediaKeys)
+        HorizontalDivider()
         Header(R.string.lecteur_r_section_image)
         Toggle(R.string.lecteur_r_gestes, R.string.lecteur_r_gestes_aide, p.gestures) { v -> set { it.copy(gestures = v) } }
         Value(R.string.lecteur_r_format, stringResource(aspectRes(p.aspect))) { choose = Pick.ASPECT }
