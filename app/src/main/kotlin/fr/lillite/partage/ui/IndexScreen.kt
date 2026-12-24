@@ -32,6 +32,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -149,7 +151,7 @@ private fun kindLabel(key: String): String =
     runCatching { ContentKind.valueOf(key).label }.getOrDefault(if (key == UNKNOWN_KIND) ContentKind.UNKNOWN.label else key)
 
 @Composable
-private fun Heading(id: Int) = Text(stringResource(id), style = MaterialTheme.typography.titleMedium)
+private fun Heading(id: Int) = Text(stringResource(id), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
 
 @Composable
 private fun Line(id: Int, value: Number) = Value(stringResource(id), value.toString())
