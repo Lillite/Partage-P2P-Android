@@ -26,6 +26,15 @@ internal object AmulePorts {
     /** True when UDP [port] can be bound on every address (so also on any single one). */
     fun udpFree(port: Int): Boolean = port in 1..65535 && runCatching { DatagramSocket(InetSocketAddress("0.0.0.0", port)).close() }.isSuccess
 
+    /** Waits up to [timeoutMs] for UDP [port] to be free again (an aMule just stopped); says so if it never is. */
+    fun waitUdpFree(port: Int, timeoutMs: Long = 15_000) {
+        val until = System.currentTimeMillis() + timeoutMs
+        while (!udpFree(port)) {
+            check(System.currentTimeMillis() < until) { "port UDP $port toujours pris : aMule planterait au redémarrage (#318)" }
+            Thread.sleep(200)
+        }
+    }
+
     /**
      * A TCP port for aMule on [address] whose server UDP port (+3) is free and not in [reserved]
      * (ports already given to this aMule, its client UDP port for one).

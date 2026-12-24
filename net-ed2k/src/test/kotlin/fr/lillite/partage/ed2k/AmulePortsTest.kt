@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -25,8 +26,8 @@ class AmulePortsTest {
             val first = held.localPort - AmulePorts.SERVER_UDP_OFFSET
             val second = AmulePorts.freeTcp()
             val candidates = ArrayDeque(listOf(first, second))
-            assertTrue(!AmulePorts.udpFree(held.localPort))
-            assertEquals(second, AmulePorts.tcp(candidate = { candidates.removeFirst() }))
+            assertFalse(AmulePorts.udpFree(held.localPort)) // the real probe sees it taken
+            assertEquals(second, AmulePorts.tcp(candidate = { candidates.removeFirst() }, isUdpFree = { it != held.localPort }))
         }
     }
 
@@ -42,9 +43,18 @@ class AmulePortsTest {
         assertNotEquals(4003, AmulePorts.udp(4000))
     }
 
+    @Test fun aRestartWaitsForTheServerUdpPortThenSaysWhyItCannot() {
+        val port = DatagramSocket(InetSocketAddress("0.0.0.0", 0)).use { it.localPort }
+        AmulePorts.waitUdpFree(port) // free: returns at once
+        DatagramSocket(InetSocketAddress("0.0.0.0", 0)).use { held ->
+            val e = assertThrows(IllegalStateException::class.java) { AmulePorts.waitUdpFree(held.localPort, timeoutMs = 300) }
+            assertTrue(e.message!!.contains("#318"))
+        }
+    }
+
     @Test fun noFreePortIsSaidNeverHidden() {
         val e = assertThrows(IllegalStateException::class.java) { AmulePorts.tcp(candidate = { 5000 }, isUdpFree = { false }) }
         assertTrue(e.message!!.contains("#318"))
-        assertTrue(!AmulePorts.udpFree(0) && !AmulePorts.udpFree(70000))
+        assertFalse(AmulePorts.udpFree(0) || AmulePorts.udpFree(70000))
     }
 }
