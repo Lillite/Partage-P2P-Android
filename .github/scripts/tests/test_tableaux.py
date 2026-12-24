@@ -257,6 +257,15 @@ class Performances(unittest.TestCase):
         self.assertEqual(set(comp.SUIVIES), set(T.MESURES))
 
     # TP-3 : tailles de toutes les releases déjà publiées, rattachées au build (zéros de tête compris)
+    def test_pf_a15_taille_du_debogage_a_part(self):
+        rel = [{"tag_name": "v1.0.0-alpha1-build.01600", "published_at": "2026-12-24T00:00:00Z", "assets": [
+            {"name": "PartageP2P-v1.0.0-alpha1-build.01600-arm64-v8a.apk", "size": 30000000},
+            {"name": "PartageP2P-v1.0.0-alpha1-build.01600-arm64-v8a-debug.apk", "size": 120000000}]}]
+        v = T.tailles_releases(rel)[1600]["valeurs"]
+        self.assertEqual(v["apk_arm64-v8a_octets"], 30000000)
+        self.assertEqual(v["apk_debug_arm64-v8a_octets"], 120000000)
+        self.assertEqual(T.libelle_mesure("apk_debug_arm64-v8a_octets")[0], "Taille de l'APK de débogage arm64-v8a (téléphones récents)")
+
     def test_tp3_historique_des_tailles(self):
         t = T.tailles_releases(RELEASES)
         self.assertEqual(sorted(t), [94, 452])

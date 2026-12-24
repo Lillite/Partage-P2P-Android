@@ -541,6 +541,13 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | **LF-16 : cross-seed** | | | | |
 | `crossSeed` | `Boolean` | `true` | — | For each finished torrent, the sources are searched once for torrents with the same files. |
 | `crossSeedAuto` | `Boolean` | `true` | — | A torrent found with the same files is added for seeding (after a full check) without asking. |
+| **LH-7 à LH-10 : la recherche décentralisée de Tribler, sans site.** | | | | |
+| `tribler` | `Boolean` | `true` | — | Searches Tribler's network too (Content Discovery, IPv8): each search goes to 20 Tribler peers, who see its words, not who we are beyond our address. Off by itself with a proxy or the anonymous mode (its UDP would leave beside them), bound to BitTorrent's chosen interface. |
+| `triblerAnswer` | `Boolean` | `true` | — | Answers the searches of Tribler peers, from the torrents learned on Tribler only (never ours). |
+| **Découverte de pairs** | | | | |
+| `triblerStoreSize` | `Int` | `20_000` | Torrents Tribler gardés | Gardés tant que le nœud tourne, retrouvés à la recherche suivante. |
+| `triblerMaxPeers` | `Int` | `30` | Pairs Tribler | Utilisateurs de Tribler gardés en contact (30 comme Tribler) ; chaque recherche part vers 20 d'entre eux. |
+| `triblerPort` | `Int` | `0` | Port UDP de Tribler | 0 : tiré une fois au hasard, puis gardé. |
 | **Débits** | | | | |
 | `downloadLimit` | `Int` | `0` | Réception max. | 0 = illimité. |
 | `uploadLimit` | `Int` | `0` | Envoi max. | 0 = illimité. |
@@ -620,7 +627,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `i2pOutboundLength` | `Int` | `3` | I2P : sauts des tunnels sortants | — |
 | **Avancé** | | | | |
 | `alertQueueSize` | `Int` | `5000` | File d'alertes du moteur | — |
-| **Fin LF-16** | | | | |
+| **Fin LH-7 à LH-10** | | | | |
 | `activeRev` | `Int` | `0` | — | [ActiveLimits.ACTIVE_REV] once the active limits were moved to this phone's measured safe value (RS-92, [withMeasuredActive]). |
 | `rawOverrides` | `Map<String, String>` | `emptyMap()` | — | Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. |
 | `organize` | `BtOrganizeSettings` | `BtOrganizeSettings()` | — | Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). |

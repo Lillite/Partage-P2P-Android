@@ -37,6 +37,7 @@ lire notre code. Chaque spécification est écrite depuis le code et ses tests, 
 | Port UDP tiré une fois (`vuze-dht-port.txt`) | DHT de Vuze et BiglyBT (protocole existant) | UDP | [PP-07](PP-07-dht-vuze.md) |
 | Chemins `/api/v2/` | API compatible qBittorrent (protocole existant, écarts) | HTTP ou HTTPS, port de l'interface web | [PP-08](PP-08-api-qbittorrent.md) |
 | Cible SHA-1(empreinte + `partage-avis`), sels `partage-torrents-N` | avis signés et listes de torrents | DHT Vuze, éléments mutables BEP 44 | [PP-09](PP-09-avis-et-listes.md) |
+| Port UDP tiré une fois (`tribler-port.txt`) | réseau Tribler : IPv8, Content Discovery (protocole existant) | UDP | [PP-10](PP-10-tribler.md) |
 
 Les opcodes `0xE7` et `0xE8` ne sont utilisés ni par eMule 0.50 ni par aMule 2.3.3 ; `0x8E` est
 laissé à ICS (`OP_FILEINCSTATUS`) et `0xAA` au NAT-T d'eMuleAI (`OP_NATT_ENDPOINT_HINT`). Les tags

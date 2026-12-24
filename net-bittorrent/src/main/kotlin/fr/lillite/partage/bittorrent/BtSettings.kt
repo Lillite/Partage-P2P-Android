@@ -343,6 +343,22 @@ data class BtSettings(
     /** A torrent found with the same files is added for seeding (after a full check) without asking. */
     val crossSeedAuto: Boolean = true,
     // ---- fin LF-16
+    // ---- LH-7 à LH-10 (réseau Tribler, lot 7a) : la recherche décentralisée de Tribler, sans site.
+    /**
+     * Searches Tribler's network too (Content Discovery, IPv8): each search goes to 20 Tribler peers,
+     * who see its words, not who we are beyond our address. Off by itself with a proxy or the anonymous
+     * mode (its UDP would leave beside them), bound to BitTorrent's chosen interface.
+     */
+    val tribler: Boolean = true,
+    /** Answers the searches of Tribler peers, from the torrents learned on Tribler only (never ours). */
+    val triblerAnswer: Boolean = true,
+    /** How many torrents learned on Tribler are kept, to find them again at once and to answer others. */
+    val triblerStoreSize: Int = 20_000,
+    /** Tribler peers kept at most (Tribler keeps 30 in its search community). */
+    val triblerMaxPeers: Int = 30,
+    /** The UDP port of the Tribler node; 0: drawn once and kept. */
+    val triblerPort: Int = 0,
+    // ---- fin LH-7 à LH-10
 
     // Rates
     val downloadLimit: Int = 0,

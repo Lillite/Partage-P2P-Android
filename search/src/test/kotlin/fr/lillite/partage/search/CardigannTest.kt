@@ -155,6 +155,17 @@ class CardigannTest {
         assertEquals("https://subsplease.org/api/?f=search&tz=UTC&s=Linux", url)
     }
 
+    /** PF-C15: a screen never reads our definitions itself; once warmed, it gets every site. */
+    @Test fun screensReadNothingBeforeTheWarmUp() {
+        val cat = CardigannCatalog(Files.createTempDirectory("cg").toFile())
+        assertFalse(cat.warmed.value)
+        assertTrue(cat.sites(readMissing = false).none { it.id in CardigannCatalog.BUILTIN })
+        cat.warm()
+        assertTrue(cat.warmed.value)
+        assertEquals(cat.sites(), cat.sites(readMissing = false))
+        assertTrue(cat.sites(readMissing = false).map { it.id }.containsAll(CardigannCatalog.BUILTIN))
+    }
+
     @Test fun warmedAheadTheSitesAreTheSame() {
         // PF-C15: the definitions read ahead (off the main thread) give the very same list of sites.
         val cold = CardigannCatalog(Files.createTempDirectory("cg").toFile()).sites()
