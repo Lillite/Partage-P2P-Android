@@ -15,7 +15,7 @@ sur Weblate**. Exigence DOC-27 du cahier de documentation (lot 5), en lien avec 
 | Écrans de l'appli, par zone | `app/src/main/res/values/strings.xml` et `app/src/main/res/values/strings_<zone>.xml` | ressources Android | `app/src/main/res/values-<langue>/` (mêmes noms de fichiers) |
 | Moteurs (recherche unifiée, eD2k, BitTorrent, réglages des moteurs) | `<module>/src/main/resources/fr/lillite/partage/<paquet>/i18n/messages.properties` pour `core`, `search`, `net-ed2k`, `net-bittorrent` | Java Properties en UTF-8 | `messages_<langue>.properties` à côté |
 | Extensions (APK séparés) | `extension-python/src/main/res/values/strings.xml`, `extension-rar/src/main/res/values/strings.xml` | ressources Android | `values-<langue>/` du module |
-| Nouveautés de chaque version | `app/src/main/assets/nouveautes.txt` | texte, sections `# titre` sous une date `## AAAA-MM-JJ` | `nouveautes-en.txt` (mêmes sections, même ordre) |
+| Nouveautés de chaque version | `app/src/main/assets/nouveautes.txt`, puis un fichier par changement dans `app/src/main/assets/nouveautes/fr/` (`AAAA-MM-JJ-sujet.txt`, lus dans l'ordre des noms après le fichier de base) | texte, sections `# titre` sous une date `## AAAA-MM-JJ` | `nouveautes-en.txt` et le fichier du même nom dans `nouveautes/en/` (mêmes sections, même ordre) |
 | Documentation | `docs/*.md` | Markdown | `docs/*.en.md` (anglais seulement aujourd'hui) |
 | Langues proposées par Android 13+ | `app/src/main/res/xml/locales_config.xml` | XML | une ligne par langue |
 
@@ -121,7 +121,8 @@ une pull request relue.
 - `TextsTest`, `SearchTextsTest`, `Ed2kTextsTest`, `BtTextsTest` (moteurs) : mêmes clés et mêmes
   valeurs `{0}` en anglais.
 - `releases.py` (robot « Notes et ordre des releases ») : prévient si `nouveautes-en.txt` n'a pas
-  les mêmes sections, dans le même ordre, que `nouveautes.txt`.
+  les mêmes sections, dans le même ordre, que `nouveautes.txt`, fichiers de `nouveautes/en/` et
+  `nouveautes/fr/` compris.
 - `verifier-origines.py` : chaque document de `docs/` a sa version anglaise `.en.md`, liée dans
   les deux sens.
 - `verifier-communaute.py` : ce document cite bien chaque dossier de textes traduisibles du dépôt.

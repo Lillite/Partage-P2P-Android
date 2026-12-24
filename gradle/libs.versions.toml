@@ -44,6 +44,8 @@ junit = "4.13.2"
 i2p = "2.14.1"
 # BiglyBT core (tests only: Vuze DHT interoperability, net-bittorrent/interop/biglybt-dht.sh)
 biglybt = "4.2.0.0"
+# LF-18: the chat extension of BiglyBT, read and tested against (interop only, never shipped); it has no tags: a commit
+azmsgsync = "16237e5b87fcee2408434d8b7f61b9b2ff29bae9"
 # qbittorrent-api, Python (tests only: our qBittorrent-compatible API driven by the real library, net-bittorrent/interop/qbittorrent-api.sh)
 qbittorrentApi = "2026.11.0"
 junit5 = "6.1.3"

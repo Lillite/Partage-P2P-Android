@@ -38,7 +38,7 @@ class AppFindTest {
         // every line of « Tous les réseaux », every word of the glossary, every line of the Nouveautés
         assertEquals(NetworkCatalog.items.size, AppFind.networks().size)
         assertEquals(Glossary.terms.size, AppFind.glossary().size)
-        val sections = WhatsNew.parse(File(assets, "nouveautes.txt").readText())
+        val sections = WhatsNew.parse(WhatsNew.assembled(assets))
         assertEquals(sections.sumOf { it.lines.size }, AppFind.news(sections).size)
         // the parts that follow the app: transfers, history, Mes fichiers, shared files, friends, conversations, rules, wishes, saved searches
         val model = src("find/FindModel.kt")

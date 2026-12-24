@@ -293,6 +293,16 @@ class StringsTest {
         // the names of the networks and of the media databases stay as they are, in both languages
         val search = File("src/main/kotlin/fr/lillite/partage/ui/SearchScreen.kt").readText()
         assertTrue(search.contains("label = { Text(\"eMule\") }") && search.contains("label = { Text(\"BitTorrent\") }") && search.contains("item(key = \"vide\")"))
+        // counts agree in the singular (« 1 source », « 1 season »): plurals in both languages, read by appPlural
+        val works = File("src/main/kotlin/fr/lillite/partage/ui/WorksScreen.kt").readText()
+        assertTrue(search.contains("appPlural(R.plurals.rq_pl_sources, hit.sources)") && works.contains("appPlural(R.plurals.rq_pl_saisons"))
+        for (folder in listOf("values", "values-en")) {
+            val xml = File("src/main/res/$folder/strings_recherche.xml").readText()
+            for (name in listOf("rq_pl_sources", "rq_pl_completes", "rq_pl_oeuvres", "rq_pl_saisons", "rq_pl_episodes")) {
+                val block = xml.substringAfter("""<plurals name="$name">""", "").substringBefore("</plurals>")
+                assertTrue("$folder : $name", """quantity="one"""" in block && """quantity="other"""" in block)
+            }
+        }
     }
 
     /** [data]: literals that are identifiers or data, not texts shown as they are (the families of eMule…). */

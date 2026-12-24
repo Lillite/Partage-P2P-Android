@@ -106,6 +106,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `internetArchive` | `Boolean` | `true` | — |
 | `fluxLiveMode` | `String` | `"continu"` | DG-31: how the Flux reads the sites of its « En direct » sources (public sites, PeerTube, Internet Archive, and account sites when turned on): « continu » in the background too, at a polite rhythm; « ecran » only while the live screen is open; « coupe » never. |
 | `fluxLiveMinutes` | `Int` | `15` | DG-31: minutes between two readings of one site in the background (never below the site's own rhythm: 15 min public, 30 min with account). |
+| `fluxEnrich` | `Boolean` | `true` | RS-43: the Flux's public torrents get their sources counted as the search's results are (same pace, same trackers, the DHT part with countSearchSourcesDht), and those a feed gives as a magnet only get their size and files from peers (BEP 9). Never a private torrent. On: its bench (rs43, 24 Dec.) took the complete entries from 0 % to 36 % (median of two rounds). |
 | `peertube` | `Boolean` | `true` | PeerTube videos through Sepia Search (the shared index of PeerTube servers), downloaded by their torrent. |
 | `indexers` | `List<Indexer>` | `emptyList()` | — |
 | `disabledSources` | `Set<String>` | `emptySet()` | Built-in public catalogues the user switched off, by name. |
@@ -529,6 +530,8 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `vuzeDht` | `Boolean` | `true` | — | Looks up and announces the public torrents on the Vuze/BiglyBT DHT too (LD-40): peers that only BiglyBT and Vuze users announce there. Never a private or I2P torrent; off by itself with a proxy or the anonymous mode (its UDP would leave beside them), bound to the chosen interface. |
 | **Découverte de pairs** | | | | |
 | `vuzeDhtIpv6` | `Boolean` | `true` | DHT Vuze en IPv6 | Rejoint aussi le réseau IPv6 de la DHT Vuze (si le téléphone a une adresse IPv6). |
+| **LF-18 (chat BiglyBT) : salons de discussion d'azmsgsync sur la DHT Vuze.** | | | | |
+| `vuzeChat` | `Boolean` | `true` | — | BiglyBT's chat rooms on the Vuze DHT (LF-18): a room per public torrent and BiglyBT's general rooms, joined only when opened. Never for a private or I2P torrent; off with the Vuze DHT. |
 | **LH-7 à LH-10 : la recherche décentralisée de Tribler, sans site.** | | | | |
 | `tribler` | `Boolean` | `true` | — | Searches Tribler's network too (Content Discovery, IPv8): each search goes to 20 Tribler peers, who see its words, not who we are beyond our address. Off by itself with a proxy or the anonymous mode (its UDP would leave beside them), bound to BitTorrent's chosen interface. |
 | `triblerAnswer` | `Boolean` | `true` | — | Answers the searches of Tribler peers, from the torrents learned on Tribler only (never ours). |

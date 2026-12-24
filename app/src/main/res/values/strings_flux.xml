@@ -321,4 +321,15 @@
     <string name="flux_ecran_il_y_a">il y a %1$s</string>
     <string name="flux_ecran_jours_court">%1$s j</string>
     <string name="flux_ecran_attribut">%1$s : %2$s</string>
+    <!-- RS-43 : entrées du Flux enrichies -->
+    <string name="flux_enrichi_clients">%1$s clients</string>
+    <plurals name="flux_enrichi_fichiers">
+        <item quantity="one">%1$d fichier</item>
+        <item quantity="many">%1$d fichiers</item>
+        <item quantity="other">%1$d fichiers</item>
+    </plurals>
+    <string name="flux_enrichi_compte_le">Sources comptées le %1$s</string>
+    <string name="flux_enrichi_part">Entrées complètes (sources, taille, fichiers connus) : %1$s %% des %5$s torrents. Sources connues : %2$s %%, taille : %3$s %%, fichiers : %4$s %%.</string>
+    <string name="flux_enrichi_reglage">Enrichir les entrées (sources, taille, fichiers)</string>
+    <string name="flux_enrichi_reglage_aide">Les torrents publics du Flux reçoivent leurs sources comme les résultats de la recherche (trackers publics, puis la DHT si la recherche l\'y autorise), au même rythme, une passe par quart d\'heure au plus en Wi-Fi. Un torrent donné par un simple magnet reçoit sa taille et ses fichiers par ses pairs (BEP 9), en Wi-Fi seulement, quelques-uns à la fois. Jamais un torrent privé, un site avec compte ou un site par I2P.</string>
 </resources>

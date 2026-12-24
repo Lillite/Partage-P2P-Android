@@ -59,7 +59,7 @@
     <string name="flux_regles_regle">Rule « %1$s »</string>
     <string name="flux_regles_journal_decisions">Decision log</string>
     <string name="flux_regles_profils_qualite">Quality profiles</string>
-    <string name="flux_regles_regle_regarde_tout">A rule looks at everything your feeds bring and decides on its own: download, download paused, tell you or add to favourites. A private feed never downloads on its own, unless you allowed it for that feed: the rule then only tells you.</string>
+    <string name="flux_regles_regle_regarde_tout">A rule looks at everything your feeds bring and decides on its own: download, download paused, tell you or add to favorites. A private feed never downloads on its own, unless you allowed it for that feed: the rule then only tells you.</string>
     <string name="flux_regles_nouvelle_regle">" New rule"</string>
     <string name="flux_regles_regles_flux_rss">RSS feed rules</string>
     <string name="flux_regles_aucune_regle_flux">No Feed rule yet.</string>
@@ -152,7 +152,7 @@
     <string name="flux_ecran_autre">Other</string>
     <string name="flux_ecran_aujourd_hui">Today</string>
     <string name="flux_ecran_hier">Yesterday</string>
-    <string name="flux_ecran_favori">Favourite</string>
+    <string name="flux_ecran_favori">Favorite</string>
     <string name="flux_ecran_voir_plus_tard">Watch later</string>
     <string name="flux_ecran_deja_vos_telechargements">already in your downloads</string>
     <string name="flux_ecran_fin_selection">End the selection</string>
@@ -162,7 +162,7 @@
     <string name="flux_ecran_plus_tard">Later</string>
     <string name="flux_ecran_masquer">Hide</string>
     <string name="flux_ecran_non_lus">Unread</string>
-    <string name="flux_ecran_favoris">Favourites</string>
+    <string name="flux_ecran_favoris">Favorites</string>
     <string name="flux_ecran_flux">Feeds (%1$s)</string>
     <string name="flux_ecran_categorie">Category (%1$s)</string>
     <string name="flux_ecran_taille">Size</string>
@@ -202,7 +202,7 @@
     <string name="flux_ecran_au_plus_mo">At most (MB)</string>
     <string name="flux_ecran_sans_limite">No limit</string>
     <string name="flux_ecran_mots_surlignes2">Highlighted words</string>
-    <string name="flux_ecran_ces_mots_sont">These words are coloured in the titles (for example your series, 2160p, FRENCH).</string>
+    <string name="flux_ecran_ces_mots_sont">These words are colored in the titles (for example your series, 2160p, FRENCH).</string>
     <string name="flux_ecran_mot">Word</string>
     <string name="flux_ecran_retirer">Remove</string>
     <string name="flux_ecran_vues_enregistrees">Saved views</string>
@@ -225,8 +225,8 @@
     <string name="flux_ecran_regle_creee_flux">Rule « %1$s » created: Feed › Manage feeds and rules to adjust it</string>
     <string name="flux_ecran_creer_regle">Create a rule</string>
     <string name="flux_ecran_regle_flux_avancee">Advanced Feed rule</string>
-    <string name="flux_ecran_retirer_favoris">" Remove from favourites"</string>
-    <string name="flux_ecran_favori2">" Favourite"</string>
+    <string name="flux_ecran_retirer_favoris">" Remove from favorites"</string>
+    <string name="flux_ecran_favori2">" Favorite"</string>
     <string name="flux_ecran_plus_a_voir_plus_tard">No longer « watch later »</string>
     <string name="flux_ecran_marquer_non">Mark unread</string>
     <string name="flux_ecran_marquer">Mark read</string>
@@ -289,7 +289,7 @@
     <string name="flux_ecran_min">%1$s min</string>
     <string name="flux_ecran_recommande">" (recommended)"</string>
     <string name="flux_ecran_effacer_historique_flux2">Clear the Feed history?</string>
-    <string name="flux_ecran_tous_elements_recus">Every item received is forgotten, favourites included. Feeds, alerts and rules stay.</string>
+    <string name="flux_ecran_tous_elements_recus">Every item received is forgotten, favorites included. Feeds, alerts and rules stay.</string>
     <string name="flux_ecran_ranger">Put in</string>
     <string name="flux_ecran_aucun_dossier">No folder</string>
     <string name="flux_ecran_instant">just now</string>
@@ -321,4 +321,14 @@
     <string name="flux_ecran_il_y_a">%1$s ago</string>
     <string name="flux_ecran_jours_court">%1$s d</string>
     <string name="flux_ecran_attribut">%1$s: %2$s</string>
+    <!-- RS-43: enriched Feed entries -->
+    <string name="flux_enrichi_clients">%1$s peers</string>
+    <plurals name="flux_enrichi_fichiers">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <string name="flux_enrichi_compte_le">Seeders counted on %1$s</string>
+    <string name="flux_enrichi_part">Complete entries (seeders, size, files known): %1$s %% of %5$s torrents. Seeders known: %2$s %%, size: %3$s %%, files: %4$s %%.</string>
+    <string name="flux_enrichi_reglage">Enrich the entries (seeders, size, files)</string>
+    <string name="flux_enrichi_reglage_aide">The Feed\'s public torrents get their seeders as search results do (public trackers, then the DHT if the search is allowed to), at the same pace, one pass per 15 min at most on Wi-Fi. A torrent given by a bare magnet gets its size and files from its peers (BEP 9), on Wi-Fi only, a few at a time. Never a private torrent, a site with an account or a site over I2P.</string>
 </resources>

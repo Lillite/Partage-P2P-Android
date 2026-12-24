@@ -123,6 +123,9 @@ class VuzeService(
     /** The UDP port of the IPv4 node, or of the IPv6 one ([port] + 1). */
     fun portOf(v6: Boolean): Int = if (v6) port + 1 else port
 
+    /** LF-18: the IPv4 node's DHT, where BiglyBT's chat rooms live (its main DHT), or null while stopped. */
+    val mainDht: VuzeDht? get() = synchronized(this) { nodes.firstOrNull { it.node.network == VuzeWire.NETWORK_V4 } }
+
     /** True while an IPv6 node runs. */
     val ipv6: Boolean get() = synchronized(this) { nodes.any { it.node.network == VuzeWire.NETWORK_V6 } }
 

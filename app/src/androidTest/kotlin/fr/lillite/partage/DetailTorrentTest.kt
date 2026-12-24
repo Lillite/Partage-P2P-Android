@@ -109,7 +109,7 @@ class DetailTorrentTest {
                 }
             }
             compose.waitUntil(20_000) { compose.onAllNodesWithText("Infos").fetchSemanticsNodes().isNotEmpty() }
-            listOf("Infos", "Fichiers", "Pairs", "Trackers", "Pièces", "Graphique", "Journal", "Avancé").forEachIndexed { i, o ->
+            listOf("Infos", "Fichiers", "Pairs", "Trackers", "Pièces", "Graphique", "Journal", "Avancé", "Chat").forEachIndexed { i, o ->
                 onglet(o).performScrollTo().performClick()
                 compose.waitForIdle()
                 onglet(o).assertIsSelected()
@@ -129,7 +129,9 @@ class DetailTorrentTest {
                 }
             }
         }
-        // LB-25: the Avancé tab shows its counters
+        // LB-25: the Avancé tab shows its counters (the loop ends on Chat, the last tab since LF-20)
+        onglet("Avancé").performScrollTo().performClick()
+        compose.waitForIdle()
         compose.onNodeWithText("Données rejetées (pièces fausses)").assertExists()
     }
 

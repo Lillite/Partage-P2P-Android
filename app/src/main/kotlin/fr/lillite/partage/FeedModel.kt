@@ -49,6 +49,10 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
     private val _stats = MutableStateFlow(0 to 0L)
     /** Items kept and bytes on disk (FX-16). */
     val stats: StateFlow<Pair<Int, Long>> = _stats.asStateFlow()
+    private val _completeness = MutableStateFlow(fr.lillite.partage.core.feed.Completeness(0, 0, 0, 0, 0))
+
+    /** RS-43 measure: the torrents of the Flux whose sources, size and files are known. */
+    val completeness: StateFlow<fr.lillite.partage.core.feed.Completeness> = _completeness.asStateFlow()
 
     // Lot 3: the rules of the Flux (FX-18 to FX-23)
     private val rulesBook get() = app.engines.fluxRules
@@ -61,6 +65,17 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
     private var shownVersion = -1L
     private var shownQuery: Pair<FeedFilter, FeedSort>? = null
     private var shownMuted: Set<String> = emptySet()
+
+    /** RS-43: when the completeness share was last computed (it reads the whole Flux: every 30 s at most). */
+    private var completenessAt = 0L
+
+    /**
+     * RS-43: the Flux tab enters ([open]) or leaves the composition. This model lives as long as the
+     * activity, so the screen itself says when it is shown; the engines add that the app is in front.
+     */
+    fun screenShown(open: Boolean) {
+        if (open) app.engines.fluxScreens.incrementAndGet() else app.engines.fluxScreens.decrementAndGet()
+    }
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -85,7 +100,15 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
         shownVersion = store.version
         shownQuery = query
         shownMuted = muted
-        _items.value = store.query(query.first, query.second).filter { store.shown(it, query.first, muted) }
+        val shown = store.query(query.first, query.second).filter { store.shown(it, query.first, muted) }
+        _items.value = shown
+        // RS-43: what is on top of the list is enriched first
+        app.engines.fluxVisible = shown.asSequence().take(fr.lillite.partage.core.feed.FeedEnrich.VISIBLE).map { it.key }.toList()
+        val now = System.currentTimeMillis()
+        if (force || now - completenessAt >= 30_000L) {
+            completenessAt = now
+            _completeness.value = fr.lillite.partage.core.feed.FeedFacts.completeness(store.all())
+        }
         _unread.value = store.unread(muted)
         _unreadBySource.value = store.unreadBySource()
         _categories.value = store.categories()

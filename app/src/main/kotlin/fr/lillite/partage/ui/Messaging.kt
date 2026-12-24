@@ -328,7 +328,7 @@ private fun Bubble(vm: MainViewModel, c: Conversation, m: ChatMessage) {
 
 /** A message with its links made clickable: ed2k and magnet links open the add screen (CF-9). */
 @Composable
-private fun LinkedText(vm: MainViewModel, text: String) {
+internal fun LinkedText(vm: MainViewModel, text: String) {
     val ctx = LocalContext.current
     val links = remember(text) { LINKS.findAll(text).toList() }
     if (links.isEmpty()) { Text(text); return }

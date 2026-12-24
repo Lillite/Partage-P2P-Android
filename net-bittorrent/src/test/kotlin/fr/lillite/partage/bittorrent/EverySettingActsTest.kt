@@ -25,6 +25,7 @@ class EverySettingActsTest {
         "dhtIndexer" to "TorrentEngine : explorateur DHT",
         "vuzeDht" to "Engines.applyVuzeDht : DHT Vuze/BiglyBT (VuzeService), hors libtorrent",
         "vuzeDhtIpv6" to "Engines.applyVuzeDht : nœud IPv6 de la DHT Vuze (vuzeDhtBinds)",
+        "vuzeChat" to "Engines.applyChat : chat BiglyBT (azmsgsync) sur la DHT Vuze, hors libtorrent",
         "tribler" to "TriblerHost.apply : nœud IPv8 et recherche Content Discovery (net-tribler), hors libtorrent",
         "triblerAnswer" to "TriblerHost : ContentDiscovery.answerOthers",
         "triblerStoreSize" to "TriblerHost : TriblerStore(capacity), nœud refait au changement",

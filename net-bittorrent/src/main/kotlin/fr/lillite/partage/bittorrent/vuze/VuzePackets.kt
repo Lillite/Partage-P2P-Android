@@ -14,6 +14,21 @@ sealed interface VuzeAsk {
 
     /** [randomId]: the token the target gave us in its FIND_NODE reply (anti-spoofing). */
     class Store(val randomId: Int, val keys: List<ByteArray>, val values: List<List<VuzeValue>>) : VuzeAsk
+
+    /**
+     * LF-18: a piece of a transfer (DHTUDPPacketData): [type] one of VuzeWire.DATA_*, the handler's
+     * [transferKey], the request [key], and bytes [start] to [start] + [length] of [total] in [data].
+     * Never answered by a reply packet: the other side answers with its own [Data] packets.
+     */
+    class Data(
+        val type: Int,
+        val transferKey: ByteArray,
+        val key: ByteArray,
+        val start: Int,
+        val length: Int,
+        val total: Int,
+        val data: ByteArray,
+    ) : VuzeAsk
 }
 
 /** What a reply says (DHTUDPPacketReply*). */
@@ -43,9 +58,10 @@ internal fun actionOf(ask: VuzeAsk): Int = when (ask) {
     is VuzeAsk.FindNode -> VuzeWire.FIND_NODE
     is VuzeAsk.FindValue -> VuzeWire.FIND_VALUE
     is VuzeAsk.Store -> VuzeWire.STORE
+    is VuzeAsk.Data -> VuzeWire.DATA
 }
 
-/** Encoding and decoding of whole packets. Requests other than these four are not decoded (no reply). */
+/** Encoding and decoding of whole packets. Requests other than these five are not decoded (no reply). */
 object VuzeCodec {
     fun encode(r: VuzeRequest): ByteArray {
         val h = r.header
@@ -93,6 +109,16 @@ object VuzeCodec {
                 ask.keys.forEach { o.array(it, VuzeWire.MAX_KEYS) }
                 o.length(ask.values.size, VuzeWire.MAX_KEYS)
                 ask.values.forEach(o::values)
+            }
+
+            is VuzeAsk.Data -> {
+                o.out.writeByte(ask.type)
+                o.array(ask.transferKey, MAX_TRANSFER_KEY)
+                o.array(ask.key, if (o.version >= VuzeWire.V_REPLICATION_CONTROL) VuzeWire.MAX_KEYS else MAX_TRANSFER_KEY)
+                o.out.writeInt(ask.start)
+                o.out.writeInt(ask.length)
+                o.out.writeInt(ask.total)
+                o.array(ask.data, MAX_DATA_ARRAY)
             }
         }
     }
@@ -146,7 +172,7 @@ object VuzeCodec {
         }
     }
 
-    /** A request, or null for an action we do not serve (stats, key blocks, data, query store). */
+    /** A request, or null for an action we do not serve (stats, key blocks, query store). */
     fun decodeRequest(packet: ByteArray, length: Int): VuzeRequest? {
         val i = VuzeIn(packet, length)
         val connection = i.input.readLong()
@@ -186,8 +212,22 @@ object VuzeCodec {
             VuzeAsk.Store(random, keys, values)
         }
 
+        VuzeWire.DATA -> {
+            val type = i.input.readUnsignedByte()
+            val transferKey = i.array(MAX_TRANSFER_KEY)
+            val key = i.array(if (i.version >= VuzeWire.V_REPLICATION_CONTROL) VuzeWire.MAX_KEYS else MAX_TRANSFER_KEY)
+            val start = i.input.readInt()
+            val length = i.input.readInt()
+            val total = i.input.readInt()
+            VuzeAsk.Data(type, transferKey, key, start, length, total, i.array(MAX_DATA_ARRAY))
+        }
+
         else -> null
     }
+
+    /** Longest transfer key, and request key before version 24 (DHTUDPPacketData). */
+    private const val MAX_TRANSFER_KEY = 64
+    private const val MAX_DATA_ARRAY = 65_535
 
     fun decodeReply(packet: ByteArray, length: Int): VuzeReply {
         val i = VuzeIn(packet, length)
