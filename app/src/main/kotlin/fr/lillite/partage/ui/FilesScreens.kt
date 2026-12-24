@@ -109,23 +109,26 @@ fun AllTransfersScreen(vm: MainViewModel) {
     val plans by vm.schedules.collectAsState()
     var filter by rememberSaveable { mutableStateOf<NetworkId?>(null) }
     var active by rememberSaveable { mutableStateOf(false) }
-    var open by remember { mutableStateOf<TransferInfo?>(null) }
+    // GE-3/GE-5: the open transfer is kept by network and id, so it stays open across a rotation or a fold
+    var openKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val open = openKey?.let { k -> list.firstOrNull { it.network.name + it.id == k } }
+    androidx.compose.runtime.LaunchedEffect(openKey, list) { if (openKey != null && list.isNotEmpty() && open == null) openKey = null }
     var planFor by remember { mutableStateOf<TransferInfo?>(null) }
 
     // GE-2 / LF-9: on a wide screen the detail of the touched transfer opens beside the list
     val layout = rememberListDetail()
     val wide = layout.wide
     ListDetailLayout(
-        layout, paneOpen = open != null, onClosePane = { open = null },
+        layout, paneOpen = open != null, onClosePane = { openKey = null },
         pane = {
             open?.let { t ->
                 androidx.compose.runtime.key(t.network.name + t.id) {
                     when (t.network) {
                         NetworkId.BITTORRENT -> TorrentDetailPane(
-                            vm, t.id, onClose = { open = null }, onDelete = { open = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) },
-                            onCategory = { open = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) },
+                            vm, t.id, onClose = { openKey = null }, onDelete = { openKey = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) },
+                            onCategory = { openKey = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) },
                         )
-                        else -> Ed2kDetailScreen(vm, t.id, inline = true) { open = null }
+                        else -> Ed2kDetailScreen(vm, t.id, inline = true) { openKey = null }
                     }
                 }
             }
@@ -147,7 +150,7 @@ fun AllTransfersScreen(vm: MainViewModel) {
             LazyColumn(Modifier.fillMaxSize()) {
                 items(shown, key = { it.network.name + it.id }) { t ->
                     val plan = plans.firstOrNull { it.network == t.network && it.id == t.id }
-                    Column(Modifier.fillMaxWidth().clickable { open = t }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Column(Modifier.fillMaxWidth().clickable { openKey = t.network.name + t.id }.padding(horizontal = 16.dp, vertical = 10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(t.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -175,8 +178,8 @@ fun AllTransfersScreen(vm: MainViewModel) {
     }
     open?.takeIf { !wide }?.let { t ->
         when (t.network) {
-            NetworkId.BITTORRENT -> TorrentDetailScreen(vm, t.id, onClose = { open = null }, onDelete = { open = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) }, onCategory = { open = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) })
-            else -> Ed2kDetailScreen(vm, t.id) { open = null }
+            NetworkId.BITTORRENT -> TorrentDetailScreen(vm, t.id, onClose = { openKey = null }, onDelete = { openKey = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) }, onCategory = { openKey = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) })
+            else -> Ed2kDetailScreen(vm, t.id) { openKey = null }
         }
     }
     planFor?.let { t -> StartLaterDialog(t, plans.firstOrNull { it.network == t.network && it.id == t.id }, { at, wifi -> vm.schedule(t, at, wifi) }, { vm.cancelSchedule(t) }) { planFor = null } }

@@ -125,6 +125,8 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
     var selected by remember { mutableStateOf(setOf<String>()) }
     // GE-3/GE-5: the open download is kept across a rotation or a fold
     var detail by rememberSaveable { mutableStateOf<String?>(null) }
+    // a download removed while its detail is open (from the selection bar beside it): the detail closes
+    androidx.compose.runtime.LaunchedEffect(detail, all) { if (detail != null && all.isNotEmpty() && all.none { it.id == detail }) detail = null }
     var dialog by remember { mutableStateOf<String?>(null) }
     var sortMenu by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }

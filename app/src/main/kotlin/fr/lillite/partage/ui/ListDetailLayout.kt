@@ -29,7 +29,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -37,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.R
+import fr.lillite.partage.i18n.appText
 
 /** LF-9 / GE-2: from this width (Material « expanded » class) list and detail are side by side. */
 internal const val WIDE_DP = WidthClass.EXPANDED_DP
@@ -87,7 +87,8 @@ class ListDetailState internal constructor(
 fun rememberListDetail(): ListDetailState {
     val density = LocalDensity.current.density
     val screen = LocalConfiguration.current.screenWidthDp
-    val measured = remember { mutableIntStateOf(0) }
+    // a new screen size (rotation, fold) forgets the last measure until the next one
+    val measured = remember(density, screen) { mutableIntStateOf(0) }
     val share = rememberSaveable { mutableFloatStateOf(0.5f) }
     return remember(density, screen) { ListDetailState(density, screen, measured, share) }
 }
@@ -110,9 +111,10 @@ fun ListDetailLayout(
     list: @Composable BoxScope.() -> Unit,
 ) {
     val side = paneOpen && state.wide
-    val sepLabel = stringResource(R.string.lf_separation)
-    val widerList = stringResource(R.string.ac_elargir_liste)
-    val widerDetail = stringResource(R.string.ac_elargir_detail)
+    // in the app's language (lot L3), as every text of the screens
+    val sepLabel = appText(R.string.lf_separation)
+    val widerList = appText(R.string.ac_elargir_liste)
+    val widerDetail = appText(R.string.ac_elargir_detail)
     val drag = rememberDraggableState { state.drag(it) }
     Box(modifier.fillMaxSize().onSizeChanged { state.measure(it.width) }) {
         val listBox = Modifier.fillMaxSize().padding(end = if (side) state.paneWidth else 0.dp)

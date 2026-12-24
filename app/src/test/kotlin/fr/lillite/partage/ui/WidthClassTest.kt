@@ -52,11 +52,13 @@ class WidthClassTest {
         assertTrue("rememberListDetail()" in screen && "ListDetailLayout(" in screen && "Ed2kDetailScreen(vm, id, inline = true)" in screen && "detail?.takeIf { !wide }" in screen)
         assertTrue("fun Ed2kDetailScreen(vm: MainViewModel, id: String, inline: Boolean = false, onClose: () -> Unit)" in screen)
         assertTrue("var detail by rememberSaveable" in screen)
+        // a download removed from the selection bar beside its detail closes that detail
+        assertTrue("all.none { it.id == detail }) detail = null" in screen)
     }
 
     @Test fun theMessagesShowTheConversationsAndTheOpenOneSideBySide() {
         val screen = ui("Messaging.kt")
-        assertTrue("rememberListDetail()" in screen && "if (layout.wide)" in screen && "paneOpen = true" in screen && "key(key) { ChatView(vm, key) }" in screen && "R.string.ge_messagerie_choisir" in screen)
+        assertTrue("onSizeChanged { layout.measure(it.width) }" in screen && "if (layout.wide)" in screen && "paneOpen = true" in screen && "key(key) { ChatView(vm, key) }" in screen && "R.string.ge_messagerie_choisir" in screen)
         // the phone keeps its pages, the list remembered where it was left
         assertTrue("KeptPages(key, forget = { it.isNotEmpty() })" in screen)
     }
@@ -64,5 +66,7 @@ class WidthClassTest {
     @Test fun allTransfersPutTheDetailBesideTheList() {
         val screen = ui("FilesScreens.kt").substringAfter("fun AllTransfersScreen(").substringBefore("\nfun StartLaterDialog(")
         assertTrue("rememberListDetail()" in screen && "ListDetailLayout(" in screen && "open?.takeIf { !wide }" in screen && "Ed2kDetailScreen(vm, t.id, inline = true)" in screen && "TorrentDetailPane(" in screen)
+        // kept by network and id across a rotation or a fold, closed when the transfer is gone
+        assertTrue("var openKey by rememberSaveable { mutableStateOf<String?>(null) }" in screen && "open == null) openKey = null" in screen)
     }
 }

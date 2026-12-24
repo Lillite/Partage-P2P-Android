@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -100,10 +101,11 @@ fun MessagesScreen(vm: MainViewModel, key: String) {
         // CF-78: in « Seulement pour les messages », the messages wait behind the lock
         fr.lillite.partage.security.LockGate(messages = true) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+            // GE-2 / LF-9: measured inside the full-screen window, on both layouts so a phone never flips to
+            // the wide one; the handle moves the border as for the torrents
+            val layout = rememberListDetail()
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().onSizeChanged { layout.measure(it.width) }) {
                 val column = this
-                // GE-2 / LF-9: measured inside the full-screen window; the handle moves the border as for the torrents
-                val layout = rememberListDetail()
                 if (layout.wide) {
                     // GE-2: on a wide screen the conversations stay on the left, the open one on the right
                     ListDetailLayout(
