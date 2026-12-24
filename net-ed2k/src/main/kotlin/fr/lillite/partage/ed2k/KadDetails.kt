@@ -18,6 +18,12 @@ data class KadConfig(
     val harvest: HarvestConfig = HarvestConfig(),
     /** RS-1 to RS-7, RS-34: how the searches reach more files (on by default: RS-1 and RS-4, what the bench kept). */
     val search: SearchTuning = SearchTuning(),
+    /**
+     * RS-44: announce Kad 0x05 again, with its old packets only (no obfuscation of ours, no verify
+     * keys, no TCP Kad opcodes, no AICH on keywords), to cut an interoperability problem of
+     * Kad 0x0a (eMule 0.72a's version, the default). Read at Kad's start.
+     */
+    val legacyKad05: Boolean = false,
 )
 
 /** One line of the Kad screen's search list. */
