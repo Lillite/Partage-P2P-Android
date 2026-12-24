@@ -428,6 +428,11 @@
         <item quantity="other">%1$d personnes signalent un faux.</item>
     </plurals>
     <string name="notes_kad_nomme">nommé « %1$s »</string>
+    <string name="recherche_peut_etre_aussi">peut-être aussi sur %1$s</string>
+    <string name="recherche_peut_etre_aide">Même taille exacte et nom proche sur l\'autre réseau : peut-être le même fichier, sans preuve. Les deux résultats restent séparés.</string>
+    <string name="recherche_voir_autre">Voir le résultat sur %1$s</string>
+    <string name="recherche_sources_par_reseau">Le même fichier, prouvé par son empreinte. Sources : BitTorrent %1$d · eMule %2$d</string>
+    <string name="recherche_telecharger_par">Télécharger par %1$s</string>
     <string name="recherche_compter_sources">Compter les sources des résultats</string>
     <string name="recherche_compter_sources_aide">Beaucoup de sites ne donnent qu\'un lien magnet, sans sources. L\'appli les demande alors aux trackers publics, par paquets, jamais pour un torrent privé ni à travers un proxy.</string>
     <string name="recherche_compter_sources_dht">Demander aussi à la DHT</string>
