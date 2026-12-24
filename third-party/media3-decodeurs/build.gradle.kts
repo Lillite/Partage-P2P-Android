@@ -42,4 +42,6 @@ dependencies {
     implementation(libs.media3.exoplayer)
     // @MonotonicNonNull in FfmpegAudioDecoder: an annotation for the checker, nothing at run time
     compileOnly(libs.checker.qual)
+    // @Nullable, @GuardedBy of the unchanged Media3 sources, as in their own build.gradle
+    implementation(libs.androidx.annotation)
 }
