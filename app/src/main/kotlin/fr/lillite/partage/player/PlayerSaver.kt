@@ -1,10 +1,12 @@
 package fr.lillite.partage.player
 
 import android.content.Context
+import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import fr.lillite.partage.core.media.ResumeBook
 import java.util.concurrent.Executors
 
@@ -12,6 +14,7 @@ import java.util.concurrent.Executors
  * LG-5: keeps the position of what plays. The queue being played is known by key ([items]); the
  * position is read on the main thread (Media3's rule) and written on a thread of its own.
  */
+@OptIn(UnstableApi::class)
 object PlayerSaver {
     /** Written on the main thread; Compose state, so the player screen follows a subtitle change. */
     var items: Map<String, PlayItem> by androidx.compose.runtime.mutableStateOf(emptyMap())

@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -134,6 +135,7 @@ private fun TrackDialog(player: ExoPlayer, type: Int, title: Int, close: () -> U
 @Composable
 private fun SubtitleDialog(player: ExoPlayer, item: PlayItem?, close: () -> Unit) {
     val context = LocalContext.current
+    val res = LocalResources.current
     val scope = rememberCoroutineScope()
     var offset by remember { mutableLongStateOf(SubtitleDelays.of(item?.key)) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -181,7 +183,7 @@ private fun SubtitleDialog(player: ExoPlayer, item: PlayItem?, close: () -> Unit
                         scope.launch {
                             SubtitleDelays.set(item.key, offset)
                             val failed = SubtitleSwap.shifted(context, player, item, offset)
-                            if (failed > 0) android.widget.Toast.makeText(context, context.getString(R.string.lecteur_decalage_echec, failed), android.widget.Toast.LENGTH_LONG).show()
+                            if (failed > 0) android.widget.Toast.makeText(context, res.getString(R.string.lecteur_decalage_echec, failed), android.widget.Toast.LENGTH_LONG).show()
                             close()
                         }
                     }) { Text(stringResource(R.string.lecteur_appliquer)) }
