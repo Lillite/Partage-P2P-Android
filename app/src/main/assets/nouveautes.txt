@@ -236,6 +236,12 @@
 - Sa partie Diagnostic réunit le journal, les plantages et rapports, et « Garder l'appli active ».
 - La carte « Réseaux » de l'Accueil ouvre le Centre et montre son résumé ; un point à corriger marque Réglages.
 
+# Notifications à distance
+- Réglages › Notifications à distance : ton propre bot Telegram ou ton propre compte e-mail te préviennent d'un torrent ajouté, terminé ou en erreur, d'un tracker en panne, d'un disque presque plein, d'une connexion à l'interface web, d'une coupure VPN et d'une mise à jour.
+- Les avis sont regroupés par minute ; les noms des torrents ne sont envoyés que si tu l'actives, et jamais une adresse de tracker ni un passkey.
+- Le bot obéit à /liste, /vitesse, /pause, /reprise, /tortue, /ajouter (lien magnet) et /aide, seulement depuis ta conversation.
+- E-mail : réglages tout prêts pour Gmail, iCloud, Yahoo, Fastmail et Free, avec le lien vers la page du mot de passe d'application ; un message d'essai pour vérifier.
+
 # Flux en anglais
 - Le Flux, ses règles, ses profils de qualité et les flux RSS s'affichent en anglais quand l'appli est en anglais (Réglages › Apparence › Langue). Les noms des flux, des règles et des dossiers restent ceux que tu as choisis.
 - Les outils (créer un torrent, filtre IP, statistiques, trackers), Mes fichiers (corbeille, place occupée, empreintes, extension RAR) et l'automatisation (sauvegardes, passage à un nouveau téléphone, profils et règles, bilan du trafic, Tasker) s'affichent aussi en anglais.
@@ -250,5 +256,18 @@
 - Les lignes de Tous les réseaux, leurs familles, leurs choix et leurs valeurs s'affichent aussi en anglais ; la recherche de la page trouve les mots des deux langues.
 - Le glossaire (Réglages › Aide et glossaire) et les boutons « ? » des réglages s'affichent aussi en anglais, et trouvent les mots anglais des réglages.
 - Les notifications des téléchargements (progression, BitTorrent, fichiers terminés, archives, souhaits, recherches enregistrées, résumé des heures calmes) suivent la langue de l'appli.
+
+# Épingles, récents et plan de l'appli
+- Une étoile en haut de chaque page l'épingle ; un appui long sur une page ou un réglage de « Rechercher partout » aussi. Les épinglés sont en tête des Réglages, du sous-onglet Réglages de leur réseau et de la recherche, dans l'ordre que tu choisis.
+- « Ouverts récemment » : les 8 dernières pages et réglages ouverts, à effacer d'un geste ou à ne pas retenir.
+- Réglages › Plan de l'appli : toutes les pages, chacune à sa place, à déplier ; un appui ouvre la page.
+- « Quoi de neuf » a un bouton « Y aller » sur chaque nouveauté, et une visite guidée montre où sont les choses depuis la réorganisation (à revoir depuis Réglages).
+
+## 2026-12-24
+# Quoi de neuf en anglais
+- En anglais, « Quoi de neuf » et l'historique des versions (Réglages › Nouveautés) s'affichent en anglais, dates comprises ; une nouveauté pas encore traduite reste en français plutôt que d'afficher un mauvais texte.
+- La fenêtre d'un lien copié ou partagé depuis une autre appli, les sources de recherche (indexeurs Torznab, bitmagnet, PeerTube, flux RSS) et l'état des moteurs s'affichent aussi en anglais.
+
+# TalkBack, tablette et clavier
 - TalkBack : les titres de sections se parcourent comme des titres, les réglages à interrupteur d'Apparence, d'eMule, des fichiers, de Protection, des mises à jour et de l'interface web sont lus d'un bloc avec leur état, les lignes des torrents et des téléchargements eMule proposent pause, reprise et sélection dans le menu d'actions, et celles du Flux la sélection, sans appui long.
-- Sur tablette ou téléphone déplié, le détail d'un torrent ou d'un téléchargement eMule (onglets et « Tous les transferts ») s'ouvre à côté de la liste au lieu de la couvrir, et la messagerie montre les conversations à gauche et celle ouverte à droite ; le geste retour referme le panneau ouvert. Avec un clavier, les listes de torrents et de téléchargements eMule comprennent Ctrl+F (chercher), Ctrl+A (tout sélectionner), Espace (pause ou reprise de la sélection), Suppr ou Retour arrière (retirer, avec confirmation) et Échap (fin de la sélection). Sur téléphone, rien ne change.
+- Sur tablette ou téléphone déplié, le détail d'un torrent ou d'un téléchargement eMule (onglets et « Tous les transferts ») s'ouvre à côté de la liste au lieu de la couvrir, et la messagerie montre les conversations à gauche et celle ouverte à droite ; la séparation entre la liste et le détail se déplace au doigt, ou par les actions de TalkBack (« Élargir la liste », « Élargir le détail »), et le geste retour referme le panneau ouvert. Avec un clavier, les listes de torrents et de téléchargements eMule comprennent Ctrl+F (chercher), Ctrl+A (tout sélectionner), Espace (pause ou reprise de la sélection), Suppr ou Retour arrière (retirer, avec confirmation) et Échap (fin de la sélection). Sur téléphone, rien ne change.

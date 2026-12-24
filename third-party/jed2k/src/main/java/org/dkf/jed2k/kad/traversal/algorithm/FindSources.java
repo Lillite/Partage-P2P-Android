@@ -33,4 +33,8 @@ public class FindSources extends FindData {
     public void writeFailedObserverToRoutingTable(final Observer o) {
         // do nothing since peer possibly has no information for us
     }
+
+    /** #235: one search of this target at a time (its answers name only the target). */
+    @Override
+    public boolean exclusiveTarget() { return true; }
 }

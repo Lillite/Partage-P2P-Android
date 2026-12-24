@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,7 +46,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -95,8 +93,6 @@ import java.util.Date
  */
 @Composable
 fun MessagesScreen(vm: MainViewModel, key: String) {
-    // GE-2: measured on the app's window, before the full-screen window opens (it has no size yet)
-    val wide = listDetailWide()
     Dialog(
         onDismissRequest = { vm.openChat(null) },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -106,20 +102,23 @@ fun MessagesScreen(vm: MainViewModel, key: String) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
                 val column = this
-                if (wide) {
+                // GE-2 / LF-9: measured inside the full-screen window; the handle moves the border as for the torrents
+                val layout = rememberListDetail()
+                if (layout.wide) {
                     // GE-2: on a wide screen the conversations stay on the left, the open one on the right
-                    Row(Modifier.fillMaxSize()) {
-                        Column(Modifier.weight(1f).fillMaxHeight()) { ConversationList(vm) }
-                        VerticalDivider()
-                        Column(Modifier.weight(1.4f).fillMaxHeight()) {
-                            if (key.isEmpty()) {
-                                Text(appText(R.string.ge_messagerie_choisir), Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            } else {
-                                // keyed: another conversation opens afresh, as on a phone
-                                androidx.compose.runtime.key(key) { ChatView(vm, key) }
+                    ListDetailLayout(
+                        layout, paneOpen = true, onClosePane = { vm.openChat(if (key.isEmpty()) null else "") },
+                        pane = {
+                            Column(Modifier.fillMaxSize()) {
+                                if (key.isEmpty()) {
+                                    Text(appText(R.string.ge_messagerie_choisir), Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    // keyed: another conversation opens afresh, as on a phone
+                                    androidx.compose.runtime.key(key) { ChatView(vm, key) }
+                                }
                             }
-                        }
-                    }
+                        },
+                    ) { Column(Modifier.fillMaxSize()) { ConversationList(vm) } }
                 } else {
                     // the conversation list comes back where it was left; a conversation opens afresh (KeptPages)
                     KeptPages(key, forget = { it.isNotEmpty() }) { shown ->

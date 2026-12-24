@@ -10,4 +10,6 @@
     <string name="ac_action_selectionner">Select</string>
     <string name="ac_action_deselectionner">Deselect</string>
     <string name="ac_aide">open the help</string>
+    <string name="ac_elargir_liste">Widen the list</string>
+    <string name="ac_elargir_detail">Widen the detail</string>
 </resources>

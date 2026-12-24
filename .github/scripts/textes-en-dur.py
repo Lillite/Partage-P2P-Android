@@ -42,6 +42,7 @@ NOMS = {
     "mio", "gio", "ko", "mo", "go", "min", "ms", "qbittorrent", "virustotal", "tmdb", "tvdb",
     "imdb", "anilist", "tvmaze", "anidb", "github", "android", "partage", "p2p", "irc", "nzb",
     "usenet", "qr", "md", "webui", "json", "xml", "csv", "zip", "rar", "7z", "seedbox", "tracker", "trackers",
+    "tls", "starttls", "smtp", "telegram",
 }
 MOT = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿŒœ]{2,}")
 

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -45,7 +44,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -114,10 +112,26 @@ fun AllTransfersScreen(vm: MainViewModel) {
     var open by remember { mutableStateOf<TransferInfo?>(null) }
     var planFor by remember { mutableStateOf<TransferInfo?>(null) }
 
-    // GE-2: on a wide screen the detail of the touched transfer opens beside the list
-    val wide = listDetailWide()
-    Row(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).fillMaxHeight()) {
+    // GE-2 / LF-9: on a wide screen the detail of the touched transfer opens beside the list
+    val layout = rememberListDetail()
+    val wide = layout.wide
+    ListDetailLayout(
+        layout, paneOpen = open != null, onClosePane = { open = null },
+        pane = {
+            open?.let { t ->
+                androidx.compose.runtime.key(t.network.name + t.id) {
+                    when (t.network) {
+                        NetworkId.BITTORRENT -> TorrentDetailPane(
+                            vm, t.id, onClose = { open = null }, onDelete = { open = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) },
+                            onCategory = { open = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) },
+                        )
+                        else -> Ed2kDetailScreen(vm, t.id, inline = true) { open = null }
+                    }
+                }
+            }
+        },
+    ) {
+        Column(Modifier.fillMaxSize()) {
             FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
                 FilterChip(filter == null, { filter = null }, { Text(appText(R.string.fichiers_ecran_tous, list.size)) })
                 NetworkId.entries.filter { n -> list.any { it.network == n } }.forEach { n ->
@@ -155,20 +169,6 @@ fun AllTransfersScreen(vm: MainViewModel) {
                         t.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                     }
                     HorizontalDivider()
-                }
-            }
-        }
-        open?.takeIf { wide }?.let { t ->
-            VerticalDivider()
-            Box(Modifier.weight(1.3f).fillMaxHeight()) {
-                androidx.compose.runtime.key(t.network.name + t.id) {
-                    when (t.network) {
-                        NetworkId.BITTORRENT -> TorrentDetailScreen(
-                            vm, t.id, onClose = { open = null }, onDelete = { open = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) },
-                            onCategory = { open = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) }, inline = true,
-                        )
-                        else -> Ed2kDetailScreen(vm, t.id, inline = true) { open = null }
-                    }
                 }
             }
         }

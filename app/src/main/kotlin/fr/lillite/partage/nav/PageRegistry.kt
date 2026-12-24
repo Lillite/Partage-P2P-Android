@@ -113,6 +113,7 @@ object PageRegistry {
         add(route("traffic", "Trafic des deux réseaux", Place(S), keywords = listOf("données", "consommation", "mois")))
         add(route("commands", "Commande externe", Place(S), keywords = listOf("tasker", "automate", "intent")))
         add(route("webui", "Interface web", Place(S), keywords = listOf("navigateur", "sonarr", "radarr", "nzb360", "qbittorrent", "api", "https", "clé")))
+        add(route("remote-notify", "Notifications à distance", Place(S), keywords = listOf("telegram", "bot", "e-mail", "mail", "smtp", "alerte", "avis")))
         add(route("remote", "Piloter un autre Partage P2P", Place(S), keywords = listOf("tablette", "interface web", "distance")))
         add(route("files", "Fichiers terminés", Place(S), Place(S, "Fichiers"), keywords = listOf("renommer", "rangement", "extraction", "virustotal")))
         add(route("fingerprint", "Empreintes d'un fichier", Place(S), Place(S, "Fichiers"), keywords = listOf("ed2k", "sha-1", "sha-256", "hash")))
@@ -137,6 +138,8 @@ object PageRegistry {
         add(route("news", "Nouveautés", Place(S), keywords = listOf("quoi de neuf", "versions")))
         add(route("backup", "Sauvegarde des réglages", Place(S), keywords = listOf("exporter", "importer", "json")))
         add(route("help", "Aide et glossaire", Place(S), keywords = listOf("glossaire", "id basse", "ratio", "mot")))
+        // OA-80: the plan of the app, computed from this register (AppPlan), next to the help
+        add(route("plan", "Plan de l'appli", Place(S), keywords = listOf("plan", "arborescence", "toutes les pages", "carte de l'appli", "où est")))
         add(route("origins", "Origines, projets et licences", Place(S), keywords = listOf("licence", "projets", "sources")))
         add(route("library", "Mes fichiers", Place(S), Place(Host.HOME, "Mes fichiers")))
         add(route("transfers", "Tous les transferts", Place(S), Place(Host.HOME, "Tous les transferts")))
@@ -154,6 +157,8 @@ object PageRegistry {
                 keywords = listOf("sources de recherche", "internet archive", "peertube", "sources publiques", "indexeur", "torznab", "jackett", "prowlarr", "bitmagnet", "flux rss de recherche"),
             ),
         )
+        // RS-37: what each source of the search did (answers, mute, blocked, what it alone brings)
+        add(route("where", "Où je cherche", Place(Host.SEARCH, "Réglages de la recherche › Où je cherche"), keywords = listOf("sources mortes", "muet", "bloqué", "répond", "ce qu'apporte chaque site", "état des sites")))
         // LD-39: the qBittorrent search plugins, sites of the search like the others
         add(route("qbt-plugins", "Extensions de recherche qBittorrent", Place(S), Place(Host.SEARCH, "Sites › Extensions qBittorrent"), keywords = listOf("qbittorrent", "python", "plugin", "extension", "nova")))
         add(route("wishes", "Liste de souhaits et séries", Place(S), Place(Host.SEARCH, "Liste de souhaits"), keywords = listOf("souhait", "série", "épisode")))
@@ -164,6 +169,9 @@ object PageRegistry {
         add(route("stats", "Statistiques", Place(S), Place(BT, "Statistiques"), keywords = listOf("totaux", "ratio", "depuis toujours")))
         // RS-72: the torrents index as a whole (contents, protection, freshness, browse, export)
         add(route("index", "Index des torrents", Place(S), Place(BT, "Outils"), keywords = listOf("index", "dht", "hors ligne", "exporter", "importer", "morts", "suspects")))
+        // LF-1..7: lists of other clients brought in or sent out, a .torrent edited
+        add(route("bt-import", "Importer et exporter la liste", Place(S), Place(BT, "Outils"), keywords = listOf("qbittorrent", "transmission", "µtorrent", "utorrent", "bt_backup", "resume.dat", "migrer", "exporter", "zip")))
+        add(route("bt-edit", "Modifier un .torrent", Place(S), Place(BT, "Outils"), keywords = listOf("éditeur", "trackers", "commentaire", "web seeds", "privé", "source")))
         add(route("ipfilter", "Filtre IP et pairs bannis", Place(S), Place(BT, "Réglages › Sécurité"), keywords = listOf("peerguardian", "cidr", "blocage", "bannis", "listes emule", "téléchargement automatique")))
         add(route("bt-security", "Sécurité BitTorrent", Place(S), Place(BT, "Réglages › Sécurité"), keywords = listOf("sangsues", "clients bannis", "pays", "listes de blocage", "coupure vpn", "nat-pmp", "état d'i2p")))
         add(route("schedule", "Vitesse réduite et planificateur", Place(S), Place(BT, "Réglages › Automatisation"), keywords = listOf("tortue", "horaires", "planificateur", "jours et heures")))

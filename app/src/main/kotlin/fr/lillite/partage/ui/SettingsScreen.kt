@@ -85,7 +85,13 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
         from = null
     }
     BackHandler(enabled = page != null) { back() }
-    androidx.compose.runtime.LaunchedEffect(page) { page?.let { fr.lillite.partage.core.Journal.action("réglages : $it") } }
+    androidx.compose.runtime.LaunchedEffect(page) {
+        page?.let {
+            fr.lillite.partage.core.Journal.action("réglages : $it")
+            // OA-71: the page shown is the first of the recent ones
+            vm.pageShown(it)
+        }
+    }
     val asked by vm.settingsPage.collectAsState()
     androidx.compose.runtime.LaunchedEffect(asked) {
         asked?.let { (p, q) -> go(p); query = q; vm.settingsPageShown() }
@@ -99,7 +105,9 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
                     back()
                 }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
                 // LD-39: the new pages take their title from the strings (French and English)
-                Text(settingsTitle(page!!), style = MaterialTheme.typography.titleLarge)
+                Text(settingsTitle(page!!), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                // OA-70: the star pins the page at the top of Réglages and of the search
+                PinStar(vm, page!!)
             }
         }
         // the settings list comes back where it was left; a sub-page opens at its top (KeptPages)
@@ -147,6 +155,7 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "schedule" -> SchedulerScreen(vm)
         "stats" -> StatsScreen(vm)
         "index" -> IndexScreen(vm)
+        "where" -> WhereScreen(vm)
         "rss" -> RssScreen(vm)
         // JD-2: the four old pages are parts of one page, opened where the old one was
         "diagnostic", "crashes", "journal", "health", "bug" -> DiagnosticHubScreen(vm, p)
@@ -168,6 +177,7 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "remote" -> RemoteDevicesScreen(vm)
 
         "webui" -> WebUiScreen(vm)
+        "remote-notify" -> RemoteNotifyScreen(vm)
 
         "files" -> FilesSettingsScreen(vm)
         "library" -> LibraryScreen(vm)
@@ -182,8 +192,11 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         BtAutomationPages.SECURITY -> BtSecurityScreen(vm, bt)
         "backup" -> Backup(vm, bt)
         "help" -> GlossaryScreen()
+        "plan" -> AppPlanScreen(vm)
         "origins" -> OriginsScreen()
         "seedbox" -> SeedboxSettings(androidx.lifecycle.viewmodel.compose.viewModel())
+        "bt-import" -> BtImportScreen(vm)
+        "bt-edit" -> BtEditScreen(vm)
         SettingsPages.QBT_PLUGINS -> QbtPluginsScreen(androidx.lifecycle.viewmodel.compose.viewModel(), androidx.lifecycle.viewmodel.compose.viewModel())
         // OA-19: the BitTorrent settings as a whole (the sub-tab opens them itself)
         "bt-reglages" -> BtSettingsHome(vm, bt) { go(it) }
@@ -234,6 +247,7 @@ internal fun pageTitle(p: String) = when (p) {
     "commands" -> "Commande externe"
     "remote" -> "Piloter un autre Partage P2P"
     "webui" -> "Interface web"
+    REMOTE_NOTIFY_PAGE -> "Notifications à distance"
     "files" -> "Fichiers terminés"
     "library" -> "Mes fichiers"
     "transfers" -> "Tous les transferts"
@@ -249,14 +263,18 @@ internal fun pageTitle(p: String) = when (p) {
     "schedule" -> "Vitesse réduite et planificateur"
     "stats" -> "Statistiques"
     "index" -> "Index des torrents"
+    "where" -> "Où je cherche"
     "rss" -> "Flux RSS et téléchargement automatique"
     "raw" -> "Éditeur brut libtorrent"
     "organize" -> "Organisation des téléchargements"
     in BtAutomationPages.titles -> BtAutomationPages.titles.getValue(p)
     "backup" -> "Sauvegarde des réglages"
     "help" -> "Aide et glossaire"
+    "plan" -> "Plan de l'appli"
     "origins" -> "Origines, projets et licences"
     "seedbox" -> "Seedbox"
+    BT_IMPORT_PAGE -> "Importer et exporter la liste"
+    BT_EDIT_PAGE -> "Modifier un .torrent"
     SettingsPages.QBT_PLUGINS -> "Extensions de recherche qBittorrent"
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
 }
@@ -277,7 +295,10 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
                 Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.find_shortcut_long), Modifier.padding(start = 8.dp))
             }
         }
-        item {
+        // OA-70, OA-71: the pinned pages and settings, then those opened last
+        if (query.isBlank()) item(key = "epingles") { PinsBlock(vm, null, recents = true) }
+        // a key: the field keeps its focus when the pins above it leave at the first letter typed
+        item(key = "champ") {
             OutlinedTextField(
                 query, onQuery, Modifier.fillMaxWidth().padding(12.dp), singleLine = true,
                 placeholder = { Text("Rechercher un réglage") },
@@ -329,6 +350,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Commande externe", "Tasker, Automate : pause, reprise, ajout d'un lien, profil, état des transferts") { open("commands") }
             Entry("Piloter un autre Partage P2P", "Une tablette ou un second téléphone, par son interface web") { open("remote") }
             Entry(stringResource(R.string.webui_titre), stringResource(R.string.webui_resume)) { open("webui") }
+            Entry(stringResource(R.string.rn_titre), stringResource(R.string.rn_resume)) { open(REMOTE_NOTIFY_PAGE) }
             HorizontalDivider()
             // OA-26: the files settings, settings of the app; Mes fichiers and Tous les transferts are on the Accueil
             Text("Fichiers", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -345,6 +367,12 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Entry("Nouveautés", "Tout ce qui a changé, version après version, des plus récentes aux plus anciennes") { open("news") }
             Entry("Sauvegarde", "Exporter ou importer tous les réglages en JSON") { open("backup") }
             Entry("Aide et glossaire", "ID basse, ratio, DHT, Kad, source… chaque mot expliqué simplement") { open("help") }
+            Entry("Plan de l'appli", "Toutes les pages de l'appli, chacune à sa place, à déplier ; un appui ouvre la page") { open("plan") }
+            // OA-76: the guided tour of the reorganisation, again
+            Entry(
+                androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_visite_revoir),
+                androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_visite_revoir_texte),
+            ) { vm.tourAgain() }
             Entry("Origines, projets et licences", "D'où vient chaque fonction, chaque projet utilisé avec son lien, sa version et sa licence") { open("origins") }
             // SI-64 : page Communauté du site du projet, dans le navigateur
             CommunauteEntry()
@@ -740,6 +768,7 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
             HorizontalDivider()
             // LE-13: everything of the web interface is on its own page (passwords sealed, HTTPS, keys, networks)
             Entry(stringResource(R.string.webui_titre), stringResource(R.string.webui_resume)) { vm.openSettings("webui") }
+            Entry(stringResource(R.string.rn_titre), stringResource(R.string.rn_resume)) { vm.openSettings(REMOTE_NOTIFY_PAGE) }
             HorizontalDivider()
             Column(Modifier.padding(horizontal = 16.dp)) {
                 FolderField(

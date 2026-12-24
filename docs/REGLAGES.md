@@ -84,6 +84,20 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `webUiHosts` | `String` | `WEB_UI_HOST_NAMES` | LE-6: names the browser or client may use besides IP addresses, localhost and « .local », one per line, « *.lan » for a whole suffix; by default the private suffixes of home networks and Tailscale. |
 | `webUiMdns` | `Boolean` | `true` | LE-12: the web interface announced on the local network (mDNS « Partage P2P »). |
 | `webUiQbtApi` | `Boolean` | `true` | LE-14: the qBittorrent-compatible API under /api/v2 (Sonarr, Radarr, nzb360, LunaSea…). |
+| **LE-46..LE-51: notifications by Telegram and e-mail, all off until the user sets one up** | | | |
+| `remoteNotifyKinds` | `Set<String>` | `REMOTE_NOTIFY_KINDS` | LE-46: what is told (NotifyKind keys): all kinds, but nothing is sent before a channel is on. |
+| `remoteNotifyNames` | `Boolean` | `false` | LE-51: torrent names in the messages (off: only « Téléchargement terminé »). |
+| `remoteNotifyDiskMiB` | `Int` | `1024` | LE-46: free space (MiB) under which « disque presque plein » is told. |
+| `telegramOn` | `Boolean` | `false` | LE-47: Telegram on; the bot token is sealed apart (notify-secrets.bin), never here. |
+| `telegramChat` | `Long` | `0` | LE-47: the conversation the bot writes to and obeys (0 = none chosen). |
+| `telegramCommands` | `Boolean` | `false` | LE-48: the bot's commands (/liste, /pause…), only from [telegramChat]. |
+| `mailOn` | `Boolean` | `false` | LE-49: e-mail on; the application password is sealed apart. |
+| `smtpHost` | `String` | `""` | — |
+| `smtpPort` | `Int` | `587` | — |
+| `smtpTls` | `Boolean` | `false` | LE-49: TLS from the first byte (465); false = STARTTLS (587). |
+| `smtpUser` | `String` | `""` | — |
+| `mailFrom` | `String` | `""` | — |
+| `mailTo` | `String` | `""` | One address, or several separated by commas. |
 | `bt` | `BtSettings?` | `null` | Every BitTorrent engine setting; null until first launch picks the profile that suits the phone. |
 | `bittorrent` | `Boolean` | `true` | — |
 | `ed2k` | `Boolean` | `true` | — |
@@ -117,6 +131,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `showOrigins` | `Boolean` | `true` | Each result shows the sites and networks that gave it (« Trouvé sur »). |
 | `searchHistoryOff` | `Boolean` | `false` | The searches typed are not kept (history off); what was kept stays until cleared. |
 | `findRecentOff` | `Boolean` | `false` | OA-33: the universal search keeps no recent searches; what was kept stays until cleared. |
+| `openedPagesOff` | `Boolean` | `false` | OA-71: the pages and settings opened last are not kept; what was kept stays until cleared. |
 | `mediaDbsOff` | `Set<String>` | `emptySet()` | Media databases (works search) the user switched off; the others are asked when they have their key. |
 | `imdbFiles` | `Boolean` | `false` | IMDb's own files, kept on the phone: an option, off by default, fetched on Wi-Fi only. |
 | `workTitles` | `Int` | `12` | Titles of a work searched together by « Chercher les fichiers », the chosen one included (OE-7, OE-42): each source is asked them one after the other; private trackers 3 at most. |
@@ -142,6 +157,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `onboardingDone` | `Boolean` | `false` | The first-launch assistant was completed or skipped (CF-55). |
 | `emuleFirstDownloadTip` | `Boolean` | `false` | EM-25: the « eMule files sometimes start slowly » bubble was shown (once, at the first eMule download). |
 | `newsSeen` | `List<String>` | `emptyList()` | Titles of the « Nouveautés » sections already shown (CF-60). |
+| `tourSeen` | `Set<String>` | `emptySet()` | OA-76: the guided tours already shown (the one of the reorganisation: « oa »). |
 | **Notifications et Android** | | | |
 | `transferNotifications` | `Boolean` | `true` | One notification per running download, with progress, Pause and Open (CF-32). |
 | `liveUpdates` | `Boolean` | `true` | Android 16 and later: downloads as live updates in the status bar and on the lock screen (CF-69). |
@@ -154,6 +170,8 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `files` | `FilesSettings` | `FilesSettings()` | What happens to finished files (lot F). |
 | `btTab` | `BtTabSettings` | `BtTabSettings()` | The BitTorrent tab: list layout, units, notifications (lot 1a, LA-4, LA-14 to LA-21). |
 | `defaultsRev` | `Int` | `0` | 1 once the defaults of 9 Dec. 2026 (« tout à fond ») were applied to settings saved before ([maxed]); 2 once the DHT routers added that day were given to them. |
+| `everywhereBefore` | `Set<String>` | `emptySet()` | RS-41: the sources « Chercher partout » turned on, that were off before (to put back when it goes off). |
+| `everywherePending` | `Boolean` | `false` | RS-41: a new install, whose BitTorrent settings are not made yet: « Chercher partout » is on once they are. |
 
 ## eMule (eD2k et Kad) (`EmuleSettings`)
 
@@ -587,7 +605,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | **Avancé** | | | | |
 | `alertQueueSize` | `Int` | `5000` | File d'alertes du moteur | — |
 | **Fin LD-40** | | | | |
-| `activeRev` | `Int` | `0` | — | 1 once the active limits were moved to this phone's measured safe value (RS-92, [withMeasuredActive]). |
+| `activeRev` | `Int` | `0` | — | [ActiveLimits.ACTIVE_REV] once the active limits were moved to this phone's measured safe value (RS-92, [withMeasuredActive]). |
 | `rawOverrides` | `Map<String, String>` | `emptyMap()` | — | Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. |
 | `organize` | `BtOrganizeSettings` | `BtOrganizeSettings()` | — | Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). |
 | `automation` | `BtAutomationSettings` | `BtAutomationSettings()` | — | Lot 3b: trackers, rates, planning, automation and security (Réglages › BitTorrent › Automatisation, Débits avancés, Sécurité). |

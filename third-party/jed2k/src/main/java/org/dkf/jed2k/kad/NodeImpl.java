@@ -39,6 +39,14 @@ public class NodeImpl implements ReqDispatcher {
     private DhtTracker tracker = null;
     private RoutingTable table = null;
     private Set<Traversal> runningRequests = new HashSet<>();
+    /**
+     * #235: searches waiting for their target. Kad answers (KADEMLIA2_RES, KADEMLIA2_SEARCH_RES,
+     * KADEMLIA2_PUBLISH_RES) carry no transaction id, only the target: two searches of one target
+     * (a file's notes and its sources) at the same node would take each other's answers. Like
+     * eMule (CSearchManager::AlreadySearchingFor), one search per target at a time; the next one
+     * waits instead of being refused, and starts once the target is free (see tick()).
+     */
+    private final Map<KadId, Deque<Traversal>> waitingForTarget = new HashMap<>();
     private final KadId self;
     private int port;
     /** Our eD2k TCP port (Kad advertises it in hellos and firewall checks); the Kad UDP port until set. */
@@ -159,12 +167,108 @@ public class NodeImpl implements ReqDispatcher {
                         , entry.getVersion()));
     }
 
-    public void addTraversalAlgorithm(final Traversal ta) throws JED2KException {
+    /**
+     * Registers a starting search.
+     * @return true when it runs now, false when it waits for its target (it is started again later)
+     */
+    public boolean addTraversalAlgorithm(final Traversal ta) throws JED2KException {
         if (runningRequests.contains(ta)) throw new JED2KException(ErrorCode.DHT_REQUEST_ALREADY_RUNNING);
         if (isAborted()) throw new JED2KException(ErrorCode.DHT_TRACKER_ABORTED);
         assert !runningRequests.contains(ta);
         assert !isAborted();
+        if (ta.exclusiveTarget()) {
+            final Deque<Traversal> waiting = waitingForTarget.get(ta.getTarget());
+            boolean queued = false;
+            if (waiting != null) {
+                Traversal replaced = null;
+                for (final Traversal w : waiting) {
+                    if (w == ta) queued = true;
+                    // a user's copy of a waiting harvest search takes its place (and its user's turn)
+                    else if (w.equals(ta) && w.isBackground() && !ta.isBackground()) replaced = w;
+                    // any other second copy of a waiting search is refused like a copy of a running one
+                    else if (w.equals(ta)) throw new JED2KException(ErrorCode.DHT_REQUEST_ALREADY_RUNNING);
+                }
+                if (replaced != null) {
+                    log.debug("[node] user's {} of {} replaces the waiting harvest one", ta.getName(), ta.getTarget());
+                    final Traversal gone = replaced;
+                    waiting.removeIf(w -> w == gone);
+                    replaced.dropped();
+                }
+            }
+            // the direct step of a lookup that just ended keeps the lookup's turn (FindData.done())
+            final boolean myTurn = ta.isContinuation()
+                    || (queued ? waiting.peekFirst() == ta : (waiting == null || waiting.isEmpty()));
+            if (targetBusy(ta.getTarget()) || !myTurn) {
+                if (!queued) {
+                    enqueue(ta);
+                    ta.queued();
+                }
+                log.debug("[node] {} waits: another search of {} is running", ta.getName(), ta.getTarget());
+                return false;
+            }
+            if (queued) {
+                waiting.pollFirst();
+                if (waiting.isEmpty()) waitingForTarget.remove(ta.getTarget());
+            }
+        }
         runningRequests.add(ta);
+        return true;
+    }
+
+    /** A user's search waits ahead of the background ones (the harvest), in arrival order otherwise. */
+    private void enqueue(final Traversal ta) {
+        final Deque<Traversal> waiting = waitingForTarget.computeIfAbsent(ta.getTarget(), k -> new ArrayDeque<>());
+        if (ta.isBackground()) {
+            waiting.addLast(ta);
+            return;
+        }
+        final List<Traversal> all = new ArrayList<>(waiting);
+        int at = 0;
+        while (at < all.size() && !all.get(at).isBackground()) at++;
+        all.add(at, ta);
+        waiting.clear();
+        waiting.addAll(all);
+    }
+
+    private boolean targetBusy(final KadId target) {
+        for (final Traversal r : runningRequests) {
+            if (r.exclusiveTarget() && r.getTarget().equals(target)) return true;
+        }
+        return false;
+    }
+
+    /** Searches waiting for their target (#235), for the Kad screen and the tests. */
+    public int waitingSearchesCount() {
+        int n = 0;
+        for (final Deque<Traversal> d : waitingForTarget.values()) n += d.size();
+        return n;
+    }
+
+    /**
+     * Starts the first waiting search of each free target. Called by tick(), never from
+     * removeTraversalAlgorithm(): a lookup that ends hands its target over to its own direct step
+     * (FindData.done() removes the lookup, then starts the step), which must not wait.
+     */
+    private void startWaitingSearches() {
+        if (waitingForTarget.isEmpty()) return;
+        for (final KadId target : new ArrayList<>(waitingForTarget.keySet())) {
+            final Deque<Traversal> waiting = waitingForTarget.get(target);
+            if (waiting == null || waiting.isEmpty()) {
+                waitingForTarget.remove(target);
+                continue;
+            }
+            if (targetBusy(target)) continue;
+            final Traversal next = waiting.peekFirst();
+            try {
+                log.debug("[node] {} of {} starts after waiting", next.getName(), target);
+                next.resumed();
+                next.start();
+            } catch (JED2KException e) {
+                log.error("[node] waiting search of {} could not start: {}", target, e.getMessage());
+                waiting.remove(next);
+                if (waiting.isEmpty()) waitingForTarget.remove(target);
+            }
+        }
     }
 
     public void removeTraversalAlgorithm(final Traversal ta) {
@@ -200,6 +304,7 @@ public class NodeImpl implements ReqDispatcher {
     public void tick() {
         assert !isAborted();
         rpc.tick();
+        startWaitingSearches();
         if (!delayedAnswers.isEmpty()) sendDelayedAnswers(Time.currentTimeHiRes());
         log.trace("[node] routing table size {}", table.getSize());
 

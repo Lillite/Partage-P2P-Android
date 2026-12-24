@@ -16,3 +16,6 @@ fuzz/.cifuzz-corpus/
 # Caches Python (scripts de la CI)
 __pycache__/
 *.pyc
+
+# LE-28..34 : outils des tests de la page web (npm), jamais dans le dépôt
+net-bittorrent/webui-tests/node_modules/

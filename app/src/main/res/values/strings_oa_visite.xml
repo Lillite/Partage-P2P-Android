@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cahier OA, lot 7 : « Quoi de neuf » et visite guidée (OA-75, OA-76). -->
+<resources>
+    <string name="oa_y_aller">Y aller</string>
+    <string name="oa_visite_etape">Étape %1$d sur %2$d</string>
+    <string name="oa_visite_suivant">Suivant</string>
+    <string name="oa_visite_passer">Passer</string>
+    <string name="oa_visite_fin">Terminer</string>
+    <string name="oa_visite_revoir">Revoir la visite guidée</string>
+    <string name="oa_visite_revoir_texte">Où sont les choses depuis la réorganisation : recherche, réglages des réseaux, Centre de santé, épingles</string>
+    <string name="oa_visite_1_titre">La recherche est sur l\'Accueil</string>
+    <string name="oa_visite_1_texte">L\'Accueil a deux boutons : « Rechercher partout » trouve une page, un réglage, un transfert ou un ami ; « Recherche de fichiers » cherche sur eMule, BitTorrent et les sites.</string>
+    <string name="oa_visite_2_titre">Les réglages des réseaux sont dans leur onglet</string>
+    <string name="oa_visite_2_texte">BitTorrent et eMule ont chacun leurs sous-onglets « Outils » et « Réglages », rangés par famille. Les Réglages ne gardent que ceux de l\'appli.</string>
+    <string name="oa_visite_3_titre">Tous les réseaux et le Centre de santé sont dans Réglages</string>
+    <string name="oa_visite_3_texte">En tête des Réglages : le Centre de santé, qui dit ce qui va et ce qui ne va pas avec « Tout réparer », puis « Tous les réseaux », avec un bouton Réglages sur chaque réseau. Le journal et les rapports sont dans le Centre.</string>
+    <string name="oa_visite_4_titre">Épingle ce que tu utilises</string>
+    <string name="oa_visite_4_texte">L\'étoile en haut d\'une page l\'épingle en tête des Réglages et de la recherche. Réglages › Plan de l\'appli montre toutes les pages à leur place.</string>
+</resources>

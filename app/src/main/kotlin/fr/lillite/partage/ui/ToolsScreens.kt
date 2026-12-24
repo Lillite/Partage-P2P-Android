@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -113,6 +114,7 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
     var creator by rememberSaveable { mutableStateOf(mem.creator) }
     var creationDate by rememberSaveable { mutableStateOf(mem.creationDate) }
     var skipHidden by rememberSaveable { mutableStateOf(mem.skipHidden) }
+    var patterns by rememberSaveable { mutableStateOf(mem.excludePatterns) }
     var modTimes by rememberSaveable { mutableStateOf(mem.modificationTimes) }
     var symlinks by rememberSaveable { mutableStateOf(mem.symlinks) }
     var canonical by rememberSaveable { mutableStateOf(mem.canonicalFiles) }
@@ -173,6 +175,27 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
         if (listing?.readable == false) Text(appText(R.string.outils_ecran_appli_peut_lire), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         AllFilesAccessButton()
         Check(appText(R.string.outils_ecran_ignorer_fichiers_caches), skipHidden) { skipHidden = it }
+        // LF-7: name patterns left out, with how many files of the listing they leave out
+        androidx.compose.material3.OutlinedTextField(
+            patterns, { patterns = it }, Modifier.fillMaxWidth().testTag("creer-motifs"), minLines = 2,
+            label = { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lf_motifs)) },
+            supportingText = {
+                val root = source?.trimEnd('/')
+                // counted off the main thread, a short moment after the last key (50 000 files at most)
+                val left by androidx.compose.runtime.produceState(0, listing, patterns, root) {
+                    kotlinx.coroutines.delay(PATTERNS_PAUSE_MS)
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        val rel = listing?.files.orEmpty().map { it.first.removePrefix("$root/") }
+                        fr.lillite.partage.bittorrent.CreateRules.excludedByPatterns(rel, patterns.lines()).size
+                    }
+                }
+                Text(
+                    if (patterns.isBlank()) androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lf_motifs_aide)
+                    else androidx.compose.ui.res.pluralStringResource(fr.lillite.partage.R.plurals.lf_motifs_apercu, left, left),
+                    Modifier.testTag("creer-motifs-apercu"),
+                )
+            },
+        )
 
         // CT-9: file by file selection
         if (isFolder) {
@@ -283,7 +306,7 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
                             publicTrackers = publicTrackers, seed = seed, sourceTag = sourceTag, creator = creator, creationDate = creationDate,
                             skipHidden = skipHidden, modificationTimes = modTimes, symlinks = symlinks, canonicalFiles = canonical,
                             noAttributes = noAttributes, dhtNodes = nodes, similar = similar, collections = collections,
-                            superSeeding = superSeeding, category = category, tags = tags,
+                            superSeeding = superSeeding, category = category, tags = tags, excludePatterns = patterns,
                         ),
                     )
                     vm.createTorrent(
@@ -308,6 +331,7 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
                             similar = similar.lines().filter { it.isNotBlank() },
                             collections = collections.lines().filter { it.isNotBlank() },
                             excluded = if (isFolder) excluded else emptySet(),
+                            excludePatterns = patterns.lines().map { it.trim() }.filter { it.isNotEmpty() },
                             // a cut listing or a share: only what the screen listed and checked
                             included = if (isFolder && (listing?.truncated == true || launch?.keep != null && source == launch?.source)) kept.map { it.first }.toSet() else null,
                             seedSuperSeeding = superSeeding,
@@ -691,3 +715,6 @@ fun PublicTrackersScreen(vm: MainViewModel) {
         )
     }
 }
+
+/** LF-7: the pause after the last key before the patterns are counted again. */
+private const val PATTERNS_PAUSE_MS = 300L

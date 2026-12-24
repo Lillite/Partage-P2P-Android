@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -44,7 +43,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -132,10 +130,10 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
     var selected by remember { mutableStateOf(setOf<String>()) }
     var movingMany by remember { mutableStateOf(setOf<String>()) }
     // GE-3/GE-5: the open torrent is kept by id, so it stays open across a rotation or a fold
-    var actionsForId by rememberSaveable { mutableStateOf<String?>(null) }
-    val actionsFor = actionsForId?.let { id -> torrents.firstOrNull { it.id == id } }
+    var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    val open = openId?.let { id -> torrents.firstOrNull { it.id == id } }
     // a torrent removed while its detail is open (from the selection bar beside it): the detail closes
-    androidx.compose.runtime.LaunchedEffect(actionsForId, torrents) { if (actionsForId != null && torrents.isNotEmpty() && actionsFor == null) actionsForId = null }
+    androidx.compose.runtime.LaunchedEffect(openId, torrents) { if (openId != null && torrents.isNotEmpty() && open == null) openId = null }
     var deleting by remember { mutableStateOf<Set<String>>(emptySet()) }
     var categoryFor by remember { mutableStateOf<Set<String>>(emptySet()) }
     var addMenu by remember { mutableStateOf(false) }
@@ -166,7 +164,6 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
     val ids = selected.intersect(torrents.map { it.id }.toSet())
     val torrentFiles: fr.lillite.partage.TorrentFilesModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val selecting = ids.isNotEmpty()
-
     // GE-6: keyboard shortcuts (Ctrl+F search, Ctrl+A select all, Space pause or resume, Delete, Escape)
     val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var focusSearch by remember { mutableStateOf(false) }
@@ -194,150 +191,147 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
         }
         true
     }
-    // GE-2: on a wide screen the detail of the touched torrent opens beside the list
-    val wide = listDetailWide()
-    Row(modifier.fillMaxSize().then(keys).keyboardFocusHere()) {
-        Box(Modifier.weight(1f).fillMaxHeight()) {
-            Column(Modifier.fillMaxSize()) {
-                HeldBanner(vm)
-                CreationBanner(vm)
-                if (selecting) {
-                    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton({ selected = emptySet() }) { Icon(Icons.Default.Close, appText(R.string.bt_torrentsscreen_annuler_selection)) }
-                        Text(appText(R.string.bt_torrentsscreen_selectionne, ids.size), Modifier.weight(1f))
-                        IconButton({ vm.background { ids.forEach { vm.bt.resume(it) } } }) { Icon(Icons.Default.PlayArrow, appText(R.string.bt_btrows_reprendre)) }
-                        IconButton({ vm.background { ids.forEach { vm.bt.pause(it) } } }) { Icon(Icons.Default.Pause, appText(R.string.bt_btrows_pause)) }
-                        IconButton({ deleting = ids }) { Icon(Icons.Default.Delete, appText(R.string.bt_seedboxui_supprimer)) }
-                        Box {
-                            IconButton({ moreMenu = true }) { Icon(Icons.Default.MoreVert, appText(R.string.bt_torrentdetailscreen_plus_actions)) }
-                            DropdownMenu(moreMenu, { moreMenu = false }) {
-                                DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_tout_selectionner)) }, { selected = shown.map { it.id }.toSet(); moreMenu = false })
-                                DropdownMenuItem({ Text(appText(R.string.bt_torrentdetailscreen_forcer_demarrage)) }, { vm.background { ids.forEach { vm.bt.forceStart(it) } }; moreMenu = false })
-                                DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_reverifier)) }, { vm.background { ids.forEach { vm.bt.recheck(it) } }; moreMenu = false })
-                                DropdownMenuItem({ Text(appText(R.string.bt_torrentdetailscreen_reannoncer)) }, { vm.background { ids.forEach { vm.bt.reannounce(it) } }; moreMenu = false })
-                                DropdownMenuItem({ Text(appText(R.string.bt_torrentdetailscreen_haut_file)) }, { vm.background { ids.forEach { vm.bt.queueTop(it) } }; moreMenu = false })
-                                DropdownMenuItem({ Text(appText(R.string.bt_torrentdetailscreen_bas_file)) }, { vm.background { ids.forEach { vm.bt.queueBottom(it) } }; moreMenu = false })
-                                DropdownMenuItem({ Text(appText(R.string.bt_torrentdetailscreen_categorie_etiquettes)) }, { categoryFor = ids; moreMenu = false })
-                                DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_enregistrer_fichiers_torrent)) }, { torrentFiles.manyTransfers(ids); moreMenu = false })
-                                // LB-9: move the files of every selected torrent at once
-                                BtListAutomation.PriorityItems(vm, ids) { moreMenu = false }
-                                DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_deplacer)) }, { movingMany = ids; moreMenu = false })
+    // LF-9 / GE-2: on a wide screen (tablet, unfolded phone) the detail stays beside the list
+    val layout = rememberListDetail()
+    val wide = layout.wide
+
+    ListDetailLayout(
+        layout, paneOpen = open != null, onClosePane = { openId = null }, modifier.then(keys).keyboardFocusHere(), listTag = "liste-torrents",
+        pane = {
+            // keyed by id: another torrent starts on its own first tab, never with the previous one's figures
+            open?.let { t -> androidx.compose.runtime.key(t.id) { TorrentDetailPane(vm, t.id, onClose = { openId = null }, onDelete = { deleting = setOf(t.id) }, onCategory = { categoryFor = setOf(t.id) }) } }
+        },
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            HeldBanner(vm)
+            CreationBanner(vm)
+            if (selecting) {
+                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton({ selected = emptySet() }) { Icon(Icons.Default.Close, appText(R.string.bt_torrentsscreen_annuler_selection)) }
+                    Text(appText(R.string.bt_torrentsscreen_selectionne, ids.size), Modifier.weight(1f))
+                    IconButton({ vm.background { ids.forEach { vm.bt.resume(it) } } }) { Icon(Icons.Default.PlayArrow, appText(R.string.bt_btrows_reprendre)) }
+                    IconButton({ vm.background { ids.forEach { vm.bt.pause(it) } } }) { Icon(Icons.Default.Pause, appText(R.string.bt_btrows_pause)) }
+                    IconButton({ deleting = ids }) { Icon(Icons.Default.Delete, appText(R.string.bt_seedboxui_supprimer)) }
+                    Box {
+                        IconButton({ moreMenu = true }) { Icon(Icons.Default.MoreVert, appText(R.string.bt_torrentdetailscreen_plus_actions)) }
+                        DropdownMenu(moreMenu, { moreMenu = false }) {
+                            DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_tout_selectionner)) }, { selected = shown.map { it.id }.toSet(); moreMenu = false })
+                            DropdownMenuItem({ Text(appText(R.string.bt_torrentdetailscreen_forcer_demarrage)) }, { vm.background { ids.forEach { vm.bt.forceStart(it) } }; moreMenu = false })
+                            DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_reverifier)) }, { vm.background { ids.forEach { vm.bt.recheck(it) } }; moreMenu = false })
+                            DropdownMenuItem({ Text(appText(R.string.bt_torrentdetailscreen_reannoncer)) }, { vm.background { ids.forEach { vm.bt.reannounce(it) } }; moreMenu = false })
+                            DropdownMenuItem({ Text(appText(R.string.bt_torrentdetailscreen_haut_file)) }, { vm.background { ids.forEach { vm.bt.queueTop(it) } }; moreMenu = false })
+                            DropdownMenuItem({ Text(appText(R.string.bt_torrentdetailscreen_bas_file)) }, { vm.background { ids.forEach { vm.bt.queueBottom(it) } }; moreMenu = false })
+                            DropdownMenuItem({ Text(appText(R.string.bt_torrentdetailscreen_categorie_etiquettes)) }, { categoryFor = ids; moreMenu = false })
+                            DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_enregistrer_fichiers_torrent)) }, { torrentFiles.manyTransfers(ids); moreMenu = false })
+                            // LB-9: move the files of every selected torrent at once
+                            BtListAutomation.PriorityItems(vm, ids) { moreMenu = false }
+                            DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_deplacer)) }, { movingMany = ids; moreMenu = false })
+                        }
+                    }
+                }
+            } else {
+                Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        query, { query = it }, Modifier.weight(1f).focusRequester(searchFocus), singleLine = true,
+                        placeholder = { Text(appText(R.string.bt_torrentsscreen_rechercher_torrents)) },
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Default.Close, appText(R.string.bt_bthistoryscreen_effacer)) } },
+                    )
+                    IconButton({ history = true }) { Icon(Icons.Default.History, appText(R.string.bt_torrentsscreen_historique_telechargements)) }
+                    Box {
+                        IconButton({ filterMenu = true }) { Icon(Icons.Default.FilterList, appText(R.string.bt_torrentsscreen_filtrer)) }
+                        DropdownMenu(filterMenu, { filterMenu = false }) {
+                            DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_aucun_filtre), fontWeight = FontWeight.SemiBold) }, { category = null; tag = null; tracker = null; filterMenu = false })
+                            vm.bt.meta.categories.forEach { c ->
+                                DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_categorie, c)) }, { category = c; filterMenu = false })
+                            }
+                            vm.bt.meta.tags.forEach { t ->
+                                DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_etiquette, t)) }, { tag = t; filterMenu = false })
+                            }
+                            torrents.flatMap { it.trackerHosts }.distinct().sorted().forEach { h ->
+                                DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_tracker, h)) }, { tracker = h; filterMenu = false })
                             }
                         }
                     }
-                } else {
-                    Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            query, { query = it }, Modifier.weight(1f).focusRequester(searchFocus), singleLine = true,
-                            placeholder = { Text(appText(R.string.bt_torrentsscreen_rechercher_torrents)) },
-                            leadingIcon = { Icon(Icons.Default.Search, null) },
-                            trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Default.Close, appText(R.string.bt_bthistoryscreen_effacer)) } },
+                    Box {
+                        IconButton({ sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, appText(R.string.bt_torrentsscreen_trier)) }
+                        DropdownMenu(sortMenu, { sortMenu = false }) {
+                            SortKey.entries.forEach { k ->
+                                DropdownMenuItem({ Text(if (k == sort) "✓ ${k.label}" else k.label) }, { sort = k; sortMenu = false })
+                            }
+                        }
+                    }
+                    Box {
+                        IconButton({ listMenu = true }) { Icon(Icons.Default.MoreVert, appText(R.string.bt_torrentsscreen_plus_options_liste)) }
+                        DropdownMenu(listMenu, { listMenu = false }) {
+                            DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_affichage_liste)) }, { display = true; listMenu = false })
+                            DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_retirer_termines_liste)) }, { removeDone = btFinished(torrents); listMenu = false })
+                            DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_tout_mettre_pause)) }, { vm.background { vm.bt.pauseAll() }; listMenu = false })
+                            DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_tout_reprendre)) }, { vm.background { vm.bt.resumeAll() }; listMenu = false })
+                        }
+                    }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StateFilter.entries.forEach { f ->
+                        val n = torrents.count { f.accepts(it) }
+                        FilterChip(stateFilter == f, { stateFilter = f }, label = { Text("${f.label} ($n)") })
+                    }
+                }
+                BtListAutomation.Chips(torrents, health, trackerState) { trackerState = it }
+                val extra = listOfNotNull(category?.let { appText(R.string.bt_torrentsscreen_categorie, it) }, tag?.let { appText(R.string.bt_torrentsscreen_etiquette, it) }, tracker?.let { appText(R.string.bt_torrentsscreen_tracker, it) })
+                if (extra.isNotEmpty()) {
+                    Text(extra.joinToString(" · ") + appText(R.string.bt_torrentsscreen_touchez_icone_filtre), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+
+            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                if (shown.isEmpty()) {
+                    item {
+                        Text(
+                            if (torrents.isEmpty()) appText(R.string.bt_torrentsscreen_aucun_torrent_touchez)
+                            else appText(R.string.bt_torrentsscreen_aucun_torrent_correspond),
+                            Modifier.padding(16.dp),
                         )
-                        IconButton({ history = true }) { Icon(Icons.Default.History, appText(R.string.bt_torrentsscreen_historique_telechargements)) }
-                        Box {
-                            IconButton({ filterMenu = true }) { Icon(Icons.Default.FilterList, appText(R.string.bt_torrentsscreen_filtrer)) }
-                            DropdownMenu(filterMenu, { filterMenu = false }) {
-                                DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_aucun_filtre), fontWeight = FontWeight.SemiBold) }, { category = null; tag = null; tracker = null; filterMenu = false })
-                                vm.bt.meta.categories.forEach { c ->
-                                    DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_categorie, c)) }, { category = c; filterMenu = false })
-                                }
-                                vm.bt.meta.tags.forEach { t ->
-                                    DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_etiquette, t)) }, { tag = t; filterMenu = false })
-                                }
-                                torrents.flatMap { it.trackerHosts }.distinct().sorted().forEach { h ->
-                                    DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_tracker, h)) }, { tracker = h; filterMenu = false })
-                                }
-                            }
-                        }
-                        Box {
-                            IconButton({ sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, appText(R.string.bt_torrentsscreen_trier)) }
-                            DropdownMenu(sortMenu, { sortMenu = false }) {
-                                SortKey.entries.forEach { k ->
-                                    DropdownMenuItem({ Text(if (k == sort) "✓ ${k.label}" else k.label) }, { sort = k; sortMenu = false })
-                                }
-                            }
-                        }
-                        Box {
-                            IconButton({ listMenu = true }) { Icon(Icons.Default.MoreVert, appText(R.string.bt_torrentsscreen_plus_options_liste)) }
-                            DropdownMenu(listMenu, { listMenu = false }) {
-                                DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_affichage_liste)) }, { display = true; listMenu = false })
-                                DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_retirer_termines_liste)) }, { removeDone = btFinished(torrents); listMenu = false })
-                                DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_tout_mettre_pause)) }, { vm.background { vm.bt.pauseAll() }; listMenu = false })
-                                DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_tout_reprendre)) }, { vm.background { vm.bt.resumeAll() }; listMenu = false })
-                            }
-                        }
-                    }
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        StateFilter.entries.forEach { f ->
-                            val n = torrents.count { f.accepts(it) }
-                            FilterChip(stateFilter == f, { stateFilter = f }, label = { Text("${f.label} ($n)") })
-                        }
-                    }
-                    BtListAutomation.Chips(torrents, health, trackerState) { trackerState = it }
-                    val extra = listOfNotNull(category?.let { appText(R.string.bt_torrentsscreen_categorie, it) }, tag?.let { appText(R.string.bt_torrentsscreen_etiquette, it) }, tracker?.let { appText(R.string.bt_torrentsscreen_tracker, it) })
-                    if (extra.isNotEmpty()) {
-                        Text(extra.joinToString(" · ") + appText(R.string.bt_torrentsscreen_touchez_icone_filtre), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelSmall)
                     }
                 }
-
-                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                    if (shown.isEmpty()) {
-                        item {
-                            Text(
-                                if (torrents.isEmpty()) appText(R.string.bt_torrentsscreen_aucun_torrent_touchez)
-                                else appText(R.string.bt_torrentsscreen_aucun_torrent_correspond),
-                                Modifier.padding(16.dp),
+                items(shown.distinctBy { it.id }, key = { it.id }) { t ->
+                    val isSel = t.id in ids
+                    val paused = t.state == TransferState.PAUSED || t.state == TransferState.FINISHED
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .background(if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+                            .combinedClickable(
+                                // AC-3: TalkBack says what a tap and a long press do
+                                onClickLabel = appText(if (!selecting) R.string.ac_ouvrir_actions else if (isSel) R.string.ac_deselectionner else R.string.ac_selectionner),
+                                onLongClickLabel = appText(R.string.ac_selectionner),
+                                onClick = { if (selecting) selected = if (isSel) selected - t.id else selected + t.id else openId = t.id },
+                                onLongClick = { selected = selected + t.id },
                             )
-                        }
-                    }
-                    items(shown.distinctBy { it.id }, key = { it.id }) { t ->
-                        val isSel = t.id in ids
-                        val paused = t.state == TransferState.PAUSED || t.state == TransferState.FINISHED
-                        Box(
-                            Modifier.fillMaxWidth()
-                                .background(if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
-                                .combinedClickable(
-                                    // AC-3: TalkBack says what a tap and a long press do
-                                    onClickLabel = appText(if (!selecting) R.string.ac_ouvrir_actions else if (isSel) R.string.ac_deselectionner else R.string.ac_selectionner),
-                                    onLongClickLabel = appText(R.string.ac_selectionner),
-                                    onClick = { if (selecting) selected = if (isSel) selected - t.id else selected + t.id else actionsForId = t.id },
-                                    onLongClick = { selected = selected + t.id },
-                                )
-                                .rowActions(
-                                    appText(if (paused) R.string.bt_btrows_reprendre else R.string.bt_btrows_pause) to { vm.background { if (paused) vm.bt.resume(t.id) else vm.bt.pause(t.id) } },
-                                    appText(if (isSel) R.string.ac_action_deselectionner else R.string.ac_action_selectionner) to { selected = if (isSel) selected - t.id else selected + t.id },
-                                ),
-                        ) { BtListRow(t, vm, btTab, i2p) { TorrentRow(t, vm) } }
-                        HorizontalDivider()
-                    }
-                }
-                val down = torrents.sumOf { it.downRate }
-                val up = torrents.sumOf { it.upRate }
-                Text(
-                    appText(R.string.bt_torrentsscreen_torrents, Format.rate(down), Format.rate(up), torrents.size),
-                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
-
-            Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 44.dp)) {
-                FloatingActionButton({ addMenu = true }) { Icon(Icons.Default.Add, appText(R.string.bt_addtorrentscreen_ajouter_torrent)) }
-                DropdownMenu(addMenu, { addMenu = false }) {
-                    DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_coller_lien_magnet)) }, { pasteLink = true; addMenu = false })
-                    DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_ouvrir_fichier_torrent)) }, { picker.launch(arrayOf("application/x-bittorrent", "application/octet-stream", "*/*")); addMenu = false })
-                    // CT-1: create one from the phone's files, as eMule's « + » shares a file
-                    DropdownMenuItem({ Text(fr.lillite.partage.CreateTorrentWindow.Entry.TORRENTS_MENU.shownLabel) }, { vm.openCreateTorrent(); addMenu = false })
-                    DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_reprendre_depuis_historique)) }, { history = true; addMenu = false })
+                            .rowActions(
+                                appText(if (paused) R.string.bt_btrows_reprendre else R.string.bt_btrows_pause) to { vm.background { if (paused) vm.bt.resume(t.id) else vm.bt.pause(t.id) } },
+                                appText(if (isSel) R.string.ac_action_deselectionner else R.string.ac_action_selectionner) to { selected = if (isSel) selected - t.id else selected + t.id },
+                            ),
+                    ) { BtListRow(t, vm, btTab, i2p) { TorrentRow(t, vm) } }
+                    HorizontalDivider()
                 }
             }
+            val down = torrents.sumOf { it.downRate }
+            val up = torrents.sumOf { it.upRate }
+            Text(
+                appText(R.string.bt_torrentsscreen_torrents, Format.rate(down), Format.rate(up), torrents.size),
+                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.labelMedium,
+            )
         }
-        actionsFor?.takeIf { wide }?.let { t ->
-            VerticalDivider()
-            Box(Modifier.weight(1.3f).fillMaxHeight()) {
-                // keyed by id: another torrent starts on its own first tab, never with the previous one's figures
-                androidx.compose.runtime.key(t.id) {
-                    TorrentDetailScreen(vm, t.id, onClose = { actionsForId = null }, onDelete = { deleting = setOf(t.id) }, onCategory = { categoryFor = setOf(t.id) }, inline = true)
-                }
+
+        Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 44.dp)) {
+            FloatingActionButton({ addMenu = true }) { Icon(Icons.Default.Add, appText(R.string.bt_addtorrentscreen_ajouter_torrent)) }
+            DropdownMenu(addMenu, { addMenu = false }) {
+                DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_coller_lien_magnet)) }, { pasteLink = true; addMenu = false })
+                DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_ouvrir_fichier_torrent)) }, { picker.launch(arrayOf("application/x-bittorrent", "application/octet-stream", "*/*")); addMenu = false })
+                // CT-1: create one from the phone's files, as eMule's « + » shares a file
+                DropdownMenuItem({ Text(fr.lillite.partage.CreateTorrentWindow.Entry.TORRENTS_MENU.shownLabel) }, { vm.openCreateTorrent(); addMenu = false })
+                DropdownMenuItem({ Text(appText(R.string.bt_torrentsscreen_reprendre_depuis_historique)) }, { history = true; addMenu = false })
             }
         }
     }
@@ -346,8 +340,8 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
     if (display) BtDisplayDialog(vm) { display = false }
     removeDone?.let { RemoveFinishedDialog(vm, it) { removeDone = null } }
 
-    actionsFor?.takeIf { !wide }?.let { t ->
-        androidx.compose.runtime.key(t.id) { TorrentDetailScreen(vm, t.id, onClose = { actionsForId = null }, onDelete = { deleting = setOf(t.id) }, onCategory = { categoryFor = setOf(t.id) }) }
+    open?.takeIf { !wide }?.let { t ->
+        androidx.compose.runtime.key(t.id) { TorrentDetailScreen(vm, t.id, onClose = { openId = null }, onDelete = { deleting = setOf(t.id) }, onCategory = { categoryFor = setOf(t.id) }) }
     }
 
     if (pasteLink) {

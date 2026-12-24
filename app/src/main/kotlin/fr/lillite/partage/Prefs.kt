@@ -534,6 +534,29 @@ data class UserSettings(
     val webUiMdns: Boolean = true,
     /** LE-14: the qBittorrent-compatible API under /api/v2 (Sonarr, Radarr, nzb360, LunaSea…). */
     val webUiQbtApi: Boolean = true,
+    // ---- LE-46..LE-51: notifications by Telegram and e-mail, all off until the user sets one up ----
+    /** LE-46: what is told (NotifyKind keys): all kinds, but nothing is sent before a channel is on. */
+    val remoteNotifyKinds: Set<String> = REMOTE_NOTIFY_KINDS,
+    /** LE-51: torrent names in the messages (off: only « Téléchargement terminé »). */
+    val remoteNotifyNames: Boolean = false,
+    /** LE-46: free space (MiB) under which « disque presque plein » is told. */
+    val remoteNotifyDiskMiB: Int = 1024,
+    /** LE-47: Telegram on; the bot token is sealed apart (notify-secrets.bin), never here. */
+    val telegramOn: Boolean = false,
+    /** LE-47: the conversation the bot writes to and obeys (0 = none chosen). */
+    val telegramChat: Long = 0,
+    /** LE-48: the bot's commands (/liste, /pause…), only from [telegramChat]. */
+    val telegramCommands: Boolean = false,
+    /** LE-49: e-mail on; the application password is sealed apart. */
+    val mailOn: Boolean = false,
+    val smtpHost: String = "",
+    val smtpPort: Int = 587,
+    /** LE-49: TLS from the first byte (465); false = STARTTLS (587). */
+    val smtpTls: Boolean = false,
+    val smtpUser: String = "",
+    val mailFrom: String = "",
+    /** One address, or several separated by commas. */
+    val mailTo: String = "",
     /** Every BitTorrent engine setting; null until first launch picks the profile that suits the phone. */
     val bt: BtSettings? = null,
     val bittorrent: Boolean = true,
@@ -601,6 +624,8 @@ data class UserSettings(
     val searchHistoryOff: Boolean = false,
     /** OA-33: the universal search keeps no recent searches; what was kept stays until cleared. */
     val findRecentOff: Boolean = false,
+    /** OA-71: the pages and settings opened last are not kept; what was kept stays until cleared. */
+    val openedPagesOff: Boolean = false,
     /** Media databases (works search) the user switched off; the others are asked when they have their key. */
     val mediaDbsOff: Set<String> = emptySet(),
     /** IMDb's own files, kept on the phone: an option, off by default, fetched on Wi-Fi only. */
@@ -670,6 +695,8 @@ data class UserSettings(
     val emuleFirstDownloadTip: Boolean = false,
     /** Titles of the « Nouveautés » sections already shown (CF-60). */
     val newsSeen: List<String> = emptyList(),
+    /** OA-76: the guided tours already shown (the one of the reorganisation: « oa »). */
+    val tourSeen: Set<String> = emptySet(),
     // ---- Lot N (notifications et Android) ----
     /** One notification per running download, with progress, Pause and Open (CF-32). */
     val transferNotifications: Boolean = true,
@@ -694,6 +721,10 @@ data class UserSettings(
      * ([maxed]); 2 once the DHT routers added that day were given to them.
      */
     val defaultsRev: Int = 0,
+    /** RS-41: the sources « Chercher partout » turned on, that were off before (to put back when it goes off). */
+    val everywhereBefore: Set<String> = emptySet(),
+    /** RS-41: a new install, whose BitTorrent settings are not made yet: « Chercher partout » is on once they are. */
+    val everywherePending: Boolean = false,
 ) {
     /** Message texts kept out of notifications, widgets and shortcuts: discreet lock screen, or the app lock on (CF-78). */
     val discreetMessages: Boolean get() = privateLockScreen || appLock != "OFF"
@@ -732,7 +763,7 @@ fun migrate(s: UserSettings): UserSettings = s.copy(emule = s.emule.unlimited().
     .let { if (it.levelsVersion < 1) it.copy(allSettings = true, levelsVersion = 1) else it }
 
 /** OA-41: the settings of a new installation (no saved file): the essential settings only. */
-fun freshSettings(): UserSettings = UserSettings(levelsVersion = 1)
+fun freshSettings(): UserSettings = UserSettings(levelsVersion = 1, everywherePending = true)
 
 /** Finished files (lot F): names, tidying, archives, trash, safety checks. */
 @Serializable
@@ -1069,6 +1100,9 @@ data class BtTabSettings(
     /** LA-8: the graphs are saved and survive a restart (30 days); off, they only cover the current run and the saved file is deleted. */
     val keepGraphs: Boolean = true,
 )
+
+/** LE-46: every kind of remote notification, ticked by default (nothing is sent before a channel is on). */
+val REMOTE_NOTIFY_KINDS: Set<String> = fr.lillite.partage.search.notify.NotifyKind.entries.map { it.key }.toSet()
 
 /** LE-6: suffixes that only a home network or a mesh VPN gives (RFC 8375 home.arpa, « .lan », « .internal », Tailscale MagicDNS). */
 const val WEB_UI_HOST_NAMES = """*.lan

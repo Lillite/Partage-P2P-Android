@@ -37,8 +37,9 @@ peuvent pas garantir le comportement de chaque site.
 | Donnée | Stockage |
 |---|---|
 | Clés de sites, de bases de médias, de VirusTotal, adresses de flux RSS privés, accès seedbox | scellées par `KeystoreSealer` (AES-256-GCM, clé créée dans le coffre Android, jamais exportable) |
-| Mots de passe de l'interface web et clés de son API | scellés par `KeystoreSealer` dans `webui-secrets.bin` ; l'ancien champ des réglages n'est vidé qu'une fois le scellé relu à l'identique (LE-8) |
+| Mots de passe de l'interface web et clés de son API | les mots de passe ne sont jamais gardés, même scellés : seulement leur empreinte PBKDF2-HMAC-SHA512 salée (100 000 tours, sel de 16 octets, 64 octets, le schéma de qBittorrent) ; empreintes et clés scellées par `KeystoreSealer` dans `webui-secrets.bin`, sauvegardées avec l'archive chiffrée ; un fichier d'une version antérieure est haché à sa première lecture ; l'ancien champ des réglages n'est vidé qu'une fois le scellé relu à l'identique (LE-8). Un mot de passe envoyé en Basic et déjà vérifié est reconnu par son HMAC sous une clé tirée au démarrage, en mémoire seulement ; au plus deux empreintes calculées à la fois, pour qu'une rafale de mauvais mots de passe ne bloque pas le téléphone. Revenir à une version antérieure de l'appli ferme l'interface web jusqu'à ce qu'un mot de passe soit choisi de nouveau |
 | Clé du certificat HTTPS de l'interface web | clé EC P-256 créée dans le coffre Android, jamais exportable ; un certificat importé (PKCS#12) est scellé dans `webui-cert-importe.bin` (LE-3) |
+| Jeton du bot Telegram, mot de passe d'application de l'e-mail | scellés par `KeystoreSealer` dans `notify-secrets.bin`, jamais réaffichés (LE-47, LE-49) |
 | Clé API d'un indexeur Torznab, mots de passe de proxy | **en clair** dans les préférences privées de l'appli (problème ouvert, voir [PROBLEMES-OUVERTS.md](PROBLEMES-OUVERTS.md)) |
 | Journal | les secrets reconnus (clés, passkeys, mots de passe) sont masqués à l'écriture |
 
@@ -63,10 +64,53 @@ peuvent pas garantir le comportement de chaque site.
   Une clé ne passe jamais par une adresse : préférer l'en-tête `Authorization: Bearer` ou `X-Api-Key`.
 - Les écritures par cookie ou par Basic exigent `Origin` ou `Referer` identique à `Host` (CSRF, LE-10).
 - En-têtes : Content-Security-Policy sans source externe, `X-Frame-Options: DENY`, `nosniff`,
-  `no-referrer`, `no-store` pour l'API, HSTS en HTTPS (LE-9).
+  `same-origin` (aucun référent vers un autre site ; `no-referrer` ferait envoyer `Origin: null` au formulaire de connexion, refusé), `no-store` pour l'API, HSTS en HTTPS (LE-9).
 - HTTPS facultatif sur le même port, TLS 1.2 et 1.3 seulement, empreinte SHA-256 du certificat affichée
   dans l'appli pour la vérifier dans le navigateur (LE-3). L'adresse d'un flux RSS privé n'est jamais
   rendue par l'API ([PP-08](specs/PP-08-api-qbittorrent.md)).
+- La page web (LE-28 à LE-34) n'exécute aucun script ni style en ligne : la CSP est
+  `script-src 'self'; style-src 'self'`, et aucun texte venu du téléphone (nom de torrent, de flux, de
+  fichier) n'est interprété comme du HTML. Un secret des réglages n'est jamais envoyé à la page.
+- Lien temporaire (LE-35, LE-36) : jeton aléatoire de 128 bits dans l'adresse `/s/<jeton>`, comparé en
+  temps constant et jamais écrit au journal, valable jusqu'à sa date (366 jours au plus) ou son nombre de
+  téléchargements, révocable ; un lien inconnu, révoqué ou expiré reçoit la même réponse 404. Seul un
+  compte qui peut écrire voit les liens. Le compte se fait sur les octets réellement envoyés : un
+  téléchargement compte chaque fois qu'une adresse a reçu autant d'octets que le fichier en contient,
+  quelle que soit la façon de les demander ; un HEAD, l'aperçu d'une messagerie ou une plage refusée ne
+  comptent rien. Un lien limité a un budget d'octets pour tout le monde ensemble : son nombre de
+  téléchargements fois la taille du fichier, plus une marge pour les reprises (un dixième du fichier, au moins 64 Kio, toujours
+  inférieure à un fichier) ; le nombre atteint, le lien se ferme. Chaque réponse réserve ses octets, et la réservation est écrite sur le disque avant leur
+  départ : ni des requêtes simultanées, ni un plantage, ni un redémarrage ne donnent plus de copies
+  entières que le nombre. Ce qu'une réponse coupée n'a pas envoyé revient au budget. Un aperçu ne
+  dépense que ses octets et ne bloque personne. Un fichier modifié depuis la création du lien n'est
+  plus servi (410).
+- Seul l'administrateur ouvre un lien « à tous les réseaux ». Il laisse entrer une adresse hors des
+  réseaux permis pour ce lien seulement : avant toute autre vérification, toute autre adresse demandée
+  lui répond 404 (jamais 405 ni 421), ces adresses ont leurs propres places (8 connexions, 2 par
+  adresse) et ne prennent jamais celles du réseau local ; dès qu'aucun lien de ce genre n'est valable,
+  elles sont de nouveau coupées avant toute lecture.
+
+## Notifications à distance (Telegram, e-mail)
+
+- Tout est coupé tant que l'utilisateur n'a pas mis son propre bot ou son propre compte (LE-46).
+- Le jeton du bot et le mot de passe d'application sont scellés par `KeystoreSealer` dans
+  `notify-secrets.bin`, jamais réaffichés, jamais écrits dans le journal (leur `toString` est masqué) ;
+  un message d'erreur réseau qui contiendrait l'adresse de l'API (donc le jeton) est remplacé (LE-47).
+- Les messages ne contiennent ni adresse de tracker, ni passkey, ni lien : les adresses et toute suite
+  de 24 caractères alphanumériques ou plus sont retirées ; les noms de torrents ne sont envoyés que si
+  l'utilisateur l'active (coupé par défaut) (LE-51).
+- Le bot n'obéit qu'à la conversation privée choisie (jamais un groupe, dont tous les membres
+  pourraient commander) ; un message d'ailleurs est ignoré et noté au journal, une ligne par conversation
+  et par heure. Les messages envoyés pendant que l'appli était fermée ne sont jamais exécutés.
+  `/ajouter` n'accepte qu'un lien magnet. `/liste` donne les noms des torrents même si l'option des noms
+  est coupée : c'est une demande explicite, depuis ta seule conversation (LE-48).
+- E-mail : STARTTLS obligatoire quand il est choisi (un serveur qui ne le propose pas est refusé, jamais
+  de repli en clair), nom du certificat vérifié, adresses refusées si elles contiennent un retour à la
+  ligne (injection de commandes SMTP) (LE-49).
+- Telegram passe par le client HTTP de l'appli ; l'e-mail ouvre sa propre connexion (DNS du système)
+  après avoir vérifié la coupure VPN. Pendant une coupure rien ne sort : les avis attendent (6 h au
+  plus) sans compter d'essai, et la coupure est racontée au retour du VPN (LE-50).
+- Le rapport de diagnostic ne contient ni les adresses e-mail ni la conversation Telegram.
 
 ## Rapports de bug et diagnostic
 

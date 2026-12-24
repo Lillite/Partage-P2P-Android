@@ -26,4 +26,8 @@ public class FindNotes extends FindData {
     @Override
     public void writeFailedObserverToRoutingTable(final Observer o) {
     }
+
+    /** #235: one search of this target at a time (its answers name only the target). */
+    @Override
+    public boolean exclusiveTarget() { return true; }
 }

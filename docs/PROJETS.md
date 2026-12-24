@@ -84,7 +84,7 @@ Versions fixées dans `gradle/libs.versions.toml`.
 | AndroidX Biometric | androidx.biometric:biometric | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.4.0 | Apache-2.0 | app (verrou par empreinte, visage ou code, CF-78) |
 | AndroidX Core | androidx.core:core-ktx | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.20.0 | Apache-2.0 | app |
 | AndroidX DataStore | androidx.datastore:datastore-preferences | [github.com/androidx/androidx](https://github.com/androidx/androidx) | 1.3.0 | Apache-2.0 | déclarée dans le catalogue de versions seulement, non utilisée aujourd'hui (absente de l'appli) |
-| OkHttp | com.squareup.okhttp3:okhttp, mockwebserver3 | [github.com/square/okhttp](https://github.com/square/okhttp) | 5.5.1 | Apache-2.0 | search, core (HTTP) ; mockwebserver3 pour les tests |
+| OkHttp | com.squareup.okhttp3:okhttp, okhttp-brotli, mockwebserver3 | [github.com/square/okhttp](https://github.com/square/okhttp) | 5.5.1 | Apache-2.0 | search, core (HTTP) ; okhttp-brotli : réponses Brotli (PF-F4), avec le décodeur Brotli de Google org.brotli:dec 0.1.2 (MIT) ; mockwebserver3 pour les tests |
 | jsoup | org.jsoup:jsoup | [github.com/jhy/jsoup](https://github.com/jhy/jsoup) | 1.24.1 | MIT | search (pages HTML, sélecteurs Cardigann) |
 | Apache Commons Compress | org.apache.commons:commons-compress | [github.com/apache/commons-compress](https://github.com/apache/commons-compress) | 1.28.0 | Apache-2.0 | core/files (extraction : zip, 7z, tar…) |
 | XZ for Java | org.tukaani:xz | [github.com/tukaani-project/xz-java](https://github.com/tukaani-project/xz-java) | 1.12 | 0BSD | core/files (xz, 7z LZMA) |
@@ -147,6 +147,8 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 | i2psnark (projet I2P) | [github.com/i2p/i2p.i2p](https://github.com/i2p/i2p.i2p) | même version qu'I2P Java (2.14.1, `net-bittorrent/interop/i2psnark.sh`) | GPL-2.0 | DHT I2P de nos correctifs libtorrent contre le code d'i2psnark |
 | BiglyBT, cœur Java (DHT Vuze) | [github.com/BiglySoftware/BiglyBT](https://github.com/BiglySoftware/BiglyBT) | 4.2.0.0 (`biglybt` dans `libs.versions.toml`), compilé depuis les sources par `net-bittorrent/interop/biglybt-dht.sh`, piloté par `interop/biglybt-dht/BbtNode.java` | GPL-2.0 ou ultérieure | notre DHT Vuze (LD-40) contre un vrai nœud DHT de BiglyBT, dans les deux sens ; jamais dans l'APK |
 | qbittorrent-api (client Python de l'API web de qBittorrent) | [github.com/rmartin16/qbittorrent-api](https://github.com/rmartin16/qbittorrent-api) | 2026.11.0 (`qbittorrentApi` dans `libs.versions.toml`), installé dans un environnement Python à part par `net-bittorrent/interop/qbittorrent-api.sh`, piloté par `interop/qbittorrent-api/client.py` | MIT | notre API compatible qBittorrent (LE-14 à LE-26) pilotée par le client Python de référence de cette API, celui des scripts et outils d'automatisation ; jamais dans l'APK |
+| Playwright et Chromium (page web de l'appli) | [github.com/microsoft/playwright](https://github.com/microsoft/playwright) | 1.66.1 (`net-bittorrent/webui-tests/package-lock.json`), installé par `net-bittorrent/interop/webui-browser.sh` | Apache-2.0 | la page web du téléphone (LE-28 à LE-34) dans un vrai navigateur contre le vrai serveur : connexion, ajout, détail, réglage relu, langue, déconnexion, aucune violation de CSP, captures claires et sombres en trois tailles (`WebUiBrowserTest`, job « page-web » d'`interop.yml`) ; jamais dans l'APK |
+| axe-core | [github.com/dequelabs/axe-core](https://github.com/dequelabs/axe-core) | 4.14.1 (même fichier) | MPL-2.0 | accessibilité de chaque onglet de la page web (WCAG 2.0 à 2.2, niveaux A et AA) dans le même test ; jamais dans l'APK |
 | i2pd (image Docker) | [hub.docker.com/r/purplei2p/i2pd](https://hub.docker.com/r/purplei2p/i2pd) | `latest` | BSD-3-Clause | routeur SAM pour les tests I2P |
 | qBittorrent (qbittorrent-nox, libtorrent-rasterbar) | [image Docker qbittorrentofficial/qbittorrent-nox](https://hub.docker.com/r/qbittorrentofficial/qbittorrent-nox) ; [github.com/qbittorrent/qBittorrent](https://github.com/qbittorrent/qBittorrent) | dernière publiée, relevée chaque nuit (`.github/workflows/interop.yml`) | GPL-2.0 ou ultérieure | tableau d'interopérabilité BitTorrent : .torrent v1, v2, hybride, magnet, MSE/PE obligatoire, uTP seul, plusieurs fichiers, dans les deux sens (`ClientsExternesInteropTest`) |
 | Transmission (libtransmission) | [image Docker linuxserver/transmission](https://hub.docker.com/r/linuxserver/transmission) ; [github.com/transmission/transmission](https://github.com/transmission/transmission) | dernière publiée, relevée chaque nuit | GPL-2.0 ou GPL-3.0 | mêmes scénarios, piloté par son RPC |
@@ -299,12 +301,13 @@ dans [ORIGINES.md](ORIGINES.md).
 
 | Logiciel | Lien | Licence | Ce qui a été étudié |
 |---|---|---|---|
-| qBittorrent | [github.com/qbittorrent/qBittorrent](https://github.com/qbittorrent/qBittorrent) | GPL-2.0 ou ultérieure | réglages exposés, créateur de torrents, RSS, ajout automatique de trackers |
-| Transmission | [github.com/transmission/transmission](https://github.com/transmission/transmission) | GPL-2.0 ou GPL-3.0 | mémoire, uTP, test de port, liste de blocage |
+| qBittorrent | [github.com/qbittorrent/qBittorrent](https://github.com/qbittorrent/qBittorrent) | GPL-2.0 ou ultérieure | réglages exposés, créateur de torrents, RSS, ajout automatique de trackers ; format BT_backup (`bencoderesumedatastorage.cpp` : champs `qBt-*`, fichier `queue`) lu et écrit par l'import et l'export du lot 5a (LF-1, LF-5), motifs d'exclusion (LF-7) |
+| Transmission | [github.com/transmission/transmission](https://github.com/transmission/transmission) | GPL-2.0 ou GPL-3.0 | mémoire, uTP, test de port, liste de blocage ; format des fichiers `.resume` (`resume.cc`) lu par l'import du lot 5a (LF-2) |
 | BiglyBT (suite d'Azureus et Vuze) | [github.com/BiglySoftware/BiglyBT](https://github.com/BiglySoftware/BiglyBT) | GPL-2.0 | fusion d'essaims, AutoSpeed, rang de partage, modification de .torrent |
 | Deluge | [github.com/deluge-torrent/deluge](https://github.com/deluge-torrent/deluge) | GPL-3.0 | greffons, suivi de remplacement de torrents |
 | rTorrent | [github.com/rakshasa/rtorrent](https://github.com/rakshasa/rtorrent) | GPL-2.0 | interface XML-RPC |
 | ruTorrent | [github.com/Novik/ruTorrent](https://github.com/Novik/ruTorrent) | GPL-3.0 | greffons (cookies, flux, contrôle de remplacement) |
+| µTorrent (format resume.dat) | [bittorrent.org, BEP 3](https://www.bittorrent.org/beps/bep_0003.html) (bencodage) ; logiciel propriétaire, aucun code lu | propriétaire | format `resume.dat` (clés `path`, `caption`, `label`, `prio`, `started`, `added_on`, `completed_on`, `trackers`) tel que le lisent les outils de migration publics, pour l'import du lot 5a (LF-3) |
 | Flood | [github.com/jesec/flood](https://github.com/jesec/flood) | GPL-3.0 | interface web |
 | Tribler | [github.com/Tribler/tribler](https://github.com/Tribler/tribler) | GPL-3.0 | tunnels anonymes, recherche distribuée |
 | WebTorrent | [github.com/webtorrent/webtorrent](https://github.com/webtorrent/webtorrent) | MIT | pairs WebRTC, lecture en continu |
@@ -343,6 +346,8 @@ dans [ORIGINES.md](ORIGINES.md).
 | Protocole eD2k et Kad | pas de norme publique ; référence = code d'eMule et d'aMule | familles ED, MOD, P |
 | Propositions I2P (SAM 3.3, datagrammes) | [geti2p.net/spec/proposals](https://geti2p.net/spec/proposals) | DHT I2P, sous-sessions |
 | API UDP d'AniDB | [wiki.anidb.net/UDP_API_Definition](https://wiki.anidb.net/UDP_API_Definition) | identification des épisodes en mode prudent |
+| API des bots Telegram | [core.telegram.org/bots/api](https://core.telegram.org/bots/api) | `getMe`, `sendMessage`, `getUpdates` en appel long (LE-47, LE-48), par OkHttp ; aucune bibliothèque Telegram ajoutée |
+| SMTP et extensions | RFC [5321](https://www.rfc-editor.org/rfc/rfc5321), [3207](https://www.rfc-editor.org/rfc/rfc3207) (STARTTLS), [8314](https://www.rfc-editor.org/rfc/rfc8314) (TLS implicite), [4954](https://www.rfc-editor.org/rfc/rfc4954) et [4616](https://www.rfc-editor.org/rfc/rfc4616) (AUTH PLAIN, LOGIN), [2047](https://www.rfc-editor.org/rfc/rfc2047) (sujet), [3834](https://www.rfc-editor.org/rfc/rfc3834) (`Auto-Submitted`) | client SMTP maison de `search/.../notify/Smtp.kt` (LE-49), sans bibliothèque de courrier |
 
 ## Tenir ce document à jour
 
