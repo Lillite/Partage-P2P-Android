@@ -54,6 +54,58 @@ class TestVerdict(unittest.TestCase):
         etat, _, attente = verdict.decider([run("A", conclusion="failure", tentative=3, fini_il_y_a=10)], set(), MAINTENANT)
         self.assertEqual((etat, attente), ("failure", 0))
 
+    def jumeaux(self, succes_cree, succes_fini_il_y_a, annule_cree="2026-12-24T13:17:47Z", sha_succes="a"):
+        succes = dict(run("Données personnelles (textes de la PR)", cree=succes_cree, fini_il_y_a=succes_fini_il_y_a), id=1, head_sha=sha_succes)
+        annule = dict(run("Données personnelles (textes de la PR)", conclusion="cancelled", cree=annule_cree), id=2, head_sha="a",
+                      jamais_lancee=True)
+        return [succes, annule]
+
+    def test_annule_remplace_par_son_jumeau_reussi_est_vert(self):
+        # PR 310 : deux exécutions à la même seconde (13:17:47), l'une réussie, l'autre annulée
+        runs = self.jumeaux("2026-12-24T13:17:47Z", 0)
+        for r in runs:
+            r["updated_at"] = "2026-12-24T13:40:00Z" if r["id"] == 1 else "2026-12-24T13:17:48Z"
+        etat, desc, _ = verdict.decider(runs, set(), MAINTENANT)
+        self.assertEqual(etat, "success", desc)
+
+    def test_ancien_succes_ne_cache_pas_une_annulation_plus_recente(self):
+        # le texte a changé après le succès : l'annulation de la nouvelle exécution reste bloquante
+        runs = self.jumeaux("2026-12-24T13:00:00Z", 0, annule_cree="2026-12-24T13:20:00Z")
+        runs[0]["updated_at"] = "2026-12-24T13:05:00Z"
+        etat, desc, _ = verdict.decider(runs, set(), MAINTENANT)
+        self.assertEqual(etat, "failure", desc)
+        self.assertIn("cancelled", desc)
+
+    def test_succes_d_un_autre_commit_ne_remplace_pas(self):
+        runs = self.jumeaux("2026-12-24T13:17:47Z", 0, sha_succes="b")
+        runs[0]["updated_at"] = "2026-12-24T13:40:00Z"
+        self.assertEqual(verdict.decider(runs, set(), MAINTENANT)[0], "failure")
+
+    def test_annule_en_cours_de_route_reste_bloquant(self):
+        # arrêtée après avoir lancé des pas (à la main, délai) : jamais remplacée
+        runs = self.jumeaux("2026-12-24T13:17:47Z", 0)
+        runs[1]["jamais_lancee"] = False
+        self.assertEqual(verdict.decider(runs, set(), MAINTENANT)[0], "failure")
+
+    def test_jumeau_du_meme_instant_remplace_quel_que_soit_son_id(self):
+        runs = self.jumeaux("2026-12-24T13:17:47Z", 0)
+        runs[0]["id"], runs[1]["id"] = 9, 2  # la réussie a le plus grand id : déjà la dernière
+        self.assertEqual(verdict.decider(runs, set(), MAINTENANT)[0], "success")
+
+    def test_robot_lourd_jamais_remplace(self):
+        # une exécution de brouillon réussit en sautant ses jobs lourds : elle ne vaut pas l'exécution « prête »
+        runs = self.jumeaux("2026-12-24T13:17:47Z", 0)
+        nom = runs[0]["name"]
+        etat, desc, _ = verdict.decider(runs, set(), MAINTENANT, noms_lourds=frozenset({nom}))
+        self.assertEqual(etat, "failure", desc)
+
+    def test_annulation_seule_ou_vrai_echec_restent_bloquants(self):
+        seule = [dict(run("A", conclusion="cancelled"), head_sha="a", jamais_lancee=True)]
+        self.assertEqual(verdict.decider(seule, set(), MAINTENANT)[0], "failure")
+        # un vrai échec n'est jamais remplacé, même par un succès lancé en même temps
+        echec = [dict(run("A"), id=1, head_sha="a"), dict(run("A", conclusion="failure"), id=2, head_sha="a")]
+        self.assertEqual(verdict.decider(echec, set(), MAINTENANT)[0], "failure")
+
     def test_annule_n_est_jamais_vert(self):
         etat, _, _ = verdict.decider([run("A", conclusion="cancelled")], set(), MAINTENANT)
         self.assertEqual(etat, "failure")
@@ -97,6 +149,40 @@ class TestVerdict(unittest.TestCase):
             verdict.api = ancien
         self.assertEqual(sorted(r["name"] for r in runs), ["Données personnelles", "Données personnelles [pull_request_target]"])
         self.assertEqual(len(vu), 2)
+
+    def test_annulee_relue_pour_savoir_si_elle_a_lance_un_pas(self):
+        vu = []
+
+        def faux(methode, chemin, corps=None):
+            vu.append(chemin)
+            if "/jobs" in chemin:
+                return {"jobs": [] if "/runs/2/" in chemin else [{"steps": [{"name": "x"}]}]}
+            return {"workflow_runs": [dict(run("A", conclusion="cancelled"), id=2), dict(run("B", conclusion="cancelled"), id=3),
+                                      dict(run("C"), id=4)]}
+        ancien, verdict.api = verdict.api, faux
+        try:
+            runs = verdict.executions("o/d", "abc", "pull_request", avec_cible=False)
+        finally:
+            verdict.api = ancien
+        par = {r["name"]: r for r in runs}
+        self.assertTrue(par["A"]["jamais_lancee"])
+        self.assertFalse(par["B"]["jamais_lancee"])
+        self.assertNotIn("jamais_lancee", par["C"])
+        self.assertEqual(sum("/jobs" in c for c in vu), 2)  # seules les annulées sont relues
+
+    def test_annulee_illisible_reste_bloquante(self):
+        import urllib.error
+
+        def faux(methode, chemin, corps=None):
+            if "/jobs" in chemin:
+                raise urllib.error.HTTPError(chemin, 404, "Not Found", {}, None)
+            return {"workflow_runs": [dict(run("A", conclusion="cancelled"), id=2)]}
+        ancien, verdict.api = verdict.api, faux
+        try:
+            runs = verdict.executions("o/d", "abc", "pull_request", avec_cible=False)
+        finally:
+            verdict.api = ancien
+        self.assertFalse(runs[0]["jamais_lancee"])
 
     def test_sans_robot_pull_request_target_rien_n_est_lu(self):
         """Plus aucun robot ne déclare pull_request_target : ses anciennes exécutions (échec au

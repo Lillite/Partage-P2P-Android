@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.content.res.Resources
 import android.os.Bundle
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 
 /**
@@ -57,13 +58,31 @@ object AppText {
     @androidx.annotation.VisibleForTesting
     internal var forTests: ((Int, Array<out Any?>) -> String)? = null
 
+    /** Like [forTests], for the plurals: (id, count, values). Null in the app. */
+    @Volatile
+    @androidx.annotation.VisibleForTesting
+    internal var pluralsForTests: ((Int, Int, Array<out Any?>) -> String)? = null
+
     /** The text [id], with its values put in (`%1$s`…), in the language of the app. */
     fun get(@StringRes id: Int, vararg args: Any?): String {
         forTests?.let { return it(id, args) }
         val res = checkNotNull(resources) { "AppText.install n'a pas été appelé" }
         return if (args.isEmpty()) res.getString(id) else res.getString(id, *args)
     }
+
+    /**
+     * The text [id] for [count] (one, other…, by the rules of the app's language), with its values put in. With no
+     * [args], [count] is the only value (`%1$d`).
+     */
+    fun plural(@PluralsRes id: Int, count: Int, vararg args: Any?): String {
+        pluralsForTests?.let { return it(id, count, args) }
+        val res = checkNotNull(resources) { "AppText.install n'a pas été appelé" }
+        return if (args.isEmpty()) res.getQuantityString(id, count, count) else res.getQuantityString(id, count, *args)
+    }
 }
 
 /** Short form of [AppText.get], for the screens. */
 fun appText(@StringRes id: Int, vararg args: Any?): String = AppText.get(id, *args)
+
+/** Short form of [AppText.plural], for the screens. */
+fun appPlural(@PluralsRes id: Int, count: Int, vararg args: Any?): String = AppText.plural(id, count, *args)

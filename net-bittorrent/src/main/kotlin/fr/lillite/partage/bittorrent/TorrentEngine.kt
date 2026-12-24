@@ -1349,6 +1349,9 @@ class TorrentEngine(
     /** Called for each torrent the DHT crawler adds to the index (the live feed). */
     @Volatile var onDhtFound: ((DhtEntry) -> Unit)? = null
 
+    /** RS-43 bench only: each hash queued for its metadata (sampled or heard passively, not yet indexed). */
+    @Volatile internal var onDhtHeard: ((String) -> Unit)? = null
+
     /** RS-79: a « name only » torrent taken out of the index (private or banned): the feeds forget it too. */
     @Volatile var onDhtRemoved: ((String) -> Unit)? = null
 
@@ -1481,6 +1484,7 @@ class TorrentEngine(
         if (!wanted || metaQueue.bump(h) || isKnownOrQueuedFull(h)) return false
         passiveHeard.incrementAndGet() // distinct new torrents only
         funnel.queued.incrementAndGet()
+        onDhtHeard?.let { f -> runCatching { f(h) } }
         return true
     }
 
@@ -1569,6 +1573,7 @@ class TorrentEngine(
             return false
         }
         funnel.queued.incrementAndGet()
+        onDhtHeard?.let { f -> runCatching { f(h) } }
         return true
     }
 
@@ -1919,18 +1924,21 @@ class TorrentEngine(
         }
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
 
-    /** RS-50: asks [peers] 3 at a time; once one answers, the others' sockets are closed at once. */
-    private suspend fun tryPeers(hash: ByteArray, peers: List<Pair<String, Int>>): FastFetch {
+    /**
+     * RS-50: asks [peers] 3 at a time; once one answers, the others' sockets are closed at once.
+     * [counted]: the index funnel counts the outcome (RS-49); the Flux's readings (RS-43) stay out of it.
+     */
+    private suspend fun tryPeers(hash: ByteArray, peers: List<Pair<String, Int>>, counted: Boolean = true): FastFetch {
         if (peers.isEmpty()) return FastFetch.Failed
         val queue = java.util.concurrent.ConcurrentLinkedQueue(peers)
         val reader = Bep9Fetcher(peerFingerprint())
         val got = java.util.concurrent.atomic.AtomicReference<ByteArray?>()
         val open = java.util.concurrent.ConcurrentHashMap.newKeySet<java.net.Socket>()
         kotlinx.coroutines.coroutineScope {
-            repeat(minOf(FAST_PARALLEL, peers.size)) { launch(bep9Io) { readFirst(reader, hash, queue, got, open) } }
+            repeat(minOf(FAST_PARALLEL, peers.size)) { launch(bep9Io) { readFirst(reader, hash, queue, got, open, counted) } }
         }
         val info = got.get() ?: return FastFetch.Failed
-        funnel.fastOk.incrementAndGet()
+        if (counted) funnel.fastOk.incrementAndGet()
         return FastFetch.Got("d4:info".toByteArray() + info + "e".toByteArray())
     }
 
@@ -1940,12 +1948,13 @@ class TorrentEngine(
         queue: java.util.Queue<Pair<String, Int>>,
         got: java.util.concurrent.atomic.AtomicReference<ByteArray?>,
         open: MutableSet<java.net.Socket>,
+        counted: Boolean = true,
     ) {
         var next = if (got.get() == null) queue.poll() else null
         while (next != null) {
             when (val r = reader.fetch(hash, next.first, next.second, open)) {
                 is Bep9Fetcher.Result.Ok -> if (got.compareAndSet(null, r.info)) open.forEach { runCatching { it.close() } }
-                is Bep9Fetcher.Result.Failed -> if (got.get() == null) funnel.fail(r.why)
+                is Bep9Fetcher.Result.Failed -> if (got.get() == null && counted) funnel.fail(r.why)
             }
             next = if (got.get() == null) queue.poll() else null
         }
@@ -2066,6 +2075,64 @@ class TorrentEngine(
         dht = { h -> dhtScrape(h, SEARCH_DHT_SCRAPE_MS) },
         allowed = ::searchCountAllowed,
     )
+
+    /**
+     * RS-43: the metadata of a public Flux entry that came as a magnet only: our BEP 9 reader (one
+     * DHT search, then up to 9 public peers, 3 at once) when it may leave from here, as for the
+     * index but outside its counters; otherwise, or when those peers did not answer, libtorrent
+     * (proxy, encryption and interface kept) for 20 s at most, never more than the index's slow
+     * readings at once. Null when nothing came; never asked for a private torrent of ours.
+     */
+    suspend fun feedMetadata(hash: String, magnet: String): fr.lillite.partage.core.feed.FeedMeta? {
+        val h = hash.lowercase()
+        if (!session.isRunning || hexBytes(h) == null || isPrivate(h)) return null
+        val fast = if (fastMetadataAllowed()) feedFast(h) else null
+        val p = fast ?: slowFetches.withPermit {
+            try {
+                fetchMetadata(magnet.takeIf { it.startsWith("magnet:") } ?: "magnet:?xt=urn:btih:$h", FEED_METADATA_S)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        } ?: return null
+        return fr.lillite.partage.core.feed.FeedMeta(p.name, p.totalSize, p.files.count { !it.padding }, p.isPrivate)
+    }
+
+    /** RS-43: our BEP 9 reader for a Flux entry, its outcome out of the index funnel. */
+    private suspend fun feedFast(h: String): TorrentPreview? {
+        val hash = hexBytes(h) ?: return null
+        val search = try {
+            fullSearches.withPermit { scraper.findPeers(h) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        val peers = usable(search?.peers.orEmpty()).take(FAST_PEERS_TRIED)
+        if (peers.isEmpty()) return null
+        val got = tryPeers(hash, peers, counted = false) as? FastFetch.Got ?: return null
+        return runCatching { preview(got.torrent) }.getOrNull()
+    }
+
+    /**
+     * RS-43: what the local DHT index already read of [hash] (no peer asked), or null; null too
+     * with the indexer off, whose index is then never loaded for this.
+     */
+    fun indexedMeta(hash: String): fr.lillite.partage.core.feed.FeedMeta? {
+        if (!settings.dhtIndexer) return null
+        return dhtIndex.get(hash.lowercase())?.takeIf { it.files > 0 }?.let { fr.lillite.partage.core.feed.FeedMeta(it.name, it.size, it.files) }
+    }
+
+    /**
+     * RS-43: the Flux's counting may run now: as for the search (no proxy, no anonymous mode, the
+     * VPN up), and something to ask (a public UDP tracker, or the DHT part when [dht] is on).
+     */
+    fun searchCountAllowedNow(dht: Boolean): Boolean =
+        searchCountAllowed() && (dht || searchTrackers().any { it.startsWith("udp://", ignoreCase = true) })
+
+    /** RS-43: [hash] is one of the user's private torrents (its sources are never counted from the Flux). */
+    fun isPrivateTorrent(hash: String): Boolean = isPrivate(hash.lowercase())
 
     /** RS-26, RS-27: the sources of search results may be counted from here, now. */
     internal fun searchCountAllowed(): Boolean = session.isRunning && countRouteAllowed(settings) && vpnState() != VpnGuard.State.DOWN
@@ -5688,6 +5755,9 @@ class TorrentEngine(
 }
 
 private const val TAG = "BitTorrent"
+
+/** RS-43: libtorrent's reading of a Flux entry's metadata gives up after this many seconds. */
+private const val FEED_METADATA_S = 20
 
 /** RS-26: a DHT scrape for a search result gives up sooner than one for the index (the page waits). */
 private const val SEARCH_DHT_SCRAPE_MS = 6_000L

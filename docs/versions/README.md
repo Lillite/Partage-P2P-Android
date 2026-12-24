@@ -4,7 +4,7 @@ Toutes les versions publiées de Partage P2P, de la plus récente à la plus anc
 
 Every published version of Partage P2P, newest first. Each file describes, in user words, what is new and fixed (French, then English). The GitHub Releases pages carry these texts, plus the pull requests, every commit and a comparison link with the previous version.
 
-Les versions suivantes sont décrites automatiquement depuis `app/src/main/assets/nouveautes.txt` et `nouveautes-en.txt` (voir `.github/scripts/releases.py`). / Later versions are described automatically from those two files.
+Les versions suivantes sont décrites automatiquement depuis `app/src/main/assets/nouveautes.txt` et `nouveautes-en.txt`, suivis des fichiers d'un changement chacun de `app/src/main/assets/nouveautes/fr/` et `nouveautes/en/` (voir `.github/scripts/releases.py`). / Later versions are described automatically from those two files, followed by the one-change files of `nouveautes/fr/` and `nouveautes/en/`.
 
 | Date | Version | Thème / Theme |
 | --- | --- | --- |

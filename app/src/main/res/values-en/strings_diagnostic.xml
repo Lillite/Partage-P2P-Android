@@ -73,7 +73,7 @@
     <string name="diag_diagnostics_operation_pris_beaucoup">An operation took much longer than usual.</string>
     <string name="diag_diagnostics_android_empeche_appli">Android keeps the app from working with the screen off. In the app\'s Android settings, choose \"Battery: unrestricted\".</string>
     <string name="diag_diagnostics_reseaux_tournent_sans">The networks are running without transferring anything. You can stop them to save battery.</string>
-    <string name="diag_diagnostics_comportement_inhabituel_note">Unusual behaviour noted by the app. If you notice a problem, report it: this detail will be attached.</string>
+    <string name="diag_diagnostics_comportement_inhabituel_note">Unusual behavior noted by the app. If you notice a problem, report it: this detail will be attached.</string>
     <string name="diag_diagnostics_appli_surveille_seule">The app watches by itself what goes wrong without crashing: a download that does not move, reconnection loops, repeated errors, frozen screen, memory, storage, battery. Nothing is sent without your consent.</string>
     <string name="diag_diagnostics_aucune_anomalie_recente">No recent anomaly. All is well.</string>
     <string name="diag_diagnostics_fois_premiere">"%1$s times · first on %2$s · "</string>

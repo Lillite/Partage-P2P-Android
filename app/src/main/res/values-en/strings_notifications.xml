@@ -46,7 +46,7 @@
     <string name="nt_programme_wifi">on Wi-Fi</string>
     <string name="nt_programme_asap">as soon as possible</string>
     <string name="nt_rar_ne_repond_pas">the RAR extension does not answer</string>
-    <string name="nt_rar_annulee">extraction cancelled</string>
+    <string name="nt_rar_annulee">extraction canceled</string>
     <string name="nt_rar_ne_repond_plus">the RAR extension no longer answers</string>
     <string name="nt_rar_arretee">the RAR extension stopped (out of memory?)</string>
     <string name="nt_rar_erreur">the RAR extension ran into an error</string>

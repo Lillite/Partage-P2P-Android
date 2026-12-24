@@ -2,7 +2,7 @@ package fr.lillite.partage.nav
 
 /**
  * Cahier OA, lot 7 (OA-75): where « Y aller » leads for each section of « Quoi de neuf »
- * (assets/nouveautes.txt), by its title: a page of the bar (« tab:… »), a page of the register
+ * (assets/nouveautes.txt and the files of assets/nouveautes/fr/), by its title: a page of the bar (« tab:… »), a page of the register
  * (« route:… », opened at its single place) or « Rechercher partout » ([FIND]). The file keeps its
  * format (the release notes are made from it); a section with no line here has no button.
  */

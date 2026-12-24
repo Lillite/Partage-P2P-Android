@@ -2797,7 +2797,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             listOf(
                 fr.lillite.partage.search.RssFeedConnector(rss),
                 // FX-26: the live feed, for the origins the user turned on (none by default)
-                fr.lillite.partage.core.feed.LiveFeedConnector(feed, { flux.book.settings.liveOrigins }, { flux.book.settings.liveSince }),
+                fr.lillite.partage.core.feed.LiveFeedConnector(feed, { flux.book.settings.liveOrigins }, { flux.book.settings.liveSince }, ::fluxNotCountable),
             )
         }
     }
@@ -2849,6 +2849,100 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 kotlinx.coroutines.delay(60_000)
             }
         }
+    }
+
+    /** RS-43: keys of the Flux list on screen, first shown first (set by the Flux screen's model). */
+    @Volatile var fluxVisible: List<String> = emptyList()
+
+    /**
+     * RS-43: Flux tabs composed now (set by the Flux screen as it enters and leaves the composition):
+     * with the app in front ([appVisible]), the enrichment runs then whatever the reading mode.
+     */
+    val fluxScreens = java.util.concurrent.atomic.AtomicInteger()
+
+    /** RS-43: the Flux tab is on screen, the app in front. */
+    private val fluxScreenOpen: Boolean get() = fluxScreens.get() > 0 && appVisible
+
+    @Volatile private var fluxNotCountableCache: Pair<Long, Set<String>> = 0L to emptySet()
+
+    /**
+     * RS-43: names of the live feed's sources whose hashes are never counted (flagged not countable,
+     * as the Torznab ones), read again every minute at most (a source just added or flagged is
+     * taken into account within a minute).
+     */
+    private fun fluxNotCountable(): Set<String> {
+        val (at, names) = fluxNotCountableCache
+        val now = System.currentTimeMillis()
+        if (now - at < 60_000L) return names
+        val fresh = runCatching { feedSources().filter { (it as? SearchSource)?.countable == false }.map { it.name }.toSet() }.getOrDefault(names)
+        fluxNotCountableCache = now to fresh
+        return fresh
+    }
+
+    /**
+     * RS-43: the Flux's public torrents enriched: sources by the search's own counter (public
+     * trackers, then the DHT when countSearchSourcesDht is on), metadata by BEP 9 for the magnets
+     * only (never on mobile data), the local DHT index asked first. Never a private torrent.
+     */
+    val fluxEnricher: fr.lillite.partage.core.feed.FeedEnricher by lazy {
+        fr.lillite.partage.core.feed.FeedEnricher(
+            flux.store,
+            // no counter when the counting may not leave now (proxy, anonymous mode, VPN down, nothing
+            // to ask): the entries then stay « never counted » and are asked at a later pass
+            counter = {
+                val s = prefs.settings.value
+                torrent.searchSourceCounter.takeIf { s.fluxEnrich && s.bittorrent && torrent.searchCountAllowedNow(s.countSearchSourcesDht) }
+                    ?.also { c -> c.dhtOn = { prefs.settings.value.countSearchSourcesDht } }
+            },
+            metadata = {
+                if (prefs.settings.value.fluxEnrich && link == Link.WIFI) torrent::feedMetadata else null
+            },
+            privateSources = { flux.sources().filter { it.account }.map { it.id }.toSet() },
+            privateHash = { torrent.isPrivateTorrent(it) },
+            known = { torrent.indexedMeta(it) },
+        )
+    }
+
+    init {
+        // RS-43: one pass every 15 min on Wi-Fi (the RSS readers' rhythm), slower on mobile data or a
+        // poor link, none offline or while the transfers are held; with the sites' background reading
+        // off, only while the Flux screen is open.
+        scope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(120_000)
+            runCatching { markOldPrivateFluxEntries() }.onFailure { Journal.w("Flux", "Entrées privées d'avant : ${it.message}") }
+            while (true) {
+                var wait = 60_000L
+                try {
+                    val s = prefs.settings.value
+                    val f = fr.lillite.partage.core.feed.FeedEnrich.factor(
+                        s.fluxLiveMode, online = link != Link.NONE, mobile = link == Link.MOBILE,
+                        held = held.value != null && !holdOverridden, screenOpen = fluxScreenOpen, poorLink = s.poorLink,
+                    )
+                    if (s.fluxEnrich && s.bittorrent && f > 0) {
+                        fluxEnricher.pass(fluxVisible)
+                        wait = fr.lillite.partage.core.feed.FeedEnrich.PASS_MS * f
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Journal.w("Flux", "Entrées enrichies : ${e.message}")
+                }
+                kotlinx.coroutines.delay(wait)
+            }
+        }
+    }
+
+    /**
+     * RS-43: the entries kept from before the enrichment whose feed address looks private (a key in
+     * it, a sealed feed) are marked never to count, even when that feed is gone. Idempotent: run once
+     * per start, before the first pass.
+     */
+    private fun markOldPrivateFluxEntries() {
+        val sealed = fr.lillite.partage.search.RssAutomation.SEALED
+        val keys = flux.store.all().filter { i ->
+            !i.noCount && i.seen.any { s -> s.sourceId.startsWith(sealed) || fr.lillite.partage.search.RssAutomation.looksPrivate(s.sourceId) }
+        }.map { it.key }
+        if (keys.isNotEmpty()) flux.store.change(keys) { it.copy(noCount = true) }
     }
 
     /** Takes what the feeds hold into the Flux and notifies the alerts hit (FX-3). */

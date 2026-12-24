@@ -52,6 +52,7 @@ import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
 import fr.lillite.partage.core.Work
 import fr.lillite.partage.core.WorkKind
+import fr.lillite.partage.i18n.appPlural
 import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.search.media.MediaCatalog
 import fr.lillite.partage.search.media.MediaDbInfo
@@ -90,7 +91,7 @@ fun WorksPane(vm: MainViewModel, onSettings: () -> Unit, onFiles: () -> Unit) {
         // OE-38: nothing under the text typed, something under another spelling
         r.retry?.let { Text(appText(R.string.rq_worksscreen_rien_sous_texte, it), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelMedium) }
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(appText(R.string.rq_worksscreen_uvres_bases_ont, shown.size, r.answered.size, r.asked.size), style = MaterialTheme.typography.labelMedium)
+            Text(appPlural(R.plurals.rq_pl_oeuvres, shown.size) + appText(R.string.rq_worksscreen_bases_ont_repondu, r.answered.size, r.asked.size), style = MaterialTheme.typography.labelMedium)
             if (r.errors.isNotEmpty()) TextButton({ showErrors = !showErrors }) { Text(appText(R.string.rq_worksscreen_erreur, r.errors.size)) }
         }
         if (showErrors) r.errors.forEach { (db, e) ->
@@ -114,8 +115,8 @@ private fun WorkRow(w: Work, onClick: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(w.title + (w.year?.let { " ($it)" } ?: ""), style = MaterialTheme.typography.bodyLarge)
-            val sub = listOfNotNull(w.kind.label, w.originalTitle, w.creator, w.seasons.takeIf { it > 0 }?.let { appText(R.string.rq_worksscreen_saisons, it) },
-                w.episodes.takeIf { it > 0 }?.let { appText(R.string.rq_worksscreen_episodes, it) }).joinToString(" · ")
+            val sub = listOfNotNull(w.kind.label, w.originalTitle, w.creator, w.seasons.takeIf { it > 0 }?.let { appPlural(R.plurals.rq_pl_saisons, it) },
+                w.episodes.takeIf { it > 0 }?.let { appPlural(R.plurals.rq_pl_episodes, it) }).joinToString(" · ")
             Text(sub, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             Text(w.sources.joinToString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -166,8 +167,8 @@ private fun WorkDialog(w: Work, vm: MainViewModel, close: () -> Unit, onFiles: (
                         Text(w.kind.label, style = MaterialTheme.typography.labelLarge)
                         w.originalTitle?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         w.creator?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        if (w.seasons > 0) Text(appText(R.string.rq_worksscreen_saisons, w.seasons), style = MaterialTheme.typography.bodySmall)
-                        if (w.episodes > 0) Text(appText(R.string.rq_worksscreen_episodes, w.episodes), style = MaterialTheme.typography.bodySmall)
+                        if (w.seasons > 0) Text(appPlural(R.plurals.rq_pl_saisons, w.seasons), style = MaterialTheme.typography.bodySmall)
+                        if (w.episodes > 0) Text(appPlural(R.plurals.rq_pl_episodes, w.episodes), style = MaterialTheme.typography.bodySmall)
                         w.rating?.let { Text(appText(R.string.rq_worksscreen_note) + String.format(fr.lillite.partage.core.i18n.Texts.numbers(), "%.1f", it) + "/10", style = MaterialTheme.typography.bodySmall) }
                         w.runtime?.let { Text(appText(R.string.rq_worksscreen_duree) + (if (it >= 60) "${it / 60} h ${"%02d".format(it % 60)}" else appText(R.string.rq_searchscreen_min, it)), style = MaterialTheme.typography.bodySmall) }
                         Text(appText(R.string.rq_worksscreen_selon) + w.sources.joinToString(), style = MaterialTheme.typography.labelSmall)

@@ -19,7 +19,7 @@
     <string name="up_socle_nouveau">"  New"</string>
     <string name="up_socle_reprendre">" Resume"</string>
     <string name="up_socle_pause">" Pause"</string>
-    <string name="up_mainactivity_affichage_remis_defaut">Display reset to default (size, scale, colours); the rest of your settings are kept</string>
+    <string name="up_mainactivity_affichage_remis_defaut">Display reset to default (size, scale, colors); the rest of your settings are kept</string>
     <string name="up_mainactivity_ouvert_depuis_autre">opened from another app</string>
     <string name="up_mainactivity_lien_magnet">Magnet link</string>
     <string name="up_mainactivity_liste_serveurs">eD2k server list</string>

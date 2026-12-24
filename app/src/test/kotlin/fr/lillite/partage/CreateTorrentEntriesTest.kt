@@ -80,7 +80,7 @@ class CreateTorrentEntriesTest {
     }
 
     @Test fun ct23TheNewsHaveADatedSection() {
-        val news = File("src/main/assets/nouveautes.txt").readText()
+        val news = fr.lillite.partage.WhatsNew.assembled(File("src/main/assets"))
         val day = news.indexOf("## 2026-12-10\n")
         val section = news.indexOf("# Créer un torrent en un geste")
         assertTrue(day >= 0 && section > day)
