@@ -113,12 +113,11 @@ object AppWatch {
                 .penaltyListener(exec) { v -> threadViolation(v) }
                 .build(),
         )
-        StrictMode.setVmPolicy(
-            StrictMode.VmPolicy.Builder(vm).detectLeakedClosableObjects().detectLeakedRegistrationObjects().detectActivityLeaks()
-                .detectFileUriExposure().detectCleartextNetwork()
-                .penaltyListener(exec) { v -> vmViolation(v) }
-                .build(),
-        )
+        val vmChecks = StrictMode.VmPolicy.Builder(vm).detectLeakedClosableObjects().detectLeakedRegistrationObjects().detectActivityLeaks()
+            .detectFileUriExposure()
+        // Android 9's system restarts on a cleartext report for an app that just stopped
+        if (fr.lillite.partage.core.StrictModeText.cleartextCheck(Build.VERSION.SDK_INT)) vmChecks.detectCleartextNetwork()
+        StrictMode.setVmPolicy(vmChecks.penaltyListener(exec) { v -> vmViolation(v) }.build())
     }
 
     /** The policies Android had set before StrictMode (PF-D1). */

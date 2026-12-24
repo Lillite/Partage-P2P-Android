@@ -13,6 +13,16 @@ object StrictModeText {
      */
     fun wanted(debuggable: Boolean, detailedLog: Boolean): Boolean = debuggable || detailedLog
 
+    /**
+     * Cleartext detection is asked of Android 10 (API 29) and later only. On Android 9 the system
+     * itself sends each report to the app's process without checking that it is still alive: a
+     * report that arrives just after the app stopped makes the whole system restart (a null
+     * IApplicationThread in ActivityManagerService, fixed by Android 10). The other checks stay.
+     */
+    fun cleartextCheck(sdk: Int): Boolean = sdk >= ANDROID_10
+
+    private const val ANDROID_10 = 29
+
 
     /** Protocol and destination port of the first packet in a cleartext report. */
     data class Packet(val protocol: String, val port: Int)

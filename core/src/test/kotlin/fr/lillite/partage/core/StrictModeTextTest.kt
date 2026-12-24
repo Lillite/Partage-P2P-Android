@@ -14,6 +14,10 @@ class StrictModeTextTest {
     /** PF-D1 : débogage toujours ; version optimisée seulement avec le Journal détaillé. */
     @Test fun strictModeInDebugAndInTheOptimisedBuildWithTheDetailedLog() {
         assertTrue(StrictModeText.wanted(debuggable = true, detailedLog = false))
+        // Android 9's system restarts on a late cleartext report: the check starts at Android 10
+        assertFalse(StrictModeText.cleartextCheck(28))
+        assertTrue(StrictModeText.cleartextCheck(29))
+        assertTrue(StrictModeText.cleartextCheck(37))
         assertTrue(StrictModeText.wanted(debuggable = true, detailedLog = true))
         assertTrue(StrictModeText.wanted(debuggable = false, detailedLog = true))
         assertFalse(StrictModeText.wanted(debuggable = false, detailedLog = false))
