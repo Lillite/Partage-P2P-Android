@@ -14,10 +14,6 @@ class StrictModeTextTest {
     /** PF-D1 : débogage toujours ; version optimisée seulement avec le Journal détaillé. */
     @Test fun strictModeInDebugAndInTheOptimisedBuildWithTheDetailedLog() {
         assertTrue(StrictModeText.wanted(debuggable = true, detailedLog = false))
-        // Android 9's system restarts on a late cleartext report: the check starts at Android 10
-        assertFalse(StrictModeText.cleartextCheck(28))
-        assertTrue(StrictModeText.cleartextCheck(29))
-        assertTrue(StrictModeText.cleartextCheck(37))
         assertTrue(StrictModeText.wanted(debuggable = true, detailedLog = true))
         assertTrue(StrictModeText.wanted(debuggable = false, detailedLog = true))
         assertFalse(StrictModeText.wanted(debuggable = false, detailedLog = false))
@@ -73,5 +69,12 @@ class StrictModeTextTest {
         assertTrue(t.allow("UDP/1900"))
         now = 60_000
         assertTrue(t.allow("UDP/6881"))
+    }
+
+    /** PF-D1 : Android 9 redémarre sur un signalement de trafic en clair tardif : détection dès Android 10. */
+    @Test fun traficEnClairSurveilleDesAndroid10() {
+        assertFalse(StrictModeText.cleartextCheck(28))
+        assertTrue(StrictModeText.cleartextCheck(29))
+        assertTrue(StrictModeText.cleartextCheck(37))
     }
 }

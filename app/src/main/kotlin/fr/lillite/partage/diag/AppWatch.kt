@@ -96,6 +96,12 @@ object AppWatch {
     fun strictModeFor(app: Context, detailedLog: Boolean) {
         val debuggable = app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         val want = fr.lillite.partage.core.StrictModeText.wanted(debuggable, detailedLog)
+        // Android 9: the cleartext rule is kept by the system for the uid, beyond the process; an
+        // earlier version may have left it: setting a policy without it clears it (first call only)
+        if (!cleartextCleared) {
+            cleartextCleared = true
+            if (!want && !fr.lillite.partage.core.StrictModeText.cleartextCheck(Build.VERSION.SDK_INT)) StrictMode.setVmPolicy(StrictMode.getVmPolicy())
+        }
         if (want == strictModeOn) return
         strictModeOn = want
         if (Build.VERSION.SDK_INT < 28) return
@@ -115,7 +121,7 @@ object AppWatch {
         )
         val vmChecks = StrictMode.VmPolicy.Builder(vm).detectLeakedClosableObjects().detectLeakedRegistrationObjects().detectActivityLeaks()
             .detectFileUriExposure()
-        // Android 9's system restarts on a cleartext report for an app that just stopped
+        // Android 9's system restarts on a cleartext report for a process stopped or starting
         if (fr.lillite.partage.core.StrictModeText.cleartextCheck(Build.VERSION.SDK_INT)) vmChecks.detectCleartextNetwork()
         StrictMode.setVmPolicy(vmChecks.penaltyListener(exec) { v -> vmViolation(v) }.build())
     }
@@ -125,6 +131,9 @@ object AppWatch {
     private var systemVmPolicy: StrictMode.VmPolicy? = null
 
     @Volatile private var strictModeOn = false
+
+    /** Android 9: the cleartext rule left by an earlier version is cleared once per process. */
+    private var cleartextCleared = false
 
     /** One thread for the violations, however often the detailed log is switched on and off. */
     private val exec by lazy { java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "strictmode").apply { isDaemon = true } } }

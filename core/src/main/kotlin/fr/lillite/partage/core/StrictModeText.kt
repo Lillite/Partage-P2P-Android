@@ -15,9 +15,10 @@ object StrictModeText {
 
     /**
      * Cleartext detection is asked of Android 10 (API 29) and later only. On Android 9 the system
-     * itself sends each report to the app's process without checking that it is still alive: a
-     * report that arrives just after the app stopped makes the whole system restart (a null
-     * IApplicationThread in ActivityManagerService, fixed by Android 10). The other checks stay.
+     * itself sends each report to the app's process without checking that the process is attached:
+     * a report for a process of the app that just stopped, or that is still starting (the I2P one
+     * shares the app's uid), makes the whole system restart (a null IApplicationThread in
+     * ActivityManagerService, fixed by Android 10). The other checks stay.
      */
     fun cleartextCheck(sdk: Int): Boolean = sdk >= ANDROID_10
 
