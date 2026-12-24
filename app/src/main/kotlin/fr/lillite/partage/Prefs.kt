@@ -575,10 +575,10 @@ data class UserSettings(
     /**
      * RS-43: the Flux's public torrents get their sources counted as the search's results are (same
      * pace, same trackers, the DHT part with countSearchSourcesDht), and those a feed gives as a
-     * magnet only get their size and files from peers (BEP 9). Never a private torrent. Off until
-     * the bench of lot 8b shows a gain of 10 points at least.
+     * magnet only get their size and files from peers (BEP 9). Never a private torrent. On: its
+     * bench (rs43, 24 Dec.) took the complete entries from 0 % to 36 % (median of two rounds).
      */
-    val fluxEnrich: Boolean = false,
+    val fluxEnrich: Boolean = true,
     /** PeerTube videos through Sepia Search (the shared index of PeerTube servers), downloaded by their torrent. */
     val peertube: Boolean = true,
     val indexers: List<Indexer> = emptyList(),
