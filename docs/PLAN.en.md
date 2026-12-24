@@ -29,6 +29,8 @@ A JVM test (`AppPlanTest`) fails when this file no longer matches the register. 
     - Créer un torrent (`create`)
     - Trackers publics (`trackers`)
     - Seedbox (`seedbox`)
+    - Annonces IRC (`bt-irc`)
+    - Salons de discussion BiglyBT (`bt-chat`)
     - Index des torrents (`index`)
   - Statistiques (`stats`)
   - Réglages (`bt-reglages`)
