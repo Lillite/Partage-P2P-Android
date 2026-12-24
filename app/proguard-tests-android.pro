@@ -16,14 +16,11 @@
 #    méthode que R8 avait rendue finale dans la classe parente). Le retrait par R8, lui, est vérifié sur la vraie
 #    version publiée par le parcours et le singe (job « parite »). Vu au premier passage : sans ces
 #    règles, NoClassDefFoundError androidx.tracing.Trace dans AndroidJUnitRunner.onCreate, aucun test lancé.
--keep,allowobfuscation class androidx.tracing.** { *; }
--keep,allowobfuscation class androidx.compose.** { *; }
--keep,allowobfuscation class androidx.activity.** { *; }
--keep,allowobfuscation class androidx.lifecycle.** { *; }
--keep,allowobfuscation class androidx.savedstate.** { *; }
--keep,allowobfuscation class androidx.core.** { *; }
--keep,allowobfuscation class androidx.annotation.** { *; }
+# Liste par familles entières : au 3e passage, la règle Compose seule laissait retirer
+# androidx.collection.mutableIntObjectMapOf, que l'outil de test de Compose appelle.
+-keep,allowobfuscation class androidx.** { *; }
 -keep,allowobfuscation class kotlin.** { *; }
--keep,allowobfuscation class kotlinx.coroutines.** { *; }
+-keep,allowobfuscation class kotlinx.** { *; }
 -keep,allowobfuscation class okhttp3.** { *; }
 -keep,allowobfuscation class okio.** { *; }
+-keep,allowobfuscation class com.google.common.** { *; }
