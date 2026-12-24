@@ -3,7 +3,7 @@ package fr.lillite.partage
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.decoder.av1.Dav1dLibrary
