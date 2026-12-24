@@ -365,7 +365,10 @@ class AmuleInteropTest {
             if (restarts < 10 && watch.stalled()) {
                 restarts++
                 println("aMule ne lit plus sa connexion (bogue Asio d'aMule 2.3.3) : redémarrage $restarts")
-                amule?.let { p -> p.destroy(); if (!p.waitFor(20, TimeUnit.SECONDS)) p.destroyForcibly().waitFor(10, TimeUnit.SECONDS) }
+                amule?.let { p ->
+                    p.destroy()
+                    if (!p.waitFor(20, TimeUnit.SECONDS)) p.destroyForcibly().waitFor(10, TimeUnit.SECONDS)
+                }
                 watch.reset()
                 // #318: same TCP port (the link names it), so wait for its server UDP port (+3) to be free again
                 AmulePorts.waitUdpFree(amulePort + AmulePorts.SERVER_UDP_OFFSET)
