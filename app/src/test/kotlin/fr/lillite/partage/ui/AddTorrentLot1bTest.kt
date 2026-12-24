@@ -3,14 +3,23 @@ package fr.lillite.partage.ui
 import fr.lillite.partage.bittorrent.FilePriority
 import fr.lillite.partage.bittorrent.PeerRow
 import fr.lillite.partage.bittorrent.TorrentFileEntry
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /** Lot 1b : limites de la fenêtre d'ajout (LB-5) et feuilles de l'arbre (LB-1). */
 class AddTorrentLot1bTest {
+    // lot L3: the lines are read from the strings files; the test checks the French ones
+    @Before fun french() = fr.lillite.partage.i18n.SourceTexts.useFrench()
+
+    @After fun done() {
+        fr.lillite.partage.i18n.AppText.forTests = null
+    }
+
     @Test
     fun lb5ChampsVidesGardentLeReglageGeneral() {
         val l = AddLimits()

@@ -42,8 +42,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.ed2k.Ed2kState
 import fr.lillite.partage.ed2k.KadDetails
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.delay
 
 /**
@@ -65,7 +67,7 @@ fun EmuleKadTab(vm: MainViewModel, state: Ed2kState) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val d = details
         if (d == null || state.kad == null) {
-            Text("Kad est désactivé ou pas encore démarré.", style = MaterialTheme.typography.bodyMedium)
+            Text(appText(R.string.em_emulekadtab_kad_desactive_encore), style = MaterialTheme.typography.bodyMedium)
         } else {
             StatusCard(d, onRecheck = vm::recheckKadFirewall)
             ContactsCard(d)
@@ -99,36 +101,36 @@ private fun Line(label: String, value: String) {
 @Composable
 private fun StatusCard(d: KadDetails, onRecheck: () -> Unit) {
     val tcp = when {
-        d.tcpFirewalled == false -> "ouvert"
-        d.firewallChecking -> "test en cours…"
-        d.tcpFirewalled == true -> "derrière un pare-feu"
-        else -> "pas encore testé"
+        d.tcpFirewalled == false -> appText(R.string.em_emulekadtab_ouvert)
+        d.firewallChecking -> appText(R.string.em_emulekadtab_test_cours)
+        d.tcpFirewalled == true -> appText(R.string.em_emulekadtab_derriere_pare_feu)
+        else -> appText(R.string.em_emulekadtab_encore_teste)
     }
-    Section(if (d.tcpFirewalled == false) "Kad ouvert" else if (d.buddy.ourBuddy != null) "Kad derrière un pare-feu, joignable par buddy" else "Kad derrière un pare-feu") {
-        Line("Port TCP (vu par Kad)", tcp)
-        Line("Port UDP ${d.udpPort}", if (d.udpOpen) "ouvert" else "non confirmé")
-        Line("Adresse vue par Kad", d.externalAddress ?: "inconnue")
-        Line("Mon buddy", d.buddy.ourBuddy ?: if (d.tcpFirewalled == false) "inutile (port ouvert)" else "recherche…")
-        Line("Client que je rappelle", d.buddy.servedClient ?: "aucun")
+    Section(if (d.tcpFirewalled == false) appText(R.string.em_emulekadtab_kad_ouvert) else if (d.buddy.ourBuddy != null) appText(R.string.em_emulekadtab_kad_derriere_pare) else appText(R.string.em_emulekadtab_kad_derriere_pare2)) {
+        Line(appText(R.string.em_emulekadtab_port_tcp_kad), tcp)
+        Line(appText(R.string.em_emulekadtab_port_udp, d.udpPort), if (d.udpOpen) appText(R.string.em_emulekadtab_ouvert) else appText(R.string.em_emulekadtab_non_confirme))
+        Line(appText(R.string.em_emulekadtab_adresse_vue_kad), d.externalAddress ?: appText(R.string.em_emulekadtab_inconnue))
+        Line(appText(R.string.em_emulekadtab_mon_buddy), d.buddy.ourBuddy ?: if (d.tcpFirewalled == false) appText(R.string.em_emulekadtab_inutile_port_ouvert) else appText(R.string.em_emulekadtab_buddy_recherche))
+        Line(appText(R.string.em_emulekadtab_client_rappelle), d.buddy.servedClient ?: appText(R.string.em_emulekadtab_aucun))
         if (d.buddy.callbacksRelayed + d.buddy.callbacksReceived > 0) {
-            Line("Rappels relayés / reçus", "${d.buddy.callbacksRelayed} / ${d.buddy.callbacksReceived}")
+            Line(appText(R.string.em_emulekadtab_rappels_relayes_recus), "${d.buddy.callbacksRelayed} / ${d.buddy.callbacksReceived}")
         }
-        Line("ID Kad", d.kadId)
-        TextButton(onRecheck, enabled = !d.firewallChecking) { Text("Refaire le test de pare-feu") }
+        Line(appText(R.string.em_emulekadtab_kad), d.kadId)
+        TextButton(onRecheck, enabled = !d.firewallChecking) { Text(appText(R.string.em_emulekadtab_refaire_test_pare)) }
     }
 }
 
 @Composable
 private fun ContactsCard(d: KadDetails) {
-    Section("Contacts : ${d.contacts} actifs, ${d.replacements} en réserve") {
+    Section(appText(R.string.em_emulekadtab_contacts_actifs_reserve, d.contacts, d.replacements)) {
         val h = d.history
         if (h.size < 2) {
-            Text("Le graphique se remplit à raison d'un point par minute.", style = MaterialTheme.typography.bodySmall)
+            Text(appText(R.string.em_emulekadtab_graphique_remplit_raison), style = MaterialTheme.typography.bodySmall)
         } else {
             val max = h.max().coerceAtLeast(1)
             val min = h.min()
             Text(
-                "Dernières ${formatSpan(h.size)} : de $min à $max contacts",
+                appText(R.string.em_emulekadtab_dernieres_contacts, formatSpan(h.size), min, max),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -137,7 +139,7 @@ private fun ContactsCard(d: KadDetails) {
     }
 }
 
-private fun formatSpan(minutes: Int) = if (minutes < 120) "$minutes min" else "${minutes / 60} h"
+private fun formatSpan(minutes: Int) = if (minutes < 120) appText(R.string.em_emuledownloads_min, minutes) else "${minutes / 60} h"
 
 /** One series: no legend; the min/max line above gives the values in text. */
 @Composable
@@ -146,7 +148,7 @@ private fun ContactsGraph(points: List<Int>, max: Int) {
     val grid = MaterialTheme.colorScheme.outlineVariant
     Canvas(
         Modifier.fillMaxWidth().height(96.dp).padding(top = 4.dp)
-            .semantics { contentDescription = "Contacts Kad : ${points.last()} maintenant, $max au plus" },
+            .semantics { contentDescription = appText(R.string.em_emulekadtab_contacts_kad_maintenant, points.last(), max) },
     ) {
         val w = size.width
         val hgt = size.height
@@ -165,9 +167,9 @@ private fun ContactsGraph(points: List<Int>, max: Int) {
 
 @Composable
 private fun BucketsCard(d: KadDetails) {
-    Section("Répartition dans la table (${d.buckets.size} tranches)") {
+    Section(appText(R.string.em_emulekadtab_repartition_table_tranches, d.buckets.size)) {
         Text(
-            "De la tranche la plus éloignée de ton ID (à gauche) à la plus proche. Plein : contacts actifs ; clair : réserve.",
+            appText(R.string.em_emulekadtab_tranche_plus_eloignee),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -176,7 +178,7 @@ private fun BucketsCard(d: KadDetails) {
         val top = d.buckets.maxOfOrNull { it.live + it.replacements }?.coerceAtLeast(1) ?: 1
         Canvas(
             Modifier.fillMaxWidth().height(72.dp).padding(top = 4.dp)
-                .semantics { contentDescription = "Table Kad : " + d.buckets.joinToString { "${it.live}+${it.replacements}" } },
+                .semantics { contentDescription = appText(R.string.em_emulekadtab_table_kad) + d.buckets.joinToString { "${it.live}+${it.replacements}" } },
         ) {
             val n = d.buckets.size.coerceAtLeast(1)
             val gap = 2.dp.toPx()
@@ -202,8 +204,8 @@ private fun BucketsCard(d: KadDetails) {
 
 @Composable
 private fun SearchesCard(d: KadDetails) {
-    Section("Recherches") {
-        if (d.searches.isEmpty()) Text("Aucune recherche en cours ni récente.", style = MaterialTheme.typography.bodySmall)
+    Section(appText(R.string.em_emulekadtab_recherches)) {
+        if (d.searches.isEmpty()) Text(appText(R.string.em_emulekadtab_aucune_recherche_cours), style = MaterialTheme.typography.bodySmall)
         val now = System.currentTimeMillis()
         d.searches.take(25).forEach { s ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -211,7 +213,7 @@ private fun SearchesCard(d: KadDetails) {
                 Text(s.key, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (s.running) "${s.answers} nœuds · ${(now - s.startedAt) / 1000} s" else "${s.answers} rép. · il y a ${ago(now - s.startedAt)}",
+                    if (s.running) appText(R.string.em_emulekadtab_nuds, s.answers, (now - s.startedAt) / 1000) else appText(R.string.em_emulekadtab_rep, s.answers, ago(now - s.startedAt)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -222,21 +224,21 @@ private fun SearchesCard(d: KadDetails) {
 
 private fun ago(ms: Long): String = when {
     ms < 60_000 -> "${ms / 1000} s"
-    ms < 3_600_000 -> "${ms / 60_000} min"
+    ms < 3_600_000 -> appText(R.string.em_emuledownloads_min, ms / 60_000)
     else -> "${ms / 3_600_000} h"
 }
 
 @Composable
 private fun PublishCard(d: KadDetails) {
     val p = d.publish
-    Section("Publication de mes fichiers") {
-        Line("Mots-clés publiés", "${p.keywordsPublished} / ${p.keywords}")
-        Line("Sources publiées", "${p.sourcesPublished} / ${p.sources}")
-        Line("Notes publiées", "${p.notesPublished} / ${p.notes}")
-        if (p.running > 0) Line("En cours", "${p.running}")
+    Section(appText(R.string.em_emulekadtab_publication_mes_fichiers)) {
+        Line(appText(R.string.em_emulekadtab_mots_cles_publies), "${p.keywordsPublished} / ${p.keywords}")
+        Line(appText(R.string.em_emulekadtab_sources_publiees), "${p.sourcesPublished} / ${p.sources}")
+        Line(appText(R.string.em_emulekadtab_notes_publiees), "${p.notesPublished} / ${p.notes}")
+        if (p.running > 0) Line(appText(R.string.em_emuledownloads_cours), "${p.running}")
         if (p.sources > 0 && p.sourcesPublished == 0 && d.tcpFirewalled != false && d.buddy.ourBuddy == null) {
             Text(
-                "Tes sources ne sont pas publiées : derrière un pare-feu sans buddy, personne ne pourrait te joindre.",
+                appText(R.string.em_emulekadtab_tes_sources_sont),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -244,45 +246,45 @@ private fun PublishCard(d: KadDetails) {
         val now = System.currentTimeMillis()
         p.recent.take(8).forEach { e ->
             Text(
-                "${kindLabel(e.kind.name)} « ${e.key} » : stocké sur ${e.stored}/${e.asked} nœud(s), il y a ${ago(now - e.at)}",
+                appText(R.string.em_emulekadtab_stocke_nud, kindLabel(e.kind.name), e.key, e.stored, e.asked, ago(now - e.at)),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Line("Je stocke pour les autres", "${d.stored.first} fichiers · ${d.stored.second} sources · ${d.stored.third} notes")
+        Line(appText(R.string.em_emulekadtab_stocke_autres), appText(R.string.em_emulekadtab_fichiers_sources_notes, d.stored.first, d.stored.second, d.stored.third))
     }
 }
 
 private fun kindLabel(k: String) = when (k) {
-    "KEYWORD" -> "Mot-clé"
-    "SOURCE" -> "Source"
-    else -> "Notes"
+    "KEYWORD" -> appText(R.string.em_emulekadtab_mot_cle)
+    "SOURCE" -> appText(R.string.em_emulekadtab_source)
+    else -> appText(R.string.em_emuledownloads_notes)
 }
 
 @Composable
 private fun ProtectionCard(d: KadDetails) {
-    Section("Protections") {
-        Line("Requêtes ignorées (trop nombreuses ou filtrées)", "${d.droppedRequests}")
-        Line("Adresses bannies (inondation)", "${d.bannedIps}")
-        Line("Contacts refusés (filtre IP, adresse invalide)", "${d.refusedContacts}")
+    Section(appText(R.string.em_emulekadtab_protections)) {
+        Line(appText(R.string.em_emulekadtab_requetes_ignorees_trop), "${d.droppedRequests}")
+        Line(appText(R.string.em_emulekadtab_adresses_bannies_inondation), "${d.bannedIps}")
+        Line(appText(R.string.em_emulekadtab_contacts_refuses_filtre), "${d.refusedContacts}")
     }
 }
 
 @Composable
 private fun BootstrapCard(onJoin: (String) -> Unit, onImport: () -> Unit) {
     var text by remember { mutableStateOf("") }
-    Section("Amorçage manuel") {
+    Section(appText(R.string.em_emulekadtab_amorcage_manuel)) {
         Text(
-            "IP:port d'un contact Kad, lien ed2k://|nodeslist|…|/ ou adresse d'un nodes.dat. Le dernier nodes.dat importé sert aussi aux prochains démarrages.",
+            appText(R.string.em_emulekadtab_port_contact_kad),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Contact ou lien") })
+        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.em_emulekadtab_contact_lien)) })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ onJoin(text); text = "" }, enabled = text.isNotBlank()) { Text("Rejoindre") }
-            OutlinedButton(onImport) { Text("Importer un nodes.dat") }
+            OutlinedButton({ onJoin(text); text = "" }, enabled = text.isNotBlank()) { Text(appText(R.string.em_emulekadtab_rejoindre)) }
+            OutlinedButton(onImport) { Text(appText(R.string.em_emulekadtab_importer_nodes_dat)) }
         }
     }
 }

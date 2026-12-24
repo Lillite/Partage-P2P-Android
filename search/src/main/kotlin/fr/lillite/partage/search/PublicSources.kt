@@ -273,6 +273,11 @@ class RssSearchSource(
     override val name: String,
     private val urlTemplate: String,
     private val client: OkHttpClient = Http.client,
+    /**
+     * RS-26: false for a feed the user added (it may be a private tracker's search RSS): its hashes
+     * are then never counted on the public trackers or the DHT.
+     */
+    override val countable: Boolean = true,
 ) : PagedSearchSource {
     override val network = NetworkId.BITTORRENT
 

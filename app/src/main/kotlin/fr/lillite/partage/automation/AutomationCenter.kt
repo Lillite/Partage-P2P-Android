@@ -8,6 +8,7 @@ import android.os.BatteryManager
 import androidx.core.net.toUri
 import fr.lillite.partage.Engines
 import fr.lillite.partage.Prefs
+import fr.lillite.partage.R
 import fr.lillite.partage.UserSettings
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.TransferState
@@ -23,6 +24,7 @@ import fr.lillite.partage.core.automation.SettingsHistory
 import fr.lillite.partage.core.automation.StopWhenDone
 import fr.lillite.partage.core.security.PrivateStore
 import fr.lillite.partage.core.stats.TrafficHistory
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -172,6 +174,14 @@ class AutomationCenter(private val context: Context, private val engines: Engine
         NetContext.Kind.MOBILE -> "données mobiles"
         NetContext.Kind.ETHERNET -> "câble"
         NetContext.Kind.NONE -> "aucun réseau"
+    }
+
+    /** Lot L3: [label] in the app's language, for the screens ([label] stays French for the journal). */
+    fun shownLabel(ctx: NetContext): String = when (ctx.kind) {
+        NetContext.Kind.WIFI -> ctx.ssid?.trim('"')?.let { appText(R.string.auto_reseau_wifi_nom, it) } ?: "Wi-Fi"
+        NetContext.Kind.MOBILE -> appText(R.string.auto_reseau_mobile)
+        NetContext.Kind.ETHERNET -> appText(R.string.auto_reseau_cable)
+        NetContext.Kind.NONE -> appText(R.string.auto_reseau_aucun)
     }
 
     /** The name of the Wi-Fi in use (needs the location permission on Android 8.1 and later). */

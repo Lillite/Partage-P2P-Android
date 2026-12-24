@@ -46,6 +46,8 @@ FICHIERS_DOC = [
     "SECURITY.md", "SUPPORT.md", "GOVERNANCE.md", "CHANGELOG.md",
     os.path.join(".github", "pull_request_template.md"), os.path.join(".github", "FUNDING.yml"),
     os.path.join(".github", "release.yml"),
+    # Fichiers de la communauté reconnus par GitHub dans .github/ (cahier DOC, lot 5)
+    os.path.join(".github", "CONTRIBUTING.md"), os.path.join(".github", "CODE_OF_CONDUCT.md"), os.path.join(".github", "SUPPORT.md"),
     os.path.join("app", "src", "main", "assets", "nouveautes.txt"),
     os.path.join("native", "README.md"), os.path.join("extension-rar", "README.md"), os.path.join("extension-python", "README.md"), os.path.join("relais", "README.md"),
 ]

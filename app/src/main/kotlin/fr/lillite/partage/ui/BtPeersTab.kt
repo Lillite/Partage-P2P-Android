@@ -44,9 +44,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.GlobalPeer
 import fr.lillite.partage.bittorrent.PeerView
 import fr.lillite.partage.core.Format
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -77,18 +79,18 @@ fun BtPeersTab(vm: MainViewModel) {
 
     Column(Modifier.fillMaxSize()) {
         Text(
-            "${totals.peers} pairs sur ${totals.torrents} torrent(s) · ${totals.uploading} servis à ${Format.rate(totals.upRate)} · ${totals.downloading} nous servent à ${Format.rate(totals.downRate)}",
+            appText(R.string.bt_btpeerstab_pairs_torrent_servis, totals.peers, totals.torrents, totals.uploading, Format.rate(totals.upRate), totals.downloading, Format.rate(totals.downRate)),
             Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall,
         )
         Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 query, { query = it }, Modifier.weight(1f), singleLine = true,
-                placeholder = { Text("Adresse, client ou torrent") },
+                placeholder = { Text(appText(R.string.bt_btpeerstab_adresse_client_torrent)) },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Default.Close, "Effacer") } },
+                trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Default.Close, appText(R.string.bt_bthistoryscreen_effacer)) } },
             )
             Box {
-                IconButton({ sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, "Trier les pairs") }
+                IconButton({ sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, appText(R.string.bt_btpeerstab_trier_pairs)) }
                 DropdownMenu(sortMenu, { sortMenu = false }) {
                     PeerView.Sort.entries.forEach { k -> DropdownMenuItem({ Text(if (k == sort) "✓ ${k.label}" else k.label) }, { sort = k; sortMenu = false }) }
                 }
@@ -97,26 +99,27 @@ fun BtPeersTab(vm: MainViewModel) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             PeerView.Filter.entries.forEach { f -> FilterChip(filter == f, { filter = f }, label = { Text("${f.label} (${all.count { f.accepts(it) }})") }) }
         }
-        if (peers == null) Text("Lecture des pairs…", Modifier.padding(16.dp))
-        else if (shown.isEmpty()) Text(if (all.isEmpty()) "Aucun pair connecté pour l'instant." else "Aucun pair ne correspond.", Modifier.padding(16.dp))
+        if (peers == null) Text(appText(R.string.bt_btpeerstab_lecture_pairs), Modifier.padding(16.dp))
+        else if (shown.isEmpty()) Text(if (all.isEmpty()) appText(R.string.bt_btpeerstab_aucun_pair_connecte) else appText(R.string.bt_btpeerstab_aucun_pair_correspond), Modifier.padding(16.dp))
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             items(shown.distinctBy { it.torrentId + "|" + it.address }, key = { it.torrentId + "|" + it.address }) { p ->
                 val flag = vm.flag(peerHost(p.address))
-                val desc = "${p.client}, ${p.address}, torrent ${p.torrentName}, ${p.connection}, ${p.encryption}, " +
-                    "réception ${Format.rate(p.downRate.toLong())}, envoi ${Format.rate(p.upRate.toLong())}, " +
-                    "${(p.progress * 100).toInt()} pour cent. Appui long pour bannir."
+                val desc = appText(R.string.bt_btpeerstab_torrent_reception_envoi, p.client, p.address, p.torrentName, p.connection, p.encryption, Format.rate(p.downRate.toLong()), Format.rate(p.upRate.toLong()), (p.progress * 100).toInt())
                 Column(
                     Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = { banning = p }).padding(horizontal = 16.dp, vertical = 8.dp)
                         .semantics(mergeDescendants = true) { contentDescription = desc },
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(flag + p.address, Modifier.weight(1f), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${(p.progress * 100).toInt()} %", style = MaterialTheme.typography.labelSmall)
+                        Text(appText(R.string.bt_pourcent, (p.progress * 100).toInt()), style = MaterialTheme.typography.labelSmall)
                     }
                     Text(p.client, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(p.torrentName + if (p.privateTorrent) " · privé" else "", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "↓ ${Format.rate(p.downRate.toLong())} · ↑ ${Format.rate(p.upRate.toLong())} · reçu ${Format.size(p.downloaded)} · envoyé ${Format.size(p.uploaded)} · ${p.connection}" +
+                        p.torrentName + if (p.privateTorrent) appText(R.string.bt_addtorrentscreen_prive) else "",
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        appText(R.string.bt_btpeerstab_recu_envoye, Format.rate(p.downRate.toLong()), Format.rate(p.upRate.toLong()), Format.size(p.downloaded), Format.size(p.uploaded), p.connection) +
                             (if (p.encryption.isNotEmpty()) " · ${p.encryption}" else "") + (if (p.flags.isNotBlank()) " · ${p.flags}" else "") + " · ${p.source}",
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -129,10 +132,10 @@ fun BtPeersTab(vm: MainViewModel) {
     banning?.let { p ->
         AlertDialog(
             onDismissRequest = { banning = null },
-            title = { Text("Bannir ce pair ?") },
-            text = { Text("${p.client} (${p.address}) ne pourra plus se connecter à aucun torrent. Il se débannit dans Outils › Filtre IP et pairs bannis.") },
-            confirmButton = { TextButton({ val ip = peerHost(p.address); vm.background { vm.bt.banPeer(ip) }; banning = null }) { Text("Bannir") } },
-            dismissButton = { TextButton({ banning = null }) { Text("Annuler") } },
+            title = { Text(appText(R.string.bt_btpeerstab_bannir_pair)) },
+            text = { Text(appText(R.string.bt_btpeerstab_pourra_plus_connecter, p.client, p.address)) },
+            confirmButton = { TextButton({ val ip = peerHost(p.address); vm.background { vm.bt.banPeer(ip) }; banning = null }) { Text(appText(R.string.bt_btpeerstab_bannir)) } },
+            dismissButton = { TextButton({ banning = null }) { Text(appText(R.string.bt_addtorrentscreen_annuler)) } },
         )
     }
 }

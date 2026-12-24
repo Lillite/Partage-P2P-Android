@@ -666,7 +666,7 @@ class TestFormulaires(unittest.TestCase):
         # « options: [eMule (eD2k, Kad), …] » coupe l'option à la virgule : listes à tirets seulement.
         dossier = os.path.join(ICI, "..", "ISSUE_TEMPLATE")
         for f in sorted(os.listdir(dossier)):
-            if f.endswith(".yml") and f[0] in "45678":
+            if f.endswith(".yml") and f != "config.yml":
                 with open(os.path.join(dossier, f), encoding="utf-8") as fh:
                     self.assertNotRegex(fh.read(), r"options:\s*\[", f)
 
