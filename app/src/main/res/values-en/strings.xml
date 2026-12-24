@@ -587,6 +587,95 @@
     <string name="lecteur_ips">fps</string>
     <string name="lecteur_infos_media">Media info</string>
     <string name="lecteur_planche_menu">Contact sheet</string>
+    <string name="lf_import_titre">Import and export the list</string>
+    <string name="lf_import_resume">Take over the torrents of qBittorrent, Transmission or µTorrent, or export yours.</string>
+    <string name="lf_import_intro">Copy the other client\'s folder to the phone, then pick it here. Torrents keep their category, tags, limits and state. A torrent already in the list is never replaced.</string>
+    <string name="lf_client_qbt">qBittorrent</string>
+    <string name="lf_client_transmission">Transmission</string>
+    <string name="lf_client_utorrent">µTorrent or BitTorrent</string>
+    <string name="lf_ou_qbt" formatted="false">“BT_backup” folder: on Windows %LOCALAPPDATA%\\qBittorrent\\BT_backup, on Linux ~/.local/share/qBittorrent/BT_backup, on Mac ~/Library/Application Support/qBittorrent/BT_backup. A .zip exported by this app works too.</string>
+    <string name="lf_ou_transmission" formatted="false">Configuration folder, holding “resume” and “torrents”: on Linux ~/.config/transmission (or transmission-daemon), on Windows %LOCALAPPDATA%\\transmission.</string>
+    <string name="lf_ou_utorrent" formatted="false">Folder holding “resume.dat” and the .torrent files: on Windows %APPDATA%\\uTorrent or %APPDATA%\\BitTorrent.</string>
+    <string name="lf_choisir_dossier">Pick the folder</string>
+    <string name="lf_choisir_zip">Open a .zip file</string>
+    <string name="lf_dossier_illisible">This folder is not on the phone (online storage?). Copy it to the phone\'s storage first.</string>
+    <string name="lf_lecture">Reading the folder…</string>
+    <string name="lf_problemes">Files not read</string>
+    <string name="lf_chemins">Folders of the files</string>
+    <string name="lf_chemins_aide">The downloaded files must be on the phone. For each folder of the other client, pick where they are here.</string>
+    <string name="lf_chemin_choisir">Pick…</string>
+    <string name="lf_chemin_garde">unchanged</string>
+    <string name="lf_reverifier">Check all files again</string>
+    <string name="lf_reverifier_aide">Without this option, the pieces recorded by qBittorrent are taken as they are. Transmission and µTorrent are always checked again.</string>
+    <string name="lf_en_pause">paused</string>
+    <string name="lf_importer_tout">Import</string>
+    <string name="lf_import_en_cours">Importing: %1$d / %2$d</string>
+    <string name="lf_rapport">Import report</string>
+    <string name="lf_exporter_titre">Export the list</string>
+    <string name="lf_exporter_aide">Makes a .zip in qBittorrent\'s format (BT_backup folder). On the computer, close qBittorrent, copy the content of the .zip\'s BT_backup folder into its own, then open it again. The app\'s backup (Settings › Backup) holds the list too.</string>
+    <string name="lf_exporter">Export in qBittorrent\'s format</string>
+    <string name="lf_editer_titre">Edit a .torrent</string>
+    <string name="lf_editer_resume">Trackers, web seeds, DHT nodes, comment, private flag and “source” of a .torrent file.</string>
+    <string name="lf_editer_ouvrir">Open a .torrent file</string>
+    <string name="lf_editer_trackers">Trackers (an empty line separates the tiers)</string>
+    <string name="lf_editer_graines">Web seeds (one per line)</string>
+    <string name="lf_editer_noeuds">DHT nodes (host:port, one per line)</string>
+    <string name="lf_editer_commentaire">Comment</string>
+    <string name="lf_editer_createur">Created by</string>
+    <string name="lf_editer_date">Keep the creation date</string>
+    <string name="lf_editer_prive">Private torrent</string>
+    <string name="lf_editer_source">Source (private site\'s tag)</string>
+    <string name="lf_editer_identite">The private flag or the source change: it will be another torrent, with another hash. Other clients will not see it as the same one.</string>
+    <string name="lf_editer_meme">The torrent\'s hash does not change.</string>
+    <string name="lf_editer_invalides">Lines refused: %1$s</string>
+    <string name="lf_editer_enregistrer">Save as…</string>
+    <string name="lf_editer_appliquer">Replace this torrent\'s trackers</string>
+    <string name="lf_editer_applique">Trackers replaced.</string>
+    <string name="lf_editer_enregistre">.torrent file saved.</string>
+    <string name="lf_editer_menu">Edit the .torrent…</string>
+    <string name="lf_semblables">Similar</string>
+    <string name="lf_semblables_vide">No similar torrent in the list, the history or the DHT index.</string>
+    <string name="lf_pourquoi_contenu">same content (file hashes)</string>
+    <string name="lf_pourquoi_fichiers">same files (%1$d in common)</string>
+    <string name="lf_pourquoi_nom">same name</string>
+    <string name="lf_ou_liste">in the list</string>
+    <string name="lf_ou_historique">history</string>
+    <string name="lf_ou_dht">DHT index</string>
+    <string name="lf_ajouter">Add</string>
+    <string name="lf_ajoute">Added to the list.</string>
+    <string name="lf_detail_choisir">Tap a torrent to see its details here.</string>
+    <plurals name="lf_exporte">
+        <item quantity="one">List exported: %1$d torrent.</item>
+        <item quantity="other">List exported: %1$d torrents.</item>
+    </plurals>
+    <string name="lf_erreur">Error: %1$s</string>
+    <plurals name="lf_rapport_importes">
+        <item quantity="one">%1$d torrent imported</item>
+        <item quantity="other">%1$d torrents imported</item>
+    </plurals>
+    <plurals name="lf_rapport_deja">
+        <item quantity="one">%1$d already in the list</item>
+        <item quantity="other">%1$d already in the list</item>
+    </plurals>
+    <plurals name="lf_rapport_absents">
+        <item quantity="one">%1$d whose files are missing (downloaded again or shown in error)</item>
+        <item quantity="other">%1$d whose files are missing (downloaded again or shown in error)</item>
+    </plurals>
+    <string name="lf_retour">Back</string>
+    <string name="lf_motifs">Patterns to leave out</string>
+    <string name="lf_motifs_aide">One pattern per line, as in qBittorrent: *.nfo, Thumbs.db, sample/ (a folder). « * » stands for any characters of a name, « ** » for several folders.</string>
+    <plurals name="lf_motifs_apercu">
+        <item quantity="one">%1$d file left out by the patterns</item>
+        <item quantity="other">%1$d files left out by the patterns</item>
+    </plurals>
+    <string name="lf_separation">Divider between list and detail: drag to change the widths</string>
+    <string name="lf_chemin_absent">folder not found on the phone (%1$s): tap « Choose » next to this path to say where the files are</string>
+    <plurals name="lf_export_ignores">
+        <item quantity="one">%1$d torrent left out: its .torrent file or resume data is not there yet (magnet link waiting)</item>
+        <item quantity="other">%1$d torrents left out: their .torrent file or resume data is not there yet (magnet links waiting)</item>
+    </plurals>
+    <string name="lf_editer_absent">This torrent is no longer in the list: nothing was changed.</string>
+    <string name="lf_editer_sans_fichier">This torrent does not have its file list yet (magnet link waiting): there is no .torrent to edit yet.</string>
     <string name="rn_titre">Remote notifications</string>
     <string name="rn_resume">Telegram and e-mail: told wherever you are, and a bot that obeys</string>
     <string name="rn_intro">Everything is off until you set up your own Telegram bot or your own e-mail account. The token and the password are sealed by the phone\'s key store and never shown again.</string>

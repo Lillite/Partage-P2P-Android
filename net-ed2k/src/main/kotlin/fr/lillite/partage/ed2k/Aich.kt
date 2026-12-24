@@ -38,6 +38,14 @@ object Aich {
 
     private class Node(val offset: Long, val size: Long, val isLeft: Boolean, val base: Long, val ident: Long) {
         val isLeaf get() = size <= base && base == BLOCK
+
+        /** The node of a whole part of a file of [total] bytes (eMule's FindHash(part * PART, part size)). */
+        fun isPartOf(total: Long): Boolean = offset % PART == 0L && size == minOf(PART, total - offset)
+
+        companion object {
+            /** The root of the tree of a file of [size] bytes. */
+            fun of(size: Long) = Node(0, size, true, if (size <= PART) BLOCK else PART, 1)
+        }
         fun children(): Pair<Node, Node> {
             if (size <= base) {
                 // A part-sized node over blocks: same node, block granularity (see Ed2kHasher.aichRoot).
@@ -51,7 +59,6 @@ object Aich {
         }
     }
 
-    private fun root(size: Long) = Node(0, size, true, if (size <= PART) BLOCK else PART, 1)
 
     private fun sha1(a: ByteArray, b: ByteArray): ByteArray = MessageDigest.getInstance("SHA-1").run { update(a); update(b); digest() }
 
@@ -59,7 +66,30 @@ object Aich {
         if (n.isLeaf) blocks[blockIndex(n.offset)] else n.children().let { (l, r) -> sha1(hashOf(l, blocks), hashOf(r, blocks)) }
 
     /** Root hash from all block hashes (same as [Ed2kHasher.aichRoot]). */
-    fun root(size: Long, blocks: List<ByteArray>): ByteArray = hashOf(root(size), blocks)
+    fun root(size: Long, blocks: List<ByteArray>): ByteArray = hashOf(Node.of(size), blocks)
+
+    /**
+     * The AICH hash of each part's subtree, as OP_HASHSETANSWER2 carries them: ceil(size / PART)
+     * of them for a file of more than one part, none otherwise.
+     */
+    fun partHashes(size: Long, blocks: List<ByteArray>): List<ByteArray> {
+        if (size <= PART || blocks.size != blockCount(size)) return emptyList()
+        val out = ArrayList<ByteArray>(partCount(size))
+        fun walk(n: Node) {
+            if (n.isPartOf(size)) { out += hashOf(n, blocks); return }
+            val (l, r) = n.children(); walk(l); walk(r)
+        }
+        walk(Node.of(size))
+        return out
+    }
+
+    /** The root of the tree whose leaves are the part hashes [parts] (to check an OP_HASHSETANSWER2); null for a wrong count. */
+    fun rootFromParts(size: Long, parts: List<ByteArray>): ByteArray? {
+        if (size <= 0 || parts.size != partCount(size)) return null
+        fun h(n: Node): ByteArray =
+            if (n.isPartOf(size)) parts[(n.offset / PART).toInt()] else n.children().let { (l, r) -> sha1(h(l), h(r)) }
+        return h(Node.of(size))
+    }
 
     /** Recovery data for [part] (without the file hash, part number and master hash that precede it). */
     fun recoveryData(size: Long, blocks: List<ByteArray>, part: Int): ByteArray? {
@@ -68,7 +98,7 @@ object Aich {
         val partSize = minOf(PART, size - start)
         if (partSize <= BLOCK) return null // eMule does not serve a part of one block either
         val out = ArrayList<Pair<Long, ByteArray>>()
-        var n = root(size)
+        var n = Node.of(size)
         // Down to the part: write each sibling.
         while (!(n.offset == start && n.size == partSize)) {
             if (n.size <= n.base) return null // sanity: the part is always a node
@@ -126,7 +156,7 @@ object Aich {
             return if (start < l.offset + l.size) sha1(walk(l) ?: return null, hashes[r.ident] ?: return null)
             else sha1(hashes[l.ident] ?: return null, walk(r) ?: return null)
         }
-        val computed = walk(root(size)) ?: return null
+        val computed = walk(Node.of(size)) ?: return null
         if (!computed.contentEquals(master)) return null
         leaves.takeIf { it.size == ((partSize + BLOCK - 1) / BLOCK).toInt() }
     }.getOrNull()

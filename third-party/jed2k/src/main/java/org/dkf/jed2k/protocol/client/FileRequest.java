@@ -75,6 +75,11 @@ public class FileRequest extends Hash implements Dispatchable {
     @Override
     public ByteBuffer put(ByteBuffer dst) throws JED2KException {
         super.put(dst);
+        return putExtended(dst);
+    }
+
+    /** The extended information alone (what follows the hash), also the body of OP_REQUESTFILENAME in a multipacket. */
+    public ByteBuffer putExtended(ByteBuffer dst) {
         if (writeVersion <= 0) return dst;
         if (parts == null) {
             dst.putShort((short) 0);
@@ -92,8 +97,13 @@ public class FileRequest extends Hash implements Dispatchable {
 
     @Override
     public int bytesCount() {
-        if (writeVersion <= 0) return super.bytesCount();
-        int n = super.bytesCount() + 2 + (parts == null ? 0 : (parts.length + 7) / 8);
+        return super.bytesCount() + extendedBytes();
+    }
+
+    /** Size of [putExtended]. */
+    public int extendedBytes() {
+        if (writeVersion <= 0) return 0;
+        int n = 2 + (parts == null ? 0 : (parts.length + 7) / 8);
         return writeVersion >= 2 ? n + 2 : n;
     }
 
