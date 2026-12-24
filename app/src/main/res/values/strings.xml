@@ -493,7 +493,9 @@
     <string name="tribler_arret">À l\'arrêt : %1$s</string>
     <string name="tribler_pourquoi_bt">BitTorrent est arrêté</string>
     <string name="tribler_pourquoi_coupure">coupure générale (VPN coupé)</string>
-    <string name="tribler_pourquoi_port">le port UDP %1$d est pris par une autre appli (un autre sera tiré)</string>
+    <string name="tribler_pourquoi_port">le port UDP %1$d est pris par une autre appli</string>
+    <string name="tribler_pourquoi_interface">l\'interface choisie pour BitTorrent (VPN) est absente : en attente</string>
+    <string name="tribler_pourquoi_ipv4">l\'interface choisie pour BitTorrent n\'a pas d\'adresse IPv4 (Tribler parle IPv4) : en attente</string>
     <string name="tribler_pourquoi_reglage">coupé dans les réglages (Découverte de pairs)</string>
     <string name="tribler_pourquoi_proxy">un proxy est réglé pour BitTorrent : Tribler passerait à côté</string>
     <string name="tribler_pourquoi_anonyme">mode anonyme de BitTorrent</string>

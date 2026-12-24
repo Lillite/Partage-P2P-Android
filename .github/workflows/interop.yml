@@ -341,7 +341,9 @@ jobs:
       # net-tribler est du Kotlin pur : ni moteur natif ni émulateur
       - name: Tribler (sources au commit fixé, Python à part)
         run: |
-          echo "PROPRIETES=$(net-tribler/interop/tribler.sh)" >> "$GITHUB_ENV"
+          # à part : un échec du clone ou de pip arrête l'étape (sinon le test serait sauté, job vert)
+          proprietes="$(net-tribler/interop/tribler.sh)"
+          echo "PROPRIETES=$proprietes" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/resultats"
           printf '{"tribler": "Tribler %s (%s)"}\n' "$(sed -n 's/^tribler = "\(.*\)"/\1/p' gradle/libs.versions.toml)" "$(sed -n 's/^triblerCommit = "\(.\{8\}\).*"/\1/p' gradle/libs.versions.toml)" > "$RUNNER_TEMP/resultats/versions-tribler.json"
       - name: Recherche dans les deux sens contre Tribler

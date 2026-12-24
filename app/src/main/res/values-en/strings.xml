@@ -484,7 +484,9 @@
     <string name="tribler_arret">Stopped: %1$s</string>
     <string name="tribler_pourquoi_bt">BitTorrent is stopped</string>
     <string name="tribler_pourquoi_coupure">kill switch (VPN down)</string>
-    <string name="tribler_pourquoi_port">UDP port %1$d is taken by another app (another one will be drawn)</string>
+    <string name="tribler_pourquoi_port">UDP port %1$d is taken by another app</string>
+    <string name="tribler_pourquoi_interface">the interface chosen for BitTorrent (VPN) is absent: waiting</string>
+    <string name="tribler_pourquoi_ipv4">the interface chosen for BitTorrent has no IPv4 address (Tribler speaks IPv4): waiting</string>
     <string name="tribler_pourquoi_reglage">turned off in the settings (Peer discovery)</string>
     <string name="tribler_pourquoi_proxy">a proxy is set for BitTorrent: Tribler would go around it</string>
     <string name="tribler_pourquoi_anonyme">BitTorrent anonymous mode</string>

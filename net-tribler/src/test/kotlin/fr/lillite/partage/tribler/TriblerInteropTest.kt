@@ -47,6 +47,13 @@ class TriblerInteropTest {
                 TorrentMetadata.signedBy(key, 42, ByteArray(20) { 0x0b }, 6_000_000_000, "Ubuntu 26.04 desktop amd64", "udp://tracker.example.invalid:6969/announce", 1_776_000_000, 1_776_000_000_000)
                     .copy(seeders = 50, leechers = 7, lastCheck = 1_776_000_000),
             )
+            // and 39 more with long titles: the answer spans several packets, each one checked by Tribler
+            for (i in 1..39) {
+                node.store.add(
+                    TorrentMetadata.signedBy(key, 42L + i, ByteArray(20) { (0x40 + i).toByte() }, 1L shl 32, "Ubuntu 26.04 point release $i, édition complète avec tous les paquets ".padEnd(150, 'x'), "udp://tracker.example.invalid:6969/announce", 1_776_000_000, 1_776_000_000_000L + i)
+                        .copy(seeders = i, leechers = 1, lastCheck = 1_776_000_000),
+                )
+            }
             node.start()
             // Tribler verified us (introduction answered)
             assertEquals(key.public.mid.hex(), next("peer")["peer"]!!.jsonPrimitive.content)
@@ -66,8 +73,11 @@ class TriblerInteropTest {
             assertEquals(1, s.peersAnswered.get())
             assertTrue(node.store.byInfohash(debian.infohash) != null)
             // Tribler finds what we know, our signature checked by Tribler
-            val results = next("results")["results"]!!.jsonArray.map { it.jsonPrimitive.content }
-            assertEquals(listOf("Ubuntu 26.04 desktop amd64"), results)
+            val results = HashSet<String>(next("results")["results"]!!.jsonArray.map { it.jsonPrimitive.content })
+            while (true) results += (lines.poll(5, TimeUnit.SECONDS) ?: break)["results"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
+            assertTrue("Ubuntu 26.04 desktop amd64" in results)
+            // Tribler takes 10 packets per request (SelectRequest.packets_limit), all of ours are accepted
+            assertTrue(results.size.toString(), results.size in 20..40 && results.all { it.startsWith("Ubuntu 26.04") })
             val st = node.status()
             assertTrue(st.running && st.peers == 1 && st.received > 0 && st.sent > 0)
         }

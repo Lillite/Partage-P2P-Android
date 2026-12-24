@@ -138,6 +138,55 @@ class TriblerWireTest {
         assertTrue(TorrentMetadata.signedBy(sk, 1, ByteArray(20) { 7 }, 9, "t", "", 0, 1).valid())
     }
 
+    @Test fun healthPayloadOfTribler() {
+        val bytes = hex("health_payload")
+        val items = ContentDiscovery.readHealth(WireReader(bytes))
+        assertEquals(2, items.size)
+        assertEquals("c3".repeat(20), items[0].infohash.hex())
+        assertEquals(7, items[0].seeders)
+        assertEquals(42, items[0].leechers)
+        assertEquals(1337L, items[0].lastCheck)
+        assertEquals("udp://tracker.example.invalid:80", items[0].tracker)
+        assertEquals("", items[1].tracker)
+        // and ours is the very same octets
+        val ours = ContentDiscovery.healthPayload(
+            2,
+            listOf(
+                TorrentMetadata.unsignedOf("c3".repeat(20).unhex(), 1, "a", "udp://tracker.example.invalid:80", 0).copy(seeders = 7, leechers = 42, lastCheck = 1337),
+                TorrentMetadata.unsignedOf("c4".repeat(20).unhex(), 1, "b", "", 0).copy(seeders = 1, leechers = 2, lastCheck = 3),
+            ),
+        )
+        assertArrayEquals(bytes, ours)
+    }
+
+    @Test fun deletedEntryIsSkippedNotBreaking() {
+        val all = TorrentMetadata.readAll(hex("deleted_then_torrent"))
+        assertEquals(listOf("Signed entry"), all.map { it.title })
+        assertTrue(all.single().valid())
+    }
+
+    @Test fun reservedFlagsStaySigned() {
+        val sk = Ipv8PrivateKey.generate()
+        val e = TorrentMetadata.signedBy(sk, 1, ByteArray(20) { 3 }, 1, "t", "", 0, 1).copy(flags = 5)
+        val signed = e.copy(signature = sk.sign(e.signedPart()))
+        val back = TorrentMetadata.readAll(signed.serialized()).single()
+        assertEquals(5, back.flags)
+        assertTrue(back.valid())
+    }
+
+    @Test fun everyAnswerPacketFitsInOneDatagram() {
+        val sk = Ipv8PrivateKey.generate()
+        val cd = ContentDiscovery(Ipv8Node(sk), TriblerStore(10), bootstrap = { emptyList() })
+        val entries = List(100) { i ->
+            TorrentMetadata.signedBy(sk, i.toLong(), ByteArray(20) { (i + 1).toByte() }, 1L shl 40, "Titre assez long pour peser son poids, numéro $i, édition intégrale " + "x".repeat(i), "udp://tracker.example.invalid:6969/announce", 1_776_000_000, 1)
+                .copy(seeders = 99_999, leechers = 99_999, lastCheck = 1_776_000_000)
+        } + TorrentMetadata.unsignedOf(ByteArray(20) { 9 }, 1, "y".repeat(4000), "", 0)
+        val chunks = cd.chunks(entries)
+        assertEquals(100, chunks.sumOf { it.size }) // only the entry that can never fit is left out
+        assertTrue(chunks.all { cd.packetSize(it) <= Packets.MAX_PACKET })
+        assertTrue(chunks.size in 15..60)
+    }
+
     @Test fun magnetOfAnEntry() {
         val e = TorrentMetadata.unsignedOf(ByteArray(20) { 0xab.toByte() }, 123, "Mon fichier", "udp://t.example.invalid:80/announce", 0)
         assertEquals("magnet:?xt=urn:btih:" + "ab".repeat(20) + "&dn=Mon%20fichier&xl=123&tr=udp%3A%2F%2Ft.example.invalid%3A80%2Fannounce", e.magnet())

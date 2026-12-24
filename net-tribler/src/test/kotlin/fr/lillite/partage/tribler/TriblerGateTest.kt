@@ -52,7 +52,7 @@ class TriblerGateTest {
         assertEquals(1_600_000_000_000L, h.published)
         assertTrue(h.link.startsWith("magnet:?xt=urn:btih:" + "05".repeat(20)))
         assertEquals("Tribler", h.origin)
-        // stopped node: no hit, no wait
+        // stopped node: no hit, no wait; runBlocking again on the test's own thread
         val none = runBlocking { TriblerSearchSource { null }.search(SearchQuery("bunny")).toList() }
         assertTrue(none.isEmpty())
     }

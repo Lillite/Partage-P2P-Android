@@ -65,6 +65,10 @@ private fun stopWords(b: TriblerBlock): String = when (b.kind) {
 
     TriblerStopKind.KILL_SWITCH -> stringResource(R.string.tribler_pourquoi_coupure)
 
+    TriblerStopKind.NO_INTERFACE -> stringResource(R.string.tribler_pourquoi_interface)
+
+    TriblerStopKind.NO_IPV4 -> stringResource(R.string.tribler_pourquoi_ipv4)
+
     TriblerStopKind.PORT_BUSY -> stringResource(R.string.tribler_pourquoi_port, b.port)
 
     TriblerStopKind.SETTINGS -> when (b.reason) {

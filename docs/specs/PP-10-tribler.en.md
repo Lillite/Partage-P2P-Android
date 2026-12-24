@@ -24,7 +24,9 @@ of others. Speaking this network adds a search source that depends on no server.
 - UDP, a port drawn once and kept (`tribler-port.txt`), or the one of the « Tribler UDP port » setting.
 - Bootstrap: the six fixed addresses of py-ipv8's bootstrap servers (`ipv8/configuration.py`, taken as they
   are in `Community.kt` `Bootstrap`) and its DNS names (`dispersy1.tribler.org` to `dispersy4.tribler.org`,
-  `dispersy1.st.tudelft.nl` to `dispersy3.st.tudelft.nl`, port 6421), resolved at most once an hour.
+  `dispersy1.st.tudelft.nl` to `dispersy3.st.tudelft.nl`, ports 6421 to 6424 by number), resolved at most once an
+  hour on a thread of its own, and only while the gate lets traffic out.
+- Bootstrap at most every 30 s while there are fewer than 5 peers, every 60 s otherwise.
 - All integers are **big-endian**. A packet is at most 1,500 bytes (beyond: ignored).
 - Nothing leaves while the kill switch (VPN) blocks: the node's gate refuses every send, and the node is
   stopped within 15 s.
@@ -57,8 +59,10 @@ Discovery messages start with the global time (`u64`). We speak both formats:
 | 249 / 231 | puncture | LAN and WAN, `u16` identifier |
 
 Request flags (most significant bit first): connection type (2 bits), `supports_new_style`, 4 free bits,
-`advice`. A peer is kept only after a signed answer; 30 peers at most (« Tribler peers » setting), a walk every
-0.5 s, bootstrap while there are fewer than 5 peers or every 60 s.
+`advice`. A peer is kept on a signed request or answer, and « proven » only by an answer to our own request (same
+address, same identifier, 10 s); an unasked answer adds nobody, an address or a key changes only on a proven
+answer, introduced addresses that are multicast, zero or with a port < 1024 are ignored; 30 peers at most
+(« Tribler peers » setting), a walk every 0.5 s.
 
 ## Content Discovery (community `9aca62f878969c437da9844cba29a134917e1648`)
 
@@ -67,7 +71,7 @@ Request flags (most significant bit first): connection type (2 bits), `supports_
 | 201 | RemoteSelect | `u32` number, `u16` length + JSON query |
 | 202 | SelectResponse | `u32` number, LZ4 frame of entries, then optional health |
 | 3 | HealthRequest | `u8` type (`1` popular, `2` random) |
-| 4 | Health | `u8` type, `u8` count, per torrent: 20-byte infohash, `u32` seeders, `u32` leechers, `u64` date, `u16` length + tracker |
+| 4 | Health | `u8` type, `u8` count, then each torrent as a py-ipv8 nested payload: `u16` length, then 20-byte infohash, `u32` seeders, `u32` leechers, `u64` date, `u16` length + tracker; 1,200 bytes of trackers at most |
 | 101 / 102 | Version | empty question; answer: `u32` length + « Partage P2P <version> », `u32` length + « android » |
 
 Query sent, as Tribler does: `{"first": 1, "last": 50, "sort_by": null, "sort_desc": true,
@@ -77,20 +81,24 @@ Python's `\w+`), to 20 random peers; answers awaited 15 s, 10 packets at most pe
 Torrent entry (type 300): `u16` type, `u16` flags, 64-byte key (publisher's Ed25519, or zeros), `u64` id,
 `u64` origin, `u64` timestamp, 20-byte infohash, `u64` size, `u32` torrent date, `u32` length + title,
 `u32` length + tags, `u32` length + tracker, then 64 bytes of signature. A signed entry MUST carry a right
-signature; a « free-for-all » entry has a zero key and signature. Deleted entries (type 500) are skipped.
-Joined health: `u32` length + `seeders,leechers,date;` per entry.
+signature; a « free-for-all » entry has a zero key and signature. Deleted entries (type 500: signed header, 64-byte delete
+signature, 64-byte signature) are skipped. Joined health: `u32` length + `seeders,leechers,date;` per entry, taken
+only when there is one per entry. Reserved flags are kept as they are (they are signed).
 
 LZ4 frame: LZ4 1.6 « frame » format, linked or independent blocks, compressed or stored, optional checksums; a
-frame that would unpack beyond 4 MiB is refused. We write stored blocks (valid for any LZ4 reader), at most
-1,300 bytes per answer; the empty answer is `04224d184040c000000000`.
+frame that would unpack beyond 4 MiB is refused. We write stored blocks (valid for any LZ4 reader); each
+answer packet, envelope and signature included, fits in 1,500 bytes (an entry too big for one packet is never
+sent), 10 packets at most per request as Tribler accepts them; the empty answer is `04224d184040c000000000`.
 
 ## Answers to others
 
-- MUST come only from the store of torrents learned on Tribler (20,000 by default, « Tribler torrents kept »
-  setting): never our downloads, never a private torrent (none enters it, nothing comes into it from elsewhere).
-- 100 results at most, one text search at a time; a query with the old parameters (`subscribed`,
+- MUST come only from the store of torrents learned on Tribler (20,000 by default, 50,000 at most, « Tribler torrents
+  kept » setting, in memory while the node runs): never our downloads, never a private torrent (none enters it, nothing comes into it from elsewhere).
+- Only to a peer whose address is proven (it answered our own walk), within a budget of 32 KiB at once then
+  8 KiB/s per address: a spoofed address never makes us flood someone else.
+- 100 results at most (`first` to `last`, bounded), one text search at a time; a query with the old parameters (`subscribed`,
   `attribute_ranges`, `complete_channel`): empty answer, as Tribler.
-- « Answer Tribler searches » setting (on by default): off, we no longer answer, we still search.
+- « Answer Tribler searches » setting (on by default): off, we no longer answer, we still search; we no longer give our health nor our version either.
 
 ## Privacy
 

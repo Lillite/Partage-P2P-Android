@@ -19,9 +19,8 @@ class TriblerRobustTest {
         val seeds = listOf(
             WireWriter().u32(1).bytes(Lz4Frame.encode(TorrentMetadata.unsignedOf(ByteArray(20) { 1 }, 1, "a", "", 0).serialized())).toByteArray(),
             WireWriter().u32(1).varlenH("""{"txt_filter":"\"a\"","first":1,"last":50,"hide_xxx":true}""".toByteArray()).toByteArray(),
-            WireWriter().u8(2).u8(1).bytes(ByteArray(20)).u32(1).u32(1).u64(1).utf8H("udp://x").toByteArray(),
+            ContentDiscovery.healthPayload(2, listOf(TorrentMetadata.unsignedOf(ByteArray(20) { 2 }, 1, "b", "udp://x", 0))),
         )
-        var refused = 0
         repeat(20_000) { i ->
             val id = ids[rnd.nextInt(ids.size)]
             val body = if (i % 3 == 0) {
@@ -31,14 +30,10 @@ class TriblerRobustTest {
                 rnd.nextBytes(rnd.nextInt(0, 400))
             }
             val packet = if (id == Discovery.PUNCTURE_REQUEST || id == Discovery.NEW_PUNCTURE_REQUEST) Packets.unsigned(prefix, id, body) else Packets.signed(prefix, id, peer, body)
-            try {
-                community.onPacket(from, packet)
-            } catch (_: WireException) {
-                refused++
-            }
+            // every malformed message is refused inside onPacket: nothing at all may escape it
+            community.onPacket(from, packet)
         }
         // nothing sent (node not started) and nothing kept beyond the store's bound
         assertEquals(true, store.size() <= 100)
-        assertEquals(true, refused > 0)
     }
 }

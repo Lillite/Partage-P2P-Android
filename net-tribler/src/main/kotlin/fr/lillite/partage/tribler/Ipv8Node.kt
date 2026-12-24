@@ -99,6 +99,9 @@ class Ipv8Node(
         clock.updateAndGet { maxOf(it, minOf(t, it + MAX_TIME_JUMP)) }
     }
 
+    /** Whether a packet may leave now (socket open and gate open): the walker asks before any bootstrap. */
+    fun canSend(): Boolean = socket != null && gate.canSend()
+
     /** Sends when allowed; false when the gate is shut or the socket is gone. */
     fun send(to: InetSocketAddress, packet: ByteArray): Boolean {
         val s = socket ?: return false

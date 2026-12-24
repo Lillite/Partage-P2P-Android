@@ -20,12 +20,14 @@ data class TorrentMetadata(
     val seeders: Int = 0,
     val leechers: Int = 0,
     val lastCheck: Long = 0,
+    /** The « reserved flags » as received: signed with the rest, so kept as they came. */
+    val flags: Int = 0,
 ) {
     val infohashHex: String get() = infohash.joinToString("") { "%02x".format(it) }
 
     /** The signed part, as Tribler serializes it (the signature goes after). */
     fun signedPart(): ByteArray = WireWriter()
-        .u16(REGULAR_TORRENT).u16(0).bytes(publicKey)
+        .u16(REGULAR_TORRENT).u16(flags).bytes(publicKey)
         .u64(id).u64(originId).u64(timestamp)
         .bytes(infohash).u64(size).u32(torrentDate)
         .utf8I(title).utf8I(tags).utf8I(trackerInfo)
@@ -85,7 +87,7 @@ data class TorrentMetadata(
                     DELETED -> {
                         r.u16()
                         r.bytes(KEY_LEN)
-                        r.bytes(20) // delete_signature
+                        r.bytes(SIG_LEN) // delete_signature (DeletedMetadataPayload: 64s)
                         r.bytes(SIG_LEN)
                     }
                     else -> break
@@ -95,7 +97,7 @@ data class TorrentMetadata(
         }
 
         private fun readTorrent(r: WireReader): TorrentMetadata {
-            r.u16() // reserved flags
+            val flags = r.u16()
             val key = r.bytes(KEY_LEN)
             val id = r.u64()
             val origin = r.u64()
@@ -107,7 +109,7 @@ data class TorrentMetadata(
             val tags = r.utf8I().take(MAX_TEXT)
             val tracker = r.utf8I().take(MAX_TEXT)
             val sig = r.bytes(SIG_LEN)
-            return TorrentMetadata(key, id, origin, ts, ih, size, date, title, tags, tracker, sig)
+            return TorrentMetadata(key, id, origin, ts, ih, size, date, title, tags, tracker, sig, flags = flags)
         }
 
         const val MAX_ENTRIES = 200

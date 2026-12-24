@@ -9,6 +9,7 @@ import fr.lillite.partage.core.SearchSource
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
@@ -109,7 +110,7 @@ class TriblerSearchSource(private val tribler: () -> TriblerNode?) : SearchSourc
             close()
         }
         awaitClose { job.cancel() }
-    }
+    }.buffer(kotlinx.coroutines.channels.Channel.UNLIMITED) // hits come from the network thread: never dropped
 
     private fun hit(e: TorrentMetadata) = SearchHit(
         title = e.title,

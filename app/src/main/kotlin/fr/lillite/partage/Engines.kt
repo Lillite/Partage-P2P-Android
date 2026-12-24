@@ -805,6 +805,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun vpnChanged(why: String) {
         runCatching { torrent.forgetExternalIps() }
         applyKillSwitch()
+        // LH-9: the Tribler socket tied to the VPN's network follows it (off the callback's thread)
+        scope.launch(Dispatchers.IO) { runCatching { tribler.networkChanged() } }
         if (!prefs.settings.value.emule.vpnOnly) return
         Journal.i("Réseaux", "$why : eMule suit le VPN")
         applyEd2kLink()
@@ -1038,7 +1040,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
             killSwitch = ::killSwitchReason,
             takenPorts = ::otherNetworksPorts,
             prepare = ::bindToChosenNetwork,
-            bindAddress = { btSettings().vuzeDhtBinds().firstOrNull { it is java.net.Inet4Address } },
+            // the chosen interface's IPv4 address (none found: wait, as the Vuze DHT does); no interface chosen: any
+            bindAddress = {
+                val bt = btSettings()
+                if (bt.networkInterface.isBlank()) listOf(null) else bt.vuzeDhtBinds()
+            },
+            chosenInterface = { btSettings().networkInterface.trim() },
             version = "Partage P2P ${appVersionName()}".trim(),
             sealer = runCatching { KeystoreSealer("partage-tribler") }.getOrNull(),
         )

@@ -51,3 +51,13 @@ out['intro_new'] = (packed + default_eccrypto.create_signature(key, packed)).hex
 json.dump(out, open(sys.argv[1], 'w'), indent=1)
 lin = bytes.fromhex(out['lz4_linked'])
 print(len(chunk), last, len(lin))
+# health as Tribler sends it (HealthPayload of ListOf nested items)
+from tribler.core.content_discovery.payload import HealthPayload, HealthFormat
+hp = HealthPayload(2, [HealthFormat(bytes.fromhex('c3' * 20), 7, 42, 1337, 'udp://tracker.example.invalid:80'), HealthFormat(bytes.fromhex('c4' * 20), 1, 2, 3, '')], b'')
+out['health_payload'] = default_serializer.pack_serializable(hp).hex()
+# a deleted entry, then a torrent
+from tribler.core.database.serialization import DeletedMetadataPayload, DELETED
+dp = DeletedMetadataPayload(DELETED, 0, bytes(64), bytes.fromhex('ee' * 64))
+dd = default_serializer.pack_serializable(dp)
+out['deleted_then_torrent'] = (dd + default_eccrypto.create_signature(key, dd) + bytes.fromhex(out['signed_entry'])).hex()
+json.dump(out, open(sys.argv[1], 'w'), indent=1)
