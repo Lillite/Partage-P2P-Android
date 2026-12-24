@@ -492,7 +492,6 @@
     <string name="chat_bt_autre">Another room, by its exact name</string>
     <string name="chat_bt_ouvrir">Open</string>
     <string name="chat_bt_onglet">Chat</string>
-    <string name="chat_bt_titre">BiglyBT chat rooms</string>
     <string name="irc_annonces_aide">Listen to a tracker\'s announce channel on IRC and add on its own each torrent that passes your filters. Each source is made from an autodl definition (a .tracker file) you pick. Your keys (passkey, authkey) are sealed in the phone\'s keystore and never appear in the log.</string>
     <string name="irc_annonces_ajouter">Add a definition (.tracker)</string>
     <string name="irc_annonces_aucune">No announce source yet.</string>
