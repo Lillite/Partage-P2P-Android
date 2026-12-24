@@ -265,7 +265,7 @@ class TeleTest {
     }
 
     /** A Chromecast as the test sees it: CASTV2 in TLS, the default media receiver, MEDIA_STATUS answers. */
-    private class FauxChromecast(ici: InetAddress) : AutoCloseable {
+    private class FauxChromecast(private val ici: InetAddress) : AutoCloseable {
         private val server: SSLServerSocket
         private val got = CopyOnWriteArrayList<JsonObject>()
 
@@ -309,17 +309,45 @@ class TeleTest {
 
         fun types(): List<String> = got.mapNotNull { it["type"]?.jsonPrimitive?.content }
 
-        fun lire(url: String): ByteArray = (java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection).run {
-            connectTimeout = 5_000
-            readTimeout = 5_000
-            inputStream.use { it.readBytes() }
+        fun lire(url: String): ByteArray = get(url, null).second
+
+        fun code(url: String, range: String?): Int = get(url, range).first
+
+        /**
+         * A GET sent FROM the TV's address, as a real TV would: in airplane mode the TV is 127.0.0.2,
+         * and a plain connection to it would leave from 127.0.0.1, an address the stream refuses.
+         */
+        private fun get(url: String, range: String?): Pair<Int, ByteArray> {
+            val uri = java.net.URI(url)
+            return Socket().use { s ->
+                s.bind(InetSocketAddress(ici, 0))
+                s.connect(InetSocketAddress(uri.host, uri.port), 3_000)
+                s.soTimeout = 5_000
+                val path = uri.rawPath + (uri.rawQuery?.let { "?$it" } ?: "")
+                val lines = listOfNotNull("GET $path HTTP/1.1", "Host: ${uri.host}:${uri.port}", "Connection: close", range?.let { "Range: $it" })
+                val req = lines.joinToString(CRLF, postfix = CRLF + CRLF)
+                s.getOutputStream().write(req.toByteArray())
+                val raw = s.getInputStream().readBytes()
+                val end = raw.indices.firstOrNull { raw.size >= it + 4 && raw[it] == '\r'.code.toByte() && raw[it + 1] == '\n'.code.toByte() && raw[it + 2] == '\r'.code.toByte() && raw[it + 3] == '\n'.code.toByte() }
+                    ?: throw java.io.IOException("réponse sans en-têtes (${raw.size} octets)")
+                val head = raw.copyOfRange(0, end).decodeToString()
+                val body = raw.copyOfRange(end + 4, raw.size)
+                val status = head.lineSequence().first().split(' ')[1].toInt()
+                status to if (head.contains("transfer-encoding: chunked", ignoreCase = true)) dechunk(body) else body
+            }
         }
 
-        fun code(url: String, range: String?): Int = (java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection).run {
-            connectTimeout = 3_000
-            readTimeout = 3_000
-            range?.let { setRequestProperty("Range", it) }
-            responseCode.also { disconnect() }
+        private fun dechunk(b: ByteArray): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            var i = 0
+            while (i < b.size) {
+                val eol = (i until b.size - 1).first { b[it] == '\r'.code.toByte() && b[it + 1] == '\n'.code.toByte() }
+                val size = b.copyOfRange(i, eol).decodeToString().substringBefore(';').trim().toInt(16)
+                if (size == 0) break
+                out.write(b, eol + 2, size)
+                i = eol + 2 + size + 2
+            }
+            return out.toByteArray()
         }
 
         private fun answer(m: CastMessage) {
@@ -357,6 +385,7 @@ class TeleTest {
 
         private companion object {
             val PASS = "essai".toCharArray()
+            const val CRLF = "\r\n"
         }
     }
 }
