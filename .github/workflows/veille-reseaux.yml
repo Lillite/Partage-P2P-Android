@@ -20,6 +20,11 @@ on:
       - 'net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtSettings.kt'
 permissions:
   contents: read
+concurrency:
+  # Une PR annule son exécution précédente, devenue sans objet (nouveau commit) : elle ne garde
+  # plus une machine de la file pour rien. Jamais d'annulation hors PR (main, planifié, à la main).
+  group: veille-reseaux-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   autotest:
     runs-on: ubuntu-24.04
