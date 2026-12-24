@@ -486,7 +486,7 @@ public class ServerConnection extends Connection {
         if (session.settings.serverPingTimeout > 0) {
             // server ping enabled + server connection timeout verification
             long currentTime = Time.currentTime();
-            if (getMillisecondSinceLastReceive() > session.settings.serverPingTimeout*1.5*1000) {
+            if (linkTimedOut(currentTime, lastReceive, lastPingTime, session.settings.serverPingTimeout)) {
                 log.info("server connection timeout");
                 close(ErrorCode.CONNECTION_TIMEOUT);
             } else if (currentTime - lastPingTime > session.settings.serverPingTimeout*1000) {
@@ -495,6 +495,20 @@ public class ServerConnection extends Connection {
                 write(new GetList());
             }
         }
+    }
+
+    /**
+     * CX-41, ticket #268: the link is dead when the server stays silent for 1.5 ping intervals AND
+     * a ping we sent is still unanswered after half an interval (2 s at least). Silence alone is not
+     * enough: pings leave on one-second ticks, so the next one can go out just after 1.5 intervals
+     * of silence, and the link was cut before the ping that would have kept it.
+     */
+    public static boolean linkTimedOut(long now, long lastReceive, long lastPing, long intervalSeconds) {
+        if (intervalSeconds <= 0) return false;
+        final long interval = intervalSeconds * 1000;
+        final boolean silent = now - lastReceive > interval * 3 / 2;
+        final boolean pingUnanswered = lastReceive < lastPing && now - lastPing > Math.max(interval / 2, 2000);
+        return silent && pingUnanswered;
     }
 
     @Override

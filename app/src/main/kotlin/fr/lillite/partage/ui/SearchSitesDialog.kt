@@ -36,7 +36,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.core.SourceState
+import fr.lillite.partage.i18n.appText
 
 /** One line of the sites window: a site or a source built into the app, ticked or not. */
 private data class SiteLine(
@@ -52,20 +54,25 @@ private data class SiteLine(
     val link: String?,
 )
 
-private enum class SitesTab(val label: String) { PUBLIC("Trackers publics"), PRIVATE("Trackers privés"), OTHER("Autres sources") }
+private enum class SitesTab(@androidx.annotation.StringRes private val labelRes: Int) {
+    PUBLIC(R.string.ui_searchsitesdialog_trackers_publics), PRIVATE(R.string.ui_searchsitesdialog_trackers_prives), OTHER(R.string.ui_searchsitesdialog_autres_sources);
+
+    /** Lot L3: read in the app's language when shown. */
+    val label: String get() = appText(labelRes)
+}
 
 /** What the search's state of a source says, in a few words; null while nothing is known. */
 private fun stateText(st: SourceState?): String? = when (st) {
     null -> null
-    SourceState.Running -> "recherche…"
-    is SourceState.Fetching -> if (st.titles > 1) "${st.hits} résultats, titre ${st.title} sur ${st.titles}…" else "${st.hits} résultats, suite…"
-    is SourceState.Done -> "${st.hits} résultats" + when { st.more -> " (et plus)"; st.note != null -> " (${st.note})"; else -> "" }
+    SourceState.Running -> appText(R.string.ui_searchsitesdialog_recherche)
+    is SourceState.Fetching -> if (st.titles > 1) appText(R.string.ui_searchsitesdialog_resultats_titre, st.hits, st.title, st.titles) else appText(R.string.ui_searchsitesdialog_resultats_suite, st.hits)
+    is SourceState.Done -> appText(R.string.ui_searchsitesdialog_resultats, st.hits) + when { st.more -> appText(R.string.ui_searchsitesdialog_plus); st.note != null -> " (${st.note})"; else -> "" }
     is SourceState.Failed -> when {
-        st.verifyUrl != null -> "à vérifier ›"
-        st.settingsFor != null -> "clé à entrer ›"
-        else -> "échec ›"
+        st.verifyUrl != null -> appText(R.string.ui_searchsitesdialog_verifier)
+        st.settingsFor != null -> appText(R.string.ui_searchsitesdialog_cle_entrer)
+        else -> appText(R.string.ui_searchsitesdialog_echec)
     }
-    SourceState.TimedOut -> "délai dépassé"
+    SourceState.TimedOut -> appText(R.string.ui_searchsitesdialog_delai_depasse)
 }
 
 /**
@@ -86,10 +93,10 @@ fun SearchSitesButton(vm: MainViewModel, sources: Map<String, SourceState>?, ope
     OutlinedButton({ setOpen(true) }, Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
         Text(
             listOfNotNull(
-                "Sites : $ticked cochés",
-                if (running > 0) "$running en cours" else null,
-                if (toCheck > 0) "$toCheck à vérifier" else null,
-                if (failed - toCheck > 0) "${failed - toCheck} en échec" else null,
+                appText(R.string.ui_searchsitesdialog_sites_coches, ticked),
+                if (running > 0) appText(R.string.ui_originsscreen_cours, running) else null,
+                if (toCheck > 0) appText(R.string.ui_searchsitesdialog_verifier2, toCheck) else null,
+                if (failed - toCheck > 0) appText(R.string.ui_searchsitesdialog_echec2, failed - toCheck) else null,
             ).joinToString(" · ") + " ›",
             style = MaterialTheme.typography.labelLarge,
         )
@@ -118,7 +125,7 @@ fun SearchSitesDialog(vm: MainViewModel, sources: Map<String, SourceState>, onEx
     val lines = remember(settings.disabledSources, catalogState, accesses, secrets) {
         val enabled = catalog.enabledIds(catalogState)
         val builtIn = vm.engines.publicSources().map { src ->
-            SiteLine("app:" + src.name, src.name, "intégrée à l'appli", src.name !in settings.disabledSources, null, false, false, null)
+            SiteLine("app:" + src.name, src.name, appText(R.string.ui_searchsitesdialog_integree_appli), src.name !in settings.disabledSources, null, false, false, null)
         }
         val sites = catalog.sites().map { s ->
             SiteLine(s.id, s.name, listOf(s.description, s.language).filter { it.isNotBlank() }.joinToString(" · "), s.id in enabled, s.id,
@@ -157,8 +164,8 @@ fun SearchSitesDialog(vm: MainViewModel, sources: Map<String, SourceState>, onEx
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Sites de la recherche", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    TextButton(close) { Text("Fermer") }
+                    Text(appText(R.string.ui_searchsitesdialog_sites_recherche), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    TextButton(close) { Text(appText(R.string.ui_searchextras_fermer)) }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SitesTab.entries.forEach { t ->
@@ -181,16 +188,17 @@ fun SearchSitesDialog(vm: MainViewModel, sources: Map<String, SourceState>, onEx
                     }
                 }
                 if (tab != SitesTab.OTHER) {
-                    OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), singleLine = true, label = { Text("Filtrer (nom, langue, genre)") })
+                    OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), singleLine = true, label = { Text(appText(R.string.ui_searchsitesdialog_filtrer_nom_langue)) })
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         // On the lines shown: « Tout cocher » with a filter ticks only what the filter keeps.
-                        TextButton({ setAll(shown, true) }, enabled = shown.any { !it.on }) { Text(if (filter.isBlank() && !onlyTicked) "Tout cocher" else "Cocher ceux-ci (${shown.size})") }
-                        TextButton({ setAll(shown, false) }, enabled = shown.any { it.on }) { Text(if (filter.isBlank() && !onlyTicked) "Tout décocher" else "Décocher ceux-ci") }
-                        FilterChip(onlyTicked, { onlyTicked = !onlyTicked }, label = { Text("Cochés seulement") })
+                        TextButton({ setAll(shown, true) }, enabled = shown.any { !it.on }) {
+                            Text(if (filter.isBlank() && !onlyTicked) appText(R.string.ui_searchsitesdialog_tout_cocher) else appText(R.string.ui_searchsitesdialog_cocher_ceux, shown.size))
+                        }
+                        TextButton({ setAll(shown, false) }, enabled = shown.any { it.on }) { Text(if (filter.isBlank() && !onlyTicked) appText(R.string.ui_searchsitesdialog_tout_decocher) else appText(R.string.ui_searchsitesdialog_decocher_ceux)) }
+                        FilterChip(onlyTicked, { onlyTicked = !onlyTicked }, label = { Text(appText(R.string.ui_searchsitesdialog_coches_seulement)) })
                     }
                     if (tab == SitesTab.PRIVATE) Text(
-                        "Un tracker privé coché n'est cherché qu'une fois connecté (« Se connecter ») ou sa clé entrée (« Réglages »), " +
-                            "avec prudence : peu de pages, une requête à la fois, pauses. Rien n'est jamais téléchargé sans toi.",
+                        appText(R.string.ui_searchsitesdialog_tracker_prive_coche),
                         Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -198,8 +206,7 @@ fun SearchSitesDialog(vm: MainViewModel, sources: Map<String, SourceState>, onEx
                     if (tab == SitesTab.OTHER) {
                         item(key = "aide") {
                             Text(
-                                "eMule (serveurs, Kad), l'index DHT, Internet Archive, PeerTube et tes propres sources : ils se règlent dans Réseaux. " +
-                                    "Ici, leur état pendant la recherche.",
+                                appText(R.string.ui_searchsitesdialog_emule_serveurs_kad),
                                 Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -211,7 +218,7 @@ fun SearchSitesDialog(vm: MainViewModel, sources: Map<String, SourceState>, onEx
                             HorizontalDivider()
                         }
                     } else {
-                        if (shown.isEmpty()) item(key = "vide") { Text("Aucun site ne correspond.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall) }
+                        if (shown.isEmpty()) item(key = "vide") { Text(appText(R.string.ui_searchsitesdialog_aucun_site_correspond), Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall) }
                         items(shown, key = { it.key }) { l ->
                             val st = sources[l.name]
                             Row(Modifier.fillMaxWidth().clickable { setOne(l, !l.on) }.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -219,7 +226,7 @@ fun SearchSitesDialog(vm: MainViewModel, sources: Map<String, SourceState>, onEx
                                 Column(Modifier.weight(1f)) {
                                     Text(l.name, style = MaterialTheme.typography.bodyMedium)
                                     val sub = listOfNotNull(
-                                        if (l.account) (if (l.connected) "compte connecté" else "pas connecté") else null,
+                                        if (l.account) (if (l.connected) appText(R.string.ui_searchsitesdialog_compte_connecte) else appText(R.string.ui_searchsitesdialog_connecte)) else null,
                                         l.detail.takeIf { it.isNotBlank() },
                                     ).joinToString(" · ")
                                     if (sub.isNotEmpty()) Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -228,8 +235,8 @@ fun SearchSitesDialog(vm: MainViewModel, sources: Map<String, SourceState>, onEx
                                     }
                                 }
                                 if (l.account && l.catalogId != null) {
-                                    if (!l.connected && l.link != null) TextButton({ vm.openVerification(l.link) }) { Text("Se connecter") }
-                                    TextButton({ vm.openSiteSettings(l.catalogId) }) { Text("Réglages") }
+                                    if (!l.connected && l.link != null) TextButton({ vm.openVerification(l.link) }) { Text(appText(R.string.ui_searchsitesdialog_connecter)) }
+                                    TextButton({ vm.openSiteSettings(l.catalogId) }) { Text(appText(R.string.ui_searchsitesdialog_reglages)) }
                                 }
                             }
                             HorizontalDivider()

@@ -33,7 +33,8 @@ data class WebLogin(val at: Long, val address: String, val outcome: Outcome, val
 
 /** Who may sign in, and with what (LE-5..LE-11). */
 data class WebAccess(
-    val password: String,
+    /** In clear, for tests and the old settings; the app gives [passwordHash] instead and leaves this empty. */
+    val password: String = "",
     val guestPassword: String? = null,
     /** CF-84: checks a one-time code for the full (true) or guest (false) account; null = no code asked. */
     val codeCheck: ((code: String, full: Boolean) -> Boolean)? = null,
@@ -44,12 +45,22 @@ data class WebAccess(
     val trusted: List<Cidr> = emptyList(),
     /** LE-6: names the Host header may give besides IP addresses, localhost and « .local » (« *.lan » for a whole suffix). */
     val hosts: List<String> = emptyList(),
+    /** The full account's password as a slow hash only (PBKDF2, like qBittorrent); wins over [password]. */
+    val passwordHash: PasswordHash? = null,
+    /** The guest's, the same way; wins over [guestPassword]. */
+    val guestHash: PasswordHash? = null,
 ) {
     init {
-        require(password.length >= MIN_PASSWORD) { "Mot de passe de 8 caractères minimum" }
+        require(passwordHash != null || password.length >= MIN_PASSWORD) { "Mot de passe de 8 caractères minimum" }
         require(guestPassword.isNullOrEmpty() || (guestPassword.length >= MIN_PASSWORD && guestPassword != password)) { "Mot de passe invité : 8 caractères minimum, différent de l'autre" }
         require(apiKeys.all { it.secret.length >= MIN_KEY }) { "Clé d'API trop courte" }
     }
+
+    /** The full account's password. */
+    fun isFull(clear: String): Boolean = passwordHash?.matches(clear) ?: WebAuth.constantEquals(clear, password)
+
+    /** The guest's password (never when there is none). */
+    fun isGuest(clear: String): Boolean = guestHash?.matches(clear) ?: (!guestPassword.isNullOrEmpty() && WebAuth.constantEquals(clear, guestPassword))
 
     companion object {
         const val MIN_PASSWORD = 8
@@ -64,11 +75,20 @@ data class WebAccess(
  * Sessions, keys, the lockout after wrong passwords and the sign-in log (LE-5..LE-11). One
  * instance per server; [access] can change while it runs (new key, new password).
  */
-class WebAuth(@Volatile var access: WebAccess, private val onLogin: ((WebLogin) -> Unit)? = null, private val clock: () -> Long = System::currentTimeMillis) {
+class WebAuth(access: WebAccess, private val onLogin: ((WebLogin) -> Unit)? = null, private val clock: () -> Long = System::currentTimeMillis) {
     private val sessions = ConcurrentHashMap<String, Pair<Long, Caller>>()
     private val failures = ConcurrentHashMap<String, Pair<Int, Long>>()
     private val lockLogged = ConcurrentHashMap<String, Long>()
     private val random = SecureRandom()
+
+    /** Who may sign in; a new value (new password, new key) forgets the Basic passwords already checked. */
+    @Volatile var access: WebAccess = access
+        set(value) {
+            field = value
+            basicSeen.forget()
+        }
+
+    private val basicSeen = BasicSeen()
 
     /** LE-6: may this address talk to the server at all? */
     fun reachable(a: InetAddress): Boolean = access.allowed.any { it.contains(a) }
@@ -108,8 +128,7 @@ class WebAuth(@Volatile var access: WebAccess, private val onLogin: ((WebLogin) 
         val ip = remote.hostAddress
         if (locked(ip)) return null
         val a = access
-        val full = constantEquals(password, a.password)
-        val guest = !full && !a.guestPassword.isNullOrEmpty() && constantEquals(password, a.guestPassword)
+        val (full, guest) = basicSeen.check(password, a)
         if ((!full && !guest) || a.codeCheck != null) {
             fail(ip, WebLogin.Outcome.BAD_PASSWORD, AuthMethod.PASSWORD, guest)
             return null
@@ -147,8 +166,8 @@ class WebAuth(@Volatile var access: WebAccess, private val onLogin: ((WebLogin) 
             lockLogged.keys.retainAll(failures.keys)
         }
         val a = access
-        val full = constantEquals(password, a.password)
-        val guest = !full && !a.guestPassword.isNullOrEmpty() && constantEquals(password, a.guestPassword)
+        val full = a.isFull(password)
+        val guest = !full && a.isGuest(password)
         if (!full && !guest) return fail(ip, WebLogin.Outcome.BAD_PASSWORD, AuthMethod.PASSWORD).let { Login.Wrong }
         val check = a.codeCheck
         if (check != null && !check(code.orEmpty(), full)) {

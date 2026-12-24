@@ -76,9 +76,14 @@ class WebServer(
     private val limits: HttpLimits = HttpLimits(),
     /** A route's failure, for the app's log; the client gets a 500 without the details. */
     private val onError: (String, Throwable) -> Unit = { _, _ -> },
+    /** LE-35: a link open to every network exists: an outside address is let in, for such a route only. */
+    private val openToAll: () -> Boolean = { false },
 ) : AutoCloseable {
     private val server = ServerSocket(port, BACKLOG, if (bindAll) null else InetAddress.getLoopbackAddress())
     private val slots = Slots(MAX_CONNECTIONS, MAX_PER_ADDRESS)
+
+    /** LE-35: addresses outside the allowed networks have their own few places: they never crowd out the home's. */
+    private val outsideSlots = Slots(MAX_OUTSIDE, MAX_OUTSIDE_PER_ADDRESS)
     private val sockets: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "web-ui").apply { isDaemon = true } }
 
@@ -114,11 +119,13 @@ class WebServer(
         while (open) {
             val s = try { server.accept() } catch (_: SocketException) { break }
             // LE-6: an address outside the allowed networks is dropped before anything is read
-            if (auth.reachable(s.inetAddress) && slots.take(s.inetAddress)) {
+            val inside = auth.reachable(s.inetAddress)
+            val places = if (inside) slots else outsideSlots
+            if ((inside || runCatching(openToAll).getOrDefault(false)) && places.take(s.inetAddress)) {
                 sockets += s
-                runCatching { pool.execute { serve(s) } }.onFailure {
+                runCatching { pool.execute { serve(s, places) } }.onFailure {
                     sockets -= s
-                    slots.give(s.inetAddress)
+                    places.give(s.inetAddress)
                     runCatching { s.close() }
                 }
             } else {
@@ -136,7 +143,7 @@ class WebServer(
     /** Addresses already said as refused: the Journal learns each one once, not each knock of a scanner. */
     private val refusedSeen: MutableSet<InetAddress> = ConcurrentHashMap.newKeySet()
 
-    private fun serve(s: Socket) {
+    private fun serve(s: Socket, places: Slots) {
         try {
             s.use { connection(it) }
         } catch (e: javax.net.ssl.SSLHandshakeException) {
@@ -152,7 +159,7 @@ class WebServer(
             if (open) onError("connexion", e)
         } finally {
             sockets -= s
-            slots.give(s.inetAddress)
+            places.give(s.inetAddress)
         }
     }
 
@@ -199,6 +206,10 @@ class WebServer(
             w.write(HttpResponse.text(e.code, e.message ?: "requête refusée"), keepAlive = false)
             return
         } ?: return
+        if (!auth.reachable(raw.inetAddress)) {
+            w.write(HttpResponse.text(404, "Introuvable"), keepAlive = false)
+            return
+        }
         val host = req.headers["host"]
         if (t.redirect && host != null && WebHosts.ok(host, auth.access.hosts)) w.write(HttpResponse.redirect("https://$host${req.target}", 308), keepAlive = false)
         else w.write(HttpResponse.text(400, "Cette adresse demande HTTPS : https://${host ?: "adresse-du-téléphone"}/"), keepAlive = false)
@@ -263,7 +274,8 @@ class WebServer(
                 is IllegalArgumentException -> HttpResponse.text(400, e.message ?: "requête refusée")
 
                 else -> {
-                    onError(req.path, e)
+                    // a link's token is a key: never written in the log
+                    onError(if (route.outside) route.path + "…" else req.path, e)
                     HttpResponse.text(500, "Erreur interne")
                 }
             }
@@ -279,6 +291,7 @@ class WebServer(
             is Gate.Refused -> return r
             is Gate.Open -> r.route
         }
+        if (route.outside && route.right == Right.PUBLIC) return Gate.Open(route, null)
         val caller = when (val id = auth.identify(req)) {
             is WebAuth.Identity.Signed -> id.caller
             WebAuth.Identity.Anonymous -> null
@@ -287,14 +300,28 @@ class WebServer(
         return rights(auth, req, route, caller) ?: Gate.Open(route, caller)
     }
 
-    /** The host first (a name that reaches us only by DNS rebinding is refused), then the route. */
-    private fun routeOf(req: HttpRequest): Gate = if (!WebHosts.ok(req.headers["host"], auth.access.hosts)) {
-        refuse(421, "Nom refusé : utilisez l'adresse IP de l'appareil, ou ajoutez ce nom dans Réglages › Interface web")
-    } else {
-        when (val m = router.match(req.method, req.path)) {
-            is Router.Match.Found -> Gate.Open(m.route, null)
-            is Router.Match.WrongMethod -> Gate.Refused(HttpResponse.text(405, "Méthode refusée").with("Allow", m.allowed.sorted().joinToString(", ")))
-            Router.Match.Missing -> refuse(404, "Introuvable")
+    /**
+     * A link's route first (LE-35: public, its token is the key, no session nor cookie, so no host check:
+     * a link sent outside is opened under the home's public name); then an outside address gets nothing
+     * else, not even a 405 or a 421 (LE-6); then the host (a name that reaches us only by DNS rebinding
+     * is refused), then the route.
+     */
+    private fun routeOf(req: HttpRequest): Gate {
+        val m = router.match(req.method, req.path)
+        val link = (m as? Router.Match.Found)?.route?.takeIf { it.outside && it.right == Right.PUBLIC }
+        return when {
+            link != null -> Gate.Open(link, null)
+
+            !auth.reachable(req.remote) -> refuse(404, "Introuvable")
+
+            !WebHosts.ok(req.headers["host"], auth.access.hosts) ->
+                refuse(421, "Nom refusé : utilisez l'adresse IP de l'appareil, ou ajoutez ce nom dans Réglages › Interface web")
+
+            m is Router.Match.Found -> Gate.Open(m.route, null)
+
+            m is Router.Match.WrongMethod -> Gate.Refused(HttpResponse.text(405, "Méthode refusée").with("Allow", m.allowed.sorted().joinToString(", ")))
+
+            else -> refuse(404, "Introuvable")
         }
     }
 
@@ -302,6 +329,8 @@ class WebServer(
         const val BACKLOG = 50
         const val MAX_CONNECTIONS = 64
         const val MAX_PER_ADDRESS = 16
+        const val MAX_OUTSIDE = 8
+        const val MAX_OUTSIDE_PER_ADDRESS = 2
         const val PUBLIC_BODY = 64 * 1024
         const val MAX_PER_CONNECTION = 1_000
         const val READ_TIMEOUT_MS = 30_000

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cahier OA, lot 7: map of the app (OA-80). -->
+<resources>
+    <string name="oa_plan_intro">Every page of the app, each at its place. Tap a name to open the page; ▸ unfolds what it holds.</string>
+    <string name="oa_plan_deplier">Unfold</string>
+    <string name="oa_plan_replier">Fold</string>
+    <string name="oa_plan_deplie">unfolded</string>
+    <string name="oa_plan_replie">folded</string>
+</resources>

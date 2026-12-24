@@ -25,6 +25,9 @@ on:
     paths:
       - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/interop/**'
       - 'net-bittorrent/interop/**'
+      - 'net-bittorrent/webui-tests/**'
+      - 'net-bittorrent/src/main/resources/fr/lillite/partage/bittorrent/webui/**'
+      - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/WebUiBrowserTest.kt'
       - '.github/workflows/interop.yml'
       - '.github/scripts/tableaux.py'
       - '.github/scripts/publier-tableaux.sh'
@@ -318,6 +321,41 @@ jobs:
           name: interop-qbittorrent-api
           path: ${{ runner.temp }}/resultats/
           retention-days: 30
+
+  page-web:
+    name: Page web dans Chromium (Playwright, axe-core)
+    needs: moteur
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Moteur natif (libtorrent pour les tests JVM)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: natif-*
+          path: native/out
+          merge-multiple: true
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+      - name: Playwright, axe-core et Chromium
+        run: net-bittorrent/interop/webui-browser.sh
+      - name: Page web contre le vrai serveur
+        run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*WebUiBrowserTest*' -Pwebui.captures="$RUNNER_TEMP/captures-page-web" -Pwebui.require=true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: captures-page-web
+          path: ${{ runner.temp }}/captures-page-web/
+          retention-days: 30
+          if-no-files-found: ignore
 
   matrice:
     name: Matrice et publication

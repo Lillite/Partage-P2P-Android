@@ -1,6 +1,5 @@
 package fr.lillite.partage.ui
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,7 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.KeyboardType
@@ -222,21 +220,6 @@ internal fun Poster(url: String?, modifier: Modifier) {
     Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
         img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
     }
-}
-
-private object PosterCache {
-    private val cache = android.util.LruCache<String, ImageBitmap>(120)
-    fun get(url: String?) = url?.let { cache.get(it) }
-    fun load(url: String): ImageBitmap? = runCatching {
-        if (!url.startsWith("https://")) return null
-        val req = okhttp3.Request.Builder().url(url).header("User-Agent", "PartageP2P").build()
-        fr.lillite.partage.search.I2pSites.newCall(fr.lillite.partage.search.Http.client, req).execute().use { r ->
-            if (!r.isSuccessful) return null
-            val bytes = r.body.bytes().takeIf { it.size < 4 * 1024 * 1024 } ?: return null
-            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()?.also { cache.put(url, it) }
-        }
-    }.getOrNull()
 }
 
 /** The media databases: on or off, their keys (with how to get each one), AniDB, IMDb's files, credits. */

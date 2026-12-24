@@ -46,7 +46,9 @@ public abstract class Traversal {
     public void start() throws JED2KException {
         log.debug("[traversal] start");
         if (startTime == 0) startTime = System.currentTimeMillis();
-        nodeImpl.addTraversalAlgorithm(this); // throws exception in case of duplicate of kad id in running requests or tracker already aborted
+        // throws exception in case of duplicate of kad id in running requests or tracker already aborted;
+        // false: another search of this target runs, this one waits and is started again later (#235)
+        if (!nodeImpl.addTraversalAlgorithm(this)) return;
         numTargetNodes = nodeImpl.getTable().getBucketSize()*2;
         nodeImpl.getTable().touchBucket(target);
         branchFactor = nodeImpl.getSearchBranching();
@@ -109,6 +111,28 @@ public abstract class Traversal {
 
     /** A background search: its requests leave each node's last allowed one to the user's searches. */
     public boolean isBackground() { return false; }
+
+    /**
+     * #235: a search whose answers name only its target (keywords, sources, notes, publishing):
+     * one such search per target at a time, the next one waits (NodeImpl.addTraversalAlgorithm).
+     */
+    public boolean exclusiveTarget() { return false; }
+
+    /** #235: the direct step of a lookup: it follows the lookup at once, never waits behind another search. */
+    private boolean continuation = false;
+
+    public void setContinuation() { continuation = true; }
+
+    public boolean isContinuation() { return continuation; }
+
+    /** #235: this search waits for its target (its listener may be told). */
+    public void queued() { }
+
+    /** #235: this search waited and starts now (before {@link #start()} runs again). */
+    public void resumed() { }
+
+    /** #235: a waiting background search given up for a user's copy of it: it ends with no result. */
+    public void dropped() { }
 
     public String getName() {
         return "[ta]";

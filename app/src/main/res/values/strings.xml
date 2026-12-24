@@ -320,7 +320,13 @@
     <string name="webui_mdp">Mot de passe (8 caractères min.)</string>
     <string name="webui_mdp_invite">Mot de passe invité (lecture seule, facultatif)</string>
     <string name="webui_mdp_invite_aide">L\'invité voit les transferts et les vitesses, sans rien pouvoir changer. 5 erreurs : blocage d\'une minute, puis de plus en plus long</string>
-    <string name="webui_mdp_scelle">Mot de passe enregistré, scellé par le coffre de clés du téléphone (jamais en clair)</string>
+    <string name="webui_mdp_garde">Déjà choisi : laisse vide pour le garder (il n\'est gardé que sous forme d\'empreinte, il ne peut pas être réaffiché)</string>
+    <string name="webui_mdp_invite_garde">Compte invité actif : laisse vide pour garder son mot de passe, ou écris-en un nouveau</string>
+    <string name="webui_retirer_invite">Supprimer le compte invité</string>
+    <string name="webui_invite_retire">Compte invité supprimé</string>
+    <string name="webui_retirer_invite_question">Supprimer le compte invité ? Les navigateurs et applis qui l\'utilisent ne pourront plus se connecter.</string>
+    <string name="webui_annuler_invite">Annuler</string>
+    <string name="webui_mdp_scelle">Mot de passe enregistré sous forme d\'empreinte salée et lente (PBKDF2, comme qBittorrent), scellée par le coffre de clés du téléphone : jamais en clair</string>
     <string name="webui_port">Port</string>
     <string name="webui_enregistrer">Enregistrer</string>
     <string name="webui_enregistre">Enregistré</string>
@@ -400,6 +406,37 @@
     <string name="cpu_limite_taux">Processeur limité (taux choisi) · palier %1$d/%2$d</string>
     <string name="cpu_etat">Maintenant : %1$s</string>
     <string name="cpu_etat_libre">aucune limite</string>
+    <!-- LE-36 : liens temporaires -->
+    <string name="partage_titre">Lien temporaire pour « %1$s »</string>
+    <string name="partage_interface_arretee">Le lien passe par l\'interface web : activez-la d\'abord dans Réglages › Interface web, avec un mot de passe.</string>
+    <string name="partage_aide">Qui a le lien télécharge ce fichier depuis un navigateur, sans compte, jusqu\'à la date choisie ou au nombre de téléchargements. Un téléchargement coupé reprend où il en était.</string>
+    <string name="partage_duree">Valable</string>
+    <string name="partage_duree_1h">1 heure</string>
+    <string name="partage_duree_24h">24 heures</string>
+    <string name="partage_duree_7j">7 jours</string>
+    <string name="partage_max">Téléchargements au plus (0 : sans limite)</string>
+    <string name="partage_tout_reseau">Ouvert à tous les réseaux</string>
+    <string name="partage_tout_reseau_aide">Le téléphone acceptera ce lien, et rien d\'autre, depuis n\'importe quelle adresse. À activer seulement pour envoyer le lien hors de chez vous : le port de l\'interface web doit aussi être joignable depuis Internet (box, VPN ou Tailscale).</string>
+    <string name="partage_creer">Créer le lien</string>
+    <string name="partage_sans_reseau">Lien créé, mais le téléphone n\'est sur aucun réseau : il marchera dès qu\'il en aura un. Il est listé dans Réglages › Interface web.</string>
+    <string name="partage_dehors_aide">Cette adresse est celle du réseau local. Hors de chez vous, remplacez le début par l\'adresse publique ou celle de votre VPN, en gardant la fin « /s/… ».</string>
+    <string name="partage_copier">Copier</string>
+    <string name="partage_envoyer">Envoyer</string>
+    <string name="partage_expire">Valable jusqu\'au %1$s</string>
+    <string name="partage_section">Liens temporaires</string>
+    <string name="partage_section_aide">Les liens encore valables, créés depuis le menu d\'un fichier fini ou depuis la page web. Un lien révoqué ne marche plus, même déjà envoyé.</string>
+    <string name="partage_aucun">Aucun lien temporaire.</string>
+    <string name="partage_telechargements_sur">Téléchargements : %1$d / %2$d</string>
+    <string name="partage_ligne">Jusqu\'au %1$s · %2$s</string>
+    <string name="partage_tous_reseaux">Ouvert à tous les réseaux</string>
+    <string name="partage_dernier">Dernier : %1$s depuis %2$s</string>
+    <string name="partage_revoquer">Révoquer</string>
+    <string name="partage_menu">Lien temporaire…</string>
+    <plurals name="partage_telechargements">
+        <item quantity="one">%1$d téléchargement</item>
+        <item quantity="many">%1$d téléchargements</item>
+        <item quantity="other">%1$d téléchargements</item>
+    </plurals>
     <!-- RS-18 : import d'une instance Prowlarr ou Jackett entière -->
     <string name="sources_import_prowlarr">Tout un Prowlarr (un indexeur par source)</string>
     <string name="sources_import_jackett">Tout un Jackett (un indexeur par source)</string>
@@ -556,6 +593,51 @@
     <string name="lecteur_ips">i/s</string>
     <string name="lecteur_infos_media">Infos du média</string>
     <string name="lecteur_planche_menu">Planche de captures</string>
+    <string name="flux_direct_mots">Filtrer par mots</string>
+    <string name="flux_direct_mots_aide">Chaque mot doit commencer un mot du nom ; « -mot » écarte les noms qui le contiennent.</string>
+    <!-- RS-37, RS-41 -->
+    <string name="partout_titre">Chercher partout</string>
+    <string name="partout_aide">Toutes les sources sûres sont allumées : DHT et ses échanges, index des torrents et ce qui le remplit, scrapes, échange de sources et index local eMule, moisson des serveurs, recherche en direct, sources des résultats demandées aux trackers publics, Internet Archive, PeerTube, Flux lu en arrière-plan. Chaque source garde son propre interrupteur. Coupé, chaque source revient comme avant.</string>
+    <plurals name="partout_coupees">
+        <item quantity="one">%1$d source sûre est coupée. Allumer pour tout chercher ; coupé, chaque source revient comme avant.</item>
+        <item quantity="many">%1$d sources sûres sont coupées. Allumer pour tout chercher ; coupé, chaque source revient comme avant.</item>
+        <item quantity="other">%1$d sources sûres sont coupées. Allumer pour tout chercher ; coupé, chaque source revient comme avant.</item>
+    </plurals>
+    <string name="ou_ouvrir">Où je cherche : ce que chaque source apporte</string>
+    <string name="ou_aide">Chaque site, indexeur, réseau et index interrogé par tes recherches : s\'il répond, reste muet ou demande une vérification, et combien de fichiers lui seul a donnés. Seuls les noms sont gardés, jamais d\'adresse.</string>
+    <string name="ou_tout">Tout (%1$d)</string>
+    <string name="ou_repond">Répond</string>
+    <string name="ou_muet">Muet</string>
+    <string name="ou_bloque">Bloqué : à vérifier</string>
+    <string name="ou_erreur">En erreur</string>
+    <string name="ou_inconnu">Pas encore interrogé</string>
+    <string name="ou_etat_reseaux">État des réseaux</string>
+    <string name="ou_sources">Sources de la recherche</string>
+    <string name="ou_oublier">Tout oublier</string>
+    <string name="ou_vide">Rien encore : lance une recherche, chaque source y apparaîtra.</string>
+    <string name="ou_jamais">jamais</string>
+    <string name="ou_derniere_reponse">Dernière réponse : %1$s</string>
+    <string name="ou_bloque_aide">Le site demande une vérification à la main (Cloudflare, captcha, connexion ou clé) : touche son nom dans une recherche.</string>
+    <plurals name="ou_recherches">
+        <item quantity="one">%1$d recherche</item>
+        <item quantity="many">%1$d recherches</item>
+        <item quantity="other">%1$d recherches</item>
+    </plurals>
+    <plurals name="ou_resultats">
+        <item quantity="one">%1$d résultat</item>
+        <item quantity="many">%1$d résultats</item>
+        <item quantity="other">%1$d résultats</item>
+    </plurals>
+    <plurals name="ou_seul">
+        <item quantity="one">%1$d trouvé là seulement</item>
+        <item quantity="many">%1$d trouvés là seulement</item>
+        <item quantity="other">%1$d trouvés là seulement</item>
+    </plurals>
+    <string name="recherche_peut_etre_aussi">peut-être aussi sur %1$s</string>
+    <string name="recherche_peut_etre_aide">Même taille exacte et nom proche sur l\'autre réseau : peut-être le même fichier, sans preuve. Les deux résultats restent séparés.</string>
+    <string name="recherche_voir_autre">Voir le résultat sur %1$s</string>
+    <string name="recherche_sources_par_reseau">Le même fichier, prouvé par son empreinte. Sources : BitTorrent %1$d · eMule %2$d</string>
+    <string name="recherche_telecharger_par">Télécharger par %1$s</string>
     <string name="recherche_compter_sources">Compter les sources des résultats</string>
     <string name="recherche_compter_sources_aide">Beaucoup de sites ne donnent qu\'un lien magnet, sans sources. L\'appli les demande alors aux trackers publics, par paquets, jamais pour un torrent privé ni à travers un proxy.</string>
     <string name="recherche_compter_sources_dht">Demander aussi à la DHT</string>

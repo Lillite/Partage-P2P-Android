@@ -57,4 +57,8 @@ public class Publish extends Direct {
     public String getName() {
         return "[publish " + request.getClass().getSimpleName() + "]";
     }
+
+    /** #235: one search of this target at a time (its answers name only the target). */
+    @Override
+    public boolean exclusiveTarget() { return true; }
 }

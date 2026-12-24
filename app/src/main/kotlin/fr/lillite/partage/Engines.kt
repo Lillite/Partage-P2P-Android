@@ -1800,6 +1800,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
     @Volatile var webUiProblem: fr.lillite.partage.webui.WebUiProblem? = null
         private set
 
+    /** LE-35: temporary links to finished files, sealed on the disk; each download is logged. */
+    val webShares by lazy {
+        fr.lillite.partage.bittorrent.web.WebShares(File(context.filesDir, "webui-shares.bin")) { sh, d -> Journal.i("Interface web", "Lien temporaire « ${sh.name} » téléchargé depuis ${d.address}") }
+    }
+
     /** The web interface's server listens now (RX: read from the server itself, not from the settings). */
     val webUiRunning: Boolean get() = webUi != null
 
@@ -1832,11 +1837,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     /** The web interface has a password (sealed, LE-8): it can be turned on. */
-    val webUiPasswordSet: Boolean get() = webUiSecrets.state.value.password.length >= fr.lillite.partage.bittorrent.web.WebAccess.MIN_PASSWORD
+    val webUiPasswordSet: Boolean get() = webUiSecrets.state.value.let { it.passwordSet || it.password.length >= fr.lillite.partage.bittorrent.web.WebAccess.MIN_PASSWORD }
 
-    /** LE-8: saves the passwords sealed, then restarts the interface with them. */
-    fun setWebUiPasswords(password: String, guest: String) {
-        webUiSecrets.setPasswords(password, guest)
+    /** LE-8: saves the passwords' hashes sealed (an empty field keeps its password), then restarts the interface with them. */
+    fun setWebUiPasswords(password: String, guest: String, removeGuest: Boolean = false) {
+        webUiSecrets.setPasswords(password, guest, removeGuest)
         applyWebUi()
     }
 
@@ -1857,15 +1862,14 @@ class Engines(private val context: Context, val prefs: Prefs) {
         migrateWebUiPasswords(s)
         watchWebUiKeys.start()
         val secrets = webUiSecrets.state.value
-        val password = secrets.password.ifEmpty { s.webUiPassword }
-        val guest = secrets.guest.ifEmpty { s.webUiGuestPassword }
-        val want = s.webUi && started && password.length >= 8
+        val p = WebUiPasswords.of(secrets, s)
+        val want = s.webUi && started && p.ready
         val cur = webUi
         val totp = if (s.webUiTotp) webUiTotpSecret() else null
         // Code asked but its key unreadable: the interface stays closed rather than open with the password only.
         val totpMissing = s.webUiTotp && totp == null
         val keys = listOf(
-            password, guest, totp.orEmpty(), s.webUiPort, s.webUiHttps, s.webUiHttpsRedirect, s.webUiAllowed, s.webUiTrusted, s.webUiHosts, s.webUiQbtApi,
+            p.password, p.guest, secrets.hash, secrets.guestHash, totp.orEmpty(), s.webUiPort, s.webUiHttps, s.webUiHttpsRedirect, s.webUiAllowed, s.webUiTrusted, s.webUiHosts, s.webUiQbtApi,
             webUiCert.imported, webUiCertVersion,
         ).joinToString("\u0000")
         if (cur != null && (!want || cur.port != s.webUiPort || webUiKeys != keys)) {
@@ -1882,7 +1886,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             Journal.w("Interface web", "Code à usage unique activé sans clé lisible : interface web fermée")
             return
         }
-        if (want && webUi == null) startWebUi(s, password, guest, totp)
+        if (want && webUi == null) startWebUi(s, p, totp)
     }
 
     /**
@@ -1923,7 +1927,29 @@ class Engines(private val context: Context, val prefs: Prefs) {
         applyWebUi()
     }
 
-    private fun startWebUi(s: UserSettings, password: String, guest: String, totp: String?) {
+    /** The passwords the server checks: hashes, or clear values while they could not be migrated. */
+    private class WebUiPasswords(
+        val password: String,
+        val guest: String,
+        val hash: fr.lillite.partage.bittorrent.web.PasswordHash?,
+        val guestHash: fr.lillite.partage.bittorrent.web.PasswordHash?,
+    ) {
+        val ready: Boolean get() = hash != null || password.length >= fr.lillite.partage.bittorrent.web.WebAccess.MIN_PASSWORD
+
+        companion object {
+            /** Only hashes once migrated; clear values only while a migration could not be written. */
+            fun of(secrets: fr.lillite.partage.webui.WebUiSecrets.State, s: UserSettings): WebUiPasswords {
+                val hash = secrets.passwordHash()
+                return if (hash != null) {
+                    WebUiPasswords("", "", hash, secrets.guestPasswordHash())
+                } else {
+                    WebUiPasswords(secrets.password.ifEmpty { s.webUiPassword }, secrets.guest.ifEmpty { s.webUiGuestPassword }, null, null)
+                }
+            }
+        }
+    }
+
+    private fun startWebUi(s: UserSettings, p: WebUiPasswords, totp: String?) {
         webUiError = null
         webUiProblem = null
         // HTTPS asked but its certificate unusable: closed rather than open in plain HTTP
@@ -1940,13 +1966,16 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val allowed = fr.lillite.partage.bittorrent.web.Cidr.parseList(s.webUiAllowed).ifEmpty { fr.lillite.partage.bittorrent.web.Cidr.LOCAL }
         webUi = runCatching {
             fr.lillite.partage.bittorrent.WebUiServer(
-                torrent, s.webUiPort, password, others = listOf(ed2k),
-                guestPassword = guest.takeIf { it.length >= 8 && it != password },
+                torrent, s.webUiPort, p.password, others = listOf(ed2k),
+                guestPassword = p.guest.takeIf { it.length >= 8 && it != p.password },
+                passwordHash = p.hash,
+                guestHash = p.guestHash,
                 totpSecret = totp, onLogin = ::onWebLogin,
                 tls = tls, apiKeys = webUiSecrets.apiKeys(), allowed = allowed,
                 trusted = fr.lillite.partage.bittorrent.web.Cidr.parseList(s.webUiTrusted),
                 hosts = s.webUiHosts.lines().map { it.trim() }.filter { it.isNotEmpty() },
                 qbt = if (s.webUiQbtApi) fr.lillite.partage.bittorrent.QbtSetup(qbtHooks, File(context.filesDir, "qbt-api")) else null,
+                shares = webShares,
                 // a browser that refuses the certificate ends its handshake: a warning, not an error
                 onError = { what, e -> if (e is java.io.IOException) Journal.w("Interface web", what, e) else Journal.e("Interface web", what, e) },
             )
@@ -2040,8 +2069,18 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // RS-92: the presets follow this phone's measured safe number of active torrents (set at the app's
         // start, before the settings are read; here again for a caller that came first)
         if (ActiveLimits.phone == null) ActiveLimits.phone = ActiveLimits.Phone(totalRam(), ActiveLimits.fdLimit())
-        val saved = prefs.settings.value.bt ?: return BtSettings.preset(BtProfile.recommended(totalRam())).copy(activeRev = 1).also { bt ->
-            prefs.update { it.copy(bt = bt) }
+        // RS-41: « Chercher partout » is on from the start, whatever profile suits the phone
+        val saved = prefs.settings.value.bt ?: run {
+            val preset = BtSettings.preset(BtProfile.recommended(totalRam())).copy(activeRev = ActiveLimits.ACTIVE_REV)
+            // a real new install only: settings imported or reset without BitTorrent keep their own sources
+            prefs.update { s ->
+                when {
+                    s.bt != null -> s
+                    s.everywherePending -> fr.lillite.partage.networks.SearchEverywhere.firstLaunch(s, preset).copy(everywherePending = false)
+                    else -> s.copy(bt = preset)
+                }
+            }
+            return prefs.settings.value.bt ?: preset
         }
         return saved.withMeasuredActive().also { moved ->
             if (moved != saved) prefs.update { it.copy(bt = it.bt?.withMeasuredActive()) }
@@ -2089,7 +2128,28 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // DG-32: Sepia Search has no list of latest videos; without a server added, the PeerTube
         // feed reads Framatube's (its own videos and the servers it follows) instead of nothing.
         if (tubes.isEmpty() && s.peertube) list += fr.lillite.partage.search.PeerTubeSource(fr.lillite.partage.search.FluxRecommandes.PEERTUBE_NAME, fr.lillite.partage.search.FluxRecommandes.PEERTUBE_URL)
+        // RS-42: each Torznab indexer of the user (Jackett, Prowlarr, bitmagnet) gives its latest
+        // uploads too; never one reached through I2P, which the feed would ask in the clear
+        if (s.bittorrent) {
+            // nor Jackett's « all » indexer, which asks every tracker behind it at once
+            s.indexers.filter { it.enabled && it.kind !in NOT_TORZNAB && !fr.lillite.partage.search.I2pSites.isI2pUrl(it.url) && !jackettAll(it.url) }
+                .forEach { list += torznabOf(it) }
+        }
         return list
+    }
+
+    /**
+     * A Torznab indexer of the user. bitmagnet answers under /torznab (pages through offset); it
+     * is the user's own DHT crawler, public: its latest uploads are the sites' (RS-42). Any other
+     * may front private trackers: the sites with an account.
+     */
+    private fun torznabOf(it: Indexer): TorznabSource = if (it.kind == "bitmagnet") {
+        TorznabSource(
+            it.name, it.url.trimEnd('/').removeSuffix("/torznab/api").removeSuffix("/torznab") + "/torznab/api", it.apiKey,
+            feedOrigin = fr.lillite.partage.core.FeedOrigin.SITES,
+        )
+    } else {
+        TorznabSource(it.name, it.url, it.apiKey)
     }
 
     /**
@@ -2200,9 +2260,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 "rss" -> RssSearchSource(it.name, it.url, countable = false)
                 "peertube" -> fr.lillite.partage.search.PeerTubeSource(it.name, it.url.trimEnd('/'))
                 "page" -> fr.lillite.partage.search.MagnetPageSource(it.name, it.url, pages = if (it.url.contains("{p}")) 2 else 1, countable = false)
-                // bitmagnet answers Torznab under /torznab (pages through offset)
-                "bitmagnet" -> TorznabSource(it.name, it.url.trimEnd('/').removeSuffix("/torznab/api").removeSuffix("/torznab") + "/torznab/api", it.apiKey)
-                else -> TorznabSource(it.name, it.url, it.apiKey)
+                else -> torznabOf(it)
             } to fr.lillite.partage.search.I2pSites.isI2pUrl(it.url)
         }
     }
@@ -2459,8 +2517,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** The searches typed (files and works), on the phone only; off when the user asks. */
     val searchHistory = fr.lillite.partage.core.SearchHistory(File(context.filesDir, "historique-recherches.tsv"))
 
+    /** RS-37: what each source of the search did (« Où je cherche »), names only. */
+    val searchReach = fr.lillite.partage.core.SearchReach(File(context.filesDir, "ou-je-cherche.json"))
+
     /** OA-33/OA-34: the recent searches of « Rechercher partout », in their own private file (never in the settings). */
     val findRecent = fr.lillite.partage.core.find.FindRecentList(File(context.filesDir, "recherches-partout.txt"))
+
+    /** OA-70, OA-71: the pinned pages and settings, and those opened last (private files, in the full backup). */
+    val pins = fr.lillite.partage.core.find.FindEntryList(File(context.filesDir, "epingles.txt"), fr.lillite.partage.core.find.FindPins.PIN_MAX)
+    val recentPages = fr.lillite.partage.core.find.FindEntryList(File(context.filesDir, "pages-recentes.txt"), fr.lillite.partage.core.find.FindPins.RECENT_MAX)
 
     init {
         // Right away (a search at start-up), then at each change.
@@ -2703,7 +2768,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                     )
                     // Rebuilt when the choice, the rhythm or a site's settings (keys, mirror, session) change.
                     val key = listOf(want, s.fluxLiveMinutes, s.internetArchive, s.peertube, s.bittorrent, s.disabledSources,
-                        s.indexers.filter { it.kind == "peertube" }, sites.state.value, sites.secrets.value.hashCode())
+                        s.indexers.filter { it.kind !in setOf("rss", "page") }, sites.state.value, sites.secrets.value.hashCode())
                     if (key != running) {
                         job?.cancel(); running = key
                         val sources = if (want.isEmpty()) emptyList() else feedSources().filter { it.feedOrigin in want }
@@ -3349,3 +3414,9 @@ private const val LSD_PORT = 6771
 
 /** CX-56: how long after a network change I2P's peer test still speaks of the previous network. */
 private const val I2P_RETEST_MS = 10 * 60_000L
+
+/** RS-42: Jackett's aggregate indexer (/api/v2.0/indexers/all/…), which fans out to every tracker it fronts. */
+private fun jackettAll(url: String): Boolean = url.contains("/indexers/all/", ignoreCase = true)
+
+/** RS-42: the kinds of indexer that are not Torznab (every other kind is read as Torznab, as in the search). */
+private val NOT_TORZNAB = setOf("rss", "peertube", "page")

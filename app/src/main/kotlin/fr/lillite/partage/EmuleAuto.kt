@@ -25,17 +25,22 @@ object EmuleAuto {
     const val MIN_MEMORY_MB = 2_560L
     const val MIN_CORES = 4
 
-    data class Choice(val profile: EmuleProfile, val reason: String)
+    /** [reason] in French (journal, tests); [shownReason] in the app's language (lot L3), the same in French. */
+    data class Choice(val profile: EmuleProfile, val reason: String, val shownReason: String = reason)
 
     /** The profile for [device] on the current network ([mobile]: mobile data). */
     fun choose(device: DeviceClass, mobile: Boolean): Choice {
         val small = device.memoryMb in 1 until MIN_MEMORY_MB || device.cores in 1 until MIN_CORES
         val where = if (mobile) "en données mobiles" else "en Wi-Fi"
-        return if (small) Choice(
-            EmuleProfile.BALANCED,
-            "Téléphone à ${memoryLabel(device.memoryMb)} de mémoire et ${device.cores} cœurs : " +
-                "réglages d'eMule (300 connexions) pour ne pas le saturer ; recherches et sources restent illimitées",
-        ) else Choice(EmuleProfile.MAX_SPEED, "Téléphone récent $where : tout au maximum")
+        return if (small) {
+            val reason = "Téléphone à ${memoryLabel(device.memoryMb)} de mémoire et ${device.cores} cœurs : " +
+                "réglages d'eMule (300 connexions) pour ne pas le saturer ; recherches et sources restent illimitées"
+            val shown = EmuleCatalogTexts.of("reason.small")?.replace("%1\$s", memoryLabelEn(device.memoryMb))?.replace("%2\$s", device.cores.toString())
+            Choice(EmuleProfile.BALANCED, reason, shown ?: reason)
+        } else {
+            val reason = "Téléphone récent $where : tout au maximum"
+            Choice(EmuleProfile.MAX_SPEED, reason, EmuleCatalogTexts.of(if (mobile) "reason.recent.mobile" else "reason.recent.wifi") ?: reason)
+        }
     }
 
     /**
@@ -84,4 +89,6 @@ object EmuleAuto {
     val FACTORY = EmuleProfile.MAX_SPEED
 
     private fun memoryLabel(mb: Long): String = if (mb >= 1_024) "${(mb + 512) / 1_024} Go" else "$mb Mo"
+
+    private fun memoryLabelEn(mb: Long): String = if (mb >= 1_024) "${(mb + 512) / 1_024} GB" else "$mb MB"
 }

@@ -147,6 +147,35 @@
 - After a size change, "Keep this display?": without an answer, the previous display comes back after 15 seconds.
 - "Undo changes", "Reset display", and as a fallback a long press on the icon: "Default display".
 
+# Adding a torrent and its details
+- Add window: the files as a folder tree (a folder's box covers all its content, filter by name or type, sorting), an editable torrent name and the content layout (original, subfolder or no subfolder) with the final path shown.
+- Also when adding: free space against the chosen size, first and last pieces first, and limits of the torrent itself (speeds, connections, uploads, ratio and seeding time).
+- A torrent's details now have eight tabs: Chart (speeds over two minutes and over an hour), Log (what happens to this torrent) and Advanced (wasted data, failed pieces, last exchanges) are new.
+- Files tab as a tree: priority or renaming of a whole folder, batch renaming (text or regular expression, numbering, preview), availability of each file, open or share a finished file. The flat list is one tap away.
+- Peers sorted and filtered, a card for each peer with its flags explained and its host name on request; swarm view and priority of a range of pieces in the Pieces tab.
+- Info: comment, author, date and source of the torrent, time left before the target ratio, DHT, PEX and local discovery per torrent (greyed out for a private torrent), I2P only, super-seeding, report to copy or share.
+- QR code of the magnet link, more values to copy, and "Move…" for several selected torrents at once.
+
+# Organising BitTorrent downloads
+- New page Settings › BitTorrent › Organisation: folder for downloads in progress (the files join their final folder once complete), folder per category and subcategory, copy of the .torrent files when added and when finished.
+- Files not to download by pattern ("*.exe", "*sample*"…), ".!pp" suffix on incomplete files, finished files announced to the gallery, automatic check of .sfv and .md5 files.
+- Watched folders: a .torrent or .magnet dropped in is added on its own.
+- Add rules (by tracker, name, label or category) and presets offered in the add window, which also warns about probable fakes.
+- Action at the end of a download, at a seeding limit (including an inactivity limit) and when everything is finished; automatic stop when the metadata arrives or after the check.
+- Files tab: text of a .nfo, content of a .zip archive still downloading, move a single file, data already elsewhere, download order of the files.
+- "xs=" and "as=" magnet links are used (never outside its tracker for a private torrent), write speed of the folders measured (also in App health), memory cards and USB keys in the folder picker.
+
+# BitTorrent automation, speeds and security
+- Three new pages in Settings › Tools: Automation, Advanced speeds and BitTorrent security, also found by the settings search.
+- Weekly grid hour by hour (full speed, reduced speed, upload only, download only, pause), automatic removal by ratio, age or free space with a preview (off by default), seeding of the rarest torrents, restart of torrents with no peer, periodic recheck.
+- High, normal or low speed priority per torrent, limits shared by category, label or group, separate limits for µTP, speed test that suggests limits.
+- Mobile data: limits of its own, seeding only on Wi-Fi or while charging, monthly quota with alert and pause, roaming, calls and videos.
+- Trackers: "in error", "warning" and "none working" filters with their count, figures of each tracker, replacement of a tracker everywhere, personal list, settings per tracker, alert when a torrent is replaced by a newer version.
+- Security: leechers and banned clients (off by default), filter by country, several block lists, everything paused if the VPN drops, port opened by the VPN (NAT-PMP).
+- RSS feeds: cookies and headers kept encrypted, rules that find the .torrent from an item's page. History: filters, download time and final ratio.
+- I2P no longer stays stuck at start when a reseed server does not answer.
+- A private torrent never gets a tracker added or replaced by the app.
+
 # Origins, projects and licences
 - New page in Settings › Application: where each function of the app comes from (eMule, BitTorrent, tools, protocols or our own), with its state (done, in progress, planned).
 - Search without worrying about accents or capitals, filters by state, origin and family, full details in one tap.
@@ -209,8 +238,30 @@
 
 # The Feed in English
 - The Feed, its rules, its quality profiles and the RSS feeds show in English when the app is in English (Settings › Appearance › Language). The names of your feeds, rules and folders stay the ones you chose.
+- The tools (create a torrent, IP filter, statistics, trackers), My files (trash, space used, hashes, RAR extension) and the automation (backups, moving to a new phone, profiles and rules, traffic summary, Tasker) show in English too.
+- Settings › Appearance and display and the eMule settings show in English too, and "Search everywhere" finds the settings in the language of the app.
+- The help of each eMule setting, the profiles, the icon's shortcuts, the Journal and diagnostic page, "Keep the app active", the Health centre and Protection show in English too.
+- The eMule tab (transfers, shared, uploads, servers, Kad, clients, directory), the eMule state page and its assistant show in English too.
+- The BitTorrent tab (list, torrent detail, adding, statistics, DHT, automation, seedbox) shows in English too.
+- Home, All networks, the first-start assistant, the Updates page, messages, organizing downloads, the folder browser, the search sites, the wish list and Origins show in English too.
+- In All networks, the state of each network and the result of its “Check” button, and the items of the Health center, show in English too.
+- The bottom bar and the More page, eMule's scheduler and IRC, a torrent's file tools, a feed's connection settings, the charts, the Feed alerts, the lock screen and the widgets show in English too.
+- The messages of updates and extensions, of added feeds and of the BitTorrent mobile data quota show in English too.
+- The lines of All networks, their families, choices and values show in English too; the page's search finds the words of both languages.
+- The glossary (Settings › Help and glossary) and the “?” buttons of the settings show in English too, and find the English words of the settings.
+- Download notifications (progress, BitTorrent, finished files, archives, wishes, saved searches, quiet hours summary) follow the app's language.
+
+# Pins, recent pages and map of the app
+- A star at the top of each page pins it; so does a long press on a page or a setting in "Search everywhere". Pinned lines are at the top of Settings, of their network's Settings sub-tab and of the search, in the order you choose.
+- "Opened recently": the last 8 pages and settings opened, cleared in one tap or not remembered at all.
+- Settings › Map of the app: every page, each at its place, to unfold; a tap opens the page.
+- "What's new" has a "Go there" button on each item, and a guided tour shows where things are since the reorganisation (to see again from Settings).
 
 ## 2026-12-24
+# What's new in English
+- In English, "What's new" and the history of versions (Settings › What's new) are shown in English, dates included; an item not translated yet stays in French rather than showing a wrong text.
+- The window of a link copied or shared from another app, the search sources (Torznab indexers, bitmagnet, PeerTube, RSS feeds) and the state of the engines are also shown in English.
+
 # Built-in player
 - « Play » on a film or a song of a torrent, of eMule or of « My files » opens the app's player, full screen, even while it downloads: the bar shows what is already there and a jump asks first for the pieces it needs.
 - Audio, video and subtitle tracks to choose, preferred languages, chapters, speed from 0.25× to 4×, adjustable 10 s jumps.

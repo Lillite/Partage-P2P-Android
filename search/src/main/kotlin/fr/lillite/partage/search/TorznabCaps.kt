@@ -22,6 +22,9 @@ data class TorznabCaps(
     /** The page size to ask: the indexer's largest, bounded so one answer stays small. */
     fun pageSize(): Int = (maxLimit ?: defaultLimit ?: TorznabSource.PAGE).coerceIn(1, MAX_PAGE)
 
+    /** RS-42: the page of latest uploads, of the indexer's default size, as an RSS sync asks it. */
+    fun recentPageSize(): Int = (defaultLimit ?: TorznabSource.PAGE).coerceIn(1, MAX_PAGE)
+
     /** Parameters of [mode] when the indexer has it on; null when it does not. */
     fun params(mode: String): Set<String>? = modes[mode]
 
