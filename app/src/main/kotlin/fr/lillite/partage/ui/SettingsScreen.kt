@@ -147,6 +147,7 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "schedule" -> SchedulerScreen(vm)
         "stats" -> StatsScreen(vm)
         "index" -> IndexScreen(vm)
+        "where" -> WhereScreen(vm)
         "rss" -> RssScreen(vm)
         // JD-2: the four old pages are parts of one page, opened where the old one was
         "diagnostic", "crashes", "journal", "health", "bug" -> DiagnosticHubScreen(vm, p)
@@ -249,6 +250,7 @@ internal fun pageTitle(p: String) = when (p) {
     "schedule" -> "Vitesse réduite et planificateur"
     "stats" -> "Statistiques"
     "index" -> "Index des torrents"
+    "where" -> "Où je cherche"
     "rss" -> "Flux RSS et téléchargement automatique"
     "raw" -> "Éditeur brut libtorrent"
     "organize" -> "Organisation des téléchargements"

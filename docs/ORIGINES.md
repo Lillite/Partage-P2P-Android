@@ -1574,11 +1574,11 @@ Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accept
 | RS-34 |Recherche de sources Kad relancée sur les nœuds muets | eMule Kad | eMule | — | — | Kad | jed2k | — | Réimplémentation | Partiel, PR 230 : codé, coupé par défaut (gain non isolé au banc) |
 | RS-35 |Notes Kad dans les résultats | eMule Kad | eMule | — | — | Kad | net-ed2k | — | Réimplémentation | Fait, PR 230 |
 | RS-36 |Sources croisées eMule et BitTorrent | Cahier RS | eMule | libtorrent | — | — | core | — | Réimplémentation | Partiel, lot 5 (un résultat prouvé se télécharge par l'un ou l'autre réseau, sources de chacun affichées ; le partage des morceaux entre les deux réseaux viendra avec le téléchargement croisé) |
-| RS-37 |Écran « Où je cherche » | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 9 |
+| RS-37 |Écran « Où je cherche » | Cahier RS | — | — | — | — | app | — | Réimplémentation | Fait, lot 9 (première partie) |
 | RS-38 |Nœuds d'amorçage morts sautés | Cahier RS | — | libtorrent | — | BEP 5 | net-bittorrent | — | Réimplémentation | Prévu, lot 7 |
 | RS-39 |Robot de veille des réseaux | Cahier RS | — | — | GitHub Actions | — | CI (veille-reseaux, veille_reseaux.py) | — | Réimplémentation | Fait, lot 9 (deuxième partie) |
 | RS-40 |Banc IPv6 | Cahier RS | — | — | GitHub Actions | IPv6 | CI | — | Réimplémentation | Partiel, lot 9 : la veille des réseaux (RS-39) mesure chaque lundi la part des nœuds DHT IPv6 annoncés (BEP 32) ; un banc de pairs IPv6 réels attend une machine qui joint l'IPv6 (aucune chez GitHub) |
-| RS-41 |Interrupteur « Chercher partout » | Cahier RS | — | — | — | — | app | — | Réimplémentation | Prévu, lot 9 |
+| RS-41 |Interrupteur « Chercher partout » | Cahier RS | — | — | — | — | app | — | Réimplémentation | Fait, lot 9 (première partie) |
 | RS-42 |Indexeurs comme flux | Torznab | — | — | Jackett, Prowlarr | Torznab | search + app | — | Réimplémentation | Prévu, lot 8 |
 | RS-43 |Entrées de Flux enrichies | Cahier RS | — | — | — | RSS | app | — | Réimplémentation | Prévu, lot 8 |
 | RS-44 |Kad en version 0x0a (exigences des versions 6 à 9 : OP_FWCHECKUDPREQ, obfuscation UDP, rappels directs, FIREWALLED2, HELLO_RES_ACK, AICH dans les mots-clés) | eMule 0.72a opcodes.h ; aMule PR 1297 | eMule, eMuleAI, emule-qt | — | — | Kad | jed2k | — | Réimplémentation | Prévu, lot 10 |
