@@ -270,5 +270,12 @@ class Branchement(unittest.TestCase):
                 titre = re.search(r"^name: (.+)$", texte, re.M).group(1).strip()
                 self.assertIn(f"      - {titre}\n", signal, nom)
 
+    def test_un_robot_saute_n_occupe_pas_de_machine_mais_un_annule_reste_lu(self):
+        with open(os.path.join(RACINE, ".github", "workflows", "tests-instables.yml"), encoding="utf-8") as fh:
+            signal = fh.read()
+        gardes = re.findall(r"^    if: (.+)$", signal, re.M)
+        self.assertEqual(gardes, ["github.event.workflow_run.conclusion != 'skipped'"])
+        self.assertNotIn("cancelled", gardes[0])
+
 if __name__ == "__main__":
     unittest.main()
