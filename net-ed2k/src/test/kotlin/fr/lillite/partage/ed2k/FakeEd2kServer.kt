@@ -155,19 +155,7 @@ class FakeEd2kServer(
                     }
                 }
 
-                0x1C -> { // OP_CALLBACKREQUEST <ID 4>: tell that low ID to connect to the asker
-                    val id = ByteBuffer.wrap(data, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int
-                    callbacks += id
-                    val asker = logged.values.firstOrNull { it.out === out }
-                    val target = logged[id]
-                    if (target == null || asker == null) {
-                        callbackLog += "${java.time.LocalTime.now()} rappel de $id refusé (" + (if (target == null) "ID inconnue" else "demandeur inconnu") + ")"
-                        send(out, 0x36) { putInt(id) } // OP_CALLBACK_FAIL
-                    } else {
-                        callbackLog += "${java.time.LocalTime.now()} rappel de $id relayé vers ${target.ip.hostAddress} (demandé par ${asker.ip.hostAddress}:${asker.port})"
-                        synchronized(target.out) { send(target.out, 0x35) { put(asker.ip.address).putShort(asker.port.toShort()) } } // OP_CALLBACKREQUESTED
-                    }
-                }
+                0x1C -> callback(out, ByteBuffer.wrap(data, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int)
 
                 else -> Unit
             }
@@ -177,5 +165,19 @@ class FakeEd2kServer(
     fun dropClients() { clients.forEach { runCatching { it.close() } }; clients.clear() }
 
     override fun close() { closed = true; runCatching { server.close() }; dropClients() }
+
+    /** OP_CALLBACKREQUEST <ID 4>: tell that low ID to connect to the asker. */
+    private fun callback(out: OutputStream, id: Int) {
+        callbacks += id
+        val asker = logged.values.firstOrNull { it.out === out }
+        val target = logged[id]
+        if (target == null || asker == null) {
+            callbackLog += "${java.time.LocalTime.now()} rappel de $id refusé (" + (if (target == null) "ID inconnue" else "demandeur inconnu") + ")"
+            send(out, 0x36) { putInt(id) } // OP_CALLBACK_FAIL
+        } else {
+            callbackLog += "${java.time.LocalTime.now()} rappel de $id relayé vers ${target.ip.hostAddress} (demandé par ${asker.ip.hostAddress}:${asker.port})"
+            synchronized(target.out) { send(target.out, 0x35) { put(asker.ip.address).putShort(asker.port.toShort()) } } // OP_CALLBACKREQUESTED
+        }
+    }
 }
 
