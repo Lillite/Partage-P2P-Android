@@ -5,6 +5,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -200,6 +201,8 @@ private fun TorrentRow(model: RemoteModel, t: RemoteTorrent) {
                     action()
                 })
             }
+            // the menu says it is open (tests), whatever the app's language
+            Spacer(Modifier.testTag("distant-menu"))
             if (t.state.stopped) item(R.string.distants_demarrer) { model.act { start(h) } } else item(R.string.distants_arreter) { model.act { stop(h) } }
             item(R.string.distants_fichiers) { detail = true }
             item(R.string.distants_reverifier) { model.act { recheck(h) } }

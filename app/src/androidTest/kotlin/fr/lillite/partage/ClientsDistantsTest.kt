@@ -142,11 +142,14 @@ class ClientsDistantsTest {
         deuxThemes("clients-distants")
         // the row may be cut by the bottom of a small screen (Android 17 emulator): brought into view
         // first, then tapped again if the tap fell while the list was being drawn again (every 2 s)
-        val menu = hasText(app.getString(R.string.distants_arreter))
+        // the open menu by its tag, then its first item in the language the screen really shows
+        val menu = hasTestTag("distant-menu")
         repeat(3) {
             if (compose.onAllNodes(menu, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) return@repeat
-            // the row is there again (the page is drawn anew after the theme change and at each refresh)
+            // the row is there again (the page is drawn anew after the theme change and at each refresh);
+            // a screen rebuilt by the theme change is brought back to the page
             val row = hasTestTag("distant-aa")
+            if (compose.onAllNodes(row).fetchSemanticsNodes().isEmpty()) compose.runOnUiThread { vm.openSettings("remotes") }
             runCatching { compose.waitUntil(10_000) { compose.onAllNodes(row).fetchSemanticsNodes().size == 1 } }
             // brought into view at each try, since the list is drawn again
             runCatching { compose.onNode(row).performScrollTo() }
@@ -156,6 +159,7 @@ class ClientsDistantsTest {
             runCatching { compose.waitUntil(5_000) { compose.onAllNodes(menu, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
         }
         attendre("menu du torrent", menu)
+        attendre("arrêter dans le menu", hasText(compose.activity.getString(R.string.distants_arreter)))
         capturer("clients-distants-menu")
     }
 
@@ -167,7 +171,7 @@ class ClientsDistantsTest {
         attendre("question du certificat", hasTestTag("distant-certificat"))
         attendre("empreinte montrée", hasText(fingerprint, substring = true))
         deuxThemes("clients-distants-certificat")
-        compose.onNode(hasText(app.getString(R.string.distants_cert_confiance))).performClick()
+        compose.onNode(hasText(compose.activity.getString(R.string.distants_cert_confiance))).performClick()
         attendre("état après confiance", hasTestTag("distant-etat"))
         assertTrue(store.list.value.first { it.id == "test-qbt-tls" }.certPin == fingerprint)
     }
