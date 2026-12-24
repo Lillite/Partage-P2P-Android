@@ -94,10 +94,29 @@ minuscules). Sa liste est alors reliée à son pseudo de l'annuaire ; l'écran d
 qu'il le mette. La fiche ne porte plus ce tag dès qu'il coupe la publication de sa liste. Le bouton
 « Voir ses torrents » de la fiche suit le membre et ouvre sa liste.
 
+## Racines de fichiers (LF-17)
+
+Pour que l'onglet « Semblables » d'un autre utilisateur trouve un torrent qui contient le même
+fichier sous un autre nom, chaque torrent public v2 ou hybride de la liste dit, dans la DHT Vuze,
+sous la racine BEP 52 de chacun de ses plus gros fichiers (au plus 8, de 1 Mio et plus) : « ce
+fichier est dans tel torrent ». La valeur est remise toutes les 4 heures, comme les avis (une valeur
+vit 8 heures dans la DHT Vuze).
+
+- Clé : les 32 octets de la racine suivis de `partage-racine` en ASCII ; la cible DHT est son SHA-1.
+- Valeur : version (1 octet, 1), empreinte v1 du torrent (20 octets), taille totale du torrent
+  (u64 gros-boutiste), longueur du nom (1 octet) puis le nom en UTF-8, 200 octets au plus, coupé
+  entre deux caractères. Toute autre longueur, version ou empreinte nulle est ignorée.
+
+Une valeur est une affirmation, pas une preuve : la ligne s'affiche comme « contenu annoncé par un
+autre utilisateur », jamais comme « même contenu », et c'est libtorrent qui vérifie chaque pièce
+une fois le torrent ajouté. L'onglet montre aussi la moyenne des étoiles des avis de chaque torrent
+trouvé (au plus 20 torrents, lus dans la DHT Vuze), sans jamais lire les avis d'un torrent privé.
+
 ## Torrents privés
 
 Rien ne part dans une DHT pour un torrent privé : pas d'avis écrit, pas d'avis lu (la lecture
-révélerait l'intérêt pour ce torrent), pas de ligne dans la liste (LF-23).
+révélerait l'intérêt pour ce torrent), pas de ligne dans la liste, pas de racine de fichier dite ni
+cherchée (LF-23).
 
 ## Sécurité et vie privée
 

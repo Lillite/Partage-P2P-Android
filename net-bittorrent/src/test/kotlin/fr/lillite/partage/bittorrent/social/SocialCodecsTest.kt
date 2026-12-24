@@ -103,4 +103,23 @@ class SocialCodecsTest {
         assertNull(TorrentFriends.keyOf("partagep2p:torrents:1234"))
         assertNull(TorrentFriends.keyOf("magnet:?xt=urn:btih:" + "a".repeat(40)))
     }
+
+    /** LF-17: the file root value, read back exactly; anything else is refused. */
+    @Test fun aFileRootValueIsReadBackAndBadOnesAreRefused() {
+        val ih = ByteArray(20) { (it + 1).toByte() }
+        val v = FileRootCodec.encode(ih, 123_456_789L, "Été " + "x".repeat(300))
+        val seen = FileRootCodec.decode(v)!!
+        assertEquals(ih.joinToString("") { "%02x".format(it) }, seen.v1Hash)
+        assertEquals(123_456_789L, seen.size)
+        assertTrue(seen.name.startsWith("Été ") && seen.name.toByteArray().size <= FileRootCodec.MAX_NAME_BYTES)
+        assertTrue(v.size <= 512)
+        assertEquals(null, FileRootCodec.decode(v.copyOf(v.size - 1)))
+        assertEquals(null, FileRootCodec.decode(byteArrayOf(2) + v.copyOfRange(1, v.size)))
+        assertEquals(null, FileRootCodec.decode(FileRootCodec.encode(ByteArray(20), 1, "z")))
+        // a cut in the middle of a character is never made: « é » is two bytes
+        val cut = FileRootCodec.decode(FileRootCodec.encode(ih, 1, "a" + "é".repeat(150)))!!
+        assertTrue(cut.name.all { it == 'a' || it == 'é' })
+        val key = FileRootCodec.dhtKey(ByteArray(32) { 7 })
+        assertEquals(32 + "partage-racine".length, key.size)
+    }
 }

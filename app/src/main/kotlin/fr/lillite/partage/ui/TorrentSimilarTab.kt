@@ -27,19 +27,26 @@ import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.SIMILAR_DHT
 import fr.lillite.partage.bittorrent.SIMILAR_HISTORY
 import fr.lillite.partage.bittorrent.SIMILAR_LIST
+import fr.lillite.partage.bittorrent.SIMILAR_VUZE
 import fr.lillite.partage.bittorrent.SimilarTorrents
 import fr.lillite.partage.core.Format
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** LF-8: the « Semblables » tab of a torrent's detail, each line saying why it is there. */
+/**
+ * LF-8: the « Semblables » tab of a torrent's detail, each line saying why it is there; LF-17: the
+ * torrents found by their file roots in the DHT Vuze, then the stars of their reviews (LF-13).
+ */
 @Composable
 fun SimilarTab(vm: MainViewModel, id: String) {
     val res = LocalResources.current
     val scope = rememberCoroutineScope()
     val matches by produceState<List<SimilarTorrents.Match>?>(null, id) {
-        value = withContext(Dispatchers.IO) { runCatching { vm.bt.similarTo(id) }.getOrDefault(emptyList()) }
+        val found = withContext(Dispatchers.IO) { runCatching { vm.bt.similarTo(id) }.getOrDefault(emptyList()) }
+        value = found
+        // the stars come after: the list is shown at once, never held by the reviews
+        if (found.isNotEmpty()) value = runCatching { vm.bt.similarReviews(found) }.getOrDefault(found)
     }
     val list = matches
     if (list == null) {
@@ -57,16 +64,26 @@ fun SimilarTab(vm: MainViewModel, id: String) {
                     Text(m.facts.name, style = MaterialTheme.typography.bodyMedium)
                     val why = when (m.why) {
                         SimilarTorrents.Why.SAME_CONTENT -> stringResource(R.string.lf_pourquoi_contenu)
+                        SimilarTorrents.Why.ANNOUNCED_CONTENT -> stringResource(R.string.lf_pourquoi_annonce)
                         SimilarTorrents.Why.SAME_FILES -> stringResource(R.string.lf_pourquoi_fichiers, m.sharedFiles)
                         SimilarTorrents.Why.SAME_NAME -> stringResource(R.string.lf_pourquoi_nom)
                     }
                     val where = when (m.facts.where) {
                         SIMILAR_HISTORY -> stringResource(R.string.lf_ou_historique)
                         SIMILAR_DHT -> stringResource(R.string.lf_ou_dht)
+                        SIMILAR_VUZE -> stringResource(R.string.lf_ou_vuze)
                         else -> stringResource(R.string.lf_ou_liste)
                     }
                     val size = if (m.facts.size > 0) Format.size(m.facts.size) + " · " else ""
                     Text(size + why + " · " + where, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    m.stars?.let { stars ->
+                        Text(
+                            stringResource(R.string.lf_avis_etoiles, String.format(java.util.Locale.getDefault(), "%.1f", stars), m.reviews),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("semblables-avis"),
+                        )
+                    }
                 }
                 if (m.facts.where != SIMILAR_LIST) {
                     TextButton({

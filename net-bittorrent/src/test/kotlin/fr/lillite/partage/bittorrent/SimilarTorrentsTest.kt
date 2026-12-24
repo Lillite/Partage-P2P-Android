@@ -33,4 +33,28 @@ class SimilarTorrentsTest {
         assertEquals(listOf("half"), got)
         assertTrue(SimilarTorrents.normalName("Été à Paris!") == "ete a paris")
     }
+
+    /** LF-17: a root said by someone else is « announced », below a proven one; one line per torrent. */
+    @Test fun aClaimedRootIsAnnouncedAndTheListKeepsItsLine() {
+        val me = Facts("me", "Film", v1Hash = "aa", fileRoots = setOf("r1"), where = SIMILAR_LIST)
+        val inList = Facts("bb", "Dans la liste", v1Hash = "bb", where = SIMILAR_LIST)
+        val got = SimilarTorrents.find(
+            me,
+            listOf(
+                inList.copy(name = "Film"),
+                Facts("cc", "Copie", v1Hash = "cc", where = SIMILAR_DHT),
+                Facts("cc", "Copie", v1Hash = "CC", fileRoots = setOf("r1"), where = SIMILAR_VUZE, claimed = true),
+                Facts("bb", "Dans la liste", v1Hash = "bb", fileRoots = setOf("r1"), where = SIMILAR_VUZE, claimed = true),
+                Facts("dd", "Prouvé", v2Hash = "dd", fileRoots = setOf("r1"), where = SIMILAR_LIST),
+            ),
+        )
+        assertEquals(listOf("dd", "cc", "bb"), got.map { it.facts.id })
+        assertEquals(listOf(Why.SAME_CONTENT, Why.ANNOUNCED_CONTENT, Why.SAME_NAME), got.map { it.why })
+        assertEquals(SIMILAR_VUZE, got[1].facts.where)
+        assertEquals(SIMILAR_LIST, got[2].facts.where)
+        val stars = SimilarTorrents.withReviews(got, mapOf("cc" to listOf(5, 4), "bb" to emptyList()))
+        assertEquals(4.5, stars[1].stars!!, 0.0)
+        assertEquals(2, stars[1].reviews)
+        assertEquals(null, stars[2].stars)
+    }
 }

@@ -624,6 +624,9 @@
     <string name="lf_semblables">Semblables</string>
     <string name="lf_semblables_vide">Aucun torrent semblable dans la liste, l\'historique ni l\'index DHT.</string>
     <string name="lf_pourquoi_contenu">même contenu (empreintes des fichiers)</string>
+    <string name="lf_pourquoi_annonce">contenu annoncé par un autre utilisateur (même fichier selon la DHT Vuze, vérifié à l’ajout)</string>
+    <string name="lf_ou_vuze">DHT Vuze</string>
+    <string name="lf_avis_etoiles">Avis : %1$s sur 5 (%2$d)</string>
     <string name="lf_pourquoi_fichiers">mêmes fichiers (%1$d en commun)</string>
     <string name="lf_pourquoi_nom">même nom</string>
     <string name="lf_ou_liste">dans la liste</string>

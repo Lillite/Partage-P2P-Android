@@ -92,10 +92,27 @@ characters). Their list is then tied to their directory nickname; the setting's 
 before they turn it on. The profile no longer carries that tag as soon as they stop publishing
 their list. The profile's "See their torrents" button follows the member and opens their list.
 
+## File roots (LF-17)
+
+So that another user's "Similar" tab finds a torrent holding the same file under another name,
+every public v2 or hybrid torrent of the list says, in the Vuze DHT, under the BEP 52 root of each
+of its biggest files (at most 8, of 1 MiB and more): "this file is in that torrent". The value is
+put again every 4 hours, like the reviews (a value lives 8 hours in the Vuze DHT).
+
+- Key: the 32 bytes of the root followed by `partage-racine` in ASCII; the DHT target is its SHA-1.
+- Value: version (1 byte, 1), v1 info hash of the torrent (20 bytes), total size of the torrent
+  (big-endian u64), name length (1 byte) then the name in UTF-8, at most 200 bytes, cut between two
+  characters. Any other length, version or an all-zero hash is ignored.
+
+A value is a claim, not a proof: the line is shown as "content announced by another user", never
+as "same content", and libtorrent checks every piece once the torrent is added. The tab also shows
+the average stars of the reviews of each torrent found (at most 20 torrents, read in the Vuze DHT),
+and never reads the reviews of a private torrent.
+
 ## Private torrents
 
 Nothing goes to a DHT for a private torrent: no review written, no review read (reading would show
-interest in that torrent), no line in the list (LF-23).
+interest in that torrent), no line in the list, no file root said or looked up (LF-23).
 
 ## Security and privacy
 
