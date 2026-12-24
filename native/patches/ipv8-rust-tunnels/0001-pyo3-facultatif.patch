@@ -1,0 +1,650 @@
+From 07587f0fea8c17f41e762d9a5864d73fccc7f6fd Mon Sep 17 00:00:00 2001
+From: x <x@x>
+Date: Thu, 24 Dec 2026 05:12:32 +0000
+Subject: [PATCH] pyo3 facultatif
+
+---
+ .cargo/config.toml                  |  3 +++
+ src/community.rs                    |  1 +
+ src/community/hiddenservices.rs     | 13 +++++++++--
+ src/community/routing/circuit.rs    |  9 ++++----
+ src/community/routing/exit.rs       |  3 ++-
+ src/community/routing/relay.rs      |  3 ++-
+ src/community/routing/rendezvous.rs |  3 ++-
+ src/community/settings.rs           | 11 ++++++++-
+ src/community/speedtest.rs          |  3 +++
+ src/crypto/dh.rs                    | 15 +++++++++++--
+ src/crypto/keys.rs                  | 12 ++++++++--
+ src/lib.rs                          |  6 +++++
+ src/transport.rs                    |  1 +
+ src/transport/endpoint.rs           |  7 +++++-
+ src/transport/settings.rs           |  4 +++-
+ src/transport/worker.rs             | 35 ++++++++++++++++++++++-------
+ tests/common.rs                     |  4 ++--
+ 17 files changed, 107 insertions(+), 26 deletions(-)
+
+diff --git a/.cargo/config.toml b/.cargo/config.toml
+index cf2ece9..6a1d9cd 100644
+--- a/.cargo/config.toml
++++ b/.cargo/config.toml
+@@ -11,3 +11,6 @@ rustflags = [
+     "-l", "dylib=mfplat",
+     "-l", "dylib=mfuuid"
+ ]
++
++[build]
++rustflags = ["--cfg", "tokio_unstable"]
+diff --git a/src/community.rs b/src/community.rs
+index 60ec8d6..23ff2e2 100644
+--- a/src/community.rs
++++ b/src/community.rs
+@@ -4,6 +4,7 @@ use std::sync::Arc;
+ use crate::transport::buffer::Buffer;
+ use crate::util::Result;
+ 
++#[cfg(feature = "pyo3")]
+ pub mod engine;
+ pub mod handlers;
+ pub mod hiddenservices;
+diff --git a/src/community/hiddenservices.rs b/src/community/hiddenservices.rs
+index eb4c856..a42f2ed 100644
+--- a/src/community/hiddenservices.rs
++++ b/src/community/hiddenservices.rs
+@@ -9,6 +9,7 @@ use arc_swap::{ArcSwap, ArcSwapOption};
+ use bencode::{Bencode, FromBencode, ToBencode};
+ use dashmap::DashMap;
+ use deku::{DekuContainerRead, DekuContainerWrite};
++#[cfg(feature = "pyo3")]
+ use pyo3::{pyclass, Py, PyAny};
+ use rand::seq::IndexedRandom;
+ use tokio::sync::oneshot;
+@@ -159,6 +160,7 @@ impl FromBencode for IntroductionPoint {
+ pub enum E2ECallback {
+     // E2ECallback can be Rust or Python
+     Rust(Arc<dyn Fn([u8; 20], std::net::IpAddr, u16) -> std::result::Result<(), String> + Send + Sync>),
++    #[cfg(feature = "pyo3")]
+     Python(Py<PyAny>),
+ }
+ 
+@@ -166,6 +168,7 @@ impl Clone for E2ECallback {
+     fn clone(&self) -> Self {
+         match self {
+             E2ECallback::Rust(f) => E2ECallback::Rust(Arc::clone(f)),
++            #[cfg(feature = "pyo3")]
+             E2ECallback::Python(p) => pyo3::Python::attach(|py| E2ECallback::Python(p.clone_ref(py))),
+         }
+     }
+@@ -203,8 +206,13 @@ pub struct HiddenServiceState {
+ }
+ 
+ impl HiddenServiceState {
++    #[cfg(feature = "pyo3")]
+     pub fn new(e2e_callback: Option<Py<PyAny>>) -> Self {
+-        let cb = e2e_callback.map(|obj| Arc::new(E2ECallback::Python(obj)));
++        Self::with_callback(e2e_callback.map(E2ECallback::Python))
++    }
++
++    pub fn with_callback(e2e_callback: Option<E2ECallback>) -> Self {
++        let cb = e2e_callback.map(Arc::new);
+         Self {
+             swarms: ArcSwap::new(Arc::new(HashMap::new())),
+             intro_point_for: DashMap::new(),
+@@ -255,6 +263,7 @@ impl HiddenServiceState {
+ 
+         match callback.as_ref() {
+             E2ECallback::Rust(rust_fn) => rust_fn(*infohash, virtual_ip, port),
++            #[cfg(feature = "pyo3")]
+             E2ECallback::Python(py_fn) => pyo3::Python::attach(|py| {
+                 let py_infohash = pyo3::types::PyBytes::new(py, infohash);
+                 let py_addr = (virtual_ip.to_string(), port);
+@@ -1371,7 +1380,7 @@ impl TunnelCommunity {
+     }
+ }
+ 
+-#[pyclass(name = "SwarmStats", get_all, from_py_object)]
++#[cfg_attr(feature = "pyo3", pyo3::pyclass(name = "SwarmStats", get_all, from_py_object))]
+ #[derive(Clone)]
+ pub struct PySwarmStats {
+     pub info_hash: Vec<u8>,
+diff --git a/src/community/routing/circuit.rs b/src/community/routing/circuit.rs
+index d3ec1d8..bbb1e48 100644
+--- a/src/community/routing/circuit.rs
++++ b/src/community/routing/circuit.rs
+@@ -6,6 +6,7 @@ use std::sync::Arc;
+ use std::vec;
+ 
+ use arc_swap::{ArcSwap, ArcSwapOption};
++#[cfg(feature = "pyo3")]
+ use pyo3::pyclass;
+ use tokio::net::UdpSocket;
+ 
+@@ -17,7 +18,7 @@ use crate::peer::Peer;
+ use crate::transport::stats::AtomicStat;
+ use crate::util::{self, Future};
+ 
+-#[pyclass(eq, from_py_object)]
++#[cfg_attr(feature = "pyo3", pyo3::pyclass(eq, from_py_object))]
+ #[derive(Debug, Clone, Eq, PartialEq, Hash)]
+ pub enum CircuitType {
+     Data,
+@@ -33,7 +34,7 @@ impl fmt::Display for CircuitType {
+     }
+ }
+ 
+-#[pyclass(eq, from_py_object)]
++#[cfg_attr(feature = "pyo3", pyo3::pyclass(eq, from_py_object))]
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub enum CircuitState {
+     Ready,
+@@ -246,7 +247,7 @@ impl Circuit {
+     }
+ }
+ 
+-#[pyclass(name = "HopStats", get_all, from_py_object)]
++#[cfg_attr(feature = "pyo3", pyo3::pyclass(name = "HopStats", get_all, from_py_object))]
+ #[derive(Clone)]
+ pub struct PyHopStats {
+     pub address: String,
+@@ -256,7 +257,7 @@ pub struct PyHopStats {
+     pub flags: Vec<u16>,
+ }
+ 
+-#[pyclass(name = "CircuitStats", get_all, from_py_object)]
++#[cfg_attr(feature = "pyo3", pyo3::pyclass(name = "CircuitStats", get_all, from_py_object))]
+ #[derive(Clone)]
+ pub struct PyCircuitStats {
+     pub circuit_id: u32,
+diff --git a/src/community/routing/exit.rs b/src/community/routing/exit.rs
+index 6c53a2e..ff19faa 100644
+--- a/src/community/routing/exit.rs
++++ b/src/community/routing/exit.rs
+@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicBool;
+ use std::sync::Arc;
+ 
+ use arc_swap::ArcSwap;
++#[cfg(feature = "pyo3")]
+ use pyo3::pyclass;
+ use tokio::net::UdpSocket;
+ use tokio::sync::{OnceCell, Semaphore};
+@@ -248,7 +249,7 @@ impl Drop for ExitSocket {
+     }
+ }
+ 
+-#[pyclass(name = "ExitStats", get_all, from_py_object)]
++#[cfg_attr(feature = "pyo3", pyo3::pyclass(name = "ExitStats", get_all, from_py_object))]
+ #[derive(Clone)]
+ pub struct PyExitStats {
+     pub circuit_id: u32,
+diff --git a/src/community/routing/relay.rs b/src/community/routing/relay.rs
+index 03c2aaf..ad5b6a4 100644
+--- a/src/community/routing/relay.rs
++++ b/src/community/routing/relay.rs
+@@ -2,6 +2,7 @@ use std::net::SocketAddr;
+ use std::sync::atomic::AtomicU8;
+ 
+ use arc_swap::ArcSwap;
++#[cfg(feature = "pyo3")]
+ use pyo3::pyclass;
+ 
+ use crate::community::serialization::CellPayload;
+@@ -114,7 +115,7 @@ impl Relay {
+     }
+ }
+ 
+-#[pyclass(name = "RelayStats", get_all, from_py_object)]
++#[cfg_attr(feature = "pyo3", pyo3::pyclass(name = "RelayStats", get_all, from_py_object))]
+ #[derive(Clone)]
+ pub struct PyRelayStats {
+     pub circuit_id_fw: u32,
+diff --git a/src/community/routing/rendezvous.rs b/src/community/routing/rendezvous.rs
+index 604ba4e..c9adc47 100644
+--- a/src/community/routing/rendezvous.rs
++++ b/src/community/routing/rendezvous.rs
+@@ -1,6 +1,7 @@
+ use std::net::SocketAddr;
+ 
+ use arc_swap::ArcSwap;
++#[cfg(feature = "pyo3")]
+ use pyo3::pyclass;
+ 
+ use crate::community::serialization::CellPayload;
+@@ -101,7 +102,7 @@ impl Rendezvous {
+     }
+ }
+ 
+-#[pyclass(name = "RendezvousStats", get_all, from_py_object)]
++#[cfg_attr(feature = "pyo3", pyo3::pyclass(name = "RendezvousStats", get_all, from_py_object))]
+ #[derive(Clone)]
+ pub struct PyRendezvousStats {
+     pub circuit_id_dl: u32,
+diff --git a/src/community/settings.rs b/src/community/settings.rs
+index 899568e..0bde663 100644
+--- a/src/community/settings.rs
++++ b/src/community/settings.rs
+@@ -1,12 +1,17 @@
+ use std::collections::{HashMap, HashSet};
+ use std::net::SocketAddr;
+ 
++#[cfg(feature = "pyo3")]
+ use pyo3::pymethods;
++#[cfg(feature = "pyo3")]
+ use pyo3::types::{PyAnyMethods, PyDict, PyDictMethods};
++#[cfg(feature = "pyo3")]
+ use pyo3::{pyclass, Py, PyAny};
++#[cfg(feature = "pyo3")]
+ use pyo3::{Bound, PyResult, Python};
+ 
+ use crate::community::routing::peer::PeerFlag;
++#[cfg(feature = "pyo3")]
+ use crate::InvalidAddressError;
+ 
+ #[derive(Debug, Clone, PartialEq, Eq)]
+@@ -63,7 +68,8 @@ impl TunnelSettings {
+     }
+ }
+ 
+-#[pyclass(name = "TunnelSettings", from_py_object)]
++#[cfg(feature = "pyo3")]
++#[cfg_attr(feature = "pyo3", pyo3::pyclass(name = "TunnelSettings", from_py_object))]
+ #[derive(Clone)]
+ pub struct PyTunnelSettings {
+     #[pyo3(get, set)]
+@@ -99,12 +105,14 @@ pub struct PyTunnelSettings {
+     pub swarm_connection_limit: usize,
+ }
+ 
++#[cfg(feature = "pyo3")]
+ impl Default for PyTunnelSettings {
+     fn default() -> Self {
+         Self::from_native(&TunnelSettings::default())
+     }
+ }
+ 
++#[cfg(feature = "pyo3")]
+ #[pymethods]
+ impl PyTunnelSettings {
+     #[new]
+@@ -182,6 +190,7 @@ impl PyTunnelSettings {
+     }
+ }
+ 
++#[cfg(feature = "pyo3")]
+ impl PyTunnelSettings {
+     pub fn into_native(&self) -> TunnelSettings {
+         TunnelSettings {
+diff --git a/src/community/speedtest.rs b/src/community/speedtest.rs
+index d429c07..3810ae0 100644
+--- a/src/community/speedtest.rs
++++ b/src/community/speedtest.rs
+@@ -4,7 +4,9 @@ use std::sync::Arc;
+ use std::time::{Duration, Instant};
+ 
+ use dashmap::DashMap;
++#[cfg(feature = "pyo3")]
+ use pyo3::types::{IntoPyDict, PyDictMethods};
++#[cfg(feature = "pyo3")]
+ use pyo3::{Py, PyAny, Python};
+ use rand::{Rng, RngExt};
+ 
+@@ -55,6 +57,7 @@ impl SlidingWindowRttTracker {
+     }
+ }
+ 
++#[cfg(feature = "pyo3")]
+ pub async fn run_test(
+     circuit_id: u32,
+     rt: RoutingTable,
+diff --git a/src/crypto/dh.rs b/src/crypto/dh.rs
+index c8fd634..e77fdb7 100644
+--- a/src/crypto/dh.rs
++++ b/src/crypto/dh.rs
+@@ -6,11 +6,15 @@ use openssl::md::Md;
+ use openssl::pkey::{Id, PKey};
+ use openssl::pkey_ctx::{HkdfMode, PkeyCtx};
+ use openssl::sign::Signer;
++#[cfg(feature = "pyo3")]
+ use pyo3::exceptions::{PyRuntimeError, PyValueError};
++#[cfg(feature = "pyo3")]
+ use pyo3::prelude::*;
+ 
+ use crate::crypto::cipher::{Direction, SessionKeys};
+-use crate::crypto::keys::{PrivateKey, PublicKey, PyPrivateKey, PyPublicKey};
++use crate::crypto::keys::{PrivateKey, PublicKey};
++#[cfg(feature = "pyo3")]
++use crate::crypto::keys::{PyPrivateKey, PyPublicKey};
+ 
+ macro_rules! rotl32 {
+     ($x:expr, $n:expr) => {
+@@ -225,11 +229,13 @@ pub fn generate_session_keys(shared_secret: &[u8]) -> Result<SessionKeys, String
+ 
+ // PyO3 bindings
+ 
++#[cfg(feature = "pyo3")]
+ #[pyfunction(name = "crypto_box_beforenm")]
+ pub fn py_crypto_box_beforenm(pk: &[u8], sk: &[u8]) -> PyResult<Vec<u8>> {
+     crypto_box_beforenm(pk, sk).map_err(PyValueError::new_err)
+ }
+ 
++#[cfg(feature = "pyo3")]
+ #[pymethods]
+ impl PyPrivateKey {
+     fn diffie_hellman(&self, peer_public_key: &[u8]) -> PyResult<Vec<u8>> {
+@@ -241,6 +247,7 @@ impl PyPrivateKey {
+     }
+ }
+ 
++#[cfg(feature = "pyo3")]
+ #[pymethods]
+ impl PyPublicKey {
+     fn get_crypt_pk(&self) -> PyResult<Vec<u8>> {
+@@ -248,22 +255,25 @@ impl PyPublicKey {
+     }
+ }
+ 
++#[cfg(feature = "pyo3")]
+ #[pyfunction(name = "crypto_auth")]
+ pub fn py_crypto_auth(key: &[u8], message: &[u8]) -> PyResult<Vec<u8>> {
+     crypto_auth(key, message).map_err(PyValueError::new_err)
+ }
+ 
++#[cfg(feature = "pyo3")]
+ #[pyfunction(name = "crypto_auth_verify")]
+ pub fn py_crypto_auth_verify(tag: &[u8], key: &[u8], message: &[u8]) -> bool {
+     crypto_auth_verify(tag, key, message)
+ }
+ 
+-#[pyclass(name = "SessionKeys")]
++#[cfg_attr(feature = "pyo3", pyo3::pyclass(name = "SessionKeys"))]
+ #[derive(Debug)]
+ pub struct PySessionKeys {
+     pub core: SessionKeys,
+ }
+ 
++#[cfg(feature = "pyo3")]
+ #[pymethods]
+ impl PySessionKeys {
+     #[getter]
+@@ -345,6 +355,7 @@ impl PySessionKeys {
+     }
+ }
+ 
++#[cfg(feature = "pyo3")]
+ #[pyfunction(name = "generate_session_keys")]
+ pub fn py_generate_session_keys(shared_secret: &[u8]) -> PyResult<PySessionKeys> {
+     let core = generate_session_keys(shared_secret).map_err(PyValueError::new_err)?;
+diff --git a/src/crypto/keys.rs b/src/crypto/keys.rs
+index 45a7ee6..fd26cdc 100644
+--- a/src/crypto/keys.rs
++++ b/src/crypto/keys.rs
+@@ -8,8 +8,11 @@ use openssl::ecdsa::EcdsaSig;
+ use openssl::hash::MessageDigest;
+ use openssl::pkey::{Id, PKey, Private, Public};
+ use openssl::sign::{Signer, Verifier};
++#[cfg(feature = "pyo3")]
+ use pyo3::exceptions::{PyRuntimeError, PyValueError};
++#[cfg(feature = "pyo3")]
+ use pyo3::prelude::*;
++#[cfg(feature = "pyo3")]
+ use pyo3::types::{PyAnyMethods, PyInt};
+ 
+ fn bytes_to_py_string(bytes: &[u8]) -> String {
+@@ -340,12 +343,13 @@ impl std::hash::Hash for PrivateKey {
+     }
+ }
+ 
+-#[pyclass(name = "PublicKey", from_py_object)]
++#[cfg_attr(feature = "pyo3", pyo3::pyclass(name = "PublicKey", from_py_object))]
+ #[derive(Clone, Debug)]
+ pub struct PyPublicKey {
+     pub core: PublicKey,
+ }
+ 
++#[cfg(feature = "pyo3")]
+ #[pymethods]
+ impl PyPublicKey {
+     #[new]
+@@ -383,12 +387,13 @@ impl PyPublicKey {
+     }
+ }
+ 
+-#[pyclass(name = "PrivateKey", from_py_object)]
++#[cfg_attr(feature = "pyo3", pyo3::pyclass(name = "PrivateKey", from_py_object))]
+ #[derive(Clone, Debug)]
+ pub struct PyPrivateKey {
+     pub core: PrivateKey,
+ }
+ 
++#[cfg(feature = "pyo3")]
+ #[pymethods]
+ impl PyPrivateKey {
+     #[new]
+@@ -438,6 +443,7 @@ impl PyPrivateKey {
+     }
+ }
+ 
++#[cfg(feature = "pyo3")]
+ #[pyfunction]
+ pub fn generate_safe_prime(py: Python<'_>, bit_length: i32) -> PyResult<Py<PyAny>> {
+     let mut prime = BigNum::new().map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+@@ -449,6 +455,7 @@ pub fn generate_safe_prime(py: Python<'_>, bit_length: i32) -> PyResult<Py<PyAny
+     py.get_type::<PyInt>().call_method1("from_bytes", (prime.to_vec(), "big")).map(|obj| obj.into())
+ }
+ 
++#[cfg(feature = "pyo3")]
+ #[pyfunction]
+ pub fn generate_rsa_prime(py: Python<'_>, bit_length: u32) -> PyResult<Py<PyAny>> {
+     let rsa =
+@@ -459,6 +466,7 @@ pub fn generate_rsa_prime(py: Python<'_>, bit_length: u32) -> PyResult<Py<PyAny>
+     py.get_type::<PyInt>().call_method1("from_bytes", (p_bytes, "big")).map(|obj| obj.into())
+ }
+ 
++#[cfg(feature = "pyo3")]
+ #[pyfunction]
+ pub fn is_prime(_py: Python<'_>, number: Bound<'_, PyInt>) -> PyResult<bool> {
+     // Minimum number of bytes needed
+diff --git a/src/lib.rs b/src/lib.rs
+index fe136c9..53f5dc1 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,6 +1,8 @@
+ use std::net::{IpAddr, SocketAddr};
+ 
++#[cfg(feature = "pyo3")]
+ use pyo3::exceptions::{PyException, PyValueError};
++#[cfg(feature = "pyo3")]
+ use pyo3::{create_exception, prelude::*};
+ 
+ pub mod community;
+@@ -18,7 +20,9 @@ pub mod util;
+ #[macro_use]
+ extern crate tracing;
+ 
++#[cfg(feature = "pyo3")]
+ create_exception!(_rust, NotOpenError, PyException);
++#[cfg(feature = "pyo3")]
+ create_exception!(_rust, InvalidAddressError, PyValueError);
+ 
+ pub fn init_logging() {
+@@ -33,6 +37,7 @@ pub fn init_logging() {
+         .try_init();
+ }
+ 
++#[cfg(feature = "pyo3")]
+ #[pymodule]
+ pub fn _rust(py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
+     init_logging();
+@@ -81,6 +86,7 @@ pub fn _rust(py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
+     Ok(())
+ }
+ 
++#[cfg(feature = "pyo3")]
+ pub fn parse_address(address: &Bound<'_, PyAny>) -> PyResult<SocketAddr> {
+     let ip = address.get_item(0)?.extract::<String>()?;
+     let port = address.get_item(1)?.extract::<u16>()?;
+diff --git a/src/transport.rs b/src/transport.rs
+index 1d6bc6c..1ec424d 100644
+--- a/src/transport.rs
++++ b/src/transport.rs
+@@ -1,4 +1,5 @@
+ pub mod buffer;
++#[cfg(feature = "pyo3")]
+ pub mod endpoint;
+ pub mod listener;
+ pub mod router;
+diff --git a/src/transport/endpoint.rs b/src/transport/endpoint.rs
+index f04b656..3fe8480 100644
+--- a/src/transport/endpoint.rs
++++ b/src/transport/endpoint.rs
+@@ -3,9 +3,13 @@ use std::net::SocketAddr;
+ use std::sync::Arc;
+ 
+ use arc_swap::ArcSwap;
++#[cfg(feature = "pyo3")]
+ use pyo3::exceptions::{PyRuntimeError, PyValueError};
++#[cfg(feature = "pyo3")]
+ use pyo3::prelude::*;
++#[cfg(feature = "pyo3")]
+ use pyo3::types::{PyBytes, PyDict, PyTuple};
++#[cfg(feature = "pyo3")]
+ use pyo3::IntoPyObjectExt;
+ use tokio::runtime::Runtime;
+ 
+@@ -19,7 +23,7 @@ use crate::transport::stats::{AtomicStat, Stats};
+ use crate::transport::worker::WorkerPool;
+ use crate::{parse_address, NotOpenError};
+ 
+-#[pyclass(name = "_Endpoint")]
++#[cfg_attr(feature = "pyo3", pyo3::pyclass(name = "_Endpoint"))]
+ pub struct Endpoint {
+     pub addr: String,
+     pub settings: Arc<ArcSwap<EndpointSettings>>,
+@@ -30,6 +34,7 @@ pub struct Endpoint {
+     pub task_manager: Option<TaskManager>,
+ }
+ 
++#[cfg(feature = "pyo3")]
+ #[pymethods]
+ impl Endpoint {
+     #[new]
+diff --git a/src/transport/settings.rs b/src/transport/settings.rs
+index 673f7d0..38b7afe 100644
+--- a/src/transport/settings.rs
++++ b/src/transport/settings.rs
+@@ -1,5 +1,6 @@
+ use std::thread;
+ 
++#[cfg(feature = "pyo3")]
+ use pyo3::prelude::*;
+ use tokio::runtime::{Handle, RuntimeFlavor};
+ 
+@@ -44,7 +45,7 @@ impl EndpointSettings {
+     }
+ }
+ 
+-#[pyclass(name = "_EndpointSettings", get_all, set_all, from_py_object)]
++#[cfg_attr(feature = "pyo3", pyo3::pyclass(name = "_EndpointSettings", get_all, set_all, from_py_object))]
+ #[derive(Debug, Clone)]
+ pub struct PyEndpointSettings {
+     pub prefixes: Vec<Vec<u8>>,
+@@ -61,6 +62,7 @@ impl Default for PyEndpointSettings {
+     }
+ }
+ 
++#[cfg(feature = "pyo3")]
+ #[pymethods]
+ impl PyEndpointSettings {
+     #[new]
+diff --git a/src/transport/worker.rs b/src/transport/worker.rs
+index bd0c1d4..734ed96 100644
+--- a/src/transport/worker.rs
++++ b/src/transport/worker.rs
+@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
+ use std::sync::Arc;
+ use std::time::Duration;
+ 
++#[cfg(feature = "pyo3")]
+ use pyo3::{Py, PyAny};
+ 
+ use crate::community::Community;
+@@ -20,6 +21,14 @@ pub struct PythonWork {
+     pub src_addr: SocketAddr,
+ }
+ 
++/// Where the packets the Rust side does not handle go: Python (py-ipv8), or a native callback (JNI).
++#[derive(Clone)]
++pub enum PacketCallback {
++    #[cfg(feature = "pyo3")]
++    Python(std::sync::Arc<Py<PyAny>>),
++    Native(Arc<dyn Fn(SocketAddr, &[u8]) + Send + Sync>),
++}
++
+ pub struct WorkerPool {
+     tx_rust: flume::Sender<RustWork>,
+     tx_python: flume::Sender<PythonWork>,
+@@ -28,7 +37,12 @@ pub struct WorkerPool {
+ }
+ 
+ impl WorkerPool {
++    #[cfg(feature = "pyo3")]
+     pub fn start(manager: &TaskManager, num_workers: usize, callback: Option<Py<PyAny>>) -> Self {
++        Self::start_with(manager, num_workers, callback.map(|c| PacketCallback::Python(std::sync::Arc::new(c))))
++    }
++
++    pub fn start_with(manager: &TaskManager, num_workers: usize, callback: Option<PacketCallback>) -> Self {
+         let rust_processed_count = Arc::new(AtomicUsize::new(0));
+         let python_processed_count = Arc::new(AtomicUsize::new(0));
+ 
+@@ -63,15 +77,20 @@ impl WorkerPool {
+                         // Use a timeout so that we check the token regurarly.
+                         match rx_python.recv_timeout(Duration::from_millis(100)) {
+                             Ok(payload) => {
+-                                let ip_str = payload.src_addr.ip().to_string();
+-                                let port_num = payload.src_addr.port();
+-
+-                                pyo3::Python::attach(|py| {
+-                                    let py_bytes = pyo3::types::PyBytes::new(py, &payload.packet);
+-                                    if let Err(e) = cb.call1(py, ((ip_str, port_num), py_bytes)) {
+-                                        error!("Couldn't call Python callback: {}", e);
++                                match &cb {
++                                    #[cfg(feature = "pyo3")]
++                                    PacketCallback::Python(cb) => {
++                                        let ip_str = payload.src_addr.ip().to_string();
++                                        let port_num = payload.src_addr.port();
++                                        pyo3::Python::attach(|py| {
++                                            let py_bytes = pyo3::types::PyBytes::new(py, &payload.packet);
++                                            if let Err(e) = cb.call1(py, ((ip_str, port_num), py_bytes)) {
++                                                error!("Couldn't call Python callback: {}", e);
++                                            }
++                                        });
+                                     }
+-                                });
++                                    PacketCallback::Native(f) => f(payload.src_addr, &payload.packet),
++                                }
+                                 python_counter_clone.fetch_add(1, Ordering::Relaxed);
+                             }
+                             Err(flume::RecvTimeoutError::Timeout) => continue,
+diff --git a/tests/common.rs b/tests/common.rs
+index 95b4bfb..3e5a7c3 100644
+--- a/tests/common.rs
++++ b/tests/common.rs
+@@ -36,7 +36,7 @@ pub fn create_listener(
+     let stats = Arc::new(Stats::new());
+     let pool = BufferPool::new(1024, 2048);
+     let socket = _rust::util::create_socket_with_retry(addr).unwrap();
+-    let worker_pool = WorkerPool::start(&manager, EndpointSettings::default().worker_tasks, None);
++    let worker_pool = WorkerPool::start_with(&manager, EndpointSettings::default().worker_tasks, None);
+     let router = Arc::new(PacketRouter::new(
+         std::collections::HashMap::new(),
+         settings,
+@@ -103,7 +103,7 @@ pub fn create_community(
+         self_handle: Default::default(),
+         socks_servers: Arc::new(arc_swap::ArcSwap::from_pointee(HashMap::new())),
+         local_addr: addr,
+-        hs_state: Arc::new(HiddenServiceState::new(None)),
++        hs_state: Arc::new(HiddenServiceState::with_callback(None)),
+     });
+ 
+     community.self_handle.set(Arc::clone(&community)).expect("Failed to set TunnelCommunity self_handle");
+-- 
+2.43.0
+

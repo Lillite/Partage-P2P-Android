@@ -24,7 +24,16 @@ object Discovery {
         val identifier: Int,
         val supportsNewStyle: Boolean,
         val newStyle: Boolean,
-    )
+        /** What a community piggybacks at the end (« raw » of py-ipv8): the tunnel flags, for one. */
+        val extra: ByteArray = ByteArray(0),
+    ) {
+        // the bytes by value, so that two equal requests are equal
+        private fun fields(): List<Any> = listOf(destination, sourceLan, sourceWan, advice, identifier, supportsNewStyle, newStyle)
+
+        override fun equals(other: Any?): Boolean = other is IntroRequest && fields() == other.fields() && extra.contentEquals(other.extra)
+
+        override fun hashCode(): Int = fields().hashCode() * 31 + extra.contentHashCode()
+    }
 
     data class IntroResponse(
         val destination: InetSocketAddress,
@@ -37,7 +46,14 @@ object Discovery {
         val introSupportsNewStyle: Boolean,
         val peerLimitReached: Boolean,
         val newStyle: Boolean,
-    )
+        val extra: ByteArray = ByteArray(0),
+    ) {
+        private fun fields(): List<Any> = listOf(destination, sourceLan, sourceWan, introLan, introWan, identifier, supportsNewStyle, introSupportsNewStyle, peerLimitReached, newStyle)
+
+        override fun equals(other: Any?): Boolean = other is IntroResponse && fields() == other.fields() && extra.contentEquals(other.extra)
+
+        override fun hashCode(): Int = fields().hashCode() * 31 + extra.contentHashCode()
+    }
 
     data class PunctureRequest(val lanWalker: InetSocketAddress, val wanWalker: InetSocketAddress, val identifier: Int)
 
@@ -50,7 +66,7 @@ object Discovery {
             w.ipv4(p.destination).ipv4(p.sourceLan).ipv4(p.sourceWan)
                 .bits(false, false, p.supportsNewStyle, false, false, false, false, p.advice).u16(p.identifier)
         }
-        return w.toByteArray()
+        return w.bytes(p.extra).toByteArray()
     }
 
     fun readIntroRequest(r: WireReader, newStyle: Boolean): IntroRequest {
@@ -61,13 +77,13 @@ object Discovery {
             val wan = r.address()
             val id = r.u16()
             val b = r.bits()
-            IntroRequest(d, lan, wan, b[7], id, b[2], true)
+            IntroRequest(d, lan, wan, b[7], id, b[2], true, r.rest())
         } else {
             val d = r.ipv4()
             val lan = r.ipv4()
             val wan = r.ipv4()
             val b = r.bits()
-            IntroRequest(d, lan, wan, b[7], r.u16(), b[2], false)
+            IntroRequest(d, lan, wan, b[7], r.u16(), b[2], false, r.rest())
         }
     }
 
@@ -81,7 +97,7 @@ object Discovery {
                 .bits(false, false, false, p.supportsNewStyle, p.introSupportsNewStyle, p.peerLimitReached, false, false)
                 .u16(p.identifier)
         }
-        return w.toByteArray()
+        return w.bytes(p.extra).toByteArray()
     }
 
     fun readIntroResponse(r: WireReader, newStyle: Boolean): IntroResponse {
@@ -90,11 +106,12 @@ object Discovery {
             val a = List(5) { r.address() }
             val id = r.u16()
             val b = r.bits()
-            IntroResponse(a[0], a[1], a[2], a[3], a[4], id, true, b[0], false, true)
+            IntroResponse(a[0], a[1], a[2], a[3], a[4], id, true, b[0], false, true, r.rest())
         } else {
             val a = List(5) { r.ipv4() }
             val b = r.bits()
-            IntroResponse(a[0], a[1], a[2], a[3], a[4], r.u16(), b[3], b[4], b[5], false)
+            val id = r.u16()
+            IntroResponse(a[0], a[1], a[2], a[3], a[4], id, b[3], b[4], b[5], false, r.rest())
         }
     }
 

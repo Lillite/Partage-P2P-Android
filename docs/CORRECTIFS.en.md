@@ -355,6 +355,27 @@ The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittor
   thread cannot be created, the exchange runs without a limit, as before the patch.
 - **Upstream.** Not proposed.
 
+## ipv8-rust-tunnels
+
+### 0001-pyo3-facultatif
+
+- **Problem.** Tribler's tunnel engine (`ipv8-rust-tunnels`, commit 58fb4f41) only builds as a
+  Python extension: pyo3 is used everywhere (exposed types, callbacks, exceptions, module), and
+  the engine hands non-tunnel packets to a Python callback. An Android app has no Python
+  interpreter.
+- **Fix.** pyo3 becomes an optional feature of the crate (`python-extension`, on by default, so
+  the upstream Python build does not change). Without it, the types and functions exposed to
+  Python are left out (`cfg`), the packet callback becomes `PacketCallback::Native` (a Rust
+  closure) next to `PacketCallback::Python`, `WorkerPool::start_with` and
+  `HiddenServiceState::with_callback` start without Python, and `.cargo/config.toml` gives
+  `--cfg tokio_unstable`, which the engine needs.
+- **Check.** `cargo test --no-default-features` (9 engine tests); the Python build
+  (`--features python-extension`) still works; `TunnelInteropTest` (module `:net-tribler`): our
+  engine, without Python, builds a circuit through real py-ipv8 nodes on ipv8-rust-tunnels 0.1.84
+  and a packet makes the round trip through a real exit.
+- **Known limits.** A few imports become unused without Python (compiler warnings, harmless).
+- **Upstream.** Not proposed.
+
 ## In-house bindings without a patch
 
 Some native functions do not touch libtorrent: they are written in
