@@ -79,6 +79,10 @@ class FeedStore(private val file: File, private val clock: () -> Long = System::
             attrs = new.attrs + known.attrs,
             category = known.category.ifEmpty { new.category },
             description = known.description.ifEmpty { new.description },
+            // RS-43: what the metadata gave stays; a hash once given by a private place (or a private
+            // tracker's magnet, even one the known copy did not keep) stays private
+            files = if (known.files >= 0) known.files else new.files,
+            noCount = known.noCount || new.noCount || FeedEnrich.privateMagnet(new.magnet),
         )
     }
 
@@ -121,6 +125,7 @@ class FeedStore(private val file: File, private val clock: () -> Long = System::
             FeedSort.SEEDERS -> compareByDescending { it.seeders }
             FeedSort.NAME -> compareBy { it.title.lowercase() }
             FeedSort.SOURCE -> compareBy<FeedItem> { it.firstSource.lowercase() }.thenByDescending { it.published }
+            FeedSort.POPULARITY, FeedSort.SIZE_ASC, FeedSort.FILES -> FeedFacts.comparator(sort)
         }
         return kept.sortedWith(comparator).take(limit)
     }

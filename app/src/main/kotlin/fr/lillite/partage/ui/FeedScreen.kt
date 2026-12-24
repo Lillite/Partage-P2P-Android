@@ -69,6 +69,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -115,6 +116,11 @@ import java.util.Date
 @Composable
 fun FeedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     val model: FeedModel = viewModel()
+    // RS-43: the Flux's entries are enriched while this tab is shown (the model outlives it)
+    DisposableEffect(model) {
+        model.screenShown(true)
+        onDispose { model.screenShown(false) }
+    }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var manage by rememberSaveable { mutableStateOf(false) }
     val unread by model.unread.collectAsState()
@@ -357,6 +363,9 @@ private fun ItemRow(
             val meta = listOfNotNull(
                 item.size.takeIf { it > 0 }?.let { Format.size(it) },
                 item.seeders.takeIf { it >= 0 }?.let { appText(R.string.flux_rss_sources, it) },
+                // RS-43: the other clients of the swarm and the files, once counted or read
+                item.peers.takeIf { it > 0 }?.let { appText(R.string.flux_enrichi_clients, it) },
+                item.files.takeIf { it > 0 }?.let { androidx.compose.ui.res.pluralStringResource(R.plurals.flux_enrichi_fichiers, it, it) },
                 item.seen.joinToString(", ") { it.sourceName }.takeIf { it.isNotEmpty() },
                 timeLabel(item.published),
                 if (downloaded) appText(R.string.flux_ecran_deja_vos_telechargements) else null,
@@ -588,6 +597,8 @@ private fun ItemSheet(vm: MainViewModel, model: FeedModel, item: FeedItem, downl
             val facts = listOfNotNull(
                 item.size.takeIf { it > 0 }?.let { appText(R.string.flux_ecran_taille2) + Format.size(it) },
                 item.seeders.takeIf { it >= 0 }?.let { appText(R.string.flux_ecran_sources, it) + (item.peers.takeIf { p -> p >= 0 }?.let { p -> appText(R.string.flux_ecran_clients, p) } ?: "") },
+                item.files.takeIf { it > 0 }?.let { androidx.compose.ui.res.pluralStringResource(R.plurals.flux_enrichi_fichiers, it, it) },
+                item.countedAt.takeIf { it > 0 }?.let { appText(R.string.flux_enrichi_compte_le, DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))) },
                 appText(R.string.flux_ecran_publie) + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(item.published)),
                 item.category.takeIf { it.isNotBlank() }?.let { appText(R.string.flux_ecran_categorie2, it) },
                 item.network.label.let { appText(R.string.flux_ecran_reseau, it) },
@@ -872,6 +883,20 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(appText(R.string.flux_ecran_historique), style = MaterialTheme.typography.titleSmall)
                 Text(appText(R.string.flux_ecran_element_garde_telephone, stats.first, Format.size(stats.second)), style = MaterialTheme.typography.bodySmall)
+                // RS-43: the share of complete entries (sources, size and files known), and the switch
+                val c by model.completeness.collectAsState()
+                if (c.total > 0) {
+                    Text(
+                        appText(R.string.flux_enrichi_part, c.percent(c.complete), c.percent(c.withSources), c.percent(c.withSize), c.percent(c.withFiles), c.total),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                val appSettings by vm.settings.collectAsState()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(appText(R.string.flux_enrichi_reglage), Modifier.weight(1f))
+                    Switch(appSettings.fluxEnrich, { v -> vm.update { it.copy(fluxEnrich = v) } })
+                }
+                Text(appText(R.string.flux_enrichi_reglage_aide), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton({ dialog = "retention" }) {
                     Text(appText(R.string.flux_ecran_conserver) + if (settings.retentionDays == 0) appText(R.string.flux_ecran_pour_toujours) else appText(R.string.flux_ecran_n_jours, settings.retentionDays))
                 }

@@ -13,6 +13,8 @@ name: Mesures des sources (banc RS)
 # par variante (serveurs TCP, Kad et UDP ensemble), fichiers distincts trouvés et apport de chaque ajout.
 # Lot 4b (RS-26, RS-27) : part des résultats sans sources qui en reçoivent par le scrape UDP des trackers
 # publics (B1) puis aussi par le scrape DHT (B2), sur des empreintes publiques entendues sur la DHT.
+# RS-43 (banc rs43, lot 8b) : part des entrées du Flux données par un simple magnet qui deviennent complètes
+# (sources, taille, fichiers) avec l'enrichissement (B) contre sans (A) ; à la main ou sur une PR claude/rs-43*.
 # RS-92 sur Android (banc rs92) : le même coût d'un torrent actif, mesuré dans l'émulateur Android 17
 # (paliers de 50 à 1 000 torrents), comparé aux valeurs retenues dans l'appli (ActiveLimits.MEASURED).
 # Charge minimale : un seul nœud DHT à la fois, rythme normal d'un client. Chaque semaine et à la main.
@@ -34,7 +36,7 @@ on:
         required: false
         default: 'tout'
         type: choice
-        options: [tout, lot1, lot2, lot3, lot11, lot13, lot14, lot15, lot4b, rs92]
+        options: [tout, lot1, lot2, lot3, lot11, lot13, lot14, lot15, lot4b, rs43, rs92]
   # Une PR qui change le banc ou ce fichier le lance une fois (la mesure accompagne la PR).
   pull_request:
     # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
@@ -93,7 +95,8 @@ jobs:
           MESURES_MINUTES: ${{ github.event.inputs.minutes || '15' }}
           MESURES_TOURS: ${{ github.event.inputs.tours || '2' }}
           # Une PR mesure le lot en cours ; la passe hebdomadaire mesure tout.
-          MESURES_BANC: ${{ github.event.inputs.banc || (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'claude/rs-lot4b') && 'lot4b' || 'lot14')) || 'tout' }}
+          # RS-43 (banc rs43) : seulement à la main ou sur une PR claude/rs-43*, jamais dans « tout ».
+          MESURES_BANC: ${{ github.event.inputs.banc || (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'claude/rs-lot4b') && 'lot4b' || startsWith(github.head_ref, 'claude/rs-43') && 'rs43' || 'lot14')) || 'tout' }}
         run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*MesuresDhtTest*' --tests '*MesuresActifsTest*' --tests '*MesuresComptageTest*' --rerun --no-build-cache
       - name: Résultats
         if: always()

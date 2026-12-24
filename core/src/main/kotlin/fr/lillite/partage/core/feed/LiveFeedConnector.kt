@@ -17,6 +17,11 @@ class LiveFeedConnector(
     private val origins: () -> Set<String>,
     /** When each origin was turned on: what the live feed saw before stays out. */
     private val since: () -> Map<String, Long> = { emptyMap() },
+    /**
+     * RS-43: names of the sources whose hashes are never counted (a site flagged not countable, one
+     * reached over I2P): their items are marked [FeedItem.noCount] as they enter the Flux.
+     */
+    private val notCountable: () -> Set<String> = { emptySet() },
 ) : FeedConnector {
     override val network = FeedNetwork.TORRENT
 
@@ -32,7 +37,8 @@ class LiveFeedConnector(
         val on = origins()
         if (on.isEmpty()) return emptyList()
         val from = since()
-        return live.items.value.filter { it.origin.name in on && it.at >= (from[it.origin.name] ?: 0) }.map { toItem(it) }
+        val shut = notCountable()
+        return live.items.value.filter { it.origin.name in on && it.at >= (from[it.origin.name] ?: 0) }.map { toItem(it, shut) }
     }
 
     companion object {
@@ -40,7 +46,7 @@ class LiveFeedConnector(
 
         private fun networkOf(o: FeedOrigin): FeedNetwork = if (o == FeedOrigin.KAD || o == FeedOrigin.ED2K) FeedNetwork.ED2K else FeedNetwork.TORRENT
 
-        fun toItem(i: fr.lillite.partage.core.FeedItem): FeedItem {
+        fun toItem(i: fr.lillite.partage.core.FeedItem, notCountable: Set<String> = emptySet()): FeedItem {
             val h = i.hit
             val btih = (h.id as? ContentId.BtInfoHash)?.hex
             val ed2k = (h.id as? ContentId.Ed2kHash)?.hex
@@ -57,6 +63,8 @@ class LiveFeedConnector(
                 infoHash = btih,
                 ed2k = h.link.takeIf { it.startsWith("ed2k://") },
                 seeders = h.sources.takeIf { it > 0 } ?: -1,
+                // RS-43: a site with an account, a source that keeps its hashes private, a private tracker's magnet
+                noCount = i.origin == FeedOrigin.ACCOUNTS || h.origin in notCountable || FeedEnrich.privateMagnet(h.link),
                 seen = listOf(FeedSeen(sourceId(i.origin), Texts.get("live.connector", i.origin.label), i.at, h.pageUrl)),
             )
         }

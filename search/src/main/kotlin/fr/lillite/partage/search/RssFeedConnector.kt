@@ -1,6 +1,7 @@
 package fr.lillite.partage.search
 
 import fr.lillite.partage.core.feed.FeedConnector
+import fr.lillite.partage.core.feed.FeedEnrich
 import fr.lillite.partage.core.feed.FeedItem
 import fr.lillite.partage.core.feed.FeedNetwork
 import fr.lillite.partage.core.feed.FeedSeen
@@ -36,7 +37,11 @@ class RssFeedConnector(private val rss: RssAutomation, private val now: () -> Lo
 
     override fun latest(): List<FeedItem> {
         val at = now()
-        return rss.feeds.flatMap { f -> distinct(rss.items[f.url].orEmpty().map { it to toItem(f.url, f.name, it, at) }, owners.getOrPut(f.url) { java.util.concurrent.ConcurrentHashMap() }) }
+        return rss.feeds.flatMap { f ->
+            // RS-43: a private feed's hashes are never counted nor asked to peers, even once the feed is gone
+            val shut = rss.isPrivate(f)
+            distinct(rss.items[f.url].orEmpty().map { it to toItem(f.url, f.name, it, at).let { i -> if (shut) i.copy(noCount = true) else i } }, owners.getOrPut(f.url) { java.util.concurrent.ConcurrentHashMap() })
+        }
     }
 
     /**
@@ -84,6 +89,8 @@ class RssFeedConnector(private val rss: RssAutomation, private val now: () -> Lo
                 seeders = i.seeders,
                 peers = i.leechers,
                 seen = listOf(FeedSeen(sourceId, sourceName, at, i.page)),
+                // RS-43: a private tracker's magnet is never counted nor asked to peers
+                noCount = FeedEnrich.privateMagnet(i.magnet),
             )
         }
 

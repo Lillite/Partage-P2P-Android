@@ -321,4 +321,14 @@
     <string name="flux_ecran_il_y_a">%1$s ago</string>
     <string name="flux_ecran_jours_court">%1$s d</string>
     <string name="flux_ecran_attribut">%1$s: %2$s</string>
+    <!-- RS-43: enriched Feed entries -->
+    <string name="flux_enrichi_clients">%1$s peers</string>
+    <plurals name="flux_enrichi_fichiers">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <string name="flux_enrichi_compte_le">Seeders counted on %1$s</string>
+    <string name="flux_enrichi_part">Complete entries (seeders, size, files known): %1$s %% of %5$s torrents. Seeders known: %2$s %%, size: %3$s %%, files: %4$s %%.</string>
+    <string name="flux_enrichi_reglage">Enrich the entries (seeders, size, files)</string>
+    <string name="flux_enrichi_reglage_aide">The Feed\'s public torrents get their seeders as search results do (public trackers, then the DHT if the search is allowed to), at the same pace, one pass per 15 min at most on Wi-Fi. A torrent given by a bare magnet gets its size and files from its peers (BEP 9), on Wi-Fi only, a few at a time. Never a private torrent, a site with an account or a site over I2P.</string>
 </resources>

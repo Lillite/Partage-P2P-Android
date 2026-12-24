@@ -465,7 +465,8 @@ class UnifiedSearch(
     /** One round of counting: what the counter found, nothing when it failed (logged). */
     private suspend fun countRound(counter: SourceCounter, hashes: List<String>): Map<String, Counted> {
         val found = try {
-            counter.count(hashes)
+            // RS-43: the same pace as the Flux's counting, one round at a time
+            SourceCounting.pace.round(background = false) { counter.count(hashes) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
