@@ -130,6 +130,8 @@ class Filtrage(unittest.TestCase):
                                              "import a.A\nimport b.B\n\nval x = f(\n    1,\n    2,\n)\ng()\n"))
         self.assertFalse(forme.meme_programme("g {\n}\nval a = 1\n", "g {\nval a = 1\n}\n"))
         self.assertFalse(forme.meme_programme("import a.A\nval x = 1\n", "val x = 1\n"))
+        # une ligne « import » dans une chaîne n'est pas un import : son ordre compte
+        self.assertFalse(forme.meme_programme('val s = """\nimport b\nimport a\n"""\n', 'val s = """\nimport a\nimport b\n"""\n'))
 
     def test_un_bloc_qui_reecrit_le_code_est_ecarte_seul(self):
         tete = "fun f(): Int { return 1 }\nval b = 1; val c = 2\n"

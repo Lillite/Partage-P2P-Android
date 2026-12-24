@@ -192,10 +192,17 @@ def meme_programme(avant, apres):
     ordre ; les imports, dans n'importe quel ordre. Dernier garde-fou après l'application des
     blocs gardés, qui sont jugés un par un."""
     def parts(texte):
-        lignes = texte.splitlines()
-        imports = sorted(signes(l) for l in lignes if l.strip().startswith("import "))
-        reste = signes("\n".join(l for l in lignes if not l.strip().startswith("import ")))
-        return imports, reste
+        # imports : seulement l'en-tête du fichier (avant la première déclaration), jamais une
+        # ligne « import » d'une chaîne multiligne
+        lignes, entete = texte.splitlines(), 0
+        for i, l in enumerate(lignes):
+            t = l.strip()
+            if t and not t.startswith(("import ", "package ", "@file:", "//", "/*", "*")):
+                break
+            entete = i + 1
+        imports = sorted(signes(l) for l in lignes[:entete] if l.strip().startswith("import "))
+        reste = [l for l in lignes[:entete] if not l.strip().startswith("import ")] + lignes[entete:]
+        return imports, signes("\n".join(reste))
     return parts(avant) == parts(apres)
 
 
