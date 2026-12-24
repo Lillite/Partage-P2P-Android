@@ -11,5 +11,10 @@ import androidx.compose.ui.semantics.semantics
  * not apply to this row).
  */
 fun Modifier.rowActions(vararg actions: Pair<String, () -> Unit>?): Modifier = semantics {
-    customActions = actions.filterNotNull().map { (label, run) -> CustomAccessibilityAction(label) { run(); true } }
+    customActions = actions.filterNotNull().map { (label, run) ->
+        CustomAccessibilityAction(label) {
+            run()
+            true
+        }
+    }
 }

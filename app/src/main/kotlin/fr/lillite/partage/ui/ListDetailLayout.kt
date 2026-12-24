@@ -71,8 +71,11 @@ class ListDetailState internal constructor(
     /** The handle moved by [px] pixels (to the right: the list grows). */
     fun drag(px: Float) { share.floatValue = splitAfter(share.floatValue, px / density, widthDp) }
 
-    /** AC-3: the same move without a drag, a tenth of the width at a time (TalkBack, Switch Access). */
-    fun nudge(towardsDetail: Boolean) { share.floatValue = (share.floatValue + if (towardsDetail) -STEP else STEP).coerceIn(SPLIT_MIN, SPLIT_MAX) }
+    /** AC-3: the same move without a drag, a tenth of the width at a time (TalkBack, Switch Access); true: done. */
+    fun nudge(towardsDetail: Boolean): Boolean {
+        share.floatValue = (share.floatValue + if (towardsDetail) -STEP else STEP).coerceIn(SPLIT_MIN, SPLIT_MAX)
+        return true
+    }
 
     companion object {
         private const val STEP = 0.1f
@@ -133,8 +136,8 @@ fun ListDetailLayout(
                     .semantics {
                         contentDescription = sepLabel
                         customActions = listOf(
-                            CustomAccessibilityAction(widerList) { state.nudge(towardsDetail = false); true },
-                            CustomAccessibilityAction(widerDetail) { state.nudge(towardsDetail = true); true },
+                            CustomAccessibilityAction(widerList) { state.nudge(towardsDetail = false) },
+                            CustomAccessibilityAction(widerDetail) { state.nudge(towardsDetail = true) },
                         )
                     },
                 contentAlignment = Alignment.Center,
