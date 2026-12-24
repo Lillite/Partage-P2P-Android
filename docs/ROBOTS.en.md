@@ -109,8 +109,11 @@ The uTP measurement of `PerformanceTest` depends on the system's socket buffer c
 - **No IPv6 on GitHub machines**: a node with only an IPv6 address (`router.silotis.us`) cannot be
   pinged there. The "Veille nœuds DHT" (DHT nodes watch) shows it as "NON TESTABLE" instead of "SILENCE".
   A node silent for several Mondays in a row is added to `MUETS_CONNUS` (`.github/scripts/dht_amorcage.py`)
-  with its finding: it stays in the app, shows every Monday as "MUET CONNU" (known silent), and only a
-  newly silent node opens a ticket (#104).
+  and to `DhtBootstrap.CATALOGUE_MUTE` (the self-test checks they match) with its finding: it stays
+  in the app, skipped at start (RS-38), shows every Monday as "MUET CONNU" (known silent), and only a
+  newly silent node opens a ticket (#104). It also leaves `DhtBootstrap.CATALOGUE_ALIVE` if it was there:
+  the table marks a node of that catalogue that no longer answers, and the self-test checks each one is
+  in `DHT_ROUTERS` (so pinged every Monday) and is not a known silent node.
 - **Artifact with several paths**: `upload-artifact` stores files under the common ancestor of its
   paths (`resultats/junit/…` with `eai-logs/…` for eMuleAI, or with `journaux/…` for BitTorrent), not
   at the root. A script reading the
@@ -310,7 +313,13 @@ python3 -m unittest discover -s .github/scripts -p "test_*.py"
 python3 .github/scripts/verifier-origines.py
 python3 .github/scripts/verifier-confidentialite.py
 python3 .github/scripts/reglages.py            # --ecrire to regenerate docs/REGLAGES.md
+python3 .github/scripts/textes-en-dur.py       # --detail for the list, --ecrire to lower the ratchet
 ```
+
+The "no hard-coded text" robot (LG-10) counts, file by file, the screen texts still hard-coded
+in `app/src/main/kotlin` and compares them with `config/textes-en-dur.txt`. A text added in the
+code makes it fail: it goes in `res/values*/strings_<zone>.xml` and is shown through `appText` or
+`stringResource`. The ratchet only goes down.
 
 The privacy check also refuses the person names listed in the `PARTAGE_NOMS_PRIVES` variable
 (optional repository secret in CI); these names are never written in the repository, not even as

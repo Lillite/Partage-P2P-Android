@@ -108,8 +108,11 @@ La mesure uTP de `PerformanceTest` dépend du plafond des tampons de socket du s
 - **Pas d'IPv6 sur les machines GitHub** : un nœud qui n'a qu'une adresse IPv6 (`router.silotis.us`)
   ne peut pas y être pingué. La « Veille nœuds DHT » l'affiche « NON TESTABLE » au lieu de « SILENCE ».
   Un nœud muet plusieurs lundis de suite est ajouté à `MUETS_CONNUS` (`.github/scripts/dht_amorcage.py`)
-  avec son constat : il reste dans l'appli, apparaît chaque lundi comme « MUET CONNU », et seul un
-  nouveau nœud muet ouvre un ticket (#104).
+  et à `DhtBootstrap.CATALOGUE_MUTE` (l'auto-test vérifie qu'ils concordent) avec son constat : il reste
+  dans l'appli, sauté au démarrage (RS-38), apparaît chaque lundi comme « MUET CONNU », et seul un
+  nouveau nœud muet ouvre un ticket (#104). Il sort aussi de `DhtBootstrap.CATALOGUE_ALIVE` s'il y était :
+  le tableau marque un nœud de ce catalogue qui ne répond plus, et l'auto-test vérifie que chacun est
+  dans `DHT_ROUTERS` (donc pingué chaque lundi) et n'est pas un muet connu.
 - **Artefact à plusieurs chemins** : `upload-artifact` range les fichiers sous l'ancêtre commun
   de ses chemins (`resultats/junit/…` avec `eai-logs/…` pour eMuleAI, ou avec `journaux/…` pour
   BitTorrent), pas à la racine. Un script qui
@@ -312,7 +315,13 @@ python3 -m unittest discover -s .github/scripts -p "test_*.py"
 python3 .github/scripts/verifier-origines.py
 python3 .github/scripts/verifier-confidentialite.py
 python3 .github/scripts/reglages.py            # --ecrire pour régénérer docs/REGLAGES.md
+python3 .github/scripts/textes-en-dur.py       # --detail pour la liste, --ecrire pour baisser le cliquet
 ```
+
+Le robot « aucun texte en dur » (LG-10) compte, fichier par fichier, les textes d'écran encore
+écrits en dur dans `app/src/main/kotlin` et les compare à `config/textes-en-dur.txt`. Un texte
+ajouté en dur le fait échouer : il va dans `res/values*/strings_<zone>.xml` et s'affiche par
+`appText` ou `stringResource`. Le cliquet ne fait que baisser.
 
 Le contrôle de confidentialité refuse aussi les noms de personnes listés dans la variable
 `PARTAGE_NOMS_PRIVES` (secret facultatif du dépôt en CI) ; ces noms ne sont jamais écrits dans le

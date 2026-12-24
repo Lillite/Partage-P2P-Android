@@ -111,10 +111,14 @@ object PeerFlags {
     const val HEADER_ONLY = 1 shl 20
     const val RTC = 1 shl 21
 
+    /** Transport shown for a WebRTC peer, and for a web seed (not a peer). */
+    const val WEBTORRENT = "WebTorrent"
+    const val WEB_SEED = "web seed"
+
     /** Transport of a standard BitTorrent connection. */
     fun transport(flags: Int): String = when {
         flags and I2P != 0 -> "I2P"
-        flags and RTC != 0 -> "WebTorrent"
+        flags and RTC != 0 -> WEBTORRENT
         flags and UTP != 0 -> "µTP"
         else -> "TCP"
     } + if (flags and HOLEPUNCHED != 0) Texts.get("bt.btDetail.perce") else ""

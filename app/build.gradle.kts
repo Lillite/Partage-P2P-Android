@@ -277,6 +277,8 @@ dependencies {
     // Tests sur Android (émulateur de la CI) : écrans Compose, liens, fuite de l'écran principal.
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
+    // AC-5 (lot L4): Accessibility Test Framework checks on the main screens
+    androidTestImplementation(libs.compose.ui.test.junit4.accessibility)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.ext.junit)

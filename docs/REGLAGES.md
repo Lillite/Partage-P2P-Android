@@ -479,15 +479,15 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `trackerFullScrape` | `Boolean` | `true` | Index DHT : liste complète des trackers publics | Une fois par jour au plus, et seulement en Wi-Fi, demande aux trackers publics qui l'acceptent la liste de tous leurs torrents (scrape complet). Un tracker qui refuse n'est plus jamais redemandé. |
 | `dhtNames` | `Boolean` | `true` | Index DHT : garder le nom quand la liste des fichiers manque | Un torrent dont la liste des fichiers ne peut pas être lue reste trouvable par le nom que donne la DHT ou le site (marqué « nom seulement » quand sa taille non plus n'est pas connue), puis complété dès que sa liste arrive. Il n'est jamais donné aux autres utilisateurs. |
 | `dhtUploadRateLimitKiB` | `Int` | `64` | Débit maximal de la DHT | Plafond d'envoi de la DHT (recherches de pairs, index). libtorrent met 8 Kio/s par défaut ; en données mobiles ou sur une connexion faible, 8 Kio/s au plus. |
-| `dhtBootstrapNodes` | `List<String>` | `DHT_ROUTERS` | Nœuds d'amorçage DHT | hôte:port séparés par des virgules. |
+| `dhtBootstrapNodes` | `List<String>` | `DHT_ROUTERS` | Nœuds d'amorçage DHT | hôte:port séparés par des virgules. Un nœud muet (catalogue de la veille, ou introuvable au démarrage précédent) reste dans la liste mais est sauté au démarrage, marqué dans l'onglet DHT ; les nœuds vivants du catalogue s'ajoutent à une liste de nœuds publics. |
 | `dhtExtendedRoutingTable` | `Boolean` | `true` | Table DHT étendue | Garde plus de nœuds : recherches plus rapides. |
 | `dhtMaxPeersReply` | `Int` | `100` | Pairs par réponse DHT | — |
 | `dhtSearchBranching` | `Int` | `10` | Parallélisme des recherches DHT | — |
 | `dhtAggressiveLookups` | `Boolean` | `true` | Recherches DHT agressives | Interroge plus de nœuds à la fois. |
 | `dhtReadOnly` | `Boolean` | `false` | DHT en lecture seule (BEP 43) | Cherche et s'annonce comme d'habitude, mais ne répond plus aux autres nœuds : moins de trafic et de batterie, les mêmes pairs trouvés. |
 | `dhtReadOnlyOnMobile` | `Boolean` | `true` | DHT en lecture seule en données mobiles | Seulement en 4G/5G. Derrière l'adresse partagée de l'opérateur (CGNAT), les autres nœuds ne peuvent pas nous joindre : en lecture seule (BEP 43), on ne leur fait pas perdre de temps. Nos propres recherches de pairs ne changent pas, aucun pair n'est perdu. |
-| `webtorrent` | `Boolean` | `true` | WebTorrent (pairs des navigateurs) | Échange aussi avec les essaims WebTorrent des navigateurs (WebRTC), par les trackers wss://. |
-| `addWebTorrentTrackers` | `Boolean` | `true` | Trackers WebTorrent publics | Ajoute aux torrents publics les trackers WebTorrent en service (liste vérifiée chaque jour) pour rencontrer les pairs des navigateurs. Jamais aux torrents privés. |
+| `webtorrent` | `Boolean` | `true` | WebTorrent (pairs des navigateurs) | Échange aussi avec les essaims WebTorrent des navigateurs (WebRTC), par les trackers wss://. Coupé en mode anonyme et derrière un proxy des pairs ou des trackers : une connexion WebRTC montrerait l'adresse du téléphone. |
+| `addWebTorrentTrackers` | `Boolean` | `true` | Trackers WebTorrent publics | Ajoute aux torrents publics les trackers WebTorrent en service (liste vérifiée chaque jour) pour rencontrer les pairs des navigateurs. Jamais aux torrents privés, aux torrents I2P ni en mode anonyme. |
 | `webtorrentOffers` | `Int` | `10` | WebTorrent : offres par annonce | Connexions WebRTC proposées à chaque annonce à un tracker WebTorrent. |
 | `webtorrentTimeoutSeconds` | `Int` | `120` | WebTorrent : délai de connexion | — |
 | `webtorrentStunServer` | `String` | `"stun.l.google.com:19302"` | WebTorrent : serveur STUN | hôte:port. Sert à traverser les box (NAT) pour les connexions WebRTC. |
@@ -500,6 +500,9 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `dhtEnforceNodeId` | `Boolean` | `false` | — | RS-47: BEP 42 enforced: a node whose id does not match its address is not kept at all. |
 | `dhtIgnoreDarkInternet` | `Boolean` | `true` | — | RS-47: nodes on addresses no one should use (« dark internet ») are left out of the DHT. |
 | **Découverte de pairs** | | | | |
+| `dhtMaxTorrents` | `Int` | `10_000` | DHT : torrents gardés pour les autres nœuds | Torrents dont la DHT garde les annonces pour les autres nœuds (libtorrent : 2 000). Ne change pas ce qu'entend l'index DHT (une annonce lui parvient avant d'être gardée) : donne de meilleures réponses aux autres nœuds, qui nous gardent alors dans leurs tables. La limite atteinte, les annonces de nouveaux torrents sont ignorées ; chaque pair s'efface 45 minutes après sa dernière annonce. Au-delà de 100 000 pairs gardés (environ 4 Mo, jusqu'au double avec la réserve des listes, moins sur un téléphone à peu de mémoire), l'appli freine d'elle-même la croissance en abaissant cette limite et la suivante, puis les rétablit. En données mobiles ou sur une connexion faible, 2 000 au plus : les nouvelles annonces sont refusées, celles déjà gardées s'effacent en 45 minutes au plus. |
+| `dhtMaxPeers` | `Int` | `500` | DHT : pairs gardés par torrent | Pairs gardés pour chaque torrent annoncé chez nous, IPv4 et IPv6 chacun (libtorrent : 500). Environ 40 octets par pair. Une réponse DHT en donne au plus « Pairs par réponse DHT ». En données mobiles ou sur une connexion faible, 500 au plus. |
+| `dhtMaxDhtItems` | `Int` | `2_000` | DHT : éléments gardés (BEP 44) | Éléments que la DHT garde pour les autres nœuds (libtorrent : 700), limite appliquée à la table des éléments fixes et à celle des modifiables chacune. Environ 1,2 à 1,3 Ko par élément : quelque 5 Mo à 2 000 quand les deux sont pleines. En données mobiles ou sur une connexion faible, 700 au plus : seuls les nouveaux éléments sont refusés. |
 | `maxConcurrentHttpAnnounces` | `Int` | `50` | Annonces HTTP simultanées | — |
 | `stopTrackerTimeout` | `Int` | `2` | Délai d'annonce d'arrêt | Temps laissé aux trackers pour prendre note de l'arrêt d'un torrent. |
 | `pex` | `Boolean` | `true` | PEX | Les pairs s'échangent leurs listes de pairs. |
@@ -580,7 +583,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `seedTimeLimitMinutes` | `Int` | `0` | Durée de partage max. | 0 = sans limite. |
 | **Sécurité et confidentialité** | | | | |
 | `encryption` | `Encryption` | `Encryption.PREFERRED` | Chiffrement | Obligatoire : moins de pairs, mais trafic plus difficile à brider ou inspecter. |
-| `anonymousMode` | `Boolean` | `false` | Mode anonyme | Masque le nom et la version du client. À laisser coupé avec les trackers privés : ils refusent souvent un client sans nom. |
+| `anonymousMode` | `Boolean` | `false` | Mode anonyme | Masque le nom et la version du client et coupe WebTorrent (WebRTC). À laisser coupé avec les trackers privés : ils refusent souvent un client sans nom. |
 | `proxyType` | `ProxyType` | `ProxyType.NONE` | Proxy | Fait passer le trafic par un serveur intermédiaire. I2P : réseau anonyme via un routeur I2P (SAM). |
 | `proxyHost` | `String` | `""` | Proxy : adresse | — |
 | `proxyPort` | `Int` | `0` | Proxy : port | — |

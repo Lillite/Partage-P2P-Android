@@ -1,0 +1,12 @@
+# Robot « aucun texte en dur » (LG-10) : textes d'écran encore écrits en dur, par fichier.
+# Généré par python3 .github/scripts/textes-en-dur.py --ecrire ; ne fait que baisser.
+1 app/src/main/kotlin/fr/lillite/partage/Engines.kt
+80 app/src/main/kotlin/fr/lillite/partage/MainViewModel.kt
+4 app/src/main/kotlin/fr/lillite/partage/TorrentFilesModel.kt
+2 app/src/main/kotlin/fr/lillite/partage/ui/BtToolsTab.kt
+1 app/src/main/kotlin/fr/lillite/partage/ui/Diagnostics.kt
+2 app/src/main/kotlin/fr/lillite/partage/ui/OrganizeParts.kt
+80 app/src/main/kotlin/fr/lillite/partage/ui/SearchScreen.kt
+34 app/src/main/kotlin/fr/lillite/partage/ui/SettingsScreen.kt
+36 app/src/main/kotlin/fr/lillite/partage/ui/TorrentDetailFiles.kt
+43 app/src/main/kotlin/fr/lillite/partage/ui/WorksScreen.kt

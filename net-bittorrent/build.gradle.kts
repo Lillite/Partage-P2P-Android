@@ -66,6 +66,8 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
     testImplementation(libs.junit)
+    // LE-43: the remote-client code of the app drives this API, as it drives qBittorrent
+    testImplementation(project(":search"))
     testImplementation(libs.coroutines.test)
     // i2psnark's DHT, compiled by interop/i2psnark.sh, runs on I2P's core library
     testImplementation(libs.i2p.core)

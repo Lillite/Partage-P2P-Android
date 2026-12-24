@@ -17,6 +17,10 @@ name: Mesures des sources (banc RS)
 # (sources, taille, fichiers) avec l'enrichissement (B) contre sans (A) ; à la main ou sur une PR claude/rs-43*.
 # RS-92 sur Android (banc rs92) : le même coût d'un torrent actif, mesuré dans l'émulateur Android 17
 # (paliers de 50 à 1 000 torrents), comparé aux valeurs retenues dans l'appli (ActiveLimits.MEASURED).
+# Lot 9b (RS-28) : pairs WebTorrent des navigateurs sur des films libres partagés par les navigateurs,
+# sans les trackers WSS du catalogue (A) puis avec (B), téléchargement tenu à 32 Kio/s par torrent.
+# Seulement à la main (banc rs28) ou sur sa PR, jamais dans « tout » : une heure de plus dépasserait
+# les 300 min du job dht.
 # Charge minimale : un seul nœud DHT à la fois, rythme normal d'un client. Chaque semaine et à la main.
 on:
   schedule:
@@ -36,7 +40,7 @@ on:
         required: false
         default: 'tout'
         type: choice
-        options: [tout, lot1, lot2, lot3, lot11, lot13, lot14, lot15, lot4b, rs43, rs92]
+        options: [tout, lot1, lot2, lot3, lot11, lot13, lot14, lot15, lot4b, rs28, rs43, rs92]
   # Une PR qui change le banc ou ce fichier le lance une fois (la mesure accompagne la PR).
   pull_request:
     # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
@@ -46,6 +50,7 @@ on:
       - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresDhtTest.kt'
       - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresActifsTest.kt'
       - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresComptageTest.kt'
+      - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresWebTorrentTest.kt'
       - 'net-ed2k/src/test/kotlin/fr/lillite/partage/ed2k/MesuresEmuleTest.kt'
       - 'net-ed2k/src/test/kotlin/fr/lillite/partage/ed2k/MesuresRechercheEmuleTest.kt'
       - 'app/src/androidTest/kotlin/fr/lillite/partage/MesuresActifsEmulateurTest.kt'
@@ -89,15 +94,15 @@ jobs:
           cache-read-only: true
       - name: Tampons de socket du système
         run: sudo sysctl -w net.core.rmem_max=4194304 net.core.wmem_max=4194304
-      - name: Banc DHT (RS-8 à RS-14)
+      - name: Banc DHT (RS-8 à RS-14, RS-28)
         env:
           MESURES: '1'
           MESURES_MINUTES: ${{ github.event.inputs.minutes || '15' }}
           MESURES_TOURS: ${{ github.event.inputs.tours || '2' }}
           # Une PR mesure le lot en cours ; la passe hebdomadaire mesure tout.
           # RS-43 (banc rs43) : seulement à la main ou sur une PR claude/rs-43*, jamais dans « tout ».
-          MESURES_BANC: ${{ github.event.inputs.banc || (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'claude/rs-lot4b') && 'lot4b' || startsWith(github.head_ref, 'claude/rs-43') && 'rs43' || 'lot14')) || 'tout' }}
-        run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*MesuresDhtTest*' --tests '*MesuresActifsTest*' --tests '*MesuresComptageTest*' --rerun --no-build-cache
+          MESURES_BANC: ${{ github.event.inputs.banc || (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'claude/rs-lot4b') && 'lot4b' || startsWith(github.head_ref, 'claude/rs-28') && 'rs28' || startsWith(github.head_ref, 'claude/rs-43') && 'rs43' || 'lot14')) || 'tout' }}
+        run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*MesuresDhtTest*' --tests '*MesuresActifsTest*' --tests '*MesuresComptageTest*' --tests '*MesuresWebTorrentTest*' --rerun --no-build-cache
       - name: Résultats
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

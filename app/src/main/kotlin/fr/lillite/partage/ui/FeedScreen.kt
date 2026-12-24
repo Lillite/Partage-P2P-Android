@@ -82,6 +82,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -236,11 +238,11 @@ private fun FeedList(vm: MainViewModel, model: FeedModel, showSources: () -> Uni
                     items(rows(list, settings.grouping), key = { it.key }) { r ->
                         when (r) {
                             is ListRow.Header -> Text(
-                                r.label, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 6.dp),
+                                r.label, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 6.dp).semantics { heading() },
                                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
                             )
                             is ListRow.Item -> ItemRow(
-                                r.item, settings.highlights, settings.compact, r.item.key in selected,
+                                r.item, settings.highlights, settings.compact, r.item.key in selected, selected.isNotEmpty(),
                                 r.item.infoHash != null && r.item.infoHash in downloaded,
                                 onClick = {
                                     if (selected.isNotEmpty()) selected = selected.toggle(r.item.key)
@@ -341,13 +343,19 @@ private fun ItemRow(
     highlights: List<String>,
     compact: Boolean,
     selected: Boolean,
+    selecting: Boolean,
     downloaded: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
     val info = remember(item.title) { ReleaseInfo.parse(item.title) }
     Surface(color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 16.dp, vertical = if (compact) 4.dp else 8.dp)) {
+        // AC-3: TalkBack says what a tap and a long press do, and offers the selection in its actions menu
+        val select = appText(if (selected) R.string.ac_deselectionner else R.string.ac_selectionner)
+        Column(
+            Modifier.fillMaxWidth().combinedClickable(onClickLabel = if (selecting) select else appText(R.string.ac_ouvrir), onLongClickLabel = select, onClick = onClick, onLongClick = onLongClick)
+                .rowActions(appText(if (selected) R.string.ac_action_deselectionner else R.string.ac_action_selectionner) to onLongClick).padding(horizontal = 16.dp, vertical = if (compact) 4.dp else 8.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (!item.read) Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small))
                 if (!item.read) Spacer(Modifier.width(6.dp))

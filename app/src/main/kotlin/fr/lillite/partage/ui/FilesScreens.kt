@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -53,8 +54,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -107,54 +109,77 @@ fun AllTransfersScreen(vm: MainViewModel) {
     val plans by vm.schedules.collectAsState()
     var filter by rememberSaveable { mutableStateOf<NetworkId?>(null) }
     var active by rememberSaveable { mutableStateOf(false) }
-    var open by remember { mutableStateOf<TransferInfo?>(null) }
+    // GE-3/GE-5: the open transfer is kept by network and id, so it stays open across a rotation or a fold
+    var openKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val open = openKey?.let { k -> list.firstOrNull { it.network.name + it.id == k } }
+    androidx.compose.runtime.LaunchedEffect(openKey, list) { if (openKey != null && list.isNotEmpty() && open == null) openKey = null }
     var planFor by remember { mutableStateOf<TransferInfo?>(null) }
 
-    Column(Modifier.fillMaxSize()) {
-        FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-            FilterChip(filter == null, { filter = null }, { Text(appText(R.string.fichiers_ecran_tous, list.size)) })
-            NetworkId.entries.filter { n -> list.any { it.network == n } }.forEach { n ->
-                FilterChip(filter == n, { filter = n }, { Text("${n.label} (${list.count { it.network == n }})") })
-            }
-            FilterChip(active, { active = !active }, { Text(appText(R.string.fichiers_ecran_cours_seulement)) })
-        }
-        val shown = list.distinctBy { it.network.name + it.id }
-            .filter { filter == null || it.network == filter }
-            .filter { !active || it.state !in setOf(TransferState.FINISHED, TransferState.SEEDING, TransferState.PAUSED) }
-            .sortedWith(compareByDescending<TransferInfo> { it.downRate }.thenBy { it.state.ordinal }.thenBy { it.name.lowercase() })
-        if (shown.isEmpty()) Text(appText(R.string.fichiers_ecran_aucun_transfert), Modifier.padding(16.dp))
-        LazyColumn(Modifier.fillMaxSize()) {
-            items(shown, key = { it.network.name + it.id }) { t ->
-                val plan = plans.firstOrNull { it.network == t.network && it.id == t.id }
-                Column(Modifier.fillMaxWidth().clickable { open = t }.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(t.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                "${t.network.label} · ${(t.progress * 100).toInt()} % · ${Format.size(t.doneBytes)} / ${Format.size(t.totalBytes)}" +
-                                    (if (t.downRate > 0) " · ${Format.rate(t.downRate)}" else "") +
-                                    (t.etaSeconds?.takeIf { t.downRate > 0 }?.let { appText(R.string.fichiers_ecran_reste_duree, Format.eta(it)) } ?: ""),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                            plan?.let { Text(appText(R.string.fichiers_ecran_demarrera) + StartSchedules.describe(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
-                        }
-                        if (t.state != TransferState.FINISHED && t.state != TransferState.SEEDING) {
-                            IconButton({ planFor = t }) { Icon(Icons.Default.Schedule, appText(R.string.fichiers_ecran_demarrer_plus_tard)) }
-                        }
-                        if (t.state == TransferState.PAUSED) IconButton({ vm.resume(t) }) { Icon(Icons.Default.PlayArrow, appText(R.string.fichiers_ecran_reprendre)) }
-                        else if (t.state != TransferState.FINISHED) IconButton({ vm.pause(t) }) { Icon(Icons.Default.Pause, appText(R.string.fichiers_ecran_pause)) }
+    // GE-2 / LF-9: on a wide screen the detail of the touched transfer opens beside the list
+    val layout = rememberListDetail()
+    val wide = layout.wide
+    ListDetailLayout(
+        layout, paneOpen = open != null, onClosePane = { openKey = null },
+        pane = {
+            open?.let { t ->
+                androidx.compose.runtime.key(t.network.name + t.id) {
+                    when (t.network) {
+                        NetworkId.BITTORRENT -> TorrentDetailPane(
+                            vm, t.id, onClose = { openKey = null }, onDelete = { openKey = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) },
+                            onCategory = { openKey = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) },
+                        )
+                        else -> Ed2kDetailScreen(vm, t.id, inline = true) { openKey = null }
                     }
-                    LinearProgressIndicator({ t.progress }, Modifier.fillMaxWidth().padding(top = 4.dp))
-                    t.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 }
-                HorizontalDivider()
+            }
+        },
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                FilterChip(filter == null, { filter = null }, { Text(appText(R.string.fichiers_ecran_tous, list.size)) })
+                NetworkId.entries.filter { n -> list.any { it.network == n } }.forEach { n ->
+                    FilterChip(filter == n, { filter = n }, { Text("${n.label} (${list.count { it.network == n }})") })
+                }
+                FilterChip(active, { active = !active }, { Text(appText(R.string.fichiers_ecran_cours_seulement)) })
+            }
+            val shown = list.distinctBy { it.network.name + it.id }
+                .filter { filter == null || it.network == filter }
+                .filter { !active || it.state !in setOf(TransferState.FINISHED, TransferState.SEEDING, TransferState.PAUSED) }
+                .sortedWith(compareByDescending<TransferInfo> { it.downRate }.thenBy { it.state.ordinal }.thenBy { it.name.lowercase() })
+            if (shown.isEmpty()) Text(appText(R.string.fichiers_ecran_aucun_transfert), Modifier.padding(16.dp))
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(shown, key = { it.network.name + it.id }) { t ->
+                    val plan = plans.firstOrNull { it.network == t.network && it.id == t.id }
+                    Column(Modifier.fillMaxWidth().clickable { openKey = t.network.name + t.id }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(t.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "${t.network.label} · ${(t.progress * 100).toInt()} % · ${Format.size(t.doneBytes)} / ${Format.size(t.totalBytes)}" +
+                                        (if (t.downRate > 0) " · ${Format.rate(t.downRate)}" else "") +
+                                        (t.etaSeconds?.takeIf { t.downRate > 0 }?.let { appText(R.string.fichiers_ecran_reste_duree, Format.eta(it)) } ?: ""),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                plan?.let { Text(appText(R.string.fichiers_ecran_demarrera) + StartSchedules.describe(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                            }
+                            if (t.state != TransferState.FINISHED && t.state != TransferState.SEEDING) {
+                                IconButton({ planFor = t }) { Icon(Icons.Default.Schedule, appText(R.string.fichiers_ecran_demarrer_plus_tard)) }
+                            }
+                            if (t.state == TransferState.PAUSED) IconButton({ vm.resume(t) }) { Icon(Icons.Default.PlayArrow, appText(R.string.fichiers_ecran_reprendre)) }
+                            else if (t.state != TransferState.FINISHED) IconButton({ vm.pause(t) }) { Icon(Icons.Default.Pause, appText(R.string.fichiers_ecran_pause)) }
+                        }
+                        LinearProgressIndicator({ t.progress }, Modifier.fillMaxWidth().padding(top = 4.dp))
+                        t.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    }
+                    HorizontalDivider()
+                }
             }
         }
     }
-    open?.let { t ->
+    open?.takeIf { !wide }?.let { t ->
         when (t.network) {
-            NetworkId.BITTORRENT -> TorrentDetailScreen(vm, t.id, onClose = { open = null }, onDelete = { open = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) }, onCategory = { open = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) })
-            else -> Ed2kDetailScreen(vm, t.id) { open = null }
+            NetworkId.BITTORRENT -> TorrentDetailScreen(vm, t.id, onClose = { openKey = null }, onDelete = { openKey = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) }, onCategory = { openKey = null; vm.goTo(fr.lillite.partage.Tabs.TORRENTS) })
+            else -> Ed2kDetailScreen(vm, t.id) { openKey = null }
         }
     }
     planFor?.let { t -> StartLaterDialog(t, plans.firstOrNull { it.network == t.network && it.id == t.id }, { at, wifi -> vm.schedule(t, at, wifi) }, { vm.cancelSchedule(t) }) { planFor = null } }
@@ -174,9 +199,9 @@ fun StartLaterDialog(t: TransferInfo, current: StartSchedules.Schedule?, save: (
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(t.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                 Text(appText(R.string.fichiers_ecran_transfert_attend_pause), Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
-                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(atTime, { atTime = it }); Text(appText(R.string.fichiers_ecran_heure_precise)) }
+                Row(Modifier.toggleable(atTime, role = Role.Checkbox, onValueChange = { atTime = it }), verticalAlignment = Alignment.CenterVertically) { Checkbox(atTime, null); Text(appText(R.string.fichiers_ecran_heure_precise)) }
                 if (atTime) TimePicker(time)
-                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(wifi, { wifi = it }); Text(appText(R.string.fichiers_ecran_seulement)) }
+                Row(Modifier.toggleable(wifi, role = Role.Checkbox, onValueChange = { wifi = it }), verticalAlignment = Alignment.CenterVertically) { Checkbox(wifi, null); Text(appText(R.string.fichiers_ecran_seulement)) }
                 if (current != null) Text(appText(R.string.fichiers_ecran_prevu) + StartSchedules.describe(current), color = MaterialTheme.colorScheme.primary)
             }
         },
@@ -661,12 +686,12 @@ fun RarExtensionCard(vm: MainViewModel) {
 
 @Composable
 private fun Line(title: String, summary: String, value: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onChange(!value) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().toggleable(value, role = Role.Switch, onValueChange = onChange).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(value, onChange)
+        Switch(value, null)
     }
 }
 
@@ -691,7 +716,7 @@ private fun RulesDialog(current: List<NameRule>, save: (List<NameRule>) -> Unit,
                 }
                 OutlinedTextField(find, { find = it }, label = { Text(appText(R.string.fichiers_ecran_chercher)) }, singleLine = true)
                 OutlinedTextField(replace, { replace = it }, label = { Text(appText(R.string.fichiers_ecran_remplacer_vide_retirer)) }, singleLine = true)
-                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(regex, { regex = it }); Text(appText(R.string.fichiers_ecran_expression_reguliere)) }
+                Row(Modifier.toggleable(regex, role = Role.Checkbox, onValueChange = { regex = it }), verticalAlignment = Alignment.CenterVertically) { Checkbox(regex, null); Text(appText(R.string.fichiers_ecran_expression_reguliere)) }
                 TextButton({ if (find.isNotEmpty()) { list = list + NameRule(find, replace, regex); find = ""; replace = "" } }) { Text(appText(R.string.fichiers_ecran_ajouter_regle)) }
                 OutlinedTextField(sample, { sample = it }, label = { Text(appText(R.string.fichiers_ecran_essai)) }, singleLine = true)
                 Text(
