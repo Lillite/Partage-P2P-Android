@@ -499,6 +499,7 @@
     <string name="chat_bt_ouvrir">Ouvrir</string>
     <string name="chat_bt_onglet">Chat</string>
     <string name="chat_bt_titre">Salons de discussion BiglyBT</string>
+    <string name="irc_annonces_adresse" translatable="false">%1$s:%2$d · %3$s</string>
     <string name="irc_annonces_aide">Écouter le salon d\'annonces d\'un tracker sur IRC et ajouter tout seul les torrents qui passent vos filtres. Chaque source se crée depuis une définition autodl (fichier .tracker) que vous choisissez. Vos clés (passkey, authkey) sont scellées dans le coffre du téléphone et n\'apparaissent jamais dans le journal.</string>
     <string name="irc_annonces_ajouter">Ajouter une définition (.tracker)</string>
     <string name="irc_annonces_aucune">Aucune source d\'annonces pour l\'instant.</string>

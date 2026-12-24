@@ -171,7 +171,7 @@ private fun IrcFeedCard(f: IrcFeed, running: IrcAnnounceClient.State?, onSwitch:
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(f.title(), style = MaterialTheme.typography.titleSmall)
-                    Text("${f.host}:${f.port} · ${f.channels.joinToString(", ")}", style = MaterialTheme.typography.bodySmall)
+                    Text(fr.lillite.partage.i18n.appText(R.string.irc_annonces_adresse, f.host, f.port, f.channels.joinToString(", ")), style = MaterialTheme.typography.bodySmall)
                     Text(state, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("irc-annonce-etat"))
                 }
                 Switch(f.enabled, onSwitch, Modifier.testTag("irc-annonce-active"))

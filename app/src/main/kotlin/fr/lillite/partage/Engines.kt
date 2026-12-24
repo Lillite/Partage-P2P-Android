@@ -734,7 +734,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // LD-40: the Vuze DHT follows BitTorrent, its settings, the kill switch and the interface every 15 s
         scope.launch(Dispatchers.IO) { while (true) { kotlinx.coroutines.delay(15_000); runCatching { applyVuzeDht() }.onFailure { Journal.w("BitTorrent", "DHT Vuze", it) } } }
         // LF-21: the IRC announce listeners follow their sources, the kill switch and BitTorrent every 15 s
-        scope.launch(Dispatchers.IO) { while (true) { applyIrc(); kotlinx.coroutines.delay(15_000) } }
+        scope.launch(Dispatchers.IO) { while (true) { applyIrc()
+            kotlinx.coroutines.delay(15_000) } }
     }
 
     @Volatile private var killed = false

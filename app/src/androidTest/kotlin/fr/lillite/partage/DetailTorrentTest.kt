@@ -3,10 +3,15 @@ package fr.lillite.partage
 import android.graphics.Bitmap
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
@@ -19,10 +24,12 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.services.storage.TestStorage
@@ -30,7 +37,10 @@ import fr.lillite.partage.bittorrent.CreateRequest
 import fr.lillite.partage.bittorrent.TorrentFileEntry
 import fr.lillite.partage.bittorrent.TorrentPreview
 import fr.lillite.partage.ui.AddTorrentScreen
+import fr.lillite.partage.ui.ListDetailLayout
+import fr.lillite.partage.ui.TorrentDetailPane
 import fr.lillite.partage.ui.TorrentDetailScreen
+import fr.lillite.partage.ui.rememberListDetail
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -142,6 +152,39 @@ class DetailTorrentTest {
             compose.onAllNodes(hasTestTag("qr-magnet"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
         capturer("detail-torrent-qr")
+    }
+
+    /**
+     * GE-2 / LF-9: on a wide screen the detail sits beside the list (no window over it), the handle
+     * between both offers its two moves to TalkBack, and the back gesture closes the detail first.
+     */
+    @Test
+    fun ge2DetailACoteDeLaListe() {
+        val id = torrentLocal()
+        val ferme = java.util.concurrent.atomic.AtomicBoolean(false)
+        // a tablet's width in dp on the test phone: a smaller density (the screen is drawn as on 900 dp)
+        val m = compose.activity.resources.displayMetrics
+        val echelle = (m.widthPixels / m.density / 900f).coerceAtMost(1f)
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                MaterialTheme {
+                    val d = LocalDensity.current
+                    CompositionLocalProvider(LocalDensity provides Density(d.density * echelle, d.fontScale)) {
+                        ListDetailLayout(
+                            rememberListDetail(), paneOpen = true, onClosePane = { ferme.set(true) },
+                            pane = { TorrentDetailPane(vm, id, onClose = { ferme.set(true) }, onDelete = {}, onCategory = {}) },
+                        ) { Text("Liste à gauche") }
+                    }
+                }
+            }
+        }
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Commentaire du lot 1b").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Liste à gauche").assertIsDisplayed()
+        val poignee = compose.onNodeWithTag("separation").fetchSemanticsNode().config[SemanticsActions.CustomActions].map { it.label }
+        assertTrue(poignee.toString(), poignee == listOf("Élargir la liste", "Élargir le détail"))
+        capturer("detail-torrent-a-cote")
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil(5_000) { ferme.get() }
     }
 
     @Test

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -52,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -214,8 +216,11 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
                         items(all, key = { it.first }) { (path, size) ->
                             val on = path !in excluded
-                            Row(Modifier.fillMaxWidth().clickable { excluded = if (on) excluded + path else excluded - path }, verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(on, { excluded = if (it) excluded - path else excluded + path })
+                            Row(
+                                Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox, onValueChange = { excluded = if (it) excluded - path else excluded + path }),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(on, null)
                                 Text(path.removePrefix(root), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                                 Text(Format.size(size), style = MaterialTheme.typography.bodySmall)
                             }
@@ -441,8 +446,8 @@ fun CreationBanner(vm: MainViewModel) {
 
 @Composable
 private fun Check(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onChange(!value) }, verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(value, onChange)
+    Row(Modifier.fillMaxWidth().toggleable(value, role = Role.Checkbox, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(value, null)
         Text(label)
     }
 }

@@ -57,7 +57,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -98,11 +101,31 @@ fun MessagesScreen(vm: MainViewModel, key: String) {
         // CF-78: in « Seulement pour les messages », the messages wait behind the lock
         fr.lillite.partage.security.LockGate(messages = true) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+            // GE-2 / LF-9: measured inside the full-screen window, on both layouts so a phone never flips to
+            // the wide one; the handle moves the border as for the torrents
+            val layout = rememberListDetail()
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().onSizeChanged { layout.measure(it.width) }) {
                 val column = this
-                // the conversation list comes back where it was left; a conversation opens afresh (KeptPages)
-                KeptPages(key, forget = { it.isNotEmpty() }) { shown ->
-                    if (shown.isEmpty()) ConversationList(vm) else with(column) { ChatView(vm, shown) }
+                if (layout.wide) {
+                    // GE-2: on a wide screen the conversations stay on the left, the open one on the right
+                    ListDetailLayout(
+                        layout, paneOpen = true, onClosePane = { vm.openChat(if (key.isEmpty()) null else "") },
+                        pane = {
+                            Column(Modifier.fillMaxSize()) {
+                                if (key.isEmpty()) {
+                                    Text(appText(R.string.ge_messagerie_choisir), Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    // keyed: another conversation opens afresh, as on a phone
+                                    androidx.compose.runtime.key(key) { ChatView(vm, key) }
+                                }
+                            }
+                        },
+                    ) { Column(Modifier.fillMaxSize()) { ConversationList(vm) } }
+                } else {
+                    // the conversation list comes back where it was left; a conversation opens afresh (KeptPages)
+                    KeptPages(key, forget = { it.isNotEmpty() }) { shown ->
+                        if (shown.isEmpty()) ConversationList(vm) else with(column) { ChatView(vm, shown) }
+                    }
                 }
             }
         }
@@ -478,7 +501,7 @@ fun ShareToFriendDialog(vm: MainViewModel, uris: List<Uri>) {
 
 @Composable
 private fun Title(t: String) =
-    Text(t, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+    Text(t, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp).semantics { heading() }, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
 
 @Composable
 private fun Note(t: String) = Text(t, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
