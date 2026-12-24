@@ -206,3 +206,6 @@
 - "Repair everything" first shows the list of what it will do (start a stopped network, reopen eMule's ports, reconnect to a server, reload the lists) and changes no setting.
 - Its Diagnostic part gathers the log, the crashes and reports, and "Keep the app alive".
 - The Home "Networks" card opens the Centre and shows its summary; a point to fix marks Settings.
+
+# The Feed in English
+- The Feed, its rules, its quality profiles and the RSS feeds show in English when the app is in English (Settings › Appearance › Language). The names of your feeds, rules and folders stay the ones you chose.

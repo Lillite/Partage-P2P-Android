@@ -183,7 +183,7 @@ version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
 |---|---|---|---|
 | CodeQL | [github.com/github/codeql](https://github.com/github/codeql) | MIT (requêtes) | analyse de sécurité du code |
 | OpenSSF Scorecard | [github.com/ossf/scorecard](https://github.com/ossf/scorecard) | Apache-2.0 | bonnes pratiques du dépôt |
-| Dependabot | [github.com/dependabot/dependabot-core](https://github.com/dependabot/dependabot-core) | MIT (à confirmer) | mises à jour des dépendances |
+| Dependabot | [github.com/dependabot/dependabot-core](https://github.com/dependabot/dependabot-core) | MIT (fichier `LICENSE` du dépôt) | mises à jour des dépendances |
 | Environnement de compilation figé | image Docker eclipse-temurin (Temurin version 21.0.13.1+2, Ubuntu 24.04, épinglée par empreinte) ; [snapshot.ubuntu.com](https://snapshot.ubuntu.com) | GPL-2.0 avec exception Classpath (JDK) | compilations reproductibles de l'APK et du natif (`reproductible/Dockerfile`, `docs/REPRODUCTIBLE.md`) |
 | apksigcopier | [github.com/obfusk/apksigcopier](https://github.com/obfusk/apksigcopier) | GPL-3.0 ou ultérieure | APK recompilé comparé au publié, signature mise à part (`scripts/verifier-reproductible.sh`) |
 | diffoscope | [diffoscope.org](https://diffoscope.org) | GPL-3.0 ou ultérieure | rapport détaillé si deux compilations diffèrent (`.github/workflows/reproductibilite.yml`) |
@@ -209,6 +209,17 @@ Site du projet (cahier SI, `site.yml`, `publier-tableaux.yml`, `vitrine.yml`, [S
 | Discord (widget et invitation) | [discord.com](https://discord.com) | service propriétaire | serveur de discussion du développement, widget chargé seulement après un clic (SI-40) |
 | FFmpeg (paquet Ubuntu des machines GitHub) | [ffmpeg.org](https://ffmpeg.org) | LGPL-2.1 et GPL-2.0 selon les modules (libx264 : GPL-2.0) | vitrine du site (`vitrine.yml`, `vitrine.py`) : captures réduites, vidéo compressée en H.264, image d'attente, contrôle par ffprobe ; jamais dans l'appli |
 | screenrecord (Android) | [developer.android.com/studio/command-line/adb](https://developer.android.com/studio/command-line/adb#screenrecord) | Apache-2.0 | film du parcours de la vitrine sur l'émulateur (`VitrineTest`) |
+
+Présentation du dépôt et communauté (cahier DOC, lot 5 : [README](../README.md), [COMMUNAUTE.md](COMMUNAUTE.md), [TRADUIRE.md](TRADUIRE.md), [OPENSSF.md](OPENSSF.md)) :
+
+| Outil ou service | Lien | Licence | Rôle |
+|---|---|---|---|
+| Shields.io | [github.com/badges/shields](https://github.com/badges/shields) | MIT ou Apache-2.0 (au choix, README du projet) | badges du README (version, licence, tableaux publics) |
+| API de Scorecard | [scorecard.dev](https://scorecard.dev) ; [github.com/ossf/scorecard](https://github.com/ossf/scorecard) | Apache-2.0 | badge de la note Scorecard publiée par `scorecard.yml` |
+| OpenSSF Best Practices | [bestpractices.dev](https://www.bestpractices.dev/) ; [github.com/coreinfrastructure/best-practices-badge](https://github.com/coreinfrastructure/best-practices-badge) | MIT | auto-évaluation préparée dans [OPENSSF.md](OPENSSF.md) (badge une fois le projet créé par le mainteneur) |
+| GitHub Discussions et formulaires | [docs.github.com/discussions](https://docs.github.com/en/discussions) | service de GitHub | questions, idées, échanges ; formulaires `.github/DISCUSSION_TEMPLATE/` et `.github/ISSUE_TEMPLATE/` |
+| Weblate (Hosted Weblate, offre Libre) | [weblate.org](https://weblate.org) ; [github.com/WeblateOrg/weblate](https://github.com/WeblateOrg/weblate) | GPL-3.0-or-later | traduction dans le navigateur, propositions par pull request ([TRADUIRE.md](TRADUIRE.md)), une fois ouvert par le mainteneur |
+| Plateformes de soutien (format FUNDING.yml) | [docs.github.com : bouton Sponsor](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/displaying-a-sponsor-button-in-your-repository) | services | bouton « Sponsor » et page Communauté du site, aucune plateforme active tant que le mainteneur n'en a pas choisi |
 
 ## 8. Sources de données
 

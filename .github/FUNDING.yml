@@ -1,0 +1,8 @@
+# Boutons de soutien du dépôt (« Sponsor ») et page Communauté du site (site.py, SI-41).
+# Format GitHub : https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/displaying-a-sponsor-button-in-your-repository
+# Aucune plateforme n'est active tant que le mainteneur n'en a pas ouvert une (docs/COMMUNAUTE.md,
+# « Réglages du mainteneur ») : retirer le « # » devant la ligne choisie, avec son identifiant.
+# github: [identifiant-github]
+# liberapay: identifiant
+# open_collective: identifiant
+# ko_fi: identifiant

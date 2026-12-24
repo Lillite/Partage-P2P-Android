@@ -78,6 +78,32 @@ class DemarrageAChaudBtTest {
                 assertEquals(own, e.listenPort)
                 waitFor(10, "retour au port gardé") { e.listenPort() == own }
                 assertEquals("le port gardé ne change pas", own.toString(), File(root, "data/port-ecoute").readText())
+                // a late « listen succeeded » for the VPN's port is not a fallback of ours
+                assertFalse("port du VPN repris pour un repli de libtorrent", e.adoptsListenPort(vpn))
+                // libtorrent's fallback next to the VPN's port, when it is not also next to ours
+                if (vpn + 1 - own !in 0..10) assertFalse("repli sur le port suivant celui du VPN", e.adoptsListenPort(vpn + 1))
+                (own + 1..minOf(own + 10, RANDOM_PORT_LAST)).firstOrNull { it != vpn }?.let {
+                    assertTrue("un vrai repli (port suivant le nôtre) reste adopté", e.adoptsListenPort(it))
+                }
+            } finally { e.close() }
+        } finally { root.deleteRecursively() }
+    }
+
+    /** Ticket #257: the VPN's port typed in the automation, then removed, under the « 0 » setting: our kept port again. */
+    @Test fun cx60VpnPortOffReturnsToTheKeptPort() {
+        val root = Files.createTempDirectory("port257").toFile()
+        try {
+            val e = TorrentEngine(File(root, "data"), File(root, "dl"), options())
+            try {
+                e.start()
+                val own = e.listenPort
+                val vpn = (RANDOM_PORT_FIRST..RANDOM_PORT_LAST).first { it != own && fr.lillite.partage.core.net.PortDraw.free(it) }
+                e.apply(options().copy(automation = BtAutomationSettings(vpnForwardedPort = vpn)))
+                waitFor(20, "écoute sur le port du VPN") { e.listenPort() == vpn }
+                e.apply(options())
+                waitFor(20, "retour au port gardé après le VPN") { e.listenPort() == own }
+                assertEquals(own, e.listenPort)
+                assertEquals("le port gardé ne change pas", own.toString(), File(root, "data/port-ecoute").readText())
             } finally { e.close() }
         } finally { root.deleteRecursively() }
     }

@@ -1,0 +1,31 @@
+# Catégorie « Ideas » créée par GitHub à l'activation des Discussions.
+title: "Idée : "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Une idée à discuter avant d'en faire un ticket. Quand elle est mûre, le mainteneur ou vous-même
+        ouvrez un ticket « Idée ou nouvelle fonction » qui renvoie ici.
+
+        *Ideas in English are welcome.*
+  - type: textarea
+    id: idee
+    attributes:
+      label: L'idée
+      description: Ce que l'appli devrait faire, et le problème que ça résout.
+    validations:
+      required: true
+  - type: textarea
+    id: exemple
+    attributes:
+      label: Exemple (facultatif)
+      description: Un autre logiciel ou un mod qui le fait déjà.
+  - type: checkboxes
+    id: regles
+    attributes:
+      label: Règles
+      options:
+        - label: Cette idée ne sert ni à tricher, ni à usurper une identité, ni à nuire à un réseau ou à une communauté (docs/INTERDITS.md).
+          required: true
+        - label: Aucun tracker privé ni communauté discrète nommés ; aucune passkey, adresse IP ni donnée personnelle.
+          required: true

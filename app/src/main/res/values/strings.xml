@@ -400,6 +400,20 @@
     <string name="cpu_limite_taux">Processeur limité (taux choisi) · palier %1$d/%2$d</string>
     <string name="cpu_etat">Maintenant : %1$s</string>
     <string name="cpu_etat_libre">aucune limite</string>
+    <!-- RS-18 : import d'une instance Prowlarr ou Jackett entière -->
+    <string name="sources_import_prowlarr">Tout un Prowlarr (un indexeur par source)</string>
+    <string name="sources_import_jackett">Tout un Jackett (un indexeur par source)</string>
+    <string name="sources_import_adresse">Adresse de Prowlarr ou de Jackett (http://192.168.x.x:9696…)</string>
+    <string name="sources_import_aide">Chaque indexeur activé devient une source à part, avec ses propres pages, son état et son interrupteur : un site lent ne retient plus les autres. Clé API : Prowlarr la donne dans Settings › General › Security › API Key, Jackett en haut de son tableau de bord (« API Key »). Elle est gardée scellée sur le téléphone.</string>
+    <string name="sources_import_bouton">Importer</string>
+    <string name="sources_import_en_cours">Lecture des indexeurs…</string>
+    <string name="sources_import_aucun">Aucun indexeur torrent activé dans cette instance.</string>
+    <string name="sources_import_echec">Import impossible : %1$s</string>
+    <plurals name="sources_import_fait">
+        <item quantity="one">%1$d indexeur ajouté sur %2$d trouvés (ceux déjà présents sont gardés tels quels).</item>
+        <item quantity="many">%1$d indexeurs ajoutés sur %2$d trouvés (ceux déjà présents sont gardés tels quels).</item>
+        <item quantity="other">%1$d indexeurs ajoutés sur %2$d trouvés (ceux déjà présents sont gardés tels quels).</item>
+    </plurals>
     <string name="notes_kad_titre">Notes Kad</string>
     <string name="notes_kad_recherche">Recherche des notes dans Kad… (jusqu\'à 60 s)</string>
     <string name="notes_kad_aucune">Aucune note publiée dans Kad pour ce fichier.</string>
@@ -509,4 +523,8 @@
     </plurals>
     <string name="lf_editer_absent">Ce torrent n\'est plus dans la liste : rien n\'a été changé.</string>
     <string name="lf_editer_sans_fichier">Ce torrent n\'a pas encore sa liste de fichiers (lien magnet en attente) : il n\'y a pas encore de .torrent à modifier.</string>
+    <string name="recherche_compter_sources">Compter les sources des résultats</string>
+    <string name="recherche_compter_sources_aide">Beaucoup de sites ne donnent qu\'un lien magnet, sans sources. L\'appli les demande alors aux trackers publics, par paquets, jamais pour un torrent privé ni à travers un proxy.</string>
+    <string name="recherche_compter_sources_dht">Demander aussi à la DHT</string>
+    <string name="recherche_compter_sources_dht_aide">Pour les résultats qu\'aucun tracker public ne connaît : trois par paquet de résultats, l\'un après l\'autre. Coupé par défaut : à l\'essai, les trackers donnaient les sources de 87 % des résultats, la DHT n\'en ajoutait qu\'un point.</string>
 </resources>
