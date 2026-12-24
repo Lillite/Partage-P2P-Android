@@ -272,8 +272,13 @@ def executions(depot, sha, evenement, avec_cible=True):
     # concurrence) : voir remplacante. Quelques appels seulement, pour les seules annulées.
     for r in runs:
         if r.get("status") == "completed" and r.get("conclusion") == "cancelled":
-            jobs = api("GET", "repos/%s/actions/runs/%s/attempts/%s/jobs?per_page=100" % (depot, r["id"], r.get("run_attempt", 1)))["jobs"]
-            r["jamais_lancee"] = not any(j.get("steps") for j in jobs)
+            try:
+                jobs = api("GET", "repos/%s/actions/runs/%s/attempts/%s/jobs?per_page=100" % (depot, r["id"], r.get("run_attempt", 1)))["jobs"]
+                r["jamais_lancee"] = not any(j.get("steps") for j in jobs)
+            except urllib.error.HTTPError as e:
+                # exécution supprimée entre-temps : l'annulation reste bloquante, la revue des autres PR continue
+                print("::warning::jobs de l'exécution %s illisibles (%s) : annulation gardée" % (r["id"], e.code))
+                r["jamais_lancee"] = False
     return runs
 
 

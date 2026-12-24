@@ -170,6 +170,20 @@ class TestVerdict(unittest.TestCase):
         self.assertNotIn("jamais_lancee", par["C"])
         self.assertEqual(sum("/jobs" in c for c in vu), 2)  # seules les annulées sont relues
 
+    def test_annulee_illisible_reste_bloquante(self):
+        import urllib.error
+
+        def faux(methode, chemin, corps=None):
+            if "/jobs" in chemin:
+                raise urllib.error.HTTPError(chemin, 404, "Not Found", {}, None)
+            return {"workflow_runs": [dict(run("A", conclusion="cancelled"), id=2)]}
+        ancien, verdict.api = verdict.api, faux
+        try:
+            runs = verdict.executions("o/d", "abc", "pull_request", avec_cible=False)
+        finally:
+            verdict.api = ancien
+        self.assertFalse(runs[0]["jamais_lancee"])
+
     def test_sans_robot_pull_request_target_rien_n_est_lu(self):
         """Plus aucun robot ne déclare pull_request_target : ses anciennes exécutions (échec au
         démarrage d'avant la correction) ne sont pas lues ; un robot « pull_request » du même nom
