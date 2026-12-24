@@ -529,8 +529,10 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `vuzeDht` | `Boolean` | `true` | — | Looks up and announces the public torrents on the Vuze/BiglyBT DHT too (LD-40): peers that only BiglyBT and Vuze users announce there. Never a private or I2P torrent; off by itself with a proxy or the anonymous mode (its UDP would leave beside them), bound to the chosen interface. |
 | **Découverte de pairs** | | | | |
 | `vuzeDhtIpv6` | `Boolean` | `true` | DHT Vuze en IPv6 | Rejoint aussi le réseau IPv6 de la DHT Vuze (si le téléphone a une adresse IPv6). |
-| `tribler` | `Boolean` | `true` | Réseau Tribler (recherche) | Cherche aussi sur le réseau de Tribler, sans aucun site : chaque recherche part vers 20 utilisateurs de Tribler, qui voient ses mots. Se coupe seul avec un proxy ou le mode anonyme, suit l'interface choisie (VPN). |
-| `triblerAnswer` | `Boolean` | `true` | Répondre aux recherches Tribler | Répond aux recherches des autres avec les seuls torrents appris sur Tribler : jamais vos téléchargements, jamais un torrent privé. |
+| **LH-7 à LH-10 : la recherche décentralisée de Tribler, sans site.** | | | | |
+| `tribler` | `Boolean` | `true` | — | Searches Tribler's network too (Content Discovery, IPv8): each search goes to 20 Tribler peers, who see its words, not who we are beyond our address. Off by itself with a proxy or the anonymous mode (its UDP would leave beside them), bound to BitTorrent's chosen interface. |
+| `triblerAnswer` | `Boolean` | `true` | — | Answers the searches of Tribler peers, from the torrents learned on Tribler only (never ours). |
+| **Découverte de pairs** | | | | |
 | `triblerStoreSize` | `Int` | `20_000` | Torrents Tribler gardés | Gardés tant que le nœud tourne, retrouvés à la recherche suivante. |
 | `triblerMaxPeers` | `Int` | `30` | Pairs Tribler | Utilisateurs de Tribler gardés en contact (30 comme Tribler) ; chaque recherche part vers 20 d'entre eux. |
 | `triblerPort` | `Int` | `0` | Port UDP de Tribler | 0 : tiré une fois au hasard, puis gardé. |

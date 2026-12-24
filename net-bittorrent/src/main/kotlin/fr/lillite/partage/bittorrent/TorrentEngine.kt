@@ -4274,7 +4274,7 @@ class TorrentEngine(
      * proxy, WebTorrent turned off). Only the app's own: those the torrent brought stay. Returns how many changed.
      */
     private fun syncPublicTrackers(h: TorrentHandle): Int {
-        val allowed = webTorrentAllowed(settings, isPrivate(h), i2pFlag(h), h.trackers().map { it.url() })
+        val allowed = webTorrentAllowed(settings, isPrivate(h), i2pFlag(h), h.trackers().map { it.url() }, anonymous.isAnonymous(idOf(h)))
         return (if (allowed) 0 else dropWebTorrentTrackers(h)) + addPublicTrackers(h)
     }
 
@@ -4295,7 +4295,7 @@ class TorrentEngine(
         val have = h.trackers().map { it.url() }.toHashSet()
         val tier = ((h.trackers().maxOfOrNull { it.tier() } ?: 0)).toShort()
         // RS-28: a WebTorrent tracker that rested comes back only where it is still allowed
-        val webTorrent = webTorrentAllowed(settings, false, i2pFlag(h), have.toList())
+        val webTorrent = webTorrentAllowed(settings, false, i2pFlag(h), have.toList(), anonymous.isAnonymous(idOf(h)))
         urls.filter { it !in have && !publicTrackers.isUserRemoved(idOf(h), it) && (webTorrent || !isWebTorrentTracker(it)) }.forEach { u -> h.addTracker(AnnounceEntry(u).also { it.tier(tier) }) }
     }
 

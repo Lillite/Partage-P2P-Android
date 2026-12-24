@@ -305,6 +305,8 @@ internal class AnonymousSessions(
             b(bool_types.enable_natpmp, false)
             b(bool_types.enable_dht, true)
             b(bool_types.allow_i2p_mixed, false)
+            // no WebRTC offer at all: a WebTorrent connection would leave beside the circuit (RS-28)
+            i(int_types.max_webtorrent_offers, 0)
             // our own address is never offered to peers nor to trackers
             s(string_types.announce_ip, "")
             return p

@@ -23,6 +23,7 @@ class AnonymousSessionsTest {
         assertEquals(2, p.get_int(int_types.proxy_type.swigValue()))
         assertEquals("127.0.0.1", p.get_str(string_types.proxy_hostname.swigValue()))
         assertEquals(41_234, p.get_int(int_types.proxy_port.swigValue()))
+        assertEquals("no WebRTC offer beside the circuit", 0, p.get_int(int_types.max_webtorrent_offers.swigValue()))
         assertTrue(p.get_bool(bool_types.proxy_peer_connections.swigValue()))
         assertTrue(p.get_bool(bool_types.proxy_tracker_connections.swigValue()))
         assertTrue(p.get_bool(bool_types.proxy_hostnames.swigValue()))

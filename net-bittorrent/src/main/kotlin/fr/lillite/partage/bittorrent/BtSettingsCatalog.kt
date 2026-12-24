@@ -265,12 +265,14 @@ object BtSettingsCatalog {
             { it.vuzeDht }, { b, v -> b.copy(vuzeDht = v) },
         )
         bool("vuzeDhtIpv6", S.DISCOVERY, "DHT Vuze en IPv6", "Rejoint aussi le réseau IPv6 de la DHT Vuze (si le téléphone a une adresse IPv6).", { it.vuzeDhtIpv6 }, { b, v -> b.copy(vuzeDhtIpv6 = v) })
-        bool("tribler", S.DISCOVERY, "Réseau Tribler (recherche)",
+        bool(
+            "tribler", S.DISCOVERY, "Réseau Tribler (recherche)",
             "Cherche aussi sur le réseau de Tribler, sans aucun site : chaque recherche part vers 20 utilisateurs de Tribler, " +
                 "qui voient ses mots. Se coupe seul avec un proxy ou le mode anonyme, suit l'interface choisie (VPN).",
             { it.tribler }, { b, v -> b.copy(tribler = v) },
         )
-        bool("triblerAnswer", S.DISCOVERY, "Répondre aux recherches Tribler",
+        bool(
+            "triblerAnswer", S.DISCOVERY, "Répondre aux recherches Tribler",
             "Répond aux recherches des autres avec les seuls torrents appris sur Tribler : jamais vos téléchargements, jamais un torrent privé.",
             { it.triblerAnswer }, { b, v -> b.copy(triblerAnswer = v) },
         )
