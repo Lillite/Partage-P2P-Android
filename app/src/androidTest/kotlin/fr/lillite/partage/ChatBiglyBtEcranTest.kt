@@ -92,8 +92,12 @@ class ChatBiglyBtEcranTest {
             assertEquals(MsgSyncRoom.Sent.SENT, engines!!.chat()!!.post(salon, "essai", "https://example.org/page"))
             attendre("notre message", hasText("https://example.org/page"), ms = 20_000)
             deuxThemes("chat-biglybt-salon")
-            compose.onNode(hasText("https://example.org/page"), useUnmergedTree = true).performClick()
-            compose.waitForIdle()
+            // the line can be drawn anew (its state changes once sent): a tap during that is tapped again
+            repeat(3) {
+                if (vm.webLink.value != null) return@repeat
+                compose.onNode(hasText("https://example.org/page"), useUnmergedTree = true).performClick()
+                runCatching { compose.waitUntil(5_000) { vm.webLink.value != null } }
+            }
             assertEquals("le lien attend la confirmation de son adresse", "example.org", vm.webLink.value?.host)
             compose.runOnUiThread { vm.closeWebLink() }
 

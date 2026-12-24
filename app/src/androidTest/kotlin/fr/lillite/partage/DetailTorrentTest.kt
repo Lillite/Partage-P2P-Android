@@ -119,7 +119,9 @@ class DetailTorrentTest {
                 }
             }
         }
-        // LB-25: the Avancé tab shows its counters
+        // LB-25: the Avancé tab shows its counters (the loop ends on Chat, the last tab since LF-20)
+        onglet("Avancé").performScrollTo().performClick()
+        compose.waitForIdle()
         compose.onNodeWithText("Données rejetées (pièces fausses)").assertExists()
     }
 
