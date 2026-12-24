@@ -58,7 +58,7 @@ object SubtitleVtt {
     }
 
     /** A bare « & » or « < » ends a WebVTT cue early: written as entities; tags such as <i> kept. */
-    private fun text(line: String): String = line.replace(BARE_AMP, "&amp;").replace(BARE_LT, "&lt;")
+    private fun text(line: String): String = line.replace(SRT_ONLY_TAGS, "").replace(BARE_AMP, "&amp;").replace(BARE_LT, "&lt;")
 
     private fun clock(v: String): Long? = ASS_TIME.matchEntire(v.trim())?.destructured?.let { (h, m, s, cs) ->
         ((h.toLong() * 60 + m.toLong()) * 60 + s.toLong()) * 1000 + cs.padEnd(3, '0').take(3).toLong()
@@ -70,6 +70,9 @@ object SubtitleVtt {
     private val DEFAULT_FIELDS = listOf("layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text")
     private val SRT_TIME = Regex("""\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*-->""")
     private val SRT_CLOCK = Regex("""(\d{1,2})(:\d{2}:\d{2})[,.](\d{1,3})""")
+
+    /** SRT's <font …> and <br>: WebVTT has no such tags; dropped, their text kept. */
+    private val SRT_ONLY_TAGS = Regex("""</?(?:font|br)\b[^>]*>""", RegexOption.IGNORE_CASE)
     private val BARE_AMP = Regex("""&(?![a-zA-Z]+;|#\d+;)""")
     private val BARE_LT = Regex("""<(?!/?(?:i|b|u|c|v|lang|ruby|rt)\b[^>]*>)""")
     private val ASS_TIME = Regex("""(\d+):(\d{2}):(\d{2})[.:](\d{1,3})""")

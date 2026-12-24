@@ -113,6 +113,7 @@ class CastChannel(
             onClosed: (Throwable?) -> Unit,
         ): CastChannel {
             val raw = sockets.createSocket()
+            var ok = false
             try {
                 raw.connect(InetSocketAddress(host, port), CONNECT_MS)
                 // a host that takes TCP and says nothing in TLS must not hold the thread
@@ -121,10 +122,10 @@ class CastChannel(
                 s.startHandshake()
                 trust.check(s.session)
                 s.soTimeout = 0
-                return CastChannel(s, onMessage, onClosed)
-            } catch (e: java.io.IOException) {
-                runCatching { raw.close() }
-                throw e
+                return CastChannel(s, onMessage, onClosed).also { ok = true }
+            } finally {
+                // whatever stops it (refused pin, bad port, timeout), the socket is not left open
+                if (!ok) runCatching { raw.close() }
             }
         }
     }

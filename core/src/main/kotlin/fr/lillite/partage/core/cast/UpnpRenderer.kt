@@ -27,16 +27,16 @@ class UpnpRenderer(
                 val u = java.net.URI(url)
                 require(allow(java.net.InetAddress.getByName(u.host))) { "adresse hors du réseau local refusée" }
                 val c = open(u.toURL()) as java.net.HttpURLConnection
-                c.instanceFollowRedirects = false
-                c.requestMethod = "POST"
-                c.connectTimeout = TIMEOUT_MS
-                c.readTimeout = TIMEOUT_MS
-                c.doOutput = true
-                c.setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\"")
-                c.setRequestProperty("SOAPACTION", "\"$action\"")
-                c.outputStream.use { it.write(body.toByteArray()) }
-                val code = c.responseCode
                 try {
+                    c.instanceFollowRedirects = false
+                    c.requestMethod = "POST"
+                    c.connectTimeout = TIMEOUT_MS
+                    c.readTimeout = TIMEOUT_MS
+                    c.doOutput = true
+                    c.setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\"")
+                    c.setRequestProperty("SOAPACTION", "\"$action\"")
+                    c.outputStream.use { it.write(body.toByteArray()) }
+                    val code = c.responseCode
                     code to ((if (code < 400) c.inputStream else c.errorStream)?.use { bounded(it) }.orEmpty())
                 } finally {
                     c.disconnect()

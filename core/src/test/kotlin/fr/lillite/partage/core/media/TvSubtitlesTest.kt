@@ -164,11 +164,13 @@ Dialogue: 0,du texte
             """1
 0:00:01,5 --> 0:00:02,000
 Tom & Jerry <i>2</i> < 3
+<font color="#ffff00">Jaune</font>
 """,
             "srt",
         )
         assertTrue(v, v.contains("00:00:01.500 --> 00:00:02.000"))
         assertTrue(v, v.contains("Tom &amp; Jerry <i>2</i> &lt; 3"))
+        assertTrue(v, v.contains("\nJaune\n"))
     }
 
     private companion object {

@@ -22,6 +22,8 @@ object CastNet {
         val bindUdp: (java.net.DatagramSocket) -> Unit = {},
         /** Opens HTTP on that network (the default: the JVM's own). */
         val open: (java.net.URL) -> java.net.URLConnection = { it.openConnection() },
+        /** False when the sockets could not be bound to the network (a VPN that forbids bypassing). */
+        val bound: Boolean = true,
     )
 
     /** A TV is on the local network: private, link-local or ULA, not the phone itself. */

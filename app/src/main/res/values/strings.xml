@@ -586,6 +586,7 @@
     <string name="st_en_ligne_cle_ok">Clé acceptée par OpenSubtitles.</string>
     <string name="st_en_ligne_quota">Téléchargements restants aujourd\'hui : %1$d</string>
     <string name="tele_taille_inconnue">Le téléphone ne connaît pas la taille de ce fichier : la télé le recevrait vide. Ouvrez-le depuis « Mes fichiers ».</string>
+    <string name="tele_vpn_bloque">Votre VPN garde le réseau local pour lui : le film passerait par le VPN, rien n\'est envoyé. Autorisez le réseau local (ou le contournement) dans les réglages du VPN.</string>
     <string name="tele_certificat_change">Cette télé présente un nouveau certificat (empreinte %1$s…). Un Chromecast renouvelle le sien tout seul tous les un ou deux jours ; si vous êtes chez vous, sur votre réseau, vous pouvez le garder.</string>
     <string name="tele_garder_certificat">Garder le nouveau certificat et reprendre</string>
     <string name="tele_oublier_teles">Oublier les télés connues</string>

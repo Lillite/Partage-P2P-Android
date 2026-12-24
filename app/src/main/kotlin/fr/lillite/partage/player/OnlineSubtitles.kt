@@ -18,7 +18,12 @@ internal object OnlineSubtitles {
     const val PASSWORD = "opensubtitles.password"
     private const val TOKEN = "opensubtitles.token"
     private const val BASE = "opensubtitles.base"
+
+    /** The account's downloads a day (said at sign-in). */
     const val QUOTA = "opensubtitles.quota"
+
+    /** The downloads left today, as last said by OpenSubtitles (a check or a download). */
+    const val REMAINING = "opensubtitles.remaining"
     private const val MAX_BYTES = 4L * 1024 * 1024
 
     /** The API's address; the emulator test points it at its fake server. */
@@ -77,7 +82,7 @@ internal object OnlineSubtitles {
 
     /** « Oublier » : the key, the account and its token. */
     fun forget(keys: MediaKeys) {
-        listOf(KEY, USER, PASSWORD, TOKEN, BASE, QUOTA).forEach { keys.set(it, null) }
+        listOf(KEY, USER, PASSWORD, TOKEN, BASE, QUOTA, REMAINING).forEach { keys.set(it, null) }
     }
 
     /** A token refused (expired, account changed): forgotten, so that the next use signs in again. */

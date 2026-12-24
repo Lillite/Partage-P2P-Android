@@ -365,8 +365,17 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         player?.removeListener(watcher)
-        // LG-14: leaving the player ends the TV's stream too (nothing stays open without a remote)
-        if (isFinishing) fr.lillite.partage.player.tv.TvSession.stopInBackground()
+        // LG-14: leaving the player ends the TV's stream too (nothing stays open without a remote),
+        // and the place to resume is where the TV was (LG-5), saved just below
+        if (isFinishing) {
+            fr.lillite.partage.player.tv.TvSession.state.value?.positionMs?.takeIf { it > 0 }?.let { at ->
+                player?.let { p ->
+                    p.seekTo(at)
+                    PlayerSaver.snapshot(p)?.let { PlayerSaver.save(this, it) }
+                }
+            }
+            fr.lillite.partage.player.tv.TvSession.stopInBackground()
+        }
         // closing the screen ends a video; audio may go on in the background
         player?.let { p -> if (isFinishing && (p.videoSize.width > 0 || !settings.backgroundAudio)) {
             PlayerSaver.snapshot(p)?.let { PlayerSaver.save(this, it) }

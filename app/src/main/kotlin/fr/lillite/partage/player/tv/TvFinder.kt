@@ -49,14 +49,39 @@ object TvFinder {
             val lan = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
             if (!lan && !vpn && !anyNetworkForTests) return@flatMap emptyList()
             val lp = cm.getLinkProperties(n) ?: return@flatMap emptyList()
+            // a VPN that forbids bypassing refuses any socket bound to another network (EPERM):
+            // then sockets stay unbound, and reaches() says whether that VPN lets the LAN through
+            val bound = vpn || runCatching { n.socketFactory.createSocket().close() }.isSuccess
             lp.linkAddresses.map {
-                CastNet.Iface(
-                    lp.interfaceName.orEmpty(), it.address, it.prefixLength, vpn,
-                    sockets = n.socketFactory,
-                    bindUdp = { s -> n.bindSocket(s) },
-                    open = { u -> n.openConnection(u) },
-                )
+                if (bound) {
+                    CastNet.Iface(
+                        lp.interfaceName.orEmpty(), it.address, it.prefixLength, vpn,
+                        sockets = n.socketFactory,
+                        bindUdp = { s -> n.bindSocket(s) },
+                        open = { u -> n.openConnection(u) },
+                    )
+                } else {
+                    CastNet.Iface(lp.interfaceName.orEmpty(), it.address, it.prefixLength, vpn, bound = false)
+                }
             }
+        }
+    }
+
+    /**
+     * LG-14, LG-20: [i] can reach [a] without the VPN. True when its sockets are bound to the
+     * network, or when no VPN routes [a] (a VPN that excludes the local network): the most precise
+     * route of each VPN decides, an excluded one (Android 13 and later) letting it through.
+     */
+    fun reaches(context: Context, i: CastNet.Iface, a: java.net.InetAddress): Boolean {
+        if (i.bound) return true
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
+
+        @Suppress("DEPRECATION") // allNetworks: the only list of every network on Android 9 to 11
+        val all = cm.allNetworks
+        return all.none { n ->
+            cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true &&
+                cm.getLinkProperties(n)?.routes.orEmpty().filter { it.matches(a) }.maxByOrNull { it.destination.prefixLength }
+                    ?.let { r -> android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q || r.type == android.net.RouteInfo.RTN_UNICAST } == true
         }
     }
 
@@ -91,7 +116,8 @@ object TvFinder {
         publish()
         launch(Dispatchers.IO) {
             while (isActive) {
-                val locals = interfaces(context).filter { !it.vpn && it.address is Inet4Address && !it.address.isLoopbackAddress }
+                val group = java.net.InetAddress.getByName(Ssdp.GROUP)
+                val locals = interfaces(context).filter { !it.vpn && it.address is Inet4Address && !it.address.isLoopbackAddress && reaches(context, it, group) }
                 for (i in locals) {
                     runCatching { Ssdp.discover(i.address, SSDP_ROUND_MS.toInt(), bind = i.bindUdp) }.getOrDefault(emptyList()).forEach { a ->
                         if (found.containsKey(a.usn)) return@forEach

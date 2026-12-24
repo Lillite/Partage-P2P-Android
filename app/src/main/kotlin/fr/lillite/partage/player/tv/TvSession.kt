@@ -76,6 +76,8 @@ object TvSession {
         asked = a
         scope.launch {
             lock.withLock {
+                // stopped before this start got its turn: nothing opens
+                if (asked !== a) return@withLock
                 close()
                 val n = session.incrementAndGet()
                 _state.value = State(device, item.title, hasSubtitles = subtitle != null)
@@ -104,6 +106,8 @@ object TvSession {
         val device = a.device
         val item = a.item
         val net = CastNet.ifaceFor(device.host, TvFinder.interfaces(app)) ?: error(app.getString(fr.lillite.partage.R.string.tele_pas_meme_reseau))
+        // LG-14, LG-20: a VPN that keeps the local network for itself would carry the film: said, nothing sent
+        if (!TvFinder.reaches(app, net, device.host)) error(app.getString(fr.lillite.partage.R.string.tele_vpn_bloque))
         val s = CastStream(net.address, device.host).also { stream = it }
         val mime = item.mime ?: fr.lillite.partage.bittorrent.StreamServer.mimeOf(item.title)
         val url = s.add("media", item.title, media(app, item, mime))
@@ -111,7 +115,7 @@ object TvSession {
         val start = Start(device, url, mime, item.title, a.positionMs, net)
         when (device.kind) {
             TvDevice.Kind.CHROMECAST -> openCast(app, s, start, sub)
-            TvDevice.Kind.DLNA -> openDlna(s, start, sub)
+            TvDevice.Kind.DLNA -> openDlna(s, start, sub, n)
         }
         if (session.get() != n) return
         _state.value = _state.value?.copy(starting = false, subtitles = sub != null)
@@ -132,12 +136,12 @@ object TvSession {
         c.load(st.url, st.mime, st.title, st.positionMs / 1000.0, tracks, showFirst = tracks.isNotEmpty())
     }
 
-    private suspend fun openDlna(s: CastStream, st: Start, sub: Pair<SubFile, String>?) {
+    private suspend fun openDlna(s: CastStream, st: Start, sub: Pair<SubFile, String>?, n: Int) {
         // DLNA TVs read SRT only: another format stays on the phone rather than shown wrong on the TV
         val srt = sub?.takeIf { it.first.ext.equals("srt", true) }?.let { s.add("st", "sous-titres.srt", CastStream.Item.Text(it.second, "text/srt; charset=utf-8")) }
         val r = TvFinder.renderer(st.device, st.net).also { dlna = it }
         r.load(st.url, st.mime, st.title, srt)
-        if (st.positionMs > 0) seekWhenPlaying(r, st.positionMs)
+        if (st.positionMs > 0 && session.get() == n) seekWhenPlaying(r, st.positionMs, n)
     }
 
     private fun media(app: Context, item: PlayItem, mime: String): CastStream.Item {
@@ -161,8 +165,9 @@ object TvSession {
         }
     }
 
-    private suspend fun seekWhenPlaying(r: UpnpRenderer, ms: Long) {
+    private suspend fun seekWhenPlaying(r: UpnpRenderer, ms: Long, n: Int) {
         repeat(SEEK_TRIES) {
+            if (session.get() != n) return
             if (runCatching { r.transportState() }.getOrNull() == "PLAYING") {
                 runCatching { r.seek(ms) }
                 return
@@ -230,20 +235,28 @@ object TvSession {
 
     /** Stops the TV and closes the stream; the position the TV was at, for the phone to go on (LG-15). */
     suspend fun stop(): Long = withContext(Dispatchers.IO) {
-        session.incrementAndGet()
-        lock.withLock {
-            val at = _state.value?.positionMs ?: 0
-            runCatching { dlna?.stop() }
-            close()
-            _state.value = null
-            asked = null
-            at
+        val ended = session.incrementAndGet()
+        asked = null
+        val at = _state.value?.positionMs ?: 0
+        // the phone gets its hand back at once: a start still opening (up to a minute on a slow
+        // TV) is cut by closing what it opened, and the rest ends behind the lock
+        _state.value = null
+        cast?.let { c -> runCatching { c.close() } }
+        stream?.close()
+        scope.launch {
+            lock.withLock {
+                // a start asked since then has already closed this one and owns the fields now
+                if (session.get() != ended) return@withLock
+                runCatching { dlna?.stop() }
+                close()
+            }
         }
+        at
     }
 
-    /** LG-14: the player leaves while a TV plays; nothing stays open for it. */
+    /** LG-14: the player leaves while a TV plays or starts; nothing stays open for it. */
     fun stopInBackground() {
-        if (_state.value == null) return
+        if (_state.value == null && asked == null) return
         scope.launch { stop() }
     }
 

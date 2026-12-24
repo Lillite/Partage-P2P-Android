@@ -134,7 +134,7 @@ private fun save(keys: MediaKeys, key: String, user: String, pass: String): Chec
         if (a == null) OpenSubtitles(requireNotNull(keys[OnlineSubtitles.KEY]), OnlineSubtitles.http, OnlineSubtitles.base).search("0000000000000000", 1, null, emptyList())
         if (a == null) return@runCatching Checked.KeyOk
         val left = runCatching { OnlineSubtitles.client(keys).remaining() }.getOrNull()
-        left?.let { keys.set(OnlineSubtitles.QUOTA, it.toString()) }
+        left?.let { keys.set(OnlineSubtitles.REMAINING, it.toString()) }
         left?.let { Checked.Quota(it) } ?: a.allowedDownloads?.let { Checked.PerDay(it) } ?: Checked.KeyOk
     }.getOrElse { Checked.Refused(it.message ?: it.javaClass.simpleName) }
 }
@@ -163,7 +163,7 @@ internal fun OnlineSubtitlesDialog(player: ExoPlayer, item: PlayItem, keys: Medi
     var error by remember { mutableStateOf<String?>(null) }
     var waiting by remember { mutableStateOf<String?>(null) }
     // the downloads left as last said by OpenSubtitles (after a check or a download)
-    val quota = remember { keys[OnlineSubtitles.QUOTA]?.toIntOrNull() }
+    val quota = remember { keys[OnlineSubtitles.REMAINING]?.toIntOrNull() }
     var round by remember { mutableStateOf(0) }
     val noKey = !OnlineSubtitles.configured(keys)
     LaunchedEffect(byName, round) {
@@ -246,7 +246,7 @@ private fun search(keys: MediaKeys, item: PlayItem, languages: List<String>, nam
 /** Downloads [f] into the app's cache (sous-titres/) and gives it as a subtitle file, with the downloads left. */
 private fun fetch(context: android.content.Context, keys: MediaKeys, f: OpenSubtitles.Found): Pair<SubFile, Int?> {
     val d = withToken(keys) { it.download(f.fileId) }
-    keys.set(OnlineSubtitles.QUOTA, d.remaining?.toString())
+    d.remaining?.let { keys.set(OnlineSubtitles.REMAINING, it.toString()) }
     val text = OnlineSubtitles.client(keys).fetch(d.link)
     val dir = java.io.File(context.cacheDir, "sous-titres").apply { mkdirs() }
     val name = d.fileName.ifBlank { f.fileName }.replace(Regex("""[^\p{L}\p{N}._ -]"""), "_").take(NAME_MAX).ifBlank { "sous-titres.srt" }
