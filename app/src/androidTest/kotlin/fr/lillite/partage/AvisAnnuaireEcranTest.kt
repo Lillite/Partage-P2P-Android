@@ -125,6 +125,8 @@ class AvisAnnuaireEcranTest {
             assertTrue(TorrentFriends.keyOf(e.torrent.directoryLink(create = false)!!) != null)
             compose.onNode(hasTestTag("annuaire-torrents")).performScrollToNode(hasTestTag("annuaire-ami-lien")) // lower than a small screen
             compose.onNode(hasTestTag("annuaire-ami-lien")).performTextReplacement(TorrentFriends.link("ab".repeat(32)))
+            // the keyboard opened by the field shrinks the page: the button is brought back into view first
+            compose.onNode(hasTestTag("annuaire-torrents")).performScrollToNode(hasTestTag("annuaire-suivre"))
             compose.onNode(hasTestTag("annuaire-suivre")).performClick()
             attendre("membre suivi", hasTestTag("annuaire-ami"))
             // only the public torrent may be listed

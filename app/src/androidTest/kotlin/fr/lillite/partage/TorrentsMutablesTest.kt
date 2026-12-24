@@ -120,6 +120,7 @@ class TorrentsMutablesTest {
             // a usual magnet is no BEP 46 link: said in plain words (the field is lower than a small screen: scrolled to first)
             compose.onNode(hasTestTag("torrents-mutables")).performScrollToNode(hasTestTag("mutable-lien"))
             compose.onNode(hasTestTag("mutable-lien")).performTextReplacement("magnet:?xt=urn:btih:" + "a".repeat(40))
+            compose.onNode(hasTestTag("torrents-mutables")).performScrollToNode(hasTestTag("mutable-suivre"))
             compose.onNode(hasTestTag("mutable-suivre")).performClick()
             attendre("refus", hasText(ctx.getString(R.string.lf_mutable_pas_un_lien)))
 
@@ -143,7 +144,9 @@ class TorrentsMutablesTest {
 
             // LF-12: a shared folder shows with its path (the picker itself is the system's)
             val partage = File(ctx.cacheDir, "dossier-partage").apply { mkdirs() }
-            File(partage, "notes.txt").writeText("version 1")
+            // a file written less than a minute ago is still being written for the app (MutableFolders.STABLE_MS):
+            // the test file is dated two minutes back, as a file left alone would be
+            File(partage, "notes.txt").apply { writeText("version 1"); setLastModified(System.currentTimeMillis() - 120_000) }
             // own thread: the instrumentation thread, never the main one
             runBlocking { e.torrent.shareFolder(partage, "Dossier de test") }
             compose.waitUntil(30_000) { e.torrent.folders.list.value.isNotEmpty() }
@@ -155,6 +158,7 @@ class TorrentsMutablesTest {
             // followed back from its link: kept even while the DHT of the emulator says nothing
             compose.onNode(hasTestTag("torrents-mutables")).performScrollToNode(hasTestTag("mutable-lien"))
             compose.onNode(hasTestTag("mutable-lien")).performTextReplacement(link.toMagnet())
+            compose.onNode(hasTestTag("torrents-mutables")).performScrollToNode(hasTestTag("mutable-suivre"))
             compose.onNode(hasTestTag("mutable-suivre")).performClick()
             attendre("lien suivi", hasTestTag("mutable-suivi"), ms = 40_000)
             assertEquals(link.key, e.torrent.mutables.subscriptions.value.single().key)
