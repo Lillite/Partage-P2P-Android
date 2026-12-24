@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -82,7 +83,7 @@ import fr.lillite.partage.core.media.Aspect
 import fr.lillite.partage.core.media.Availability
 import fr.lillite.partage.core.media.PlayerGestures
 import fr.lillite.partage.core.media.PlayerSettings
-import fr.lillite.partage.player.tv.TvCasting
+import fr.lillite.partage.player.tv.tvCasting
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -149,7 +150,7 @@ internal fun PlayerScreen(
                 onTvOpened()
             }
         }
-        if (TvCasting(player, current, o)) return@Box
+        if (tvCasting(player, current, o)) return@Box
         resume?.let { r -> ResumeChip(r, onResume) }
         Missing(player, current)
         state.error?.let { e ->
@@ -359,11 +360,11 @@ private fun Controls(
                     Spacer(Modifier.width(4.dp))
                     Text(speedLabel(state.speed), color = Color.White)
                 }
-                val context = LocalContext.current
+                val res = LocalResources.current
                 IconButton({
                     val next = Aspect.entries[(aspect.ordinal + 1) % Aspect.entries.size]
                     onAspect(next)
-                    o.hint = context.getString(aspectRes(next))
+                    o.hint = res.getString(aspectRes(next))
                 }) {
                     Icon(Icons.Filled.AspectRatio, stringResource(R.string.lecteur_format_image), tint = Color.White)
                 }
@@ -444,7 +445,7 @@ private fun AskDialog(item: PlayItem?, onAnswer: (Boolean, String?) -> Unit) {
         dismissButton = {
             Row {
                 if (Play.installed(context, fr.lillite.partage.core.media.ExternalPlayers.VLC)) {
-                    TextButton({ onAnswer(false, fr.lillite.partage.core.media.ExternalPlayers.VLC) }) { Text("VLC") }
+                    TextButton({ onAnswer(false, fr.lillite.partage.core.media.ExternalPlayers.VLC) }) { Text(fr.lillite.partage.i18n.appText(fr.lillite.partage.R.string.lecteur_vlc)) }
                 }
                 TextButton({ onAnswer(false, null) }) { Text(stringResource(R.string.lecteur_autre_appli)) }
             }

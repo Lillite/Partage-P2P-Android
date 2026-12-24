@@ -26,8 +26,15 @@ object CastNet {
         val bound: Boolean = true,
     )
 
+    /**
+     * The emulator tests run in airplane mode (no network at all): they set this so that a fake TV on a
+     * loopback address other than 127.0.0.1 stands for one of the local network. The app never sets it.
+     */
+    @Volatile var loopbackTvForTests = false
+
     /** A TV is on the local network: private, link-local or ULA, not the phone itself. */
-    fun isTv(a: InetAddress): Boolean = LocalHosts.isLocalAddress(a) && !a.isLoopbackAddress && !a.isAnyLocalAddress
+    fun isTv(a: InetAddress): Boolean = (loopbackTvForTests && a.isLoopbackAddress && a.hostAddress != "127.0.0.1") ||
+        (LocalHosts.isLocalAddress(a) && !a.isLoopbackAddress && !a.isAnyLocalAddress)
 
     /** The phone's address to open the stream on for [tv], or null (then nothing is sent). */
     fun localFor(tv: InetAddress, ifaces: List<Iface>): InetAddress? = ifaceFor(tv, ifaces)?.address

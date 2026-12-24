@@ -1,0 +1,213 @@
+package fr.lillite.partage.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
+import fr.lillite.partage.bittorrent.CreateRules
+import fr.lillite.partage.bittorrent.TorrentCreator
+import fr.lillite.partage.core.TorrentEditor
+import fr.lillite.partage.core.TorrentFiles
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Route of the page (LF-6): BitTorrent › Outils. */
+internal const val BT_EDIT_PAGE = "bt-edit"
+
+/** LF-6, LF-7 page: a .torrent of the phone, opened then saved under a new name. */
+@Composable
+fun BtEditScreen(vm: MainViewModel) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var bytes by remember { mutableStateOf<ByteArray?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { ctx.contentResolver.openInputStream(uri)!!.use { it.readBytesAtMost(TorrentFiles.MAX_SIZE) }.also { TorrentEditor.read(it) } }
+            }.onSuccess {
+                bytes = it
+                error = null
+            }.onFailure { error = it.message ?: it.javaClass.simpleName }
+        }
+    }
+    Column(Modifier.fillMaxSize().testTag("bt-edit")) {
+        Row(Modifier.padding(16.dp)) {
+            Button({ open.launch(arrayOf("application/x-bittorrent", "application/octet-stream", "*/*")) }) { Text(stringResource(R.string.lf_editer_ouvrir)) }
+        }
+        error?.let { Text(stringResource(R.string.lf_erreur, it), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
+        bytes?.let { TorrentEditorForm(vm, it, null) }
+    }
+}
+
+/** LF-6: the .torrent of a torrent of the list, edited from its detail. */
+@Composable
+fun TorrentEditDialog(vm: MainViewModel, id: String, onClose: () -> Unit) {
+    var bytes by remember(id) { mutableStateOf<ByteArray?>(null) }
+    var none by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(id) {
+        val b = withContext(Dispatchers.IO) { vm.bt.exportTorrent(id) }
+        bytes = b
+        none = b == null
+    }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.lf_retour)) }
+                    Text(stringResource(R.string.lf_editer_titre), style = MaterialTheme.typography.titleMedium)
+                }
+                bytes?.let { TorrentEditorForm(vm, it, id) }
+                // a magnet whose file list has not come yet has no .torrent to edit
+                if (none) Text(stringResource(R.string.lf_editer_sans_fichier), Modifier.padding(16.dp).testTag("editeur-sans-fichier"))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TorrentEditorForm(vm: MainViewModel, original: ByteArray, id: String?) {
+// read once, off the main thread (a .torrent can weigh 10 MB)
+    val parsed by androidx.compose.runtime.produceState<Result<Pair<TorrentEditor.Fields, String>>?>(null, original) {
+        value = withContext(Dispatchers.Default) { runCatching { TorrentEditor.read(original) to TorrentFiles.inspect(original).name } }
+    }
+    val p = parsed
+    when {
+        p == null -> androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+
+        p.isFailure -> Text(
+            stringResource(R.string.lf_erreur, p.exceptionOrNull()?.message ?: ""),
+            Modifier.padding(16.dp).testTag("editeur-erreur"),
+            color = MaterialTheme.colorScheme.error,
+        )
+
+        else -> p.getOrThrow().let { (fields, name) -> EditorFields(vm, original, id, fields, name) }
+    }
+}
+
+@Composable
+private fun EditorFields(vm: MainViewModel, original: ByteArray, id: String?, first: TorrentEditor.Fields, name: String) {
+    val ctx = LocalContext.current
+    val res = LocalResources.current
+    val scope = rememberCoroutineScope()
+    var trackers by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.tiers.joinToString("\n\n") { it.joinToString("\n") }) }
+    var seeds by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.webSeeds.joinToString("\n")) }
+    var nodes by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.nodes.joinToString("\n")) }
+    var comment by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.comment) }
+    var creator by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.createdBy) }
+    var keepDate by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.creationDate != null) }
+    var private by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.isPrivate) }
+    var source by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.source) }
+    var done by remember { mutableStateOf<String?>(null) }
+    val tiers = TorrentCreator.tiers(trackers)
+    val fields = TorrentEditor.Fields(
+        tiers = tiers, webSeeds = seeds.lines().map { it.trim() }.filter { it.isNotEmpty() }, nodes = nodes.lines().filter { it.isNotBlank() },
+        comment = comment, createdBy = creator, creationDate = first.creationDate.takeIf { keepDate },
+        isPrivate = private, source = source,
+    )
+    val changesIdentity = private != first.isPrivate || source.trim() != first.source
+    val refused = CreateRules.invalidTrackers(trackers) + CreateRules.invalidWebSeeds(seeds) + CreateRules.invalidNodes(nodes)
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-bittorrent")) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(TorrentEditor.apply(original, fields).bytes) } }
+            }.onSuccess { done = res.getString(R.string.lf_editer_enregistre) }.onFailure { done = res.getString(R.string.lf_erreur, it.message ?: "") }
+        }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).testTag("editeur-torrent"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(name, style = MaterialTheme.typography.titleSmall)
+        OutlinedTextField(trackers, { trackers = it }, Modifier.fillMaxWidth().testTag("editeur-trackers"), label = { Text(stringResource(R.string.lf_editer_trackers)) }, minLines = 3)
+        OutlinedTextField(seeds, { seeds = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.lf_editer_graines)) }, minLines = 2)
+        if (!private) OutlinedTextField(nodes, { nodes = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.lf_editer_noeuds)) }, minLines = 2)
+        OutlinedTextField(comment, { comment = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.lf_editer_commentaire)) })
+        OutlinedTextField(creator, { creator = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.lf_editer_createur)) })
+        SwitchLine(stringResource(R.string.lf_editer_date), keepDate) { keepDate = it }
+        SwitchLine(stringResource(R.string.lf_editer_prive), private, Modifier.testTag("editeur-prive")) { private = it }
+        OutlinedTextField(source, { source = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.lf_editer_source)) })
+        if (refused.isNotEmpty()) Text(stringResource(R.string.lf_editer_invalides, refused.joinToString(", ")), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        Text(
+            stringResource(if (changesIdentity) R.string.lf_editer_identite else R.string.lf_editer_meme),
+            Modifier.testTag("editeur-identite"),
+            color = if (changesIdentity) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button({ save.launch(TorrentFiles.fileNameFor(name)) }) { Text(stringResource(R.string.lf_editer_enregistrer)) }
+            if (id != null && !changesIdentity) {
+                OutlinedButton({
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) { vm.bt.replaceTrackers(id, tiers) }
+                        done = res.getString(if (ok) R.string.lf_editer_applique else R.string.lf_editer_absent)
+                    }
+                }) { Text(stringResource(R.string.lf_editer_appliquer)) }
+            }
+        }
+        done?.let { Text(it) }
+    }
+}
+
+@Composable
+private fun SwitchLine(text: String, checked: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
+    // the whole line switches, as TalkBack reads it: one control
+    Row(
+        modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, Modifier.weight(1f))
+        Switch(checked, null)
+    }
+}
+
+/** At most [max] bytes (InputStream.readNBytes needs Android 13). */
+internal fun java.io.InputStream.readBytesAtMost(max: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(64 * 1024)
+    while (true) {
+        val n = read(buf)
+        if (n < 0) break
+        if (out.size() + n > max) throw IllegalArgumentException(fr.lillite.partage.core.i18n.Texts.get("bt.import.fileTooBig", max / (1024 * 1024)))
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
+}

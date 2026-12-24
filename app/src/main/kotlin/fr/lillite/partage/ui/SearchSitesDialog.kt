@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -31,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -83,8 +85,10 @@ private fun stateText(st: SourceState?): String? = when (st) {
 fun SearchSitesButton(vm: MainViewModel, sources: Map<String, SourceState>?, open: Boolean, setOpen: (Boolean) -> Unit, onExtensions: (() -> Unit)? = null) {
     val settings by vm.settings.collectAsState()
     val catalogState by vm.siteCatalog.state.collectAsState()
-    val ticked = remember(settings.disabledSources, catalogState) {
-        val ids = vm.siteCatalog.sites().map { it.id }.toSet()
+    // PF-C15: never a file read from the screen; our own sites come in once read off the main thread
+    val warmed by vm.siteCatalog.warmed.collectAsState()
+    val ticked = remember(settings.disabledSources, catalogState, warmed) {
+        val ids = vm.siteCatalog.sites(readMissing = false).map { it.id }.toSet()
         vm.engines.publicSources().count { it.name !in settings.disabledSources } + vm.siteCatalog.enabledIds(catalogState).count { it in ids }
     }
     val failed = sources?.values?.count { it is SourceState.Failed || it == SourceState.TimedOut } ?: 0
@@ -122,12 +126,13 @@ fun SearchSitesDialog(vm: MainViewModel, sources: Map<String, SourceState>, onEx
     var onlyTicked by rememberSaveable { mutableStateOf(false) }
     var why by remember { mutableStateOf<Pair<String, String>?>(null) }
 
-    val lines = remember(settings.disabledSources, catalogState, accesses, secrets) {
+    val warmed by catalog.warmed.collectAsState()
+    val lines = remember(settings.disabledSources, catalogState, accesses, secrets, warmed) {
         val enabled = catalog.enabledIds(catalogState)
         val builtIn = vm.engines.publicSources().map { src ->
             SiteLine("app:" + src.name, src.name, appText(R.string.ui_searchsitesdialog_integree_appli), src.name !in settings.disabledSources, null, false, false, null)
         }
-        val sites = catalog.sites().map { s ->
+        val sites = catalog.sites(readMissing = false).map { s ->
             SiteLine(s.id, s.name, listOf(s.description, s.language).filter { it.isNotBlank() }.joinToString(" · "), s.id in enabled, s.id,
                 s.needsAccount, s.needsAccount && vm.siteConnected(s), s.links.firstOrNull())
         }
@@ -221,8 +226,11 @@ fun SearchSitesDialog(vm: MainViewModel, sources: Map<String, SourceState>, onEx
                         if (shown.isEmpty()) item(key = "vide") { Text(appText(R.string.ui_searchsitesdialog_aucun_site_correspond), Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall) }
                         items(shown, key = { it.key }) { l ->
                             val st = sources[l.name]
-                            Row(Modifier.fillMaxWidth().clickable { setOne(l, !l.on) }.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(l.on, { setOne(l, it) })
+                            Row(
+                                Modifier.fillMaxWidth().toggleable(l.on, role = Role.Checkbox, onValueChange = { setOne(l, it) }).padding(end = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(l.on, null)
                                 Column(Modifier.weight(1f)) {
                                     Text(l.name, style = MaterialTheme.typography.bodyMedium)
                                     val sub = listOfNotNull(

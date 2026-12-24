@@ -549,7 +549,17 @@ class AmuleInteropTest {
         fun enFinition() = File(incoming, "chiffre.bin").length() != random.size.toLong() && "Completing" in amulecmd(ec, "show dl")
         while (System.currentTimeMillis() < until3 && enFinition()) Thread.sleep(2_000)
         assertTrue("aMule n'a pas demandé les sources chiffrées : ${fake.packets}", "obfu" in fake.packets)
-        assertArrayEquals("chiffre.bin reçu par aMule (redémarrages : $restarts, réveils de son ordonnanceur : ${nudge.nudges})\n" + amulecmd(ec, "show dl") + amuleLog(), random, File(incoming, "chiffre.bin").takeIf { it.isFile }?.readBytes())
+        assertArrayEquals(
+            listOf(
+                "chiffre.bin reçu par aMule (redémarrages : $restarts, réveils de son ordonnanceur : ${nudge.nudges})",
+                amulecmd(ec, "show dl") + amuleLog(),
+                // ticket #306: aMule asked the obfuscated sources and kept none; did it ever reach us?
+                "--- faux serveur ---", "paquets ${fake.packets}, sources demandées ${fake.sourceRequests}, ports ${fake.loginPorts}",
+                "--- notre envoi ---", e.uploadState.value.toString(),
+                "--- notre journal ---", fr.lillite.partage.core.Journal.recent().takeLast(150).joinToString("\n"),
+            ).joinToString("\n"),
+            random, File(incoming, "chiffre.bin").takeIf { it.isFile }?.readBytes(),
+        )
         // Every peer connection was obfuscated: the engine refuses plain ones in mode 3.
         val until2 = System.currentTimeMillis() + 15_000
         while (e.uploadState.value.sessionSent < random.size && System.currentTimeMillis() < until2) Thread.sleep(500)

@@ -12,6 +12,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -29,6 +30,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -49,6 +51,7 @@ import kotlinx.coroutines.launch
 // An Activity holds its lifecycle callbacks (create, stop, PiP, new intent, destroy…) besides its
 // own steps: splitting them into helpers would only move the same state around.
 @Suppress("TooManyFunctions")
+@OptIn(UnstableApi::class)
 class PlayerActivity : ComponentActivity() {
     private var controller: ListenableFuture<MediaController>? = null
     private var player by mutableStateOf<ExoPlayer?>(null)
@@ -74,6 +77,11 @@ class PlayerActivity : ComponentActivity() {
             PlayerSaver.save(this, ResumeBook.Entry(item.key, item.title, pos, duration, System.currentTimeMillis(), item.path ?: item.uri))
         }
         if (player == null) finish()
+    }
+
+    // CF-62: the player in the language chosen for the app, like every other screen (its texts and the facts of the file)
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(fr.lillite.partage.i18n.AppLanguage.wrap(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -41,6 +41,7 @@ site's behaviour.
 | Web interface HTTPS certificate key | EC P-256 key made in the Android Keystore, never exportable; an imported certificate (PKCS#12) is sealed in `webui-cert-importe.bin` (LE-3) |
 | OpenSubtitles key and account (LG-16) | sealed with the media database keys (`medias/cles-medias.bin`), never shown again; « Oublier » erases the key, the account and the token |
 | Certificate fingerprint of each Chromecast (LG-13) | private preferences `tele-empreintes` (a fingerprint is no secret): kept at the first contact; a certificate changed afterwards stops playback until the person keeps the new one (a Chromecast renews its own every day or two); « Forget known TVs » erases them. CASTV2 device authentication planned: issue #287 |
+| Telegram bot token, e-mail application password | sealed by `KeystoreSealer` in `notify-secrets.bin`, never shown again (LE-47, LE-49) |
 | Torznab indexer API key, proxy passwords | **plain text** in the app's private preferences (open problem, see [PROBLEMES-OUVERTS.en.md](PROBLEMES-OUVERTS.en.md)) |
 | Log | recognised secrets (keys, passkeys, passwords) are masked when written |
 
@@ -87,6 +88,44 @@ site's behaviour.
   405 or 421), those addresses have their own places (8 connections, 2 per address) and never take the
   local network's; once no such link is valid, they are cut again before anything is read.
 
+## Remote clients (qBittorrent, Transmission, another phone)
+
+- The « Remote clients » page (LE-37 to LE-45) goes through the same HTTP client as the rest of the app:
+  proxy, VPN cut and I2P guard respected; plain HTTP only on the local network, with a warning on screen
+  (HTTPS advised).
+- A certificate the phone does not know (self-signed, as on a NAS) is refused and its SHA-256 fingerprint
+  is shown. Once the user trusts it, that certificate is accepted for that client, host name included
+  (the fingerprint is the check); any other certificate the phone does not know is refused with the word
+  « changed », and the screen then advises not to accept (the main button is « Cancel », replacing the
+  fingerprint takes a ticked box). A certificate the phone recognises (public authority) is still accepted
+  with the usual host name check, and is not pinned (LE-44).
+- Passwords and API keys stay sealed by `KeystoreSealer` like the seedboxes'; the accepted fingerprint is
+  kept with the client's entry and follows the full backup.
+- The finish notification only asks the clients where the option is ticked (off by default), every
+  5 minutes.
+
+## Remote notifications (Telegram, e-mail)
+
+- Everything is off until the user sets up their own bot or their own account (LE-46).
+- The bot token and the application password are sealed by `KeystoreSealer` in `notify-secrets.bin`,
+  never shown again, never written to the log (their `toString` is masked); a network error message
+  that would hold the API address (hence the token) is replaced (LE-47).
+- Messages hold no tracker address, no passkey, no link: addresses and any run of 24 or more
+  alphanumeric characters are removed; torrent names are only sent if the user turns it on (off by
+  default) (LE-51).
+- The bot only obeys the chosen private conversation (never a group, whose members could all
+  command); a message from anywhere else is ignored and logged, one line per conversation and per hour.
+  Messages sent while the app was closed are never run. `/add` only accepts a magnet link. `/list`
+  gives the torrent names even with the names option off: it is an explicit request, from your own
+  conversation only (LE-48).
+- E-mail: STARTTLS is required when chosen (a server that does not offer it is refused, never a fallback
+  to plain text), the certificate name is checked, addresses holding a line break are refused (SMTP
+  command injection) (LE-49).
+- Telegram goes through the app's HTTP client; e-mail opens its own connection (system DNS) after
+  checking the VPN kill switch. Nothing leaves during a cut: notices wait (6 h at most) without spending
+  a try, and the cut is told once the VPN is back (LE-50).
+- The diagnostic report holds neither the e-mail addresses nor the Telegram conversation.
+
 ## Bug reports and diagnostics
 
 - `ReportScrubber` removes from a report: keys, passkeys, passwords, IP addresses, file names,
@@ -107,6 +146,7 @@ site's behaviour.
 | Less safe eMule servers | usurpers, seized or dead addresses, fake servers of the IP filter: shown with their reason, never used on their own; connection only when the user picks one, after a warning; the list of shared files is not published to them, except to those the user added (setting on by default); the server.met export leaves them out; no status request unless the user agrees (SV requirements, [ORIGINES](ORIGINES.md#sv)) |
 | Playing on the TV (LG-12 to LG-15, LG-19, LG-20) | the stream for the TV (`CastStream`) only exists while it plays: opened on the phone's address in the TV's network (never a VPN interface, never a TV outside the local network), it cuts before any byte every connection from another address than the chosen TV's, and each path carries a random 128-bit token of its own session; relaying a file still downloading only reads the phone's local stream (127.0.0.1); DLNA descriptions are read without DOCTYPE and their control addresses must stay on the same device; the Chromecast is reached in TLS, its certificate kept at the first contact; every socket to the TV (TLS, SSDP, SOAP, description) is bound to the Wi-Fi or Ethernet network, so a VPN never carries it; if the VPN forbids that binding, the TV is only reached when that VPN lets the local network through (its most precise route to the TV), otherwise nothing is sent and the reason is said; a DLNA `URLBase` naming another host is ignored and SOAP only goes to the local network; leaving the player closes the stream and the TV |
 | Online subtitles (LG-16, LG-19, LG-20) | through the common HTTP client: VPN cut-off applied (the search waits), HTTPS only to the Internet; search by hash first (no name sent); for a file of a private torrent, searching by name needs a box ticked each time |
+| Tribler network | search read in the clear by the 20 peers that receive it, with the IP address (said on screen); answers to others only from torrents learned on Tribler, never our downloads nor a private torrent; Ed25519 signature checked on each message and each signed entry; LZ4 frames bounded to 4 MiB, packets to 1,500 bytes; answers only to peers whose address is proven, within a byte budget per address (no amplification); bootstrap DNS names resolved only while the gate lets traffic out; socket bound to the interface chosen for BitTorrent (VPN); node stopped by the kill switch, a proxy or the anonymous mode, and gate closed to any send during the cut; identity sealed by the Android Keystore ([PP-10](specs/PP-10-tribler.en.md)) |
 | Partage P2P extensions | sent to recognised clients ([specs](specs/README.en.md)); sent and accepted only after a Hello that proves a Partage P2P client; recognition still does not authenticate (a client can imitate it); IPv6 goes through the IP filter |
 
 ## App and updates

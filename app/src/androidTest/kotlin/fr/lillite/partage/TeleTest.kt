@@ -3,14 +3,18 @@ package fr.lillite.partage
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.media3.common.Player
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -18,6 +22,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
 import fr.lillite.partage.core.cast.CastChannel
 import fr.lillite.partage.core.cast.CastMessage
+import fr.lillite.partage.core.cast.CastNet
 import fr.lillite.partage.core.media.DefaultPlayer
 import fr.lillite.partage.core.security.SelfSignedCert
 import fr.lillite.partage.player.OnlineSubtitles
@@ -87,6 +92,8 @@ class TeleTest {
         // each run makes a new certificate for the fake TV: the one kept by the last run is dropped
         app.getSharedPreferences(TvPins.PREFS, 0).edit().clear().commit()
         TvFinder.anyNetworkForTests = true
+        // airplane mode on the CI emulators: a fake TV on 127.0.0.2 stands for the local network
+        CastNet.loopbackTvForTests = true
         app.prefs.update { it.copy(player = it.player.copy(defaultPlayer = DefaultPlayer.BUILT_IN, subtitleLanguages = listOf("fr"))) }
         val dir = File(app.filesDir, "telechargements/tele-essai").apply { mkdirs() }
         for (name in listOf("essai.mkv", "essai.fr.srt")) {
@@ -102,6 +109,7 @@ class TeleTest {
         instr.runOnMainSync { PlaybackService.current?.stop() }
         Http.KillSwitch.blocked = coupureAvant
         TvFinder.anyNetworkForTests = false
+        CastNet.loopbackTvForTests = false
         OnlineSubtitles.base = fr.lillite.partage.core.media.OpenSubtitles.BASE
         OnlineSubtitles.forget(app.engines.mediaKeys)
         app.prefs.update { avant }
@@ -109,9 +117,26 @@ class TeleTest {
 
     private fun attendre(etape: String, attendu: SemanticsMatcher, ms: Long = 20_000) {
         runCatching { compose.waitUntil(ms) { compose.onAllNodes(attendu, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
-            .onFailure { throw AssertionError("$etape : ${attendu.description} absent après ${ms / 1000} s", it) }
+            .onFailure { throw AssertionError("$etape : ${attendu.description} absent après ${ms / 1000} s ; à l'écran : ${textes()}", it) }
         compose.waitForIdle()
     }
+
+    /** Opens the online search; a tap lost while the menu is drawn anew is made again. */
+    private fun chercherEnLigne() {
+        repeat(3) {
+            if (compose.onAllNodes(hasTestTag("sous-titres-en-ligne"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) return
+            val bouton = compose.onAllNodes(hasTestTag("sous-titres-chercher-en-ligne")).fetchSemanticsNodes().isNotEmpty()
+            // the button is at the end of a scrolling list: brought on screen before the tap
+            if (bouton) compose.onNode(hasTestTag("sous-titres-chercher-en-ligne")).performScrollTo().performClick()
+            runCatching { compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("sous-titres-en-ligne"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
+        }
+    }
+
+    /** The texts on screen, for a failure that says what was shown instead. */
+    private fun textes(): String = runCatching {
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes()
+            .flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }.joinToString(" | ") { it.text.take(80) }
+    }.getOrElse { "illisibles (${it.message})" }
 
     private fun capturer(nom: String) {
         compose.waitForIdle()
@@ -137,9 +162,18 @@ class TeleTest {
         return s
     }
 
-    /** The emulator's own address on its network (never loopback, never a VPN). */
-    private fun adresse(): InetAddress = TvFinder.interfaces(app).firstOrNull { !it.vpn && it.address is Inet4Address && !it.address.isLoopbackAddress }?.address
-        ?: throw AssertionError("aucune adresse réseau sur l'émulateur : ${TvFinder.interfaces(app)}")
+    /** The emulator's own address on its network (never 127.0.0.1, never a VPN); 127.0.0.2 in airplane mode. */
+    private fun adresse(): InetAddress {
+        val ifaces = TvFinder.interfaces(app).filter { !it.vpn && it.address is Inet4Address }
+        return (ifaces.firstOrNull { !it.address.isLoopbackAddress } ?: ifaces.firstOrNull { CastNet.isTv(it.address) })?.address
+            ?: throw AssertionError("aucune adresse réseau sur l'émulateur : ${TvFinder.interfaces(app)} ; réseaux : ${reseaux()}")
+    }
+
+    @Suppress("DEPRECATION") // allNetworks: the list the app reads on Android 9 to 11
+    private fun reseaux(): String {
+        val cm = app.getSystemService(android.net.ConnectivityManager::class.java) ?: return "pas de ConnectivityManager"
+        return cm.allNetworks.joinToString { n -> "${cm.getNetworkCapabilities(n)} / ${cm.getLinkProperties(n)?.linkAddresses}" }.ifEmpty { "aucun" }
+    }
 
     @Test
     fun chromecastRecoitLeFilmSeulLuiLitLeFluxEtLeTelephoneReprend() {
@@ -165,16 +199,20 @@ class TeleTest {
                 assertEquals("début du film servi à la télé", 206, tv.code(url, "bytes=0-1023"))
                 // another address of the phone (here loopback) is cut before any byte
                 Socket().use { s ->
-                    s.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
+                    // 127.0.0.1 in IPv4 (getLoopbackAddress() may be ::1, which cannot reach an IPv4 address)
+                    s.bind(InetSocketAddress(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), 0))
                     s.connect(InetSocketAddress(ici, java.net.URI(url).port), 3_000)
                     s.getOutputStream().write("GET ${java.net.URI(url).path} HTTP/1.1\r\n\r\n".toByteArray())
-                    assertEquals(-1, s.getInputStream().read())
+                    // closed or reset: either way, not a byte of the film
+                    assertEquals(-1, runCatching { s.getInputStream().read() }.getOrDefault(-1))
                 }
                 capturer("tele-telecommande")
                 compose.onNode(hasTestTag("tele-lecture")).performClick()
                 compose.waitUntil(5_000) { tv.types().contains("PAUSE") }
-                compose.onNode(hasTestTag("tele-reprendre-telephone")).performClick()
-                compose.waitUntil(10_000) { main { TvSession.state.value == null } }
+                // by its click action, wherever the button is on this screen size (a touch off screen is lost)
+                compose.onNode(hasTestTag("tele-reprendre-telephone")).performSemanticsAction(SemanticsActions.OnClick)
+                runCatching { compose.waitUntil(10_000) { main { TvSession.state.value == null } } }
+                    .onFailure { throw AssertionError("la télé ne rend pas la main : ${main { TvSession.state.value }} ; à l'écran : ${textes()}", it) }
                 attendre("lecteur du téléphone de retour", hasTestTag("lecteur-tele"))
                 val pos = main { PlaybackService.current!!.currentPosition }
                 assertTrue("position de la télé reprise sur le téléphone : $pos", pos in 3_500L..8_000L)
@@ -201,7 +239,7 @@ class TeleTest {
             ouvrir().use {
                 compose.onNode(hasTestTag("lecteur-sous-titres")).performClick()
                 attendre("bouton de recherche en ligne", hasTestTag("sous-titres-chercher-en-ligne"))
-                compose.onNode(hasTestTag("sous-titres-chercher-en-ligne")).performClick()
+                chercherEnLigne()
                 attendre("attente du VPN", hasTestTag("sous-titres-vpn"))
                 assertEquals("rien n'est parti pendant la coupure", 0, api.requestCount)
                 Http.KillSwitch.blocked = null
@@ -215,7 +253,7 @@ class TeleTest {
             ouvrir().use {
                 compose.onNode(hasTestTag("lecteur-sous-titres")).performClick()
                 attendre("bouton de recherche en ligne", hasTestTag("sous-titres-chercher-en-ligne"))
-                compose.onNode(hasTestTag("sous-titres-chercher-en-ligne")).performClick()
+                chercherEnLigne()
                 attendre("résultat", hasTestTag("sous-titres-resultat-0"), 15_000)
                 capturer("sous-titres-en-ligne-sombre")
             }
@@ -233,7 +271,7 @@ class TeleTest {
     }
 
     /** A Chromecast as the test sees it: CASTV2 in TLS, the default media receiver, MEDIA_STATUS answers. */
-    private class FauxChromecast(ici: InetAddress) : AutoCloseable {
+    private class FauxChromecast(private val ici: InetAddress) : AutoCloseable {
         private val server: SSLServerSocket
         private val got = CopyOnWriteArrayList<JsonObject>()
 
@@ -277,17 +315,45 @@ class TeleTest {
 
         fun types(): List<String> = got.mapNotNull { it["type"]?.jsonPrimitive?.content }
 
-        fun lire(url: String): ByteArray = (java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection).run {
-            connectTimeout = 5_000
-            readTimeout = 5_000
-            inputStream.use { it.readBytes() }
+        fun lire(url: String): ByteArray = get(url, null).second
+
+        fun code(url: String, range: String?): Int = get(url, range).first
+
+        /**
+         * A GET sent FROM the TV's address, as a real TV would: in airplane mode the TV is 127.0.0.2,
+         * and a plain connection to it would leave from 127.0.0.1, an address the stream refuses.
+         */
+        private fun get(url: String, range: String?): Pair<Int, ByteArray> {
+            val uri = java.net.URI(url)
+            return Socket().use { s ->
+                s.bind(InetSocketAddress(ici, 0))
+                s.connect(InetSocketAddress(uri.host, uri.port), 3_000)
+                s.soTimeout = 5_000
+                val path = uri.rawPath + (uri.rawQuery?.let { "?$it" } ?: "")
+                val lines = listOfNotNull("GET $path HTTP/1.1", "Host: ${uri.host}:${uri.port}", "Connection: close", range?.let { "Range: $it" })
+                val req = lines.joinToString(CRLF, postfix = CRLF + CRLF)
+                s.getOutputStream().write(req.toByteArray())
+                val raw = s.getInputStream().readBytes()
+                val end = raw.indices.firstOrNull { raw.size >= it + 4 && raw[it] == '\r'.code.toByte() && raw[it + 1] == '\n'.code.toByte() && raw[it + 2] == '\r'.code.toByte() && raw[it + 3] == '\n'.code.toByte() }
+                    ?: throw java.io.IOException("réponse sans en-têtes (${raw.size} octets)")
+                val head = raw.copyOfRange(0, end).decodeToString()
+                val body = raw.copyOfRange(end + 4, raw.size)
+                val status = head.lineSequence().first().split(' ')[1].toInt()
+                status to if (head.contains("transfer-encoding: chunked", ignoreCase = true)) dechunk(body) else body
+            }
         }
 
-        fun code(url: String, range: String?): Int = (java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection).run {
-            connectTimeout = 3_000
-            readTimeout = 3_000
-            range?.let { setRequestProperty("Range", it) }
-            responseCode.also { disconnect() }
+        private fun dechunk(b: ByteArray): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            var i = 0
+            while (i < b.size) {
+                val eol = (i until b.size - 1).first { b[it] == '\r'.code.toByte() && b[it + 1] == '\n'.code.toByte() }
+                val size = b.copyOfRange(i, eol).decodeToString().substringBefore(';').trim().toInt(16)
+                if (size == 0) break
+                out.write(b, eol + 2, size)
+                i = eol + 2 + size + 2
+            }
+            return out.toByteArray()
         }
 
         private fun answer(m: CastMessage) {
@@ -325,6 +391,7 @@ class TeleTest {
 
         private companion object {
             val PASS = "essai".toCharArray()
+            const val CRLF = "\r\n"
         }
     }
 }

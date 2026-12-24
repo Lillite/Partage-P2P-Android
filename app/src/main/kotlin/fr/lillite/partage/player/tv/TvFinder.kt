@@ -39,6 +39,14 @@ object TvFinder {
      * or Android would send it into the VPN whatever its source address (LG-14, LG-20).
      */
     fun interfaces(context: Context): List<CastNet.Iface> {
+        val found = networkInterfaces(context)
+        // airplane mode in the emulator tests: 127.0.0.2 stands for the local network (CastNet.loopbackTvForTests)
+        val lan = found.any { !it.vpn && it.address is java.net.Inet4Address && !it.address.isLoopbackAddress }
+        if (!CastNet.loopbackTvForTests || lan) return found
+        return found + CastNet.Iface("lo", java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 2)), 8, vpn = false)
+    }
+
+    private fun networkInterfaces(context: Context): List<CastNet.Iface> {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return emptyList()
 
         @Suppress("DEPRECATION") // allNetworks: the only list of every network on Android 9 to 11
@@ -81,7 +89,7 @@ object TvFinder {
         return all.none { n ->
             cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true &&
                 cm.getLinkProperties(n)?.routes.orEmpty().filter { it.matches(a) }.maxByOrNull { it.destination.prefixLength }
-                    ?.let { r -> android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q || r.type == android.net.RouteInfo.RTN_UNICAST } == true
+                    ?.let { r -> android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU || r.type == android.net.RouteInfo.RTN_UNICAST } == true
         }
     }
 
@@ -160,12 +168,13 @@ private class CastResolver(private val nsd: NsdManager?, private val onTv: (TvDe
     }
 
     @Synchronized private fun next() {
-        if (busy || nsd == null) return
+        val manager = nsd
+        if (busy || manager == null) return
         val info = queue.removeFirstOrNull() ?: return
         busy = true
         @Suppress("DEPRECATION") // resolveService works on every Android from 9; its replacement needs Android 14
         runCatching {
-            nsd.resolveService(
+            manager.resolveService(
                 info,
                 object : NsdManager.ResolveListener {
                     override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = done()

@@ -1,6 +1,8 @@
 package fr.lillite.partage.player.tv
 
 import android.content.Context
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import fr.lillite.partage.core.cast.CastClient
 import fr.lillite.partage.core.cast.CastNet
 import fr.lillite.partage.core.cast.CastStream
@@ -145,7 +147,7 @@ object TvSession {
     }
 
     private fun media(app: Context, item: PlayItem, mime: String): CastStream.Item {
-        val u = android.net.Uri.parse(item.uri)
+        val u = item.uri.toUri()
         return when {
             u.scheme == "http" -> CastStream.Item.Relayed(item.uri, mime)
 
@@ -287,12 +289,12 @@ internal class TvPins(context: Context) {
     operator fun get(id: String): String? = prefs.getString(id, null)
 
     operator fun set(id: String, pin: String) {
-        prefs.edit().putString(id, pin).apply()
+        prefs.edit { putString(id, pin) }
     }
 
     /** « Oublier les télés connues »: every kept certificate dropped. */
     fun clear() {
-        prefs.edit().clear().apply()
+        prefs.edit { clear() }
     }
 
     companion object {

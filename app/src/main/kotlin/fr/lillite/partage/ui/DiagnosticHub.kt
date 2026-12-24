@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -47,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -307,8 +309,11 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
             Preset.entries.forEach { p -> FilterChip(current == p, { choose(parts = p.parts) }, { Text(p.label) }) }
         }
         Part.entries.forEach { p ->
-            Row(Modifier.fillMaxWidth().clickable { choose(parts = if (p in s.parts) s.parts - p else s.parts + p) }, verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(p in s.parts, { v -> choose(parts = if (v) s.parts + p else s.parts - p) })
+            Row(
+                Modifier.fillMaxWidth().toggleable(p in s.parts, role = Role.Checkbox, onValueChange = { v -> choose(parts = if (v) s.parts + p else s.parts - p) }),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(p in s.parts, null)
                 Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                     Text(p.title)
                     Text(p.help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -324,7 +329,7 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
             }
         }
         if (fromCrashOffer && s.crash != null) Text(appText(R.string.diag_diagnostichub_rapport_dernier_plantage), style = MaterialTheme.typography.bodySmall)
-        Row(Modifier.fillMaxWidth().clickable { choose(clean = !s.clean) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().toggleable(s.clean, role = Role.Switch, onValueChange = { choose(clean = it) }).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(appText(R.string.diag_diagnostichub_nettoyer_donnees_personnelles))
                 Text(
@@ -333,14 +338,14 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(s.clean, { choose(clean = it) })
+            Switch(s.clean, null)
         }
-        Row(Modifier.fillMaxWidth().clickable { choose(gzip = !s.gzip) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().toggleable(s.gzip, role = Role.Switch, onValueChange = { choose(gzip = it) }).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(appText(R.string.diag_diagnostichub_compresser_fichier))
                 Text(appText(R.string.diag_diagnostichub_beaucoup_plus_petit), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Switch(s.gzip, { choose(gzip = it) })
+            Switch(s.gzip, null)
         }
 
         val r = s.ready

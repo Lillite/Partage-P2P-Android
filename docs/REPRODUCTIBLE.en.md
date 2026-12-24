@@ -39,7 +39,9 @@ The CI publishes its APKs from this same environment (`reproductible/compiler.sh
 
 ## What comes from the kit
 
-A few inputs change from one build to the next and are therefore published with every release, in the kit: the build number (versionCode), the bug-report relay address, the day's public tracker catalogue, the day's `server.met` and `nodes.dat`. The kit manifest also gives the sha256 of the APKs, of the native libraries and of every input. The verification script only accepts those three input files from the kit, each with the sha256 recorded in the manifest, and never runs anything that comes from the release: it compares with its own scripts. It exits with 0 if everything is identical, 1 if an APK differs (by either comparison), 2 on a technical error (network, build, no recognised APK).
+A few inputs change from one build to the next and are therefore published with every release, in the kit: the build number (versionCode), the bug-report relay address, the day's public tracker catalogue, the day's `server.met` and `nodes.dat`, and the optimized build's startup profile (`baseline-prof.txt`, `startup-prof.txt`, produced by the main measurements). The kit manifest also gives the sha256 of the APKs, of the native libraries and of every input. The verification script only accepts those five input files from the kit, each with the sha256 recorded in the manifest, and never runs anything that comes from the release: it compares with its own scripts. It exits with 0 if everything is identical, 1 if an APK differs (by either comparison), 2 on a technical error (network, build, no recognised APK).
+
+Since the PF switch (PF-A15), the APK published under the usual names is the optimized (R8) build, and the debug APK is published next to it as “-debug.apk”. Both are built in the frozen environment and rebuilt bit for bit by `scripts/verifier-reproductible.sh`; the startup profile that goes into the optimized build is part of the kit. A release from before the switch (no “-release” APK in its kit) is checked as before, with the debug APK under the usual names.
 
 ## Automatic checks
 
@@ -53,7 +55,6 @@ A few inputs change from one build to the next and are therefore published with 
 
 - Releases published before this was set up (without a reproduction kit) cannot be verified.
 - The Android platform and build-tools are chosen by AGP at their exact version; Google does not republish a revision already published, but this is not checked by a sum.
-- The current debug APKs are the ones published during development; the final version will be verified the same way.
 
 ## F-Droid
 

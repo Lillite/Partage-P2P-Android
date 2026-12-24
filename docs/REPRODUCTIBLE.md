@@ -39,7 +39,9 @@ La CI publie ses APK depuis ce même environnement (`reproductible/compiler.sh`,
 
 ## Ce qui vient du kit
 
-Quelques entrées changent d'une compilation à l'autre et sont donc publiées avec chaque release, dans le kit : le numéro de build (versionCode), l'adresse du relais des rapports de bug, le catalogue des trackers publics du jour, `server.met` et `nodes.dat` du jour. Le manifeste du kit donne aussi les empreintes sha256 des APK, des bibliothèques natives et de chaque entrée. Le script de vérification n'accepte du kit que ces trois fichiers d'entrée, chacun avec l'empreinte notée dans le manifeste, et n'exécute jamais rien qui vienne de la release : il compare avec ses propres scripts. Il sort avec 0 si tout est identique, 1 si un APK diffère (selon l'une ou l'autre comparaison), 2 en cas d'erreur technique (réseau, compilation, aucun APK reconnu).
+Quelques entrées changent d'une compilation à l'autre et sont donc publiées avec chaque release, dans le kit : le numéro de build (versionCode), l'adresse du relais des rapports de bug, le catalogue des trackers publics du jour, `server.met` et `nodes.dat` du jour, et le profil de démarrage de la version optimisée (`baseline-prof.txt`, `startup-prof.txt`, produits par les mesures de main). Le manifeste du kit donne aussi les empreintes sha256 des APK, des bibliothèques natives et de chaque entrée. Le script de vérification n'accepte du kit que ces cinq fichiers d'entrée, chacun avec l'empreinte notée dans le manifeste, et n'exécute jamais rien qui vienne de la release : il compare avec ses propres scripts. Il sort avec 0 si tout est identique, 1 si un APK diffère (selon l'une ou l'autre comparaison), 2 en cas d'erreur technique (réseau, compilation, aucun APK reconnu).
+
+Depuis la bascule du cahier PF (PF-A15), l'APK publié sous les noms habituels est la version optimisée (R8), et l'APK de débogage est publié à côté en « -debug.apk ». Les deux sont compilés dans l'environnement figé et recompilés au bit près par `scripts/verifier-reproductible.sh` ; le profil de démarrage entré dans la version optimisée fait partie du kit. Une release d'avant la bascule (aucun APK « -release » dans son kit) est vérifiée comme avant, avec l'APK de débogage sous les noms habituels.
 
 ## Contrôles automatiques
 
@@ -53,7 +55,6 @@ Quelques entrées changent d'une compilation à l'autre et sont donc publiées a
 
 - Les releases publiées avant la mise en place (sans kit de reproduction) ne sont pas vérifiables.
 - La plateforme Android et les build-tools sont choisis par AGP à leur version exacte ; Google ne republie pas une révision déjà publiée, mais ce n'est pas contrôlé par une somme.
-- Les APK de debug actuels sont ceux publiés pendant les travaux ; la version finale sera vérifiée de la même façon.
 
 ## F-Droid
 

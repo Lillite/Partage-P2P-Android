@@ -101,6 +101,10 @@ CLASSES_CLIENTS = {
     "I2psnarkInteropTest": ("I2P", "i2psnark"),
     "VuzeBiglyBtInteropTest": ("DHT Vuze", "BiglyBT"),
     "QbtApiInteropTest": ("API qBittorrent", "qbittorrent-api"),
+    "TriblerInteropTest": ("Tribler", "Tribler"),
+    "RemoteQbtInteropTest": ("Clients distants", "qBittorrent"),
+    "RemoteTransmission40InteropTest": ("Clients distants", "Transmission 4.0"),
+    "RemoteTransmissionInteropTest": ("Clients distants", "Transmission"),
 }
 # Méthode de test -> libellé lisible (une méthode inconnue garde son nom)
 LIBELLES = {
@@ -121,7 +125,9 @@ LIBELLES = {
     "downloadsFromALowIdEmuleAiThroughRendezvousAndUtp": "ID bas : rendez-vous, uTP et téléchargement",
     "ourDhtAndI2psnarkTalk": "DHT I2P : échanges KRPC signés",
     "bothWays": "DHT Vuze : ping, table, écriture et lecture de pairs dans les deux sens",
+    "drivesTheRealClient": "Pilotage à distance : état, ajout, fichiers, démarrer et arrêter, limites, tortue, suppression",
     "qbittorrentApiDrivesOurApi": "API qBittorrent : connexion, ajout, lectures, actions, synchronisation, clé d'API",
+    "searchBothWaysWithRealTribler": "Tribler : découverte, recherche dans les deux sens, signatures et santé",
 }
 
 
@@ -346,6 +352,9 @@ def lire_macrobenchmark(dossier: pathlib.Path) -> dict[str, float]:
 
 
 ABI_RE = re.compile(r"-(arm64-v8a|armeabi-v7a|x86_64|universal)\.apk$")
+# PF-A15 : depuis la bascule, les noms habituels sont la version optimisée publiée, et l'APK de
+# débogage est publié à côté en « -debug.apk » : sa taille reste suivie, à part.
+ABI_DEBUG_RE = re.compile(r"-(arm64-v8a|armeabi-v7a|x86_64|universal)-debug\.apk$")
 BUILD_RE = re.compile(r"build\.0*(\d+)")
 
 
@@ -361,7 +370,10 @@ def tailles_releases(releases: list[dict]) -> dict[int, dict]:
         for a in r.get("assets") or []:
             nom = a.get("name") or ""
             abi = ABI_RE.search(nom)
-            if abi and nom.startswith("PartageP2P-"):
+            abi_debug = ABI_DEBUG_RE.search(nom)
+            if abi_debug and nom.startswith("PartageP2P-"):
+                tailles[f"apk_debug_{abi_debug.group(1)}_octets"] = int(a.get("size") or 0)
+            elif abi and nom.startswith("PartageP2P-"):
                 tailles[f"apk_{abi.group(1)}_octets"] = int(a.get("size") or 0)
             elif nom.startswith("ExtensionRAR-") and nom.endswith(".apk"):
                 tailles["apk_extension_rar_octets"] = int(a.get("size") or 0)
@@ -382,7 +394,9 @@ def libelle_mesure(cle: str) -> tuple[str, str, str]:
         quoi = cle[4:].replace("_octets", "")
         noms = {"arm64-v8a": "arm64-v8a (téléphones récents)", "armeabi-v7a": "armeabi-v7a", "x86_64": "x86_64",
                 "universal": "universel", "extension_rar": "extension RAR", "extension_python": "extension Python", "r8_arm64-v8a": "optimisé R8, arm64-v8a"}
-        n = noms.get(quoi, quoi)
+        n = noms.get(quoi.removeprefix("debug_"), quoi)
+        if quoi.startswith("debug_"):
+            return (f"Taille de l'APK de débogage {n}", f"Debug APK size {n.replace('universel', 'universal')}", "Mo")
         return (f"Taille de l'APK {n}", f"APK size {n.replace('universel', 'universal').replace('optimisé', 'optimized')}", "Mo")
     nom, _, m = cle.partition(".")
     fr, en, unite = MESURES.get(m, (m, m, ""))

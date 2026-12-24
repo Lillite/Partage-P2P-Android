@@ -40,6 +40,8 @@ include(
     ":net-bittorrent",
     ":net-ed2k",
     ":net-i2p",
+    // Réseau Tribler (lot 7, LH-1..24) : IPv8, recherche Content Discovery, tunnels anonymes.
+    ":net-tribler",
     ":third-party:jed2k",
     ":third-party:libtorrent4j",
     // Décodeurs logiciels de Media3 (FFmpeg, dav1d ; lot 6c) : la partie Java d'androidx/media.

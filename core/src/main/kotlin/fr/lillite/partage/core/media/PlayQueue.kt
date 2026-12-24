@@ -15,8 +15,18 @@ object PlayQueue {
 
     private val CHUNK = Regex("\\d+|\\D+")
 
-    /** Compares names piece by piece, numbers by value. */
+    /**
+     * Compares names piece by piece, numbers by value; the names without their extension first, as
+     * file managers do (« essai.mkv » before « essai2.mkv »), then the extensions.
+     */
     fun natural(a: String, b: String): Int {
+        val stems = pieces(stem(a), stem(b))
+        return if (stems != 0) stems else pieces(a.substring(stem(a).length), b.substring(stem(b).length))
+    }
+
+    private fun stem(s: String): String = s.lastIndexOf('.').let { if (it > 0) s.substring(0, it) else s }
+
+    private fun pieces(a: String, b: String): Int {
         val x = CHUNK.findAll(a.lowercase()).map { it.value }.toList()
         val y = CHUNK.findAll(b.lowercase()).map { it.value }.toList()
         for (i in 0 until minOf(x.size, y.size)) {

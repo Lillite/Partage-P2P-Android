@@ -15,7 +15,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
@@ -144,6 +144,9 @@ class LienTemporaireTest {
             val reste = telecharger(url, "bytes=10000-")
             assertEquals(206, reste.first)
             assertEquals(90_000, reste.third.size)
+            // the server counts a download once its last byte is written (after the flush): the
+            // client can have read it all just before, so the count is awaited, never read at once
+            jusqua("téléchargement compté", 10_000) { e.webShares.list.value.first { it.token == token }.used == 1 }
             val lien = e.webShares.list.value.first { it.token == token }
             assertEquals(1, lien.used)
             assertEquals("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", lien.torrentId)

@@ -1959,7 +1959,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun ed2kPlay(id: String) {
         app.io.launch {
             val f = runCatching { engines.ed2k.previewFile(id) }.getOrNull()
-            if (f == null) _message.value = "Aperçu pas encore possible : il faut la première partie complète"
+            if (f == null) _message.value = fr.lillite.partage.i18n.appText(fr.lillite.partage.R.string.lecteur_apercu_impossible)
             // alone: the files next to it in the eMule folder are other downloads, maybe unfinished
             else playFile(f, fr.lillite.partage.core.media.ResumeBook.ed2kKey(id), alone = true)
         }
@@ -2140,9 +2140,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Sites with an account that are on, with whether the user is connected: their latest uploads can become a feed. */
-    fun accountSitesForRss(): List<Pair<fr.lillite.partage.search.cardigann.CardigannCatalog.Site, Boolean>> {
+    fun accountSitesForRss(readMissing: Boolean = true): List<Pair<fr.lillite.partage.search.cardigann.CardigannCatalog.Site, Boolean>> {
         val on = engines.sites.enabledIds()
-        return engines.sites.sites().filter { it.needsAccount && it.id in on }.map { it to siteConnected(it) }.sortedWith(compareBy({ !it.second }, { it.first.name.lowercase() }))
+        return engines.sites.sites(readMissing).filter { it.needsAccount && it.id in on }.map { it to siteConnected(it) }.sortedWith(compareBy({ !it.second }, { it.first.name.lowercase() }))
     }
 
     fun refreshRss() {

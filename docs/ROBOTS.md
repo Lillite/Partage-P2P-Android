@@ -108,8 +108,11 @@ La mesure uTP de `PerformanceTest` dépend du plafond des tampons de socket du s
 - **Pas d'IPv6 sur les machines GitHub** : un nœud qui n'a qu'une adresse IPv6 (`router.silotis.us`)
   ne peut pas y être pingué. La « Veille nœuds DHT » l'affiche « NON TESTABLE » au lieu de « SILENCE ».
   Un nœud muet plusieurs lundis de suite est ajouté à `MUETS_CONNUS` (`.github/scripts/dht_amorcage.py`)
-  avec son constat : il reste dans l'appli, apparaît chaque lundi comme « MUET CONNU », et seul un
-  nouveau nœud muet ouvre un ticket (#104).
+  et à `DhtBootstrap.CATALOGUE_MUTE` (l'auto-test vérifie qu'ils concordent) avec son constat : il reste
+  dans l'appli, sauté au démarrage (RS-38), apparaît chaque lundi comme « MUET CONNU », et seul un
+  nouveau nœud muet ouvre un ticket (#104). Il sort aussi de `DhtBootstrap.CATALOGUE_ALIVE` s'il y était :
+  le tableau marque un nœud de ce catalogue qui ne répond plus, et l'auto-test vérifie que chacun est
+  dans `DHT_ROUTERS` (donc pingué chaque lundi) et n'est pas un muet connu.
 - **Artefact à plusieurs chemins** : `upload-artifact` range les fichiers sous l'ancêtre commun
   de ses chemins (`resultats/junit/…` avec `eai-logs/…` pour eMuleAI, ou avec `journaux/…` pour
   BitTorrent), pas à la racine. Un script qui
@@ -156,7 +159,7 @@ prêtes ») ; la colonne « Déclenchement » vaut pour une PR prête.
 | Tests sur Android | `tests-android.yml` | push sur `main`, file de fusion, PR prête (brouillon : sauté), à la main | appli installée et manipulée sur émulateurs Android 9 (API 28) et 17 (API 37) en mode avion : onglets, rotation, liens venus d'une autre appli, fuite de l'écran principal, singe (milliers de gestes au hasard), captures clair et sombre (TestStorage) |
 | Performances | `performances.yml` | push sur `main`, file de fusion, PR prête, chaque lundi | version optimisée (R8) sur émulateur Android 16 : profil de démarrage, démarrage à froid avec et sans profil, fluidité, mémoire ; comparaison avec `main`, avertissement au-delà de 25 %, jamais bloquant |
 | Parité de la version optimisée | `parite-optimisee.yml` | push sur `main`, PR prête, à la main | version optimisée (R8, non débogable) parcourue comme un utilisateur sur Android 9 et 17, puis le singe ; compte pour la bascule de l'APK publié (PF-A15) |
-| Interopérabilité | `interop.yml` | chaque nuit, à la main, PR prête qui touche ces tests | vrais échanges, sur la machine de la CI, avec qBittorrent, Transmission, rTorrent, aria2, WebTorrent, BiglyBT, aMule, eMuleAI et i2psnark ; tableau public, badge, ticket si une case réussie la veille échoue |
+| Interopérabilité | `interop.yml` | chaque nuit, à la main, PR prête qui touche ces tests | vrais échanges, sur la machine de la CI, avec qBittorrent, Transmission, rTorrent, aria2, WebTorrent, BiglyBT, aMule, eMuleAI, i2psnark et Tribler (sa communauté Content Discovery) ; tableau public, badge, ticket si une case réussie la veille échoue |
 | Compilations reproductibles | `reproductibilite.yml` | chaque dimanche, à la main, fin de « Compilation et tests », PR prête qui touche la compilation | double compilation dans des conditions différentes comparée fichier par fichier ; chaque release recompilée par `scripts/verifier-reproductible.sh` et comparée au bit près ; tableau public |
 | Mesures des sources (banc RS) | `mesures-sources.yml` | chaque jeudi, à la main, PR prête qui touche les tests du banc | variante A contre variante B sur les vrais réseaux (DHT, Kad, serveurs eD2k), en ordre alterné ; un ajout n'est gardé que s'il gagne au moins 10 % ; charge d'un client normal |
 | Notes et ordre des releases | `releases.yml` | PR, file de fusion, push sur `main` (notes, script), chaque jour, à la main | tests de `releases.py`, essai à blanc ; sur `main`, remet les releases dans l'ordre et écrit leurs notes complètes FR et EN ; avertit si une nouveauté n'a pas sa traduction anglaise |
@@ -269,7 +272,7 @@ ou si un envoi sur main peut annuler une exécution nocturne.
 ### Verdict « en attente » après la fin du dernier robot
 
 « Tous les robots » se recalcule à la fin de chaque robot, mais ce calcul est lui-même un job qui
-attend une machine libre. Le compte gratuit a 20 machines en tout pour le dépôt : quand la file est
+attend une machine libre. Le compte a 40 machines en tout pour le dépôt (38 jobs en même temps mesurés le 24 déc. 2026) : quand la file est
 pleine (64 exécutions en attente le 22 déc. 2026), le dernier calcul attend son tour comme les
 autres, de quelques minutes à plus d'une demi-heure (17 min pour la PR 161). Le statut affiche alors
 encore l'avant-dernier état (« 1 robot(s) en cours : … ») alors que ce robot est fini. Rien n'est
@@ -312,7 +315,13 @@ python3 -m unittest discover -s .github/scripts -p "test_*.py"
 python3 .github/scripts/verifier-origines.py
 python3 .github/scripts/verifier-confidentialite.py
 python3 .github/scripts/reglages.py            # --ecrire pour régénérer docs/REGLAGES.md
+python3 .github/scripts/textes-en-dur.py       # --detail pour la liste, --ecrire pour baisser le cliquet
 ```
+
+Le robot « aucun texte en dur » (LG-10) compte, fichier par fichier, les textes d'écran encore
+écrits en dur dans `app/src/main/kotlin` et les compare à `config/textes-en-dur.txt`. Un texte
+ajouté en dur le fait échouer : il va dans `res/values*/strings_<zone>.xml` et s'affiche par
+`appText` ou `stringResource`. Le cliquet ne fait que baisser.
 
 Le contrôle de confidentialité refuse aussi les noms de personnes listés dans la variable
 `PARTAGE_NOMS_PRIVES` (secret facultatif du dépôt en CI) ; ces noms ne sont jamais écrits dans le

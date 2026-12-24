@@ -57,4 +57,19 @@ class CastDiscoveryTest {
         assertFalse(CastNet.sameSubnet(a, InetAddress.getByName("192.168.4.1"), 22))
         assertFalse(CastNet.sameSubnet(a, InetAddress.getByName("fe80::1"), 24))
     }
+
+    @Test
+    fun loopbackIsNeverATvOutsideTheEmulatorTests() {
+        val two = InetAddress.getByName("127.0.0.2")
+        assertFalse(CastNet.isTv(two))
+        assertFalse(CastNet.isTv(InetAddress.getLoopbackAddress()))
+        CastNet.loopbackTvForTests = true
+        try {
+            // airplane mode: 127.0.0.2 stands for the local network, 127.0.0.1 (the phone itself) never
+            assertTrue(CastNet.isTv(two))
+            assertFalse(CastNet.isTv(InetAddress.getByName("127.0.0.1")))
+        } finally {
+            CastNet.loopbackTvForTests = false
+        }
+    }
 }

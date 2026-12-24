@@ -66,9 +66,12 @@ import org.dkf.jed2k.alert.TransferDiskIOErrorAlert
 import org.dkf.jed2k.alert.TransferResumeDataAlert
 import org.dkf.jed2k.disk.DesktopFileHandler
 import org.dkf.jed2k.kad.DhtTracker
+import org.dkf.jed2k.kad.NodeEntry
+import org.dkf.jed2k.protocol.Container
 import org.dkf.jed2k.protocol.Endpoint
 import org.dkf.jed2k.protocol.Hash
 import org.dkf.jed2k.protocol.SearchEntry
+import org.dkf.jed2k.protocol.UInt32
 import org.dkf.jed2k.protocol.kad.KadId
 import org.dkf.jed2k.protocol.kad.KadNodesDat
 import org.dkf.jed2k.protocol.kad.KadSearchEntry
@@ -81,6 +84,7 @@ import java.net.URI
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
+import org.dkf.jed2k.protocol.kad.PacketCombiner as KadPackets
 
 /**
  * SOCKS5 proxy (eMule's Proxy settings) for every outgoing TCP connection: servers and
@@ -557,7 +561,11 @@ class Ed2kEngine(
         kadAsk(background = true) { l -> k.searchSources(Hash.fromString(md4.uppercase()), size, l) }.count { it.kid != me }
     })
 
-    val kadPublisher = KadPublisher(dataDir, { kad }, ::kadFiles, ::kadMe, media = mediaInfo::get)
+    val kadPublisher = KadPublisher(dataDir, { kad }, ::kadFiles, ::kadMe, media = mediaInfo::get, aich = ::kadAichRoot)
+
+    /** RS-44: the AICH root our keyword publishes carry (Kad 9): only one we verified, of a shared file. */
+    private fun kadAichRoot(f: KnownFile): ByteArray? =
+        runCatching { shared.get(f.md4Hex)?.let { aich.verifiedRoot(f.md4Hex, it) } }.getOrNull()
 
     /**
      * What Kad publishes: the shared files and, RS-91, the files being downloaded that already
@@ -1139,6 +1147,8 @@ class Ed2kEngine(
         uploads.uploadBanned = { u -> bans.find(u, null, forUpload = true) != null }
         uploads.onGranted = antiLeech::served
         uploads.friendSlot = community::hasFriendSlot
+        uploads.aichRoot = aich::verifiedRoot
+        uploads.aichParts = aich::partHashesOf
         uploads.mayGet = { u, md4 -> community.privateFiles.mayGet(md4, u, community::isFriend) }
         uploads.onSxAbuse = antiLeech::sxAbuse
         uploads.country = geoIp::country
@@ -3014,6 +3024,9 @@ class Ed2kEngine(
         kadId = id
         val t = DhtTracker(options.kadPort, id, null)
         t.bindAddress = s.bindAddress
+        // RS-44: Kad 0x0a with its duties, or the 0x05 fallback; the verify-key secret stays the same across starts
+        t.kadVersion = if (kadConfig().legacyKad05) KadPackets.KADEMLIA_VERSION_LEGACY else KadPackets.KADEMLIA_VERSION
+        keepUdpKeySecret(t, id, saved)
         t.setClientInfo(userHash(), (connectOptions() and 0x07).toByte(), advertisedTcpPort())
         t.buddyListener = buddy
         // Files other clients publish at our node: the live feed shows them (Kad's only « what's new »).
@@ -3111,6 +3124,9 @@ class Ed2kEngine(
 
     /** Tests: our Kad ID (to write a nodes.dat for another client). */
     internal val kadSelfId: KadId? get() = kadId
+
+    /** Tests: the running Kad tracker. */
+    internal val kadTracker: DhtTracker? get() = kad
 
     /** Tests: pretend Kad found our TCP port closed (or open); null for real checks. */
     internal fun kadForceFirewalled(firewalled: Boolean?) { kad?.forceFirewalled(firewalled) }
@@ -3222,6 +3238,20 @@ class Ed2kEngine(
         return null
     }
 
+    /**
+     * RS-44: the saved verify-key secret, or a new one (first start, or a kad.state from before
+     * RS-44) written at once with the contacts we start from: the keys we give from now on must
+     * outlive a crash before the next periodic save.
+     */
+    private fun keepUdpKeySecret(t: DhtTracker, id: KadId, saved: DhtInitialData?) {
+        val secret = saved?.udpKeySecret ?: 0
+        t.udpKeySecret = secret
+        if (secret != 0) return
+        val drawn = t.udpKeySecret
+        runCatching { writeKadState(id, saved?.entries ?: DhtInitialData().entries, drawn) }
+            .onFailure { Journal.w(TAG, "kad.state non écrit : ${it.message}") }
+    }
+
     /** Test hook run halfway through the Kad state write, to stand for a kill there (CX-12). */
     @Volatile internal var kadWriteCut: (() -> Unit)? = null
 
@@ -3229,9 +3259,14 @@ class Ed2kEngine(
     internal fun saveKadNow() { kad?.let { saveKad(it) } }
 
     private fun saveKad(t: DhtTracker) {
+        writeKadState(kadId ?: return, t.trackerState, t.udpKeySecret)
+    }
+
+    private fun writeKadState(id: KadId, entries: Container<UInt32, NodeEntry>, secret: Int) {
         val data = DhtInitialData()
-        data.target = kadId ?: return
-        data.entries = t.trackerState
+        data.target = id
+        data.entries = entries
+        data.udpKeySecret = secret
         val buf = ByteBuffer.allocate(data.bytesCount()).order(ByteOrder.LITTLE_ENDIAN)
         data.put(buf)
         // Atomic (CX-12): a kill during the write used to leave a cut file, and the next start lost its Kad id and contacts.

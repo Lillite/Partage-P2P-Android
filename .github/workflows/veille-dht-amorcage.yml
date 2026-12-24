@@ -16,6 +16,7 @@ on:
       - '.github/workflows/veille-dht-amorcage.yml'
       - '.github/scripts/dht_amorcage.py'
       - 'net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtSettings.kt'
+      - 'net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/DhtBootstrap.kt'
 permissions:
   contents: read
 concurrency:
@@ -70,7 +71,7 @@ jobs:
           fi
           body="$(cat rapport.md)
 
-          Une seule panne peut être passagère : le robot repasse chaque lundi. Si le même nœud échoue deux semaines de suite, lui chercher un remplaçant (ajouté à BtSettings.DHT_ROUTERS avec une migration des réglages enregistrés), et l'ajouter à MUETS_CONNUS dans .github/scripts/dht_amorcage.py avec son constat : il reste dans l'appli, rien n'est retiré.
+          Une seule panne peut être passagère : le robot repasse chaque lundi. Si le même nœud échoue deux semaines de suite, lui chercher un remplaçant (ajouté à BtSettings.DHT_ROUTERS avec une migration des réglages enregistrés), et l'ajouter à MUETS_CONNUS dans .github/scripts/dht_amorcage.py et à DhtBootstrap.CATALOGUE_MUTE avec son constat, et le sortir de DhtBootstrap.CATALOGUE_ALIVE s'il y est (l'appli l'ajouterait encore aux listes de nœuds publics) : il reste dans DHT_ROUTERS (sauté au démarrage), rien n'est retiré.
 
           _Ouvert par le robot « Veille nœuds DHT »._"
           if [ -n "$n" ]; then gh issue comment "$n" --body "$body"; else gh issue create --title "$title" --body "$body"; fi

@@ -49,15 +49,20 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.core.Work
 import fr.lillite.partage.core.WorkKind
+import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.search.media.MediaCatalog
 import fr.lillite.partage.search.media.MediaDbInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val kindsShown = listOf(null to "Tout", WorkKind.MOVIE to "Films", WorkKind.SERIES to "Séries", WorkKind.ANIME to "Animés",
-    WorkKind.MUSIC to "Musique", WorkKind.BOOK to "Livres", WorkKind.GAME to "Jeux")
+private val kindsShown
+    get() = listOf(
+        null to appText(R.string.rq_searchscreen_tout), WorkKind.MOVIE to appText(R.string.rq_worksscreen_films), WorkKind.SERIES to appText(R.string.rq_worksscreen_series), WorkKind.ANIME to appText(R.string.rq_worksscreen_animes),
+        WorkKind.MUSIC to appText(R.string.rq_worksscreen_musique), WorkKind.BOOK to appText(R.string.rq_worksscreen_livres), WorkKind.GAME to appText(R.string.rq_worksscreen_jeux),
+    )
 
 /** The works search: cards from the media databases, then one touch to search the files. */
 @Composable
@@ -70,14 +75,12 @@ fun WorksPane(vm: MainViewModel, onSettings: () -> Unit, onFiles: () -> Unit) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             kindsShown.forEach { (k, label) -> FilterChip(kind == k, { kind = k }, label = { Text(label) }) }
-            TextButton(onSettings) { Text("Bases") }
+            TextButton(onSettings) { Text(appText(R.string.rq_worksscreen_bases)) }
         }
         val r = res
         if (r == null) {
             Text(
-                "Cherche une œuvre (film, série, animé, album, livre, jeu) : les bases de médias répondent ensemble, une fiche par œuvre. " +
-                    "Touche une fiche puis « Chercher les fichiers » : ses titres (français, original, japonais…) et ses numéros IMDb, TMDB ou TVDB " +
-                    "partent vers tous les réseaux. « Bases » : choisir les bases et entrer les clés.",
+                appText(R.string.rq_worksscreen_cherche_uvre_film),
                 Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium,
             )
             return@Column
@@ -85,15 +88,15 @@ fun WorksPane(vm: MainViewModel, onSettings: () -> Unit, onFiles: () -> Unit) {
         if (!r.done) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
         val shown = if (kind == null) r.works else r.works.filter { it.kind == kind }
         // OE-38: nothing under the text typed, something under another spelling
-        r.retry?.let { Text("Rien sous ce texte : essai avec « $it ».", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelMedium) }
+        r.retry?.let { Text(appText(R.string.rq_worksscreen_rien_sous_texte, it), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelMedium) }
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${shown.size} œuvres · ${r.answered.size}/${r.asked.size} bases ont répondu", style = MaterialTheme.typography.labelMedium)
-            if (r.errors.isNotEmpty()) TextButton({ showErrors = !showErrors }) { Text("${r.errors.size} en erreur") }
+            Text(appText(R.string.rq_worksscreen_uvres_bases_ont, shown.size, r.answered.size, r.asked.size), style = MaterialTheme.typography.labelMedium)
+            if (r.errors.isNotEmpty()) TextButton({ showErrors = !showErrors }) { Text(appText(R.string.rq_worksscreen_erreur, r.errors.size)) }
         }
         if (showErrors) r.errors.forEach { (db, e) ->
             Text("$db : $e", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
-        if (r.asked.isEmpty()) Text("Aucune base active : ouvre « Bases ».", Modifier.padding(16.dp))
+        if (r.asked.isEmpty()) Text(appText(R.string.rq_worksscreen_aucune_base_active), Modifier.padding(16.dp))
         LazyColumn(Modifier.fillMaxSize()) {
             items(shown) { w ->
                 WorkRow(w) { chosen = w }
@@ -111,8 +114,8 @@ private fun WorkRow(w: Work, onClick: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(w.title + (w.year?.let { " ($it)" } ?: ""), style = MaterialTheme.typography.bodyLarge)
-            val sub = listOfNotNull(w.kind.label, w.originalTitle, w.creator, w.seasons.takeIf { it > 0 }?.let { "$it saisons" },
-                w.episodes.takeIf { it > 0 }?.let { "$it épisodes" }).joinToString(" · ")
+            val sub = listOfNotNull(w.kind.label, w.originalTitle, w.creator, w.seasons.takeIf { it > 0 }?.let { appText(R.string.rq_worksscreen_saisons, it) },
+                w.episodes.takeIf { it > 0 }?.let { appText(R.string.rq_worksscreen_episodes, it) }).joinToString(" · ")
             Text(sub, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             Text(w.sources.joinToString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -163,11 +166,11 @@ private fun WorkDialog(w: Work, vm: MainViewModel, close: () -> Unit, onFiles: (
                         Text(w.kind.label, style = MaterialTheme.typography.labelLarge)
                         w.originalTitle?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         w.creator?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        if (w.seasons > 0) Text("${w.seasons} saisons", style = MaterialTheme.typography.bodySmall)
-                        if (w.episodes > 0) Text("${w.episodes} épisodes", style = MaterialTheme.typography.bodySmall)
-                        w.rating?.let { Text("Note : " + String.format(java.util.Locale.FRANCE, "%.1f", it) + "/10", style = MaterialTheme.typography.bodySmall) }
-                        w.runtime?.let { Text("Durée : " + (if (it >= 60) "${it / 60} h ${"%02d".format(it % 60)}" else "$it min"), style = MaterialTheme.typography.bodySmall) }
-                        Text("Selon : " + w.sources.joinToString(), style = MaterialTheme.typography.labelSmall)
+                        if (w.seasons > 0) Text(appText(R.string.rq_worksscreen_saisons, w.seasons), style = MaterialTheme.typography.bodySmall)
+                        if (w.episodes > 0) Text(appText(R.string.rq_worksscreen_episodes, w.episodes), style = MaterialTheme.typography.bodySmall)
+                        w.rating?.let { Text(appText(R.string.rq_worksscreen_note) + String.format(fr.lillite.partage.core.i18n.Texts.numbers(), "%.1f", it) + "/10", style = MaterialTheme.typography.bodySmall) }
+                        w.runtime?.let { Text(appText(R.string.rq_worksscreen_duree) + (if (it >= 60) "${it / 60} h ${"%02d".format(it % 60)}" else appText(R.string.rq_searchscreen_min, it)), style = MaterialTheme.typography.bodySmall) }
+                        Text(appText(R.string.rq_worksscreen_selon) + w.sources.joinToString(), style = MaterialTheme.typography.labelSmall)
                     }
                 }
                 w.overview?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, maxLines = 8) }
@@ -175,38 +178,38 @@ private fun WorkDialog(w: Work, vm: MainViewModel, close: () -> Unit, onFiles: (
                     trakt?.let { "Trakt $it" }, anidb?.let { "AniDB $it" }, mal?.let { "MAL $it" }, anilist?.let { "AniList $it" }, douban?.let { "Douban $it" }) }
                 if (ids.isNotEmpty()) Text(ids.joinToString(" · "), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelSmall)
                 if (episodic) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(season, { season = it.filter(Char::isDigit).take(3) }, Modifier.weight(1f), label = { Text("Saison") },
+                    OutlinedTextField(season, { season = it.filter(Char::isDigit).take(3) }, Modifier.weight(1f), label = { Text(appText(R.string.rq_worksscreen_saison)) },
                         singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    OutlinedTextField(episode, { episode = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f), label = { Text("Épisode") },
+                    OutlinedTextField(episode, { episode = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f), label = { Text(appText(R.string.rq_worksscreen_episode)) },
                         singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 }
                 // OE-26, OE-27: the titles searched together, ticked by default up to the setting
                 val known = collected?.titles?.size ?: (w.searchTitles(Int.MAX_VALUE).size)
                 val langs = collected?.languages ?: 0
-                Text("Titres cherchés ensemble (${ticked.count { it in choices }} sur ${choices.size})", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium)
-                Text("$known titres connus" + (if (langs > 0) ", $langs langues" else "") +
-                    (collected?.let { c -> if (!c.done) " · ${c.answered.size + c.errors.size}/${c.asked.size} bases, d'autres titres arrivent…" else "" } ?: " · recherche des titres…"),
+                Text(appText(R.string.rq_worksscreen_titres_cherches_ensemble, ticked.count { it in choices }, choices.size), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium)
+                Text(appText(R.string.rq_worksscreen_titres_connus, known) + (if (langs > 0) appText(R.string.rq_worksscreen_langues, langs) else "") +
+                    (collected?.let { c -> if (!c.done) appText(R.string.rq_worksscreen_bases_autres_titres, c.answered.size + c.errors.size, c.asked.size) else "" } ?: appText(R.string.rq_worksscreen_recherche_titres)),
                     style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton({ picked = choices.toSet() }) { Text("Tout") }
-                    TextButton({ picked = setOf(w.title) }) { Text("Aucun") }
+                    TextButton({ picked = choices.toSet() }) { Text(appText(R.string.rq_searchscreen_tout)) }
+                    TextButton({ picked = setOf(w.title) }) { Text(appText(R.string.rq_worksscreen_aucun)) }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     choices.forEach { t ->
                         FilterChip(t in ticked, { picked = if (t in ticked) ticked - t else ticked + t }, label = { Text(t, maxLines = 1) })
                     }
                 }
-                Text("Chercher les fichiers sous un autre titre :", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium)
+                Text(appText(R.string.rq_worksscreen_chercher_fichiers_sous), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     w.searchTitles(8).drop(1).forEach { t -> AssistChip({ go(t) }, label = { Text(t, maxLines = 1) }) }
                 }
-                w.page?.let { p -> TextButton({ runCatching { uri.openUri(p) } }) { Text("Voir la fiche sur le site") } }
-                if (episodic && w.ids.tvmaze != null) TextButton({ following = true }) { Text("Suivre cette série") }
-                TextButton({ wishing = true }) { Text("Ajouter à ma liste de souhaits") }
+                w.page?.let { p -> TextButton({ runCatching { uri.openUri(p) } }) { Text(appText(R.string.rq_worksscreen_voir_fiche_site)) } }
+                if (episodic && w.ids.tvmaze != null) TextButton({ following = true }) { Text(appText(R.string.rq_worksscreen_suivre_cette_serie)) }
+                TextButton({ wishing = true }) { Text(appText(R.string.rq_searchscreen_ajouter_liste_souhaits)) }
             }
         },
-        confirmButton = { TextButton({ goAll() }) { Text("Chercher les fichiers") } },
-        dismissButton = { TextButton(dismiss) { Text("Fermer") } },
+        confirmButton = { TextButton({ goAll() }) { Text(appText(R.string.rq_worksscreen_chercher_fichiers)) } },
+        dismissButton = { TextButton(dismiss) { Text(appText(R.string.rq_searchscreen_fermer)) } },
     )
 }
 
@@ -231,23 +234,21 @@ fun MediaDbsDialog(vm: MainViewModel, close: () -> Unit) {
     val uri = LocalUriHandler.current
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Bases de médias") },
+        title = { Text(appText(R.string.rq_worksscreen_bases_medias)) },
         text = {
             Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
-                Text("Les bases sans clé sont actives. Une base à clé s'active dès que sa clé est entrée : chaque clé est la tienne, gratuite " +
-                    "pour un usage personnel, et reste chiffrée sur le téléphone. Chaque base est interrogée à son rythme autorisé, avec un cache de 24 h.",
+                Text(appText(R.string.rq_worksscreen_bases_sans_cle),
                     style = MaterialTheme.typography.bodySmall)
                 // OE-42: how many titles of a work « Chercher les fichiers » sends
-                Text("Titres d'une œuvre cherchés ensemble : ${settings.workTitles}", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall)
-                Text("Chaque site reçoit ces titres l’un après l’autre (trackers privés : réglage ci-dessous). Plus de titres, plus de fichiers trouvés, un peu plus long.",
+                Text(appText(R.string.rq_worksscreen_titres_uvre_cherches, settings.workTitles), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall)
+                Text(appText(R.string.rq_worksscreen_chaque_site_recoit),
                     style = MaterialTheme.typography.bodySmall)
                 androidx.compose.material3.Slider(settings.workTitles.toFloat(), { val n = kotlin.math.round(it).toInt(); if (n != settings.workTitles) vm.setWorkTitles(n) },
                     valueRange = 1f..fr.lillite.partage.MAX_WORK_TITLES.toFloat(), steps = fr.lillite.partage.MAX_WORK_TITLES - 2)
                 // OE-45: how many of them a site with an account gets
                 val carefulMax = fr.lillite.partage.core.SearchSource.CAREFUL_TITLES_MAX
-                Text("Titres envoyés aux trackers privés et sites à compte : ${settings.carefulTitles}", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall)
-                Text("Le titre suivant n'est envoyé que si les précédents n'ont rien trouvé, avec au moins 5 secondes d'écart, dans la limite " +
-                    "prudente de chaque site : pas de risque d'être banni. $carefulMax au plus.",
+                Text(appText(R.string.rq_worksscreen_titres_envoyes_trackers, settings.carefulTitles), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall)
+                Text(appText(R.string.rq_worksscreen_titre_suivant_envoye, carefulMax),
                     style = MaterialTheme.typography.bodySmall)
                 androidx.compose.material3.Slider(settings.carefulTitles.toFloat(), { val n = kotlin.math.round(it).toInt(); if (n != settings.carefulTitles) vm.setCarefulTitles(n) },
                     valueRange = 1f..carefulMax.toFloat(), steps = carefulMax - 2)
@@ -259,16 +260,15 @@ fun MediaDbsDialog(vm: MainViewModel, close: () -> Unit) {
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("IMDb (fichiers)", style = MaterialTheme.typography.titleSmall)
-                        Text("Tous les films et séries d'IMDb, cherchés sur le téléphone. Environ 200 Mo téléchargés en Wi-Fi seulement, " +
-                            "une fois par semaine au plus ; seule une version réduite est gardée. Usage personnel et non commercial (conditions d'IMDb).",
+                        Text(appText(R.string.rq_worksscreen_imdb_fichiers), style = MaterialTheme.typography.titleSmall)
+                        Text(appText(R.string.rq_worksscreen_tous_films_series),
                             style = MaterialTheme.typography.bodySmall)
                     }
                     Switch(settings.imdbFiles, { vm.setImdbFiles(it) })
                 }
                 if (settings.imdbFiles) {
                     if (imdbState.isNotBlank()) Text(imdbState, style = MaterialTheme.typography.bodySmall)
-                    TextButton({ vm.refreshImdbFiles() }) { Text("Mettre à jour maintenant (Wi-Fi)") }
+                    TextButton({ vm.refreshImdbFiles() }) { Text(appText(R.string.rq_worksscreen_mettre_jour_maintenant)) }
                 }
                 // OE-25, OE-36: the other files kept on the phone, each an option
                 val mediaFiles by vm.mediaFilesState.collectAsState()
@@ -288,16 +288,16 @@ fun MediaDbsDialog(vm: MainViewModel, close: () -> Unit) {
                 }
                 if (settings.imdbAkas || settings.animeOffline) {
                     if (mediaFiles.isNotBlank()) Text(mediaFiles, style = MaterialTheme.typography.bodySmall)
-                    TextButton({ vm.refreshMediaFiles() }) { Text("Mettre à jour ces fichiers maintenant (Wi-Fi)") }
+                    TextButton({ vm.refreshMediaFiles() }) { Text(appText(R.string.rq_worksscreen_mettre_jour_ces)) }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 AniDbAccount(keys, setKey = { f, v -> vm.setMediaKey("anidbudp.$f", v) }, open = { runCatching { uri.openUri(it) } })
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                Text("Mentions", style = MaterialTheme.typography.titleSmall)
+                Text(appText(R.string.rq_worksscreen_mentions), style = MaterialTheme.typography.titleSmall)
                 MediaCatalog.ALL.mapNotNull { it.credit }.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
         },
-        confirmButton = { TextButton(close) { Text("Fermer") } },
+        confirmButton = { TextButton(close) { Text(appText(R.string.rq_searchscreen_fermer)) } },
     )
 }
 
@@ -306,7 +306,7 @@ private fun DbBlock(i: MediaDbInfo, on: Boolean, keys: Map<String, String>, setO
     val hasKeys = i.fields.filter { !it.optional }.all { !keys["${i.id}.${it.id}"].isNullOrBlank() }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(i.name + if (i.needsKey && !hasKeys) " · clé à entrer" else "", style = MaterialTheme.typography.titleSmall)
+            Text(i.name + if (i.needsKey && !hasKeys) appText(R.string.rq_worksscreen_cle_entrer) else "", style = MaterialTheme.typography.titleSmall)
             Text(i.content, style = MaterialTheme.typography.bodySmall)
         }
         Switch(on, setOn)
@@ -327,30 +327,26 @@ private fun KeyField(label: String, current: String?, secret: Boolean, save: (St
     var text by remember(current) { mutableStateOf(if (secret) "" else current.orEmpty()) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(text, { text = it }, Modifier.weight(1f), singleLine = true,
-            label = { Text(label + if (secret && !current.isNullOrBlank()) " (enregistrée)" else "") },
+            label = { Text(label + if (secret && !current.isNullOrBlank()) appText(R.string.rq_worksscreen_enregistree) else "") },
             visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None)
         TextButton({ if (text.isNotBlank()) save(text.trim()); if (secret) text = "" }, enabled = text.isNotBlank()) { Text("OK") }
-        if (!current.isNullOrBlank()) TextButton({ save(null); text = "" }) { Text("Effacer") }
+        if (!current.isNullOrBlank()) TextButton({ save(null); text = "" }) { Text(appText(R.string.rq_searchscreen_effacer)) }
     }
 }
 
 @Composable
 private fun AniDbAccount(keys: Map<String, String>, setKey: (String, String?) -> Unit, open: (String) -> Unit) {
-    Text("AniDB : identifier un fichier eMule", style = MaterialTheme.typography.titleSmall)
-    Text("Dans une recherche eMule, « Identifier sur AniDB » dit quel animé, quel épisode et quel groupe correspondent à l'empreinte eD2k " +
-        "d'un fichier. Seulement quand tu le demandes, fichier par fichier ; chaque réponse est gardée sur le téléphone pour ne jamais redemander. " +
-        "L'appli respecte les règles d'AniDB : 2 à 4 secondes entre deux messages, déconnexion après 30 minutes sans usage, et pause d'au moins " +
-        "30 minutes si AniDB le demande. La recherche de titres AniDB, elle, ne demande rien : la liste est sur le téléphone.",
+    Text(appText(R.string.rq_worksscreen_anidb_identifier_fichier), style = MaterialTheme.typography.titleSmall)
+    Text(appText(R.string.rq_worksscreen_recherche_emule_identifier),
         style = MaterialTheme.typography.bodySmall)
-    Text("1. Crée un compte AniDB (gratuit) si tu n'en as pas.", style = MaterialTheme.typography.bodySmall)
-    Text("2. AniDB exige que chaque logiciel soit enregistré (nom en minuscules, 4 à 16 lettres). Enregistre le client « partagep2p », version 1, " +
-        "depuis ton compte, comme l'explique la page de l'API UDP d'AniDB, puis mets ici ce nom s'il est différent.", style = MaterialTheme.typography.bodySmall)
-    Text("3. Dans les réglages de ton compte AniDB, choisis une « clé API UDP » : avec elle, tout est chiffré et ton mot de passe ne circule jamais en clair.",
+    Text(appText(R.string.rq_worksscreen_cree_compte_anidb), style = MaterialTheme.typography.bodySmall)
+    Text(appText(R.string.rq_worksscreen_anidb_exige_chaque), style = MaterialTheme.typography.bodySmall)
+    Text(appText(R.string.rq_worksscreen_reglages_ton_compte),
         style = MaterialTheme.typography.bodySmall)
-    TextButton({ open("https://wiki.anidb.net/UDP_API_Definition") }) { Text("Ouvrir la page de l'API UDP d'AniDB") }
-    TextButton({ open("https://anidb.net/") }) { Text("Ouvrir AniDB") }
-    KeyField("Identifiant AniDB", keys["anidbudp.user"], secret = false) { setKey("user", it) }
-    KeyField("Mot de passe AniDB", keys["anidbudp.password"], secret = true) { setKey("password", it) }
-    KeyField("Clé API UDP (conseillée)", keys["anidbudp.apikey"], secret = true) { setKey("apikey", it) }
-    KeyField("Nom du client enregistré", keys["anidbudp.client"] ?: "partagep2p", secret = false) { setKey("client", it) }
+    TextButton({ open("https://wiki.anidb.net/UDP_API_Definition") }) { Text(appText(R.string.rq_worksscreen_ouvrir_page_api)) }
+    TextButton({ open("https://anidb.net/") }) { Text(appText(R.string.rq_worksscreen_ouvrir_anidb)) }
+    KeyField(appText(R.string.rq_worksscreen_identifiant_anidb), keys["anidbudp.user"], secret = false) { setKey("user", it) }
+    KeyField(appText(R.string.rq_worksscreen_mot_passe_anidb), keys["anidbudp.password"], secret = true) { setKey("password", it) }
+    KeyField(appText(R.string.rq_worksscreen_cle_api_udp), keys["anidbudp.apikey"], secret = true) { setKey("apikey", it) }
+    KeyField(appText(R.string.rq_worksscreen_nom_client_enregistre), keys["anidbudp.client"] ?: "partagep2p", secret = false) { setKey("client", it) }
 }

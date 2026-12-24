@@ -104,6 +104,9 @@ class Ed2kAich(
 
     override fun aichVersion(): Int = if (enabled) 1 else 0
 
+    /** Only a link's root goes into our file identifiers: a voted one may be wrong, and eMule would see another file. */
+    override fun aichRootFor(md4: org.dkf.jed2k.protocol.Hash): ByteArray? = if (enabled) linked[hexOf(md4.getValue())]?.clone() else null
+
     override fun onHelloDone(c: PeerConnection) {
         if (!enabled || !c.remote().supportsAich()) return
         val t = c.downloadTransfer() ?: return
@@ -207,7 +210,7 @@ class Ed2kAich(
         val size = e.known.size
         if (size <= Ed2kHasher.EMBLOCK_SIZE) return null
         shared.aichStore.load(md4, size)?.let { return it }
-        if (computing.add(md4)) io.execute {
+        if (computing.add(md4).also { if (it) rehashes.incrementAndGet() }) io.execute {
             try {
                 val blocks = e.source.open().use { ch ->
                     (0 until Aich.partCount(size)).flatMap { Aich.hashPart(ch, size, it) }
@@ -220,6 +223,43 @@ class Ed2kAich(
         }
         return null
     }
+
+    // ---- file identifiers (OP_MULTIPACKETANSWER_EXT2, OP_HASHSETANSWER2) ----
+
+    /** Block hash computations started in the background (statistics, tests). */
+    val rehashes = AtomicLong()
+
+    /** Times AICH part hashes were computed from the block hashes (statistics, tests). */
+    val partHashComputations = AtomicLong()
+
+    /** "md4 hex:root hex" -> AICH part hashes (empty for one part) of shared files whose block hashes are verified; LRU. */
+    private val verified = object : LinkedHashMap<String, List<ByteArray>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<ByteArray>>?) = size > VERIFIED_CACHE
+    }
+
+    /**
+     * The part hashes of [e] once its block hashes are verified (what [onFileHashRequest] waits
+     * for), null while they are not or when AICH is off. Loaded and computed once, then cached.
+     */
+    private fun verifiedParts(md4: String, e: SharedEntry): List<ByteArray>? {
+        val root = e.known.aich?.takeIf { enabled } ?: return null
+        val key = md4 + ":" + hexOf(root)
+        return synchronized(verified) { verified[key] } ?: computeParts(md4, e)?.also { synchronized(verified) { verified[key] = it } }
+    }
+
+    private fun computeParts(md4: String, e: SharedEntry): List<ByteArray>? {
+        val blocks = blocksOf(md4, e) ?: return null
+        val size = e.known.size
+        if (size <= Ed2kHasher.PART_SIZE) return emptyList()
+        partHashComputations.incrementAndGet()
+        return Aich.partHashes(size, blocks).takeIf { it.size == Aich.partCount(size) }
+    }
+
+    /** The AICH root our file identifier of [e] may carry: only one we answer OP_AICHFILEHASHREQ with. */
+    fun verifiedRoot(md4: String, e: SharedEntry): ByteArray? = e.known.aich?.takeIf { verifiedParts(md4, e) != null }
+
+    /** The AICH part hashes of OP_HASHSETANSWER2 for [e], null while not ready, for one part, or when AICH is off. */
+    fun partHashesOf(md4: String, e: SharedEntry): List<ByteArray>? = verifiedParts(md4, e)?.takeIf { it.isNotEmpty() }
 
     // ---- download side ----
 
@@ -368,6 +408,8 @@ class Ed2kAich(
         /** How long a corrupt part waits for an AICH source before being downloaded again in full. */
         const val WAIT_SOURCE_MS = 90_000L
         const val BAN_PERCENT = 32
+        /** Shared files whose AICH part hashes are kept in memory. */
+        const val VERIFIED_CACHE = 32
         fun hexOf(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
         fun hex(s: String) = ByteArray(s.length / 2) { s.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
     }
@@ -377,6 +419,7 @@ class Ed2kAich(
 class ClientExtensions(private val all: List<ClientExtension>) : ClientExtension {
     override fun secureIdentLevel(): Int = all.maxOf { it.secureIdentLevel() }
     override fun aichVersion(): Int = all.maxOf { it.aichVersion() }
+    override fun aichRootFor(md4: org.dkf.jed2k.protocol.Hash): ByteArray? = all.firstNotNullOfOrNull { it.aichRootFor(md4) }
     override fun onHelloDone(c: PeerConnection) = all.forEach { it.onHelloDone(c) }
     override fun onPacket(c: PeerConnection, protocol: Byte, opcode: Byte, payload: ByteArray) = all.forEach { it.onPacket(c, protocol, opcode, payload) }
     override fun onDisconnect(c: PeerConnection) = all.forEach { it.onDisconnect(c) }

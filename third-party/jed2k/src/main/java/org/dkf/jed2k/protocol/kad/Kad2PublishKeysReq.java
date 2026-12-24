@@ -39,6 +39,33 @@ public class Kad2PublishKeysReq implements Serializable, KadDispatchable {
         dispatcher.process(this, address);
     }
 
+    /**
+     * RS-44: this request for a node of [targetVersion]: a node older than Kad 9 (eMule adds TAG_KADAICHHASHPUB only for
+     * targets of Kad 9 or more): the same entries without that tag; this request itself when none has it.
+     */
+    public Kad2PublishKeysReq forVersion(int targetVersion) {
+        return targetVersion >= PacketCombiner.KADEMLIA_VERSION9_50a ? this : withoutAich();
+    }
+
+    /** This request without TAG_KADAICHHASHPUB (for an older node, or the 0x05 fallback). */
+    public Kad2PublishKeysReq withoutAich() {
+        boolean any = false;
+        for (final KadSearchEntry e : sources) {
+            if (org.dkf.jed2k.protocol.tag.Tag.getTagById(org.dkf.jed2k.protocol.tag.Tag.TAG_KADAICHHASHPUB, e.getInfo()) != null) any = true;
+        }
+        if (!any) return this;
+        Kad2PublishKeysReq r = new Kad2PublishKeysReq();
+        r.setKeywordId(keywordId);
+        for (final KadSearchEntry e : sources) {
+            KadSearchEntry c = new KadSearchEntry(e.getKid());
+            for (final org.dkf.jed2k.protocol.tag.Tag t : e.getInfo()) {
+                if (t.getId() != org.dkf.jed2k.protocol.tag.Tag.TAG_KADAICHHASHPUB) c.getInfo().add(t);
+            }
+            r.getSources().add(c);
+        }
+        return r;
+    }
+
     public KadId getKeywordId() {
         return this.keywordId;
     }

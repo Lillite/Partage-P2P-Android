@@ -245,6 +245,27 @@ data class BtSettings(
     val dhtEnforceNodeId: Boolean = false,
     /** RS-47: nodes on addresses no one should use (« dark internet ») are left out of the DHT. */
     val dhtIgnoreDarkInternet: Boolean = true,
+    /**
+     * RS-22: torrents, peers per torrent and BEP 44 items the DHT keeps for the other nodes
+     * (libtorrent's dht_max_torrents, dht_max_peers, dht_max_dht_items: 2 000, 500 and 700 by
+     * default). libtorrent reports an announce ([org.libtorrent4j.alerts.DhtAnnounceAlert]) before
+     * it stores it, so these limits do not change what the DHT index hears: the only gain is better
+     * answers to the other nodes (more get_peers answered with peers, at most [dhtMaxPeersReply] a
+     * reply), which keeps us in their routing tables. When [dhtMaxTorrents] is reached, announces for
+     * new torrents are dropped (nothing is evicted); every peer expires 45 minutes after its last
+     * announce. Memory: about 40 bytes a stored peer, [dhtMaxPeers] applying to the IPv4 and the IPv6
+     * peers of a torrent separately; no global cap in libtorrent, hence [DhtStorageGuard], which
+     * lowers the first two while the stored peers pass its budget. Mobile data and a poor link keep
+     * libtorrent's values ([withMobileDhtStorage]).
+     */
+    val dhtMaxTorrents: Int = 10_000,
+    /** RS-22: peers kept for each torrent announced to us, IPv4 and IPv6 each (libtorrent: 500, kept: never less than before). */
+    val dhtMaxPeers: Int = 500,
+    /**
+     * RS-22: BEP 44 items kept for the other nodes (libtorrent: 700), applied to the immutable and
+     * the mutable table each: at about 1.2 to 1.3 kB an item, some 5 MB when both are full at 2 000.
+     */
+    val dhtMaxDhtItems: Int = 2_000,
     val maxConcurrentHttpAnnounces: Int = 50,
     val stopTrackerTimeout: Int = 2,
     val pex: Boolean = true,
@@ -294,6 +315,23 @@ data class BtSettings(
     /** The Vuze DHT on IPv6 too (its own IPv6 network, seeded by dht6.biglybt.com). */
     val vuzeDhtIpv6: Boolean = true,
     // ---- fin LD-40
+
+    // ---- LH-7 à LH-10 (réseau Tribler, lot 7a) : la recherche décentralisée de Tribler, sans site.
+    /**
+     * Searches Tribler's network too (Content Discovery, IPv8): each search goes to 20 Tribler peers,
+     * who see its words, not who we are beyond our address. Off by itself with a proxy or the anonymous
+     * mode (its UDP would leave beside them), bound to BitTorrent's chosen interface.
+     */
+    val tribler: Boolean = true,
+    /** Answers the searches of Tribler peers, from the torrents learned on Tribler only (never ours). */
+    val triblerAnswer: Boolean = true,
+    /** How many torrents learned on Tribler are kept, to find them again at once and to answer others. */
+    val triblerStoreSize: Int = 20_000,
+    /** Tribler peers kept at most (Tribler keeps 30 in its search community). */
+    val triblerMaxPeers: Int = 30,
+    /** The UDP port of the Tribler node; 0: drawn once and kept. */
+    val triblerPort: Int = 0,
+    // ---- fin LH-7 à LH-10
 
     // Rates
     val downloadLimit: Int = 0,
@@ -476,6 +514,16 @@ data class BtSettings(
     /** RS-12: on mobile data the DHT keeps libtorrent's own ceiling (8 Kio/s), whatever the Wi-Fi value. */
     fun withMobileDhtCap(): BtSettings = copy(dhtUploadRateLimitKiB = dhtUploadRateLimitKiB.coerceAtMost(MOBILE_DHT_KIB))
 
+    /**
+     * RS-22: on mobile data and a poor link the DHT accepts no more than libtorrent's defaults. Only
+     * new entries are refused: what is already stored stays until it expires (45 minutes for peers).
+     */
+    fun withMobileDhtStorage(): BtSettings = copy(
+        dhtMaxTorrents = dhtMaxTorrents.coerceAtMost(LIBTORRENT_DHT_MAX_TORRENTS),
+        dhtMaxPeers = dhtMaxPeers.coerceAtMost(LIBTORRENT_DHT_MAX_PEERS),
+        dhtMaxDhtItems = dhtMaxDhtItems.coerceAtMost(LIBTORRENT_DHT_MAX_ITEMS),
+    )
+
     /** [hashingThreads], with 0 turned into one per core (at most 8). */
     val effectiveHashingThreads: Int
         get() = if (hashingThreads > 0) hashingThreads else Runtime.getRuntime().availableProcessors().coerceIn(1, 8)
@@ -560,7 +608,8 @@ data class BtSettings(
         i(int_types.dht_upload_rate_limit, dhtUploadRateLimitKiB.coerceIn(1, 1024) * 1024)
         b(bool_types.dht_aggressive_lookups, dhtAggressiveLookups)
         b(bool_types.dht_read_only, dhtReadOnly)
-        i(int_types.max_webtorrent_offers, if (webtorrent) webtorrentOffers.coerceIn(1, 100) else 0)
+        // RS-28: no WebRTC offer in anonymous mode
+        i(int_types.max_webtorrent_offers, webTorrentOffers(this))
         i(int_types.webtorrent_connection_timeout, webtorrentTimeoutSeconds.coerceIn(5, 3600))
         s(string_types.webtorrent_stun_server, webtorrentStunServer.trim())
         i(int_types.max_web_seed_connections, maxWebSeedConnections.coerceIn(0, 100))
@@ -572,6 +621,10 @@ data class BtSettings(
         b(bool_types.dht_prefer_verified_node_ids, dhtPreferVerifiedNodeIds)
         b(bool_types.dht_enforce_node_id, dhtEnforceNodeId)
         b(bool_types.dht_ignore_dark_internet, dhtIgnoreDarkInternet)
+        // RS-22: DHT storage, always within the ranges of the screen (bounded memory)
+        i(int_types.dht_max_torrents, dhtMaxTorrents.coerceIn(DHT_MAX_TORRENTS_RANGE))
+        i(int_types.dht_max_peers, dhtMaxPeers.coerceIn(DHT_MAX_PEERS_RANGE))
+        i(int_types.dht_max_dht_items, dhtMaxDhtItems.coerceIn(DHT_MAX_ITEMS_RANGE))
         i(int_types.dht_announce_interval, 10 * 60)
         b(bool_types.dht_restrict_routing_ips, true)
         b(bool_types.dht_restrict_search_ips, true)
@@ -719,6 +772,14 @@ data class BtSettings(
         const val MOBILE_CONNECTIONS_PER_TORRENT = 200
         /** RS-12: DHT send ceiling on mobile data (libtorrent's default, 8 000 o/s, rounded to Kio). */
         const val MOBILE_DHT_KIB = 8
+        /** RS-22: libtorrent's own DHT storage limits, kept on mobile data ([withMobileDhtStorage]). */
+        const val LIBTORRENT_DHT_MAX_TORRENTS = 2_000
+        const val LIBTORRENT_DHT_MAX_PEERS = 500
+        const val LIBTORRENT_DHT_MAX_ITEMS = 700
+        /** RS-22: ranges of the screen, also enforced on the settings pack. */
+        val DHT_MAX_TORRENTS_RANGE = 100..20_000
+        val DHT_MAX_PEERS_RANGE = 50..500
+        val DHT_MAX_ITEMS_RANGE = 100..10_000
 
         /** SAM port of the built-in I2P router (127.0.0.1 only). */
         const val I2P_SAM_PORT = 7656

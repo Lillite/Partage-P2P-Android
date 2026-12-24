@@ -246,7 +246,11 @@ object BtSettingsCatalog {
             { it.dhtUploadRateLimitKiB }, { b, v -> b.copy(dhtUploadRateLimitKiB = v) },
         )
         bool("dht", S.DISCOVERY, "DHT", "Trouve des pairs sans tracker. Augmente un peu l'usage de la batterie.", { it.dht }, { b, v -> b.copy(dht = v) })
-        text("dhtBootstrapNodes", S.DISCOVERY, "Nœuds d'amorçage DHT", "hôte:port séparés par des virgules.", { it.dhtBootstrapNodes.joinToString(",") }, { b, v -> b.copy(dhtBootstrapNodes = v.split(',').map { it.trim() }.filter { it.isNotEmpty() }) })
+        text("dhtBootstrapNodes", S.DISCOVERY, "Nœuds d'amorçage DHT",
+            "hôte:port séparés par des virgules. Un nœud muet (catalogue de la veille, ou introuvable au démarrage précédent) reste dans la liste " +
+                "mais est sauté au démarrage, marqué dans l'onglet DHT ; les nœuds vivants du catalogue s'ajoutent à une liste de nœuds publics.",
+            get = { it.dhtBootstrapNodes.joinToString(",") }, set = { b, v -> b.copy(dhtBootstrapNodes = v.split(',').map { it.trim() }.filter { it.isNotEmpty() }) },
+        )
         bool("dhtExtendedRoutingTable", S.DISCOVERY, "Table DHT étendue", "Garde plus de nœuds : recherches plus rapides.", { it.dhtExtendedRoutingTable }, { b, v -> b.copy(dhtExtendedRoutingTable = v) })
         bool("dhtAggressiveLookups", S.DISCOVERY, "Recherches DHT agressives", "Interroge plus de nœuds à la fois.", { it.dhtAggressiveLookups }, { b, v -> b.copy(dhtAggressiveLookups = v) })
         num("dhtMaxPeersReply", S.DISCOVERY, "Pairs par réponse DHT", "", "", 10, 500, { it.dhtMaxPeersReply }, { b, v -> b.copy(dhtMaxPeersReply = v) })
@@ -261,8 +265,30 @@ object BtSettingsCatalog {
             { it.vuzeDht }, { b, v -> b.copy(vuzeDht = v) },
         )
         bool("vuzeDhtIpv6", S.DISCOVERY, "DHT Vuze en IPv6", "Rejoint aussi le réseau IPv6 de la DHT Vuze (si le téléphone a une adresse IPv6).", { it.vuzeDhtIpv6 }, { b, v -> b.copy(vuzeDhtIpv6 = v) })
-        bool("webtorrent", S.DISCOVERY, "WebTorrent (pairs des navigateurs)", "Échange aussi avec les essaims WebTorrent des navigateurs (WebRTC), par les trackers wss://.", { it.webtorrent }, { b, v -> b.copy(webtorrent = v) })
-        bool("addWebTorrentTrackers", S.DISCOVERY, "Trackers WebTorrent publics", "Ajoute aux torrents publics les trackers WebTorrent en service (liste vérifiée chaque jour) pour rencontrer les pairs des navigateurs. Jamais aux torrents privés.", { it.addWebTorrentTrackers }, { b, v -> b.copy(addWebTorrentTrackers = v) })
+        bool(
+            "tribler", S.DISCOVERY, "Réseau Tribler (recherche)",
+            "Cherche aussi sur le réseau de Tribler, sans aucun site : chaque recherche part vers 20 utilisateurs de Tribler, " +
+                "qui voient ses mots. Se coupe seul avec un proxy ou le mode anonyme, suit l'interface choisie (VPN).",
+            { it.tribler }, { b, v -> b.copy(tribler = v) },
+        )
+        bool(
+            "triblerAnswer", S.DISCOVERY, "Répondre aux recherches Tribler",
+            "Répond aux recherches des autres avec les seuls torrents appris sur Tribler : jamais vos téléchargements, jamais un torrent privé.",
+            { it.triblerAnswer }, { b, v -> b.copy(triblerAnswer = v) },
+        )
+        num("triblerStoreSize", S.DISCOVERY, "Torrents Tribler gardés", "Gardés tant que le nœud tourne, retrouvés à la recherche suivante.", "", 1_000, 50_000, { it.triblerStoreSize }, { b, v -> b.copy(triblerStoreSize = v) })
+        num("triblerMaxPeers", S.DISCOVERY, "Pairs Tribler", "Utilisateurs de Tribler gardés en contact (30 comme Tribler) ; chaque recherche part vers 20 d'entre eux.", "", 5, 100, { it.triblerMaxPeers }, { b, v -> b.copy(triblerMaxPeers = v) })
+        num("triblerPort", S.DISCOVERY, "Port UDP de Tribler", "0 : tiré une fois au hasard, puis gardé.", "", 0, 65_535, { it.triblerPort }, { b, v -> b.copy(triblerPort = v) })
+        bool("webtorrent", S.DISCOVERY, "WebTorrent (pairs des navigateurs)",
+            "Échange aussi avec les essaims WebTorrent des navigateurs (WebRTC), par les trackers wss://. " +
+                "Coupé en mode anonyme et derrière un proxy des pairs ou des trackers : une connexion WebRTC montrerait l'adresse du téléphone.",
+            { it.webtorrent }, { b, v -> b.copy(webtorrent = v) },
+        )
+        bool("addWebTorrentTrackers", S.DISCOVERY, "Trackers WebTorrent publics",
+            "Ajoute aux torrents publics les trackers WebTorrent en service (liste vérifiée chaque jour) pour rencontrer " +
+                "les pairs des navigateurs. Jamais aux torrents privés, aux torrents I2P ni en mode anonyme.",
+            { it.addWebTorrentTrackers }, { b, v -> b.copy(addWebTorrentTrackers = v) },
+        )
         num("webtorrentOffers", S.DISCOVERY, "WebTorrent : offres par annonce", "Connexions WebRTC proposées à chaque annonce à un tracker WebTorrent.", "", 1, 100, { it.webtorrentOffers }, { b, v -> b.copy(webtorrentOffers = v) })
         num("webtorrentTimeoutSeconds", S.DISCOVERY, "WebTorrent : délai de connexion", "", "s", 5, 3600, { it.webtorrentTimeoutSeconds }, { b, v -> b.copy(webtorrentTimeoutSeconds = v) })
         text("webtorrentStunServer", S.DISCOVERY, "WebTorrent : serveur STUN", "hôte:port. Sert à traverser les box (NAT) pour les connexions WebRTC.", { it.webtorrentStunServer }, { b, v -> b.copy(webtorrentStunServer = v.trim()) })
@@ -297,6 +323,26 @@ object BtSettingsCatalog {
             "dhtIgnoreDarkInternet", S.DISCOVERY, "DHT : ignorer les adresses inutilisées",
             "Écarte les nœuds annoncés sur des adresses que personne ne devrait utiliser.",
             { it.dhtIgnoreDarkInternet }, { b, v -> b.copy(dhtIgnoreDarkInternet = v) },
+        )
+        num("dhtMaxTorrents", S.DISCOVERY, "DHT : torrents gardés pour les autres nœuds",
+            "Torrents dont la DHT garde les annonces pour les autres nœuds (libtorrent : 2 000). Ne change pas ce qu'entend l'index DHT " +
+                "(une annonce lui parvient avant d'être gardée) : donne de meilleures réponses aux autres nœuds, qui nous gardent alors dans leurs tables. " +
+                "La limite atteinte, les annonces de nouveaux torrents sont ignorées ; chaque pair s'efface 45 minutes après sa dernière annonce. " +
+                "Au-delà de 100 000 pairs gardés (environ 4 Mo, jusqu'au double avec la réserve des listes, moins sur un téléphone à peu de mémoire), l'appli freine d'elle-même la croissance en abaissant cette limite " +
+                "et la suivante, puis les rétablit. En données mobiles ou sur une connexion faible, 2 000 au plus : les nouvelles annonces sont refusées, " +
+                "celles déjà gardées s'effacent en 45 minutes au plus.",
+            "", BtSettings.DHT_MAX_TORRENTS_RANGE.first, BtSettings.DHT_MAX_TORRENTS_RANGE.last, { it.dhtMaxTorrents }, { b, v -> b.copy(dhtMaxTorrents = v) },
+        )
+        num("dhtMaxPeers", S.DISCOVERY, "DHT : pairs gardés par torrent",
+            "Pairs gardés pour chaque torrent annoncé chez nous, IPv4 et IPv6 chacun (libtorrent : 500). Environ 40 octets par pair. " +
+                "Une réponse DHT en donne au plus « Pairs par réponse DHT ». En données mobiles ou sur une connexion faible, 500 au plus.",
+            "pairs", BtSettings.DHT_MAX_PEERS_RANGE.first, BtSettings.DHT_MAX_PEERS_RANGE.last, { it.dhtMaxPeers }, { b, v -> b.copy(dhtMaxPeers = v) },
+        )
+        num("dhtMaxDhtItems", S.DISCOVERY, "DHT : éléments gardés (BEP 44)",
+            "Éléments que la DHT garde pour les autres nœuds (libtorrent : 700), limite appliquée à la table des éléments fixes et à celle des " +
+                "modifiables chacune. Environ 1,2 à 1,3 Ko par élément : quelque 5 Mo à 2 000 quand les deux sont pleines. " +
+                "En données mobiles ou sur une connexion faible, 700 au plus : seuls les nouveaux éléments sont refusés.",
+            "", BtSettings.DHT_MAX_ITEMS_RANGE.first, BtSettings.DHT_MAX_ITEMS_RANGE.last, { it.dhtMaxDhtItems }, { b, v -> b.copy(dhtMaxDhtItems = v) },
         )
         bool("announceToAllTrackers", S.DISCOVERY, "Annoncer à tous les trackers", "Contacte tous les trackers en même temps au lieu d'un seul.", { it.announceToAllTrackers }, { b, v -> b.copy(announceToAllTrackers = v) })
         bool("announceToAllTiers", S.DISCOVERY, "Annoncer à tous les niveaux", "", { it.announceToAllTiers }, { b, v -> b.copy(announceToAllTiers = v) })
@@ -378,7 +424,11 @@ object BtSettingsCatalog {
 
         // Security
         choice("encryption", S.SECURITY, "Chiffrement", "Obligatoire : moins de pairs, mais trafic plus difficile à brider ou inspecter.", Encryption.entries.toTypedArray(), listOf("Désactivé", "Préféré", "Obligatoire"), { it.encryption }, { b, v -> b.copy(encryption = v) })
-        bool("anonymousMode", S.SECURITY, "Mode anonyme", "Masque le nom et la version du client. À laisser coupé avec les trackers privés : ils refusent souvent un client sans nom.", { it.anonymousMode }, { b, v -> b.copy(anonymousMode = v) })
+        bool("anonymousMode", S.SECURITY, "Mode anonyme",
+            "Masque le nom et la version du client et coupe WebTorrent (WebRTC). À laisser coupé avec les trackers privés : " +
+                "ils refusent souvent un client sans nom.",
+            { it.anonymousMode }, { b, v -> b.copy(anonymousMode = v) },
+        )
         choice("proxyType", S.SECURITY, "Proxy", "Fait passer le trafic par un serveur intermédiaire. I2P : réseau anonyme via un routeur I2P (SAM).", ProxyType.entries.toTypedArray(), listOf("Aucun", "SOCKS4", "SOCKS5", "HTTP", "I2P (SAM)"), { it.proxyType }, { b, v -> b.copy(proxyType = v) })
         text("proxyHost", S.SECURITY, "Proxy : adresse", "", { it.proxyHost }, { b, v -> b.copy(proxyHost = v.trim()) })
         num("proxyPort", S.SECURITY, "Proxy : port", "", "", 0, 65535, { it.proxyPort }, { b, v -> b.copy(proxyPort = v) })
