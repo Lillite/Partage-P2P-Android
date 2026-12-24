@@ -161,8 +161,8 @@ class ConflitsPr(unittest.TestCase):
 
     def test_le_workflow_ne_demande_que_le_droit_de_commenter(self):
         y = (ICI.parent / "workflows" / "conflits-pr.yml").read_text(encoding="utf-8")
-        self.assertIn("issues: write", y)
-        for droit in ("contents: write", "pull-requests: write", "actions: write"):
+        self.assertIn("pull-requests: write", y)
+        for droit in ("contents: write", "issues: write", "actions: write", "checks: write", "statuses: write"):
             self.assertNotIn(droit, y)
         self.assertIn("branches: [main]", y)
 
