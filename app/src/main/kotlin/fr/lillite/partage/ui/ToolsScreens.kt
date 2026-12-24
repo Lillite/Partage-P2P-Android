@@ -65,6 +65,7 @@ import fr.lillite.partage.bittorrent.TorrentCreator
 import fr.lillite.partage.bittorrent.TorrentVersion
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.TorrentFiles
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -80,7 +81,7 @@ fun AllFilesAccessButton() {
         runCatching {
             ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + ctx.packageName)))
         }
-    }, Modifier.padding(vertical = 4.dp)) { Text("Autoriser l'accès à tous les fichiers") }
+    }, Modifier.padding(vertical = 4.dp)) { Text(appText(R.string.outils_ecran_autoriser_acces_tous)) }
 }
 
 // ---- Create a torrent ----
@@ -161,17 +162,17 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
     val creationFiles: TorrentFilesModel = viewModel()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Fichier ou dossier à partager", style = MaterialTheme.typography.titleSmall)
-        Text(source?.let(::displayPath) ?: "Aucun choisi", style = MaterialTheme.typography.bodyMedium)
+        Text(appText(R.string.outils_ecran_fichier_dossier_partager), style = MaterialTheme.typography.titleSmall)
+        Text(source?.let(::displayPath) ?: appText(R.string.outils_ecran_aucun_choisi), style = MaterialTheme.typography.bodyMedium)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ browsing = true }) { Text("Parcourir…") }
-            OutlinedButton({ runCatching { pickFile.launch(arrayOf("*/*")) } }) { Text("Fichier (sélecteur d'Android)") }
-            OutlinedButton({ runCatching { pickFolder.launch(null) } }) { Text("Dossier (sélecteur d'Android)") }
+            OutlinedButton({ browsing = true }) { Text(appText(R.string.outils_ecran_parcourir)) }
+            OutlinedButton({ runCatching { pickFile.launch(arrayOf("*/*")) } }) { Text(appText(R.string.outils_ecran_fichier_selecteur_android)) }
+            OutlinedButton({ runCatching { pickFolder.launch(null) } }) { Text(appText(R.string.outils_ecran_dossier_selecteur_android)) }
         }
         pickError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        if (listing?.readable == false) Text("L'appli ne peut pas lire cet emplacement : autorise l'accès à tous les fichiers ci-dessous.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        if (listing?.readable == false) Text(appText(R.string.outils_ecran_appli_peut_lire), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         AllFilesAccessButton()
-        Check("Ignorer les fichiers cachés", skipHidden) { skipHidden = it }
+        Check(appText(R.string.outils_ecran_ignorer_fichiers_caches), skipHidden) { skipHidden = it }
         // LF-7: name patterns left out, with how many files of the listing they leave out
         androidx.compose.material3.OutlinedTextField(
             patterns, { patterns = it }, Modifier.fillMaxWidth().testTag("creer-motifs"), minLines = 2,
@@ -197,17 +198,17 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
         // CT-9: file by file selection
         if (isFolder) {
             val all = files
-            if (all == null) Text("Lecture du dossier…", style = MaterialTheme.typography.bodySmall)
+            if (all == null) Text(appText(R.string.outils_ecran_lecture_dossier), style = MaterialTheme.typography.bodySmall)
             else {
-                if (listing?.truncated == true) Text("Dossier très grand : seuls les ${all.size} premiers fichiers sont listés, et seuls ceux cochés iront dans le torrent.", style = MaterialTheme.typography.bodySmall)
+                if (listing?.truncated == true) Text(appText(R.string.outils_ecran_dossier_tres_grand, all.size), style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${kept.size} fichier(s) sur ${all.size} retenu(s)", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    TextButton({ showList = !showList }) { Text(if (showList) "Masquer les fichiers" else "Choisir les fichiers") }
+                    Text(appText(R.string.outils_ecran_fichier_retenu, kept.size, all.size), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    TextButton({ showList = !showList }) { Text(if (showList) appText(R.string.outils_ecran_masquer_fichiers) else appText(R.string.outils_ecran_choisir_fichiers)) }
                 }
                 if (showList) {
                     Row {
-                        TextButton({ excluded = emptySet() }) { Text("Tout cocher") }
-                        TextButton({ excluded = all.map { it.first }.toSet() }) { Text("Tout décocher") }
+                        TextButton({ excluded = emptySet() }) { Text(appText(R.string.outils_ecran_tout_cocher)) }
+                        TextButton({ excluded = all.map { it.first }.toSet() }) { Text(appText(R.string.outils_ecran_tout_decocher)) }
                     }
                     val root = source.orEmpty().trimEnd('/') + "/"
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
@@ -224,74 +225,74 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
             }
         }
 
-        Text("Version", style = MaterialTheme.typography.titleSmall)
+        Text(appText(R.string.outils_ecran_version), style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TorrentVersion.entries.forEach { v -> FilterChip(v == version, { version = v }, { Text(v.label.substringBefore(" (")) }) }
         }
         Text(
             when (version) {
-                TorrentVersion.HYBRID -> "Lisible par tous les clients, avec les garanties de v2 (fichiers vérifiés un par un)."
-                TorrentVersion.V1 -> "Pour les très vieux clients."
-                TorrentVersion.V2 -> "Plus léger et plus sûr, mais ignoré par les clients anciens."
+                TorrentVersion.HYBRID -> appText(R.string.outils_ecran_lisible_tous_clients)
+                TorrentVersion.V1 -> appText(R.string.outils_ecran_tres_vieux_clients)
+                TorrentVersion.V2 -> appText(R.string.outils_ecran_plus_leger_plus)
             },
             style = MaterialTheme.typography.bodySmall,
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Taille des pièces : " + if (pieceSize == 0) "automatique" else Format.size(pieceSize.toLong()), Modifier.weight(1f))
-            TextButton({ pieceMenu = true }) { Text("Changer") }
+            Text(appText(R.string.outils_ecran_taille_pieces) + if (pieceSize == 0) appText(R.string.outils_ecran_automatique_minuscule) else Format.size(pieceSize.toLong()), Modifier.weight(1f))
+            TextButton({ pieceMenu = true }) { Text(appText(R.string.outils_ecran_changer)) }
         }
         // CT-11: what will be created
         if (source != null && files != null) {
             val chosen = if (pieceSize == 0) CreateRules.autoPieceSize(totalSize) else pieceSize
             Text(
-                "${kept.size} fichier(s), ${Format.size(totalSize)} · pièces de ${Format.size(chosen.toLong())}" +
-                    (if (pieceSize == 0) " (automatique)" else "") + " · environ ${CreateRules.pieceCount(totalSize, pieceSize)} pièces",
+                appText(R.string.outils_ecran_fichier_pieces, kept.size, Format.size(totalSize), Format.size(chosen.toLong())) +
+                    (if (pieceSize == 0) appText(R.string.outils_ecran_automatique_entre_parentheses) else "") + appText(R.string.outils_ecran_environ_pieces, CreateRules.pieceCount(totalSize, pieceSize)),
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        OutlinedTextField(trackers, { trackers = it }, Modifier.fillMaxWidth().heightIn(min = 96.dp), label = { Text("Trackers (un par ligne, ligne vide = niveau suivant)") })
-        Invalid("Trackers non reconnus (udp, http, https ou wss attendus)", CreateRules.invalidTrackers(trackers))
-        OutlinedTextField(webSeeds, { webSeeds = it }, Modifier.fillMaxWidth(), label = { Text("Web seeds (un par ligne)") })
-        Invalid("Web seeds non reconnus (adresses http ou https attendues)", CreateRules.invalidWebSeeds(webSeeds))
-        OutlinedTextField(comment, { comment = it }, Modifier.fillMaxWidth(), label = { Text("Commentaire") })
-        OutlinedTextField(sourceTag, { sourceTag = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Source (facultatif)") })
-        Text("Étiquette demandée par certains trackers privés : les mêmes fichiers donnent alors un torrent qui leur est propre.", style = MaterialTheme.typography.bodySmall)
-        Check("Torrent privé (DHT, PEX et LSD désactivés pour lui)", private) { private = it }
-        if (!private) Check("Ajouter tous les trackers publics en service (un par niveau)", publicTrackers) { publicTrackers = it }
-        Check("Partager tout de suite depuis cet emplacement", seed) { seed = it }
+        OutlinedTextField(trackers, { trackers = it }, Modifier.fillMaxWidth().heightIn(min = 96.dp), label = { Text(appText(R.string.outils_ecran_trackers_ligne_ligne)) })
+        Invalid(appText(R.string.outils_ecran_trackers_non_reconnus), CreateRules.invalidTrackers(trackers))
+        OutlinedTextField(webSeeds, { webSeeds = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.outils_ecran_web_seeds_ligne)) })
+        Invalid(appText(R.string.outils_ecran_web_seeds_non), CreateRules.invalidWebSeeds(webSeeds))
+        OutlinedTextField(comment, { comment = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.outils_ecran_commentaire)) })
+        OutlinedTextField(sourceTag, { sourceTag = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.outils_ecran_source_facultatif)) })
+        Text(appText(R.string.outils_ecran_etiquette_demandee_certains), style = MaterialTheme.typography.bodySmall)
+        Check(appText(R.string.outils_ecran_torrent_prive_dht), private) { private = it }
+        if (!private) Check(appText(R.string.outils_ecran_ajouter_tous_trackers), publicTrackers) { publicTrackers = it }
+        Check(appText(R.string.outils_ecran_partager_tout_suite), seed) { seed = it }
         if (seed) {
-            Check("Super-seeding (envoi initial : chaque pièce part vers un seul pair à la fois)", superSeeding) { superSeeding = it }
-            OutlinedTextField(category, { category = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Catégorie") })
+            Check(appText(R.string.outils_ecran_super_seeding_envoi), superSeeding) { superSeeding = it }
+            OutlinedTextField(category, { category = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.outils_ecran_categorie)) })
             val known = vm.bt.meta.categories
             if (known.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState())) { known.forEach { c -> TextButton({ category = c }) { Text(c) } } }
-            OutlinedTextField(tags, { tags = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Étiquettes (virgules)") })
+            OutlinedTextField(tags, { tags = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.outils_ecran_etiquettes_virgules)) })
         }
 
         // CT-15, CT-16: the rarer libtorrent options, folded
-        TextButton({ advanced = !advanced }) { Text(if (advanced) "Masquer les options avancées" else "Options avancées") }
+        TextButton({ advanced = !advanced }) { Text(if (advanced) appText(R.string.outils_ecran_masquer_options_avancees) else appText(R.string.outils_ecran_options_avancees)) }
         if (advanced) {
-            OutlinedTextField(creator, { creator = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Créé par") })
-            Check("Inscrire la date de création", creationDate) { creationDate = it }
-            Check("Inscrire la date de modification des fichiers", modTimes) { modTimes = it }
-            Check("Garder les liens symboliques comme liens", symlinks) { symlinks = it }
-            Check("Sans attributs de fichier (exécutable, caché)", noAttributes) { noAttributes = it }
-            if (version == TorrentVersion.V1) Check("Aligner les fichiers sur les pièces (comme v2)", canonical) { canonical = it }
+            OutlinedTextField(creator, { creator = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.outils_ecran_cree)) })
+            Check(appText(R.string.outils_ecran_inscrire_date_creation), creationDate) { creationDate = it }
+            Check(appText(R.string.outils_ecran_inscrire_date_modification), modTimes) { modTimes = it }
+            Check(appText(R.string.outils_ecran_garder_liens_symboliques), symlinks) { symlinks = it }
+            Check(appText(R.string.outils_ecran_sans_attributs_fichier), noAttributes) { noAttributes = it }
+            if (version == TorrentVersion.V1) Check(appText(R.string.outils_ecran_aligner_fichiers_pieces), canonical) { canonical = it }
             if (!private) {
-                OutlinedTextField(nodes, { nodes = it }, Modifier.fillMaxWidth(), label = { Text("Nœuds DHT (hôte:port, un par ligne)") })
-                Invalid("Nœuds non reconnus", CreateRules.invalidNodes(nodes))
+                OutlinedTextField(nodes, { nodes = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.outils_ecran_noeuds_dht_hote)) })
+                Invalid(appText(R.string.outils_ecran_noeuds_non_reconnus), CreateRules.invalidNodes(nodes))
             }
-            OutlinedTextField(similar, { similar = it }, Modifier.fillMaxWidth(), label = { Text("Torrents similaires (empreinte v1, un par ligne)") })
-            Invalid("Empreintes non reconnues (40 caractères hexadécimaux)", CreateRules.invalidSimilar(similar))
-            OutlinedTextField(collections, { collections = it }, Modifier.fillMaxWidth(), label = { Text("Collections (une par ligne)") })
+            OutlinedTextField(similar, { similar = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.outils_ecran_torrents_similaires_empreinte)) })
+            Invalid(appText(R.string.outils_ecran_empreintes_non_reconnues), CreateRules.invalidSimilar(similar))
+            OutlinedTextField(collections, { collections = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.outils_ecran_collections_ligne)) })
         }
 
         if (state.running) {
-            Text("Calcul des empreintes de ${state.name}… " + (if (state.total > 0) "${state.piece * 100 / state.total} % (${state.piece} / ${state.total} pièces)" else ""))
+            Text(appText(R.string.outils_ecran_calcul_empreintes, state.name) + (if (state.total > 0) appText(R.string.outils_ecran_pieces, state.piece * 100 / state.total, state.piece, state.total) else ""))
             LinearProgressIndicator(progress = { if (state.total == 0) 0f else state.piece.toFloat() / state.total }, modifier = Modifier.fillMaxWidth())
-            TextButton({ vm.cancelCreation() }) { Text("Annuler") }
-            Text("Tu peux fermer cette fenêtre : le calcul continue.", style = MaterialTheme.typography.bodySmall)
+            TextButton({ vm.cancelCreation() }) { Text(appText(R.string.outils_ecran_annuler)) }
+            Text(appText(R.string.outils_ecran_peux_fermer_cette), style = MaterialTheme.typography.bodySmall)
         } else {
-            if (isFolder && files != null && listing?.readable == true && kept.isEmpty()) Text("Aucun fichier coché : coche au moins un fichier.", color = MaterialTheme.colorScheme.error)
+            if (isFolder && files != null && listing?.readable == true && kept.isEmpty()) Text(appText(R.string.outils_ecran_aucun_fichier_coche), color = MaterialTheme.colorScheme.error)
             Button(
                 {
                     vm.saveCreateMemory(
@@ -336,19 +337,19 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
                     )
                 },
                 enabled = ready,
-            ) { Text("Créer le torrent") }
+            ) { Text(appText(R.string.outils_ecran_creer_torrent)) }
         }
-        state.error?.let { Text("Échec : $it", color = MaterialTheme.colorScheme.error) }
+        state.error?.let { Text(appText(R.string.outils_ecran_echec, it), color = MaterialTheme.colorScheme.error) }
         state.result?.let { bytes ->
-            Text("Torrent créé" + if (state.seeded) " et mis en partage." else ".")
+            Text(appText(R.string.outils_ecran_torrent_cree) + if (state.seeded) appText(R.string.outils_ecran_mis_partage) else ".")
             // CT-19: what was made, read in the file itself
             val facts = remember(bytes) { runCatching { TorrentFiles.inspect(bytes) to TorrentFiles.layout(bytes) }.getOrNull() }
             facts?.let { (info, layout) ->
                 Column {
                     Text(info.name, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "${layout.files} fichier(s), ${Format.size(layout.totalSize)} · ${layout.pieces} pièces de ${Format.size(layout.pieceLength)}" +
-                            (if (info.privateFlag) " · privé" else "") + (layout.source?.let { " · source $it" } ?: ""),
+                        appText(R.string.outils_ecran_fichier_pieces2, layout.files, Format.size(layout.totalSize), layout.pieces, Format.size(layout.pieceLength)) +
+                            (if (info.privateFlag) appText(R.string.outils_ecran_prive) else "") + (layout.source?.let { appText(R.string.outils_ecran_source, it) } ?: ""),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     info.v1Hash?.let { Text("v1 : $it", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
@@ -357,42 +358,42 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
             }
             TorrentFileChips({ creationFiles.fromBytes(bytes, null, it) })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button({ save.launch(state.name + ".torrent") }) { Text("Enregistrer le .torrent") }
-                TextButton({ vm.resetCreation() }) { Text("Nouveau") }
-                if (state.seeded && onShowTorrents != null) TextButton(onShowTorrents) { Text("Voir dans Torrents") }
+                Button({ save.launch(state.name + ".torrent") }) { Text(appText(R.string.outils_ecran_enregistrer_torrent)) }
+                TextButton({ vm.resetCreation() }) { Text(appText(R.string.outils_ecran_nouveau)) }
+                if (state.seeded && onShowTorrents != null) TextButton(onShowTorrents) { Text(appText(R.string.outils_ecran_voir_torrents)) }
             }
         }
     }
     if (browsing) {
-        FolderBrowserDialog(vm, "Fichier ou dossier à partager", source ?: vm.defaultSavePath(), close = { browsing = false }, pickFiles = true) {
+        FolderBrowserDialog(vm, appText(R.string.outils_ecran_fichier_dossier_partager), source ?: vm.defaultSavePath(), close = { browsing = false }, pickFiles = true) {
             source = it.absolutePath; browsing = false; pickError = null
         }
     }
     if (pieceMenu) AlertDialog(
         onDismissRequest = { pieceMenu = false },
-        title = { Text("Taille des pièces") },
+        title = { Text(appText(R.string.outils_ecran_taille_pieces2)) },
         text = {
             LazyColumn {
-                item { Text("Automatique", Modifier.fillMaxWidth().clickable { pieceSize = 0; pieceMenu = false }.padding(10.dp)) }
+                item { Text(appText(R.string.outils_ecran_automatique), Modifier.fillMaxWidth().clickable { pieceSize = 0; pieceMenu = false }.padding(10.dp)) }
                 items(TorrentCreator.pieceSizes) { s ->
                     Text(
-                        Format.size(s.toLong()) + if (files != null && totalSize > 0) " · ${CreateRules.pieceCount(totalSize, s)} pièces" else "",
+                        Format.size(s.toLong()) + if (files != null && totalSize > 0) appText(R.string.outils_ecran_pieces2, CreateRules.pieceCount(totalSize, s)) else "",
                         Modifier.fillMaxWidth().clickable { pieceSize = s; pieceMenu = false }.padding(10.dp),
                     )
                 }
             }
         },
-        confirmButton = { TextButton({ pieceMenu = false }) { Text("Fermer") } },
+        confirmButton = { TextButton({ pieceMenu = false }) { Text(appText(R.string.outils_ecran_fermer)) } },
     )
 }
 
-private const val NO_PATH = "Cet emplacement n'a pas de chemin sur le téléphone (stockage en ligne ?) : choisis-le avec « Parcourir… »."
+private val NO_PATH: String get() = appText(R.string.outils_ecran_cet_emplacement_chemin)
 
 /** Lines the engine would not use, shown instead of being dropped in silence (CT-14). */
 @Composable
 private fun Invalid(title: String, lines: List<String>) {
     if (lines.isEmpty()) return
-    Text(title + " : " + lines.take(5).joinToString(", ") + if (lines.size > 5) "…" else "", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    Text(appText(R.string.outils_ecran_titre_valeurs, title, lines.take(5).joinToString(", ") + if (lines.size > 5) "…" else ""), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
 }
 
 /**
@@ -411,9 +412,9 @@ fun CreateTorrentHost(vm: MainViewModel) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.IconButton(vm::closeCreateTorrent) {
-                        androidx.compose.material3.Icon(Icons.Default.Close, "Fermer")
+                        androidx.compose.material3.Icon(Icons.Default.Close, appText(R.string.outils_ecran_fermer))
                     }
-                    Text("Créer un torrent", style = MaterialTheme.typography.titleLarge)
+                    Text(appText(R.string.outils_ecran_creer_torrent2), style = MaterialTheme.typography.titleLarge)
                 }
                 CreateTorrentScreen(vm, l) { vm.closeCreateTorrent(); vm.goTo(fr.lillite.partage.Tabs.TORRENTS) }
             }
@@ -431,10 +432,10 @@ fun CreationBanner(vm: MainViewModel) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "Création de ${state.name} : " + (if (state.total > 0) "${state.piece * 100 / state.total} %" else "préparation…"),
+            appText(R.string.outils_ecran_creation, state.name) + (if (state.total > 0) "${state.piece * 100 / state.total} %" else appText(R.string.outils_ecran_preparation)),
             Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
         )
-        Text("Ouvrir", color = MaterialTheme.colorScheme.primary)
+        Text(appText(R.string.outils_ecran_ouvrir), color = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -467,27 +468,27 @@ fun IpFilterScreen(vm: MainViewModel) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Filtre IP actif", style = MaterialTheme.typography.titleMedium)
-                Text("$size plages dans la liste", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.outils_ecran_filtre_actif), style = MaterialTheme.typography.titleMedium)
+                Text(appText(R.string.outils_ecran_plages_liste, size), style = MaterialTheme.typography.bodySmall)
             }
             Switch(bt.ipFilterEnabled, { v -> vm.updateBt { it.copy(ipFilterEnabled = v) } })
         }
-        Text("Formats acceptés : eMule ipfilter.dat, PeerGuardian .p2p, CIDR (IPv4 et IPv6), une adresse par ligne. Fichiers gzip acceptés.", style = MaterialTheme.typography.bodySmall)
-        OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Adresse HTTPS de la liste") })
+        Text(appText(R.string.outils_ecran_formats_acceptes_emule), style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.outils_ecran_adresse_https_liste)) })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ vm.updateBt { it.copy(ipFilterUrl = url.trim()) }; vm.loadIpFilter(url.trim()) }, enabled = url.startsWith("https://")) { Text("Télécharger") }
-            OutlinedButton({ vm.setIpFilterText("") }) { Text("Vider la liste") }
+            Button({ vm.updateBt { it.copy(ipFilterUrl = url.trim()) }; vm.loadIpFilter(url.trim()) }, enabled = url.startsWith("https://")) { Text(appText(R.string.outils_ecran_telecharger)) }
+            OutlinedButton({ vm.setIpFilterText("") }) { Text(appText(R.string.outils_ecran_vider_liste)) }
         }
         HorizontalDivider()
-        OutlinedTextField(paste, { paste = it }, Modifier.fillMaxWidth().heightIn(min = 120.dp), label = { Text("Ou colle des plages ici") })
-        OutlinedButton({ vm.setIpFilterText(paste); paste = "" }, enabled = paste.isNotBlank()) { Text("Remplacer la liste par ce texte") }
+        OutlinedTextField(paste, { paste = it }, Modifier.fillMaxWidth().heightIn(min = 120.dp), label = { Text(appText(R.string.outils_ecran_colle_plages_ici)) })
+        OutlinedButton({ vm.setIpFilterText(paste); paste = "" }, enabled = paste.isNotBlank()) { Text(appText(R.string.outils_ecran_remplacer_liste_texte)) }
         HorizontalDivider()
-        Text("Pairs bannis (toujours bloqués)", style = MaterialTheme.typography.titleSmall)
-        if (bans.isEmpty()) Text("Aucun. Bannis un pair depuis l'onglet Pairs d'un torrent.", style = MaterialTheme.typography.bodySmall)
+        Text(appText(R.string.outils_ecran_pairs_bannis_toujours), style = MaterialTheme.typography.titleSmall)
+        if (bans.isEmpty()) Text(appText(R.string.outils_ecran_aucun_bannis_pair), style = MaterialTheme.typography.bodySmall)
         bans.forEach { ip ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(ip, Modifier.weight(1f), fontFamily = FontFamily.Monospace)
-                TextButton({ vm.background { vm.bt.unbanPeer(ip) } }) { Text("Débannir") }
+                TextButton({ vm.background { vm.bt.unbanPeer(ip) } }) { Text(appText(R.string.outils_ecran_debannir)) }
             }
         }
     }
@@ -503,22 +504,21 @@ fun SchedulerScreen(vm: MainViewModel) {
     fun set(s: RateSchedule) = vm.updateBt { it.copy(schedule = s) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Vitesse réduite maintenant", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text(appText(R.string.outils_ecran_vitesse_reduite_maintenant), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             Switch(bt.altSpeed, { v -> vm.updateBt { it.copy(altSpeed = v) } })
         }
         Text(
-            "Limites réduites : réception " + rateLabel(bt.altDownloadLimit) + ", envoi " + rateLabel(bt.altUploadLimit) +
-                ". Modifiables dans Réglages › Débits.",
+            appText(R.string.outils_ecran_limites_reduites, rateLabel(bt.altDownloadLimit), rateLabel(bt.altUploadLimit)),
             style = MaterialTheme.typography.bodySmall,
         )
         HorizontalDivider()
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Planifier la vitesse réduite", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text(appText(R.string.outils_ecran_planifier_vitesse_reduite), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             Switch(sch.enabled, { set(sch.copy(enabled = it)) })
         }
-        TimeRow("De", sch.fromMinute) { set(sch.copy(fromMinute = it)) }
-        TimeRow("À", sch.toMinute) { set(sch.copy(toMinute = it)) }
-        if (sch.toMinute < sch.fromMinute) Text("La plage passe minuit : elle continue le lendemain matin.", style = MaterialTheme.typography.bodySmall)
+        TimeRow(appText(R.string.outils_ecran_de), sch.fromMinute) { set(sch.copy(fromMinute = it)) }
+        TimeRow(appText(R.string.outils_ecran_a), sch.toMinute) { set(sch.copy(toMinute = it)) }
+        if (sch.toMinute < sch.fromMinute) Text(appText(R.string.outils_ecran_plage_passe_minuit), style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             (1..7).forEach { d ->
                 FilterChip(d in sch.days, { set(sch.copy(days = if (d in sch.days) sch.days - d else sch.days + d)) }, { Text(RateSchedule.dayLabel(d)) })
@@ -527,7 +527,7 @@ fun SchedulerScreen(vm: MainViewModel) {
     }
 }
 
-private fun rateLabel(v: Int) = if (v <= 0) "illimitée" else Format.rate(v.toLong())
+private fun rateLabel(v: Int) = if (v <= 0) appText(R.string.outils_ecran_illimitee) else Format.rate(v.toLong())
 
 @Composable
 private fun TimeRow(label: String, minute: Int, onChange: (Int) -> Unit) {
@@ -547,22 +547,22 @@ fun StatsScreen(vm: MainViewModel) {
     val s by vm.stats.collectAsState()
     val torrents by vm.torrents.collectAsState()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Depuis toujours", style = MaterialTheme.typography.titleMedium)
-        Stat("Reçu", Format.size(s.allTimeDownload))
-        Stat("Envoyé", Format.size(s.allTimeUpload))
-        Stat("Ratio", "%.2f".format(s.allTimeRatio))
+        Text(appText(R.string.outils_ecran_depuis_toujours), style = MaterialTheme.typography.titleMedium)
+        Stat(appText(R.string.outils_ecran_recu), Format.size(s.allTimeDownload))
+        Stat(appText(R.string.outils_ecran_envoye), Format.size(s.allTimeUpload))
+        Stat(appText(R.string.outils_ecran_ratio), "%.2f".format(s.allTimeRatio))
         HorizontalDivider()
-        Text("Cette session", style = MaterialTheme.typography.titleMedium)
-        Stat("Reçu", Format.size(s.sessionDownload))
-        Stat("Envoyé", Format.size(s.sessionUpload))
-        Stat("Débit", "↓ ${Format.rate(s.downloadRate)} · ↑ ${Format.rate(s.uploadRate)}")
-        Stat("Vitesse réduite", if (s.altSpeedActive) "active" else "non")
+        Text(appText(R.string.outils_ecran_cette_session), style = MaterialTheme.typography.titleMedium)
+        Stat(appText(R.string.outils_ecran_recu), Format.size(s.sessionDownload))
+        Stat(appText(R.string.outils_ecran_envoye), Format.size(s.sessionUpload))
+        Stat(appText(R.string.outils_ecran_debit), "↓ ${Format.rate(s.downloadRate)} · ↑ ${Format.rate(s.uploadRate)}")
+        Stat(appText(R.string.outils_ecran_vitesse_reduite), if (s.altSpeedActive) appText(R.string.outils_ecran_active) else appText(R.string.outils_ecran_non))
         HorizontalDivider()
-        Text("Réseau", style = MaterialTheme.typography.titleMedium)
-        Stat("Pairs connectés", s.peers.toString())
-        Stat("Nœuds DHT", s.dhtNodes.toString())
-        Stat("Torrents", "${torrents.size} (${torrents.count { it.isActive }} actifs)")
-        Stat("Trafic des trackers (session)", "↓ ${Format.size(s.trackerReceived)} · ↑ ${Format.size(s.trackerSent)}")
+        Text(appText(R.string.outils_ecran_reseau), style = MaterialTheme.typography.titleMedium)
+        Stat(appText(R.string.outils_ecran_pairs_connectes), s.peers.toString())
+        Stat(appText(R.string.outils_ecran_noeuds_dht), s.dhtNodes.toString())
+        Stat(appText(R.string.outils_ecran_torrents), appText(R.string.outils_ecran_actifs, torrents.size, torrents.count { it.isActive }))
+        Stat(appText(R.string.outils_ecran_trafic_trackers_session), "↓ ${Format.size(s.trackerReceived)} · ↑ ${Format.size(s.trackerSent)}")
         HorizontalDivider()
         DhtIndexDetails(vm)
     }
@@ -577,41 +577,41 @@ fun StatsScreen(vm: MainViewModel) {
 internal fun DhtIndexDetails(vm: MainViewModel) {
     val crawl by vm.bt.crawl.collectAsState()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Index DHT local", style = MaterialTheme.typography.titleMedium)
-        Stat("Exploration", if (crawl.running) "en cours" else "arrêtée (Réglages › Découverte)")
-        Stat("Torrents indexés", crawl.indexed.toString())
+        Text(appText(R.string.outils_ecran_index_dht_local), style = MaterialTheme.typography.titleMedium)
+        Stat(appText(R.string.outils_ecran_exploration), if (crawl.running) appText(R.string.outils_ecran_cours) else appText(R.string.outils_ecran_arretee_reglages_decouverte))
+        Stat(appText(R.string.outils_ecran_torrents_indexes), crawl.indexed.toString())
         // RS-64/RS-70: the index's storage and room.
-        if (crawl.store.isNotEmpty()) Stat("Stockage de l'index", "${crawl.store} · ${crawl.storeBytes / 1_048_576} Mio · jusqu'à ${crawl.capacity} torrents")
-        Stat("Empreintes vues", crawl.sampled.toString())
-        Stat("Nouveaux torrents entendus (demandes des autres)", crawl.passive.toString())
-        Stat("Rythme", when {
-            crawl.fullPower && crawl.boosted -> "pleine puissance (sur secteur)"
-            crawl.fullPower -> "pleine puissance (appli ouverte)"
-            else -> "normal"
+        if (crawl.store.isNotEmpty()) Stat(appText(R.string.outils_ecran_stockage_index), appText(R.string.outils_ecran_mio_jusqu_torrents, crawl.store, crawl.storeBytes / 1_048_576, crawl.capacity))
+        Stat(appText(R.string.outils_ecran_empreintes_vues), crawl.sampled.toString())
+        Stat(appText(R.string.outils_ecran_nouveaux_torrents_entendus), crawl.passive.toString())
+        Stat(appText(R.string.outils_ecran_rythme), when {
+            crawl.fullPower && crawl.boosted -> appText(R.string.outils_ecran_pleine_puissance_secteur)
+            crawl.fullPower -> appText(R.string.outils_ecran_pleine_puissance_appli)
+            else -> appText(R.string.outils_ecran_normal)
         })
-        Stat("Nœuds interrogés par seconde", crawl.rate.toString())
-        Stat("Torrents lus à la fois", crawl.workers.toString())
-        Stat("Métadonnées reçues", crawl.fetched.toString())
-        Stat("Nœuds en attente", crawl.nodes.toString())
-        Stat("Torrents en attente de lecture", crawl.waiting.toString())
+        Stat(appText(R.string.outils_ecran_noeuds_interroges_seconde), crawl.rate.toString())
+        Stat(appText(R.string.outils_ecran_torrents_lus_fois), crawl.workers.toString())
+        Stat(appText(R.string.outils_ecran_metadonnees_recues), crawl.fetched.toString())
+        Stat(appText(R.string.outils_ecran_noeuds_attente), crawl.nodes.toString())
+        Stat(appText(R.string.outils_ecran_torrents_attente_lecture), crawl.waiting.toString())
         // RS-49: where the torrents heard are lost, step by step.
         val f = crawl.funnel
-        Text("Entonnoir de l'index", style = MaterialTheme.typography.titleSmall)
-        Stat("Nouveaux torrents mis en file", f.queued.toString())
-        Stat("Lectures essayées", f.tried.toString())
-        Stat("Recherches de pairs (avec / sans pairs)", "${f.peerSearches} (${f.withPeers} / ${f.noPeers})")
-        Stat("Lus par l'appli / par libtorrent", "${f.fastOk} / ${f.slowOk} sur ${f.slowTried}")
-        Stat("Pairs trouvés par le nœud source / lus chez l'annonceur", "${f.fromSource} / ${f.fromAnnouncer}")
-        Stat("Recherches complètes dans la DHT", f.fullSearches.toString())
-        Stat("Sans pairs, remis à plus tard / revenus", "${f.parked} / ${f.retried}")
-        Stat("Messages DHT envoyés / reçus / ignorés", "${f.dhtOut} / ${f.dhtIn} / ${f.dhtInDropped}")
-        if (f.alertsDropped > 0) Stat("Pertes d'alertes signalées par libtorrent", f.alertsDropped.toString())
-        if (f.failures.isNotEmpty()) Stat("Échecs de lecture", f.failures.entries.sortedByDescending { it.value }.joinToString(" · ") { "${failureLabel(it.key)} ${it.value}" })
+        Text(appText(R.string.outils_ecran_entonnoir_index), style = MaterialTheme.typography.titleSmall)
+        Stat(appText(R.string.outils_ecran_nouveaux_torrents_mis), f.queued.toString())
+        Stat(appText(R.string.outils_ecran_lectures_essayees), f.tried.toString())
+        Stat(appText(R.string.outils_ecran_recherches_pairs_sans), "${f.peerSearches} (${f.withPeers} / ${f.noPeers})")
+        Stat(appText(R.string.outils_ecran_lus_appli_libtorrent), appText(R.string.outils_ecran_text, f.fastOk, f.slowOk, f.slowTried))
+        Stat(appText(R.string.outils_ecran_pairs_trouves_nud), "${f.fromSource} / ${f.fromAnnouncer}")
+        Stat(appText(R.string.outils_ecran_recherches_completes_dht), f.fullSearches.toString())
+        Stat(appText(R.string.outils_ecran_sans_pairs_remis), "${f.parked} / ${f.retried}")
+        Stat(appText(R.string.outils_ecran_messages_dht_envoyes), "${f.dhtOut} / ${f.dhtIn} / ${f.dhtInDropped}")
+        if (f.alertsDropped > 0) Stat(appText(R.string.outils_ecran_pertes_alertes_signalees), f.alertsDropped.toString())
+        if (f.failures.isNotEmpty()) Stat(appText(R.string.outils_ecran_echecs_lecture), f.failures.entries.sortedByDescending { it.value }.joinToString(" · ") { "${failureLabel(it.key)} ${it.value}" })
         // RS-56 to RS-58: what else feeds the index.
-        Stat("Vus ailleurs dans l'appli (sites, flux, index partagés)", f.seenElsewhere.toString())
-        Stat("Tes propres torrents publics", f.ownTorrents.toString())
-        Stat("Donnés par le scrape complet des trackers", f.fromFullScrape.toString())
-        Stat("Gardés par leur nom seulement / complétés depuis", "${f.nameOnly} / ${f.nameCompleted}")
+        Stat(appText(R.string.outils_ecran_vus_ailleurs_appli), f.seenElsewhere.toString())
+        Stat(appText(R.string.outils_ecran_tes_propres_torrents), f.ownTorrents.toString())
+        Stat(appText(R.string.outils_ecran_donnes_scrape_complet), f.fromFullScrape.toString())
+        Stat(appText(R.string.outils_ecran_gardes_leur_nom), "${f.nameOnly} / ${f.nameCompleted}")
         // RS-72: the whole index on its own page
         OutlinedButton(onClick = { vm.openSettings(INDEX_PAGE) }) { Text(stringResource(R.string.index_ouvrir)) }
         HorizontalDivider()
@@ -624,30 +624,28 @@ internal fun DhtIndexDetails(vm: MainViewModel) {
 private fun DataSetImport(vm: MainViewModel) {
     val running by vm.indexImport.collectAsState()
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importIndex(it) } }
-    Text("Jeux de données publics", style = MaterialTheme.typography.titleSmall)
+    Text(appText(R.string.outils_ecran_jeux_donnees_publics), style = MaterialTheme.typography.titleSmall)
     Text(
-        "Ajoute d'un coup des millions de torrents à l'index, pour chercher hors ligne dès maintenant. " +
-            "Formats lus : fichier torrents-csv, CSV avec en-tête (par exemple un export bitmagnet), base SQLite de magnetico, compressés en .gz ou non. " +
-            "Les noms interdits sont écartés comme toujours. Le téléchargement de torrents-csv est lourd (plusieurs centaines de Mo) : en Wi-Fi de préférence.",
+        appText(R.string.outils_ecran_ajoute_coup_millions),
         style = MaterialTheme.typography.bodySmall,
     )
     running?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, enabled = running == null) { Text("Choisir un fichier") }
-        OutlinedButton(onClick = { vm.importTorrentsCsv() }, enabled = running == null) { Text("Télécharger torrents-csv") }
+        OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, enabled = running == null) { Text(appText(R.string.outils_ecran_choisir_fichier)) }
+        OutlinedButton(onClick = { vm.importTorrentsCsv() }, enabled = running == null) { Text(appText(R.string.outils_ecran_telecharger_torrents_csv)) }
     }
 }
 
 /** RS-49: the causes of a failed metadata read, in words. */
 private fun failureLabel(name: String) = when (name) {
-    "CONNECT" -> "injoignable"
-    "HANDSHAKE" -> "poignée refusée"
-    "NO_EXTENSION", "NO_METADATA" -> "sans partage des métadonnées"
-    "REJECTED" -> "refus"
-    "TOO_BIG" -> "trop gros"
-    "BAD_HASH" -> "faux contenu"
-    "TIMEOUT" -> "trop lent"
-    else -> "protocole"
+    "CONNECT" -> appText(R.string.outils_ecran_echec_injoignable)
+    "HANDSHAKE" -> appText(R.string.outils_ecran_poignee_refusee)
+    "NO_EXTENSION", "NO_METADATA" -> appText(R.string.outils_ecran_sans_partage_metadonnees)
+    "REJECTED" -> appText(R.string.outils_ecran_refus)
+    "TOO_BIG" -> appText(R.string.outils_ecran_trop_gros)
+    "BAD_HASH" -> appText(R.string.outils_ecran_faux_contenu)
+    "TIMEOUT" -> appText(R.string.outils_ecran_trop_lent)
+    else -> appText(R.string.outils_ecran_protocole)
 }
 
 @Composable
@@ -669,24 +667,30 @@ fun PublicTrackersScreen(vm: MainViewModel) {
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "Chaque torrent public reçoit dès son ajout tous les trackers publics en service : toutes les listes publiques " +
-                "(ngosang, newTrackon, XIU2, adysec et les autres), réunies et vérifiées chaque jour par notre robot, puis par le téléphone. " +
-                "Un torrent privé n'en reçoit jamais.",
+            appText(R.string.outils_ecran_chaque_torrent_public),
             style = MaterialTheme.typography.bodyMedium,
         )
         val s = status
         if (s == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else {
-            val date = if (s.generatedAt > 0) java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(s.generatedAt * 1000)) else "inconnue"
-            Stat("Liste", when (s.origin) { "robot" -> "vérifiée par le robot du projet"; "telephone" -> "listes publiques lues par le téléphone"; "vide" -> "aucune"; else -> "intégrée à l'appli" })
-            Stat("Mise à jour", date)
-            Stat("Trackers utilisés", s.usable.toString())
-            Stat("Trackers connus", s.known.toString())
-            Stat("Écartés (morts, faux pairs, nuisibles…)", s.refused.toString())
-            if (s.listsRead > 0) Stat("Listes lues", s.listsRead.toString() + if (s.listsFailed.isNotEmpty()) " (${s.listsFailed.size} injoignable(s))" else "")
-            Stat("Trackers récoltés", "${s.harvestedAlive} en service sur ${s.harvested}")
-            Stat("En pause sur ce téléphone", s.paused.toString())
+            val date = if (s.generatedAt > 0) java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(s.generatedAt * 1000)) else appText(R.string.outils_ecran_inconnue)
+            Stat(
+                appText(R.string.outils_ecran_liste),
+                when (s.origin) {
+                    "robot" -> appText(R.string.outils_ecran_verifiee_robot_projet)
+                    "telephone" -> appText(R.string.outils_ecran_listes_publiques_lues)
+                    "vide" -> appText(R.string.outils_ecran_aucune)
+                    else -> appText(R.string.outils_ecran_integree_appli)
+                },
+            )
+            Stat(appText(R.string.outils_ecran_mise_jour), date)
+            Stat(appText(R.string.outils_ecran_trackers_utilises), s.usable.toString())
+            Stat(appText(R.string.outils_ecran_trackers_connus), s.known.toString())
+            Stat(appText(R.string.outils_ecran_ecartes_morts_faux), s.refused.toString())
+            if (s.listsRead > 0) Stat(appText(R.string.outils_ecran_listes_lues), s.listsRead.toString() + if (s.listsFailed.isNotEmpty()) appText(R.string.outils_ecran_injoignable, s.listsFailed.size) else "")
+            Stat(appText(R.string.outils_ecran_trackers_recoltes), appText(R.string.outils_ecran_service, s.harvestedAlive, s.harvested))
+            Stat(appText(R.string.outils_ecran_pause_telephone), s.paused.toString())
             val st by vm.stats.collectAsState()
-            Stat("Trafic des trackers (session)", "↓ ${Format.size(st.trackerReceived)} · ↑ ${Format.size(st.trackerSent)}")
+            Stat(appText(R.string.outils_ecran_trafic_trackers_session), "↓ ${Format.size(st.trackerReceived)} · ↑ ${Format.size(st.trackerSent)}")
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
@@ -698,10 +702,10 @@ fun PublicTrackersScreen(vm: MainViewModel) {
                     }
                 },
                 enabled = !busy,
-            ) { Text(if (busy) "Actualisation…" else "Actualiser maintenant") }
+            ) { Text(if (busy) appText(R.string.outils_ecran_actualisation) else appText(R.string.outils_ecran_actualiser_maintenant)) }
         }
         Text(
-            "Les familles (HTTP, I2P, IPv6, Yggdrasil, WebTorrent), la mise au repos et la récolte se règlent dans Découverte de pairs.",
+            appText(R.string.outils_ecran_familles_http_ipv),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

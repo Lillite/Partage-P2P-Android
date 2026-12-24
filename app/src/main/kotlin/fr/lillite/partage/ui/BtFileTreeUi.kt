@@ -38,10 +38,12 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.BtFileTree
 import fr.lillite.partage.bittorrent.FilePriority
 import fr.lillite.partage.bittorrent.PeerSort
 import fr.lillite.partage.core.Format
+import fr.lillite.partage.i18n.appText
 
 /**
  * The files of a torrent as a tree (lot 1b, LB-1, LB-15, LB-20, LB-28, LB-31), shared by the add
@@ -64,7 +66,7 @@ fun FileTreeTools(state: FileTreeState, root: BtFileTree.Folder?, modifier: Modi
     Column(modifier) {
         OutlinedTextField(
             state.query, { state.query = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            label = { Text("Filtrer les fichiers") },
+            label = { Text(appText(R.string.bt_btfiletreeui_filtrer_fichiers)) },
         )
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             BtFileTree.Kind.entries.filter { it != BtFileTree.Kind.OTHER }.forEach { k ->
@@ -74,15 +76,15 @@ fun FileTreeTools(state: FileTreeState, root: BtFileTree.Folder?, modifier: Modi
         Row(verticalAlignment = Alignment.CenterVertically) {
             var open by remember { mutableStateOf(false) }
             androidx.compose.foundation.layout.Box {
-                TextButton({ open = true }) { Text("Tri : ${state.sort.label}") }
+                TextButton({ open = true }) { Text(appText(R.string.bt_btfiletreeui_tri, state.sort.label)) }
                 DropdownMenu(open, { open = false }) {
                     BtFileTree.Sort.entries.forEach { s -> DropdownMenuItem({ Text(s.label) }, { state.sort = s; open = false }) }
                 }
             }
-            TextButton({ state.asTree = !state.asTree }) { Text(if (state.asTree) "Liste à plat" else "Arbre des dossiers") }
+            TextButton({ state.asTree = !state.asTree }) { Text(if (state.asTree) appText(R.string.bt_btfiletreeui_liste_plat) else appText(R.string.bt_btfiletreeui_arbre_dossiers)) }
             if (state.asTree && root != null) {
                 TextButton({ state.expanded = if (state.expanded.isEmpty()) BtFileTree.allFolders(root) else emptySet() }) {
-                    Text(if (state.expanded.isEmpty()) "Tout ouvrir" else "Tout fermer")
+                    Text(if (state.expanded.isEmpty()) appText(R.string.bt_btfiletreeui_tout_ouvrir) else appText(R.string.bt_btfiletreeui_tout_fermer))
                 }
             }
         }
@@ -137,9 +139,9 @@ private fun FileTreeLine(row: BtFileTree.Row, state: FileTreeState, actions: Fil
     val name = folder?.name ?: file!!.name
     val size = folder?.size ?: file!!.size
     val stateText = when (check) {
-        ToggleableState.On -> "téléchargé"
-        ToggleableState.Off -> "ignoré"
-        ToggleableState.Indeterminate -> "en partie"
+        ToggleableState.On -> appText(R.string.bt_btfiletreeui_telecharge)
+        ToggleableState.Off -> appText(R.string.bt_btfiletreeui_ignore)
+        ToggleableState.Indeterminate -> appText(R.string.bt_btfiletreeui_partie)
     }
     Column(Modifier.fillMaxWidth().padding(start = (row.depth * 16).dp, top = 2.dp, bottom = 2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -147,26 +149,26 @@ private fun FileTreeLine(row: BtFileTree.Row, state: FileTreeState, actions: Fil
                 IconButton({ state.toggle(folder.path) }, Modifier.size(32.dp)) {
                     Icon(
                         if (folder.path in state.expanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowRight,
-                        if (folder.path in state.expanded) "Fermer le dossier $name" else "Ouvrir le dossier $name",
+                        if (folder.path in state.expanded) appText(R.string.bt_btfiletreeui_fermer_dossier, name) else appText(R.string.bt_btfiletreeui_ouvrir_dossier, name),
                     )
                 }
             }
             TriStateCheckbox(
                 check, { actions.check(folder, file, check != ToggleableState.On) },
-                Modifier.semantics { contentDescription = (if (folder != null) "Dossier " else "Fichier ") + name; stateDescription = stateText },
+                Modifier.semantics { contentDescription = (if (folder != null) appText(R.string.bt_btfiletreeui_dossier) else appText(R.string.bt_btfiletreeui_fichier)) + name; stateDescription = stateText },
             )
             Column(Modifier.weight(1f).let { if (folder != null) it.clickable { state.toggle(folder.path) } else it }) {
                 Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val parts = buildList {
                     if (folder != null) {
                         add("${Format.size(folder.wantedSize)} / ${Format.size(size)}")
-                        add("${folder.all.size} fichier(s)")
+                        add(appText(R.string.bt_btfiletreeui_fichier2, folder.all.size))
                     } else {
                         add(if (actions.showProgress) "${Format.size(file!!.done)} / ${Format.size(size)}" else Format.size(size))
                     }
-                    if (actions.showProgress) add("${((folder?.let { if (it.size <= 0) 1f else it.done.toFloat() / it.size } ?: file!!.progress) * 100).toInt()} %")
+                    if (actions.showProgress) add(appText(R.string.bt_btfiletreeui_text, ((folder?.let { if (it.size <= 0) 1f else it.done.toFloat() / it.size } ?: file!!.progress) * 100).toInt()))
                     // LB-28: copies in the swarm, for a file
-                    file?.availability?.takeIf { it >= 0 && actions.showProgress }?.let { add("disponible ×%.0f".format(it)) }
+                    file?.availability?.takeIf { it >= 0 && actions.showProgress }?.let { add(appText(R.string.bt_btfiletreeui_disponible, "%.0f".format(it))) }
                 }
                 Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -176,10 +178,10 @@ private fun FileTreeLine(row: BtFileTree.Row, state: FileTreeState, actions: Fil
                 Text(
                     when {
                         check == ToggleableState.Off -> "…"
-                        prio == null -> "Mixte"
+                        prio == null -> appText(R.string.bt_btfiletreeui_mixte)
                         else -> prio.label
                     },
-                    Modifier.clickable { open = true }.padding(8.dp).semantics { contentDescription = "Priorité et actions de $name" },
+                    Modifier.clickable { open = true }.padding(8.dp).semantics { contentDescription = appText(R.string.bt_btfiletreeui_priorite_actions, name) },
                     color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium,
                 )
                 DropdownMenu(open, { open = false }) {

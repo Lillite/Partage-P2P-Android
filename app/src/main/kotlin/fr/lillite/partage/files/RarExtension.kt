@@ -13,8 +13,10 @@ import android.os.IBinder
 import android.os.Message
 import android.os.Messenger
 import android.os.ParcelFileDescriptor
+import fr.lillite.partage.R
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.Extractor
+import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.rar.contrat.RarContract
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -77,8 +79,8 @@ class RarExtension(private val context: Context) : Extractor.External {
         val intent = Intent(RarContract.ACTION).setPackage(RarContract.PACKAGE)
         val opened = ArrayList<ParcelFileDescriptor>()
         try {
-            if (!context.bindService(intent, connection, Context.BIND_AUTO_CREATE)) return Extractor.ExternalOutcome.Failed("l'extension RAR ne répond pas")
-            if (!connected.await(15, TimeUnit.SECONDS) || service == null) return Extractor.ExternalOutcome.Failed("l'extension RAR ne répond pas")
+            if (!context.bindService(intent, connection, Context.BIND_AUTO_CREATE)) return Extractor.ExternalOutcome.Failed(appText(R.string.nt_rar_ne_repond_pas))
+            if (!connected.await(15, TimeUnit.SECONDS) || service == null) return Extractor.ExternalOutcome.Failed(appText(R.string.nt_rar_ne_repond_pas))
             val to = service!!
             volumes.forEach { opened += ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }
             val request = Message.obtain(null, RarContract.MSG_EXTRACT).apply {
@@ -99,9 +101,9 @@ class RarExtension(private val context: Context) : Extractor.External {
             while (true) {
                 if (cancelled() && !cancelSent) { cancelSent = true; runCatching { to.send(Message.obtain(null, RarContract.MSG_CANCEL)) } }
                 val msg = inbox.poll(if (cancelSent) 30 else SILENCE_S, TimeUnit.SECONDS)
-                    ?: return Extractor.ExternalOutcome.Failed(if (cancelSent) "extraction annulée" else "l'extension RAR ne répond plus")
+                    ?: return Extractor.ExternalOutcome.Failed(if (cancelSent) appText(R.string.nt_rar_annulee) else appText(R.string.nt_rar_ne_repond_plus))
                 when (msg.what) {
-                    DISCONNECTED -> return Extractor.ExternalOutcome.Failed("l'extension RAR s'est arrêtée (manque de mémoire ?)")
+                    DISCONNECTED -> return Extractor.ExternalOutcome.Failed(appText(R.string.nt_rar_arretee))
                     RarContract.MSG_ENTRY -> answer(to, msg.data, sink, cancelled)
                     RarContract.MSG_PROGRESS -> progress(msg.data.getLong(RarContract.KEY_BYTES))
                     RarContract.MSG_DONE -> return outcome(msg.data.getInt(RarContract.KEY_RESULT, RarContract.RESULT_OTHER), password != null)
@@ -109,7 +111,7 @@ class RarExtension(private val context: Context) : Extractor.External {
             }
         } catch (e: RuntimeException) {
             Journal.w(TAG, "Extension RAR : ${e.javaClass.simpleName}")
-            return Extractor.ExternalOutcome.Failed("l'extension RAR a rencontré une erreur")
+            return Extractor.ExternalOutcome.Failed(appText(R.string.nt_rar_erreur))
         } finally {
             opened.forEach { runCatching { it.close() } }
             runCatching { context.unbindService(connection) }

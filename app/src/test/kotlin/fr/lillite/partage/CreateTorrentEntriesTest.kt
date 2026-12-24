@@ -9,7 +9,8 @@ import java.io.File
  * The screens are Compose code: these checks read their sources, as the « rien retiré » rule asks.
  */
 class CreateTorrentEntriesTest {
-    private fun src(name: String) = File("src/main/kotlin/fr/lillite/partage/$name").readText()
+    // CF-62 (lot L3): the texts moved to the strings files are read back in place, in French
+    private fun src(name: String) = fr.lillite.partage.i18n.SourceTexts.resolve(File("src/main/kotlin/fr/lillite/partage/$name").readText())
 
     @Test fun ct1TheTorrentsAddMenuOffersCreationNextToTheOldEntries() {
         val s = src("ui/TorrentsScreen.kt")
@@ -17,7 +18,7 @@ class CreateTorrentEntriesTest {
         assertTrue(menu.contains("Coller un lien magnet ou .torrent"))
         assertTrue(menu.contains("Ouvrir un fichier .torrent"))
         assertTrue(menu.contains("Reprendre depuis l'historique"))
-        assertTrue(menu.contains("CreateTorrentWindow.Entry.TORRENTS_MENU.label") && menu.contains("vm.openCreateTorrent()"))
+        assertTrue(menu.contains("CreateTorrentWindow.Entry.TORRENTS_MENU.shownLabel") && menu.contains("vm.openCreateTorrent()"))
     }
 
     @Test fun ct2TheWindowIsHostedOnceAboveEveryTab() {
@@ -47,7 +48,7 @@ class CreateTorrentEntriesTest {
     @Test fun ct5TheIconShortcutComesAfterTheOthers() {
         val s = src("Shortcuts.kt")
         assertTrue(s.indexOf("chats.forEach") < s.indexOf("\"creer-torrent\")"))
-        assertTrue(s.contains("Rechercher") && s.contains("\"Torrents\"") && s.contains("\"eMule\""))
+        assertTrue(s.contains("Tabs.SEARCH, \"Rechercher\"") && s.contains("\"Torrents\"") && s.contains("\"eMule\""))
         assertTrue(src("MainActivity.kt").contains("Shortcuts.EXTRA_CREATE"))
     }
 
@@ -63,7 +64,7 @@ class CreateTorrentEntriesTest {
     }
 
     @Test fun ct8ToCt22TheScreenKeepsItsOldControlsAndGetsTheNewOnes() {
-        val s = src("ui/ToolsScreens.kt").substringAfter("fun CreateTorrentScreen").substringBefore("private const val NO_PATH")
+        val s = src("ui/ToolsScreens.kt").substringAfter("fun CreateTorrentScreen").substringBefore("private val NO_PATH")
         // before this change
         listOf(
             "Parcourir…", "AllFilesAccessButton()", "Taille des pièces", "Trackers (un par ligne", "Web seeds (un par ligne)", "Commentaire",
