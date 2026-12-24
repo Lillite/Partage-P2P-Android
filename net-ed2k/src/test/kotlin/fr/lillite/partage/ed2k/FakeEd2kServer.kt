@@ -39,6 +39,9 @@ class FakeEd2kServer(
     private val logged = ConcurrentHashMap<Int, Login>()
     /** OP_CALLBACKREQUEST received (low IDs asked for) and relayed. */
     val callbacks = CopyOnWriteArrayList<Int>()
+
+    /** What became of each OP_CALLBACKREQUEST, timestamped, for the test reports (#289). */
+    val callbackLog = CopyOnWriteArrayList<String>()
     private val server = ServerSocket(0, 10, bind)
     val port get() = server.localPort
     val logins = java.util.concurrent.atomic.AtomicInteger()
@@ -157,8 +160,13 @@ class FakeEd2kServer(
                     callbacks += id
                     val asker = logged.values.firstOrNull { it.out === out }
                     val target = logged[id]
-                    if (target == null || asker == null) send(out, 0x36) { putInt(id) } // OP_CALLBACK_FAIL
-                    else synchronized(target.out) { send(target.out, 0x35) { put(asker.ip.address).putShort(asker.port.toShort()) } } // OP_CALLBACKREQUESTED
+                    if (target == null || asker == null) {
+                        callbackLog += "${java.time.LocalTime.now()} rappel de $id refusé (" + (if (target == null) "ID inconnue" else "demandeur inconnu") + ")"
+                        send(out, 0x36) { putInt(id) } // OP_CALLBACK_FAIL
+                    } else {
+                        callbackLog += "${java.time.LocalTime.now()} rappel de $id relayé vers ${target.ip.hostAddress} (demandé par ${asker.ip.hostAddress}:${asker.port})"
+                        synchronized(target.out) { send(target.out, 0x35) { put(asker.ip.address).putShort(asker.port.toShort()) } } // OP_CALLBACKREQUESTED
+                    }
                 }
 
                 else -> Unit
