@@ -54,8 +54,10 @@ class AvisAnnuaireEcranTest {
         val fin = System.currentTimeMillis() + ms
         while (compose.onAllNodes(attendu, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
             if (System.currentTimeMillis() > fin) throw AssertionError("$etape : ${attendu.description} absent après ${ms / 1000} s")
-            if (compose.onAllNodes(hasTestTag(PAGE)).fetchSemanticsNodes().size == 1) {
-                runCatching { compose.onNode(hasTestTag(PAGE)).performScrollToNode(attendu) }
+            for (page in listOf(PAGE, "annuaire-torrents")) { // the reviews page, then the directory page
+                if (compose.onAllNodes(hasTestTag(page)).fetchSemanticsNodes().size == 1) {
+                    runCatching { compose.onNode(hasTestTag(page)).performScrollToNode(attendu) }
+                }
             }
             Thread.sleep(POLL_MS)
         }
@@ -121,6 +123,7 @@ class AvisAnnuaireEcranTest {
             compose.onNode(hasTestTag("annuaire-lien")).performClick()
             attendre("lien d'annuaire", hasTestTag("annuaire-mon-lien"))
             assertTrue(TorrentFriends.keyOf(e.torrent.directoryLink(create = false)!!) != null)
+            compose.onNode(hasTestTag("annuaire-torrents")).performScrollToNode(hasTestTag("annuaire-ami-lien")) // lower than a small screen
             compose.onNode(hasTestTag("annuaire-ami-lien")).performTextReplacement(TorrentFriends.link("ab".repeat(32)))
             compose.onNode(hasTestTag("annuaire-suivre")).performClick()
             attendre("membre suivi", hasTestTag("annuaire-ami"))

@@ -117,7 +117,8 @@ class TorrentsMutablesTest {
             attendre("aucun lien suivi", hasText(ctx.getString(R.string.lf_mutable_aucun_suivi)))
             deuxThemes("torrents-mutables-vide")
 
-            // a usual magnet is no BEP 46 link: said in plain words
+            // a usual magnet is no BEP 46 link: said in plain words (the field is lower than a small screen: scrolled to first)
+            compose.onNode(hasTestTag("torrents-mutables")).performScrollToNode(hasTestTag("mutable-lien"))
             compose.onNode(hasTestTag("mutable-lien")).performTextReplacement("magnet:?xt=urn:btih:" + "a".repeat(40))
             compose.onNode(hasTestTag("mutable-suivre")).performClick()
             attendre("refus", hasText(ctx.getString(R.string.lf_mutable_pas_un_lien)))
