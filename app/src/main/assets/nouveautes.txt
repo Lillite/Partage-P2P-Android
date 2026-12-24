@@ -305,6 +305,8 @@
 - Image dans l'image, musique en arrière-plan avec sa notification et les boutons du casque.
 - Infos du média (codecs, résolution, HDR, canaux, débit) et planche de 9 à 16 captures à enregistrer ou partager.
 - « Ouvrir avec » VLC, mpv ou MX Player leur passe le titre, la position et les sous-titres, et garde la position au retour. Réglages › Lecteur pour tout choisir, y compris le lecteur par défaut.
+- « Lire sur la télé » : un Chromecast, une Google TV ou une télé DLNA du même Wi-Fi lit le film avec ses sous-titres ; le téléphone devient la télécommande et reprend à la même position. Rien ne passe par Internet ni par le VPN.
+- Sous-titres en ligne d'OpenSubtitles avec ta propre clé : d'abord ceux faits exactement pour ton fichier, chargés d'un appui.
 
 # TalkBack, tablette et clavier
 - TalkBack : les titres de sections se parcourent comme des titres, les réglages à interrupteur d'Apparence, d'eMule, des fichiers, de Protection, des mises à jour et de l'interface web sont lus d'un bloc avec leur état, les lignes des torrents et des téléchargements eMule proposent pause, reprise et sélection dans le menu d'actions, et celles du Flux la sélection, sans appui long.

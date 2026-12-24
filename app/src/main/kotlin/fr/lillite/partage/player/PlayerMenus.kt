@@ -63,7 +63,7 @@ internal fun PlayerMenus(m: PlayerMenu, player: ExoPlayer, s: PlayerSettings, it
     when (m) {
         PlayerMenu.AUDIO -> TrackDialog(player, C.TRACK_TYPE_AUDIO, R.string.lecteur_pistes_audio, close)
         PlayerMenu.VIDEO -> TrackDialog(player, C.TRACK_TYPE_VIDEO, R.string.lecteur_pistes_video, close)
-        PlayerMenu.SUBTITLES -> SubtitleDialog(player, item, close)
+        PlayerMenu.SUBTITLES -> SubtitleDialog(player, item, s, close)
         PlayerMenu.CHAPTERS -> ChapterDialog(player, close)
         PlayerMenu.SPEED -> SpeedDialog(player, close)
         PlayerMenu.INFO -> InfoDialog(item, player, close)
@@ -133,8 +133,15 @@ private fun TrackDialog(player: ExoPlayer, type: Int, title: Int, close: () -> U
  */
 @OptIn(UnstableApi::class)
 @Composable
-private fun SubtitleDialog(player: ExoPlayer, item: PlayItem?, close: () -> Unit) {
+private fun SubtitleDialog(player: ExoPlayer, item: PlayItem?, s: PlayerSettings, close: () -> Unit) {
     val context = LocalContext.current
+    var online by remember { mutableStateOf(false) }
+    if (online && item != null) {
+        val keys = (context.applicationContext as fr.lillite.partage.PartageApp).engines.mediaKeys
+        val isPrivate = remember(item.key) { OnlineSubtitles.isPrivate(context, item) }
+        OnlineSubtitlesDialog(player, item, keys, s.subtitleLanguages, isPrivate, close)
+        return
+    }
     val res = LocalResources.current
     val scope = rememberCoroutineScope()
     var offset by remember { mutableLongStateOf(SubtitleDelays.of(item?.key)) }
@@ -175,6 +182,10 @@ private fun SubtitleDialog(player: ExoPlayer, item: PlayItem?, close: () -> Unit
                 }
                 TextButton({ pick.launch(arrayOf("application/x-subrip", "text/*", "application/*", "*/*")) }, Modifier.testTag("sous-titres-ajouter")) {
                     Text(stringResource(R.string.lecteur_sous_titres_ajouter))
+                }
+                // LG-16: OpenSubtitles.com, with the user's own key
+                if (item != null) {
+                    TextButton({ online = true }, Modifier.testTag("sous-titres-chercher-en-ligne")) { Text(stringResource(R.string.st_en_ligne_chercher)) }
                 }
                 if (item != null && item.subtitles.isNotEmpty()) {
                     Text(stringResource(R.string.lecteur_decalage, offset), style = MaterialTheme.typography.titleSmall)
@@ -246,7 +257,7 @@ internal object SubtitleSwap {
     }
 
     /** The bytes of a subtitle file: content:// or file:// by the resolver, the local stream by HTTP. */
-    private fun read(context: android.content.Context, uri: String): ByteArray {
+    internal fun read(context: android.content.Context, uri: String): ByteArray {
         val u = android.net.Uri.parse(uri)
         if (u.scheme == "http" || u.scheme == "https") {
             val c = java.net.URL(uri).openConnection().apply {
