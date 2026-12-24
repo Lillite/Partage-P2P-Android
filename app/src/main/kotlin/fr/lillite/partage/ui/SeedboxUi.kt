@@ -101,6 +101,9 @@ fun SeedboxEditor(initial: SeedboxConfig?, onDone: (SeedboxConfig?) -> Unit) {
         name = name.trim().ifEmpty { kind.label },
         kind = kind, url = url.trim(), username = if (kind.secretOnly) "" else user.trim(), secret = secret,
         defaults = initial?.defaults ?: SendOptions(),
+        // LE-44, LE-45: an edit keeps the trusted certificate (unless the address changed) and the finish notification
+        certPin = initial?.certPin?.takeIf { url.trim() == initial.url } ?: "",
+        notifyFinished = initial?.notifyFinished ?: false,
     )
 
     AlertDialog(

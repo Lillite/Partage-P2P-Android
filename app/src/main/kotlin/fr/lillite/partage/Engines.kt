@@ -734,7 +734,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // LD-40: the Vuze DHT follows BitTorrent, its settings, the kill switch and the interface every 15 s
         scope.launch(Dispatchers.IO) { while (true) { kotlinx.coroutines.delay(15_000); runCatching { applyVuzeDht() }.onFailure { Journal.w("BitTorrent", "DHT Vuze", it) } } }
         // LH-7, LH-10: the Tribler node follows BitTorrent, its settings and the kill switch the same way
-        scope.launch(Dispatchers.IO) { while (true) { kotlinx.coroutines.delay(15_000); runCatching { tribler.apply() }.onFailure { Journal.w("Tribler", "Nœud Tribler", it) } } }
+        scope.launch(Dispatchers.IO) { while (true) { kotlinx.coroutines.delay(15_000)
+            runCatching { tribler.apply() }.onFailure { Journal.w("Tribler", "Nœud Tribler", it) } } }
     }
 
     @Volatile private var killed = false
@@ -769,10 +770,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
             }
             applyEd2kLink()
             runCatching { context.getSystemService(android.app.NotificationManager::class.java).cancel(KILL_NOTIFY_ID) }
+            fr.lillite.partage.notify.RemoteNotify.vpnBack()
         }
     }
 
     private fun notifyKillSwitch(text: String) = runCatching {
+        // LE-46: told by Telegram or e-mail once the VPN is back (nothing leaves the phone while it is down)
+        fr.lillite.partage.notify.RemoteNotify.vpnCut()
         val nm = context.getSystemService(android.app.NotificationManager::class.java)
         nm.createNotificationChannel(android.app.NotificationChannel("securite", "Sécurité", android.app.NotificationManager.IMPORTANCE_HIGH))
         val open = android.content.Intent(context, MainActivity::class.java)
@@ -899,8 +903,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 try {
                     startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
                     // DG-11: names the DHT bootstrap hosts that no longer resolve (libtorrent does not).
+                    // RS-38: the whole list is checked (skipped nodes too); the next start skips those found dead.
                     val bt = torrentSettings(link)
-                    if (fr.lillite.partage.bittorrent.DhtRoutersCheck.allowed(bt)) scope.launch(Dispatchers.IO) { runCatching { fr.lillite.partage.bittorrent.DhtRoutersCheck.run(bt.dhtBootstrapNodes) } }
+                    if (fr.lillite.partage.bittorrent.DhtRoutersCheck.allowed(bt)) {
+                        scope.launch(Dispatchers.IO) { runCatching { torrent.recordBootstrapCheck(fr.lillite.partage.bittorrent.DhtRoutersCheck.run(bt.dhtBootstrapNodes)) } }
+                    }
                 } finally { android.os.Trace.endSection() }
             }
             steps += fr.lillite.partage.core.ParallelStart.Step("eMule") {
@@ -2081,6 +2088,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
             runCatching { fr.lillite.partage.core.security.PrivateStore.writeText(loginFile, webLogins.lines().joinToString("\n")) }
         }
         val failuresInARow = if (e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.OK) { webFailures.set(0); 0 } else webFailures.incrementAndGet()
+        // LE-46: told by Telegram or e-mail too, when chosen (a success, a lockout, the 3rd failure in a row)
+        if (e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.OK || e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.LOCKED || failuresInARow == 3) {
+            fr.lillite.partage.notify.RemoteNotify.post(
+                fr.lillite.partage.search.notify.NotifyEvent(
+                    fr.lillite.partage.search.notify.NotifyKind.WEB_LOGIN,
+                    detail = (if (e.guest) fr.lillite.partage.core.i18n.Texts.get("search.notify.guest") + ", " else "") + e.outcome.label + ", " + e.address,
+                ),
+            )
+        }
         if (!prefs.settings.value.webUiLoginAlert) return
         // Alert on each success, and on failures from the 3rd in a row (someone is guessing).
         val alert = e.outcome == fr.lillite.partage.core.security.LoginEvent.Outcome.OK || failuresInARow == 3 ||
@@ -3117,7 +3133,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val indexerAllowed = indexerAllowed(l, bt)
         val readOnlyDht = bt.dhtReadOnly || (l == Link.MOBILE && bt.dhtReadOnlyOnMobile)
         // RS-12: the higher DHT ceiling is for a good Wi-Fi link; mobile data and a poor link keep libtorrent's 8 Kio/s.
-        val capped = if (l == Link.MOBILE || prefs.settings.value.poorLink) chosen.withMobileDhtCap() else chosen
+        // RS-22: and libtorrent's DHT storage limits (the larger store is for Wi-Fi).
+        val capped = if (l == Link.MOBILE || prefs.settings.value.poorLink) chosen.withMobileDhtCap().withMobileDhtStorage() else chosen
         val out = capped.copy(dhtIndexer = chosen.dhtIndexer && indexerAllowed, dhtReadOnly = readOnlyDht)
         // CX-60: on the port the VPN forwards when BitTorrent gets it (the user's port is kept in the settings)
         val ported = vpnPorts.bittorrent?.let { out.copy(listenPort = it, randomPortOnStart = false) } ?: out

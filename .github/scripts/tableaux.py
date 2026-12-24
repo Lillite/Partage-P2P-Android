@@ -105,6 +105,9 @@ CLASSES_CLIENTS = {
     "TunnelInteropTest": ("Tunnels Tribler", "py-ipv8"),
     "AnonymousDownloadTest": ("Tunnels Tribler", "py-ipv8"),
     "TunnelSearchTest": ("Tunnels Tribler", "Tribler"),
+    "RemoteQbtInteropTest": ("Clients distants", "qBittorrent"),
+    "RemoteTransmission40InteropTest": ("Clients distants", "Transmission 4.0"),
+    "RemoteTransmissionInteropTest": ("Clients distants", "Transmission"),
 }
 # Méthode de test -> libellé lisible (une méthode inconnue garde son nom)
 LIBELLES = {
@@ -125,6 +128,7 @@ LIBELLES = {
     "downloadsFromALowIdEmuleAiThroughRendezvousAndUtp": "ID bas : rendez-vous, uTP et téléchargement",
     "ourDhtAndI2psnarkTalk": "DHT I2P : échanges KRPC signés",
     "bothWays": "DHT Vuze : ping, table, écriture et lecture de pairs dans les deux sens",
+    "drivesTheRealClient": "Pilotage à distance : état, ajout, fichiers, démarrer et arrêter, limites, tortue, suppression",
     "qbittorrentApiDrivesOurApi": "API qBittorrent : connexion, ajout, lectures, actions, synchronisation, clé d'API",
     "searchBothWaysWithRealTribler": "Tribler : découverte, recherche dans les deux sens, signatures et santé",
     "circuitThroughRealTunnelNodes": "Tunnels : circuit construit par de vrais nœuds py-ipv8, données à travers la sortie",

@@ -9,7 +9,12 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
 - `build-native.sh <cible>` : compile `libtorrent4j.so` pour `android-arm64`, `android-arm`,
   `android-x86_64` (APK) ou `linux-x86_64` (tests JVM). Sortie : `native/out/<cible>/`.
 - `patches/libtorrent/` : nos correctifs de libtorrent, appliqués par le script après le
-  téléchargement des sources. Chacun n'entre qu'avec un gain mesuré ou une fonction vérifiée
+  téléchargement des sources (de même `patches/i2pd/`). Une empreinte de la série appliquée est
+  gardée dans le `.git` des sources : si elle change (correctif ajouté ou modifié, sources
+  corrigées par une version plus ancienne du script), les sources suivies sont remises comme au
+  clonage (`git checkout`, `git clean` sans `-x` : les sorties de compilation ignorées restent)
+  puis toute la série est réappliquée ; un dossier de travail existant se relance donc sans
+  erreur. Chacun n'entre qu'avec un gain mesuré ou une fonction vérifiée
   par un test :
   `0001-udp-receive-buffer-floor.patch` donne au socket UDP (tout l'uTP et la DHT) au moins
   2 Mo de tampon de réception quand aucune taille n'est réglée : uTP passe de 89 Mbit/s
@@ -79,6 +84,11 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   WebRTC sur un torrent fermé, et les pairs effacés pour faire de la place sont oubliés par le
   sélecteur de pièces (tickets #110 et #114). Tests de non-régression : `FermetureWebRtcTest`,
   `SignalisationWebRtcFermeeTest`.
+  `0014` à `0016` (RS-48) : reprises de libtorrent RC_2_1 sur les filtres d'IP et de ports de la
+  liste des pairs : tous les pairs bloqués sont coupés avant d'en effacer un seul (avant, une
+  coupure pouvait toucher une entrée déjà libérée), les pairs I2P (sans adresse IP ni port) et les
+  pairs WebRTC (sans port d'écoute) ne sont plus effacés par les filtres. Tests : C++
+  `tests/tests-libtorrent.sh` (`test_peer_list`), `FiltresWebRtcTest`.
   Note : `announce_entry::verified` n'est jamais mis à vrai par libtorrent 2.1 ; « a répondu »
   = un point d'annonce sans échec qui a reçu une réponse. Tests : PublicTrackersEngineTest.
   Proposer un correctif à libtorrent : seulement avec l'accord du mainteneur, un par un.
@@ -88,6 +98,11 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   [copies]` : correctif 0012, 4 copies de 300 passages par défaut en CI ; échoue sur une seule
   incohérence v1/v2, ou si plus d'un passage sur 10 échoue pour une autre raison (banc qui ne
   teste plus rien).
+  `tests-libtorrent.sh [test_...]` : compile et lance des tests C++ de libtorrent avec leur cadre
+  de test (par défaut `test_peer_list`, `test_dht`, `test_dht_storage`, `test_ip_filter`,
+  `test_webtorrent_transfer` : correctifs 0013 à 0016, filtre d'IP en DHT et en WebRTC,
+  anti-inondation IPv6 de la DHT) ; échoue sur un seul test en échec, ou arrêté après 10 min
+  (`timeout 600`, fin de sa sortie affichée).
 - `tunnels/` : moteur des tunnels anonymes de Tribler (LH-13), ipv8-rust-tunnels (GPL-3) au commit de
   `versions.properties` avec le correctif `patches/ipv8-rust-tunnels/0001-pyo3-facultatif.patch`
   (sans Python), et sa façade JNI, compilés par `build-tunnels.sh` en `libpartagetunnels.so`

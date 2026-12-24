@@ -39,6 +39,8 @@ object NewsLinks {
         "Épingles, récents et plan de l'appli" to "route:plan",
         "Réseau Tribler" to "route:bt-connexion-avancee",
         "Tunnels anonymes de Tribler" to "route:bt-connexion-avancee",
+        "Lecteur intégré" to "route:player-settings",
+        "Notifications à distance" to "route:remote-notify",
     )
 
     /** Where « Y aller » leads for the section [title], or null when it has no button. */

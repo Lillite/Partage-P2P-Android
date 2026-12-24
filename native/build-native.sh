@@ -52,18 +52,34 @@ check_commit() { # dir commit-key
   [ -z "$want" ] || [ "$want" = "$got" ] || { echo "Commit inattendu pour $1 : attendu $want, obtenu $got" >&2; exit 1; }
 }
 
+# Applies every patch of a folder (in name order) to a cloned source tree, once. A stamp in the
+# tree's .git folder records the sha256 of the patch set applied; when it differs (patch added or
+# changed, tree patched by an older script without stamp), the tracked sources are first put back
+# as cloned (git checkout, git clean without -x: ignored build outputs stay), then all patches are
+# applied in order. A fresh clone (CI) gets exactly the same result as before: all patches, in order.
+apply_patches() { # tree patch-dir
+  local tree=$1 dir=$2 stamp want p
+  stamp=$(git -C "$tree" rev-parse --absolute-git-dir)/lillite-patches
+  want=$(cd "$dir" && sha256sum -- *.patch 2>/dev/null || true)
+  [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ] && return 0
+  rm -f "$stamp"
+  git -C "$tree" checkout -q -- .
+  git -C "$tree" clean -fdq
+  for p in "$dir"/*.patch; do
+    [ -e "$p" ] || continue
+    git -C "$tree" apply "$p"
+  done
+  printf '%s\n' "$want" > "$stamp"
+}
+
 # libtorrent (with libdatachannel for WebTorrent, and try_signal)
 if [ ! -d "libtorrent-$LT" ]; then
   git clone -q --depth 1 --branch "v$LT" --recurse-submodules --shallow-submodules \
     https://github.com/arvidn/libtorrent "libtorrent-$LT"
   check_commit "libtorrent-$LT" libtorrent.commit
 fi
-# Our fixes to libtorrent (native/patches/libtorrent), each one backed by a test; applied once.
-for p in "$here"/patches/libtorrent/*.patch; do
-  [ -e "$p" ] || continue
-  git -C "libtorrent-$LT" apply --reverse --check "$p" 2>/dev/null && continue
-  git -C "libtorrent-$LT" apply "$p"
-done
+# Our fixes to libtorrent (native/patches/libtorrent), each one backed by a test.
+apply_patches "libtorrent-$LT" "$here/patches/libtorrent"
 # Boost
 if [ ! -d "boost-$BOOST" ]; then
   fetch "https://github.com/boostorg/boost/releases/download/boost-$BOOST/boost-$BOOST-b2-nodocs.tar.xz" "boost-$BOOST.tar.xz" boost.sha256
@@ -159,12 +175,8 @@ if [ ! -d "i2pd-$I2PD" ]; then
   git clone -q --depth 1 --branch "$I2PD" https://github.com/PurpleI2P/i2pd "i2pd-$I2PD"
   check_commit "i2pd-$I2PD" i2pd.commit
 fi
-# Our fixes to i2pd (native/patches/i2pd, explained in native/README.md); applied once.
-for p in "$here"/patches/i2pd/*.patch; do
-  [ -e "$p" ] || continue
-  git -C "i2pd-$I2PD" apply --reverse --check "$p" 2>/dev/null && continue
-  git -C "i2pd-$I2PD" apply "$p"
-done
+# Our fixes to i2pd (native/patches/i2pd, explained in native/README.md).
+apply_patches "i2pd-$I2PD" "$here/patches/i2pd"
 boost_libs=$WORK/boost-libs-$target
 if [ ! -f "$boost_libs/lib/libboost_program_options.a" ]; then
   (cd "$BOOST_ROOT" && ./b2 -j"$JOBS" --user-config="$repo/third-party/libtorrent4j/swig/config/$jam" \

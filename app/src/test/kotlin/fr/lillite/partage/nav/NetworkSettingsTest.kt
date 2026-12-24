@@ -106,7 +106,7 @@ class NetworkSettingsTest {
         assertEquals(NetworkPlace("emule", "Réglages", root = true), PageRegistry.networkPlace("emule"))
         assertEquals(NetworkPlace("emule", "Réglages", root = false), PageRegistry.networkPlace("emule-connexion-avancee"))
         // the app's own pages, and those that move in a later lot, stay in Réglages (lot 3b: see SpreadPagesTest)
-        listOf("app", "display", "allnetworks", "networks", "protection", "diagnostic", "journal", "webui").forEach {
+        listOf("app", "display", "allnetworks", "networks", "protection", "diagnostic", "journal", "webui", "remote-notify").forEach {
             assertNull(it, PageRegistry.networkPlace(it))
         }
         assertNull(PageRegistry.networkPlace("inconnue"))

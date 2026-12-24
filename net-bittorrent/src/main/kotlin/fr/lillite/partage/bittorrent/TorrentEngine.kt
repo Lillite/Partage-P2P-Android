@@ -3,6 +3,9 @@ package fr.lillite.partage.bittorrent
 import fr.lillite.partage.bittorrent.i2p.I2pDhtService
 import fr.lillite.partage.bittorrent.i2p.I2pUdpTracker
 import fr.lillite.partage.bittorrent.i2p.I2pUdpTrackers
+import fr.lillite.partage.bittorrent.importer.ImportLayout
+import fr.lillite.partage.bittorrent.importer.ImportedTorrent
+import fr.lillite.partage.bittorrent.importer.QbtBackup
 import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Journal
@@ -24,6 +27,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -248,6 +252,71 @@ class TorrentEngine(
     @Volatile internal var dhtEarlySaveNodes = DHT_EARLY_SAVE_NODES
     @Volatile internal var dhtEarlySaves = 0
         private set
+
+    /** RS-38: host names that did not resolve at the previous start ([DhtBootstrap.recordOf]). */
+    private val bootstrapRecordFile = File(dataDir, "dht-amorcage-muets.txt")
+    /** RS-38: those host names, read once per start: the start list stays the same during a run. */
+    @Volatile private var bootstrapDead: Set<String> = emptySet()
+
+    private val _bootstrapPlan = MutableStateFlow(DhtBootstrap.planFor(settings, emptySet()))
+
+    /**
+     * RS-38: the bootstrap nodes of this run, those skipped (kept in the list) and those added from
+     * the catalogue; follows the settings ([apply]).
+     */
+    val bootstrapPlan: StateFlow<DhtBootstrap.Plan> = _bootstrapPlan.asStateFlow()
+
+    /** RS-38: the plan from the settings and the record, the record ignored where it cannot be refreshed ([DhtBootstrap.planFor]). */
+    private fun refreshBootstrapPlan() { _bootstrapPlan.value = DhtBootstrap.planFor(settings, bootstrapDead) }
+
+    /** RS-38: reads the record of the previous start, once per start, and says what this start skips and adds. */
+    private fun loadBootstrapRecord() {
+        bootstrapDead = runCatching { if (bootstrapRecordFile.isFile) DhtBootstrap.parseRecord(bootstrapRecordFile.readText()) else emptySet() }.getOrDefault(emptySet())
+        refreshBootstrapPlan()
+        val p = _bootstrapPlan.value
+        if (p.skipped.isEmpty() && p.added.isEmpty()) return
+        Journal.i(TAG, "Nœuds d'amorçage : ${p.skipped.size} muet(s) sauté(s) (${p.skipped.joinToString()}), gardés dans la liste ; ${p.added.size} ajouté(s) du catalogue")
+    }
+
+    /** RS-38: what the check at start found ([DhtRoutersCheck.run]), used from the next start on; never beside a proxy, I2P or the anonymous mode. */
+    fun recordBootstrapCheck(r: DhtRoutersCheck.Result) {
+        if (!DhtRoutersCheck.allowed(settings)) return
+        val text = DhtBootstrap.recordOf(r) ?: return
+        runCatching { bootstrapRecordFile.writeTextAtomically(text) }.onFailure { Journal.w(TAG, "Nœuds d'amorçage muets non enregistrés : ${it.message}") }
+    }
+
+    private val _dhtHundredNodes = MutableStateFlow(DhtBootstrap.HundredNodes())
+
+    /**
+     * Time from the session start to 100 DHT nodes in the routing table, and whether the session
+     * started from a saved table (measure of RS-38: a start that skips mute bootstrap nodes should
+     * get there sooner). Reset by [stop].
+     */
+    val dhtHundredNodes: StateFlow<DhtBootstrap.HundredNodes> = _dhtHundredNodes.asStateFlow()
+
+    /** RS-22: the lower DHT storage limits sent while the stored peers pass [DhtStorageGuard.budget], null otherwise. */
+    @Volatile private var dhtStorageLimits: DhtStorageGuard.Limits? = null
+
+    /** RS-22: whether [DhtStorageGuard] holds the DHT storage limits down now. */
+    val dhtStorageGuarded: Boolean get() = dhtStorageLimits != null
+
+    /** RS-22: reads the stored DHT peers (`dht.dht_peers`, posted every 2 s) and lowers or restores the limits. */
+    private fun dhtStorageWatch() {
+        if (!settings.dht && dhtStorageLimits == null) return
+        val peers = insights.counters.value["dht.dht_peers"] ?: return
+        val budget = DhtStorageGuard.budget()
+        val was = dhtStorageLimits != null
+        val on = DhtStorageGuard.guarded(was, peers, budget)
+        if (on == was) return
+        dhtStorageLimits = if (on) DhtStorageGuard.limits(budget) else null
+        val l = dhtStorageLimits
+        if (l != null) {
+            Journal.i(TAG, "DHT : $peers pairs stockés pour les autres nœuds (budget $budget), limites abaissées à ${l.torrents} torrents et ${l.peers} pairs par torrent")
+        } else {
+            Journal.i(TAG, "DHT : $peers pairs stockés pour les autres nœuds, limites réglées rétablies")
+        }
+        session.applySettings(effectivePack())
+    }
 
     /** Port libtorrent listens on (TCP and UDP, IPv4 and IPv6), or 0 while stopped. */
     val listenPort: Int get() = if (session.isRunning) sessionPort else 0
@@ -498,11 +567,17 @@ class TorrentEngine(
     override fun start(): Unit = synchronized(sessionLock) {
         if (session.isRunning) return
         dhtSavedEarly = false; portRedrawn = false; startGen++
+        _dhtHundredNodes.value = DhtBootstrap.HundredNodes()
+        dhtStorageLimits = null
+        loadBootstrapRecord()
         val t0 = System.currentTimeMillis()
         Journal.i(TAG, "Démarrage : libtorrent ${runCatching { org.libtorrent4j.LibTorrent.version() }.getOrDefault("?")}, profil ${settings.profile}, dossier ${downloadDir.absolutePath}")
         dataDir.mkdirs(); downloadDir.mkdirs()
         val params = if (stateFile.isFile) runCatching { SessionParams(stateFile.readBytes()) }.getOrNull() else null
         val sp = params ?: SessionParams()
+        // RS-38: whether the routing table starts from the saved one (shown beside the time to 100 nodes)
+        val fromSaved = params != null && runCatching { params.swig().getDht_state().let { it.getNodes().size + it.getNodes6().size } > 0 }.getOrDefault(false)
+        _dhtHundredNodes.value = DhtBootstrap.HundredNodes(fromSaved = fromSaved)
         sessionPort = startPort()
         leftPorts.clear()
         Journal.i(TAG, "État de session " + (if (params != null) "restauré" else "neuf") + ", port $sessionPort" + if (portFromMemory) " (gardé du démarrage précédent)" else "")
@@ -560,12 +635,16 @@ class TorrentEngine(
     override fun stop(): Unit = synchronized(sessionLock) {
         if (!session.isRunning) return
         Journal.i(TAG, "Arrêt demandé")
+        _dhtHundredNodes.value = DhtBootstrap.HundredNodes()
+        dhtStorageLimits = null
         ticker?.cancel()
         ticker = null
         trackerJob?.cancel()
         trackerJob = null
         fullScrapeJob?.cancel()
         fullScrapeJob = null
+        webTorrentJob?.cancel()
+        webTorrentJob = null
         restoring.clear()
         ftpSeeds.stopAll()
         bep17Seeds.stopAll()
@@ -603,17 +682,44 @@ class TorrentEngine(
         val portBack = newSettings.listenPort == 0 && settings.listenPort != 0
         val filterChanged = newSettings.ipFilterEnabled != settings.ipFilterEnabled
         val lanChanged = newSettings.limitLanPeers != settings.limitLanPeers
+        val webTorrentChanged = webTorrentInputs(newSettings) != webTorrentInputs(settings)
         val a0 = settings.automation
         settings = newSettings
         applyAutomationChange(a0, newSettings.automation)
         if (filterChanged && session.isRunning) applyIpFilter()
         if (lanChanged && session.isRunning) applyPeerClasses()
         if (portChanged) sessionPort = newSettings.listenPort else if (portBack) sessionPort = startPort()
+        refreshBootstrapPlan()
         if (session.isRunning) {
             syncI2pDht()
             session.applySettings(effectivePack())
             anonymous.apply(newSettings)
             forEachHandle(anonymousToo = true) { applyPerTorrent(it) }
+            // RS-28: the WebTorrent trackers follow the change now, not at the next round of trackerLoop
+            if (webTorrentChanged) webTorrentPass()
+        }
+    }
+
+    /** The settings [webTorrentAllowed] reads. */
+    private fun webTorrentInputs(s: BtSettings) =
+        listOf(s.webtorrent, s.addWebTorrentTrackers, s.anonymousMode, s.proxyType, s.proxyPeers, s.proxyTrackers, s.i2pMixed)
+
+    @Volatile private var webTorrentJob: Job? = null
+
+    /** Every torrent brought in line with [webTorrentAllowed], one change every 2 s (as trackerLoop). */
+    private fun webTorrentPass() {
+        webTorrentJob?.cancel()
+        webTorrentJob = scope.launch {
+            val ids = synchronized(sessionLock) {
+                if (!session.isRunning) emptyList() else TorrentHandle.all(session.swig()).filter { it.isValid }.map { idOf(it) }
+            }
+            for (id in ids) {
+                // a newer pass or stop() cancelled this one: no more change on its behalf
+                ensureActive()
+                if (id in fetching || id in restoring) continue
+                val changed = withHandle(id) { h -> runCatching { syncPublicTrackers(h) }.getOrDefault(0) } ?: 0
+                if (changed > 0) delay(2_000)
+            }
         }
     }
 
@@ -633,7 +739,7 @@ class TorrentEngine(
     private fun effectivePack(): org.libtorrent4j.SettingsPack {
         val alt = altNow()
         altActive = alt
-        val base = if (alt) settings.copy(downloadLimit = settings.altDownloadLimit, uploadLimit = settings.altUploadLimit) else settings
+        val base = packBase(settings, alt, _bootstrapPlan.value, dhtStorageLimits)
         // LD-12: floor and ceiling of the latency limit chosen by the user
         val bounds = settings.automation.autoUpload
         val auto = if (base.autoUploadLimit) bounds.bound(autoUploadApplied).let { if (it > 0) it.coerceAtLeast(bounds.floorKiB * 1024) else it } else 0
@@ -990,6 +1096,15 @@ class TorrentEngine(
         val f = streamSource.file(id, index) ?: return null
         val srv = streamServer ?: synchronized(this) { streamServer ?: StreamServer(streamSource).also { streamServer = it } }
         return srv.url(id, index, f.name)
+    }
+
+    /**
+     * LG-2: which parts of file [index] are already downloaded, in [buckets] slices, for the
+     * progress bar of the built-in player; null when the torrent or the file is unknown.
+     */
+    fun fileAvailability(id: String, index: Int, buckets: Int = 200): BooleanArray? {
+        val f = streamSource.file(id, index) ?: return null
+        return fr.lillite.partage.core.media.Availability.buckets(f.offset, f.size, f.pieceLength, buckets) { streamSource.have(id, it) }
     }
 
     // ---- Torrent creation ----
@@ -2029,7 +2144,7 @@ class TorrentEngine(
         if (now - liveNodesAskedAt <= 30_000) return
         liveNodesAskedAt = now
         synchronized(sessionLock) { if (session.isRunning) runCatching { session.postDhtStats() } }
-        val targets = bootstrapTargets(settings.dhtBootstrapNodes.ifEmpty { BtSettings.DHT_ROUTERS }, hasGlobalIpv6()) { h ->
+        val targets = bootstrapTargets(_bootstrapPlan.value.start.ifEmpty { BtSettings.DHT_ROUTERS }, hasGlobalIpv6()) { h ->
             runCatching { java.net.InetAddress.getAllByName(h).toList() }.getOrDefault(emptyList())
         }
         synchronized(crawlNodes) { targets.forEach { crawlNodes.add(it) } }
@@ -2256,6 +2371,7 @@ class TorrentEngine(
      */
     @Suppress("CyclomaticComplexMethod") // each step only applies when its setting is on
     private fun organizeAdd(atp: add_torrent_params, given: AddOptions): Organized {
+        if (given.keepPlace) return Organized(given, "", false)
         val cfg = settings.organize
         val ti = atp.ti_ptr()
         val name = ti?.name()?.takeIf { it.isNotBlank() } ?: atp.name.orEmpty()
@@ -2792,7 +2908,7 @@ class TorrentEngine(
                 flags = PeerFlags.of(p.flags(), src),
                 source = PeerFlags.source(src),
                 connection = when (p.connectionType()) {
-                    org.libtorrent4j.PeerInfo.ConnectionType.WEB_SEED, org.libtorrent4j.PeerInfo.ConnectionType.HTTP_SEED -> "web seed"
+                    org.libtorrent4j.PeerInfo.ConnectionType.WEB_SEED, org.libtorrent4j.PeerInfo.ConnectionType.HTTP_SEED -> PeerFlags.WEB_SEED
                     else -> PeerFlags.transport(p.flags())
                 },
                 encryption = when (p.connectionType()) {
@@ -3133,6 +3249,8 @@ class TorrentEngine(
         if (on) h.setFlags(TorrentFlags.I2P_TORRENT) else h.unsetFlags(TorrentFlags.I2P_TORRENT)
         // RS-29: the archive mirrors added by the app are clearnet: they go with the mark
         if (on) (mirrorSeedsAdded.remove(id).orEmpty()).forEach { h.removeUrlSeed(it) }
+        // RS-28: no WebTorrent tracker on a torrent kept on I2P; back when the mark is taken off
+        runCatching { if (on) dropWebTorrentTrackers(h) else addPublicTrackers(h) }
         torrentLog.add(id, if (on) "Marqué torrent I2P" else "Réseaux du réglage général")
         true
     } ?: false
@@ -3323,7 +3441,7 @@ class TorrentEngine(
                     torrentId = id, torrentName = name, privateTorrent = private,
                     address = p.ip(), client = p.client().ifBlank { "?" },
                     flags = PeerFlags.of(p.flags(), src), source = PeerFlags.source(src),
-                    connection = if (web) "web seed" else PeerFlags.transport(p.flags()),
+                    connection = if (web) PeerFlags.WEB_SEED else PeerFlags.transport(p.flags()),
                     encryption = if (web) "" else PeerFlags.encryption(p.flags()),
                     progress = p.progress(), downRate = p.downSpeed(), upRate = p.upSpeed(),
                     downloaded = p.totalDownload(), uploaded = p.totalUpload(),
@@ -3468,6 +3586,15 @@ class TorrentEngine(
                     if (n % 600 == 300) saveSessionState()
                     // CX-17: the DHT table is saved as soon as it first holds enough nodes, not only after
                     // 5 then every 10 minutes: a kill in the first minutes no longer loses a fresh table.
+                    // RS-38: time to 100 DHT nodes, read from the stats libtorrent already posts every 2 s
+                    val hundred = _dhtHundredNodes.value
+                    if (hundred.ms == 0L && runCatching { session.dhtNodes() }.getOrDefault(0) >= DHT_HUNDRED_NODES) {
+                        val ms = (System.currentTimeMillis() - sessionStartedAt).coerceAtLeast(1)
+                        _dhtHundredNodes.value = hundred.copy(ms = ms)
+                        Journal.i(TAG, "$DHT_HUNDRED_NODES nœuds DHT atteints en $ms ms (table ${if (hundred.fromSaved) "enregistrée" else "neuve"})")
+                    }
+                    // RS-22: memory guard of the DHT store (libtorrent has no global cap)
+                    if (n % 10 == 6) runCatching { dhtStorageWatch() }
                     if (!dhtSavedEarly && n % 5 == 2 && runCatching { session.dhtNodes() }.getOrDefault(0) >= dhtEarlySaveNodes) {
                         dhtSavedEarly = true
                         saveSessionState()
@@ -3899,7 +4026,7 @@ class TorrentEngine(
                 }
                 for (id in ids) {
                     if (rounds > 0 && id !in restoring) continue
-                    val added = synchronized(sessionLock) { handle(id)?.let { h -> if (id !in fetching) runCatching { addPublicTrackers(h) }.getOrDefault(0) else 0 } ?: 0 }
+                    val added = synchronized(sessionLock) { handle(id)?.let { h -> if (id !in fetching) runCatching { syncPublicTrackers(h) }.getOrDefault(0) else 0 } ?: 0 }
                     restoring -= id
                     if (added > 0) delay(2_000)
                 }
@@ -4056,7 +4183,7 @@ class TorrentEngine(
     /** « Actualiser maintenant » : a new catalogue, then every public torrent completed at once. Blocking. */
     fun refreshPublicTrackers(): PublicTrackers.Status {
         publicTrackers.refresh(force = true)
-        synchronized(sessionLock) { if (session.isRunning) forEachHandle { addPublicTrackers(it) } }
+        synchronized(sessionLock) { if (session.isRunning) forEachHandle { syncPublicTrackers(it) } }
         return publicTrackers.status()
     }
 
@@ -4080,22 +4207,22 @@ class TorrentEngine(
     /**
      * What this torrent can reach. A torrent of the I2P network stays on I2P unless mixed torrents
      * are allowed, and I2P trackers go to the other torrents only when they are (the same rule as
-     * the I2P DHT).
+     * the I2P DHT). WebTorrent trackers only where [webTorrentAllowed] (RS-28).
      */
-    private fun networkFor(trackerUrls: List<String>): NetworkContext {
+    private fun networkFor(trackerUrls: List<String>, privateTorrent: Boolean = false, i2pFlag: Boolean = false): NetworkContext {
         val now = System.currentTimeMillis()
         if (now - interfacesAt > 60_000) { interfaces = PublicTrackers.interfaces(); interfacesAt = now }
         val (v6, ygg) = interfaces
         val i2pRunning = settings.i2pBuiltIn || settings.proxyType == ProxyType.I2P
-        val i2pTorrent = trackerUrls.any { isI2pUrl(it) }
+        val i2pTorrent = trackerUrls.any(::isI2pUrl)
         if (i2pTorrent && !settings.i2pMixed) return NetworkContext(ipv4 = false, ipv6 = false, i2p = i2pRunning, webTorrent = false, yggdrasil = false)
         return NetworkContext(
             ipv4 = true, ipv6 = v6, i2p = i2pRunning && (settings.i2pMixed || i2pTorrent),
-            webTorrent = settings.webtorrent, yggdrasil = ygg,
+            webTorrent = webTorrentAllowed(settings, privateTorrent, i2pFlag, trackerUrls), yggdrasil = ygg,
         )
     }
 
-    private fun isI2pUrl(url: String) = runCatching { URI(url).host?.lowercase()?.endsWith(".i2p") == true }.getOrDefault(false)
+    private fun i2pFlag(h: TorrentHandle) = h.flags.and_(TorrentFlags.I2P_TORRENT).non_zero()
 
     /**
      * Adds to a public torrent every public tracker it does not have yet, in one tier after its own
@@ -4119,7 +4246,7 @@ class TorrentEngine(
         val urls = existing.map { it.url() }
         val have = urls.mapTo(HashSet()) { TrackerUrl.parse(it)?.key ?: it }
         val catalogue = if (!catalogueOn()) emptyList() else
-            publicTrackers.select(networkFor(urls), familyChoice()) + (if (settings.addFallbackTrackers) personalTrackers else emptyList())
+            publicTrackers.select(networkFor(urls, i2pFlag = i2pFlag(h)), familyChoice()) + (if (settings.addFallbackTrackers) personalTrackers else emptyList())
         val add = ArrayList<String>()
         val mine = ArrayList<String>()
         // the user's own trackers first (never rested nor pruned by the catalogue), then the catalogue
@@ -4141,12 +4268,35 @@ class TorrentEngine(
         return add.size + mine.size
     }
 
+    /**
+     * RS-28: [addPublicTrackers], and the WebTorrent trackers the app added taken off a torrent
+     * where they are no longer allowed ([webTorrentAllowed]: marked I2P, anonymous mode, behind a
+     * proxy, WebTorrent turned off). Only the app's own: those the torrent brought stay. Returns how many changed.
+     */
+    private fun syncPublicTrackers(h: TorrentHandle): Int {
+        val allowed = webTorrentAllowed(settings, isPrivate(h), i2pFlag(h), h.trackers().map { it.url() })
+        return (if (allowed) 0 else dropWebTorrentTrackers(h)) + addPublicTrackers(h)
+    }
+
+    /** RS-28: the WebTorrent trackers the app added to this torrent taken off. Returns how many. */
+    private fun dropWebTorrentTrackers(h: TorrentHandle): Int {
+        val urls = h.trackers().map { it.url() }.toHashSet()
+        val ours = publicTrackers.addedTo(idOf(h)).filter { isWebTorrentTracker(it) && it in urls }
+        ours.forEach { h.removeTracker(it) }
+        // no longer the app's: the same address added by hand later is the user's own
+        if (ours.isNotEmpty()) publicTrackers.removedFrom(idOf(h), ours)
+        if (ours.isNotEmpty()) Journal.d(TAG, "${idOf(h)} : ${ours.size} tracker(s) WebTorrent ajouté(s) par l'appli retiré(s)")
+        return ours.size
+    }
+
     /** Puts back trackers whose rest is over (or that the torrent needs now). */
     private fun putBack(h: TorrentHandle, urls: List<String>) {
         if (urls.isEmpty() || isPrivate(h)) return
         val have = h.trackers().map { it.url() }.toHashSet()
         val tier = ((h.trackers().maxOfOrNull { it.tier() } ?: 0)).toShort()
-        urls.filter { it !in have && !publicTrackers.isUserRemoved(idOf(h), it) }.forEach { u -> h.addTracker(AnnounceEntry(u).also { it.tier(tier) }) }
+        // RS-28: a WebTorrent tracker that rested comes back only where it is still allowed
+        val webTorrent = webTorrentAllowed(settings, false, i2pFlag(h), have.toList())
+        urls.filter { it !in have && !publicTrackers.isUserRemoved(idOf(h), it) && (webTorrent || !isWebTorrentTracker(it)) }.forEach { u -> h.addTracker(AnnounceEntry(u).also { it.tier(tier) }) }
     }
 
     /** Once a minute: trackers whose 24 hours of rest are over come back. */
@@ -4265,7 +4415,7 @@ class TorrentEngine(
         val urls = h.trackers().map { it.url() }
         // ours in the catalogue's order of quality, then those it does not rank (just answered,
         // resting, harvested): the 20 first are kept
-        val ranked = publicTrackers.select(networkFor(urls), familyChoice()).filter { it in ours && it in urls }
+        val ranked = publicTrackers.select(networkFor(urls, i2pFlag = i2pFlag(h)), familyChoice()).filter { it in ours && it in urls }
         val best = (ranked + urls.filter { it in ours && it !in ranked }).take(20).toSet()
         val keep = urls.filter { it !in ours || it in best }.toSet()
         val q = full.substringAfter('?', "")
@@ -4708,6 +4858,227 @@ class TorrentEngine(
             }
         }
         error("Trop de redirections")
+    }
+
+    // ---- Lot 5a : import et export de la liste (LF-1 à LF-5) ----
+
+    private val exportWaitMs = 30_000L
+    private val exportPollMs = 50L
+
+    /**
+     * LF-1 to LF-4: adds a torrent kept by another client, its files at [savePath]. With libtorrent
+     * resume data (qBittorrent) and without [recheck], the pieces it had are taken over; otherwise
+     * the files are checked. A torrent already in the list is never replaced.
+     */
+    suspend fun importTorrent(t: ImportedTorrent, savePath: String, recheck: Boolean): AddResult = withContext(Dispatchers.IO) {
+        check(session.isRunning) { "BitTorrent n'est pas démarré" }
+        val atp = importParams(t, recheck)
+        val hash = atp.info_hashes.get_best().to_hex()
+        if (synchronized(sessionLock) { handle(hash) } != null) return@withContext AddResult(hash, duplicate = true)
+        val layout = atp.ti_ptr().layout()
+        val count = layout.num_files()
+        val pads = (0 until count).filter { layout.pad_file_at(it) }.toSet()
+        val opts = AddOptions(
+            savePath = savePath,
+            filePriorities = ImportLayout.priorities(t.filePriorities, count, pads),
+            startPaused = t.paused,
+            sequential = t.sequential,
+            downloadLimit = t.downloadLimit,
+            uploadLimit = t.uploadLimit,
+            category = t.category,
+            tags = t.tags,
+            origin = TorrentOrigin.IMPORT,
+            originDetail = t.client.name.lowercase(),
+            renames = ImportLayout.renames(t.rootName, (0 until count).map { layout.file_path(it) }, pads),
+            firstLast = t.firstLast,
+            ratioTarget = t.ratioLimit,
+            seedMinutes = t.seedMinutes,
+            keepPlace = true,
+        )
+        val r = addParams(atp, opts, t.torrentBytes)
+        if (!r.duplicate) {
+            File(torrentsDir, r.id + ".torrent").writeBytesAtomically(t.torrentBytes)
+            meta.update(r.id) {
+                it.copy(
+                    displayName = t.name.trim(),
+                    comment = t.comment.trim(),
+                    addedAt = if (t.addedAt > 0) t.addedAt * 1000 else it.addedAt,
+                    completedAt = if (t.doneAt > 0) t.doneAt * 1000 else it.completedAt,
+                )
+            }
+            Journal.i(TAG, "Torrent importé de ${t.client.name.lowercase()} : ${r.id}")
+        }
+        r
+    }
+
+    private fun importParams(t: ImportedTorrent, recheck: Boolean): add_torrent_params {
+        val fromTorrent = loadTorrent(t.torrentBytes)
+        val resume = t.libtorrentResume ?: return fromTorrent.also { importTotals(it, t) }
+        val ec = error_code()
+        val atp = libtorrent.read_resume_data_ex(Vectors.bytes2byte_vector(resume), ec)
+        if (ec.value() != 0) error(fr.lillite.partage.core.i18n.Texts.get("bt.import.badResume", ec.message()))
+        val ti = fromTorrent.ti_ptr()
+        val mine = atp.info_hashes
+        val theirs = ti.info_hashes()
+        // the resume data must be this torrent's (qBittorrent checks the same)
+        val v1Differs = mine.has_v1() && mine.getV1().to_hex() != theirs.getV1().to_hex()
+        val v2Differs = mine.has_v2() && mine.getV2().to_hex() != theirs.getV2().to_hex()
+        if (v1Differs || v2Differs) error(fr.lillite.partage.core.i18n.Texts.get("bt.import.otherResume"))
+        atp.set_ti(ti)
+        // « revérifier »: the renamed files and priorities stay, the pieces it had are checked again
+        if (recheck) {
+            atp.set_have_pieces(org.libtorrent4j.swig.bitfield())
+            atp.set_verified_pieces(org.libtorrent4j.swig.bitfield())
+            atp.set_unfinished_pieces(org.libtorrent4j.swig.int_bitfield_map())
+            // a torrent added with « skip hash check » would still trust every piece
+            atp.flags = atp.flags.and_(TorrentFlags.SEED_MODE.inv())
+        }
+        val trackers = fromTorrent.trackers
+        if (atp.trackers.size == 0) for (i in 0 until trackers.size) atp.trackers.add(trackers.get(i))
+        if (!isPrivate(atp)) t.extraTrackers.filter { Trackers.valid(it) }.forEach { atp.trackers.add(it) }
+        return atp
+    }
+
+    /** Totals and dates of a client whose resume data libtorrent cannot read (Transmission, µTorrent). */
+    private fun importTotals(atp: add_torrent_params, t: ImportedTorrent) {
+        if (t.uploaded > 0) atp.total_uploaded = t.uploaded
+        if (t.downloaded > 0) atp.total_downloaded = t.downloaded
+        if (t.seedingSeconds > 0) atp.seeding_time = t.seedingSeconds.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        if (t.activeSeconds > 0) atp.active_time = t.activeSeconds.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        if (t.addedAt > 0) atp.added_time = t.addedAt
+        if (t.doneAt > 0) atp.completed_time = t.doneAt
+        if (!isPrivate(atp)) t.extraTrackers.filter { Trackers.valid(it) }.forEach { atp.trackers.add(it) }
+    }
+
+    /**
+     * LF-5: one torrent in qBittorrent's « BT_backup » form (« <id>.torrent », « <id>.fastresume »),
+     * or null when it has no metadata yet or its resume data is not written.
+     */
+    fun exportForQbittorrent(id: String): Pair<ByteArray, ByteArray>? {
+        val torrent = exportTorrent(id) ?: return null
+        val resume = File(resumeDir, "$id.resume").takeIf { it.isFile }?.readBytes() ?: return null
+        val m = meta[id]
+        val (stopped, path) = withHandle(id) { h ->
+            val f = h.status().flags()
+            (f.and_(TorrentFlags.PAUSED).non_zero() && !f.and_(TorrentFlags.AUTO_MANAGED).non_zero()) to h.savePath()
+        }?.takeIf { it.second.isNotBlank() } ?: return null // without its folder qBittorrent would turn on its automatic mode
+        val labels = QbtBackup.Labels(
+            name = m.displayName, comment = m.comment, category = m.category, tags = m.tags,
+            // written, so that qBittorrent keeps the files where they are (an empty one turns on its automatic mode)
+            savePath = path,
+            ratioLimit = m.ratioTarget, seedMinutes = m.seedMinutes, firstLast = m.firstLast == true,
+            finished = m.completedAt > 0, stopped = stopped,
+        )
+        return torrent to QbtBackup.fastresume(resume, labels)
+    }
+
+    /** LF-5: what [exportAllForQbittorrent] wrote, and the torrents it could not (no metadata yet, no resume data). */
+    class QbtExport(val files: Map<String, ByteArray>, val exported: Int, val skipped: List<String>)
+
+    /**
+     * LF-5: every torrent of the list as a « BT_backup » folder (file name to bytes), queue order
+     * kept. Fresh resume data is asked of every torrent first, and waited for (at most [waitMs]).
+     */
+    fun exportAllForQbittorrent(waitMs: Long = exportWaitMs): QbtExport {
+        val ids = synchronized(sessionLock) {
+            val list = ArrayList<Pair<Int, String>>()
+            forEachHandle { h ->
+                val id = idOf(h)
+                list += h.swig().queue_position_ex() to id
+                if (h.status().hasMetadata()) {
+                    awaitingResume += id
+                    h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
+                }
+            }
+            list.sortedWith(compareBy({ if (it.first < 0) Int.MAX_VALUE else it.first }, { it.second })).map { it.second }
+        }
+        val deadline = System.currentTimeMillis() + waitMs
+        // a torrent removed meanwhile never answers: only those still in the list are waited for
+        while (ids.any { it in awaitingResume && synchronized(sessionLock) { handle(it) } != null } && System.currentTimeMillis() < deadline) Thread.sleep(exportPollMs)
+        val out = linkedMapOf<String, ByteArray>()
+        val done = ArrayList<String>()
+        val skipped = ArrayList<String>()
+        ids.forEach { id ->
+            val pair = exportForQbittorrent(id)
+            if (pair == null) {
+                skipped += id
+                return@forEach
+            }
+            out["$id.torrent"] = pair.first
+            out["$id.fastresume"] = pair.second
+            done += id
+        }
+        out["queue"] = QbtBackup.queueFile(done)
+        return QbtExport(out, done.size, skipped)
+    }
+
+    /**
+     * LF-6: the trackers of a torrent of the list replaced by [tiers] (its identity does not change).
+     * False when it is not in the list.
+     */
+    fun replaceTrackers(id: String, tiers: List<List<String>>): Boolean = withHandle(id) { h ->
+        val entries = tiers.flatMapIndexed { tier, urls ->
+            urls.map { it.trim() }.filter { Trackers.valid(it) }.distinct().map { AnnounceEntry(it).also { e -> e.tier(tier.coerceAtMost(Short.MAX_VALUE.toInt()).toShort()) } }
+        }
+        h.replaceTrackers(entries)
+        h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
+        entries.groupBy { it.tier().toInt() }.toSortedMap().values.map { l -> l.map { it.url() } }
+    }?.let { kept ->
+        // the kept .torrent too (out of the lock), so that the editor and « Enregistrer le .torrent » show the new ones
+        File(torrentsDir, "$id.torrent").takeIf { it.isFile }?.let { f ->
+            runCatching {
+                val bytes = f.readBytes()
+                f.writeBytesAtomically(fr.lillite.partage.core.TorrentEditor.apply(bytes, fr.lillite.partage.core.TorrentEditor.read(bytes).copy(tiers = kept)).bytes)
+            }
+        }
+        true
+    } ?: false
+
+    /** LF-8: torrents like [id] in the list, the history and the DHT index, the surest first. */
+    fun similarTo(id: String, max: Int = 100): List<SimilarTorrents.Match> {
+        // native calls under the lock (stop() cannot race them), the file lists copied out of it
+        val (me, list) = synchronized(sessionLock) {
+            val mine = handle(id)?.let { factsOf(it, SIMILAR_LIST) } ?: return emptyList()
+            val l = ArrayList<SimilarTorrents.Facts>()
+            forEachHandle { h -> runCatching { factsOf(h, SIMILAR_LIST) }.getOrNull()?.let(l::add) }
+            mine to l
+        }
+        val known = list.mapTo(HashSet()) { it.id }
+        val past = history.entries.value.filter { it.id !in known }.map {
+            SimilarTorrents.Facts(it.id, it.name, it.v1Hash, it.v2Hash, size = it.size, where = SIMILAR_HISTORY)
+        }
+        val words = SimilarTorrents.normalName(me.name).split(' ').filter { it.length >= 3 }.take(4).joinToString(" ")
+        val dht = if (words.isBlank()) emptyList() else runCatching { dhtIndex.search(fr.lillite.partage.core.index.IndexQuery(words), limit = 200) }.getOrDefault(emptyList())
+            .map { SimilarTorrents.Facts(it.hash, it.name, v1Hash = it.hash.takeIf { h -> h.length == 40 }, size = it.size, where = SIMILAR_DHT) }
+        return SimilarTorrents.find(me, list + past + dht, max)
+    }
+
+    private fun factsOf(h: TorrentHandle, where: String): SimilarTorrents.Facts? {
+        if (!h.isValid) return null
+        val id = idOf(h)
+        val hashes = h.swig().info_hashes()
+        val ti = h.torrentFile()
+        val files = ArrayList<Pair<String, Long>>()
+        val roots = HashSet<String>()
+        if (ti != null) {
+            val fs = ti.files()
+            val raw = fs.swig()
+            for (i in 0 until fs.numFiles()) {
+                if (fs.padFileAt(i)) continue
+                files += fs.filePath(i) to fs.fileSize(i)
+                if (hashes.has_v2()) raw.root(i).takeIf { !it.is_all_zeros() }?.let { roots += it.to_hex() }
+            }
+        }
+        return SimilarTorrents.Facts(
+            id = id,
+            name = ti?.name()?.takeIf { it.isNotBlank() } ?: nameOf(h, id),
+            v1Hash = if (hashes.has_v1()) hashes.getV1().to_hex() else null,
+            v2Hash = if (hashes.has_v2()) hashes.getV2().to_hex() else null,
+            files = files,
+            fileRoots = roots,
+            size = ti?.totalSize() ?: 0,
+            where = where,
+        )
     }
 
     // ---- Lot 3b : trackers, débits, planification, sécurité (LD-1 à LD-38) ----
@@ -5367,6 +5738,9 @@ internal const val REMEMBERED_PEERS = 10
 
 /** Nodes in the DHT table at which it is saved early, once per start (CX-17). */
 internal const val DHT_EARLY_SAVE_NODES = 50
+
+/** RS-38: routing table size whose time from the start is measured ([TorrentEngine.dhtHundredNodes]). */
+const val DHT_HUNDRED_NODES = 100
 
 /** BEP 51 samples asked per second by the DHT crawler, normally and on the charger (RS-13). */
 internal const val CRAWL_RATE = 4

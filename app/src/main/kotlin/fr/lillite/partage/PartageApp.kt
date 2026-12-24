@@ -26,7 +26,7 @@ class PartageApp : Application() {
         private set
 
     /** The user's seedboxes, one store for the whole app (sending, and the search of RS-19). */
-    val seedboxes: SeedboxStore by lazy { SeedboxStore(this) }
+    val seedboxes: SeedboxStore by lazy { SeedboxStore.shared(this) }
     lateinit var crashes: CrashReports
     lateinit var updater: fr.lillite.partage.update.Updater
         private set
@@ -149,6 +149,9 @@ class PartageApp : Application() {
         EmuleAutoProfile.install(this)
         // EM-18: start time of eMule for « État d'eMule », and the gentle self-repair
         EmuleHealthWatch.install(this)
+        fr.lillite.partage.remote.RemoteFinishWatch.install(this)
+        // LE-46..LE-51: notifications by Telegram and e-mail, and the bot (nothing until set up)
+        fr.lillite.partage.notify.RemoteNotify.install(this)
         watchNetwork()
         // Lot A: settings history, network profiles, rules, stop when done, traffic, scheduled backups.
         io.launch { runCatching { engines.automation.start() }.onFailure { Journal.w("Automatisation", "Démarrage impossible", it) } }

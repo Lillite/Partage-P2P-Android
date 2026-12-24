@@ -261,6 +261,16 @@ dependencies {
     implementation(libs.lifecycle.service)
     implementation(libs.core.ktx)
     implementation(libs.coroutines.android)
+    // Cahier LG (lot 6a): the built-in player. ExoPlayer plays (MKV, MP4, WebM, TS, audio), media3-ui
+    // draws the picture and the subtitles with their styles, media3-session gives the notification,
+    // the headset and lock-screen controls, the inspector reads the facts and the frames of a file
+    // without playing it. HLS, DASH, RTSP and the transformer stay out (LG-23: nothing the app uses).
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.ui)
+    implementation(libs.media3.session)
+    implementation(libs.media3.inspector)
+    implementation(libs.media3.inspector.frame)
+    implementation(libs.coroutines.guava)
     implementation(libs.serialization.json)
     implementation(libs.slf4j.nop)
     // QR codes of ed2k links (Détails › Liens)
@@ -279,6 +289,8 @@ dependencies {
     // Tests sur Android (émulateur de la CI) : écrans Compose, liens, fuite de l'écran principal.
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
+    // AC-5 (lot L4): Accessibility Test Framework checks on the main screens
+    androidTestImplementation(libs.compose.ui.test.junit4.accessibility)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.ext.junit)

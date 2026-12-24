@@ -5,6 +5,7 @@
 #          eMuleAI dernière version et version de référence (EmuleAiInteropTest, ~30 min)
 #   I2P : i2psnark (I2psnarkInteropTest)
 #   DHT Vuze : BiglyBT (VuzeBiglyBtInteropTest)
+#   Clients distants : qBittorrent, Transmission 4.0, Transmission récent pilotés par l'appli (RemoteInteropTest)
 #   Tribler : sa communauté Content Discovery, sur py-ipv8 (TriblerInteropTest)
 # Résultats : branche « tableaux » (interop/), page publique, badge du README, ticket si une case
 # réussie la veille échoue. Une PR qui touche ces tests les lance aussi, sans rien publier.
@@ -36,6 +37,8 @@ on:
       - 'native/build-tunnels.sh'
       - 'native/patches/ipv8-rust-tunnels/**'
       - 'net-bittorrent/webui-tests/**'
+      - 'search/interop/**'
+      - 'search/src/test/kotlin/fr/lillite/partage/search/seedbox/remote/interop/**'
       - 'net-bittorrent/src/main/resources/fr/lillite/partage/bittorrent/webui/**'
       - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/WebUiBrowserTest.kt'
       - '.github/workflows/interop.yml'
@@ -367,6 +370,46 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
+  clients-distants:
+    name: Clients distants (qBittorrent, Transmission 4.0, Transmission)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+      - name: Lancer les vrais clients
+        run: |
+          mkdir -p "$RUNNER_TEMP/resultats"
+          search/interop/clients-distants.sh | tee "$RUNNER_TEMP/versions.txt"
+          python3 -I -c 'import json,sys; print(json.dumps({l.split("=",1)[0]: l.split("=",1)[1].strip() for l in open(sys.argv[1]) if "=" in l}))' "$RUNNER_TEMP/versions.txt" > "$RUNNER_TEMP/resultats/versions-clients-distants.json"
+      - name: Pilotage à distance contre les vrais clients
+        run: ./gradlew :search:test --tests 'fr.lillite.partage.search.seedbox.remote.interop.*'
+      - name: Journaux des clients
+        if: failure()
+        run: |
+          tail -n 80 build/clients-distants/*.log 2>/dev/null || true
+          # sans le mot de passe temporaire de qBittorrent
+          docker logs qbt 2>&1 | sed 's/session: .*/session: ***/' | tail -n 80 || true
+          docker logs tr41 2>&1 | tail -n 80 || true
+      - name: Résultats
+        if: always()
+        run: cp -r search/build/test-results/test "$RUNNER_TEMP/resultats/junit" 2>/dev/null || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: interop-clients-distants
+          path: ${{ runner.temp }}/resultats/
+          retention-days: 30
+
   tribler:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Recherche contre Tribler
@@ -458,7 +501,7 @@ jobs:
 
   matrice:
     name: Matrice et publication
-    needs: [bittorrent, amule, emuleai, i2psnark, biglybt-dht, qbittorrent-api, tribler, tunnels-tribler]
+    needs: [bittorrent, amule, emuleai, i2psnark, biglybt-dht, qbittorrent-api, clients-distants, tribler, tunnels-tribler]
     if: (always()) && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -485,6 +528,7 @@ jobs:
           R_I2PSNARK: ${{ needs.i2psnark.result }}
           R_BIGLYBT_DHT: ${{ needs.biglybt-dht.result }}
           R_QBT_API: ${{ needs.qbittorrent-api.result }}
+          R_DISTANTS: ${{ needs.clients-distants.result }}
           R_TRIBLER: ${{ needs.tribler.result }}
           R_TUNNELS: ${{ needs.tunnels-tribler.result }}
         run: |
@@ -500,6 +544,7 @@ jobs:
           absent i2psnark "$R_I2PSNARK" I2P i2psnark
           absent biglybt-dht "$R_BIGLYBT_DHT" "DHT Vuze" BiglyBT
           absent qbittorrent-api "$R_QBT_API" "API qBittorrent" qbittorrent-api
+          absent clients-distants "$R_DISTANTS" "Clients distants" "qBittorrent et Transmission"
           absent tribler "$R_TRIBLER" Tribler Tribler
           absent tunnels-tribler "$R_TUNNELS" "Tunnels Tribler" py-ipv8
       - name: Ajouter cette nuit au tableau

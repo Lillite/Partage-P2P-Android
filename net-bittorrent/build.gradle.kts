@@ -71,6 +71,8 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
     testImplementation(libs.junit)
+    // LE-43: the remote-client code of the app drives this API, as it drives qBittorrent
+    testImplementation(project(":search"))
     testImplementation(libs.coroutines.test)
     // LH-14: the anonymous download test drives the real tunnels of Tribler (pure Kotlin module)
     testImplementation(project(":net-tribler"))

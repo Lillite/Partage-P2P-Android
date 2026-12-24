@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- CF-62 (lot L4, AC-2 to AC-6): the texts TalkBack reads, in English. -->
+<resources>
+    <string name="ac_active">on</string>
+    <string name="ac_desactive">off</string>
+    <string name="ac_selectionner">select</string>
+    <string name="ac_deselectionner">deselect</string>
+    <string name="ac_ouvrir">open</string>
+    <string name="ac_ouvrir_actions">open the actions</string>
+    <string name="ac_action_selectionner">Select</string>
+    <string name="ac_action_deselectionner">Deselect</string>
+    <string name="ac_aide">open the help</string>
+    <string name="ac_elargir_liste">Widen the list</string>
+    <string name="ac_elargir_detail">Widen the detail</string>
+</resources>

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -58,6 +59,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -116,7 +123,10 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
     var state by rememberSaveable { mutableStateOf(Ed2kStateFilter.ALL) }
     var sort by rememberSaveable { mutableStateOf(Sort.ADDED) }
     var selected by remember { mutableStateOf(setOf<String>()) }
-    var detail by remember { mutableStateOf<String?>(null) }
+    // GE-3/GE-5: the open download is kept across a rotation or a fold
+    var detail by rememberSaveable { mutableStateOf<String?>(null) }
+    // a download removed while its detail is open (from the selection bar beside it): the detail closes
+    androidx.compose.runtime.LaunchedEffect(detail, all) { if (detail != null && all.isNotEmpty() && all.none { it.id == detail }) detail = null }
     var dialog by remember { mutableStateOf<String?>(null) }
     var sortMenu by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -124,7 +134,33 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
     val list = all.filter { (category < 0 || it.category == category) && state.accepts(it) }.sortedWith(sort.comparator)
     val selecting = selected.isNotEmpty()
 
-    Box(Modifier.fillMaxSize()) {
+    // GE-6: keyboard shortcuts (Ctrl+A select all, Space pause or resume, Delete, Escape); no search field here
+    fun pauseOrResume() {
+        val chosen = all.filter { it.id in selected }
+        val resume = chosen.all { it.status == fr.lillite.partage.ed2k.DownloadStatus.PAUSED || it.status == fr.lillite.partage.ed2k.DownloadStatus.STOPPED }
+        if (resume) vm.ed2kResume(selected) else vm.ed2kPause(selected)
+    }
+    val keys = Modifier.onKeyEvent { e ->
+        if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+        when (ListKeys.action(e.key, e.isCtrlPressed, selecting)) {
+            ListKeys.Action.SELECT_ALL -> selected = list.map { it.id }.toSet()
+            ListKeys.Action.PAUSE_OR_RESUME -> pauseOrResume()
+            ListKeys.Action.DELETE -> dialog = "delete"
+            ListKeys.Action.END_SELECTION -> selected = emptySet()
+            ListKeys.Action.SEARCH, null -> return@onKeyEvent false
+        }
+        true
+    }
+    // GE-2 / LF-9: on a wide screen the detail of the touched download opens beside the list
+    val layout = rememberListDetail()
+    val wide = layout.wide
+    ListDetailLayout(
+        layout, paneOpen = detail != null, onClosePane = { detail = null }, Modifier.then(keys).keyboardFocusHere(),
+        pane = {
+            // keyed by id: another download starts on its own first tab
+            detail?.let { id -> androidx.compose.runtime.key(id) { Ed2kDetailScreen(vm, id, inline = true) { detail = null } } }
+        },
+    ) {
         Column(Modifier.fillMaxSize()) {
             if (selecting) {
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -205,8 +241,18 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
                                 Modifier.fillMaxWidth()
                                     .background(if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
                                     .combinedClickable(
+                                        // AC-3: TalkBack says what a tap and a long press do, and offers pause and selection
+                                        onClickLabel = appText(if (!selecting) R.string.ac_ouvrir else if (isSel) R.string.ac_deselectionner else R.string.ac_selectionner),
+                                        onLongClickLabel = appText(R.string.ac_selectionner),
                                         onClick = { if (selecting) selected = if (isSel) selected - d.id else selected + d.id else detail = d.id },
                                         onLongClick = { selected = selected + d.id },
+                                    )
+                                    .rowActions(
+                                        if (d.finished) null
+                                        else appText(if (paused) R.string.em_emuledownloads_reprendre else R.string.em_emuledownloads_pause2) to {
+                                            if (paused) vm.ed2kResume(listOf(d.id)) else vm.ed2kPause(listOf(d.id))
+                                        },
+                                        appText(if (isSel) R.string.ac_action_deselectionner else R.string.ac_action_selectionner) to { selected = if (isSel) selected - d.id else selected + d.id },
                                     ),
                             ) { DownloadRow(d, categories) }
                         }
@@ -237,7 +283,7 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
         "history" -> HistoryScreen(vm) { dialog = null }
         "categories" -> CategoriesScreen(vm) { dialog = null }
     }
-    detail?.let { id -> Ed2kDetailScreen(vm, id) { detail = null } }
+    detail?.takeIf { !wide }?.let { id -> androidx.compose.runtime.key(id) { Ed2kDetailScreen(vm, id) { detail = null } } }
 }
 
 @Composable
@@ -505,7 +551,7 @@ private val DETAIL_TABS: List<String>
 
 /** Full-screen detail of one eMule download: Infos, Sources, Parties, Notes, Liens. */
 @Composable
-fun Ed2kDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit) {
+fun Ed2kDetailScreen(vm: MainViewModel, id: String, inline: Boolean = false, onClose: () -> Unit) {
     val all by vm.ed2kDownloads.collectAsState()
     val categories by vm.ed2kCategories.collectAsState()
     val d = all.firstOrNull { it.id == id }
@@ -513,7 +559,8 @@ fun Ed2kDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<String?>(null) }
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    // GE-2: on a wide screen the detail sits beside the list (inline); elsewhere it covers the screen, as before
+    val page: @Composable () -> Unit = {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -527,6 +574,10 @@ fun Ed2kDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit) {
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, appText(R.string.em_emuledownloads_plus_actions)) }
                         DropdownMenu(menu, { menu = false }) {
+                            if (d != null && fr.lillite.partage.core.media.SubtitleNeighbours.isMedia(d.name)) {
+                                DropdownMenuItem({ Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lecteur_lire)) }, { vm.ed2kPlay(id)
+                                    menu = false })
+                            }
                             DropdownMenuItem({ Text(if (d?.finished == true) appText(R.string.em_emuledownloads_ouvrir) else appText(R.string.em_emuledownloads_apercu_ouvrir_debut)) }, { vm.ed2kOpen(id); menu = false })
                             if (d != null && !d.finished) {
                                 DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_arreter_oublie_sources)) }, { vm.ed2kStop(listOf(id)); menu = false })
@@ -562,6 +613,12 @@ fun Ed2kDetailScreen(vm: MainViewModel, id: String, onClose: () -> Unit) {
                 }
             }
         }
+    }
+    if (inline) {
+        // beside the list: ListDetailLayout gives the back gesture to its close
+        page()
+    } else {
+        Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) { page() }
     }
 
     when (dialog) {
@@ -609,12 +666,12 @@ private fun InfoLine(label: String, value: String) {
 
 @Composable
 private fun SwitchLine(title: String, help: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title)
             Text(help, style = MaterialTheme.typography.bodySmall)
         }
-        androidx.compose.material3.Switch(on, onChange)
+        androidx.compose.material3.Switch(on, null)
     }
 }
 

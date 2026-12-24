@@ -354,6 +354,7 @@ public class PeerConnection extends Connection {
         private static final int MULTIP_OFFSET = 5;
         private static final int SRC_EXT_OFFSET = 10;
         private static final int CAPTHA_OFFSET = 11;
+        private static final int FILE_IDENT_OFFSET = 13;
 
         public boolean supportCaptcha() {
             return ((value >> CAPTHA_OFFSET) & 0x01) == 1;
@@ -373,7 +374,21 @@ public class PeerConnection extends Connection {
         }
 
         public boolean supportLargeFiles() {
-            return ((value >> LARGE_FILE_OFFSET) & 0x01) == 0;
+            return ((value >> LARGE_FILE_OFFSET) & 0x01) == 1;
+        }
+
+        /** eMule 0.50 file identifiers (OP_MULTIPACKET_EXT2, OP_HASHSETREQUEST2…). */
+        public boolean supportFileIdentifiers() {
+            return ((value >> FILE_IDENT_OFFSET) & 0x01) == 1;
+        }
+
+        public void setFileIdentifiers() {
+            value |= 1 << FILE_IDENT_OFFSET;
+        }
+
+        /** eMule's Kad version nibble (bits 0 to 3). */
+        public void setKadVersion(int version) {
+            value = (value & ~0x0F) | (version & 0x0F);
         }
 
         public void setCaptcha() {
@@ -445,6 +460,10 @@ public class PeerConnection extends Connection {
         public boolean acceptsComments() { return misc1.acceptCommentVer >= 1; }
         /** AICH support announced by the client (eMule: bit 0). */
         public boolean supportsAich() { return (misc1.aichVersion & 0x01) != 0; }
+        /** File identifiers announced by the client (misc options 2, bit 13), whatever our setting. */
+        public boolean supportsFileIdentifiers() { return misc2.supportFileIdentifiers(); }
+        /** Large files (above 4 GB) announced by the client (misc options 2, bit 4). */
+        public boolean supportsLargeFiles() { return misc2.supportLargeFiles(); }
     }
 
     /**
@@ -513,6 +532,13 @@ public class PeerConnection extends Connection {
         mo2.setLargeFiles();
         if (session.settings.sourceExchange) mo2.setSourceExt2();
         mo2.setCrypt(session.obfuscationMode);
+        // with this bit eMule no longer sends OP_REQUESTFILENAME, OP_SETREQFILEID nor
+        // OP_HASHSETREQUEST to us, only OP_MULTIPACKET_EXT2 and OP_HASHSETREQUEST2 (answered below)
+        if (session.settings.fileIdentifiers) mo2.setFileIdentifiers();
+        // RS-44: our Kad version, as eMule announces it (it decides OP_FWCHECKUDPREQ and the TCP
+        // OP_KAD_FWTCPCHECK_ACK, which we answer and read); 0 without Kad or in the 0x05 fallback
+        org.dkf.jed2k.kad.DhtTracker kad = session.getDhtTracker();
+        if (kad != null && !kad.isLegacyKad()) mo2.setKadVersion(kad.getKadVersion());
 
         hello.properties.add(Tag.tag(Tag.CT_EMULE_VERSION, null, (int)Utils.makeFullED2KVersion(ClientSoftware.SO_AMULE.value,
                 session.getModMajorVersion(),
@@ -683,7 +709,7 @@ public class PeerConnection extends Connection {
         // will throw exception and close socket if transfer not in appropriate state
         if (t != null) {
             t.attachPeer(this);
-            write(fileRequest(t));
+            requestFile(t);
         }
     }
 
@@ -694,8 +720,48 @@ public class PeerConnection extends Connection {
         if (banned()) return;
         handshakeDone();
         if (transfer != null) {
-            write(fileRequest(transfer));
+            requestFile(transfer);
         }
+    }
+
+    /**
+     * Asks the client for [t]: one OP_MULTIPACKET_EXT2 (name, status and sources) when it
+     * announces file identifiers, as eMule 0.50 does, else the plain OP_REQUESTFILENAME.
+     */
+    private void requestFile(Transfer t) {
+        if (!supportsFileIdentifiers()) {
+            write(fileRequest(t));
+            return;
+        }
+        boolean status = t.size() > Constants.PIECE_SIZE;
+        int sx = session.sourceExchange.wantAsk(this, t);
+        if (sx >= 0) {
+            session.sourceExchange.markAsked(this, t);
+            sxInRequest = true;
+        }
+        write(new MultiPacketExt2(identifierOf(t), fileRequest(t), status, sx));
+    }
+
+    /** Our identifier of [t]: its MD4 and size, and its AICH root only when a link gave it. */
+    private FileIdentifier identifierOf(Transfer t) {
+        byte[] aich = null;
+        ClientExtension ext = session.clientExtension;
+        if (ext != null) {
+            try {
+                aich = ext.aichRootFor(t.getHash());
+            } catch (RuntimeException e) {
+                log.warn("[ident] extension {}", e.toString());
+            }
+        }
+        return new FileIdentifier(t.getHash(), t.size(), aich);
+    }
+
+    /** The source request went inside our OP_MULTIPACKET_EXT2: its answer may still come. */
+    private boolean sxInRequest = false;
+
+    /** The client announced file identifiers, and we use them (Settings.fileIdentifiers). */
+    public boolean supportsFileIdentifiers() {
+        return session.settings.fileIdentifiers && remotePeerInfo.misc2.supportFileIdentifiers();
     }
 
     /** Our file request; with our parts when the other client reads extended requests. */
@@ -740,6 +806,10 @@ public class PeerConnection extends Connection {
     @Override
     public void onUnknownPacket(org.dkf.jed2k.protocol.UnknownPacket value) throws JED2KException {
         log.debug("{} << packet {}", endpoint, value);
+        if (value.payload != null && value.protocol == (byte) 0xC5 && (value.opcode == OP_FWCHECKUDPREQ || value.opcode == OP_KAD_FWTCPCHECK_ACK)) {
+            onKadTcp(value.opcode, value.payload);
+            return;
+        }
         if (value.payload != null && value.protocol == (byte) 0xC5 && session.sourceExchange.onPacket(this, value.opcode, value.payload)) return;
         if (value.payload != null && value.protocol == (byte) 0xC5 && value.opcode == OP_FILEINCSTATUS) {
             onFileIncStatus(value.payload);
@@ -765,6 +835,12 @@ public class PeerConnection extends Connection {
 
     /** Queues a packet built by the upload handler. */
     public void send(org.dkf.jed2k.protocol.RawPacket p) {
+        lastSend = Time.currentTime();
+        write(p);
+    }
+
+    /** Queues one of jed2k's packet classes built by the upload handler (OP_MULTIPACKETANSWER_EXT2…). */
+    public void sendPacket(org.dkf.jed2k.protocol.Serializable p) {
         lastSend = Time.currentTime();
         write(p);
     }
@@ -986,19 +1062,73 @@ public class PeerConnection extends Connection {
                 , value);
 
         if (transfer != null && value.hash.equals(transfer.getHash())) {
-            if (transfer.size() <= Constants.PIECE_SIZE) {
-                // eMule's SendFileRequest: no OP_SETREQFILEID for a file of one part (eMuleAI
-                // answers it with "no file"); the source has the whole part.
-                log.debug("one-part file, no status request >> {}", endpoint);
-                FileStatusAnswer whole = new FileStatusAnswer();
-                whole.hash.assign(transfer.getHash());
-                onClientFileStatusAnswer(whole);
-                return;
-            }
-            log.debug("file status request >> {}", endpoint);
-            write(new FileStatusRequest(transfer.getHash()));
+            askStatus();
         } else {
             close(ErrorCode.NO_TRANSFER);
+        }
+    }
+
+    /** The name came: ask for the part status (or take it as whole for a one-part file). */
+    private void askStatus() throws JED2KException {
+        if (transfer.size() <= Constants.PIECE_SIZE) {
+            // eMule's SendFileRequest: no OP_SETREQFILEID for a file of one part (eMuleAI
+            // answers it with "no file"); the source has the whole part.
+            log.debug("one-part file, no status request >> {}", endpoint);
+            FileStatusAnswer whole = new FileStatusAnswer();
+            whole.hash.assign(transfer.getHash());
+            onClientFileStatusAnswer(whole);
+            return;
+        }
+        log.debug("file status request >> {}", endpoint);
+        write(new FileStatusRequest(transfer.getHash()));
+    }
+
+    /**
+     * An AICH root [aich] the source gave for our transfer (in OP_MULTIPACKETANSWER_EXT2): another
+     * root than the link's is another file (eMule's CompareRelaxed), the connection is closed and
+     * false returned; else it counts as a vote, exactly like OP_AICHFILEHASHANS.
+     */
+    private boolean aichAnswer(byte[] aich) {
+        ClientExtension ext = session.clientExtension;
+        if (ext == null) return true;
+        byte[] ours = null;
+        try {
+            ours = ext.aichRootFor(transfer.getHash());
+        } catch (RuntimeException e) {
+            log.warn("[ident] extension {}", e.toString());
+        }
+        if (ours != null && !java.util.Arrays.equals(ours, aich)) {
+            close(ErrorCode.WRONG_FILE_IDENTIFIER);
+            return false;
+        }
+        byte[] p = new byte[16 + FileIdentifier.AICH_SIZE];
+        System.arraycopy(transfer.getHash().getValue(), 0, p, 0, 16);
+        System.arraycopy(aich, 0, p, 16, FileIdentifier.AICH_SIZE);
+        try {
+            ext.onPacket(this, (byte) 0xC5, MultiPacketAnswerExt2.OP_AICHFILEHASHANS, p);
+        } catch (RuntimeException e) {
+            log.warn("[ident] extension {}", e.toString());
+        }
+        return true;
+    }
+
+    /** OP_MULTIPACKETANSWER_EXT2: name, status and the AICH root of the file we asked for. */
+    @Override
+    public void onClientMultiPacketAnswerExt2(MultiPacketAnswerExt2 value) throws JED2KException {
+        log.debug("{} << {}", endpoint, value);
+        if (transfer == null || !value.id.md4.equals(transfer.getHash()) || (value.id.size != 0 && value.id.size != transfer.size())) {
+            close(ErrorCode.NO_TRANSFER);
+            return;
+        }
+        // the identifier's root, then a legacy 0x9D: both as OP_AICHFILEHASHANS, as eMule's
+        // ProcessAICHFileHash (one vote per address, so the second only replaces the first)
+        if (value.id.aich != null && !aichAnswer(value.id.aich)) return;
+        if (value.aichAnswer != null && !aichAnswer(value.aichAnswer)) return;
+        if (value.status != null) {
+            onClientFileStatusAnswer(value.status);
+        } else {
+            // no status in it (one part, or a client that left it out): as after OP_REQFILENAMEANSWER
+            askStatus();
         }
     }
 
@@ -1036,12 +1166,15 @@ public class PeerConnection extends Connection {
                 // keep the link a minute (the request goes out from the client extension).
                 if (remotePeerInfo.supportsAich() && transfer.hasAichPendingIn(remotePieces)) {
                     holdForAich = true;
+                    sxInRequest = false;
                     closeAt = Time.currentTime() + Time.seconds(60);
                     session.sourceExchange.maybeAsk(this, transfer);
                     return;
                 }
                 // its other sources may have what we need: wait a little for the answer before closing
-                if (session.sourceExchange.maybeAsk(this, transfer)) {
+                boolean askedBefore = sxInRequest;
+                sxInRequest = false;
+                if (askedBefore || session.sourceExchange.maybeAsk(this, transfer)) {
                     closeAt = Time.currentTime() + Time.seconds(20);
                 } else {
                     close(ErrorCode.NO_NEEDED_PARTS);
@@ -1049,6 +1182,7 @@ public class PeerConnection extends Connection {
                 return;
             }
             if (peer != null) peer.noNeededSince = 0;
+            sxInRequest = false;
             picker.addAvailability(remotePieces);
             availabilityCounted = true;
             session.sourceExchange.maybeAsk(this, transfer);
@@ -1058,7 +1192,11 @@ public class PeerConnection extends Connection {
                 // part hashes already known (an earlier source, or the link's p=)
                 startUploadOrRequest();
             } else if (transfer.size() >= Constants.PIECE_SIZE) {
-                write(new HashSetRequest(transfer.getHash()));
+                if (supportsFileIdentifiers() && !legacyHashSet) {
+                    write(new HashSetRequest2(identifierOf(transfer), HashSetRequest2.MD4));
+                } else {
+                    write(new HashSetRequest(transfer.getHash()));
+                }
             } else {
                 // file contains only one getHash, so set getHash set with that one getHash
                 final Hash h = value.hash;
@@ -1079,6 +1217,42 @@ public class PeerConnection extends Connection {
         }
     }
 
+    /**
+     * OP_MULTIPACKET_EXT2: an eMule 0.50+ client asks at once for the name, status and sources of
+     * a file. Answered by the upload handler (OP_MULTIPACKETANSWER_EXT2), else OP_FILEREQANSNOFIL
+     * with the plain hash as eMule does; an unreadable identifier is ignored, the connection kept.
+     */
+    @Override
+    public void onClientMultiPacketExt2(MultiPacketExt2 value) throws JED2KException {
+        log.debug("{} << {}", endpoint, value);
+        if (!value.valid) return;
+        UploadHandler u = session.uploadHandler;
+        if (u != null && u.onMultiPacketExt2(this, value)) {
+            // eMule sends the sources in their own packet
+            if (value.sxVersion >= 0) {
+                try {
+                    session.sourceExchange.onRequest(this, value.sxVersion, value.id.md4.getValue());
+                } catch (RuntimeException e) {
+                    log.debug("[sx] bad request in multipacket from {}: {}", endpoint, e.toString());
+                }
+            }
+            return;
+        }
+        write(new NoFileStatus(value.id.md4));
+    }
+
+    /**
+     * OP_HASHSETREQUEST2: answered by the upload handler (OP_HASHSETANSWER2). eMule drops a client
+     * asking for a file it does not share; we only ignore it, the client may get another file from us.
+     */
+    @Override
+    public void onClientHashSetRequest2(HashSetRequest2 value) throws JED2KException {
+        log.debug("{} << {}", endpoint, value);
+        if (!value.valid) return;
+        UploadHandler u = session.uploadHandler;
+        if (u == null || !u.onHashSetRequest2(this, value)) log.debug("{} hashset request 2 for {} not answered", endpoint, value.id);
+    }
+
     @Override
     public void onClientHashSetRequest(HashSetRequest value)
             throws JED2KException {
@@ -1092,33 +1266,65 @@ public class PeerConnection extends Connection {
             throws JED2KException {
         log.debug("{} << hashset answer", endpoint);
         if (transfer != null) {
-            int pieceCount = transfer.getPicker().getPieceCount();
-            int partsCount = value.getParts().size();
-            // taille multiple exacte de PIECE_SIZE : eMule ajoute le hachage d'une partie vide
-            boolean extraPart = (transfer.size() % Constants.PIECE_SIZE == 0) && partsCount == pieceCount + 1;
-            if (transfer.getHash().equals(value.getHash())
-                    && partsCount > 0
-                    && transfer.getHash().equals(Hash.fromHashSet(value.getParts()))
-                    && (pieceCount == partsCount || extraPart)) {
-                if (extraPart) {
-                    // hachage vérifié sur toutes les parties, on retire la dernière (vide)
-                    ArrayList<Hash> parts = new ArrayList<Hash>(value.getParts());
-                    parts.remove(parts.size() - 1);
-                    transfer.setHashSet(value.getHash(), parts);
-                } else {
-                    transfer.setHashSet(value.getHash(), value.getParts());
-                }
-                startUploadOrRequest();
-            } else {
-                log.warn("incorrect getHash set answer {} for transfer getHash {}"
-                    , value.getHash()
-                    , transfer.getHash());
-                close(ErrorCode.WRONG_HASHSET);
-            }
+            acceptHashSet(value.getHash(), value.getParts());
         } else {
             close(ErrorCode.NO_TRANSFER);
         }
     }
+
+    /** Part hashes [parts] for the file [hash]: checked against the transfer, then the download goes on. */
+    private void acceptHashSet(Hash hash, java.util.Collection<Hash> parts) {
+        int pieceCount = transfer.getPicker().getPieceCount();
+        int partsCount = parts.size();
+        // taille multiple exacte de PIECE_SIZE : eMule ajoute le hachage d'une partie vide
+        boolean extraPart = (transfer.size() % Constants.PIECE_SIZE == 0) && partsCount == pieceCount + 1;
+        if (transfer.getHash().equals(hash)
+                && partsCount > 0
+                && transfer.getHash().equals(Hash.fromHashSet(parts))
+                && (pieceCount == partsCount || extraPart)) {
+            ArrayList<Hash> list = new ArrayList<Hash>(parts);
+            // hachage vérifié sur toutes les parties, on retire la dernière (vide)
+            if (extraPart) list.remove(list.size() - 1);
+            transfer.setHashSet(hash, list);
+            startUploadOrRequest();
+        } else {
+            log.warn("incorrect getHash set answer {} for transfer getHash {}"
+                , hash
+                , transfer.getHash());
+            close(ErrorCode.WRONG_HASHSET);
+        }
+    }
+
+    /** OP_HASHSETANSWER2: the MD4 part hashes we asked for (the AICH ones are not asked for yet). */
+    @Override
+    public void onClientHashSetAnswer2(HashSetAnswer2 value) throws JED2KException {
+        log.debug("{} << {}", endpoint, value);
+        if (transfer == null) {
+            close(ErrorCode.NO_TRANSFER);
+            return;
+        }
+        if (!value.id.md4.equals(transfer.getHash()) || (value.id.size != 0 && value.id.size != transfer.size())) {
+            close(ErrorCode.WRONG_FILE_IDENTIFIER);
+            return;
+        }
+        if (value.md4Parts == null) {
+            // "possibly empty" answer: eMule keeps the client and asks again later; it still
+            // answers the old OP_HASHSETREQUEST, so ask that once on this connection
+            if (!legacyHashSet) {
+                log.debug("{} no MD4 hashset in answer, asking with OP_HASHSETREQUEST", endpoint);
+                legacyHashSet = true;
+                write(new HashSetRequest(transfer.getHash()));
+                return;
+            }
+            log.debug("{} no MD4 hashset in answer", endpoint);
+            close(ErrorCode.WRONG_HASHSET);
+            return;
+        }
+        acceptHashSet(value.md4Root, value.md4Parts);
+    }
+
+    /** OP_HASHSETANSWER2 came without the MD4 set: the part hashes are asked with OP_HASHSETREQUEST on this connection. */
+    private boolean legacyHashSet = false;
 
     @Override
     public void onClientNoFileStatus(NoFileStatus value)
@@ -1171,6 +1377,38 @@ public class PeerConnection extends Connection {
 
     /** eMule mods' OP_FILEINCSTATUS (OP_EMULEPROT): hash, part count, bits of the parts started. */
     public static final byte OP_FILEINCSTATUS = (byte) 0x8E;
+    /** Kad 6+: {@code <intern Kad port 2><extern Kad port 2><sender verify key 4>}, answered over Kad UDP. */
+    public static final byte OP_FWCHECKUDPREQ = (byte) 0xA7;
+    /** Kad 7+: empty, our TCP port was reached by a node we asked (replaces KADEMLIA_FIREWALLED_ACK_RES). */
+    public static final byte OP_KAD_FWTCPCHECK_ACK = (byte) 0xA8;
+
+    /**
+     * RS-44: eMule's TCP Kad opcodes (ListenSocket.cpp), handled only when our hello announced
+     * a Kad version that implies them (not in the 0x05 fallback, which announces none).
+     */
+    private void onKadTcp(byte opcode, byte[] payload) {
+        org.dkf.jed2k.kad.DhtTracker kad = session.getDhtTracker();
+        if (kad == null || kad.isLegacyKad()) return;
+        // the address the connection comes from (eMule's GetConnectIP), not the hello's: a Kad-only
+        // client announces a low ID there
+        java.net.InetSocketAddress from = socketAddress();
+        java.net.InetAddress ip = from != null ? from.getAddress() : null;
+        // bridged peers (IPv6 links, NAT traversal) come through the loopback: not their address
+        if (!(ip instanceof java.net.Inet4Address) || ip.isLoopbackAddress() || ip.isAnyLocalAddress()) return;
+        if (opcode == OP_KAD_FWTCPCHECK_ACK) {
+            kad.tcpFirewallAck(ip);
+            return;
+        }
+        if (payload.length < 8) return;
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(payload).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        int intern = b.getShort() & 0xFFFF;
+        int extern = b.getShort() & 0xFFFF;
+        int senderKey = b.getInt();
+        // eMule tells the asker its result may be biased when it already transfers with it
+        boolean busy = transfer != null || uploadTag != null;
+        kad.answerUdpFirewallCheck(ip, intern, extern, senderKey, busy);
+    }
+
     /** Parts the source has started without having them whole (OP_FILEINCSTATUS). */
     private BitField remoteIncomplete = null;
     private boolean incompleteCounted = false;
@@ -1711,6 +1949,9 @@ public class PeerConnection extends Connection {
         assert transfer == null;
         assert t != null;
         transfer = t;
+        // what was asked for the previous transfer is not this one's
+        sxInRequest = false;
+        legacyHashSet = false;
     }
 
     @Override

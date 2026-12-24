@@ -37,9 +37,14 @@ BEP_INDEX = "https://www.bittorrent.org/beps/bep_0000.html"
 TRIBLER = "https://api.github.com/repos/Tribler/tribler/releases/latest"
 AGENT = "Partage-P2P-veille/1"
 
-# Rythme d'un client : une requête DHT toutes les 50 ms au plus, 400 au total.
+# Rythme d'un client : une requête DHT toutes les 50 ms au plus.
 ECART_DHT = 0.05
-REQUETES_DHT_MAX = 400
+# Au plus 1 600 requêtes (80 s d'envois) : le premier rapport (24 déc. 2026) donnait 918 000
+# nœuds, trop bas. Les recherches s'arrêtaient trop tôt (400 requêtes au plus, arrêt dès qu'un
+# tour ne changeait pas les plus proches) : elles vont maintenant jusqu'à 24 tours et s'arrêtent
+# après deux tours sans changement.
+REQUETES_DHT_MAX = 1600
+TOURS_DHT = 24
 CIBLES = 8
 K = 8
 
@@ -220,7 +225,8 @@ def dht_survey():
         # recherche de client : les plus proches pas encore interrogés, jusqu'à ce que les K plus
         # proches ne changent plus (ou que le budget de requêtes soit épuisé)
         best = None
-        for _round in range(12):
+        same = 0
+        for _round in range(TOURS_DHT):
             near = sorted(seen4.items(), key=lambda kv: distance(kv[0], target))[:K]
             fresh = [(nid, addr) for nid, addr in near if nid not in asked]
             if not fresh or sent >= REQUETES_DHT_MAX:
@@ -230,7 +236,8 @@ def dht_survey():
                 ask(addr, target)
             drain(time.time() + 1.5)
             now = sorted(answered, key=lambda nid: distance(nid, target))[:K]
-            if now == best:
+            same = same + 1 if now == best else 0
+            if same >= 2:
                 break
             best = now
         e = estimate_size([distance(n, target) for n in sorted(answered, key=lambda nid: distance(nid, target))[:K]])
@@ -253,10 +260,14 @@ def wss_list(text):
     return re.findall(r'"(wss://[^"]+)"', m.group(1)) if m else []
 
 
-def same_tracker(url):
-    """Une adresse wss:// sans le port par défaut ni la barre finale, en minuscules."""
-    u = url.strip().lower().rstrip("/")
-    return re.sub(r"^(wss://[^/:]+):443(?=/|$)", r"\1", u)
+def tracker_host(url):
+    """Le serveur d'une adresse wss:// (hôte et port, 443 par défaut), sans le chemin.
+
+    La liste communautaire écrit « wss://hôte:443 » sans chemin, l'appli « wss://hôte/announce » :
+    c'est le même tracker.
+    """
+    m = re.match(r"^wss://(\[[^\]]+\]|[^/:?#\[]+)(?::(\d+))?", url.strip().lower())
+    return (m.group(1), int(m.group(2) or 443)) if m else None
 
 
 def upgrade_request(host, path, key):
@@ -342,7 +353,7 @@ def main():
     out += ["### DHT BitTorrent", ""]
     d = safely("DHT", dht_survey, out)
     if d:
-        out.append("- Taille estimée : %s de nœuds (%d nœuds ont répondu, %d requêtes)" % (human(d["taille"]), d["noeuds"], d["requetes"]))
+        out.append("- Taille estimée (probablement sous-estimée : une recherche qui n'atteint pas les plus proches la fait baisser) : %s de nœuds (%d nœuds ont répondu, %d requêtes)" % (human(d["taille"]), d["noeuds"], d["requetes"]))
         out.append("- Part des nœuds IPv6 dans les listes reçues : %s (%d réponses avec BEP 32)" % (
             "non mesurée" if d["part6"] is None else "%.1f %%" % (100 * d["part6"]), d.get("bep32", 0)))
     out += ["", "### Trackers WebTorrent de l'appli", "", "| Tracker | État |", "|---|---|"]
@@ -351,8 +362,8 @@ def main():
         out.append("| %s | %s |" % (md(url), md(wss_check(url))))
     community = safely("liste communautaire", lambda: [ln.strip() for ln in fetch(WS_LISTE).splitlines() if ln.strip().startswith("wss://")], out)
     if community is not None:
-        mine = {same_tracker(u) for u in ours}
-        missing = [u for u in community if same_tracker(u) not in mine]
+        mine = {tracker_host(u) for u in ours}
+        missing = [u for u in community if tracker_host(u) not in mine]
         out.append("")
         out.append("Liste communautaire : %d trackers, dont %d absents de l'appli%s" % (
             len(community), len(missing), (" : " + ", ".join(md(u) for u in missing)) if missing else ""))
@@ -414,7 +425,10 @@ def selftest():
     good = bencode({b"t": b"tt", b"y": b"r", b"r": {b"id": b"c" * 20, b"nodes": node + b"z" * 20 + socket.inet_aton("10.0.0.1") + b"\x1a\xe1"}})
     assert reply_nodes(good, tids) == (b"c" * 20, [(b"x" * 20, "1.2.3.4", 6881)], None)
     assert reply_nodes(good, {b"zz"}) is None
-    assert same_tracker("wss://A.example:443/announce/") == same_tracker("wss://a.example/announce")
+    assert tracker_host("wss://tracker.example:443") == tracker_host("wss://Tracker.example/announce") == ("tracker.example", 443)
+    assert tracker_host("wss://tracker.example:7073/announce") != tracker_host("wss://tracker.example/announce")
+    assert tracker_host("wss://[2001:db8::1]:443/announce") == ("[2001:db8::1]", 443)
+    assert tracker_host("wss://[2001:db8::1]/a") != tracker_host("wss://[2001:db8::2]/a")
     assert md("a|b`@c") == "`a/b'@c`"
     print("auto-test réussi")
 
