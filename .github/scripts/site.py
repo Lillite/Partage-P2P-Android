@@ -551,7 +551,10 @@ class Site:
             corps = [f"<h1>{'Télécharger et vérifier' if fr else 'Download and verify'}</h1>", self.bouton_telecharger(lang, ch)]
             if r:
                 lignes = []
-                aides = {"arm64-v8a": ("presque tous les téléphones récents (conseillé)", "almost all recent phones (recommended)"),
+                # PF-A15 : « -debug.apk » d'abord (son nom contient aussi l'architecture).
+                aides = {"-debug.apk": ("version de débogage, pour le diagnostic, plus lourde : prenez plutôt le fichier sans « -debug »",
+                                        "debug build, for diagnostics, larger: prefer the file without “-debug”"),
+                         "arm64-v8a": ("presque tous les téléphones récents (conseillé)", "almost all recent phones (recommended)"),
                          "armeabi-v7a": ("anciens téléphones 32 bits", "older 32-bit phones"),
                          "x86_64": ("émulateurs et Chromebook", "emulators and Chromebooks"),
                          "universal": ("toutes les architectures, plus lourd", "every architecture, larger"),
