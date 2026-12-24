@@ -49,7 +49,8 @@ class StringsTest {
     /** Lot L3b: the tools (create a torrent, IP filter, statistics, trackers), Mes fichiers and the automation pages. */
     @Test
     fun theToolsFilesAndAutomationScreensAreTranslated() {
-        assertTranslated("ToolsScreens", "FilesScreens", "AutomationScreens")
+        // "à la main" is the reason written in the journal when a profile is applied by hand (data)
+        assertTranslated("ToolsScreens", "FilesScreens", "AutomationScreens", data = setOf(""""à la main""""))
         val en = texts("values-en")
         // the Tasker commands are data: the same words in both languages
         assertTrue(en.getValue("auto_ecran_tasker_action_envoyer").contains("commande:<pause | reprise | lien | profil | etat>"))
@@ -65,7 +66,8 @@ class StringsTest {
 
     @Test
     fun theAppearancePageIsTranslated() {
-        assertTranslated("AppearanceScreen")
+        // the French labels of Display.kt are the keys of CHOICE_LABELS (data), shown through their resources
+        assertTranslated("AppearanceScreen", data = setOf(""""Comme le téléphone""""))
         // the language note still says the English translation is not complete
         assertTrue(texts("values-en").getValue("apparence_ecran_automatique_suit_langue").contains("in progress"))
     }

@@ -84,11 +84,15 @@ class WebServerHardeningTest {
                 s.soTimeout = 10_000
                 s.getOutputStream().write(byteArrayOf(0x16, 0x03, 0x03, 0x00, 0x05, 0x01, 0x00, 0x00, 0x01, 0x7F))
                 s.getOutputStream().flush()
+                // nothing more comes: a server still waiting for bytes sees the end at once, never its 30 s timeout
+                runCatching { s.shutdownOutput() }
                 runCatching { while (s.getInputStream().read() >= 0) Unit }
             }
+            // waited with the server still open: a stopping server keeps quiet the errors of the sockets it
+            // closes itself, so closing it first could silence the error this test waits for (#249)
+            val start = System.currentTimeMillis()
+            while (errors.size < 2 && System.currentTimeMillis() - start < 10_000) Thread.sleep(20)
         }
-        val start = System.currentTimeMillis()
-        while (errors.size < 2 && System.currentTimeMillis() - start < 10_000) Thread.sleep(20)
         assertEquals(errors.toString(), "poll refusé", errors.first().message)
         assertTrue(errors.toString(), errors.drop(1).any { it is java.io.IOException })
     }

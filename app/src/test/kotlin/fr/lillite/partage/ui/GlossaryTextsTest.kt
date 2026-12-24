@@ -36,7 +36,10 @@ class GlossaryTextsTest {
     /** In French nothing changes: the words and texts are the ones written in Glossary. */
     @Test fun frenchShowsTheGlossaryAsWritten() {
         assertNull(GlossaryTexts.of("port.word"))
-        Glossary.terms.forEach { assertEquals(it.word, it.shownWord); assertEquals(it.text, it.shownText) }
+        Glossary.terms.forEach {
+            assertEquals(it.word, it.shownWord)
+            assertEquals(it.text, it.shownText)
+        }
         assertTrue(Glossary.forText("Activer la DHT et le PEX (échange de pairs)").any { it.word == "PEX" })
         // the English spellings never match in French: « part » (share), « torrents », « server.met » stay plain words
         assertTrue(Glossary.forText("Part des débits alternatifs").isEmpty())

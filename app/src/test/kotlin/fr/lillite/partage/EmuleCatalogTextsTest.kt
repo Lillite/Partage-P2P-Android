@@ -31,7 +31,10 @@ class EmuleCatalogTextsTest {
             if (e.zero != null) expected += "${e.key}.zero"
             if (e.unit.isNotEmpty()) expected += "unit." + e.unit.trim()
         }
-        EmuleProfile.entries.forEach { expected += "profile.${it.name}.label"; expected += "profile.${it.name}.help" }
+        EmuleProfile.entries.forEach {
+            expected += "profile.${it.name}.label"
+            expected += "profile.${it.name}.help"
+        }
         val missing = expected - en.keys
         assertTrue("textes anglais manquants : $missing", missing.isEmpty())
         val extra = en.keys.filterNot { it in expected || it.startsWith("value.") || it.startsWith("reason.") }

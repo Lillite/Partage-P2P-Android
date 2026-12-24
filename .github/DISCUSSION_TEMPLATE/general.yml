@@ -1,0 +1,22 @@
+# Catégorie « General » créée par GitHub à l'activation des Discussions.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Échanges sur le développement de Partage P2P : code, architecture, tests, interface, traduction,
+        documentation. Ce n'est pas un lieu d'échange de fichiers (docs/COMMUNAUTE.md).
+
+        *English is welcome.*
+  - type: textarea
+    id: message
+    attributes:
+      label: Message
+    validations:
+      required: true
+  - type: checkboxes
+    id: regles
+    attributes:
+      label: Règles de la communauté
+      options:
+        - label: Aucun lien ni demande de contenu protégé ; aucun tracker privé ni communauté discrète nommés ; aucune passkey, adresse IP ni donnée personnelle.
+          required: true
