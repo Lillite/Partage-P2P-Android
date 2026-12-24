@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -72,6 +73,7 @@ internal fun MutableTorrentsScreen(vm: MainViewModel) {
     val torrents by bt.torrents.collectAsState()
     val folders by bt.folders.list.collectAsState()
     val context = LocalContext.current
+    val res = LocalResources.current
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -102,11 +104,11 @@ internal fun MutableTorrentsScreen(vm: MainViewModel) {
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             vm.resolvePath(uri) { path ->
-                if (path == null) message = context.getString(R.string.lf_mutable_dossier_sans_chemin)
+                if (path == null) message = res.getString(R.string.lf_mutable_dossier_sans_chemin)
                 else run {
                     val (link, problem) = bt.shareFolder(java.io.File(path), "")
                     copy(context, link.toMagnet())
-                    if (problem.isEmpty()) context.getString(R.string.lf_mutable_publie_ok) else context.getString(R.string.lf_mutable_publie_attente, problem)
+                    if (problem.isEmpty()) res.getString(R.string.lf_mutable_publie_ok) else res.getString(R.string.lf_mutable_publie_attente, problem)
                 }
             }
         }
@@ -192,7 +194,7 @@ internal fun MutableTorrentsScreen(vm: MainViewModel) {
             run {
                 val (link, problem) = bt.publish(id, name, editing?.saltHex)
                 copy(context, link.toMagnet())
-                if (problem.isEmpty()) context.getString(R.string.lf_mutable_publie_ok) else context.getString(R.string.lf_mutable_publie_attente, problem)
+                if (problem.isEmpty()) res.getString(R.string.lf_mutable_publie_ok) else res.getString(R.string.lf_mutable_publie_attente, problem)
             }
         }
     }

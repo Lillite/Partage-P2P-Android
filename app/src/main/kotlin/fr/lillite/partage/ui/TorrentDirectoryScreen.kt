@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -56,6 +57,7 @@ internal fun TorrentDirectoryScreen(vm: MainViewModel) {
     val settings = user.bt ?: vm.btSettings()
     val friends by bt.torrentFriends.list.collectAsState()
     val context = LocalContext.current
+    val res = LocalResources.current
     val scope = rememberCoroutineScope()
     var link by remember { mutableStateOf<String?>(null) }
     var follow by rememberSaveable { mutableStateOf("") }
@@ -87,7 +89,7 @@ internal fun TorrentDirectoryScreen(vm: MainViewModel) {
                     scope.launch {
                         link = withContext(Dispatchers.IO) { bt.directoryLink() }
                         link?.let(::copyText)
-                        message = context.getString(if (link == null) R.string.lf_annuaire_sans_cle else R.string.lf_annuaire_copie)
+                        message = res.getString(if (link == null) R.string.lf_annuaire_sans_cle else R.string.lf_annuaire_copie)
                     }
                 }, modifier = Modifier.testTag("annuaire-lien")) { Text(stringResource(R.string.lf_annuaire_mon_lien)) }
                 link?.let { l ->
@@ -108,7 +110,7 @@ internal fun TorrentDirectoryScreen(vm: MainViewModel) {
                 OutlinedButton(onClick = {
                     val key = TorrentFriends.keyOf(follow)
                     if (key == null) {
-                        message = context.getString(R.string.lf_annuaire_pas_un_lien)
+                        message = res.getString(R.string.lf_annuaire_pas_un_lien)
                     } else {
                         bt.torrentFriends.add(TorrentFriend(key, name.trim().ifEmpty { key.take(8) }))
                         follow = ""

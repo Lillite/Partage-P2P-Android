@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -84,6 +85,7 @@ internal fun ReviewsScreen(vm: MainViewModel) {
 private fun ReviewPanel(vm: MainViewModel, t: BtTorrent, hasMine: Boolean, onBack: () -> Unit) {
     val bt = vm.bt
     val context = LocalContext.current
+    val res = LocalResources.current
     val scope = rememberCoroutineScope()
     var reviews by remember(t.id) { mutableStateOf<List<TorrentReview>?>(null) }
     // the user's review, when there is one, is there to be changed
@@ -128,7 +130,7 @@ private fun ReviewPanel(vm: MainViewModel, t: BtTorrent, hasMine: Boolean, onBac
                 busy = true
                 scope.launch {
                     val problem = runCatching { bt.writeReview(t.id, stars, text) }.getOrElse { it.message ?: it.javaClass.simpleName }
-                    message = if (problem.isEmpty()) context.getString(R.string.lf_avis_publie) else context.getString(R.string.lf_avis_attente, problem)
+                    message = if (problem.isEmpty()) res.getString(R.string.lf_avis_publie) else res.getString(R.string.lf_avis_attente, problem)
                     busy = false
                     round++
                 }
@@ -137,7 +139,7 @@ private fun ReviewPanel(vm: MainViewModel, t: BtTorrent, hasMine: Boolean, onBac
                 TextButton(onClick = {
                     scope.launch {
                         withContext(Dispatchers.IO) { bt.forgetReview(t.id) }
-                        message = context.getString(R.string.lf_avis_retire)
+                        message = res.getString(R.string.lf_avis_retire)
                         round++
                     }
                 }) { Text(stringResource(R.string.lf_avis_retirer)) }

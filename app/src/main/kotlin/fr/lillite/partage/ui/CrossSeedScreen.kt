@@ -21,6 +21,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -47,6 +48,7 @@ internal fun CrossSeedScreen(vm: MainViewModel) {
     val user by vm.settings.collectAsState()
     val settings = user.bt ?: vm.btSettings()
     val context = LocalContext.current
+    val res = LocalResources.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -72,9 +74,9 @@ internal fun CrossSeedScreen(vm: MainViewModel) {
                 OutlinedButton(
                     onClick = {
                         run {
-                            if (bt.crossSeedFinder == null) return@run context.getString(R.string.lf_cross_sans_source)
+                            if (bt.crossSeedFinder == null) return@run res.getString(R.string.lf_cross_sans_source)
                             val n = bt.crossSeedSearchAll()
-                            context.resources.getQuantityString(R.plurals.lf_cross_trouves, n, n)
+                            res.getQuantityString(R.plurals.lf_cross_trouves, n, n)
                         }
                     },
                     enabled = !busy,
@@ -88,8 +90,8 @@ internal fun CrossSeedScreen(vm: MainViewModel) {
             ProposalCard(p, names[p.ownedId].orEmpty(), busy, onAdd = {
                 run {
                     when (bt.crossSeedAdd(p.id)) {
-                        CrossSeedState.ADDED -> context.getString(R.string.lf_cross_ajoute)
-                        CrossSeedState.INCOMPLETE -> context.getString(R.string.lf_cross_incomplet)
+                        CrossSeedState.ADDED -> res.getString(R.string.lf_cross_ajoute)
+                        CrossSeedState.INCOMPLETE -> res.getString(R.string.lf_cross_incomplet)
                         else -> null
                     }
                 }
