@@ -20,7 +20,35 @@ logcat=$!
 
 apk=$(ls app/build/outputs/apk/release/*x86_64*-release.apk | head -1)
 echo "Version optimisée installée : $(basename "$apk")"
-adb install -r "$apk" || { echo "::error::Installation de la version optimisée impossible"; exit 1; }
+# `adb install` peut rester bloqué sans fin (vu le 23 déc. sur Android 9 : 68 min sans réponse,
+# job coupé par son délai, ce qui ressemblait à un échec de l'appli). Chaque essai est borné à
+# 5 min ; un blocage relance le serveur adb et retente une fois, puis échoue avec un message clair.
+installer_apk() {
+  local essai code
+  for essai in 1 2; do
+    timeout -k 10 300 adb install -r "$1"
+    code=$?
+    [ "$code" -eq 0 ] && return 0
+    # 124 : délai dépassé ; 137 : adb a ignoré l'arrêt poli et a été tué 10 s plus tard.
+    if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
+      echo "::warning::adb install bloqué plus de 5 min (essai $essai sur 2) : panne de l'émulateur ou d'adb, pas de l'appli."
+      [ "$essai" -eq 2 ] && break
+      adb kill-server >/dev/null 2>&1 || true
+      adb start-server >/dev/null 2>&1 || true
+      adb wait-for-device >/dev/null 2>&1 || true
+      .github/scripts/attendre-android.sh || { echo "::error::Android ne répond plus après la relance d'adb."; return 1; }
+      # La relance du serveur coupe le relevé logcat lancé plus haut : on le reprend à la suite.
+      kill "$logcat" 2>/dev/null || true
+      adb logcat -v threadtime >> parite/logcat.txt 2>&1 &
+      logcat=$!
+    else
+      return "$code"
+    fi
+  done
+  echo "::error::adb install bloqué deux fois 5 min : panne de l'émulateur ou d'adb, l'appli n'a pas été lancée."
+  return 1
+}
+installer_apk "$apk" || { echo "::error::Installation de la version optimisée impossible"; exit 1; }
 autoriser() {
   for p in android.permission.POST_NOTIFICATIONS android.permission.ACCESS_LOCAL_NETWORK \
            android.permission.WRITE_EXTERNAL_STORAGE; do

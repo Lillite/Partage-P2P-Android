@@ -271,3 +271,7 @@
 - Vos recherches Tribler passent par un circuit, avec une clé tirée pour chacune.
 - Relayer pour les autres et être nœud de sortie restent désactivés par défaut ; si vous les activez : seulement en Wi-Fi et en charge, avec un plafond de débit.
 - BitTorrent › Connexion avancée : circuits, relais, débits et torrents en attente ; badge « Anonyme » dans la liste.
+
+# Quoi de neuf en anglais
+- En anglais, « Quoi de neuf » et l'historique des versions (Réglages › Nouveautés) s'affichent en anglais, dates comprises ; une nouveauté pas encore traduite reste en français plutôt que d'afficher un mauvais texte.
+- La fenêtre d'un lien copié ou partagé depuis une autre appli, les sources de recherche (indexeurs Torznab, bitmagnet, PeerTube, flux RSS) et l'état des moteurs s'affichent aussi en anglais.

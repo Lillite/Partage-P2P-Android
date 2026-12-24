@@ -16,7 +16,8 @@ permissions:
   contents: read
 concurrency:
   group: relais-${{ github.ref }}
-  cancel-in-progress: false
+  # Une PR annule son exécution précédente, devenue sans objet ; jamais ailleurs.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   tests:
     runs-on: ubuntu-24.04

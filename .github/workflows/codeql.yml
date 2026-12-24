@@ -20,51 +20,45 @@ permissions:
 concurrency:
   # Groupe à part pour une PR en brouillon : son exécution sautée n'annule jamais celle d'une PR
   # prête (commit poussé juste avant le passage en prête, vu sur la PR 216).
-  group: codeql-${{ github.ref }}-${{ github.event.pull_request.draft && 'brouillon' || 'pret' }}
+  # Une exécution nocturne n'est jamais annulée par un envoi sur main (groupe à part).
+  group: codeql-${{ github.event_name == 'schedule' && 'nuit' || 'envoi' }}-${{ github.ref }}-${{ github.event.pull_request.draft && 'brouillon' || 'pret' }}
   cancel-in-progress: true
 jobs:
-  analyse:
+  # Deux tâches aux noms fixes plutôt qu'une matrice : une tâche de matrice sautée (PR en brouillon)
+  # garde le nom « Analyse (${{ matrix.language }}) » non développé, et si cette exécution sautée
+  # arrive après la vraie (commit poussé juste avant le passage en prête, PR 241), GitHub ne
+  # trouve plus le statut requis « Analyse (java-kotlin) » et refuse la fusion.
+  analyse-java-kotlin:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    name: Analyse (${{ matrix.language }})
+    name: Analyse (java-kotlin)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: read
       security-events: write
       actions: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Kotlin et Java : CodeQL doit voir la compilation, d'où la construction manuelle.
-          - language: java-kotlin
-            build-mode: manual
-          # Les fichiers de CI eux-mêmes (injections dans les workflows, droits trop larges).
-          - language: actions
-            build-mode: none
+    # Kotlin et Java : CodeQL doit voir la compilation, d'où la construction manuelle.
+    env:
+      LANGAGE: java-kotlin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: matrix.build-mode == 'manual'
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '25'
-      - if: matrix.build-mode == 'manual'
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: true
       - name: NDK de l'extension RAR (plusieurs essais)
-        if: matrix.build-mode == 'manual'
         uses: ./.github/actions/ndk
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.build-mode }}
+          languages: java-kotlin
+          build-mode: manual
           queries: security-extended
-      - if: matrix.build-mode == 'manual'
-        # CodeQL 2.27 ne lit pas encore Kotlin 2.5 (« supports versions below 2.4.30 ») :
+      - # CodeQL 2.27 ne lit pas encore Kotlin 2.5 (« supports versions below 2.4.30 ») :
         # pour l'analyse seulement, on compile avec le dernier Kotlin 2.4. L'APK, lui, reste en 2.5.
         # À retirer quand CodeQL acceptera Kotlin 2.5.
         name: Kotlin 2.4 pour l'analyse
@@ -79,17 +73,44 @@ jobs:
               }
           }
           GRADLE
-      - if: matrix.build-mode == 'manual'
-        name: Compilation observée par CodeQL
+      - name: Compilation observée par CodeQL
         # Sans cache ni démon : CodeQL doit voir chaque fichier compilé.
         run: ./gradlew --init-script "$RUNNER_TEMP/jspecify.gradle.kts" --no-daemon --no-build-cache --rerun-tasks assembleDebug testClasses
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         id: analyse
         with:
-          category: /language:${{ matrix.language }}
+          category: /language:java-kotlin
       - name: Résumé de CodeQL
         if: always() && steps.analyse.outputs.sarif-output != ''
         env:
           SARIF: ${{ steps.analyse.outputs.sarif-output }}
-          LANGAGE: ${{ matrix.language }}
         run: python3 .github/scripts/resume-sarif.py "CodeQL ($LANGAGE)" "$SARIF"
+
+  # Les fichiers de CI eux-mêmes (injections dans les workflows, droits trop larges).
+  analyse-actions:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    name: Analyse (actions)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: actions
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        id: analyse
+        with:
+          category: /language:actions
+      - name: Résumé de CodeQL
+        if: always() && steps.analyse.outputs.sarif-output != ''
+        env:
+          SARIF: ${{ steps.analyse.outputs.sarif-output }}
+        run: python3 .github/scripts/resume-sarif.py "CodeQL (actions)" "$SARIF"

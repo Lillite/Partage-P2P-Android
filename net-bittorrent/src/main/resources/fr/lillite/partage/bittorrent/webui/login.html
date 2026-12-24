@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="system" data-code="{{CODE}}" data-error="{{ERROR}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Partage P2P</title>
+<link rel="icon" href="/ui/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/ui/app.css">
+<script src="/ui/login.js" defer></script>
+</head>
+<body class="login">
+<main>
+<form method="post" action="/login">
+  <h1>Partage P2P</h1>
+  <p id="error" class="error" role="alert" hidden data-i18n="loginWrong">Mot de passe ou code refusé.</p>
+  <label for="password" data-i18n="password">Mot de passe</label>
+  <input id="password" type="password" name="password" autocomplete="current-password" required autofocus>
+  <label for="code" id="code-label" hidden data-i18n="code">Code à 6 chiffres</label>
+  <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" hidden>
+  <button class="primary" data-i18n="signIn">Se connecter</button>
+</form>
+</main>
+</body>
+</html>

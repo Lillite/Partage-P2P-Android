@@ -42,6 +42,10 @@ android.testOptions.unitTests.all {
     it.systemProperty("java.library.path", desktopNative.parentFile.absolutePath)
     it.systemProperty("tribler.interop", rootProject.file("net-tribler/interop").absolutePath)
     for (p in listOf("tribler.python", "tribler.pyipv8", "tunnels.log")) System.getProperty(p)?.let { v -> it.systemProperty(p, v) }
+    // LE-28..LE-34: Playwright and axe-core from interop/webui-browser.sh; the captures where CI collects them
+    it.systemProperty("webui.tests", project.file("webui-tests").absolutePath)
+    it.systemProperty("webui.require", (findProperty("webui.require") as String?) ?: "false")
+    it.systemProperty("webui.captures", (findProperty("webui.captures") as String?) ?: layout.buildDirectory.dir("captures-page-web").get().asFile.absolutePath)
     // If the native library crashes, say which test was running and keep the JVM crash report.
     it.jvmArgs("-XX:ErrorFile=${rootDir}/build/hs_err/hs_err_pid%p.log")
     // libtorrent (try_signal, for its memory-mapped disk I/O) installs a SIGSEGV/SIGBUS handler

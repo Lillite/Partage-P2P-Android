@@ -35,8 +35,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.AddPreset
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.WhatsNew
 import fr.lillite.partage.core.Format
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -46,29 +48,29 @@ import kotlin.math.roundToInt
 fun ClipboardLinkDialog(vm: MainViewModel, link: String, presets: List<AddPreset>) {
     val parsed = remember(link) { fr.lillite.partage.core.Links.parse(link) }
     val label = when (parsed) {
-        is fr.lillite.partage.core.ParsedLink.Magnet -> "Lien magnet : " + (parsed.name ?: "torrent")
-        is fr.lillite.partage.core.ParsedLink.Ed2kFile -> "Lien eMule : ${parsed.name} (${Format.size(parsed.size)})"
-        is fr.lillite.partage.core.ParsedLink.Ed2kServer -> "Serveur eD2k ${parsed.host}:${parsed.port}"
-        is fr.lillite.partage.core.ParsedLink.Ed2kFriend -> "Ami eMule : ${parsed.name}"
+        is fr.lillite.partage.core.ParsedLink.Magnet -> appText(R.string.up_socle_lien_magnet) + (parsed.name ?: "torrent")
+        is fr.lillite.partage.core.ParsedLink.Ed2kFile -> appText(R.string.up_socle_lien_emule, parsed.name, Format.size(parsed.size))
+        is fr.lillite.partage.core.ParsedLink.Ed2kServer -> appText(R.string.up_socle_serveur, parsed.host, parsed.port)
+        is fr.lillite.partage.core.ParsedLink.Ed2kFriend -> appText(R.string.up_socle_ami_emule, parsed.name)
         else -> link.take(120)
     }
     val ed2kFile = parsed is fr.lillite.partage.core.ParsedLink.Ed2kFile
     AlertDialog(
         onDismissRequest = vm::dismissClip,
-        title = { Text("Lien copié") },
+        title = { Text(appText(R.string.up_socle_lien_copie)) },
         text = {
             Column {
                 Text(label, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                Text("Copié dans une autre appli. L'ajouter ?", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.up_socle_copie_autre_appli), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
                 if (ed2kFile && presets.isNotEmpty()) {
-                    Text("Avec un préréglage :", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
+                    Text(appText(R.string.up_socle_prereglage), Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
                     presets.forEach { p -> TextButton({ vm.acceptClip(p) }) { Text(p.name) } }
                 }
-                Text("Désactivable dans Réglages › Application.", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelSmall)
+                Text(appText(R.string.up_socle_desactivable_reglages_application), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelSmall)
             }
         },
-        confirmButton = { TextButton({ vm.acceptClip(null) }) { Text("Ajouter") } },
-        dismissButton = { TextButton(vm::dismissClip) { Text("Non merci") } },
+        confirmButton = { TextButton({ vm.acceptClip(null) }) { Text(appText(R.string.up_socle_ajouter)) } },
+        dismissButton = { TextButton(vm::dismissClip) { Text(appText(R.string.up_socle_non_merci)) } },
     )
 }
 
@@ -84,12 +86,12 @@ fun WhatsNewDialog(vm: MainViewModel, seen: List<String>) {
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() }
     AlertDialog(
         onDismissRequest = { vm.newsShown(sections.map { it.title }) },
-        title = { Text(if (version != null) "Nouveautés de la version $version" else "Nouveautés") },
+        title = { Text(if (version != null) appText(R.string.up_socle_nouveautes_version, version) else appText(R.string.up_socle_nouveautes)) },
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
                 sections.forEachIndexed { n, s ->
-                    Text(s.title, Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                    s.lines.forEach { Text("• $it", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall) }
+                    Text(s.shownTitle, Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                    s.shownLines.forEach { Text("• $it", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall) }
                     // OA-75: « Y aller » opens the new function at its place (the window is then seen)
                     fr.lillite.partage.nav.NewsLinks.target(s.title)?.let { target ->
                         TextButton({
@@ -100,9 +102,9 @@ fun WhatsNewDialog(vm: MainViewModel, seen: List<String>) {
                 }
             }
         },
-        confirmButton = { TextButton({ vm.newsShown(sections.map { it.title }) }) { Text("Compris") } },
+        confirmButton = { TextButton({ vm.newsShown(sections.map { it.title }) }) { Text(appText(R.string.up_socle_compris)) } },
         dismissButton = {
-            TextButton({ vm.newsShown(sections.map { it.title }); vm.openSettings("news") }) { Text("Toutes les versions") }
+            TextButton({ vm.newsShown(sections.map { it.title }); vm.openSettings("news") }) { Text(appText(R.string.up_socle_toutes_versions)) }
         },
     )
 }
@@ -115,22 +117,22 @@ fun NewsHistoryScreen(fresh: Set<String>) {
     androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         item {
             Text(
-                "Tout ce que chaque version a apporté, de la plus récente à la plus ancienne.",
+                appText(R.string.up_socle_tout_chaque_version),
                 Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         days.forEach { d ->
             item(key = "jour-" + (d.date?.toString() ?: "debut")) {
-                Text(WhatsNew.label(d.date), Modifier.padding(top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
+                Text(WhatsNew.label(d.date, fr.lillite.partage.core.i18n.Texts.numbers(), appText(R.string.up_socle_premieres_versions)), Modifier.padding(top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
             }
             d.sections.forEach { s ->
                 item(key = "section-" + s.title) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(s.title, Modifier.weight(1f, fill = false), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                            if (s.title in fresh) Text("  Nouveau", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
+                            Text(s.shownTitle, Modifier.weight(1f, fill = false), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                            if (s.title in fresh) Text(appText(R.string.up_socle_nouveau), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
                         }
-                        s.lines.forEach { Text("• $it", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall) }
+                        s.shownLines.forEach { Text("• $it", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall) }
                     }
                 }
             }
@@ -154,7 +156,7 @@ fun SwipeToToggle(paused: Boolean, onSwipe: () -> Unit, content: @Composable () 
             horizontalArrangement = if (offset.value > 0) androidx.compose.foundation.layout.Arrangement.Start else androidx.compose.foundation.layout.Arrangement.End,
         ) {
             Icon(if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, null)
-            Text(if (paused) " Reprendre" else " Pause", fontWeight = FontWeight.SemiBold)
+            Text(if (paused) appText(R.string.up_socle_reprendre) else appText(R.string.up_socle_pause), fontWeight = FontWeight.SemiBold)
         }
         Box(
             Modifier.offset { IntOffset(offset.value.roundToInt(), 0) }
