@@ -445,6 +445,7 @@
     <string name="ui_sitesscreen_oublier">Oublier</string>
     <string name="ui_sitesscreen_mettre_jour">Mettre à jour</string>
     <string name="ui_sitesscreen_definition_cours_telechargement">Définition en cours de téléchargement… rouvre dans un instant.</string>
+    <string name="ui_sitesscreen_definition_indisponible">Définition introuvable pour l\'instant : vérifie la connexion, puis rouvre cette fenêtre.</string>
     <string name="ui_sitesscreen_site_public">Site public.</string>
     <string name="ui_sitesscreen_site_compte_recherches">Site à compte (%1$s) : recherches prudentes (5 pages, une requête toutes les 2 s au moins, 30 par 10 min) pour ne jamais te faire bannir.</string>
     <string name="ui_sitesscreen_connecte_toi_site">" Connecte-toi sur le site avec « Se connecter » ; l\'appli ne voit jamais ton mot de passe."</string>

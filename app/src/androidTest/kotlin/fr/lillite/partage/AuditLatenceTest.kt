@@ -8,8 +8,10 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import fr.lillite.partage.search.cardigann.CardigannCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -53,7 +55,41 @@ class AuditLatenceTest {
     private fun onglet(nom: String) = compose.onNode(hasText(nom) and isSelectable() and hasAnyAncestor(hasTestTag("navigation")))
 
     @Test
-    fun aucunAccesDisqueNiReseauDeLAppliSurLeFilPrincipal() {
+    fun aucunAccesDisqueNiReseauDeLAppliSurLeFilPrincipal() = auditer {
+        repeat(2) {
+            for (nom in listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Accueil")) {
+                onglet(nom).performClick()
+                compose.waitForIdle()
+                if (nom == "Plus") InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            }
+            compose.onAllNodes(hasText("Recherche de fichiers")).onFirst().performClick()
+            compose.waitForIdle()
+            onglet("Accueil").performClick()
+            compose.waitForIdle()
+        }
+    }
+
+    /**
+     * PF-C15 (suite) : la fenêtre des réglages d'un site, ouverte d'un toucher, lit la définition
+     * du site (un fichier) hors du fil principal, à chaque ouverture.
+     */
+    @Test
+    fun reglagesDUnSiteSansLectureSurLeFilPrincipal() {
+        val vm = ViewModelProvider(compose.activity)[MainViewModel::class.java]
+        val site = CardigannCatalog.BUILTIN.sorted().first()
+        auditer {
+            repeat(2) {
+                compose.runOnUiThread { vm.openSiteSettings(site) }
+                compose.waitUntil("réglages du site $site affichés", 20_000) {
+                    compose.onAllNodes(hasTestTag("reglages-site"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.runOnUiThread { vm.closeSiteSettings() }
+                compose.waitForIdle()
+            }
+        }
+    }
+
+    private fun auditer(tour: () -> Unit) {
         val points = ConcurrentHashMap<String, Int>()
         val exec = Executors.newSingleThreadExecutor()
         val instr = InstrumentationRegistry.getInstrumentation()
@@ -71,17 +107,7 @@ class AuditLatenceTest {
         val temoin = java.io.File(instr.targetContext.cacheDir, "temoin-audit").apply { writeBytes(ByteArray(16)) }
         try {
             instr.runOnMainSync { TemoinAuditLatence.debut(temoin) }
-            repeat(2) {
-                for (nom in listOf("Accueil", "Flux", "Torrents", "eMule", "Plus", "Accueil")) {
-                    onglet(nom).performClick()
-                    compose.waitForIdle()
-                    if (nom == "Plus") instr.waitForIdleSync()
-                }
-                compose.onAllNodes(hasText("Recherche de fichiers")).onFirst().performClick()
-                compose.waitForIdle()
-                onglet("Accueil").performClick()
-                compose.waitForIdle()
-            }
+            tour()
             instr.runOnMainSync { TemoinAuditLatence.fin(temoin) }
             // StrictMode hands the violations of the main thread over once it is idle, in order:
             // when the end witness has arrived, every earlier point has too.

@@ -13,6 +13,7 @@ import fr.lillite.partage.search.cardigann.Template
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -164,6 +165,34 @@ class CardigannTest {
         assertTrue(cat.warmed.value)
         assertEquals(cat.sites(), cat.sites(readMissing = false))
         assertTrue(cat.sites(readMissing = false).map { it.id }.containsAll(CardigannCatalog.BUILTIN))
+    }
+
+    /**
+     * PF-C15 (site settings): a screen waiting for a definition learns when its download ends,
+     * fetched or not, so it reads again or says that it could not be had, instead of « downloading » forever.
+     */
+    @Test fun aFetchEndingIsAnnouncedAndAFailureIsKept() = runTest {
+        val text = CardigannCatalog::class.java.getResourceAsStream("/cardigann/subsplease.yml")!!.use { String(it.readBytes()) }
+            .replaceFirst("id: subsplease", "id: monsite")
+        var body: String? = null // null: every server answers 503
+        val client = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+            okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+                .code(if (body == null) 503 else 200).message("x")
+                .body((body ?: "").toResponseBody()).build()
+        }.build()
+        val cat = CardigannCatalog(Files.createTempDirectory("cg").toFile(), client)
+        assertEquals(0, cat.fetched.value)
+        assertFalse(cat.fetchNow("monsite"))
+        assertFalse(cat.fetchNow("autresite"))
+        assertEquals(2, cat.fetched.value)
+        assertEquals(setOf("monsite", "autresite"), cat.unavailable.value)
+        assertNull(cat.definition("monsite"))
+        body = text
+        assertTrue(cat.fetchNow("monsite"))
+        assertEquals(3, cat.fetched.value)
+        // the site fetched is no longer « unavailable », the other one still is
+        assertEquals(setOf("autresite"), cat.unavailable.value)
+        assertEquals("monsite", cat.definition("monsite")?.id)
     }
 
     @Test fun warmedAheadTheSitesAreTheSame() {

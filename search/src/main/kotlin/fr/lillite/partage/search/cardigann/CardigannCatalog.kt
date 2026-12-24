@@ -9,6 +9,7 @@ import fr.lillite.partage.search.trackers.NativeTrackers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -147,6 +148,15 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
     /** Downloads one definition now (the user just switched the site on). */
     suspend fun fetchNow(id: String): Boolean {
         if (id in BUILTIN || NativeTrackers.get(id) != null) return true
+        _unavailable.update { it - id }
+        val ok = fetchAndWrite(id)
+        if (!ok) _unavailable.update { it + id }
+        // the screens waiting for this definition read it again (or say it could not be had)
+        _fetched.update { it + 1 }
+        return ok
+    }
+
+    private suspend fun fetchAndWrite(id: String): Boolean {
         val text = runCatching { fetchDefinition(id) }.getOrNull() ?: return false
         if (runCatching { CardigannDefinition.parse(text) }.isFailure) return false
         defsDir.mkdirs()
@@ -154,6 +164,16 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
         parsed.remove(id)
         return true
     }
+
+    private val _fetched = MutableStateFlow(0)
+
+    /** One more each time [fetchNow] ends, written or not: a screen showing « downloading » reads again. */
+    val fetched: StateFlow<Int> = _fetched.asStateFlow()
+
+    private val _unavailable = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Sites whose last [fetchNow] found no readable definition (no network, site gone from the lists). */
+    val unavailable: StateFlow<Set<String>> = _unavailable.asStateFlow()
 
     fun definition(id: String): CardigannDefinition? {
         val f = File(defsDir, "$id.yml")
