@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# PF-H9 : mesure la version de référence (main avant ce changement) sur le même émulateur, juste
+# après les mesures de cette version, et range ses résultats dans mesures-ref/.
+#
+# Pourquoi : d'une machine de la CI à l'autre, le même code donne des temps jusqu'à deux fois plus
+# longs (24 déc. : durée d'une image des onglets 4,7 ms sur 11b27671, 9,0 et 10,0 ms sur
+# 849885e2 et d59298bd, qui l'encadrent). L'étalon PF-H7 (démarrage des Réglages d'Android) n'a
+# vu que ×1,14 : comparer à des exécutions passées, même corrigées, donnait de fausses alertes.
+# Mesurées sur la même machine, à quelques minutes d'écart, les deux versions ne diffèrent plus
+# que par leur code.
+#
+# Même profil de démarrage pour les deux (celui que ce passage vient de produire) et mêmes
+# bibliothèques natives : seul le code Kotlin et les ressources diffèrent. Les mesures de
+# référence viennent des tests de mesure de la référence elle-même : une mesure ajoutée par ce
+# changement n'a simplement pas de référence.
+#
+# Usage : mesurer-reference.sh <commit de référence | parent>. « parent » : le premier parent du
+# commit mesuré, c'est-à-dire main à jour pour le commit de fusion d'une PR (refs/pull/N/merge) ou
+# d'une file de fusion. N'échoue jamais le job : sans référence, comparer-mesures.py se rabat sur
+# les exécutions passées de main, et le dit.
+#
+# Limites connues, écrites pour ne rien cacher : la référence passe après cette version (une
+# machine qui ralentit en cours de passage la ferait paraître plus lente ; comparer-mesures.py
+# le signale quand l'étalon des deux côtés diffère) ; elle a le profil de démarrage produit pour
+# cette version, très proche du sien.
+set -uo pipefail
+ref="${1:-}"
+if [ "$ref" = parent ]; then
+  ref=$(git show -s --format=%P HEAD 2>/dev/null | cut -d' ' -f1)
+fi
+if [ -z "$ref" ] || [ "$ref" = "0000000000000000000000000000000000000000" ]; then
+  echo "Pas de version de référence pour ce passage : comparaison avec les exécutions passées de main."
+  exit 0
+fi
+racine=$(pwd)
+arbre="$racine/../reference-mesures"
+rm -rf "$arbre" "$racine/mesures-ref"
+echo "::group::Référence $ref : récupération et compilation"
+if ! git fetch --no-tags --depth=1 origin "$ref" || ! git worktree add --detach "$arbre" "$ref"; then
+  echo "::endgroup::"
+  echo "::warning::Référence $ref introuvable : comparaison avec les exécutions passées de main."
+  exit 0
+fi
+mkdir -p "$arbre/native" "$arbre/app/src/release/generated"
+cp -r "$racine/native/out" "$arbre/native/out"
+rm -rf "$arbre/app/src/release/generated/baselineProfiles"
+cp -r "$racine/app/src/release/generated/baselineProfiles" "$arbre/app/src/release/generated/baselineProfiles"
+echo "::endgroup::"
+mkdir -p "$racine/mesures-ref"
+cd "$arbre" || { rm -rf "$racine/mesures-ref"; exit 0; }
+# Les applis de l'émulateur : la référence remplace cette version (même nom de paquet).
+adb uninstall fr.lillite.partage >/dev/null 2>&1 || true
+# Compilée d'abord, à part, puis une minute de repos : la mesure ne suit pas une compilation.
+if ! ./gradlew :app:assembleBenchmarkRelease :baselineprofile:assemble; then
+  echo "::warning::La référence $ref ne se compile pas : comparaison avec les exécutions passées de main."
+  rm -rf "$racine/mesures-ref"
+  exit 0
+fi
+sleep 60
+if ! ./gradlew :baselineprofile:connectedBenchmarkReleaseAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=Macrobenchmark; then
+  python3 "$racine/.github/scripts/resume-tests.py" baselineprofile/build/outputs/androidTest-results || true
+  echo "::warning::Les mesures de la référence $ref ont échoué : comparaison avec les exécutions passées de main."
+  rm -rf "$racine/mesures-ref"
+  exit 0
+fi
+find baselineprofile/build/outputs -name '*benchmarkData.json' -exec cp {} "$racine/mesures-ref/" \;
+echo "$ref" > "$racine/mesures-ref/commit.txt"
+ls -la "$racine/mesures-ref"

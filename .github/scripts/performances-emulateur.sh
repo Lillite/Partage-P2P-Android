@@ -33,3 +33,7 @@ fi
 }
 find baselineprofile/build/outputs -name '*benchmarkData.json' -exec cp {} mesures/ \;
 ls -la mesures
+
+# 3. PF-H9 : la version de référence (main avant ce changement), mesurée juste après sur le même
+# émulateur. C'est elle que comparer-mesures.py prend pour référence quand elle a pu être mesurée.
+.github/scripts/mesurer-reference.sh "${PARTAGE_REFERENCE:-}"

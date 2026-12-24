@@ -153,10 +153,24 @@ def lire_reference(dossier: str) -> tuple[dict, int]:
     return {k: mediane([e[k] for e in executions if k in e]) for k in cles}, len(executions)
 
 
+# PF-H9 : avec --meme-machine, la référence a été mesurée sur la même machine, dans le même passage.
+# Les temps ne sont alors pas corrigés : l'étalon n'y serait que du bruit. Un écart de l'étalon entre
+# les deux côtés au-delà de DERIVE_MAX dit seulement que la machine a changé de vitesse en cours de passage.
+DERIVE_MAX = 0.10
+
+
 def main() -> None:
-    actuelles = lire(sys.argv[1])
-    reference, n = lire_reference(sys.argv[2]) if len(sys.argv) > 2 else ({}, 0)
-    facteur = facteur_machine(actuelles, reference)
+    args = sys.argv[1:]
+    meme_machine = "--meme-machine" in args
+    args = [a for a in args if a != "--meme-machine"]
+    actuelles = lire(args[0])
+    reference, n = lire_reference(args[1]) if len(args) > 1 else ({}, 0)
+    facteur = None if meme_machine else facteur_machine(actuelles, reference)
+    if meme_machine and actuelles.get(ETALON) and reference.get(ETALON):
+        derive = actuelles[ETALON] / reference[ETALON] - 1
+        if abs(derive) > DERIVE_MAX:
+            print(f"::notice::Étalon {derive:+.0%} entre cette version et la référence, mesurées sur la même machine : "
+                  "sa vitesse a changé pendant le passage, les écarts sont à lire avec prudence.", file=sys.stderr)
     print("## Performances (émulateur, médianes)\n")
     if not reference:
         print("Pas encore de mesures de main pour comparer : celles-ci serviront de référence.\n")

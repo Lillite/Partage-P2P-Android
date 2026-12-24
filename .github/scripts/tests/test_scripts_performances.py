@@ -283,6 +283,85 @@ class ComparerMesures(unittest.TestCase):
             self.assertEqual(({}, 0), comparer.lire_reference(b + "/absent"))
         self.assertEqual(2.5, comparer.mediane([1.0, 4.0, 2.0, 3.0]))
 
+    def test_reference_meme_machine(self):
+        """
+        PF-H9 : la référence est mesurée sur le même émulateur, juste après, dans le même passage.
+        Série réelle du 24 déc. : d59298bd sur une machine lente contre la médiane des passages de
+        main, étalon ×1,14 seulement, donne de fausses alertes ; la même version contre sa référence
+        mesurée sur cette même machine, aucune.
+        """
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as hist, tempfile.TemporaryDirectory() as ref:
+            def ecrire(d, etalon, image, tiede):
+                pathlib.Path(d).mkdir(parents=True, exist_ok=True)
+                pathlib.Path(d, "m.json").write_text(json.dumps({"benchmarks": [
+                    {"name": "etalonMachine", "metrics": {"timeToInitialDisplayMs": {"median": etalon}}},
+                    {"name": "demarrageTiede", "metrics": {"timeToInitialDisplayMs": {"median": tiede}}},
+                    {"name": "fluiditeDesOnglets", "sampledMetrics": {"frameDurationCpuMs": {"P50": image}}},
+                ]}))
+            ecrire(a, 456.0, 10.0, 129.1)
+            for i, (image, tiede) in enumerate([(4.8, 90.2), (5.1, 92.2), (4.8, 74.7), (4.6, 75.9), (4.7, 78.1)]):
+                ecrire(f"{hist}/{i + 1}", 400.0, image, tiede)
+            avant = subprocess.run([sys.executable, str(ICI / "comparer-mesures.py"), a, hist], capture_output=True, text=True, check=True)
+            self.assertIn("(dégradé)", avant.stdout)
+            # même machine, quelques minutes plus tard : la référence est aussi lente que cette version
+            ecrire(ref, 452.0, 9.8, 126.0)
+            pathlib.Path(ref, "commit.txt").write_text("11b27671\n")
+            apres = subprocess.run([sys.executable, str(ICI / "comparer-mesures.py"), "--meme-machine", a, ref], capture_output=True, text=True, check=True)
+            self.assertNotIn("(dégradé)", apres.stdout)
+            self.assertNotIn("Vitesse de la machine", apres.stdout)  # même machine : rien de corrigé
+            self.assertNotIn("::notice::Étalon", apres.stderr)
+            # une vraie lenteur de cette version reste vue contre la référence de la même machine
+            ecrire(a, 456.0, 14.0, 129.1)
+            lent = subprocess.run([sys.executable, str(ICI / "comparer-mesures.py"), "--meme-machine", a, ref], capture_output=True, text=True, check=True)
+            self.assertIn("(dégradé)", lent.stdout)
+            # sans correction : un étalon qui a bougé en cours de passage est signalé, il ne corrige rien
+            ecrire(a, 560.0, 9.8, 126.0)
+            derive = subprocess.run([sys.executable, str(ICI / "comparer-mesures.py"), "--meme-machine", a, ref], capture_output=True, text=True, check=True)
+            self.assertIn("::notice::Étalon +24%", derive.stderr)
+            self.assertNotIn("(dégradé)", derive.stdout)
+
+    def test_reference_branchee(self):
+        """PF-H9 : le passage mesure la référence et la comparaison la préfère aux passages de main."""
+        racine = ICI.parent.parent
+        flux = (racine / ".github/workflows/performances.yml").read_text()
+        self.assertIn("PARTAGE_REFERENCE: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'parent' || (github.event_name == 'push' && github.event.before) || '' }}", flux)
+        self.assertIn("comparer-mesures.py --meme-machine mesures mesures-ref", flux)
+        self.assertIn("comparer-mesures.py mesures mesures-main", flux)  # repli, annoncé
+        self.assertIn("mesures-ref/", flux)  # gardées dans l'artefact
+        emulateur = (racine / ".github/scripts/performances-emulateur.sh").read_text()
+        self.assertIn('.github/scripts/mesurer-reference.sh "${PARTAGE_REFERENCE:-}"', emulateur)
+        # même profil de démarrage et mêmes bibliothèques natives pour la référence
+        script = (racine / ".github/scripts/mesurer-reference.sh").read_text()
+        self.assertIn("app/src/release/generated/baselineProfiles", script)
+        self.assertIn("native/out", script)
+
+    def test_reference_parent_et_echec(self):
+        """
+        PF-H9 : « parent » vise le premier parent du commit mesuré (main à jour pour une PR) ; une
+        référence introuvable ne fait rien échouer et ne laisse aucune mesure à moitié.
+        """
+        with tempfile.TemporaryDirectory() as d:
+            git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=d, check=True, capture_output=True, text=True).stdout.strip()
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "base")
+            base = git("rev-parse", "HEAD")
+            git("commit", "-q", "--allow-empty", "-m", "changement")
+            sortie = subprocess.run(["bash", str(ICI / "mesurer-reference.sh"), "parent"], cwd=d, capture_output=True, text=True)
+            self.assertEqual(0, sortie.returncode, sortie.stderr)
+            # pas de dépôt « origin » ici : la référence (le parent) est nommée, introuvable, et rien ne reste
+            self.assertIn(f"Référence {base}", sortie.stdout + sortie.stderr)
+            self.assertIn("introuvable", sortie.stdout)
+            self.assertFalse(pathlib.Path(d, "mesures-ref").exists())
+
+    def test_reference_absente(self):
+        """PF-H9 : sans référence (passage du lundi, premier envoi), rien n'échoue et rien n'est mesuré en trop."""
+        for arg in ([], [""], ["0" * 40]):
+            with tempfile.TemporaryDirectory() as d:
+                sortie = subprocess.run(["bash", str(ICI / "mesurer-reference.sh"), *arg], cwd=d, capture_output=True, text=True)
+                self.assertEqual(0, sortie.returncode, sortie.stderr)
+                self.assertIn("Pas de version de référence", sortie.stdout)
+                self.assertFalse(pathlib.Path(d, "mesures-ref").exists())
+
     def test_ecart_juge(self):
         # démarrages : l'écart corrigé décide, comme le démarrage de l'étalon
         self.assertEqual(0.25, comparer.ecart_juge("demarrageTiede", "timeToInitialDisplayMs", -0.02, 0.25))

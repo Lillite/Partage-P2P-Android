@@ -1,8 +1,9 @@
 # Mesure des performances sur un émulateur Android, avec la version optimisée de l'appli (R8) :
 # 1. produit le profil de démarrage (Baseline Profile) en parcourant l'appli ;
 # 2. mesure le démarrage à froid (sans puis avec le profil), la fluidité et la mémoire ;
-# 3. compare aux mesures de la dernière version de main et prévient (sans jamais bloquer)
-#    si quelque chose se dégrade de plus de 25 %.
+# 3. compare à la version de référence (base de la PR, ou main juste avant cet envoi), mesurée
+#    juste après sur le même émulateur (PF-H9), sinon aux dernières exécutions de main, et prévient
+#    (sans jamais bloquer) si quelque chose se dégrade de plus de 25 %.
 # Émulateur Android 16 (API 36, plus stable que le 17 sur la CI). Un émulateur n'a pas la vitesse d'un vrai téléphone : seules les comparaisons comptent.
 # Bonus : construire et lancer la version optimisée vérifie aussi que R8 n'a rien cassé.
 name: Performances
@@ -39,6 +40,7 @@ jobs:
     needs: moteur
     runs-on: ubuntu-24.04
     # 10 passages par mesure et 5 mesures de démarrage (cahier PF-H2) : ~3 fois la durée d'avant.
+    # PF-H9 : la référence compilée et mesurée en plus (~40 min) : ~1 h 40 en tout.
     timeout-minutes: 180
     outputs:
       taille_r8: ${{ steps.taille.outputs.octets }}
@@ -97,11 +99,24 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           disable-animations: true
           script: .github/scripts/performances-emulateur.sh
+        env:
+          # PF-H9 : la version mesurée juste après sur le même émulateur, pour comparer à machine
+          # égale : main à jour, premier parent du commit de fusion d'une PR ou d'une file de fusion,
+          # ou main juste avant cet envoi. Aucune pour le passage du lundi ni un lancement à la main :
+          # comparaison avec les exécutions passées de main.
+          PARTAGE_REFERENCE: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'parent' || (github.event_name == 'push' && github.event.before) || '' }}
       - name: Comparer avec main
         id: comparaison
         if: always() && hashFiles('mesures/*.json') != ''
         run: |
-          python3 .github/scripts/comparer-mesures.py mesures mesures-main | tee -a "$GITHUB_STEP_SUMMARY" comparaison.md
+          # PF-H9 : la référence mesurée sur la même machine dans ce passage, sinon les 5 dernières exécutions de main
+          if ls mesures-ref/*.json >/dev/null 2>&1; then
+            echo "Référence : $(cat mesures-ref/commit.txt), mesurée juste après sur le même émulateur (PF-H9)." | tee -a "$GITHUB_STEP_SUMMARY" comparaison.md
+            python3 .github/scripts/comparer-mesures.py --meme-machine mesures mesures-ref | tee -a "$GITHUB_STEP_SUMMARY" comparaison.md
+          else
+            echo "Pas de référence mesurée sur la même machine : comparaison avec les exécutions passées de main, moins sûre (les machines n'ont pas toutes la même vitesse)." | tee -a "$GITHUB_STEP_SUMMARY" comparaison.md
+            python3 .github/scripts/comparer-mesures.py mesures mesures-main | tee -a "$GITHUB_STEP_SUMMARY" comparaison.md
+          fi
           if grep -q "(dégradé)" comparaison.md; then echo "degrade=oui" >> "$GITHUB_OUTPUT"; fi
       - name: Signaler (exécution du lundi)
         if: github.event_name == 'schedule' && (failure() || steps.comparaison.outputs.degrade == 'oui')
@@ -134,6 +149,7 @@ jobs:
           name: performances
           path: |
             mesures/
+            mesures-ref/
             app/src/release/generated/baselineProfiles/
             baselineprofile/build/outputs/
           retention-days: 30
