@@ -229,10 +229,10 @@
     <string name="qbt_installation_android">Android asks you to confirm the installation.</string>
     <string name="qbt_installation_faite">Python extension installed.</string>
     <string name="qbt_installees">Installed (%1$d)</string>
-    <string name="qbt_aucune">No plugin installed. Add some from a catalogue, a file or an address.</string>
+    <string name="qbt_aucune">No plugin installed. Add some from a catalog, a file or an address.</string>
     <string name="qbt_ajouter">Add</string>
-    <string name="qbt_catalogue_officiel">qBittorrent\'s official catalogue</string>
-    <string name="qbt_catalogue_communaute">Community catalogue</string>
+    <string name="qbt_catalogue_officiel">qBittorrent\'s official catalog</string>
+    <string name="qbt_catalogue_communaute">Community catalog</string>
     <string name="qbt_depuis_fichier">From a file</string>
     <string name="qbt_depuis_adresse">From an address</string>
     <string name="qbt_adresse_aide">Address of a .py file (https://…)</string>
@@ -260,8 +260,8 @@
     <string name="qbt_champ_sha256">SHA-256: %1$s</string>
     <string name="qbt_champ_categories">Categories: %1$s</string>
     <string name="qbt_champ_telechargement">Has its own .torrent download (the site\'s cookies)</string>
-    <string name="qbt_origine_officielle">qBittorrent\'s official catalogue</string>
-    <string name="qbt_origine_communaute">community catalogue</string>
+    <string name="qbt_origine_officielle">qBittorrent\'s official catalog</string>
+    <string name="qbt_origine_communaute">community catalog</string>
     <string name="qbt_origine_fichier">file on the phone</string>
     <string name="qbt_origine_lien">address typed by hand</string>
     <string name="qbt_inconnue">unknown</string>
@@ -272,7 +272,7 @@
     <string name="qbt_details">Details</string>
     <string name="qbt_mettre_a_jour">Update to %1$s</string>
     <string name="qbt_maj_chercher">Look for updates</string>
-    <string name="qbt_maj_aucune">All your plugins from the catalogues are up to date.</string>
+    <string name="qbt_maj_aucune">All your plugins from the catalogs are up to date.</string>
     <plurals name="qbt_maj_dispo">
         <item quantity="one">%1$d update available.</item>
         <item quantity="other">%1$d updates available.</item>
@@ -861,12 +861,12 @@
     <string name="recherche_compter_sources_aide">Many sites give only a magnet link, without sources. The app then asks the public trackers, in batches, never for a private torrent nor through a proxy.</string>
     <string name="recherche_compter_sources_dht">Also ask the DHT</string>
     <string name="recherche_compter_sources_dht_aide">For the results no public tracker knows: three per batch of results, one after the other. Off by default: in testing, the trackers gave the sources of 87% of the results, the DHT added only one point.</string>
-    <!-- RS-38: bootstrap nodes skipped at start (kept in the list) and added from the catalogue -->
+    <!-- RS-38: bootstrap nodes skipped at start (kept in the list) and added from the catalog -->
     <string name="bt_btdhttab_amorcage_sautes">Bootstrap nodes skipped at start (mute, kept in the list)</string>
     <string name="bt_btdhttab_amorcage_aucun">none</string>
     <plurals name="bt_btdhttab_amorcage_ajoutes">
-        <item quantity="one">%1$d live node added from the catalogue: %2$s</item>
-        <item quantity="other">%1$d live nodes added from the catalogue: %2$s</item>
+        <item quantity="one">%1$d live node added from the catalog: %2$s</item>
+        <item quantity="other">%1$d live nodes added from the catalog: %2$s</item>
     </plurals>
     <string name="bt_btdhttab_cent_noeuds">100 DHT nodes reached in</string>
     <string name="bt_btdhttab_cent_noeuds_pas_encore">not yet</string>

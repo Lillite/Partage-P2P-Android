@@ -153,7 +153,7 @@
 - A torrent's details now have eight tabs: Chart (speeds over two minutes and over an hour), Log (what happens to this torrent) and Advanced (wasted data, failed pieces, last exchanges) are new.
 - Files tab as a tree: priority or renaming of a whole folder, batch renaming (text or regular expression, numbering, preview), availability of each file, open or share a finished file. The flat list is one tap away.
 - Peers sorted and filtered, a card for each peer with its flags explained and its host name on request; swarm view and priority of a range of pieces in the Pieces tab.
-- Info: comment, author, date and source of the torrent, time left before the target ratio, DHT, PEX and local discovery per torrent (greyed out for a private torrent), I2P only, super-seeding, report to copy or share.
+- Info: comment, author, date and source of the torrent, time left before the target ratio, DHT, PEX and local discovery per torrent (grayed out for a private torrent), I2P only, super-seeding, report to copy or share.
 - QR code of the magnet link, more values to copy, and "Move…" for several selected torrents at once.
 
 # Organizing BitTorrent downloads
@@ -276,7 +276,7 @@
 - In English, "What's new" and the history of versions (Settings › What's new) are shown in English, dates included; an item not translated yet stays in French rather than showing a wrong text.
 - The window of a link copied or shared from another app, the search sources (Torznab indexers, bitmagnet, PeerTube, RSS feeds) and the state of the engines are also shown in English.
 - The Search tab (files and works, filters, a result's detail, saved searches, live new files, history, search settings), the media databases and the messages about .torrent files are also shown in English.
-- The number of sources, seasons, episodes and works agrees in the singular ("1 source", "1 season"), in French and in English; the English spelling is now the same everywhere (favorite, color, center).
+- The number of sources, seasons, episodes and works agrees in the singular ("1 source", "1 season"), in French and in English; the app's English texts now use one spelling (favorite, color, center, catalog).
 
 # Built-in player
 - « Play » on a film or a song of a torrent, of eMule or of « My files » opens the app's player, full screen, even while it downloads: the bar shows what is already there and a jump asks first for the pieces it needs.

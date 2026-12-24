@@ -58,6 +58,11 @@ object AppText {
     @androidx.annotation.VisibleForTesting
     internal var forTests: ((Int, Array<out Any?>) -> String)? = null
 
+    /** Like [forTests], for the plurals: (id, count, values). Null in the app. */
+    @Volatile
+    @androidx.annotation.VisibleForTesting
+    internal var pluralsForTests: ((Int, Int, Array<out Any?>) -> String)? = null
+
     /** The text [id], with its values put in (`%1$s`…), in the language of the app. */
     fun get(@StringRes id: Int, vararg args: Any?): String {
         forTests?.let { return it(id, args) }
@@ -70,6 +75,7 @@ object AppText {
      * [args], [count] is the only value (`%1$d`).
      */
     fun plural(@PluralsRes id: Int, count: Int, vararg args: Any?): String {
+        pluralsForTests?.let { return it(id, count, args) }
         val res = checkNotNull(resources) { "AppText.install n'a pas été appelé" }
         return if (args.isEmpty()) res.getQuantityString(id, count, count) else res.getQuantityString(id, count, *args)
     }

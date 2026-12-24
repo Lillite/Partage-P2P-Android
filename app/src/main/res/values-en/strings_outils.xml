@@ -326,7 +326,7 @@
     <string name="auto_ecran_dossier">"Folder: "</string>
     <string name="auto_ecran_aucun">none</string>
     <string name="auto_ecran_choisir">Choose…</string>
-    <string name="auto_ecran_google_drive_beaucoup">Google Drive: on many phones, Drive cannot be chosen as a folder (it shows greyed out). Then keep a folder of the phone, or use « Export… » above, which offers Drive for a file.</string>
+    <string name="auto_ecran_google_drive_beaucoup">Google Drive: on many phones, Drive cannot be chosen as a folder (it shows grayed out). Then keep a folder of the phone, or use « Export… » above, which offers Drive for a file.</string>
     <string name="auto_ecran_garder_dernieres">Keep the last %1$s</string>
     <string name="auto_ecran_seuls_nos_fichiers">Only our « partage-p2p-….ppsav » files in this folder are deleted, never another one.</string>
     <string name="auto_ecran_mot_passe_enregistre">Password saved (change it)</string>
