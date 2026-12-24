@@ -29,9 +29,18 @@ class NetworkCatalogTextsTest {
     /** Every item, family and choice has its English, and no key is left over. */
     @Test fun everyTextIsTranslated() {
         val expected = mutableSetOf("value.on", "value.off")
-        NetworkCatalog.items.forEach { expected += "${it.id}.title"; expected += "${it.id}.help" }
-        Family.entries.forEach { expected += "family.${it.name}.title"; expected += "family.${it.name}.summary" }
-        choices.forEach { expected += "choice.${it.value}.label"; expected += "choice.${it.value}.help" }
+        NetworkCatalog.items.forEach {
+            expected += "${it.id}.title"
+            expected += "${it.id}.help"
+        }
+        Family.entries.forEach {
+            expected += "family.${it.name}.title"
+            expected += "family.${it.name}.summary"
+        }
+        choices.forEach {
+            expected += "choice.${it.value}.label"
+            expected += "choice.${it.value}.help"
+        }
         val missing = expected - en.keys
         assertTrue("textes anglais manquants : $missing", missing.isEmpty())
         val extra = en.keys.filterNot { it in expected || it.startsWith("info.") }
@@ -48,8 +57,14 @@ class NetworkCatalogTextsTest {
             assertEquals(item.help, item.shownHelp)
             assertEquals(item.id, item.valueText(s), item.shownValueText(s))
         }
-        Family.entries.forEach { assertEquals(it.title, it.shownTitle); assertEquals(it.summary, it.shownSummary) }
-        choices.forEach { assertEquals(it.label, it.shownLabel); assertEquals(it.help, it.shownHelp) }
+        Family.entries.forEach {
+            assertEquals(it.title, it.shownTitle)
+            assertEquals(it.summary, it.shownSummary)
+        }
+        choices.forEach {
+            assertEquals(it.label, it.shownLabel)
+            assertEquals(it.help, it.shownHelp)
+        }
     }
 
     /** In English the titles, help, switches, choices and counts are English; the reference stays French. */
