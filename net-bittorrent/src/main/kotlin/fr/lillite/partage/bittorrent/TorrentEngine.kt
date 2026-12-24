@@ -278,7 +278,7 @@ class TorrentEngine(
     fun recordBootstrapCheck(r: DhtRoutersCheck.Result) {
         if (!DhtRoutersCheck.allowed(settings)) return
         val text = DhtBootstrap.recordOf(r) ?: return
-        runCatching { bootstrapRecordFile.writeText(text) }.onFailure { Journal.w(TAG, "Nœuds d'amorçage muets non enregistrés : ${it.message}") }
+        runCatching { bootstrapRecordFile.writeTextAtomically(text) }.onFailure { Journal.w(TAG, "Nœuds d'amorçage muets non enregistrés : ${it.message}") }
     }
 
     private val _dhtHundredNodes = MutableStateFlow(DhtBootstrap.HundredNodes())
