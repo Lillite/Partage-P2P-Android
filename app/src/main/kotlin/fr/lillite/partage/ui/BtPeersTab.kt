@@ -82,6 +82,13 @@ fun BtPeersTab(vm: MainViewModel) {
             appText(R.string.bt_btpeerstab_pairs_torrent_servis, totals.peers, totals.torrents, totals.uploading, Format.rate(totals.upRate), totals.downloading, Format.rate(totals.downRate)),
             Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall,
         )
+        // RS-28: the share of browser peers (WebRTC), every torrent together
+        totals.webTorrent.let { w ->
+            Text(
+                appText(R.string.bt_btpeerstab_part_webtorrent, w.webTorrent, w.peers, w.percent),
+                Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+            )
+        }
         Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 query, { query = it }, Modifier.weight(1f), singleLine = true,

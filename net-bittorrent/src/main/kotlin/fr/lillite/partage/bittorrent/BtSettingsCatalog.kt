@@ -261,8 +261,16 @@ object BtSettingsCatalog {
             { it.vuzeDht }, { b, v -> b.copy(vuzeDht = v) },
         )
         bool("vuzeDhtIpv6", S.DISCOVERY, "DHT Vuze en IPv6", "Rejoint aussi le réseau IPv6 de la DHT Vuze (si le téléphone a une adresse IPv6).", { it.vuzeDhtIpv6 }, { b, v -> b.copy(vuzeDhtIpv6 = v) })
-        bool("webtorrent", S.DISCOVERY, "WebTorrent (pairs des navigateurs)", "Échange aussi avec les essaims WebTorrent des navigateurs (WebRTC), par les trackers wss://.", { it.webtorrent }, { b, v -> b.copy(webtorrent = v) })
-        bool("addWebTorrentTrackers", S.DISCOVERY, "Trackers WebTorrent publics", "Ajoute aux torrents publics les trackers WebTorrent en service (liste vérifiée chaque jour) pour rencontrer les pairs des navigateurs. Jamais aux torrents privés.", { it.addWebTorrentTrackers }, { b, v -> b.copy(addWebTorrentTrackers = v) })
+        bool("webtorrent", S.DISCOVERY, "WebTorrent (pairs des navigateurs)",
+            "Échange aussi avec les essaims WebTorrent des navigateurs (WebRTC), par les trackers wss://. " +
+                "Coupé en mode anonyme et derrière un proxy des pairs ou des trackers : une connexion WebRTC montrerait l'adresse du téléphone.",
+            { it.webtorrent }, { b, v -> b.copy(webtorrent = v) },
+        )
+        bool("addWebTorrentTrackers", S.DISCOVERY, "Trackers WebTorrent publics",
+            "Ajoute aux torrents publics les trackers WebTorrent en service (liste vérifiée chaque jour) pour rencontrer " +
+                "les pairs des navigateurs. Jamais aux torrents privés, aux torrents I2P ni en mode anonyme.",
+            { it.addWebTorrentTrackers }, { b, v -> b.copy(addWebTorrentTrackers = v) },
+        )
         num("webtorrentOffers", S.DISCOVERY, "WebTorrent : offres par annonce", "Connexions WebRTC proposées à chaque annonce à un tracker WebTorrent.", "", 1, 100, { it.webtorrentOffers }, { b, v -> b.copy(webtorrentOffers = v) })
         num("webtorrentTimeoutSeconds", S.DISCOVERY, "WebTorrent : délai de connexion", "", "s", 5, 3600, { it.webtorrentTimeoutSeconds }, { b, v -> b.copy(webtorrentTimeoutSeconds = v) })
         text("webtorrentStunServer", S.DISCOVERY, "WebTorrent : serveur STUN", "hôte:port. Sert à traverser les box (NAT) pour les connexions WebRTC.", { it.webtorrentStunServer }, { b, v -> b.copy(webtorrentStunServer = v.trim()) })
@@ -378,7 +386,11 @@ object BtSettingsCatalog {
 
         // Security
         choice("encryption", S.SECURITY, "Chiffrement", "Obligatoire : moins de pairs, mais trafic plus difficile à brider ou inspecter.", Encryption.entries.toTypedArray(), listOf("Désactivé", "Préféré", "Obligatoire"), { it.encryption }, { b, v -> b.copy(encryption = v) })
-        bool("anonymousMode", S.SECURITY, "Mode anonyme", "Masque le nom et la version du client. À laisser coupé avec les trackers privés : ils refusent souvent un client sans nom.", { it.anonymousMode }, { b, v -> b.copy(anonymousMode = v) })
+        bool("anonymousMode", S.SECURITY, "Mode anonyme",
+            "Masque le nom et la version du client et coupe WebTorrent (WebRTC). À laisser coupé avec les trackers privés : " +
+                "ils refusent souvent un client sans nom.",
+            { it.anonymousMode }, { b, v -> b.copy(anonymousMode = v) },
+        )
         choice("proxyType", S.SECURITY, "Proxy", "Fait passer le trafic par un serveur intermédiaire. I2P : réseau anonyme via un routeur I2P (SAM).", ProxyType.entries.toTypedArray(), listOf("Aucun", "SOCKS4", "SOCKS5", "HTTP", "I2P (SAM)"), { it.proxyType }, { b, v -> b.copy(proxyType = v) })
         text("proxyHost", S.SECURITY, "Proxy : adresse", "", { it.proxyHost }, { b, v -> b.copy(proxyHost = v.trim()) })
         num("proxyPort", S.SECURITY, "Proxy : port", "", "", 0, 65535, { it.proxyPort }, { b, v -> b.copy(proxyPort = v) })
