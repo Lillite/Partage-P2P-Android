@@ -128,12 +128,12 @@ class WhatsNewTest {
 
     /** Each fragment comes after the base, in the order of the file names, and nothing of the base is lost. */
     @Test fun fragmentsComeAfterTheBaseInNameOrder() {
-        val base = "## 2026-12-24\n# Base\n- une ligne\n"
+        val base = lines("## 2026-12-24", "# Base", "- une ligne")
         val text = WhatsNew.assemble(
             base,
             listOf(
-                "2026-12-26-b.txt" to "## 2026-12-26\n# Deux\n- d\n\n",
-                "2026-12-25-a.txt" to "## 2026-12-25\n# Un\n- u",
+                "2026-12-26-b.txt" to lines("## 2026-12-26", "# Deux", "- d", ""),
+                "2026-12-25-a.txt" to joined("## 2026-12-25", "# Un", "- u"),
             ),
         )
         assertTrue(text.startsWith(base))
@@ -142,13 +142,13 @@ class WhatsNewTest {
         assertEquals(listOf(LocalDate.of(2026, 12, 24), LocalDate.of(2026, 12, 25), LocalDate.of(2026, 12, 26)), s.map { it.date })
         assertEquals(listOf("une ligne", "u", "d"), s.map { it.lines.single() })
         // a base without its last line break keeps its last line whole
-        assertEquals(listOf("Base", "Un"), WhatsNew.parse(WhatsNew.assemble("# Base\n- x", listOf("2026-12-25-a.txt" to "## 2026-12-25\n# Un\n- u"))).map { it.title })
+        assertEquals(listOf("Base", "Un"), WhatsNew.parse(WhatsNew.assemble("# Base\n- x", listOf("2026-12-25-a.txt" to joined("## 2026-12-25", "# Un", "- u")))).map { it.title })
     }
 
     /** A fragment of a day already in the base joins that day, in French and in English at the same place. */
     @Test fun aFragmentOfTheSameDayIsTranslatedInPlace() {
-        val fr = WhatsNew.assemble("## 2026-12-24\n# Base\n- b\n", listOf("2026-12-24-x.txt" to "## 2026-12-24\n# Neuf\n- n\n"))
-        val en = WhatsNew.assemble("## 2026-12-24\n# Base EN\n- b\n", listOf("2026-12-24-x.txt" to "## 2026-12-24\n# New\n- n\n"))
+        val fr = WhatsNew.assemble(lines("## 2026-12-24", "# Base", "- b"), listOf("2026-12-24-x.txt" to lines("## 2026-12-24", "# Neuf", "- n")))
+        val en = WhatsNew.assemble(lines("## 2026-12-24", "# Base EN", "- b"), listOf("2026-12-24-x.txt" to lines("## 2026-12-24", "# New", "- n")))
         val shown = WhatsNew.translated(WhatsNew.parse(fr), WhatsNew.parse(en))
         assertEquals(listOf("Base EN", "New"), shown.map { it.shownTitle })
         assertEquals(listOf(listOf("Base", "Neuf")), WhatsNew.history(WhatsNew.parse(fr)).map { d -> d.sections.map { it.title }.reversed() })
@@ -158,15 +158,15 @@ class WhatsNewTest {
     @Test fun assembledReadsTheFragmentsOfEachLanguage() {
         val dir = kotlin.io.path.createTempDirectory("nouveautes").toFile()
         try {
-            File(dir, "nouveautes.txt").writeText("## 2026-12-24\n# Base\n- b\n")
-            File(dir, "nouveautes-en.txt").writeText("## 2026-12-24\n# Base EN\n- b\n")
-            assertEquals("## 2026-12-24\n# Base\n- b\n", WhatsNew.assembled(dir))
+            File(dir, "nouveautes.txt").writeText(lines("## 2026-12-24", "# Base", "- b"))
+            File(dir, "nouveautes-en.txt").writeText(lines("## 2026-12-24", "# Base EN", "- b"))
+            assertEquals(lines("## 2026-12-24", "# Base", "- b"), WhatsNew.assembled(dir))
             File(dir, "nouveautes/fr").mkdirs()
             File(dir, "nouveautes/en").mkdirs()
-            File(dir, "nouveautes/fr/2026-12-25-b.txt").writeText("## 2026-12-25\n# B\n- b\n")
-            File(dir, "nouveautes/fr/2026-12-25-a.txt").writeText("## 2026-12-25\n# A\n- a\n")
+            File(dir, "nouveautes/fr/2026-12-25-b.txt").writeText(lines("## 2026-12-25", "# B", "- b"))
+            File(dir, "nouveautes/fr/2026-12-25-a.txt").writeText(lines("## 2026-12-25", "# A", "- a"))
             File(dir, "nouveautes/fr/LISEZMOI.md").writeText("# pas une nouveauté\n")
-            File(dir, "nouveautes/en/2026-12-25-a.txt").writeText("## 2026-12-25\n# A EN\n- a\n")
+            File(dir, "nouveautes/en/2026-12-25-a.txt").writeText(lines("## 2026-12-25", "# A EN", "- a"))
             assertEquals(listOf("Base", "A", "B"), WhatsNew.parse(WhatsNew.assembled(dir)).map { it.title })
             assertEquals(listOf("Base EN", "A EN"), WhatsNew.parse(WhatsNew.assembled(dir, english = true)).map { it.title })
         } finally {
@@ -194,3 +194,9 @@ class WhatsNewTest {
         en.forEach { assertTrue("${it.path} sans fichier français du même nom", it.name in french) }
     }
 }
+
+/** Lines of a text, each ended by a line break (the files are written that way). */
+private fun lines(vararg l: String) = l.joinToString("\n", postfix = "\n")
+
+/** Lines of a text, the last one without its line break. */
+private fun joined(vararg l: String) = l.joinToString("\n")

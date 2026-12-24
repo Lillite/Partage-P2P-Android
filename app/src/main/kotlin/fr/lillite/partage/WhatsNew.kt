@@ -38,7 +38,7 @@ object WhatsNew {
     const val FRAGMENTS = "nouveautes"
 
     /** A fragment's name: its day, then a subject in lower case (the order of the files is their order in the text). */
-    val FRAGMENT_NAME = Regex("\\d{4}-\\d{2}-\\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*\\.txt")
+    val FRAGMENT_NAME = Regex("""\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*\.txt""")
 
     /**
      * The full text of one language: [base], then each fragment (name to text) in name order, each on its own
