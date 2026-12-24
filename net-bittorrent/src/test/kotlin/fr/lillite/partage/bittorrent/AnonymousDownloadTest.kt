@@ -63,7 +63,8 @@ class AnonymousDownloadTest {
         assumeTrue("moteur des tunnels absent", TunnelTransports.unavailable() == null)
         val script = File(System.getProperty("tribler.interop") ?: "interop", "tunnels-pair.py")
         val proc = ProcessBuilder(python, "-I", script.absolutePath).apply { environment()["PYIPV8_SRC"] = pyipv8 }
-            .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+            // Redirect.DISCARD is missing from the Android API the unit tests compile against
+            .redirectError(File("/dev/null")).start()
         val root = Files.createTempDirectory("anon").toFile()
         val seedDir = File(root, "seed/dl").apply { mkdirs() }
         val payload = Random(7).nextBytes(2 * 1024 * 1024 + 77)
