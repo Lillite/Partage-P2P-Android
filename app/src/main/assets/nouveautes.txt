@@ -272,9 +272,27 @@
 - « Quoi de neuf » a un bouton « Y aller » sur chaque nouveauté, et une visite guidée montre où sont les choses depuis la réorganisation (à revoir depuis Réglages).
 
 ## 2026-12-24
+# Réseau Tribler
+- Les recherches BitTorrent passent aussi par le réseau de Tribler, sans aucun site : chaque recherche part vers 20 utilisateurs de Tribler, et les torrents qu'ils connaissent arrivent dans les résultats, avec leurs sources et un lien magnet.
+- Les torrents appris sur Tribler sont gardés (20 000 par défaut) : retrouvés aussitôt à la recherche suivante, et proposés aux autres. Jamais vos téléchargements, jamais un torrent privé.
+- Réglages › BitTorrent › Découverte de pairs : réseau Tribler, réponses aux autres, pairs gardés, torrents gardés, port UDP.
+- BitTorrent › Connexion avancée : état du nœud Tribler (pairs, torrents appris, paquets, dernière recherche), ce que voient les autres d'une recherche, et pourquoi il est arrêté.
+- Le nœud s'arrête avec la coupure générale (VPN), un proxy ou le mode anonyme ; son identité est scellée et sauvegardée.
+
 # Quoi de neuf en anglais
 - En anglais, « Quoi de neuf » et l'historique des versions (Réglages › Nouveautés) s'affichent en anglais, dates comprises ; une nouveauté pas encore traduite reste en français plutôt que d'afficher un mauvais texte.
 - La fenêtre d'un lien copié ou partagé depuis une autre appli, les sources de recherche (indexeurs Torznab, bitmagnet, PeerTube, flux RSS) et l'état des moteurs s'affichent aussi en anglais.
+- L'onglet Recherche (fichiers et œuvres, filtres, détail d'un résultat, recherches enregistrées, nouveautés en direct, historique, réglages de la recherche), les bases de médias et les messages des fichiers .torrent s'affichent aussi en anglais.
+
+# Lecteur intégré
+- « Lire » sur un film ou une musique d'un torrent, d'eMule ou de « Mes fichiers » ouvre le lecteur de l'appli, en plein écran, même pendant le téléchargement : la barre montre ce qui est déjà là et un saut demande en priorité les morceaux visés.
+- Pistes audio, vidéo et sous-titres au choix, langues préférées, chapitres, vitesse de 0,25× à 4×, sauts de 10 s réglables.
+- Les sous-titres du même nom ou du dossier Subs se chargent tout seuls ; on peut en ajouter un fichier, régler taille, couleur, fond, hauteur et décalage.
+- La lecture reprend où tu l'avais laissée, même après avoir renommé le fichier ; « Reprendre » en haut de « Mes fichiers ».
+- Gestes : glisser pour avancer, pour le volume ou la luminosité, double appui pour sauter, pincer pour zoomer ; format d'image, verrou de l'écran, rotation bloquée.
+- Image dans l'image, musique en arrière-plan avec sa notification et les boutons du casque.
+- Infos du média (codecs, résolution, HDR, canaux, débit) et planche de 9 à 16 captures à enregistrer ou partager.
+- « Ouvrir avec » VLC, mpv ou MX Player leur passe le titre, la position et les sous-titres, et garde la position au retour. Réglages › Lecteur pour tout choisir, y compris le lecteur par défaut.
 
 # TalkBack, tablette et clavier
 - TalkBack : les titres de sections se parcourent comme des titres, les réglages à interrupteur d'Apparence, d'eMule, des fichiers, de Protection, des mises à jour et de l'interface web sont lus d'un bloc avec leur état, les lignes des torrents et des téléchargements eMule proposent pause, reprise et sélection dans le menu d'actions, et celles du Flux la sélection, sans appui long.

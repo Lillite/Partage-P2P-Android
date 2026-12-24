@@ -272,9 +272,27 @@
 - "What's new" has a "Go there" button on each item, and a guided tour shows where things are since the reorganisation (to see again from Settings).
 
 ## 2026-12-24
+# Tribler network
+- BitTorrent searches also go through Tribler's network, with no site at all: each search goes to 20 Tribler users, and the torrents they know arrive in the results, with their sources and a magnet link.
+- Torrents learned on Tribler are kept (20,000 by default): found again at once on the next search, and offered to others. Never your downloads, never a private torrent.
+- Settings › BitTorrent › Peer discovery: Tribler network, answers to others, peers kept, torrents kept, UDP port.
+- BitTorrent › Advanced connection: the Tribler node's state (peers, torrents learned, packets, last search), what others see of a search, and why it is stopped.
+- The node stops with the kill switch (VPN), a proxy or the anonymous mode; its identity is sealed and backed up.
+
 # What's new in English
 - In English, "What's new" and the history of versions (Settings › What's new) are shown in English, dates included; an item not translated yet stays in French rather than showing a wrong text.
 - The window of a link copied or shared from another app, the search sources (Torznab indexers, bitmagnet, PeerTube, RSS feeds) and the state of the engines are also shown in English.
+- The Search tab (files and works, filters, a result's detail, saved searches, live new files, history, search settings), the media databases and the messages about .torrent files are also shown in English.
+
+# Built-in player
+- « Play » on a film or a song of a torrent, of eMule or of « My files » opens the app's player, full screen, even while it downloads: the bar shows what is already there and a jump asks first for the pieces it needs.
+- Audio, video and subtitle tracks to choose, preferred languages, chapters, speed from 0.25× to 4×, adjustable 10 s jumps.
+- Subtitles of the same name or in the Subs folder load by themselves; you can add a file and set size, colour, background, height and delay.
+- Playback resumes where you left it, even after renaming the file; « Continue watching » at the top of « My files ».
+- Gestures: swipe to seek, for volume or brightness, double tap to jump, pinch to zoom; picture format, touch lock, rotation lock.
+- Picture in picture, music in the background with its notification and the headset buttons.
+- Media info (codecs, resolution, HDR, channels, bit rate) and a contact sheet of 9 to 16 frames to save or share.
+- « Open with » VLC, mpv or MX Player passes them the title, the position and the subtitles, and keeps the position on return. Settings › Player to choose everything, the default player included.
 
 # TalkBack, tablet and keyboard
 - TalkBack: section titles can be browsed as headings, the switch settings of Appearance, eMule, files, Protection, updates and the web interface are read as one item with their state, the rows of torrents and eMule downloads offer pause, resume and selection in the actions menu, and those of the Feed offer selection, without a long press.

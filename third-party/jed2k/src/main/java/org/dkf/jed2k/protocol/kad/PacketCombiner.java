@@ -86,8 +86,18 @@ public class PacketCombiner extends org.dkf.jed2k.protocol.PacketCombiner {
 
     public static final byte OP_KADEMLIAHEADER = (byte)0xE4;
     public static final byte KADEMLIA_VERSION_048a = (byte)0x05;
+    /** eMule 0.49a beta: obfuscation, OP_FWCHECKUDPREQ, direct callbacks, source type 6. */
+    public static final byte KADEMLIA_VERSION6_49aBETA = (byte)0x06;
+    /** eMule 0.49a: OP_KAD_FWTCPCHECK_ACK, KADEMLIA_FIREWALLED2_REQ. */
+    public static final byte KADEMLIA_VERSION7_49a = (byte)0x07;
+    /** eMule 0.49b: TAG_KADMISCOPTIONS, KADEMLIA2_HELLO_RES_ACK. */
     public static final byte KADEMLIA_VERSION_049 = (byte)0x08;
-    public static final byte KADEMLIA_VERSION =  KADEMLIA_VERSION_048a;
+    /** eMule 0.50a: AICH hashes on keyword storage. */
+    public static final byte KADEMLIA_VERSION9_50a = (byte)0x09;
+    /** eMule 0.72a's version (0x0a: no duty beyond 0x09 there; every check is ">= version"). */
+    public static final byte KADEMLIA_VERSION = (byte)0x0a;
+    /** RS-44: the version we announced before, kept as a fallback (KadConfig.legacyKad05). */
+    public static final byte KADEMLIA_VERSION_LEGACY = KADEMLIA_VERSION_048a;
 
     private KadPacketHeader header = new KadPacketHeader();
 
@@ -122,6 +132,7 @@ public class PacketCombiner extends org.dkf.jed2k.protocol.PacketCombiner {
 
         addKadHandler(KadUdp.KADEMLIA2_HELLO_REQ.value, Kad2HelloReq.class);
         addKadHandler(KadUdp.KADEMLIA2_HELLO_RES.value, Kad2HelloRes.class);
+        addKadHandler(KadUdp.KADEMLIA2_HELLO_RES_ACK.value, Kad2HelloResAck.class);
 
         addKadHandler(KadUdp.KADEMLIA2_SEARCH_SOURCE_REQ.value, Kad2SearchSourcesReq.class);
         addKadHandler(KadUdp.KADEMLIA2_SEARCH_KEY_REQ.value, Kad2SearchKeysReq.class);

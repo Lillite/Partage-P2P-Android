@@ -15,23 +15,38 @@ import java.nio.ByteBuffer;
 public class DhtInitialData implements Serializable {
     private KadId target = new KadId();
     private Container<UInt32, NodeEntry> entries = Container.makeInt(NodeEntry.class);
+    /**
+     * RS-44: the secret of our Kad UDP verify keys (eMule's KadUDPKey), after the contacts; 0 when
+     * the file has none (written before it existed), and then a new one is drawn.
+     */
+    private int udpKeySecret = 0;
 
     public DhtInitialData() {
     }
 
     @Override
     public ByteBuffer get(ByteBuffer src) throws JED2KException {
-        return entries.get(target.get(src));
+        entries.get(target.get(src));
+        udpKeySecret = src.remaining() >= 4 ? src.order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt() : 0;
+        return src;
     }
 
     @Override
     public ByteBuffer put(ByteBuffer dst) throws JED2KException {
-        return entries.put(target.put(dst));
+        return entries.put(target.put(dst)).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(udpKeySecret);
     }
 
     @Override
     public int bytesCount() {
-        return target.bytesCount() + entries.bytesCount();
+        return target.bytesCount() + entries.bytesCount() + 4;
+    }
+
+    public int getUdpKeySecret() {
+        return udpKeySecret;
+    }
+
+    public void setUdpKeySecret(int secret) {
+        this.udpKeySecret = secret;
     }
 
     public KadId getTarget() {

@@ -14,11 +14,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
@@ -68,6 +72,21 @@ class ImportEditeurTest {
 
     private fun attendre(quoi: String, ms: Long = 20_000, ok: () -> Boolean) = compose.waitUntil(quoi, ms) { runCatching(ok).getOrDefault(false) }
 
+    /** The texts and test tags of every window, in order: what a failed wait saw. */
+    private fun texteALEcran(): String = runCatching {
+        compose.onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes().joinToString(" || ") { racine ->
+            val vus = mutableListOf<String>()
+            fun parcourir(n: SemanticsNode) {
+                n.config.getOrNull(SemanticsProperties.TestTag)?.let { vus += "#$it" }
+                n.config.getOrNull(SemanticsProperties.Text)?.forEach { vus += it.text }
+                if (n.config.contains(SemanticsProperties.ProgressBarRangeInfo)) vus += "(barre de progression)"
+                n.children.forEach(::parcourir)
+            }
+            parcourir(racine)
+            vus.joinToString(", ")
+        }.take(2000)
+    }.getOrElse { "illisible (${it.message})" }
+
     private fun present(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     private fun deuxThemes(nom: String, attendu: String, page: @Composable () -> Unit) {
@@ -79,7 +98,12 @@ class ImportEditeurTest {
                     }
                 }
             }
-            attendre("$nom ($theme) : $attendu") { present(attendu) }
+            try {
+                attendre("$nom ($theme) : $attendu") { present(attendu) }
+            } catch (e: ComposeTimeoutException) {
+                // what the page shows instead (an error, « no .torrent », a bar still turning), so the cause is in the job's log
+                throw AssertionError("${e.message} ; à l'écran : ${texteALEcran()} ; dernière erreur d'export : ${vm.bt.lastExportError}", e)
+            }
             capturer("$nom-$theme")
         }
     }

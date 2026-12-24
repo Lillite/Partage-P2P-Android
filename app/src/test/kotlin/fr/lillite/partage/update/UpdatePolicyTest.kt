@@ -97,4 +97,20 @@ class UpdatePolicyTest {
         assertFalse(UpdatePolicy.installNow(ready, false))
         assertFalse(UpdatePolicy.installNow(State.Failed("x"), true))
     }
+
+    /** PF-A15: the optimized APK is the one taken; the debug one next to it never is. */
+    @Test fun theUpdateTakesTheOptimizedApkNeverTheDebugOne() {
+        fun asset(n: String) = Updater.Asset(name = n, url = "https://example.invalid/$n")
+        val rel = Updater.Release(
+            tag = "v1",
+            assets = listOf(
+                asset("PartageP2P-00500-arm64-v8a-debug.apk"), asset("PartageP2P-00500-universal-debug.apk"),
+                asset("ExtensionRAR-00500.apk"), asset("PartageP2P-00500-arm64-v8a.apk"), asset("PartageP2P-00500-universal.apk"),
+            ),
+        )
+        assertEquals("PartageP2P-00500-arm64-v8a.apk", Updater.chooseApk(rel, listOf("arm64-v8a", "armeabi-v7a"))?.name)
+        assertEquals("PartageP2P-00500-universal.apk", Updater.chooseApk(rel, listOf("x86_64"))?.name)
+        val debugOnly = rel.copy(assets = rel.assets.filter { it.name.endsWith("-debug.apk") })
+        assertNull(Updater.chooseApk(debugOnly, listOf("arm64-v8a")))
+    }
 }

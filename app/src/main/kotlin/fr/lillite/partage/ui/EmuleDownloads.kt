@@ -574,6 +574,10 @@ fun Ed2kDetailScreen(vm: MainViewModel, id: String, inline: Boolean = false, onC
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, appText(R.string.em_emuledownloads_plus_actions)) }
                         DropdownMenu(menu, { menu = false }) {
+                            if (d != null && fr.lillite.partage.core.media.SubtitleNeighbours.isMedia(d.name)) {
+                                DropdownMenuItem({ Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lecteur_lire)) }, { vm.ed2kPlay(id)
+                                    menu = false })
+                            }
                             DropdownMenuItem({ Text(if (d?.finished == true) appText(R.string.em_emuledownloads_ouvrir) else appText(R.string.em_emuledownloads_apercu_ouvrir_debut)) }, { vm.ed2kOpen(id); menu = false })
                             if (d != null && !d.finished) {
                                 DropdownMenuItem({ Text(appText(R.string.em_emuledownloads_arreter_oublie_sources)) }, { vm.ed2kStop(listOf(id)); menu = false })
