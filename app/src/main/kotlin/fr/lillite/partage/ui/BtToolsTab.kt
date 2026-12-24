@@ -71,6 +71,9 @@ fun BtToolsTab(vm: MainViewModel, open: (String) -> Unit, openSettings: () -> Un
         BT_TOOLS.forEach { t -> ToolEntry(t.title, t.summary) { open(t.page) } }
         // LE-37: next to the Seedbox, whose qBittorrent and Transmission clients it drives
         ToolEntry(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.distants_titre), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.distants_resume)) { open(REMOTES_PAGE) }
+        // LF-1..7: import, export, editor (texts in values/strings.xml)
+        ToolEntry(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lf_import_titre), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lf_import_resume)) { open(BT_IMPORT_PAGE) }
+        ToolEntry(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lf_editer_titre), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lf_editer_resume)) { open(BT_EDIT_PAGE) }
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
         // OA-19: one link to the Réglages sub-tab, instead of the eight sections listed again
         ToolEntry(pageTitle("bt-reglages"), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_bt_reglages_resume), openSettings)
