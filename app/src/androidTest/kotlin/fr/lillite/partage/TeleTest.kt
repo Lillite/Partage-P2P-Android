@@ -13,6 +13,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.media3.common.Player
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -124,7 +125,8 @@ class TeleTest {
         repeat(3) {
             if (compose.onAllNodes(hasTestTag("sous-titres-en-ligne"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) return
             val bouton = compose.onAllNodes(hasTestTag("sous-titres-chercher-en-ligne")).fetchSemanticsNodes().isNotEmpty()
-            if (bouton) compose.onNode(hasTestTag("sous-titres-chercher-en-ligne")).performClick()
+            // the button is at the end of a scrolling list: brought on screen before the tap
+            if (bouton) compose.onNode(hasTestTag("sous-titres-chercher-en-ligne")).performScrollTo().performClick()
             runCatching { compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("sous-titres-en-ligne"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
         }
     }
