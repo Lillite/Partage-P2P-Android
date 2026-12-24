@@ -275,6 +275,26 @@ class StringsTest {
         assertEquals("Premières versions", fr["up_socle_premieres_versions"])
     }
 
+    /** Lot L3q: the search screen (files and works), the works, the .torrent files, the parts of a download. */
+    @Test
+    fun theSearchAndWorksScreensAreTranslated() {
+        assertTranslated("SearchScreen", "WorksScreen")
+        val fr = texts("values")
+        val en = texts("values-en")
+        for (name in listOf("TorrentFilesModel.kt", "ui/OrganizeParts.kt")) {
+            val source = File("src/main/kotlin/fr/lillite/partage/$name").readText()
+            val used = Regex("""R\.string\.(rq_\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+            assertTrue("$name lit ses textes", used.isNotEmpty())
+            for (key in used) assertTrue("$name : $key", key in fr && key in en)
+        }
+        // one text per number of new results (no French plural glued to the English one)
+        assertEquals("▲ %1\$s nouveaux plus haut", fr["rq_searchscreen_nouveaux_plus_haut"])
+        assertEquals("▲ %1\$s new above", en["rq_searchscreen_nouveaux_plus_haut"])
+        // the names of the networks and of the media databases stay as they are, in both languages
+        val search = File("src/main/kotlin/fr/lillite/partage/ui/SearchScreen.kt").readText()
+        assertTrue(search.contains("label = { Text(\"eMule\") }") && search.contains("label = { Text(\"BitTorrent\") }") && search.contains("item(key = \"vide\")"))
+    }
+
     /** [data]: literals that are identifiers or data, not texts shown as they are (the families of eMule…). */
     private fun assertTranslated(vararg names: String, data: Set<String> = emptySet()) {
         val fr = texts("values")
