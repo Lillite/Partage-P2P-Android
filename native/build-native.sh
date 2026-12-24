@@ -222,3 +222,6 @@ if [ -n "$abi" ]; then
   mkdir -p "$here/out/jniLibs/$abi"
   cp "$OUT/libtorrent4j.so" "$OUT/libi2pd4j.so" "$here/out/jniLibs/$abi/"
 fi
+
+# LH-13: Tribler's tunnel engine (Rust), with the same NDK and the same work folder
+WORK=$WORK "$here/build-tunnels.sh" "$target"

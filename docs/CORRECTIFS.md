@@ -458,6 +458,28 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
   sans limite, comme avant le correctif.
 - **Amont.** Non proposé.
 
+## ipv8-rust-tunnels
+
+### 0001-pyo3-facultatif
+
+- **Problème.** Le moteur des tunnels de Tribler (`ipv8-rust-tunnels`, commit 58fb4f41) ne se
+  compile qu'en extension Python : pyo3 est utilisé partout (types exposés, rappels, exceptions,
+  module), et le moteur rend les paquets hors tunnel à un rappel Python. Une appli Android n'a pas
+  d'interpréteur Python.
+- **Correctif.** pyo3 devient une fonction facultative de la caisse (`python-extension`, active
+  par défaut, donc la compilation Python de l'amont ne change pas). Sans elle : les types et
+  fonctions exposés à Python sont mis de côté (`cfg`), le rappel des paquets devient
+  `PacketCallback::Native` (une fermeture Rust) à côté de `PacketCallback::Python`,
+  `WorkerPool::start_with` et `HiddenServiceState::with_callback` permettent de démarrer sans
+  Python, et `.cargo/config.toml` donne `--cfg tokio_unstable`, que le moteur exige.
+- **Vérification.** `cargo test --no-default-features` (9 tests du moteur) ; la compilation
+  Python (`--features python-extension`) reste bonne ; `TunnelInteropTest` (module
+  `:net-tribler`) : notre moteur, sans Python, bâtit un circuit à travers de vrais nœuds py-ipv8
+  sur ipv8-rust-tunnels 0.1.84 et un paquet fait l'aller-retour par une vraie sortie.
+- **Limites connues.** Quelques imports deviennent inutilisés sans Python (avertissements du
+  compilateur, sans effet).
+- **Amont.** Non proposé.
+
 ## Liaisons maison sans correctif
 
 Certaines fonctions natives ne touchent pas libtorrent : elles sont écrites dans

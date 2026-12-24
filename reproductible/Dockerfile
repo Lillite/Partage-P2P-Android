@@ -6,7 +6,9 @@
 #   - outils Android : cmdline-tools vérifiés par sha256 ; les composants (NDK, plateforme,
 #     build-tools, CMake) aux versions exactes fixées par le projet, installés par compiler.sh ;
 #   - NDK r30 du moteur natif : téléchargé et vérifié par sha256 par native/build-native.sh ;
-#   - Gradle : distribution vérifiée par sha256 (gradle-wrapper.properties).
+#   - Gradle : distribution vérifiée par sha256 (gradle-wrapper.properties) ;
+#   - Rust (moteur des tunnels de Tribler, LH-13) : rustup-init vérifié par sha256, puis la version
+#     exacte de native/tunnels/rust-toolchain.toml et ses cibles Android.
 FROM eclipse-temurin:21.0.13.1_2-jdk-noble@sha256:43151467884a80872f6b3683c08969a8d07188ce3d0c357da52bb7e931c350c1
 
 ARG SNAPSHOT=20261201T000000Z
@@ -34,5 +36,17 @@ RUN curl -fsSL --retry 5 -o /tmp/outils.zip "https://dl.google.com/android/repos
  && somme=$(sha256sum /tmp/outils.zip | cut -d' ' -f1) && echo "cmdline-tools ${CMDLINE_TOOLS} : sha256 $somme" \
  && { [ -z "$CMDLINE_TOOLS_SHA256" ] || [ "$somme" = "$CMDLINE_TOOLS_SHA256" ] || { echo "Somme fausse" >&2; exit 1; }; } \
  && unzip -q /tmp/outils.zip -d /opt && rm /tmp/outils.zip
+
+# Rust : rustup-init 1.28.2 vérifié par sha256, puis la chaîne 1.97.0 (native/tunnels/rust-toolchain.toml)
+# et les cibles Android ; installés pour tous les utilisateurs (la compilation tourne sous l'utilisateur courant).
+ARG RUSTUP=1.28.2
+ARG RUSTUP_SHA256=20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c
+ARG RUST=1.97.0
+ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
+RUN curl -fsSL --retry 5 -o /tmp/rustup-init "https://static.rust-lang.org/rustup/archive/${RUSTUP}/x86_64-unknown-linux-gnu/rustup-init" \
+ && echo "${RUSTUP_SHA256}  /tmp/rustup-init" | sha256sum -c - \
+ && chmod +x /tmp/rustup-init && /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain "$RUST" \
+      --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android \
+ && rm /tmp/rustup-init && chmod -R a+rwX /opt/rustup /opt/cargo
 
 WORKDIR /src

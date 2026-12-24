@@ -1060,6 +1060,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
             chosenInterface = { btSettings().networkInterface.trim() },
             version = "Partage P2P ${appVersionName()}".trim(),
             sealer = runCatching { KeystoreSealer("partage-tribler") }.getOrNull(),
+            onWifi = { link == Link.WIFI },
+            charging = ::charging,
+            // LH-13: the socket bound to the chosen network, duplicated for the tunnel engine (the copy of Java is closed)
+            descriptor = { socket -> android.os.ParcelFileDescriptor.fromDatagramSocket(socket).detachFd() },
+            onTunnels = { engine ->
+                // LH-14, LH-15: the anonymous torrents follow the node's tunnels; hidden seeders are dialled through them
+                engine?.onSeeder { infohash, at -> runCatching { torrent.addHiddenSeeder(infohash, at.address.hostAddress ?: return@onSeeder, at.port) } }
+                torrent.anonymousTunnels = engine?.let { fr.lillite.partage.tribler.AnonymousTunnelsLink(it) }
+            },
         )
     }
 

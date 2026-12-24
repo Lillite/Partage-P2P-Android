@@ -1,0 +1,24 @@
+# LH-21: what three py-ipv8 tunnel nodes need (tunnels-pair.py), at fixed versions: py-ipv8 itself
+# comes from its sources (tunnels.sh, commit of Tribler 8.4), and its Rust engine from PyPI.
+ipv8-rust-tunnels==0.1.84
+pyipv8==3.2.1
+aiohappyeyeballs==2.7.1
+aiohttp==3.14.5
+aiohttp-apispec==2.2.3
+aiosignal==1.4.0
+apispec==3.3.2
+attrs==26.1.0
+frozenlist==1.8.0
+idna==3.22
+Jinja2==3.1.6
+MarkupSafe==3.0.4
+marshmallow==4.4.0
+multidict==7.3.0
+packaging==26.4
+propcache==0.5.4
+typing_extensions==4.16.0
+webargs==5.5.3
+yarl==1.25.1
+# and what Tribler's Content Discovery needs (TunnelSearchTest runs tribler-pair.py with the same Python)
+lz4==4.4.5
+pony==0.7.20

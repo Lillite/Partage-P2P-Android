@@ -10,9 +10,18 @@ import java.net.URI
  * (marked I2P, or with I2P trackers while mixed torrents are not allowed); never in anonymous mode
  * nor with every connection through I2P: a WebRTC connection leaves straight from the phone and
  * would show its address. Never behind a proxy that carries the peers or the trackers either:
- * libtorrent refuses WebRTC then (aux::webrtc_allowed), and a WSS tracker would only fail.
+ * libtorrent refuses WebRTC then (aux::webrtc_allowed), and a WSS tracker would only fail. Never
+ * for a torrent sent through the Tribler tunnels either (LH-14, [anonymousTorrent]): its WebRTC
+ * connection would leave beside the circuit.
  */
-fun webTorrentAllowed(s: BtSettings, privateTorrent: Boolean, i2pFlag: Boolean, trackerUrls: List<String> = emptyList()): Boolean {
+fun webTorrentAllowed(
+    s: BtSettings,
+    privateTorrent: Boolean,
+    i2pFlag: Boolean,
+    trackerUrls: List<String> = emptyList(),
+    anonymousTorrent: Boolean = false,
+): Boolean {
+    if (anonymousTorrent) return false
     val on = s.webtorrent && s.addWebTorrentTrackers
     val anonymous = s.anonymousMode || s.proxyType == ProxyType.I2P
     val keptOnI2p = i2pFlag || (!s.i2pMixed && trackerUrls.any(::isI2pUrl))

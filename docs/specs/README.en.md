@@ -35,6 +35,7 @@ code. Each specification is written from the code and its tests, never from memo
 | UDP port drawn once (`vuze-dht-port.txt`) | Vuze and BiglyBT DHT (existing protocol) | UDP | [PP-07](PP-07-dht-vuze.en.md) |
 | `/api/v2/` paths | qBittorrent-compatible API (existing protocol, differences) | HTTP or HTTPS, web interface port | [PP-08](PP-08-api-qbittorrent.en.md) |
 | UDP port drawn once (`tribler-port.txt`) | Tribler network: IPv8, Content Discovery (existing protocol) | UDP | [PP-10](PP-10-tribler.en.md) |
+| List `anonymes.txt`, tunnel flags | Tribler's anonymous tunnels: circuits, anonymous torrents, searches through a circuit (existing protocol) | UDP (same socket), local SOCKS5 | [PP-11](PP-11-tunnels-tribler.en.md) |
 
 Opcodes `0xE7` and `0xE8` are used neither by eMule 0.50 nor by aMule 2.3.3; `0x8E` is left to ICS
 (`OP_FILEINCSTATUS`) and `0xAA` to eMuleAI's NAT-T (`OP_NATT_ENDPOINT_HINT`). Named tags all start

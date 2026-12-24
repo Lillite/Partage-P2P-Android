@@ -52,6 +52,11 @@ abstract class Community(
 
     fun peerCount(): Int = peers.size
 
+    /** Drops a peer (a community trimming its list, as py-ipv8's network.remove_peer). */
+    protected fun forget(address: InetSocketAddress) {
+        peers.remove(address)
+    }
+
     /** LH-2: one step of the walk; the caller runs it every [STEP_MS] (and stops when the network is off). */
     fun step(now: Long = System.currentTimeMillis()) {
         peers.values.removeIf { now - it.lastSeen > PEER_TIMEOUT_MS }
@@ -76,7 +81,7 @@ abstract class Community(
 
     /** Sends an introduction-request (also a ping to a known peer). */
     fun introduce(to: InetSocketAddress, newStyle: Boolean) {
-        val req = Discovery.IntroRequest(to, lanOrNone(), estimatedWan, advice = true, identifier = random.nextInt(0x10000), supportsNewStyle = true, newStyle = newStyle)
+        val req = Discovery.IntroRequest(to, lanOrNone(), estimatedWan, advice = true, identifier = random.nextInt(0x10000), supportsNewStyle = true, newStyle = newStyle, extra = introExtra())
         val id = if (newStyle) Discovery.NEW_INTRO_REQUEST else Discovery.INTRO_REQUEST
         if (pending.size < MAX_PENDING || pending.containsKey(to)) pending[to] = req.identifier to System.currentTimeMillis()
         node.send(to, Packets.signed(prefix, id, node.key, Discovery.introRequest(node.claimGlobalTime(), req)))
@@ -119,6 +124,12 @@ abstract class Community(
      */
     protected abstract fun onMessage(id: Int, peer: Ipv8Peer, body: WireReader)
 
+    /** What this community adds at the end of its introductions (py-ipv8's extra_bytes); none by default. */
+    protected open fun introExtra(): ByteArray = ByteArray(0)
+
+    /** What a peer added at the end of its introduction (request or response). */
+    protected open fun onIntroExtra(peer: Ipv8Peer, extra: ByteArray) = Unit
+
     /** Sends one of the community's own signed messages (`ez_send`). */
     protected fun send(peer: Ipv8Peer, msgId: Int, body: ByteArray): Boolean =
         node.send(peer.address, Packets.signed(prefix, msgId, node.key, body))
@@ -151,13 +162,13 @@ abstract class Community(
         val req = Discovery.readIntroRequest(signed.body, newStyle)
         if (!usable(source.address, source.port, source)) return
         // as py-ipv8: the requester is kept (not proven yet: we prove it when our walk reaches it)
-        addPeer(signed.sender, source, newStyle || req.supportsNewStyle, proven = false)
+        addPeer(signed.sender, source, newStyle || req.supportsNewStyle, proven = false)?.let { onIntroExtra(it, req.extra) }
         val other = peers.values.filter { it.address != source }.randomOrNull(random)
         val introWan = other?.address ?: NO_ADDRESS
         val resp = Discovery.IntroResponse(
             destination = source, sourceLan = lanOrNone(), sourceWan = estimatedWan, introLan = NO_ADDRESS, introWan = introWan,
             identifier = req.identifier, supportsNewStyle = true, introSupportsNewStyle = other?.newStyle == true,
-            peerLimitReached = peers.size >= maxPeers, newStyle = newStyle,
+            peerLimitReached = peers.size >= maxPeers, newStyle = newStyle, extra = introExtra(),
         )
         val respId = if (newStyle) Discovery.NEW_INTRO_RESPONSE else Discovery.INTRO_RESPONSE
         if (other != null) {
@@ -176,7 +187,7 @@ abstract class Community(
         if (asked.first != resp.identifier) return
         pending.remove(source)
         if (resp.destination.address is Inet4Address && !isLan(resp.destination.address)) estimatedWan = resp.destination
-        addPeer(signed.sender, source, newStyle || resp.supportsNewStyle, proven = true)
+        addPeer(signed.sender, source, newStyle || resp.supportsNewStyle, proven = true)?.let { onIntroExtra(it, resp.extra) }
         val now = System.currentTimeMillis()
         val intros = buildList {
             if (!resp.introWan.isNone() && resp.introWan.address != estimatedWan.address) {

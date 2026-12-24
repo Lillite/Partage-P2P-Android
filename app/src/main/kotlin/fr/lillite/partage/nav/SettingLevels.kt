@@ -28,6 +28,8 @@ object SettingLevels {
         "listenPort", "upnp", "natpmp", "ipVersion", "networkInterface", "connectionsLimit", "connectionsPerTorrent",
         // Découverte de pairs (RS-22: dhtMaxTorrents, dhtMaxPeers and dhtMaxDhtItems stay advanced)
         "dht", "pex", "lsd", "addFallbackTrackers", "dhtIndexer", "tribler",
+        // LH-14, LH-16: anonymous by default, and whether we carry others (essential: a choice of privacy)
+        "triblerAnonymousByDefault", "triblerRelay", "triblerExit",
         // Débits
         "downloadLimit", "uploadLimit", "altSpeed", "schedule",
         // Téléchargement et file d'attente

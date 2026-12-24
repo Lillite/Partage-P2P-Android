@@ -68,9 +68,14 @@ fun btActivityLine(t: BtTorrent, s: BtTabSettings): String = buildList {
     if (s.showEta && t.progress < 1f) add(appText(R.string.bt_bttone_reste, Format.eta(t.etaSeconds)))
 }.joinToString(" · ")
 
-/** Labels under a torrent (category, tags, private, sequential). */
+/** Labels under a torrent (category, tags, private, anonymous, sequential). */
 fun btLabels(t: BtTorrent): List<String> =
-    listOfNotNull(t.category.ifBlank { null }) + t.tags + listOfNotNull(if (t.isPrivate) appText(R.string.bt_bthistoryscreen_prive) else null, if (t.sequential) appText(R.string.bt_bttone_sequentiel) else null)
+    listOfNotNull(t.category.ifBlank { null }) + t.tags + listOfNotNull(
+        if (t.isPrivate) appText(R.string.bt_bthistoryscreen_prive) else null,
+        // LH-17: an anonymous torrent says so, with its relays
+        if (t.anonymousHops > 0) appText(R.string.tribler_anonyme_badge, t.anonymousHops) else null,
+        if (t.sequential) appText(R.string.bt_bttone_sequentiel) else null,
+    )
 
 /** True when the classic row shows exactly what the user chose: then it is kept as it is. */
 fun btUsesClassicRow(s: BtTabSettings): Boolean =

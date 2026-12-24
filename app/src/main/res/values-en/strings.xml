@@ -1016,6 +1016,27 @@
     <string name="tribler_pourquoi_proxy">a proxy is set for BitTorrent: Tribler would go around it</string>
     <string name="tribler_pourquoi_anonyme">BitTorrent anonymous mode</string>
     <string name="tribler_vie_privee">What Tribler users see: the words of each search and your IP address (as for any search without a site). Never your downloads: only torrents learned on Tribler are offered to them, never a private torrent.</string>
+    <string name="tribler_vie_privee_tunnel">Your Tribler searches leave through a tunnel circuit: Tribler users see their words, but the exit\'s address and a key drawn for each search, never your IP address or your key. With no circuit ready within 15 s, the search goes out directly, as without tunnels. Never your downloads: they are only offered torrents learned on Tribler.</string>
+    <string name="tribler_anonyme_ajout">Anonymous (Tribler tunnels)</string>
+    <string name="tribler_anonyme_relais">Relays:</string>
+    <string name="tribler_anonyme_aide">The torrent goes through relays of the Tribler network: others see the address of the last relay, never yours. Slower; each extra relay divides the speed again. Its file list is asked through the tunnels too. So that no request leaves in the clear, switch it on before opening the link (Settings › BitTorrent: « New torrents anonymous »).</string>
+    <string name="tribler_anonyme_prive">A private torrent is never anonymous: its tracker would see a relay\'s address instead of yours.</string>
+    <string name="tribler_anonyme_coupe">Anonymous: unavailable, the Tribler network or its tunnels are off (Settings › BitTorrent).</string>
+    <string name="tribler_anonyme_badge">Anonymous · relays: %1$d</string>
+    <string name="tribler_anonyme_ligne">Anonymous</string>
+    <string name="tribler_tunnels_titre">Anonymous tunnels</string>
+    <string name="tribler_tunnels_absent">Unavailable on this device: %1$s</string>
+    <string name="tribler_tunnels_arret">Stopped (Tribler network stopped or tunnels off in the settings).</string>
+    <string name="tribler_tunnels_circuits">Ready circuits: %1$d · being built: %2$d · hidden: %3$d</string>
+    <string name="tribler_tunnels_pairs">Known relays: %1$d</string>
+    <string name="tribler_tunnels_debit">Through your circuits: %1$s</string>
+    <string name="tribler_relais_actif">For others: circuits relayed: %1$d, exits: %2$d, %3$s</string>
+    <string name="tribler_relais_off">For others: nothing (relay and exit off).</string>
+    <string name="tribler_relais_wifi">For others: paused away from Wi-Fi.</string>
+    <string name="tribler_relais_charge">For others: paused while not charging.</string>
+    <string name="tribler_relais_plafond">For others: ceiling reached, no new circuit for 5 minutes.</string>
+    <string name="tribler_tunnels_attente">Anonymous torrents waiting for a circuit: %1$d</string>
+    <string name="tribler_tunnels_aide">No circuit is built while no anonymous torrent needs one, unless search goes through the tunnels: a few circuits are then kept ready for it. What goes through the tunnels is encrypted end to end up to the last relay; that relay sees where it goes, not who asks for it.</string>
     <!-- RS-38: bootstrap nodes skipped at start (kept in the list) and added from the catalog -->
     <string name="bt_btdhttab_amorcage_sautes">Bootstrap nodes skipped at start (mute, kept in the list)</string>
     <string name="bt_btdhttab_amorcage_aucun">none</string>

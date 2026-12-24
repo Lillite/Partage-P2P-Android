@@ -3,6 +3,7 @@ LH-3, LH-4, LH-21: a real Tribler Content Discovery community (Tribler's own cod
 on 127.0.0.1, for the interop test of net-tribler. Prints one JSON line per event on stdout:
   {"ready": port}                  listening, one torrent known ("Debian ... netinst")
   {"peer": mid}                    our Kotlin node was introduced and verified
+  {"peers": [[mid, port], ...]}    every peer verified so far, each time a new one comes (LH-18)
   {"results": [titles]}            what the Kotlin node answered to Tribler's search for "ubuntu"
 Ends when stdin closes or after 90 s. Needs TRIBLER_SRC (Tribler's src folder) and pyipv8, pony, lz4.
 """
@@ -65,11 +66,16 @@ async def main():
     deadline = time.time() + 90
     searched = False
     told_peer = False
+    told = set()
     while time.time() < deadline and not stdin_closed.is_set():
         peers = community.get_peers()
         if peers and not told_peer:
             told_peer = True
             say(peer=peers[0].mid.hex())
+        now = {(p.mid.hex(), p.address[1]) for p in peers}
+        if now - told:
+            told |= now
+            say(peers=sorted([m, port] for m, port in told))
         if peers and not searched:
             searched = True
             community.send_search_request(txt_filter='"ubuntu"', hide_xxx=False, first=1, last=50)

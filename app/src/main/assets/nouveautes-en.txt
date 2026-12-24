@@ -279,6 +279,13 @@
 - BitTorrent › Advanced connection: the Tribler node's state (peers, torrents learned, packets, last search), what others see of a search, and why it is stopped.
 - The node stops with the kill switch (VPN), a proxy or the anonymous mode; its identity is sealed and backed up.
 
+# Tribler anonymous tunnels
+- When adding a torrent, the "Anonymous" option sends it through 1 to 3 relays of the Tribler network, as in Tribler: peers see the exit's address, never yours. Never for a private torrent.
+- An anonymous torrent has a session of its own, uTP only, with no leak outside the circuit; it waits for the tunnels if they are not ready, and stays anonymous after a restart. It also seeds anonymously and finds hidden sources.
+- Your Tribler searches go through a circuit, with a key drawn for each one.
+- Relaying for others and being an exit node stay off by default; if you turn them on: only on Wi-Fi and while charging, with a rate ceiling.
+- BitTorrent › Advanced connection: circuits, relays, rates and waiting torrents; "Anonymous" badge in the list.
+
 # What's new in English
 - In English, "What's new" and the history of versions (Settings › What's new) are shown in English, dates included; an item not translated yet stays in French rather than showing a wrong text.
 - The window of a link copied or shared from another app, the search sources (Torznab indexers, bitmagnet, PeerTube, RSS feeds) and the state of the engines are also shown in English.

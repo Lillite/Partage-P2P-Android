@@ -369,6 +369,82 @@ class TorrentEngine(
     /** The VPN came or went: the addresses learnt before are forgotten (no false « leak »). */
     fun forgetExternalIps() = alertJournal.forgetExternalIps()
 
+    /**
+     * LH-14, LH-15: the tunnels of the Tribler network, set by the app while its Tribler node runs them;
+     * null: no anonymous torrent can run (they wait, never in the clear).
+     */
+    @Volatile var anonymousTunnels: AnonymousTunnels? = null
+        set(value) {
+            // new tunnels (the Tribler node restarted): every hidden swarm is joined again on them
+            if (value !== field) joinedSwarms.clear()
+            field = value
+        }
+
+    /** LH-14: the anonymous torrents and their own sessions, behind the tunnels' SOCKS5 servers. */
+    private val anonymous by lazy { AnonymousSessions(dataDir, listener) }
+
+    /** LH-14: anonymous sessions counted by the last [effectivePack] (their share of the rates). */
+    @Volatile private var anonymousSessionsSeen = 0
+
+    /** LH-15: the hidden-service swarms joined, id to its v1 hash and « seeding » (joined again when it starts or stops seeding). */
+    private val joinedSwarms = ConcurrentHashMap<String, Pair<String, Boolean>>()
+
+    /**
+     * LH-14: relays of a torrent being added: the add's own choice, else « Nouveaux torrents anonymes »
+     * (never for a private torrent, which the setting leaves in the clear).
+     */
+    private fun hopsFor(atp: add_torrent_params, opts: AddOptions): Int {
+        opts.anonymousHops?.let { return it.coerceIn(0, AnonymousSessions.HOPS.last) }
+        val tunnels = settings.tribler && settings.triblerTunnels
+        return if (settings.triblerAnonymousByDefault && tunnels && !isPrivate(atp)) settings.triblerHops.coerceIn(AnonymousSessions.HOPS) else 0
+    }
+
+    /** LH-14: whether torrent [id] goes through the tunnels (added or waiting for them). */
+    fun isAnonymous(id: String) = anonymous.isAnonymous(id)
+
+    /** LH-17: anonymous torrents waiting for their tunnels, and the rates of the anonymous sessions. */
+    fun anonymousWaiting(): Set<String> = anonymous.waiting()
+
+    fun anonymousRates(): Pair<Long, Long> = synchronized(sessionLock) { anonymous.rates() }
+
+    /** LH-15: a hidden seeder of [infohash] reached by an end-to-end circuit: dialled at its virtual address, through the SOCKS5 server. */
+    fun addHiddenSeeder(infohash: ByteArray, ip: String, port: Int) {
+        val v1 = infohash.joinToString("") { "%02x".format(it) }
+        synchronized(sessionLock) {
+            val h = anonymous.all().firstOrNull { runCatching { it.swig().info_hashes().let { x -> x.has_v1() && x.getV1().to_hex() == v1 } }.getOrDefault(false) } ?: return
+            runCatching { h.swig().connect_peer(org.libtorrent4j.TcpEndpoint(ip, port).swig()) }
+        }
+    }
+
+    /** LH-15: each anonymous torrent is in its hidden-service swarm, as a seeder once complete (Tribler's safe seeding). */
+    private fun syncSwarms() {
+        val t = anonymousTunnels ?: return
+        val seen = HashSet<String>()
+        anonymous.all().forEach { h ->
+            val id = idOf(h)
+            val hashes = h.swig().info_hashes()
+            if (!hashes.has_v1() || id in fetching) return@forEach
+            seen += id
+            val st = h.status()
+            if (st.flags().and_(TorrentFlags.PAUSED).non_zero()) {
+                // a paused torrent leaves its swarm: nothing announced for it meanwhile
+                seen.remove(id)
+                return@forEach
+            }
+            val seeding = st.isSeeding
+            val v1 = hashes.getV1().to_hex()
+            if (joinedSwarms[id]?.second != seeding) {
+                val ih = hexBytes(v1) ?: return@forEach
+                // remembered only once the engine took it: a refusal is tried again at the next round
+                if (runCatching { t.joinSwarm(ih, anonymous.hopsOf(id), seeding) }.getOrDefault(false)) joinedSwarms[id] = v1 to seeding
+            }
+        }
+        (joinedSwarms.keys - seen).forEach { id ->
+            // left with its v1 hash, the one it joined with (the id of a hybrid torrent is its v2)
+            joinedSwarms.remove(id)?.let { (v1, _) -> hexBytes(v1)?.let { runCatching { t.leaveSwarm(it) } } }
+        }
+    }
+
     private val listener = object : AlertListener {
         override fun types() = intArrayOf(
             AlertType.ADD_TORRENT.swig(),
@@ -578,7 +654,9 @@ class TorrentEngine(
         synchronized(alertLock) { closing = true }
         runCatching { session.pause() }
         awaitingResume.clear()
-        forEachHandle { if (it.needSaveResumeData()) { awaitingResume += idOf(it); it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) } }
+        runCatching { anonymous.pause() }
+        forEachHandle(anonymousToo = true) { if (it.needSaveResumeData()) { awaitingResume += idOf(it)
+            it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) } }
         val deadline = System.currentTimeMillis() + 10_000
         while (awaitingResume.isNotEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(20)
         val missing = awaitingResume.size
@@ -587,6 +665,8 @@ class TorrentEngine(
         runCatching { peerSpeeds.save() }
         session.removeListener(listener)
         session.removeListener(alertJournal)
+        runCatching { anonymous.stop() }
+        joinedSwarms.clear()
         session.stop()
         closing = false
         Journal.i(TAG, "Arrêté ($missing données de reprise non reçues)")
@@ -614,7 +694,8 @@ class TorrentEngine(
         if (session.isRunning) {
             syncI2pDht()
             session.applySettings(effectivePack())
-            forEachHandle { applyPerTorrent(it) }
+            anonymous.apply(newSettings)
+            forEachHandle(anonymousToo = true) { applyPerTorrent(it) }
             // RS-28: the WebTorrent trackers follow the change now, not at the next round of trackerLoop
             if (webTorrentChanged) webTorrentPass()
         }
@@ -631,7 +712,9 @@ class TorrentEngine(
         webTorrentJob?.cancel()
         webTorrentJob = scope.launch {
             val ids = synchronized(sessionLock) {
-                if (!session.isRunning) emptyList() else TorrentHandle.all(session.swig()).filter { it.isValid }.map { idOf(it) }
+                if (!session.isRunning) emptyList()
+                // LH-14: the anonymous torrents too, so that the app's WebTorrent trackers leave them
+                else (TorrentHandle.all(session.swig()) + anonymous.all()).filter { it.isValid }.map { idOf(it) }.distinct()
             }
             for (id in ids) {
                 // a newer pass or stop() cancelled this one: no more change on its behalf
@@ -665,7 +748,14 @@ class TorrentEngine(
         val auto = if (base.autoUploadLimit) bounds.bound(autoUploadApplied).let { if (it > 0) it.coerceAtLeast(bounds.floorKiB * 1024) else it } else 0
         val up = if (auto > 0 && base.autoUploadLimit) (if (base.uploadLimit > 0) minOf(base.uploadLimit, auto) else auto) else base.uploadLimit
         // LD-14 to LD-19: network, roaming, call, charger, week grid
-        val (dl, ul) = automationLimits(base.downloadLimit, up)
+        val (dl0, ul0) = automationLimits(base.downloadLimit, up)
+        // LH-14: the anonymous sessions take an equal share of the same limits (never more in all)
+        val parts = anonymous.runningCount() + 1
+        anonymousSessionsSeen = parts - 1
+        fun share(v: Int) = if (v > 1 && parts > 1) (v / parts).coerceAtLeast(2) else v
+        val dl = share(dl0)
+        val ul = share(ul0)
+        runCatching { anonymous.setLimits(dl, ul) }
         // « no upload » (Wi-Fi or charger only, download-only hours): no peer is unchoked, rather
         // than 1 byte/s, which would also hold back the requests of our own download
         if (ul == 1) {
@@ -724,8 +814,16 @@ class TorrentEngine(
     }
 
     // the user's own choice: the automation (LD-19, LD-30) no longer resumes on its own after it
-    fun pauseAll() = synchronized(sessionLock) { autoPaused = false; if (session.isRunning) session.pause() }
-    fun resumeAll() = synchronized(sessionLock) { autoPaused = false; if (session.isRunning) session.resume() }
+    fun pauseAll() = synchronized(sessionLock) {
+        autoPaused = false
+        if (session.isRunning) session.pause()
+        anonymous.pause()
+    }
+    fun resumeAll() = synchronized(sessionLock) {
+        autoPaused = false
+        if (session.isRunning) session.resume()
+        anonymous.resume()
+    }
     val isAllPaused: Boolean get() = runCatching { session.isRunning && session.isPaused }.getOrDefault(false)
 
     // ---- Statistics ----
@@ -1059,8 +1157,14 @@ class TorrentEngine(
         if (changed) h.prioritizePieces(prios)
     }
 
-    private fun forEachHandle(block: (TorrentHandle) -> Unit) {
-        TorrentHandle.all(session.swig()).filter { it.isValid && idOf(it) !in fetching }.forEach { runCatching { block(it) } }
+    /**
+     * Every torrent of the clear session; with [anonymousToo], the anonymous ones as well. LH-14: off by
+     * default, so that no work of ours beside libtorrent (scrapes, FTP and web seeds, the Vuze DHT, mirrors…)
+     * ever touches an anonymous torrent from our own address; only the safe local work asks for them.
+     */
+    private fun forEachHandle(anonymousToo: Boolean = false, block: (TorrentHandle) -> Unit) {
+        val all = TorrentHandle.all(session.swig()) + if (anonymousToo) anonymous.all() else emptyList()
+        all.filter { it.isValid && idOf(it) !in fetching }.forEach { runCatching { block(it) } }
     }
 
     override fun accepts(link: ParsedLink) = link is ParsedLink.Magnet || link is ParsedLink.TorrentUrl
@@ -1093,8 +1197,10 @@ class TorrentEngine(
         val atp = libtorrent.parse_magnet_uri(uri, ec)
         if (ec.value() != 0) error("Lien magnet invalide : " + ec.message())
         // LC-14: the .torrent named by « xs= », when it really is this torrent, spares the metadata wait
-        exactSource(uri, atp)?.let { bytes -> return@withContext addExact(bytes, atp, opts) }
-        if (settings.organize.magnetWebSeeds && !isPrivate(atp)) MagnetSources.of(uri).acceptable.takeIf { it.isNotEmpty() }?.let { seeds ->
+        // LH-14: an anonymous magnet fetches nothing itself (« xs= », web seeds): only its tunnels speak for it
+        val clear = hopsFor(atp, opts) <= 0
+        if (clear) exactSource(uri, atp)?.let { bytes -> return@withContext addExact(bytes, atp, opts) }
+        if (clear && settings.organize.magnetWebSeeds && !isPrivate(atp)) MagnetSources.of(uri).acceptable.takeIf { it.isNotEmpty() }?.let { seeds ->
             seeds.forEach { atp.url_seeds.add(it) }
             magnetSeeds[atp.info_hashes.get_best().to_hex()] = seeds
         }
@@ -1170,7 +1276,7 @@ class TorrentEngine(
      * cancelling the coroutine removes the temporary torrent at once, so the same magnet
      * can be added for real right after (the add screen does exactly that).
      */
-    suspend fun fetchMetadata(magnet: String, timeoutSeconds: Int = 60): TorrentPreview? = withContext(Dispatchers.IO) {
+    suspend fun fetchMetadata(magnet: String, timeoutSeconds: Int = 60, anonymousHops: Int = 0): TorrentPreview? = withContext(Dispatchers.IO) {
         check(session.isRunning) { "BitTorrent n'est pas démarré" }
         val ec = error_code()
         val atp = libtorrent.parse_magnet_uri(magnet, ec)
@@ -1190,10 +1296,18 @@ class TorrentEngine(
         val keys = mutableSetOf(atp.info_hashes.get_best().to_hex())
         fetching += keys
         var h: TorrentHandle? = null
+        // LH-14: the file list of an anonymous torrent is asked through its tunnels too, never in the clear
+        val target = if (anonymousHops <= 0) {
+            session
+        } else {
+            synchronized(sessionLock) { anonymous.sessionFor(anonymousHops, settings, anonymousTunnels) }
+                ?: run { fetching -= keys
+                    error("Les tunnels anonymes ne sont pas encore prêts : réessayez dans un instant") }
+        }
         try {
             h = synchronized(sessionLock) {
                 check(session.isRunning) { "BitTorrent n'est pas démarré" }
-                TorrentHandle(session.swig().add_torrent(atp, ec))
+                TorrentHandle(target.swig().add_torrent(atp, ec))
             }
             require(ec.value() == 0 && h.isValid) { ec.message() }
             val deadline = System.currentTimeMillis() + timeoutSeconds * 1000L
@@ -1209,7 +1323,7 @@ class TorrentEngine(
         } finally {
             h?.let { handle ->
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                    synchronized(sessionLock) { if (session.isRunning) runCatching { session.swig().remove_torrent(handle.swig()) } }
+                    synchronized(sessionLock) { if (session.isRunning && target.isRunning) runCatching { target.swig().remove_torrent(handle.swig()) } }
                     // Wait until it is really gone, so that adding the same torrent next is not taken for a duplicate.
                     val until = System.currentTimeMillis() + 5_000
                     while (System.currentTimeMillis() < until && synchronized(sessionLock) { session.isRunning && runCatching { handle.isValid }.getOrDefault(false) }) kotlinx.coroutines.delay(50)
@@ -1665,6 +1779,8 @@ class TorrentEngine(
      * torrent_handle::is_valid under coverage).
      */
     private fun indexOwnLater(h: TorrentHandle) {
+        // LH-14: an anonymous torrent stays out of the index (its rescrapes go out in the clear)
+        if (anonymous.isAnonymous(idOf(h))) return
         val entry = runCatching { ownEntryOf(h) }.getOrNull() ?: return
         scope.launch(Dispatchers.IO) {
             runCatching {
@@ -2235,7 +2351,10 @@ class TorrentEngine(
         if (!settings.pex) flags = flags.or_(TorrentFlags.DISABLE_PEX)
         // Private torrent (flag, or a known private tracker even without it): its tracker only.
         // A magnet's trackers are harvested once its file list shows it is not private.
+        // LH-14: an anonymous torrent's trackers are never harvested (tested and used from our address)
+        val hops = hopsFor(atp, opts)
         if (isPrivate(atp)) flags = flags.or_(PRIVATE_FLAGS)
+        else if (hops > 0) Unit
         else if (atp.ti_ptr() == null) trackerUrls(atp).takeIf { it.isNotEmpty() }?.let { pendingHarvest[atp.info_hashes.get_best().to_hex()] = it }
         else harvest(trackerUrls(atp))
         // A paused auto-managed torrent would be restarted by the queue: paused means out of the queue.
@@ -2263,12 +2382,27 @@ class TorrentEngine(
         return synchronized(sessionLock) {
             check(session.isRunning) { "BitTorrent n'est pas démarré" }
             val existing = handle(hash)
+            // LH-14: already anonymous (even waiting for its tunnels): never added again, least of all in the clear
+            if (existing == null && anonymous.isAnonymous(hash)) return@synchronized AddResult(hash, duplicate = true)
             // Its file list is being fetched (add screen, DHT index): that temporary copy is about to go.
             if (existing != null && (hash in fetching || idOf(existing) in fetching)) error("Récupération de la liste des fichiers en cours, réessayez dans un instant")
             if (existing != null) {
                 if (isPrivate(atp)) { markPrivate(existing); stripOurTrackers(existing) }
                 mergeTrackers(existing, atp)
                 AddResult(hash, duplicate = true)
+            } else if (hops > 0) {
+                // LH-14: a private tracker sees the exit's address, never ours: refused rather than half anonymous
+                require(!isPrivate(atp)) { "Un torrent privé ne passe pas par les tunnels anonymes" }
+                // web seeds would be fetched over HTTP beside the tunnels (which carry one request at a time)
+                atp.url_seeds.clear()
+                if (opts.topOfQueue) topOfQueue += hash
+                anonymous.mark(hash, hops.coerceIn(AnonymousSessions.HOPS))
+                if (!anonymous.add(hash, atp, anonymous.hopsOf(hash), settings, anonymousTunnels)) {
+                    Journal.i(TAG, "Torrent anonyme $hash en attente de ses tunnels")
+                    // a restart before the tunnels are ready finds it again (restoreTorrents reads resume/)
+                    keepWaiting(hash, atp)
+                }
+                AddResult(hash, duplicate = false)
             } else {
                 if (opts.topOfQueue) topOfQueue += hash
                 if (!opts.skipHashCheck && !opts.startPaused) runCatching { addRemembered(atp) }
@@ -2443,6 +2577,13 @@ class TorrentEngine(
             }
         }
         keepPrivateTrackersOnly(h)
+        // LH-14: a magnet that turns out private never goes on behind the tunnels (its tracker would see the exit)
+        if (anonymous.isAnonymous(idOf(h)) && isPrivate(h)) {
+            runCatching { h.unsetFlags(TorrentFlags.AUTO_MANAGED)
+                h.pause() }
+            errors[idOf(h)] = "Torrent privé : jamais par les tunnels anonymes. Retirez-le puis ajoutez-le sans l'option « Anonyme »."
+            Journal.w(TAG, "Torrent anonyme ${idOf(h)} privé d'après ses métadonnées : mis en pause")
+        }
         if (idOf(h) !in fetching) {
             runCatching { addMirrorSeeds(h) }.onFailure { Journal.w(TAG, "Miroirs web : ${it.message}") }
             applyFirstLast(h)
@@ -2458,7 +2599,7 @@ class TorrentEngine(
      */
     private fun addMirrorSeeds(h: TorrentHandle) {
         // never for a private torrent, nor one kept on I2P (a clearnet request would show it)
-        if (isPrivate(h) || h.flags.and_(TorrentFlags.I2P_TORRENT).non_zero()) return
+        if (isPrivate(h) || h.flags.and_(TorrentFlags.I2P_TORRENT).non_zero() || anonymous.isAnonymous(idOf(h))) return
         val ti = h.torrentFile() ?: return
         val trackers = h.trackers().map { it.url() }
         val have = h.urlSeeds().toList()
@@ -2631,6 +2772,8 @@ class TorrentEngine(
         val id = idOf(h)
         idsBeforeMetadata(h).filter { it != id }.forEach { old ->
             meta.rename(old, id)
+            // LH-14: the list of anonymous torrents follows, or a restart would add it in the clear
+            anonymous.rename(old, id)
             if (sawIncomplete.remove(old)) sawIncomplete += id
         }
     }
@@ -3039,13 +3182,29 @@ class TorrentEngine(
     override fun remove(id: String, deleteFiles: Boolean) { synchronized(sessionLock) { removeLocked(id, deleteFiles); names.remove(id) } }
 
     private fun removeLocked(id: String, deleteFiles: Boolean) {
+        if (id in anonymous.waiting()) {
+            // LH-14: still waiting for its tunnels: nothing in a session, only the list and its files
+            anonymous.forget(id)
+            File(resumeDir, "$id.resume").delete()
+            File(torrentsDir, "$id.torrent").delete()
+            meta.remove(id)
+            return
+        }
         val h = handle(id) ?: return
         Journal.i(TAG, "Suppression de $id" + if (deleteFiles) " avec les fichiers" else "")
         if (id !in fetching) runCatching {
             val st = runCatching { h.status() }.getOrNull()
             history.recordRemoved(id, history.torrentFile(id) ?: exportTorrent(id), st?.allTimeUpload() ?: -1, st?.allTimeDownload() ?: -1)
         }
-        if (deleteFiles) session.remove(h, session_handle.delete_files) else session.remove(h)
+        if (anonymous.isAnonymous(id)) {
+            joinedSwarms.remove(id)?.let { (v1, _) -> hexBytes(v1)?.let { ih -> runCatching { anonymousTunnels?.leaveSwarm(ih) } } }
+            anonymous.remove(id, h, deleteFiles)
+            anonymous.forget(id)
+        } else if (deleteFiles) {
+            session.remove(h, session_handle.delete_files)
+        } else {
+            session.remove(h)
+        }
         File(resumeDir, "$id.resume").delete()
         peerSpeeds.forget(id)
         File(torrentsDir, "$id.torrent").delete()
@@ -3496,7 +3655,7 @@ class TorrentEngine(
     /** Runs [f] on a torrent under sessionLock, so stop() cannot free the session in the middle. */
     private inline fun <T> withHandle(id: String, f: (TorrentHandle) -> T): T? = synchronized(sessionLock) { handle(id)?.let(f) }
 
-    private fun handle(id: String): TorrentHandle? = if (!session.isRunning) null else runCatching { session.find(Sha1Hash.parseHex(id)) }.getOrNull()?.takeIf { it.isValid }
+    private fun handle(id: String): TorrentHandle? = if (!session.isRunning) null else runCatching { session.find(Sha1Hash.parseHex(id)) }.getOrNull()?.takeIf { it.isValid } ?: anonymous.find(id)
 
     /** RS-85: whether torrent [id] announces itself to the DHT, the local network and its trackers now. */
     internal fun announcing(id: String): Triple<Boolean, Boolean, Boolean>? = synchronized(sessionLock) {
@@ -3547,6 +3706,11 @@ class TorrentEngine(
                     if (n % 5 == 2 && settings.sideProxy() == java.net.Proxy.NO_PROXY) runCatching { ftpSeeds.step() }
                     // RS-46: BEP 17 seeds, through the proxy when one is set (HTTP can)
                     if (n % 5 == 3) runCatching { bep17Seeds.step() }
+                    // LH-14, LH-15: anonymous torrents go to their session once the tunnels are ready
+                    runCatching { anonymous.refresh(settings, anonymousTunnels).forEach { Journal.i(TAG, "Torrent anonyme $it ajouté : ses tunnels sont prêts") } }
+                    // a session started or stopped: the global rates are shared again
+                    if (anonymous.runningCount() != anonymousSessionsSeen) runCatching { synchronized(sessionLock) { session.applySettings(effectivePack()) } }
+                    if (n % 10 == 4) runCatching { syncSwarms() }
                     if (n % 60 == 50) runCatching { putBackRested() }
                     if (n % 10 == 7) runCatching { harvestExchanged() }
                     if (n % 60 == 40) runCatching { checkShareLimits() }
@@ -3577,9 +3741,10 @@ class TorrentEngine(
     }
 
     private fun refreshRows(boost: Boolean) {
-        val handles = TorrentHandle.all(session.swig()).filter { it.isValid && idOf(it) !in fetching }
+        val handles = (TorrentHandle.all(session.swig()) + anonymous.all()).filter { it.isValid && idOf(it) !in fetching }
         val detailed = ArrayList<BtTorrent>(handles.size)
-        val list = handles.mapNotNull { h -> runCatching { row(h, boost, detailed) }.onFailure { Journal.w(TAG, "Lecture d'un torrent impossible", it) }.getOrNull() }
+        val list = handles.mapNotNull { h -> runCatching { row(h, boost, detailed) }.onFailure { Journal.w(TAG, "Lecture d'un torrent impossible", it) }.getOrNull() } +
+            waitingRows(detailed)
         _transfers.value = list
         _torrents.value = detailed
         detailed.forEach { torrentRates.sample(it.id, it.downRate, it.upRate) }
@@ -3597,6 +3762,23 @@ class TorrentEngine(
         val fromMeta = runCatching { h.torrentFile()?.name() }.getOrNull()?.takeIf { it.isNotBlank() }
         if (fromMeta != null) { names[id] = fromMeta; return fromMeta }
         return runCatching { h.status(TorrentHandle.QUERY_NAME).name() }.getOrNull()?.takeIf { it.isNotBlank() } ?: id
+    }
+
+    /** LH-17: an anonymous torrent waiting for its tunnels stays in the list, queued, saying why. */
+    private fun waitingRows(detailed: MutableList<BtTorrent>): List<TransferInfo> = anonymous.waitingParams().map { (id, atp) ->
+        val ti = runCatching { atp.ti_ptr() }.getOrNull()
+        val name = meta[id].displayName.ifBlank { ti?.name()?.takeIf { it.isNotBlank() } ?: atp.name?.takeIf { it.isNotBlank() } ?: id }
+        val size = runCatching { ti?.total_size() }.getOrNull() ?: 0L
+        val why = "En attente des tunnels anonymes (${anonymous.hopsOf(id)} relais)"
+        val m = meta[id]
+        detailed += BtTorrent(
+            id = id, name = name, state = TransferState.QUEUED, progress = 0f, totalWanted = size, wantedDone = 0, totalSize = size,
+            downRate = 0, upRate = 0, peers = 0, seeds = 0, totalPeersInSwarm = 0, totalSeedsInSwarm = 0, uploadedTotal = 0, downloadedTotal = 0,
+            etaSeconds = null, queuePosition = -1, savePath = atp.save_path.orEmpty(), sequential = false, autoManaged = true,
+            isPrivate = false, trackerHosts = emptyList(), category = m.category, tags = m.tags, addedAt = m.addedAt, completedAt = m.completedAt,
+            activeSeconds = 0, seedingSeconds = 0, error = why, anonymousHops = anonymous.hopsOf(id),
+        )
+        TransferInfo(id, NetworkId.BITTORRENT, name, TransferState.QUEUED, size, 0, 0, 0, 0, 0, null, why)
     }
 
     private fun row(h: TorrentHandle, boost: Boolean, detailed: MutableList<BtTorrent>): TransferInfo {
@@ -3642,6 +3824,7 @@ class TorrentEngine(
             seedingSeconds = s.seedingDuration(),
             error = errors[id],
             v1Hash = runCatching { h.swig().info_hashes().let { if (it.has_v1()) it.getV1().to_hex() else null } }.getOrNull(),
+            anonymousHops = anonymous.hopsOf(id),
         )
         return TransferInfo(
             id = id,
@@ -3862,6 +4045,14 @@ class TorrentEngine(
         fallbackAdded.merge(id, urls) { a, b -> (a + b).distinct() }
     }
 
+    /** LH-14: the resume file of a torrent still waiting for its tunnels (no handle yet, so no alert). */
+    private fun keepWaiting(id: String, atp: add_torrent_params) {
+        runCatching {
+            val f = File(resumeDir, "$id.resume")
+            if (!f.isFile) f.writeBytesAtomically(org.libtorrent4j.AddTorrentParams.writeResumeDataBuf(org.libtorrent4j.AddTorrentParams(atp)))
+        }.onFailure { Journal.w(TAG, "Données de reprise du torrent anonyme $id non écrites", it) }
+    }
+
     private fun writeResume(alert: SaveResumeDataAlert) {
         runCatching {
             val id = idOf(alert.handle())
@@ -3887,7 +4078,7 @@ class TorrentEngine(
         val free = HashMap<String, Long>()
         fun freeAt(path: String) = free.getOrPut(path) { runCatching { freeSpaceOf(path) }.getOrDefault(Long.MAX_VALUE) }
         var low = false
-        forEachHandle { h ->
+        forEachHandle(anonymousToo = true) { h -> // local only: the anonymous torrents fill the disk too
             val id = idOf(h)
             if (id in fetching) return@forEachHandle
             val st = h.status()
@@ -4115,7 +4306,12 @@ class TorrentEngine(
      * are allowed, and I2P trackers go to the other torrents only when they are (the same rule as
      * the I2P DHT). WebTorrent trackers only where [webTorrentAllowed] (RS-28).
      */
-    private fun networkFor(trackerUrls: List<String>, privateTorrent: Boolean = false, i2pFlag: Boolean = false): NetworkContext {
+    private fun networkFor(
+        trackerUrls: List<String>,
+        privateTorrent: Boolean = false,
+        i2pFlag: Boolean = false,
+        anonymousTorrent: Boolean = false,
+    ): NetworkContext {
         val now = System.currentTimeMillis()
         if (now - interfacesAt > 60_000) { interfaces = PublicTrackers.interfaces(); interfacesAt = now }
         val (v6, ygg) = interfaces
@@ -4124,7 +4320,7 @@ class TorrentEngine(
         if (i2pTorrent && !settings.i2pMixed) return NetworkContext(ipv4 = false, ipv6 = false, i2p = i2pRunning, webTorrent = false, yggdrasil = false)
         return NetworkContext(
             ipv4 = true, ipv6 = v6, i2p = i2pRunning && (settings.i2pMixed || i2pTorrent),
-            webTorrent = webTorrentAllowed(settings, privateTorrent, i2pFlag, trackerUrls), yggdrasil = ygg,
+            webTorrent = webTorrentAllowed(settings, privateTorrent, i2pFlag, trackerUrls, anonymousTorrent), yggdrasil = ygg,
         )
     }
 
@@ -4152,7 +4348,8 @@ class TorrentEngine(
         val urls = existing.map { it.url() }
         val have = urls.mapTo(HashSet()) { TrackerUrl.parse(it)?.key ?: it }
         val catalogue = if (!catalogueOn()) emptyList() else
-            publicTrackers.select(networkFor(urls, i2pFlag = i2pFlag(h)), familyChoice()) + (if (settings.addFallbackTrackers) personalTrackers else emptyList())
+            publicTrackers.select(networkFor(urls, i2pFlag = i2pFlag(h), anonymousTorrent = anonymous.isAnonymous(id)), familyChoice()) +
+                (if (settings.addFallbackTrackers) personalTrackers else emptyList())
         val add = ArrayList<String>()
         val mine = ArrayList<String>()
         // the user's own trackers first (never rested nor pruned by the catalogue), then the catalogue
@@ -4180,7 +4377,7 @@ class TorrentEngine(
      * proxy, WebTorrent turned off). Only the app's own: those the torrent brought stay. Returns how many changed.
      */
     private fun syncPublicTrackers(h: TorrentHandle): Int {
-        val allowed = webTorrentAllowed(settings, isPrivate(h), i2pFlag(h), h.trackers().map { it.url() })
+        val allowed = webTorrentAllowed(settings, isPrivate(h), i2pFlag(h), h.trackers().map { it.url() }, anonymous.isAnonymous(idOf(h)))
         return (if (allowed) 0 else dropWebTorrentTrackers(h)) + addPublicTrackers(h)
     }
 
@@ -4201,7 +4398,7 @@ class TorrentEngine(
         val have = h.trackers().map { it.url() }.toHashSet()
         val tier = ((h.trackers().maxOfOrNull { it.tier() } ?: 0)).toShort()
         // RS-28: a WebTorrent tracker that rested comes back only where it is still allowed
-        val webTorrent = webTorrentAllowed(settings, false, i2pFlag(h), have.toList())
+        val webTorrent = webTorrentAllowed(settings, false, i2pFlag(h), have.toList(), anonymous.isAnonymous(idOf(h)))
         urls.filter { it !in have && !publicTrackers.isUserRemoved(idOf(h), it) && (webTorrent || !isWebTorrentTracker(it)) }.forEach { u -> h.addTracker(AnnounceEntry(u).also { it.tier(tier) }) }
     }
 
@@ -4321,7 +4518,8 @@ class TorrentEngine(
         val urls = h.trackers().map { it.url() }
         // ours in the catalogue's order of quality, then those it does not rank (just answered,
         // resting, harvested): the 20 first are kept
-        val ranked = publicTrackers.select(networkFor(urls, i2pFlag = i2pFlag(h)), familyChoice()).filter { it in ours && it in urls }
+        val ranked = publicTrackers.select(networkFor(urls, i2pFlag = i2pFlag(h), anonymousTorrent = anonymous.isAnonymous(id)), familyChoice())
+            .filter { it in ours && it in urls }
         val best = (ranked + urls.filter { it in ours && it !in ranked }).take(20).toSet()
         val keep = urls.filter { it !in ours || it in best }.toSet()
         val q = full.substringAfter('?', "")
@@ -4458,7 +4656,7 @@ class TorrentEngine(
     }
 
     /** Test hooks: save now, and end the session the way a crash would (no resume data, no state). */
-    internal fun saveResumeNow() = synchronized(sessionLock) { forEachHandle { it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) } }
+    internal fun saveResumeNow() = synchronized(sessionLock) { forEachHandle(anonymousToo = true) { it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) } }
     // ---- I2P DHT (i2psnark, P-4) ----
 
     /** SAM bridge libtorrent uses for I2P, or null without I2P: another I2P app given as proxy first, else the built-in router. */
@@ -4618,13 +4816,14 @@ class TorrentEngine(
         ticker?.cancel(); ticker = null
         synchronized(alertLock) { closing = true }
         session.removeListener(listener)
+        runCatching { anonymous.stop() }
         session.stop()
         closing = false
         _status.value = EngineStatus(false, "BitTorrent arrêté")
     }
 
     private fun saveAllResume() {
-        forEachHandle { if (it.needSaveResumeData()) it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) }
+        forEachHandle(anonymousToo = true) { if (it.needSaveResumeData()) it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) }
     }
 
     /**
@@ -4665,6 +4864,7 @@ class TorrentEngine(
                     atp.flags = atp.flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())
                     held++
                 }
+                if (restoreAnonymous(atp)) return@forEach
                 if (isActiveDownload(atp)) runCatching { addRemembered(atp) }
                 session.swig().async_add_torrent(atp)
             } else {
@@ -4674,6 +4874,18 @@ class TorrentEngine(
         }
         safeModePaused = held
         if (held > 0) Journal.w(TAG, "Démarrage de secours : $held torrent(s) laissé(s) en pause")
+    }
+
+    /** LH-14: an anonymous torrent goes back to its own session, behind the tunnels (it waits for them, never in the clear). */
+    private fun restoreAnonymous(atp: add_torrent_params): Boolean {
+        val id = atp.info_hashes.get_best().to_hex()
+        // its v1 id too: a hybrid magnet was listed under it before its file list came
+        val v1 = if (atp.info_hashes.has_v1()) atp.info_hashes.getV1().to_hex() else id
+        if (!anonymous.isAnonymous(id) && anonymous.isAnonymous(v1)) anonymous.rename(v1, id)
+        if (!anonymous.isAnonymous(id)) return false
+        restoring -= id
+        anonymous.add(id, atp, anonymous.hopsOf(id), settings, anonymousTunnels)
+        return true
     }
 
     /** Order in which the last start gave the torrents to libtorrent (test hook, CX-16). */
@@ -5045,11 +5257,13 @@ class TorrentEngine(
         val reasons = pauseReasons()
         if (reasons.isNotEmpty() && !session.isPaused) {
             session.pause()
+            anonymous.pause()
             autoPaused = true
             Journal.i(TAG, "Tout en pause : ${reasons.joinToString(", ")}")
         } else if (reasons.isEmpty() && autoPaused) {
             autoPaused = false
             if (session.isPaused) session.resume()
+            anonymous.resume()
             Journal.i(TAG, "Reprise : plus de raison de pause automatique")
         }
         val limits = automationLimits(0, 0)

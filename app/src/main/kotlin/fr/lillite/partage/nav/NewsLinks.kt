@@ -38,6 +38,7 @@ object NewsLinks {
         "Centre de santé" to "route:sante",
         "Épingles, récents et plan de l'appli" to "route:plan",
         "Réseau Tribler" to "route:bt-connexion-avancee",
+        "Tunnels anonymes de Tribler" to "route:bt-connexion-avancee",
         "Lecteur intégré" to "route:player-settings",
         "Notifications à distance" to "route:remote-notify",
         "Chat compatible BiglyBT" to "route:bt-chat",

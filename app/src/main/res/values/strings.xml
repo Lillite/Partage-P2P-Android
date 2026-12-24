@@ -1034,6 +1034,27 @@
     <string name="tribler_pourquoi_proxy">un proxy est réglé pour BitTorrent : Tribler passerait à côté</string>
     <string name="tribler_pourquoi_anonyme">mode anonyme de BitTorrent</string>
     <string name="tribler_vie_privee">Ce que voient les utilisateurs de Tribler : les mots de chaque recherche et votre adresse IP (comme pour toute recherche sans site). Jamais vos téléchargements : on ne leur propose que des torrents appris sur Tribler, jamais un torrent privé.</string>
+    <string name="tribler_vie_privee_tunnel">Vos recherches Tribler partent par un circuit des tunnels : les utilisateurs de Tribler voient leurs mots, mais l\'adresse de la sortie et une clé tirée pour chaque recherche, jamais votre adresse IP ni votre clé. Sans circuit prêt en 15 s, la recherche part en direct, comme sans tunnels. Jamais vos téléchargements : on ne leur propose que des torrents appris sur Tribler.</string>
+    <string name="tribler_anonyme_ajout">Anonyme (tunnels de Tribler)</string>
+    <string name="tribler_anonyme_relais">Relais :</string>
+    <string name="tribler_anonyme_aide">Le torrent passe par des relais du réseau Tribler : les autres voient l\'adresse du dernier relais, jamais la vôtre. Plus lent ; chaque relais en plus divise encore la vitesse. Sa liste de fichiers est demandée par les tunnels aussi. Pour qu\'aucune demande ne parte en clair, cochez avant d\'ouvrir le lien (Réglages › BitTorrent : « Nouveaux torrents anonymes »).</string>
+    <string name="tribler_anonyme_prive">Un torrent privé n\'est jamais anonyme : son tracker verrait l\'adresse d\'un relais à la place de la vôtre.</string>
+    <string name="tribler_anonyme_coupe">Anonyme : indisponible, le réseau Tribler ou ses tunnels sont coupés (Réglages › BitTorrent).</string>
+    <string name="tribler_anonyme_badge">Anonyme · relais : %1$d</string>
+    <string name="tribler_anonyme_ligne">Anonyme</string>
+    <string name="tribler_tunnels_titre">Tunnels anonymes</string>
+    <string name="tribler_tunnels_absent">Indisponibles sur cet appareil : %1$s</string>
+    <string name="tribler_tunnels_arret">À l\'arrêt (réseau Tribler arrêté ou tunnels coupés dans les réglages).</string>
+    <string name="tribler_tunnels_circuits">Circuits prêts : %1$d · en construction : %2$d · cachés : %3$d</string>
+    <string name="tribler_tunnels_pairs">Relais connus : %1$d</string>
+    <string name="tribler_tunnels_debit">Par vos circuits : %1$s</string>
+    <string name="tribler_relais_actif">Pour les autres : circuits relayés : %1$d, sorties : %2$d, %3$s</string>
+    <string name="tribler_relais_off">Pour les autres : rien (relais et sortie désactivés).</string>
+    <string name="tribler_relais_wifi">Pour les autres : en pause hors Wi-Fi.</string>
+    <string name="tribler_relais_charge">Pour les autres : en pause hors charge.</string>
+    <string name="tribler_relais_plafond">Pour les autres : plafond atteint, aucun nouveau circuit pendant 5 minutes.</string>
+    <string name="tribler_tunnels_attente">Torrents anonymes en attente d\'un circuit : %1$d</string>
+    <string name="tribler_tunnels_aide">Aucun circuit n\'est construit tant qu\'aucun torrent anonyme n\'en a besoin, sauf si la recherche passe par les tunnels : quelques circuits restent alors prêts pour elle. Ce qui passe par les tunnels est chiffré de bout en bout jusqu\'au dernier relais ; celui-ci voit vers où il va, pas qui le demande.</string>
     <!-- RS-38: bootstrap nodes skipped at start (kept in the list) and added from the catalogue -->
     <string name="bt_btdhttab_amorcage_sautes">Nœuds d\'amorçage sautés au démarrage (muets, gardés dans la liste)</string>
     <string name="bt_btdhttab_amorcage_aucun">aucun</string>
