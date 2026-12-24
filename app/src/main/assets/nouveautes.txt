@@ -229,6 +229,14 @@
 - Un réglage avancé que tu as changé reste toujours visible, marqué « modifié », avec de quoi revenir à sa valeur par défaut.
 - « Rechercher partout » trouve tous les réglages, avancés compris, et ouvre la page dépliée.
 
+# Piloter un qBittorrent ou un Transmission à distance
+- BitTorrent › Outils › « Clients distants » : le qBittorrent ou le Transmission de ton ordinateur, de ton NAS ou de ta seedbox se pilote depuis le téléphone, comme un autre téléphone qui fait tourner Partage P2P avec son interface web.
+- Liste des torrents avec progression, vitesses et état, triée et filtrée, mise à jour toutes les 2 secondes tant que la page est ouverte.
+- Ajouter un aimant ou un .torrent (en pause si tu veux), démarrer, arrêter, supprimer avec ou sans les fichiers, revérifier, réannoncer, limites du torrent et globales, mode tortue.
+- Détail d'un torrent : fichiers et leur priorité, trackers, pairs.
+- Certificat fait maison (NAS, ordinateur) : son empreinte est montrée une fois, tu lui fais confiance, puis il est accepté ; s'il change, l'appli refuse, le dit et te conseille de ne pas accepter.
+- Option par client : une notification quand un de ses torrents se termine (désactivée par défaut).
+
 # Centre de santé
 - Réglages › Centre de santé, en haut de la liste : un seul tableau pour l'état de chaque réseau, BitTorrent, eMule, les ports et le NAT, le VPN, l'espace libre, la batterie, les autorisations, la santé de l'appli et les plantages.
 - Chaque ligne dit en mots si c'est bon, à voir ou à corriger, avec « Pourquoi » et un bouton vers la page qui règle le problème.
