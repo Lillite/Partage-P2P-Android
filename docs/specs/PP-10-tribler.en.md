@@ -12,7 +12,7 @@
 This document invents no protocol: it describes IPv8 and Tribler's Content Discovery community as Partage P2P
 speaks them, read in py-ipv8 3.2.1 (`ipv8/messaging`, `ipv8/community.py`) and in Tribler
 (`src/tribler/core/content_discovery`, `src/tribler/core/database/serialization.py`, commit 2e24bdf6 of
-15 Dec 2026). The anonymous tunnels (community 81ded073…) come with lot 7b.
+15 Dec 2026). The anonymous tunnels (community a3591a6b…) are described in [PP-11](PP-11-tunnels-tribler.en.md).
 
 ## Motivation
 

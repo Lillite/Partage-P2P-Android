@@ -264,3 +264,10 @@
 - Réglages › BitTorrent › Découverte de pairs : réseau Tribler, réponses aux autres, pairs gardés, torrents gardés, port UDP.
 - BitTorrent › Connexion avancée : état du nœud Tribler (pairs, torrents appris, paquets, dernière recherche), ce que voient les autres d'une recherche, et pourquoi il est arrêté.
 - Le nœud s'arrête avec la coupure générale (VPN), un proxy ou le mode anonyme ; son identité est scellée et sauvegardée.
+
+# Tunnels anonymes de Tribler
+- À l'ajout d'un torrent, l'option « Anonyme » le fait passer par 1 à 3 relais du réseau Tribler, comme dans Tribler : les pairs voient l'adresse de la sortie, jamais la vôtre. Jamais pour un torrent privé.
+- Un torrent anonyme a sa propre session, uTP seulement, sans fuite hors du circuit ; il attend les tunnels s'ils ne sont pas prêts, et le reste au redémarrage. Il partage aussi de façon anonyme et trouve les sources cachées.
+- Vos recherches Tribler passent par un circuit, avec une clé tirée pour chacune.
+- Relayer pour les autres et être nœud de sortie restent désactivés par défaut ; si vous les activez : seulement en Wi-Fi et en charge, avec un plafond de débit.
+- BitTorrent › Connexion avancée : circuits, relais, débits et torrents en attente ; badge « Anonyme » dans la liste.
