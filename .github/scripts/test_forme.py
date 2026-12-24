@@ -118,6 +118,21 @@ class Filtrage(unittest.TestCase):
         d = self.diff("x.kt", ["@@ -1 +1,2 @@\n-val x = 1; val y = 2\n+val x = 1\n+val y = 3\n"])
         self.assertEqual(forme.filtrer(d, {"x.kt": {1}}, lambda c: tete), {})
 
+    def test_une_accolade_deplacee_est_ecartee(self):
+        # PR 250 et 256 : un bloc re-indenté où l'accolade fermante passe de l'autre côté de
+        # « val accept » ; mêmes caractères, mais la portée change et le code ne compile plus
+        tete = "fun f() {\n    g {\n        a()\n    }\n    val accept = 1\n}\n"
+        d = self.diff("x.kt", ["@@ -4,2 +4,2 @@\n-    }\n-    val accept = 1\n+        val accept = 1\n+    }\n"])
+        self.assertEqual(forme.filtrer(d, {"x.kt": {4, 5}}, lambda c: tete), {})
+
+    def test_le_fichier_entier_doit_garder_le_meme_code(self):
+        self.assertTrue(forme.meme_programme("import b.B\nimport a.A\nval x = f(1, 2); g()\n",
+                                             "import a.A\nimport b.B\n\nval x = f(\n    1,\n    2,\n)\ng()\n"))
+        self.assertFalse(forme.meme_programme("g {\n}\nval a = 1\n", "g {\nval a = 1\n}\n"))
+        self.assertFalse(forme.meme_programme("import a.A\nval x = 1\n", "val x = 1\n"))
+        # une ligne « import » dans une chaîne n'est pas un import : son ordre compte
+        self.assertFalse(forme.meme_programme('val s = """\nimport b\nimport a\n"""\n', 'val s = """\nimport a\nimport b\n"""\n'))
+
     def test_un_bloc_qui_reecrit_le_code_est_ecarte_seul(self):
         tete = "fun f(): Int { return 1 }\nval b = 1; val c = 2\n"
         d = self.diff("x.kt", ["@@ -1 +1 @@\n-fun f(): Int { return 1 }\n+fun f(): Int = 1\n",
