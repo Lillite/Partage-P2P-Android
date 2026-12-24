@@ -86,6 +86,7 @@ public enum ErrorCode implements BaseErrorCode {
     OBFUSCATION_REQUIRED(91, "Unobfuscated connection refused"),
     NO_NEEDED_PARTS(92, "No needed parts"),
     SOURCE_DROPPED(93, "Source dropped"),
+    WRONG_FILE_IDENTIFIER(99, "Invalid or mismatched file identifier"),
     FAIL(100, "Fail");
 
     private final int code;
