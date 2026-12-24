@@ -1955,7 +1955,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun ed2kPlay(id: String) {
         app.io.launch {
             val f = runCatching { engines.ed2k.previewFile(id) }.getOrNull()
-            if (f == null) _message.value = "Aperçu pas encore possible : il faut la première partie complète"
+            if (f == null) _message.value = fr.lillite.partage.i18n.appText(fr.lillite.partage.R.string.lecteur_apercu_impossible)
             // alone: the files next to it in the eMule folder are other downloads, maybe unfinished
             else playFile(f, fr.lillite.partage.core.media.ResumeBook.ed2kKey(id), alone = true)
         }

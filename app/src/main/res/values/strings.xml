@@ -466,6 +466,7 @@
     </plurals>
     <string name="notes_kad_nomme">nommé « %1$s »</string>
     <!-- Cahier LG (lot 6a) : lecteur intégré -->
+    <string name="lecteur_apercu_impossible">Lecture pas encore possible : il faut la première partie complète</string>
     <string name="lecteur_appliquer">Appliquer</string>
     <string name="lecteur_attente_pieces">Ce passage n\'est pas encore téléchargé : il est demandé en priorité aux pairs, la lecture reprend dès qu\'il arrive.</string>
     <string name="lecteur_aucun">Aucun</string>

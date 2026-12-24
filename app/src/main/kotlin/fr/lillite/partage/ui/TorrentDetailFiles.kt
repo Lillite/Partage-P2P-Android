@@ -253,7 +253,8 @@ internal fun FilesTreeTab(vm: MainViewModel, id: String, t: BtTorrent, d: BtDeta
                         val path = File(t.savePath, file.path)
                         if (file.progress >= 1f) {
                             if (fr.lillite.partage.core.media.SubtitleNeighbours.isMedia(path.name)) {
-                                DropdownMenuItem({ Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lecteur_lire)) }, { vm.play(id, file.index, file.path); close() })
+                                DropdownMenuItem({ Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lecteur_lire)) }, { vm.play(id, file.index, file.path)
+                                    close() })
                                 // LG-8, LG-9: its facts and a contact sheet without playing it
                                 DropdownMenuItem({ Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lecteur_infos_media)) }, {
                                     media = fr.lillite.partage.player.MediaTool(fr.lillite.partage.player.PlayItems.single(path), sheet = false)
@@ -273,8 +274,10 @@ internal fun FilesTreeTab(vm: MainViewModel, id: String, t: BtTorrent, d: BtDeta
                         }
                         if (fr.lillite.partage.bittorrent.PartSuffix.remove(file.path).substringAfterLast('.', "").lowercase() in StreamServer.playable) {
                             // « Lire » above already covers a finished file
-                            if (file.progress < 1f) DropdownMenuItem({ Text("Lire pendant le téléchargement") }, { vm.play(id, file.index, file.path); close() })
-                            DropdownMenuItem({ Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lecteur_lire_autre_appli)) }, { vm.playWith(id, file.index, file.path); close() })
+                            if (file.progress < 1f) DropdownMenuItem({ Text("Lire pendant le téléchargement") }, { vm.play(id, file.index, file.path)
+                                close() })
+                            DropdownMenuItem({ Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.lecteur_lire_autre_appli)) }, { vm.playWith(id, file.index, file.path)
+                                close() })
                         }
                         FileToolItems(t.savePath, file, close) { tool = it }
                     },

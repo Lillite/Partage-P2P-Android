@@ -426,7 +426,7 @@ private fun AskDialog(item: PlayItem?, onAnswer: (Boolean, String?) -> Unit) {
         dismissButton = {
             Row {
                 if (Play.installed(context, fr.lillite.partage.core.media.ExternalPlayers.VLC)) {
-                    TextButton({ onAnswer(false, fr.lillite.partage.core.media.ExternalPlayers.VLC) }) { Text("VLC") }
+                    TextButton({ onAnswer(false, fr.lillite.partage.core.media.ExternalPlayers.VLC) }) { Text(fr.lillite.partage.i18n.appText(fr.lillite.partage.R.string.lecteur_vlc)) }
                 }
                 TextButton({ onAnswer(false, null) }) { Text(stringResource(R.string.lecteur_autre_appli)) }
             }

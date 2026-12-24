@@ -277,3 +277,7 @@
 - Picture in picture, music in the background with its notification and the headset buttons.
 - Media info (codecs, resolution, HDR, channels, bit rate) and a contact sheet of 9 to 16 frames to save or share.
 - « Open with » VLC, mpv or MX Player passes them the title, the position and the subtitles, and keeps the position on return. Settings › Player to choose everything, the default player included.
+
+# TalkBack, tablet and keyboard
+- TalkBack: section titles can be browsed as headings, the switch settings of Appearance, eMule, files, Protection, updates and the web interface are read as one item with their state, the rows of torrents and eMule downloads offer pause, resume and selection in the actions menu, and those of the Feed offer selection, without a long press.
+- On a tablet or an unfolded phone, the detail of a torrent or an eMule download (tabs and “All transfers”) opens beside the list instead of covering it, and the messages show the conversations on the left and the open one on the right; the border between the list and the detail moves with a finger, or with TalkBack's actions (“Widen the list”, “Widen the detail”), and the back gesture closes the open pane. With a keyboard, the torrent and eMule download lists understand Ctrl+F (search), Ctrl+A (select all), Space (pause or resume the selection), Delete or Backspace (remove, after confirmation) and Escape (end the selection). On a phone, nothing changes.

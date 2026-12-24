@@ -460,6 +460,7 @@
     </plurals>
     <string name="notes_kad_nomme">named “%1$s”</string>
     <!-- Cahier LG (lot 6a) : lecteur intégré -->
+    <string name="lecteur_apercu_impossible">Playback not possible yet: the first part must be complete</string>
     <string name="lecteur_appliquer">Apply</string>
     <string name="lecteur_attente_pieces">This part is not downloaded yet: it is asked from the peers first, playback goes on as soon as it arrives.</string>
     <string name="lecteur_aucun">None</string>

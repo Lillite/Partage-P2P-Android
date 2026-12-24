@@ -177,7 +177,9 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "remote" -> RemoteDevicesScreen(vm)
 
         "webui" -> WebUiScreen(vm)
+
         "player-settings" -> fr.lillite.partage.player.PlayerSettingsScreen(vm)
+
         "remote-notify" -> RemoteNotifyScreen(vm)
 
         "files" -> FilesSettingsScreen(vm)
