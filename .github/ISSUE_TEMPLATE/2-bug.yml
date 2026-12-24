@@ -1,13 +1,35 @@
 name: Quelque chose ne marche pas
-description: Une fonction ne fait pas ce qu'elle devrait (sans plantage).
+description: Une fonction ne fait pas ce qu'elle devrait (sans plantage). / Something does not work (no crash).
 title: "Bug : "
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci ! Une question plutôt qu'un bug ? Les [Discussions](https://github.com/Lillite/Partage-P2P-Android/discussions) sont faites pour ça.
+        Une faille de sécurité ? Jamais ici : [signalement privé](https://github.com/Lillite/Partage-P2P-Android/security/advisories/new).
+
+        *English is welcome.*
   - type: dropdown
     id: partie
     attributes:
       label: Partie de l'appli
-      options: [Recherche, BitTorrent, eMule, Réglages, Interface web, Autre]
+      options:
+        - Accueil
+        - Recherche
+        - Flux
+        - BitTorrent
+        - eMule
+        - I2P
+        - Réglages
+        - Fichiers (renommage, extraction, corbeille…)
+        - Messagerie, amis, annuaire
+        - Notifications, widgets, tuiles rapides
+        - Mises à jour
+        - Interface web
+        - Télécommande (API compatible qBittorrent)
+        - Extension RAR ou Python
+        - Autre
     validations:
       required: true
   - type: textarea
@@ -20,16 +42,45 @@ body:
     id: obtenu
     attributes:
       label: Ce qui s'est passé à la place
-      description: Une capture d'écran aide beaucoup.
+      description: Une capture d'écran aide beaucoup (sans nom de tracker privé, passkey ni adresse IP visibles).
     validations:
       required: true
+  - type: textarea
+    id: etapes
+    attributes:
+      label: Étapes pour reproduire
+      placeholder: |
+        1. …
+        2. …
   - type: input
     id: version
     attributes:
       label: Version de l'appli
       description: Le nom de l'APK installé (par exemple build 180).
+  - type: input
+    id: telephone
+    attributes:
+      label: Téléphone et version d'Android
+      placeholder: Pixel 9, Android 16
+  - type: dropdown
+    id: connexion
+    attributes:
+      label: Connexion au moment du problème
+      options:
+        - Wi-Fi
+        - Données mobiles
+        - VPN
+        - Pas de réseau
+        - Je ne sais pas
   - type: textarea
     id: diagnostic
     attributes:
       label: Fichier de diagnostic (facultatif)
-      description: Réglages › Journal, plantages et rapports › Préparer le fichier, puis Enregistrer dans Téléchargements ou Partager.
+      description: Page « Journal, plantages et rapports » (dans les Réglages ; la recherche des Réglages la trouve en tapant « journal ») › Préparer le fichier, puis Enregistrer dans Téléchargements ou Partager.
+  - type: checkboxes
+    id: regles
+    attributes:
+      label: Confidentialité
+      options:
+        - label: Je n'ai cité aucun tracker privé ni communauté discrète, aucune passkey, aucune adresse IP ni aucun pseudo réel.
+          required: true

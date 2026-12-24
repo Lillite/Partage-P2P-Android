@@ -24,6 +24,9 @@ class PartageApp : Application() {
         private set
     lateinit var engines: Engines
         private set
+
+    /** The user's seedboxes, one store for the whole app (sending, and the search of RS-19). */
+    val seedboxes: SeedboxStore by lazy { SeedboxStore(this) }
     lateinit var crashes: CrashReports
     lateinit var updater: fr.lillite.partage.update.Updater
         private set
@@ -52,6 +55,8 @@ class PartageApp : Application() {
     override fun onCreate() {
         super.onCreate()
         fr.lillite.partage.i18n.AppLanguage.applyToEngines(this)
+        // CF-62 (lot L3): the screens read their texts in the language of the app, from anywhere.
+        fr.lillite.partage.i18n.AppText.install(this)
         // The I2P router's own process (I2pService) needs none of the app: no engines, no journal.
         if (processName().endsWith(":i2p")) return
         fr.lillite.partage.diag.Sections.trace(fr.lillite.partage.diag.Sections.LANCEMENT) { start() }

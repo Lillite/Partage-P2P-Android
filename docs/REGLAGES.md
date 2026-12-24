@@ -112,6 +112,8 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `blockedWords` | `List<String>` | `emptyList()` | Results whose name holds one of these words are never shown (ED-25). |
 | `hideFakes` | `Boolean` | `false` | Hide fakes and suspects instead of showing them in red. |
 | `liveSearch` | `Boolean` | `true` | The open search keeps asking its sources for files published since, at a careful rhythm. |
+| `countSearchSources` | `Boolean` | `true` | RS-26, RS-27: the public BitTorrent results without sources get theirs from the public trackers (the DHT below). |
+| `countSearchSourcesDht` | `Boolean` | `false` | RS-26: the results no public tracker knows are also asked to the DHT (off: +1 point at the bench). |
 | `showOrigins` | `Boolean` | `true` | Each result shows the sites and networks that gave it (« Trouvé sur »). |
 | `searchHistoryOff` | `Boolean` | `false` | The searches typed are not kept (history off); what was kept stays until cleared. |
 | `findRecentOff` | `Boolean` | `false` | OA-33: the universal search keeps no recent searches; what was kept stays until cleared. |
@@ -473,6 +475,14 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `webtorrentTimeoutSeconds` | `Int` | `120` | WebTorrent : délai de connexion | — |
 | `webtorrentStunServer` | `String` | `"stun.l.google.com:19302"` | WebTorrent : serveur STUN | hôte:port. Sert à traverser les box (NAT) pour les connexions WebRTC. |
 | `maxWebSeedConnections` | `Int` | `3` | Web seeds par torrent | Serveurs HTTP utilisés en même temps pour un torrent. |
+| **Fin CX-42** | | | | |
+| `autoScrapeIntervalSeconds` | `Int` | `1800` | — | RS-47: libtorrent settings left unused before, now adjustable; their defaults stay libtorrent's (no bench showed a gain in changing them). Seconds between two scrapes of a queued torrent (the queue uses its swarm to choose), and the shortest a tracker is scraped again. |
+| `autoScrapeMinIntervalSeconds` | `Int` | `300` | — | — |
+| `lsdIntervalSeconds` | `Int` | `300` | — | RS-47: seconds between two local network announces (LSD, BEP 14) of a torrent. |
+| `dhtPreferVerifiedNodeIds` | `Boolean` | `true` | — | RS-47: the DHT keeps the nodes whose id matches their address (BEP 42) first. |
+| `dhtEnforceNodeId` | `Boolean` | `false` | — | RS-47: BEP 42 enforced: a node whose id does not match its address is not kept at all. |
+| `dhtIgnoreDarkInternet` | `Boolean` | `true` | — | RS-47: nodes on addresses no one should use (« dark internet ») are left out of the DHT. |
+| **Découverte de pairs** | | | | |
 | `maxConcurrentHttpAnnounces` | `Int` | `50` | Annonces HTTP simultanées | — |
 | `stopTrackerTimeout` | `Int` | `2` | Délai d'annonce d'arrêt | Temps laissé aux trackers pour prendre note de l'arrêt d'un torrent. |
 | `pex` | `Boolean` | `true` | PEX | Les pairs s'échangent leurs listes de pairs. |

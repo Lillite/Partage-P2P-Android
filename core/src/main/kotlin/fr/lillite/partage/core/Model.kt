@@ -65,6 +65,11 @@ data class SearchQuery(
      * results (OE-1). Empty for every search typed by hand: nothing changes then.
      */
     val variants: List<String> = emptyList(),
+    /**
+     * RS-17: whether the work is a series (true) or a film (false), when a media database said so;
+     * null for a search typed by hand. Sites with separate series and film searches use it.
+     */
+    val series: Boolean? = null,
 ) {
     /** The text with eMule's operators (AND, OR, NOT, quotes, parentheses). */
     val expr: SearchExpr = SearchExpr.parse(text)
@@ -208,6 +213,8 @@ data class SearchHit(
      * index) carry the same key and are shown as one result; null: grouped by their hash, as before.
      */
     val groupKey: String? = null,
+    /** RS-26, RS-27: a report of the sources counted on the trackers and the DHT, never the link to download first. */
+    val counted: Boolean = false,
 )
 
 enum class TransferState { QUEUED, METADATA, CHECKING, DOWNLOADING, STALLED, SEEDING, PAUSED, FINISHED, ERROR }

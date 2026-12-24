@@ -115,6 +115,28 @@ class TorrentEngine(
 
     /** Port actually used this session (differs from the setting when it is 0 or random). */
     @Volatile private var sessionPort: Int = 0
+        set(v) {
+            if (field != 0 && field != v) leftPorts += field
+            field = v
+        }
+
+    /**
+     * Ports this start listened on before the current one (the VPN's, the user's…). A late « listen
+     * succeeded » for one of them is not libtorrent falling back from ours: never adopted nor kept.
+     */
+    private val leftPorts = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+
+    /**
+     * A port libtorrent says it listens on is taken as ours: a fallback of ours, never a port we
+     * left nor libtorrent's fallback of one (the next ports, max_retry_port_bind).
+     */
+    internal fun adoptsListenPort(port: Int): Boolean {
+        val known = port <= 0 || port == sessionPort || port in leftPorts
+        if (known || !portIsOurs()) return false
+        val retries = settings.maxRetryPortBind.coerceIn(0, 1000)
+        val nextToOurs = port - sessionPort in 1..retries
+        return nextToOurs || leftPorts.none { port - it in 1..retries }
+    }
 
     /**
      * Port drawn for the « 0 = au hasard » setting, kept from one start to the next as qBittorrent
@@ -177,12 +199,12 @@ class TorrentEngine(
     private fun onListenSucceeded(a: org.libtorrent4j.alerts.ListenSucceededAlert) {
         if (runCatching { a.socketType() }.getOrNull() != org.libtorrent4j.alerts.SocketType.TCP) return
         val port = runCatching { a.port() }.getOrDefault(0)
-        if (port <= 0 || port == sessionPort || !portIsOurs()) return
+        if (!adoptsListenPort(port)) return
         val gen = startGen
         scope.launch {
             synchronized(sessionLock) {
                 val stale = gen != startGen || !session.isRunning
-                if (stale || !portIsOurs() || port == sessionPort) return@synchronized
+                if (stale || !adoptsListenPort(port)) return@synchronized
                 Journal.i(TAG, "Port $sessionPort occupé : libtorrent écoute sur $port, gardé pour les prochains démarrages")
                 if (port in RANDOM_PORT_FIRST..RANDOM_PORT_LAST) rememberPort(port)
                 sessionPort = port
@@ -406,6 +428,7 @@ class TorrentEngine(
         val params = if (stateFile.isFile) runCatching { SessionParams(stateFile.readBytes()) }.getOrNull() else null
         val sp = params ?: SessionParams()
         sessionPort = startPort()
+        leftPorts.clear()
         Journal.i(TAG, "État de session " + (if (params != null) "restauré" else "neuf") + ", port $sessionPort" + if (portFromMemory) " (gardé du démarrage précédent)" else "")
         sp.settings = effectivePack()
         // before the I2P session opens: it adds the DHT's datagram subsessions
@@ -469,6 +492,7 @@ class TorrentEngine(
         fullScrapeJob = null
         restoring.clear()
         ftpSeeds.stopAll()
+        bep17Seeds.stopAll()
         i2pDht.stop()
         // Orderly shutdown, as libtorrent recommends: stop callbacks from acting, pause,
         // ask every torrent for its resume data and wait for the answers before closing.
@@ -1793,12 +1817,30 @@ class TorrentEngine(
      * The swarm of one public torrent as the DHT knows it (BEP 33), or null if no node near it
      * keeps peers for it. Never for a torrent of ours that is private: its peers stay off the DHT.
      */
-    suspend fun dhtScrape(hash: String): DhtSwarm? {
+    suspend fun dhtScrape(hash: String, deadlineMs: Long = 12_000): DhtSwarm? {
         val h = hash.lowercase()
         if (!settings.dht || !settings.dhtScrape || !session.isRunning) return null
         if (withHandle(h) { it.torrentFile()?.isPrivate == true } == true) return null
-        return scraper.scrape(h)
+        return scraper.scrape(h, deadlineMs)
     }
+
+    /**
+     * RS-26, RS-27: counts the sources of the public search results that came without any (UDP
+     * scrape of the best public trackers, then the DHT). Never through a proxy, on a chosen
+     * interface (a VPN: the packets and their DNS would leave beside it), with the VPN cut, or in
+     * anonymous mode.
+     */
+    val searchSourceCounter: SearchSourceCounter = SearchSourceCounter(
+        trackers = ::searchTrackers,
+        dht = { h -> dhtScrape(h, SEARCH_DHT_SCRAPE_MS) },
+        allowed = ::searchCountAllowed,
+    )
+
+    /** RS-26, RS-27: the sources of search results may be counted from here, now. */
+    internal fun searchCountAllowed(): Boolean = session.isRunning && countRouteAllowed(settings) && vpnState() != VpnGuard.State.DOWN
+
+    /** The public trackers a search result's sources are asked to, best first (the bench uses them too). */
+    internal fun searchTrackers(): List<String> = publicTrackers.select(networkFor(emptyList()), familyChoice())
 
     /** Bench only (RS-10): distinct peer addresses a full DHT get_peers lookup returns for [hash]. */
     internal fun dhtPeerCount(hash: String, seconds: Int = 30): Int = runCatching {
@@ -1924,6 +1966,7 @@ class TorrentEngine(
                 heldGiven = opts.filePriorities?.size ?: 0,
             )
         }
+        if (torrentBytes != null) rememberHttpSeeds(hash, torrentBytes)
         val result = runCatching { addParamsRaw(atp, opts) }
             .onFailure { if (isNew) meta.restore(hash, previous) }
             .getOrThrow()
@@ -1933,6 +1976,14 @@ class TorrentEngine(
             runCatching { history.recordAdd(entry?.copy(id = r.id) ?: historyEntry(r.id, atp, opts), torrentBytes) }
                 .onFailure { Journal.w(TAG, "Historique : ajout de ${r.id} non noté : ${it.message}") }
         }
+    }
+
+    /** RS-46: the BEP 17 seeds of the .torrent, that libtorrent 2 no longer reads. */
+    private fun rememberHttpSeeds(hash: String, torrentBytes: ByteArray) {
+        // the .torrent of a torrent already there (added as a magnet first) gives its seeds too
+        if (meta[hash].httpSeeds.isNotEmpty()) return
+        val seeds = Bep17Seeds.httpSeedsOf(torrentBytes)
+        if (seeds.isNotEmpty()) meta.update(hash) { it.copy(httpSeeds = seeds) }
     }
 
     /** What the history keeps of a torrent being added: its own trackers and web seeds, as given. */
@@ -2210,10 +2261,55 @@ class TorrentEngine(
         }
         keepPrivateTrackersOnly(h)
         if (idOf(h) !in fetching) {
+            runCatching { addMirrorSeeds(h) }.onFailure { Journal.w(TAG, "Miroirs web : ${it.message}") }
             applyFirstLast(h)
             rememberMetadata(h)
             indexOwnLater(h)
         }
+    }
+
+    /**
+     * RS-29: a public archive's torrent added as a magnet gets the archive's web seeds (BEP 19):
+     * the Internet Archive's at once, Academic Torrents' read from its own .torrent (through the
+     * BitTorrent proxy when one is set). Never for a private torrent.
+     */
+    private fun addMirrorSeeds(h: TorrentHandle) {
+        // never for a private torrent, nor one kept on I2P (a clearnet request would show it)
+        if (isPrivate(h) || h.flags.and_(TorrentFlags.I2P_TORRENT).non_zero()) return
+        val ti = h.torrentFile() ?: return
+        val trackers = h.trackers().map { it.url() }
+        val have = h.urlSeeds().toList()
+        val id = idOf(h)
+        WebMirrors.seedsFor(trackers, ti.name(), have, ti.numFiles()).forEach {
+            h.swig().add_url_seed(it)
+            mirrorSeedsAdded.getOrPut(id) { ConcurrentHashMap.newKeySet() } += it
+        }
+        val hashes = h.swig().info_hashes()
+        // Academic Torrents knows its torrents by their v1 hash
+        if (!WebMirrors.isAcademic(trackers) || have.any { it.startsWith("http") } || !hashes.has_v1()) return
+        val hex = hashes.getV1().to_hex()
+        scope.launch(Dispatchers.IO) {
+            val seeds = runCatching { academicSeeds(hex) }.onFailure { Journal.w(TAG, "Academic Torrents : ${it.message}") }.getOrNull().orEmpty()
+            if (seeds.isEmpty()) return@launch
+            withHandle(id) { hh ->
+                // marked I2P meanwhile: nothing added
+                if (hh.flags.and_(TorrentFlags.I2P_TORRENT).non_zero()) return@withHandle
+                seeds.forEach { hh.swig().add_url_seed(it) }
+                mirrorSeedsAdded.getOrPut(id) { ConcurrentHashMap.newKeySet() } += seeds
+            }
+            Journal.i(TAG, "Academic Torrents : ${seeds.size} miroir(s) web ajouté(s)")
+        }
+    }
+
+    /** RS-29: the archive web seeds the app added, by torrent (taken back if the torrent is later kept on I2P). */
+    private val mirrorSeedsAdded = ConcurrentHashMap<String, MutableSet<String>>()
+
+    /** RS-29: the url-list of Academic Torrents' own .torrent of [hex], through the BitTorrent proxy (none: nothing asked). */
+    private fun academicSeeds(hex: String): List<String> {
+        val proxy = settings.sideProxy() ?: return emptyList()
+        val body = FullScrape.httpGet(WebMirrors.academicTorrentUrl(hex), proxy).body ?: return emptyList()
+        // a .torrent is small: read at most 16 Mio
+        return WebMirrors.urlListOf(body.use { s -> s.readUpTo(16 * 1024 * 1024) })
     }
 
     /** LC-4, last resort: a held magnet whose organizing failed downloads all its files rather than none. */
@@ -2881,6 +2977,8 @@ class TorrentEngine(
         val allI2p = h.trackers().let { tr -> tr.isNotEmpty() && tr.all { NetBadge.host(it.url()).endsWith(".i2p") } }
         if (!on && allI2p) return@withHandle false
         if (on) h.setFlags(TorrentFlags.I2P_TORRENT) else h.unsetFlags(TorrentFlags.I2P_TORRENT)
+        // RS-29: the archive mirrors added by the app are clearnet: they go with the mark
+        if (on) (mirrorSeedsAdded.remove(id).orEmpty()).forEach { h.removeUrlSeed(it) }
         torrentLog.add(id, if (on) "Marqué torrent I2P" else "Réseaux du réglage général")
         true
     } ?: false
@@ -3228,6 +3326,8 @@ class TorrentEngine(
                     if (n % 2 == 1) runCatching { autoUploadStep() }
                     // FTP cannot go through the BitTorrent proxy: no FTP web seed while one is set
                     if (n % 5 == 2 && settings.sideProxy() == java.net.Proxy.NO_PROXY) runCatching { ftpSeeds.step() }
+                    // RS-46: BEP 17 seeds, through the proxy when one is set (HTTP can)
+                    if (n % 5 == 3) runCatching { bep17Seeds.step() }
                     if (n % 60 == 50) runCatching { putBackRested() }
                     if (n % 10 == 7) runCatching { harvestExchanged() }
                     if (n % 60 == 40) runCatching { checkShareLimits() }
@@ -4200,9 +4300,39 @@ class TorrentEngine(
     }
     internal val i2pDht = I2pDhtService(scope, dataDir, i2pDhtHost)
 
+    // ---- BEP 17 HTTP seeds (RS-46) ----
+
+    internal val bep17Seeds = Bep17Seeds(scope, object : Bep17Seeds.Host {
+        override fun seededTorrents(): List<Bep17Seeds.Target> = synchronized(sessionLock) {
+            if (!session.isRunning) return emptyList()
+            buildList {
+                forEachHandle { h ->
+                    val urls = meta[idOf(h)].httpSeeds
+                    // a torrent kept on I2P never asks a clearnet seed
+                    if (urls.isEmpty() || h.flags.and_(TorrentFlags.I2P_TORRENT).non_zero()) return@forEachHandle
+                    val st = h.status()
+                    if (st.state() != TorrentStatus.State.DOWNLOADING || st.flags().and_(TorrentFlags.PAUSED).non_zero()) return@forEachHandle
+                    val ti = h.torrentFile() ?: return@forEachHandle
+                    val hashes = h.swig().info_hashes()
+                    if (!hashes.has_v1() || ti.pieceLength() > Bep17Seeds.MAX_PIECE) return@forEachHandle
+                    val v1 = hexBytes(hashes.getV1().to_hex()) ?: return@forEachHandle
+                    add(Bep17Seeds.Target(idOf(h), v1, urls, ti.pieceLength(), ti.totalSize()))
+                }
+            }
+        }
+
+        override fun piecesToFetch(id: String): List<Int> = ftpSeedsHost.piecesToFetch(id)
+
+        override fun deliver(id: String, piece: Int, data: ByteArray) = ftpSeedsHost.deliver(id, piece, data)
+
+        override fun proxy(): java.net.Proxy? = settings.sideProxy()
+    })
+
     // ---- FTP web seeds (BEP 19, P-2) ----
 
-    internal val ftpSeeds = FtpSeeds(scope, object : FtpSeeds.Host {
+    internal val ftpSeeds by lazy { FtpSeeds(scope, ftpSeedsHost) }
+
+    private val ftpSeedsHost: FtpSeeds.Host = object : FtpSeeds.Host {
         override fun ftpTorrents(): List<FtpSeeds.Layout> = synchronized(sessionLock) {
             if (!session.isRunning) return emptyList()
             buildList {
@@ -4235,7 +4365,7 @@ class TorrentEngine(
         override fun deliver(id: String, piece: Int, data: ByteArray) {
             synchronized(sessionLock) { handle(id)?.addPiece(piece, data) }
         }
-    })
+    }
 
     internal fun havePieces(id: String): BooleanArray? = synchronized(sessionLock) {
         handle(id)?.let { h -> val n = h.torrentFile()?.numPieces() ?: return null; BooleanArray(n) { h.havePiece(it) } }
@@ -4915,8 +5045,10 @@ class TorrentEngine(
         if (_automation.value.forwardedPort <= 0) return
         _automation.update { it.copy(forwardedPort = 0, forwardError = "") }
         synchronized(sessionLock) {
-            if (session.isRunning && settings.listenPort != 0 && sessionPort != settings.listenPort) {
-                sessionPort = settings.listenPort
+            // the « 0 » setting: our kept port again, never the VPN's (ticket #257)
+            val back = if (settings.listenPort != 0) settings.listenPort else if (portIsOurs()) startPort() else sessionPort
+            if (session.isRunning && sessionPort != back) {
+                sessionPort = back
                 session.applySettings(effectivePack())
             }
         }
@@ -4971,6 +5103,13 @@ class TorrentEngine(
 }
 
 private const val TAG = "BitTorrent"
+
+/** RS-26: a DHT scrape for a search result gives up sooner than one for the index (the page waits). */
+private const val SEARCH_DHT_SCRAPE_MS = 6_000L
+
+/** RS-26, RS-27: our own UDP scrape leaves straight from the phone: never with a proxy, a chosen interface or anonymous mode. */
+internal fun countRouteAllowed(s: BtSettings): Boolean =
+    s.proxyType == ProxyType.NONE && s.networkInterface.isBlank() && !s.anonymousMode
 
 /** LC-8: states of a torrent that still wants data. */
 private val WANTING = setOf(

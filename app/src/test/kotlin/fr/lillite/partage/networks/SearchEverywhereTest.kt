@@ -20,6 +20,9 @@ class SearchEverywhereTest {
         assertTrue(SearchEverywhere.KEYS.intersect(SearchEverywhere.LEFT_OUT.toSet()).isEmpty())
         // the measured exception (RS-74) and the data plan stay the user's
         assertFalse("kadHarvest" in SearchEverywhere.KEYS)
+        // RS-26: the DHT count added 1 point at its bench; RS-27 (public trackers) is turned on
+        assertFalse("countSearchSourcesDht" in SearchEverywhere.KEYS)
+        assertTrue("countSearchSources" in SearchEverywhere.KEYS)
         assertFalse("dhtIndexerOnMobile" in SearchEverywhere.KEYS)
     }
 

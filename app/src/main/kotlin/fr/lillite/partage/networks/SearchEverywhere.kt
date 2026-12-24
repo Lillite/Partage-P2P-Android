@@ -14,7 +14,7 @@ import fr.lillite.partage.core.feed.FeedBackground
  * off and the networks' own discovery (DHT, PEX, LSD, source exchange) stays.
  *
  * Left out on purpose ([LEFT_OUT]): what costs the data plan (the « on mobile data » switches, the
- * user's choice), what a bench showed gains under 10 % (Kad harvest, RS-74), the account sites
+ * user's choice), what a bench showed gains under 10 % (Kad harvest, RS-74; the DHT count of the results, RS-26), the account sites
  * (private), and the network selector of the search screen.
  */
 object SearchEverywhere {
@@ -47,6 +47,8 @@ object SearchEverywhere {
         emule("localIndex", get = { it.localIndex }) { e, v -> e.copy(localIndex = v) },
         emule("serverHarvest", get = { it.serverHarvest }) { e, v -> e.copy(serverHarvest = v) },
         app("liveSearch", { it.liveSearch }) { s, v -> s.copy(liveSearch = v) },
+        // RS-27: the sources of the results without any, from the public trackers (never private ones)
+        app("countSearchSources", { it.countSearchSources }) { s, v -> s.copy(countSearchSources = v) },
         app("internetArchive", { it.internetArchive }) { s, v -> s.copy(internetArchive = v) },
         app("peertube", { it.peertube }) { s, v -> s.copy(peertube = v) },
         // the Flux's sites read in the background too; off: only while its screen is open (its own value is remembered)
@@ -63,7 +65,7 @@ object SearchEverywhere {
 
     /** Sources it never touches, and why (see the class). */
     val LEFT_OUT = listOf(
-        "dhtIndexerOnMobile", "dhtFullPowerMobile", "harvestMobile", "kadHarvest",
+        "dhtIndexerOnMobile", "dhtFullPowerMobile", "harvestMobile", "kadHarvest", "countSearchSourcesDht",
         "searchEmule", "searchBittorrent", "searchI2p", "disabledSources", "indexers",
     )
 

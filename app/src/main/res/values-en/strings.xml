@@ -398,6 +398,19 @@
     <string name="cpu_limite_taux">Processor limited (chosen share) · step %1$d/%2$d</string>
     <string name="cpu_etat">Now: %1$s</string>
     <string name="cpu_etat_libre">no limit</string>
+    <!-- RS-18 : import d'une instance Prowlarr ou Jackett entière -->
+    <string name="sources_import_prowlarr">A whole Prowlarr (one source per indexer)</string>
+    <string name="sources_import_jackett">A whole Jackett (one source per indexer)</string>
+    <string name="sources_import_adresse">Address of Prowlarr or Jackett (http://192.168.x.x:9696…)</string>
+    <string name="sources_import_aide">Each enabled indexer becomes a source of its own, with its own pages, state and switch: a slow site no longer holds the others back. API key: Prowlarr shows it in Settings › General › Security › API Key, Jackett at the top of its dashboard (« API Key »). It is kept sealed on the phone.</string>
+    <string name="sources_import_bouton">Import</string>
+    <string name="sources_import_en_cours">Reading the indexers…</string>
+    <string name="sources_import_aucun">No enabled torrent indexer in this instance.</string>
+    <string name="sources_import_echec">Import failed: %1$s</string>
+    <plurals name="sources_import_fait">
+        <item quantity="one">%1$d indexer added out of %2$d found (those already there are kept as they are).</item>
+        <item quantity="other">%1$d indexers added out of %2$d found (those already there are kept as they are).</item>
+    </plurals>
     <string name="notes_kad_titre">Kad ratings</string>
     <string name="notes_kad_recherche">Looking for ratings in Kad… (up to 60 s)</string>
     <string name="notes_kad_aucune">No rating published in Kad for this file.</string>
@@ -412,7 +425,7 @@
     <string name="notes_kad_nomme">named “%1$s”</string>
     <!-- RS-37, RS-41 -->
     <string name="partout_titre">Search everywhere</string>
-    <string name="partout_aide">Every safe source is on: the DHT and its exchanges, the torrents index and what fills it, scrapes, eMule source exchange and local index, server harvest, live search, Internet Archive, PeerTube, the Flux read in the background. Each source keeps its own switch. Turned off, each source goes back to what it was.</string>
+    <string name="partout_aide">Every safe source is on: the DHT and its exchanges, the torrents index and what fills it, scrapes, eMule source exchange and local index, server harvest, live search, results\' sources asked to the public trackers, Internet Archive, PeerTube, the Flux read in the background. Each source keeps its own switch. Turned off, each source goes back to what it was.</string>
     <plurals name="partout_coupees">
         <item quantity="one">%1$d safe source is off. Turn on to search everything; turned off, each source goes back to what it was.</item>
         <item quantity="other">%1$d safe sources are off. Turn on to search everything; turned off, each source goes back to what it was.</item>
@@ -444,4 +457,8 @@
         <item quantity="one">%1$d found only there</item>
         <item quantity="other">%1$d found only there</item>
     </plurals>
+    <string name="recherche_compter_sources">Count the results\' sources</string>
+    <string name="recherche_compter_sources_aide">Many sites give only a magnet link, without sources. The app then asks the public trackers, in batches, never for a private torrent nor through a proxy.</string>
+    <string name="recherche_compter_sources_dht">Also ask the DHT</string>
+    <string name="recherche_compter_sources_dht_aide">For the results no public tracker knows: three per batch of results, one after the other. Off by default: in testing, the trackers gave the sources of 87% of the results, the DHT added only one point.</string>
 </resources>

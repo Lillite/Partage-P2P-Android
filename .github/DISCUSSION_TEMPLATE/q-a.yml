@@ -1,0 +1,29 @@
+# Catégorie « Q&A » créée par GitHub à l'activation des Discussions (nom de fichier = identifiant de la catégorie).
+title: "Question : "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Posez votre question sur l'appli, un réglage ou un réseau. Une réponse peut être marquée comme
+        « réponse » pour aider les suivants. Un bug ou un plantage ? Le [formulaire de ticket](https://github.com/Lillite/Partage-P2P-Android/issues/new/choose) est plus adapté.
+
+        *Questions in English are welcome.*
+  - type: textarea
+    id: question
+    attributes:
+      label: La question
+      description: Ce que vous voulez faire, ce que vous avez déjà essayé.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version de l'appli et d'Android (facultatif)
+      placeholder: build 180, Android 16
+  - type: checkboxes
+    id: regles
+    attributes:
+      label: Règles de la communauté (docs/COMMUNAUTE.md)
+      options:
+        - label: Aucun lien ni demande de contenu protégé ; aucun tracker privé ni communauté discrète nommés ; aucune passkey, adresse IP ni donnée personnelle.
+          required: true
