@@ -99,7 +99,15 @@ class LecteurTest {
         assertEquals("sous-titres voisins", listOf("essai.fr.srt"), items.first().subtitles.map { it.label })
         val intent = Intent(app, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_TICKET, PlayRequests.put(PlayRequests.Request(items, 0)))
         val s = ActivityScenario.launch<PlayerActivity>(intent)
-        runCatching { compose.waitUntil(30_000) { main { PlaybackService.current?.playbackState == Player.STATE_READY } } }
+        // the player of this opening, not the one a previous test left in the service: same queue, ready
+        runCatching {
+            compose.waitUntil(30_000) {
+                main {
+                    val p = PlaybackService.current
+                    p != null && p.mediaItemCount == items.size && p.currentMediaItem?.mediaId == items.first().key && p.playbackState == Player.STATE_READY
+                }
+            }
+        }
             .onFailure { throw AssertionError("lecteur pas prêt après 30 s : état ${main { PlaybackService.current?.playbackState }}, erreur ${main { PlaybackService.current?.playerError?.message }}", it) }
         instr.runOnMainSync { PlaybackService.current!!.pause() }
         attendre("commandes du lecteur", hasTestTag("lecteur-lecture"))
