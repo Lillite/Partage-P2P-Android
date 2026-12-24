@@ -1,8 +1,6 @@
 package fr.lillite.partage.search.irc
 
-import java.io.BufferedReader
 import java.io.Closeable
-import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -21,7 +19,8 @@ class IrcAnnounceClient(
     private val announces: AutodlAnnounces,
     private val onAnnounce: (AutodlAnnounces.Announce) -> Unit,
     private val log: (String) -> Unit,
-    private val connect: (Config) -> Socket = ::tlsSocket,
+    /** Opens the connection; the socket is handed to the second argument before it connects, so that [close] can cut it. */
+    private val connect: (Config, (Socket) -> Unit) -> Socket = ::tlsSocket,
     private val sleep: (Long) -> Unit = Thread::sleep,
 ) : Closeable {
     data class Config(
@@ -81,25 +80,31 @@ class IrcAnnounceClient(
     /** One connection's state: what is sent, the nickname in use, whether the channels were joined. */
     private class Session(val send: (String) -> Unit, var nick: String) {
         var joined = false
+        var nickTries = 0
     }
 
     /** One connection, until it ends; true when the channels were joined (the next wait starts short). */
     private fun session(): Boolean {
-        val s = connect(config).also { socket = it }
-        s.soTimeout = READ_TIMEOUT_MS
+        val s = connect(config) { socket = it }.also { socket = it }
         s.use {
+            // the kill switch may have come while connecting: nothing is sent, not even the server password
+            if (!running) return false
+            s.soTimeout = READ_TIMEOUT_MS
             val out = OutputStreamWriter(s.getOutputStream(), Charsets.UTF_8)
             val session = Session({ line ->
-                out.write(line.take(MAX_LINE) + "\r\n")
-                out.flush()
+                // one IRC line only: a line break in a value (a definition, a pasted field) would make a second command
+                if (running && line.none { it in LINE_BREAKS }) {
+                    out.write(line.take(MAX_LINE) + "\r\n")
+                    out.flush()
+                }
             }, config.nick)
-            val input = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
+            val input = s.getInputStream().buffered()
             if (config.serverPassword.isNotEmpty()) session.send("PASS ${config.serverPassword}")
             session.send("NICK ${config.nick}")
             session.send("USER ${config.nick} 0 * :${config.nick}")
             while (running) {
-                val line = input.readLine() ?: break
-                IrcMessage.parse(line.takeIf { it.length <= MAX_LINE }.orEmpty())?.let { handle(session, it) }
+                val line = readLine(input) ?: break
+                IrcMessage.parse(line)?.let { handle(session, it) }
             }
             return session.joined
         }
@@ -111,10 +116,7 @@ class IrcAnnounceClient(
 
             "001" -> welcome(session)
 
-            "433" -> {
-                session.nick = session.nick.take(MAX_NICK - 1) + "_"
-                session.send("NICK ${session.nick}")
-            }
+            "433" -> nickTaken(session)
 
             "JOIN" -> if (m.nick.equals(session.nick, ignoreCase = true)) {
                 session.joined = true
@@ -127,6 +129,17 @@ class IrcAnnounceClient(
 
             "PRIVMSG" -> onMessage(m)
         }
+    }
+
+    /** The nickname is taken: the base one with 3 digits, 5 times at most, then the connection is left. */
+    private fun nickTaken(session: Session) {
+        if (++session.nickTries > MAX_NICK_TRIES) {
+            log("IRC : pseudo ${config.nick} déjà pris, connexion abandonnée")
+            runCatching { socket?.close() }
+            return
+        }
+        session.nick = config.nick.take(MAX_NICK - NICK_DIGITS) + (100..999).random()
+        session.send("NICK ${session.nick}")
     }
 
     /** After the welcome: NickServ, the definition's commands, then the channels. */
@@ -147,7 +160,7 @@ class IrcAnnounceClient(
         val a = runCatching { announces.onLine(text) }.getOrNull()
         when {
             a != null -> onAnnounce(a)
-            !announces.isIgnored(text) -> log("IRC : ligne d'annonce non reconnue : ${AutodlAnnounces.clean(text).take(LOGGED)}")
+            !runCatching { announces.isIgnored(text) }.getOrDefault(false) -> log("IRC : ligne d'annonce non reconnue : ${AutodlAnnounces.clean(text).take(LOGGED)}")
         }
     }
 
@@ -182,12 +195,31 @@ class IrcAnnounceClient(
         private const val MAX_LINE = 4096
         private const val MAX_NICK = 30
         private const val LOGGED = 200
+        private const val MAX_NICK_TRIES = 5
+        private const val LINE_BREAKS = "\r\n\u0000"
+        private const val NICK_DIGITS = 3
+
+        /**
+         * One line of at most [MAX_LINE] bytes, UTF-8, without its end; a longer one is dropped up to
+         * its end and read as empty, so a server can never fill the memory. Null at the end of the stream.
+         */
+        fun readLine(input: java.io.InputStream): String? {
+            val buf = java.io.ByteArrayOutputStream()
+            var over = false
+            while (true) {
+                val b = input.read()
+                if (b < 0) return if (buf.size() == 0 && !over) null else if (over) "" else buf.toString("UTF-8")
+                if (b == '\n'.code) return if (over) "" else buf.toString("UTF-8").trimEnd('\r')
+                if (buf.size() < MAX_LINE) buf.write(b) else over = true
+            }
+        }
 
         /** TLS with the certificate's name checked against [Config.host] (an SSLSocket alone does not). */
-        fun tlsSocket(c: Config): Socket {
-            val raw = Socket().apply { connect(InetSocketAddress(c.host, c.port), CONNECT_TIMEOUT_MS) }
+        fun tlsSocket(c: Config, opened: (Socket) -> Unit): Socket {
+            val raw = Socket().also(opened).apply { connect(InetSocketAddress(c.host, c.port), CONNECT_TIMEOUT_MS) }
             if (!c.tls) return raw
             val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(raw, c.host, c.port, true) as SSLSocket
+            opened(ssl)
             ssl.sslParameters = ssl.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
             ssl.startHandshake()
             return ssl

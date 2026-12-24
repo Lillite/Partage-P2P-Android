@@ -507,4 +507,12 @@
     <string name="irc_annonces_supprimer_titre">Supprimer cette source ?</string>
     <string name="irc_annonces_tls">Connexion chiffrée (TLS)</string>
     <string name="irc_annonces_tls_aide">Le certificat du serveur est vérifié avec son nom. Coupé : vos clés passent en clair sur le réseau.</string>
+    <string name="irc_journal_demarrage">Démarrage vers %1$s</string>
+    <string name="irc_journal_arret">Arrêté%1$s</string>
+    <string name="irc_journal_arret_car">Arrêté : %1$s</string>
+    <string name="irc_journal_illisible">Définition illisible : %1$s</string>
+    <string name="irc_journal_ecartee">Écartée par les filtres : %1$s</string>
+    <string name="irc_journal_annonce">Annonce (ajout automatique coupé) : %1$s</string>
+    <string name="irc_journal_ajoutee">Ajoutée : %1$s</string>
+    <string name="irc_journal_echec">Pas ajoutée : %1$s</string>
 </resources>

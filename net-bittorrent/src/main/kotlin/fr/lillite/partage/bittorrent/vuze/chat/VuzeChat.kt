@@ -126,11 +126,17 @@ class VuzeChat(
         /** BiglyBT's general rooms (BuddyPluginBeta): help and announcements, in English. */
         val GENERAL_ROOMS = listOf("BiglyBT: General: Help", "BiglyBT: General: Announce")
 
-        /** A general room in a language (« BiglyBT: General: Français »), as BiglyBT names them. */
-        fun languageRoom(language: String) = "BiglyBT: General: $language"
+        /**
+         * The room of a language, as BiglyBT names it (BuddyPluginUtils: « BiglyBT: Language: » then the
+         * language code, its country and its variant joined by « _ », « BiglyBT: Language: fr_FR »).
+         */
+        fun languageRoom(locale: java.util.Locale) =
+            "BiglyBT: Language: " + listOf(locale.language, locale.country, locale.variant).filter { it.isNotEmpty() }.joinToString("_")
 
         /** The room of a download (BuddyPluginUtils.getChatKey): its name, then its info-hash in upper-case hex. */
-        fun downloadRoom(name: String, infoHash: ByteArray) = "Download: $name {${hex(infoHash).uppercase()}}"
+        fun downloadRoom(name: String, infoHash: ByteArray) = "$DOWNLOAD_PREFIX$name {${hex(infoHash).uppercase()}}"
+
+        const val DOWNLOAD_PREFIX = "Download: "
 
         fun encodeIdentity(id: MsgSyncRoom.Identity): ByteArray = Bencode.encode(mapOf("u" to id.uid, "p" to id.keys.publicKey, "k" to id.keys.privateKey))
 

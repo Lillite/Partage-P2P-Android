@@ -502,4 +502,12 @@
     <string name="irc_annonces_supprimer_titre">Delete this source?</string>
     <string name="irc_annonces_tls">Encrypted connection (TLS)</string>
     <string name="irc_annonces_tls_aide">The server\'s certificate is checked against its name. Off: your keys travel in clear over the network.</string>
+    <string name="irc_journal_demarrage">Starting towards %1$s</string>
+    <string name="irc_journal_arret">Stopped%1$s</string>
+    <string name="irc_journal_arret_car">Stopped: %1$s</string>
+    <string name="irc_journal_illisible">Unreadable definition: %1$s</string>
+    <string name="irc_journal_ecartee">Left out by the filters: %1$s</string>
+    <string name="irc_journal_annonce">Announce (adding on its own is off): %1$s</string>
+    <string name="irc_journal_ajoutee">Added: %1$s</string>
+    <string name="irc_journal_echec">Not added: %1$s</string>
 </resources>

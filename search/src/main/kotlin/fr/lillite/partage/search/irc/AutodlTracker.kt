@@ -22,6 +22,8 @@ class AutodlTracker(
     val multiLinePatterns: List<Extract>,
     val lineMatched: List<Step>,
     val ignore: List<Pattern>,
+    /** The definition's help texts (« description » tags), shown above its settings. */
+    val descriptions: List<String> = emptyList(),
 ) {
     /** A value the user gives (TYPE textbox, bool, integer) or a text shown (description). */
     data class Setting(val name: String, val type: String, val defaultValue: String, val isDownloadVar: Boolean, val tag: String)
@@ -87,8 +89,14 @@ class AutodlTracker(
                 settings(root), servers(root), lines, multi,
                 steps(info.child("linematched").need("pas de linematched")),
                 info.child("ignore")?.children()?.filter { it.tagName() == "regex" }?.map(::pattern).orEmpty(),
+                descriptions(root),
             )
         }
+
+        /** The help texts of the settings (TrackerXmlParser: the « text » of description tags). */
+        private fun descriptions(root: Element): List<String> = root.child("settings")?.children().orEmpty()
+            .filter { it.tagName() in setOf("description", "gazelle_description", "cookie_description") }
+            .map { it.attr("text").trim() }.filter { it.isNotEmpty() }
 
         private fun settings(root: Element): List<Setting> {
             val el = root.child("settings").need("pas de settings")
@@ -122,8 +130,9 @@ class AutodlTracker(
 
         private fun servers(root: Element): List<Server> {
             val list = root.child("servers")?.children()?.filter { it.tagName() == "server" }.orEmpty().flatMap { e ->
-                val channels = e.attr("channelNames").split(',').map { it.trim() }.filter { it.isNotEmpty() }
-                val announcers = e.attr("announcerNames").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                // one IRC word each: a space or a line break in a name would make the line another command
+                val channels = e.attr("channelNames").split(',').map { it.trim() }.filter(::ircWord)
+                val announcers = e.attr("announcerNames").split(',').map { it.trim() }.filter(::ircWord)
                 if (channels.isEmpty() || announcers.isEmpty()) throw Invalid("serveur sans salon ou sans annonceur")
                 val names = e.attr("serverNames").split(',').map { it.trim().lowercase() } + e.attr("network").trim().lowercase()
                 names.filter { it.isNotEmpty() }.map { Server(it, channels, announcers) }
@@ -157,6 +166,9 @@ class AutodlTracker(
         private fun Element.child(name: String): Element? = children().firstOrNull { it.tagName() == name }
 
         private fun <T> T?.need(why: String): T = this ?: throw Invalid(why)
+
+        /** A channel or a nickname as IRC takes it: not empty, no space, no control character. */
+        fun ircWord(s: String): Boolean = s.isNotEmpty() && s.none { it.isWhitespace() || it.isISOControl() || it == ',' }
 
         private fun steps(root: Element): List<Step> = root.children().map { e ->
             when (e.tagName()) {

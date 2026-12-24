@@ -88,6 +88,13 @@ class VuzeChatTest {
         assertEquals(MsgSyncRoom.Sent.TOO_LONG, c.post("salon", "moi", "x".repeat(MsgSyncRoom.MAX_MESSAGE)))
     }
 
+    @Test
+    fun roomsAreNamedAsBiglyBtNamesThem() {
+        assertEquals("BiglyBT: Language: fr_FR", VuzeChat.languageRoom(java.util.Locale.FRANCE))
+        assertEquals("BiglyBT: Language: de", VuzeChat.languageRoom(java.util.Locale.GERMAN))
+        assertEquals("Download: Été {0A0B}", VuzeChat.downloadRoom("Été", byteArrayOf(0x0a, 0x0b)))
+    }
+
     private companion object {
         const val WAIT_MS = 60_000L
     }

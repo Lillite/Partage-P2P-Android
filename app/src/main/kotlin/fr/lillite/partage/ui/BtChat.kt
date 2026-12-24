@@ -245,7 +245,7 @@ fun BtChatRoomsScreen(vm: MainViewModel) {
         }
         return
     }
-    val language = VuzeChat.languageRoom(java.util.Locale.getDefault().getDisplayLanguage(java.util.Locale.ENGLISH))
+    val language = VuzeChat.languageRoom(java.util.Locale.getDefault())
     val suggested = (VuzeChat.GENERAL_ROOMS + language).filter { it !in joined }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("chat-bt-salons")) {
         item {

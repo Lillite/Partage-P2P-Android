@@ -57,6 +57,7 @@ class AutodlAnnouncesTest {
         assertEquals("Exemple", t.longName)
         assertEquals(listOf("irc.example", "exemplenet"), t.servers.map { it.name })
         assertEquals(listOf("#annonces", "#annonces-hd"), t.servers[0].channels)
+        assertEquals("le texte d'aide de la définition", listOf("Clé du compte"), t.descriptions)
         // autodl's three settings come first; the passkey tag is named « passkey »; a description has no value
         assertEquals(listOf("enabled", "upload-delay-secs", "force-ssl", "passkey", "uid"), t.settings.map { it.name })
         assertEquals("textbox", t.settings.first { it.name == "passkey" }.type)
@@ -107,8 +108,11 @@ class AutodlAnnouncesTest {
         assertNull(a.onLine("Name: Premier"))
         val first = a.onLine("Link: http://site.example/1")
         assertEquals("Premier", first?.torrentName)
-        assertEquals("https://site.example/1?k=K", first?.torrentUrl)
-        assertEquals("l'adresse telle que la définition la construit, la version https à côté", "http://site.example/1?k=K", first?.vars?.get("torrentUrl"))
+        assertEquals("l'adresse telle que la définition la construit, sans force-ssl", "http://site.example/1?k=K", first?.torrentUrl)
+        assertEquals("la version https à côté", "https://site.example/1?k=K", first?.vars?.get("torrentSslUrl"))
+        val forced = AutodlAnnounces(AutodlTracker.parse(multi), mapOf("authkey" to "K", "force-ssl" to "true"))
+        forced.onLine("Name: Premier")
+        assertEquals("avec force-ssl, la version https", "https://site.example/1?k=K", forced.onLine("Link: http://site.example/1")?.torrentUrl)
         assertNull(a.onLine("Name: Second"))
         assertNull(a.onLine("Note: ligne facultative"))
         assertEquals("Second", a.onLine("Link: https://site.example/2")?.torrentName)
@@ -145,8 +149,47 @@ class AutodlAnnouncesTest {
         assertFalse(AnnounceFilter(categories = listOf("Films")).accepts(a))
         assertTrue(AnnounceFilter(minSize = 1L shl 30, maxSize = 2L shl 30).accepts(a))
         assertFalse(AnnounceFilter(maxSize = 1L shl 30).accepts(a))
+        val noSize = AutodlAnnounces.Announce(mapOf("torrentName" to "Sans.Taille"), emptyMap())
+        assertFalse("sans taille, un minimum fixé refuse", AnnounceFilter(minSize = 1).accepts(noSize))
         assertTrue(AnnounceFilter.wild("Une.Seri?.*", "une.serie.s01"))
         assertEquals(700L * 1024 * 1024, AutodlAnnounces.parseSize("700 MB"))
         assertNull(AutodlAnnounces.parseSize("beaucoup"))
+        // « , » separates thousands, as autodl reads it
+        assertEquals((1234.0 * 1024 * 1024).toLong(), AutodlAnnounces.parseSize("1,234 MB"))
+        assertEquals((1234.5 * 1024 * 1024).toLong(), AutodlAnnounces.parseSize("1,234.5 MiB"))
+    }
+
+    @Test
+    fun aReplacementIsLiteralAndASlowExpressionOnlyLosesItsLine() {
+        val def = """
+            <?xml version="1.0"?>
+            <trackerinfo type="ex3" shortName="EX3" longName="Exemple trois" siteName="">
+              <settings/>
+              <servers><server network="N" serverNames="irc.example" channelNames="#a" announcerNames="R"/></servers>
+              <parseinfo>
+                <linepatterns>
+                  <extract><regex value="^New: (.+)$"/><vars><var name="torrentName"/></vars></extract>
+                  <extract><regex value="^Slow: ((a+)+)+b$"/><vars><var name="torrentName"/></vars></extract>
+                </linepatterns>
+                <linematched>
+                  <varreplace name="name1" srcvar="torrentName" regex="\." replace="${'$'}1\"/>
+                  <var name="torrentUrl"><string value="https://site.example/x"/></var>
+                </linematched>
+              </parseinfo>
+            </trackerinfo>
+        """.trimIndent()
+        val a = AutodlAnnounces(AutodlTracker.parse(def), emptyMap())
+        assertEquals("le remplacement est pris tel quel, comme en Perl", "Un${'$'}1\\Deux", a.onLine("New: Un.Deux")?.vars?.get("name1"))
+        val started = System.nanoTime()
+        val slow = runCatching { a.onLine("Slow: " + "a".repeat(40) + "c") }
+        assertTrue("une expression qui ne finit pas est arrêtée", slow.exceptionOrNull() is AutodlAnnounces.TooSlow)
+        assertTrue("en moins de 2 s", System.nanoTime() - started < 2_000_000_000L)
+        assertEquals("la ligne suivante est lue normalement", "Trois", a.onLine("New: Trois")?.torrentName)
+    }
+
+    @Test
+    fun namesWithASpaceOrALineBreakAreNotKept() {
+        val def = single.replace("""channelNames="#annonces, #annonces-hd"""", """channelNames="#annonces, #x&#13;&#10;QUIT, #a b"""")
+        assertEquals(listOf("#annonces"), AutodlTracker.parse(def).servers[0].channels)
     }
 }

@@ -1,6 +1,7 @@
 package fr.lillite.partage.search.irc
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.BufferedReader
@@ -68,16 +69,18 @@ class IrcAnnounceClientTest {
             channels = listOf("#annonces"), announcers = listOf("robot"), perform = listOf("PRIVMSG Bot :invite moi"),
         )
         val announces = AutodlAnnounces(AutodlTracker.parse(definition), mapOf("passkey" to "PK"))
-        val client = IrcAnnounceClient(config, announces, { got.put(it) }, { logs += it }, connect = { c -> Socket(c.host, c.port) }, sleep = { Thread.sleep(60_000) })
+        val client = IrcAnnounceClient(config, announces, { got.put(it) }, { logs += it }, connect = { c, opened -> Socket().also(opened).apply { connect(java.net.InetSocketAddress(c.host, c.port)) } }, sleep = { Thread.sleep(60_000) })
         client.start()
         try {
             val a = got.poll(10, TimeUnit.SECONDS)
             assertEquals("Vrai", a?.torrentName)
             assertEquals("https://tracker.example/dl/3?pk=PK", a?.torrentUrl)
             assertEquals("seule l'annonce du robot dans le salon passe", null, got.poll(500, TimeUnit.MILLISECONDS))
+            val sent = fromClient.toList()
+            assertTrue("pseudo pris : le même avec 3 chiffres ($sent)", Regex("NICK moi\\d{3}").matches(sent.getOrElse(2) { "" }))
             assertEquals(
-                listOf("NICK moi", "USER moi 0 * :moi", "NICK moi_", "PRIVMSG NickServ :IDENTIFY secret", "PRIVMSG Bot :invite moi", "JOIN #annonces", "PONG :abc"),
-                fromClient.toList(),
+                listOf("NICK moi", "USER moi 0 * :moi", "PRIVMSG NickServ :IDENTIFY secret", "PRIVMSG Bot :invite moi", "JOIN #annonces", "PONG :abc"),
+                sent.filterIndexed { i, _ -> i != 2 },
             )
             assertTrue(logs.toString(), logs.any { "non reconnue : ligne inconnue" in it })
             assertTrue("la ligne attendue d'accueil n'est pas dite", logs.none { "Bienvenue" in it })
@@ -95,5 +98,13 @@ class IrcAnnounceClientTest {
         assertEquals("PRIVMSG", m.command)
         assertEquals(listOf("#c", "bonjour : le monde"), m.params)
         assertEquals(listOf("x"), IrcAnnounceClient.IrcMessage.parse("ping x")!!.params)
+    }
+
+    @Test
+    fun aLineHasABoundAndNoLineBreakIsEverSent() {
+        val long = ("x".repeat(100_000) + "\nPING :ok\r\n").byteInputStream()
+        assertEquals("une ligne trop longue est jetée entière", "", IrcAnnounceClient.readLine(long))
+        assertEquals("PING :ok", IrcAnnounceClient.readLine(long))
+        assertNull(IrcAnnounceClient.readLine(long))
     }
 }

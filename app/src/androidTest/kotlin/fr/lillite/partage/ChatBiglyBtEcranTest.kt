@@ -66,7 +66,9 @@ class ChatBiglyBtEcranTest {
         val avant = app.prefs.settings.value
         var engines: Engines? = null
         compose.runOnUiThread { engines = vm.engines }
-        val salon = "BiglyBT: General: Help"
+        // the general rooms are only shown: the message goes to a room of this test alone, never to BiglyBT's users
+        val general = "BiglyBT: General: Help"
+        val salon = "Partage P2P: essai: " + java.util.UUID.randomUUID()
         try {
             app.prefs.update { it.copy(bittorrent = true) }
             runCatching { compose.waitUntil(60_000) { engines!!.torrent.isRunning } }
@@ -78,7 +80,9 @@ class ChatBiglyBtEcranTest {
 
             compose.runOnUiThread { vm.openSettings("bt-chat") }
             attendre("page des salons", hasTestTag("chat-bt-salons"))
-            attendre("salon général d'aide", hasText(salon))
+            attendre("salon général d'aide", hasText(general))
+            assertTrue("salon d'essai ouvert", engines!!.joinChat(salon))
+            attendre("salon d'essai dans la liste", hasText(salon))
             deuxThemes("chat-biglybt-salons")
 
             compose.onNode(hasText(salon)).performClick()

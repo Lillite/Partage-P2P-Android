@@ -183,7 +183,7 @@ class AnnoncesIrcEcranTest {
 
             attendre("liste", hasTestTag("irc-annonce-journal"))
             compose.onNode(hasTestTag("irc-annonce-journal"), useUnmergedTree = true).performClick()
-            attendre("journal", hasText("Ajoutée : $name", substring = true))
+            attendre("journal", hasText(ctx.getString(R.string.irc_journal_ajoutee, name), substring = true))
             val log = engines!!.ircAnnounces.log("essai-irc").joinToString("\n") { it.text }
             assertTrue("la passkey n'est jamais dans le journal : $log", key !in log)
             deuxThemes("annonces-irc-journal")

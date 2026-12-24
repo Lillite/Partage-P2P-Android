@@ -104,7 +104,7 @@ fun IrcAnnouncesScreen(vm: MainViewModel) {
                 error = null
                 editing = it.id
                 tick++
-            }.onFailure { error = it.message ?: badFile }
+            }.onFailure { error = if (it is AutodlTracker.Invalid) "$badFile (${it.message})" else badFile }
         }
     }
     val e = editing?.let { id -> feeds.firstOrNull { it.id == id } }
@@ -212,8 +212,9 @@ private fun IrcFeedEditor(f: IrcFeed, onBack: () -> Unit, onSave: (IrcFeed) -> U
     var port by rememberSaveable(f.id) { mutableStateOf(f.port.toString()) }
     var tls by rememberSaveable(f.id) { mutableStateOf(f.tls) }
     var nick by rememberSaveable(f.id) { mutableStateOf(f.nick) }
-    var nickServ by rememberSaveable(f.id) { mutableStateOf("") }
-    var serverPass by rememberSaveable(f.id) { mutableStateOf("") }
+    // secrets typed never go to the saved state of the activity (a bundle in clear): remember only
+    var nickServ by remember(f.id) { mutableStateOf("") }
+    var serverPass by remember(f.id) { mutableStateOf("") }
     var channels by rememberSaveable(f.id) { mutableStateOf(f.channels.joinToString(", ")) }
     var announcers by rememberSaveable(f.id) { mutableStateOf(f.announcers.joinToString(", ")) }
     var perform by rememberSaveable(f.id) { mutableStateOf(f.perform.joinToString("\n")) }
@@ -231,8 +232,8 @@ private fun IrcFeedEditor(f: IrcFeed, onBack: () -> Unit, onSave: (IrcFeed) -> U
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).testTag("irc-annonce-edition")) {
         TextButton(onBack, Modifier.testTag("irc-annonce-retour")) { Text(stringResource(R.string.irc_annonces_retour)) }
         Text(f.title(), style = MaterialTheme.typography.titleMedium)
-        tracker?.settings?.filter { it.type == "description" && it.defaultValue.isNotEmpty() }?.forEach {
-            Text(it.defaultValue, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        tracker?.descriptions?.forEach {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Field(stringResource(R.string.irc_annonces_serveur), host, "irc-annonce-serveur") { host = it.trim() }
         Field(stringResource(R.string.irc_annonces_port), port, "irc-annonce-port", number = true) { port = it.filter(Char::isDigit).take(5) }
@@ -261,11 +262,12 @@ private fun IrcFeedEditor(f: IrcFeed, onBack: () -> Unit, onSave: (IrcFeed) -> U
             Button({
                 onSave(f.copy(
                     host = host.ifEmpty { f.host }, port = port.toIntOrNull()?.takeIf { it in 1..65535 } ?: f.port, tls = tls,
-                    nick = nick.ifEmpty { f.nick }, nickServPassword = nickServ.ifEmpty { f.nickServPassword },
-                    serverPassword = serverPass.ifEmpty { f.serverPassword },
-                    channels = list(channels).ifEmpty { f.channels }, announcers = list(announcers).ifEmpty { f.announcers },
+                    nick = nick.ifEmpty { f.nick }, nickServPassword = oneLine(nickServ).ifEmpty { f.nickServPassword },
+                    serverPassword = oneLine(serverPass).ifEmpty { f.serverPassword },
+                    channels = list(channels).filter { AutodlTracker.ircWord(it) }.ifEmpty { f.channels },
+                    announcers = list(announcers).filter { AutodlTracker.ircWord(it) }.ifEmpty { f.announcers },
                     perform = perform.lines().map { it.trim() }.filter { it.isNotEmpty() },
-                    options = f.options + options.value.filterValues { it.isNotEmpty() },
+                    options = f.options + options.value.mapValues { oneLine(it.value) }.filterValues { it.isNotEmpty() },
                     match = match, except = except, categories = cats, minSizeMb = min.toLongOrNull(), maxSizeMb = max.toLongOrNull(),
                     autoAdd = auto, startPaused = paused, category = category,
                 ))
@@ -298,6 +300,9 @@ private fun readAtMost(input: java.io.InputStream, max: Int): ByteArray {
     }
     return out.toByteArray()
 }
+
+/** A value pasted with a line break keeps its first line only, trimmed (it goes into IRC lines and links). */
+private fun oneLine(s: String) = s.lineSequence().firstOrNull().orEmpty().trim()
 
 private fun list(s: String) = s.split(',').map { it.trim() }.filter { it.isNotEmpty() }
 

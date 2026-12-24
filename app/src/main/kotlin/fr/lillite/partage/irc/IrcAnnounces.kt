@@ -17,8 +17,13 @@ class IrcAnnounces(
     private val journal: (String) -> Unit = {},
     private val client: (IrcFeed, AutodlAnnounces, (AutodlAnnounces.Announce) -> Unit, (String) -> Unit) -> Closeable = ::listener,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** The text of a log line in the app's language; the default (French) serves the tests. */
+    private val say: (Kind, String) -> String = ::french,
 ) : Closeable {
     data class Entry(val at: Long, val text: String)
+
+    /** What a log line of this service says; the listener's own lines (connected, joined…) come as they are. */
+    enum class Kind { STARTING, STOPPED, STOPPED_BECAUSE, UNREADABLE, FILTERED, NOT_AUTO, ADDED, FAILED }
 
     private class Running(val feed: IrcFeed, val client: Closeable)
 
@@ -28,12 +33,13 @@ class IrcAnnounces(
     /** Starts, stops or restarts the listeners to match the sources and [blocked]. Called on each change and every 15 s. */
     @Synchronized fun apply() {
         val why = blocked()
-        val wanted = if (why != null) emptyMap() else store.feeds().filter { it.enabled && it.missing().isEmpty() }.associateBy { it.id }
+        // an unreadable definition is never started (it would only say so every 15 s): its card says it
+        val wanted = if (why != null) emptyMap() else store.feeds().filter { it.enabled && it.tracker().isSuccess && it.missing().isEmpty() }.associateBy { it.id }
         running.entries.removeAll { (id, r) ->
             val gone = wanted[id] != r.feed
             if (gone) {
                 runCatching { r.client.close() }
-                log(r.feed, if (why != null) "Arrêté : $why" else "Arrêté")
+                log(r.feed, if (why != null) say(Kind.STOPPED_BECAUSE, why) else say(Kind.STOPPED, ""))
             }
             gone
         }
@@ -42,24 +48,24 @@ class IrcAnnounces(
 
     private fun start(feed: IrcFeed) {
         val tracker = feed.tracker().getOrElse {
-            log(feed, "Définition illisible : ${it.message}")
+            log(feed, say(Kind.UNREADABLE, it.message.orEmpty()))
             return
         }
         val parser = AutodlAnnounces(tracker, feed.options)
         val filter = feed.filter()
         val c = client(feed, parser, { a ->
             when {
-                !filter.accepts(a) -> log(feed, "Écartée par les filtres : ${a.torrentName}")
+                !filter.accepts(a) -> log(feed, say(Kind.FILTERED, a.torrentName))
 
-                !feed.autoAdd -> log(feed, "Annonce (ajout automatique coupé) : ${a.torrentName}")
+                !feed.autoAdd -> log(feed, say(Kind.NOT_AUTO, a.torrentName))
 
                 else -> runCatching { add(feed, a) }
-                    .onSuccess { log(feed, "Ajoutée : ${a.torrentName}") }
-                    .onFailure { log(feed, "Pas ajoutée : ${a.torrentName} : ${it.message ?: it.javaClass.simpleName}") }
+                    .onSuccess { log(feed, say(Kind.ADDED, a.torrentName)) }
+                    .onFailure { log(feed, say(Kind.FAILED, "${a.torrentName} : ${it.message ?: it.javaClass.simpleName}")) }
             }
         }) { log(feed, it) }
         running[feed.id] = Running(feed, c)
-        log(feed, "Démarrage vers ${feed.host}:${feed.port}")
+        log(feed, say(Kind.STARTING, "${feed.host}:${feed.port}"))
     }
 
     /** The last lines of [id], oldest first. */
@@ -93,6 +99,17 @@ class IrcAnnounces(
         }
 
         private const val MIN_SECRET = 4
+
+        private fun french(kind: Kind, detail: String) = when (kind) {
+            Kind.STARTING -> "Démarrage vers $detail"
+            Kind.STOPPED -> "Arrêté"
+            Kind.STOPPED_BECAUSE -> "Arrêté : $detail"
+            Kind.UNREADABLE -> "Définition illisible : $detail"
+            Kind.FILTERED -> "Écartée par les filtres : $detail"
+            Kind.NOT_AUTO -> "Annonce (ajout automatique coupé) : $detail"
+            Kind.ADDED -> "Ajoutée : $detail"
+            Kind.FAILED -> "Pas ajoutée : $detail"
+        }
 
         private fun listener(feed: IrcFeed, parser: AutodlAnnounces, on: (AutodlAnnounces.Announce) -> Unit, log: (String) -> Unit): Closeable =
             IrcAnnounceClient(feed.config(), parser, on, log).also { it.start() }

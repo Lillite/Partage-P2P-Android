@@ -1413,14 +1413,28 @@ class Engines(private val context: Context, val prefs: Prefs) {
         applyChat()
     }
 
-    // ---- LF-18 and LF-20: BiglyBT's chat rooms, on the Vuze DHT's IPv4 node ----
+    // ---- LF-21 and LF-22: IRC announces ----
 
-    /** Identities, nicknames, rooms joined and blocked authors, sealed by the keystore. */
     // LF-21 and LF-22: the IRC announce sources, sealed with their secrets, and their listeners
     val ircStore by lazy { fr.lillite.partage.irc.IrcAnnounceStore(File(context.filesDir, "irc-annonces.bin"), KeystoreSealer("partage-irc-annonces")) }
     val ircAnnounces by lazy {
-        fr.lillite.partage.irc.IrcAnnounces(ircStore, ::ircBlocked, ::addIrcAnnounce, journal = { Journal.i("IRC", it) })
+        fr.lillite.partage.irc.IrcAnnounces(ircStore, ::ircBlocked, ::addIrcAnnounce, journal = { Journal.i("IRC", it) }, say = ::ircText)
     }
+
+    /** The lines of a source's log, in the app's language. */
+    private fun ircText(kind: fr.lillite.partage.irc.IrcAnnounces.Kind, detail: String): String = context.getString(
+        when (kind) {
+            fr.lillite.partage.irc.IrcAnnounces.Kind.STARTING -> R.string.irc_journal_demarrage
+            fr.lillite.partage.irc.IrcAnnounces.Kind.STOPPED -> R.string.irc_journal_arret
+            fr.lillite.partage.irc.IrcAnnounces.Kind.STOPPED_BECAUSE -> R.string.irc_journal_arret_car
+            fr.lillite.partage.irc.IrcAnnounces.Kind.UNREADABLE -> R.string.irc_journal_illisible
+            fr.lillite.partage.irc.IrcAnnounces.Kind.FILTERED -> R.string.irc_journal_ecartee
+            fr.lillite.partage.irc.IrcAnnounces.Kind.NOT_AUTO -> R.string.irc_journal_annonce
+            fr.lillite.partage.irc.IrcAnnounces.Kind.ADDED -> R.string.irc_journal_ajoutee
+            fr.lillite.partage.irc.IrcAnnounces.Kind.FAILED -> R.string.irc_journal_echec
+        },
+        detail,
+    )
 
     /** Why the announce listeners do not run: the kill switch, or BitTorrent turned off. */
     fun ircBlocked(): String? = killSwitchReason() ?: if (!prefs.settings.value.bittorrent) context.getString(R.string.irc_annonces_bt_coupe) else null
@@ -1446,6 +1460,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         runCatching { ircAnnounces.apply() }.onFailure { Journal.w("IRC", "Annonces IRC", it) }
     }
 
+    // ---- LF-18 and LF-20: BiglyBT's chat rooms, on the Vuze DHT's IPv4 node ----
+
+    /** Identities, nicknames, rooms joined and blocked authors, sealed by the keystore. */
     val chatStore by lazy { fr.lillite.partage.chat.BtChatStore(File(context.filesDir, "chat-biglybt.bin"), KeystoreSealer("partage-chat-biglybt")) }
 
     @Volatile private var chat: fr.lillite.partage.bittorrent.vuze.chat.VuzeChat? = null
@@ -1467,11 +1484,14 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** The room of torrent [id], or null: a private or I2P torrent never has one (LF-23). */
     fun chatRoomOf(id: String): String? = runCatching { torrent.chatRoom(id) }.getOrNull()
 
-    /** Opens [room] and keeps it among the rooms joined (opened again at the next start). */
+    /**
+     * Opens [room]; a general room is kept among the rooms joined (opened again at the next start), a
+     * torrent's room only while the app runs: it is not announced again for a torrent deleted since.
+     */
     fun joinChat(room: String): Boolean {
         val c = chat ?: return false
         if (!c.open(room)) return false
-        chatStore.join(room)
+        if (!room.startsWith(fr.lillite.partage.bittorrent.vuze.chat.VuzeChat.DOWNLOAD_PREFIX)) chatStore.join(room)
         return true
     }
 

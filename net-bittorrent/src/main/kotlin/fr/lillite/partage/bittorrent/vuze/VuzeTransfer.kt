@@ -82,6 +82,14 @@ class VuzeTransfer(
     private val workers = ThreadPoolExecutor(WORKERS, WORKERS, 30, TimeUnit.SECONDS, ArrayBlockingQueue(QUEUE)) { r ->
         Thread(r, "dht-vuze-transferts").apply { isDaemon = true }
     }.apply { allowCoreThreadTimeOut(true) }
+
+    // answers in several pieces wait for their acknowledgements (up to a minute) on their own threads, one at a time
+    // per address: a forged sender can never hold the workers nor make us send to one address more than once at a time
+    private val replies = ThreadPoolExecutor(WORKERS, WORKERS, 30, TimeUnit.SECONDS, ArrayBlockingQueue(REPLY_QUEUE)) { r ->
+        Thread(r, "dht-vuze-reponses").apply { isDaemon = true }
+    }.apply { allowCoreThreadTimeOut(true) }
+    private val replying = ConcurrentHashMap.newKeySet<String>()
+
     private val sweeper = ScheduledThreadPoolExecutor(1) { r -> Thread(r, "dht-vuze-transferts-menage").apply { isDaemon = true } }.apply {
         scheduleWithFixedDelay({ sweep() }, SWEEP_MS, SWEEP_MS, TimeUnit.MILLISECONDS)
     }
@@ -232,7 +240,19 @@ class VuzeTransfer(
         if (reply.size <= VuzeWire.MAX_DATA) {
             node.sendData(from, connection, piece(VuzeWire.DATA_WRITE_REQUEST, transferKey, key, reply, 0, reply.size))
         } else {
-            write(from, connection, transferKey, key, reply, REPLY_MS)
+            val to = from.address.toString()
+            if (!replying.add(to)) return
+            try {
+                replies.execute {
+                    try {
+                        write(from, connection, transferKey, key, reply, REPLY_MS)
+                    } finally {
+                        replying.remove(to)
+                    }
+                }
+            } catch (_: RejectedExecutionException) {
+                replying.remove(to)
+            }
         }
     }
 
@@ -269,6 +289,7 @@ class VuzeTransfer(
         calls.values.forEach { it.reply.complete(null) }
         writes.values.forEach { it.done.complete(false) }
         workers.shutdownNow()
+        replies.shutdownNow()
         sweeper.shutdownNow()
     }
 
@@ -291,5 +312,6 @@ class VuzeTransfer(
         const val SWEEP_MS = 10_000L
         const val WORKERS = 2
         const val QUEUE = 64
+        const val REPLY_QUEUE = 8
     }
 }

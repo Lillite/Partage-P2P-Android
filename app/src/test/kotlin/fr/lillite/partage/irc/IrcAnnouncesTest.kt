@@ -102,12 +102,12 @@ class IrcAnnouncesTest {
         fakes[0].line("New: Film.2026.1080p.WEB - 2.5 GiB - https://tracker.example/t/42")
         assertEquals(listOf("https://tracker.example/dl/42/$key"), added)
         fakes[0].line("New: Film.2026.720p.WEB - 2.5 GiB - https://tracker.example/t/43")
-        fakes[0].line("New: Court.1080p - 10 MiB - https://tracker.example/t/44")
+        fakes[0].line("New: Court.1080p.WEB - 10 MiB - https://tracker.example/t/44")
         assertEquals("les filtres de nom et de taille écartent les deux autres", 1, added.size)
         fail = true
         fakes[0].line("New: Autre.1080p.WEB - 1.0 GiB - https://tracker.example/t/45")
         val log = service.log("a").joinToString("\n") { it.text }
-        assertTrue(log, "Ajoutée : Film.2026.1080p.WEB" in log && "Écartée par les filtres : Court.1080p" in log)
+        assertTrue(log, "Ajoutée : Film.2026.1080p.WEB" in log && "Écartée par les filtres : Court.1080p.WEB" in log)
         assertTrue(log, "Pas ajoutée : Autre.1080p.WEB" in log)
         assertFalse("la passkey n'est jamais dans le journal", key in log)
 

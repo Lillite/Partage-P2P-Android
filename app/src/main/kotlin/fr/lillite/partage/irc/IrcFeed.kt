@@ -36,8 +36,10 @@ data class IrcFeed(
     val startPaused: Boolean = false,
     val category: String = "",
 ) {
-    /** The definition read, or the reason it cannot be. */
-    fun tracker(): Result<AutodlTracker> = runCatching { AutodlTracker.parse(definition) }
+    /** The definition read once per value of this source (a copy reads it again), or the reason it cannot be. */
+    private val parsed: Result<AutodlTracker> by lazy { runCatching { AutodlTracker.parse(definition) } }
+
+    fun tracker(): Result<AutodlTracker> = parsed
 
     /** The name shown: the definition's long name, else its server. */
     fun title(): String = tracker().getOrNull()?.longName?.ifBlank { null } ?: host
