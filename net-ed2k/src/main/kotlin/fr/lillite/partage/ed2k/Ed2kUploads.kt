@@ -11,6 +11,12 @@ import org.dkf.jed2k.UploadHandler
 import org.dkf.jed2k.protocol.Endpoint
 import org.dkf.jed2k.protocol.Hash
 import org.dkf.jed2k.protocol.RawPacket
+import org.dkf.jed2k.protocol.client.FileIdentifier
+import org.dkf.jed2k.protocol.client.FileRequest
+import org.dkf.jed2k.protocol.client.HashSetAnswer2
+import org.dkf.jed2k.protocol.client.HashSetRequest2
+import org.dkf.jed2k.protocol.client.MultiPacketAnswerExt2
+import org.dkf.jed2k.protocol.client.MultiPacketExt2
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -296,10 +302,21 @@ class Ed2kUploads(
     override fun onFileRequest(c: PeerConnection, hash: Hash): Boolean {
         val s = sessionOf(c) ?: return false
         val f = served(s, hash)?.takeIf { mayGet(user(c), it.hex) } ?: return false
+        val name = nameBody(c, f, hash as? FileRequest)
+        c.send(packet(EDONKEY, OP_REQFILENAMEANSWER, hashBytes(f) + name))
+        afterName(c, f)
+        return true
+    }
+
+    /**
+     * What OP_REQFILENAMEANSWER says after the hash, alone or in a multipacket: the name
+     * (uint16 length, UTF-8). Counts the request and keeps the client's parts for SOTN.
+     */
+    private fun nameBody(c: PeerConnection, f: Served, r: FileRequest?): ByteArray {
         tag(c).lastFile = f.hex
         f.entry?.let { e -> e.requests.incrementAndGet(); e.sessionRequests.incrementAndGet(); e.lastRequest = now() / 1000 }
-        (hash as? org.dkf.jed2k.protocol.client.FileRequest)?.let { r ->
-            val parts = (r.parts ?: if (r.hasNothing) BooleanArray(0) else null)?.copyOf(pieces(f.size))
+        r?.let {
+            val parts = (it.parts ?: if (it.hasNothing) BooleanArray(0) else null)?.copyOf(pieces(f.size))
             if (parts != null) {
                 val m = needs.getOrPut(f.hex) { LinkedHashMap() }
                 m.remove(user(c)); m[user(c)] = parts
@@ -307,35 +324,113 @@ class Ed2kUploads(
             }
         }
         val name = f.name.toByteArray(Charsets.UTF_8).let { if (it.size > 0xFFFF) it.copyOf(0xFFFF) else it }
-        c.send(packet(EDONKEY, OP_REQFILENAMEANSWER, buf(16 + 2 + name.size) { put(hashBytes(f)).putShort(name.size.toShort()).put(name) }))
-        // our rating and comment, to clients that read them (eMule sends them right after the name)
-        // (a part file too: the note given while downloading it)
+        return buf(2 + name.size) { putShort(name.size.toShort()).put(name) }
+    }
+
+    /** Our rating and comment, to clients that read them: eMule sends them right after the name (a part file too: the note given while downloading it). */
+    private fun afterName(c: PeerConnection, f: Served) {
         shared.noteFor(f.hex)?.let { (rating, comment) ->
             if (c.remote().acceptsComments()) c.send(packet(EMULE, Community.OP_FILEDESC, Community.fileDesc(rating, comment)))
         }
-        return true
     }
 
     override fun onFileStatusRequest(c: PeerConnection, hash: Hash): Boolean {
         val s = sessionOf(c) ?: return false
         val f = served(s, hash)?.takeIf { mayGet(user(c), it.hex) } ?: return false
-        tag(c).lastFile = f.hex
-        val have = visibleParts(f, user(c))
-        val body = if (have == null || have.all { it }) {
-            buf(18) { put(hashBytes(f)).putShort(0) }
-        } else {
-            val bits = ByteArray((have.size + 7) / 8)
-            have.forEachIndexed { i, h -> if (h) bits[i / 8] = (bits[i / 8].toInt() or (1 shl (i % 8))).toByte() }
-            // the count is eMule's (size / part + 1), the bits cover the real parts
-            buf(18 + bits.size) { put(hashBytes(f)).putShort(partCount(f.size).toShort()).put(bits) }
-        }
-        c.send(packet(EDONKEY, OP_FILESTATUS, body))
-        // Intelligent Chunk Selection (eMule mods): the parts we have started, right after,
-        // as eMuleAI does; only for a file still downloading
-        val started = f.started
-        if (f.have != null && started != null && c.remote().ics()) c.send(packet(EMULE, OP_FILEINCSTATUS, incStatus(hashBytes(f), partCount(f.size), started)))
+        c.send(packet(EDONKEY, OP_FILESTATUS, hashBytes(f) + statusBody(c, f)))
+        afterStatus(c, f)
         return true
     }
+
+    /** What OP_FILESTATUS says after the hash: eMule's part count (0 = complete) and the bits of the parts we show. */
+    private fun statusBody(c: PeerConnection, f: Served): ByteArray {
+        tag(c).lastFile = f.hex
+        val have = visibleParts(f, user(c))
+        if (have == null || have.all { it }) return buf(2) { putShort(0) }
+        val bits = ByteArray((have.size + 7) / 8)
+        have.forEachIndexed { i, h -> if (h) bits[i / 8] = (bits[i / 8].toInt() or (1 shl (i % 8))).toByte() }
+        // the count is eMule's (size / part + 1), the bits cover the real parts
+        return buf(2 + bits.size) { putShort(partCount(f.size).toShort()).put(bits) }
+    }
+
+    /** Intelligent Chunk Selection (eMule mods): the parts we have started, right after the status, as eMuleAI does; only for a file still downloading. */
+    private fun afterStatus(c: PeerConnection, f: Served) {
+        val started = f.started
+        if (f.have != null && started != null && c.remote().ics()) c.send(packet(EMULE, OP_FILEINCSTATUS, incStatus(hashBytes(f), partCount(f.size), started)))
+    }
+
+    // ---- eMule 0.50 file identifiers ----
+
+    /**
+     * Our identifier of [f]: MD4, size and, for a complete file, the AICH root we computed. A
+     * part file gets none: a root we have not checked ourselves would make eMule see another file.
+     */
+    private fun identOf(f: Served): FileIdentifier =
+        FileIdentifier(f.hash, f.size, if (f.have == null) f.entry?.let { aichRoot(f.hex, it) } else null)
+
+    /**
+     * The file [id] names, as eMule's OP_MULTIPACKET_EXT2 finds it: shared, a part file only when
+     * larger than one part, the same identifier (relaxed), no large file for a client that
+     * cannot take one. Null: "no such file".
+     */
+    private fun servedFor(c: PeerConnection, id: FileIdentifier): Served? {
+        val s = sessionOf(c) ?: return null
+        return served(s, id.md4)?.takeIf { f ->
+            val ours = identOf(f)
+            mayGet(user(c), f.hex) &&
+                (f.have == null || f.size > Ed2kHasher.PART_SIZE) &&
+                id.matchesRelaxed(ours.md4, ours.size, ours.aich) &&
+                (f.size <= OLD_MAX_FILE_SIZE || c.remote().supportsLargeFiles())
+        }
+    }
+
+    override fun onMultiPacketExt2(c: PeerConnection, m: MultiPacketExt2): Boolean {
+        val f = servedFor(c, m.id) ?: return false
+        val r = m.nameRequest
+        // eMule's ProcessExtendedInfo: a part count other than ours is another file
+        if (r?.parts != null && r.parts.size != partCount(f.size)) return false
+        // the bookkeeping of OP_REQUESTFILENAME; MultiPacketAnswerExt2 writes the name itself
+        if (r != null) nameBody(c, f, r)
+        val status = if (m.wantStatus) statusBody(c, f) else null
+        tag(c).lastFile = f.hex
+        c.sendPacket(MultiPacketAnswerExt2(identOf(f), if (r != null) f.name else null, status))
+        if (r != null) afterName(c, f)
+        if (status != null) afterStatus(c, f)
+        return true
+    }
+
+    override fun onHashSetRequest2(c: PeerConnection, r: HashSetRequest2): Boolean {
+        val s = sessionOf(c) ?: return false
+        val f = served(s, r.id.md4)?.takeIf { mayGet(user(c), it.hex) && r.options and (HashSetRequest2.MD4 or HashSetRequest2.AICH) != 0 } ?: return false
+        val ours = identOf(f)
+        if (!r.id.matchesRelaxed(ours.md4, ours.size, ours.aich)) return false
+        val md4 = if (r.options and HashSetRequest2.MD4 != 0) md4Set(f)?.map { Hash.fromBytes(it) } else null
+        val aich = if (r.options and HashSetRequest2.AICH != 0) aichSet(f) else null
+        c.sendPacket(HashSetAnswer2(ours, f.hash, md4, ours.aich, aich))
+        return true
+    }
+
+    /** eMule's MD4 part hashes: size / PART + 1 of them (the last MD4("") for an exact multiple), none below one part. */
+    private fun md4Set(f: Served): List<ByteArray>? {
+        if (f.size < Ed2kHasher.PART_SIZE) return null
+        return f.parts.takeIf { it.size == partCount(f.size) }
+    }
+
+    /** AICH hash of each part's subtree, for a complete file whose block hashes are verified (the AICH extension's, cached there). */
+    private fun aichSet(f: Served): List<ByteArray>? {
+        val e = f.entry ?: return null
+        if (f.have != null || f.size <= Ed2kHasher.PART_SIZE) return null
+        return aichParts(f.hex, e)?.takeIf { it.size == Aich.partCount(f.size) }
+    }
+
+    /**
+     * The AICH extension's root of a complete shared file, given only once its block hashes are
+     * verified (as for OP_AICHFILEHASHREQ) and never with AICH off; null by default (no extension).
+     */
+    @Volatile var aichRoot: (String, SharedEntry) -> ByteArray? = { _, _ -> null }
+
+    /** The AICH extension's part hashes of such a file, same conditions; null by default. */
+    @Volatile var aichParts: (String, SharedEntry) -> List<ByteArray>? = { _, _ -> null }
 
     /**
      * The parts we show [user] (null = the whole file): what we have, minus with Hide Overshares
@@ -382,6 +477,7 @@ class Ed2kUploads(
     override fun onHashSetRequest(c: PeerConnection, hash: Hash): Boolean {
         val s = sessionOf(c) ?: return false
         val f = served(s, hash)?.takeIf { mayGet(user(c), it.hex) } ?: return false
+        // f.parts already has eMule's count, the empty last part included (Session.partialShare)
         if (f.parts.isEmpty()) return false
         c.send(packet(EDONKEY, OP_HASHSETANSWER, buf(18 + 16 * f.parts.size) { put(hashBytes(f)).putShort(f.parts.size.toShort()); f.parts.forEach { put(it) } }))
         return true
@@ -1030,6 +1126,8 @@ class Ed2kUploads(
         const val OP_QUEUEFULL = 0x93.toByte()
         const val OP_COMPRESSEDPART_I64 = 0xA1.toByte()
         const val OP_SENDINGPART_I64 = 0xA2.toByte()
+        /** eMule's OLD_MAX_EMULE_FILE_SIZE: above it, only for clients announcing large files. */
+        const val OLD_MAX_FILE_SIZE = 4_290_048_000L
         /** eMule sends file data in 10 KiB packets. */
         const val PACKET_DATA = 10_240
         /** A request covers at most one 180 KiB block; a little slack for odd clients. */

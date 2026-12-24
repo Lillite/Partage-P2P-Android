@@ -720,7 +720,20 @@ public class Session extends Thread {
             have[i] = t.getPicker().havePiece(i);
             started[i] = t.getPicker().isStarted(i);
         }
-        return new PartialShare(t.size(), new ArrayList<Hash>(t.hashSet), have, started, t.getFile());
+        return new PartialShare(t.size(), ed2kPartHashes(t.size(), t.hashSet), have, started, t.getFile());
+    }
+
+    /**
+     * The part hashes of a download as eMule counts them: the hashset of a transfer has no hash
+     * for eMule's empty last part (PeerConnection strips it), so it is put back for a size that is
+     * an exact multiple of the part size; eMule refuses a set of size / PART hashes.
+     */
+    public static List<Hash> ed2kPartHashes(long size, java.util.Collection<Hash> hashSet) {
+        final List<Hash> parts = new ArrayList<Hash>(hashSet);
+        if (size >= Constants.PIECE_SIZE && size % Constants.PIECE_SIZE == 0 && parts.size() == size / Constants.PIECE_SIZE) {
+            parts.add(Hash.TERMINAL);
+        }
+        return parts;
     }
 
     /** Hashes of every transfer, finished or not (session thread only). */
