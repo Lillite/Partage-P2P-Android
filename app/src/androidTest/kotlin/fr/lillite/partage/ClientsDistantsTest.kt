@@ -12,7 +12,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelProvider
@@ -110,9 +110,15 @@ class ClientsDistantsTest {
         runCatching { close.close() }
     }
 
+    /** [attendu] on screen within [ms]; the page is one list, scrolled to it when it is further down. */
     private fun attendre(etape: String, attendu: SemanticsMatcher, ms: Long = 20_000) {
-        runCatching { compose.waitUntil(ms) { compose.onAllNodes(attendu, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
-            .onFailure { throw AssertionError("$etape : ${attendu.description} absent après ${ms / 1000} s", it) }
+        val end = System.currentTimeMillis() + ms
+        while (compose.onAllNodes(attendu, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
+            if (System.currentTimeMillis() > end) throw AssertionError("$etape : ${attendu.description} absent après ${ms / 1000} s")
+            if (compose.onAllNodes(PAGE).fetchSemanticsNodes().isNotEmpty()) runCatching { compose.onNode(PAGE).performScrollToNode(attendu) }
+            Thread.sleep(POLL_MS)
+            compose.waitForIdle()
+        }
         compose.waitForIdle()
     }
 
@@ -154,7 +160,7 @@ class ClientsDistantsTest {
             if (compose.onAllNodes(row).fetchSemanticsNodes().isEmpty()) compose.runOnUiThread { vm.openSettings("remotes") }
             runCatching { compose.waitUntil(10_000) { compose.onAllNodes(row).fetchSemanticsNodes().size == 1 } }
             // brought into view at each try, since the list is drawn again
-            runCatching { compose.onNode(row).performScrollTo() }
+            runCatching { compose.onNode(PAGE).performScrollToNode(row) }
             // its click action, not a touch: a touch outside the visible window cannot be injected; a row
             // replaced between the lookup and the action is tried again (the menu check below says if it worked)
             runCatching { compose.onNode(row).performSemanticsAction(SemanticsActions.OnClick) }
@@ -216,6 +222,10 @@ class ClientsDistantsTest {
 
     private companion object {
         const val DAY = 86_400_000L
+
+        /** The page: one list, header included (LE-37). */
+        val PAGE = hasTestTag("distant-liste")
+        const val POLL_MS = 250L
         val ANSWERS = mapOf(
             "app/webapiVersion" to "2.11.4",
             "app/version" to "v5.1.2",

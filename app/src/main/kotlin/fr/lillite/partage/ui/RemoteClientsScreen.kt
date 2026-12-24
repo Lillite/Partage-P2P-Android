@@ -85,20 +85,39 @@ fun RemoteClientsScreen(model: RemoteModel, openSeedbox: () -> Unit) {
         }
     }
     val current = clients.firstOrNull { it.id == v.id }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("clients-distants")) {
-        Text(stringResource(R.string.distants_intro), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
-        if (clients.isEmpty()) {
+    if (clients.isEmpty()) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("clients-distants")) {
+            Text(stringResource(R.string.distants_intro), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
             Text(stringResource(R.string.distants_aucun), modifier = Modifier.padding(vertical = 8.dp))
             Text(stringResource(R.string.distants_autres), style = MaterialTheme.typography.bodySmall)
             TextButton(openSeedbox) { Text(stringResource(R.string.distants_ajouter)) }
-            return@Column
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            clients.forEach { c -> FilterChip(c.id == v.id, { model.choose(c.id) }, { Text(c.name) }) }
-            TextButton(openSeedbox) { Text(stringResource(R.string.distants_ajouter)) }
+        RemoteDialogs(model, current, v)
+        return
+    }
+    var filter by rememberSaveable { mutableStateOf(RemoteFilter.ALL) }
+    var sort by rememberSaveable { mutableStateOf(RemoteSort.ADDED) }
+    var text by rememberSaveable { mutableStateOf("") }
+    val shown = shownTorrents(v.torrents, filter, sort, text)
+    // one list for the whole page: on a small or turned screen the header scrolls away and the
+    // torrents stay reachable (a list under a tall header got no height left at all)
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("distant-liste")) {
+        item {
+            Column(Modifier.testTag("clients-distants")) {
+                Text(stringResource(R.string.distants_intro), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    clients.forEach { c -> FilterChip(c.id == v.id, { model.choose(c.id) }, { Text(c.name) }) }
+                    TextButton(openSeedbox) { Text(stringResource(R.string.distants_ajouter)) }
+                }
+                current?.let { ClientHeader(model, it, v) }
+                TorrentFilters(filter, { filter = it }, sort, { sort = it }, text, { text = it })
+                if (shown.isEmpty() && v.status != null) Text(stringResource(R.string.distants_aucun_torrent), Modifier.padding(vertical = 8.dp))
+            }
         }
-        current?.let { ClientHeader(model, it, v) }
-        TorrentList(model, v)
+        items(shown, key = { it.hash }) { t ->
+            TorrentRow(model, t)
+            HorizontalDivider()
+        }
     }
     RemoteDialogs(model, current, v)
 }
@@ -152,30 +171,27 @@ private fun StatusLines(model: RemoteModel, st: RemoteStatus) {
 }
 
 @Composable
-private fun TorrentList(model: RemoteModel, v: RemoteModel.View) {
-    var filter by rememberSaveable { mutableStateOf(RemoteFilter.ALL) }
-    var sort by rememberSaveable { mutableStateOf(RemoteSort.ADDED) }
-    var text by rememberSaveable { mutableStateOf("") }
-    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.distants_filtre)) }, singleLine = true)
+@Suppress("LongParameterList")
+private fun TorrentFilters(
+    filter: RemoteFilter,
+    onFilter: (RemoteFilter) -> Unit,
+    sort: RemoteSort,
+    onSort: (RemoteSort) -> Unit,
+    text: String,
+    onText: (String) -> Unit,
+) {
+    OutlinedTextField(text, onText, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.distants_filtre)) }, singleLine = true)
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf(
             RemoteFilter.ALL to R.string.distants_tous, RemoteFilter.ACTIVE to R.string.distants_actifs,
             RemoteFilter.DONE to R.string.distants_termines, RemoteFilter.STOPPED to R.string.distants_arretes,
-        ).forEach { (f, label) -> FilterChip(filter == f, { filter = f }, { Text(stringResource(label)) }) }
+        ).forEach { (f, label) -> FilterChip(filter == f, { onFilter(f) }, { Text(stringResource(label)) }) }
     }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf(
             RemoteSort.ADDED to R.string.distants_tri_ajout, RemoteSort.NAME to R.string.distants_tri_nom,
             RemoteSort.PROGRESS to R.string.distants_tri_progression, RemoteSort.SPEED to R.string.distants_tri_vitesse,
-        ).forEach { (s, label) -> FilterChip(sort == s, { sort = s }, { Text(stringResource(label)) }) }
-    }
-    val shown = shownTorrents(v.torrents, filter, sort, text)
-    if (shown.isEmpty() && v.status != null) Text(stringResource(R.string.distants_aucun_torrent), Modifier.padding(vertical = 8.dp))
-    LazyColumn(Modifier.fillMaxSize().testTag("distant-liste")) {
-        items(shown, key = { it.hash }) { t ->
-            TorrentRow(model, t)
-            HorizontalDivider()
-        }
+        ).forEach { (s, label) -> FilterChip(sort == s, { onSort(s) }, { Text(stringResource(label)) }) }
     }
 }
 
