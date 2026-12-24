@@ -44,10 +44,17 @@ object ActiveLimits {
      *   a real one carries its piece hashes (20 bytes a piece) and its peers' state;
      * - descriptors 0: a torrent opens no file nor socket of its own (files through libtorrent's
      *   file pool, connections under the session's limit), so the descriptors never set the value;
-     * - reading every torrent once a second 34.7 µs a torrent, here 70 µs: a phone core is taken
-     *   as twice slower than the runner's (estimate, not measured on a phone yet).
+     * - reading every torrent once a second 34.7 µs a torrent on the runner; on Android
+     *   (MesuresActifsEmulateurTest, emulator API 37 x86_64, 24 Dec. 2026, steps 0 to 1 000)
+     *   118.1 µs a torrent, here 120 µs (15 KiB and 0.004 descriptor there, under the values kept).
      */
-    val MEASURED = Cost(ramBytes = 512L * 1024, fds = 0.0, loopMicros = 70.0)
+    val MEASURED = Cost(ramBytes = 512L * 1024, fds = 0.0, loopMicros = 120.0)
+
+    /** The cost used before the Android bench (activeRev 1), to move once what it set ([withMeasuredActive]). */
+    val MEASURED_REV1 = Cost(ramBytes = 512L * 1024, fds = 0.0, loopMicros = 70.0)
+
+    /** activeRev of settings already moved to [MEASURED]. */
+    const val ACTIVE_REV = 2
 
     /** Highest number of active torrents for a phone with [totalRam] bytes and [fdLimit] descriptors. */
     fun safe(totalRam: Long, fdLimit: Long, cost: Cost = MEASURED): Int = limits(totalRam, fdLimit, cost).minOf { it.second }
@@ -111,18 +118,22 @@ object ActiveLimits {
 }
 
 /**
- * Saved settings moved once (activeRev 1) to this phone's safe value: only the limits still at
- * the value their profile shipped with before RS-92 move; a value the user set stays.
+ * Saved settings moved once to this phone's safe value: only the limits still at the value their
+ * profile shipped with move; a value the user set stays. activeRev 0: the fixed values from before
+ * RS-92; activeRev 1: the values from [ActiveLimits.MEASURED_REV1], before the Android bench.
  */
 fun BtSettings.withMeasuredActive(): BtSettings {
-    if (activeRev >= 1) return this
-    val old = BtSettings.presetBeforeRs92(profile)
+    if (activeRev >= ActiveLimits.ACTIVE_REV) return this
+    val old = if (activeRev == 0) BtSettings.presetBeforeRs92(profile)
+    else ActiveLimits.raised(BtSettings.presetBeforeRs92(profile), cost = ActiveLimits.MEASURED_REV1)
     val now = BtSettings.preset(profile)
-    fun m(cur: Int, was: Int, new: Int) = if (cur == was) maxOf(cur, new) else cur
+
+    // Rev 0 only ever raises; rev 1 also lowers a value the old cost set too high for this phone
+    fun m(cur: Int, was: Int, new: Int) = if (cur != was) cur else if (activeRev == 0) maxOf(cur, new) else new
     return copy(
         activeLimit = m(activeLimit, old.activeLimit, now.activeLimit),
         activeDownloads = m(activeDownloads, old.activeDownloads, now.activeDownloads),
         activeSeeds = m(activeSeeds, old.activeSeeds, now.activeSeeds),
-        activeRev = 1,
+        activeRev = ActiveLimits.ACTIVE_REV,
     )
 }
