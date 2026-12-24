@@ -18,8 +18,8 @@ import fr.lillite.partage.core.media.PlayerSettings
 object PlayerFactory {
     fun create(context: Context, s: PlayerSettings, appLanguage: String): ExoPlayer {
         val renderers = DefaultRenderersFactory(context)
-            // the software decoders of the extensions (FFmpeg, dav1d, lot 6b) after the phone's own,
-            // or before them when asked; a decoder that fails falls back to the next one
+            // the software decoders of the extensions (FFmpeg audio, dav1d, lot 6c) after the phone's
+            // own, or before them when asked; a MediaCodec decoder that fails falls back to the next one
             .setExtensionRendererMode(
                 when (s.decoding) {
                     Decoding.HARDWARE_ONLY -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
@@ -59,12 +59,14 @@ object PlayerFactory {
     /** LG-18: the decoders [player] is using now (MediaCodec names, « ffmpeg… », « libdav1d »). */
     fun decoders(player: androidx.media3.common.Player): List<String> = synchronized(names) { names[player]?.values?.toList().orEmpty() }
 
-    private val names = java.util.WeakHashMap<androidx.media3.common.Player, MutableMap<Int, String>>()
+    private val names = HashMap<androidx.media3.common.Player, MutableMap<Int, String>>()
 
     private class DecoderNames(private val player: ExoPlayer) : androidx.media3.exoplayer.analytics.AnalyticsListener {
-        private fun put(type: Int, name: String?) = synchronized(names) {
-            val m = names.getOrPut(player) { mutableMapOf() }
-            if (name == null) m.remove(type) else m[type] = name
+        private fun put(type: Int, name: String?) {
+            synchronized(names) {
+                val m = names.getOrPut(player) { mutableMapOf() }
+                if (name == null) m.remove(type) else m[type] = name
+            }
         }
 
         override fun onAudioDecoderInitialized(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, name: String, initializedTimestampMs: Long, initializationDurationMs: Long) = put(C.TRACK_TYPE_AUDIO, name)
@@ -73,11 +75,15 @@ object PlayerFactory {
         override fun onVideoDecoderReleased(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, name: String) = put(C.TRACK_TYPE_VIDEO, null)
     }
 
-    /** Releases [player] and what was made for it (libass). */
+    /**
+     * Releases [player] and what was made for it. The player first: its playback and loading
+     * threads stop, so libass is never fed while its tracks are freed. Every player made here must
+     * be released through this function.
+     */
     fun release(player: androidx.media3.common.Player) {
+        player.release()
         AssSupport.release(player)
         synchronized(names) { names.remove(player) }
-        player.release()
     }
 
     /** LG-3: the preferred languages, and subtitles on or off. */

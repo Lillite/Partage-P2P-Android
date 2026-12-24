@@ -1,6 +1,8 @@
 package fr.lillite.partage.player
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -18,7 +20,7 @@ import io.github.peerless2012.ass.media.kt.withAssMkvSupport
 import io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory
 import io.github.peerless2012.ass.media.type.AssRenderType
 import io.github.peerless2012.ass.media.widget.AssSubtitleView
-import java.util.WeakHashMap
+import java.lang.ref.WeakReference
 
 /**
  * LG-17: ASS and SSA subtitles drawn by libass (ass-media, MIT): styles, positions, rotations,
@@ -28,7 +30,10 @@ import java.util.WeakHashMap
  */
 @OptIn(UnstableApi::class)
 internal object AssSupport {
-    private val handlers = WeakHashMap<Player, AssHandler>()
+    // a plain map: each handler holds its player, so weak keys would never go; PlayerFactory.release
+    // removes them
+    private val handlers = HashMap<Player, AssHandler>()
+    private val views = HashMap<AssHandler, WeakReference<AssSubtitleView>>()
 
     /** libass loads (its native library is in the APK and fits this phone). Tried once. */
     val available: Boolean by lazy { runCatching { System.loadLibrary("asskt") }.isSuccess }
@@ -52,8 +57,12 @@ internal object AssSupport {
 
     @Synchronized fun handlerOf(player: Player): AssHandler? = handlers[player]
 
-    @Synchronized fun release(player: Player) {
-        handlers.remove(player)?.let { runCatching { it.release() } }
+    /** After the player's own release: libass freed, its overlay (and GL thread) taken off the screen. */
+    fun release(player: Player) {
+        val h = synchronized(this) { handlers.remove(player) } ?: return
+        runCatching { h.release() }
+        val v = synchronized(this) { views.remove(h) }?.get() ?: return
+        Handler(Looper.getMainLooper()).post { (v.parent as? android.view.ViewGroup)?.removeView(v) }
     }
 
     /** The overlay of [player]'s handler in [view], once; the one of a player before it removed. */
@@ -65,6 +74,10 @@ internal object AssSupport {
         }
         if (h == null) return
         val shown = (0 until view.childCount).any { (view.getChildAt(it) as? AssSubtitleView)?.tag === h }
-        if (!shown) view.addView(AssSubtitleView(view.context, h).apply { tag = h })
+        if (!shown) {
+            val v = AssSubtitleView(view.context, h).apply { tag = h }
+            view.addView(v)
+            synchronized(this) { views[h] = WeakReference(v) }
+        }
     }
 }

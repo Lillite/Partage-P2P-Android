@@ -489,7 +489,7 @@
     <string name="lecteur_r_arriere_plan">Audio en arrière-plan</string>
     <string name="lecteur_r_arriere_plan_aide">La musique continue écran éteint ou appli quittée, avec sa notification et les boutons du casque.</string>
     <string name="lecteur_r_decodage">Décodage</string>
-    <string name="lecteur_decodeurs_logiciels">Décodeurs logiciels, après ceux du téléphone : FFmpeg (AC-3, E-AC-3, DTS, TrueHD, FLAC, ALAC, Opus, Vorbis, MP3, H.264, HEVC) %1$s ; AV1 par dav1d %2$s ; sous-titres ASS complets par libass %3$s.</string>
+    <string name="lecteur_decodeurs_logiciels">Décodeurs logiciels (choisis selon le réglage Décodage) : FFmpeg pour le son (AC-3, E-AC-3, DTS, TrueHD, FLAC, ALAC, Opus, Vorbis, MP3, AMR) %1$s ; AV1 par dav1d %2$s ; sous-titres ASS complets par libass %3$s.</string>
     <string name="lecteur_decodeur_present">présent</string>
     <string name="lecteur_decodeur_absent">absent</string>
     <string name="lecteur_r_defaut">Lecteur par défaut</string>

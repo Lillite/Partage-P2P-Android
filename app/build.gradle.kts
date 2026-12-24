@@ -218,7 +218,8 @@ abstract class DocsOrigines : DefaultTask() {
 }
 
 val docsOrigines = tasks.register<DocsOrigines>("docsOrigines") {
-    sources.from(rootProject.files("docs/ORIGINES.md", "docs/PROJETS.md", "LICENSE"))
+    // LGPL 2.1 of FFmpeg (lot 6c): its text goes with the APK that carries the library
+    sources.from(rootProject.files("docs/ORIGINES.md", "docs/PROJETS.md", "LICENSE", "native/decodeurs/COPYING.LGPLv2.1"))
 }
 
 androidComponents {

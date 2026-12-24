@@ -43,7 +43,11 @@ if [ ! -d "android-ndk-$NDK" ]; then
     "https://dl.google.com/android/repository/android-ndk-$NDK-linux.zip"
   got=$(sha256sum "android-ndk-$NDK.zip" | cut -d' ' -f1)
   [ "$got" = "$(nprop ndk.sha256)" ] || { echo "Somme sha256 fausse pour le NDK : $got" >&2; rm -f "android-ndk-$NDK.zip"; exit 1; }
-  unzip -qq "android-ndk-$NDK.zip"
+  # unzipped aside then moved: an interrupted run never leaves a half NDK that looks whole
+  rm -rf "ndk-unzip-$NDK"
+  unzip -qq "android-ndk-$NDK.zip" -d "ndk-unzip-$NDK"
+  mv "ndk-unzip-$NDK/android-ndk-$NDK" "android-ndk-$NDK"
+  rm -rf "ndk-unzip-$NDK"
 fi
 NDK_DIR=$WORK/android-ndk-$NDK
 TC=$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin
@@ -82,6 +86,12 @@ esac
   --disable-avdevice --disable-avformat --disable-swscale --disable-avfilter \
   --disable-symver --disable-vulkan --disable-autodetect \
   --enable-swresample "${decoders[@]}" "${extra[@]}" >/dev/null)
+# Every decoder asked must be in the library: a name FFmpeg does not know is dropped by configure
+# without an error, and the player would then say « format not supported » for it.
+for d in $(dprop ffmpeg.decoders); do
+  grep -q "^#define CONFIG_$(echo "$d" | tr a-z A-Z)_DECODER 1" "$WORK/ffmpeg-build-$target/config_components.h" \
+    || { echo "Décodeur FFmpeg absent : $d" >&2; exit 1; }
+done
 make -C "$WORK/ffmpeg-build-$target" -j"$JOBS" >/dev/null
 make -C "$WORK/ffmpeg-build-$target" install-libs install-headers >/dev/null
 
@@ -96,7 +106,7 @@ cpp = '$TC/$triple$API-clang++'
 ar = '$TC/llvm-ar'
 strip = '$TC/llvm-strip'
 [built-in options]
-c_args = ['$(echo "$PREFIX_MAP" | sed "s/ /', '/g")']
+c_args = ['-ffile-prefix-map=$repo=/partage', '-ffile-prefix-map=$WORK=/partage-work']
 [host_machine]
 system = 'android'
 cpu_family = '$meson_family'
@@ -126,10 +136,4 @@ jni ffmpegJNI "$here/decodeurs/ffmpeg" -DFFMPEG_PREFIX="$ff_prefix"
 jni dav1dJNI "$here/decodeurs/av1" -DDAV1D_PREFIX="$d_prefix" -DCPU_FEATURES_SRC="$WORK/cpu_features-$CPUF" \
   -DBUILD_TESTING=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON
 
-# Every decoder asked must be in the library: a name FFmpeg does not know is dropped by configure
-# without an error, and the player would then say « format not supported » for it.
-for d in $(dprop ffmpeg.decoders); do
-  grep -q "^#define CONFIG_$(echo "$d" | tr a-z A-Z)_DECODER 1" "$WORK/ffmpeg-build-$target/config_components.h" \
-    || { echo "Décodeur FFmpeg absent : $d" >&2; exit 1; }
-done
 ls -la "$out"

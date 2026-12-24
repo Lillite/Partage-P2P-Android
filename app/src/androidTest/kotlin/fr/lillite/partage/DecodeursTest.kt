@@ -74,7 +74,11 @@ class DecodeursTest {
         app.prefs.update { it.copy(theme = theme, player = it.player.copy(defaultPlayer = DefaultPlayer.BUILT_IN, decoding = decoding, subtitlesOn = true)) }
         val items = PlayItems.ofFile(film, nearby = false)
         val intent = Intent(app, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_TICKET, PlayRequests.put(PlayRequests.Request(items, 0)))
+        val before = main { PlaybackService.current }
         val s = ActivityScenario.launch<PlayerActivity>(intent)
+        // the player of this launch, never the one a test before left behind
+        runCatching { compose.waitUntil(15_000) { main { PlaybackService.current?.let { it !== before && it.mediaItemCount > 0 } == true } } }
+            .onFailure { throw AssertionError("aucun nouveau lecteur pour ce fichier", it) }
         if (!ready) return s
         runCatching { compose.waitUntil(30_000) { main { PlaybackService.current?.playbackState == Player.STATE_READY } } }
             .onFailure { throw AssertionError("lecteur pas prêt : erreur ${main { PlaybackService.current?.playerError?.message }}, décodeurs ${main { PlaybackService.current?.let(PlayerFactory::decoders) }}", it) }
@@ -116,7 +120,7 @@ class DecodeursTest {
         lire(Decoding.AUTO, "light").use {
             val d = decodeurs()
             // LG-18: hardware first, so the AC-3 the emulator cannot decode goes to FFmpeg
-            assertTrue("AC-3 par FFmpeg : $d", d.any { it.startsWith("ffmpeg") && it.endsWith("ac3") })
+            assertTrue("AC-3 par FFmpeg : $d", d.any { it.startsWith("ffmpeg") && it.endsWith("-ac3") })
             // LG-17: the ASS track goes to libass, drawn by its overlay in the SubtitleView
             val text = main { PlaybackService.current!!.currentTracks.groups.count { it.type == C.TRACK_TYPE_TEXT && it.isSelected } }
             assertEquals("piste ASS choisie", 1, text)
@@ -148,6 +152,10 @@ class DecodeursTest {
             runCatching { compose.waitUntil(15_000) { main { PlaybackService.current?.let { it.playbackState == Player.STATE_READY || it.playerError != null } == true } } }
             val d = main { PlaybackService.current?.let(PlayerFactory::decoders).orEmpty() }
             assertTrue("aucun décodeur logiciel : $d", d.none { it.startsWith("ffmpeg") || it == "libdav1d" })
+            // and the AC-3 track is really there but has no decoder left: not supported, not chosen
+            val audio = main { PlaybackService.current!!.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO } }
+            assertEquals("une piste AC-3 vue", 1, audio.size)
+            assertTrue("AC-3 sans décodeur en matériel seulement", main { !audio[0].isSupported(0) && !audio[0].isSelected })
         }
     }
 
