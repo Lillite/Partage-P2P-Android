@@ -64,10 +64,31 @@ peuvent pas garantir le comportement de chaque site.
   Une clé ne passe jamais par une adresse : préférer l'en-tête `Authorization: Bearer` ou `X-Api-Key`.
 - Les écritures par cookie ou par Basic exigent `Origin` ou `Referer` identique à `Host` (CSRF, LE-10).
 - En-têtes : Content-Security-Policy sans source externe, `X-Frame-Options: DENY`, `nosniff`,
-  `no-referrer`, `no-store` pour l'API, HSTS en HTTPS (LE-9).
+  `same-origin` (aucun référent vers un autre site ; `no-referrer` ferait envoyer `Origin: null` au formulaire de connexion, refusé), `no-store` pour l'API, HSTS en HTTPS (LE-9).
 - HTTPS facultatif sur le même port, TLS 1.2 et 1.3 seulement, empreinte SHA-256 du certificat affichée
   dans l'appli pour la vérifier dans le navigateur (LE-3). L'adresse d'un flux RSS privé n'est jamais
   rendue par l'API ([PP-08](specs/PP-08-api-qbittorrent.md)).
+- La page web (LE-28 à LE-34) n'exécute aucun script ni style en ligne : la CSP est
+  `script-src 'self'; style-src 'self'`, et aucun texte venu du téléphone (nom de torrent, de flux, de
+  fichier) n'est interprété comme du HTML. Un secret des réglages n'est jamais envoyé à la page.
+- Lien temporaire (LE-35, LE-36) : jeton aléatoire de 128 bits dans l'adresse `/s/<jeton>`, comparé en
+  temps constant et jamais écrit au journal, valable jusqu'à sa date (366 jours au plus) ou son nombre de
+  téléchargements, révocable ; un lien inconnu, révoqué ou expiré reçoit la même réponse 404. Seul un
+  compte qui peut écrire voit les liens. Le compte se fait sur les octets réellement envoyés : un
+  téléchargement compte chaque fois qu'une adresse a reçu autant d'octets que le fichier en contient,
+  quelle que soit la façon de les demander ; un HEAD, l'aperçu d'une messagerie ou une plage refusée ne
+  comptent rien. Un lien limité a un budget d'octets pour tout le monde ensemble : son nombre de
+  téléchargements fois la taille du fichier, plus une marge pour les reprises (un dixième du fichier, au moins 64 Kio, toujours
+  inférieure à un fichier) ; le nombre atteint, le lien se ferme. Chaque réponse réserve ses octets, et la réservation est écrite sur le disque avant leur
+  départ : ni des requêtes simultanées, ni un plantage, ni un redémarrage ne donnent plus de copies
+  entières que le nombre. Ce qu'une réponse coupée n'a pas envoyé revient au budget. Un aperçu ne
+  dépense que ses octets et ne bloque personne. Un fichier modifié depuis la création du lien n'est
+  plus servi (410).
+- Seul l'administrateur ouvre un lien « à tous les réseaux ». Il laisse entrer une adresse hors des
+  réseaux permis pour ce lien seulement : avant toute autre vérification, toute autre adresse demandée
+  lui répond 404 (jamais 405 ni 421), ces adresses ont leurs propres places (8 connexions, 2 par
+  adresse) et ne prennent jamais celles du réseau local ; dès qu'aucun lien de ce genre n'est valable,
+  elles sont de nouveau coupées avant toute lecture.
 
 ## Notifications à distance (Telegram, e-mail)
 

@@ -76,6 +76,15 @@ class ResumeTas(unittest.TestCase):
         self.assertIn(100, t.racines)
         self.assertNotIn(900, t.objets)
 
+    def test_chemin_d_une_fuite(self):
+        """PF-E4 : le plus court chemin fort jusqu'à l'objet retenu."""
+        with tempfile.TemporaryDirectory() as d:
+            f = pathlib.Path(d, "tas.hprof")
+            f.write_bytes(hprof())
+            texte = tas.chemins(str(f), "java.util.ArrayList")
+        self.assertIn("1 objet(s) java.util.ArrayList dans le tas, 1 retenu(s)", texte)
+        self.assertIn("java.util.ArrayList ← classe fr.lillite.partage.Cache.statique LISTE (racine)", texte)
+
 
 if __name__ == "__main__":
     unittest.main()
