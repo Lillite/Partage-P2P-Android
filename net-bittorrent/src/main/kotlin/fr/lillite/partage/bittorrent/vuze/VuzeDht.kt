@@ -79,6 +79,8 @@ class VuzeDht(val node: VuzeNode, private val lookup: VuzeLookup = VuzeLookup(no
         val first = lookup.findValue(key)
         val more = if (first.diversification == VuzeWire.DIV_NONE) emptyList() else (0 until DIV_WIDTH).shuffled().take(DIV_GET).flatMap { i -> lookup.findValue(VuzeIds.diversified(key, i)).values }
         return (first.values + more).map { it.bytes }.distinctBy { it.toList() }
+    }
+
     /** LF-18: the values under [userKey] with the contact that wrote each (a chat room's nodes), as [values] reads them. */
     fun entries(userKey: ByteArray): List<VuzeValue> {
         val key = VuzeIds.key(userKey)

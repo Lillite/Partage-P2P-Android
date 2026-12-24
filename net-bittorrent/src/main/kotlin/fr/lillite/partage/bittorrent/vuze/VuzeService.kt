@@ -150,6 +150,7 @@ class VuzeService(
             }
         }.distinctBy { it.toList() }
     }
+
     /** LF-18: the IPv4 node's DHT, where BiglyBT's chat rooms live (its main DHT), or null while stopped. */
     val mainDht: VuzeDht? get() = synchronized(this) { nodes.firstOrNull { it.node.network == VuzeWire.NETWORK_V4 } }
 
