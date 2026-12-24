@@ -62,7 +62,9 @@ class WebUiBrowserTest {
         )
         try {
             engine.start()
-            WebUiServer(engine, 0, "motdepasse", bindAll = false, qbt = QbtSetup(object : QbtHooks {}, File(root, "qbt")), others = listOf(FakeEmule())).use { srv ->
+            // the « Liens » tab exists only with the links' store (LE-34): given, so that the browser walks it too
+            val shares = fr.lillite.partage.bittorrent.web.WebShares(File(root, "liens.bin"))
+            WebUiServer(engine, 0, "motdepasse", bindAll = false, qbt = QbtSetup(object : QbtHooks {}, File(root, "qbt")), others = listOf(FakeEmule()), shares = shares).use { srv ->
                 val p = ProcessBuilder("node", File(tools, "run.js").path, "http://127.0.0.1:${srv.port}", "motdepasse", captures.path)
                     .directory(tools).redirectErrorStream(true).start()
                 // read on its own thread: a browser that hangs is stopped after 10 minutes instead of holding the build
