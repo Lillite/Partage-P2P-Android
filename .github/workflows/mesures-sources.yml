@@ -11,6 +11,8 @@ name: Mesures des sources (banc RS)
 # fichiers distincts arrivés au Flux (une recherche Kad toutes les 20 s au plus, serveurs 1 par minute).
 # Lot 3 (RS-1 à RS-7, RS-34) : recherches eMule d'avant (A) contre celles du lot 3 (B), 20 recherches légales
 # par variante (serveurs TCP, Kad et UDP ensemble), fichiers distincts trouvés et apport de chaque ajout.
+# Lot 4b (RS-26, RS-27) : part des résultats sans sources qui en reçoivent par le scrape UDP des trackers
+# publics (B1) puis aussi par le scrape DHT (B2), sur des empreintes publiques entendues sur la DHT.
 # RS-92 sur Android (banc rs92) : le même coût d'un torrent actif, mesuré dans l'émulateur Android 17
 # (paliers de 50 à 1 000 torrents), comparé aux valeurs retenues dans l'appli (ActiveLimits.MEASURED).
 # Charge minimale : un seul nœud DHT à la fois, rythme normal d'un client. Chaque semaine et à la main.
@@ -32,7 +34,7 @@ on:
         required: false
         default: 'tout'
         type: choice
-        options: [tout, lot1, lot2, lot3, lot11, lot13, lot14, lot15, rs92]
+        options: [tout, lot1, lot2, lot3, lot11, lot13, lot14, lot15, lot4b, rs92]
   # Une PR qui change le banc ou ce fichier le lance une fois (la mesure accompagne la PR).
   pull_request:
     # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
@@ -41,6 +43,7 @@ on:
     paths:
       - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresDhtTest.kt'
       - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresActifsTest.kt'
+      - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresComptageTest.kt'
       - 'net-ed2k/src/test/kotlin/fr/lillite/partage/ed2k/MesuresEmuleTest.kt'
       - 'net-ed2k/src/test/kotlin/fr/lillite/partage/ed2k/MesuresRechercheEmuleTest.kt'
       - 'app/src/androidTest/kotlin/fr/lillite/partage/MesuresActifsEmulateurTest.kt'
@@ -89,8 +92,8 @@ jobs:
           MESURES_MINUTES: ${{ github.event.inputs.minutes || '15' }}
           MESURES_TOURS: ${{ github.event.inputs.tours || '2' }}
           # Une PR mesure le lot en cours ; la passe hebdomadaire mesure tout.
-          MESURES_BANC: ${{ github.event.inputs.banc || (github.event_name == 'pull_request' && 'lot14') || 'tout' }}
-        run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*MesuresDhtTest*' --tests '*MesuresActifsTest*' --rerun --no-build-cache
+          MESURES_BANC: ${{ github.event.inputs.banc || (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'claude/rs-lot4b') && 'lot4b' || 'lot14')) || 'tout' }}
+        run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*MesuresDhtTest*' --tests '*MesuresActifsTest*' --tests '*MesuresComptageTest*' --rerun --no-build-cache
       - name: Résultats
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -161,9 +164,7 @@ jobs:
     needs: moteur
     name: Android 17 (RS-92)
     # Le même émulateur que tests-android.yml pour Android 17 (voir ses notes sur ubuntu-26.04).
-    # Étiquette écrite dans une expression, comme ailleurs dans ce dépôt : actionlint 1.7.12 ne
-    # connaît pas encore ubuntu-26.04 et refuse cette étiquette écrite en clair.
-    runs-on: ${{ 'ubuntu-26.04' }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

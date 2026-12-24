@@ -20,6 +20,15 @@ data class Indexer(
     val kind: String = "torznab",
 )
 
+/**
+ * RS-18: the indexers of an imported instance not in [have] yet (same address), each a Torznab
+ * source named « indexer (Prowlarr) », with the instance's key, switched on.
+ */
+fun importedIndexers(have: List<Indexer>, found: List<fr.lillite.partage.search.IndexerImport.Found>, label: String, apiKey: String): List<Indexer> {
+    val urls = have.mapTo(HashSet()) { it.url }
+    return found.filter { urls.add(it.torznabUrl) }.map { Indexer("${it.name} ($label)", it.torznabUrl, apiKey) }
+}
+
 /** Another Partage P2P whose web interface this one opens (CF-89). */
 @Serializable
 data class RemoteDevice(val name: String, val url: String)
@@ -582,6 +591,10 @@ data class UserSettings(
     val hideFakes: Boolean = false,
     /** The open search keeps asking its sources for files published since, at a careful rhythm. */
     val liveSearch: Boolean = true,
+    /** RS-26, RS-27: the public BitTorrent results without sources get theirs from the public trackers (the DHT below). */
+    val countSearchSources: Boolean = true,
+    /** RS-26: the results no public tracker knows are also asked to the DHT (off: +1 point at the bench). */
+    val countSearchSourcesDht: Boolean = false,
     /** Each result shows the sites and networks that gave it (« Trouvé sur »). */
     val showOrigins: Boolean = true,
     /** The searches typed are not kept (history off); what was kept stays until cleared. */
