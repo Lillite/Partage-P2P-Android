@@ -61,10 +61,29 @@ site's behaviour.
   prefer the `Authorization: Bearer` or `X-Api-Key` header.
 - Writes by cookie or Basic need `Origin` or `Referer` equal to `Host` (CSRF, LE-10).
 - Headers: Content-Security-Policy with no outside source, `X-Frame-Options: DENY`, `nosniff`,
-  `no-referrer`, `no-store` for the API, HSTS over HTTPS (LE-9).
+  `same-origin` (no referrer to another site; `no-referrer` would make the sign-in form send `Origin: null`, refused), `no-store` for the API, HSTS over HTTPS (LE-9).
 - Optional HTTPS on the same port, TLS 1.2 and 1.3 only, SHA-256 fingerprint of the certificate shown in
   the app to check it in the browser (LE-3). The address of a private RSS feed is never returned by the
   API ([PP-08](specs/PP-08-api-qbittorrent.en.md)).
+- The web page (LE-28 to LE-34) runs no inline script or style: the CSP is
+  `script-src 'self'; style-src 'self'`, and no text coming from the phone (torrent, feed or file name)
+  is read as HTML. A secret of the settings is never sent to the page.
+- Temporary link (LE-35, LE-36): a 128-bit random token in the address `/s/<token>`, compared in constant
+  time and never written to the log, valid until its date (366 days at most) or its number of downloads,
+  revocable; an unknown, revoked or expired link gets the same 404 answer. Only an account that may write
+  sees the links. The count goes by the bytes really sent: a download counts each time an address has
+  received as many bytes as the file holds, however they were asked; a HEAD, a messaging app's preview
+  or a refused range count nothing. A limited link has a budget of bytes for everyone together: its
+  number of downloads times the file's size, plus a margin for resumes (a tenth of the file, at least 64 KiB, always under one file);
+  once the number is reached, the link closes.
+  Each answer books its bytes, and the booking is written to the disk before they leave: neither
+  simultaneous requests, nor a crash, nor a restart yield more whole copies than the count. What a cut
+  answer did not send goes back to the budget. A preview spends only its bytes and blocks nobody. A
+  file changed since the link was made is no longer served (410).
+- Only the administrator opens a link "to every network". It lets an address outside the allowed
+  networks in for this link only: before any other check, any other address asked answers it 404 (never
+  405 or 421), those addresses have their own places (8 connections, 2 per address) and never take the
+  local network's; once no such link is valid, they are cut again before anything is read.
 
 ## Bug reports and diagnostics
 

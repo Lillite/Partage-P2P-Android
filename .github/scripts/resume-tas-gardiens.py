@@ -9,6 +9,7 @@
 
 Les tas « image » et « zygote » (partagés par toutes les applis Android) sont ignorés.
 Usage : resume-tas-gardiens.py <fichier.hprof> [nombre de lignes]
+        resume-tas-gardiens.py --chemins <classe> <fichier.hprof>  (qui garde un objet : fuite, PF-E4)
 """
 import mmap
 import struct
@@ -25,8 +26,10 @@ NIVEAUX = 10
 
 
 class Tas:
-    def __init__(self, data):
+    def __init__(self, data, tous=False):
         self.d = data
+        # tous : garde aussi les objets des tas « image » et « zygote » (chemins de fuite, PF-E4)
+        self.tous = tous
         fin = data.find(b"\0")
         self.id = struct.unpack_from(">I", data, fin + 1)[0]
         self.debut = fin + 1 + 4 + 8
@@ -97,7 +100,7 @@ class Tas:
                 obj, classe = self.ident(pos), self.ident(pos + i + 4)
                 (longueur,) = struct.unpack_from(">I", d, pos + 2 * i + 4)
                 debut = pos + 2 * i + 8
-                if tas not in TAS_IGNORES:
+                if self.tous or tas not in TAS_IGNORES:
                     self.objets[obj] = ("o", classe, debut, longueur, longueur)
                 pos = debut + longueur
             elif st == 0x22:  # OBJECT_ARRAY_DUMP
@@ -105,13 +108,13 @@ class Tas:
                 (nb,) = struct.unpack_from(">I", d, pos + i + 4)
                 classe = self.ident(pos + i + 8)
                 debut = pos + 2 * i + 8
-                if tas not in TAS_IGNORES:
+                if self.tous or tas not in TAS_IGNORES:
                     self.objets[obj] = ("a", classe, debut, nb, nb * i)
                 pos = debut + nb * i
             elif st == 0x23:  # PRIMITIVE_ARRAY_DUMP
                 obj = self.ident(pos)
                 nb, t = struct.unpack_from(">IB", d, pos + i + 4)
-                if tas not in TAS_IGNORES:
+                if self.tous or tas not in TAS_IGNORES:
                     self.objets[obj] = ("p", t, 0, nb, nb * TAILLES[t])
                 pos += i + 9 + nb * TAILLES[t]
             elif st == 0xC3:  # PRIMITIVE_ARRAY_NODATA (Android)
@@ -225,5 +228,60 @@ def resume(chemin, lignes=25):
         return "\n".join(out)
 
 
+def chemins(chemin, classe, maximum=3):
+    """
+    PF-E4 : pour chaque objet de [classe] encore en vie, le plus court chemin depuis une racine du
+    ramasse-miettes ou un champ statique, champ par champ. Les références faibles (referent) ne
+    comptent pas : elles ne retiennent rien. Sert à nommer ce qui garde un écran fermé (fuite).
+    """
+    from collections import deque
+    with open(chemin, "rb") as f:
+        data = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+        tas = Tas(data, tous=True)
+        cibles = {o for o, v in tas.objets.items() if v[0] == "o" and tas.nom(o) == classe}
+        parent = {}
+        file = deque()
+        # racines, puis les classes (leurs champs statiques vivent tant que leur chargeur vit)
+        for r in list(tas.racines) + list(tas.classes):
+            if r not in parent:
+                parent[r] = None
+                file.append(r)
+        trouvees = []
+        while file and len(trouvees) < len(cibles):
+            n = file.popleft()
+            if n in cibles:
+                trouvees.append(n)
+            if n in tas.classes and n not in tas.objets:
+                aretes = [(f"statique {nom}", ref) for nom, ref in tas.classes[n][2]]
+            elif n in tas.objets:
+                aretes = [(c, r) for c, r in tas.references(n) if c != "referent"]
+            else:
+                aretes = []
+            for champ, ref in aretes:
+                if ref and ref not in parent:
+                    parent[ref] = (n, champ)
+                    file.append(ref)
+
+        def nom(n):
+            if n in tas.objets:
+                return tas.nom(n)
+            return "classe " + tas.noms_classes.get(n, f"@{n:x}")
+
+        out = [f"{len(cibles)} objet(s) {classe} dans le tas, {len(trouvees)} retenu(s) par un chemin fort :"]
+        for c in trouvees[:maximum]:
+            pas = []
+            n = c
+            while parent.get(n) is not None:
+                p, champ = parent[n]
+                pas.append(f"{nom(p)}.{champ}")
+                n = p
+            depart = "racine" if n in tas.racines else "champ statique"
+            out.append(f"  {classe} ← " + " ← ".join(pas) + f" ({depart})")
+        return "\n".join(out)
+
+
 if __name__ == "__main__":
-    print(resume(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 25))
+    if sys.argv[1] == "--chemins":
+        print(chemins(sys.argv[3], sys.argv[2]))
+    else:
+        print(resume(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 25))

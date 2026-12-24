@@ -1,0 +1,5 @@
+# actionlint 1.7.12 ne connaît pas encore l'image ubuntu-26.04 de GitHub (utilisée pour
+# l'émulateur Android 17, voir tests-android.yml) : elle est déclarée ici.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04

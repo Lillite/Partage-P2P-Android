@@ -6,6 +6,8 @@ class Route(
     val path: String,
     val right: Right,
     val prefix: Boolean = false,
+    /** LE-35: answered to an address outside the allowed networks too (the route checks it itself). */
+    val outside: Boolean = false,
     val handler: (HttpRequest, Caller?) -> HttpResponse,
 )
 

@@ -37,4 +37,8 @@ public class FindKeywords extends FindData {
     protected Direct newTraversal() throws JED2KException {
         return new SearchKeywords(nodeImpl, target, expression, startPosition, sink);
     }
+
+    /** #235: one search of this target at a time (its answers name only the target). */
+    @Override
+    public boolean exclusiveTarget() { return true; }
 }

@@ -38,7 +38,8 @@ permissions:
   contents: read
 concurrency:
   group: releases-${{ github.ref }}
-  cancel-in-progress: false
+  # Une PR annule son exécution précédente, devenue sans objet ; jamais ailleurs (publication).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   verifier:
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'

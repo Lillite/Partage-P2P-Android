@@ -164,7 +164,10 @@ def decider(runs, attendus, maintenant, regles=None, brouillon=False, noms_lourd
     rouges = [r for n, r in sorted(par.items()) if r["status"] == "completed" and r["conclusion"] not in VERTS]
     if en_cours:
         return "pending", "%d robot(s) en cours : %s" % (len(en_cours), ", ".join(en_cours)), 0
-    recents = [r for r in rouges if r["run_attempt"] < 3 and age(r, maintenant) < DELAI]
+    # Seul un échec (« failure ») peut être relancé par relance.yml : une exécution annulée (nouveau
+    # commit, le plus souvent), hors délai ou sans démarrage n'est jamais relancée, donc l'attendre
+    # garderait une machine de la file jusqu'à DELAI secondes pour rien.
+    recents = [r for r in rouges if r["conclusion"] == "failure" and r["run_attempt"] < 3 and age(r, maintenant) < DELAI]
     if recents:
         return "pending", "relance possible : %s" % ", ".join(r["name"] for r in recents), \
             max(1, int(DELAI - min(age(r, maintenant) for r in recents)) + 5)
