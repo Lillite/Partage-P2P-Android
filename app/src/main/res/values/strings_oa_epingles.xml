@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cahier OA, lot 7 : épinglés et récents (OA-70, OA-71). -->
+<resources>
+    <string name="oa_epingles">Épinglés</string>
+    <string name="oa_epingles_gerer">Gérer les épinglés</string>
+    <string name="oa_epingles_aucun">Rien d\'épinglé. Une étoile en haut d\'une page, ou un appui long sur une ligne de « Rechercher partout », l\'épingle ici.</string>
+    <string name="oa_epingles_monter">Monter %1$s</string>
+    <string name="oa_epingles_descendre">Descendre %1$s</string>
+    <string name="oa_epingles_retirer">Désépingler %1$s</string>
+    <string name="oa_epingles_fermer">Fermer</string>
+    <string name="oa_epingler">Épingler cette page</string>
+    <string name="oa_desepingler">Désépingler cette page</string>
+    <string name="oa_epingler_ligne">Épingler</string>
+    <string name="oa_desepingler_ligne">Désépingler</string>
+    <string name="oa_epingle_marque">épinglé</string>
+    <string name="oa_recents">Ouverts récemment</string>
+    <string name="oa_recents_effacer">Effacer</string>
+    <string name="oa_recents_garder">Retenir les pages et réglages ouverts</string>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lot L3: the network in use, as Réglages › Outils › Automatisation shows it (AutomationCenter.shownLabel). -->
+<resources>
+    <string name="auto_reseau_wifi_nom">Wi-Fi \"%1$s\"</string>
+    <string name="auto_reseau_mobile">mobile data</string>
+    <string name="auto_reseau_cable">cable</string>
+    <string name="auto_reseau_aucun">no network</string>
+</resources>

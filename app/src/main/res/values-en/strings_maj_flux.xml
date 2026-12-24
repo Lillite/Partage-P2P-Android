@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- CF-62 (lot L3): the texts of this part of the app, in English. -->
+<resources>
+    <string name="uy_updater_verification_impossible">Could not check: %1$s</string>
+    <string name="uy_updater_telechargement_impossible">Could not download</string>
+    <string name="uy_updater_fichier_appli_android">The file is not a valid Android app</string>
+    <string name="uy_updater_fichier_autre_appli">This file is another app: refused</string>
+    <string name="uy_updater_fichier_plus_recent">This file is not newer than the installed version</string>
+    <string name="uy_updater_nouvelle_version_signee">The new version is not signed with the same key as the installed app. Android would not install it over the current one: this happens with a version built elsewhere. Install it from the releases page if you know where it comes from.</string>
+    <string name="uy_updater_github_repondu_http">GitHub answered HTTP %1$s</string>
+    <string name="uy_updater_telechargement_refuse_http">Download refused (HTTP %1$s)</string>
+    <string name="uy_updater_fichier_telecharge_correspond">The downloaded file does not match the published one (different checksum): it was deleted</string>
+    <string name="uy_updater_extension_encore_publiee">The %1$s extension is not published in the project\'s releases yet</string>
+    <string name="uy_updater_installation_impossible">Could not install</string>
+    <string name="uy_updater_fichier_extension_refuse">This file is not the %1$s extension: refused</string>
+    <string name="uy_updater_cette_extension_signee">This extension is not signed with the same key as the installed app: it would refuse to talk to it. This happens if the app comes from elsewhere (F-Droid, self-built).</string>
+    <string name="uy_updater_android_refuse_installation">Android refused the installation: %1$s</string>
+    <string name="uy_updater_mises_jour_appli">App updates</string>
+    <string name="uy_updater_nouvelle_version_partage">New version of Partage P2P</string>
+    <string name="uy_updater_touche_voir_nouveautes">%1$s: tap to see what\'s new and install it</string>
+    <string name="uy_updater_erreur">error %1$s</string>
+    <string name="uy_feedmodel_rien_suivre">Nothing to follow</string>
+    <string name="uy_feedmodel_deja_suivi_flux">“%1$s” is already followed in the Feed</string>
+    <string name="uy_feedmodel_suivi_flux_seras">“%1$s” followed in the Feed: you will be told as soon as a feed brings it</string>
+    <string name="uy_feedmodel_flux_ajoute">Feed “%1$s” added</string>
+    <string name="uy_feedmodel_ajout_impossible">Could not add: %1$s</string>
+    <string name="uy_feedmodel_aucun_flux_pret">No ready-made feed: turn on sites in Settings › Search</string>
+    <string name="uy_feedmodel_deja_suivi">Already followed</string>
+    <string name="uy_feedmodel_deja_suivis">Already followed</string>
+    <string name="uy_feedmodel_flux_ajoute_ils">%1$s feed(s) added: they will be read once BitTorrent is turned on</string>
+    <string name="uy_feedmodel_flux_ajoute_leurs">%1$s feed(s) added: their new items arrive in “All”</string>
+    <string name="uy_feedmodel_flux_importe">%1$s feed(s) imported</string>
+    <string name="uy_feedmodel_deja_present">, %1$s already there</string>
+    <string name="uy_feedmodel_fichier_opml_illisible">Unreadable OPML file: %1$s</string>
+    <string name="uy_feedmodel_flux_exporte">%1$s feed(s) exported</string>
+    <string name="uy_feedmodel_flux_personnel_laisse">, %1$s personal feed(s) left out (their address contains your key)</string>
+    <string name="uy_feedmodel_export_impossible">Could not export: %1$s</string>
+    <string name="uy_btautomationwatch_nouvelle_version_torrent">New version of a torrent?</string>
+    <string name="uy_btautomationwatch_quota_atteint_bittorrent">Quota reached: BitTorrent is paused on mobile data until %1$s.</string>
+    <string name="uy_btautomationwatch_quota_mois_approche">The monthly quota is getting close; BitTorrent will pause on mobile data once it is reached.</string>
+    <string name="uy_btautomationwatch_donnees_mobiles_quota">Mobile data: %1$s%% of the BitTorrent quota</string>
+    <string name="uy_btautomationwatch_quota_donnees_mobiles">Mobile data quota reached</string>
+    <string name="uy_btautomationwatch_bittorrent_pause_donnees">BitTorrent is paused on mobile data until %1$s. Wi-Fi is not counted.</string>
+    <string name="uy_btautomationwatch_automatisation_bittorrent">BitTorrent automation</string>
+    <string name="uy_updater_erreur_seule">error</string>
+    <string name="uy_updater_installation_impossible_detail">Could not install: %1$s</string>
+</resources>

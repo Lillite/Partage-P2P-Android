@@ -63,24 +63,32 @@ class TransferService : LifecycleService() {
                 .onFailure { fr.lillite.partage.core.Journal.e("Service", "Démarrage des réseaux", it) }
             // Every 2 s while something moves or the screen is on; once a minute when idle with
             // the screen off (NF-06: no wake-up more than once a minute). Periodic jobs go by time.
-            var lastRetry = 0L; var lastRss = 0L; var lastSaved = System.currentTimeMillis() - 30_000; var lastWidget = 0L
+            var lastRetry = 0L
+            var lastRss = 0L
+            var lastSaved = System.currentTimeMillis() - 30_000
+            var lastWidget = 0L
+            var wasOn = false
             var updates = 0
             while (isActive) {
                 val t = System.currentTimeMillis()
                 runCatching { update(app) }.onFailure { if (updates % 30 == 0) fr.lillite.partage.core.Journal.e("Service", "Mise à jour", it) }
                 updates++
+                TURNS.incrementAndGet()
                 if (t - lastRetry >= 60_000) { lastRetry = t; launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.engines.retryFailed() }; runCatching { app.engines.syncIpv6Firewall() } } }
                 if (t - lastRss >= 60_000 && rssRunning.compareAndSet(false, true)) { lastRss = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkRss() } } finally { rssRunning.set(false) } } } // each feed keeps its own interval
                 if (t - lastSaved >= 60_000 && savedRunning.compareAndSet(false, true)) { lastSaved = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkSavedSearches() }; runCatching { app.engines.checkWishes() } } finally { savedRunning.set(false) } } } // each saved search keeps its own interval
                 // PF-I5: the « affichage » step refreshes the widgets (and the notifications, in update) less often;
                 // the loop itself keeps its pace (holds, Wi-Fi only, retries). The limit is read by the engines.
                 val slower = app.engines.cpu.state.value.overlay.refreshFactor
-                if (t - lastWidget >= 10_000L * slower) {
+                // PF-G1: nothing is drawn for a screen that is off; the screen coming on redraws at once.
+                val on = screenOn()
+                if (WidgetPace.due(t, lastWidget, 10_000L * slower, on, wasOn)) {
                     lastWidget = t
                     runCatching { SpeedWidget.refresh(this@TransferService) }
                     Widgets.refreshAll(this@TransferService)
                 }
-                val pause = if (!lastBusy && !screenOn()) 60_000L else 2_000L
+                wasOn = on
+                val pause = WidgetPace.loopPause(lastBusy, on)
                 kotlinx.coroutines.withTimeoutOrNull(pause) { poke.receive() }
             }
         }
@@ -120,6 +128,8 @@ class TransferService : LifecycleService() {
         runCatching { unregisterReceiver(screenReceiver) }
         if (wake.isHeld) wake.release()
         if (wifi.isHeld) wifi.release()
+        fr.lillite.partage.diag.Locks.cpu.held(false)
+        fr.lillite.partage.diag.Locks.wifi.held(false)
         val app = application as PartageApp
         // nothing is held once the service is gone: no stale « Transferts en pause » banner
         app.engines.held.value = null
@@ -194,6 +204,8 @@ class TransferService : LifecycleService() {
         if (!awake && wake.isHeld) wake.release()
         if (awake && app.link.value == Link.WIFI && !wifi.isHeld) wifi.acquire()
         if ((!awake || app.link.value != Link.WIFI) && wifi.isHeld) wifi.release()
+        fr.lillite.partage.diag.Locks.cpu.held(wake.isHeld) // PF-G3: measured only
+        fr.lillite.partage.diag.Locks.wifi.held(wifi.isHeld)
 
         val down = list.sumOf { it.downRate }
         val up = list.sumOf { it.upRate }
@@ -216,8 +228,9 @@ class TransferService : LifecycleService() {
             try { runCatching { QuietHours.summaryIfDue(this@TransferService, prefs) } } finally { summarizing.set(false) }
         }
         // Rebuilding the notification every 2 s wakes the system UI for nothing: only on change.
-        if (notifyNow && text != lastText) {
-            lastText = text
+        val key = WidgetPace.notificationKey(text, prefs.ed2k, prefs.emule.altRates, prefs.emule.altPercent)
+        if (notifyNow && key != lastText) {
+            lastText = key
             getSystemService(NotificationManager::class.java).notify(ID, build(text))
         }
     }
@@ -266,6 +279,29 @@ class TransferService : LifecycleService() {
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Transferts", NotificationManager.IMPORTANCE_LOW))
     }
 
+    /** PF-G1: when the widgets are redrawn. */
+    internal object WidgetPace {
+        /** Screen on only; at once when it just came on, else every [every] ms. */
+        fun due(now: Long, last: Long, every: Long, screenOn: Boolean, wasOn: Boolean): Boolean =
+            screenOn && (!wasOn || now - last >= every)
+
+        /**
+         * PF-G5: the service loop's pace, unchanged by the battery work: every 2 s while something
+         * moves or the screen is on, once a minute when idle with the screen off (NF-06).
+         */
+        fun loopPause(busy: Boolean, screenOn: Boolean): Long = if (!busy && !screenOn) IDLE_PAUSE_MS else BUSY_PAUSE_MS
+
+        /**
+         * PF-G2: what the main notification shows; it is posted again only when this changes. The
+         * eMule rates button is part of it: switching the rates relabels the button at once.
+         */
+        fun notificationKey(text: String, ed2k: Boolean, altRates: Boolean, altPercent: Int): String =
+            if (ed2k) "$text|$altRates|$altPercent" else text
+
+        const val BUSY_PAUSE_MS = 2_000L
+        const val IDLE_PAUSE_MS = 60_000L
+    }
+
     companion object {
         /** PF-I5: the service loop's pace, times the « affichage » step's factor for the notifications. */
         private const val NOTIFY_EVERY_MS = 2_000L
@@ -273,6 +309,9 @@ class TransferService : LifecycleService() {
         /** The service is up (so « Tout arrêter » goes through it). */
         @Volatile var running = false
             private set
+
+        /** Turns of the service loop since the app started (PF-G4: the loop goes on in deep sleep). */
+        internal val TURNS = java.util.concurrent.atomic.AtomicLong()
 
         /** Transfers paused by a hold (Wi-Fi only, charger, battery): « arrêter quand tout est fini » counts them as unfinished (CF-88). */
         val AUTO_PAUSED: MutableSet<Pair<fr.lillite.partage.core.NetworkId, String>> = java.util.concurrent.ConcurrentHashMap.newKeySet()

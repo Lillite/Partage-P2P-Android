@@ -7,15 +7,24 @@ import fr.lillite.partage.core.MergedHit
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.TransferState
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import java.io.File
 
 /** Lot 1a of the BitTorrent tab: what the list rows, the tools and the search badge decide. */
 class BtTabTest {
+    // lot L3: the lines are read from the strings files; the test checks the French ones
+    @Before fun french() = fr.lillite.partage.i18n.SourceTexts.useFrench()
+
+    @After fun done() {
+        fr.lillite.partage.i18n.AppText.forTests = null
+    }
+
     private fun t(
         id: String = "a", state: TransferState = TransferState.DOWNLOADING, progress: Float = 0.5f, error: String? = null,
         trackers: List<String> = emptyList(), private: Boolean = false, category: String = "", queue: Int = 2,

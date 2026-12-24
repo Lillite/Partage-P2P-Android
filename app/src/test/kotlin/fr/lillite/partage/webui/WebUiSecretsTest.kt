@@ -25,8 +25,11 @@ class WebUiSecretsTest {
         assertEquals(64, full.length)
         assertFalse(disk().contains("motdepasse") || disk().contains(full))
         val again = WebUiSecrets(dir, seal, open)
-        assertEquals("motdepasse", again.state.value.password)
-        assertEquals("invite123", again.state.value.guest)
+        // only salted slow hashes are kept, never the passwords
+        assertEquals("", again.state.value.password)
+        assertTrue(again.state.value.passwordHash()!!.matches("motdepasse"))
+        assertTrue(again.state.value.guestPasswordHash()!!.matches("invite123"))
+        assertFalse(open(File(dir, "webui-secrets.bin").readBytes()).decodeToString().contains("motdepasse"))
         assertEquals(listOf(true, false), again.apiKeys().map { it.full })
         again.removeKey(read)
         assertEquals(listOf(full), WebUiSecrets(dir, seal, open).apiKeys().map { it.secret })
@@ -47,23 +50,66 @@ class WebUiSecretsTest {
         val s = WebUiSecrets(dir, seal, open)
         assertTrue(runCatching { s.setPasswords("court", "") }.isFailure)
         assertTrue(runCatching { s.setPasswords("motdepasse", "motdepasse") }.isFailure)
-        s.setPasswords("motdepasse", "")
-        assertEquals("", s.state.value.guest)
+        s.setPasswords("motdepasse", "invite123")
+        // empty fields keep both passwords (the port can be saved without typing them again)
+        s.setPasswords("", "")
+        assertTrue(s.state.value.passwordHash()!!.matches("motdepasse") && s.state.value.guestPasswordHash()!!.matches("invite123"))
+        // the rules still hold against the kept ones, known only by their hash
+        assertTrue(runCatching { s.setPasswords("", "motdepasse") }.isFailure)
+        assertTrue(runCatching { s.setPasswords("invite123", "") }.isFailure)
+        s.setPasswords("", "autreinvite")
+        assertTrue(s.state.value.guestPasswordHash()!!.matches("autreinvite"))
+        s.setPasswords("", "", removeGuest = true)
+        assertFalse(s.state.value.guestSet)
+        assertTrue(s.state.value.passwordSet)
+        assertTrue(runCatching { WebUiSecrets(File(dir, "vide"), seal, open).setPasswords("", "") }.isFailure)
+    }
+
+    @Test fun migratingTheSamePasswordAgainKeepsItsHash() {
+        val s = WebUiSecrets(dir, seal, open)
+        assertTrue(s.migrate("motdepasse", "invite123"))
+        val first = s.state.value
+        // the same values again (fields not emptied yet): same hashes, so the interface does not restart
+        assertTrue(s.migrate("motdepasse", "invite123"))
+        assertEquals(first.hash, s.state.value.hash)
+        assertEquals(first.guestHash, s.state.value.guestHash)
+    }
+
+    @Test fun anEarlierFileThatCannotBeRewrittenKeepsItsPasswords() {
+        File(dir, "webui-secrets.bin").writeBytes(seal("""{"password":"motdepasse","guest":"","keys":[]}""".encodeToByteArray()))
+        val s = WebUiSecrets(dir, { error("Keystore plein") }, open)
+        // nothing lost: the clear value stays usable until it can be hashed
+        assertEquals("motdepasse", s.state.value.password)
+        assertFalse(s.state.value.passwordSet)
+    }
+
+    @Test fun anEarlierFileIsHashedOnFirstRead() {
+        // as written by the version that sealed the passwords themselves
+        File(dir, "webui-secrets.bin").writeBytes(seal("""{"password":"motdepasse","guest":"invite123","keys":[]}""".encodeToByteArray()))
+        val s = WebUiSecrets(dir, seal, open)
+        assertTrue(s.state.value.passwordHash()!!.matches("motdepasse"))
+        assertTrue(s.state.value.guestPasswordHash()!!.matches("invite123"))
+        val disk = open(File(dir, "webui-secrets.bin").readBytes()).decodeToString()
+        assertFalse("mot de passe resté en clair : $disk", disk.contains("motdepasse") || disk.contains("invite123"))
     }
 
     @Test fun migrationEmptiesTheClearFieldsOnlyWhenReadBack() {
         val s = WebUiSecrets(dir, seal, open)
         assertTrue(s.migrate("motdepasse", "invite123"))
-        assertEquals("motdepasse", WebUiSecrets(dir, seal, open).state.value.password)
+        assertTrue(WebUiSecrets(dir, seal, open).state.value.passwordHash()!!.matches("motdepasse"))
         // a clear value written after the migration (an older screen) is the newer one: it wins
         assertTrue(s.migrate("nouveaumotdepasse", ""))
-        assertEquals("nouveaumotdepasse", WebUiSecrets(dir, seal, open).state.value.password)
+        assertTrue(WebUiSecrets(dir, seal, open).state.value.passwordHash()!!.matches("nouveaumotdepasse"))
         // a Keystore that cannot open what it sealed: the clear fields are kept
         val broken = WebUiSecrets(File(dir, "b"), seal) { error("Keystore effacé") }
         assertFalse(broken.migrate("motdepasse", ""))
-        // an unreadable file never opens the interface with an empty password
+        // and the sealed file it could not open is never put in place
+        assertFalse(File(dir, "b/webui-secrets.bin").exists())
+        // an unreadable file (Keystore reset) never opens the interface with an empty password
+        WebUiSecrets(File(dir, "b"), seal, open).setPasswords("motdepasse", "")
         val later = WebUiSecrets(File(dir, "b"), seal) { error("Keystore effacé") }
         assertTrue(later.unreadable)
         assertEquals("", later.state.value.password)
+        assertFalse(later.state.value.passwordSet)
     }
 }

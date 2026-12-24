@@ -42,8 +42,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import fr.lillite.partage.R
 import fr.lillite.partage.TorrentFilesModel
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.search.seedbox.SeedboxConfig
 import fr.lillite.partage.search.seedbox.SeedboxInfo
 import fr.lillite.partage.search.seedbox.SeedboxKind
@@ -56,42 +58,25 @@ import kotlinx.coroutines.withContext
 /** How to get the address and the credentials of each client, with its official page (checked). */
 private fun guide(kind: SeedboxKind): Pair<String, String> = when (kind) {
     SeedboxKind.QBITTORRENT ->
-        "1. Dans qBittorrent : Outils › Options › Interface Web, cochez « Interface utilisateur Web ».\n" +
-            "2. Notez le port, l'identifiant et le mot de passe. À partir de la version 5.2, vous pouvez à la place " +
-            "générer une clé d'API (section « Clé d'API », bouton Générer) et la coller dans le champ du mot de passe : elle commence par qbt_.\n" +
-            "3. Seedbox louée : l'adresse et les identifiants sont dans le tableau de bord de l'hébergeur, rubrique qBittorrent." to
+        appText(R.string.bt_seedboxui_qbittorrent_outils_options) to
             "https://github.com/qbittorrent/qBittorrent/wiki/API-Key-Authentication-(%E2%89%A5v5.2.0)"
     SeedboxKind.TRANSMISSION ->
-        "1. Activez l'accès à distance de Transmission (Préférences › À distance, ou rpc_enabled dans settings.json). Port par défaut : 9091.\n" +
-            "2. Si un mot de passe est demandé (rpc_authentication_required), utilisez rpc_username et rpc_password.\n" +
-            "3. Si Transmission refuse l'appareil, ajoutez son adresse à rpc_whitelist, ou le nom de la seedbox à rpc_host_whitelist. " +
-            "Seedbox louée : tout est dans le tableau de bord de l'hébergeur." to
+        appText(R.string.bt_seedboxui_activez_acces_distance) to
             "https://github.com/transmission/transmission/blob/main/docs/Editing-Configuration-Files.md"
     SeedboxKind.DELUGE ->
-        "1. Lancez l'interface web de Deluge (deluge-web, port 8112 par défaut).\n" +
-            "2. Il n'y a pas d'identifiant : seulement le mot de passe de l'interface web. S'il n'a jamais été changé, " +
-            "c'est « deluge » : changez-le dans l'interface web (Préférences › Interface).\n" +
-            "3. Seedbox louée : l'adresse et le mot de passe sont dans le tableau de bord de l'hébergeur, rubrique Deluge." to
+        appText(R.string.bt_seedboxui_lancez_interface_web) to
             "https://deluge.readthedocs.io/en/latest/devguide/how-to/curl-jsonrpc.html"
     SeedboxKind.RTORRENT ->
-        "1. Il faut l'adresse XML-RPC de rTorrent, pas celle de la page ruTorrent : le plus souvent https://votre-seedbox/RPC2.\n" +
-            "2. L'identifiant et le mot de passe sont ceux qui protègent cette adresse (souvent les mêmes que pour ruTorrent).\n" +
-            "3. Seedbox louée : l'adresse « XML-RPC » ou « RPC2 » est donnée dans le tableau de bord de l'hébergeur." to
+        appText(R.string.bt_seedboxui_faut_adresse_xml) to
             "https://rtorrent-docs.readthedocs.io/en/latest/cmd-ref.html"
     SeedboxKind.FLOOD ->
-        "1. L'adresse est celle de la page Flood (port 3000 par défaut).\n" +
-            "2. L'identifiant et le mot de passe sont ceux de votre compte Flood (créé au premier lancement).\n" +
-            "3. Seedbox louée : tout est dans le tableau de bord de l'hébergeur, rubrique Flood." to
+        appText(R.string.bt_seedboxui_adresse_celle_page) to
             "https://github.com/jesec/flood"
     SeedboxKind.ARIA2 ->
-        "1. aria2 doit tourner avec --enable-rpc ; l'adresse est http://ordinateur:6800/jsonrpc (port 6800 par défaut).\n" +
-            "2. Le « mot de passe » est le jeton choisi avec --rpc-secret (sans le préfixe token:). Pas d'identifiant.\n" +
-            "3. Pour l'utiliser depuis le téléphone, ajoutez --rpc-listen-all=true." to
+        appText(R.string.bt_seedboxui_aria_doit_tourner) to
             "https://aria2.github.io/manual/en/html/aria2c.html"
     SeedboxKind.SYNOLOGY ->
-        "1. Installez Download Station sur le NAS (Centre de paquets). L'adresse est celle de DSM, par exemple https://nas:5001.\n" +
-            "2. Utilisez un compte DSM qui a le droit d'utiliser Download Station.\n" +
-            "3. Si ce compte a la validation en deux étapes, créez un compte dédié sans elle pour l'appli. Le dossier commence par un dossier partagé (ex. : downloads/films). Le certificat auto-signé livré avec DSM est refusé : installez un certificat valide (Let's Encrypt, dans DSM) ou utilisez l'adresse http:// du réseau local." to
+        appText(R.string.bt_seedboxui_installez_download_station) to
             "https://global.download.synology.com/download/Document/Software/DeveloperGuide/Package/DownloadStation/All/enu/Synology_Download_Station_Web_API.pdf"
 }
 
@@ -120,30 +105,30 @@ fun SeedboxEditor(initial: SeedboxConfig?, onDone: (SeedboxConfig?) -> Unit) {
 
     AlertDialog(
         onDismissRequest = { onDone(null) },
-        title = { Text(if (initial == null) "Ajouter une seedbox" else "Modifier la seedbox") },
+        title = { Text(if (initial == null) appText(R.string.bt_seedboxui_ajouter_seedbox) else appText(R.string.bt_seedboxui_modifier_seedbox)) },
         text = {
             Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
-                Text("Client installé sur la seedbox", style = MaterialTheme.typography.labelLarge)
+                Text(appText(R.string.bt_seedboxui_client_installe_seedbox), style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SeedboxKind.entries.forEach { k -> FilterChip(k == kind, { kind = k; result = null }, label = { Text(k.label) }) }
                 }
-                OutlinedTextField(name, { name = it }, label = { Text("Nom (pour vous)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(name, { name = it }, label = { Text(appText(R.string.bt_seedboxui_nom_vous)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
-                    url, { url = it; result = null }, label = { Text("Adresse de l'interface web") },
+                    url, { url = it; result = null }, label = { Text(appText(R.string.bt_seedboxui_adresse_interface_web)) },
                     placeholder = { Text(kind.example) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
                 )
                 if (!kind.secretOnly) {
-                    OutlinedTextField(user, { user = it; result = null }, label = { Text("Identifiant") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(user, { user = it; result = null }, label = { Text(appText(R.string.bt_seedboxui_identifiant)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
                 OutlinedTextField(
                     secret, { secret = it; result = null },
                     label = {
                         Text(
                             when (kind) {
-                                SeedboxKind.QBITTORRENT -> "Mot de passe ou clé d'API (qbt_…)"
-                                SeedboxKind.ARIA2 -> "Jeton secret (rpc-secret)"
-                                else -> "Mot de passe"
+                                SeedboxKind.QBITTORRENT -> appText(R.string.bt_seedboxui_mot_passe_cle)
+                                SeedboxKind.ARIA2 -> appText(R.string.bt_seedboxui_jeton_secret_rpc)
+                                else -> appText(R.string.bt_seedboxui_mot_passe)
                             },
                         )
                     },
@@ -153,18 +138,18 @@ fun SeedboxEditor(initial: SeedboxConfig?, onDone: (SeedboxConfig?) -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AssistChip({ show = !show }, label = { Text(if (show) "Masquer" else "Afficher") })
+                    AssistChip({ show = !show }, label = { Text(if (show) appText(R.string.bt_seedboxui_masquer) else appText(R.string.bt_seedboxui_afficher)) })
                     AssistChip({
                         (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
                             ?.getItemAt(0)?.coerceToText(ctx)?.toString()?.trim()?.let { secret = it; result = null }
-                    }, label = { Text("Coller") })
-                    AssistChip({ help = !help }, label = { Text("Comment obtenir ces informations ?") })
+                    }, label = { Text(appText(R.string.bt_seedboxui_coller)) })
+                    AssistChip({ help = !help }, label = { Text(appText(R.string.bt_seedboxui_comment_obtenir_ces)) })
                 }
                 if (help) {
                     val (steps, link) = guide(kind)
                     Text(steps, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
                     Text(
-                        "Page officielle", Modifier.clickable { runCatching { uri.openUri(link) } }.padding(vertical = 6.dp),
+                        appText(R.string.bt_seedboxui_page_officielle), Modifier.clickable { runCatching { uri.openUri(link) } }.padding(vertical = 6.dp),
                         color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge,
                     )
                 }
@@ -179,21 +164,21 @@ fun SeedboxEditor(initial: SeedboxConfig?, onDone: (SeedboxConfig?) -> Unit) {
                     scope.launch {
                         result = runCatching { withContext(Dispatchers.IO) { Seedboxes.client(current()).test() } }.fold(
                             { describe(it) },
-                            { "Échec : " + Journal.redact(it.message ?: "erreur") },
+                            { appText(R.string.bt_seedboxui_echec, Journal.redact(it.message ?: appText(R.string.bt_torrentfileactions_erreur))) },
                         )
                         testing = false
                     }
-                }, enabled = url.isNotBlank() && !testing) { Text("Tester") }
-                TextButton({ onDone(current()) }, enabled = url.isNotBlank()) { Text("Enregistrer") }
+                }, enabled = url.isNotBlank() && !testing) { Text(appText(R.string.bt_seedboxui_tester)) }
+                TextButton({ onDone(current()) }, enabled = url.isNotBlank()) { Text(appText(R.string.bt_btautomationparts_enregistrer)) }
             }
         },
-        dismissButton = { TextButton({ onDone(null) }) { Text("Annuler") } },
+        dismissButton = { TextButton({ onDone(null) }) { Text(appText(R.string.bt_addtorrentscreen_annuler)) } },
     )
 }
 
-private fun describe(i: SeedboxInfo) = "Connexion réussie : ${i.version}" +
-    (if (i.defaultFolder.isNotBlank()) "\nDossier par défaut : ${i.defaultFolder}" else "") +
-    (if (i.labels.isNotEmpty()) "\nCatégories : ${i.labels.take(8).joinToString()}" else "")
+private fun describe(i: SeedboxInfo) = appText(R.string.bt_seedboxui_connexion_reussie, i.version) +
+    (if (i.defaultFolder.isNotBlank()) appText(R.string.bt_seedboxui_dossier_defaut, i.defaultFolder) else "") +
+    (if (i.labels.isNotEmpty()) appText(R.string.bt_seedboxui_categories, i.labels.take(8).joinToString()) else "")
 
 /** Réglages › Seedbox: the list, with add, change, delete. */
 @Composable
@@ -204,9 +189,7 @@ fun SeedboxSettings(files: TorrentFilesModel) {
     var deleting by remember { mutableStateOf<SeedboxConfig?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text(
-            "Une seedbox est un client torrent qui tourne ailleurs (serveur loué, ordinateur, NAS). « Envoyer à ma seedbox » " +
-                "lui transmet un torrent pour qu'elle le télécharge à la place du téléphone. Les mots de passe sont chiffrés " +
-                "par une clé qui ne quitte jamais le téléphone.",
+            appText(R.string.bt_seedboxui_seedbox_client_torrent),
             style = MaterialTheme.typography.bodySmall,
         )
         list.forEach { c ->
@@ -216,20 +199,20 @@ fun SeedboxSettings(files: TorrentFilesModel) {
                     Text(c.name, fontWeight = FontWeight.SemiBold)
                     Text("${c.kind.label} · ${c.url}", style = MaterialTheme.typography.bodySmall)
                 }
-                TextButton({ deleting = c }) { Text("Supprimer") }
+                TextButton({ deleting = c }) { Text(appText(R.string.bt_seedboxui_supprimer)) }
             }
         }
-        TextButton({ adding = true }, Modifier.padding(top = 8.dp)) { Text("Ajouter une seedbox") }
+        TextButton({ adding = true }, Modifier.padding(top = 8.dp)) { Text(appText(R.string.bt_seedboxui_ajouter_seedbox)) }
     }
     if (adding) SeedboxEditor(null) { c -> c?.let(files.seedboxes::save); adding = false }
     editing?.let { e -> SeedboxEditor(e) { c -> c?.let(files.seedboxes::save); editing = null } }
     deleting?.let { d ->
         AlertDialog(
             onDismissRequest = { deleting = null },
-            title = { Text("Supprimer « ${d.name} » ?") },
-            text = { Text("L'adresse et le mot de passe enregistrés pour cette seedbox sont effacés du téléphone. Rien ne change sur la seedbox.") },
-            confirmButton = { TextButton({ files.seedboxes.remove(d.id); deleting = null }) { Text("Supprimer") } },
-            dismissButton = { TextButton({ deleting = null }) { Text("Annuler") } },
+            title = { Text(appText(R.string.bt_seedboxui_supprimer2, d.name)) },
+            text = { Text(appText(R.string.bt_seedboxui_adresse_mot_passe)) },
+            confirmButton = { TextButton({ files.seedboxes.remove(d.id); deleting = null }) { Text(appText(R.string.bt_seedboxui_supprimer)) } },
+            dismissButton = { TextButton({ deleting = null }) { Text(appText(R.string.bt_addtorrentscreen_annuler)) } },
         )
     }
 }
@@ -269,11 +252,11 @@ fun SeedboxSendDialog(files: TorrentFilesModel, step: TorrentFilesModel.Step.See
     }
     AlertDialog(
         onDismissRequest = files::cancel,
-        title = { Text("Envoyer à ma seedbox") },
+        title = { Text(appText(R.string.bt_seedboxui_envoyer_seedbox)) },
         text = {
             Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
                 Text(step.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                Text(if (step.ready != null) "Le fichier .torrent est envoyé tel quel." else "Le lien magnet est envoyé : la seedbox cherche elle-même les pairs.", style = MaterialTheme.typography.bodySmall)
+                Text(if (step.ready != null) appText(R.string.bt_seedboxui_fichier_torrent_envoye) else appText(R.string.bt_seedboxui_lien_magnet_envoye), style = MaterialTheme.typography.bodySmall)
                 list.forEach { c ->
                     Row(Modifier.fillMaxWidth().clickable { picked = if (c.id in ticked) ticked - c.id else ticked + c.id }, verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(c.id in ticked, { on -> picked = if (on) ticked + c.id else ticked - c.id })
@@ -284,37 +267,37 @@ fun SeedboxSendDialog(files: TorrentFilesModel, step: TorrentFilesModel.Step.See
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AssistChip({ adding = true }, label = { Text("Ajouter une seedbox") })
-                    if (ticked.size == 1) AssistChip({ options = !options }, label = { Text("Options d'envoi…") })
+                    AssistChip({ adding = true }, label = { Text(appText(R.string.bt_seedboxui_ajouter_seedbox)) })
+                    if (ticked.size == 1) AssistChip({ options = !options }, label = { Text(appText(R.string.bt_seedboxui_options_envoi)) })
                 }
                 if (options && ticked.size == 1) {
                     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
                     val folders = info?.folders.orEmpty()
                     if (folders.isNotEmpty()) {
-                        Text("Dossier sur la seedbox", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelLarge)
+                        Text(appText(R.string.bt_seedboxui_dossier_seedbox), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelLarge)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(folder.isEmpty(), { folder = "" }, label = { Text("Par défaut") })
+                            FilterChip(folder.isEmpty(), { folder = "" }, label = { Text(appText(R.string.bt_seedboxui_defaut)) })
                             folders.forEach { f -> FilterChip(folder == f, { folder = f }, label = { Text(f) }) }
                         }
                     }
                     // Typing a folder stays possible, as a second choice.
-                    OutlinedTextField(folder, { folder = it }, label = { Text("Autre dossier (facultatif)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(folder, { folder = it }, label = { Text(appText(R.string.bt_seedboxui_autre_dossier_facultatif)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     val labels = info?.labels.orEmpty()
                     if (first?.kind?.supportsLabel == false) {
                         // aria2 and Download Station keep no label: nothing to choose.
                     } else if (labels.isNotEmpty()) {
-                        Text("Catégorie ou étiquette", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelLarge)
+                        Text(appText(R.string.bt_seedboxui_categorie_etiquette), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelLarge)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(label.isEmpty(), { label = "" }, label = { Text("Aucune") })
+                            FilterChip(label.isEmpty(), { label = "" }, label = { Text(appText(R.string.bt_seedboxui_aucune)) })
                             labels.forEach { l -> FilterChip(label == l, { label = l }, label = { Text(l) }) }
                         }
                     } else {
-                        OutlinedTextField(label, { label = it }, label = { Text("Catégorie ou étiquette (facultatif)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(label, { label = it }, label = { Text(appText(R.string.bt_seedboxui_categorie_etiquette_facultatif)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) { Text("Ajouter en pause", Modifier.weight(1f)); Switch(paused, { paused = it }) }
+                    Row(verticalAlignment = Alignment.CenterVertically) { Text(appText(R.string.bt_seedboxui_ajouter_pause), Modifier.weight(1f)); Switch(paused, { paused = it }) }
                     // Only the clients that have a sequential mode get the switch.
                     if (first?.kind in setOf(SeedboxKind.QBITTORRENT, SeedboxKind.DELUGE, SeedboxKind.FLOOD)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) { Text("Téléchargement séquentiel", Modifier.weight(1f)); Switch(sequential, { sequential = it }) }
+                        Row(verticalAlignment = Alignment.CenterVertically) { Text(appText(R.string.bt_seedboxui_telechargement_sequentiel), Modifier.weight(1f)); Switch(sequential, { sequential = it }) }
                     }
                 }
             }
@@ -326,8 +309,8 @@ fun SeedboxSendDialog(files: TorrentFilesModel, step: TorrentFilesModel.Step.See
                 // The options chosen become this seedbox's defaults for the next sends.
                 if (options && targets.size == 1 && chosen != targets[0].defaults) files.seedboxes.save(targets[0].copy(defaults = chosen))
                 files.sendToSeedboxes(targets) { c -> if (options && targets.size == 1) chosen else c.defaults }
-            }, enabled = ticked.isNotEmpty()) { Text("Envoyer") }
+            }, enabled = ticked.isNotEmpty()) { Text(appText(R.string.bt_seedboxui_envoyer)) }
         },
-        dismissButton = { TextButton(files::cancel) { Text("Annuler") } },
+        dismissButton = { TextButton(files::cancel) { Text(appText(R.string.bt_addtorrentscreen_annuler)) } },
     )
 }

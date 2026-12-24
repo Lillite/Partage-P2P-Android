@@ -79,6 +79,7 @@ private fun WebUiPage(vm: MainViewModel, store: WebUiSecrets) {
         WebUiNetworks(vm)
         WToggle(stringResource(R.string.webui_mdns), stringResource(R.string.webui_mdns_resume), s.webUiMdns, "webui-mdns") { v -> vm.update { it.copy(webUiMdns = v) } }
         WSmall(stringResource(R.string.webui_protection))
+        WebSharesSection(vm)
     }
     message?.takeIf { it.isNotBlank() }?.let { m ->
         AlertDialog(onDismissRequest = { message = null }, text = { Text(m) }, confirmButton = { TextButton({ message = null }) { Text(stringResource(R.string.webui_fermer)) } })
@@ -118,8 +119,13 @@ private fun WebUiState(vm: MainViewModel, mdnsName: String?) {
 private fun Passwords(vm: MainViewModel, secrets: WebUiSecrets.State, say: (String) -> Unit) {
     val s by vm.settings.collectAsState()
     val scope = rememberCoroutineScope()
-    var pass by remember { mutableStateOf(secrets.password) }
-    var guest by remember { mutableStateOf(secrets.guest) }
+    // only the passwords' hashes are kept: the fields start empty, and an empty field keeps its password
+    var pass by remember { mutableStateOf("") }
+    var guest by remember { mutableStateOf("") }
+    val passSet = vm.engines.webUiPasswordSet
+    val guestSet = secrets.guestSet
+    // hashing takes a moment: no second tap, and nothing typed meanwhile is erased
+    var busy by remember { mutableStateOf(false) }
     var port by remember { mutableStateOf(s.webUiPort.toString()) }
     val saved = stringResource(R.string.webui_enregistre)
     val failed = stringResource(R.string.webui_err_mdp)
@@ -127,6 +133,11 @@ private fun Passwords(vm: MainViewModel, secrets: WebUiSecrets.State, say: (Stri
         OutlinedTextField(
             pass, { pass = it }, Modifier.weight(1f).testTag("webui-mdp"), label = { Text(stringResource(R.string.webui_mdp)) },
             singleLine = true, visualTransformation = PasswordVisualTransformation(),
+            supportingText = if (passSet) {
+                { Text(stringResource(R.string.webui_mdp_garde)) }
+            } else {
+                null
+            },
         )
         OutlinedTextField(
             port, { port = it.filter(Char::isDigit).take(5) }, Modifier.padding(start = 8.dp).weight(0.5f).testTag("webui-port"),
@@ -136,20 +147,51 @@ private fun Passwords(vm: MainViewModel, secrets: WebUiSecrets.State, say: (Stri
     OutlinedTextField(
         guest, { guest = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("webui-invite"),
         label = { Text(stringResource(R.string.webui_mdp_invite)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-        supportingText = { Text(stringResource(R.string.webui_mdp_invite_aide)) },
+        supportingText = { Text(stringResource(if (guestSet) R.string.webui_mdp_invite_garde else R.string.webui_mdp_invite_aide)) },
     )
-    if (vm.engines.webUiPasswordSet) WSmall(stringResource(R.string.webui_mdp_scelle))
+    if (passSet) WSmall(stringResource(R.string.webui_mdp_scelle))
     TextButton(
         {
             vm.update { it.copy(webUiPort = (port.toIntOrNull() ?: DEFAULT_PORT).coerceIn(MIN_PORT, MAX_PORT)) }
+            val sent = pass to guest
+            busy = true
             scope.launch {
-                val r = withContext(Dispatchers.IO) { runCatching { vm.engines.setWebUiPasswords(pass, guest) } }
+                val r = withContext(Dispatchers.IO) { runCatching { vm.engines.setWebUiPasswords(sent.first, sent.second) } }
+                busy = false
+                if (r.isSuccess && pass == sent.first) pass = ""
+                if (r.isSuccess && guest == sent.second) guest = ""
                 say(if (r.isSuccess) saved else failed)
             }
         },
         Modifier.padding(horizontal = 8.dp).testTag("webui-enregistrer"),
-        enabled = pass.length >= MIN_PASSWORD && (guest.isEmpty() || (guest.length >= MIN_PASSWORD && guest != pass)),
+        enabled = !busy && (pass.length >= MIN_PASSWORD || (pass.isEmpty() && passSet)) && (guest.isEmpty() || (guest.length >= MIN_PASSWORD && guest != pass)),
     ) { Text(stringResource(R.string.webui_enregistrer)) }
+    // the screen's scope: the button leaves the screen as soon as the guest is gone
+    if (guestSet && passSet) RemoveGuest(vm, scope, say)
+}
+
+/** Ends the guest account, after a confirmation. */
+@Composable
+private fun RemoveGuest(vm: MainViewModel, scope: kotlinx.coroutines.CoroutineScope, say: (String) -> Unit) {
+    var asking by remember { mutableStateOf(false) }
+    val removed = stringResource(R.string.webui_invite_retire)
+    val failed = stringResource(R.string.webui_err_mdp)
+    TextButton({ asking = true }, Modifier.padding(horizontal = 8.dp).testTag("webui-retirer-invite")) { Text(stringResource(R.string.webui_retirer_invite)) }
+    if (!asking) return
+    AlertDialog(
+        onDismissRequest = { asking = false },
+        text = { Text(stringResource(R.string.webui_retirer_invite_question)) },
+        confirmButton = {
+            TextButton({
+                asking = false
+                scope.launch {
+                    val r = withContext(Dispatchers.IO) { runCatching { vm.engines.setWebUiPasswords("", "", removeGuest = true) } }
+                    say(if (r.isSuccess) removed else failed)
+                }
+            }) { Text(stringResource(R.string.webui_retirer_invite)) }
+        },
+        dismissButton = { TextButton({ asking = false }) { Text(stringResource(R.string.webui_annuler_invite)) } },
+    )
 }
 
 @Composable

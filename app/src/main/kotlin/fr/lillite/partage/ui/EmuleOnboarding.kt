@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
+import fr.lillite.partage.i18n.appText
 
 /**
  * EM-20 to EM-22: eMule in three sentences, the automatic profile already chosen (and why), eMule
@@ -45,48 +47,56 @@ fun EmuleStep(vm: MainViewModel) {
     // EM-21: eMule starts here, so that the user sees it connect
     LaunchedEffect(Unit) { if (!st.running) runCatching { vm.ensureRunning() } }
     StepTitle("eMule")
-    StepText("eMule est un vieux réseau de partage, idéal pour les fichiers anciens ou rares. Il a deux parties : des serveurs, et Kad, le réseau sans serveur.")
-    StepText("Tout est déjà réglé : l'appli se connecte seule, ouvre les ports de ta box si elle le permet, et choisit les réglages pour ton téléphone.")
-    StepText("Tu peux télécharger tout de suite ; les sources arrivent en quelques minutes.")
+    StepText(appText(R.string.em_emuleonboarding_emule_vieux_reseau))
+    StepText(appText(R.string.em_emuleonboarding_tout_deja_regle))
+    StepText(appText(R.string.em_emuleonboarding_peux_telecharger_tout))
     val choice = remember(e.profile, e.profileAuto) { vm.emuleAutoChoice() }
     val profile = fr.lillite.partage.EmuleProfile.of(e.profile)
-    Text(if (e.profileAuto) "Profil : Automatique (${profile.label})" else "Profil : ${profile.label}", fontWeight = FontWeight.SemiBold)
-    Text(if (e.profileAuto) choice.reason else profile.help, style = MaterialTheme.typography.bodySmall)
-    TextButton({ profiles = true }) { Text("Choisir un autre profil") }
+    Text(if (e.profileAuto) appText(R.string.em_emuleonboarding_profil_automatique, profile.shownLabel) else appText(R.string.em_emuleonboarding_profil, profile.shownLabel), fontWeight = FontWeight.SemiBold)
+    Text(if (e.profileAuto) choice.shownReason else profile.shownHelp, style = MaterialTheme.typography.bodySmall)
+    TextButton({ profiles = true }) { Text(appText(R.string.em_emuleonboarding_choisir_autre_profil)) }
     // EM-21: live lines, with the plain words of the health check
-    Text("En direct", fontWeight = FontWeight.SemiBold)
-    Text(if (st.knownServers > 0) "Liste des serveurs chargée : ${st.knownServers} serveurs" else "Liste des serveurs : chargement…", style = MaterialTheme.typography.bodySmall)
+    Text(appText(R.string.em_emuleonboarding_direct), fontWeight = FontWeight.SemiBold)
+    Text(if (st.knownServers > 0) appText(R.string.em_emuleonboarding_liste_serveurs_chargee, st.knownServers) else appText(R.string.em_emuleonboarding_liste_serveurs_chargement), style = MaterialTheme.typography.bodySmall)
     if (s.ed2k) Text(
-        st.server?.let { "Connecté à ${it.server.name}" } ?: st.connecting?.let { "Connexion à ${it.name}…" } ?: if (st.running) "Recherche d'un serveur…" else "eMule démarre…",
+        st.server?.let { appText(R.string.em_emuleonboarding_connecte, it.server.name) }
+            ?: st.connecting?.let { appText(R.string.em_emuleserverstab_connexion2, it.name) }
+            ?: if (st.running) appText(R.string.em_emuleonboarding_recherche_serveur) else appText(R.string.em_emuleonboarding_emule_demarre),
         style = MaterialTheme.typography.bodySmall,
     )
-    if (s.kad) Text(st.kad?.let { "Kad : ${it.contacts} contacts" + if (it.firewalled) ", derrière un pare-feu" else ", ouvert" } ?: "Kad démarre…", style = MaterialTheme.typography.bodySmall)
+    if (s.kad) {
+        Text(
+            st.kad?.let { appText(R.string.em_emuleonboarding_kad_contacts, it.contacts) + if (it.firewalled) appText(R.string.em_emuleonboarding_derriere_pare_feu) else appText(R.string.em_emuleonboarding_ouvert) }
+                ?: appText(R.string.em_emuleonboarding_kad_demarre),
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
     st.server?.let { srv ->
-        Text(if (srv.highId) "ID haute" else "ID basse", fontWeight = FontWeight.SemiBold)
+        Text(if (srv.highId) appText(R.string.em_emuleserverstab_haute) else appText(R.string.em_emuleonboarding_basse), fontWeight = FontWeight.SemiBold)
         Text(
             if (srv.highId) fr.lillite.partage.ed2k.EmuleHealth.HIGH_ID
             else fr.lillite.partage.ed2k.EmuleHealth.LOW_ID + if (link == fr.lillite.partage.Link.MOBILE) " " + fr.lillite.partage.ed2k.EmuleHealth.CGNAT else "",
             style = MaterialTheme.typography.bodySmall,
         )
     }
-    TextButton({ health = true }) { Text("Voir l'état complet d'eMule") }
+    TextButton({ health = true }) { Text(appText(R.string.em_emuleonboarding_voir_etat_complet)) }
     // EM-22: on by default (maintainer's rule: everything at full)
     StepSwitch(
-        "eMule aussi en données mobiles",
-        "Consomme du forfait. En 4G/5G l'opérateur partage ton adresse (CGNAT) : ID basse presque sûre, mais eMule marche.",
+        appText(R.string.em_emuleonboarding_emule_aussi_donnees),
+        appText(R.string.em_emuleonboarding_consomme_forfait_operateur),
         e.onMobile,
     ) { v -> vm.updateEmule { it.copy(onMobile = v) } }
     if (profiles) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { profiles = false },
-            title = { Text("Profil eMule") },
+            title = { Text(appText(R.string.em_emuleonboarding_profil_emule)) },
             text = {
                 Column {
-                    TextButton({ vm.applyEmuleAuto(); profiles = false }) { Text("Automatique (conseillé) : " + choice.profile.label) }
-                    fr.lillite.partage.EmuleProfile.entries.forEach { p -> TextButton({ vm.applyEmuleProfile(p); profiles = false }) { Text(p.label) } }
+                    TextButton({ vm.applyEmuleAuto(); profiles = false }) { Text(appText(R.string.em_emuleonboarding_automatique_conseille) + choice.profile.shownLabel) }
+                    fr.lillite.partage.EmuleProfile.entries.forEach { p -> TextButton({ vm.applyEmuleProfile(p); profiles = false }) { Text(p.shownLabel) } }
                 }
             },
-            confirmButton = { TextButton({ profiles = false }) { Text("Fermer") } },
+            confirmButton = { TextButton({ profiles = false }) { Text(appText(R.string.em_emuledownloads_fermer)) } },
         )
     }
     if (health) EmuleHealthScreen(vm) { health = false }
@@ -101,7 +111,7 @@ fun EmuleOnboardingDialog(vm: MainViewModel, close: () -> Unit) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) { EmuleStep(vm) }
                 Row(Modifier.fillMaxWidth()) {
                     Spacer(Modifier.weight(1f))
-                    Button(close) { Text("Terminé") }
+                    Button(close) { Text(appText(R.string.em_emuledownloads_termine2)) }
                 }
             }
         }

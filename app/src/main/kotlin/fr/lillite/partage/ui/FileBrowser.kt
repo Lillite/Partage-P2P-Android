@@ -62,7 +62,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.core.Format
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -76,8 +78,8 @@ object Folders {
     fun downloads(): File = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
 
     fun places(context: Context): List<StoragePlace> = buildList {
-        add(StoragePlace("Téléchargements (Download)", downloads()))
-        add(StoragePlace("Mémoire du téléphone", Environment.getExternalStorageDirectory()))
+        add(StoragePlace(appText(R.string.ui_filebrowser_telechargements_download), downloads()))
+        add(StoragePlace(appText(R.string.ui_filebrowser_memoire_telephone), Environment.getExternalStorageDirectory()))
         if (Build.VERSION.SDK_INT >= 30) {
             runCatching {
                 context.getSystemService(StorageManager::class.java).storageVolumes
@@ -89,11 +91,11 @@ object Folders {
         runCatching {
             context.getExternalFilesDirs(null).drop(1).filterNotNull()
                 .filter { Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED }
-                .forEachIndexed { i, dir -> add(StoragePlace("Carte mémoire ou clé USB ${i + 1} (dossier de l'appli : toujours accessible en écriture, vidé si l'appli est désinstallée)", dir, removable = true)) }
+                .forEachIndexed { i, dir -> add(StoragePlace(appText(R.string.ui_filebrowser_carte_memoire_cle, i + 1), dir, removable = true)) }
         }
-        add(StoragePlace("Vidéos", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)))
-        add(StoragePlace("Musique", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)))
-        add(StoragePlace("Documents", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)))
+        add(StoragePlace(appText(R.string.ui_filebrowser_videos), Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)))
+        add(StoragePlace(appText(R.string.ui_filebrowser_musique), Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)))
+        add(StoragePlace(appText(R.string.ui_filebrowser_documents), Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)))
     }.distinctBy { it.dir.absolutePath }
 
     /** The storage root [f] belongs to (where "parent folder" stops). */
@@ -139,12 +141,12 @@ fun FolderField(
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(label, style = MaterialTheme.typography.labelMedium)
                 Text(
-                    if (path.isBlank()) emptyLabel ?: "Aucun dossier choisi" else displayPath(path),
+                    if (path.isBlank()) emptyLabel ?: appText(R.string.ui_filebrowser_aucun_dossier_choisi) else displayPath(path),
                     style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (path.isNotBlank() && emptyLabel != null) TextButton({ onChange("") }) { Text("Par défaut") }
-            TextButton({ open = true }) { Text("Changer") }
+            if (path.isNotBlank() && emptyLabel != null) TextButton({ onChange("") }) { Text(appText(R.string.ui_filebrowser_defaut)) }
+            TextButton({ open = true }) { Text(appText(R.string.ui_filebrowser_changer)) }
         }
     }
     if (open) {
@@ -175,8 +177,8 @@ fun SubFolderField(vm: MainViewModel, label: String, folder: String, onChange: (
                     style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (folder.isNotBlank()) TextButton({ onChange("") }) { Text("Retirer") }
-            TextButton({ open = true }) { Text("Changer") }
+            if (folder.isNotBlank()) TextButton({ onChange("") }) { Text(appText(R.string.ui_searchextras_retirer)) }
+            TextButton({ open = true }) { Text(appText(R.string.ui_filebrowser_changer)) }
         }
     }
     if (open) {
@@ -199,8 +201,8 @@ internal fun inside(f: File, root: File): Boolean =
 fun displayPath(path: String): String {
     val primary = Environment.getExternalStorageDirectory().absolutePath
     return when {
-        path == primary -> "Téléphone"
-        path.startsWith("$primary/") -> "Téléphone › " + path.removePrefix("$primary/").replace("/", " › ")
+        path == primary -> appText(R.string.ui_filebrowser_telephone)
+        path.startsWith("$primary/") -> appText(R.string.ui_filebrowser_telephone2) + path.removePrefix("$primary/").replace("/", " › ")
         else -> path
     }
 }
@@ -250,12 +252,12 @@ fun FolderBrowserDialog(
 
     fun choose(f: File) {
         if (within != null && !inside(f, within)) {
-            error = "Choisis un dossier à l'intérieur de « ${within.name} »."
+            error = appText(R.string.ui_filebrowser_choisis_dossier_interieur, within.name)
             return
         }
         if (needWrite && f.isDirectory && !Folders.writable(f)) {
-            error = "Android ne laisse pas l'application écrire dans ce dossier." +
-                if (hasAllFilesAccess()) " Choisis-en un autre." else " Autorise l'accès à tous les fichiers, ou choisis un autre dossier."
+            error = appText(R.string.ui_filebrowser_android_laisse_application) +
+                if (hasAllFilesAccess()) appText(R.string.ui_filebrowser_choisis_autre) else appText(R.string.ui_filebrowser_autorise_acces_tous)
             return
         }
         vm.updateUiOnly { s -> s.copy(recentFolders = (listOf(f.absolutePath) + s.recentFolders.filter { it != f.absolutePath }).take(8)) }
@@ -266,23 +268,23 @@ fun FolderBrowserDialog(
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(close) { Icon(Icons.Default.Close, "Annuler") }
+                    IconButton(close) { Icon(Icons.Default.Close, appText(R.string.ui_searchextras_annuler)) }
                     Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    dir?.let { d -> Button({ choose(d) }, Modifier.padding(end = 8.dp)) { Text("Choisir ce dossier") } }
+                    dir?.let { d -> Button({ choose(d) }, Modifier.padding(end = 8.dp)) { Text(appText(R.string.ui_filebrowser_choisir_dossier)) } }
                 }
                 // path bar: each part opens that folder
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (within == null) TextButton({ dir = null }) { Text("Emplacements") }
+                    if (within == null) TextButton({ dir = null }) { Text(appText(R.string.ui_filebrowser_emplacements)) }
                     dir?.let { d ->
                         val root = rootOf(d)
                         val chain = generateSequence(d) { f -> f.parentFile?.takeIf { root != null && f.absolutePath != root.absolutePath } }.toList().reversed()
                         chain.forEachIndexed { i, f ->
                             if (within == null || i > 0) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp))
                             TextButton({ dir = f }) {
-                                Text(if (f.absolutePath == Environment.getExternalStorageDirectory().absolutePath) "Téléphone" else f.name.ifEmpty { f.absolutePath })
+                                Text(if (f.absolutePath == Environment.getExternalStorageDirectory().absolutePath) appText(R.string.ui_filebrowser_telephone) else f.name.ifEmpty { f.absolutePath })
                             }
                         }
                     }
@@ -294,21 +296,20 @@ fun FolderBrowserDialog(
                         val atTop = root == null || d.absolutePath == root.absolutePath
                         if (!(atTop && within != null)) TextButton({
                             dir = if (atTop) null else d.parentFile
-                        }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null); Spacer(Modifier.width(4.dp)); Text("Parent") }
-                        TextButton({ newFolder = true }) { Icon(Icons.Default.CreateNewFolder, null); Spacer(Modifier.width(4.dp)); Text("Nouveau dossier") }
+                        }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null); Spacer(Modifier.width(4.dp)); Text(appText(R.string.ui_filebrowser_parent)) }
+                        TextButton({ newFolder = true }) { Icon(Icons.Default.CreateNewFolder, null); Spacer(Modifier.width(4.dp)); Text(appText(R.string.ui_filebrowser_nouveau_dossier)) }
                         val fav = d.absolutePath in prefs.favoriteFolders
                         IconButton({
                             vm.updateUiOnly { s -> s.copy(favoriteFolders = if (fav) s.favoriteFolders - d.absolutePath else s.favoriteFolders + d.absolutePath) }
-                        }) { Icon(if (fav) Icons.Default.Star else Icons.Default.StarBorder, if (fav) "Retirer des favoris" else "Ajouter aux favoris") }
+                        }) { Icon(if (fav) Icons.Default.Star else Icons.Default.StarBorder, if (fav) appText(R.string.ui_filebrowser_retirer_favoris) else appText(R.string.ui_filebrowser_ajouter_favoris)) }
                     }
                     Spacer(Modifier.weight(1f))
-                    if (within == null) TextButton({ typing = true }) { Icon(Icons.Default.Edit, null); Spacer(Modifier.width(4.dp)); Text("Saisir") }
+                    if (within == null) TextButton({ typing = true }) { Icon(Icons.Default.Edit, null); Spacer(Modifier.width(4.dp)); Text(appText(R.string.ui_filebrowser_saisir)) }
                 }
                 if (!hasAllFilesAccess()) {
                     Column(Modifier.padding(horizontal = 16.dp)) {
                         Text(
-                            "Accès limité : Android ne montre ici que les dossiers et les fichiers de l'application. " +
-                                "Pour tout voir et écrire partout, autorise l'accès à tous les fichiers.",
+                            appText(R.string.ui_filebrowser_acces_limite_android),
                             style = MaterialTheme.typography.bodySmall,
                         )
                         AllFilesAccessButton()
@@ -323,21 +324,21 @@ fun FolderBrowserDialog(
                         }
                         val favs = prefs.favoriteFolders.filter { File(it).isDirectory }
                         if (favs.isNotEmpty()) {
-                            item { Section("Favoris") }
+                            item { Section(appText(R.string.ui_filebrowser_favoris)) }
                             items(favs, key = { "f$it" }) { f -> PlaceRow(Icons.Default.Star, File(f).name, displayPath(f)) { error = null; dir = File(f) } }
                         }
                         val recents = prefs.recentFolders.filter { File(it).isDirectory && it !in favs }
                         if (recents.isNotEmpty()) {
-                            item { Section("Récents") }
+                            item { Section(appText(R.string.ui_filebrowser_recents)) }
                             items(recents, key = { "r$it" }) { f -> PlaceRow(Icons.Default.History, File(f).name, displayPath(f)) { error = null; dir = File(f) } }
                         }
                     } else {
                         val list = entries
                         when {
-                            list == null -> item { Text("Lecture du dossier…", Modifier.padding(16.dp)) }
+                            list == null -> item { Text(appText(R.string.ui_filebrowser_lecture_dossier), Modifier.padding(16.dp)) }
                             list.isEmpty() -> item {
                                 Text(
-                                    if (pickFiles) "Dossier vide." else "Aucun sous-dossier. Tu peux choisir ce dossier ou en créer un nouveau.",
+                                    if (pickFiles) appText(R.string.ui_filebrowser_dossier_vide) else appText(R.string.ui_filebrowser_aucun_sous_dossier),
                                     Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium,
                                 )
                             }
@@ -366,10 +367,10 @@ fun FolderBrowserDialog(
         var fail by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { newFolder = false },
-            title = { Text("Nouveau dossier") },
+            title = { Text(appText(R.string.ui_filebrowser_nouveau_dossier)) },
             text = {
                 Column {
-                    OutlinedTextField(name, { name = it; fail = null }, label = { Text("Nom du dossier") }, singleLine = true, isError = fail != null)
+                    OutlinedTextField(name, { name = it; fail = null }, label = { Text(appText(R.string.ui_filebrowser_nom_dossier)) }, singleLine = true, isError = fail != null)
                     fail?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 }
             },
@@ -379,14 +380,14 @@ fun FolderBrowserDialog(
                     val f = File(d, name.trim())
                     when {
                         f.isDirectory -> { dir = f; newFolder = false }
-                        f.exists() -> fail = "Un fichier porte déjà ce nom."
+                        f.exists() -> fail = appText(R.string.ui_filebrowser_fichier_porte_deja)
                         f.mkdirs() -> { dir = f; newFolder = false }
-                        else -> fail = "Android refuse de créer ce dossier ici." + if (hasAllFilesAccess()) "" else " Autorise l'accès à tous les fichiers."
+                        else -> fail = appText(R.string.ui_filebrowser_android_refuse_creer) + if (hasAllFilesAccess()) "" else appText(R.string.ui_filebrowser_autorise_acces_tous2)
                     }
                     refresh++
-                }, enabled = Folders.validName(name)) { Text("Créer et ouvrir") }
+                }, enabled = Folders.validName(name)) { Text(appText(R.string.ui_filebrowser_creer_ouvrir)) }
             },
-            dismissButton = { TextButton({ newFolder = false }) { Text("Annuler") } },
+            dismissButton = { TextButton({ newFolder = false }) { Text(appText(R.string.ui_searchextras_annuler)) } },
         )
     }
 
@@ -394,8 +395,8 @@ fun FolderBrowserDialog(
         var text by remember { mutableStateOf(dir?.absolutePath ?: Folders.downloads().absolutePath) }
         AlertDialog(
             onDismissRequest = { typing = false },
-            title = { Text("Saisir un chemin") },
-            text = { OutlinedTextField(text, { text = it }, label = { Text("Chemin complet") }, textStyle = TextStyle(fontFamily = FontFamily.Monospace)) },
+            title = { Text(appText(R.string.ui_filebrowser_saisir_chemin)) },
+            text = { OutlinedTextField(text, { text = it }, label = { Text(appText(R.string.ui_filebrowser_chemin_complet)) }, textStyle = TextStyle(fontFamily = FontFamily.Monospace)) },
             confirmButton = {
                 TextButton({
                     val f = File(text.trim())
@@ -404,11 +405,11 @@ fun FolderBrowserDialog(
                         f.isDirectory -> { error = null; dir = f }
                         pickFiles && f.isFile -> choose(f)
                         f.mkdirs() -> { error = null; dir = f }
-                        else -> error = "Ce dossier n'existe pas et ne peut pas être créé."
+                        else -> error = appText(R.string.ui_filebrowser_dossier_existe_peut)
                     }
-                }, enabled = text.trim().startsWith("/")) { Text("Ouvrir") }
+                }, enabled = text.trim().startsWith("/")) { Text(appText(R.string.ui_messaging_ouvrir)) }
             },
-            dismissButton = { TextButton({ typing = false }) { Text("Annuler") } },
+            dismissButton = { TextButton({ typing = false }) { Text(appText(R.string.ui_searchextras_annuler)) } },
         )
     }
 }

@@ -18,10 +18,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.BandwidthPriority
 import fr.lillite.partage.bittorrent.BtTorrent
 import fr.lillite.partage.bittorrent.TrackerFilter
 import fr.lillite.partage.bittorrent.TrackerHealth
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.delay
 
 /** Lot 3b additions to the torrent list: tracker health chips (LD-1), priority (LD-8), superseded badge (LD-7). */
@@ -49,7 +51,7 @@ object BtListAutomation {
         if (counts.filterKeys { it.kind != TrackerFilter.Kind.ALL }.values.all { it == 0 } && current.kind == TrackerFilter.Kind.ALL) return
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             counts.forEach { (f, n) ->
-                val label = if (f.kind == TrackerFilter.Kind.ALL) "Trackers : tous" else f.kind.label
+                val label = if (f.kind == TrackerFilter.Kind.ALL) appText(R.string.bt_btlistautomation_trackers_tous) else f.kind.label
                 FilterChip(current == f, { onPick(f) }, label = { Text("$label ($n)") })
             }
         }
@@ -59,7 +61,7 @@ object BtListAutomation {
     @Composable
     fun PriorityItems(vm: MainViewModel, ids: Set<String>, close: () -> Unit) {
         BandwidthPriority.entries.forEach { p ->
-            DropdownMenuItem({ Text("Priorité de débit : ${p.label.lowercase()}") }, {
+            DropdownMenuItem({ Text(appText(R.string.bt_btlistautomation_priorite_debit, p.label.lowercase())) }, {
                 vm.background { ids.forEach { vm.bt.setPriority(it, p) } }
                 close()
             })
@@ -74,12 +76,12 @@ object BtListAutomation {
         val superseded = if (hidden) "" else runCatching { vm.bt.supersededOf(t.id) }.getOrDefault("")
         val priority = runCatching { vm.bt.priorityOf(t.id) }.getOrDefault(BandwidthPriority.NORMAL)
         if (priority != BandwidthPriority.NORMAL) {
-            Text("Priorité de débit ${priority.label.lowercase()}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+            Text(appText(R.string.bt_btlistautomation_priorite_debit2, priority.label.lowercase()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
         }
         if (superseded.isNotBlank()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Remplacé par une version plus récente : $superseded", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                TextButton({ hidden = true; vm.background { vm.bt.clearSuperseded(t.id) } }) { Text("Ignorer") }
+                Text(appText(R.string.bt_btlistautomation_remplace_version_plus, superseded), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                TextButton({ hidden = true; vm.background { vm.bt.clearSuperseded(t.id) } }) { Text(appText(R.string.bt_btlistautomation_ignorer)) }
             }
         }
     }
