@@ -3,6 +3,7 @@ package fr.lillite.partage
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.media3.common.Player
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -207,8 +209,10 @@ class TeleTest {
                 capturer("tele-telecommande")
                 compose.onNode(hasTestTag("tele-lecture")).performClick()
                 compose.waitUntil(5_000) { tv.types().contains("PAUSE") }
-                compose.onNode(hasTestTag("tele-reprendre-telephone")).performClick()
-                compose.waitUntil(10_000) { main { TvSession.state.value == null } }
+                // by its click action, wherever the button is on this screen size (a touch off screen is lost)
+                compose.onNode(hasTestTag("tele-reprendre-telephone")).performSemanticsAction(SemanticsActions.OnClick)
+                runCatching { compose.waitUntil(10_000) { main { TvSession.state.value == null } } }
+                    .onFailure { throw AssertionError("la télé ne rend pas la main : ${main { TvSession.state.value }} ; à l'écran : ${textes()}", it) }
                 attendre("lecteur du téléphone de retour", hasTestTag("lecteur-tele"))
                 val pos = main { PlaybackService.current!!.currentPosition }
                 assertTrue("position de la télé reprise sur le téléphone : $pos", pos in 3_500L..8_000L)
