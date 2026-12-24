@@ -194,7 +194,8 @@ public class BitField implements Iterable<Boolean>, Serializable {
             // taille non signée : évite un tableau de taille négative
             size = src.getShort() & 0xFFFF;
             temp = new byte[bitsToBytes(size)];
-            src.get(temp);
+            // a writer counting only the real parts may put one byte less (see ed2kBitBytes)
+            src.get(temp, 0, ed2kBitBytes(src, size));
         } catch(BufferUnderflowException e) {
             throw new JED2KException(ErrorCode.BUFFER_UNDERFLOW_EXCEPTION);
         } catch(Exception e) {
@@ -202,6 +203,23 @@ public class BitField implements Iterable<Boolean>, Serializable {
         }
         assign(temp, size);
         return src;
+    }
+
+    /**
+     * Bytes of an ed2k part bitfield of [count] bits starting at src's position. The count is
+     * eMule's (size / PART + 1); for a file of exactly k x PART it is k + 1 while only k parts
+     * exist, and writers disagree when k is a multiple of 8: eMule's WritePartStatus puts
+     * ceil((k+1)/8) bytes, ours and eMule's readers ceil(k/8). Both are accepted: the longer
+     * one when it is there and its extra byte holds at most the bit of the empty part (0 or 1;
+     * no sub-opcode that may follow is), else the shorter one, never more than what remains.
+     */
+    public static int ed2kBitBytes(ByteBuffer src, int count) {
+        int full = Utils.divCeil(count, 8);
+        if (count <= 1 || (count - 1) % 8 != 0) return full;
+        int shorter = full - 1;
+        if (src.remaining() < full) return Math.min(shorter, src.remaining());
+        int extra = src.get(src.position() + shorter) & 0xFF;
+        return extra <= 1 ? full : shorter;
     }
 
     @Override
