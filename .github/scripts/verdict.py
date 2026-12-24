@@ -128,14 +128,37 @@ def rang(r):
     return (r.get("conclusion") != "skipped", r["created_at"], r.get("id", 0))
 
 
+def remplacante(annulee, runs):
+    """Une exécution réussie du même robot pour ce commit qui a pris la place de [annulee], ou None.
+
+    Deux événements à la même seconde (passage en prête et modification du texte, par exemple)
+    lancent deux exécutions ; le groupe de concurrence en annule une. Celle qui réussit compte à sa
+    place seulement si elle a été lancée au plus tôt en même temps (created_at) et finie après le
+    lancement de l'annulée : dans un groupe qui annule l'exécution en cours, elle est donc entrée
+    après elle, et a lu un texte de PR au moins aussi récent. Un ancien succès, fini avant (le texte
+    a pu changer depuis), ne cache jamais une annulation."""
+    for r in runs:
+        if (r is not annulee and r["name"] == annulee["name"] and r["status"] == "completed"
+                and r.get("conclusion") == "success" and r.get("head_sha") == annulee.get("head_sha")
+                and r["created_at"] >= annulee["created_at"] and r["updated_at"] >= annulee["created_at"]):
+            return r
+    return None
+
+
 def derniers(runs):
-    """La dernière exécution de chaque robot (une PR rouverte peut en avoir deux pour un commit)."""
+    """La dernière exécution de chaque robot (une PR rouverte peut en avoir deux pour un commit).
+    Une dernière exécution annulée cède la place à sa remplaçante réussie (voir remplacante)."""
     par = {}
     for r in runs:
         if r["name"] in IGNORES:
             continue
         if r["name"] not in par or rang(r) > rang(par[r["name"]]):
             par[r["name"]] = r
+    for nom, r in list(par.items()):
+        if r["status"] == "completed" and r.get("conclusion") == "cancelled":
+            s = remplacante(r, runs)
+            if s is not None:
+                par[nom] = s
     return par
 
 
