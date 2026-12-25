@@ -33,3 +33,17 @@ fi
 }
 find baselineprofile/build/outputs -name '*benchmarkData.json' -exec cp {} mesures/ \;
 ls -la mesures
+
+# 3. PF-H9 : la version de référence (main avant ce changement), mesurée juste après sur le même
+# émulateur. C'est elle que comparer-mesures.py prend pour référence quand elle a pu être mesurée.
+# Sur une PR ou dans la file de fusion (PARTAGE_REFERENCE_PARTIELLE=oui), seulement les tests que la
+# comparaison avec les exécutions passées de main dit dégradés : sans écart, rien de plus à mesurer.
+# Sans historique de main (cache expiré) ou si la comparaison échoue, toutes les mesures, comme sur main.
+if [ "${PARTAGE_REFERENCE_PARTIELLE:-}" = oui ] && [ -n "${PARTAGE_REFERENCE:-}" ] \
+  && [ -n "$(find mesures-main -name '*.json' 2>/dev/null | head -1)" ] \
+  && python3 .github/scripts/comparer-mesures.py --a-reverifier mesures mesures-main > a-reverifier.txt; then
+  .github/scripts/mesurer-reference.sh "$PARTAGE_REFERENCE" a-reverifier.txt
+else
+  rm -f a-reverifier.txt
+  .github/scripts/mesurer-reference.sh "${PARTAGE_REFERENCE:-}"
+fi
