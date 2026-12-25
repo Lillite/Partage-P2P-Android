@@ -164,12 +164,22 @@ jobs:
           # PF-A15 : la version optimisée (publiée) est comparée elle aussi, au bit près
           cp "$DOSSIER"/app/build/outputs/apk/debug/*.apk "$DOSSIER"/app/build/outputs/apk/release/*.apk "$DOSSIER"/extension-rar/build/outputs/apk/debug/*.apk "$DOSSIER"/extension-python/build/outputs/apk/debug/*.apk "$RUNNER_TEMP/sortie/apk/"
           cp -r "$DOSSIER"/native/out/jniLibs/. "$RUNNER_TEMP/sortie/natif/"
+          # #332 : correspondance des noms de R8, gardée À PART (hors de la comparaison fichier par
+          # fichier) pour que le diagnostic dise si R8 a fait d'autres choix d'une passe à l'autre.
+          mkdir -p "$RUNNER_TEMP/r8"
+          cp "$DOSSIER"/app/build/outputs/mapping/release/mapping.txt "$RUNNER_TEMP/r8/" || echo "::notice::mapping.txt de R8 introuvable : le diagnostic d'écart de dex s'en passera."
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: repro-sortie-${{ matrix.passe }}
           path: ${{ runner.temp }}/sortie/
           retention-days: 7
           if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: repro-r8-${{ matrix.passe }}
+          path: ${{ runner.temp }}/r8/
+          retention-days: 7
+          if-no-files-found: ignore
 
   comparer:
     name: Comparaison des deux compilations
@@ -191,6 +201,12 @@ jobs:
         with:
           pattern: repro-sortie-*
           path: sorties
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        # Diagnostic seulement (#332) : son absence ne doit jamais empêcher la comparaison.
+        continue-on-error: true
+        with:
+          pattern: repro-r8-*
+          path: r8
       - name: Fichier par fichier
         id: comparaison
         run: |
@@ -209,6 +225,18 @@ jobs:
           TABLEAUX_LECTURE_SEULE: ${{ (github.event_name == 'pull_request' || github.ref != 'refs/heads/main') && '1' || '0' }}
           EXECUTION: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: .github/scripts/publier-tableaux.sh reproductible --resultat resultat.json --execution "$EXECUTION"
+      - name: Classes qui diffèrent dans les dex (#332)
+        if: steps.comparaison.outputs.identique == 'non'
+        run: |
+          # diffoscope s'arrête sur « Too much input for diff » pour un dex de 14 Mo : ce diagnostic
+          # nomme les classes qui changent, avec leur diff, et compare les mapping.txt de R8.
+          for f in sorties/repro-sortie-1/apk/*.apk; do
+            g="sorties/repro-sortie-2/apk/$(basename "$f")"
+            cmp -s "$f" "$g" && continue
+            mapping=()
+            case "$f" in *-release.apk) mapping=(--mapping r8/repro-r8-1/mapping.txt r8/repro-r8-2/mapping.txt) ;; esac
+            timeout 900 python3 -I .github/scripts/diagnostic-dex.py "${mapping[@]}" "$f" "$g" | head -c 60000 || true
+          done
       - name: Diagnostic détaillé (diffoscope) en cas d'écart
         if: steps.comparaison.outputs.identique == 'non'
         run: |
@@ -222,7 +250,7 @@ jobs:
         if: github.event_name == 'schedule' && steps.comparaison.outputs.identique == 'non'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/signaler.sh "Compilation non reproductible" "Deux compilations du même commit ont donné des fichiers différents (voir la comparaison et le rapport diffoscope dans le journal)."
+        run: .github/scripts/signaler.sh "Compilation non reproductible" "Deux compilations du même commit ont donné des fichiers différents (voir dans le journal la comparaison, les classes qui diffèrent dans les dex et le rapport diffoscope)."
       - name: Résultat
         if: steps.comparaison.outputs.identique == 'non'
         run: |
