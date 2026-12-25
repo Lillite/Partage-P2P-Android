@@ -21,6 +21,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
 import fr.lillite.partage.core.cast.CastChannel
+import fr.lillite.partage.core.cast.CastDeviceAuth
 import fr.lillite.partage.core.cast.CastMessage
 import fr.lillite.partage.core.cast.CastNet
 import fr.lillite.partage.core.media.DefaultPlayer
@@ -305,7 +306,17 @@ class TeleTest {
                     server.accept().use { s ->
                         out = s.getOutputStream()
                         val input = DataInputStream(s.getInputStream())
-                        while (true) answer(CastMessage.read(input))
+                        while (true) {
+                            val frame = CastMessage.frame(input)
+                            val (ns, _) = CastMessage.binary(frame)
+                            // #287: the device authentication challenge; this TV does not take part (AuthError),
+                            // as a receiver outside Google's PKI, so the kept fingerprint decides
+                            if (ns == CastDeviceAuth.NAMESPACE) {
+                                synchronized(this) { CastMessage.writeBinary(out!!, CastChannel.RECEIVER, CastChannel.SENDER, ns, byteArrayOf(0x1A, 0x02, 0x08, 0x00)) }
+                            } else {
+                                answer(CastMessage.decode(frame))
+                            }
+                        }
                     }
                 }
             }, "faux-chromecast").apply { isDaemon = true }.start()

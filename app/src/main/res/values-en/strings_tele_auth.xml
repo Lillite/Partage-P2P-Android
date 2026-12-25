@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #287: Chromecast device authentication (CASTV2 deviceauth) -->
+    <string name="tele_pas_authentique">This TV does not prove that it is a Google Cast device (%1$s). Nothing was sent. If it is your TV, restart it and try again; otherwise someone on this network may be pretending to be it.</string>
+    <string name="tele_autre_appareil">Another Google Cast device (%1$s) answers at this TV\'s address. Nothing was sent. If you changed TVs, forget the known TVs in the player settings, then try again.</string>
+    <string name="tele_authentifiee">Google Cast device verified: %1$s</string>
+    <string name="tele_authentifiee_audio">Google Cast audio device verified: %1$s. It plays sound only: the video will not show.</string>
+</resources>

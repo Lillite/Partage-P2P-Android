@@ -9,8 +9,8 @@ import java.io.OutputStream
  * LG-13: the frames of the Chromecast protocol (CASTV2): each one a 4-byte big-endian length then
  * a protobuf `CastMessage` (cast_channel.proto of Chromium): 1 protocol_version (0 = CASTV2_1_0),
  * 2 source_id, 3 destination_id, 4 namespace, 5 payload_type (0 = STRING), 6 payload_utf8,
- * 7 payload_binary. Only the string payloads are used (JSON messages); written by hand, no
- * protobuf library for seven fields.
+ * 7 payload_binary. The JSON messages travel as strings; the device authentication (#287) is the
+ * one binary exchange ([binary], [writeBinary]). Written by hand, no protobuf library for seven fields.
  */
 data class CastMessage(
     val source: String,
@@ -72,19 +72,45 @@ data class CastMessage(
         }
 
         /** Reads one frame, or throws [EOFException] when the receiver closed. */
-        fun read(input: DataInputStream): CastMessage {
+        fun read(input: DataInputStream): CastMessage = parsed(frame(input), ::decode)
+
+        /** The bytes of one frame (its length checked), or [EOFException] when the receiver closed. */
+        fun frame(input: DataInputStream): ByteArray {
             val n = input.readInt()
             if (n !in 0..MAX_BYTES) throw java.io.IOException("message CASTV2 de $n octets refusé")
-            val bytes = ByteArray(n).also { input.readFully(it) }
-            return try {
-                decode(bytes)
-            } catch (e: IllegalArgumentException) {
-                throw java.io.IOException(e.message, e)
-            }
+            return ByteArray(n).also { input.readFully(it) }
         }
 
-        fun write(out: OutputStream, m: CastMessage) {
-            val body = m.encode()
+        /** A frame's namespace and its binary payload (payload_type BINARY); null payload for a string message. */
+        fun binary(bytes: ByteArray): Pair<String, ByteArray?> = parsed(bytes) {
+            val f = CastDeviceAuth.Proto.fields(it)
+            val ns = (f[4]?.firstOrNull() as? ByteArray)?.toString(Charsets.UTF_8).orEmpty()
+            ns to (f[7]?.firstOrNull() as? ByteArray)?.takeIf { (f[5]?.firstOrNull() as? Long) == 1L }
+        }
+
+        private fun <T> parsed(bytes: ByteArray, how: (ByteArray) -> T): T = try {
+            how(bytes)
+        } catch (e: IllegalArgumentException) {
+            throw java.io.IOException(e.message, e)
+        }
+
+        /** A frame with a binary payload (payload_type 1, field 7). */
+        fun writeBinary(out: OutputStream, source: String, destination: String, namespace: String, payload: ByteArray) {
+            val b = ByteArrayOutputStream()
+            varintField(b, 1, 0)
+            stringField(b, 2, source)
+            stringField(b, 3, destination)
+            stringField(b, 4, namespace)
+            varintField(b, 5, 1)
+            writeVarint(b, (7 shl 3 or 2).toLong())
+            writeVarint(b, payload.size.toLong())
+            b.write(payload)
+            frameOut(out, b.toByteArray())
+        }
+
+        fun write(out: OutputStream, m: CastMessage) = frameOut(out, m.encode())
+
+        private fun frameOut(out: OutputStream, body: ByteArray) {
             val head = byteArrayOf((body.size ushr 24).toByte(), (body.size ushr 16).toByte(), (body.size ushr 8).toByte(), body.size.toByte())
             out.write(head + body)
             out.flush()

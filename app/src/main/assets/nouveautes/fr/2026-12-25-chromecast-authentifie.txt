@@ -1,0 +1,5 @@
+## 2026-12-25
+# Chromecast : l'appareil est vérifié
+- Avant d'envoyer un film, l'appli demande au Chromecast de prouver qu'il est un vrai appareil Google Cast, comme le fait Chrome. La preuve est vérifiée jusqu'aux certificats racines de Google.
+- Une télé qui a prouvé son identité une fois est reconnue à son nom : son nouveau certificat de chaque jour est accepté sans question, et un autre appareil qui se ferait passer pour elle est refusé.
+- L'empreinte gardée à la première connexion reste en place. Une télé qui ne sait pas répondre à cette vérification garde la règle d'avant.
