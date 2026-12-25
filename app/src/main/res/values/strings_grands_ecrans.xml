@@ -2,4 +2,17 @@
 <!-- CF-62 (lot L3) : textes de cette zone de l’appli, en français (langue de référence). -->
 <resources>
     <string name="ge_messagerie_choisir">Choisis une conversation dans la liste.</string>
+    <!-- Lot L9 : noms des pages de la barre, du rail et du tiroir (Tabs.labelRes), dans la langue de l'appli -->
+    <string name="ge_page_accueil">Accueil</string>
+    <string name="ge_page_recherche">Recherche</string>
+    <string name="ge_page_flux">Flux</string>
+    <string name="ge_page_torrents">Torrents</string>
+    <string name="ge_page_emule">eMule</string>
+    <string name="ge_page_mes_fichiers">Mes fichiers</string>
+    <string name="ge_page_transferts">Transferts</string>
+    <string name="ge_page_reglages">Réglages</string>
+    <!-- Lot L9 : entrée « Communauté » de Réglages › Application (Communaute.TITRE et RESUME restent les textes français) -->
+    <string name="ge_communaute_titre">Communauté</string>
+    <string name="ge_communaute_resume">Site du projet : Discord, commentaires, signaler un bug, proposer une idée, contribuer</string>
+    <string name="ge_communaute_echec">Aucun navigateur pour ouvrir la page Communauté</string>
 </resources>

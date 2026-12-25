@@ -323,6 +323,8 @@ dependencies {
     androidTestImplementation(libs.androidx.test.storage)
     // LD-39 : un faux site pour les extensions de recherche qBittorrent, sur l'émulateur
     androidTestImplementation(libs.okhttp.mockwebserver)
+    // GE-3 (lot L9): a foldable's hinge simulated on the CI emulator (WindowLayoutInfoPublisherRule)
+    androidTestImplementation(libs.androidx.window.testing)
     androidTestUtil(libs.androidx.test.orchestrator)
     androidTestUtil(libs.androidx.test.services)
 }

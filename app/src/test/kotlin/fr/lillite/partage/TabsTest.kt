@@ -204,6 +204,34 @@ class TabsTest {
         assertTrue(bar.contains("PermanentDrawerSheet(Modifier.width(240.dp).testTag(\"navigation\")"))
     }
 
+    @Test fun l9PageNamesAreShownInTheAppsLanguage() {
+        // the French text of each page's resource is its journal name, and English has every one
+        fun texts(folder: String): Map<String, String> {
+            val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                .parse(java.io.File("src/main/res/$folder/strings_grands_ecrans.xml"))
+            val nodes = doc.getElementsByTagName("string")
+            return (0 until nodes.length).associate { i -> nodes.item(i).attributes.getNamedItem("name").nodeValue to nodes.item(i).textContent }
+        }
+        val fr = texts("values")
+        val en = texts("values-en")
+        val names = R.string::class.java.fields.associate { it.getInt(null) to it.name }
+        val keys = Tabs.ALL.map { id -> names.getValue(Tabs.labelRes(id)) }
+        assertEquals("one name per page", Tabs.ALL.size, keys.toSet().size)
+        Tabs.ALL.zip(keys).forEach { (id, key) ->
+            assertEquals(id, Tabs.label(id), fr[key])
+            assertTrue("$key in English", !en[key].isNullOrBlank())
+        }
+        assertEquals("Home", en["ge_page_accueil"])
+        assertEquals("Settings", en["ge_page_reglages"])
+        // the bar, the rail, the drawer, « Plus » and its order dialog show the translated name, the journal keeps French
+        val bar = java.io.File("src/main/kotlin/fr/lillite/partage/ui/PageBar.kt").readText()
+        assertFalse(bar.contains("Tabs.label("))
+        assertEquals(7, Regex("""shownTabLabel\(id\)""").findAll(bar).count())
+        val main = java.io.File("src/main/kotlin/fr/lillite/partage/MainActivity.kt").readText()
+        assertTrue(main.contains("Journal.action(\"onglet \" + Tabs.label(tab))"))
+        assertFalse(java.io.File("src/main/kotlin/fr/lillite/partage/ui/SettingsScreen.kt").readText().contains("Tabs.label("))
+    }
+
     @Test fun aChosenOrderIsKeptAndUnknownPagesDropped() {
         val mine = listOf("settings", "feed", "gone", "home", "search", "emule", "torrents")
         assertEquals(listOf("settings", "feed", "home", "search", "emule"), Tabs.bar(mine, 5))
