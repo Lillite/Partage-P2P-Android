@@ -1582,6 +1582,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     // ---- LF-19: the same rooms on BiglyBT's anonymous network, over I2P ----
 
     @Volatile private var chatI2p: VuzeI2pChat? = null
+
     @Volatile private var chatI2pOn: Triple<String, Int, String>? = null
 
     /** The chat that holds [room] (a key of the rooms joined): the anonymous one for an I2P room. */
