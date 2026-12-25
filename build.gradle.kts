@@ -167,3 +167,38 @@ subprojects {
         }
     }
 }
+
+// #332 : android.r8.threadPoolSize (gradle.properties) rend R8 reproductible. AGP ignore sans rien
+// dire une option qu'il ne connaît pas : avant chaque passe R8, on vérifie que l'AGP chargé connaît
+// bien cette option, pour qu'une mise à jour d'AGP qui la renomme ou la retire fasse échouer la
+// compilation au lieu de rendre la version publiée de nouveau non reproductible.
+val optionR8Reproductible = "android.r8.threadPoolSize"
+val verifierOptionR8 by tasks.registering {
+    description = "Vérifie qu'AGP connaît $optionR8Reproductible (#332)"
+    val jars = buildscript.configurations.getByName("classpath").filter { it.name.matches(Regex("gradle-\\d.*\\.jar")) }
+    val valeur = providers.gradleProperty(optionR8Reproductible)
+    doLast {
+        check(valeur.orNull == "1") { "$optionR8Reproductible doit valoir 1 dans gradle.properties (#332)" }
+        val motif = optionR8Reproductible.toByteArray()
+        val connue = jars.files.any { jar ->
+            java.util.zip.ZipFile(jar).use { zip ->
+                zip.entries().asSequence()
+                    .filter { it.name.startsWith("com/android/build/gradle/options/") && it.name.endsWith(".class") }
+                    .any { entree -> zip.getInputStream(entree).use { it.readBytes() }.let { contient(it, motif) } }
+            }
+        }
+        check(connue) {
+            "L'Android Gradle Plugin chargé ne connaît pas $optionR8Reproductible : R8 tournerait sur plusieurs " +
+                "fils et la version publiée redeviendrait non reproductible (#332). Trouver l'option qui la remplace."
+        }
+    }
+}
+
+fun contient(octets: ByteArray, motif: ByteArray): Boolean =
+    (0..octets.size - motif.size).any { i -> motif.indices.all { octets[i + it] == motif[it] } }
+
+subprojects {
+    tasks.matching { it.name.startsWith("minify") && it.name.endsWith("WithR8") }.configureEach {
+        dependsOn(verifierOptionR8)
+    }
+}
