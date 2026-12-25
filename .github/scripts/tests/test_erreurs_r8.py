@@ -53,6 +53,22 @@ class ErreursR8(unittest.TestCase):
         restes, _ = r8.releve(journal, [])
         self.assertEqual(["pendant"], [l.rsplit(": ", 1)[1] for l, _ in restes])  # doublon compris une fois
 
+    def test_cause_separee_de_son_erreur_comptee_avec_elle(self):
+        journal = "\n".join([
+            "12-25 04:00:00.000   500   520 I ActivityManager: Start proc 3748:fr.lillite.partage/u0a85 for activity",
+            "12-25 04:14:17.386  3748  3748 I lillite.partag: Rejecting re-init on previously-failed class java.lang.Class<jm>: java.lang.NoClassDefFoundError: Failed resolution of: Landroid/os/X;",
+            "12-25 04:14:17.386  3748  3748 I lillite.partag:   at void fr.lillite.partage.PartageApp.f() (r8:307)",
+            "12-25 04:14:17.386  3748  3748 I lillite.partag: (pile coupée par Android)",
+            "12-25 04:14:17.387  3748  3748 I lillite.partag: Caused by: java.lang.ClassNotFoundException: Didn't find class \"android.os.X\"",
+            "12-25 04:14:17.387  3748  3748 I lillite.partag:   at java.lang.Class dalvik.system.BaseDexClassLoader.findClass(BaseDexClassLoader.java:134)",
+            # une cause sans erreur avant elle dans ce fil reste relevée
+            "12-25 04:14:18.000  3748  3799 W System.err: Caused by: java.lang.NoSuchMethodError: seule",
+        ]) + "\n"
+        restes, _ = r8.releve(journal, [])
+        self.assertEqual(2, len(restes))
+        self.assertIn("Rejecting re-init", restes[0][0])
+        self.assertIn("seule", restes[1][0])
+
     def test_suite_de_la_pile_du_meme_fil(self):
         restes, _ = r8.releve(JOURNAL, [])
         _, suite = restes[0]

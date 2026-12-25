@@ -53,7 +53,7 @@ def releve(journal: str, liste: list) -> tuple[list, list]:
     """([(ligne, suite de pile)] non expliquées, [(ligne, raison)] connues) des processus de l'appli."""
     # Un pid ne compte que de sa ligne « Start proc » à la fin de son processus.
     lignes = journal.splitlines()
-    actifs, vues = set(), set()
+    actifs, vues, derniere = set(), set(), {}
     restes, expliquees, lues = [], [], set()
     for i, l in enumerate(lignes):
         d = DEMARRAGE.search(l)
@@ -69,6 +69,12 @@ def releve(journal: str, liste: list) -> tuple[list, list]:
         if l in vues:
             continue
         vues.add(l)
+        fil = (m.group(1), m.group(2))
+        # Une cause (« Caused by: ») d'une erreur déjà relevée du même fil, séparée d'elle par une
+        # ligne qui n'est pas de la pile (vu sur Android 9) : elle fait partie de cette erreur.
+        if SUITE.match(m.group(4).split(": ", 1)[-1]) and i - derniere.get(fil, -10**9) < 300:
+            continue
+        derniere[fil] = i
         # La suite de la pile : les lignes suivantes du même fil qui la continuent (« at … »,
         # « Caused by: … », « … N more »), lues ici pour ne pas compter une cause comme une autre erreur.
         suite = []
