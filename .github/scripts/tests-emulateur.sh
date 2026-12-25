@@ -174,7 +174,7 @@ limite_tas() { # en Ko
   echo "$limite"
 }
 
-surveiller_tas() { # pid du singe, seuil (Ko), vidage (.hprof), courbe (.txt) ; rend 0 si vidé
+surveiller_tas() { # pid du singe, seuil (Ko), vidage (.hprof), courbe (.txt) ; rend 0 si le seuil est franchi
   local singe_pid=$1 seuil=$2 hprof=$3 courbe=$4 pid ko pris=1
   : > "$courbe"
   rm -f "$hprof"
@@ -260,20 +260,20 @@ singe() { # graine, nombre de gestes, [essai]
   echo "Singe : graine ${graine}, ${gestes} gestes"
   adb shell monkey -p "$pkg" -s "$graine" --throttle 50 --pct-syskeys 0 --pct-appswitch 0 \
     --ignore-security-exceptions -v "$gestes" > "$sortie" 2>&1 < /dev/null &
-  local singe_pid=$! seuil hprof="emulateur/tas-${graine}-premier-${essai}.hprof" vide=1
+  local singe_pid=$! seuil hprof="emulateur/tas-${graine}-premier-${essai}.hprof" plein=1 vide=1
   seuil=$(( $(limite_tas) * 3 / 4 ))
   # #326 : le tas relevé dès ce premier passage, vidé au-delà de 75 % de la limite.
-  surveiller_tas "$singe_pid" "$seuil" "$hprof" "emulateur/tas-${graine}-premier-${essai}.txt" && vide=0
+  surveiller_tas "$singe_pid" "$seuil" "$hprof" "emulateur/tas-${graine}-premier-${essai}.txt" && plein=0
   wait "$singe_pid" 2>/dev/null || true
+  [ -s "$hprof" ] && vide=0
   verdict=$(.github/scripts/singe-verdict.sh "$sortie" "$pkg")
-  if [ "$vide" = 0 ]; then
+  if [ "$plein" = 0 ]; then
     # Un tas au-delà de 75 % de la limite n'est pas normal (une vingtaine de Mo d'habitude),
-    # même si l'appli a tenu jusqu'au bout. Le vidage fige l'appli quelques secondes : un gel juste
-    # après vient de lui ; le tas plein reste le défaut à corriger.
-    echo "::warning::Tas Java au-delà de $(( seuil / 1024 )) Mo pendant le singe (graine ${graine}) : vidage pris au premier passage (#326)."
-    echo "::group::Relevé du tas Java au premier passage (graine ${graine}, vidage à $(( seuil / 1024 )) Mo)"
+    # même si l'appli a tenu jusqu'au bout : c'est le défaut à corriger.
+    echo "::warning::Tas Java au-delà de $(( seuil / 1024 )) Mo pendant le singe (graine ${graine}, essai ${essai}) : vidage demandé (#326)."
+    echo "::group::Relevé du tas Java pendant le singe (graine ${graine}, essai ${essai}, vidage à $(( seuil / 1024 )) Mo)"
     tail -40 "emulateur/tas-${graine}-premier-${essai}.txt"
-    if [ -s "$hprof" ]; then analyser_tas "$hprof"; else echo "::warning::Vidage du tas demandé mais non récupéré (graine ${graine})."; fi
+    if [ "$vide" = 0 ]; then analyser_tas "$hprof"; else echo "::warning::Vidage du tas demandé mais non récupéré (graine ${graine})."; fi
     echo "::endgroup::"
   fi
   if [ "${verdict%% *}" = autre ]; then
@@ -290,6 +290,11 @@ singe() { # graine, nombre de gestes, [essai]
     fi
   elif [ "$verdict" = appli ]; then
     echo "::error::Le singe a fait planter ou geler l'appli, ou n'a pas pu la lancer (graine ${graine}). Détails : artefact, fichier singe-${graine}.txt."
+    if [ "$plein" = 0 ] && grep -q '// NOT RESPONDING' "$sortie" && ! grep -q '// CRASH' "$sortie"; then
+      # am dumpheap fige l'appli le temps du vidage : ce gel vient probablement de lui. L'échec
+      # reste compté, parce que le tas plein qui a déclenché le vidage est le vrai défaut.
+      echo "::error::Gel probablement causé par le vidage du tas, déclenché au-delà de $(( seuil / 1024 )) Mo (graine ${graine}) : le défaut est le tas plein, voir son relevé (#326)."
+    fi
     echo "--- Derniers gestes avant le plantage ---"
     grep -iB40 -m1 -E '// (CRASH|NOT RESPONDING)|monkey aborted' "$sortie" | grep -E '^:|Sending|Switch|Allowing' | tail -40
     echo "--- Plantage ---"
@@ -308,7 +313,7 @@ singe() { # graine, nombre de gestes, [essai]
       grep -A80 -E '^"main"|^"(DefaultDispatcher|Partage|arch_disk|kotlinx)' "emulateur/anr-${graine}.txt" | head -400 || true
     fi
     if grep -q 'OutOfMemoryError' "$sortie" && [ "$vide" = 1 ]; then
-      releve_tas "$graine" "$gestes"  # pas de vidage au premier passage : la graine est rejouée
+      releve_tas "$graine" "$gestes"  # aucun vidage récupéré à ce passage : la graine est rejouée
     fi
     status=1
   elif [ "$verdict" = systeme ]; then

@@ -97,8 +97,11 @@ The uTP measurement of `PerformanceTest` depends on the system's socket buffer c
   « partial run » warning. A single incident line naming the app is enough for the job to fail.
 - **Out of memory during the monkey** (#192, #326): the app is dead and its heap with it. So,
   during every monkey run, from the first one on, the job samples the Java heap every 3 s
-  (`dumpsys meminfo`, "Dalvik Heap" row). A heap beyond 75% of the limit is reported even if the
-  app holds. If it could not be dumped during the first run, the same seed is replayed once. It dumps it (`am dumpheap`) as soon as it exceeds 75% of the limit, then prints the
+  (`dumpsys meminfo`, "Dalvik Heap" row). It dumps it (`am dumpheap`) as soon as it exceeds 75%
+  of the limit, which is reported even if the app holds. The dump freezes the app for a few
+  seconds: a freeze right after probably comes from it, and the log says so, but the failure
+  still counts, the full heap being the defect. After an out of memory with no dump retrieved,
+  the same seed is replayed once, for diagnosis only. The job then prints the
   classes and the largest objects of the app heap in the log (`.github/scripts/releve-tas.py`),
   then what keeps them alive, field by field up to a static field or a GC root
   (`.github/scripts/resume-tas-gardiens.py`).

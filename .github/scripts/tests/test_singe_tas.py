@@ -22,9 +22,9 @@ case "$*" in
   "shell dumpsys meminfo 123")
     n=$(cat "$f/n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$f/n"
     ko=$(( n * PAS_KO )); echo "  Dalvik Heap    1000   2000   ${ko}   500" ;;
-  "shell am dumpheap "*) echo vidage > "$f/tas.hprof"; echo "$*" >> "$f/vidages" ;;
-  "shell stat -c %s "*) wc -c < "$f/tas.hprof" ;;
-  "pull "*) cp "$f/tas.hprof" "$3" ;;
+  "shell am dumpheap "*) echo "$*" >> "$f/vidages"; [ -z "$VIDAGE_RATE" ] || exit 1; echo vidage > "$f/tas.hprof" ;;
+  "shell stat -c %s "*) [ -f "$f/tas.hprof" ] && wc -c < "$f/tas.hprof" || echo 0 ;;
+  "pull "*) cp "$f/tas.hprof" "$3" 2>/dev/null || exit 1 ;;
   "shell monkey "*) sleep "$SINGE_S"; cat "$f/singe.txt" ;;
   *) : ;;
 esac
@@ -43,7 +43,7 @@ def fonctions():
 
 
 class SingeTas(unittest.TestCase):
-    def lancer(self, pas_ko, singe_txt):
+    def lancer(self, pas_ko, singe_txt, vidage_rate=False):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
         faux = pathlib.Path(d, "faux")
@@ -62,14 +62,14 @@ class SingeTas(unittest.TestCase):
         pathlib.Path(d, "emulateur").mkdir()
         corps = fonctions() + '\npkg=fr.lillite.partage\nstatus=0\nsinge 1203 3000\necho "status=$status"\n'
         env = {**os.environ, "PATH": f"{outils}:{os.environ['PATH']}", "FAUX": str(faux),
-               "PAS_KO": str(pas_ko), "SINGE_S": "7"}
+               "PAS_KO": str(pas_ko), "SINGE_S": "7", "VIDAGE_RATE": "1" if vidage_rate else ""}
         sortie = subprocess.run(["bash", "-c", corps], cwd=d, capture_output=True, text=True, env=env, timeout=120)
         return sortie.stdout + sortie.stderr, faux, pathlib.Path(d, "emulateur")
 
     def test_vidage_des_le_premier_passage(self):
         """#326 : le tas qui dépasse 75 % est vidé et analysé au premier passage, sans rejouer la graine."""
         texte, faux, emu = self.lancer(80000, "// CRASH: fr.lillite.partage (pid 123)\n// Long Msg: java.lang.OutOfMemoryError: x\n")
-        self.assertIn("vidage pris au premier passage (#326)", texte)
+        self.assertIn("vidage demandé (#326)", texte)
         self.assertIn("Classes de l'appli : analyse de", texte)
         self.assertEqual(1, len((faux / "vidages").read_text().splitlines()))  # un seul vidage
         self.assertTrue((emu / "tas-1203-premier-1.hprof.gz").exists())
@@ -93,6 +93,23 @@ class SingeTas(unittest.TestCase):
         texte, _, _ = self.lancer(5000, "// CRASH: fr.lillite.partage (pid 123)\n// Long Msg: java.lang.OutOfMemoryError: x\n")
         self.assertIn("Relevé du tas Java (graine 1203 rejouée", texte)
         self.assertIn("status=1", texte)
+
+
+    def test_vidage_rate_rejoue(self):
+        """Seuil franchi mais aucun vidage récupéré, puis manque de mémoire : la graine est rejouée."""
+        texte, _, _ = self.lancer(80000, "// CRASH: fr.lillite.partage (pid 123)\n// Long Msg: java.lang.OutOfMemoryError: x\n", vidage_rate=True)
+        self.assertIn("Vidage du tas demandé mais non récupéré", texte)
+        self.assertIn("Relevé du tas Java (graine 1203 rejouée", texte)
+        self.assertIn("status=1", texte)
+
+    def test_gel_apres_vidage_dit(self):
+        """Le vidage fige l'appli : un gel juste après est dit, et l'échec (tas plein) reste compté."""
+        texte, _, _ = self.lancer(80000, "// NOT RESPONDING: fr.lillite.partage (pid 123)\n")
+        self.assertIn("Gel probablement causé par le vidage du tas", texte)
+        self.assertIn("status=1", texte)
+        # un vrai gel, sans vidage : pas de cette explication
+        texte, _, _ = self.lancer(5000, "// NOT RESPONDING: fr.lillite.partage (pid 123)\n")
+        self.assertNotIn("Gel probablement causé par le vidage", texte)
 
 
 if __name__ == "__main__":
