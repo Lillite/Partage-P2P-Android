@@ -2,9 +2,8 @@
 // signalées par Dependabot (BouncyCastle, Guava, jdom2, FreeMarker, Wire…). Ces contraintes imposent les versions
 // corrigées tant qu'AGP ne les embarque pas lui-même ; à retirer quand les alertes disparaissent.
 buildscript {
-    repositories {
-        google()
-    }
+    // Pas de bloc repositories ici : Gradle le refuse avec le contenu exclusif de
+    // settings.pluginManagement, dont il reprend déjà les dépôts (google() en tête).
     dependencies {
         // #332 : R8 placé devant celui d'AGP (compilation reproductible, voir gradle/libs.versions.toml).
         classpath(libs.r8)
