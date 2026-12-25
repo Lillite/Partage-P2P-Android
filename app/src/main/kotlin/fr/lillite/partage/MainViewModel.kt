@@ -10,6 +10,7 @@ import fr.lillite.partage.core.MergedHit
 import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.SearchSnapshot
 import fr.lillite.partage.core.TransferInfo
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -82,7 +83,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             background {
                 val n = many.count { engines.ed2kServers.add(it) }
                 engines.ed2kServers.save()
-                _message.value = "$n serveur(s) ajouté(s) sur ${many.size}"
+                _message.value = appText(R.string.zf_mvm_serveur_ajoute, n, many.size)
             }
             return
         }
@@ -91,23 +92,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             "ed2k://|server|$host|$port|/"
         }
         val link = fr.lillite.partage.core.Links.parse(raw) as? fr.lillite.partage.core.ParsedLink.Ed2kServer
-        if (link == null) { _message.value = "Adresse de serveur invalide (attendu : adresse:port)"; return }
+        if (link == null) { _message.value = appText(R.string.zf_mvm_adresse_serveur_invalide); return }
         background {
             val ok = engines.ed2kServers.add(fr.lillite.partage.ed2k.ServerEntry(link.host, link.host, link.port, ipv6 = link.ipv6.orEmpty()))
             engines.ed2kServers.save()
-            _message.value = if (ok) "Serveur ajouté : ${link.host}:${link.port}" else "Serveur déjà présent ou refusé"
+            _message.value = if (ok) appText(R.string.zf_mvm_serveur_ajoute2, link.host, link.port) else appText(R.string.zf_mvm_serveur_deja_present)
         }
     }
 
     fun updateServerList() {
-        _message.value = "Mise à jour de la liste de serveurs…"
+        _message.value = appText(R.string.zf_mvm_mise_jour_liste)
         engines.updateServerList(force = true) { _message.value = it }
     }
 
     fun importServerMet(bytes: ByteArray) {
         background {
             _message.value = runCatching { engines.ed2kServers.import(bytes).also { engines.ed2kServers.save() } }
-                .fold({ "server.met importé : $it nouveau(x) serveur(s)" }, { "Fichier server.met illisible : ${it.message}" })
+                .fold({ appText(R.string.zf_mvm_server_met_importe, it) }, { appText(R.string.zf_mvm_fichier_server_met, it.message) })
         }
     }
 
@@ -130,14 +131,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun rescanShared() {
         engines.ed2k.rescanShared()
-        _message.value = "Nouvelle analyse des fichiers partagés…"
+        _message.value = appText(R.string.zf_mvm_nouvelle_analyse_fichiers)
     }
 
     /** A folder picked with the system picker: keep read access across reboots, then share it. */
     fun addShareFolder(uri: android.net.Uri) {
         val r = app.contentResolver
         runCatching { r.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            .onFailure { _message.value = "Android refuse l'accès durable à ce dossier"; return }
+            .onFailure { _message.value = appText(R.string.zf_mvm_android_refuse_acces); return }
         updateEmule { e -> if (uri.toString() in e.shareFolders) e else e.copy(shareFolders = e.shareFolders + uri.toString()) }
         engines.ed2k.rescanShared()
     }
@@ -147,7 +148,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (uri != null) {
             val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             runCatching { app.contentResolver.takePersistableUriPermission(uri, flags) }
-                .onFailure { _message.value = "Android refuse l'accès durable à ce dossier"; return }
+                .onFailure { _message.value = appText(R.string.zf_mvm_android_refuse_acces); return }
         }
         updateEmule { it.copy(finishedFolder = uri?.toString().orEmpty()) }
     }
@@ -168,24 +169,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun ipFilterHits(): List<fr.lillite.partage.ed2k.BlockedHit> = engines.ed2k.ipFilter.recentHits()
 
     fun updateAntiLeechList() {
-        _message.value = "Téléchargement de la liste anti-leecher…"
+        _message.value = appText(R.string.zf_mvm_telechargement_liste_anti)
         app.io.launch {
             runCatching { engines.updateAntiLeechListNow() }
-                .onSuccess { _message.value = "Liste anti-leecher : $it nom(s)" }
-                .onFailure { _message.value = "Liste injoignable : " + (it.message ?: "erreur") }
+                .onSuccess { _message.value = appText(R.string.zf_mvm_liste_anti_leecher, it) }
+                .onFailure { _message.value = appText(R.string.zf_mvm_liste_injoignable) + (it.message ?: appText(R.string.zf_mvm_erreur)) }
         }
     }
 
     fun updateIpFilterNow() {
-        _message.value = "Téléchargement du filtre IP…"
+        _message.value = appText(R.string.zf_mvm_telechargement_filtre)
         val url = settings.value.emule.ipFilterUrl
         viewModelScope.launch {
             runCatching { engines.ed2k.updateIpFilter(url) }
                 .onSuccess { n ->
                     app.prefs.update { it.copy(emule = it.emule.copy(ipFilterLastUpdate = System.currentTimeMillis())) }
-                    _message.value = "Filtre IP à jour : $n plages"
+                    _message.value = appText(R.string.zf_mvm_filtre_jour_plages, n)
                 }
-                .onFailure { _message.value = "Filtre IP non mis à jour : ${it.message}" }
+                .onFailure { _message.value = appText(R.string.zf_mvm_filtre_non_mis, it.message) }
         }
     }
 
@@ -199,14 +200,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun geoIpInfo(): String {
         val g = engines.ed2k.geoIp
-        return if (g.size == 0) "Base absente : appuie pour la télécharger (quelques Mo)"
-        else "${g.size} plages · mise à jour le " + java.text.DateFormat.getDateInstance().format(java.util.Date(g.updated))
+        return if (g.size == 0) appText(R.string.zf_mvm_base_absente_appuie)
+        else appText(R.string.zf_mvm_plages_mise_jour, g.size) + java.text.DateFormat.getDateInstance().format(java.util.Date(g.updated))
     }
 
     fun updateGeoIp() {
-        _message.value = "Téléchargement de la base des pays…"
+        _message.value = appText(R.string.zf_mvm_telechargement_base_pays)
         engines.updateGeoIpIfDue(force = true) { r ->
-            _message.value = r.fold({ "Base des pays à jour : $it plages" }, { "Base des pays : ${it.message}" })
+            _message.value = r.fold({ appText(R.string.zf_mvm_base_pays_jour, it) }, { appText(R.string.zf_mvm_base_pays, it.message) })
         }
     }
 
@@ -216,8 +217,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     app.contentResolver.openInputStream(uri)!!.use { engines.ed2k.geoIp.import(it) }
                 }
-            }.onSuccess { _message.value = "Base des pays importée : $it plages" }
-                .onFailure { _message.value = "Fichier refusé : ${it.message}" }
+            }.onSuccess { _message.value = appText(R.string.zf_mvm_base_pays_importee, it) }
+                .onFailure { _message.value = appText(R.string.zf_mvm_fichier_refuse, it.message) }
         }
     }
 
@@ -228,8 +229,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     app.contentResolver.openInputStream(uri)!!.use { it.readUpTo(64 * 1024 * 1024) }
                 }
                 engines.ed2k.importIpFilter(bytes)
-            }.onSuccess { _message.value = "Filtre IP importé : $it plages" }
-                .onFailure { _message.value = "Fichier refusé : ${it.message}" }
+            }.onSuccess { _message.value = appText(R.string.zf_mvm_filtre_importe_plages, it) }
+                .onFailure { _message.value = appText(R.string.zf_mvm_fichier_refuse, it.message) }
         }
     }
 
@@ -246,7 +247,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun testPorts() {
         if (_portTesting.value) return
-        if (!engines.ed2k.state.value.running) { _message.value = "Démarre eMule avant de tester les ports"; return }
+        if (!engines.ed2k.state.value.running) { _message.value = appText(R.string.zf_mvm_demarre_emule_avant); return }
         _portTesting.value = true
         viewModelScope.launch {
             try { _portTest.value = engines.ed2k.testPorts() } finally { _portTesting.value = false }
@@ -260,12 +261,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun lineMeasuredAt(): Long = engines.ed2k.stats.line().second
 
     fun measureLine() {
-        if (engines.lineMeasuring) { _message.value = "Mesure déjà en cours"; return }
-        _message.value = "Mesure de la ligne : une quinzaine de secondes, eMule en pause pendant ce temps"
+        if (engines.lineMeasuring) { _message.value = appText(R.string.zf_mvm_mesure_deja_cours); return }
+        _message.value = appText(R.string.zf_mvm_mesure_ligne_quinzaine)
         engines.measureLine { r ->
             _message.value = r.fold(
-                { "Ligne : ${fr.lillite.partage.core.Format.rate(it.down)} en réception, ${fr.lillite.partage.core.Format.rate(it.up)} en envoi" },
-                { "Mesure impossible : ${it.message}" },
+                { appText(R.string.zf_mvm_ligne_reception_envoi, fr.lillite.partage.core.Format.rate(it.down), fr.lillite.partage.core.Format.rate(it.up)) },
+                { appText(R.string.zf_mvm_mesure_impossible, it.message) },
             )
         }
     }
@@ -273,8 +274,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun exportIdentity(uri: android.net.Uri) {
         background {
             runCatching { app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(engines.ed2k.exportIdentity().toByteArray()) } }
-                .onSuccess { _message.value = "Identité eMule exportée : garde ce fichier en lieu sûr" }
-                .onFailure { _message.value = "Export impossible : ${it.message}" }
+                .onSuccess { _message.value = appText(R.string.zf_mvm_identite_emule_exportee) }
+                .onFailure { _message.value = appText(R.string.zf_mvm_export_impossible, it.message) }
         }
     }
 
@@ -285,8 +286,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 engines.ed2k.importIdentity(text)
                 // A new identity needs a fresh start of eMule.
                 if (engines.ed2k.state.value.running) { engines.ed2k.stop(); engines.applySettings() }
-            }.onSuccess { _message.value = "Identité eMule importée" }
-                .onFailure { _message.value = "Import impossible : ${it.message}" }
+            }.onSuccess { _message.value = appText(R.string.zf_mvm_identite_emule_importee) }
+                .onFailure { _message.value = appText(R.string.zf_mvm_import_impossible, it.message) }
         }
     }
 
@@ -303,14 +304,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val errors = ArrayList<String>()
             for (l in links) {
                 runCatching {
-                    val parsed = fr.lillite.partage.core.Links.parse(l) ?: error("lien illisible")
+                    val parsed = fr.lillite.partage.core.Links.parse(l) ?: error(appText(R.string.zf_mvm_lien_illisible))
                     engines.ed2k.add(parsed, opts)
-                }.onSuccess { ok++ }.onFailure { errors += it.message ?: "erreur" }
+                }.onSuccess { ok++ }.onFailure { errors += it.message ?: appText(R.string.zf_mvm_erreur) }
             }
             _message.value = when {
-                errors.isEmpty() -> if (ok > 1) "$ok téléchargements ajoutés" else "Téléchargement ajouté"
-                ok == 0 -> "Échec : ${errors.first()}"
-                else -> "$ok ajoutés, ${errors.size} en échec (${errors.first()})"
+                errors.isEmpty() -> if (ok > 1) appText(R.string.zf_mvm_telechargements_ajoutes, ok) else appText(R.string.zf_mvm_telechargement_ajoute)
+                ok == 0 -> appText(R.string.zf_mvm_echec, errors.first())
+                else -> appText(R.string.zf_mvm_ajoutes_echec, ok, errors.size, errors.first())
             }
         }
     }
@@ -339,7 +340,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun ed2kFileSettings(id: String, maxSources: Int, dropNoNeeded: Int) = background { engines.ed2k.setFileSettings(id, maxSources, dropNoNeeded) }
     fun ed2kDropSources(id: String, kind: Int, rank: Int = 0) = background {
         val n = engines.ed2k.dropSources(id, kind, rank)
-        _message.value = if (n == 0) "Aucune source de ce genre à retirer" else "$n source(s) retirée(s) ; elles pourront revenir dans 45 min"
+        _message.value = if (n == 0) appText(R.string.zf_mvm_aucune_source_genre) else appText(R.string.zf_mvm_source_retiree_elles, n)
     }
     fun ed2kForbidSource(id: String, host: String, port: Int) = background { engines.ed2k.forbidSource(id, host, port) }
     fun ed2kUnforbidSources(id: String) = background { engines.ed2k.unforbidSources(id) }
@@ -359,8 +360,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun ed2kOpen(id: String) {
         app.io.launch {
             val f = runCatching { engines.ed2k.previewFile(id) }.getOrNull()
-            if (f == null) _message.value = "Aperçu pas encore possible : il faut la première partie complète"
-            else if (!FinishedFiles.open(app, f)) _message.value = "Aucune appli ne sait ouvrir ce fichier"
+            if (f == null) _message.value = appText(R.string.zf_mvm_apercu_encore_possible)
+            else if (!FinishedFiles.open(app, f)) _message.value = appText(R.string.zf_mvm_aucune_appli_sait)
         }
     }
 
@@ -369,11 +370,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.io.launch {
             _message.value = runCatching { engines.ed2k.recoverArchive(id) }.fold({ r ->
                 when {
-                    r == null -> "Seules les archives ZIP en cours peuvent être récupérées"
-                    r.output == null -> "Rien à récupérer pour l'instant (${r.seen} fichier(s) vus dans l'archive, aucun complet)"
-                    else -> "${r.recovered} fichier(s) récupéré(s) sur ${r.seen} vus : ${r.output!!.name}"
+                    r == null -> appText(R.string.zf_mvm_seules_archives_zip)
+                    r.output == null -> appText(R.string.zf_mvm_rien_recuperer_instant, r.seen)
+                    else -> appText(R.string.zf_mvm_fichier_recupere_vus, r.recovered, r.seen, r.output!!.name)
                 }
-            }, { "Récupération impossible : ${it.message}" })
+            }, { appText(R.string.zf_mvm_recuperation_impossible, it.message) })
         }
     }
 
@@ -387,7 +388,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 tmp.parentFile?.mkdirs()
                 app.contentResolver.openInputStream(part)!!.use { input -> tmp.outputStream().use { input.copyTo(it) } }
                 engines.ed2k.importPart(metBytes, tmp, opts)
-            }.fold({ "Téléchargement importé" }, { tmp.delete(); "Import impossible : ${it.message}" })
+            }.fold({ appText(R.string.zf_mvm_telechargement_importe) }, { tmp.delete(); appText(R.string.zf_mvm_import_impossible, it.message) })
         }
     }
 
@@ -396,14 +397,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** A profile picked by hand: the automatic choice stops (EM-3). */
     fun applyEmuleProfile(p: EmuleProfile) {
         updateEmule { p.applyTo(it).copy(profileAuto = false, profileAutoChecked = true) }
-        _message.value = "Profil « ${p.label} » appliqué"
+        _message.value = appText(R.string.zf_mvm_profil_applique, p.label)
     }
 
     /** EM-1: back to the profile the app chooses for this phone and network. */
     fun applyEmuleAuto() {
         val choice = emuleAutoChoice()
         updateEmule { EmuleAuto.applyAuto(choice.profile, it).copy(profileAuto = true, profileAutoChecked = true) }
-        _message.value = "Profil automatique : ${choice.profile.label}"
+        _message.value = appText(R.string.zf_mvm_profil_automatique, choice.profile.label)
     }
 
     /** EM-30: the eMule settings « Réglages recommandés » would give now. */
@@ -420,11 +421,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val n = EmuleSettingsCatalog.changes(before, EmuleSettingsCatalog.recommended(before, choice)).size
         updateEmule { EmuleSettingsCatalog.recommended(it, choice) }
         fr.lillite.partage.core.Journal.i("eMule", "Réglages recommandés appliqués ($n changement(s))")
-        val text = if (n == 0) "Les réglages eMule étaient déjà ceux recommandés" else "Réglages recommandés appliqués ($n changement(s))"
+        val text = if (n == 0) appText(R.string.zf_mvm_reglages_emule_etaient) else appText(R.string.zf_mvm_reglages_recommandes_appliques, n)
         _undo.value = if (n == 0) null else text to {
             updateEmule { before }
             fr.lillite.partage.core.Journal.i("eMule", "Réglages recommandés annulés")
-            _message.value = "Réglages d'avant remis"
+            _message.value = appText(R.string.zf_mvm_reglages_avant_remis)
         }
         _message.value = text
     }
@@ -459,8 +460,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun emulePausedReason(running: Boolean, pausedForMobile: Boolean, status: fr.lillite.partage.core.EngineStatus): String? = when {
         running -> null
-        pausedForMobile -> "coupé en données mobiles pour ménager ton forfait"
-        status.headline.endsWith("en pause") -> status.details.firstOrNull() ?: "en pause"
+        pausedForMobile -> appText(R.string.zf_mvm_coupe_donnees_mobiles)
+        status.headline.endsWith("en pause") -> status.details.firstOrNull() ?: appText(R.string.zf_mvm_pause)
         else -> null
     }
 
@@ -490,10 +491,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             fr.lillite.partage.ed2k.HealthAction.UPDATE_SERVER_LIST -> updateServerList()
             fr.lillite.partage.ed2k.HealthAction.RELOAD_KAD -> background {
                 val n = engines.ed2k.kadReloadBundled()
-                _message.value = if (n > 0) "$n contacts Kad rechargés" else "Kad n'est pas démarré"
+                _message.value = if (n > 0) appText(R.string.zf_mvm_contacts_kad_recharges, n) else appText(R.string.zf_mvm_kad_demarre)
             }
             fr.lillite.partage.ed2k.HealthAction.UPDATE_IP_FILTER -> updateIpFilterNow()
-            fr.lillite.partage.ed2k.HealthAction.ENABLE_UPLOAD -> { updateEmule { it.copy(uploadEnabled = true) }; _message.value = "Envoi activé" }
+            fr.lillite.partage.ed2k.HealthAction.ENABLE_UPLOAD -> { updateEmule { it.copy(uploadEnabled = true) }; _message.value = appText(R.string.zf_mvm_envoi_active) }
             fr.lillite.partage.ed2k.HealthAction.RECOMMENDED -> applyEmuleRecommended()
             fr.lillite.partage.ed2k.HealthAction.RECONNECT, fr.lillite.partage.ed2k.HealthAction.RETRY_PORTS -> emuleConnectionAction(a)
             else -> Unit
@@ -503,15 +504,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** EM-14: the two repairs the connection specification's lot 2 offers (anti-ban: one login per server in 2 min). */
     private fun emuleConnectionAction(a: fr.lillite.partage.ed2k.HealthAction) = background {
         _message.value = if (!engines.ed2k.state.value.running) {
-            "eMule est arrêté : démarre-le d'abord"
+            appText(R.string.zf_mvm_emule_arrete_demarre)
         } else if (a == fr.lillite.partage.ed2k.HealthAction.RECONNECT) {
             val wait = engines.ed2k.reconnectServer()
-            if (wait == 0L) "Reconnexion au serveur…"
-            else "Reconnexion possible dans ${(wait + 999) / 1000} s : les serveurs bannissent qui se reconnecte trop vite"
+            if (wait == 0L) appText(R.string.zf_mvm_reconnexion_serveur)
+            else appText(R.string.zf_mvm_reconnexion_possible_serveurs, (wait + 999) / 1000)
         } else if (engines.ed2k.retryPortMapping()) {
-            "Nouvel essai d'ouverture des ports sur la box…"
+            appText(R.string.zf_mvm_nouvel_essai_ouverture)
         } else {
-            "Ouverture des ports impossible ici : réglage « Ouvrir les ports sur la box » coupé, ou données mobiles (pas de box à qui demander)"
+            appText(R.string.zf_mvm_ouverture_ports_impossible)
         }
     }
 
@@ -521,8 +522,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun exportEmuleSettings(uri: android.net.Uri) {
         background {
             runCatching { app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(EmuleProfile.export(app.prefs.settings.value.emule).toByteArray()) } }
-                .onSuccess { _message.value = "Réglages eMule exportés" }
-                .onFailure { _message.value = "Export impossible : ${it.message}" }
+                .onSuccess { _message.value = appText(R.string.zf_mvm_reglages_emule_exportes) }
+                .onFailure { _message.value = appText(R.string.zf_mvm_export_impossible, it.message) }
         }
     }
 
@@ -541,8 +542,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 files.size
-            }.onSuccess { _message.value = "Sauvegarde complète faite ($it fichiers). Elle contient ton identité : garde-la privée" }
-                .onFailure { _message.value = "Sauvegarde impossible : ${it.message}" }
+            }.onSuccess { _message.value = appText(R.string.zf_mvm_sauvegarde_complete_faite, it) }
+                .onFailure { _message.value = appText(R.string.zf_mvm_sauvegarde_impossible, it.message) }
         }
     }
 
@@ -558,7 +559,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             val e = z.nextEntry ?: break
                             val bytes = z.readUpTo(64 * 1024 * 1024)
                             total += bytes.size
-                            require(total < 256L * 1024 * 1024) { "sauvegarde trop grosse" }
+                            require(total < 256L * 1024 * 1024) { appText(R.string.zf_mvm_sauvegarde_trop_grosse) }
                             when {
                                 e.name == "reglages-emule.json" -> settings = String(bytes)
                                 e.name.startsWith("emule/") && !e.name.contains("..") -> files[e.name.removePrefix("emule/")] = bytes
@@ -566,15 +567,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
-                require(settings != null || files.isNotEmpty()) { "ce n'est pas une sauvegarde eMule de Partage P2P" }
+                require(settings != null || files.isNotEmpty()) { appText(R.string.zf_mvm_sauvegarde_emule_partage) }
                 val wasRunning = engines.ed2k.state.value.running
                 if (wasRunning) engines.ed2k.stop()
                 val n = engines.ed2k.restoreFiles(files)
                 settings?.let { t -> val next = EmuleProfile.import(t, app.prefs.settings.value.emule); app.prefs.update { it.copy(emule = next) } }
                 engines.applySettings()
                 n
-            }.onSuccess { _message.value = "Sauvegarde restaurée ($it fichiers). Redémarre l'appli pour tout recharger" }
-                .onFailure { _message.value = "Restauration impossible : ${it.message}" }
+            }.onSuccess { _message.value = appText(R.string.zf_mvm_sauvegarde_restauree_fichiers, it) }
+                .onFailure { _message.value = appText(R.string.zf_mvm_restauration_impossible, it.message) }
         }
     }
 
@@ -585,8 +586,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val next = EmuleProfile.import(text, app.prefs.settings.value.emule)
                 app.prefs.update { it.copy(emule = next) }
                 engines.applySettings()
-            }.onSuccess { _message.value = "Réglages eMule importés" }
-                .onFailure { _message.value = "Import impossible : ${it.message}" }
+            }.onSuccess { _message.value = appText(R.string.zf_mvm_reglages_emule_importes) }
+                .onFailure { _message.value = appText(R.string.zf_mvm_import_impossible, it.message) }
         }
     }
 
@@ -615,7 +616,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     } else files[name.lowercase()] = bytes
                 }
-                require(files.isNotEmpty()) { "aucun fichier reconnu" }
+                require(files.isNotEmpty()) { appText(R.string.zf_mvm_aucun_fichier_reconnu) }
                 val report = engines.ed2k.importConfig(files)
                 report.settings?.let { st ->
                     app.prefs.update { u ->
@@ -647,8 +648,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     app.prefs.update { u -> u.copy(emule = u.emule.copy(listUrls = (u.emule.listUrls + ok).distinct())) }
                 }
                 report.lines.joinToString("\n")
-            }.onSuccess { _message.value = "Import eMule/aMule :\n$it" }
-                .onFailure { _message.value = "Import impossible : ${it.message}" }
+            }.onSuccess { _message.value = appText(R.string.zf_mvm_import_emule_amule, it) }
+                .onFailure { _message.value = appText(R.string.zf_mvm_import_impossible, it.message) }
         }
     }
 
@@ -659,7 +660,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** « Autoriser en données mobiles » from the eMule tab and the search. */
     fun allowEmuleOnMobile() {
         updateEmule { it.copy(onMobile = true, networkMode = 0) }
-        _message.value = "eMule autorisé en données mobiles (Réglages › eMule pour revenir en arrière ; quota mensuel ${app.prefs.settings.value.emule.mobileQuotaMb / 1024} Go)"
+        _message.value = appText(R.string.zf_mvm_emule_autorise_donnees, app.prefs.settings.value.emule.mobileQuotaMb / 1024)
     }
 
     /** OA-53: the last reading of the Centre de santé, for the Accueil's card and the mark on Réglages. */
@@ -719,14 +720,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         when (p) {
             is Pending.Link -> download(p.link, p.label)
             is Pending.Torrent -> addTorrentFile(p.bytes)
-            is Pending.Links -> p.links.forEach { l -> download(l, (fr.lillite.partage.core.Links.parse(l) as? fr.lillite.partage.core.ParsedLink.Ed2kFile)?.name ?: "Lien ed2k") }
+            is Pending.Links -> p.links.forEach { l -> download(l, (fr.lillite.partage.core.Links.parse(l) as? fr.lillite.partage.core.ParsedLink.Ed2kFile)?.name ?: appText(R.string.zf_mvm_lien)) }
         }
     }
 
     /** A collection file shared from another app (CF-75): proposed with all its files. */
     fun openCollection(uri: android.net.Uri) {
         viewModelScope.launch {
-            readCollection(uri)?.let { c -> propose(Pending.Links(c.files.map { it.link() }, "Collection « ${c.name} » : ${c.files.size} fichier(s)")) }
+            readCollection(uri)?.let { c -> propose(Pending.Links(c.files.map { it.link() }, appText(R.string.zf_mvm_collection_fichier, c.name, c.files.size))) }
         }
     }
 
@@ -776,7 +777,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 preview = result.getOrNull(),
                 loading = false,
                 error = result.exceptionOrNull()?.message
-                    ?: if (result.getOrNull() == null) "Aucun pair n'a encore envoyé la liste des fichiers. Vous pouvez ajouter le torrent quand même." else null,
+                    ?: if (result.getOrNull() == null) appText(R.string.zf_mvm_aucun_pair_encore) else null,
             ) }
         }
     }
@@ -809,7 +810,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         origin: fr.lillite.partage.bittorrent.TorrentOrigin,
         originDetail: String,
     ) {
-        _message.value = "Lecture de la page du site…"
+        _message.value = appText(R.string.zf_mvm_lecture_page_site)
         viewModelScope.launch {
             runCatching { fr.lillite.partage.search.SearchDownloads.resolve(link.trim()) }
                 .onSuccess { r ->
@@ -821,7 +822,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 .onFailure { e ->
                     if (e is fr.lillite.partage.core.NeedsVerification) { _message.value = e.message; openVerification(e.url) }
-                    else _message.value = "Échec : " + (e.message ?: "lien illisible")
+                    else _message.value = appText(R.string.zf_mvm_echec2) + (e.message ?: appText(R.string.zf_mvm_lien_illisible))
                 }
         }
     }
@@ -848,7 +849,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         ensureRunning()
-        val name = label ?: (parsed as? fr.lillite.partage.core.ParsedLink.Magnet)?.name ?: "Torrent"
+        val name = label ?: (parsed as? fr.lillite.partage.core.ParsedLink.Magnet)?.name ?: appText(R.string.zf_mvm_torrent)
         val magnet = (parsed as? fr.lillite.partage.core.ParsedLink.Magnet)?.raw
         val token = addTokens.incrementAndGet()
         val hops = defaultAnonymousHops()
@@ -871,7 +872,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 preview = result.getOrNull(),
                 loading = false,
                 error = result.exceptionOrNull()?.message
-                    ?: if (result.getOrNull() == null) "Aucun pair n'a encore envoyé la liste des fichiers. Vous pouvez ajouter le torrent quand même." else null,
+                    ?: if (result.getOrNull() == null) appText(R.string.zf_mvm_aucun_pair_encore) else null,
             ) }
         }
     }
@@ -882,7 +883,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching { app.contentResolver.openInputStream(uri)?.use { it.readUpTo(10 * 1024 * 1024 + 1) } }
                     .onFailure { fr.lillite.partage.core.Journal.w("Ajout", "Fichier illisible : ${it.message}") }.getOrNull()
             }
-            if (bytes != null) openAddFile(bytes) else _message.value = "Impossible de lire ce fichier"
+            if (bytes != null) openAddFile(bytes) else _message.value = appText(R.string.zf_mvm_impossible_lire_fichier)
         }
     }
 
@@ -897,13 +898,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // Each opening has its own token: a late result (reading cannot be interrupted, and two
         // files with the same origin give equal sheets) only lands on the sheet it was made for.
         val token = addTokens.incrementAndGet()
-        _addRequest.value = AddRequest(magnet = null, label = "Fichier .torrent", loading = true, origin = origin, originDetail = originDetail, token = token, anonymousHops = defaultAnonymousHops())
+        _addRequest.value = AddRequest(magnet = null, label = appText(R.string.zf_mvm_fichier_torrent), loading = true, origin = origin, originDetail = originDetail, token = token, anonymousHops = defaultAnonymousHops())
         previewJob?.cancel()
         metadataJob?.cancel()
         previewJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
             val r = runCatching { engines.torrent.preview(bytes) }.fold(
                 { AddRequest(magnet = null, label = it.name, preview = it, origin = origin, originDetail = originDetail, token = token, anonymousHops = _addRequest.value?.takeIf { r -> r.token == token }?.anonymousHops ?: defaultAnonymousHops()) },
-                { AddRequest(magnet = null, label = "Fichier .torrent", error = it.message ?: "Fichier invalide", token = token) },
+                { AddRequest(magnet = null, label = appText(R.string.zf_mvm_fichier_torrent), error = it.message ?: appText(R.string.zf_mvm_fichier_invalide), token = token) },
             )
             if (coroutineContext[Job]?.isActive == false) return@launch
             // Only if the sheet is still this one (not cancelled or replaced meanwhile).
@@ -934,11 +935,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 when {
                     r.magnet != null -> engines.torrent.addMagnet(r.magnet, opts)
                     r.preview != null -> engines.torrent.addTorrentBytesEx(r.preview.torrentBytes, opts)
-                    else -> error("Rien à ajouter")
+                    else -> error(appText(R.string.zf_mvm_rien_ajouter))
                 }
             }.fold(
-                { if (it.duplicate) "Déjà présent : trackers fusionnés" else "Ajouté : " + r.label },
-                { "Échec : " + (it.message ?: "erreur") },
+                { if (it.duplicate) appText(R.string.zf_mvm_deja_present_trackers) else appText(R.string.zf_mvm_ajoute) + r.label },
+                { appText(R.string.zf_mvm_echec2) + (it.message ?: appText(R.string.zf_mvm_erreur)) },
             )
         }
     }
@@ -990,7 +991,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startNetworks() {
         fr.lillite.partage.core.Journal.action("démarrer les réseaux (accueil)")
         runCatching { ensureRunning() }
-            .onFailure { _message.value = "Impossible de démarrer les réseaux : " + (it.message ?: "erreur") }
+            .onFailure { _message.value = appText(R.string.zf_mvm_impossible_demarrer_reseaux) + (it.message ?: appText(R.string.zf_mvm_erreur)) }
     }
 
     /** True once the networks were started in this run of the app (false after « Tout arrêter »). */
@@ -1142,9 +1143,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val items = runCatching { fr.lillite.partage.files.Library.scan(engines) }.getOrDefault(emptyList())
                 items.forEach { if (runCatching { trash(it.file) }.getOrNull() != null) moved++ }
-                done += "$moved fichier(s) mis à la corbeille"
+                done += appText(R.string.zf_mvm_fichier_mis_corbeille, moved)
             }
-            _message.value = "Traces effacées : " + done.joinToString()
+            _message.value = appText(R.string.zf_mvm_traces_effacees) + done.joinToString()
         }
     }
 
@@ -1232,9 +1233,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun verificationDone(url: String, cookies: String?, userAgent: String) {
         _verify.value = null
         val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return
-        if (cookies.isNullOrBlank()) { _message.value = "Aucun cookie reçu de $host : la vérification n'est peut-être pas finie"; return }
+        if (cookies.isNullOrBlank()) { _message.value = appText(R.string.zf_mvm_aucun_cookie_recu, host); return }
         fr.lillite.partage.search.SiteAccess.save(host, cookies, userAgent)
-        _message.value = "Accès enregistré pour $host"
+        _message.value = appText(R.string.zf_mvm_acces_enregistre, host)
         _searchTabs.value.firstOrNull { it.id == _currentSearch.value }?.let { search(it.query, false, it.emule, it.bittorrent, it.mode, it.i2p) }
     }
 
@@ -1244,7 +1245,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         engines.sites.setEnabled(id, on)
         if (on) app.io.launch {
             if (!runCatching { engines.sites.fetchNow(id) }.getOrDefault(false))
-                _message.value = "Définition de $id indisponible pour l'instant : nouvel essai à la prochaine mise à jour"
+                _message.value = appText(R.string.zf_mvm_definition_indisponible_instant, id)
         }
     }
 
@@ -1260,7 +1261,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.io.launch {
             var failed = 0
             for (id in missing) if (!runCatching { engines.sites.fetchNow(id) }.getOrDefault(false)) failed++
-            if (failed > 0) _message.value = "$failed définition(s) indisponible(s) pour l'instant : nouvel essai à la prochaine mise à jour"
+            if (failed > 0) _message.value = appText(R.string.zf_mvm_definition_indisponible_instant2, failed)
         }
     }
 
@@ -1285,9 +1286,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshSites() {
-        _message.value = "Mise à jour des sites…"
+        _message.value = appText(R.string.zf_mvm_mise_jour_sites)
         app.io.launch {
-            _message.value = runCatching { engines.sites.refresh() }.fold({ "Sites à jour : $it définitions" }, { "Mise à jour impossible : ${it.message}" })
+            _message.value = runCatching { engines.sites.refresh() }.fold({ appText(R.string.zf_mvm_sites_jour_definitions, it) }, { appText(R.string.zf_mvm_mise_jour_impossible, it.message) })
         }
     }
 
@@ -1297,7 +1298,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveSearch(tab: SearchTab) {
         engines.savedSearches.add(tab.query, tab.emule, tab.bittorrent, tab.snapshot?.hits?.map { it.key }.orEmpty())
-        _message.value = "Recherche enregistrée : tu seras prévenu des nouveaux résultats"
+        _message.value = appText(R.string.zf_mvm_recherche_enregistree_seras)
     }
 
     fun removeSavedSearch(id: Long) = engines.savedSearches.remove(id)
@@ -1313,8 +1314,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun checkSavedNow() {
         app.io.launch {
-            val n = runCatching { engines.checkSavedSearches(force = true) }.getOrElse { _message.value = "Échec : " + (it.message ?: "erreur"); return@launch }
-            _message.value = if (n == 0) "Aucun nouveau résultat" else "$n nouveau(x) résultat(s)"
+            val n = runCatching { engines.checkSavedSearches(force = true) }.getOrElse { _message.value = appText(R.string.zf_mvm_echec2) + (it.message ?: appText(R.string.zf_mvm_erreur)); return@launch }
+            _message.value = if (n == 0) appText(R.string.zf_mvm_aucun_nouveau_resultat) else appText(R.string.zf_mvm_nouveau_resultat, n)
         }
     }
 
@@ -1357,7 +1358,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             var ok = 0
             val failed = ArrayList<String>()
             for (h in hits) runCatching { engines.downloadResult(h.best.link) }.onSuccess { ok++ }.onFailure { failed += h.title }
-            _message.value = "$ok téléchargement(s) ajouté(s)" + if (failed.isNotEmpty()) ", ${failed.size} échec(s) : " + failed.take(2).joinToString() else ""
+            _message.value = appText(R.string.zf_mvm_telechargement_ajoute2, ok) + if (failed.isNotEmpty()) appText(R.string.zf_mvm_echec3, failed.size) + failed.take(2).joinToString() else ""
         }
     }
 
@@ -1374,11 +1375,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun lookUpWork(resultName: String) {
         workOfHitJob?.cancel()
         val wanted = fr.lillite.partage.core.search.WorkMatch.wanted(resultName)
-            ?: run { _workOfHit.value = WorkLookup.None("Le nom de ce fichier ne dit pas de quelle œuvre il s'agit."); return }
+            ?: run { _workOfHit.value = WorkLookup.None(appText(R.string.zf_mvm_nom_fichier_dit)); return }
         _workOfHit.value = WorkLookup.Looking
         workOfHitJob = viewModelScope.launch {
             val (dbs, bridge) = engines.mediaDbs()
-            if (dbs.isEmpty()) { _workOfHit.value = WorkLookup.None("Aucune base de médias n'est active (Recherche › Œuvres › réglages)."); return@launch }
+            if (dbs.isEmpty()) { _workOfHit.value = WorkLookup.None(appText(R.string.zf_mvm_aucune_base_medias)); return@launch }
             val ms = if (bridge) engines.mediaSearch else fr.lillite.partage.search.media.MediaSearch(null)
             var last: fr.lillite.partage.search.media.WorkResults? = null
             kotlinx.coroutines.withTimeoutOrNull(25_000) {
@@ -1389,8 +1390,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (_workOfHit.value !is WorkLookup.Found) {
                 _workOfHit.value = WorkLookup.None(
-                    if (last?.works.isNullOrEmpty()) "Les bases de médias n'ont rien trouvé pour « ${wanted.title} »."
-                    else "Aucune fiche ne correspond assez sûrement à « ${wanted.title} »" + (wanted.year?.let { " ($it)" } ?: "") + ".",
+                    if (last?.works.isNullOrEmpty()) appText(R.string.zf_mvm_bases_medias_ont, wanted.title)
+                    else appText(R.string.zf_mvm_aucune_fiche_correspond, wanted.title) + (wanted.year?.let { " ($it)" } ?: "") + ".",
                 )
             }
         }
@@ -1402,7 +1403,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun addWish(text: String, category: fr.lillite.partage.core.Category, c: fr.lillite.partage.wishes.WishCriteria) {
         if (text.isBlank()) return
         background { engines.wishes.addWish(text, category, c) }
-        _message.value = "Ajouté à ta liste de souhaits : il sera cherché toutes les ${settings.value.wishHours} h"
+        _message.value = appText(R.string.zf_mvm_ajoute_liste_souhaits, settings.value.wishHours)
         ensureRunning()
     }
     fun removeWish(id: Long) = background { engines.wishes.changeWishes { l -> l.filterNot { it.id == id } } }
@@ -1411,7 +1412,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun wishAgain(id: Long) = background { engines.wishes.changeWishes { l -> l.map { if (it.id == id) it.copy(gotTitle = null, gotAt = 0, lastCheck = 0) else it } } }
     fun follow(tvmaze: Int, name: String, c: fr.lillite.partage.wishes.WishCriteria, pastToo: Boolean) {
         background { engines.wishes.follow(tvmaze, name, c, pastToo) }
-        _message.value = "Série suivie : chaque nouvel épisode sera cherché à sa sortie"
+        _message.value = appText(R.string.zf_mvm_serie_suivie_chaque)
         ensureRunning()
     }
     fun unfollow(tvmaze: Int) = background { engines.wishes.changeShows { l -> l.filterNot { it.tvmaze == tvmaze } } }
@@ -1423,11 +1424,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _message.value = runCatching { engines.checkWishes(force = true) }
                 .fold({
                     when {
-                        it == null -> "Une vérification est déjà en cours"
-                        it.isEmpty() -> "Rien de nouveau pour l'instant (au plus 12 recherches par heure : le reste suit)"
-                        else -> "Téléchargé : " + it.joinToString()
+                        it == null -> appText(R.string.zf_mvm_verification_deja_cours)
+                        it.isEmpty() -> appText(R.string.zf_mvm_rien_nouveau_instant)
+                        else -> appText(R.string.zf_mvm_telecharge) + it.joinToString()
                     }
-                }, { "Échec : " + (it.message ?: "erreur") })
+                }, { appText(R.string.zf_mvm_echec2) + (it.message ?: appText(R.string.zf_mvm_erreur)) })
         }
     }
 
@@ -1540,19 +1541,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Fetches the anime database and IMDb's titles now, on Wi-Fi only, when their option is on. */
     fun refreshMediaFiles(force: Boolean = true) {
-        if (app.link.value != Link.WIFI) { _mediaFilesState.value = "En attente du Wi-Fi : ces fichiers ne se téléchargent jamais en données mobiles."; return }
-        _mediaFilesState.value = "Téléchargement en cours…"
+        if (app.link.value != Link.WIFI) { _mediaFilesState.value = appText(R.string.zf_mvm_attente_ces_fichiers); return }
+        _mediaFilesState.value = appText(R.string.zf_mvm_telechargement_cours)
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             engines.refreshMediaFiles(onWifi = true, force = force)
             val df = java.text.DateFormat.getDateInstance()
             _mediaFilesState.value = listOfNotNull(
                 engines.animeOffline.takeIf { settings.value.animeOffline }?.let {
-                    if (it.ready) "Base des animés à jour du " + df.format(java.util.Date(it.updatedAt)) + "."
-                    else "Base des animés : pas encore là (nouvel essai à la prochaine recherche en Wi-Fi)."
+                    if (it.ready) appText(R.string.zf_mvm_base_animes_jour) + df.format(java.util.Date(it.updatedAt)) + "."
+                    else appText(R.string.zf_mvm_base_animes_encore)
                 },
                 engines.imdbAkas.takeIf { settings.value.imdbAkas }?.let {
-                    if (!settings.value.imdbFiles || !engines.imdbFiles.ready) "Titres IMDb : active d'abord « IMDb (fichiers) »."
-                    else if (it.ready) "Titres IMDb à jour du " + df.format(java.util.Date(it.updatedAt)) + "." else "Titres IMDb : pas encore là (nouvel essai à la prochaine recherche en Wi-Fi)."
+                    if (!settings.value.imdbFiles || !engines.imdbFiles.ready) appText(R.string.zf_mvm_titres_imdb_active)
+                    else if (it.ready) appText(R.string.zf_mvm_titres_imdb_jour) + df.format(java.util.Date(it.updatedAt)) + "." else appText(R.string.zf_mvm_titres_imdb_encore)
                 },
             ).joinToString(" ")
         }
@@ -1571,12 +1572,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Fetches IMDb's files now, on Wi-Fi only. */
     fun refreshImdbFiles(force: Boolean = true) {
-        if (app.link.value != Link.WIFI) { _imdbState.value = "En attente du Wi-Fi : les fichiers IMDb ne se téléchargent jamais en données mobiles."; return }
-        _imdbState.value = "Téléchargement des fichiers IMDb (environ 200 Mo)…"
+        if (app.link.value != Link.WIFI) { _imdbState.value = appText(R.string.zf_mvm_attente_fichiers_imdb); return }
+        _imdbState.value = appText(R.string.zf_mvm_telechargement_fichiers_imdb)
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val ok = engines.refreshImdbFiles(onWifi = true, force = force)
-            _imdbState.value = if (engines.imdbFiles.ready) "Fichiers IMDb à jour du " + java.text.DateFormat.getDateInstance().format(java.util.Date(engines.imdbFiles.updatedAt)) + "."
-                else if (!ok) "Échec du téléchargement : nouvel essai à la prochaine recherche en Wi-Fi." else ""
+            _imdbState.value = if (engines.imdbFiles.ready) appText(R.string.zf_mvm_fichiers_imdb_jour) + java.text.DateFormat.getDateInstance().format(java.util.Date(engines.imdbFiles.updatedAt)) + "."
+                else if (!ok) appText(R.string.zf_mvm_echec_telechargement_nouvel) else ""
         }
     }
 
@@ -1587,18 +1588,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Asks AniDB which anime, episode and group a file is (one request, kept for good). */
     fun identifyOnAniDb(ed2k: String, size: Long) {
-        val a = engines.aniDbUdp() ?: run { _aniDbIds.update { it + (ed2k to "Entre ton compte AniDB dans Recherche › Œuvres › Bases.") }; return }
-        _aniDbIds.update { it + (ed2k to "Question posée à AniDB…") }
+        val a = engines.aniDbUdp() ?: run { _aniDbIds.update { it + (ed2k to appText(R.string.zf_mvm_entre_ton_compte)) }; return }
+        _aniDbIds.update { it + (ed2k to appText(R.string.zf_mvm_question_posee_anidb)) }
         viewModelScope.launch {
             val text = runCatching { a.identify(ed2k, size) }.fold({ r ->
                 when (r) {
                     is fr.lillite.partage.search.media.AniDbUdp.Result.Found -> with(r.file) {
-                        listOfNotNull(englishTitle ?: animeTitle, "épisode $episode", episodeTitle, group?.let { "groupe $it" }).joinToString(" · ")
+                        listOfNotNull(englishTitle ?: animeTitle, appText(R.string.zf_mvm_episode, episode), episodeTitle, group?.let { appText(R.string.zf_mvm_groupe, it) }).joinToString(" · ")
                     }
-                    fr.lillite.partage.search.media.AniDbUdp.Result.Unknown -> "AniDB ne connaît pas ce fichier."
-                    is fr.lillite.partage.search.media.AniDbUdp.Result.Several -> "AniDB connaît plusieurs fichiers avec cette empreinte."
+                    fr.lillite.partage.search.media.AniDbUdp.Result.Unknown -> appText(R.string.zf_mvm_anidb_connait_fichier)
+                    is fr.lillite.partage.search.media.AniDbUdp.Result.Several -> appText(R.string.zf_mvm_anidb_connait_plusieurs)
                 }
-            }, { it.message ?: "AniDB : erreur" })
+            }, { it.message ?: appText(R.string.zf_mvm_anidb_erreur) })
             _aniDbIds.update { it + (ed2k to text) }
         }
     }
@@ -1609,10 +1610,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun markFake(hit: MergedHit) {
         val e = hit.links.firstNotNullOfOrNull { it.id as? fr.lillite.partage.core.ContentId.Ed2kHash } ?: run {
-            _message.value = "Seuls les fichiers eMule peuvent aller dans la liste des faux"; return
+            _message.value = appText(R.string.zf_mvm_seuls_fichiers_emule); return
         }
         background { engines.ed2k.fakes.add(e.hex, hit.size, hit.title) }
-        _message.value = "Marqué comme faux : ${hit.title}"
+        _message.value = appText(R.string.zf_mvm_marque_comme_faux, hit.title)
     }
 
     fun fakeList(): List<fr.lillite.partage.ed2k.FakeList.Entry> = engines.ed2k.fakes.list()
@@ -1622,8 +1623,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.io.launch {
             _message.value = runCatching {
                 val bytes = app.contentResolver.openInputStream(uri)!!.use { it.readUpTo(8 shl 20) }
-                "${engines.ed2k.fakes.import(String(bytes, Charsets.UTF_8))} faux ajoutés"
-            }.getOrElse { "Fichier refusé : " + (it.message ?: "erreur") }
+                appText(R.string.zf_mvm_faux_ajoutes, engines.ed2k.fakes.import(String(bytes, Charsets.UTF_8)))
+            }.getOrElse { appText(R.string.zf_mvm_fichier_refuse2) + (it.message ?: appText(R.string.zf_mvm_erreur)) }
         }
     }
 
@@ -1662,8 +1663,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (!engines.started) engines.start()
                 engines.torrent.addFromHistory(id)
             }.fold(
-                { if (it.duplicate) "Déjà présent dans les transferts" else "Ajouté de nouveau depuis l'historique" },
-                { "Échec : " + (it.message ?: "erreur") },
+                { if (it.duplicate) appText(R.string.zf_mvm_deja_present_transferts) else appText(R.string.zf_mvm_ajoute_nouveau_depuis) },
+                { appText(R.string.zf_mvm_echec2) + (it.message ?: appText(R.string.zf_mvm_erreur)) },
             )
         }
     }
@@ -1675,7 +1676,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ensureRunning()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             _message.value = runCatching { engines.download(link) }
-                .fold({ "Ajouté : " + (label ?: "téléchargement") }, { "Échec : " + (it.message ?: "erreur") })
+                .fold({ appText(R.string.zf_mvm_ajoute) + (label ?: appText(R.string.zf_mvm_telechargement)) }, { appText(R.string.zf_mvm_echec2) + (it.message ?: appText(R.string.zf_mvm_erreur)) })
         }
     }
 
@@ -1683,7 +1684,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ensureRunning()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             _message.value = runCatching { engines.addTorrentFile(bytes) }
-                .fold({ "Torrent ajouté" }, { "Échec : " + (it.message ?: "erreur") })
+                .fold({ appText(R.string.zf_mvm_torrent_ajoute) }, { appText(R.string.zf_mvm_echec2) + (it.message ?: appText(R.string.zf_mvm_erreur)) })
         }
     }
 
@@ -1711,19 +1712,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.io.launch {
             _message.value = runCatching {
                 when {
-                    t.startsWith("ed2k://", true) -> engines.download(t).let { "Ajouté : $it" }
+                    t.startsWith("ed2k://", true) -> engines.download(t).let { appText(R.string.zf_mvm_ajoute2, it) }
                     t.startsWith("http://", true) || t.startsWith("https://", true) ->
-                        "nodes.dat importé : ${engines.ed2k.kadImportNodesFrom(t)} contacts"
+                        appText(R.string.zf_mvm_nodes_dat_importe, engines.ed2k.kadImportNodesFrom(t))
                     else -> {
                         val host = t.substringBeforeLast(':', "").trim('[', ']')
                         val port = t.substringAfterLast(':', "").toIntOrNull()?.takeIf { it in 1..65535 }
-                        require(host.isNotBlank() && port != null) { "Écris IP:port, un lien nodeslist ou l'adresse d'un nodes.dat" }
-                        check(engines.ed2k.state.value.kad != null) { "Kad n'est pas démarré" }
-                        check(engines.ed2k.kadBootstrap(host, port)) { "contact injoignable" }
-                        "Kad : contact $host:$port interrogé"
+                        require(host.isNotBlank() && port != null) { appText(R.string.zf_mvm_ecris_port_lien) }
+                        check(engines.ed2k.state.value.kad != null) { appText(R.string.zf_mvm_kad_demarre) }
+                        check(engines.ed2k.kadBootstrap(host, port)) { appText(R.string.zf_mvm_contact_injoignable) }
+                        appText(R.string.zf_mvm_kad_contact_interroge, host, port)
                     }
                 }
-            }.getOrElse { "Échec : " + (it.message ?: "erreur") }
+            }.getOrElse { appText(R.string.zf_mvm_echec2) + (it.message ?: appText(R.string.zf_mvm_erreur)) }
         }
     }
 
@@ -1731,8 +1732,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.io.launch {
             _message.value = runCatching {
                 val bytes = app.contentResolver.openInputStream(uri)!!.use { it.readUpTo(1 shl 20) }
-                "nodes.dat importé : ${engines.ed2k.kadImportNodes(bytes)} contacts"
-            }.getOrElse { "Fichier refusé : " + (it.message ?: "erreur") }
+                appText(R.string.zf_mvm_nodes_dat_importe, engines.ed2k.kadImportNodes(bytes))
+            }.getOrElse { appText(R.string.zf_mvm_fichier_refuse2) + (it.message ?: appText(R.string.zf_mvm_erreur)) }
         }
     }
 
@@ -1788,17 +1789,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun phoneRam(): Long = engines.totalRam()
 
     private fun runIndexImport(
-        running: String = "Import en cours…",
-        done: (Int) -> String = { "Import terminé : $it torrents ajoutés à l'index" },
-        failed: (String) -> String = { "Import impossible : $it" },
+        running: String = appText(R.string.zf_mvm_import_cours),
+        done: (Int) -> String = { appText(R.string.zf_mvm_import_termine_torrents, it) },
+        failed: (String) -> String = { appText(R.string.zf_mvm_import_impossible, it) },
         block: ((Int) -> Unit) -> Int,
     ) {
         if (_indexImport.value != null) return
         _indexImport.value = running
         app.io.launch {
             _message.value = runCatching {
-                done(block { read -> _indexImport.value = "Import en cours : $read torrents lus" })
-            }.getOrElse { failed(it.message ?: "erreur") }
+                done(block { read -> _indexImport.value = appText(R.string.zf_mvm_import_cours_torrents, read) })
+            }.getOrElse { failed(it.message ?: appText(R.string.zf_mvm_erreur)) }
             _indexImport.value = null
         }
     }
@@ -1834,8 +1835,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun recheckKadFirewall() {
-        background { if (!engines.ed2k.kadRecheckFirewall()) error("Kad n'est pas démarré") }
-        _message.value = "Test de pare-feu Kad lancé"
+        background { if (!engines.ed2k.kadRecheckFirewall()) error(appText(R.string.zf_mvm_kad_demarre)) }
+        _message.value = appText(R.string.zf_mvm_test_pare_feu)
     }
 
     /** Our note (rating, comment) of a file, shared or still downloading. */
@@ -1875,7 +1876,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Runs an engine action on the app's IO scope; a failure is shown instead of crashing. */
     fun background(action: () -> Unit) {
-        app.io.launch { runCatching(action).onFailure { _message.value = "Échec : " + (it.message ?: "erreur") } }
+        app.io.launch { runCatching(action).onFailure { _message.value = appText(R.string.zf_mvm_echec2) + (it.message ?: appText(R.string.zf_mvm_erreur)) } }
     }
 
     /** Saves what only the screens use (recent and favourite folders): no engine is reconfigured. */
@@ -1988,14 +1989,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // Every message shown to the user goes to the log too (errors included).
         viewModelScope.launch { _message.collect { m -> if (m != null) fr.lillite.partage.core.Journal.i("Écran", m) } }
         if (app.crashes.abnormalExit) {
-            _message.value = "L'appli s'est fermée brutalement la dernière fois : les torrents en cours sont remis en pause. " +
-                "Reprenez-les depuis l'onglet BitTorrent. Rapport dans Réglages › Centre de santé › Journal, plantages et rapports"
+            _message.value = appText(R.string.zf_mvm_appli_fermee_brutalement)
         }
         // The report folder is read off the main thread (PF-C15: it was the first disk read of the
         // screen, StrictMode); the message shows a moment later, unless another one came first.
         else viewModelScope.launch {
             val n = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.crashes.unseen() }.getOrDefault(0) }
-            if (n > 0) _message.compareAndSet(null, "L'appli s'est arrêtée la dernière fois : rapport dans Réglages › Centre de santé › Journal, plantages et rapports")
+            if (n > 0) _message.compareAndSet(null, appText(R.string.zf_mvm_appli_arretee_derniere))
         }
     }
 
@@ -2045,19 +2045,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Opens a file in the user's video or music player while it downloads (« Lire avec une autre appli »). */
     fun playWith(id: String, index: Int, path: String) {
-        val url = bt.streamUrl(id, index) ?: run { _message.value = "Fichier pas encore disponible"; return }
+        val url = bt.streamUrl(id, index) ?: run { _message.value = appText(R.string.zf_mvm_fichier_encore_disponible); return }
         val mime = fr.lillite.partage.bittorrent.StreamServer.mimeOf(path)
         val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
             .setDataAndType(android.net.Uri.parse(url), mime)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { app.startActivity(android.content.Intent.createChooser(intent, "Lire avec").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            .onFailure { _message.value = "Aucun lecteur installé" }
+        runCatching { app.startActivity(android.content.Intent.createChooser(intent, appText(R.string.zf_mvm_lire)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { _message.value = appText(R.string.zf_mvm_aucun_lecteur_installe) }
     }
 
     /** Peer addresses come as "ip:port" or "[ipv6]:port". */
     fun ban(address: String) {
         val ip = if (address.startsWith("[")) address.substringAfter('[').substringBefore(']') else address.substringBeforeLast(':')
-        background { _message.value = if (bt.banPeer(ip)) "Banni : $ip" else "Adresse non reconnue" }
+        background { _message.value = if (bt.banPeer(ip)) appText(R.string.zf_mvm_banni, ip) else appText(R.string.zf_mvm_adresse_non_reconnue) }
     }
 
     val stats get() = bt.stats
@@ -2097,10 +2097,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun creationError(t: Throwable): String {
         val m = t.message.orEmpty()
         return when {
-            t is fr.lillite.partage.bittorrent.TorrentCreator.CancellationException -> "création annulée"
-            m.contains("content files can't be empty") -> "aucun fichier à mettre dans le torrent (tout est décoché, caché ou vide)"
-            m.contains("Permission denied", ignoreCase = true) || m.contains("EACCES") -> "lecture refusée : autorise l'accès à tous les fichiers"
-            m.isBlank() -> "erreur"
+            t is fr.lillite.partage.bittorrent.TorrentCreator.CancellationException -> appText(R.string.zf_mvm_creation_annulee)
+            m.contains("content files can't be empty") -> appText(R.string.zf_mvm_aucun_fichier_mettre)
+            m.contains("Permission denied", ignoreCase = true) || m.contains("EACCES") -> appText(R.string.zf_mvm_lecture_refusee_autorise)
+            m.isBlank() -> appText(R.string.zf_mvm_erreur)
             else -> m
         }
     }
@@ -2180,11 +2180,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val paths = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { uris.map { pathOf(it) } }
             val found = paths.filterNotNull()
             when {
-                found.size != uris.size -> say("Ces fichiers n'ont pas de chemin sur le téléphone (stockage en ligne ?) : choisis-les avec « Créer un torrent » › Parcourir")
+                found.size != uris.size -> say(appText(R.string.zf_mvm_ces_fichiers_ont))
                 found.size == 1 -> { cancelShare(); openCreateTorrent(found.first()) }
                 else -> {
                     val folder = fr.lillite.partage.bittorrent.CreateRules.commonFolder(found)
-                    if (folder == null) say("Choisis des fichiers d'un même dossier pour en faire un seul torrent")
+                    if (folder == null) say(appText(R.string.zf_mvm_choisis_fichiers_meme))
                     else { cancelShare(); openCreateTorrent(folder, found.toSet()) }
                 }
             }
@@ -2227,7 +2227,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ensureRunning()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             _message.value = runCatching { engines.checkRss(force = true) }
-                .fold({ if (it.isEmpty()) "Flux à jour" else "Ajoutés par les règles : " + it.joinToString(", ") }, { "Échec : " + (it.message ?: "erreur") })
+                .fold({ if (it.isEmpty()) appText(R.string.zf_mvm_flux_jour) else appText(R.string.zf_mvm_ajoutes_regles) + it.joinToString(", ") }, { appText(R.string.zf_mvm_echec2) + (it.message ?: appText(R.string.zf_mvm_erreur)) })
         }
     }
     fun resetCreation() { _creation.value = Creation() }
@@ -2235,19 +2235,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Writes the created .torrent where the user chose (a content:// address from the system picker). */
     fun saveCreated(uri: android.net.Uri) {
         val bytes = _creation.value.result ?: return
-        _message.value = runCatching { app.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("écriture impossible") }
-            .fold({ "Fichier .torrent enregistré" }, { "Échec : " + (it.message ?: "erreur") })
+        _message.value = runCatching { app.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error(appText(R.string.zf_mvm_ecriture_impossible)) }
+            .fold({ appText(R.string.zf_mvm_fichier_torrent_enregistre) }, { appText(R.string.zf_mvm_echec2) + (it.message ?: appText(R.string.zf_mvm_erreur)) })
     }
 
     fun loadIpFilter(url: String) {
         viewModelScope.launch {
-            _message.value = runCatching { bt.loadIpFilter(url) }.fold({ "Filtre IP : $it plages chargées" }, { "Échec : " + (it.message ?: "erreur") })
+            _message.value = runCatching { bt.loadIpFilter(url) }.fold({ appText(R.string.zf_mvm_filtre_plages_chargees, it) }, { appText(R.string.zf_mvm_echec2) + (it.message ?: appText(R.string.zf_mvm_erreur)) })
         }
     }
 
     fun setIpFilterText(text: String) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            _message.value = runCatching { bt.setIpFilter(text) }.fold({ "Filtre IP : $it plages" }, { "Échec : " + (it.message ?: "erreur") })
+            _message.value = runCatching { bt.setIpFilter(text) }.fold({ appText(R.string.zf_mvm_filtre_plages, it) }, { appText(R.string.zf_mvm_echec2) + (it.message ?: appText(R.string.zf_mvm_erreur)) })
         }
     }
 
@@ -2273,8 +2273,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun directoryRefresh(quiet: Boolean = false) {
         app.io.launch {
             runCatching { engines.ed2k.directoryRefresh(auto = quiet) }
-                .onSuccess { if (it.isEmpty() && !quiet) _message.value = "Personne dans l'annuaire pour l'instant" }
-                .onFailure { if (!quiet) _message.value = "Annuaire : " + (it.message ?: "erreur") }
+                .onSuccess { if (it.isEmpty() && !quiet) _message.value = appText(R.string.zf_mvm_personne_annuaire_instant) }
+                .onFailure { if (!quiet) _message.value = appText(R.string.zf_mvm_annuaire) + (it.message ?: appText(R.string.zf_mvm_erreur)) }
         }
     }
     fun directoryRandom(): fr.lillite.partage.ed2k.DirectoryEntry? = engines.ed2k.directory.random()
@@ -2296,7 +2296,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (userHash == null && address == null) return
         background {
             engines.ed2k.bans.ban(userHash, address, name, "banni à la main", hours * 3_600_000L)
-            _message.value = "$name banni pendant $hours h"
+            _message.value = appText(R.string.zf_mvm_banni_pendant, name, hours)
         }
     }
     fun markRead(key: String) = engines.ed2k.community.markRead(key)
@@ -2333,11 +2333,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val trustedList get() = engines.ed2k.community.trustedList
     val spamStats get() = engines.ed2k.community.spamStats
     fun learnedCounts(): Pair<Int, Int> = engines.ed2k.community.learnedCounts()
-    fun resetLearning() = background { engines.ed2k.community.resetLearning(); _message.value = "Le filtre appris repart de zéro" }
+    fun resetLearning() = background { engines.ed2k.community.resetLearning(); _message.value = appText(R.string.zf_mvm_filtre_appris_repart) }
     fun block(key: String) = background { engines.ed2k.community.block(key) }
     fun unblock(key: String) = background { engines.ed2k.community.unblock(key) }
     fun setTrusted(key: String, on: Boolean) = background { engines.ed2k.community.setTrusted(key, on) }
-    fun markSpam(key: String) = background { engines.ed2k.community.markSpam(key); _message.value = "Mis dans le dossier Spam, expéditeur bloqué" }
+    fun markSpam(key: String) = background { engines.ed2k.community.markSpam(key); _message.value = appText(R.string.zf_mvm_mis_dossier_spam) }
     fun resend(key: String, id: Long) = background { engines.ed2k.community.resend(key, id) }
     fun searchMessages(q: String) = engines.ed2k.community.searchMessages(q)
     fun exportConversation(key: String): String = engines.ed2k.community.export(key)
@@ -2351,7 +2351,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val dir = engines.ed2k.attachmentDir.apply { mkdirs() }
                 val files = uris.take(fr.lillite.partage.core.chat.Attachment.MAX_PER_MESSAGE).map { u -> copyIn(u, dir) }
                 engines.ed2k.sendWithFiles(host, port, name, text, files, room)
-            }.onFailure { _message.value = "Envoi impossible : " + (it.message ?: "erreur") }
+            }.onFailure { _message.value = appText(R.string.zf_mvm_envoi_impossible) + (it.message ?: appText(R.string.zf_mvm_erreur)) }
         }
     }
 
@@ -2371,8 +2371,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun downloadAttachment(c: fr.lillite.partage.ed2k.Conversation, a: fr.lillite.partage.core.chat.Attachment) {
         app.io.launch {
             runCatching { engines.ed2k.downloadAttachment(c.host, c.port, a) }
-                .onSuccess { _message.value = "${a.name} : téléchargement lancé (onglet eMule)" }
-                .onFailure { _message.value = "Pièce jointe : " + (it.message ?: "erreur") }
+                .onSuccess { _message.value = appText(R.string.zf_mvm_telechargement_lance_onglet, a.name) }
+                .onFailure { _message.value = appText(R.string.zf_mvm_piece_jointe) + (it.message ?: appText(R.string.zf_mvm_erreur)) }
         }
     }
 
@@ -2382,8 +2382,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val sent = engines.ed2k.shared.get(a.hash.lowercase())?.source?.path?.let { java.io.File(it) }?.takeIf { it.isFile }
             val got = engines.ed2k.downloads.value.firstOrNull { it.id.equals(a.hash, true) && it.finished }?.let { d -> runCatching { engines.ed2k.previewFile(d.id) }.getOrNull() }
             val f = sent ?: got
-            if (f == null) _message.value = "${a.name} n'est pas encore sur le téléphone : appuie sur « Télécharger »"
-            else if (!FinishedFiles.open(app, f)) _message.value = "Aucune appli ne sait ouvrir ce fichier"
+            if (f == null) _message.value = appText(R.string.zf_mvm_encore_telephone_appuie, a.name)
+            else if (!FinishedFiles.open(app, f)) _message.value = appText(R.string.zf_mvm_aucune_appli_sait)
         }
     }
 
@@ -2404,11 +2404,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun reportMember(userHash: String) {
         updateEmule { it.copy(directoryHidden = (it.directoryHidden + userHash).distinct(), spamReports = (it.spamReports + userHash).distinct().takeLast(fr.lillite.partage.ed2k.Directory.MAX_REPORTS)) }
         block(userHash)
-        _message.value = "Membre masqué et bloqué" + if (settings.value.emule.sharedSpamList) " ; ton signalement est partagé" else ""
+        _message.value = appText(R.string.zf_mvm_membre_masque_bloque) + if (settings.value.emule.sharedSpamList) appText(R.string.zf_mvm_ton_signalement_partage) else ""
     }
     fun joinRoom(name: String) {
         val r = fr.lillite.partage.ed2k.Directory.word(name)
-        if (r.length < 2) { _message.value = "Nom de salon trop court"; return }
+        if (r.length < 2) { _message.value = appText(R.string.zf_mvm_nom_salon_trop); return }
         updateEmule { it.copy(directoryRooms = (it.directoryRooms + r).distinct().take(fr.lillite.partage.ed2k.Directory.MAX_ROOMS)) }
         openChat(engines.ed2k.community.roomKey(r))
     }
@@ -2418,9 +2418,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun readCollection(uri: android.net.Uri): fr.lillite.partage.ed2k.Ed2kCollection? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         runCatching {
             val bytes = app.contentResolver.openInputStream(uri)!!.use { it.readUpTo(16 shl 20) }
-            val name = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Collection"
+            val name = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: appText(R.string.zf_mvm_collection)
             fr.lillite.partage.ed2k.Ed2kCollection.parse(bytes, name)
-        }.onFailure { _message.value = "Collection illisible : " + (it.message ?: "erreur") }.getOrNull()
+        }.onFailure { _message.value = appText(R.string.zf_mvm_collection_illisible) + (it.message ?: appText(R.string.zf_mvm_erreur)) }.getOrNull()
     }
 
     /** Writes the shared files [md4s] as a collection (text form, which eMule reads) into [uri]. */
@@ -2431,10 +2431,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val files = md4s.mapNotNull { byHash[it.lowercase()]?.known }.map {
                     fr.lillite.partage.ed2k.CollectionFile(it.name, it.size, it.md4Hex.lowercase(), it.aichBase32)
                 }
-                require(files.isNotEmpty()) { "aucun fichier" }
+                require(files.isNotEmpty()) { appText(R.string.zf_mvm_aucun_fichier) }
                 app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(fr.lillite.partage.ed2k.Ed2kCollection("Partage P2P", "", files).toText().toByteArray()) }
-                "Collection de ${files.size} fichier(s) enregistrée"
-            }.getOrElse { "Échec : " + (it.message ?: "erreur") }
+                appText(R.string.zf_mvm_collection_fichier_enregistree, files.size)
+            }.getOrElse { appText(R.string.zf_mvm_echec2) + (it.message ?: appText(R.string.zf_mvm_erreur)) }
         }
     }
 
@@ -2510,13 +2510,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun trash(f: java.io.File): fr.lillite.partage.files.Trash.Item? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         engines.torrent.torrents.value.firstOrNull { java.io.File(it.savePath, it.name).absolutePath == f.absolutePath }
             ?.let { t -> runCatching { engines.torrent.remove(t.id, false) }; kotlinx.coroutines.delay(1_500) }
-        engines.files.trash.put(f).also { if (it == null) _message.value = "Impossible de mettre ${f.name} à la corbeille" else engines.ed2k.let { e -> runCatching { e.shared.rescan() } } }
+        engines.files.trash.put(f).also { if (it == null) _message.value = appText(R.string.zf_mvm_impossible_mettre_corbeille, f.name) else engines.ed2k.let { e -> runCatching { e.shared.rescan() } } }
     }
 
     fun restore(item: fr.lillite.partage.files.Trash.Item) {
         app.io.launch {
             val f = engines.files.trash.restore(item)
-            _message.value = if (f != null) "Restauré : ${f.name}" else "Restauration impossible"
+            _message.value = if (f != null) appText(R.string.zf_mvm_restaure, f.name) else appText(R.string.zf_mvm_restauration_impossible2)
             runCatching { engines.ed2k.shared.rescan() }
         }
     }
@@ -2527,14 +2527,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun extract(f: java.io.File, password: CharArray?) = engines.files.extract(f, password)
     suspend fun scanVirus(f: java.io.File) = engines.files.scan(f)
 
-    fun openFile(f: java.io.File) { if (!FinishedFiles.open(app, f)) _message.value = "Aucune appli ne sait ouvrir ce fichier" }
+    fun openFile(f: java.io.File) { if (!FinishedFiles.open(app, f)) _message.value = appText(R.string.zf_mvm_aucune_appli_sait) }
 
     fun shareFile(f: java.io.File) = runCatching {
         val uri = androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".fichiers", f)
         val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType(FinishedFiles.mime(f.name))
             .putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        app.startActivity(android.content.Intent.createChooser(i, "Partager").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-    }.onFailure { _message.value = "Partage impossible : ${it.message}" }
+        app.startActivity(android.content.Intent.createChooser(i, appText(R.string.zf_mvm_partager)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onFailure { _message.value = appText(R.string.zf_mvm_partage_impossible, it.message) }
 
     fun schedule(t: TransferInfo, at: Long?, wifi: Boolean) {
         background { engines.schedules.set(fr.lillite.partage.files.StartSchedules.Schedule(t.network, t.id, t.name, at, wifi)) }
@@ -2664,7 +2664,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun checkClipboard(text: CharSequence?, force: Boolean = false) {
         // [force]: asked by the « Ajouter le lien copié » tile (CF-73), even if already offered or the option is off.
         if ((!force && !settings.value.clipboardLinks) || text.isNullOrBlank() || text.length > 64 * 1024) return
-        val link = CLIP_LINK.find(text)?.value?.trimEnd('.', ',', ';', ')', ']', '"', '\'') ?: run { if (force) _message.value = "Aucun lien magnet ou ed2k dans le presse-papiers"; return }
+        val link = CLIP_LINK.find(text)?.value?.trimEnd('.', ',', ';', ')', ']', '"', '\'') ?: run {
+            if (force) _message.value = appText(R.string.zf_mvm_aucun_lien_presse)
+            return
+        }
         val sig = link.hashCode().toString() + ":" + link.length
         if (!force && clipPrefs.getString("dernier", null) == sig) return
         clipPrefs.edit { putString("dernier", sig) }

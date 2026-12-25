@@ -1,0 +1,5 @@
+## 2026-12-25
+# Flux : les torrents mutables
+- Un lien BEP 46 (torrent mutable) s'ajoute au Flux comme un flux : chaque nouvelle version que son auteur publie dans la DHT y arrive, sans serveur ni site.
+- Ces liens sont en lecture seule : rien n'est téléchargé tout seul, et « Télécharger aussi » les suit dans BitTorrent en un geste.
+- Les liens déjà suivis dans BitTorrent › Outils › Torrents mutables apparaissent aussi dans le Flux, avec la version qui attend ton choix.

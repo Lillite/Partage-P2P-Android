@@ -331,4 +331,18 @@
     <string name="flux_enrichi_part">Complete entries (seeders, size, files known): %1$s %% of %5$s torrents. Seeders known: %2$s %%, size: %3$s %%, files: %4$s %%.</string>
     <string name="flux_enrichi_reglage">Enrich the entries (seeders, size, files)</string>
     <string name="flux_enrichi_reglage_aide">The Feed\'s public torrents get their seeders as search results do (public trackers, then the DHT if the search is allowed to), at the same pace, one pass per 15 min at most on Wi-Fi. A torrent given by a bare magnet gets its size and files from its peers (BEP 9), on Wi-Fi only, a few at a time. Never a private torrent, a site with an account or a site over I2P.</string>
+    <!-- RS-24 : liens BEP 46 dans le Flux -->
+    <string name="flux_mutable_ajoute">BEP 46 link added to the Feed: it will be read within a minute, nothing downloaded.</string>
+    <string name="flux_mutable_pas_un_lien">This is not a BEP 46 link (magnet with xs=urn:btpk:).</string>
+    <string name="flux_mutable_explication">BEP 46 link: each new version its author publishes on the DHT comes into the Feed. Nothing downloads by itself; « Download too » follows it in BitTorrent.</string>
+    <string name="flux_mutable_suivi_bittorrent">Followed in BitTorrent</string>
+    <string name="flux_mutable_lecture_seule">Read only</string>
+    <string name="flux_mutable_ouvrir_page">Open in Mutable torrents</string>
+    <string name="flux_mutable_telecharger_aussi">Download too (follow in BitTorrent)</string>
+    <string name="flux_mutable_ne_plus_lire">Stop reading this link</string>
+    <string name="flux_mutable_rien_dht">nothing valid read on the DHT</string>
+    <string name="flux_mutable_retire_liste">torrent taken out of the list, it comes back with a new version</string>
+    <string name="flux_mutable_ajoute_bt_coupe">BEP 46 link added to the Feed: it will be read once BitTorrent runs.</string>
+    <string name="flux_mutable_deja_flux">This BEP 46 link is already in the Feed.</string>
+    <string name="flux_mutable_deja_suivi">This link is already followed in BitTorrent: it already shows in the Feed.</string>
 </resources>
