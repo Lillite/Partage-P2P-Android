@@ -62,14 +62,13 @@ class FeedMutableTest {
         assertEquals("btih:$a", i.key)
         assertEquals(a, i.infoHash)
         assertEquals("magnet:?xt=urn:btih:$a&dn=Hebdo%20%C3%A9mission", i.magnet)
-        assertEquals("7", i.attrs["version"])
-        assertEquals(link.key, i.attrs["bep46"])
-        assertNull(i.attrs["waiting"])
+        // the version in words, no raw attribute shown as « bep46 : … »
+        assertTrue(i.description.contains("7"))
+        assertTrue(i.attrs.isEmpty())
         assertEquals(FeedMutable.sourceId(link.key), i.seen.single().sourceId)
         assertEquals(link.magnet, i.seen.single().link)
         assertTrue(FeedMutable.isSource(i.seen.single().sourceId))
         assertFalse(FeedMutable.isSource("direct:DHT"))
-        assertEquals("true", FeedMutable.item(link.key, "", link.magnet, a, 7, 500, waiting = true).attrs["waiting"])
         // no name: the start of its key
         assertTrue(FeedMutable.item(link.key, "", link.magnet, a, 7, 500).title.contains("07070707"))
     }
@@ -81,6 +80,25 @@ class FeedMutableTest {
         assertTrue(store.add(listOf(FeedMutable.item(link.key, "Hebdo", link.magnet, a, 1, 200))).isEmpty())
         assertEquals(1, store.add(listOf(FeedMutable.item(link.key, "Hebdo", link.magnet, b, 2, 300))).size)
         assertEquals(2, store.query().size)
+    }
+
+    @Test fun rs24AReadingNeverPutsBackALinkRemovedMeanwhile() {
+        val read = link.read(a, 3, 100)
+        assertTrue(FeedMutable.withRead(emptyList(), read).isEmpty())
+        // removed then added again during the reading: the new entry stays
+        val again = link.copy(addedAt = 50)
+        assertEquals(listOf(again), FeedMutable.withRead(listOf(again), read))
+        assertEquals(listOf(read), FeedMutable.withRead(listOf(link), read))
+    }
+
+    @Test fun rs24AVersionAppliedInBitTorrentStaysTheSameItem() {
+        val store = FeedStore(File(tmp.root, "flux.jsonl"))
+        val waiting = FeedMutable.item(link.key, "Hebdo", link.magnet, b, 5, 100)
+        store.add(listOf(waiting))
+        store.add(listOf(FeedMutable.item(link.key, "Hebdo", link.magnet, b, 5, 900)))
+        val kept = store.query().single()
+        assertEquals(waiting.description, kept.description)
+        assertTrue(kept.attrs.isEmpty())
     }
 
     @Test fun rs24TheFluxLinksAreKeptWithItsSettings() {

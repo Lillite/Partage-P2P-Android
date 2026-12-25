@@ -45,13 +45,14 @@ class MutableFeedConnectorTest {
         val k = MutableFeedConnector(feeds, { emptyList() })
         val items = k.latest()
         assertEquals(listOf("btih:$a", "btih:$b"), items.map { it.key })
-        assertEquals("true", items[1].attrs["waiting"])
-        assertEquals("5", items[1].attrs["version"])
+        assertTrue(items[1].description.contains("5"))
         val src = k.sources().single()
         assertEquals(FeedMutable.sourceId(followedLink.key), src.id)
         assertEquals("Suivi", src.name)
         assertEquals(2, src.itemCount)
         assertEquals(1_000 + 30 * 60_000L, src.nextRead)
+        // BitTorrent off: no next reading promised
+        assertEquals(0, MutableFeedConnector(feeds, { emptyList() }, running = { false }).sources().single().nextRead)
         // never read yet: nothing in the Flux, the source shows
         feeds.state.value = listOf(followed(infoHash = "", checkedAt = 0))
         assertTrue(k.latest().isEmpty())
@@ -75,7 +76,7 @@ class MutableFeedConnectorTest {
     @Test fun rs24TheReaderReadsOnlyTheFluxLinksDueNeverAFollowedOne() {
         val feeds = Feeds()
         var now = 1_000_000L
-        val reader = MutableFeedReader(feeds) { now }
+        val reader = MutableFeedReader(feeds, clock = { now })
         feeds.reads[fluxLink.key] = MutableRead(c, 3)
         val saved = ArrayList<FeedMutableLink>()
         assertEquals(1, reader.readDue(listOf(fluxOnly()), 30) { saved += it })
@@ -100,6 +101,28 @@ class MutableFeedConnectorTest {
         val before = feeds.asked.size
         reader.readDue(listOf(saved.last()), 30) { saved += it }
         assertEquals(before, feeds.asked.size)
+    }
+
+    @Test fun rs24NothingIsNotedWhileBitTorrentIsStopped() {
+        val feeds = Feeds()
+        var on = false
+        val reader = MutableFeedReader(feeds, running = { on }, clock = { 1_000L })
+        val saved = ArrayList<FeedMutableLink>()
+        assertEquals(0, reader.readDue(listOf(fluxOnly()), 30) { saved += it })
+        assertTrue(saved.isEmpty())
+        assertTrue(feeds.asked.isEmpty())
+        // stopped during the reading (the DHT gave nothing): not a failure, nothing noted
+        val stopping = object : MutableFeeds by feeds {
+            override fun read(link: MutableLink): MutableRead? = null.also { on = false }
+        }
+        on = true
+        MutableFeedReader(stopping, running = { on }, clock = { 1_000L }).readDue(listOf(fluxOnly()), 30) { saved += it }
+        assertTrue(saved.isEmpty())
+        // running: read and noted
+        on = true
+        feeds.reads[fluxLink.key] = MutableRead(a, 1)
+        assertEquals(1, reader.readDue(listOf(fluxOnly()), 30) { saved += it })
+        assertEquals(a, saved.single().infoHash)
     }
 
     @Test fun rs24OnlyABep46LinkEntersTheFlux() {

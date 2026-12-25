@@ -61,17 +61,13 @@ object FeedMutable {
 
     /**
      * The item of one version: the torrent [infoHash] (hex), read at [at], seen on the link
-     * [linkMagnet]. [waiting]: a version that waits for the user's choice in BitTorrent.
+     * [linkMagnet]. Its version number is told in its description, in words (an item keeps what it
+     * was given first: nothing here changes once it is stored, a version waiting in BitTorrent included).
      */
-    fun item(key: String, name: String, linkMagnet: String, infoHash: String, seq: Long, at: Long, waiting: Boolean = false): FeedItem {
+    fun item(key: String, name: String, linkMagnet: String, infoHash: String, seq: Long, at: Long): FeedItem {
         val hex = infoHash.lowercase()
         val title = nameOf(name, key)
         val dn = if (name.isBlank()) "" else "&dn=" + java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")
-        val attrs = buildMap {
-            put("bep46", key)
-            if (seq >= 0) put("version", seq.toString())
-            if (waiting) put("waiting", "true")
-        }
         return FeedItem(
             key = FeedItem.keyOf(title, -1, infoHash = hex),
             network = FeedNetwork.TORRENT,
@@ -79,10 +75,17 @@ object FeedMutable {
             published = at,
             magnet = "magnet:?xt=urn:btih:$hex$dn",
             infoHash = hex,
-            attrs = attrs,
+            description = if (seq >= 0) Texts.get("mutable.version", seq.toString()) else "",
             seen = listOf(FeedSeen(sourceId(key), title, at, linkMagnet)),
         )
     }
+
+    /**
+     * [links] with what one reading gave: only the entry it was read for (same key, same time
+     * added). A link removed meanwhile is never put back, one removed and added again keeps its new entry.
+     */
+    fun withRead(links: List<FeedMutableLink>, next: FeedMutableLink): List<FeedMutableLink> =
+        links.map { if (it.key == next.key && it.addedAt == next.addedAt) next else it }
 
     private const val KEY_SHOWN = 8
 }

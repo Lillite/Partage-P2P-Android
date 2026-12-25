@@ -737,14 +737,14 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
     fun open(id: String) { model.setFilter(FeedFilter(sources = setOf(id))); showList() }
 
     // RS-24: the BEP 46 links followed in BitTorrent (their page there) or read in the Flux only
-    val followedMutables by vm.bt.mutables.subscriptions.collectAsState()
+    val followedMutables by model.followedMutables.collectAsState()
 
     @Composable
     fun SourceRow(id: String) {
         val s = sources.firstOrNull { it.id == id } ?: return
         val muted = s.id in settings.mutedSources
         val mutableKey = if (FeedMutable.isSource(s.id)) s.id.removePrefix(FeedMutable.sourceId("")) else null
-        val followed = mutableKey != null && followedMutables.any { it.key == mutableKey }
+        val followed = mutableKey != null && mutableKey in followedMutables
         val fluxOnly = mutableKey != null && !followed && settings.mutableLinks.any { it.key == mutableKey }
         Row(Modifier.fillMaxWidth().combinedClickableCompat { open(s.id) }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             BadgedBox(badge = { unreadBy[s.id]?.takeIf { it > 0 }?.let { Badge { Text(if (it > 999) "999+" else it.toString()) } } }) {

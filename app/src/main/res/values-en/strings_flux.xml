@@ -342,4 +342,7 @@
     <string name="flux_mutable_ne_plus_lire">Stop reading this link</string>
     <string name="flux_mutable_rien_dht">nothing valid read on the DHT</string>
     <string name="flux_mutable_retire_liste">torrent taken out of the list, it comes back with a new version</string>
+    <string name="flux_mutable_ajoute_bt_coupe">BEP 46 link added to the Feed: it will be read once BitTorrent runs.</string>
+    <string name="flux_mutable_deja_flux">This BEP 46 link is already in the Feed.</string>
+    <string name="flux_mutable_deja_suivi">This link is already followed in BitTorrent: it already shows in the Feed.</string>
 </resources>

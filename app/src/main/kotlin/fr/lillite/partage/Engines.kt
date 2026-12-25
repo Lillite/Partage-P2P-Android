@@ -2935,22 +2935,35 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 // FX-26: the live feed, for the origins the user turned on (none by default)
                 fr.lillite.partage.core.feed.LiveFeedConnector(feed, { flux.book.settings.liveOrigins }, { flux.book.settings.liveSince }, ::fluxNotCountable),
                 // RS-24: the BEP 46 links, followed in BitTorrent or read in the Flux only
-                fr.lillite.partage.bittorrent.mutable.MutableFeedConnector(torrent.mutables, { flux.book.settings.mutableLinks }, { torrent.settings.mutableCheckMinutes }),
+                fr.lillite.partage.bittorrent.mutable.MutableFeedConnector(torrent.mutables, { flux.book.settings.mutableLinks }, { torrent.settings.mutableCheckMinutes }, ::fluxBtOn),
             )
         }
     }
 
     /** RS-24: reads the Flux's own BEP 46 links (never one followed in BitTorrent: its loop reads it). */
-    private val fluxMutableReader by lazy { fr.lillite.partage.bittorrent.mutable.MutableFeedReader(torrent.mutables) }
+    private val fluxMutableReader by lazy { fr.lillite.partage.bittorrent.mutable.MutableFeedReader(torrent.mutables, ::fluxBtOn) }
+
+    /** RS-24: whether BitTorrent runs, so that the Flux's BEP 46 links can be read. */
+    private fun fluxBtOn(): Boolean = started && prefs.settings.value.bittorrent && torrent.isRunning
+
+    /** RS-24: what adding a BEP 46 link to the Flux did. */
+    enum class FluxMutableAdd { ADDED, ADDED_BT_OFF, ALREADY_IN_FLUX, ALREADY_FOLLOWED, NOT_A_LINK }
 
     /**
-     * RS-24: adds a BEP 46 link to the Flux, read only (nothing downloaded); false when [magnet] is
-     * not one. Read at the next round of [fluxMutableRound], within a minute.
+     * RS-24: adds a BEP 46 link to the Flux, read only (nothing downloaded). Read at the next round of
+     * [fluxMutableRound], within a minute while BitTorrent runs. A link followed in BitTorrent already
+     * shows in the Flux: never kept twice.
      */
-    fun addFluxMutable(magnet: String): Boolean {
-        val l = fr.lillite.partage.bittorrent.mutable.MutableFeedReader.linkOf(magnet, System.currentTimeMillis()) ?: return false
-        flux.book.update { s -> if (s.mutableLinks.any { it.key == l.key }) s else s.copy(mutableLinks = s.mutableLinks + l) }
-        return true
+    fun addFluxMutable(magnet: String): FluxMutableAdd {
+        val l = fr.lillite.partage.bittorrent.mutable.MutableFeedReader.linkOf(magnet, System.currentTimeMillis()) ?: return FluxMutableAdd.NOT_A_LINK
+        if (torrent.mutables.subscriptions.value.any { it.key == l.key }) return FluxMutableAdd.ALREADY_FOLLOWED
+        var added = false
+        flux.book.update { s -> if (s.mutableLinks.any { it.key == l.key }) s else s.copy(mutableLinks = s.mutableLinks + l).also { added = true } }
+        return when {
+            !added -> FluxMutableAdd.ALREADY_IN_FLUX
+            fluxBtOn() -> FluxMutableAdd.ADDED
+            else -> FluxMutableAdd.ADDED_BT_OFF
+        }
     }
 
     /** RS-24: the Flux stops reading [key]; its items stay in the history. */
@@ -2959,15 +2972,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** RS-24: one round over the Flux's BEP 46 links whose turn came; the Flux takes in what changed. */
     private fun fluxMutableRound() {
         val links = flux.book.settings.mutableLinks
-        val btOn = started && prefs.settings.value.bittorrent && torrent.isRunning
-        if (links.isEmpty() || !btOn) return
-        var changed = false
-        fluxMutableReader.readDue(links, torrent.settings.mutableCheckMinutes) { next ->
-            changed = true
+        if (links.isEmpty() || !fluxBtOn()) return
+        val fresh = fluxMutableReader.readDue(links, torrent.settings.mutableCheckMinutes) { next ->
             // the user may have removed it during the reading: never put back
-            flux.book.update { s -> s.copy(mutableLinks = s.mutableLinks.map { if (it.key == next.key) next else it }) }
+            flux.book.update { s -> s.copy(mutableLinks = fr.lillite.partage.core.feed.FeedMutable.withRead(s.mutableLinks, next)) }
         }
-        if (changed) collectFeed()
+        if (fresh > 0) collectFeed()
     }
 
     init {
