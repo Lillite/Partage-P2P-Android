@@ -214,7 +214,11 @@ every PR is no longer blocked on a defect that is already tracked:
   10 warnings per step: a job that reaches them fails the reporting, so that a lost relapse shows. So as not to reach
   it for no reason, the Performances comparison (`comparer-mesures.py`) gives one annotation per gap
   up to 5 gaps; beyond that, 4 single annotations and a fifth one that quotes all the others (all of
-  them also stay in the summary table).
+  them also stay in the summary table). Likewise, `r8-retrait.py` (job « Version optimisée (R8) »)
+  gives a single annotation: that of the class, or one that quotes all the classes.
+  The robots' Python tests run inside `sans-commandes.sh`: the « ::warning:: » and « ::error:: »
+  lines they print to check the scripts never become real annotations (checked by
+  `test_sans_commandes.py`).
   A PR of the repository can print such an annotation itself: at worst one comment too many on a
   ticket of main's list, never a test acceptance;
 - two failures before passing, a test that is not listed, a failure of a lifecycle method

@@ -41,7 +41,7 @@ jobs:
       - name: Tests du contrôle
         env:
           PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
-        run: python3 -I -m unittest discover -s .github/scripts -p "test_verifier_donnees_personnelles.py" -v
+        run: .github/scripts/sans-commandes.sh python3 -I -m unittest discover -s .github/scripts -p "test_verifier_donnees_personnelles.py" -v
       - name: Commits poussés sur main
         if: github.event_name == 'push'
         # Les fusions faites avec le jeton des robots ne déclenchent pas « push » : le passage
