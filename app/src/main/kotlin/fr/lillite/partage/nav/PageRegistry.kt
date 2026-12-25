@@ -168,6 +168,11 @@ object PageRegistry {
         add(route("create", "Créer un torrent", Place(S), Place(BT, "Outils"), keywords = listOf("créer", "fabriquer", "magnet", "v1", "v2", "hybride", "privé", "web seeds", "partage immédiat")))
         add(route("trackers", "Trackers publics", Place(S), Place(BT, "Outils"), keywords = listOf("trackers", "annonces", "listes publiques", "vérifiées chaque jour")))
         add(route("seedbox", "Seedbox", Place(S), Place(BT, "Outils"), keywords = listOf("qbittorrent", "transmission", "deluge", "rtorrent", "flood", "aria2", "synology")))
+        // LF-10, LF-11: BEP 46 links followed and published
+        add(route("bt-avis", "Notes et avis", Place(S), Place(BT, "Outils"), keywords = listOf("avis", "note", "étoiles", "commentaire", "bep 44")))
+        add(route("bt-annuaire-torrents", "Annuaire des torrents", Place(S), Place(BT, "Outils"), keywords = listOf("annuaire", "liste de torrents", "ami", "suivre", "membre")))
+        add(route("bt-crossseed", "Cross-seed", Place(S), Place(BT, "Outils"), keywords = listOf("cross-seed", "crossseed", "mêmes fichiers", "tracker privé", "ratio", "partager sans télécharger")))
+        add(route("bt-mutable", "Torrents mutables", Place(S), Place(BT, "Outils"), keywords = listOf("bep 46", "btpk", "mutable", "publier", "nouvelle version", "suivre un lien")))
         // LF-20: BiglyBT's chat rooms (the room of each torrent is in its details)
         add(route("bt-irc", "Annonces IRC", Place(BT, "Outils"), keywords = listOf("irc", "annonce", "autodl", "announce", "tracker", "ajout automatique")))
         add(route("bt-chat", "Salons de discussion BiglyBT", Place(BT, "Outils"), keywords = listOf("chat", "discussion", "biglybt", "vuze", "salon", "azmsgsync")))

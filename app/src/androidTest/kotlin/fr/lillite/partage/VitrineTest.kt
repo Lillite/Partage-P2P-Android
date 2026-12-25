@@ -38,8 +38,8 @@ import org.junit.runner.RunWith
  * SI-54 : chaque écran principal en clair et en sombre, rangé dans `vitrine/` des sorties de test
  * (connected_android_test_additional_output). Le robot vitrine.yml les reprend, les réduit et les garde
  * dans la branche « tableaux » ; le site en fait la galerie (SI-15) et illustre le guide (SI-36).
- * L'interface de l'appli est en français : les captures sont nommées « -fr ». Quand une autre
- * langue sera complète (AppLanguage.READY), ses captures s'ajouteront sous son propre suffixe.
+ * Le téléphone de l'émulateur est mis en français (attendre-android.sh) : les captures sont nommées « -fr ». Les captures
+ * anglaises (AppLanguage.READY contient « en ») s'ajouteront sous le suffixe « -en ».
  *
  * SI-55 : le même parcours, lent et filmé (screenrecord) quand l'argument d'instrumentation
  * `vitrineVideo=1` est donné (robot vitrine.yml) ; sinon il est parcouru vite, pour que la navigation

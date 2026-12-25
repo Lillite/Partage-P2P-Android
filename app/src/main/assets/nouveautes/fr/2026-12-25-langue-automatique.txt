@@ -1,0 +1,4 @@
+## 2026-12-25
+# Langue automatique : l'anglais aussi
+- Avec la langue « Automatique », un téléphone en anglais affiche maintenant l'appli en anglais, puisque sa traduction est complète.
+- Le choix reste dans Réglages › Apparence et affichage › Langue, et dans les réglages d'Android 13 et plus.

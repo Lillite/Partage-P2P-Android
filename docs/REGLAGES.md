@@ -530,6 +530,18 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `vuzeDht` | `Boolean` | `true` | — | Looks up and announces the public torrents on the Vuze/BiglyBT DHT too (LD-40): peers that only BiglyBT and Vuze users announce there. Never a private or I2P torrent; off by itself with a proxy or the anonymous mode (its UDP would leave beside them), bound to the chosen interface. |
 | **Découverte de pairs** | | | | |
 | `vuzeDhtIpv6` | `Boolean` | `true` | DHT Vuze en IPv6 | Rejoint aussi le réseau IPv6 de la DHT Vuze (si le téléphone a une adresse IPv6). |
+| **LF-10 : torrents mutables (BEP 46)** | | | | |
+| `mutableCheckMinutes` | `Int` | `30` | — | Minutes between two readings of each BEP 46 link followed (BEP 44 items live about two hours in the DHT). |
+| **LF-15 : fusion d'essaims (BiglyBT)** | | | | |
+| `swarmMerge` | `Boolean` | `true` | — | Two torrents of the list holding the same file share the pieces already checked (each piece checked again by libtorrent). |
+| `swarmMergeAllCopies` | `Boolean` | `false` | — | Fills the copies of the file a torrent does not download too (priority « skip »), so that every copy is complete. |
+| `swarmMergeSameName` | `Boolean` | `false` | — | Same name as well as same size (v2 files always match by their file root). |
+| `swarmMergeTolerance` | `Int` | `0` | — | Bytes two sizes may differ by and still be taken for the same file (0: exactly the same size). |
+| **LF-14 : annuaire des torrents** | | | | |
+| `torrentDirectory` | `Boolean` | `false` | — | The user's public torrents (never private ones) are published in the DHT for the members who follow them (opt-in). |
+| **LF-16 : cross-seed** | | | | |
+| `crossSeed` | `Boolean` | `true` | — | For each finished torrent, the sources are searched once for torrents with the same files. |
+| `crossSeedAuto` | `Boolean` | `true` | — | A torrent found with the same files is added for seeding (after a full check) without asking. |
 | **LF-18 (chat BiglyBT) : salons de discussion d'azmsgsync sur la DHT Vuze.** | | | | |
 | `vuzeChat` | `Boolean` | `true` | — | BiglyBT's chat rooms on the Vuze DHT (LF-18): a room per public torrent and BiglyBT's general rooms, joined only when opened. Never for a private or I2P torrent; off with the Vuze DHT. |
 | **LH-7 à LH-10 : la recherche décentralisée de Tribler, sans site.** | | | | |

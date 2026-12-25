@@ -25,6 +25,7 @@ a discussion first to agree on the approach.
 | Result merging | `ContentId` only knows the BitTorrent v1 infohash and the ed2k hash: a pure v2 torrent and AICH are not merge keys | add `BtInfoHashV2` and AICH, then cross-downloading the same file over eMule and BitTorrent (accepted idea) |
 | aMule 2.3.3 in CI | aMule sometimes stops reading a connection under load (Asio bug) and sometimes leaves a file "Completing" (race in `ThreadScheduler`) | test workarounds (`AmuleStallWatch`, restart); a newer aMule image if one exists |
 | Android 17 emulator in CI | gfxstream assertion in `system_server` on some runners | emulator image and options followed by the Android test robot |
+| Followed mutable torrents (BEP 46) | BEP 46 recommends that those who follow a link also put the signed item back in the DHT; the app does not: libtorrent4j can only put an item it signs itself (secret key). A link whose author stays offline for more than two hours can no longer be read | in-house binding that puts an already signed item back (`dht_put_item` with the signature and sequence number read), then put again every hour by each follower |
 | Compose bug | a key event reaching a `Dialog` window before its first layout crashes ("Cannot obtain node coordinator") | worked around in the app; to be reported upstream |
 
 ## Network

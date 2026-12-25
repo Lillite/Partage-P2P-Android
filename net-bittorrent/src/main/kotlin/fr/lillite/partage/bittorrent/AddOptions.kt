@@ -54,6 +54,11 @@ data class AddOptions(
     /** LH-14: through the Tribler tunnels, with this many relays (1 to 3); 0 = in the clear; null = « Nouveaux torrents anonymes ». */
     val anonymousHops: Int? = null,
     /**
+     * LF-16: the files are already in [savePath] (cross-seed): no rule, category or incomplete folder,
+     * no « .!pp » suffix, so that libtorrent checks the files where they are.
+     */
+    val inPlace: Boolean = false,
+    /**
      * LF-1 to LF-3: the files are where another client left them: no rule, category or incomplete
      * folder moves them, no « .!pp » suffix and no exclusion pattern changes what it chose.
      */

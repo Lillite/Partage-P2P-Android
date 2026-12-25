@@ -36,6 +36,7 @@ lire notre code. Chaque spécification est écrite depuis le code et ses tests, 
 | Signature `PPLAN` | annonce sur le réseau local | UDP multicast `239.255.77.84:4673` | [PP-06](PP-06-reseau-local.md) |
 | Port UDP tiré une fois (`vuze-dht-port.txt`) | DHT de Vuze et BiglyBT (protocole existant) | UDP | [PP-07](PP-07-dht-vuze.md) |
 | Chemins `/api/v2/` | API compatible qBittorrent (protocole existant, écarts) | HTTP ou HTTPS, port de l'interface web | [PP-08](PP-08-api-qbittorrent.md) |
+| Cible SHA-1(empreinte + `partage-avis`), sels `partage-torrents-N` | avis signés et listes de torrents | DHT Vuze, éléments mutables BEP 44 | [PP-09](PP-09-avis-et-listes.md) |
 | Port UDP tiré une fois (`tribler-port.txt`) | réseau Tribler : IPv8, Content Discovery (protocole existant) | UDP | [PP-10](PP-10-tribler.md) |
 | Liste `anonymes.txt`, drapeaux des tunnels | tunnels anonymes de Tribler : circuits, torrents anonymes, recherches par un circuit (protocole existant) | UDP (même socket), SOCKS5 local | [PP-11](PP-11-tunnels-tribler.md) |
 

@@ -75,7 +75,7 @@ gives the overview.
   nzb360…), off by default.
 - **Protection**: app lock, cut-off if the VPN drops, log cleaned of all sensitive data,
   encrypted backup.
-- **Languages**: French and English (translation in progress, see
+- **Languages**: French and English, chosen or following the phone's language (see
   [docs/TRADUIRE.en.md](docs/TRADUIRE.en.md)).
 
 ## Security and privacy

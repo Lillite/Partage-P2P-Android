@@ -6,6 +6,17 @@ import fr.lillite.partage.bittorrent.i2p.I2pUdpTrackers
 import fr.lillite.partage.bittorrent.importer.ImportLayout
 import fr.lillite.partage.bittorrent.importer.ImportedTorrent
 import fr.lillite.partage.bittorrent.importer.QbtBackup
+import fr.lillite.partage.bittorrent.mutable.Bep44
+import fr.lillite.partage.bittorrent.mutable.FolderLook
+import fr.lillite.partage.bittorrent.mutable.MutableFolder
+import fr.lillite.partage.bittorrent.mutable.MutableFolders
+import fr.lillite.partage.bittorrent.mutable.MutableHost
+import fr.lillite.partage.bittorrent.mutable.MutableLink
+import fr.lillite.partage.bittorrent.mutable.MutablePublication
+import fr.lillite.partage.bittorrent.mutable.MutablePublications
+import fr.lillite.partage.bittorrent.mutable.MutableRead
+import fr.lillite.partage.bittorrent.mutable.MutableTorrents
+import fr.lillite.partage.bittorrent.mutable.MutableValue
 import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Journal
@@ -25,6 +36,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -473,6 +486,7 @@ class TorrentEngine(
             AlertType.ALERTS_DROPPED.swig(),
             AlertType.LISTEN_FAILED.swig(),
             AlertType.LISTEN_SUCCEEDED.swig(),
+            AlertType.HASH_FAILED.swig(),
         )
 
         override fun alert(alert: Alert<*>) {
@@ -499,6 +513,9 @@ class TorrentEngine(
 
         private fun handleAlert(alert: Alert<*>) {
             when (alert) {
+                // LF-15: a piece given by swarm merging and refused settles its pair (under the lock: never while closing)
+                is org.libtorrent4j.alerts.HashFailedAlert -> mergeHashFailed(idOf(alert.handle()), alert.pieceIndex())
+
                 is AddTorrentAlert -> {
                     val err = alert.error()
                     if (err.isError) { Journal.w(TAG, "Ajout refusé par libtorrent : ${err.message}"); return }
@@ -529,14 +546,15 @@ class TorrentEngine(
                     // LC-8: the end action is for a download seen running in this run, once (not a restart nor a recheck)
                     if (id !in fetching) history.recordFinished(id)
                     // One check per completion: the finished alert comes again when that check ends.
-                    if (settings.recheckOnCompletion && id !in fetching && rechecked.add(id)) {
+                    if (settings.recheckOnCompletion && ownsItsFiles(id) && rechecked.add(id)) {
                         Journal.i(TAG, "Téléchargement terminé, revérification de $id")
                         h.swig().force_recheck()
                     } else {
                         rechecked.remove(id)
                         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
                         // finished-file processing (lot F) and lot 3a: once the data is complete and checked
-                        if (id !in fetching) organizeFinished(h, id, id in sawIncomplete && !meta[id].endDone)
+                        // LF-12, LF-16: files of another torrent or of a shared folder: no rename, move nor end action
+                        if (ownsItsFiles(id)) organizeFinished(h, id, id in sawIncomplete && !meta[id].endDone)
                     }
                 }
                 is org.libtorrent4j.alerts.FileCompletedAlert, is org.libtorrent4j.alerts.FileRenamedAlert, is org.libtorrent4j.alerts.FileRenameFailedAlert -> onFileAlert(alert)
@@ -545,6 +563,8 @@ class TorrentEngine(
                 is org.libtorrent4j.alerts.TorrentCheckedAlert -> {
                     val h = alert.handle()
                     if (h.isValid && idOf(h) !in fetching && meta[idOf(h)].stopCondition == StopCondition.CHECKED) stopNow(h, idOf(h), "Arrêt demandé après la vérification des fichiers")
+                    // LF-16: a cross-seed candidate waits for this check to be judged
+                    if (h.isValid) crossChecks[idOf(h)]?.complete(Unit)
                 }
                 is org.libtorrent4j.alerts.DhtDirectResponseAlert -> if (scraper.owns(alert.userdata())) onScrapeAnswer(alert) else onPingAnswer(alert)
                 is TrackerReplyAlert -> onTrackerReply(alert)
@@ -615,8 +635,18 @@ class TorrentEngine(
         // a new session has none of the classes of the one before
         utpClass = -1
         applyUtpClass()
+        startLoopsOnce()
+    }
+
+    /** The loops started with the first session and kept across restarts (they wait while it is stopped). */
+    private fun startLoopsOnce() {
         if (!automationStarted) { automationStarted = true; scope.launch(Dispatchers.IO) { automationLoop() } }
         if (!crawlerStarted) { crawlerStarted = true; startCrawler(); startScraper() }
+        // LF-10: the BEP 46 links followed, read again while the session runs (never cancelled: it waits while stopped)
+        if (!mutableStarted) {
+            mutableStarted = true
+            scope.launch(Dispatchers.IO) { mutableLoop() }
+        }
         // Loading the index parses the whole file: done here in the background, not by the first search.
         if (File(dataDir, "dht-index.jsonl").isFile) scope.launch(Dispatchers.IO) { runCatching { dhtIndex.size } }
     }
@@ -1116,7 +1146,14 @@ class TorrentEngine(
      * Creates a .torrent from [req]. With [seed], it is added at once, already complete,
      * so the files are shared from where they are.
      */
-    suspend fun createTorrent(req: CreateRequest, seed: Boolean, cancelled: () -> Boolean = { false }, progress: (Int, Int) -> Unit = { _, _ -> }): ByteArray =
+    @Suppress("LongParameterList") // LF-12: a shared folder's torrent is seeded in place
+    suspend fun createTorrent(
+        req: CreateRequest,
+        seed: Boolean,
+        cancelled: () -> Boolean = { false },
+        inPlace: Boolean = false,
+        progress: (Int, Int) -> Unit = { _, _ -> },
+    ): ByteArray =
         withContext(Dispatchers.IO) {
             val bytes = TorrentCreator.create(withPublicTrackers(req), cancelled, progress)
             if (seed) {
@@ -1125,7 +1162,7 @@ class TorrentEngine(
                     bytes,
                     AddOptions(
                         savePath = req.source.absoluteFile.parentFile.absolutePath, skipHashCheck = true, origin = TorrentOrigin.CREATED,
-                        superSeeding = req.seedSuperSeeding, category = req.seedCategory.trim(), tags = req.seedTags,
+                        superSeeding = req.seedSuperSeeding, category = req.seedCategory.trim(), tags = req.seedTags, inPlace = inPlace,
                     ),
                 )
             }
@@ -1193,6 +1230,15 @@ class TorrentEngine(
     /** Adds a magnet link with the add screen's choices. */
     suspend fun addMagnet(uri: String, opts: AddOptions = AddOptions()): AddResult = withContext(Dispatchers.IO) {
         check(session.isRunning) { "BitTorrent n'est pas démarré" }
+        // LF-10: a BEP 46 link is followed, wherever a magnet is accepted; the torrent it points to is added
+        MutableLink.parse(uri)?.let { link ->
+            val known = mutables.subscriptions.value.any { it.key == link.key }
+            val sub = mutables.subscribe(link)
+            if (sub.torrentId.isEmpty()) throw MutableWaiting()
+            // followed before, its torrent taken out of the list by the user: it comes back with a new version only
+            check(withHandle(sub.torrentId) { true } == true) { fr.lillite.partage.core.i18n.Texts.get("bt.mutable.removed") }
+            return@withContext AddResult(sub.torrentId, duplicate = known)
+        }
         val ec = error_code()
         val atp = libtorrent.parse_magnet_uri(uri, ec)
         if (ec.value() != 0) error("Lien magnet invalide : " + ec.message())
@@ -2253,13 +2299,13 @@ class TorrentEngine(
         val isNew = synchronized(sessionLock) { handle(hash) == null }
         val previous = meta.peek(hash)
         // LC-8: a torrent added to be downloaded gets its end action, even if it completes before any refresh
-        if (isNew && !opts.skipHashCheck) sawIncomplete += hash
+        if (isNew && !opts.skipHashCheck && !opts.inPlace) sawIncomplete += hash
         if (isNew) meta.update(hash) {
             TorrentMeta(
                 category = opts.category, tags = opts.tags, addedAt = System.currentTimeMillis(),
                 firstLast = opts.firstLast, ratioTarget = opts.ratioTarget, seedMinutes = opts.seedMinutes,
                 finalPath = finalPath, stopCondition = opts.stopCondition ?: settings.organize.stopCondition,
-                endAction = opts.endAction, partSuffix = suffix,
+                endAction = if (opts.inPlace) EndAction.NOTHING else opts.endAction, partSuffix = suffix, inPlace = opts.inPlace,
                 heldForPatterns = atp.flags.and_(TorrentFlags.DEFAULT_DONT_DOWNLOAD).non_zero(),
                 heldGiven = opts.filePriorities?.size ?: 0,
             )
@@ -2271,10 +2317,19 @@ class TorrentEngine(
         return result.also { r ->
             if (isNew && r.duplicate) meta.restore(hash, previous)
             if (!r.duplicate) copyTorrentTo(settings.organize.copyTorrentOnAdd, r.id, torrentBytes)
-            runCatching { history.recordAdd(entry?.copy(id = r.id) ?: historyEntry(r.id, atp, opts), torrentBytes) }
-                .onFailure { Journal.w(TAG, "Historique : ajout de ${r.id} non noté : ${it.message}") }
+            noteAdd(r.id, atp, opts, entry, torrentBytes)
         }
     }
+
+    /** The add noted in the history; never a torrent added in place (LF-16: added again from there, it would download into another's files). */
+    private fun noteAdd(id: String, atp: add_torrent_params, opts: AddOptions, entry: BtHistoryEntry?, torrentBytes: ByteArray?) {
+        if (opts.inPlace) return
+        runCatching { history.recordAdd(entry?.copy(id = id) ?: historyEntry(id, atp, opts), torrentBytes) }
+            .onFailure { Journal.w(TAG, "Historique : ajout de $id non noté : ${it.message}") }
+    }
+
+    /** A real download of the user's (not a metadata fetch, nor files of someone else's added in place). */
+    private fun ownsItsFiles(id: String): Boolean = id !in fetching && !meta[id].inPlace
 
     /** RS-46: the BEP 17 seeds of the .torrent, that libtorrent 2 no longer reads. */
     private fun rememberHttpSeeds(hash: String, torrentBytes: ByteArray) {
@@ -2362,6 +2417,9 @@ class TorrentEngine(
         if (opts.sequential) flags = flags.or_(TorrentFlags.SEQUENTIAL_DOWNLOAD)
         if (opts.skipHashCheck) flags = flags.or_(TorrentFlags.SEED_MODE)
         if (opts.superSeeding) flags = flags.or_(TorrentFlags.SUPER_SEEDING)
+        // LF-16: a torrent added in place never downloads a byte: not during its check, nor after
+        // and not managed by the queue: libtorrent lets an auto-managed torrent out of upload mode after a while
+        if (opts.inPlace) flags = flags.or_(TorrentFlags.UPLOAD_MODE).and_(TorrentFlags.AUTO_MANAGED.inv())
         atp.flags = flags
         opts.filePriorities?.let { list ->
             atp.set_file_priorities(Vectors.bytes2byte_vector(ByteArray(list.size) { list[it].value.toByte() }))
@@ -2374,7 +2432,8 @@ class TorrentEngine(
         }
         if (opts.downloadLimit > 0) atp.download_limit = opts.downloadLimit
         if (opts.uploadLimit > 0) atp.upload_limit = opts.uploadLimit
-        if (settings.preallocate) atp.storage_mode = org.libtorrent4j.swig.storage_mode_t.storage_mode_allocate
+        // LF-16: files already there are never sized again for a torrent added in place
+        if (settings.preallocate && !opts.inPlace) atp.storage_mode = org.libtorrent4j.swig.storage_mode_t.storage_mode_allocate
         atp.max_connections = opts.maxConnections?.takeIf { it > 0 } ?: settings.connectionsPerTorrent
         atp.max_uploads = opts.maxUploads?.takeIf { it > 0 } ?: settings.uploadSlotsPerTorrent
         // v1 hash, or the truncated v2 hash for v2-only torrents: libtorrent's own torrent id.
@@ -2442,7 +2501,8 @@ class TorrentEngine(
      */
     @Suppress("CyclomaticComplexMethod") // each step only applies when its setting is on
     private fun organizeAdd(atp: add_torrent_params, given: AddOptions): Organized {
-        if (given.keepPlace) return Organized(given, "", false)
+        // LF-16 (cross-seed) and LF-1 to LF-3 (import): the files are where they are, nothing may move them
+        if (given.inPlace || given.keepPlace) return Organized(given, "", false)
         val cfg = settings.organize
         val ti = atp.ti_ptr()
         val name = ti?.name()?.takeIf { it.isNotBlank() } ?: atp.name.orEmpty()
@@ -2878,7 +2938,7 @@ class TorrentEngine(
         val folder = CategoryFolders.folderFor(category.trim(), cfg.categoryFolders) ?: return
         if (meta[id].finalPath.isNotBlank()) { meta.update(id) { it.copy(finalPath = folder) }; return }
         withHandle(id) { h ->
-            if (File(h.savePath()).absolutePath == File(folder).absolutePath) return@withHandle
+            if (File(h.savePath()).absolutePath == File(folder).absolutePath || keepsFiles(id)) return@withHandle
             if (collides(h, folder)) { torrentLog.add(id, "Des fichiers du même nom existent déjà dans $folder : rien n'est déplacé"); return@withHandle }
             File(folder).mkdirs()
             h.moveStorage(folder, org.libtorrent4j.MoveFlags.DONT_REPLACE)
@@ -2886,7 +2946,7 @@ class TorrentEngine(
     }
 
     /** LC-15: one file of the torrent moves to another folder (absolute path), the others stay. */
-    fun moveFile(id: String, index: Int, folder: String): Boolean = withHandle(id) { h ->
+    fun moveFile(id: String, index: Int, folder: String): Boolean = if (keepsFiles(id)) false else withHandle(id) { h ->
         val fs = h.torrentFile()?.files() ?: return@withHandle false
         if (index !in 0 until fs.numFiles()) return@withHandle false
         File(folder).mkdirs()
@@ -2897,6 +2957,7 @@ class TorrentEngine(
 
     /** LC-15: the data is already elsewhere: the torrent points there and checks it, nothing is moved. */
     fun relocate(id: String, folder: String) {
+        if (keepsFiles(id)) return
         withHandle(id) { h ->
             // data found elsewhere has its plain names (LC-5)
             if (meta[id].partSuffix) {
@@ -3120,12 +3181,44 @@ class TorrentEngine(
     }
 
     fun move(id: String, path: String) {
+        if (keepsFiles(id)) return
         // a move chosen by the user wins over the final folder of the lot 3a
         if (meta[id].finalPath.isNotBlank()) meta.update(id) { it.copy(finalPath = "") }
         withHandle(id) { it.moveStorage(path) }
     }
 
-    fun renameFile(id: String, index: Int, newPath: String) { withHandle(id) { it.renameFile(index, newPath) } }
+    fun renameFile(id: String, index: Int, newPath: String) {
+        if (!keepsFiles(id)) withHandle(id) { it.renameFile(index, newPath) }
+    }
+
+    /**
+     * LF-12, LF-16: whether [id]'s files must stay as they are: they belong to someone else (added
+     * in place), or another torrent of the list uses the same files (a cross-seed of this one).
+     * Said once in the torrent's log when asked to move, rename or delete them.
+     */
+    fun keepsFiles(id: String): Boolean {
+        val kept = meta[id].inPlace || synchronized(sessionLock) { filesShared(id) }
+        if (kept) torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.inPlace.kept"))
+        return kept
+    }
+
+    /** Whether another torrent of the list has a file at one of [id]'s paths (held under sessionLock). */
+    private fun filesShared(id: String): Boolean {
+        if (!session.isRunning) return false
+        val paths = handle(id)?.let { pathsOf(it) } ?: return false
+        if (paths.isEmpty()) return false
+        var shared = false
+        forEachHandle { o -> if (!shared && idOf(o) != id && pathsOf(o).any { it in paths }) shared = true }
+        return shared
+    }
+
+    /** Where the files of [h] are on disk, renames included (pad files left out). */
+    private fun pathsOf(h: TorrentHandle): Set<String> {
+        val fs = h.torrentFile()?.files() ?: return emptySet()
+        val names = namesOf(h, fs)
+        val save = h.savePath()
+        return (0 until fs.numFiles()).filterNot { fs.padFileAt(it) }.mapTo(HashSet()) { File(names.path(it, save)).absolutePath }
+    }
 
     fun setFilePriorities(id: String, priorities: List<FilePriority>) {
         withHandle(id) {
@@ -3177,7 +3270,15 @@ class TorrentEngine(
     // Actions on one torrent hold sessionLock: a call racing with stop() would touch freed native memory.
     override fun pause(id: String) { synchronized(sessionLock) { handle(id)?.let { it.unsetFlags(TorrentFlags.AUTO_MANAGED); it.pause(); it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) } } }
 
-    override fun resume(id: String) { synchronized(sessionLock) { handle(id)?.let { it.setFlags(TorrentFlags.AUTO_MANAGED); it.resume() } } }
+    override fun resume(id: String) {
+        synchronized(sessionLock) {
+            handle(id)?.let {
+                // LF-12, LF-16: a torrent added in place stays out of the queue, so it never leaves upload mode
+                if (!meta[id].inPlace) it.setFlags(TorrentFlags.AUTO_MANAGED)
+                it.resume()
+            }
+        }
+    }
 
     override fun remove(id: String, deleteFiles: Boolean) { synchronized(sessionLock) { removeLocked(id, deleteFiles); names.remove(id) } }
 
@@ -3191,20 +3292,16 @@ class TorrentEngine(
             return
         }
         val h = handle(id) ?: return
-        Journal.i(TAG, "Suppression de $id" + if (deleteFiles) " avec les fichiers" else "")
+        // LF-12, LF-16: files that are someone else's stay on disk, whatever was asked
+        val kept = deleteFiles && (meta[id].inPlace || filesShared(id))
+        if (kept) torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.inPlace.kept"))
+        val wipe = deleteFiles && !kept
+        Journal.i(TAG, "Suppression de $id" + if (wipe) " avec les fichiers" else "")
         if (id !in fetching) runCatching {
             val st = runCatching { h.status() }.getOrNull()
             history.recordRemoved(id, history.torrentFile(id) ?: exportTorrent(id), st?.allTimeUpload() ?: -1, st?.allTimeDownload() ?: -1)
         }
-        if (anonymous.isAnonymous(id)) {
-            joinedSwarms.remove(id)?.let { (v1, _) -> hexBytes(v1)?.let { ih -> runCatching { anonymousTunnels?.leaveSwarm(ih) } } }
-            anonymous.remove(id, h, deleteFiles)
-            anonymous.forget(id)
-        } else if (deleteFiles) {
-            session.remove(h, session_handle.delete_files)
-        } else {
-            session.remove(h)
-        }
+        removeFromSession(id, h, wipe)
         File(resumeDir, "$id.resume").delete()
         peerSpeeds.forget(id)
         File(torrentsDir, "$id.torrent").delete()
@@ -3217,6 +3314,19 @@ class TorrentEngine(
         // lot 3b: what the automation kept about this torrent
         healthCache.remove(id); ownLimits.remove(id); shared.remove(id); smartForced.remove(id)
         lastReplies.keys.removeIf { it.startsWith("$id|") }
+    }
+
+    /** Out of its session (the main one, or its anonymous one, LH-14), with its files only when [wipe]. */
+    private fun removeFromSession(id: String, h: TorrentHandle, wipe: Boolean) {
+        if (anonymous.isAnonymous(id)) {
+            joinedSwarms.remove(id)?.let { (v1, _) -> hexBytes(v1)?.let { ih -> runCatching { anonymousTunnels?.leaveSwarm(ih) } } }
+            anonymous.remove(id, h, wipe)
+            anonymous.forget(id)
+        } else if (wipe) {
+            session.remove(h, session_handle.delete_files)
+        } else {
+            session.remove(h)
+        }
     }
 
     /** Downloads the pieces in order, so a video can be played while it arrives. */
@@ -3391,7 +3501,7 @@ class TorrentEngine(
     private val limitDone = ConcurrentHashMap.newKeySet<String>()
 
     /** Renames a folder of the torrent (LB-16): every file below it. */
-    fun renameFolder(id: String, folder: String, newName: String): Int = withHandle(id) { h ->
+    fun renameFolder(id: String, folder: String, newName: String): Int = if (keepsFiles(id)) 0 else withHandle(id) { h ->
         val fs = h.torrentFile()?.files() ?: return@withHandle 0
         val names = namesOf(h, fs)
         val paths = (0 until fs.numFiles()).associateWith { names.path(it) }
@@ -3402,7 +3512,7 @@ class TorrentEngine(
 
     /** Applies a batch rename plan (LB-23); nothing when the plan has a problem. */
     fun renameMany(id: String, plan: BtRename.Plan): Int {
-        if (plan.problem != null) return 0
+        if (plan.problem != null || keepsFiles(id)) return 0
         return withHandle(id) { h -> plan.changes.forEach { c -> BtRename.safePath(c.after)?.let { h.renameFile(c.index, it) } }; plan.changes.size } ?: 0
     }
 
@@ -4081,6 +4191,12 @@ class TorrentEngine(
         forEachHandle(anonymousToo = true) { h -> // local only: the anonymous torrents fill the disk too
             val id = idOf(h)
             if (id in fetching) return@forEachHandle
+            // LF-12, LF-16: added in place = sending only, always (and never released by the space coming back)
+            if (meta[id].inPlace) {
+                if (!h.flags.and_(TorrentFlags.UPLOAD_MODE).non_zero()) h.setFlags(TorrentFlags.UPLOAD_MODE)
+                if (h.flags.and_(TorrentFlags.AUTO_MANAGED).non_zero()) h.unsetFlags(TorrentFlags.AUTO_MANAGED)
+                return@forEachHandle
+            }
             val st = h.status()
             val downloading = !st.isFinished && !st.flags().and_(TorrentFlags.PAUSED).non_zero()
             val short = settings.checkFreeSpace && freeAt(h.savePath()) < min
@@ -4964,6 +5080,898 @@ class TorrentEngine(
         error("Trop de redirections")
     }
 
+    // ---- Lot 5b : torrents mutables BEP 46 (LF-10, LF-11) ----
+
+    @Volatile private var mutableStarted = false
+
+    /** LF-10: the links followed; LF-11: [MutableFeeds] for the sources (RS-24). */
+    val mutables: MutableTorrents by lazy { MutableTorrents(File(dataDir, "mutable.json"), mutableHost) }
+
+    private val mutableHost = object : MutableHost {
+        override fun read(link: MutableLink): MutableRead? = readMutable(link)
+
+        override suspend fun add(infoHash: String, name: String, savePath: String?): String {
+            val dn = if (name.isBlank()) "" else "&dn=" + java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+            val id = addMagnet("magnet:?xt=urn:btih:$infoHash$dn", AddOptions(savePath = savePath, origin = TorrentOrigin.MUTABLE)).id
+            announceUntilFiles(id)
+            return id
+        }
+
+        override fun removeKeepingFiles(id: String) = remove(id, deleteFiles = false)
+
+        override fun savePathOf(id: String): String? = withHandle(id) { it.savePath() }
+
+        override fun inList(id: String): Boolean = withHandle(id) { true } ?: false
+
+        override fun hasFiles(id: String): Boolean = withHandle(id) { it.status().hasMetadata() } ?: false
+
+        override fun currentId(id: String): String? = withHandle(id) { idOf(it) }
+
+        override fun running(): Boolean = session.isRunning
+    }
+
+    /**
+     * LF-10, LF-11: a version just published is often read before its publisher's DHT announce is
+     * stored, and libtorrent asks the DHT again only at its next announce (10 minutes): the torrent
+     * of a followed link asks again after 15 s, 30 s, 1, 2 and 4 minutes, until its files came.
+     */
+    private fun announceUntilFiles(id: String) {
+        scope.launch(Dispatchers.IO) {
+            var wait = MUTABLE_REANNOUNCE_FIRST_MS
+            repeat(MUTABLE_REANNOUNCES) {
+                delay(wait)
+                wait *= 2
+                val more = withHandle(id) { h -> (!h.status().hasMetadata()).also { if (it) h.forceDHTAnnounce() } } ?: false
+                if (!more) return@launch
+            }
+        }
+    }
+
+    /** LF-10, LF-11: the links this phone publishes (their key is sealed by the app, given by [mutableSeed]). */
+    val publications: MutablePublications by lazy { MutablePublications(File(dataDir, "mutable-publies.json")) }
+
+    /**
+     * LF-11: the 32-byte seed of this phone's publishing key, opened by the app; made only when
+     * [create] (a first publication), null while none was made or when it can no longer be opened.
+     */
+    @Volatile var mutableSeed: ((create: Boolean) -> ByteArray?)? = null
+
+    private fun seed(create: Boolean): ByteArray? = runCatching { mutableSeed?.invoke(create) }.getOrNull()
+
+    private suspend fun mutableLoop() = kotlinx.coroutines.coroutineScope {
+        // the long works (a cross-seed check, a folder hashed) run beside the loop, one at a time each,
+        // so that links are always put again before the DHT forgets them
+        var folderJob: kotlinx.coroutines.Job? = null
+        var crossJob: kotlinx.coroutines.Job? = null
+        var rootsJob: kotlinx.coroutines.Job? = null
+        while (true) {
+            if (session.isRunning && mutables.subscriptions.value.isNotEmpty()) {
+                runCatching { mutables.checkDue(settings.mutableCheckMinutes) }
+                runCatching { mutables.settle() }
+            }
+            if (session.isRunning) runCatching { republishDue() }
+            if (session.isRunning) folderJob = aside(folderJob) { shareFoldersDue() }
+            if (session.isRunning && settings.swarmMerge) runCatching { mergeSwarmsOnce() }
+            // candidates already added are judged even once the setting is off
+            if (session.isRunning) crossJob = aside(crossJob) { if (settings.crossSeed) crossSeedDue() else crossPendingJudge() }
+            if (session.isRunning) runCatching { reviewsDue() }
+            if (session.isRunning) rootsJob = aside(rootsJob) { runCatching { rootsDue() } }
+            if (session.isRunning && settings.torrentDirectory) runCatching { directoryDue() }
+            kotlinx.coroutines.delay(MUTABLE_PACE_MS)
+        }
+    }
+
+    /** [work] started beside the loop unless [running] still runs; the job that runs it now. */
+    private fun kotlinx.coroutines.CoroutineScope.aside(running: kotlinx.coroutines.Job?, work: suspend () -> Unit): kotlinx.coroutines.Job =
+        running?.takeIf { it.isActive } ?: launch(Dispatchers.IO) { runCatching { work() }.onFailure { Journal.w(TAG, "Tâche de fond des torrents mutables : ${it.message}") } }
+
+    /** LF-11: every link published is put again before the DHT forgets it (BEP 44: about two hours). */
+    private fun republishDue() {
+        val due = publications.due(MUTABLE_REPUBLISH_MS)
+        if (due.isEmpty()) return
+        val seed = seed(create = false)
+        // no key that opens: said on the page, tried again 15 min later rather than every minute
+        if (seed == null) due.forEach { publications.done(it.saltHex, fr.lillite.partage.core.i18n.Texts.get("bt.mutable.noKey")) }
+        else for (p in due) putPublication(seed, p)
+    }
+
+    /** Puts [p] in the DHT; what went wrong, or an empty text. */
+    private fun putPublication(seed: ByteArray, p: MutablePublication): String {
+        val salt = Bep44.unhex(p.saltHex) ?: ByteArray(0)
+        val r = runCatching { publishMutable(seed, salt, p.torrentId, p.name) }
+        val problem = r.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }.orEmpty()
+        publications.done(p.saltHex, problem, gone = r.exceptionOrNull() is MutableGone)
+        return problem
+    }
+
+    /**
+     * LF-11: publishes [torrentId] under this phone's key, as a new link or as [saltHex]'s new
+     * version (its followers get it at their next reading). A torrent that can never be published
+     * is refused here; the link is kept and given even when the DHT is not reached yet (put again
+     * 15 min later): the second value says why it did not go out, empty when it did.
+     */
+    fun publish(torrentId: String, name: String, saltHex: String? = null): Pair<MutableLink, String> {
+        publishable(torrentId)
+        val seed = seed(create = true) ?: error(fr.lillite.partage.core.i18n.Texts.get("bt.mutable.noKey"))
+        val pub = publications.put(name, torrentId, saltHex)
+        val problem = putPublication(seed, pub)
+        return MutableLink(mutablePublicKey(seed), Bep44.unhex(pub.saltHex) ?: ByteArray(0), pub.name) to problem
+    }
+
+    // ---- LF-15 : fusion d'essaims ----
+
+    /** Pairs whose data libtorrent refused (a false match): never tried again until restart. */
+    private val mergeBad: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /**
+     * When each pair last gave pieces, and which, to tell a false match (none of them kept). Each
+     * piece is noted before it is given: libtorrent may refuse it before the pass ends.
+     */
+    private val mergeGiven = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, MutableList<Int>>>()
+
+    /** LF-15: the pairs one of whose last pieces libtorrent refused, until they are judged. */
+    private val mergeFailedKeys: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /**
+     * LF-15: a refused piece counts only against the pair that gave it and not judged yet (a
+     * download's own bad pieces, or an older gift already settled, are not held against another source).
+     */
+    private fun mergeHashFailed(torrent: String, piece: Int) {
+        mergeGiven.forEach { (k, v) -> if (k.startsWith("$torrent:") && piece in v.second) mergeFailedKeys += k }
+    }
+
+    /** LF-15: the notes of pairs whose torrents left or that are no longer chosen (nothing kept for ever). */
+    private fun mergeForget(live: Set<String>) {
+        mergeGiven.keys.removeIf { it !in live }
+        mergeFailedKeys.removeIf { it !in live }
+    }
+
+    /** LF-15: the pairs found false and dropped (test hook and diagnostics). */
+    internal fun mergeRefused(): Set<String> = mergeBad.toSet()
+
+    /** LF-15: the files of the list as swarm merging sees them (pad files left out, renames followed). */
+    internal fun mergeFiles(): List<MergeFile> = synchronized(sessionLock) {
+        val out = ArrayList<MergeFile>()
+        if (!session.isRunning) return@synchronized out
+        forEachHandle { h ->
+            val ti = h.torrentFile() ?: return@forEachHandle
+            val st = h.status()
+            val fs = ti.files()
+            val names = namesOf(h, fs)
+            // verified pieces only: a block given but not yet checked (or refused) never makes a source nor counts as done
+            val progress = h.fileProgress(TorrentHandle.PIECE_GRANULARITY)
+            val prios = h.filePriorities()
+            val save = h.savePath()
+            val take = mergeCanTake(h, st)
+            for (i in 0 until fs.numFiles()) {
+                if (fs.padFileAt(i)) continue
+                val root = runCatching { fs.swig().root(i) }.getOrNull()?.takeUnless { it.is_all_zeros() }?.to_hex()
+                out += MergeFile(
+                    idOf(h), i, fs.fileOffset(i), fs.fileSize(i), fs.fileName(i), root, progress.getOrElse(i) { 0L },
+                    File(names.path(i, save)).absolutePath, prios.getOrNull(i) != org.libtorrent4j.Priority.IGNORE, take,
+                )
+            }
+        }
+        out
+    }
+
+    /** Whether pieces may be given to [h] now: running, downloading, not held, not someone else's files. */
+    private fun mergeCanTake(h: TorrentHandle, st: TorrentStatus): Boolean {
+        val id = idOf(h)
+        val f = st.flags()
+        val busy = st.state() == TorrentStatus.State.CHECKING_FILES || st.state() == TorrentStatus.State.CHECKING_RESUME_DATA
+        val held = f.and_(TorrentFlags.PAUSED).non_zero() || f.and_(TorrentFlags.UPLOAD_MODE).non_zero()
+        return !busy && !held && id !in heldForSpace && id !in fetching && !meta[id].inPlace
+    }
+
+    /**
+     * LF-15: one pass of swarm merging: for every pair, the target pieces it misses that lie
+     * wholly in the common file are read from the complete copy and given to libtorrent, which
+     * checks each one against the target's hashes (a false match is refused and the pair dropped).
+     * At most [budget] bytes a pass; the pieces given, counted. The files are read outside the
+     * session's lock: only the gift of each piece holds it.
+     */
+    internal fun mergeSwarmsOnce(budget: Long = MERGE_BUDGET): Int {
+        val s = settings
+        var left = budget
+        var given = 0
+        val pairs = SwarmMerge.pairs(mergeFiles(), s.swarmMergeSameName, s.swarmMergeTolerance.toLong(), s.swarmMergeAllCopies, mergeBad)
+        mergeForget(pairs.map(SwarmMerge::key).toSet())
+        for (pair in pairs) {
+            if (left <= 0) break
+            val key = SwarmMerge.key(pair)
+            // a source that cannot be read (moved, removed) is dropped, the others go on
+            val n = runCatching { mergePair(pair, key, left) }
+                .onFailure { e -> mergeBad += key
+                    Journal.w(TAG, "Fusion d'essaims : $key abandonnée (${e.message})") }
+                .getOrDefault(0 to 0L)
+            given += n.first
+            left -= n.second
+        }
+        return given
+    }
+
+    /** One pair: the pieces given and the bytes read. */
+    private fun mergePair(pair: MergePair, key: String, budget: Long): Pair<Int, Long> {
+        val t = pair.target
+        val plan = withHandle(t.torrent) { h ->
+            val ti = h.torrentFile() ?: return@withHandle null
+            if (!mergeJudged(h, key, pair)) return@withHandle null
+            val total = ti.totalSize()
+            Triple(ti.pieceLength(), total, SwarmMerge.piecesIn(t, ti.pieceLength(), total).filter { !h.havePiece(it) })
+        } ?: return 0 to 0L
+        val (pieceLength, total, wanted) = plan
+        val pieces = java.util.concurrent.CopyOnWriteArrayList<Int>()
+        mergeGiven[key] = System.currentTimeMillis() to pieces
+        mergeFailedKeys -= key
+        var read = 0L
+        java.io.RandomAccessFile(pair.source.path, "r").use { src ->
+            for (p in wanted) {
+                val len = SwarmMerge.pieceLength(p, pieceLength, total)
+                if (read + len > budget) break
+                val bytes = mergeBytes(src, p, pieceLength, total, t.offset) ?: continue
+                read += bytes.size
+                // noted first: libtorrent may refuse it before this loop ends
+                pieces += p
+                if (!mergeGive(t.torrent, p, bytes)) {
+                    pieces.remove(p)
+                    break
+                }
+            }
+        }
+        if (pieces.isEmpty()) mergeGiven.remove(key)
+        return pieces.size to read
+    }
+
+    /** Gives piece [p] to [torrent]: it may have left, been paused or checked meanwhile, so asked again for each piece. */
+    private fun mergeGive(torrent: String, p: Int, bytes: ByteArray): Boolean = withHandle(torrent) { h ->
+        val ok = h.isValid && mergeCanTake(h, h.status())
+        if (ok) h.addPiece(p, bytes)
+        ok
+    } == true
+
+    /**
+     * Whether [key] may give pieces now: not while its last pieces are being checked; dropped for
+     * good as soon as one of them was refused (a true copy never is: same bytes, same hash), so a
+     * false or half-false match is never read again.
+     */
+    private fun mergeJudged(h: TorrentHandle, key: String, pair: MergePair): Boolean {
+        val before = mergeGiven[key] ?: return true
+        val age = System.currentTimeMillis() - before.first
+        // still hashing (a busy phone, a busy disk): waited for, up to two minutes
+        // a piece libtorrent refused (hash failed) settles it at once; otherwise a missing piece may still be hashing
+        val failed = key in mergeFailedKeys
+        val missing = failed || before.second.any { !h.havePiece(it) }
+        val waiting = !failed && (age < MERGE_SETTLE_MS || h.status().state() == TorrentStatus.State.CHECKING_FILES || (missing && age < MERGE_SETTLE_MAX_MS))
+        if (waiting) return false
+        val refused = missing
+        mergeGiven.remove(key)
+        mergeFailedKeys -= key
+        if (refused) mergeBad += key
+        // only a real refusal of its bytes condemns every copy of them, not a piece still missing after the wait
+        if (failed) SwarmMerge.contentKey(pair)?.let { mergeBad += it }
+        return !refused
+    }
+
+    /** Piece [p] of the target read from the source file, null when the file holds it not whole. */
+    private fun mergeBytes(src: java.io.RandomAccessFile, p: Int, pieceLength: Int, total: Long, fileOffset: Long): ByteArray? {
+        val len = SwarmMerge.pieceLength(p, pieceLength, total)
+        val at = p.toLong() * pieceLength - fileOffset
+        if (at < 0 || at + len > src.length()) return null
+        return ByteArray(len).also {
+            src.seek(at)
+            src.readFully(it)
+        }
+    }
+
+    // ---- LF-13: reviews, LF-14: directory of torrents ----
+
+    /** The app's DHT Vuze when it runs (reviews are written and read there too). */
+    @Volatile var vuzeService: (() -> fr.lillite.partage.bittorrent.vuze.VuzeService?)? = null
+
+    /** The user's own unwanted words, on top of the built-in list (the eMule setting). */
+    @Volatile var unwantedWords: () -> List<String> = { emptyList() }
+
+    val myReviews: fr.lillite.partage.bittorrent.social.MyReviews by lazy { fr.lillite.partage.bittorrent.social.MyReviews(File(dataDir, "avis.json")) }
+
+    val torrentFriends: fr.lillite.partage.bittorrent.social.TorrentFriends by lazy {
+        fr.lillite.partage.bittorrent.social.TorrentFriends(File(dataDir, "amis-torrents.json"))
+    }
+
+    /** A key of its own for [purpose], drawn from the sealed seed: reviews and lists cannot be tied to the links published. */
+    private fun keysFor(purpose: String, create: Boolean): org.libtorrent4j.Pair<ByteArray, ByteArray>? {
+        val seed = seed(create) ?: return null
+        val own = java.security.MessageDigest.getInstance("SHA-256").digest(seed + purpose.toByteArray(Charsets.US_ASCII))
+        return org.libtorrent4j.Ed25519.createKeypair(own)
+    }
+
+    private fun texts() = fr.lillite.partage.core.i18n.Texts
+
+    /**
+     * Writes the user's review of [torrentId] (1 to 5 stars, a text cut to 400 characters): to the
+     * DHT Vuze, where everyone's reviews of a torrent are found, and as a BEP 44 item under the
+     * user's review key. Never for a private torrent nor one kept off the DHT. Returns the problem, or "".
+     */
+    suspend fun writeReview(torrentId: String, stars: Int, text: String): String = withContext(Dispatchers.IO) {
+        val ih = publishable(torrentId)
+        val keys = keysFor(REVIEW_PURPOSE, create = true) ?: error(texts().get("bt.mutable.noKey"))
+        val record = fr.lillite.partage.bittorrent.social.ReviewCodec.encode(ih, stars, text, System.currentTimeMillis() / 1000, keys.first) {
+            org.libtorrent4j.Ed25519.sign(it, keys.first, keys.second)
+        }
+        val mine = fr.lillite.partage.bittorrent.social.MyReview(Bep44.hex(ih), torrentId, Bep44.hex(record))
+        val problem = putReview(keys, mine)
+        myReviews.update { l -> l.filterNot { it.torrentKey == mine.torrentKey } + mine.copy(publishedAt = if (problem.isEmpty()) System.currentTimeMillis() else 0, problem = problem) }
+        problem
+    }
+
+    /** Takes the user's review of [torrentId] off: it is no longer put again, the DHTs forget it within hours. */
+    fun forgetReview(torrentId: String) = myReviews.update { l -> l.filterNot { it.torrentId == torrentId } }
+
+    /** When each review last went to the DHT Vuze (its values live 8 h: put again every 4 h) and when one failed. */
+    private val reviewVuzeAt = ConcurrentHashMap<String, Long>()
+    private val reviewTriedAt = ConcurrentHashMap<String, Long>()
+
+    /** Puts [r] in both DHTs (the DHT Vuze only when due, or [vuzeNow]); what went wrong, or "" when one of them took it. */
+    private fun putReview(keys: org.libtorrent4j.Pair<ByteArray, ByteArray>, r: fr.lillite.partage.bittorrent.social.MyReview, vuzeNow: Boolean = true): String {
+        val ih = Bep44.unhex(r.torrentKey) ?: return texts().get("bt.mutable.notInList")
+        val record = Bep44.unhex(r.record) ?: return texts().get("bt.mutable.notInList")
+        val now = System.currentTimeMillis()
+        val vuzeDue = vuzeNow || now - (reviewVuzeAt[r.torrentKey] ?: 0L) >= REVIEW_VUZE_MS
+        val vuze = if (!vuzeDue) 0 else runCatching { vuzeService?.invoke()?.putValue(fr.lillite.partage.bittorrent.social.ReviewCodec.dhtKey(ih), record) ?: 0 }.getOrDefault(0)
+        if (vuze > 0) reviewVuzeAt[r.torrentKey] = now
+        val bt = runCatching {
+            synchronized(sessionLock) {
+                check(session.isRunning && settings.dht && session.dhtNodes() > 0) { texts().get("bt.mutable.noDht") }
+                session.dhtPutItem(keys.first, keys.second, org.libtorrent4j.Entry.bdecode(fr.lillite.partage.bittorrent.social.MiniBencode.encode(record)), fr.lillite.partage.bittorrent.social.ReviewCodec.target(ih))
+            }
+        }
+        return if (vuze > 0 || bt.isSuccess) "" else bt.exceptionOrNull()?.message ?: texts().get("bt.mutable.noDht")
+    }
+
+    /** LF-13: the user's reviews put again every hour (BEP 44 items live about two hours, DHT Vuze values 8 h). */
+    private fun reviewsDue() {
+        val now = System.currentTimeMillis()
+        val due = myReviews.list.value.filter { now - it.publishedAt >= MUTABLE_REPUBLISH_MS }
+        if (due.isEmpty()) return
+        val keys = keysFor(REVIEW_PURPOSE, create = false) ?: return
+        for (r in due) {
+            // a review that did not go out is tried again 15 min later, not every minute
+            if (now - (reviewTriedAt[r.torrentKey] ?: 0L) < MUTABLE_RETRY_MS) continue
+            // the torrent turned private or left the DHT since: nothing more goes out for it
+            if (runCatching { publishable(r.torrentId) }.isFailure) continue
+            val problem = putReview(keys, r, vuzeNow = false)
+            if (problem.isEmpty()) reviewTriedAt.remove(r.torrentKey) else reviewTriedAt[r.torrentKey] = now
+            myReviews.update { l -> l.map { if (it.torrentKey == r.torrentKey) it.copy(publishedAt = if (problem.isEmpty()) now else it.publishedAt, problem = problem) else it } }
+        }
+    }
+
+    /**
+     * LF-13: the reviews of [torrentId]: everyone's from the DHT Vuze, those of the members followed
+     * (LF-14) from their BEP 44 items, and the user's own; signatures checked, one per author (the
+     * latest), unwanted words left out. Never asked for a private torrent.
+     */
+    suspend fun readReviews(torrentId: String): List<fr.lillite.partage.bittorrent.social.TorrentReview> = withContext(Dispatchers.IO) {
+        val ih = publishable(torrentId)
+        val codec = fr.lillite.partage.bittorrent.social.ReviewCodec
+        val verify = { sig: ByteArray, msg: ByteArray, pk: ByteArray -> org.libtorrent4j.Ed25519.verify(sig, msg, pk) }
+        val records = ArrayList<ByteArray>()
+        runCatching { vuzeService?.invoke()?.valuesOf(codec.dhtKey(ih)) }.getOrNull()?.let { records += it }
+        // the review key a member gives with their list (LF-14): their reviews are read where they wrote them
+        // all asked at once, one deadline: a page left meanwhile stops waiting
+        val keys = torrentFriends.list.value.take(MAX_FRIENDS_READ)
+            .mapNotNull { f -> Bep44.unhex(f.reviewKey)?.takeIf { it.size == Bep44.PUBLIC_KEY_SIZE } }.distinctBy { Bep44.hex(it) }
+        if (keys.isNotEmpty()) {
+            kotlinx.coroutines.runInterruptible { readMutableMany(keys.map { it to codec.target(ih) }, FRIEND_READ_S) }.forEach { got ->
+                got?.first?.let { v -> runCatching { fr.lillite.partage.bittorrent.social.MiniBencode.decode(v) as? ByteArray }.getOrNull() }?.let { records += it }
+            }
+        }
+        myReviews.of(Bep44.hex(ih))?.record?.let { Bep44.unhex(it) }?.let { records += it }
+        val unwanted = unwantedWords()
+        codec.keep(records.mapNotNull { codec.decode(ih, it, verify) }) { fr.lillite.partage.core.chat.SpamWords.unwanted(it, unwanted, links = true) }
+    }
+
+    @Volatile private var directoryKeyCache: String? = null
+
+    /**
+     * LF-14: the public key of the user's list (64 hex digits), for the profile of the Partage P2P
+     * directory (PP-02, tag « PPdk »); kept once known, the sealed seed is not read again each time.
+     */
+    fun directoryKeyHex(create: Boolean): String? =
+        directoryKeyCache ?: keysFor(DIRECTORY_PURPOSE, create)?.first?.let { Bep44.hex(it) }?.also { directoryKeyCache = it }
+
+    /** LF-14: the text to share so that others follow the user's list; the key is drawn when needed. */
+    fun directoryLink(create: Boolean = true): String? =
+        keysFor(DIRECTORY_PURPOSE, create)?.first?.let { fr.lillite.partage.bittorrent.social.TorrentFriends.link(Bep44.hex(it)) }
+
+    /** LF-14: the torrents of the list that may be shown to others: public, on the DHT, v1 hash. Never a private one. */
+    fun listedTorrents(): List<fr.lillite.partage.bittorrent.social.ListedTorrent> = synchronized(sessionLock) {
+        val out = ArrayList<fr.lillite.partage.bittorrent.social.ListedTorrent>()
+        if (!session.isRunning) return@synchronized out
+        forEachHandle { h ->
+            val ti = h.torrentFile() ?: return@forEachHandle
+            if (!dhtShareable(h)) return@forEachHandle
+            val v1 = Vectors.byte_vector2bytes(h.swig().info_hashes().getV1().to_bytes())
+            out += fr.lillite.partage.bittorrent.social.ListedTorrent(Bep44.hex(v1), ti.totalSize(), ti.name())
+        }
+        out.sortedBy { it.name.lowercase() }
+    }
+
+    /** LF-13, LF-14: the ids of the torrents that reviews and the list may name (the pages offer only those). */
+    fun dhtShareableIds(): Set<String> = synchronized(sessionLock) {
+        val out = HashSet<String>()
+        if (session.isRunning) forEachHandle { h -> if (h.torrentFile() != null && dhtShareable(h)) out += idOf(h) }
+        out
+    }
+
+    /** Public, on the public DHT, with a v1 hash: never a private, I2P or DHT-off torrent. */
+    private fun dhtShareable(h: TorrentHandle): Boolean {
+        val f = h.flags
+        val offDht = f.and_(TorrentFlags.I2P_TORRENT).non_zero() || f.and_(TorrentFlags.DISABLE_DHT).non_zero()
+        return !isPrivate(h) && !offDht && idOf(h) !in fetching && h.swig().info_hashes().has_v1()
+    }
+
+    /** The pages as last put and when every page was put: a change puts only its pages, 15 min apart at least. */
+    @Volatile private var directoryPages: List<ByteArray> = emptyList()
+
+    @Volatile private var directoryAllAt = 0L
+
+    @Volatile private var directoryTriedAt = 0L
+
+    /** LF-14: the user's list put again when it changed (15 min apart at least) or every hour, while the setting is on. */
+    private fun directoryDue() {
+        val now = System.currentTimeMillis()
+        if (now - directoryTriedAt < MUTABLE_RETRY_MS) return
+        val all = now - directoryAllAt >= MUTABLE_REPUBLISH_MS
+        val pages = fr.lillite.partage.bittorrent.social.TorrentListCodec.pages(listedTorrents(), keysFor(REVIEW_PURPOSE, create = true)?.first)
+        val changed = pages.size != directoryPages.size || pages.indices.any { !pages[it].contentEquals(directoryPages[it]) }
+        if (!all && !changed) return
+        directoryTriedAt = now
+        if (putDirectoryPages(pages, if (all) null else directoryPages).isEmpty()) {
+            directoryPages = pages
+            if (all) directoryAllAt = now
+        }
+    }
+
+    /** LF-14: every page of [list] put under the user's directory key now (the page's button); the problem, or "". */
+    internal fun publishDirectory(list: List<fr.lillite.partage.bittorrent.social.ListedTorrent> = listedTorrents()): String {
+        val pages = fr.lillite.partage.bittorrent.social.TorrentListCodec.pages(list, keysFor(REVIEW_PURPOSE, create = true)?.first)
+        return putDirectoryPages(pages, null).also {
+            if (it.isEmpty()) {
+                directoryPages = pages
+                directoryAllAt = System.currentTimeMillis()
+            }
+        }
+    }
+
+    /** Puts the [pages] that differ from [before] (all of them when null); the problem, or "". */
+    private fun putDirectoryPages(pages: List<ByteArray>, before: List<ByteArray>?): String {
+        val keys = keysFor(DIRECTORY_PURPOSE, create = true) ?: return texts().get("bt.mutable.noKey")
+        return runCatching {
+            synchronized(sessionLock) {
+                check(session.isRunning) { texts().get("bt.mutable.stopped") }
+                check(settings.dht) { texts().get("bt.mutable.dhtOff") }
+                check(session.dhtNodes() > 0) { texts().get("bt.mutable.noDht") }
+                pages.forEachIndexed { i, v ->
+                    if (before?.getOrNull(i)?.contentEquals(v) == true) return@forEachIndexed
+                    session.dhtPutItem(keys.first, keys.second, org.libtorrent4j.Entry.bdecode(v), fr.lillite.partage.bittorrent.social.TorrentListCodec.salt(i))
+                }
+            }
+        }.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }.orEmpty()
+    }
+
+    /**
+     * LF-14: the public torrents of the member of [publicKeyHex], page after page; their review key
+     * kept with them when followed. Null when the DHT gave no first page.
+     */
+    suspend fun readTorrentList(publicKeyHex: String): List<fr.lillite.partage.bittorrent.social.ListedTorrent>? = withContext(Dispatchers.IO) {
+        val codec = fr.lillite.partage.bittorrent.social.TorrentListCodec
+        val pk = Bep44.unhex(publicKeyHex)?.takeIf { it.size == Bep44.PUBLIC_KEY_SIZE } ?: return@withContext null
+        val first = kotlinx.coroutines.runInterruptible { readMutableRaw(pk, codec.salt(0)) }?.first?.let(codec::read) ?: return@withContext null
+        val out = ArrayList(first.torrents)
+        // the other pages all asked at once, one deadline: a list that names pages it never put costs 20 s, not 20 s each
+        if (first.pages > 1) {
+            kotlinx.coroutines.runInterruptible { readMutableMany((1 until first.pages).map { pk to codec.salt(it) }) }
+                .forEach { got -> got?.first?.let(codec::read)?.let { out += it.torrents } }
+        }
+        val unwanted = unwantedWords()
+        out.removeAll { fr.lillite.partage.core.chat.SpamWords.unwanted(it.name, unwanted) }
+        if (first.reviewKey.isNotEmpty()) {
+            torrentFriends.update { l -> l.map { if (it.publicKey == publicKeyHex) it.copy(reviewKey = first.reviewKey) else it } }
+        }
+        out.distinctBy { it.infoHash }
+    }
+
+    // ---- LF-16: cross-seed ----
+
+    /** A search result offered for cross-seed: its title, size, link (.torrent address or magnet) and source. */
+    data class CrossSeedCandidate(val title: String, val size: Long, val link: String, val origin: String)
+
+    /**
+     * Asks the configured sources (Torznab, built-in search) for [query]; set by the app. Null: no
+     * source, nothing searched.
+     */
+    @Volatile var crossSeedFinder: (suspend (query: String, privateOnly: Boolean) -> List<CrossSeedCandidate>)? = null
+
+    /** Candidates found and finished torrents already searched (« cross-seed.json »). */
+    val crossSeeds: CrossSeedStore by lazy { CrossSeedStore(dataDir) }
+
+    /** Checks of candidates being judged, by id: completed by the « torrent checked » alert. */
+    private val crossChecks = ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<Unit>>()
+
+    /** Proposals being added now (the page and the automatic mode never add one twice at once). */
+    private val crossAdding: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** When the last automatic search went out, and when a search failed for a torrent (tried again an hour later). */
+    @Volatile private var crossLastSearch = 0L
+    private val crossFailedAt = ConcurrentHashMap<String, Long>()
+
+    /**
+     * One automatic step: candidates whose check ended late are judged, then the finished torrent
+     * searched longest ago (never, or over a week ago) is searched, at most one every 5 minutes so
+     * that no indexer is asked in bursts.
+     */
+    private suspend fun crossSeedDue() {
+        crossPendingJudge()
+        val now = System.currentTimeMillis()
+        if (now - crossLastSearch < CROSS_PACE_MS) return
+        val ids = synchronized(sessionLock) {
+            val out = ArrayList<String>()
+            if (session.isRunning) forEachHandle { h -> if (crossSearchable(h)) out += idOf(h) }
+            out
+        }
+        val id = ids.filter { crossDueAgain(it, now) }.minByOrNull { crossSeeds.searchedAt(it) } ?: return
+        crossLastSearch = now
+        crossSeedSearch(id)
+    }
+
+    /** A finished torrent of its own (not a cross-seed itself, nor a folder shared in place). */
+    private fun crossSearchable(h: TorrentHandle): Boolean = h.torrentFile() != null && h.status().isFinished && idOf(h) !in fetching && !meta[idOf(h)].inPlace
+
+    private fun crossDueAgain(id: String, now: Long): Boolean =
+        now - crossSeeds.searchedAt(id) >= CROSS_RESEARCH_MS && now - (crossFailedAt[id] ?: 0L) >= CROSS_RETRY_MS
+
+    /**
+     * Searches the sources for torrents with the same files as [ownedId]; each match is added (automatic
+     * mode) or proposed. For a private torrent only the Torznab indexers are asked, and only private
+     * candidates are kept: its files never reach a public swarm. Returns how many matches were found.
+     */
+    suspend fun crossSeedSearch(ownedId: String): Int {
+        val finder = crossSeedFinder ?: return 0
+        val owned = crossOwned(ownedId) ?: return 0
+        val found = runCatching { finder(CrossSeed.query(owned.name), owned.private) }.getOrElse {
+            crossFailedAt[ownedId] = System.currentTimeMillis()
+            return 0
+        }
+        crossFailedAt.remove(ownedId)
+        crossSeeds.searched(ownedId)
+        return found.filter { CrossSeed.sizeFits(it.size, owned.total) || CrossSeed.sizeFits(it.size, owned.padded) }.distinctBy { it.link }.take(CROSS_MAX_CANDIDATES)
+            .count { crossTry(ownedId, owned.private, it) }
+    }
+
+    /** Fetches candidate [c]; a new one whose files all match is proposed, and added in automatic mode. */
+    private suspend fun crossTry(ownedId: String, ownedPrivate: Boolean, c: CrossSeedCandidate): Boolean {
+        val bytes = runCatching { crossFetch(c.link) }.getOrNull() ?: return false
+        val info = runCatching { TorrentInfo(bytes) }.getOrNull() ?: return false
+        val id = info.swig().info_hashes().get_best().to_hex()
+        val known = id == ownedId || crossSeeds.known(id) || withHandle(id) { true } == true
+        // LF-23: the data of a private torrent is only ever shared again on a private tracker
+        val refused = known || (ownedPrivate && !info.isPrivate)
+        if (refused || crossRenames(ownedId, bytes) == null) return false
+        crossSeeds.put(CrossSeedProposal(id, ownedId, c.title, c.origin, c.size), bytes)
+        if (settings.crossSeedAuto) crossSeedAdd(id)
+        return true
+    }
+
+    /**
+     * Adds proposal [id] for seeding only: its files are pointed at those of the finished torrent,
+     * libtorrent checks every piece, and the torrent stays only when all of them are there; otherwise
+     * it leaves the list, its files untouched. Nothing is ever downloaded. Runs to its end even when
+     * the page that asked is left.
+     */
+    suspend fun crossSeedAdd(id: String): CrossSeedState = withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+        val p = crossSeeds.proposals.value.firstOrNull { it.id == id } ?: return@withContext CrossSeedState.IGNORED
+        if (!crossAdding.add(id)) return@withContext p.state
+        try {
+            val bytes = crossSeeds.torrent(id) ?: return@withContext p.state
+            crossAddChecked(p, bytes).also { crossSeeds.state(id, it) }
+        } finally {
+            crossAdding.remove(id)
+        }
+    }
+
+    /** The add itself, its check awaited, then judged by [crossJudge]; still checking after the time given: judged later. */
+    private suspend fun crossAddChecked(p: CrossSeedProposal, bytes: ByteArray): CrossSeedState {
+        val renames = crossRenames(p.ownedId, bytes)
+        val save = withHandle(p.ownedId) { it.savePath() }
+        if (renames == null || save == null) return CrossSeedState.INCOMPLETE
+        val wait = kotlinx.coroutines.CompletableDeferred<Unit>()
+        crossChecks[p.id] = wait
+        try {
+            val opts = AddOptions(
+                savePath = save, renames = renames, inPlace = true, stopCondition = StopCondition.CHECKED,
+                origin = TorrentOrigin.CROSS_SEED, originDetail = p.origin,
+            )
+            val r = addTorrentBytesEx(bytes, opts)
+            // the user's own torrent added meanwhile: theirs, never judged nor removed here
+            if (r.duplicate && !meta[r.id].inPlace) return CrossSeedState.IGNORED
+            // an earlier add not judged yet: waited for only while it is still checked; the engine
+            // stopping ends the wait at once (judged at the next start)
+            if (!r.duplicate || crossChecking(r.id)) {
+                kotlinx.coroutines.withTimeoutOrNull(crossCheckMs(p.size)) { while (session.isRunning && !wait.isCompleted) kotlinx.coroutines.delay(CROSS_POLL_MS) }
+            }
+            if (!session.isRunning || withHandle(r.id) { true } != true || crossChecking(r.id)) return CrossSeedState.PROPOSED
+            return crossJudge(r.id)
+        } finally {
+            crossChecks.remove(p.id)
+        }
+    }
+
+    private fun crossChecking(id: String): Boolean = withHandle(id) { h ->
+        val st = h.status().state()
+        st == TorrentStatus.State.CHECKING_FILES || st == TorrentStatus.State.CHECKING_RESUME_DATA
+    } == true
+
+    /** Candidates in the list whose check ended after the time they were given: judged now. */
+    private fun crossPendingJudge() {
+        for (p in crossSeeds.proposals.value) {
+            if (p.state != CrossSeedState.PROPOSED || p.id in crossAdding) continue
+            val inList = withHandle(p.id) { meta[p.id].inPlace } == true
+            if (inList && !crossChecking(p.id)) crossSeeds.state(p.id, crossJudge(p.id))
+        }
+    }
+
+    /** After the check: complete, it seeds; anything missing, it leaves the list (files kept). */
+    private fun crossJudge(id: String): CrossSeedState {
+        val done = withHandle(id) { h -> h.status().let { it.totalWanted() > 0 && it.totalWantedDone() == it.totalWanted() } } == true
+        if (done) {
+            resume(id)
+            torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.crossSeed.added"))
+            return CrossSeedState.ADDED
+        }
+        remove(id, deleteFiles = false)
+        return CrossSeedState.INCOMPLETE
+    }
+
+    /** The page's « search now »: every finished torrent of its own, one after the other. Returns the matches found. */
+    suspend fun crossSeedSearchAll(): Int {
+        val ids = synchronized(sessionLock) {
+            val out = ArrayList<String>()
+            if (session.isRunning) forEachHandle { h -> if (crossSearchable(h)) out += idOf(h) }
+            out
+        }
+        return ids.sumOf { crossSeedSearch(it) }
+    }
+
+    /** Ignores proposal [id]: it is not proposed again. */
+    fun crossSeedIgnore(id: String) = crossSeeds.state(id, CrossSeedState.IGNORED)
+
+    /** [total]: the files' own size; [padded]: with a v2 or hybrid torrent's pad files (some indexers give that one). */
+    private class CrossOwned(val name: String, val total: Long, val files: List<SeedEntry?>, val paths: List<String>, val private: Boolean, val padded: Long)
+
+    /** [ownedId]'s files when they are all there (a cross-seed never fills a gap), where they are now (renames followed). */
+    private fun crossOwned(ownedId: String): CrossOwned? = withHandle(ownedId) { h ->
+        val ti = h.torrentFile() ?: return@withHandle null
+        val fs = ti.files()
+        val names = namesOf(h, fs)
+        val progress = h.fileProgress()
+        val paths = (0 until fs.numFiles()).map { names.path(it) }
+        val entries = (0 until fs.numFiles()).map { i ->
+            if (fs.padFileAt(i)) null else SeedEntry(paths[i], fs.fileSize(i)).takeIf { progress.getOrElse(i) { 0L } >= fs.fileSize(i) }
+        }
+        // the size an indexer gives is the files' own: the pad files of a v2 or hybrid torrent are left out
+        val content = (0 until fs.numFiles()).filterNot { fs.padFileAt(it) }.sumOf { fs.fileSize(it) }
+        CrossOwned(ti.name(), content, entries, paths, isPrivate(h), ti.totalSize())
+    }
+
+    /** The renames that put each file of [bytes] on its partner of [ownedId], or null when one has none. */
+    internal fun crossRenames(ownedId: String, bytes: ByteArray): Map<Int, String>? {
+        val owned = crossOwned(ownedId) ?: return null
+        val fs = TorrentInfo(bytes).files()
+        val cand = (0 until fs.numFiles()).map { i -> if (fs.padFileAt(i)) null else SeedEntry(fs.filePath(i), fs.fileSize(i)) }
+        val m = CrossSeed.match(owned.files, cand) ?: return null
+        return m.entries.filter { (i, j) -> cand[i]!!.path != owned.paths[j] }.associate { (i, j) -> i to owned.paths[j] }
+    }
+
+    /** The candidate's .torrent: downloaded from its address, or its metadata asked of peers for a magnet. */
+    private suspend fun crossFetch(link: String): ByteArray? = when {
+        link.startsWith("magnet:", ignoreCase = true) -> fetchMetadata(link, CROSS_METADATA_S)?.torrentBytes
+
+        link.startsWith("http://", ignoreCase = true) || link.startsWith("https://", ignoreCase = true) ->
+            withContext(Dispatchers.IO) { fetchTorrent(link) }
+
+        else -> null
+    }
+
+    /** LF-12: the folders shared as mutable torrents. */
+    val folders: MutableFolders by lazy { MutableFolders(File(dataDir, "mutable-dossiers.json")) }
+
+    /**
+     * LF-12: shares [dir] as a mutable torrent: a torrent made from it now (shared from where its
+     * files are), published under this phone's key; every later change of the folder becomes a new
+     * version of the same link. The link, and why it is not in the DHT yet (empty when it is).
+     */
+    suspend fun shareFolder(dir: File, name: String): Pair<MutableLink, String> {
+        val t = fr.lillite.partage.core.i18n.Texts
+        require(dir.isDirectory) { t.get("bt.mutable.folderGone") }
+        require(folders.list.value.none { File(it.path).absolutePath == dir.absolutePath }) { t.get("bt.mutable.folderTwice") }
+        val files = MutableFolders.walk(dir)
+        require(files.isNotEmpty()) { t.get("bt.mutable.folderEmpty") }
+        require(files.size <= MutableFolders.MAX_FILES) { t.get("bt.mutable.folderTooMany") }
+        // files still being written are never put in a version (LF-12): the user tries again a minute later
+        require(files.none { System.currentTimeMillis() - it.lastModified() < MutableFolders.STABLE_MS }) { t.get("bt.mutable.folderWriting") }
+        val st = MutableFolders.stateOf(dir, files)
+        val id = preview(createTorrent(CreateRequest(dir), seed = true, inPlace = true)).id
+        val shown = name.ifBlank { dir.name }
+        val r = publish(id, shown)
+        val salt = publications.list.value.last { it.torrentId == id }.saltHex
+        folders.add(MutableFolder(salt, dir.path, shown, published = st, checkedAt = System.currentTimeMillis()))
+        return r
+    }
+
+    /** LF-12, test hook: every shared folder looked at now (twice, as a change must be seen twice unchanged). */
+    internal suspend fun shareFoldersNow() = repeat(2) {
+        folders.list.value.forEach { folders.poke(it.path) }
+        shareFoldersDue()
+    }
+
+    /** LF-12: every shared folder due is looked at; a changed and stable one gets its new version. */
+    private suspend fun shareFoldersDue() {
+        for (f in folders.due()) {
+            val look = folders.look(f)
+            // the old version stops sending as soon as the folder changes: what it would send is no longer there
+            val current = publications.list.value.firstOrNull { it.saltHex == f.saltHex }?.torrentId
+            if (current != null) folderVersionFollows(current, look)
+            if (look is FolderLook.Changed) {
+                runCatching { newFolderVersion(f, look.state) }
+                    .onFailure { e -> folders.update(f.saltHex) { it.copy(problem = e.message ?: e.javaClass.simpleName) } }
+            }
+        }
+    }
+
+    /** The published version of a folder pauses while the folder changes, and sends again when the change is undone. */
+    private fun folderVersionFollows(id: String, look: FolderLook) {
+        val changing = look == FolderLook.Settling || look is FolderLook.Changed || look is FolderLook.Unusable
+        // one the user paused stays theirs: never sent again from here
+        val running = synchronized(sessionLock) { handle(id)?.status()?.flags()?.and_(TorrentFlags.PAUSED)?.non_zero() == false }
+        if (changing && running && folderPaused.add(id)) pause(id)
+        if (look == FolderLook.Same && folderPaused.remove(id)) resume(id)
+    }
+
+    /** Versions paused here because their folder changed: sent again when the change is undone (never one the user paused). */
+    private val folderPaused: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** LF-12: a new torrent from the folder, published under the same link; the old one leaves the list, the files stay. */
+    private suspend fun newFolderVersion(f: MutableFolder, st: String) {
+        val old = publications.list.value.firstOrNull { it.saltHex == f.saltHex }?.torrentId
+        val id = preview(createTorrent(CreateRequest(File(f.path)), seed = true, inPlace = true)).id
+        publish(id, f.name, f.saltHex)
+        folders.published(f.saltHex, st)
+        if (old != null && !old.equals(id, ignoreCase = true)) {
+            remove(old, deleteFiles = false)
+            folderPaused.remove(old)
+        }
+    }
+
+    /** LF-11: the link of a publication, shown and shared without putting anything in the DHT. */
+    fun publicationLink(p: MutablePublication): MutableLink? {
+        val seed = seed(create = false) ?: return null
+        return MutableLink(mutablePublicKey(seed), Bep44.unhex(p.saltHex) ?: ByteArray(0), p.name)
+    }
+
+    /**
+     * LF-10: the BEP 44 item of [link] from the DHT, waited for at most [timeoutS] s. Every answer
+     * has its size and its ed25519 signature checked here again; the highest sequence number is
+     * kept until libtorrent says the lookup is over (« authoritative »), so that a late node never
+     * wins. Null when nothing valid came. Two readings of the same link at once may end together
+     * (libtorrent tells the end of either to both): the sequence numbers it gives only grow, so the
+     * earlier end only loses a later answer, read again at the next pass.
+     */
+    fun readMutable(link: MutableLink, timeoutS: Int = MUTABLE_TIMEOUT_S): MutableRead? =
+        readMutableRaw(link.publicKey, link.salt, timeoutS)?.let { (value, seq) -> MutableValue.infoHash(value)?.let { MutableRead(Bep44.hex(it), seq) } }
+
+    /**
+     * The BEP 44 item of [publicKey] and [salt] with the highest sequence number heard until an
+     * authoritative answer or [timeoutS]: its bencoded value and sequence, size and signature checked.
+     */
+    internal fun readMutableRaw(publicKey: ByteArray, salt: ByteArray, timeoutS: Int = MUTABLE_TIMEOUT_S): Pair<ByteArray, Long>? =
+        readMutableMany(listOf(publicKey to salt), timeoutS).first()
+
+    /**
+     * Several BEP 44 items asked at once, with one deadline for all: each the same as
+     * [readMutableRaw] gives, in the order of [items]. Ends as soon as every lookup is over.
+     */
+    internal fun readMutableMany(items: List<Pair<ByteArray, ByteArray>>, timeoutS: Int = MUTABLE_TIMEOUT_S): List<Pair<ByteArray, Long>?> {
+        val best = Array<java.util.concurrent.atomic.AtomicReference<Pair<ByteArray, Long>?>>(items.size) { java.util.concurrent.atomic.AtomicReference(null) }
+        val ended = BooleanArray(items.size)
+        val over = java.util.concurrent.CountDownLatch(items.size)
+        val listener = object : AlertListener {
+            override fun types() = intArrayOf(AlertType.DHT_MUTABLE_ITEM.swig())
+
+            override fun alert(alert: Alert<*>) {
+                val a = alert as? org.libtorrent4j.alerts.DhtMutableItemAlert ?: return
+                val i = items.indexOfFirst { (pk, salt) -> a.key().contentEquals(pk) && a.salt().contentEquals(salt) }
+                if (i < 0) return
+                val (pk, salt) = items[i]
+                val read = runCatching { verifiedRaw(a.item().bencode(), a.signature(), a.seq(), pk, salt) }.getOrNull()
+                if (read != null) best[i].accumulateAndGet(read) { old, new -> if (old == null || (new != null && new.second > old.second)) new else old }
+                if (a.swig().authoritative) synchronized(ended) { if (!ended[i]) { ended[i] = true
+                    over.countDown() } }
+            }
+        }
+        synchronized(sessionLock) {
+            if (!session.isRunning) return items.map { null }
+            session.addListener(listener)
+            val sh = org.libtorrent4j.SessionHandle(session.swig())
+            for ((pk, salt) in items) runCatching { sh.dhtGetItem(pk, salt) }
+        }
+        try {
+            over.await(timeoutS.toLong(), java.util.concurrent.TimeUnit.SECONDS)
+        } finally {
+            session.removeListener(listener)
+        }
+        return best.map { it.get() }
+    }
+
+    /** The item when its size and its ed25519 signature are right (BEP 44). */
+    private fun verifiedRaw(value: ByteArray, sig: ByteArray?, seq: Long, publicKey: ByteArray, salt: ByteArray): Pair<ByteArray, Long>? {
+        val ok = value.size <= Bep44.MAX_VALUE && sig?.size == Bep44.SIGNATURE_SIZE &&
+            runCatching { org.libtorrent4j.Ed25519.verify(sig, Bep44.signedBuffer(value, seq, salt), publicKey) }.getOrDefault(false)
+        return if (ok) value to seq else null
+    }
+
+    /** LF-11: a publication whose torrent left the list: nothing is put until it is pointed elsewhere. */
+    class MutableGone(message: String) : IllegalStateException(message)
+
+    /**
+     * LF-11, LF-23: the v1 info-hash of [id] (BEP 46 points at it), refused for a torrent that
+     * must never reach the public DHT: private, I2P, its DHT turned off by the user, its list of
+     * files not known yet (a magnet's privacy is only known with it), or v2 only.
+     */
+    private fun publishable(id: String): ByteArray {
+        val t = fr.lillite.partage.core.i18n.Texts
+        // stopped is not « left the list »: the publication is kept and tried again
+        check(session.isRunning) { t.get("bt.mutable.stopped") }
+        val why = withHandle(id) { h ->
+            val flags = h.flags
+            when {
+                !h.status().hasMetadata() -> t.get("bt.mutable.noFiles")
+                isPrivate(h) -> t.get("bt.mutable.private")
+                flags.and_(TorrentFlags.I2P_TORRENT).non_zero() || flags.and_(TorrentFlags.DISABLE_DHT).non_zero() -> t.get("bt.mutable.noDhtTorrent")
+                !h.swig().info_hashes().has_v1() -> t.get("bt.mutable.v2only")
+                else -> ""
+            }
+        } ?: throw MutableGone(t.get("bt.mutable.notInList"))
+        require(why.isEmpty()) { why }
+        return withHandle(id) { h -> h.swig().info_hashes().getV1().to_bytes() }?.let { Vectors.byte_vector2bytes(it) } ?: throw MutableGone(t.get("bt.mutable.notInList"))
+    }
+
+    /**
+     * LF-11: [id] published under the key of [seed] (32 bytes, kept sealed by the app) and [salt].
+     * The sequence number is never below the time in seconds (libtorrent4j binding), so that a
+     * link the DHT forgot never goes back below what its followers know.
+     */
+    fun publishMutable(seed: ByteArray, salt: ByteArray, id: String, name: String = ""): MutableLink {
+        require(seed.size == org.libtorrent4j.Ed25519.SEED_SIZE)
+        val ih = publishable(id)
+        val keys = org.libtorrent4j.Ed25519.createKeypair(seed)
+        val value = org.libtorrent4j.Entry.bdecode(MutableValue.encode(ih))
+        synchronized(sessionLock) {
+            check(session.isRunning) { fr.lillite.partage.core.i18n.Texts.get("bt.mutable.stopped") }
+            check(settings.dht) { fr.lillite.partage.core.i18n.Texts.get("bt.mutable.dhtOff") }
+            check(session.dhtNodes() > 0) { fr.lillite.partage.core.i18n.Texts.get("bt.mutable.noDht") }
+            session.dhtPutItem(keys.first, keys.second, value, salt)
+            // its followers look for its peers as soon as they read the new version: announced now, not at the next round
+            withHandle(id) { it.forceDHTAnnounce() }
+        }
+        return MutableLink(keys.first, salt, name)
+    }
+
+    /** The public key of [seed], for the link shown before anything is published. */
+    fun mutablePublicKey(seed: ByteArray): ByteArray = org.libtorrent4j.Ed25519.createKeypair(seed).first
+
+    /** LF-10: the link is followed, but the DHT has not answered yet: it is read again by itself. */
+    class MutableWaiting : IllegalStateException(fr.lillite.partage.core.i18n.Texts.get("bt.mutable.waiting"))
+
     // ---- Lot 5a : import et export de la liste (LF-1 à LF-5) ----
 
     private val exportWaitMs = 30_000L
@@ -5138,11 +6146,28 @@ class TorrentEngine(
         true
     } ?: false
 
-    /** LF-8: torrents like [id] in the list, the history and the DHT index, the surest first. */
+    /** LF-8: torrents like [id] in the list, the history and the DHT index, the surest first; local only, at once. */
     fun similarTo(id: String, max: Int = 100): List<SimilarTorrents.Match> {
+        val c = similarCandidates(id) ?: return emptyList()
+        return SimilarTorrents.find(c.me, c.all, max)
+    }
+
+    /**
+     * LF-17: [similarTo] plus the torrents other users said, in the DHT Vuze, hold one of the
+     * biggest files of [id]; the lookups run side by side, [ROOTS_LOOKUP_MS] at most in all.
+     */
+    suspend fun similarWithRoots(id: String, max: Int = 100): List<SimilarTorrents.Match> = withContext(Dispatchers.IO) {
+        val c = similarCandidates(id) ?: return@withContext emptyList()
+        SimilarTorrents.find(c.me, c.all + rootsSeen(id, c), max)
+    }
+
+    /** What the « Semblables » compare [me] with, and the hashes that may never go to a DHT. */
+    private class SimilarCandidates(val me: SimilarTorrents.Facts, val all: List<SimilarTorrents.Facts>, val closed: Set<String>)
+
+    private fun similarCandidates(id: String): SimilarCandidates? {
         // native calls under the lock (stop() cannot race them), the file lists copied out of it
         val (me, list) = synchronized(sessionLock) {
-            val mine = handle(id)?.let { factsOf(it, SIMILAR_LIST) } ?: return emptyList()
+            val mine = handle(id)?.let { factsOf(it, SIMILAR_LIST) } ?: return null
             val l = ArrayList<SimilarTorrents.Facts>()
             forEachHandle { h -> runCatching { factsOf(h, SIMILAR_LIST) }.getOrNull()?.let(l::add) }
             mine to l
@@ -5154,7 +6179,176 @@ class TorrentEngine(
         val words = SimilarTorrents.normalName(me.name).split(' ').filter { it.length >= 3 }.take(4).joinToString(" ")
         val dht = if (words.isBlank()) emptyList() else runCatching { dhtIndex.search(fr.lillite.partage.core.index.IndexQuery(words), limit = 200) }.getOrDefault(emptyList())
             .map { SimilarTorrents.Facts(it.hash, it.name, v1Hash = it.hash.takeIf { h -> h.length == 40 }, size = it.size, where = SIMILAR_DHT) }
-        return SimilarTorrents.find(me, list + past + dht, max)
+        return SimilarCandidates(me, list + past + dht, closedHashes())
+    }
+
+    /**
+     * LF-17, LF-23: the hashes (lower case) never asked for in a DHT: torrents of the list that may
+     * not go out (private, I2P, no DHT), and every torrent of the history no longer in the list, whose
+     * flags are no longer known.
+     */
+    private fun closedHashes(): Set<String> {
+        val out = HashSet<String>()
+        // every name of a torrent of the list: its id, v1 and v2 hashes (a hybrid magnet changes id
+        // once its files are known, its first history line keeps the v1 one)
+        val inList = HashSet<String>()
+        synchronized(sessionLock) {
+            forEachHandle { h ->
+                if (!h.isValid) return@forEachHandle
+                val ih = h.swig().info_hashes()
+                val names = listOfNotNull(idOf(h), ih.takeIf { it.has_v1() }?.getV1()?.to_hex(), ih.takeIf { it.has_v2() }?.getV2()?.to_hex()).map { it.lowercase() }
+                inList += names
+                // closed unless known to go out: a throw, or files not known yet (privacy unknown), keeps it closed
+                if (runCatching { !(mayGoOut(h) && h.status().hasMetadata()) }.getOrDefault(true)) out += names
+            }
+        }
+        history.entries.value
+            .filter { e -> listOfNotNull(e.id, e.v1Hash, e.v2Hash).none { it.lowercase() in inList } }
+            .forEach { e -> listOfNotNull(e.v1Hash, e.v2Hash, e.id).forEach { out += it.lowercase() } }
+        return out
+    }
+
+    /** The torrent may be named in a DHT: not private, not I2P, DHT allowed ([publishable] without its other checks). */
+    private fun mayGoOut(h: TorrentHandle): Boolean {
+        val flags = h.flags
+        return !isPrivate(h) && !flags.and_(TorrentFlags.I2P_TORRENT).non_zero() && !flags.and_(TorrentFlags.DISABLE_DHT).non_zero()
+    }
+
+    /** LF-17: lookups made in the DHT Vuze for the « Semblables », counted for the tests (LF-23). */
+    internal val similarLookups = java.util.concurrent.atomic.AtomicInteger()
+
+    /**
+     * LF-17: the torrents other users said, in the DHT Vuze, hold one of the biggest files of [id]
+     * (by its BEP 52 root). Never asked for a torrent that may not go out (private, I2P, no DHT);
+     * at most [ROOT_VALUES_KEPT] values per root, names cleaned and filtered like the reviews.
+     */
+    private suspend fun rootsSeen(id: String, c: SimilarCandidates): List<SimilarTorrents.Facts> {
+        val vuze = vuzeService?.invoke() ?: return emptyList()
+        if (c.me.fileRoots.isEmpty() || runCatching { publishable(id) }.isFailure) return emptyList()
+        val codec = fr.lillite.partage.bittorrent.social.FileRootCodec
+        val unwanted = unwantedWords()
+        return kotlinx.coroutines.coroutineScope {
+            bigRoots(id).map { root ->
+                async {
+                    val key = codec.dhtKey(Bep44.unhex(root) ?: return@async emptyList())
+                    similarLookups.incrementAndGet()
+                    // each lookup has its own limit: one slow root never throws away the others' answers
+                    val values = kotlinx.coroutines.withTimeoutOrNull(ROOTS_LOOKUP_MS) { kotlinx.coroutines.runInterruptible { vuze.valuesOf(key) } }.orEmpty()
+                    values.asSequence()
+                        .mapNotNull { codec.decode(it) }
+                        .map { it.copy(name = cleanName(it.name)) }
+                        .filter { it.v1Hash !in c.closed && it.name.isNotBlank() && !fr.lillite.partage.core.chat.SpamWords.unwanted(it.name, unwanted, links = true) }
+                        .take(ROOT_VALUES_KEPT)
+                        .map { SimilarTorrents.Facts(it.v1Hash, it.name, v1Hash = it.v1Hash, size = it.size, fileRoots = setOf(root), where = SIMILAR_VUZE, claimed = true) }
+                        .toList()
+                }
+            }.awaitAll().flatten()
+        }
+    }
+
+    /** A name said by someone else, without control nor direction characters (they could turn the line around). */
+    internal fun cleanName(s: String): String = s.filter { ch ->
+        val t = Character.getType(ch)
+        t != Character.CONTROL.toInt() && t != Character.FORMAT.toInt() &&
+            t != Character.LINE_SEPARATOR.toInt() && t != Character.PARAGRAPH_SEPARATOR.toInt()
+    }.trim()
+
+    /** LF-17: the BEP 52 roots (hex) of the biggest real files of [id], at most FileRootCodec.MAX_FILES. */
+    private fun bigRoots(id: String): List<String> = withHandle(id) { h ->
+        if (!h.isValid || !h.swig().info_hashes().has_v2()) return@withHandle emptyList()
+        val ti = h.torrentFile() ?: return@withHandle emptyList()
+        val fs = ti.files()
+        val raw = fs.swig()
+        (0 until fs.numFiles())
+            .filter { !fs.padFileAt(it) && fs.fileSize(it) >= SimilarTorrents.MIN_FILE }
+            .sortedByDescending { fs.fileSize(it) }
+            .mapNotNull { i -> raw.root(i).takeIf { !it.is_all_zeros() }?.to_hex() }
+            .distinct().take(fr.lillite.partage.bittorrent.social.FileRootCodec.MAX_FILES)
+    } ?: emptyList()
+
+    /** LF-17: per root (hex), when it was last said and with which value, or last tried in vain. */
+    private class RootSaid(val at: Long, val value: ByteArray, val ok: Boolean)
+
+    private val rootsSaid = ConcurrentHashMap<String, RootSaid>()
+
+    /** LF-17, for the tests: per root, whether a node of the DHT Vuze took it the last time. */
+    internal fun rootsTaken(): Map<String, Boolean> = rootsSaid.mapValues { it.value.ok }
+
+    /**
+     * LF-17: the biggest files of the public hybrid torrents of the list said in the DHT Vuze, so that
+     * the « Semblables » of other users find them. Only torrents that may go out (the rule of the
+     * reviews: never private, I2P or without DHT). A root is said when it is new or its value changed,
+     * again every 4 h like the reviews (values live 8 h there); a try that reached no node is made
+     * again 15 min later ([force] for the tests: at once).
+     */
+    internal fun rootsDue(force: Boolean = false) {
+        val vuze = vuzeService?.invoke() ?: return
+        val now = System.currentTimeMillis()
+        val ids = synchronized(sessionLock) { HashSet<String>().also { l -> forEachHandle { h -> if (h.isValid) l += idOf(h) } } }
+        val values = rootValues(ids)
+        rootsSaid.keys.retainAll(values.keys)
+        val codec = fr.lillite.partage.bittorrent.social.FileRootCodec
+        for ((root, v) in values) {
+            val last = rootsSaid[root]
+            val due = last == null || !last.value.contentEquals(v) ||
+                now - last.at >= (if (last.ok) REVIEW_VUZE_MS else MUTABLE_RETRY_MS)
+            if (!due && !force) continue
+            val took = runCatching { vuze.putValue(codec.dhtKey(Bep44.unhex(root)!!), v) }.getOrDefault(0)
+            rootsSaid[root] = RootSaid(now, v, took > 0)
+        }
+    }
+
+    /**
+     * LF-17: the value to say under each root (hex). The DHT Vuze keeps one value per sender and
+     * key: when two torrents of the list hold the same file, the biggest torrent is said.
+     */
+    internal fun rootValues(ids: Set<String>): Map<String, ByteArray> {
+        val best = HashMap<String, Pair<Long, ByteArray>>()
+        for (id in ids) {
+            val ih = runCatching { publishable(id) }.getOrNull() ?: continue
+            val about = withHandle(id) { h -> (h.torrentFile()?.name() ?: nameOf(h, id)) to (h.torrentFile()?.totalSize() ?: 0L) } ?: continue
+            val value by lazy { fr.lillite.partage.bittorrent.social.FileRootCodec.encode(ih, about.second, about.first) }
+            for (root in bigRoots(id)) {
+                if ((best[root]?.first ?: -1L) < about.second) best[root] = about.second to value
+            }
+        }
+        return best.mapValues { it.value.second }
+    }
+
+    /**
+     * LF-17: the stars of the LF-13 reviews of each of [matches] (at most [max], the first ones),
+     * read in the DHT Vuze side by side. Nothing is asked when [targetId] itself may not go out
+     * (reading would show interest in it), nor for a history line, a torrent of the list that may
+     * not go out, or any hash known to be one of those.
+     */
+    suspend fun similarReviews(targetId: String, matches: List<SimilarTorrents.Match>, max: Int = 20): List<SimilarTorrents.Match> = withContext(Dispatchers.IO) {
+        val vuze = vuzeService?.invoke() ?: return@withContext matches
+        val closed = closedHashes()
+        // the starting torrent itself must be one that may go out: reading would show interest in it
+        val target = synchronized(sessionLock) { handle(targetId)?.let { h -> listOfNotNull(idOf(h), h.swig().info_hashes().takeIf { it.has_v1() }?.getV1()?.to_hex()) } }
+        if (target == null || target.any { it.lowercase() in closed }) return@withContext matches
+        val asked = matches.asSequence().filter { m ->
+            val h = m.facts.v1Hash?.lowercase()
+            h != null && h.length == 40 && h !in closed && m.facts.where != SIMILAR_HISTORY &&
+                (m.facts.where != SIMILAR_LIST || runCatching { publishable(m.facts.id) }.isSuccess)
+        }.take(max).toList()
+        val codec = fr.lillite.partage.bittorrent.social.ReviewCodec
+        val verify = { sig: ByteArray, msg: ByteArray, pk: ByteArray -> org.libtorrent4j.Ed25519.verify(sig, msg, pk) }
+        val unwanted = unwantedWords()
+        val stars = kotlinx.coroutines.coroutineScope {
+            asked.map { m ->
+                async {
+                    val hex = m.facts.v1Hash!!.lowercase()
+                    val ih = Bep44.unhex(hex) ?: return@async hex to emptyList<Int>()
+                    similarLookups.incrementAndGet()
+                    // each lookup has its own limit: one slow torrent never throws away the others' stars
+                    val records = kotlinx.coroutines.withTimeoutOrNull(ROOTS_LOOKUP_MS) { kotlinx.coroutines.runInterruptible { vuze.valuesOf(codec.dhtKey(ih)) } }.orEmpty()
+                    val kept = codec.keep(records.mapNotNull { codec.decode(ih, it, verify) }) { fr.lillite.partage.core.chat.SpamWords.unwanted(it, unwanted, links = true) }
+                    hex to kept.map { it.stars }
+                }
+            }.awaitAll().toMap()
+        }
+        SimilarTorrents.withReviews(matches, stars)
     }
 
     private fun factsOf(h: TorrentHandle, where: String): SimilarTorrents.Facts? {
@@ -5800,6 +6994,58 @@ private val WANTING = setOf(
 /** LC-14: the largest .torrent taken from a magnet's « xs= » link. */
 private const val EXACT_SOURCE_MAX = 10 * 1024 * 1024
 
+/** LF-10: how often the loop looks for links due, and how long a DHT reading may take. */
+private const val MUTABLE_PACE_MS = 60_000L
+private const val MUTABLE_TIMEOUT_S = 20
+private const val MUTABLE_REPUBLISH_MS = 60 * 60_000L
+
+/** Time before a put that did not go out (review, list) is tried again. */
+private const val MUTABLE_RETRY_MS = 15 * 60_000L
+
+/** LF-17: the DHT Vuze lookups of the « Semblables » (roots, then stars) take this long at most. */
+private const val ROOTS_LOOKUP_MS = 20_000L
+
+/** LF-17: values kept per file root read in the DHT Vuze (anyone may write there). */
+private const val ROOT_VALUES_KEPT = 20
+
+/** LF-15: bytes read for swarm merging at most a pass (one pass a minute). */
+private const val MERGE_BUDGET = 64L shl 20
+
+/** LF-15: the longest a piece given may stay unchecked before the pair is judged false. */
+private const val MERGE_SETTLE_MAX_MS = 2 * 60_000L
+
+/** LF-15: time libtorrent is given to check the pieces of a pair before they are judged. */
+private const val MERGE_SETTLE_MS = 10_000L
+
+/** LF-13, LF-14: the purposes the user's keys are drawn for (each its own key). */
+private const val REVIEW_PURPOSE = "partage-avis"
+private const val DIRECTORY_PURPOSE = "partage-torrents"
+
+/** LF-13: a review is put again in the DHT Vuze every 4 h (values kept 8 h there). */
+private const val REVIEW_VUZE_MS = 4 * 3_600_000L
+
+/** LF-13: members followed whose reviews are read at most, and the time each gets. */
+private const val MAX_FRIENDS_READ = 20
+private const val FRIEND_READ_S = 10
+
+/** LF-16: candidates fetched at most per finished torrent searched. */
+private const val CROSS_MAX_CANDIDATES = 10
+
+/** LF-16: seconds a magnet candidate gets to find its metadata. */
+private const val CROSS_METADATA_S = 60
+
+/** LF-16: how often a candidate's check is looked at while it is awaited. */
+private const val CROSS_POLL_MS = 500L
+
+/** LF-16: one automatic search at most every 5 minutes, each finished torrent searched again after a week, an hour after a failure. */
+private const val CROSS_PACE_MS = 5 * 60_000L
+private const val CROSS_RESEARCH_MS = 7 * 24 * 3_600_000L
+private const val CROSS_RETRY_MS = 3_600_000L
+
+/** LF-16: time a candidate's check gets: a minute, plus 20 MB/s of data. */
+private fun crossCheckMs(size: Long): Long = 60_000L + size / 20_000L
+
+
 /** Flags of a private torrent: no DHT, local discovery or PEX (and no hole punching, patch 0005). */
 private val PRIVATE_FLAGS = TorrentFlags.DISABLE_DHT.or_(TorrentFlags.DISABLE_LSD).or_(TorrentFlags.DISABLE_PEX)
 
@@ -5954,3 +7200,7 @@ private const val SEEN_AGAIN_EVERY_MS = 60_000L
 private const val SCRAPE_SPACING_MS = 2_000L
 private const val SCRAPE_BACKGROUND_SPACING_MS = 10_000L
 private const val SEARCH_PRIORITY = 1000
+
+// LF-10, LF-11: the torrent of a followed link asks the DHT again after 15 s, then twice as long, five times at most
+private const val MUTABLE_REANNOUNCE_FIRST_MS = 15_000L
+private const val MUTABLE_REANNOUNCES = 5

@@ -56,7 +56,9 @@ sécurité) puis le mainteneur décide ; elle n'est jamais fusionnée automatiqu
 2. Traduire les valeurs, jamais les noms (`name="…"`, clés avant le `=`).
 3. Pour une nouvelle langue : l'ajouter à `locales_config.xml` et au choix de la langue de l'appli
    (`AppLanguage.CHOICES`, dans `app/src/main/kotlin/fr/lillite/partage/i18n/AppLanguage.kt`).
-   « Automatique » ne passe à une langue que quand elle est complète (`AppLanguage.READY`).
+   « Automatique » ne passe à une langue que quand elle est complète (`AppLanguage.READY`) ;
+   le français et l'anglais le sont ; un téléphone dans une autre langue garde le français, celui de
+   `res/values`, que lisent aussi les parties dessinées par Android (tuiles, raccourcis, services).
    Pour les moteurs, la langue s'ajoute à `Texts.LANGUAGES`
    (`core/src/main/kotlin/fr/lillite/partage/core/i18n/Texts.kt`) une fois ses fichiers
    complets : les tests exigent alors chaque clé dans cette langue.
@@ -117,7 +119,7 @@ une pull request relue.
 ## Ce que vérifie la CI
 
 - `StringsTest` (app) : chaque texte français de l'appli a sa traduction anglaise, avec les mêmes
-  valeurs (`%1$s`…), et « Automatique » reste en français tant qu'une langue n'est pas complète.
+  valeurs (`%1$s`…), et « Automatique » suit le téléphone en français ou en anglais (le français pour toute autre langue).
 - `TextsTest`, `SearchTextsTest`, `Ed2kTextsTest`, `BtTextsTest` (moteurs) : mêmes clés et mêmes
   valeurs `{0}` en anglais.
 - `releases.py` (robot « Notes et ordre des releases ») : prévient si `nouveautes-en.txt` n'a pas

@@ -53,7 +53,7 @@ class NetworkSettingsTest {
     @Test fun oa19OutilsGivesOneLinkToTheSettingsInsteadOfTheEightSections() {
         val tools = src("ui/BtToolsTab.kt")
         assertFalse(tools.contains("SettingItem.Section.entries"))
-        assertTrue(tools.contains("ToolEntry(pageTitle(\"bt-reglages\")"))
+        assertTrue(tools.contains("ToolEntry(shownPageTitle(\"bt-reglages\")"))
         // the pages that left the list are in Réglages, by family, and still open by their route
         val placed = PageRegistry.families(Host.BITTORRENT).flatMap { it.second }.map { it.id }
         BT_TOOLS_MOVED.forEach { assertTrue(it, it in placed && it !in BT_TOOLS.map { t -> t.page }) }

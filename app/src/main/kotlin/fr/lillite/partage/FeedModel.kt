@@ -208,6 +208,58 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
         kotlinx.coroutines.withContext(Dispatchers.Main) { done(msg) }
     }
 
+    /**
+     * RS-24: a BEP 46 link read in the Flux only: each version its publisher points it at becomes an
+     * item, nothing is downloaded. Read within a minute, then at the pace of the followed links.
+     */
+    fun addMutable(magnet: String, done: (String) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+        val msg = when (app.engines.addFluxMutable(magnet)) {
+            Engines.FluxMutableAdd.ADDED -> appText(R.string.flux_mutable_ajoute)
+            Engines.FluxMutableAdd.ADDED_BT_OFF -> appText(R.string.flux_mutable_ajoute_bt_coupe)
+            Engines.FluxMutableAdd.ALREADY_IN_FLUX -> appText(R.string.flux_mutable_deja_flux)
+            Engines.FluxMutableAdd.ALREADY_FOLLOWED -> appText(R.string.flux_mutable_deja_suivi)
+            Engines.FluxMutableAdd.NOT_A_LINK -> appText(R.string.flux_mutable_pas_un_lien)
+        }
+        reload(force = true)
+        kotlinx.coroutines.withContext(Dispatchers.Main) { done(msg) }
+    }
+
+    /** RS-24: the Flux stops reading the BEP 46 link [sourceId]; what it brought stays in the history. */
+    fun removeMutable(sourceId: String) = viewModelScope.launch(Dispatchers.IO) {
+        app.engines.removeFluxMutable(sourceId.removePrefix(fr.lillite.partage.core.feed.FeedMutable.sourceId("")))
+        reload(force = true)
+    }
+
+    /**
+     * RS-24: the user chose to download it too: the link is followed in BitTorrent › Outils ›
+     * Torrents mutables (its torrent added, each new version by the link's choice).
+     */
+    fun followMutable(sourceId: String, done: (String) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+        val key = sourceId.removePrefix(fr.lillite.partage.core.feed.FeedMutable.sourceId(""))
+        val l = hub.book.settings.mutableLinks.firstOrNull { it.key == key }
+        val link = l?.let { fr.lillite.partage.bittorrent.mutable.MutableLink.parse(it.magnet) }
+        val msg = if (link == null) appText(R.string.flux_mutable_pas_un_lien) else runCatching {
+            val sub = app.engines.torrent.mutables.subscribe(link)
+            // followed now: BitTorrent reads it, the Flux shows it from there (one subscription, never two)
+            app.engines.removeFluxMutable(key)
+            if (sub.torrentId.isEmpty()) appText(R.string.lf_mutable_attente) else appText(R.string.lf_mutable_suivi_ok)
+        }.getOrElse { appText(R.string.uy_feedmodel_ajout_impossible, it.message) }
+        reload(force = true)
+        kotlinx.coroutines.withContext(Dispatchers.Main) { done(msg) }
+    }
+
+    private val _followedMutables = MutableStateFlow<Set<String>>(emptySet())
+
+    /** RS-24: the keys of the BEP 46 links followed in BitTorrent, read off the main thread. */
+    val followedMutables: StateFlow<Set<String>> = _followedMutables.asStateFlow()
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { app.engines.torrent.mutables.subscriptions.collect { list -> _followedMutables.value = list.mapTo(HashSet()) { it.key } } }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        }
+    }
+
     fun clearHistory() = work { hub.store.clear() }
 
     // DG-18 à DG-21 : les flux prêts à l'emploi

@@ -45,6 +45,7 @@ Kad entry tags (Kad form: type, name length `u16` LE, name, value; UTF-8 strings
 | `PPdt` | string | interests, comma-separated words (10 at most) | if filled in |
 | `PPdr` | string | rooms joined, comma-separated words (10 at most) | if the member joined any |
 | `PPds` | string | user hashes (32 lowercase hex characters) reported as spammers, comma-separated (16 at most) | if the member shares their reports (no by default) |
+| `PPdk` | string | ed25519 public key of the member's list of public torrents, exactly 64 lowercase hex characters ([PP-09](PP-09-avis-et-listes.en.md)) | if the member publishes their list of torrents (no by default); taken off the profile at the next publication as soon as they turn that setting off |
 
 A "word" (interest, room) is lowercase, without accents, made of letters, digits and dashes, 2 to
 24 characters long.
@@ -59,7 +60,11 @@ A reader searches the keyword and MUST:
    `PPdb` introduction);
 4. repair strings that went through aMule 2.3.3, which reads Kad strings as Latin-1 and sends them
    back as UTF-8 (text encoded twice);
-5. deduplicate by user hash.
+5. deduplicate by user hash;
+6. ignore a `PPdk` that is not made of exactly 64 lowercase hex characters.
+
+A reader ignores any tag it does not know: an older version of the app therefore reads a profile
+carrying `PPdk` without error, without the "See their torrents" button.
 
 A user is only filtered as a spammer when reported by **at least three different members**
 (`reported`); a member counts once and cannot report themselves.

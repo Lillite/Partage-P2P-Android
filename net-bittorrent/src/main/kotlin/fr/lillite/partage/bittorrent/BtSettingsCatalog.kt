@@ -265,6 +265,48 @@ object BtSettingsCatalog {
             { it.vuzeDht }, { b, v -> b.copy(vuzeDht = v) },
         )
         bool(
+            "swarmMerge", S.DISK, "Fusion d'essaims",
+            "Deux torrents de la liste qui ont un même fichier se passent les pièces déjà vérifiées, comme BiglyBT ; libtorrent revérifie chaque pièce, un faux voisin ne coûte qu'une lecture.",
+            { it.swarmMerge }, { b, v -> b.copy(swarmMerge = v) },
+        )
+        bool(
+            "swarmMergeAllCopies", S.DISK, "Fusion d'essaims : compléter toutes les copies",
+            "Remplit aussi le fichier dans un torrent qui ne le télécharge pas (priorité « ne pas télécharger »).",
+            { it.swarmMergeAllCopies }, { b, v -> b.copy(swarmMergeAllCopies = v) },
+        )
+        bool(
+            "swarmMergeSameName", S.DISK, "Fusion d'essaims : même nom exigé",
+            "En plus de la même taille ; un fichier BitTorrent v2 est toujours reconnu par sa racine.",
+            { it.swarmMergeSameName }, { b, v -> b.copy(swarmMergeSameName = v) },
+        )
+        num(
+            "swarmMergeTolerance", S.DISK, "Fusion d'essaims : écart de taille toléré",
+            "Octets d'écart permis entre deux tailles (0 : exactement la même taille).",
+            "octets", 0, 1 shl 20, { it.swarmMergeTolerance }, { b, v -> b.copy(swarmMergeTolerance = v) },
+        )
+        bool(
+            "torrentDirectory", S.DISCOVERY, "Publier ma liste de torrents",
+            "Vos torrents publics (jamais les privés) sont publiés dans la DHT sous votre clé d'annuaire : les membres qui suivent votre lien voient la liste et vos avis.",
+            { it.torrentDirectory }, { b, v -> b.copy(torrentDirectory = v) },
+        )
+        bool(
+            "crossSeed", S.DISK, "Cross-seed",
+            "Pour chaque torrent fini, les sources de recherche (Torznab, recherche intégrée) sont interrogées (un torrent toutes les 5 minutes au plus, " +
+                "de nouveau au bout d'une semaine) : un torrent aux mêmes fichiers est partagé à partir des fichiers déjà là, sans rien télécharger. " +
+                "Un torrent privé n'est cherché que dans les indexeurs Torznab, et seuls des torrents privés sont gardés.",
+            { it.crossSeed }, { b, v -> b.copy(crossSeed = v) },
+        )
+        bool(
+            "crossSeedAuto", S.DISK, "Cross-seed : ajouter sans demander",
+            "Un torrent trouvé est ajouté sans demander et gardé seulement si toutes ses pièces sont vérifiées ; coupé, il reste proposé dans la page Cross-seed.",
+            { it.crossSeedAuto }, { b, v -> b.copy(crossSeedAuto = v) },
+        )
+        num(
+            "mutableCheckMinutes", S.DISCOVERY, "Torrents mutables : relire toutes les",
+            "Chaque lien « btpk » suivi (BEP 46) est relu dans la DHT à ce rythme ; une nouvelle version est appliquée selon le choix fait pour ce lien.",
+            "min", 5, 1440, { it.mutableCheckMinutes }, { b, v -> b.copy(mutableCheckMinutes = v) },
+        )
+        bool(
             "vuzeChat", S.DISCOVERY, "Chat BiglyBT",
             "Salons de discussion de BiglyBT sur la DHT Vuze : un salon par torrent public et les salons généraux, " +
                 "rejoints seulement quand vous les ouvrez. Jamais pour un torrent privé ou I2P. Suit la DHT Vuze.",
