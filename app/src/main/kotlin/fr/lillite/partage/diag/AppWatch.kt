@@ -286,12 +286,7 @@ object AppWatch {
                 }
             }, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         }
-        if (Build.VERSION.SDK_INT >= 29) runCatching {
-            pm.addThermalStatusListener(app.mainExecutor) { s ->
-                Journal.event(if (s >= PowerManager.THERMAL_STATUS_SEVERE) Journal.Level.WARN else Journal.Level.INFO, "Batterie", "Température du téléphone : niveau $s", "thermique" to s)
-                if (s >= PowerManager.THERMAL_STATUS_SEVERE) Journal.anomaly("téléphone chaud", "thermique", "Le téléphone chauffe (niveau $s) : Android peut ralentir l'appli")
-            }
-        }
+        if (Build.VERSION.SDK_INT >= 29) runCatching { ThermalWatch.install(app, pm) }
     }
 
     @androidx.annotation.RequiresApi(35)
