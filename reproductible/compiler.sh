@@ -13,8 +13,9 @@ depot=$(dirname "$ici")
 [ $# -gt 0 ] || { echo "usage : $0 <commande…>" >&2; exit 2; }
 command -v docker >/dev/null || { echo "Docker est nécessaire (https://docs.docker.com/engine/install/)." >&2; exit 2; }
 
-# Image construite depuis le Dockerfile ; son nom porte l'empreinte du Dockerfile.
-etiquette=$(sha256sum "$ici/Dockerfile" | cut -c1-16)
+# Image construite depuis le Dockerfile ; son nom porte l'empreinte du Dockerfile et des fichiers
+# qu'il copie (tri-dossiers.c, #332).
+etiquette=$(cat "$ici/Dockerfile" "$ici/tri-dossiers.c" | sha256sum | cut -c1-16)
 image="partage-repro:$etiquette"
 # PARTAGE_REPRO_IMAGES (facultatif) : dossier où l'image construite est gardée (docker save) ;
 # la CI le met en cache, ce qui évite de redemander les paquets figés à snapshot.ubuntu.com

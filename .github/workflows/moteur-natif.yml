@@ -30,7 +30,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: native/out
-          key: natif-${{ matrix.cible }}-${{ hashFiles('native/versions.properties', 'native/build-native.sh', 'native/patches/**', 'native/i2pd/**', 'native/tunnels/**', 'native/build-tunnels.sh', 'native/tests/**', 'third-party/libtorrent4j/swig/**', 'reproductible/Dockerfile', 'reproductible/compiler.sh') }}
+          key: natif-${{ matrix.cible }}-${{ hashFiles('native/versions.properties', 'native/build-native.sh', 'native/patches/**', 'native/i2pd/**', 'native/tunnels/**', 'native/build-tunnels.sh', 'native/tests/**', 'third-party/libtorrent4j/swig/**', 'reproductible/Dockerfile', 'reproductible/tri-dossiers.c', 'reproductible/compiler.sh') }}
       # Cibles Android (dans l'APK) : compilées dans l'environnement figé (reproductible/, cahier RP-2),
       # pour que n'importe qui obtienne les mêmes octets. Linux (tests JVM seulement) : sur la machine.
       # Image de l'environnement figé gardée d'une exécution à l'autre (reproductible/compiler.sh) :
@@ -39,7 +39,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/repro-images
-          key: repro-image-${{ hashFiles('reproductible/Dockerfile') }}
+          key: repro-image-${{ hashFiles('reproductible/Dockerfile', 'reproductible/tri-dossiers.c') }}
       - name: Compiler libtorrent et les liaisons
         if: steps.cache.outputs.cache-hit != 'true'
         env:
@@ -113,7 +113,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: native/out/decodeurs
-          key: decodeurs-${{ matrix.cible }}-${{ hashFiles('native/decodeurs/**', 'native/build-decodeurs.sh', 'native/versions.properties', 'reproductible/Dockerfile', 'reproductible/compiler.sh') }}
+          key: decodeurs-${{ matrix.cible }}-${{ hashFiles('native/decodeurs/**', 'native/build-decodeurs.sh', 'native/versions.properties', 'reproductible/Dockerfile', 'reproductible/tri-dossiers.c', 'reproductible/compiler.sh') }}
       # Dans l'APK : compilés dans l'environnement figé (Meson et NASM y sont), comme libtorrent,
       # pour que scripts/verifier-reproductible.sh retrouve les mêmes octets.
       - name: Environnement figé en cache
@@ -121,7 +121,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/repro-images
-          key: repro-image-${{ hashFiles('reproductible/Dockerfile') }}
+          key: repro-image-${{ hashFiles('reproductible/Dockerfile', 'reproductible/tri-dossiers.c') }}
       - name: Compiler FFmpeg, dav1d et leurs enveloppes JNI
         if: steps.cache.outputs.cache-hit != 'true'
         env:
