@@ -16,7 +16,8 @@
 # Noms des classes de l'appli et des moteurs gardés : le Journal, le diagnostic, les rapports de
 # plantage et quelques libellés affichent des noms de classes (exceptions, événements, liens).
 # Seulement les noms des classes, pas leurs membres : R8 garde toute liberté d'optimiser
-# (inlining, fusion, arguments inutiles) ; les piles restent lisibles par les numéros de ligne
+# (inlining, fusion, arguments inutiles ; voir l'exception de ThermalWatch en bas de ce fichier) ; les piles
+# restent lisibles par les numéros de ligne
 # et la correspondance R8.
 -keepnames class fr.lillite.partage.**
 # Piles d'appels des rapports de plantage : fichier et numéro de ligne gardés.
@@ -45,3 +46,10 @@
 -keep class * implements androidx.media3.extractor.metadata.Chapter { *; }
 -keep class androidx.media3.extractor.mkv.MatroskaExtractor$ChapterEntry { *; }
 -dontwarn androidx.media3.extractor.metadata.Chapter
+
+# #331 : l'écouteur de température (API 29) vit dans ThermalWatch, chargée seulement à partir
+# d'Android 10. install n'est pas intégrée dans son appelant (PartageApp, AppWatch) : sinon
+# Android 9 refuse, à chaque démarrage, la classe de l'écouteur en vérifiant PartageApp. Seule
+# exception à la liberté d'optimiser donnée plus haut pour ce code ; écrite ici plutôt que confiée à la seule
+# règle d'androidx.annotation pour @Keep.
+-keep class fr.lillite.partage.diag.ThermalWatch { public static void install(...); }
