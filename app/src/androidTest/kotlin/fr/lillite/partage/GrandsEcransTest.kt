@@ -31,6 +31,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -176,7 +177,8 @@ class GrandsEcransTest {
             } finally {
                 lecteur.cancel()
             }
-            compose.onAllNodes(hasText("Album de test")).onFirst().performClick()
+            // on a small phone (320 × 640 px on the CI) the row sits under the filters: brought into view first
+            compose.onAllNodes(hasText("Album de test")).onFirst().performScrollTo().performClick()
             try {
                 attendre("détail à côté de la liste ($nom)") { present("detail-cote") }
             } catch (e: ComposeTimeoutException) {
