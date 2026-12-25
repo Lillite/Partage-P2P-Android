@@ -12,6 +12,10 @@ detekt = "2.0.0-alpha.8"
 kover = "0.9.11"
 test-retry = "1.6.6"
 agp = "9.5.3"
+# #332 : R8 9.5.29, livré avec AGP 9.5.3, donne parfois des dex différents à partir d'entrées
+# identiques (fusion de classes et de méthodes en parallèle). 9.6.1 est placé devant celui d'AGP
+# (build.gradle.kts racine) tant qu'AGP n'embarque pas une version corrigée.
+r8 = "9.6.1"
 kotlin = "2.5.0"
 # Extension Python (LD-39) : Chaquopy fait tourner Python 3.15 sur Android (licence MIT)
 chaquopy = "17.2.0"
@@ -62,6 +66,7 @@ biometric = "1.4.0"
 material-color-utilities = "6.1.0"
 
 [libraries]
+r8 = { module = "com.android.tools:r8", version.ref = "r8" }
 profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
 benchmark-macro = { module = "androidx.benchmark:benchmark-macro-junit4", version.ref = "benchmark" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidx-test" }
