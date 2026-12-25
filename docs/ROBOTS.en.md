@@ -95,13 +95,14 @@ The uTP measurement of `PerformanceTest` depends on the system's socket buffer c
   is unreadable, the job fails as before. Otherwise a warning is shown and the same seed is
   replayed once. If that second run stops on another process again, the job passes with a
   « partial run » warning. A single incident line naming the app is enough for the job to fail.
-- **Out of memory during the monkey** (#192): the app is dead and its heap with it. The job then
-  replays the same seed while sampling the Java heap every 3 s (`dumpsys meminfo`, "Dalvik Heap"
-  row). It dumps it (`am dumpheap`) as soon as it exceeds 75% of the limit, then prints the
+- **Out of memory during the monkey** (#192, #326): the app is dead and its heap with it. So,
+  during every monkey run, from the first one on, the job samples the Java heap every 3 s
+  (`dumpsys meminfo`, "Dalvik Heap" row). A heap beyond 75% of the limit is reported even if the
+  app holds. If it could not be dumped during the first run, the same seed is replayed once. It dumps it (`am dumpheap`) as soon as it exceeds 75% of the limit, then prints the
   classes and the largest objects of the app heap in the log (`.github/scripts/releve-tas.py`),
   then what keeps them alive, field by field up to a static field or a GC root
   (`.github/scripts/resume-tas-gardiens.py`).
-  The compressed dump stays in the artifact. This second run is for diagnosis only: the failure
+  The compressed dump stays in the artifact. A second run is for diagnosis only: the failure
   of the first one still counts.
 - **SWIG bindings**: after a libtorrent upgrade or a patch adding a function, regenerate
   `third-party/libtorrent4j` (`third-party/libtorrent4j/swig/run-swig.sh`); the "Liaisons SWIG à
