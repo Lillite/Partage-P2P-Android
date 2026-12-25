@@ -106,6 +106,13 @@ La mesure uTP de `PerformanceTest` dépend du plafond des tampons de socket du s
   (`.github/scripts/releve-tas.py`), puis qui les garde en vie, champ par champ jusqu'à un champ
   statique ou une racine (`.github/scripts/resume-tas-gardiens.py`). Le vidage compressé reste dans l'artefact. Un second passage
   ne sert qu'au diagnostic : l'échec du premier reste compté.
+  Un tas qui se remplit entre deux relevés échappe à ce relevé : l'appli de débogage vide donc
+  elle-même son tas au moment du manque de mémoire, avant d'écrire son rapport (`diag/OomDump.kt`).
+  Elle ne le fait qu'à la demande du robot, qui pose un fichier témoin dans son dossier avant chaque
+  passage. Le job récupère ce vidage et l'analyse de la même façon, sans rejouer la graine. Le pic du tas relevé est
+  écrit pour chaque graine. Pour provoquer un défaut intermittent, `tests-android.yml` lancé à la
+  main accepte une graine et un nombre de passages (20 au plus) : la graine est rejouée autant de
+  fois, sans les tests.
 - **Liaisons SWIG** : après une montée de libtorrent ou un correctif qui ajoute une fonction,
   régénérer `third-party/libtorrent4j` (`third-party/libtorrent4j/swig/run-swig.sh`) ; le job « Liaisons SWIG à jour »
   échoue sinon.

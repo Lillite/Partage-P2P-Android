@@ -18,6 +18,16 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
   workflow_dispatch:
+    # Rejeu d'une graine du singe plusieurs fois, sans les tests (#326 : défaut intermittent).
+    inputs:
+      graine:
+        description: "Graine du singe à rejouer (vide : passage normal)"
+        required: false
+        default: ''
+      passages:
+        description: "Nombre de passages de cette graine (20 au plus)"
+        required: false
+        default: '1'
 permissions:
   contents: read
 concurrency:
@@ -91,6 +101,8 @@ jobs:
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
           SEED: ${{ github.run_number }}
+          PARTAGE_SINGE_GRAINE: ${{ inputs.graine }}
+          PARTAGE_SINGE_FOIS: ${{ inputs.passages }}
         with:
           api-level: ${{ steps.image.outputs.api }}
           target: ${{ matrix.image }}

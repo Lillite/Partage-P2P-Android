@@ -107,6 +107,13 @@ The uTP measurement of `PerformanceTest` depends on the system's socket buffer c
   (`.github/scripts/resume-tas-gardiens.py`).
   The compressed dump stays in the artifact. A second run is for diagnosis only: the failure
   of the first one still counts.
+  A heap that fills up between two samples escapes this sampling, so the debug app dumps its own
+  heap at the moment it runs out of memory, before writing its report (`diag/OomDump.kt`). It does so only when the
+  robot asks, through a marker file the robot puts in the app's folder before each run. The job
+  retrieves this dump and analyses it the same way, without replaying the seed. The heap peak is
+  printed for every seed. To provoke an intermittent defect, `tests-android.yml` started by hand
+  takes a seed and a number of runs (20 at most): the seed is replayed that many times, without
+  the tests.
 - **SWIG bindings**: after a libtorrent upgrade or a patch adding a function, regenerate
   `third-party/libtorrent4j` (`third-party/libtorrent4j/swig/run-swig.sh`); the "Liaisons SWIG à
   jour" (SWIG bindings up to date) job fails otherwise.
