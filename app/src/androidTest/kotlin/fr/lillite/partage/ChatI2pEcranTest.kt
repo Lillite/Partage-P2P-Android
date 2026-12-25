@@ -125,6 +125,14 @@ class ChatI2pEcranTest {
             app.prefs.update { avant }
             runCatching { engines?.applySettings() }
             engines?.applyVuzeDht()
+            // the built-in router runs in its own process: the next tests start only once it has saved and ended,
+            // so that its tunnels do not slow them down (heavy on an emulator)
+            val am = ctx.getSystemService(android.app.ActivityManager::class.java)
+            runCatching {
+                compose.waitUntil(40_000) {
+                    am.runningAppProcesses.orEmpty().none { it.processName == ctx.packageName + ":i2p" }
+                }
+            }
         }
     }
 }
