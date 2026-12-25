@@ -88,8 +88,24 @@ object VuzeWire {
 }
 
 /** A node as the wire carries it: its version and address; its id comes from the address. */
-data class VuzeContact(val address: InetSocketAddress, val version: Int) {
-    val id: ByteArray by lazy { VuzeIds.nodeId(address, version) }
+data class VuzeContact(val address: InetSocketAddress, val version: Int, val i2p: VuzeI2pRef? = null) {
+    /** UDP: from the address (DHTTransportUDPContactImpl); I2P: the node's own 20-byte NID. */
+    val id: ByteArray by lazy { i2p?.nidBytes ?: VuzeIds.nodeId(address, version) }
+}
+
+/**
+ * LF-19: an I2P contact of BiglyBT's anonymous DHT (DHTTransportContactI2P): its [nid] and the SHA-256
+ * [hash] of its destination, both in hex so that two contacts compare by value. Its address is
+ * « <b32>.b32.i2p:port », unresolved. [dest], its full destination once known, saves a lookup; it is
+ * not part of the identity.
+ */
+data class VuzeI2pRef(val nid: String, val hash: String) {
+    @Volatile var dest: String? = null
+
+    val nidBytes: ByteArray get() = unhex(nid)
+    val hashBytes: ByteArray get() = unhex(hash)
+
+    private fun unhex(s: String) = ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
 }
 
 /** A stored value (DHTTransportValue). */

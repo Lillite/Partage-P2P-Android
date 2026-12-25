@@ -24,7 +24,7 @@ import java.util.concurrent.TimeoutException
 // DHTTransferHandler's steps (calls, writes in pieces, reads, acknowledgements, tidying), kept side by side
 @Suppress("TooManyFunctions")
 class VuzeTransfer(
-    private val node: VuzeNode,
+    private val node: VuzeNet,
     private val clock: () -> Long = System::currentTimeMillis,
     private val resendMs: Long = RESEND_MS,
 ) : Closeable {
