@@ -2,6 +2,6 @@
   "cacheSeconds": 3600,
   "color": "blue",
   "label": "démarrage (émulateur)",
-  "message": "1480 ms",
+  "message": "946 ms",
   "schemaVersion": 1
 }
