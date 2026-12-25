@@ -752,10 +752,10 @@ class Ed2kUploads(
         else if (perSlot < MIN_SLOT_RATE && autoSlots > MIN_SLOTS) { autoSlots--; lastSlotChange = now }
     }
 
-    /** Anti-XS: told of each source exchange request that came far too soon. */
-    @Volatile var onSxAbuse: (PeerConnection) -> Unit = {}
+    /** Anti-XS: told of each source exchange request that came far too soon, with its file (MD4 hex). */
+    @Volatile var onSxAbuse: (PeerConnection, String) -> Unit = { _, _ -> }
 
-    override fun onSxTooSoon(c: PeerConnection) = onSxAbuse(c)
+    override fun onSxTooSoon(c: PeerConnection, file: Hash) = onSxAbuse(c, hexOf(file))
 
     /** False for clients whose identity failed (eMule then counts no credits). */
     @Volatile var creditGate: (String) -> Boolean = { true }

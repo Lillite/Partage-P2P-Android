@@ -242,7 +242,7 @@ public final class SourceExchange {
         // eMule's latency margin: a client asking a little early is still answered
         if (last != null && now - last + 60_000L < wait) {
             // Anti-XS: much sooner than eMule ever asks
-            if (uh != null && now - last < wait / 4) uh.onSxTooSoon(c);
+            if (uh != null && now - last < wait / 4) uh.onSxTooSoon(c, hash);
             return;
         }
         boolean sx2 = version > 0;

@@ -85,20 +85,47 @@ class AntiLeech(
     }
 
     private val sxAbuses = HashMap<String, Int>()
+    /** For each user and file, the connection its last early request came on (identity hash); oldest forgotten first. */
+    private val sxEarlyOn = object : LinkedHashMap<String, Int>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>?) = size > SX_TRACKED
+    }
+    /** For each user, when its early requests on a new connection were let pass (the last hour). */
+    private val sxPasses = object : LinkedHashMap<String, ArrayDeque<Long>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ArrayDeque<Long>>?) = size > SX_TRACKED
+    }
 
     /**
      * Anti-XS: jed2k already ignores a source exchange request that comes before eMule's
      * 40 minutes; one that comes within 10 minutes counts here, and a client doing it again
-     * and again is a leecher (its upload stops, never our download from it).
+     * and again is a leecher (its upload stops, never our download from it). [file] is the
+     * file it asked about (MD4 hex).
      */
-    fun sxAbuse(c: PeerConnection) {
+    fun sxAbuse(c: PeerConnection, file: String) {
         if (!config.enabled || !config.sxAbuse) return
-        val u = user(c)
-        val n = synchronized(sxAbuses) {
-            if (sxAbuses.size > 10_000) sxAbuses.clear()
-            sxAbuses.merge(u, 1, Int::plus)!!
-        }
+        val n = sxEarly(user(c), file, System.identityHashCode(c)) ?: return
         if (n >= SX_ABUSES) punish(c, "abus de l'échange de sources ($n demandes trop tôt)")
+    }
+
+    /**
+     * Ticket #289: a client that comes back on a new connection (it restarted, its network
+     * changed, its slot was cut) asks for the sources of a file at once, as eMule and aMule do
+     * at each start. That first early request of a connection is no abuse: only the next ones
+     * for the same file on the same [connection] count. A client that would open a new
+     * connection for each request gets [SX_PASSES] such passes an hour, the next ones count.
+     * Returns the user's count so far, or null when this request is not counted.
+     */
+    internal fun sxEarly(user: String, file: String, connection: Int): Int? = synchronized(sxAbuses) {
+        if (sxAbuses.size > SX_TRACKED) sxAbuses.clear()
+        val t = now()
+        if (sxEarlyOn.put("$user/$file", connection) != connection) {
+            val passes = sxPasses.getOrPut(user) { ArrayDeque() }
+            while (passes.isNotEmpty() && t - passes.first() > SX_PASS_WINDOW) passes.removeFirst()
+            if (passes.size < SX_PASSES) {
+                passes.addLast(t)
+                return null
+            }
+        }
+        sxAbuses.merge(user, 1, Int::plus)!!
     }
 
     /** Called for each slot request; true when the client gets no upload (banned, now or before). */
@@ -157,6 +184,10 @@ class AntiLeech(
         private const val AGGRESSIVE_WINDOW = 10 * 60_000L
         private const val AGGRESSIVE_ASKS = 5
         private const val SX_ABUSES = 5
+        /** Early source requests let pass an hour, one per new connection (a restart, a new network). */
+        internal const val SX_PASSES = 10
+        private const val SX_PASS_WINDOW = 60 * 60_000L
+        private const val SX_TRACKED = 10_000
         const val DEFAULT_NICK = "Partage P2P"
 
         /**

@@ -166,7 +166,13 @@ class AmuleSxTest {
         p.size > 4 && (p[1].substringAfterLast(':').toIntOrNull(16) == port || p[2].substringAfterLast(':').toIntOrNull(16) == port)
     }.joinToString("\n") { p -> "${p[1]} -> ${p[2]} état ${p[3]} files ${p[4]}" }
 
-    private fun amuleLog(): String = runCatching { File(root, "amule/logfile").readText().takeLast(4_000) }.getOrDefault("")
+    /** aMule's whole log, amulecmd's connections included: whether a command ever reached it. */
+    private fun amuleLogWithEc(): String = runCatching { File(root, "amule/logfile").readText().takeLast(4_000) }.getOrDefault("")
+
+    // amulecmd's own connections (one every few seconds) would push aMule's real lines out of the 4 000 characters
+    private fun amuleLog(): String = runCatching {
+        File(root, "amule/logfile").readLines().filterNot { l -> AmuleInteropTest.AMULECMD_NOISE.any { it in l } }.joinToString("\n").takeLast(4_000)
+    }.getOrDefault("")
 
     @Test fun exchangesSourcesWithAmule() {
         // B: the only complete source, 300 Ko/s so that everybody is still downloading later
@@ -263,8 +269,8 @@ class AmuleSxTest {
             val logins = fake.logins.get()
             ec = startAmule(ServerEntry("faux", AMULE, fake.port)).second
             Thread.sleep(2_000)
-            amulecmd(ec, "connect $AMULE:${fake.port}")
-            waitFor("aMule connecté au faux serveur", 30_000, { amuleLog() }) { fake.logins.get() > logins }
+            val said = amulecmd(ec, "connect $AMULE:${fake.port}")
+            waitFor("aMule connecté au faux serveur", 30_000, { "amulecmd : $said\n" + amuleLogWithEc() }) { fake.logins.get() > logins }
             amulecmd(ec, "add $link")
         }
         launchAmule()
@@ -309,10 +315,14 @@ class AmuleSxTest {
         var restarts = 0
         val nudge = AmuleCompletionNudge(File(root, "amule-recus"), { amulecmd(ec, it) })
         waitFor("aMule a le fichier", 300_000, {
-            "redémarrages pour le bogue Asio d'aMule : $restarts, réveils de son ordonnanceur : ${nudge.nudges}\n" +
-            b.uploadState.value.toString() + "\nCONNEXIONS TCP (changements)\n" + tcpLog.joinToString("\n") + "\nJOURNAL\n" +
-                fr.lillite.partage.core.Journal.recent().filter { "eMule client" in it || "eMule serveur" in it || "10.77.0." in it }.takeLast(300).joinToString("\n") +
-                "\n" + amuleFiles() + "\n" + amuleLog()
+            listOf(
+                "redémarrages pour le bogue Asio d'aMule : $restarts, réveils de son ordonnanceur : ${nudge.nudges}",
+                b.uploadState.value.toString(), "CONNEXIONS TCP (changements)", tcpLog.joinToString("\n"), "JOURNAL",
+                // « eMule sécurité »: a ban or a failed secure identification takes aMule out of B's queue (#289)
+                fr.lillite.partage.core.Journal.recent().filter { "eMule client" in it || "eMule serveur" in it || "eMule sécurité" in it || "10.77.0." in it }
+                    .takeLast(300).joinToString("\n"),
+                amuleFiles(), amuleLog(),
+            ).joinToString("\n")
         }) {
             if (restarts < 10 && stall.stalled()) {
                 restarts++
@@ -350,8 +360,8 @@ class AmuleSxTest {
             val logins = fake.logins.get()
             val (_, ec) = startAmule(ServerEntry("faux", AMULE, fake.port))
             Thread.sleep(2_000)
-            amulecmd(ec, "connect $AMULE:${fake.port}")
-            waitFor("aMule connecté au faux serveur", 30_000, { amuleLog() }) { fake.logins.get() > logins }
+            val said = amulecmd(ec, "connect $AMULE:${fake.port}")
+            waitFor("aMule connecté au faux serveur", 30_000, { "amulecmd : $said\n" + amuleLogWithEc() }) { fake.logins.get() > logins }
             // Again after a restart: aMule keeps its .part, and takes the link's source anew.
             amulecmd(ec, "add ed2k://|file|reprise.bin|${k.size}|${k.md4Hex}|/|sources,$B:$bPort|/")
         }

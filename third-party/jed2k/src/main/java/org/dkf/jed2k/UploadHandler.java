@@ -46,6 +46,8 @@ public interface UploadHandler {
     default void onUdpReask(Session s, java.net.InetSocketAddress from, byte[] payload) {}
     /** A source exchange request came far sooner than eMule ever sends one (Anti-XS). */
     default void onSxTooSoon(PeerConnection c) {}
+    /** The same, with the file it was about: a client asks once per file on each new connection. */
+    default void onSxTooSoon(PeerConnection c, org.dkf.jed2k.protocol.Hash file) { onSxTooSoon(c); }
     /** About once a second: slots, queue upkeep, sending within the rate limit. */
     void secondTick(Session s, long now);
 }
