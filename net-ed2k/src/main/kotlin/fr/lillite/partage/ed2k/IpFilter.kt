@@ -13,6 +13,7 @@ import java.net.InetAddress
 import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipInputStream
+import kotlin.concurrent.withLock
 
 /** One blocked address, kept for the Security screen. */
 data class BlockedHit(val address: String, val reason: String, val at: Long)
@@ -61,6 +62,14 @@ class IpFilter(private val dir: File) {
     fun load() {
         // A list being unpacked when the app was killed (#326, about 50 MB) is not kept until the next update
         synchronized(BigLists.lock) { File(dir, TMP).delete() }
+        // A download left by a killed app, never the one being written now
+        if (!downloading.isHeldByCurrentThread && downloading.tryLock()) {
+            try {
+                File(dir, DOWNLOAD).delete()
+            } finally {
+                downloading.unlock()
+            }
+        }
         val f = file
         if (!f.isFile) return
         val cached = runCatching { cache.read(f, level) }
@@ -87,9 +96,14 @@ class IpFilter(private val dir: File) {
     }
 
     /** Replaces the list with [bytes] (any supported format, compressed or not) and saves it. */
-    fun replace(bytes: ByteArray, from: String?): Int = synchronized(BigLists.lock) { replaceLocked(bytes, from) }
+    fun replace(bytes: ByteArray, from: String?): Int =
+        synchronized(BigLists.lock) { replaceLocked(Packed(bytes.copyOf(minOf(bytes.size, HEAD))) { ByteArrayInputStream(bytes) }, from) }
 
-    private fun replaceLocked(bytes: ByteArray, from: String?): Int {
+    /** As [replace], from a downloaded file (#326: the list is never held in memory, packed or not). */
+    fun replace(packed: File, from: String?): Int =
+        synchronized(BigLists.lock) { replaceLocked(Packed(head(packed)) { packed.inputStream() }, from) }
+
+    private fun replaceLocked(packed: Packed, from: String?): Int {
         // Unpacked straight to a file next to the list (#326: about 50 MB of text, never in memory),
         // then read from it. Checked before anything is installed: a page of HTML instead of the
         // list must not empty the filter in use.
@@ -97,7 +111,7 @@ class IpFilter(private val dir: File) {
         val tmp = File(dir, TMP)
         val usedLevel = level
         val parsed = runCatching {
-            tmp.outputStream().use { out -> unpackTo(bytes, out) }
+            tmp.outputStream().use { out -> unpackTo(packed, out) }
             tmp.inputStream().use { IpFilterRows.read(it, usedLevel) }
         }.getOrElse {
             tmp.delete()
@@ -124,14 +138,39 @@ class IpFilter(private val dir: File) {
      * list already installed stays as it is (nothing is cleared).
      */
     fun update(url: String): Int {
-        val tries = if (url == DEFAULT_URL || url == DEFAULT_URL.replace("http://", "https://")) listOf(url) + FALLBACK_URLS else listOf(url)
-        var last: Throwable? = null
-        for (u in tries) {
-            runCatching { return replace(ServerList.download(u, MAX_DOWNLOAD), u) }
-                .onFailure { last = it; if (u != tries.last()) Journal.w(TAG, "Filtre IP non lu depuis $u : ${it.message}") }
+        // One download at a time per address (#326: the monkey tapped « update » again and again,
+        // and six copies of the 13 MB list waited for the lock): a second ask waits for the first
+        // and gets its answer instead of downloading the list once more.
+        // Downloads of different addresses take turns too: they share one file next to the list.
+        return updates.run(url) {
+            downloading.withLock {
+                val tries = if (url == DEFAULT_URL || url == DEFAULT_URL.replace("http://", "https://")) listOf(url) + FALLBACK_URLS else listOf(url)
+                var last: Throwable? = null
+                for (u in tries) {
+                    val got = File(dir, DOWNLOAD)
+                    try {
+                        runCatching {
+                            dir.mkdirs()
+                            fetchList(u, got)
+                            return@run replace(got, u)
+                        }.onFailure { last = it; if (u != tries.last()) Journal.w(TAG, "Filtre IP non lu depuis $u : ${it.message}") }
+                    } finally {
+                        got.delete()
+                    }
+                }
+                throw last ?: IllegalStateException(Texts.get("ed2k.ipFilter.aucuneAdresse"))
+            }
         }
-        throw last ?: IllegalStateException(Texts.get("ed2k.ipFilter.aucuneAdresse"))
     }
+
+    /** Held while a list is downloaded to [DOWNLOAD] and installed from it. */
+    private val downloading = java.util.concurrent.locks.ReentrantLock()
+
+    private val updates = OneAtATime<String, Int>()
+
+    /** Downloads the list to a file next to it, then installs it from there. */
+    internal var fetchList: (String, File) -> Unit = { u, f -> ServerList.downloadTo(u, MAX_DOWNLOAD, f) }
+
 
     /** Applies the current level again (the raw list is kept on disk). */
     fun reapply() {
@@ -198,6 +237,8 @@ class IpFilter(private val dir: File) {
 
     companion object {
         private const val TMP = "ipfilter.dat.tmp"
+        private const val DOWNLOAD = "ipfilter.download.tmp"
+        private const val HEAD = 4
 
         private const val TAG = "eMule sécurité"
         /** Longest description kept (writeUTF's limit is 65 535 bytes; real lists stay far below). */
@@ -220,11 +261,15 @@ class IpFilter(private val dir: File) {
          * Gzip or zip (first .dat/.p2p/.txt entry, else the first file) to plain text, written to
          * [out] as it is unpacked (#326: the text is never held whole), at most [MAX_TEXT] bytes.
          */
-        fun unpackTo(bytes: ByteArray, out: OutputStream) {
+        fun unpackTo(bytes: ByteArray, out: OutputStream) =
+            unpackTo(Packed(bytes.copyOf(minOf(bytes.size, HEAD))) { ByteArrayInputStream(bytes) }, out)
+
+        private fun unpackTo(packed: Packed, out: OutputStream) {
+            val b = packed.head
             when {
-                isGzip(bytes) -> GZIPInputStream(ByteArrayInputStream(bytes)).use { copyUpTo(it, out) }
-                isZip(bytes) -> unzipTo(bytes, out)
-                else -> out.write(bytes)
+                isGzip(b) -> GZIPInputStream(packed.open()).use { copyUpTo(it, out) }
+                isZip(b) -> unzipTo(packed, out)
+                else -> packed.open().use { it.copyTo(out, 1 shl 16) }
             }
         }
 
@@ -232,9 +277,20 @@ class IpFilter(private val dir: File) {
 
         private fun isZip(b: ByteArray) = b.size >= 4 && b[0] == 'P'.code.toByte() && b[1] == 'K'.code.toByte()
 
-        private fun unzipTo(bytes: ByteArray, out: OutputStream) {
-            val wanted = zipEntryToRead(bytes) ?: error(Texts.get("ed2k.ipFilter.archiveVide"))
-            ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
+        private fun head(f: File): ByteArray = f.inputStream().use { s ->
+            val b = ByteArray(HEAD)
+            var n = 0
+            while (n < HEAD) {
+                val r = s.read(b, n, HEAD - n)
+                if (r < 0) break
+                n += r
+            }
+            b.copyOf(n)
+        }
+
+        private fun unzipTo(packed: Packed, out: OutputStream) {
+            val wanted = zipEntryToRead(packed) ?: error(Texts.get("ed2k.ipFilter.archiveVide"))
+            ZipInputStream(packed.open()).use { z ->
                 var k = 0
                 while (true) {
                     val e = z.nextEntry ?: break
@@ -248,9 +304,9 @@ class IpFilter(private val dir: File) {
         }
 
         /** Which file of the zip is the list (counted among files): the first .dat/.p2p/.txt, else the first. */
-        private fun zipEntryToRead(bytes: ByteArray): Int? {
+        private fun zipEntryToRead(packed: Packed): Int? {
             var count = 0
-            ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
+            ZipInputStream(packed.open()).use { z ->
                 while (true) {
                     val e = z.nextEntry ?: break
                     if (e.isDirectory) continue
@@ -363,5 +419,27 @@ private class RangesCache(private val fileOf: () -> File) {
          * list. 2: descriptions as one block of bytes (#326).
          */
         const val FORMAT = 2
+    }
+}
+
+/** A list as received: its first bytes (to tell gzip, zip and text apart) and a way to read it again. */
+private class Packed(val head: ByteArray, val open: () -> InputStream)
+
+/** At most one [run] per key at a time: a call made while one runs waits for it and shares its result. */
+internal class OneAtATime<K : Any, T> {
+    private val running = HashMap<K, java.util.concurrent.CompletableFuture<T>>()
+
+    fun run(key: K, block: () -> T): T {
+        val (job, mine) = synchronized(running) {
+            running[key]?.let { it to false } ?: java.util.concurrent.CompletableFuture<T>().also { running[key] = it }.let { it to true }
+        }
+        if (mine) {
+            val r = runCatching(block)
+            synchronized(running) { running.remove(key) }
+            r.fold({ job.complete(it) }, { job.completeExceptionally(it) })
+        }
+        return runCatching { job.get() }.getOrElse { e ->
+            throw if (e is java.util.concurrent.ExecutionException) e.cause ?: e else e
+        }
     }
 }

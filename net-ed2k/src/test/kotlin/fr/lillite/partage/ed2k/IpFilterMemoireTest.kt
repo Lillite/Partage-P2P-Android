@@ -193,26 +193,109 @@ class IpFilterMemoireTest {
         }.toByteArray()
         val gz = java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write(text) } }.toByteArray()
         for (packed in listOf(zip, gz, text)) {
-            val dir = java.nio.file.Files.createTempDirectory("ipf326").toFile()
-            try {
-                val f = IpFilter(dir)
-                assertEquals(fs.size, f.replace(packed, "test"))
-                assertTrue(java.io.File(dir, "ipfilter.dat").readBytes().contentEquals(text))
-                assertTrue(!java.io.File(dir, "ipfilter.dat.tmp").exists())
-                val rnd = Random(packed.size)
-                repeat(3000) {
-                    val i = rnd.nextInt(fs.size)
-                    val inside = fs[i] + rnd.nextLong(0, fe[i] - fs[i] + 1)
-                    val addr = java.net.InetAddress.getByAddress(ByteArray(4) { k -> (inside shr (24 - 8 * k)).toInt().toByte() })
-                    assertEquals(fr[i].ifEmpty { "filtre IP" }, f.match(addr, count = false))
+            for (downloaded in listOf(false, true)) {
+                val dir = java.nio.file.Files.createTempDirectory("ipf326").toFile()
+                try {
+                    val f = IpFilter(dir)
+                    // given in memory (import), or downloaded to a file first (update, #326)
+                    if (downloaded) {
+                        f.fetchList = { _, to -> to.writeBytes(packed) }
+                        assertEquals(fs.size, f.update("https://liste.example/ipfilter.zip"))
+                    } else {
+                        assertEquals(fs.size, f.replace(packed, "test"))
+                    }
+                    assertTrue(java.io.File(dir, "ipfilter.dat").readBytes().contentEquals(text))
+                    assertTrue(!java.io.File(dir, "ipfilter.dat.tmp").exists())
+                    assertTrue(!java.io.File(dir, "ipfilter.download.tmp").exists())
+                    val rnd = Random(packed.size)
+                    repeat(3000) {
+                        val i = rnd.nextInt(fs.size)
+                        val inside = fs[i] + rnd.nextLong(0, fe[i] - fs[i] + 1)
+                        val addr = java.net.InetAddress.getByAddress(ByteArray(4) { k -> (inside shr (24 - 8 * k)).toInt().toByte() })
+                        assertEquals(fr[i].ifEmpty { "filtre IP" }, f.match(addr, count = false))
+                    }
+                    // and the same once read back from the cache
+                    val g = IpFilter(dir).also { it.load() }
+                    assertTrue(g.loadedFromCache)
+                    assertEquals(fs.size, g.size)
+                } finally {
+                    dir.deleteRecursively()
                 }
-                // and the same once read back from the cache
-                val g = IpFilter(dir).also { it.load() }
-                assertTrue(g.loadedFromCache)
-                assertEquals(fs.size, g.size)
-            } finally {
-                dir.deleteRecursively()
             }
+        }
+    }
+
+    /**
+     * Asked again and again while the list is being downloaded (the monkey, #326): one download,
+     * every ask gets its answer, and the next ask after it downloads afresh.
+     */
+    @Test fun asking_again_during_a_download_downloads_once() {
+        val dir = java.nio.file.Files.createTempDirectory("ipf326").toFile()
+        try {
+            val f = IpFilter(dir)
+            val downloads = java.util.concurrent.atomic.AtomicInteger()
+            val started = java.util.concurrent.CountDownLatch(1)
+            val release = java.util.concurrent.CountDownLatch(1)
+            f.fetchList = { _, to ->
+                downloads.incrementAndGet()
+                started.countDown()
+                release.await()
+                to.writeText("1.2.3.0 - 1.2.3.255 , 0 , Premier\n")
+            }
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
+            val url = "https://liste.example/ipfilter.zip"
+            val first = pool.submit<Int> { f.update(url) }
+            started.await()
+            val others = List(5) { pool.submit<Int> { f.update(url) } }
+            Thread.sleep(200)
+            release.countDown()
+            assertEquals(1, first.get())
+            others.forEach { assertEquals(1, it.get()) }
+            assertEquals(1, downloads.get())
+            assertEquals(1, f.update(url))
+            assertEquals(2, downloads.get())
+            // a failure reaches every ask too, and leaves the list in use
+            f.fetchList = { _, _ -> error("hors ligne") }
+            assertTrue(runCatching { f.update(url) }.isFailure)
+            assertEquals("Premier", f.match(java.net.InetAddress.getByName("1.2.3.4"), count = false))
+            pool.shutdown()
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    /**
+     * Two addresses asked at the same time take turns (they share the downloaded file), each gets
+     * its own list, and a start meanwhile never deletes the file being downloaded.
+     */
+    @Test fun two_addresses_at_once_take_turns() {
+        val dir = java.nio.file.Files.createTempDirectory("ipf326").toFile()
+        try {
+            val f = IpFilter(dir)
+            val inside = java.util.concurrent.atomic.AtomicInteger()
+            val most = java.util.concurrent.atomic.AtomicInteger()
+            val started = java.util.concurrent.CountDownLatch(1)
+            f.fetchList = { u, to ->
+                most.accumulateAndGet(inside.incrementAndGet(), ::maxOf)
+                to.writeText(if (u.endsWith("a")) "1.2.3.0 - 1.2.3.255 , 0 , Liste A\n" else "5.6.7.0 - 5.6.7.255 , 0 , Liste B\n")
+                started.countDown()
+                Thread { f.load() }.apply { start() }.join() // an engine start meanwhile
+                Thread.sleep(150)
+                assertTrue("fichier téléchargé gardé", to.isFile)
+                inside.decrementAndGet()
+            }
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+            val a = pool.submit<Int> { f.update("https://liste.example/a") }
+            started.await()
+            val b = pool.submit<Int> { f.update("https://liste.example/b") }
+            assertEquals(1, a.get())
+            assertEquals(1, b.get())
+            assertEquals(1, most.get())
+            assertEquals("Liste B", f.match(java.net.InetAddress.getByName("5.6.7.8"), count = false))
+            assertEquals("https://liste.example/b", f.info().source)
+            pool.shutdown()
+        } finally {
+            dir.deleteRecursively()
         }
     }
 
@@ -222,8 +305,10 @@ class IpFilterMemoireTest {
         try {
             IpFilter(dir).replace("1.2.3.0 - 1.2.3.255 , 0 , Premier\n".toByteArray(), "a")
             java.io.File(dir, "ipfilter.dat.tmp").writeText("1.2.3.0 - 1.2")
+            java.io.File(dir, "ipfilter.download.tmp").writeText("PK")
             val g = IpFilter(dir).also { it.load() }
             assertTrue(!java.io.File(dir, "ipfilter.dat.tmp").exists())
+            assertTrue(!java.io.File(dir, "ipfilter.download.tmp").exists())
             assertEquals("Premier", g.match(java.net.InetAddress.getByName("1.2.3.4"), count = false))
         } finally {
             dir.deleteRecursively()
