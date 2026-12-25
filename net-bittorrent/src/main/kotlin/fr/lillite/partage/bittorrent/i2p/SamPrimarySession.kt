@@ -26,13 +26,34 @@ class SamPrimarySession private constructor(
     val destination: String,
     /** The private key to give back next time for the same destination. */
     val privateKey: String,
+    input: BufferedReader,
 ) : Closeable {
+    /** The router closed the control socket (restarted, stopped): the session and its destination are gone. */
+    @Volatile private var closedByRouter = false
+
+    /** Called once, from the control socket's reader, when the session ends (by the router or by [close]). */
+    @Volatile var onClosed: () -> Unit = {}
+
+    init {
+        // read to the end: a socket closed by the other side shows only to a reader; SAM's PING is answered
+        Thread({
+            runCatching {
+                while (true) {
+                    val l = input.readLine() ?: break
+                    if (l.startsWith("PING")) control.getOutputStream().line("PONG" + l.removePrefix("PING"))
+                }
+            }
+            closedByRouter = true
+            runCatching { onClosed() }
+        }, "sam-chat-controle").apply { isDaemon = true }.start()
+    }
+
     override fun close() {
         runCatching { link.close() }
         runCatching { control.close() }
     }
 
-    val isOpen: Boolean get() = !control.isClosed && control.isConnected
+    val isOpen: Boolean get() = !closedByRouter && !control.isClosed && control.isConnected
 
     companion object {
         /**
@@ -80,7 +101,7 @@ class SamPrimarySession private constructor(
                 val dest = value(me, "VALUE")?.takeIf { I2pAddr.hashOf(it) != null } ?: throw IOException("SAM : destination absente")
                 // the session lives on: no more reading timeout on the control socket
                 s.soTimeout = 0
-                return SamPrimarySession(s, link, dest, key)
+                return SamPrimarySession(s, link, dest, key, input)
             } catch (e: IOException) {
                 runCatching { link.close() }
                 runCatching { s.close() }

@@ -29,6 +29,15 @@ internal class FakeSam(private val net: I2pNet) : Closeable {
 
     /** Destinations kept by their private key: the same key gives the same destination back. */
     private val keys = ConcurrentHashMap<String, String>()
+    private val controls = ConcurrentHashMap<String, Socket>()
+
+    /** What the bridge refused (none expected). */
+    val errors: MutableList<String> = java.util.concurrent.CopyOnWriteArrayList()
+
+    /** As a router restarting: closes the control socket of the session [id], which ends it. */
+    fun closeSession(id: String) {
+        controls.remove(id)?.close()
+    }
 
     inner class Session(val id: String, override val dest: String) : I2pNet.Endpoint {
         @Volatile override var port = 0
@@ -94,6 +103,7 @@ internal class FakeSam(private val net: I2pNet) : Closeable {
                     l.startsWith("SESSION CREATE") -> {
                         val (session, priv) = create(w)
                         mine = session
+                        controls[session.id] = s
                         say("SESSION STATUS RESULT=OK DESTINATION=$priv")
                     }
 
@@ -128,7 +138,8 @@ internal class FakeSam(private val net: I2pNet) : Closeable {
             val link = net.link { from }
             // the sender's own destination comes from its session, never from the datagram
             if (sub.endsWith("q")) link.sendRepliable(head[2], toPort, payload) else link.sendRaw(head[2], toPort, payload)
-            check(fromPort == from.port) { "FROM_PORT $fromPort ≠ ${from.port}" }
+            // a wrong FROM_PORT is kept for the test to fail on clearly, the bridge's thread lives on
+            if (fromPort != from.port) errors += "FROM_PORT $fromPort ≠ ${from.port}"
         }
     }
 

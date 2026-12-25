@@ -69,6 +69,8 @@ class VuzeI2pChat(
     private fun run() {
         var wait = RETRY_MS
         while (!closed) {
+            // what an earlier try left open (a join that failed after the session opened) never holds the session's name
+            if (session != null) drop("nouvel essai")
             val ok = runCatching { openOnce() }.onFailure {
                 state = State.FAILED
                 error = it.message
@@ -84,15 +86,37 @@ class VuzeI2pChat(
         }
     }
 
+    /** The session, with the saved key; a key the router refuses gives way to a new destination (said in the log). */
+    private fun openSession(key: String?): SamPrimarySession {
+        if (key == null) return opener(null)
+        return try {
+            opener(key)
+        } catch (e: IllegalArgumentException) {
+            log("Chat BiglyBT anonyme : clé de destination gardée illisible (${e.message}), nouvelle destination")
+            opener(null)
+        } catch (e: java.io.IOException) {
+            if (e.message?.contains("INVALID_KEY") != true) throw e
+            log("Chat BiglyBT anonyme : clé de destination refusée par le routeur, nouvelle destination")
+            opener(null)
+        }
+    }
+
     private fun openOnce() {
         val saved = identities.load(STATE_KEY)?.let { runCatching { Bencode.decode(it) as? Map<*, *> }.getOrNull() }
-        val s = opener((saved?.get("k") as? ByteArray)?.toString(Charsets.US_ASCII))
+        val s = openSession((saved?.get("k") as? ByteArray)?.toString(Charsets.US_ASCII))
         val nid = saved?.get("n") as? ByteArray
-        val n = VuzeI2pNode(s.link, s.destination, VuzeI2pNode.CHAT_PORT, nid, clock)
         val contacts = (saved?.get("c") as? List<*>).orEmpty().mapNotNull { m -> contactWithDest(m) }
-        s.link.receive(scope, { d, p, data -> n.onRepliable(d, p, data) }, { data -> n.onRaw(data) }, { })
-        val dht = VuzeDht(n)
-        val c = VuzeChat(dht, Scoped(identities), clock, log, anonymous = true)
+        var built: VuzeI2pNode? = null
+        // anything failing before the chat is published closes what was opened: the session's name stays free
+        val (n, dht, c) = runCatching {
+            val node = VuzeI2pNode(s.link, s.destination, VuzeI2pNode.CHAT_PORT, nid, clock).also { built = it }
+            s.link.receive(scope, { d, p, data -> node.onRepliable(d, p, data) }, { data -> node.onRaw(data) }, { })
+            val d = VuzeDht(node)
+            Triple(node, d, VuzeChat(d, Scoped(identities), clock, log, anonymous = true))
+        }.onFailure {
+            built?.close()
+            s.close()
+        }.getOrThrow()
         c.onMessage = { room -> onMessage(room) }
         synchronized(lock) {
             if (closed) {
@@ -105,10 +129,15 @@ class VuzeI2pChat(
             node = n
             chat = c
         }
+        // at once, even during a join: closing the node answers its waiting requests, the join ends quickly
+        s.onClosed = { if (!closed && session === s) drop("session I2P fermée par le routeur") }
+        if (!s.isOpen) s.onClosed()
         save(s, n)
+        if (session !== s) return
         state = State.RUNNING
         error = null
-        log("Chat BiglyBT anonyme : destination ${I2pAddr.b32(requireNotNull(I2pAddr.hashOf(s.destination)))} prête")
+        // a short prefix only: the journal can leave the phone in a bug report, never the anonymous address with it
+        log("Chat BiglyBT anonyme : destination ${I2pAddr.b32(requireNotNull(I2pAddr.hashOf(s.destination))).take(LOGGED_CHARS)}… prête")
         runCatching { onReady(c) }
         join(n, dht, contacts)
     }
@@ -116,14 +145,18 @@ class VuzeI2pChat(
     /** While the session lives: joins again when few nodes are known, saves the table now and then. */
     private fun maintain() {
         var lastSave = clock()
+        var lastTick = clock()
         while (!closed) {
-            sleep(TICK_MS)
+            // a session the router closed is seen within seconds: the rooms come back on a new one
+            sleep(CHECK_MS)
             val s = session ?: return
             val n = node ?: return
             if (!s.isOpen) {
                 drop("session I2P fermée par le routeur")
                 return
             }
+            if (clock() - lastTick < TICK_MS) continue
+            lastTick = clock()
             if (n.table.size() < ENOUGH_NODES) runCatching { join(n, VuzeDht(n), emptyList()) }
             if (clock() - lastSave >= SAVE_MS) {
                 save(s, n)
@@ -204,7 +237,7 @@ class VuzeI2pChat(
         const val SESSION_ID = "ppchat"
 
         /** Where the destination's key, our NID and the table are kept, among the identities. */
-        const val STATE_KEY = "\u0000i2p\u0000destination"
+        const val STATE_KEY = "\u0000i2p-etat\u0000destination"
         const val ROOM_PREFIX = "\u0000i2p\u0000"
 
         /**
@@ -224,6 +257,8 @@ class VuzeI2pChat(
         fun nameOf(key: String): String = key.removePrefix(ROOM_PREFIX)
 
         private const val TICK_MS = 60_000L
+        private const val CHECK_MS = 2_000L
+        private const val LOGGED_CHARS = 6
         private const val SAVE_MS = 10 * 60_000L
         private const val RETRY_MS = 30_000L
         private const val MAX_RETRY_MS = 10 * 60_000L

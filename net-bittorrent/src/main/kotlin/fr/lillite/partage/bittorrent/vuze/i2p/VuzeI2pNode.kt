@@ -76,10 +76,13 @@ class VuzeI2pNode(
     private val pending = ConcurrentHashMap<String, Pending>()
 
     /** The token each contact gave (by NID), sent back with our next requests to it. */
-    private val tokens = ConcurrentHashMap<String, ByteArray>()
+    private val tokens = lru<ByteArray>()
 
     /** Full destinations learnt (by hash), so that a send needs no lookup by the router. */
-    private val dests = ConcurrentHashMap<String, String>()
+    private val dests = lru<String>()
+
+    /** DHTTransportAZ.MAX_DATA_SIZE: BiglyBT's DATA pieces on I2P, where each round trip takes seconds. */
+    override val maxData: Int get() = MAX_DATA_PIECE
 
     val sent = AtomicLong()
     val received = AtomicLong()
@@ -135,7 +138,7 @@ class VuzeI2pNode(
         val t = ByteArray(8).also(random::nextBytes)
         val f = CompletableFuture<List<VuzeContact>>()
         val msg = mapOf("y" to "q", "t" to t, "q" to "find_node", "a" to mapOf("id" to nid, "target" to target, "_v" to "AZ${VuzeAz.VERSION}"))
-        val dest = ref.dest ?: dests[ref.hash] ?: to.address.hostString
+        val dest = ref.dest ?: synchronized(dests) { dests[ref.hash] } ?: to.address.hostString
         return await(VuzeAz.hex(t), Pending(to, null, nodes = f), f, emptyList(), timeoutMs) {
             runCatching { link.sendRepliable(dest, to.address.port, Bencode.encode(msg)) }.onSuccess { sent.incrementAndGet() }.isSuccess
         }
@@ -155,10 +158,10 @@ class VuzeI2pNode(
         p["_t"] = clock() + timeOffset
         p["_f"] = VuzeAz.FLAG_SLEEPING.toLong()
         val args = mutableMapOf<String, Any>("p" to p, "id" to nid, "_v" to "AZ${VuzeAz.VERSION}")
-        tokens[ref.nid]?.let { args["token"] = it }
+        synchronized(tokens) { tokens[ref.nid] }?.let { args["token"] = it }
         val msg = mutableMapOf<String, Any>("y" to "q", "t" to t, "q" to "azrequest", "a" to args)
         if (wake) msg["z"] = 0L
-        val dest = ref.dest ?: dests[ref.hash] ?: to.address.hostString
+        val dest = ref.dest ?: synchronized(dests) { dests[ref.hash] } ?: to.address.hostString
         return runCatching { link.sendRepliable(dest, to.address.port, Bencode.encode(msg)) }.onSuccess { sent.incrementAndGet() }.isSuccess
     }
 
@@ -169,7 +172,8 @@ class VuzeI2pNode(
         val args = decode(payload)?.let(::dataArgs) ?: return
         val from = senderOf(srcDest, fromPort, args) ?: return
         val (data, connection) = (args["p"] as? Map<*, *>)?.let(VuzeAz::data) ?: return
-        learn(from, args["token"] as? ByteArray)
+        // a DATA sender's token is not kept: only those of nodes that answered our requests (no eviction by strangers)
+        learn(from, null)
         runCatching { onData?.invoke(data, from, connection) }
     }
 
@@ -229,12 +233,10 @@ class VuzeI2pNode(
     private fun learn(c: VuzeContact, token: ByteArray?) {
         val ref = c.i2p ?: return
         if (token != null && token.size in 1..MAX_TOKEN) {
-            if (tokens.size >= MAX_REMEMBERED) tokens.clear()
-            tokens[ref.nid] = token
+            synchronized(tokens) { tokens[ref.nid] = token }
         }
         ref.dest?.let {
-            if (dests.size >= MAX_REMEMBERED) dests.clear()
-            dests[ref.hash] = it
+            synchronized(dests) { dests[ref.hash] = it }
         }
     }
 
@@ -272,6 +274,12 @@ class VuzeI2pNode(
         private const val MAX_PENDING = 256
         private const val MAX_TOKEN = 64
         private const val MAX_REMEMBERED = 4096
+        private const val MAX_DATA_PIECE = 10 * 1024
+
+        /** At most [MAX_REMEMBERED] entries, the oldest used dropped first (reads and writes under its own lock). */
+        private fun <V> lru(): MutableMap<String, V> = object : LinkedHashMap<String, V>(MAX_REMEMBERED, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, V>?) = size > MAX_REMEMBERED
+        }
         private const val MAX_DEPTH = 12
 
         /**

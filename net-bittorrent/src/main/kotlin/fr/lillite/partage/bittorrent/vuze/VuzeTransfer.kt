@@ -17,7 +17,7 @@ import java.util.concurrent.TimeoutException
  * LF-18 (BU-150): calls between two nodes of the Vuze/BiglyBT DHT over its DATA packets, as BiglyBT's
  * DHTTransferHandler makes them (the transport of the azmsgsync chat). A handler is registered under
  * a transfer key; a call writes bytes to the other node's handler and waits for the bytes it writes
- * back, matched by the random call key. Up to [VuzeWire.MAX_DATA] bytes go in one packet with no
+ * back, matched by the random call key. Up to [VuzeNet.maxData] bytes go in one packet with no
  * acknowledgement; more go in pieces, each sender resending until the receiver acknowledges the
  * whole. Everything is bounded: transfers in progress, their size, their age and the work queue.
  */
@@ -121,7 +121,7 @@ class VuzeTransfer(
         calls[name] = c
         val end = clock() + timeoutMs
         try {
-            val sent = if (data.size <= VuzeWire.MAX_DATA) sendOnce(to, c, transferKey, callKey, data, end) else write(to, c.connection, transferKey, callKey, data, end - clock())
+            val sent = if (data.size <= node.maxData) sendOnce(to, c, transferKey, callKey, data, end) else write(to, c.connection, transferKey, callKey, data, end - clock())
             return if (sent) waitFor(c.reply, end - clock()) else null
         } finally {
             calls.remove(name)
@@ -146,9 +146,9 @@ class VuzeTransfer(
         try {
             while (clock() < end) {
                 // after a first acknowledgement only the first piece goes again: it asks the other side where it is
-                val starts = (0 until data.size step VuzeWire.MAX_DATA).let { if (acknowledged) it.take(1) else it.toList() }
+                val starts = (0 until data.size step node.maxData).let { if (acknowledged) it.take(1) else it.toList() }
                 starts.forEach { s ->
-                    val n = minOf(VuzeWire.MAX_DATA, data.size - s)
+                    val n = minOf(node.maxData, data.size - s)
                     node.sendData(to, connection, piece(VuzeWire.DATA_WRITE_REQUEST, transferKey, key, data.copyOfRange(s, s + n), s, data.size))
                 }
                 if (waitFor(w.done, minOf(resendMs, end - clock())) == true) return true
@@ -237,7 +237,7 @@ class VuzeTransfer(
     private fun answer(h: Registered, from: VuzeContact, transferKey: ByteArray, key: ByteArray, data: ByteArray) {
         val reply = runCatching { h.write.write(from, key, data) }.getOrNull() ?: return
         val connection = node.newConnection()
-        if (reply.size <= VuzeWire.MAX_DATA) {
+        if (reply.size <= node.maxData) {
             node.sendData(from, connection, piece(VuzeWire.DATA_WRITE_REQUEST, transferKey, key, reply, 0, reply.size))
         } else {
             val to = from.address.toString()
@@ -264,8 +264,8 @@ class VuzeTransfer(
                 node.sendData(from, connection, piece(VuzeWire.DATA_READ_REPLY, d.transferKey, d.key, bytes, 0, 0))
                 return@work
             }
-            for (s in 0 until bytes.size step VuzeWire.MAX_DATA) {
-                val n = minOf(VuzeWire.MAX_DATA, bytes.size - s)
+            for (s in 0 until bytes.size step node.maxData) {
+                val n = minOf(node.maxData, bytes.size - s)
                 node.sendData(from, connection, piece(VuzeWire.DATA_READ_REPLY, d.transferKey, d.key, bytes.copyOfRange(s, s + n), s, bytes.size))
             }
         }

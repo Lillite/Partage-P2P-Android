@@ -87,6 +87,34 @@ class VuzeI2pNodeTest {
     }
 
     @Test
+    fun dataWithoutWakeFlagOrFromAnotherSenderIsIgnored() {
+        val n = node()
+        val other = node()
+        val third = node()
+        var got = 0
+        n.onData = { _, _, _ -> got++ }
+        val d = VuzeAsk.Data(2, ByteArray(20) { 1 }, ByteArray(8) { 2 }, 0, 3, 3, byteArrayOf(9, 8, 7))
+        fun packet(nid: ByteArray, wake: Boolean): ByteArray {
+            val p = VuzeAz.encode(d).also {
+                it["c"] = 1L
+                it["_m"] = VuzeAz.DATA.toLong()
+            }
+            val m = mutableMapOf<String, Any>("y" to "q", "t" to ByteArray(8), "q" to "azrequest", "a" to mapOf("id" to nid, "_v" to "AZ4", "p" to p))
+            if (wake) m["z"] = 0L
+            return Bencode.encode(m)
+        }
+        val from = other.self.i2p!!.dest!!
+        n.onRepliable(from, VuzeI2pNode.CHAT_PORT, packet(other.nid, wake = false))
+        assertEquals("sans « z », un nœud qui dort n'écoute pas", 0, got)
+        n.onRepliable(from, VuzeI2pNode.CHAT_PORT, packet(third.nid, wake = true))
+        assertEquals("un NID qui n'est pas celui de la destination signée", 0, got)
+        n.onRepliable(from, VuzeI2pNode.CHAT_PORT + 7, packet(other.nid, wake = true))
+        assertEquals("un port d'envoi qui n'est pas celui du NID", 0, got)
+        n.onRepliable(from, VuzeI2pNode.CHAT_PORT, packet(other.nid, wake = true))
+        assertEquals("le vrai expéditeur, avec « z »", 1, got)
+    }
+
+    @Test
     fun aDhtLookupAndStoreGoThroughAwakeNodes() {
         val n = node()
         val fulls = List(4) { full() }

@@ -10,4 +10,5 @@
     <string name="chat_i2p_echec">The I2P router did not open the anonymous rooms\' session (%1$s). Trying again soon.</string>
     <string name="chat_i2p_anonyme">Anonymous BiglyBT room (I2P): the other nodes see an I2P destination, never your IP address. What is written here can still be read by the whole room.</string>
     <string name="chat_i2p_nom">%1$s (I2P)</string>
+    <string name="chat_i2p_bt_arrete">BitTorrent is stopped: anonymous rooms will resume when it starts.</string>
 </resources>

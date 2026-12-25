@@ -10,4 +10,5 @@
     <string name="chat_i2p_echec">Le routeur I2P n\'a pas ouvert la session des salons anonymes (%1$s). Nouvel essai bientôt.</string>
     <string name="chat_i2p_anonyme">Salon anonyme de BiglyBT (I2P) : les autres nœuds voient une destination I2P, jamais votre adresse IP. Ce qui s\'écrit ici reste lisible par tout le salon.</string>
     <string name="chat_i2p_nom">%1$s (I2P)</string>
+    <string name="chat_i2p_bt_arrete">BitTorrent est arrêté : les salons anonymes reprendront à son démarrage.</string>
 </resources>

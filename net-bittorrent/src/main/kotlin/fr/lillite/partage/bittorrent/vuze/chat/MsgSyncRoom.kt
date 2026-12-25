@@ -183,7 +183,9 @@ class MsgSyncRoom(
     // ---- nodes
 
     private fun nodeOf(contact: VuzeContact, uid: ByteArray, publicKey: ByteArray?): MsgSyncNode? = synchronized(lock) {
-        if (uid.size != UID || uid.contentEquals(identity.uid)) return null
+        // LF-19: a room lives on one network: an I2P node in a public room (or the reverse) can never be reached
+        val otherNetwork = (contact.i2p != null) != (net.self.i2p != null)
+        if (uid.size != UID || uid.contentEquals(identity.uid) || otherNetwork) return null
         val list = nodes.getOrPut(hex(uid)) { ArrayList() }
         val same = list.firstOrNull { it.contact.address == contact.address }
         if (same != null) {

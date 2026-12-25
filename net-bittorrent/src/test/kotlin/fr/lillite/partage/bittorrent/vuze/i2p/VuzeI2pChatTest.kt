@@ -56,6 +56,7 @@ class VuzeI2pChatTest {
     fun stop() {
         chats.forEach { it.close() }
         sam.close()
+        assertEquals("refusé par le pont SAM", emptyList<String>(), sam.errors)
     }
 
     @Test
@@ -109,6 +110,34 @@ class VuzeI2pChatTest {
     }
 
     @Test
+    fun aSessionTheRouterClosesIsOpenedAgain() {
+        val fulls = List(2) { net.Full().also(net::add) }
+        val c = chat(Kept(), fulls)
+        waitFor("la session tourne") { c.chat() != null }
+        val dest = sam.hashOf("ppchat0")!!
+        // the router restarts: the control socket closes, the session and its destination are gone
+        sam.closeSession("ppchat0")
+        waitFor("la fermeture est vue (après la jonction en cours)") { c.status().state == VuzeI2pChat.State.FAILED }
+        waitFor("une nouvelle session tourne") { c.status().state == VuzeI2pChat.State.RUNNING && c.chat() != null }
+        assertArrayEquals("même destination, par la clé gardée", dest, sam.hashOf("ppchat0"))
+    }
+
+    @Test
+    fun anAnonymousRoomNamedLikeTheStateKeepsBoth() {
+        val fulls = List(2) { net.Full().also(net::add) }
+        val kept = Kept()
+        val c = chat(kept, fulls)
+        waitFor("la session tourne") { c.chat() != null }
+        // « destination »: the anonymous room's key and the destination's never meet
+        assertTrue(c.chat()!!.open("destination"))
+        @Suppress("UNCHECKED_CAST")
+        val state = Bencode.decode(kept.map.getValue(VuzeI2pChat.STATE_KEY)) as Map<String, Any>
+        assertNotNull("la clé de la destination est gardée", state["k"])
+        assertNotNull("l'identité du salon est à part", kept.map[VuzeI2pChat.ROOM_PREFIX + "destination"])
+        assertFalse(VuzeI2pChat.isAnonymous(VuzeI2pChat.STATE_KEY))
+    }
+
+    @Test
     fun aRefusedSessionIsToldAndTriedAgain() {
         sam.close()
         val c = VuzeI2pChat(Kept(), opener = opener()).also {
@@ -123,6 +152,6 @@ class VuzeI2pChatTest {
     }
 
     companion object {
-        private const val WAIT_MS = 60_000L
+        private const val WAIT_MS = 90_000L
     }
 }

@@ -242,7 +242,8 @@ fun BtChatRoomsScreen(vm: MainViewModel) {
         while (true) {
             withContext(Dispatchers.IO) {
                 joined = engines.chatStore.rooms()
-                why = engines.chatWhy()
+                // the state of the network the rooms open on: the anonymous one's while the switch is on
+                why = if (anonymous) engines.chatWhy(VuzeI2pChat.anonymousRoom("")) else engines.chatWhy()
                 i2pReady = engines.chatAnonymousAvailable()
             }
             delay(CHAT_REFRESH_MS)
@@ -262,7 +263,8 @@ fun BtChatRoomsScreen(vm: MainViewModel) {
         }
         return
     }
-    fun roomKey(name: String) = if (anonymous && i2pReady) VuzeI2pChat.anonymousRoom(name) else name
+    // never the public room in place of an anonymous one: while I2P is down the room says why and waits
+    fun roomKey(name: String) = if (anonymous) VuzeI2pChat.anonymousRoom(name) else name
     // the app's language as Compose sees it (follows a change of language without a restart)
     val language = VuzeChat.languageRoom(LocalConfiguration.current.locales[0])
     val suggested = (VuzeChat.GENERAL_ROOMS + language).filter { roomKey(it) !in joined }
@@ -270,7 +272,7 @@ fun BtChatRoomsScreen(vm: MainViewModel) {
         item {
             Text(stringResource(R.string.chat_bt_salons_aide), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
             why?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("chat-bt-salons-etat")) }
-            AnonymousSwitch(anonymous && i2pReady, i2pReady, Modifier.testTag("chat-i2p-interrupteur")) { anonymous = it }
+            AnonymousSwitch(anonymous, i2pReady || anonymous, Modifier.testTag("chat-i2p-interrupteur")) { anonymous = it }
         }
         if (joined.isNotEmpty()) item { Text(stringResource(R.string.chat_bt_rejoints), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
         items(joined, key = { "j$it" }) { r ->
@@ -278,7 +280,10 @@ fun BtChatRoomsScreen(vm: MainViewModel) {
             TextButton({ open = r }, Modifier.fillMaxWidth()) { Text(label, Modifier.fillMaxWidth()) }
         }
         item { Text(stringResource(R.string.chat_bt_generaux), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
-        items(suggested, key = { "s$it" }) { r -> TextButton({ open = roomKey(r) }, Modifier.fillMaxWidth()) { Text(r, Modifier.fillMaxWidth()) } }
+        items(suggested, key = { "s$it" }) { r ->
+            val label = if (anonymous) stringResource(R.string.chat_i2p_nom, r) else r
+            TextButton({ open = roomKey(r) }, Modifier.fillMaxWidth()) { Text(label, Modifier.fillMaxWidth()) }
+        }
         item {
             OutlinedTextField(other, { other = it }, Modifier.fillMaxWidth().padding(top = 8.dp).testTag("chat-bt-autre"), singleLine = true, label = { Text(stringResource(R.string.chat_bt_autre)) })
             Button({ open = roomKey(other.trim()) }, Modifier.padding(vertical = 6.dp), enabled = other.isNotBlank() && other.trim().toByteArray().size <= VuzeChat.MAX_NAME) {

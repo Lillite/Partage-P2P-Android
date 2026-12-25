@@ -71,7 +71,8 @@ internal object VuzeAz {
             else -> VuzeAnswer.FindValue(null, contacts(p["c"], me))
         }
 
-        is VuzeAsk.Store -> VuzeAnswer.Store((p["d"] as? ByteArray) ?: ByteArray(ask.keys.size) { VuzeWire.DIV_NONE.toByte() })
+        // a blocked key (« b » = 1) is a refusal, as DHTTransportAZ's keyBlockRequest
+        is VuzeAsk.Store -> if ((p["b"] as? Long) == 1L) null else VuzeAnswer.Store((p["d"] as? ByteArray) ?: ByteArray(ask.keys.size) { VuzeWire.DIV_NONE.toByte() })
 
         is VuzeAsk.Data -> null
     }

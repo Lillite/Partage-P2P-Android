@@ -1582,7 +1582,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     // ---- LF-19: the same rooms on BiglyBT's anonymous network, over I2P ----
 
     @Volatile private var chatI2p: VuzeI2pChat? = null
-    @Volatile private var chatI2pOn: Pair<String, Int>? = null
+    @Volatile private var chatI2pOn: Triple<String, Int, String>? = null
 
     /** The chat that holds [room] (a key of the rooms joined): the anonymous one for an I2P room. */
     fun chatOf(room: String): fr.lillite.partage.bittorrent.vuze.chat.VuzeChat? = if (VuzeI2pChat.isAnonymous(room)) chatI2p?.chat() else chat
@@ -1593,6 +1593,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val st = chatI2p?.status()
         return when {
             !btSettings().vuzeChat -> context.getString(R.string.chat_bt_off)
+            !started || !prefs.settings.value.bittorrent || !torrent.isRunning -> context.getString(R.string.chat_i2p_bt_arrete)
+            killSwitchReason() != null -> killSwitchReason()
             torrent.samBridge()?.let { !onThisPhone(it.first) } == true -> context.getString(R.string.chat_i2p_loin)
             st == null -> context.getString(R.string.chat_i2p_off)
             st.state == VuzeI2pChat.State.FAILED -> context.getString(R.string.chat_i2p_echec, st.error.orEmpty())
@@ -1604,6 +1606,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** Whether a room can be opened on the anonymous network now (I2P runs on this phone and the chat is allowed). */
     fun chatAnonymousAvailable(): Boolean = chatI2p != null
 
+    private val minChatHops = 3
+
     private fun onThisPhone(host: String) = host == "127.0.0.1" || host == "::1" || host.equals("localhost", ignoreCase = true)
 
     /**
@@ -1614,11 +1618,16 @@ class Engines(private val context: Context, val prefs: Prefs) {
      */
     @Synchronized private fun applyAnonymousChat() {
         val bt = btSettings()
-        val sam = torrent.samBridge()?.takeIf { started && prefs.settings.value.bittorrent && bt.vuzeChat && onThisPhone(it.first) }
+        // like the Vuze DHT, IRC and Tribler: nothing while BitTorrent is stopped or the VPN kill switch holds
+        val allowed = started && prefs.settings.value.bittorrent && bt.vuzeChat && torrent.isRunning && killSwitchReason() == null
+        val bridge = torrent.samBridge()?.takeIf { allowed && onThisPhone(it.first) }
+        // at least BiglyBT's three hops for the chat, whatever BitTorrent's I2P tunnels: at 0 the phone's own
+        // router would be the room's gateway, its IP in its published RouterInfo
+        val tunnels = "inbound.quantity=${bt.i2pInboundQuantity.coerceIn(1, 16)} outbound.quantity=${bt.i2pOutboundQuantity.coerceIn(1, 16)} " +
+            "inbound.length=${bt.i2pInboundLength.coerceIn(minChatHops, 7)} outbound.length=${bt.i2pOutboundLength.coerceIn(minChatHops, 7)}"
+        val sam = bridge?.let { Triple(it.first, it.second, tunnels) }
         if (sam != chatI2pOn) closeAnonymousChat()
         if (sam == null || chatI2p != null) return
-        val tunnels = "inbound.quantity=${bt.i2pInboundQuantity.coerceIn(1, 16)} outbound.quantity=${bt.i2pOutboundQuantity.coerceIn(1, 16)} " +
-            "inbound.length=${bt.i2pInboundLength.coerceIn(0, 7)} outbound.length=${bt.i2pOutboundLength.coerceIn(0, 7)}"
         val host = if (sam.first == "::1") java.net.InetAddress.getByName("::1") else java.net.InetAddress.getLoopbackAddress()
         chatI2p = VuzeI2pChat(chatStore, log = { Journal.i("BitTorrent", it) }, opener = VuzeI2pChat.opener(host, sam.second, tunnels)).also { c ->
             c.onMessage = { _ -> _chatChanges.value++ }

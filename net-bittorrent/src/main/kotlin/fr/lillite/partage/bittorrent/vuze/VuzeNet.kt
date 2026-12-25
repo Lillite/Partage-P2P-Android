@@ -18,6 +18,9 @@ interface VuzeNet {
     /** How long a request waits for its reply. */
     val timeoutMs: Long
 
+    /** The most data one DATA packet carries: a UDP packet's worth, more on I2P (DHTTransportAZ.MAX_DATA_SIZE). */
+    val maxData: Int get() = VuzeWire.MAX_DATA
+
     /** LF-18: where the DATA packets go ([VuzeTransfer]). Called on the reading thread: never blocks. */
     var onData: ((VuzeAsk.Data, VuzeContact, Long) -> Unit)?
 

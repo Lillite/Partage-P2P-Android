@@ -14,11 +14,14 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
 import fr.lillite.partage.bittorrent.vuze.i2p.VuzeI2pChat
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -27,8 +30,10 @@ import org.junit.runner.RunWith
 
 /**
  * LF-19: the « Anonyme (I2P) » switch of BiglyBT's chat: greyed with what to do while I2P is off,
- * then a room opened on the anonymous network once I2P runs (its name marked « (I2P) », the note
- * that no IP address shows). Captures light and dark go with the CI reports.
+ * then, once I2P runs, the suggested rooms marked « (I2P) » and a room typed in opened on the anonymous
+ * network (its name marked, the note that no IP address shows), the public room of that name left alone.
+ * The anonymous destination may still be building its tunnels: the room is shown whatever its state.
+ * Captures light and dark go with the CI reports.
  */
 @RunWith(AndroidJUnit4::class)
 class ChatI2pEcranTest {
@@ -90,24 +95,27 @@ class ChatI2pEcranTest {
             // I2P on: the anonymous chat runs on its own destination (it opens while the router builds its tunnels)
             app.prefs.update { it.copy(bt = engines!!.btSettings().copy(i2pBuiltIn = true)) }
             // the engine takes the new settings on its own thread: asked again until it does
-            runCatching { compose.waitUntil(45_000) {
-                engines!!.applyVuzeDht()
-                engines!!.chatAnonymousAvailable()
-            } }
-                .onFailure { throw AssertionError("chat anonyme pas lancé : ${engines!!.chatWhy(cle)}", it) }
+            runCatching {
+                compose.waitUntil(45_000) {
+                    engines!!.applyVuzeDht()
+                    engines!!.chatAnonymousAvailable()
+                }
+            }.onFailure { throw AssertionError("chat anonyme pas lancé : ${engines!!.chatWhy(cle)}", it) }
             attendre("interrupteur disponible", hasText(ctx.getString(R.string.chat_i2p_interrupteur_aide)))
             val bouton = compose.onNode(isToggleable() and hasAnyAncestor(interrupteur), useUnmergedTree = true)
             bouton.assertIsEnabled()
             bouton.performClick()
-            assertTrue(engines!!.joinChat(cle))
-            assertTrue("salon anonyme gardé avec sa clé", cle in engines!!.chatStore.rooms())
-            val nom = ctx.getString(R.string.chat_i2p_nom, salon)
-            attendre("salon anonyme dans la liste", hasText(nom))
+            // the suggested rooms are now the anonymous network's
+            attendre("salons suggérés marqués I2P", hasText(ctx.getString(R.string.chat_i2p_nom, "BiglyBT: General: Help")))
             deuxThemes("chat-i2p-salons")
-
-            compose.onNode(hasText(nom)).performClick()
+            // a room of this test alone, typed in: it opens on the anonymous network, never the public one
+            compose.onNode(hasTestTag("chat-bt-salons")).performScrollToNode(hasTestTag("chat-bt-autre"))
+            compose.onNode(hasTestTag("chat-bt-autre")).performTextInput(salon)
+            compose.onNode(hasText(ctx.getString(R.string.chat_bt_ouvrir))).performClick()
+            val nom = ctx.getString(R.string.chat_i2p_nom, salon)
             attendre("salon anonyme ouvert", hasText(ctx.getString(R.string.chat_i2p_anonyme)))
             attendre("son nom marqué I2P", hasText(nom))
+            assertFalse("le salon public du même nom n'est pas rejoint", salon in engines!!.chatStore.rooms())
             deuxThemes("chat-i2p-salon")
         } finally {
             engines?.leaveChat(cle)
