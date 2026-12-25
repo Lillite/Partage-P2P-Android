@@ -6,6 +6,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -118,6 +119,7 @@ class GrandsEcransTest {
             brut = null
             sansCycle = null
             horsCompose = null
+            effet = "jamais lancé"
             montrer(theme) {
                 Sonde()
                 TorrentsScreen(vm, Modifier)
@@ -163,9 +165,8 @@ class GrandsEcransTest {
     private fun publier(quoi: String, info: WindowLayoutInfo, ok: () -> Boolean) {
         val limite = SystemClock.elapsedRealtime() + 20_000L
         while (true) {
-            charniere.overrideWindowLayoutInfo(info)
-            // the screen's collectors run on the test's dispatcher: its clock is moved by a frame so they take it
-            // (seen on the CI: a reader outside Compose got the sending, the screen's two readers nothing)
+            // sent from the main thread, then a frame and the idle wait run what is queued on the test dispatcher (v2)
+            compose.runOnUiThread { charniere.overrideWindowLayoutInfo(info) }
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
             if (runCatching(ok).getOrDefault(false)) return
@@ -173,7 +174,7 @@ class GrandsEcransTest {
                 val suivi = runCatching { WindowInfoTracker.getOrCreate(ctx)::class.java.name }.getOrElse { it.toString() }
                 throw AssertionError(
                     "$quoi : rien après 20 s ; publié : $info ; sonde : $sonde ; reçu avec le cycle de vie : $brut ; sans : $sansCycle ; " +
-                        "hors Compose : $horsCompose ; lu par rememberHinge : $vu ; suivi de la fenêtre : $suivi ; activité : ${ctx.lifecycle.currentState}",
+                        "hors Compose : $horsCompose ; effet : $effet ; lu par rememberHinge : $vu ; suivi de la fenêtre : $suivi ; activité : ${ctx.lifecycle.currentState}",
                 )
             }
             SystemClock.sleep(200L)
@@ -192,6 +193,8 @@ class GrandsEcransTest {
 
     @Volatile private var sonde = "pas composée"
 
+    @Volatile private var effet = "jamais lancé"
+
     @Composable
     private fun Sonde() {
         val activite = LocalActivity.current
@@ -203,6 +206,10 @@ class GrandsEcransTest {
         val info by flux.collectAsStateWithLifecycle(null)
         val simple by flux.collectAsState(null)
         val charniereVue by rememberHinge()
+        LaunchedEffect(flux) {
+            effet = "lancé"
+            flux.collect { effet = "reçu : $it" }
+        }
         val proprietaire = LocalLifecycleOwner.current
         SideEffect {
             // read after the composition, not during it
