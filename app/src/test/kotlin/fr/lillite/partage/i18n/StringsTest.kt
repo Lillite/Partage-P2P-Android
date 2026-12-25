@@ -1,5 +1,6 @@
 package fr.lillite.partage.i18n
 
+import fr.lillite.partage.ui.pageTitle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -303,6 +304,50 @@ class StringsTest {
                 assertTrue("$folder : $name", """quantity="one"""" in block && """quantity="other"""" in block)
             }
         }
+    }
+
+    /** End of lot L3: the Réglages page, the files and peers of a torrent, the BitTorrent tools, the messages and notifications. */
+    @Test
+    fun theSettingsToolsMessagesAndNotificationsAreTranslated() {
+        assertTranslated("TorrentDetailFiles")
+        val fr = texts("values")
+        val en = texts("values-en")
+        for (name in listOf("ui/SettingsScreen.kt", "ui/BtToolsTab.kt", "MainViewModel.kt", "Engines.kt")) {
+            val source = File("src/main/kotlin/fr/lillite/partage/$name").readText()
+            val used = Regex("""R\.string\.(zf_\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+            assertTrue("$name lit ses textes", used.size >= 20)
+            for (key in used) assertTrue("$name : $key", key in fr && key in en)
+        }
+        // the page titles stay French where the register, the plan and the search compare them; the screens show them translated
+        val settings = File("src/main/kotlin/fr/lillite/partage/ui/SettingsScreen.kt").readText()
+        assertTrue(settings.contains("internal fun shownPageTitle(p: String)") && settings.contains("else -> shownPageTitle(p)"))
+        assertEquals("Trackers publics", fr["zf_reg_trackers_publics"])
+        assertEquals("Public trackers", en["zf_reg_trackers_publics"])
+        // the tools keep their French title for the plan and show the translated one
+        val tools = File("src/main/kotlin/fr/lillite/partage/ui/BtToolsTab.kt").readText()
+        assertTrue(tools.contains("ToolEntry(appText(t.titleRes), appText(t.summaryRes))"))
+        // the notification actions and channels follow the app's language
+        val engines = File("src/main/kotlin/fr/lillite/partage/Engines.kt").readText()
+        assertTrue(engines.contains("Action.Builder(0, appText(R.string.zf_repondre), replyPi)") && engines.contains("appText(R.string.zf_canal_messages)"))
+        assertEquals("Mark as read", en["zf_marquer_lu"])
+        // the two real plurals exist in both languages, with every quantity French and English need
+        for ((folder, quantities) in listOf("values" to setOf("one", "many", "other"), "values-en" to setOf("one", "other"))) {
+            val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File("src/main/res/$folder/strings_fin_lot_l.xml"))
+            val plurals = doc.getElementsByTagName("plurals")
+            val found = (0 until plurals.length).map { plurals.item(it) as org.w3c.dom.Element }.associate { p ->
+                val items = p.getElementsByTagName("item")
+                p.getAttribute("name") to (0 until items.length).map { (items.item(it) as org.w3c.dom.Element).getAttribute("quantity") }.toSet()
+            }
+            for (key in listOf("zf_spam_retenus", "zf_ami_fichiers")) assertEquals("$folder : $key", quantities, found[key])
+        }
+        // a page title shown translated is, in French, exactly the title the register and the plan compare
+        val titles = Regex("""private val PAGE_TITLE_RES: Map<String, Int> = mapOf\((.*?)\n\)""", RegexOption.DOT_MATCHES_ALL).find(settings)!!.groupValues[1]
+        val pairs = Regex(""""([\w-]+)" to R\.string\.(\w+)""").findAll(titles).map { it.groupValues[1] to it.groupValues[2] }.toList()
+        assertTrue("titres de pages lus", pairs.size > 40)
+        // the XML writes an apostrophe as \' (Android unescapes it on the phone)
+        for ((page, key) in pairs) assertEquals(page, pageTitle(page), fr[key]?.replace("\\'", "'"))
+        // the summaries of BitTorrent › Réglages are read at display time, never frozen at the first reading
+        assertTrue(settings.contains("private val BT_PAGE_SUMMARIES: Map<String, Int> = mapOf("))
     }
 
     /** [data]: literals that are identifiers or data, not texts shown as they are (the families of eMule…). */
