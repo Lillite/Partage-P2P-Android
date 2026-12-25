@@ -14,7 +14,7 @@ class OriginsTest {
         return f.readText()
     }
 
-    private val originsText by lazy { doc("ORIGINES.md") }
+    private val originsText by lazy { Origins.assemble(doc("ORIGINES.md")) { code -> runCatching { doc("origines/$code.md") }.getOrNull() } }
     private val origins by lazy { Origins.parse(originsText) }
     private val projects by lazy { Projects.parse(doc("PROJETS.md")) }
 

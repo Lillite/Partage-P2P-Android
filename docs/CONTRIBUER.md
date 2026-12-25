@@ -27,7 +27,7 @@ Détails, prérequis et adversaires d'interopérabilité (aMule, i2psnark, i2pd,
    identifiant (familles d'[ORIGINES.md](ORIGINES.md)) et son origine (client, mod, protocole).
 3. **Un test automatique par ligne du cahier**, et dans la description de la PR un tableau
    « ligne du cahier / test / résultat ».
-4. **Documentation à jour dans la même PR** : [ORIGINES.md](ORIGINES.md) pour chaque fonction,
+4. **Documentation à jour dans la même PR** : [ORIGINES.md](ORIGINES.md) pour chaque fonction (sa ligne dans `docs/origines/XX.md`, le fichier de sa famille),
    [PROJETS.md](PROJETS.md) pour chaque dépendance, [CORRECTIFS.md](CORRECTIFS.md) pour chaque
    correctif natif, [REGLAGES.md](REGLAGES.md) régénéré pour chaque réglage, un
    [ADR](adr/README.md) pour chaque grand choix technique, une [spécification](specs/README.md)

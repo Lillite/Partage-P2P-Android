@@ -298,7 +298,7 @@ class Site:
         c: dict = {}
         try:
             vo = charger_module("verifier_origines", "verifier-origines.py")
-            texte = (self.racine / "docs" / "ORIGINES.md").read_text(encoding="utf-8")
+            texte = charger_module("origines_familles", "origines_familles.py").assembler(str(self.racine))
             _, total = vo.comptes(texte)
             c["fonctions"], c["faites"] = total[0], total[1]
         except Exception:  # noqa: BLE001 - un chiffre absent ne doit jamais casser le site
@@ -365,7 +365,9 @@ class Site:
     def documentation(self) -> None:
         """SI-31, 33, 34 : chaque document de docs/ en HTML, FR et EN."""
         docs = self.racine / "docs"
-        tous = sorted(p.relative_to(self.racine).as_posix() for p in docs.rglob("*.md"))
+        # docs/origines/<FAMILLE>.md : chaque famille d'ORIGINES.md, montrée à sa place dans la page ORIGINES
+        tous = sorted(p.relative_to(self.racine).as_posix() for p in docs.rglob("*.md")
+                      if not p.relative_to(self.racine).as_posix().startswith("docs/origines/"))
         cles: dict[str, dict] = {}
         for c in tous:
             cle = c[:-6] if c.endswith(".en.md") else c[:-3]
@@ -381,7 +383,10 @@ class Site:
             for lang in LANGUES:
                 source = versions.get(lang) or source_fr
                 sortie = sorties[lang]
-                meta, md = entete_yaml((self.racine / source).read_text(encoding="utf-8"))
+                brut = (self.racine / source).read_text(encoding="utf-8")
+                if source == "docs/ORIGINES.md":
+                    brut = charger_module("origines_familles", "origines_familles.py").assembler(str(self.racine))
+                meta, md = entete_yaml(brut)
                 corps, conv = self.convertir(md, source, sortie, vers_en=lang == "en" and "en" not in versions)
                 if cle == "docs/DEMARRER":
                     corps = self.illustrer_guide(corps, sortie, lang)

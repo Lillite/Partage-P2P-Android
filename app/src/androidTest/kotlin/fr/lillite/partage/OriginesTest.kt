@@ -55,7 +55,8 @@ class OriginesTest {
 
     private fun origines(): Origins {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-        return Origins.parse(ctx.assets.open("documentation/ORIGINES.md").bufferedReader().use { it.readText() })
+        fun read(name: String) = ctx.assets.open("documentation/$name").bufferedReader().use { it.readText() }
+        return Origins.parse(Origins.assemble(read("ORIGINES.md")) { code -> runCatching { read("origines/$code.md") }.getOrNull() })
     }
 
     @Test

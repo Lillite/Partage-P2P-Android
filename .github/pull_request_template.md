@@ -24,7 +24,7 @@
 <!-- Cocher ce qui s'applique ; les contrôles de origines.yml bloquent la plupart des oublis, releases.py
      prévient pour nouveautes-en.txt (docs/README.md, « Règles de mise à jour »). Tick what applies. -->
 
-- [ ] Nouvelle fonction ou fonction changée : sa ligne dans `docs/ORIGINES.md` (identifiant, origine, statut)
+- [ ] Nouvelle fonction ou fonction changée : sa ligne dans `docs/origines/<FAMILLE>.md`, le fichier de sa famille d'ORIGINES (identifiant, origine, statut)
 - [ ] Dépendance, action GitHub, outil ou image ajouté ou mis à jour : `docs/PROJETS.md`
 - [ ] Correctif natif : `docs/CORRECTIFS.md` ; extension de protocole : `docs/specs/`
 - [ ] Nouveau réglage : `python3 .github/scripts/reglages.py --ecrire` lancé

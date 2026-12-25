@@ -80,7 +80,9 @@ class OriginsDocs(val origins: Origins, val projects: Projects, val licence: Str
     companion object {
         fun load(ctx: Context): OriginsDocs {
             fun read(name: String) = ctx.assets.open("documentation/$name").bufferedReader().use { it.readText() }
-            return OriginsDocs(Origins.parse(read("ORIGINES.md")).prepare(), Projects.parse(read("PROJETS.md")), read("LICENSE"))
+            // Each family of ORIGINES.md has its own file (docs/origines/), put back in place here.
+            val origins = Origins.assemble(read("ORIGINES.md")) { code -> runCatching { read("origines/$code.md") }.getOrNull() }
+            return OriginsDocs(Origins.parse(origins).prepare(), Projects.parse(read("PROJETS.md")), read("LICENSE"))
         }
     }
 }
@@ -88,7 +90,7 @@ class OriginsDocs(val origins: Origins, val projects: Projects, val licence: Str
 /**
  * « Origines, projets et licences » (DOC-16): every function of the app with where it comes from,
  * every project used with its link, version and licence, and the licences of what the APK ships.
- * Everything comes from docs/ORIGINES.md and docs/PROJETS.md, copied at build time: no network.
+ * Everything comes from docs/ORIGINES.md (with its families, docs/origines/) and docs/PROJETS.md, copied at build time: no network.
  */
 @Composable
 fun OriginsScreen(modifier: Modifier = Modifier) {
