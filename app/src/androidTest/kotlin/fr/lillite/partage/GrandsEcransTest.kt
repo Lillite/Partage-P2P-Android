@@ -158,12 +158,15 @@ class GrandsEcransTest {
     /**
      * Sends [info] as WindowManager would, again and again until [ok] (20 s at most). A shared flow keeps nothing
      * for a reader that is not there yet, and the screen's coroutines (compose test v2, a test dispatcher) only run
-     * when the test lets the app go idle: hence waitForIdle after each sending, not a bare waitUntil.
+     * when the test's clock moves: hence a frame and waitForIdle after each sending, not a bare waitUntil.
      */
     private fun publier(quoi: String, info: WindowLayoutInfo, ok: () -> Boolean) {
         val limite = SystemClock.elapsedRealtime() + 20_000L
         while (true) {
             charniere.overrideWindowLayoutInfo(info)
+            // the screen's collectors run on the test's dispatcher: its clock is moved by a frame so they take it
+            // (seen on the CI: a reader outside Compose got the sending, the screen's two readers nothing)
+            compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
             if (runCatching(ok).getOrDefault(false)) return
             if (SystemClock.elapsedRealtime() > limite) {
