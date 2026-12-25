@@ -1,6 +1,7 @@
 package fr.lillite.partage.diag
 
 import android.app.ActivityManager
+import android.app.LocaleManager
 import android.content.pm.ApplicationInfo
 import android.content.res.Resources
 import android.os.Build
@@ -54,8 +55,10 @@ object ReportContext {
         line("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         line("ABI", Build.SUPPORTED_ABIS.joinToString())
         runCatching {
-            // the phone's language from the system's own resources: Locale.getDefault() follows the app's choice
-            val phone = Resources.getSystem().configuration.locales[0] ?: Locale.getDefault()
+            // the phone's own language: Locale.getDefault() follows the app's choice, and on Android 13 and
+            // later the system resources of the app's process do too, so ask the locale service there
+            val system = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) app.getSystemService(LocaleManager::class.java)?.systemLocales?.get(0) else null
+            val phone = system ?: Resources.getSystem().configuration.locales[0] ?: Locale.getDefault()
             val chosen = AppLanguage.chosen(app)
             line("Langue", languageLine(chosen, AppLanguage.resolve(chosen, phone), phone))
         }
