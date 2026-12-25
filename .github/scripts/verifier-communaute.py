@@ -3,6 +3,9 @@
 
 Vérifie, sans dépendance extérieure (pas de PyYAML : les formulaires sont lus comme du texte) :
   - chaque robot de .github/workflows/ est décrit dans docs/ROBOTS.md et docs/ROBOTS.en.md ;
+  - le tableau « Les robots » est rangé par nom de fichier, une ligne par fichier, dans le même ordre
+    en français et en anglais (une PR qui ajoute un robot l'insère à sa place, pas en fin de
+    tableau : deux PR parallèles ne se disputent plus la même dernière ligne) ;
   - chaque document de docs/ figure dans l'index docs/README.md (et sa version anglaise dans
     docs/README.en.md) ;
   - le modèle de pull request garde ses rubriques et ses cases obligatoires (INTERDITS.md, rien
@@ -101,6 +104,52 @@ def robots_non_decrits(racine):
         for f in sorted(os.listdir(dossier)):
             if f.endswith((".yml", ".yaml")) and not any("`%s`" % f in l for l in lignes):
                 erreurs.append("Robot .github/workflows/%s non décrit dans %s (tableau « Les robots »)" % (f, doc))
+    return erreurs
+
+
+TETE_TABLEAU_ROBOTS = re.compile(r"^\| (?:Robot|Bot) \| (?:Fichier|File) \|")
+FICHIER_ROBOT = re.compile(r"^\|[^|]*\| `([^`]+\.ya?ml)`")
+
+
+def fichiers_du_tableau_des_robots(texte):
+    """Fichiers de la 2e colonne du tableau « Les robots », dans l'ordre ; None sans tableau."""
+    lignes = texte.splitlines()
+    debut = next((i for i, l in enumerate(lignes) if TETE_TABLEAU_ROBOTS.match(l)), None)
+    if debut is None:
+        return None
+    fichiers = []
+    for ligne in lignes[debut + 2:]:
+        if not ligne.startswith("|"):
+            break
+        m = FICHIER_ROBOT.match(ligne)
+        fichiers.append(m.group(1) if m else "?")
+    return fichiers
+
+
+def tableau_des_robots_desordonne(racine):
+    erreurs, ordres = [], {}
+    for doc in ROBOTS:
+        texte = lire(racine, doc)
+        if texte is None:
+            continue
+        fichiers = fichiers_du_tableau_des_robots(texte)
+        if fichiers is None:
+            erreurs.append("%s : tableau « Les robots » (| Robot | Fichier | …) introuvable" % doc)
+            continue
+        ordres[doc] = fichiers
+        if "?" in fichiers:
+            erreurs.append("%s : une ligne du tableau « Les robots » n'a pas de fichier `….yml` en 2e colonne" % doc)
+        doublons = sorted({f for f in fichiers if fichiers.count(f) > 1 and f != "?"})
+        if doublons:
+            erreurs.append("%s : robot décrit deux fois dans le tableau : %s" % (doc, ", ".join(doublons)))
+        rang = next((i for i in range(1, len(fichiers)) if fichiers[i - 1] > fichiers[i]), None)
+        if rang is not None:
+            erreurs.append("%s : tableau « Les robots » pas rangé par nom de fichier : `%s` doit venir avant `%s` "
+                           "(insérer chaque robot à sa place)" % (doc, fichiers[rang], fichiers[rang - 1]))
+    if len(ordres) == 2 and ordres[ROBOTS[0]] != ordres[ROBOTS[1]]:
+        seuls = sorted(set(ordres[ROBOTS[0]]) ^ set(ordres[ROBOTS[1]]))
+        erreurs.append("docs/ROBOTS.md et docs/ROBOTS.en.md ne décrivent pas les mêmes robots dans le même ordre"
+                       + (" (d'un seul côté : %s)" % ", ".join(seuls) if seuls else ""))
     return erreurs
 
 
@@ -312,7 +361,7 @@ def openssf_incomplet(racine):
     return erreurs
 
 
-CONTROLES = (robots_non_decrits, index_incomplet, modele_pr_incomplet, choix_du_ticket_incomplet,
+CONTROLES = (robots_non_decrits, tableau_des_robots_desordonne, index_incomplet, modele_pr_incomplet, choix_du_ticket_incomplet,
              formulaires_incomplets, readme_incomplet, fichiers_communaute_incomplets,
              financement_inconnu, traduction_incomplete, openssf_incomplet)
 

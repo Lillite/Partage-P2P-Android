@@ -84,6 +84,47 @@ class TestDepotFactice(DepotFactice):
         self.assertIn("nouveau-robot.yml non décrit dans docs/ROBOTS.md", sortie)
         self.assertIn("nouveau-robot.yml non décrit dans docs/ROBOTS.en.md", sortie)
 
+    def test_robot_ajoute_en_fin_de_tableau_bloque(self):
+        for doc in ("docs/ROBOTS.md", "docs/ROBOTS.en.md"):
+            texte = self.lire(doc)
+            lignes = texte.splitlines()
+            fichiers = vc.fichiers_du_tableau_des_robots(texte)
+            debut = next(i for i, l in enumerate(lignes) if vc.TETE_TABLEAU_ROBOTS.match(l))
+            fin = debut + 2 + len(fichiers)
+            lignes.insert(fin, "| A | `aaa-robot.yml` | push | x |")
+            self.ecrire(doc, "\n".join(lignes) + "\n")
+        self.ecrire(".github/workflows/aaa-robot.yml", "name: A\non: push\n")
+        code, sortie = self.erreurs()
+        self.assertEqual(code, 1)
+        self.assertIn("docs/ROBOTS.md : tableau « Les robots » pas rangé par nom de fichier : `aaa-robot.yml`", sortie)
+
+    def test_robot_insere_a_sa_place_accepte(self):
+        for doc in ("docs/ROBOTS.md", "docs/ROBOTS.en.md"):
+            lignes = self.lire(doc).splitlines()
+            debut = next(i for i, l in enumerate(lignes) if vc.TETE_TABLEAU_ROBOTS.match(l))
+            lignes.insert(debut + 2, "| A | `aaa-robot.yml` | push | x |")
+            self.ecrire(doc, "\n".join(lignes) + "\n")
+        self.ecrire(".github/workflows/aaa-robot.yml", "name: A\non: push\n")
+        code, sortie = self.erreurs()
+        self.assertEqual(code, 0, sortie)
+
+    def test_ordre_different_entre_francais_et_anglais_bloque(self):
+        lignes = self.lire("docs/ROBOTS.en.md").splitlines()
+        debut = next(i for i, l in enumerate(lignes) if vc.TETE_TABLEAU_ROBOTS.match(l))
+        del lignes[debut + 2]
+        self.ecrire("docs/ROBOTS.en.md", "\n".join(lignes) + "\n")
+        code, sortie = self.erreurs()
+        self.assertEqual(code, 1)
+        self.assertIn("ne décrivent pas les mêmes robots dans le même ordre (d'un seul côté :", sortie)
+
+    def test_robot_decrit_deux_fois_bloque(self):
+        lignes = self.lire("docs/ROBOTS.md").splitlines()
+        debut = next(i for i, l in enumerate(lignes) if vc.TETE_TABLEAU_ROBOTS.match(l))
+        lignes.insert(debut + 3, lignes[debut + 2])
+        self.ecrire("docs/ROBOTS.md", "\n".join(lignes) + "\n")
+        code, sortie = self.erreurs()
+        self.assertIn("robot décrit deux fois dans le tableau", sortie)
+
     def test_document_absent_de_l_index_bloque(self):
         self.ecrire("docs/NOUVEAU.md", "# Nouveau\n")
         self.ecrire("docs/NOUVEAU.en.md", "# New\n")
