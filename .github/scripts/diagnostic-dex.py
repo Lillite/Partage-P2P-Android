@@ -62,7 +62,7 @@ NUMERO_IDX = re.compile(r"(_idx\s*:\s*)\d+")
 # (« r8-map-id-<sha256> ») : un seul choix différent de R8 la change partout. Elle est retirée ici
 # (son écart est déjà dit par la comparaison des mapping.txt) pour que seules les classes vraiment
 # changées restent.
-R8_MAP_ID = re.compile(r"r8-map-id-[0-9a-f]{64}")
+R8_MAP_ID = re.compile(r"r8-map-id-[0-9a-f]+")
 # Lignes d'en-tête de mapping.txt qui sont des empreintes du reste du fichier.
 EMPREINTE_MAPPING = re.compile(r"^# pg_map_(?:id|hash):")
 LIGNES_DIFF = 120
@@ -188,9 +188,20 @@ def comparer_mappings(a: str, b: str, max_lignes: int = 150) -> list[str]:
         lignes.append("mapping.txt identique (hors empreintes) : R8 a fait les mêmes choix de noms et de retraits")
         return lignes
     sortie: list[str] = []
+    def plage(idx: list[int], debut: int, fin: int) -> str:
+        """Lignes du fichier d'origine (empreintes comprises) ; intervalle vide = point d'insertion."""
+        if debut < fin:
+            return f"{idx[debut] + 1}-{idx[fin - 1] + 1}"
+        return f"après la ligne {idx[debut - 1] + 1}" if debut > 0 else "au début"
+
     for _, a1, a2, b1, b2 in blocs:
-        sortie.append(f"@@ dans « {classe_englobante(la, ia[a1] if a1 < len(ia) else len(la) - 1)} » "
-                      f"(lignes {a1 + 1}-{a2} / {b1 + 1}-{b2})")
+        # Une ligne ajoutée est vue dans son contexte de la passe 2 (sinon la ligne qui suit le point
+        # d'insertion peut être l'en-tête de la classe suivante) ; une ligne retirée, dans la passe 1.
+        if b1 < b2:
+            classe = classe_englobante(lb, ib[b1])
+        else:
+            classe = classe_englobante(la, ia[a1] if a1 < len(ia) else len(la) - 1)
+        sortie.append(f"@@ dans « {classe} » (lignes {plage(ia, a1, a2)} / {plage(ib, b1, b2)})")
         enlevees, ajoutees = sa[a1:a2], sb[b1:b2]
         sortie.extend("-" + l for l in enlevees[:8])
         if len(enlevees) > 8:

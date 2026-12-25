@@ -128,6 +128,18 @@ class Mapping(unittest.TestCase):
         self.assertIn("-    1:1:void x.W.invoke():180:180 -> m$1", texte)
         self.assertIn("+    1:1:void x.S.invoke():180:180 -> m$1", texte)
 
+    def test_ajout_en_fin_de_classe_nomme_cette_classe(self):
+        a = "# pg_map_id: a\n# pg_map_hash: a\nx.X -> a:\n    void f() -> f\ny.Y -> b:\n    void g() -> g\n"
+        b = "# pg_map_id: b\n# pg_map_hash: b\nx.X -> a:\n    void f() -> f\n    void h() -> h\ny.Y -> b:\n    void g() -> g\n"
+        texte = "\n".join(dd.comparer_mappings(a, b))
+        self.assertIn("@@ dans « x.X -> a: » (lignes après la ligne 4 / 5-5)", texte)
+
+    def test_retrait_nomme_la_classe_et_les_vraies_lignes(self):
+        a = "# pg_map_id: a\nx.X -> a:\n    void f() -> f\n    void h() -> h\ny.Y -> b:\n"
+        b = "# pg_map_id: b\nx.X -> a:\n    void f() -> f\ny.Y -> b:\n"
+        texte = "\n".join(dd.comparer_mappings(a, b))
+        self.assertIn("@@ dans « x.X -> a: » (lignes 4-4 / après la ligne 3)", texte)
+
     def test_seules_les_empreintes_different(self):
         texte = "\n".join(dd.comparer_mappings("# pg_map_id: a\nx -> y:\n", "# pg_map_id: b\nx -> y:\n"))
         self.assertIn("mapping.txt identique (hors empreintes)", texte)
