@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -15,6 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
@@ -40,8 +44,10 @@ import androidx.window.testing.layout.TestWindowLayoutInfo
 import androidx.window.testing.layout.WindowLayoutInfoPublisherRule
 import fr.lillite.partage.bittorrent.CreateRequest
 import fr.lillite.partage.ui.Hinge
+import fr.lillite.partage.ui.ListDetailLayout
 import fr.lillite.partage.ui.TorrentsScreen
 import fr.lillite.partage.ui.rememberHinge
+import fr.lillite.partage.ui.rememberListDetail
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
@@ -85,6 +91,20 @@ class GrandsEcransTest {
 
     private fun attendre(quoi: String, ms: Long = 20_000, ok: () -> Boolean) = compose.waitUntil(quoi, ms) { runCatching(ok).getOrDefault(false) }
 
+    /** The texts and test tags of every window, in order: what a failed wait saw. */
+    private fun texteALEcran(): String = runCatching {
+        compose.onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes().joinToString(" || ") { racine ->
+            val vus = mutableListOf<String>()
+            fun parcourir(n: SemanticsNode) {
+                n.config.getOrNull(SemanticsProperties.TestTag)?.let { vus += "#$it" }
+                n.config.getOrNull(SemanticsProperties.Text)?.forEach { vus += it.text }
+                n.children.forEach(::parcourir)
+            }
+            parcourir(racine)
+            vus.joinToString(", ")
+        }.take(2000)
+    }.getOrElse { "illisible (${it.message})" }
+
     private fun present(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     private fun bords(tag: String): Rect = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().first().boundsInWindow
@@ -109,6 +129,25 @@ class GrandsEcransTest {
         val look = vm.settings.value.display
         compose.runOnUiThread { compose.activity.setContent { Theme(theme, false, look) { page() } } }
         compose.waitForIdle()
+    }
+
+    /** The layout itself, its pane open, on each side of the hinge: no torrent, no tap, only the app's code. */
+    @Test
+    fun ge3DispositionSeuleDePartEtDAutreDeLaCharniere() {
+        montrer("light") {
+            Sonde()
+            ListDetailLayout(rememberListDetail(), paneOpen = true, onClosePane = {}, listTag = "liste-seule", pane = { Text("Détail") }) {
+                Text("Liste")
+            }
+        }
+        val pli = FoldingFeature(ctx, size = 60, state = Pli.State.HALF_OPENED, orientation = Pli.Orientation.VERTICAL)
+        publier("charnière vue par la disposition", TestWindowLayoutInfo(listOf(pli))) { present("detail-cote") }
+        assertFalse("rien à glisser : la charnière est la limite", present("separation"))
+        val liste = bords("liste-seule")
+        val detail = bords("detail-cote")
+        assertTrue("liste ${liste.right} avant la charnière ${pli.bounds.left}", liste.right <= pli.bounds.left + 1)
+        assertTrue("détail ${detail.left} après la charnière ${pli.bounds.right}", detail.left >= pli.bounds.right - 1)
+        publier("déplié, la disposition du téléphone", TestWindowLayoutInfo(emptyList())) { vu == null && !present("detail-cote") }
     }
 
     @Test
@@ -141,7 +180,8 @@ class GrandsEcransTest {
             try {
                 attendre("détail à côté de la liste ($nom)") { present("detail-cote") }
             } catch (e: ComposeTimeoutException) {
-                throw AssertionError("${e.message} ; charnière vue : $vu ; fenêtre ${ctx.window.decorView.width} px", e)
+                val liste = runCatching { bords("liste-torrents").toString() }.getOrElse { "absente" }
+                throw AssertionError("${e.message} ; charnière vue : $vu ; fenêtre ${ctx.window.decorView.width} px ; liste $liste ; à l'écran : ${texteALEcran()}", e)
             }
             assertTrue("liste toujours visible", present("liste-torrents"))
             assertFalse("rien à glisser : la charnière est la limite", present("separation"))
