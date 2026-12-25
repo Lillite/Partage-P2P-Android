@@ -381,4 +381,13 @@ class StringsTest {
         assertEquals("en", AppLanguage.resolve("en", Locale.FRANCE).language)
         assertEquals("fr", AppLanguage.resolve("fr", Locale.US).language)
     }
+
+    @Test
+    fun l9AutomaticReadsThePhoneNotTheProcessDefault() {
+        // the app sets the process's default to its own language (applyToEngines): « Automatique » chosen again
+        // must read the phone's, from the system's resources, or Android 9 to 12 would stay in the last language
+        val source = java.io.File("src/main/kotlin/fr/lillite/partage/i18n/AppLanguage.kt").readText()
+        assertTrue(source.contains("private fun systemLocale(): Locale = Resources.getSystem().configuration.locales[0]"))
+        assertFalse(source.contains("LocaleList.getDefault()"))
+    }
 }

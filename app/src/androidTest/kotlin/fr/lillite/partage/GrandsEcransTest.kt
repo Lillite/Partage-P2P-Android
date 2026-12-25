@@ -1,13 +1,18 @@
 package fr.lillite.partage
 
 import android.graphics.Bitmap
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -21,13 +26,18 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.services.storage.TestStorage
+import androidx.window.layout.WindowInfoTracker
+import androidx.window.layout.WindowLayoutInfo
 import androidx.window.testing.layout.FoldingFeature
 import androidx.window.testing.layout.TestWindowLayoutInfo
 import androidx.window.testing.layout.WindowLayoutInfoPublisherRule
 import fr.lillite.partage.bittorrent.CreateRequest
+import fr.lillite.partage.ui.Hinge
 import fr.lillite.partage.ui.TorrentsScreen
+import fr.lillite.partage.ui.rememberHinge
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -100,16 +110,30 @@ class GrandsEcransTest {
     fun ge3ListeEtDetailDePartEtDAutreDeLaCharniere() {
         val id = unTorrent()
         listOf("light" to "clair", "dark" to "sombre").forEach { (theme, nom) ->
-            montrer(theme) { TorrentsScreen(vm, Modifier) }
+            vu = null
+            brut = null
+            montrer(theme) {
+                Sonde()
+                TorrentsScreen(vm, Modifier)
+            }
             // a phone in portrait: the detail would cover the list, as before
             compose.onAllNodes(hasText("Album de test")).onFirst().assertExists()
             // a 60 px hinge in the middle of the window, half open: the phone held as a book
             val pli = FoldingFeature(ctx, size = 60, state = Pli.State.HALF_OPENED, orientation = Pli.Orientation.VERTICAL)
-            compose.onAllNodes(hasText("Album de test")).onFirst().performClick()
             // emitted again while waiting: a shared flow keeps nothing for a reader that is not there yet
-            attendre("détail à côté de la liste ($nom)") {
-                charniere.overrideWindowLayoutInfo(TestWindowLayoutInfo(listOf(pli)))
-                present("detail-cote")
+            try {
+                attendre("charnière vue par l'écran ($nom)") {
+                    charniere.overrideWindowLayoutInfo(TestWindowLayoutInfo(listOf(pli)))
+                    vu != null
+                }
+            } catch (e: ComposeTimeoutException) {
+                throw AssertionError("${e.message} ; publié : ${pli.bounds} ${pli.state} ${pli.orientation} séparant=${pli.isSeparating} ; reçu par WindowManager : $brut", e)
+            }
+            compose.onAllNodes(hasText("Album de test")).onFirst().performClick()
+            try {
+                attendre("détail à côté de la liste ($nom)") { present("detail-cote") }
+            } catch (e: ComposeTimeoutException) {
+                throw AssertionError("${e.message} ; charnière vue : $vu ; fenêtre ${ctx.window.decorView.width} px", e)
             }
             assertTrue("liste toujours visible", present("liste-torrents"))
             assertFalse("rien à glisser : la charnière est la limite", present("separation"))
@@ -125,6 +149,22 @@ class GrandsEcransTest {
                 !present("detail-cote")
             }
             assertTrue(vm.torrents.value.any { it.id == id })
+        }
+    }
+
+    /** What the screen receives from WindowManager: [brut] as sent, [vu] as [rememberHinge] reads it. */
+    @Volatile private var brut: WindowLayoutInfo? = null
+
+    @Volatile private var vu: Hinge? = null
+
+    @Composable
+    private fun Sonde() {
+        val activite = LocalActivity.current ?: return
+        val info by remember(activite) { WindowInfoTracker.getOrCreate(activite).windowLayoutInfo(activite) }.collectAsStateWithLifecycle(null)
+        val charniereVue by rememberHinge()
+        SideEffect {
+            brut = info
+            vu = charniereVue
         }
     }
 
