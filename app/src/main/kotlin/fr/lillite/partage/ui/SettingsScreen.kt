@@ -311,6 +311,10 @@ internal fun pageTitle(p: String) = when (p) {
  */
 private val PAGE_TITLE_RES: Map<String, Int> = mapOf(
     "bt-reglages" to R.string.zf_reg_reglages_bittorrent,
+    "diagnostic" to R.string.zf_reg_titre_diagnostic,
+    BtAutomationPages.AUTOMATION to R.string.zf_reg_titre_bt_automatisation,
+    BtAutomationPages.RATES to R.string.zf_reg_titre_bt_debits,
+    BtAutomationPages.SECURITY to R.string.zf_reg_titre_bt_securite,
     "emule-outils" to R.string.zf_reg_outils_emule,
     "allnetworks" to R.string.zf_reg_tous_reseaux,
     "networks" to R.string.zf_reg_tous_reseaux,
@@ -422,10 +426,10 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             if (display) item { Entry(appText(R.string.zf_reg_apparence_affichage), appText(R.string.zf_reg_taille_texte_echelle)) { open("display") } }
             // LD-35: the three BitTorrent automation pages are found by their words too
             val autoPages = BtAutomationPages.matches(query)
-            items(autoPages, key = { "p:$it" }) { Entry(BtAutomationPages.titles.getValue(it), appText(R.string.zf_reg_page_outils_bittorrent)) { open(it) } }
+            items(autoPages, key = { "p:$it" }) { Entry(shownPageTitle(it), appText(R.string.zf_reg_page_outils_bittorrent)) { open(it) } }
             // JD-3: journal, logs, plantage, bug, santé… find the single page
             val diagnostic = diagnosticMatches(query)
-            if (diagnostic) item { Entry(DIAGNOSTIC_TITLE, diagnosticSummary(0)) { open("diagnostic") } }
+            if (diagnostic) item { Entry(shownPageTitle("diagnostic"), diagnosticSummary(0)) { open("diagnostic") } }
             // RX-1: « i2p », « dht », « réseaux »… find the page of every network
             val networks = fr.lillite.partage.networks.NetworkCatalog.pageMatches(query)
             if (networks) item { Entry(ALL_NETWORKS_TITLE, ALL_NETWORKS_SUMMARY) { open("allnetworks") } }
@@ -440,7 +444,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
         // OA-50: the Centre de santé, at the top of Réglages, its single place
         item {
             val health by vm.health.collectAsState()
-            Entry(HEALTH_TITLE, health?.summary ?: appText(R.string.zf_reg_etat_chaque_reseau)) { open("sante") }
+            Entry(shownPageTitle("sante"), health?.summary ?: appText(R.string.zf_reg_etat_chaque_reseau)) { open("sante") }
         }
         item { Entry(ALL_NETWORKS_TITLE, ALL_NETWORKS_SUMMARY) { open("allnetworks") } }
         // OA-23, lot 3: the private trackers (Recherche › Sites › Comptes) and the qBittorrent extensions
@@ -520,14 +524,14 @@ private fun BtProfileDialog(vm: MainViewModel, bt: BtSettings, close: () -> Unit
 }
 
 /** OA-19: the summary line of each page of BitTorrent › Réglages that is not a section of the catalogue. */
-private val BT_PAGE_SUMMARIES = mapOf(
-    "organize" to appText(R.string.zf_reg_dossier_incomplets_dossiers),
-    BtAutomationPages.AUTOMATION to appText(R.string.zf_reg_grille_semaine_suppression),
-    BtAutomationPages.RATES to appText(R.string.zf_reg_priorites_groupes_latence),
-    BtAutomationPages.SECURITY to appText(R.string.zf_reg_sangsues_clients_bannis),
-    "ipfilter" to appText(R.string.zf_reg_listes_emule_peerguardian),
-    "schedule" to appText(R.string.zf_reg_mode_tortue_main),
-    "raw" to appText(R.string.zf_reg_tous_reglages_moteur),
+private val BT_PAGE_SUMMARIES: Map<String, Int> = mapOf(
+    "organize" to R.string.zf_reg_dossier_incomplets_dossiers,
+    BtAutomationPages.AUTOMATION to R.string.zf_reg_grille_semaine_suppression,
+    BtAutomationPages.RATES to R.string.zf_reg_priorites_groupes_latence,
+    BtAutomationPages.SECURITY to R.string.zf_reg_sangsues_clients_bannis,
+    "ipfilter" to R.string.zf_reg_listes_emule_peerguardian,
+    "schedule" to R.string.zf_reg_mode_tortue_main,
+    "raw" to R.string.zf_reg_tous_reglages_moteur,
 )
 
 /**
@@ -555,7 +559,7 @@ internal fun BtSettingsHome(vm: MainViewModel, bt: BtSettings, query: String = "
             val btPages = fr.lillite.partage.nav.PageRegistry.families(fr.lillite.partage.nav.PageRegistry.Host.BITTORRENT).flatMap { it.second }
                 .filter { fr.lillite.partage.nav.PageRegistry.matches(it, q) { t -> fr.lillite.partage.core.normalize(t) } }.map { it.id }
             val pages = (BtAutomationPages.matches(typed) + btPages).distinct()
-            items(pages, key = { "p:$it" }) { Entry(shownPageTitle(it), BT_PAGE_SUMMARIES[it] ?: appText(R.string.zf_reg_page_reglages_bittorrent)) { open(it) } }
+            items(pages, key = { "p:$it" }) { Entry(shownPageTitle(it), BT_PAGE_SUMMARIES[it]?.let { appText(it) } ?: appText(R.string.zf_reg_page_reglages_bittorrent)) { open(it) } }
             if (found.isEmpty() && pages.isEmpty()) item { Text(appText(R.string.zf_reg_aucun_reglage_trouve), Modifier.padding(16.dp)) }
             items(found, key = { "s:" + it.key }) { ItemRow(vm, bt, it, showSection = true) }
             return@LazyColumn
@@ -568,7 +572,7 @@ internal fun BtSettingsHome(vm: MainViewModel, bt: BtSettings, query: String = "
             item(key = "f:$family") { FamilyTitle(family) }
             items(pages, key = { "r:" + it.id }) { page ->
                 val section = SettingItem.Section.entries.firstOrNull { it.name == page.id }
-                val summary = section?.summary ?: BT_PAGE_SUMMARIES[page.id]
+                val summary = section?.summary ?: BT_PAGE_SUMMARIES[page.id]?.let { appText(it) }
                     ?: if (page.id == "bt-connexion-avancee") androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.cx_advanced_entry) else ""
                 Entry(section?.title ?: shownPageTitle(page.id), summary) { open(page.id) }
             }
@@ -877,7 +881,7 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
             Toggle(appText(R.string.zf_reg_progression_direct), appText(R.string.zf_reg_android_plus_progression), s.liveUpdates) { v -> vm.update { it.copy(liveUpdates = v) } }
             Toggle(appText(R.string.zf_reg_ecran_verrouille_discret), appText(R.string.zf_reg_noms_fichiers_textes), s.privateLockScreen) { v -> vm.update { it.copy(privateLockScreen = v) } }
             Entry(
-                appText(R.string.zf_reg_heures_calmes) + if (s.quietHours) "de ${hm(s.quietFrom)} à ${hm(s.quietTo)}" else appText(R.string.zf_reg_desactivees),
+                appText(R.string.zf_reg_heures_calmes) + if (s.quietHours) appText(R.string.zf_reg_de_a, hm(s.quietFrom), hm(s.quietTo)) else appText(R.string.zf_reg_desactivees),
                 appText(R.string.zf_reg_notifications_sans_son),
             ) { quietDialog = true }
             HorizontalDivider()

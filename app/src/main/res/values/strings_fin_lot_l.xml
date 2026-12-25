@@ -169,7 +169,6 @@
     <string name="zf_mvm_filtre_appris_repart">Le filtre appris repart de zéro</string>
     <string name="zf_mvm_mis_dossier_spam">Mis dans le dossier Spam, expéditeur bloqué</string>
     <string name="zf_mvm_envoi_impossible">"Envoi impossible : "</string>
-    <string name="zf_mvm_fichier">fichier</string>
     <string name="zf_mvm_telechargement_lance_onglet">%1$s : téléchargement lancé (onglet eMule)</string>
     <string name="zf_mvm_piece_jointe">"Pièce jointe : "</string>
     <string name="zf_mvm_encore_telephone_appuie">%1$s n\'est pas encore sur le téléphone : appuie sur « Télécharger »</string>
@@ -475,12 +474,20 @@
     <string name="zf_espace_plein_texte">Il reste %1$s : les téléchargements eMule risquent de s\'arrêter</string>
     <string name="zf_canal_emule">Événements eMule</string>
     <string name="zf_reg_texte">texte</string>
+    <string name="zf_reg_de_a">de %1$s à %2$s</string>
+    <string name="zf_reg_titre_diagnostic">Journal, plantages et rapports</string>
+    <string name="zf_reg_titre_bt_automatisation">Automatisation BitTorrent</string>
+    <string name="zf_reg_titre_bt_debits">Débits avancés BitTorrent</string>
+    <string name="zf_reg_titre_bt_securite">Sécurité BitTorrent</string>
+    <string name="zf_tdf_libelle_valeur">%1$s : %2$s</string>
     <plurals name="zf_ami_fichiers">
         <item quantity="one">%1$s partage %2$d nouveau fichier</item>
         <item quantity="other">%1$s partage %2$d nouveaux fichiers</item>
+        <item quantity="many">%1$s partage %2$d nouveaux fichiers</item>
     </plurals>
     <plurals name="zf_spam_retenus">
         <item quantity="one">%1$d message retenu depuis hier. Ouvre eMule › Clients › Spam pour le voir.</item>
         <item quantity="other">%1$d messages retenus depuis hier. Ouvre eMule › Clients › Spam pour les voir.</item>
+        <item quantity="many">%1$d messages retenus depuis hier. Ouvre eMule › Clients › Spam pour les voir.</item>
     </plurals>
 </resources>

@@ -2358,7 +2358,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun copyIn(u: android.net.Uri, dir: java.io.File): java.io.File {
         val cr = app.contentResolver
         val name = cr.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-            ?: u.lastPathSegment?.substringAfterLast('/') ?: appText(R.string.zf_mvm_fichier)
+            ?: u.lastPathSegment?.substringAfterLast('/') ?: "fichier"
         val safe = fr.lillite.partage.core.chat.ChatCodec.safeName(name)
         var f = java.io.File(dir, safe)
         var n = 1
@@ -2546,7 +2546,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun fingerprints(uri: android.net.Uri, progress: (Long) -> Unit): Prints = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val cr = app.contentResolver
-        val name = cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: appText(R.string.zf_mvm_fichier)
+        val name = cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "fichier"
         val r = cr.openInputStream(uri)!!.use { fr.lillite.partage.core.files.Fingerprint.of(it, progress = progress) }
         val ed = runCatching {
             cr.openFileDescriptor(uri, "r")!!.use { pfd ->

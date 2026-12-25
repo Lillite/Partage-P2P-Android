@@ -60,7 +60,7 @@
     <string name="zf_mvm_envoi_active">Upload turned on</string>
     <string name="zf_mvm_emule_arrete_demarre">eMule is stopped: start it first</string>
     <string name="zf_mvm_reconnexion_serveur">Reconnecting to the server…</string>
-    <string name="zf_mvm_reconnexion_possible_serveurs">Reconnecting possible in %1$s s: servers ban whoever reconnects too fast</string>
+    <string name="zf_mvm_reconnexion_possible_serveurs">Can reconnect in %1$s s: servers ban whoever reconnects too fast</string>
     <string name="zf_mvm_nouvel_essai_ouverture">Trying again to open the ports on the router…</string>
     <string name="zf_mvm_ouverture_ports_impossible">Cannot open the ports here: the “Open the ports on the router” setting is off, or you are on mobile data (no router to ask)</string>
     <string name="zf_mvm_reglages_emule_exportes">eMule settings exported</string>
@@ -88,15 +88,15 @@
     <string name="zf_mvm_ajoute">"Added: "</string>
     <string name="zf_mvm_impossible_demarrer_reseaux">"Cannot start the networks: "</string>
     <string name="zf_mvm_fichier_mis_corbeille">%1$s file(s) moved to the trash</string>
-    <string name="zf_mvm_traces_effacees">"Traces erased: "</string>
+    <string name="zf_mvm_traces_effacees">"Traces cleared: "</string>
     <string name="zf_mvm_aucun_cookie_recu">No cookie received from %1$s: the check may not be finished</string>
     <string name="zf_mvm_acces_enregistre">Access saved for %1$s</string>
-    <string name="zf_mvm_definition_indisponible_instant">Definition of %1$s unavailable for now: new try at the next update</string>
-    <string name="zf_mvm_definition_indisponible_instant2">%1$s definition(s) unavailable for now: new try at the next update</string>
+    <string name="zf_mvm_definition_indisponible_instant">Definition of %1$s unavailable for now: will retry at the next update</string>
+    <string name="zf_mvm_definition_indisponible_instant2">%1$s definition(s) unavailable for now: will retry at the next update</string>
     <string name="zf_mvm_mise_jour_sites">Updating the sites…</string>
     <string name="zf_mvm_sites_jour_definitions">Sites up to date: %1$s definitions</string>
     <string name="zf_mvm_mise_jour_impossible">Update failed: %1$s</string>
-    <string name="zf_mvm_recherche_enregistree_seras">Search saved: you will be told of new results</string>
+    <string name="zf_mvm_recherche_enregistree_seras">Search saved: you will be notified of new results</string>
     <string name="zf_mvm_aucun_nouveau_resultat">No new result</string>
     <string name="zf_mvm_nouveau_resultat">%1$s new result(s)</string>
     <string name="zf_mvm_telechargement_ajoute2">%1$s download(s) added</string>
@@ -113,14 +113,14 @@
     <string name="zf_mvm_attente_ces_fichiers">Waiting for Wi-Fi: these files are never downloaded on mobile data.</string>
     <string name="zf_mvm_telechargement_cours">Downloading…</string>
     <string name="zf_mvm_base_animes_jour">"Anime database up to date as of "</string>
-    <string name="zf_mvm_base_animes_encore">Anime database: not there yet (new try at the next search on Wi-Fi).</string>
+    <string name="zf_mvm_base_animes_encore">Anime database: not there yet (will retry at the next search on Wi-Fi).</string>
     <string name="zf_mvm_titres_imdb_active">IMDb titles: first turn on “IMDb (files)”.</string>
     <string name="zf_mvm_titres_imdb_jour">"IMDb titles up to date as of "</string>
-    <string name="zf_mvm_titres_imdb_encore">IMDb titles: not there yet (new try at the next search on Wi-Fi).</string>
+    <string name="zf_mvm_titres_imdb_encore">IMDb titles: not there yet (will retry at the next search on Wi-Fi).</string>
     <string name="zf_mvm_attente_fichiers_imdb">Waiting for Wi-Fi: the IMDb files are never downloaded on mobile data.</string>
     <string name="zf_mvm_telechargement_fichiers_imdb">Downloading the IMDb files (about 200 MB)…</string>
     <string name="zf_mvm_fichiers_imdb_jour">"IMDb files up to date as of "</string>
-    <string name="zf_mvm_echec_telechargement_nouvel">Download failed: new try at the next search on Wi-Fi.</string>
+    <string name="zf_mvm_echec_telechargement_nouvel">Download failed: will retry at the next search on Wi-Fi.</string>
     <string name="zf_mvm_entre_ton_compte">Enter your AniDB account in Search › Works › Databases.</string>
     <string name="zf_mvm_question_posee_anidb">Asking AniDB…</string>
     <string name="zf_mvm_episode">episode %1$s</string>
@@ -140,7 +140,7 @@
     <string name="zf_mvm_nodes_dat_importe">nodes.dat imported: %1$s contacts</string>
     <string name="zf_mvm_ecris_port_lien">Type IP:port, a nodeslist link or the address of a nodes.dat</string>
     <string name="zf_mvm_contact_injoignable">contact unreachable</string>
-    <string name="zf_mvm_kad_contact_interroge">Kad: contact %1$s:%2$s asked</string>
+    <string name="zf_mvm_kad_contact_interroge">Kad: contact %1$s:%2$s queried</string>
     <string name="zf_mvm_import_cours">Importing…</string>
     <string name="zf_mvm_import_termine_torrents">Import done: %1$s torrents added to the index</string>
     <string name="zf_mvm_import_cours_torrents">Importing: %1$s torrents read</string>
@@ -169,7 +169,6 @@
     <string name="zf_mvm_filtre_appris_repart">The learned filter starts again from zero</string>
     <string name="zf_mvm_mis_dossier_spam">Moved to the Spam folder, sender blocked</string>
     <string name="zf_mvm_envoi_impossible">"Cannot send: "</string>
-    <string name="zf_mvm_fichier">file</string>
     <string name="zf_mvm_telechargement_lance_onglet">%1$s: download started (eMule tab)</string>
     <string name="zf_mvm_piece_jointe">"Attachment: "</string>
     <string name="zf_mvm_encore_telephone_appuie">%1$s is not on the phone yet: tap “Download”</string>
@@ -245,7 +244,7 @@
     <string name="zf_reg_salons_discussion_biglybt">BiglyBT chat rooms</string>
     <string name="zf_reg_annonces_irc">IRC announces</string>
     <string name="zf_reg_chaque_reseau_sous">Each network and sub-network (BitTorrent, I2P and i2pd, eMule, Kad, IRC…), on or off, with a test for each; engine state, Wi-Fi only, unstable connection</string>
-    <string name="zf_reg_rechercher_reglage">Search a setting</string>
+    <string name="zf_reg_rechercher_reglage">Search for a setting</string>
     <string name="zf_reg_effacer">Clear</string>
     <string name="zf_reg_taille_texte_echelle">Text size, scale, compact mode, theme, accent color</string>
     <string name="zf_reg_page_outils_bittorrent">BitTorrent tools page</string>
@@ -405,7 +404,7 @@
     <string name="zf_tdf_chercher">Find</string>
     <string name="zf_tdf_remplacer">Replace with</string>
     <string name="zf_tdf_expression_reguliere">Regular expression</string>
-    <string name="zf_tdf_numeroter_episode_vide">Number (e.g. “Episode ##”), empty = no</string>
+    <string name="zf_tdf_numeroter_episode_vide">Numbering (e.g. “Episode ##”), empty = none</string>
     <string name="zf_tdf_fichier_changeront">%1$s file(s) will change</string>
     <string name="zf_btt_fabriquer_torrent_magnet">Make a .torrent or a magnet from your files.</string>
     <string name="zf_btt_catalogue_trackers_publics">Catalog of the public trackers added to public torrents.</string>
@@ -415,7 +414,7 @@
     <string name="zf_btt_noter_vos_torrents">Rate your public torrents and read the others’ reviews (DHT, signed).</string>
     <string name="zf_btt_publier_votre_liste">Publish your list of public torrents and browse those of the members you follow.</string>
     <string name="zf_btt_partager_aussi_torrents">Also seed the torrents of other sites that have the same files, without downloading anything.</string>
-    <string name="zf_btt_ajouter_tout_seul">Add on its own the torrents announced in an IRC room, with an autodl definition and filters.</string>
+    <string name="zf_btt_ajouter_tout_seul">Automatically add the torrents announced in an IRC room, with an autodl definition and filters.</string>
     <string name="zf_btt_discuter_utilisateurs_biglybt">Chat with BiglyBT users, general rooms and the room of each public torrent.</string>
     <string name="zf_btt_affichage_liste">List display</string>
     <string name="zf_btt_densite_informations_montrees">Density, information shown, units, colors, notifications.</string>
@@ -436,7 +435,7 @@
     <string name="zf_btt_debits_bits_seconde">Rates in bits per second (Mbit/s)</string>
     <string name="zf_btt_rafraichissement_liste">List refresh</string>
     <string name="zf_btt_telechargement_termine">Download finished</string>
-    <string name="zf_btt_erreur_torrent">Error of a torrent</string>
+    <string name="zf_btt_erreur_torrent">Torrent error</string>
     <string name="zf_btt_disque_presque_plein">Disk almost full</string>
     <string name="zf_btt_graphiques">Charts</string>
     <string name="zf_btt_garder_historique_graphiques">Keep the chart history after a restart</string>
@@ -466,7 +465,7 @@
     <string name="zf_ami_en_ligne">%1$s is online</string>
     <string name="zf_ami_connecte">Your friend just connected: you can write to them.</string>
     <string name="zf_dl_termine">Download finished</string>
-    <string name="zf_dl_termine_verifier">Download finished, to check</string>
+    <string name="zf_dl_termine_verifier">Download finished, needs checking</string>
     <string name="zf_id_basse">eMule: low ID</string>
     <string name="zf_id_basse_texte">You are no longer reachable: fewer sources. Check the port or the VPN.</string>
     <string name="zf_serveur_perdu">eMule: server lost</string>
@@ -475,6 +474,12 @@
     <string name="zf_espace_plein_texte">%1$s left: eMule downloads may stop</string>
     <string name="zf_canal_emule">eMule events</string>
     <string name="zf_reg_texte">text</string>
+    <string name="zf_reg_de_a">from %1$s to %2$s</string>
+    <string name="zf_reg_titre_diagnostic">Log, crashes and reports</string>
+    <string name="zf_reg_titre_bt_automatisation">BitTorrent automation</string>
+    <string name="zf_reg_titre_bt_debits">Advanced BitTorrent speeds</string>
+    <string name="zf_reg_titre_bt_securite">BitTorrent security</string>
+    <string name="zf_tdf_libelle_valeur">%1$s: %2$s</string>
     <plurals name="zf_ami_fichiers">
         <item quantity="one">%1$s shares %2$d new file</item>
         <item quantity="other">%1$s shares %2$d new files</item>

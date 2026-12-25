@@ -329,6 +329,23 @@ class StringsTest {
         val engines = File("src/main/kotlin/fr/lillite/partage/Engines.kt").readText()
         assertTrue(engines.contains("Action.Builder(0, appText(R.string.zf_repondre), replyPi)") && engines.contains("appText(R.string.zf_canal_messages)"))
         assertEquals("Mark as read", en["zf_marquer_lu"])
+        // the two real plurals exist in both languages, with every quantity French and English need
+        for ((folder, quantities) in listOf("values" to setOf("one", "many", "other"), "values-en" to setOf("one", "other"))) {
+            val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File("src/main/res/$folder/strings_fin_lot_l.xml"))
+            val plurals = doc.getElementsByTagName("plurals")
+            val found = (0 until plurals.length).map { plurals.item(it) as org.w3c.dom.Element }.associate { p ->
+                val items = p.getElementsByTagName("item")
+                p.getAttribute("name") to (0 until items.length).map { (items.item(it) as org.w3c.dom.Element).getAttribute("quantity") }.toSet()
+            }
+            for (key in listOf("zf_spam_retenus", "zf_ami_fichiers")) assertEquals("$folder : $key", quantities, found[key])
+        }
+        // a page title shown translated is, in French, exactly the title the register and the plan compare
+        val titles = Regex("""private val PAGE_TITLE_RES: Map<String, Int> = mapOf\((.*?)\n\)""", RegexOption.DOT_MATCHES_ALL).find(settings)!!.groupValues[1]
+        val pairs = Regex(""""([\w-]+)" to R\.string\.(\w+)""").findAll(titles).map { it.groupValues[1] to it.groupValues[2] }.toList()
+        assertTrue("titres de pages lus", pairs.size > 40)
+        for ((page, key) in pairs) assertEquals(page, fr.lillite.partage.ui.pageTitle(page), fr[key])
+        // the summaries of BitTorrent › Réglages are read at display time, never frozen at the first reading
+        assertTrue(settings.contains("private val BT_PAGE_SUMMARIES: Map<String, Int> = mapOf("))
     }
 
     /** [data]: literals that are identifiers or data, not texts shown as they are (the families of eMule…). */

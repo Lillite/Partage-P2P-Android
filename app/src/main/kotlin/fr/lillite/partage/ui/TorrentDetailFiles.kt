@@ -99,7 +99,7 @@ internal fun PeerCard(vm: MainViewModel, p: PeerRow, close: () -> Unit) {
         text = {
             Column {
                 @Composable fun l(k: String, v: String) {
-                    if (v.isNotBlank()) Text("$k : $v", style = MaterialTheme.typography.bodySmall)
+                    if (v.isNotBlank()) Text(appText(R.string.zf_tdf_libelle_valeur, k, v), style = MaterialTheme.typography.bodySmall)
                 }
                 l(appText(R.string.zf_tdf_client), p.client)
                 l(appText(R.string.zf_tdf_connexion), p.connection)
