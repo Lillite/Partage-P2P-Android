@@ -208,6 +208,38 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
         kotlinx.coroutines.withContext(Dispatchers.Main) { done(msg) }
     }
 
+    /**
+     * RS-24: a BEP 46 link read in the Flux only: each version its publisher points it at becomes an
+     * item, nothing is downloaded. Read within a minute, then at the pace of the followed links.
+     */
+    fun addMutable(magnet: String, done: (String) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+        val msg = if (app.engines.addFluxMutable(magnet)) appText(R.string.flux_mutable_ajoute) else appText(R.string.flux_mutable_pas_un_lien)
+        reload(force = true)
+        kotlinx.coroutines.withContext(Dispatchers.Main) { done(msg) }
+    }
+
+    /** RS-24: the Flux stops reading the BEP 46 link [sourceId]; what it brought stays in the history. */
+    fun removeMutable(sourceId: String) = viewModelScope.launch(Dispatchers.IO) {
+        app.engines.removeFluxMutable(sourceId.removePrefix(fr.lillite.partage.core.feed.FeedMutable.sourceId("")))
+        reload(force = true)
+    }
+
+    /**
+     * RS-24: the user chose to download it too: the link is followed in BitTorrent › Outils ›
+     * Torrents mutables (its torrent added, each new version by the link's choice).
+     */
+    fun followMutable(sourceId: String, done: (String) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+        val key = sourceId.removePrefix(fr.lillite.partage.core.feed.FeedMutable.sourceId(""))
+        val l = hub.book.settings.mutableLinks.firstOrNull { it.key == key }
+        val link = l?.let { fr.lillite.partage.bittorrent.mutable.MutableLink.parse(it.magnet) }
+        val msg = if (link == null) appText(R.string.flux_mutable_pas_un_lien) else runCatching {
+            val sub = app.engines.torrent.mutables.subscribe(link)
+            if (sub.torrentId.isEmpty()) appText(R.string.lf_mutable_attente) else appText(R.string.lf_mutable_suivi_ok)
+        }.getOrElse { appText(R.string.uy_feedmodel_ajout_impossible, it.message) }
+        reload(force = true)
+        kotlinx.coroutines.withContext(Dispatchers.Main) { done(msg) }
+    }
+
     fun clearHistory() = work { hub.store.clear() }
 
     // DG-18 à DG-21 : les flux prêts à l'emploi

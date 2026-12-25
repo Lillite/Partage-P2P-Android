@@ -2934,7 +2934,58 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 fr.lillite.partage.search.RssFeedConnector(rss),
                 // FX-26: the live feed, for the origins the user turned on (none by default)
                 fr.lillite.partage.core.feed.LiveFeedConnector(feed, { flux.book.settings.liveOrigins }, { flux.book.settings.liveSince }, ::fluxNotCountable),
+                // RS-24: the BEP 46 links, followed in BitTorrent or read in the Flux only
+                fr.lillite.partage.bittorrent.mutable.MutableFeedConnector(torrent.mutables, { flux.book.settings.mutableLinks }, { torrent.settings.mutableCheckMinutes }),
             )
+        }
+    }
+
+    /** RS-24: reads the Flux's own BEP 46 links (never one followed in BitTorrent: its loop reads it). */
+    private val fluxMutableReader by lazy { fr.lillite.partage.bittorrent.mutable.MutableFeedReader(torrent.mutables) }
+
+    /**
+     * RS-24: adds a BEP 46 link to the Flux, read only (nothing downloaded); false when [magnet] is
+     * not one. Read at the next round of [fluxMutableRound], within a minute.
+     */
+    fun addFluxMutable(magnet: String): Boolean {
+        val l = fr.lillite.partage.bittorrent.mutable.MutableFeedReader.linkOf(magnet, System.currentTimeMillis()) ?: return false
+        flux.book.update { s -> if (s.mutableLinks.any { it.key == l.key }) s else s.copy(mutableLinks = s.mutableLinks + l) }
+        return true
+    }
+
+    /** RS-24: the Flux stops reading [key]; its items stay in the history. */
+    fun removeFluxMutable(key: String) = flux.book.update { s -> s.copy(mutableLinks = s.mutableLinks.filterNot { it.key == key }) }
+
+    /** RS-24: one round over the Flux's BEP 46 links whose turn came; the Flux takes in what changed. */
+    private fun fluxMutableRound() {
+        val links = flux.book.settings.mutableLinks
+        val btOn = started && prefs.settings.value.bittorrent && torrent.isRunning
+        if (links.isEmpty() || !btOn) return
+        var changed = false
+        fluxMutableReader.readDue(links, torrent.settings.mutableCheckMinutes) { next ->
+            changed = true
+            // the user may have removed it during the reading: never put back
+            flux.book.update { s -> s.copy(mutableLinks = s.mutableLinks.map { if (it.key == next.key) next else it }) }
+        }
+        if (changed) collectFeed()
+    }
+
+    init {
+        // RS-24: the Flux's BEP 46 links read at the pace of the followed ones, checked every minute
+        scope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(60_000)
+            while (true) {
+                runCatching { fluxMutableRound() }.onFailure { Journal.w("Flux", "Torrents mutables du Flux : ${it.message}") }
+                kotlinx.coroutines.delay(60_000)
+            }
+        }
+        // RS-24: a version read for a link followed in BitTorrent enters the Flux at once
+        scope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(30_000)
+            torrent.mutables.subscriptions
+                .map { list -> list.map { Triple(it.key, it.infoHash, it.pending) } }
+                .distinctUntilChanged()
+                .collect { runCatching { collectFeed() } }
         }
     }
 
@@ -3116,6 +3167,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.ED2K) -> false
 
             id.startsWith("direct:") -> true
+            // RS-24: a BEP 46 link of the Flux is read only; one followed in BitTorrent downloads there, by its own choice
+            fr.lillite.partage.core.feed.FeedMutable.isSource(id) -> false
             else -> rss.feeds.firstOrNull { it.url == id }?.let { rss.autoDownloads(it) } ?: false
         }
     }

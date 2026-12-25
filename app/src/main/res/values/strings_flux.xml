@@ -332,4 +332,15 @@
     <string name="flux_enrichi_part">Entrées complètes (sources, taille, fichiers connus) : %1$s %% des %5$s torrents. Sources connues : %2$s %%, taille : %3$s %%, fichiers : %4$s %%.</string>
     <string name="flux_enrichi_reglage">Enrichir les entrées (sources, taille, fichiers)</string>
     <string name="flux_enrichi_reglage_aide">Les torrents publics du Flux reçoivent leurs sources comme les résultats de la recherche (trackers publics, puis la DHT si la recherche l\'y autorise), au même rythme, une passe par quart d\'heure au plus en Wi-Fi. Un torrent donné par un simple magnet reçoit sa taille et ses fichiers par ses pairs (BEP 9), en Wi-Fi seulement, quelques-uns à la fois. Jamais un torrent privé, un site avec compte ou un site par I2P.</string>
+    <!-- RS-24 : liens BEP 46 dans le Flux -->
+    <string name="flux_mutable_ajoute">Lien BEP 46 ajouté au Flux : il sera lu dans la minute, sans rien télécharger.</string>
+    <string name="flux_mutable_pas_un_lien">Ce n\'est pas un lien BEP 46 (magnet avec xs=urn:btpk:).</string>
+    <string name="flux_mutable_explication">Lien BEP 46 : chaque nouvelle version que son auteur publie dans la DHT arrive dans le Flux. Rien n\'est téléchargé tout seul ; « Télécharger aussi » le suit dans BitTorrent.</string>
+    <string name="flux_mutable_suivi_bittorrent">Suivi dans BitTorrent</string>
+    <string name="flux_mutable_lecture_seule">Lecture seule</string>
+    <string name="flux_mutable_ouvrir_page">Ouvrir dans Torrents mutables</string>
+    <string name="flux_mutable_telecharger_aussi">Télécharger aussi (suivre dans BitTorrent)</string>
+    <string name="flux_mutable_ne_plus_lire">Ne plus lire ce lien</string>
+    <string name="flux_mutable_rien_dht">rien de valide lu dans la DHT</string>
+    <string name="flux_mutable_retire_liste">torrent retiré de la liste, il revient avec une nouvelle version</string>
 </resources>

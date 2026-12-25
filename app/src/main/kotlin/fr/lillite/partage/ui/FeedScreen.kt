@@ -100,6 +100,7 @@ import fr.lillite.partage.core.Category
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.feed.FeedFilter
 import fr.lillite.partage.core.feed.FeedItem
+import fr.lillite.partage.core.feed.FeedMutable
 import fr.lillite.partage.core.feed.FeedSearch
 import fr.lillite.partage.core.feed.FeedSort
 import fr.lillite.partage.core.feed.ReleaseInfo
@@ -735,10 +736,16 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
 
     fun open(id: String) { model.setFilter(FeedFilter(sources = setOf(id))); showList() }
 
+    // RS-24: the BEP 46 links followed in BitTorrent (their page there) or read in the Flux only
+    val followedMutables by vm.bt.mutables.subscriptions.collectAsState()
+
     @Composable
     fun SourceRow(id: String) {
         val s = sources.firstOrNull { it.id == id } ?: return
         val muted = s.id in settings.mutedSources
+        val mutableKey = if (FeedMutable.isSource(s.id)) s.id.removePrefix(FeedMutable.sourceId("")) else null
+        val followed = mutableKey != null && followedMutables.any { it.key == mutableKey }
+        val fluxOnly = mutableKey != null && !followed && settings.mutableLinks.any { it.key == mutableKey }
         Row(Modifier.fillMaxWidth().combinedClickableCompat { open(s.id) }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             BadgedBox(badge = { unreadBy[s.id]?.takeIf { it > 0 }?.let { Badge { Text(if (it > 999) "999+" else it.toString()) } } }) {
                 Text(s.network.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
@@ -750,6 +757,7 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                         if (!s.enabled) appText(R.string.flux_ecran_pause) else null,
                         if (muted) appText(R.string.flux_ecran_masque_liste) else null,
                         if (s.account) appText(R.string.flux_ecran_compte_lecture_seule) else null,
+                        if (followed) appText(R.string.flux_mutable_suivi_bittorrent) else if (fluxOnly) appText(R.string.flux_mutable_lecture_seule) else null,
                         appText(R.string.flux_ecran_element_dernier_releve, s.itemCount),
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
@@ -769,7 +777,14 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                     appText(R.string.flux_ecran_site_demande_ralentir, durationLabel(s.pausedUntil - now)),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary,
                 )
-                s.error?.let { Text(appText(R.string.flux_ecran_derniere_erreur, it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                // RS-24: a BEP 46 link's reason, in words
+                val error = s.error?.let { if (mutableKey != null) mutableProblem(it) else it }
+                error?.let {
+                    Text(
+                        appText(R.string.flux_ecran_derniere_erreur, it),
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             var menu by remember { mutableStateOf(false) }
             Box {
@@ -779,7 +794,12 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                     DropdownMenuItem({ Text(appText(R.string.flux_ecran_tout_marquer)) }, { menu = false; model.setFilter(FeedFilter(sources = setOf(s.id))); model.markAllRead() })
                     DropdownMenuItem({ Text(if (muted) appText(R.string.flux_ecran_afficher_liste) else appText(R.string.flux_ecran_masquer_liste)) }, { menu = false; model.mute(s.id, !muted) })
                     DropdownMenuItem({ Text(appText(R.string.flux_ecran_ranger_dossier)) }, { menu = false; folderFor = s.id })
-                    DropdownMenuItem({ Text(appText(R.string.flux_ecran_mettre_pause_modifier)) }, { menu = false; manage() })
+                    if (mutableKey == null) DropdownMenuItem({ Text(appText(R.string.flux_ecran_mettre_pause_modifier)) }, { menu = false; manage() })
+                    if (followed) DropdownMenuItem({ Text(appText(R.string.flux_mutable_ouvrir_page)) }, { menu = false; vm.openSettings("bt-mutable") })
+                    if (fluxOnly) {
+                        DropdownMenuItem({ Text(appText(R.string.flux_mutable_telecharger_aussi)) }, { menu = false; model.followMutable(s.id, vm::copyMessage) })
+                        DropdownMenuItem({ Text(appText(R.string.flux_mutable_ne_plus_lire)) }, { menu = false; model.removeMutable(s.id) })
+                    }
                 }
             }
         }
@@ -974,6 +994,13 @@ private fun durationLabel(ms: Long): String {
     }
 }
 
+/** RS-24: why a BEP 46 link's last reading failed, in words. */
+private fun mutableProblem(problem: String): String = when (problem) {
+    fr.lillite.partage.core.feed.FeedMutableLink.NOTHING -> appText(R.string.flux_mutable_rien_dht)
+    fr.lillite.partage.bittorrent.mutable.MutableTorrents.REMOVED -> appText(R.string.flux_mutable_retire_liste)
+    else -> problem
+}
+
 /**
  * FX-13: adds a feed. The address is read once to show its type (RSS, Atom, Torznab, Newznab) and
  * its first 10 items before anything is saved. An address with a personal key is sealed by the
@@ -989,8 +1016,10 @@ private fun AddFeedDialog(model: FeedModel, folders: List<String>, message: (Str
     var preview by remember { mutableStateOf<fr.lillite.partage.search.RssAutomation.Preview?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    val valid = url.trim().let { it.startsWith("https://") || it.startsWith("http://") }
-    val keyed = valid && fr.lillite.partage.search.RssAutomation.looksPrivate(url.trim())
+    // RS-24: a BEP 46 link (magnet with xs=urn:btpk:) is read in the Flux only, nothing downloaded
+    val mutable = fr.lillite.partage.bittorrent.mutable.MutableLink.isMutable(url.trim())
+    val valid = mutable || url.trim().let { it.startsWith("https://") || it.startsWith("http://") }
+    val keyed = !mutable && valid && fr.lillite.partage.search.RssAutomation.looksPrivate(url.trim())
     AlertDialog(
         onDismissRequest = close,
         title = { Text(appText(R.string.flux_rss_ajouter_flux)) },
@@ -1004,15 +1033,19 @@ private fun AddFeedDialog(model: FeedModel, folders: List<String>, message: (Str
                     url, { url = it; preview = null; error = null }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.flux_rss_adresse_flux)) },
                     trailingIcon = { TextButton({ clipboard.getText()?.text?.let { url = it.trim(); preview = null; error = null } }) { Text(appText(R.string.flux_ecran_coller)) } },
                 )
-                if (keyed || account) Text(
+                if (mutable) Text(
+                    appText(R.string.flux_mutable_explication),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                )
+                if (!mutable && (keyed || account)) Text(
                     appText(R.string.flux_ecran_cette_adresse_contient),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!mutable) Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(account || keyed, { account = it }, enabled = !keyed)
                     Text(appText(R.string.flux_ecran_site_compte_tracker), style = MaterialTheme.typography.bodyMedium)
                 }
-                OutlinedButton({
+                if (!mutable) OutlinedButton({
                     busy = true; error = null
                     model.preview(url.trim(), account) { r ->
                         busy = false
@@ -1035,8 +1068,8 @@ private fun AddFeedDialog(model: FeedModel, folders: List<String>, message: (Str
                     }
                     if (p.items.isEmpty()) Text(appText(R.string.flux_ecran_aucun_element_instant), style = MaterialTheme.typography.bodySmall)
                 }
-                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.flux_rss_nom)) })
-                if (folders.isNotEmpty()) {
+                if (!mutable) OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.flux_rss_nom)) })
+                if (folders.isNotEmpty() && !mutable) {
                     Text(appText(R.string.flux_rss_dossier), style = MaterialTheme.typography.labelMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(folder == null, { folder = null }, { Text(appText(R.string.flux_regles_aucun)) })
@@ -1046,7 +1079,10 @@ private fun AddFeedDialog(model: FeedModel, folders: List<String>, message: (Str
             }
         },
         confirmButton = {
-            TextButton({ model.addFeed(url.trim(), name.trim(), account, folder, message); close() }, enabled = valid) { Text(appText(R.string.flux_rss_ajouter)) }
+            TextButton({
+                if (mutable) model.addMutable(url.trim(), message) else model.addFeed(url.trim(), name.trim(), account, folder, message)
+                close()
+            }, enabled = valid) { Text(appText(R.string.flux_rss_ajouter)) }
         },
         dismissButton = { TextButton(close) { Text(appText(R.string.flux_rss_annuler)) } },
     )
