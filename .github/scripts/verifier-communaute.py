@@ -142,10 +142,11 @@ def tableau_des_robots_desordonne(racine):
         doublons = sorted({f for f in fichiers if fichiers.count(f) > 1 and f != "?"})
         if doublons:
             erreurs.append("%s : robot décrit deux fois dans le tableau : %s" % (doc, ", ".join(doublons)))
-        rang = next((i for i in range(1, len(fichiers)) if fichiers[i - 1] > fichiers[i]), None)
+        lus = [f for f in fichiers if f != "?"]
+        rang = next((i for i in range(1, len(lus)) if lus[i - 1] > lus[i]), None)
         if rang is not None:
             erreurs.append("%s : tableau « Les robots » pas rangé par nom de fichier : `%s` doit venir avant `%s` "
-                           "(insérer chaque robot à sa place)" % (doc, fichiers[rang], fichiers[rang - 1]))
+                           "(insérer chaque robot à sa place)" % (doc, lus[rang], lus[rang - 1]))
     if len(ordres) == 2 and ordres[ROBOTS[0]] != ordres[ROBOTS[1]]:
         seuls = sorted(set(ordres[ROBOTS[0]]) ^ set(ordres[ROBOTS[1]]))
         erreurs.append("docs/ROBOTS.md et docs/ROBOTS.en.md ne décrivent pas les mêmes robots dans le même ordre"

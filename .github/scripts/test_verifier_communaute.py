@@ -123,6 +123,7 @@ class TestDepotFactice(DepotFactice):
         lignes.insert(debut + 3, lignes[debut + 2])
         self.ecrire("docs/ROBOTS.md", "\n".join(lignes) + "\n")
         code, sortie = self.erreurs()
+        self.assertEqual(code, 1)
         self.assertIn("robot décrit deux fois dans le tableau", sortie)
 
     def test_document_absent_de_l_index_bloque(self):
