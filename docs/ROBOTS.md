@@ -95,12 +95,16 @@ La mesure uTP de `PerformanceTest` dépend du plafond des tampons de socket du s
   rejouée une seule fois. Si ce second essai s'arrête encore sur un autre processus, le job
   réussit avec un avertissement « passe partielle ». Il suffit qu'une ligne d'incident désigne
   l'appli pour que le job échoue.
-- **Manque de mémoire pendant le singe** (#192) : l'appli est morte et son tas avec elle. Le job
-  rejoue alors la même graine en relevant le tas Java toutes les 3 s (`dumpsys meminfo`, ligne
-  « Dalvik Heap »). Il le vide (`am dumpheap`) dès qu'il dépasse 75 % de la limite, puis affiche
+- **Manque de mémoire pendant le singe** (#192, #326) : l'appli est morte et son tas avec elle.
+  Pendant chaque passage du singe, dès le premier, le job relève donc le tas Java toutes les 3 s
+  (`dumpsys meminfo`, ligne « Dalvik Heap »). Il le vide (`am dumpheap`) dès qu'il dépasse 75 % de
+  la limite, ce qui est signalé même si l'appli tient. Le vidage fige l'appli quelques secondes :
+  un gel juste après vient probablement de lui, et c'est dit, mais l'échec reste compté, le tas
+  plein étant le défaut. Après un manque de mémoire sans vidage récupéré, la même graine est
+  rejouée une fois, pour le diagnostic seulement. Le job affiche ensuite
   dans le journal les classes et les plus gros objets du tas de l'appli
   (`.github/scripts/releve-tas.py`), puis qui les garde en vie, champ par champ jusqu'à un champ
-  statique ou une racine (`.github/scripts/resume-tas-gardiens.py`). Le vidage compressé reste dans l'artefact. Ce second passage
+  statique ou une racine (`.github/scripts/resume-tas-gardiens.py`). Le vidage compressé reste dans l'artefact. Un second passage
   ne sert qu'au diagnostic : l'échec du premier reste compté.
 - **Liaisons SWIG** : après une montée de libtorrent ou un correctif qui ajoute une fonction,
   régénérer `third-party/libtorrent4j` (`third-party/libtorrent4j/swig/run-swig.sh`) ; le job « Liaisons SWIG à jour »
