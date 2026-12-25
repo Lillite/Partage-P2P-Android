@@ -72,14 +72,31 @@ class IpFilterMemoireTest {
         }
     }
 
+    /** Gives its bytes a few at a time: lines, and \r\n, cut across reads. */
+    private class Trickle(private val bytes: ByteArray, seed: Int) : java.io.InputStream() {
+        private val rnd = Random(seed)
+        private var at = 0
+
+        override fun read(): Int = if (at < bytes.size) bytes[at++].toInt() and 0xFF else -1
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (at >= bytes.size) return -1
+            val n = minOf(len, 1 + rnd.nextInt(7), bytes.size - at)
+            System.arraycopy(bytes, at, b, off, n)
+            at += n
+            return n
+        }
+    }
+
+    private fun table(t: IpFilterRows.Table) = (0 until t.size).map { Triple(t.start(it), t.end(it), t.why(it)) }
+
     private fun same(text: ByteArray, level: Int = IpFilter.DEFAULT_LEVEL) {
         val former = Former.parse(text, level)
         assertEquals(former, IpFilter.parse(text, level))
         val (fs, fe, fr) = Former.merge(former)
-        val (ns, ne, nr) = IpFilterRows.merge(IpFilterRows.read(text, level))
-        assertArrayEquals(fs, ns)
-        assertArrayEquals(fe, ne)
-        assertArrayEquals(fr, nr)
+        val expected = fs.indices.map { Triple(fs[it], fe[it], fr[it]) }
+        assertEquals(expected, table(IpFilterRows.merge(IpFilterRows.read(text, level))))
+        assertEquals(expected, table(IpFilterRows.merge(IpFilterRows.read(Trickle(text, text.size), level))))
     }
 
     @Test fun tricky_lines_read_as_before() {
@@ -151,17 +168,90 @@ class IpFilterMemoireTest {
         same(text)
         var keep: Any? = null
         val former = allocated { keep = Former.merge(Former.parse(text, IpFilter.DEFAULT_LEVEL)) }
-        val lean = allocated { keep = IpFilterRows.merge(IpFilterRows.read(text, IpFilter.DEFAULT_LEVEL)) }
+        val lean = allocated { keep = IpFilterRows.merge(IpFilterRows.read(java.io.ByteArrayInputStream(text), IpFilter.DEFAULT_LEVEL)) }
         assertTrue(keep != null)
         println("Liste de ${text.size / 1024} Kio : ${former / 1_048_576} Mo alloués avant, ${lean / 1_048_576} Mo maintenant")
-        assertTrue("$lean octets alloués, contre $former avant", lean * 4 < former)
+        assertTrue("$lean octets alloués, contre $former avant", lean * 8 < former)
+        // what stays in memory: primitive arrays and one block of descriptions, no String per range
+        val t = IpFilterRows.merge(IpFilterRows.read(text, IpFilter.DEFAULT_LEVEL))
+        val held = t.starts.size * 12L + t.reasons.bytes.size + t.reasons.offsets.size * 4L
+        println("Filtre gardé en mémoire : ${held / 1024} Kio pour ${t.size} plages")
+        assertTrue(held < text.size)
     }
 
-    @Test fun no_whole_text_string_and_no_boxed_row() {
-        val src = java.io.File("src/main/kotlin/fr/lillite/partage/ed2k/IpFilterRows.kt").readText()
-        val code = src.lines().filterNot { it.trim().startsWith("*") || it.trim().startsWith("//") || it.trim().startsWith("/**") }.joinToString("\n")
-        assertTrue(!code.contains("lineSequence") && !code.contains("Regex(") && !code.contains("toString(Charsets"))
-        val filter = java.io.File("src/main/kotlin/fr/lillite/partage/ed2k/IpFilter.kt").readText()
-        assertTrue(!filter.contains("Regex(") && !filter.contains("sortedBy"))
+    /** The whole path of a download: zip and gzip unpacked to a file, read from it, same answers as before. */
+    @Test fun a_zipped_list_gives_the_same_filter() {
+        val text = bigList()
+        val (fs, fe, fr) = Former.merge(Former.parse(text, IpFilter.DEFAULT_LEVEL))
+        val zip = java.io.ByteArrayOutputStream().also { o ->
+            java.util.zip.ZipOutputStream(o).use { z ->
+                z.putNextEntry(java.util.zip.ZipEntry("lisez-moi.html"))
+                z.write("<html>pas la liste</html>".toByteArray())
+                z.putNextEntry(java.util.zip.ZipEntry("guarding.p2p.dat"))
+                z.write(text)
+            }
+        }.toByteArray()
+        val gz = java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write(text) } }.toByteArray()
+        for (packed in listOf(zip, gz, text)) {
+            val dir = java.nio.file.Files.createTempDirectory("ipf326").toFile()
+            try {
+                val f = IpFilter(dir)
+                assertEquals(fs.size, f.replace(packed, "test"))
+                assertTrue(java.io.File(dir, "ipfilter.dat").readBytes().contentEquals(text))
+                assertTrue(!java.io.File(dir, "ipfilter.dat.tmp").exists())
+                val rnd = Random(packed.size)
+                repeat(3000) {
+                    val i = rnd.nextInt(fs.size)
+                    val inside = fs[i] + rnd.nextLong(0, fe[i] - fs[i] + 1)
+                    val addr = java.net.InetAddress.getByAddress(ByteArray(4) { k -> (inside shr (24 - 8 * k)).toInt().toByte() })
+                    assertEquals(fr[i].ifEmpty { "filtre IP" }, f.match(addr, count = false))
+                }
+                // and the same once read back from the cache
+                val g = IpFilter(dir).also { it.load() }
+                assertTrue(g.loadedFromCache)
+                assertEquals(fs.size, g.size)
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+    }
+
+    /** A list left half unpacked by a killed app (about 50 MB) is deleted at the next start; the list stays. */
+    @Test fun a_list_left_half_unpacked_is_deleted_at_start() {
+        val dir = java.nio.file.Files.createTempDirectory("ipf326").toFile()
+        try {
+            IpFilter(dir).replace("1.2.3.0 - 1.2.3.255 , 0 , Premier\n".toByteArray(), "a")
+            java.io.File(dir, "ipfilter.dat.tmp").writeText("1.2.3.0 - 1.2")
+            val g = IpFilter(dir).also { it.load() }
+            assertTrue(!java.io.File(dir, "ipfilter.dat.tmp").exists())
+            assertEquals("Premier", g.match(java.net.InetAddress.getByName("1.2.3.4"), count = false))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    /** A page that is not a list leaves the filter in use, and no file half written. */
+    @Test fun a_page_instead_of_a_list_changes_nothing() {
+        val dir = java.nio.file.Files.createTempDirectory("ipf326").toFile()
+        try {
+            val f = IpFilter(dir)
+            f.replace("1.2.3.0 - 1.2.3.255 , 0 , Premier\n".toByteArray(), "a")
+            val refused = runCatching { f.replace("<html>erreur 404</html>".toByteArray(), "b") }
+            assertTrue(refused.isFailure)
+            assertEquals("Premier", f.match(java.net.InetAddress.getByName("1.2.3.4"), count = false))
+            assertTrue(!java.io.File(dir, "ipfilter.dat.tmp").exists())
+            assertEquals("1.2.3.0 - 1.2.3.255 , 0 , Premier\n", java.io.File(dir, "ipfilter.dat").readText())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun no_whole_text_in_memory_and_no_boxed_row() {
+        fun code(name: String) = java.io.File("src/main/kotlin/fr/lillite/partage/ed2k/$name").readText().lines()
+            .filterNot { it.trim().startsWith("*") || it.trim().startsWith("//") || it.trim().startsWith("/**") }.joinToString("\n")
+        val rows = code("IpFilterRows.kt")
+        assertTrue(!rows.contains("lineSequence") && !rows.contains("Regex(") && !rows.contains("String(text") && !rows.contains("HashMap<"))
+        val filter = code("IpFilter.kt")
+        assertTrue(!filter.contains("Regex(") && !filter.contains("sortedBy") && !filter.contains("readBytes()") && !filter.contains("readUpTo"))
     }
 }
