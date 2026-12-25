@@ -6,6 +6,7 @@
 #  - chaque document français de docs/ a sa version anglaise (.en.md), liées dans les deux sens ;
 #  - chaque lien relatif de docs/ mène à un fichier existant et à une ancre existante ;
 #  - docs/REGLAGES.md correspond aux réglages du code ;
+#  - les versions minimales forcées de docs/PROJETS.md sont celles de build.gradle.kts ;
 #  - aucun nouveau texte d'écran écrit en dur dans l'appli (cliquet config/textes-en-dur.txt) ;
 #  - la documentation publique ne contient rien des communautés privées (domaines et noms de
 #    trackers privés, passkeys, adresses IP réelles) ; les ressources de l'appli ne sont pas lues ;
@@ -41,6 +42,8 @@ jobs:
         run: .github/scripts/sans-commandes.sh python3 -m unittest discover -s .github/scripts -p "test_*.py" -v
       - name: Identifiants et dépendances documentés
         run: python3 .github/scripts/verifier-origines.py
+      - name: Versions minimales forcées de PROJETS.md égales à celles du build
+        run: python3 .github/scripts/verifier-versions-forcees.py
       - name: Aucun nouveau texte d'écran en dur (LG-10, cliquet config/textes-en-dur.txt)
         run: python3 .github/scripts/textes-en-dur.py
       - name: Fichiers de la communauté (README, modèle de PR, formulaires, robots décrits, OpenSSF, traduction)
