@@ -22,20 +22,39 @@ pret() {
   exit 1
 }
 
-en_francais() { adb shell am get-config 2>/dev/null | grep -q -- '-fr-rFR'; }
+# « config: mcc310-mnc260-fr-rFR-… », ou « config: fr-rFR-… » tant que la carte SIM n'est pas relue
+en_francais() { adb shell am get-config 2>/dev/null | grep -qE '(^|[ -])fr-rFR(-|$)'; }
 
 pret
 if ! en_francais; then
   adb root >/dev/null 2>&1 || true
   adb wait-for-device
+  if [ "$(adb shell id -u 2>/dev/null | tr -d '\r')" != 0 ]; then
+    echo "::error::adb root refusé par l'image de l'émulateur : impossible de mettre le téléphone en français."
+    exit 1
+  fi
+  # pas d'écran verrouillé au retour du système (le lanceur de l'émulateur ne le déverrouille qu'au démarrage)
+  adb shell locksettings set-disabled true >/dev/null 2>&1 || true
+  avant=$(adb shell pidof system_server 2>/dev/null | tr -d '\r')
   adb shell setprop persist.sys.locale fr-FR
   adb shell setprop ctl.restart zygote
-  # le système redémarre : sys.boot_completed reste à 1, d'où l'attente avant de revérifier
-  sleep 15
+  # sys.boot_completed reste à 1 pendant le redémarrage : on attend un system_server neuf (120 s au plus)
+  for _ in $(seq 1 60); do
+    sleep 2
+    apres=$(adb shell pidof system_server 2>/dev/null | tr -d '\r')
+    [ -n "$apres" ] && [ "$apres" != "$avant" ] && break
+  done
+  if [ -z "$apres" ] || [ "$apres" = "$avant" ]; then
+    echo "::error::Le système Android n'a pas redémarré après le passage en français."
+    exit 1
+  fi
   # les tests gardent les droits habituels d'adb (pas root)
   adb unroot >/dev/null 2>&1 || true
   adb wait-for-device
   pret
+  adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
+  adb shell input keyevent 82 >/dev/null 2>&1 || true
+  sleep 5
   if ! en_francais; then
     echo "::error::Le téléphone de l'émulateur n'est pas passé en français (persist.sys.locale = $(adb shell getprop persist.sys.locale | tr -d '\r'))."
     adb shell am get-config 2>/dev/null | head -3 || true

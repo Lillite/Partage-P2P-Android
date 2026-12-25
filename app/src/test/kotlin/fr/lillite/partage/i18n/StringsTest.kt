@@ -329,8 +329,8 @@ class StringsTest {
         assertEquals("fr", AppLanguage.resolve("", Locale.CANADA_FRENCH).language)
         // English is complete: an English phone gets the app in English (LG-2).
         assertEquals("en", AppLanguage.resolve("", Locale.US).language)
-        // A phone in a language the app does not speak gets English, not French.
-        assertEquals("en", AppLanguage.resolve("", Locale.GERMANY).language)
+        // A phone in another language keeps French, the language Android itself falls back to (res/values).
+        assertEquals("fr", AppLanguage.resolve("", Locale.GERMANY).language)
         assertEquals(setOf("fr", "en"), AppLanguage.READY)
         // An explicit choice is always followed.
         assertEquals("en", AppLanguage.resolve("en", Locale.FRANCE).language)
