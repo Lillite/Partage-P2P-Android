@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.services.storage.TestStorage
@@ -39,6 +41,7 @@ import fr.lillite.partage.bittorrent.CreateRequest
 import fr.lillite.partage.ui.Hinge
 import fr.lillite.partage.ui.TorrentsScreen
 import fr.lillite.partage.ui.rememberHinge
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -113,6 +116,8 @@ class GrandsEcransTest {
         listOf("light" to "clair", "dark" to "sombre").forEach { (theme, nom) ->
             vu = null
             brut = null
+            sansCycle = null
+            horsCompose = null
             montrer(theme) {
                 Sonde()
                 TorrentsScreen(vm, Modifier)
@@ -121,7 +126,15 @@ class GrandsEcransTest {
             compose.onAllNodes(hasText("Album de test")).onFirst().assertExists()
             // a 60 px hinge in the middle of the window, half open: the phone held as a book
             val pli = FoldingFeature(ctx, size = 60, state = Pli.State.HALF_OPENED, orientation = Pli.Orientation.VERTICAL)
-            publier("charnière vue par l'écran ($nom)", TestWindowLayoutInfo(listOf(pli))) { vu != null }
+            // a reader outside Compose, on its own thread: tells a lost sending from a screen that does not read
+            val lecteur = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+                WindowInfoTracker.getOrCreate(ctx).windowLayoutInfo(ctx).collect { horsCompose = it }
+            }
+            try {
+                publier("charnière vue par l'écran ($nom)", TestWindowLayoutInfo(listOf(pli))) { vu != null }
+            } finally {
+                lecteur.cancel()
+            }
             compose.onAllNodes(hasText("Album de test")).onFirst().performClick()
             try {
                 attendre("détail à côté de la liste ($nom)") { present("detail-cote") }
@@ -155,7 +168,10 @@ class GrandsEcransTest {
             if (runCatching(ok).getOrDefault(false)) return
             if (SystemClock.elapsedRealtime() > limite) {
                 val suivi = runCatching { WindowInfoTracker.getOrCreate(ctx)::class.java.name }.getOrElse { it.toString() }
-                throw AssertionError("$quoi : rien après 20 s ; publié : $info ; reçu par WindowManager : $brut ; lu : $vu ; suivi de la fenêtre : $suivi")
+                throw AssertionError(
+                    "$quoi : rien après 20 s ; publié : $info ; sonde : $sonde ; reçu avec le cycle de vie : $brut ; sans : $sansCycle ; " +
+                        "hors Compose : $horsCompose ; lu par rememberHinge : $vu ; suivi de la fenêtre : $suivi ; activité : ${ctx.lifecycle.currentState}",
+                )
             }
             SystemClock.sleep(200L)
         }
@@ -166,13 +182,29 @@ class GrandsEcransTest {
 
     @Volatile private var vu: Hinge? = null
 
+    /** The same flow read without the lifecycle (collectAsState), and outside Compose: where a sending is lost. */
+    @Volatile private var sansCycle: WindowLayoutInfo? = null
+
+    @Volatile private var horsCompose: WindowLayoutInfo? = null
+
+    @Volatile private var sonde = "pas composée"
+
     @Composable
     private fun Sonde() {
-        val activite = LocalActivity.current ?: return
-        val info by remember(activite) { WindowInfoTracker.getOrCreate(activite).windowLayoutInfo(activite) }.collectAsStateWithLifecycle(null)
+        val activite = LocalActivity.current
+        if (activite == null) {
+            SideEffect { sonde = "LocalActivity nul" }
+            return
+        }
+        val flux = remember(activite) { WindowInfoTracker.getOrCreate(activite).windowLayoutInfo(activite) }
+        val info by flux.collectAsStateWithLifecycle(null)
+        val simple by flux.collectAsState(null)
         val charniereVue by rememberHinge()
+        val cycle = LocalLifecycleOwner.current.lifecycle.currentState
         SideEffect {
+            sonde = "composée, cycle $cycle"
             brut = info
+            sansCycle = simple
             vu = charniereVue
         }
     }
