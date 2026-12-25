@@ -50,7 +50,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Tests du générateur
-        run: python3 -m unittest discover -v -s .github/scripts/tests -p test_site.py
+        run: .github/scripts/sans-commandes.sh python3 -m unittest discover -v -s .github/scripts/tests -p test_site.py
       - name: Données des tableaux (branche tableaux, lecture seule)
         run: |
           mkdir donnees

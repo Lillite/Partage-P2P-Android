@@ -153,6 +153,66 @@ def lire_reference(dossier: str) -> tuple[dict, int]:
     return {k: mediane([e[k] for e in executions if k in e]) for k in cles}, len(executions)
 
 
+# PF-H9 : avec --meme-machine, la référence a été mesurée sur la même machine, dans le même passage.
+# Les temps ne sont alors pas corrigés : l'étalon n'y serait que du bruit. Un écart de l'étalon entre
+# les deux côtés au-delà de DERIVE_MAX dit seulement que la machine a changé de vitesse en cours de passage.
+DERIVE_MAX = 0.10
+
+
+def ecarts(actuelles: dict, reference: dict, facteur: float | None):
+    """(test, mesure, valeur, référence, écart brut, écart corrigé, écart jugé) pour chaque mesure suivie."""
+    for (nom, metrique), v in sorted(actuelles.items()):
+        ref = reference.get((nom, metrique))
+        if not ref or (nom, metrique) == ETALON:
+            yield nom, metrique, v, ref, None, None, None
+            continue
+        # Le retard des images est souvent négatif (marge avant l'échéance) : l'écart se rapporte
+        # à sa valeur absolue, sinon une marge plus grande (-8 → -10 ms) passait pour +23 % (PR 321).
+        brut = (v - ref) / abs(ref)
+        rc = (corrigee(metrique, v, facteur) - ref) / abs(ref)
+        yield nom, metrique, v, ref, brut, rc, ecart_juge(nom, metrique, brut, rc)
+
+
+def a_reverifier(actuelles: dict, reference: dict, facteur: float | None) -> list[str]:
+    """
+    PF-H9 sur une PR : les tests à mesurer aussi sur la référence, à machine égale, parce que la
+    comparaison avec les exécutions passées de main les dit dégradés. L'étalon en fait partie dès
+    qu'il y a un test, pour voir si la machine a changé de vitesse entre les deux mesures.
+    """
+    # Pour choisir, le plus grand des deux écarts : une lenteur qu'une machine rapide cache dans
+    # l'écart brut, ou qu'une machine lente gonfle, est revérifiée ; c'est la machine égale qui juge.
+    # Une mesure sans historique est revérifiée aussi : rien d'autre ne pourrait la juger.
+    tests = set()
+    for nom, metrique, _, ref, brut, rc, _ in ecarts(actuelles, reference, facteur):
+        if (nom, metrique) == ETALON:
+            continue
+        if ref is None or max(brut, rc) > seuil(metrique):
+            tests.add(nom)
+    tests.discard(ETALON[0])
+    return sorted(tests) + [ETALON[0]] if tests else []
+
+
+def lire_tests(dossier: str | None) -> set:
+    """Les tests mesurés sur la référence (tests.txt), quand seuls certains l'ont été."""
+    if not dossier:
+        return set()
+    f = pathlib.Path(dossier) / "tests.txt"
+    try:
+        return {ligne.strip() for ligne in f.read_text().splitlines() if ligne.strip()}
+    except OSError:
+        return set()
+
+
+def option(args: list, nom: str) -> str | None:
+    """Valeur de « nom DOSSIER », retirée de args."""
+    if nom not in args:
+        return None
+    i = args.index(nom)
+    valeur = args[i + 1] if i + 1 < len(args) else None
+    del args[i:i + 2]
+    return valeur
+
+
 # GitHub ne garde que 10 annotations de chaque niveau par étape : au-delà, les suivantes sont
 # perdues, et le robot « Tests instables signalés » ne peut plus garantir qu'aucune rechute n'a
 # été perdue dans le job (il échoue à 10 avertissements). Les premières restent chacune une
@@ -181,9 +241,27 @@ def annoncer(niveau: str, messages: list, sortie=sys.stderr) -> None:
 
 
 def main() -> None:
-    actuelles = lire(sys.argv[1])
-    reference, n = lire_reference(sys.argv[2]) if len(sys.argv) > 2 else ({}, 0)
-    facteur = facteur_machine(actuelles, reference)
+    args = sys.argv[1:]
+    meme_machine = "--meme-machine" in args
+    liste = "--a-reverifier" in args
+    args = [a for a in args if a not in ("--meme-machine", "--a-reverifier")]
+    # PF-H9 : ces tests ont été revérifiés sur la référence, à machine égale (tableau suivant).
+    dossier_ref = option(args, "--reverifies")
+    # Seulement les tests vraiment mesurés sur la référence : un test listé mais sans mesure garde son alerte.
+    reverifies = lire_tests(dossier_ref) & {nom for nom, _ in lire(dossier_ref)} if dossier_ref else set()
+    actuelles = lire(args[0])
+    reference, n = lire_reference(args[1]) if len(args) > 1 else ({}, 0)
+    facteur = None if meme_machine else facteur_machine(actuelles, reference)
+    if liste:
+        print("\n".join(a_reverifier(actuelles, reference, facteur)))
+        return
+    # Référence partielle (seuls les tests suspects mesurés) : le tableau ne montre qu'eux.
+    partielle = meme_machine and bool(lire_tests(args[1] if len(args) > 1 else None))
+    if meme_machine and actuelles.get(ETALON) and reference.get(ETALON):
+        derive = actuelles[ETALON] / reference[ETALON] - 1
+        if abs(derive) > DERIVE_MAX:
+            print(f"::notice::Étalon {derive:+.0%} entre cette version et la référence, mesurées sur la même machine : "
+                  "sa vitesse a changé pendant le passage, les écarts sont à lire avec prudence.", file=sys.stderr)
     print("## Performances (émulateur, médianes)\n")
     if not reference:
         print("Pas encore de mesures de main pour comparer : celles-ci serviront de référence.\n")
@@ -194,30 +272,34 @@ def main() -> None:
               "par rapport à la référence ; les temps sont jugés après correction.\n")
     print("| Mesure | Test | Cette version | main | Écart brut | Écart corrigé |")
     print("|---|---|---:|---:|---:|---:|")
-    degrades, expliques = [], []
-    for (nom, metrique), v in sorted(actuelles.items()):
-        ref = reference.get((nom, metrique))
-        brut = ecart = ""
-        if ref and (nom, metrique) != ETALON:
-            brut = f"{(v - ref) / ref:+.0%}"
-            rc = (corrigee(metrique, v, facteur) - ref) / ref
-            r = ecart_juge(nom, metrique, (v - ref) / ref, rc)
-            ecart = f"{rc:+.0%}"
-            if r > seuil(metrique):
-                ecart += " (dégradé)"
+    degrades, expliques, revus = [], [], []
+    for nom, metrique, v, ref, brut, rc, r in ecarts(actuelles, reference, facteur):
+        if partielle and ref is None:
+            continue
+        texte_brut = texte = ""
+        if r is not None:
+            texte_brut = f"{brut:+.0%}"
+            texte = f"{rc:+.0%}"
+            if r > seuil(metrique) and nom in reverifies:
+                # Rien n'est caché : l'écart reste au tableau, le verdict est celui de la machine égale.
+                texte += " (revérifié)"
+                revus.append(f"{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%} contre les exécutions passées de main) : "
+                             "revérifié à machine égale, voir le tableau suivant.")
+            elif r > seuil(metrique):
+                texte += " (dégradé)"
                 degrades.append(f"{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%} après correction)")
             elif r < -seuil(metrique):
-                ecart += " (mieux)"
-            if r <= seuil(metrique) and (v - ref) / ref > seuil(metrique):
+                texte += " (mieux)"
+            if r <= seuil(metrique) and brut > seuil(metrique):
                 # Rien n'est caché : l'écart brut dépasse le seuil, la correction l'explique.
-                expliques.append(f"{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({(v - ref) / ref:+.0%} brut, "
+                expliques.append(f"{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({brut:+.0%} brut, "
                                  f"{r:+.0%} après correction de la vitesse de la machine)")
         elif ref:
-            brut = f"{(v - ref) / ref:+.0%}"
-            ecart = "étalon"
-        print(f"| {libelle(metrique)} | {nom} | {v:.1f} | {f'{ref:.1f}' if ref is not None else '–'} | {brut} | {ecart} |")
+            texte_brut = f"{(v - ref) / abs(ref):+.0%}"
+            texte = "étalon"
+        print(f"| {libelle(metrique)} | {nom} | {v:.1f} | {f'{ref:.1f}' if ref is not None else '–'} | {texte_brut} | {texte} |")
     annoncer("warning", degrades)
-    annoncer("notice", expliques)
+    annoncer("notice", revus + expliques)
     sans = actuelles.get(("demarrageSansProfil", "timeToInitialDisplayMs"))
     avec = actuelles.get(("demarrageAvecProfil", "timeToInitialDisplayMs"))
     if sans and avec:

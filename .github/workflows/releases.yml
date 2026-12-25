@@ -51,7 +51,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Tests du cahier RL (un test par ligne)
-        run: python3 -m unittest discover -s .github/scripts -p 'test_releases.py' -v
+        run: .github/scripts/sans-commandes.sh python3 -m unittest discover -s .github/scripts -p 'test_releases.py' -v
       - name: Traduction anglaise des nouveautés (avertissement seulement)
         run: python3 .github/scripts/releases.py traduction
       - name: Essai à blanc sur les vraies releases (rien n'est publié)
@@ -74,7 +74,7 @@ jobs:
           persist-credentials: false
       - name: Tests du cahier RL
         id: tests
-        run: python3 -m unittest discover -s .github/scripts -p 'test_releases.py'
+        run: .github/scripts/sans-commandes.sh python3 -m unittest discover -s .github/scripts -p 'test_releases.py'
       - name: Remettre les releases dans l'ordre (étiquettes sur 5 chiffres)
         env:
           # Poser une étiquette sur un ancien commit exige le droit Workflows, que le jeton d'Actions n'a

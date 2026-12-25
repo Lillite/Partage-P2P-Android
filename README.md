@@ -72,7 +72,7 @@ du site en donne la vue d'ensemble.
   nzb360…), coupée par défaut.
 - **Protection** : verrou de l'appli, coupure si le VPN tombe, journal nettoyé de toute donnée
   sensible, sauvegarde chiffrée.
-- **Langues** : français et anglais (traduction en cours, voir [docs/TRADUIRE.md](docs/TRADUIRE.md)).
+- **Langues** : français et anglais, au choix ou selon la langue du téléphone (voir [docs/TRADUIRE.md](docs/TRADUIRE.md)).
 
 ## Sécurité et vie privée
 

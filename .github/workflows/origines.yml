@@ -38,7 +38,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Tests des contrôles (cas pièges)
-        run: python3 -m unittest discover -s .github/scripts -p "test_*.py" -v
+        run: .github/scripts/sans-commandes.sh python3 -m unittest discover -s .github/scripts -p "test_*.py" -v
       - name: Identifiants et dépendances documentés
         run: python3 .github/scripts/verifier-origines.py
       - name: Aucun nouveau texte d'écran en dur (LG-10, cliquet config/textes-en-dur.txt)
