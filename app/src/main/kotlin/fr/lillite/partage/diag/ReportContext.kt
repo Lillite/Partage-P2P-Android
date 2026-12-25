@@ -2,6 +2,7 @@ package fr.lillite.partage.diag
 
 import android.app.ActivityManager
 import android.content.pm.ApplicationInfo
+import android.content.res.Resources
 import android.os.Build
 import android.os.Debug
 import android.os.PowerManager
@@ -10,10 +11,12 @@ import android.os.SystemClock
 import fr.lillite.partage.PartageApp
 import fr.lillite.partage.UserSettings
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.i18n.AppLanguage
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.util.Locale
 
 /**
  * The state of the app at a given moment (JR-33), joined to every crash and bug report:
@@ -32,6 +35,13 @@ object ReportContext {
         else -> "publiée"
     }
 
+    /**
+     * CF-62 (LG-9): the language the app speaks, the choice that led to it and the phone's own
+     * language, so a report about a text can be read in the right language at once.
+     */
+    fun languageLine(chosen: String, active: Locale, phone: Locale): String =
+        "${active.toLanguageTag()} (choix : ${chosen.ifEmpty { "automatique" }}, téléphone : ${phone.toLanguageTag()})"
+
     fun build(app: PartageApp): String = buildString {
         fun line(k: String, v: Any?) { append(k).append(" : ").append(v).append('\n') }
         runCatching {
@@ -43,6 +53,12 @@ object ReportContext {
         line("Appareil", "${Build.MANUFACTURER} ${Build.MODEL}")
         line("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         line("ABI", Build.SUPPORTED_ABIS.joinToString())
+        runCatching {
+            // the phone's language from the system's own resources: Locale.getDefault() follows the app's choice
+            val phone = Resources.getSystem().configuration.locales[0] ?: Locale.getDefault()
+            val chosen = AppLanguage.chosen(app)
+            line("Langue", languageLine(chosen, AppLanguage.resolve(chosen, phone), phone))
+        }
         line("Session du journal", Journal.session)
         line("Lancée depuis", "${(SystemClock.uptimeMillis() - Process.getStartUptimeMillis()) / 60_000} min")
         runCatching {
