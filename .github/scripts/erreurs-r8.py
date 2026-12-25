@@ -17,6 +17,9 @@ import sys
 
 PAQUET = "fr.lillite.partage"
 DEMARRAGE = re.compile(r"Start proc (\d+):" + re.escape(PAQUET) + r"(?::[\w.]+)?/")
+# Fin d'un processus de l'appli : son pid ne compte plus (il peut être réutilisé par un autre).
+FIN = re.compile(r"Process " + re.escape(PAQUET) + r"(?::[\w.]+)? \(pid (\d+)\) has died|Killing (\d+):"
+                 + re.escape(PAQUET) + r"(?::[\w.]+)?/")
 # Format « threadtime » : date heure pid tid niveau étiquette: message
 LIGNE = re.compile(r"^\S+\s+\S+\s+(\d+)\s+(\d+)\s+([VDIWEF])\s+(.*)$")
 ERREURS = re.compile("|".join([
@@ -26,6 +29,7 @@ ERREURS = re.compile("|".join([
     r"Rejecting re-init on previously-failed class", r"VerifyError",
     r"SerializationException", r"MissingFieldException",
     r"UnsatisfiedLinkError", r"JNI DETECTED ERROR", r"No implementation found for",
+    r"IllegalAccessError", r"InstantiationException", r"ServiceConfigurationError",
 ]))
 SUITE = re.compile(r"\s*(at |Caused by: |\.\.\. \d+ more|Suppressed: )")
 # GitHub garde 10 annotations d'erreur par étape : au-delà de 3, une seule cite les autres.
@@ -47,13 +51,24 @@ def connues(texte: str) -> list:
 
 def releve(journal: str, liste: list) -> tuple[list, list]:
     """([(ligne, suite de pile)] non expliquées, [(ligne, raison)] connues) des processus de l'appli."""
-    pids = set(DEMARRAGE.findall(journal))
+    # Un pid ne compte que de sa ligne « Start proc » à la fin de son processus.
     lignes = journal.splitlines()
+    actifs, vues = set(), set()
     restes, expliquees, lues = [], [], set()
     for i, l in enumerate(lignes):
+        d = DEMARRAGE.search(l)
+        if d:
+            actifs.add(d.group(1))
+        f = FIN.search(l)
+        if f:
+            actifs.discard(f.group(1) or f.group(2))
         m = LIGNE.match(l)
-        if i in lues or not m or m.group(1) not in pids or not ERREURS.search(m.group(4)):
+        if i in lues or not m or m.group(1) not in actifs or not ERREURS.search(m.group(4)):
             continue
+        # adb relancé recopie le tampon : une même ligne n'est comptée qu'une fois.
+        if l in vues:
+            continue
+        vues.add(l)
         # La suite de la pile : les lignes suivantes du même fil qui la continuent (« at … »,
         # « Caused by: … », « … N more »), lues ici pour ne pas compter une cause comme une autre erreur.
         suite = []

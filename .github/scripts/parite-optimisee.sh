@@ -157,7 +157,9 @@ while read -r graine gestes _; do
 done < .github/scripts/graines-singe.txt
 singe "$SEED" 3000
 
+sleep 2  # les dernières lignes du journal arrivent avant l'arrêt de sa copie
 kill "$logcat" 2>/dev/null || true
+wait "$logcat" 2>/dev/null || true
 # 7. Erreurs de classe, de méthode, de champ, de sérialisation ou JNI que l'appli a rattrapées sans
 # planter (R8 a pu retirer ou renommer ce qu'elle cherche) : relevées dans tout le journal du parcours
 # et du singe, processus de l'appli seulement.

@@ -38,10 +38,25 @@ class ErreursR8(unittest.TestCase):
         self.assertFalse(any("com.autre.Appli" in m for m in messages))  # pid 777, pas l'appli
         self.assertTrue(any("MissingFieldException" in m for m in messages))  # processus :i2p compris
 
+    def test_pid_compte_de_son_demarrage_a_sa_fin(self):
+        journal = "\n".join([
+            "12-25 03:00:00.000  4242  4250 W System.err: java.lang.NoSuchMethodError: avant le démarrage",
+            "12-25 03:00:00.500   500   520 I ActivityManager: Start proc 4242:fr.lillite.partage/u0a85 for pre-top-activity {fr.lillite.partage/fr.lillite.partage.MainActivity}",
+            "12-25 03:00:01.000  4242  4250 W System.err: java.lang.NoSuchMethodError: pendant",
+            "12-25 03:00:02.000   500   520 I ActivityManager: Process fr.lillite.partage (pid 4242) has died: fg  TOP",
+            "12-25 03:00:03.000  4242  4250 W System.err: java.lang.NoSuchMethodError: pid réutilisé",
+            "12-25 03:00:04.000   500   520 I ActivityManager: Start proc 4300:fr.lillite.partage:i2p/u0a85 for service",
+            "12-25 03:00:05.000   500   520 I ActivityManager: Killing 4300:fr.lillite.partage:i2p/u0a85 (adj 900): empty",
+            "12-25 03:00:06.000  4300  4301 W System.err: java.lang.NoSuchMethodError: après la fin",
+            "12-25 03:00:01.000  4242  4250 W System.err: java.lang.NoSuchMethodError: pendant",
+        ]) + "\n"
+        restes, _ = r8.releve(journal, [])
+        self.assertEqual(["pendant"], [l.rsplit(": ", 1)[1] for l, _ in restes])  # doublon compris une fois
+
     def test_suite_de_la_pile_du_meme_fil(self):
         restes, _ = r8.releve(JOURNAL, [])
         _, suite = restes[0]
-        self.assertEqual(4, len(suite))  # la cause fait partie de la même erreur, pas une de plus
+        self.assertEqual(4, len(suite))  # (journal de base)  # la cause fait partie de la même erreur, pas une de plus
         self.assertIn("BaseDexClassLoader", suite[0])
         self.assertIn("fr.lillite.partage.Exemple", suite[1])
         self.assertIn("Caused by", suite[2])
