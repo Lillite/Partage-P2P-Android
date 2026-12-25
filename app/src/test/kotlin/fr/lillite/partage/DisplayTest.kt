@@ -282,7 +282,7 @@ class DisplayTest {
     }
 
     @Test fun af29Documentation() {
-        val origines = repo("docs/ORIGINES.md").readText()
+        val origines = repo("docs/origines/AF.md").readText() // famille AF de docs/ORIGINES.md
         (1..30).forEach { assertTrue("AF-$it", origines.contains("| AF-$it |")) }
         assertTrue(repo("docs/PROJETS.md").readText().contains("material-color-utilities"))
         assertTrue(repo("docs/REGLAGES.md").readText().contains("DisplaySettings"))

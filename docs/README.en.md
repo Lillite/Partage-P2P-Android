@@ -57,7 +57,7 @@ A feature, an eMule mod, a BitTorrent client or a project missing from these doc
 
 ## Update rules (for every pull request)
 
-1. Every feature added or changed has its row in [ORIGINES.md](ORIGINES.md), with its requirements-document identifier. Every identifier cited in the code must appear there.
+1. Every feature added or changed has its row in [ORIGINES.md](ORIGINES.md), written in the file of its family (`docs/origines/XX.md`), with its requirements-document identifier. Every identifier cited in the code must appear there.
 2. Every dependency, GitHub Action, Docker image or native component added or upgraded is recorded in [PROJETS.md](PROJETS.md); every native patch in [CORRECTIFS.md](CORRECTIFS.md) ([English](CORRECTIFS.en.md)); every setting in [REGLAGES.md](REGLAGES.md) (regenerated); every major choice in an [ADR](adr/README.en.md); every protocol extension (`PP…` tag, private opcode, UDP packet) in [specs/](specs/README.en.md), with a hexadecimal example checked by `SpecExamplesTest`.
 3. Every French document has its English version (`.en.md`), kept up to date with it, except the single-source references and bilingual documents listed above.
 4. No information about private communities in the documentation: no name, domain, address, screenshot of an account, passkey or private result; examples use documentation IP addresses (192.0.2.x, 198.51.100.x, 203.0.113.x) and made-up nicknames and hashes.

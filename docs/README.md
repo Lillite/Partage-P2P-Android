@@ -63,8 +63,8 @@ jamais inventée : elle est listée dans la section « Origine non retrouvée »
 
 ## Règles de mise à jour (pour chaque pull request)
 
-1. Toute fonction ajoutée ou modifiée a sa ligne dans [ORIGINES.md](ORIGINES.md), avec son
-   identifiant de cahier. Tout identifiant cité dans le code doit y figurer.
+1. Toute fonction ajoutée ou modifiée a sa ligne dans [ORIGINES.md](ORIGINES.md), écrite dans le fichier de sa
+   famille (`docs/origines/XX.md`), avec son identifiant de cahier. Tout identifiant cité dans le code doit y figurer.
 2. Toute dépendance, action GitHub, image Docker ou composant natif ajouté ou mis à jour est
    reporté dans [PROJETS.md](PROJETS.md) ; tout correctif natif dans [CORRECTIFS.md](CORRECTIFS.md) ;
    tout réglage dans [REGLAGES.md](REGLAGES.md) (régénéré) ; tout grand choix dans un [ADR](adr/README.md) ;

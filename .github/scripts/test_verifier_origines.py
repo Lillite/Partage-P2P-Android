@@ -20,10 +20,16 @@ def charger(nom, fichier):
 
 
 origines = charger("verifier_origines", "verifier-origines.py")
+familles_mod = charger("origines_familles", "origines_familles.py")
 confid = charger("verifier_confidentialite", "verifier-confidentialite.py")
 
 
 def ecrire(racine, chemin, texte):
+    if chemin == "docs/ORIGINES.md":
+        # Écrit comme dans le dépôt : chaque section « ## XX » dans docs/origines/XX.md (origines_familles).
+        texte, familles = familles_mod.separer(texte)
+        for famille, contenu in familles.items():
+            ecrire(racine, "docs/origines/%s.md" % famille, contenu)
     complet = os.path.join(racine, chemin)
     os.makedirs(os.path.dirname(complet), exist_ok=True)
     with open(complet, "w", encoding="utf-8") as f:
@@ -582,8 +588,7 @@ class TestResumeOrigines(unittest.TestCase):
         self.assertTrue(any("écartées" in e for e in origines.resume_incoherent(ecrit)))
 
     def test_vrai_document_coherent(self):
-        with open(os.path.join(ICI, "..", "..", "docs", "ORIGINES.md"), encoding="utf-8") as fh:
-            self.assertEqual(origines.resume_incoherent(fh.read()), [])
+        self.assertEqual(origines.resume_incoherent(familles_mod.assembler(os.path.join(ICI, "..", ".."))), [])
 
 
 reglages = charger("reglages", "reglages.py")

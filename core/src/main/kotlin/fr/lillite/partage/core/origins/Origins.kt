@@ -123,6 +123,27 @@ class Origins(
     }
 
     companion object {
+        private val FAMILY_LINE = Regex("""^Lignes de cette famille : \[origines/([A-Z]+)\.md]\(origines/\1\.md\)\.$""")
+        private val FAMILY_TITLE = Regex("""^# Famille ([A-Z]+) de docs/ORIGINES\.md$""")
+
+        /**
+         * docs/ORIGINES.md whole again: each line « Lignes de cette famille : [origines/XX.md](origines/XX.md). »
+         * is replaced by docs/origines/XX.md, without its « # Famille XX … » title, the blank line after it,
+         * and the « ../ » that starts its relative links. Same rule as .github/scripts/origines_familles.py
+         * (OriginsAssemblyTest and test_origines_familles.py read the same example). [family] gives the text
+         * of a family file, or null; a missing or malformed one is an error, never a silent gap.
+         */
+        fun assemble(origines: String, family: (String) -> String?): String =
+            origines.split("\n").joinToString("\n") { line ->
+                val code = FAMILY_LINE.find(line)?.groupValues?.get(1) ?: return@joinToString line
+                val text = family(code) ?: error("docs/origines/$code.md introuvable (renvoyé par docs/ORIGINES.md)")
+                val lines = text.split("\n")
+                check(FAMILY_TITLE.find(lines[0])?.groupValues?.get(1) == code && lines.size >= 2 && lines[1].isEmpty()) {
+                    "docs/origines/$code.md doit commencer par « # Famille $code de docs/ORIGINES.md » puis une ligne vide"
+                }
+                lines.drop(2).joinToString("\n").removeSuffix("\n").replace("](../", "](")
+            }
+
         fun countsOf(list: List<Feature>): Counts {
             val by = list.groupingBy { it.kind }.eachCount()
             return Counts(

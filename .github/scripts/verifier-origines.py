@@ -34,6 +34,20 @@ Sortie : 0 si tout va bien, 1 sinon, avec la liste exacte de ce qui manque.
 """
 import os, re, sys, urllib.parse, urllib.request
 
+
+
+def _charger_origines_familles():
+    """origines_familles.py, voisin de ce script, chargé sans toucher à sys.path (les tests de
+    .github/scripts/tests/ ont des noms communs avec ceux de .github/scripts/)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("origines_familles", os.path.join(os.path.dirname(os.path.abspath(__file__)), "origines_familles.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+origines_familles = _charger_origines_familles()  # docs/ORIGINES.md assemblé depuis docs/origines/<FAMILLE>.md
+
 # P-n est trop court pour être cherché partout : seulement de P-1 à P-8, suivi
 # d'une ponctuation ou d'une fin de ligne. Un identifiant peut finir une phrase
 # (« voir CF-12. ») ; « BU-1.2 » est un numéro de version, pas un identifiant.
@@ -524,10 +538,74 @@ def resume_faux(origines):
     return erreurs
 
 
-def verifier(racine, tester_liens=False, sortie=sys.stdout):
+def familles_mal_rangees(racine):
+    """docs/ORIGINES.md et docs/origines/ : chaque titre « ## XX » de famille renvoie, par une seule
+    ligne, à son fichier docs/origines/XX.md ; chaque fichier de famille est renvoyé une fois ; les
+    familles (titres et tableau du résumé) sont rangées par ordre alphabétique, pour qu'une nouvelle
+    famille s'insère à sa place et que deux PR ne se disputent plus la fin du document."""
     erreurs = []
     with open(os.path.join(racine, "docs", "ORIGINES.md"), encoding="utf-8") as fh:
-        origines = fh.read()
+        brut = fh.read()
+    lignes = brut.split("\n")
+    renvoyees = origines_familles.familles_renvoyees(brut)
+    titres = [l[3:].strip() for l in lignes if re.match(r"^## [A-Z]{1,4}\s*$", l)]
+    for i, l in enumerate(lignes):
+        m = re.match(r"^## ([A-Z]{1,4})\s*$", l)
+        if m and (i + 2 >= len(lignes) or lignes[i + 1] != "" or
+                  origines_familles.LIGNE_FAMILLE.match(lignes[i + 2]) is None or
+                  origines_familles.LIGNE_FAMILLE.match(lignes[i + 2]).group(1) != m.group(1) or
+                  (i + 3 < len(lignes) and lignes[i + 3] != "")):
+            erreurs.append("docs/ORIGINES.md, famille %s : sous son titre, une ligne vide puis seulement "
+                           "« Lignes de cette famille : [origines/%s.md](origines/%s.md). » ; ses lignes vont dans "
+                           "docs/origines/%s.md" % (m.group(1), m.group(1), m.group(1), m.group(1)))
+    for fam in sorted({f for f in renvoyees if renvoyees.count(f) > 1}):
+        erreurs.append("docs/ORIGINES.md renvoie plusieurs fois à docs/origines/%s.md" % fam)
+    if titres != sorted(titres):
+        rang = next(i for i in range(1, len(titres)) if titres[i - 1] > titres[i])
+        erreurs.append("docs/ORIGINES.md : familles pas rangées par ordre alphabétique : « ## %s » doit venir avant « ## %s »"
+                       % (titres[rang], titres[rang - 1]))
+    resume = [re.sub(r"^\[(\w+)\].*$", r"\1", ligne[0]) for ligne in (tableau_resume(brut) or []) if ligne and ligne[0].startswith("[")]
+    if resume and resume != sorted(resume):
+        rang = next(i for i in range(1, len(resume)) if resume[i - 1] > resume[i])
+        erreurs.append("Résumé de docs/ORIGINES.md : familles pas rangées par ordre alphabétique : %s doit venir avant %s"
+                       % (resume[rang], resume[rang - 1]))
+    dossier = os.path.join(racine, "docs", "origines")
+    fichiers = sorted(f[:-3] for f in os.listdir(dossier) if f.endswith(".md")) if os.path.isdir(dossier) else []
+    for fam in fichiers:
+        if fam not in renvoyees:
+            erreurs.append("docs/origines/%s.md n'est renvoyé par aucun titre « ## %s » de docs/ORIGINES.md (ses lignes "
+                           "ne seraient lues par personne)" % (fam, fam))
+            continue
+        with open(os.path.join(dossier, fam + ".md"), encoding="utf-8") as fh:
+            texte = fh.read()
+        for ligne in texte.split("\n")[1:]:
+            if re.match(r"^#{1,6} ", ligne):
+                erreurs.append("docs/origines/%s.md : titre « %s » interdit après la 1re ligne (il couperait la section "
+                               "de la famille dans le document assemblé)" % (fam, ligne))
+        for cible in cibles(texte):
+            if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", cible) or cible.startswith(("//", "#")):
+                continue
+            if not cible.startswith("../"):
+                erreurs.append("docs/origines/%s.md : lien relatif « %s » à écrire depuis docs/origines/ (« ../%s »)"
+                               % (fam, cible, cible))
+            elif not os.path.exists(os.path.normpath(os.path.join(dossier, urllib.parse.unquote(cible.partition("#")[0])))):
+                erreurs.append("Lien cassé dans docs/origines/%s.md : %s" % (fam, cible))
+    return erreurs
+
+
+def lire_origines(racine):
+    """docs/ORIGINES.md complet, ses familles remises à leur place (origines_familles.assembler)."""
+    return origines_familles.assembler(racine)
+
+
+def verifier(racine, tester_liens=False, sortie=sys.stdout):
+    erreurs = []
+    try:
+        origines = lire_origines(racine)
+    except ValueError as e:
+        print("::error::%s" % e if os.environ.get("GITHUB_ACTIONS") else str(e), file=sortie)
+        return 1
+    erreurs += familles_mal_rangees(racine)
     with open(os.path.join(racine, "docs", "PROJETS.md"), encoding="utf-8") as fh:
         projets = fh.read()
     connus = ids_documentes(origines)
@@ -581,7 +659,6 @@ def verifier(racine, tester_liens=False, sortie=sys.stdout):
 if __name__ == "__main__":
     racine = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     if "--resume" in sys.argv:
-        with open(os.path.join(racine, "docs", "ORIGINES.md"), encoding="utf-8") as fh:
-            print(resume_markdown(fh.read()), end="")
+        print(resume_markdown(lire_origines(racine)), end="")
         sys.exit(0)
     sys.exit(verifier(racine, tester_liens="--liens" in sys.argv))

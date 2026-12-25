@@ -779,7 +779,7 @@ class SiteTest(unittest.TestCase):
     def test_si53_documentation_du_site(self):
         for f in ("SITE.md", "SITE.en.md"):
             self.assertTrue((DEPOT / "docs" / f).is_file())
-        origines = (DEPOT / "docs" / "ORIGINES.md").read_text(encoding="utf-8")
+        origines = (DEPOT / "docs" / "origines" / "SI.md").read_text(encoding="utf-8")  # famille SI d'ORIGINES.md
         for i in range(1, 66):
             self.assertIn(f"| SI-{i} |", origines)
 

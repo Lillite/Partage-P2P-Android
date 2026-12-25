@@ -224,6 +224,10 @@ abstract class DocsOrigines : DefaultTask() {
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val sources: ConfigurableFileCollection
 
+    /** docs/origines/<FAMILLE>.md: each family of ORIGINES.md, put back in place by Origins.assemble. */
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val families: ConfigurableFileCollection
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
@@ -233,12 +237,14 @@ abstract class DocsOrigines : DefaultTask() {
         dir.deleteRecursively()
         dir.mkdirs()
         sources.files.forEach { f -> f.copyTo(dir.resolve(f.name), overwrite = true) }
+        families.files.forEach { f -> f.copyTo(dir.resolve("origines/${f.name}"), overwrite = true) }
     }
 }
 
 val docsOrigines = tasks.register<DocsOrigines>("docsOrigines") {
     // LGPL 2.1 of FFmpeg (lot 6c): its text goes with the APK that carries the library
     sources.from(rootProject.files("docs/ORIGINES.md", "docs/PROJETS.md", "LICENSE", "native/decodeurs/COPYING.LGPLv2.1"))
+    families.from(rootProject.fileTree("docs/origines") { include("*.md") })
 }
 
 androidComponents {
