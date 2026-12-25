@@ -1,0 +1,6 @@
+# Erreurs rattrapées connues et expliquées de la version optimisée (lu par .github/scripts/erreurs-r8.py,
+# appelé par .github/scripts/parite-optimisee.sh). Une expression régulière par ligne, cherchée dans le
+# message du journal Android, suivie de « # raison ». Chaque ligne doit dire pourquoi l'erreur est sans
+# effet ; une erreur sans explication fait échouer la parité. Ne rien ajouter pour faire passer un échec
+# sans avoir trouvé la cause.
+Landroid/os/PowerManager\$OnThermalStatusChangedListener;|"android\.os\.PowerManager\$OnThermalStatusChangedListener" # Android 9 seulement : l'écouteur de température d'AppWatch.install (API 29, appelé sous `SDK_INT >= 29`) est une classe qui implémente une interface absente d'Android 9 ; ART la refuse en vérifiant PartageApp (où R8 a intégré install) et l'écrit dans le journal, sans rien exécuter. Aucune fonction perdue : Android 9 n'a pas d'état thermique. Effet possible sur la vérification de PartageApp suivi dans le ticket #331.
