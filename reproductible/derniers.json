@@ -1,0 +1,81 @@
+{
+  "build": 2110,
+  "commit": "1e0cefc35507d2ff9dd6498cbd2fbb6c257c7eb7",
+  "date": "2026-12-25T09:12:23+00:00",
+  "execution": "https://github.com/Lillite/Partage-P2P-Android/actions/runs/51754039852",
+  "fichiers": [
+    {
+      "apksigcopier": true,
+      "detail": "",
+      "identique": true,
+      "nom": "ExtensionPython-v1.0.0-alpha1-build.02110.apk",
+      "sha256": "dcd3e6915ef10a26efc1efee7bae0240c32382f45f2eab1a120085e86494360d"
+    },
+    {
+      "apksigcopier": true,
+      "detail": "",
+      "identique": true,
+      "nom": "ExtensionRAR-v1.0.0-alpha1-build.02110.apk",
+      "sha256": "76b8ed98fdc3e6b2052320193fd4f4fcb68200e6b935ff97c436f24172bc377b"
+    },
+    {
+      "apksigcopier": true,
+      "detail": "",
+      "identique": true,
+      "nom": "PartageP2P-v1.0.0-alpha1-build.02110-arm64-v8a-debug.apk",
+      "sha256": "87257a479fa7bfbe9c4c10b04c78e9d0144f507bf9a30315ef2c491f28b48677"
+    },
+    {
+      "apksigcopier": true,
+      "detail": "",
+      "identique": true,
+      "nom": "PartageP2P-v1.0.0-alpha1-build.02110-arm64-v8a.apk",
+      "sha256": "919b4ecbe4f383fbfadc93d638cdd6d8cbe49b7e71a7ba477c23ed32fe732808"
+    },
+    {
+      "apksigcopier": true,
+      "detail": "",
+      "identique": true,
+      "nom": "PartageP2P-v1.0.0-alpha1-build.02110-armeabi-v7a-debug.apk",
+      "sha256": "b4497023d970343cc74b307df669a1d291acf7fe63c001fce1932b8d41dc739c"
+    },
+    {
+      "apksigcopier": true,
+      "detail": "",
+      "identique": true,
+      "nom": "PartageP2P-v1.0.0-alpha1-build.02110-armeabi-v7a.apk",
+      "sha256": "4a9aedd048491780c9a364ff2b694e952ed17b2982b1fae0ec3dfc0adb03d4c8"
+    },
+    {
+      "apksigcopier": true,
+      "detail": "",
+      "identique": true,
+      "nom": "PartageP2P-v1.0.0-alpha1-build.02110-universal-debug.apk",
+      "sha256": "558e429db870ed436a0a1f493ab5c83e17e94f4f07da65e24c392372a82ddb40"
+    },
+    {
+      "apksigcopier": true,
+      "detail": "",
+      "identique": true,
+      "nom": "PartageP2P-v1.0.0-alpha1-build.02110-universal.apk",
+      "sha256": "f2eecc691849e411298f55383768fedb0c1735b861c5a010d8d058da7316bbc4"
+    },
+    {
+      "apksigcopier": true,
+      "detail": "",
+      "identique": true,
+      "nom": "PartageP2P-v1.0.0-alpha1-build.02110-x86_64-debug.apk",
+      "sha256": "5e8893badef8309aa67d7049fa857aadff17ccef6d850630867581b2894e7b8b"
+    },
+    {
+      "apksigcopier": true,
+      "detail": "",
+      "identique": true,
+      "nom": "PartageP2P-v1.0.0-alpha1-build.02110-x86_64.apk",
+      "sha256": "d0d5fdcbba37b1d12aef0dd493e5e566e0afa3a1fb434b0561e12610a10f68dd"
+    }
+  ],
+  "mode": "release",
+  "reproductible": true,
+  "tag": "v1.0.0-alpha1-build.02110"
+}
