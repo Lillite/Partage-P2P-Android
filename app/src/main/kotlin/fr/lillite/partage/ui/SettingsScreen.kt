@@ -592,9 +592,11 @@ private fun FamilyTitle(t: String) {
 private fun CommunauteEntry() {
     val liens = LocalUriHandler.current
     val context = LocalContext.current
-    Entry(Communaute.TITRE, Communaute.RESUME) {
+    // in the app's language (lot L9); Communaute.TITRE and RESUME stay the French texts the tests read
+    val echec = appText(R.string.ge_communaute_echec)
+    Entry(appText(R.string.ge_communaute_titre), appText(R.string.ge_communaute_resume)) {
         runCatching { liens.openUri(Communaute.adresse()) }
-            .onFailure { android.widget.Toast.makeText(context, Communaute.ECHEC, android.widget.Toast.LENGTH_LONG).show() }
+            .onFailure { android.widget.Toast.makeText(context, echec, android.widget.Toast.LENGTH_LONG).show() }
     }
 }
 

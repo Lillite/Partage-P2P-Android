@@ -11,4 +11,8 @@
     <string name="ge_page_mes_fichiers">My files</string>
     <string name="ge_page_transferts">Transfers</string>
     <string name="ge_page_reglages">Settings</string>
+    <!-- Lot L9 : entrée « Communauté » de Réglages › Application (Communaute.TITRE et RESUME restent les textes français) -->
+    <string name="ge_communaute_titre">Community</string>
+    <string name="ge_communaute_resume">Project site: Discord, comments, report a bug, suggest an idea, contribute</string>
+    <string name="ge_communaute_echec">No browser to open the Community page</string>
 </resources>
