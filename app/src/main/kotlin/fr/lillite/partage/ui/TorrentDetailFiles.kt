@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.BtDetail
 import fr.lillite.partage.bittorrent.BtFileTree
 import fr.lillite.partage.bittorrent.BtRename
@@ -52,6 +53,7 @@ import fr.lillite.partage.bittorrent.PeerSort
 import fr.lillite.partage.bittorrent.StreamServer
 import fr.lillite.partage.bittorrent.TorrentReport
 import fr.lillite.partage.core.Format
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -61,10 +63,10 @@ import java.io.File
 @Composable
 internal fun PeerTools(state: PeerViewState) {
     Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(state.query, { state.query = it }, Modifier.weight(1f), singleLine = true, label = { Text("Filtrer (client, adresse, pays)") })
+        OutlinedTextField(state.query, { state.query = it }, Modifier.weight(1f), singleLine = true, label = { Text(appText(R.string.zf_tdf_filtrer_client_adresse)) })
         var open by remember { mutableStateOf(false) }
         Box {
-            TextButton({ open = true }) { Text("Tri : ${state.by.label}") }
+            TextButton({ open = true }) { Text(appText(R.string.zf_tdf_tri, state.by.label)) }
             DropdownMenu(open, { open = false }) {
                 PeerSort.By.entries.forEach { b -> DropdownMenuItem({ Text(b.label) }, { state.by = b; open = false }) }
             }
@@ -86,7 +88,7 @@ internal fun PeerCard(vm: MainViewModel, p: PeerRow, close: () -> Unit) {
         androidx.compose.runtime.LaunchedEffect(p.address) {
             host = withContext(Dispatchers.IO) {
                 runCatching { java.net.InetAddress.getByName(peerHost(p.address)).canonicalHostName }.getOrNull()
-                    ?.takeIf { it != peerHost(p.address) } ?: "aucun nom"
+                    ?.takeIf { it != peerHost(p.address) } ?: appText(R.string.zf_tdf_aucun_nom)
             }.also { hostNames[peerHost(p.address)] = it }
             looking = false
         }
@@ -97,33 +99,33 @@ internal fun PeerCard(vm: MainViewModel, p: PeerRow, close: () -> Unit) {
         text = {
             Column {
                 @Composable fun l(k: String, v: String) {
-                    if (v.isNotBlank()) Text("$k : $v", style = MaterialTheme.typography.bodySmall)
+                    if (v.isNotBlank()) Text(appText(R.string.zf_tdf_libelle_valeur, k, v), style = MaterialTheme.typography.bodySmall)
                 }
-                l("Client", p.client)
-                l("Connexion", p.connection)
-                l("Chiffrement", p.encryption)
-                l("Trouvé par", p.source)
-                l("Progression", "${(p.progress * 100).toInt()} %")
-                l("Débits", "↓ ${Format.rate(p.downRate.toLong())} · ↑ ${Format.rate(p.upRate.toLong())}")
-                l("Échangé", "reçu ${Format.size(p.downloaded)} · envoyé ${Format.size(p.uploaded)}")
+                l(appText(R.string.zf_tdf_client), p.client)
+                l(appText(R.string.zf_tdf_connexion), p.connection)
+                l(appText(R.string.zf_tdf_chiffrement), p.encryption)
+                l(appText(R.string.zf_tdf_trouve), p.source)
+                l(appText(R.string.zf_tdf_progression), "${(p.progress * 100).toInt()} %")
+                l(appText(R.string.zf_tdf_debits), "↓ ${Format.rate(p.downRate.toLong())} · ↑ ${Format.rate(p.upRate.toLong())}")
+                l(appText(R.string.zf_tdf_echange), appText(R.string.zf_tdf_recu_envoye, Format.size(p.downloaded), Format.size(p.uploaded)))
                 PeerSort.explain(p.flags).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
                 // LB-19: the lookup is only made on request (it tells the peer's DNS that we look)
                 when {
-                    host != null -> l("Nom d'hôte", host!!)
+                    host != null -> l(appText(R.string.zf_tdf_nom_hote), host!!)
 
-                    looking -> Text("Recherche du nom…", style = MaterialTheme.typography.bodySmall)
+                    looking -> Text(appText(R.string.zf_tdf_recherche_nom), style = MaterialTheme.typography.bodySmall)
 
                     !canLookUpHost(p) -> Unit
 
                     // through a proxy or I2P, the phone's own DNS would tell who we look at
                     (vm.settings.value.bt ?: vm.btSettings()).proxyType != fr.lillite.partage.bittorrent.ProxyType.NONE -> Unit
 
-                    else -> TextButton({ looking = true }) { Text("Chercher le nom d'hôte") }
+                    else -> TextButton({ looking = true }) { Text(appText(R.string.zf_tdf_chercher_nom_hote)) }
                 }
             }
         },
-        confirmButton = { TextButton(close) { Text("Fermer") } },
-        dismissButton = { TextButton({ vm.ban(p.address); close() }) { Text("Bannir", color = MaterialTheme.colorScheme.error) } },
+        confirmButton = { TextButton(close) { Text(appText(R.string.zf_reg_fermer)) } },
+        dismissButton = { TextButton({ vm.ban(p.address); close() }) { Text(appText(R.string.zf_tdf_bannir), color = MaterialTheme.colorScheme.error) } },
     )
 }
 
@@ -136,23 +138,22 @@ internal fun sortedPeers(vm: MainViewModel, peers: List<PeerRow>, state: PeerVie
 internal fun PiecesExtras(vm: MainViewModel, id: String, d: BtDetail) {
     var first by remember { mutableStateOf("") }
     var last by remember { mutableStateOf("") }
-    Text("Priorité d'une plage de pièces", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
+    Text(appText(R.string.zf_tdf_priorite_plage_pieces), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
     Text(
-        "Pièces 0 à ${d.pieces - 1}. Utile pour avoir tôt un passage précis d'une vidéo. " +
-            "Changer la priorité d'un fichier remet ses pièces à la priorité du fichier.",
+        appText(R.string.zf_tdf_pieces_utile_avoir, d.pieces - 1),
         style = MaterialTheme.typography.bodySmall,
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val digits = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
-        OutlinedTextField(first, { first = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text("De") }, singleLine = true, keyboardOptions = digits)
-        OutlinedTextField(last, { last = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text("À") }, singleLine = true, keyboardOptions = digits)
+        OutlinedTextField(first, { first = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text(appText(R.string.zf_tdf_de)) }, singleLine = true, keyboardOptions = digits)
+        OutlinedTextField(last, { last = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text(appText(R.string.zf_tdf_a)) }, singleLine = true, keyboardOptions = digits)
     }
     val a = first.toIntOrNull()
     val b = last.toIntOrNull()
     val ok = a != null && b != null && a <= b && b < d.pieces
     Row(Modifier.horizontalScroll(rememberScrollState())) {
         listOf(FilePriority.MAX, FilePriority.HIGH, FilePriority.NORMAL, FilePriority.SKIP).forEach { p ->
-            TextButton({ vm.background { vm.bt.setPieceRange(id, a!!, b!!, p) }; vm.copyMessage("Pièces $a à $b : ${p.label.lowercase()}") }, enabled = ok) { Text(p.label) }
+            TextButton({ vm.background { vm.bt.setPieceRange(id, a!!, b!!, p) }; vm.copyMessage(appText(R.string.zf_tdf_pieces, a, b, p.label.lowercase())) }, enabled = ok) { Text(p.label) }
         }
     }
     // LB-21: pieces with a priority of their own, marked over the torrent
@@ -162,8 +163,8 @@ internal fun PiecesExtras(vm: MainViewModel, id: String, d: BtDetail) {
         val high = MaterialTheme.colorScheme.tertiary
         val skip = MaterialTheme.colorScheme.outlineVariant
         val normal = MaterialTheme.colorScheme.surfaceVariant
-        Text("Priorités des pièces (haut : plus foncé, ignorées : gris)", style = MaterialTheme.typography.bodySmall)
-        Canvas(Modifier.fillMaxWidth().height(16.dp).padding(vertical = 2.dp).semantics { contentDescription = "Carte des priorités des pièces" }) {
+        Text(appText(R.string.zf_tdf_priorites_pieces_haut), style = MaterialTheme.typography.bodySmall)
+        Canvas(Modifier.fillMaxWidth().height(16.dp).padding(vertical = 2.dp).semantics { contentDescription = appText(R.string.zf_tdf_carte_priorites_pieces) }) {
             val n = prios.size
             val cells = minOf(n, 600).coerceAtLeast(1)
             val w = size.width / cells
@@ -185,13 +186,13 @@ internal fun PiecesExtras(vm: MainViewModel, id: String, d: BtDetail) {
     WhileVisible(id) {
         while (true) { swarm = withContext(Dispatchers.Default) { vm.bt.swarm(id) }; delay(3000) }
     }
-    Text("Essaim : pièces de chaque pair", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
-    if (swarm.isEmpty()) Text("Aucun pair connecté.", style = MaterialTheme.typography.bodySmall)
+    Text(appText(R.string.zf_tdf_essaim_pieces_chaque), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
+    if (swarm.isEmpty()) Text(appText(R.string.zf_tdf_aucun_pair_connecte), style = MaterialTheme.typography.bodySmall)
     val done = MaterialTheme.colorScheme.primary
     val empty = MaterialTheme.colorScheme.surfaceVariant
     swarm.forEach { line ->
         Text("${fr.lillite.partage.bittorrent.TorrentReport.maskAddress(line.address)} · ${line.client}", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Canvas(Modifier.fillMaxWidth().height(10.dp).padding(bottom = 2.dp).semantics { contentDescription = "Pièces du pair, ${(line.cells.average() * 100).toInt()} %" }) {
+        Canvas(Modifier.fillMaxWidth().height(10.dp).padding(bottom = 2.dp).semantics { contentDescription = appText(R.string.zf_tdf_pieces_pair, (line.cells.average() * 100).toInt()) }) {
             val w = size.width / line.cells.size.coerceAtLeast(1)
             line.cells.forEachIndexed { i, v -> drawRect(lerp(empty, done, v), Offset(i * w, 0f), Size(w + 0.5f, size.height)) }
         }
@@ -218,9 +219,9 @@ internal fun FilesTreeTab(vm: MainViewModel, id: String, t: BtTorrent, d: BtDeta
     Column(Modifier.fillMaxSize()) {
         FileTreeTools(tree, root, Modifier.padding(horizontal = 16.dp))
         Row(Modifier.horizontalScroll(rememberScrollState())) {
-            TextButton({ batch = true }, Modifier.padding(horizontal = 8.dp)) { Text("Renommer en lot…") }
-            TextButton({ tool = FileTool.Order }) { Text("Ordre des fichiers…") }
-            TextButton({ tool = FileTool.Relocate }) { Text("Les données sont ailleurs…") }
+            TextButton({ batch = true }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.zf_tdf_renommer_lot)) }
+            TextButton({ tool = FileTool.Order }) { Text(appText(R.string.zf_tdf_ordre_fichiers)) }
+            TextButton({ tool = FileTool.Relocate }) { Text(appText(R.string.zf_tdf_donnees_sont_ailleurs)) }
         }
         if (!tree.asTree) { flat(); return@Column }
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
@@ -249,7 +250,7 @@ internal fun FilesTreeTab(vm: MainViewModel, id: String, t: BtTorrent, d: BtDeta
                             vm.bt.setFilePriorities(id, next)
                         }
                     },
-                    folderMenu = { folder, close -> DropdownMenuItem({ Text("Renommer le dossier…") }, { renamingFolder = folder.path; close() }) },
+                    folderMenu = { folder, close -> DropdownMenuItem({ Text(appText(R.string.zf_tdf_renommer_dossier)) }, { renamingFolder = folder.path; close() }) },
                     fileMenu = { file, close ->
                         val path = File(t.savePath, file.path)
                         if (file.progress >= 1f) {
@@ -266,16 +267,16 @@ internal fun FilesTreeTab(vm: MainViewModel, id: String, t: BtTorrent, d: BtDeta
                                     close()
                                 })
                             }
-                            DropdownMenuItem({ Text("Ouvrir") }, { fr.lillite.partage.FinishedFiles.open(ctx, path)
+                            DropdownMenuItem({ Text(appText(R.string.zf_tdf_ouvrir)) }, { fr.lillite.partage.FinishedFiles.open(ctx, path)
                                 close() })
-                            DropdownMenuItem({ Text("Partager") }, { shareFile(ctx, path)
+                            DropdownMenuItem({ Text(appText(R.string.zf_mvm_partager)) }, { shareFile(ctx, path)
                                 close() })
                             DropdownMenuItem({ Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.partage_menu)) }, { linking = path
                                 close() })
                         }
                         if (fr.lillite.partage.bittorrent.PartSuffix.remove(file.path).substringAfterLast('.', "").lowercase() in StreamServer.playable) {
                             // « Lire » above already covers a finished file
-                            if (file.progress < 1f) DropdownMenuItem({ Text("Lire pendant le téléchargement") }, { vm.play(id, file.index, file.path)
+                            if (file.progress < 1f) DropdownMenuItem({ Text(appText(R.string.zf_tdf_lire_pendant_telechargement)) }, { vm.play(id, file.index, file.path)
                                 close() })
                             // LG-15: on a TV of the network, finished or still downloading
                             DropdownMenuItem(
@@ -299,16 +300,16 @@ internal fun FilesTreeTab(vm: MainViewModel, id: String, t: BtTorrent, d: BtDeta
         var name by remember(folder) { mutableStateOf(folder.substringAfterLast('/')) }
         AlertDialog(
             onDismissRequest = { renamingFolder = null },
-            title = { Text("Renommer le dossier") },
-            text = { OutlinedTextField(name, { name = it }, label = { Text("Nouveau nom") }, singleLine = true) },
+            title = { Text(appText(R.string.zf_tdf_renommer_dossier2)) },
+            text = { OutlinedTextField(name, { name = it }, label = { Text(appText(R.string.zf_tdf_nouveau_nom)) }, singleLine = true) },
             confirmButton = {
                 TextButton({
                     val n = name
-                    vm.background { vm.copyMessage("${vm.bt.renameFolder(id, folder, n)} fichier(s) renommé(s)") }
+                    vm.background { vm.copyMessage(appText(R.string.zf_tdf_fichier_renomme, vm.bt.renameFolder(id, folder, n))) }
                     renamingFolder = null
-                }, enabled = BtRename.clean(name).isNotEmpty()) { Text("Renommer") }
+                }, enabled = BtRename.clean(name).isNotEmpty()) { Text(appText(R.string.zf_tdf_renommer)) }
             },
-            dismissButton = { TextButton({ renamingFolder = null }) { Text("Annuler") } },
+            dismissButton = { TextButton({ renamingFolder = null }) { Text(appText(R.string.zf_reg_annuler)) } },
         )
     }
     if (batch) BatchRenameDialog(vm, id, d) { batch = false }
@@ -320,7 +321,7 @@ private fun shareFile(ctx: Context, file: File) = runCatching {
     val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".fichiers", file)
     val i = Intent(Intent.ACTION_SEND).setType(fr.lillite.partage.FinishedFiles.mime(file.name)).putExtra(Intent.EXTRA_STREAM, uri)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    ctx.startActivity(Intent.createChooser(i, "Partager").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    ctx.startActivity(Intent.createChooser(i, appText(R.string.zf_mvm_partager)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 /** LB-23: find and replace in the paths (text or regular expression), with numbering and a preview. */
@@ -336,28 +337,28 @@ private fun BatchRenameDialog(vm: MainViewModel, id: String, d: BtDetail, close:
     }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Renommer en lot") },
+        title = { Text(appText(R.string.zf_tdf_renommer_lot2)) },
         text = {
             Column {
-                OutlinedTextField(find, { find = it }, label = { Text("Chercher") }, singleLine = true)
-                OutlinedTextField(replace, { replace = it }, label = { Text("Remplacer par") }, singleLine = true)
+                OutlinedTextField(find, { find = it }, label = { Text(appText(R.string.zf_tdf_chercher)) }, singleLine = true)
+                OutlinedTextField(replace, { replace = it }, label = { Text(appText(R.string.zf_tdf_remplacer)) }, singleLine = true)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Expression régulière", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    Text(appText(R.string.zf_tdf_expression_reguliere), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                     Switch(regex, { regex = it })
                 }
-                OutlinedTextField(numbering, { numbering = it }, label = { Text("Numéroter (ex. « Épisode ## »), vide = non") }, singleLine = true)
+                OutlinedTextField(numbering, { numbering = it }, label = { Text(appText(R.string.zf_tdf_numeroter_episode_vide)) }, singleLine = true)
                 plan.problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                Text("${plan.changes.size} fichier(s) changeront", style = MaterialTheme.typography.labelMedium)
+                Text(appText(R.string.zf_tdf_fichier_changeront, plan.changes.size), style = MaterialTheme.typography.labelMedium)
                 plan.changes.take(8).forEach { c ->
                     Text("${c.before.substringAfterLast('/')} → ${c.after.substringAfterLast('/')}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         },
         confirmButton = {
-            TextButton({ vm.background { vm.copyMessage("${vm.bt.renameMany(id, plan)} fichier(s) renommé(s)") }; close() }, enabled = plan.problem == null && plan.changes.isNotEmpty()) {
-                Text("Renommer")
+            TextButton({ vm.background { vm.copyMessage(appText(R.string.zf_tdf_fichier_renomme, vm.bt.renameMany(id, plan))) }; close() }, enabled = plan.problem == null && plan.changes.isNotEmpty()) {
+                Text(appText(R.string.zf_tdf_renommer))
             }
         },
-        dismissButton = { TextButton(close) { Text("Annuler") } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.zf_reg_annuler)) } },
     )
 }

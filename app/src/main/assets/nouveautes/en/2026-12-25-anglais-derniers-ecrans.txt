@@ -1,0 +1,6 @@
+## 2026-12-25
+# The last screens in English
+- The Settings page, the files of a torrent and the BitTorrent tools are shown in English when the app is set to English.
+- The messages at the bottom of the screen (server added, file refused, backup…) follow the app's language too.
+- So do the notifications: VPN cut, public Wi-Fi, eMule messages and friends, finished downloads, low ID, storage full, with their "Reply" and "Mark as read" buttons.
+- The spam folder and friend new files notifications use the right plural: "1 message held", "2 new files".
