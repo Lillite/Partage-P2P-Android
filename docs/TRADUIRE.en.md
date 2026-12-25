@@ -56,7 +56,9 @@ maintainer decides; it is never merged automatically.
 2. Translate the values, never the names (`name="…"`, keys before the `=`).
 3. For a new language: add it to `locales_config.xml` and to the app's language picker
    (`AppLanguage.CHOICES`, in `app/src/main/kotlin/fr/lillite/partage/i18n/AppLanguage.kt`).
-   "Automatique" only switches to a language once it is complete (`AppLanguage.READY`).
+   "Automatique" only switches to a language once it is complete (`AppLanguage.READY`);
+   French and English are; a phone in any other language keeps French, the language of
+   `res/values`, which the parts Android draws itself (tiles, shortcuts, services) also read.
    For the engines, the language is added to `Texts.LANGUAGES`
    (`core/src/main/kotlin/fr/lillite/partage/core/i18n/Texts.kt`) once its files are complete:
    the tests then require every key in that language.
@@ -118,7 +120,7 @@ reviewed pull request.
 ## What the CI checks
 
 - `StringsTest` (app): every French text of the app has its English translation, with the same
-  values (`%1$s`…), and "Automatique" stays in French until a language is complete.
+  values (`%1$s`…), and "Automatique" follows the phone into French or English (French for any other language).
 - `TextsTest`, `SearchTextsTest`, `Ed2kTextsTest`, `BtTextsTest` (engines): same keys and same
   `{0}` values in English.
 - `releases.py` ("Notes et ordre des releases" robot): warns if `nouveautes-en.txt` does not have

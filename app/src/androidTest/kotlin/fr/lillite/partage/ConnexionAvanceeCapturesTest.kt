@@ -42,7 +42,7 @@ class ConnexionAvanceeCapturesTest {
     private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as PartageApp
     private val vm get() = ViewModelProvider(compose.activity)[MainViewModel::class.java]
 
-    // the screen's own words: the app speaks its own language (AppLanguage, French while English is not complete), not the phone's
+    // the screen's own words: the app speaks its own language (AppLanguage, French on the CI emulators, set to French by attendre-android.sh)
     private val ctx get() = compose.activity
 
     private fun capturer(nom: String) {

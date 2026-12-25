@@ -1,0 +1,4 @@
+## 2026-12-25
+# Automatic language: English too
+- With the "Automatique" language, a phone in English now shows the app in English, as its translation is complete.
+- The choice stays in Settings › Appearance and display › Language, and in Android's settings on Android 13 and later.

@@ -369,11 +369,16 @@ class StringsTest {
     }
 
     @Test
-    fun automaticStaysFrenchUntilATranslationIsComplete() {
+    fun automaticFollowsThePhoneIntoACompleteLanguage() {
         assertEquals("fr", AppLanguage.resolve("", Locale.FRANCE).language)
-        // English is not complete yet: an English phone keeps the app in French rather than mixing both.
-        assertEquals("fr", AppLanguage.resolve("", Locale.US).language)
+        assertEquals("fr", AppLanguage.resolve("", Locale.CANADA_FRENCH).language)
+        // English is complete: an English phone gets the app in English (LG-2).
+        assertEquals("en", AppLanguage.resolve("", Locale.US).language)
+        // A phone in another language keeps French, the language Android itself falls back to (res/values).
+        assertEquals("fr", AppLanguage.resolve("", Locale.GERMANY).language)
+        assertEquals(setOf("fr", "en"), AppLanguage.READY)
         // An explicit choice is always followed.
         assertEquals("en", AppLanguage.resolve("en", Locale.FRANCE).language)
+        assertEquals("fr", AppLanguage.resolve("fr", Locale.US).language)
     }
 }
