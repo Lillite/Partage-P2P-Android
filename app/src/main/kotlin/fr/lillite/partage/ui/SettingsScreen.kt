@@ -61,6 +61,7 @@ import fr.lillite.partage.bittorrent.BtSettings
 import fr.lillite.partage.bittorrent.BtSettingsCatalog
 import fr.lillite.partage.bittorrent.RawSettings
 import fr.lillite.partage.bittorrent.SettingItem
+import fr.lillite.partage.i18n.appText
 import kotlinx.serialization.json.Json
 
 private val json = Json { prettyPrint = true; encodeDefaults = true; ignoreUnknownKeys = true }
@@ -103,7 +104,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
                 IconButton({
                     vm.findReturnUsed()
                     back()
-                }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
+                }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, appText(R.string.zf_reg_retour)) }
                 // LD-39: the new pages take their title from the strings (French and English)
                 Text(settingsTitle(page!!), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 // OA-70: the star pins the page at the top of Réglages and of the search
@@ -240,7 +241,7 @@ internal fun settingsTitle(p: String): String =
     when (p) {
         SettingsPages.QBT_PLUGINS -> androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.qbt_titre)
         REMOTES_PAGE -> androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.distants_titre)
-        else -> pageTitle(p)
+        else -> shownPageTitle(p)
     }
 
 internal fun pageTitle(p: String) = when (p) {
@@ -304,6 +305,75 @@ internal fun pageTitle(p: String) = when (p) {
     else -> SettingItem.Section.entries.firstOrNull { it.name == p }?.title ?: ""
 }
 
+/**
+ * Lot L3: the titles of [pageTitle] in the app's language. [pageTitle] stays French: the page register, the plan
+ * and the search compare it; the screens show [shownPageTitle].
+ */
+private val PAGE_TITLE_RES: Map<String, Int> = mapOf(
+    "bt-reglages" to R.string.zf_reg_reglages_bittorrent,
+    "emule-outils" to R.string.zf_reg_outils_emule,
+    "allnetworks" to R.string.zf_reg_tous_reseaux,
+    "networks" to R.string.zf_reg_tous_reseaux,
+    "search-sources" to R.string.zf_reg_sources_recherche,
+    "ports-tous-les-reseaux" to R.string.zf_reg_etat_ports_chaque,
+    "bt-connexion-avancee" to R.string.zf_reg_connexion_avancee_bittorrent,
+    "emule-connexion-avancee" to R.string.zf_reg_connexion_avancee_emule,
+    SettingsPages.PRIVATE_TRACKERS to R.string.zf_reg_trackers_prives,
+    "keepalive" to R.string.zf_reg_garder_appli_active,
+    "sante" to R.string.zf_reg_centre_sante,
+    "update" to R.string.zf_reg_mises_jour,
+    "news" to R.string.zf_reg_nouveautes,
+    "wishes" to R.string.zf_reg_liste_souhaits_series,
+    "protection" to R.string.zf_reg_protection,
+    "changes" to R.string.zf_reg_change,
+    "fullbackup" to R.string.zf_reg_sauvegarde_complete,
+    "passage" to R.string.zf_reg_nouveau_telephone_synchronisation,
+    "netprofiles" to R.string.zf_reg_profils_regles_reseau,
+    "rules" to R.string.zf_reg_regles_automatiques,
+    "traffic" to R.string.zf_reg_trafic_deux_reseaux,
+    "commands" to R.string.zf_reg_commande_externe,
+    "remote" to R.string.zf_reg_piloter_autre_partage,
+    "webui" to R.string.zf_reg_interface_web,
+    "player-settings" to R.string.zf_reg_lecteur,
+    REMOTE_NOTIFY_PAGE to R.string.zf_reg_notifications_distance,
+    "files" to R.string.zf_reg_fichiers_termines,
+    "library" to R.string.zf_reg_mes_fichiers,
+    "transfers" to R.string.zf_reg_tous_transferts,
+    "trash" to R.string.zf_reg_corbeille,
+    "space" to R.string.zf_reg_place_occupee,
+    "fingerprint" to R.string.zf_reg_empreintes_fichier,
+    "app" to R.string.zf_reg_application_batterie_stockage,
+    "display" to R.string.zf_reg_apparence_affichage,
+    "create" to R.string.zf_reg_creer_torrent,
+    "ipfilter" to R.string.zf_reg_filtre_pairs_bannis,
+    SettingsPages.PUBLIC_TRACKERS to R.string.zf_reg_trackers_publics,
+    "schedule" to R.string.zf_reg_vitesse_reduite_planificateur,
+    "stats" to R.string.zf_reg_statistiques,
+    "index" to R.string.zf_reg_index_torrents,
+    "where" to R.string.zf_reg_cherche,
+    "rss" to R.string.zf_reg_flux_rss_telechargement,
+    "raw" to R.string.zf_reg_editeur_brut_libtorrent,
+    "organize" to R.string.zf_reg_organisation_telechargements,
+    "backup" to R.string.zf_reg_sauvegarde_reglages,
+    "help" to R.string.zf_reg_aide_glossaire,
+    "plan" to R.string.zf_reg_plan_appli,
+    "origins" to R.string.zf_reg_origines_projets_licences,
+    "seedbox" to R.string.zf_reg_seedbox,
+    REMOTES_PAGE to R.string.zf_reg_clients_distants,
+    BT_IMPORT_PAGE to R.string.zf_reg_importer_exporter_liste,
+    BT_EDIT_PAGE to R.string.zf_reg_modifier_torrent,
+    SettingsPages.QBT_PLUGINS to R.string.zf_reg_extensions_recherche_qbittorrent,
+    "bt-mutable" to R.string.zf_reg_torrents_mutables,
+    "bt-crossseed" to R.string.zf_reg_cross_seed,
+    "bt-avis" to R.string.zf_reg_notes_avis,
+    "bt-annuaire-torrents" to R.string.zf_reg_annuaire_torrents,
+    "bt-chat" to R.string.zf_reg_salons_discussion_biglybt,
+    "bt-irc" to R.string.zf_reg_annonces_irc,
+)
+
+/** The title of page [p] as the screens show it, in the app's language (French for a page with no translation). */
+internal fun shownPageTitle(p: String): String = PAGE_TITLE_RES[p]?.let { appText(it) } ?: pageTitle(p)
+
 /** Titles of the BitTorrent tool pages (lot 5), kept apart so [pageTitle] stays short. */
 internal val BT_TOOL_TITLES = mapOf(
     "bt-mutable" to "Torrents mutables",
@@ -318,8 +388,8 @@ internal val BT_CHAT_TITLES = mapOf(
     "bt-irc" to "Annonces IRC",
 )
 
-private const val ALL_NETWORKS_TITLE = "Tous les réseaux"
-private const val ALL_NETWORKS_SUMMARY = "Chaque réseau et sous-réseau (BitTorrent, I2P et i2pd, eMule, Kad, IRC…), activé ou non, avec un test pour chacun ; état des moteurs, Wi-Fi uniquement, connexion instable"
+private val ALL_NETWORKS_TITLE: String get() = appText(R.string.zf_reg_tous_reseaux)
+private val ALL_NETWORKS_SUMMARY: String get() = appText(R.string.zf_reg_chaque_reseau_sous)
 
 @Composable
 private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (String) -> Unit, open: (String) -> Unit) {
@@ -340,19 +410,19 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
         item(key = "champ") {
             OutlinedTextField(
                 query, onQuery, Modifier.fillMaxWidth().padding(12.dp), singleLine = true,
-                placeholder = { Text("Rechercher un réglage") },
+                placeholder = { Text(appText(R.string.zf_reg_rechercher_reglage)) },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton({ onQuery("") }) { Icon(Icons.Default.Close, "Effacer") } },
+                trailingIcon = { if (query.isNotEmpty()) IconButton({ onQuery("") }) { Icon(Icons.Default.Close, appText(R.string.zf_reg_effacer)) } },
             )
         }
         if (query.isNotBlank()) {
             val found = BtSettingsCatalog.search(query)
             // AF-1: « police », « taille », « compact »… find the Apparence page
             val display = Display.matches(query)
-            if (display) item { Entry("Apparence et affichage", "Taille du texte, échelle, mode compact, thème, couleur d'accent") { open("display") } }
+            if (display) item { Entry(appText(R.string.zf_reg_apparence_affichage), appText(R.string.zf_reg_taille_texte_echelle)) { open("display") } }
             // LD-35: the three BitTorrent automation pages are found by their words too
             val autoPages = BtAutomationPages.matches(query)
-            items(autoPages, key = { "p:$it" }) { Entry(BtAutomationPages.titles.getValue(it), "Page d'outils BitTorrent") { open(it) } }
+            items(autoPages, key = { "p:$it" }) { Entry(BtAutomationPages.titles.getValue(it), appText(R.string.zf_reg_page_outils_bittorrent)) { open(it) } }
             // JD-3: journal, logs, plantage, bug, santé… find the single page
             val diagnostic = diagnosticMatches(query)
             if (diagnostic) item { Entry(DIAGNOSTIC_TITLE, diagnosticSummary(0)) { open("diagnostic") } }
@@ -363,14 +433,14 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             val communaute = Communaute.correspond(query)
             if (communaute) item { CommunauteEntry() }
             val shortcut = display || diagnostic || networks || communaute || autoPages.isNotEmpty()
-            if (found.isEmpty() && !shortcut) item { Text("Aucun réglage trouvé.", Modifier.padding(16.dp)) }
+            if (found.isEmpty() && !shortcut) item { Text(appText(R.string.zf_reg_aucun_reglage_trouve), Modifier.padding(16.dp)) }
             items(found, key = { "s:" + it.key }) { ItemRow(vm, bt, it, showSection = true) }
             return@LazyColumn
         }
         // OA-50: the Centre de santé, at the top of Réglages, its single place
         item {
             val health by vm.health.collectAsState()
-            Entry(HEALTH_TITLE, health?.summary ?: "État de chaque réseau, ports, VPN, espace, batterie, autorisations ; journal et plantages ; « Tout réparer »") { open("sante") }
+            Entry(HEALTH_TITLE, health?.summary ?: appText(R.string.zf_reg_etat_chaque_reseau)) { open("sante") }
         }
         item { Entry(ALL_NETWORKS_TITLE, ALL_NETWORKS_SUMMARY) { open("allnetworks") } }
         // OA-23, lot 3: the private trackers (Recherche › Sites › Comptes) and the qBittorrent extensions
@@ -378,46 +448,46 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
         // wish list (Recherche), the statistics (BitTorrent) and « Réseaux et sources » (Tous les
         // réseaux, Recherche) are at their single place; their routes and the search still open them
         item {
-            Text("Outils", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            Entry("Protection", "Verrou par empreinte ou code, écran protégé, données chiffrées, effacer les traces, test de fuite, coupure si le VPN tombe, sécurité de l'interface web") { open("protection") }
-            Entry("Trafic des deux réseaux", "Reçu et envoyé par jour, semaine, mois, année, en Wi-Fi et en données mobiles, avec graphiques et bilan du mois") { open("traffic") }
-            Entry("Ce que j'ai changé", "Les réglages qui ne sont plus à leur valeur d'origine, et l'historique de chaque modification, avec retour en arrière") { open("changes") }
-            Entry("Sauvegarde complète", "Tout en un fichier chiffré par mot de passe, à la main ou automatiquement chaque jour ou chaque semaine") { open("fullbackup") }
-            Entry("Nouveau téléphone et synchronisation", "Tout passer à un nouveau téléphone par le Wi-Fi avec un code QR, ou synchroniser deux appareils") { open("passage") }
-            Entry("Profils et règles réseau", "Un profil par Wi-Fi connu, un pour les Wi-Fi publics (VPN exigé), un pour les données mobiles") { open("netprofiles") }
-            Entry("Règles automatiques", "Si… alors… (chargeur, batterie, téléchargement fini, heure…), et arrêter l'appli quand tout est fini") { open("rules") }
-            Entry("Commande externe", "Tasker, Automate : pause, reprise, ajout d'un lien, profil, état des transferts") { open("commands") }
-            Entry("Piloter un autre Partage P2P", "Une tablette ou un second téléphone, par son interface web") { open("remote") }
+            Text(appText(R.string.zf_reg_outils), Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Entry(appText(R.string.zf_reg_protection), appText(R.string.zf_reg_verrou_empreinte_code)) { open("protection") }
+            Entry(appText(R.string.zf_reg_trafic_deux_reseaux), appText(R.string.zf_reg_recu_envoye_jour)) { open("traffic") }
+            Entry(appText(R.string.zf_reg_change), appText(R.string.zf_reg_reglages_sont_plus)) { open("changes") }
+            Entry(appText(R.string.zf_reg_sauvegarde_complete), appText(R.string.zf_reg_tout_fichier_chiffre)) { open("fullbackup") }
+            Entry(appText(R.string.zf_reg_nouveau_telephone_synchronisation), appText(R.string.zf_reg_tout_passer_nouveau)) { open("passage") }
+            Entry(appText(R.string.zf_reg_profils_regles_reseau), appText(R.string.zf_reg_profil_connu_publics)) { open("netprofiles") }
+            Entry(appText(R.string.zf_reg_regles_automatiques), appText(R.string.zf_reg_alors_chargeur_batterie)) { open("rules") }
+            Entry(appText(R.string.zf_reg_commande_externe), appText(R.string.zf_reg_tasker_automate_pause)) { open("commands") }
+            Entry(appText(R.string.zf_reg_piloter_autre_partage), appText(R.string.zf_reg_tablette_second_telephone)) { open("remote") }
             Entry(stringResource(R.string.webui_titre), stringResource(R.string.webui_resume)) { open("webui") }
             Entry(stringResource(R.string.rn_titre), stringResource(R.string.rn_resume)) { open(REMOTE_NOTIFY_PAGE) }
             HorizontalDivider()
             // OA-26: the files settings, settings of the app; Mes fichiers and Tous les transferts are on the Accueil
-            Text("Fichiers", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            Entry("Fichiers terminés", "Noms nettoyés, rangement automatique, extraction des archives, fichiers dangereux, VirusTotal") { open("files") }
-            Entry("Empreintes d'un fichier", "ed2k, SHA-1, SHA-256, BitTorrent ; comparer et retrouver sur les réseaux") { open("fingerprint") }
-            Entry("Place occupée", "Ce qui prend de la place, restes de téléchargements, corbeille") { open("space") }
-            Entry("Corbeille", "Fichiers supprimés gardés quelques jours, à restaurer") { open("trash") }
+            Text(appText(R.string.zf_reg_fichiers), Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Entry(appText(R.string.zf_reg_fichiers_termines), appText(R.string.zf_reg_noms_nettoyes_rangement)) { open("files") }
+            Entry(appText(R.string.zf_reg_empreintes_fichier), appText(R.string.zf_reg_sha_sha_bittorrent)) { open("fingerprint") }
+            Entry(appText(R.string.zf_reg_place_occupee), appText(R.string.zf_reg_prend_place_restes)) { open("space") }
+            Entry(appText(R.string.zf_reg_corbeille), appText(R.string.zf_reg_fichiers_supprimes_gardes)) { open("trash") }
             HorizontalDivider()
-            Text("Application", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            Entry("Apparence et affichage", "Taille du texte, échelle, mode compact, boutons, thème noir, couleur d'accent, police, aperçu en direct") { open("display") }
-            Entry("Application, batterie et stockage", "Thème, pause sur batterie faible, chargeur uniquement, démarrage avec le téléphone, dossier") { open("app") }
+            Text(appText(R.string.zf_reg_application), Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Entry(appText(R.string.zf_reg_apparence_affichage), appText(R.string.zf_reg_taille_texte_echelle2)) { open("display") }
+            Entry(appText(R.string.zf_reg_application_batterie_stockage), appText(R.string.zf_reg_theme_pause_batterie)) { open("app") }
             // LG-10: the built-in player, shared by BitTorrent, eMule and « Mes fichiers »
             Entry(stringResource(R.string.lecteur_reglages_titre), stringResource(R.string.lecteur_reglages_resume)) { open("player-settings") }
             // OA-52: the log, the crash reports, the app's health and « Garder l'appli active » are in the Centre de santé
-            Entry("Mises à jour", "Chercher une nouvelle version, la vérifier et l'installer sans passer par le navigateur") { open("update") }
-            Entry("Nouveautés", "Tout ce qui a changé, version après version, des plus récentes aux plus anciennes") { open("news") }
-            Entry("Sauvegarde", "Exporter ou importer tous les réglages en JSON") { open("backup") }
-            Entry("Aide et glossaire", "ID basse, ratio, DHT, Kad, source… chaque mot expliqué simplement") { open("help") }
-            Entry("Plan de l'appli", "Toutes les pages de l'appli, chacune à sa place, à déplier ; un appui ouvre la page") { open("plan") }
+            Entry(appText(R.string.zf_reg_mises_jour), appText(R.string.zf_reg_chercher_nouvelle_version)) { open("update") }
+            Entry(appText(R.string.zf_reg_nouveautes), appText(R.string.zf_reg_tout_change_version)) { open("news") }
+            Entry(appText(R.string.zf_reg_sauvegarde), appText(R.string.zf_reg_exporter_importer_tous)) { open("backup") }
+            Entry(appText(R.string.zf_reg_aide_glossaire), appText(R.string.zf_reg_basse_ratio_dht)) { open("help") }
+            Entry(appText(R.string.zf_reg_plan_appli), appText(R.string.zf_reg_toutes_pages_appli)) { open("plan") }
             // OA-76: the guided tour of the reorganisation, again
             Entry(
                 androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_visite_revoir),
                 androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_visite_revoir_texte),
             ) { vm.tourAgain() }
-            Entry("Origines, projets et licences", "D'où vient chaque fonction, chaque projet utilisé avec son lien, sa version et sa licence") { open("origins") }
+            Entry(appText(R.string.zf_reg_origines_projets_licences), appText(R.string.zf_reg_vient_chaque_fonction)) { open("origins") }
             // SI-64 : page Communauté du site du projet, dans le navigateur
             CommunauteEntry()
-            Entry("Revoir l'assistant de démarrage", "Réseaux, dossier, autorisations et test du port") { vm.update { it.copy(onboardingDone = false) } }
+            Entry(appText(R.string.zf_reg_revoir_assistant_demarrage), appText(R.string.zf_reg_reseaux_dossier_autorisations)) { vm.update { it.copy(onboardingDone = false) } }
         }
     }
 }
@@ -427,7 +497,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
 private fun BtProfileDialog(vm: MainViewModel, bt: BtSettings, close: () -> Unit) {
     AlertDialog(
         onDismissRequest = { close() },
-        title = { Text("Profil") },
+        title = { Text(appText(R.string.zf_reg_profil)) },
         text = {
             Column {
                 BtProfile.entries.forEach { p ->
@@ -439,25 +509,25 @@ private fun BtProfileDialog(vm: MainViewModel, bt: BtSettings, close: () -> Unit
                         Column {
                             Text(p.label)
                             val d = BtSettings.preset(p)
-                            Text("${d.connectionsLimit} connexions · ${d.activeDownloads} téléchargements actifs · cache ${d.maxQueuedDiskMiB} Mio", style = MaterialTheme.typography.bodySmall)
+                            Text(appText(R.string.zf_reg_connexions_telechargements_actifs, d.connectionsLimit, d.activeDownloads, d.maxQueuedDiskMiB), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton({ close() }) { Text("Fermer") } },
+        confirmButton = { TextButton({ close() }) { Text(appText(R.string.zf_reg_fermer)) } },
     )
 }
 
 /** OA-19: the summary line of each page of BitTorrent › Réglages that is not a section of the catalogue. */
 private val BT_PAGE_SUMMARIES = mapOf(
-    "organize" to "Dossier des incomplets, dossiers surveillés et de catégorie, motifs d'exclusion, règles, préréglages, actions de fin",
-    BtAutomationPages.AUTOMATION to "Grille de la semaine, suppression automatique, partage intelligent, torrents bloqués, trackers par site, remplacement de trackers",
-    BtAutomationPages.RATES to "Priorités et groupes, µTP, latence, test de débit, données mobiles, quota, appels, chargeur",
-    BtAutomationPages.SECURITY to "Sangsues, clients bannis, pays, listes de blocage, coupure VPN, port NAT-PMP, état d'I2P",
-    "ipfilter" to "Listes eMule, PeerGuardian, CIDR, téléchargement automatique",
-    "schedule" to "Mode tortue à la main ou par jours et heures",
-    "raw" to "Tous les réglages du moteur, par leur nom, pour les experts",
+    "organize" to appText(R.string.zf_reg_dossier_incomplets_dossiers),
+    BtAutomationPages.AUTOMATION to appText(R.string.zf_reg_grille_semaine_suppression),
+    BtAutomationPages.RATES to appText(R.string.zf_reg_priorites_groupes_latence),
+    BtAutomationPages.SECURITY to appText(R.string.zf_reg_sangsues_clients_bannis),
+    "ipfilter" to appText(R.string.zf_reg_listes_emule_peerguardian),
+    "schedule" to appText(R.string.zf_reg_mode_tortue_main),
+    "raw" to appText(R.string.zf_reg_tous_reglages_moteur),
 )
 
 /**
@@ -475,7 +545,7 @@ internal fun BtSettingsHome(vm: MainViewModel, bt: BtSettings, query: String = "
                 typed, { typed = it }, Modifier.fillMaxWidth().padding(12.dp), singleLine = true,
                 placeholder = { Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_bt_recherche)) },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
-                trailingIcon = { if (typed.isNotEmpty()) IconButton({ typed = "" }) { Icon(Icons.Default.Close, "Effacer") } },
+                trailingIcon = { if (typed.isNotEmpty()) IconButton({ typed = "" }) { Icon(Icons.Default.Close, appText(R.string.zf_reg_effacer)) } },
             )
         }
         if (typed.isNotBlank()) {
@@ -485,14 +555,14 @@ internal fun BtSettingsHome(vm: MainViewModel, bt: BtSettings, query: String = "
             val btPages = fr.lillite.partage.nav.PageRegistry.families(fr.lillite.partage.nav.PageRegistry.Host.BITTORRENT).flatMap { it.second }
                 .filter { fr.lillite.partage.nav.PageRegistry.matches(it, q) { t -> fr.lillite.partage.core.normalize(t) } }.map { it.id }
             val pages = (BtAutomationPages.matches(typed) + btPages).distinct()
-            items(pages, key = { "p:$it" }) { Entry(pageTitle(it), BT_PAGE_SUMMARIES[it] ?: "Page de réglages BitTorrent") { open(it) } }
-            if (found.isEmpty() && pages.isEmpty()) item { Text("Aucun réglage trouvé.", Modifier.padding(16.dp)) }
+            items(pages, key = { "p:$it" }) { Entry(shownPageTitle(it), BT_PAGE_SUMMARIES[it] ?: appText(R.string.zf_reg_page_reglages_bittorrent)) { open(it) } }
+            if (found.isEmpty() && pages.isEmpty()) item { Text(appText(R.string.zf_reg_aucun_reglage_trouve), Modifier.padding(16.dp)) }
             items(found, key = { "s:" + it.key }) { ItemRow(vm, bt, it, showSection = true) }
             return@LazyColumn
         }
         item {
-            FamilyTitle("Profil")
-            Entry("Profil : ${bt.profile.label}", "Règle d'un coup les connexions, la file et la mémoire. Tes autres choix sont gardés.") { profileDialog = true }
+            FamilyTitle(appText(R.string.zf_reg_profil))
+            Entry(appText(R.string.zf_reg_profil2, bt.profile.label), appText(R.string.zf_reg_regle_coup_connexions)) { profileDialog = true }
         }
         fr.lillite.partage.nav.PageRegistry.families(fr.lillite.partage.nav.PageRegistry.Host.BITTORRENT).forEach { (family, pages) ->
             item(key = "f:$family") { FamilyTitle(family) }
@@ -500,7 +570,7 @@ internal fun BtSettingsHome(vm: MainViewModel, bt: BtSettings, query: String = "
                 val section = SettingItem.Section.entries.firstOrNull { it.name == page.id }
                 val summary = section?.summary ?: BT_PAGE_SUMMARIES[page.id]
                     ?: if (page.id == "bt-connexion-avancee") androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.cx_advanced_entry) else ""
-                Entry(section?.title ?: pageTitle(page.id), summary) { open(page.id) }
+                Entry(section?.title ?: shownPageTitle(page.id), summary) { open(page.id) }
             }
         }
     }
@@ -544,7 +614,7 @@ private fun ItemList(vm: MainViewModel, bt: BtSettings, list: List<SettingItem>,
     val shown = fr.lillite.partage.nav.SettingLevels.section(list, bt, base, all.allSettings, unfolded)
     LazyColumn(Modifier.fillMaxSize().testTag("reglages-section")) {
         if (advanced != null) item(key = "advanced") {
-            Entry(pageTitle(advanced), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.cx_advanced_entry)) { open(advanced) }
+            Entry(shownPageTitle(advanced), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.cx_advanced_entry)) { open(advanced) }
             HorizontalDivider()
         }
         // once unfolded, folding again is also at the top: a long section need not be scrolled to its end
@@ -590,7 +660,7 @@ private fun ItemRow(vm: MainViewModel, bt: BtSettings, item: SettingItem, showSe
             if (item.key in ACTIVE_KEYS) ActiveHint(vm, bt, item.key)
         }
         HelpButton(item.label + " " + item.help)
-        if (changed) IconButton({ vm.updateBt { item.reset(it, base) } }) { Icon(Icons.Default.Restore, "Rétablir (${item.display(base)})") }
+        if (changed) IconButton({ vm.updateBt { item.reset(it, base) } }) { Icon(Icons.Default.Restore, appText(R.string.zf_reg_retablir, item.display(base))) }
         if (item is SettingItem.Bool) Switch(item.get(bt), { v -> vm.updateBt { item.set(it, v) } })
     }
     HorizontalDivider()
@@ -641,7 +711,7 @@ private fun EditDialog(vm: MainViewModel, bt: BtSettings, item: SettingItem, clo
                     }
                 }
             },
-            confirmButton = { TextButton(close) { Text("Fermer") } },
+            confirmButton = { TextButton(close) { Text(appText(R.string.zf_reg_fermer)) } },
         )
         is SettingItem.Number -> {
             var text by remember { mutableStateOf((item.get(bt) / item.scale).toString()) }
@@ -655,15 +725,15 @@ private fun EditDialog(vm: MainViewModel, bt: BtSettings, item: SettingItem, clo
                         if (item.help.isNotBlank()) Text(item.help, style = MaterialTheme.typography.bodySmall)
                         OutlinedTextField(
                             text, { text = it.filter(Char::isDigit).take(9) }, singleLine = true,
-                            label = { Text(item.unit.ifBlank { "Valeur" }) },
+                            label = { Text(item.unit.ifBlank { appText(R.string.zf_reg_valeur) }) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            supportingText = { Text("Entre ${item.min / item.scale} et ${item.max / item.scale}") },
+                            supportingText = { Text(appText(R.string.zf_reg_entre, item.min / item.scale, item.max / item.scale)) },
                             isError = !ok,
                         )
                     }
                 },
                 confirmButton = { TextButton({ vm.updateBt { item.set(it, v!! * item.scale) }; close() }, enabled = ok) { Text("OK") } },
-                dismissButton = { TextButton(close) { Text("Annuler") } },
+                dismissButton = { TextButton(close) { Text(appText(R.string.zf_reg_annuler)) } },
             )
         }
         is SettingItem.Text -> {
@@ -678,7 +748,7 @@ private fun EditDialog(vm: MainViewModel, bt: BtSettings, item: SettingItem, clo
                     }
                 },
                 confirmButton = { TextButton({ vm.updateBt { item.set(it, text) }; close() }) { Text("OK") } },
-                dismissButton = { TextButton(close) { Text("Annuler") } },
+                dismissButton = { TextButton(close) { Text(appText(R.string.zf_reg_annuler)) } },
             )
         }
     }
@@ -693,11 +763,10 @@ private fun RawEditor(vm: MainViewModel, bt: BtSettings) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Text(
-                "Chaque ligne est un réglage libtorrent. Une valeur saisie ici passe avant tous les autres écrans. " +
-                    "${bt.rawOverrides.size} réglage(s) forcé(s).",
+                appText(R.string.zf_reg_chaque_ligne_reglage, bt.rawOverrides.size),
                 Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall,
             )
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), singleLine = true, placeholder = { Text("Filtrer (ex. dht, utp, cache)") })
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), singleLine = true, placeholder = { Text(appText(R.string.zf_reg_filtrer_dht_utp)) })
         }
         items(all.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }, key = { it.name }) { e ->
             val forced = bt.rawOverrides[e.name]
@@ -714,13 +783,18 @@ private fun RawEditor(vm: MainViewModel, bt: BtSettings) {
             onDismissRequest = { editing = null },
             title = { Text(e.name, fontFamily = FontFamily.Monospace) },
             text = {
-                OutlinedTextField(text, { text = it }, label = { Text(when (e.kind) { RawSettings.Kind.BOOL -> "true / false"; RawSettings.Kind.INT -> "nombre entier"; else -> "texte" }) }, isError = !valid)
+                val kind = when (e.kind) {
+                    RawSettings.Kind.BOOL -> appText(R.string.zf_reg_true_false)
+                    RawSettings.Kind.INT -> appText(R.string.zf_reg_nombre_entier)
+                    else -> appText(R.string.zf_reg_texte)
+                }
+                OutlinedTextField(text, { text = it }, label = { Text(kind) }, isError = !valid)
             },
-            confirmButton = { TextButton({ vm.updateBt { it.copy(rawOverrides = it.rawOverrides + (e.name to text.trim())) }; editing = null }, enabled = valid) { Text("Forcer") } },
+            confirmButton = { TextButton({ vm.updateBt { it.copy(rawOverrides = it.rawOverrides + (e.name to text.trim())) }; editing = null }, enabled = valid) { Text(appText(R.string.zf_reg_forcer)) } },
             dismissButton = {
                 Row {
-                    if (bt.rawOverrides.containsKey(e.name)) TextButton({ vm.updateBt { it.copy(rawOverrides = it.rawOverrides - e.name) }; editing = null }) { Text("Ne plus forcer") }
-                    TextButton({ editing = null }) { Text("Annuler") }
+                    if (bt.rawOverrides.containsKey(e.name)) TextButton({ vm.updateBt { it.copy(rawOverrides = it.rawOverrides - e.name) }; editing = null }) { Text(appText(R.string.zf_reg_plus_forcer)) }
+                    TextButton({ editing = null }) { Text(appText(R.string.zf_reg_annuler)) }
                 }
             },
         )
@@ -732,23 +806,23 @@ private fun Backup(vm: MainViewModel, bt: BtSettings) {
     val ctx = LocalContext.current
     var importing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text("Les réglages BitTorrent sont exportés en JSON (le mot de passe du proxy est exclu).", style = MaterialTheme.typography.bodyMedium)
+        Text(appText(R.string.zf_reg_reglages_bittorrent_sont), style = MaterialTheme.typography.bodyMedium)
         TextButton({
             val text = json.encodeToString(BtSettings.serializer(), bt.copy(proxyPassword = ""))
-            ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_TEXT, text), "Exporter les réglages"))
-        }) { Text("Exporter…") }
-        TextButton({ importing = true }) { Text("Importer…") }
-        TextButton({ vm.updateBt { BtSettings.preset(it.profile) } }) { Text("Tout rétablir (valeurs du profil ${bt.profile.label})") }
+            ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_TEXT, text), appText(R.string.zf_reg_exporter_reglages)))
+        }) { Text(appText(R.string.zf_reg_exporter)) }
+        TextButton({ importing = true }) { Text(appText(R.string.zf_reg_importer)) }
+        TextButton({ vm.updateBt { BtSettings.preset(it.profile) } }) { Text(appText(R.string.zf_reg_tout_retablir_valeurs, bt.profile.label)) }
     }
     if (importing) {
         var text by remember { mutableStateOf("") }
         val parsed = runCatching { json.decodeFromString(BtSettings.serializer(), text) }.getOrNull()
         AlertDialog(
             onDismissRequest = { importing = false },
-            title = { Text("Importer des réglages") },
-            text = { OutlinedTextField(text, { text = it }, label = { Text("Colle ici le JSON exporté") }, minLines = 6, isError = text.isNotBlank() && parsed == null) },
-            confirmButton = { TextButton({ parsed?.let { p -> vm.updateBt { p.copy(proxyPassword = it.proxyPassword) } }; importing = false }, enabled = parsed != null) { Text("Importer") } },
-            dismissButton = { TextButton({ importing = false }) { Text("Annuler") } },
+            title = { Text(appText(R.string.zf_reg_importer_reglages)) },
+            text = { OutlinedTextField(text, { text = it }, label = { Text(appText(R.string.zf_reg_colle_ici_json)) }, minLines = 6, isError = text.isNotBlank() && parsed == null) },
+            confirmButton = { TextButton({ parsed?.let { p -> vm.updateBt { p.copy(proxyPassword = it.proxyPassword) } }; importing = false }, enabled = parsed != null) { Text(appText(R.string.zf_reg_importer2)) } },
+            dismissButton = { TextButton({ importing = false }) { Text(appText(R.string.zf_reg_annuler)) } },
         )
     }
 }
@@ -766,45 +840,45 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
     val cpuNow by vm.engines.cpu.state.collectAsState()
     if (cpuDialog) CpuLimitDialog(s.cpuLimit, cpuNow, { c -> vm.update { it.copy(cpuLimit = c) } }) { cpuDialog = false }
     if (quietDialog) QuietHoursDialog(s.quietHours, s.quietFrom, s.quietTo, { on, f, t -> vm.update { it.copy(quietHours = on, quietFrom = f, quietTo = t) } }) { quietDialog = false }
-    val themes = listOf("system" to "Comme le téléphone", "light" to "Clair", "dark" to "Sombre")
+    val themes = listOf("system" to appText(R.string.zf_reg_comme_telephone), "light" to appText(R.string.zf_reg_clair), "dark" to appText(R.string.zf_reg_sombre))
     val levels = listOf(0, 10, 15, 20, 30, 50)
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            Entry("Thème : ${themes.first { it.first == s.theme }.second}", "Clair, sombre ou comme le téléphone") { themeDialog = true }
-            Toggle("Couleurs du fond d'écran", "Material You (Android 12 et plus)", s.dynamicColor) { v -> vm.update { it.copy(dynamicColor = v) } }
-            Entry("Apparence et affichage", "Taille du texte, échelle, mode compact, boutons, noir AMOLED, couleur d'accent, police") { openDisplay() }
-            Entry("Onglet d'ouverture : ${fr.lillite.partage.Tabs.label(s.startTab)}", "L'onglet affiché quand l'appli s'ouvre ; le geste retour y ramène avant de quitter") { startDialog = true }
+            Entry(appText(R.string.zf_reg_theme, themes.first { it.first == s.theme }.second), appText(R.string.zf_reg_clair_sombre_telephone)) { themeDialog = true }
+            Toggle(appText(R.string.zf_reg_couleurs_fond_ecran), appText(R.string.zf_reg_material_you_android), s.dynamicColor) { v -> vm.update { it.copy(dynamicColor = v) } }
+            Entry(appText(R.string.zf_reg_apparence_affichage), appText(R.string.zf_reg_taille_texte_echelle3)) { openDisplay() }
+            Entry(appText(R.string.zf_reg_onglet_ouverture, fr.lillite.partage.Tabs.label(s.startTab)), appText(R.string.zf_reg_onglet_affiche_quand)) { startDialog = true }
             Entry(
-                "Ordre des onglets et barre du bas",
+                appText(R.string.zf_reg_ordre_onglets_barre),
                 fr.lillite.partage.Tabs.bar(s.tabOrder, s.barSize).joinToString(" · ") { fr.lillite.partage.Tabs.label(it) } +
-                    fr.lillite.partage.Tabs.more(s.tabOrder, s.barSize).takeIf { it.isNotEmpty() }?.joinToString(", ", " · Plus : ") { fr.lillite.partage.Tabs.label(it) }.orEmpty() +
+                    fr.lillite.partage.Tabs.more(s.tabOrder, s.barSize).takeIf { it.isNotEmpty() }?.joinToString(", ", appText(R.string.zf_reg_plus)) { fr.lillite.partage.Tabs.label(it) }.orEmpty() +
                     // OA-25: the pages of the Accueil outside the bar are listed too, nothing hidden
                     fr.lillite.partage.Tabs.outside(s.tabOrder, s.barSize).filter { it in fr.lillite.partage.Tabs.ON_HOME }.takeIf { it.isNotEmpty() }
-                        ?.joinToString(", ", " · Accueil : ") { fr.lillite.partage.Tabs.label(it) }.orEmpty(),
+                        ?.joinToString(", ", appText(R.string.zf_reg_accueil)) { fr.lillite.partage.Tabs.label(it) }.orEmpty(),
             ) { orderDialog = true }
-            Toggle("Liens copiés", "Un lien magnet ou ed2k copié dans une autre appli est proposé au retour ici", s.clipboardLinks) { v -> vm.update { it.copy(clipboardLinks = v) } }
+            Toggle(appText(R.string.zf_reg_liens_copies), appText(R.string.zf_reg_lien_magnet_copie), s.clipboardLinks) { v -> vm.update { it.copy(clipboardLinks = v) } }
             HorizontalDivider()
-            Toggle("Garder le téléphone éveillé pendant les transferts", "Écran éteint, le processeur et le Wi-Fi restent actifs tant que quelque chose se télécharge ou s'envoie. Coupé : la batterie dure plus longtemps, mais Android peut endormir le téléphone et ralentir ou suspendre les transferts.", s.keepAwake) { v -> vm.update { it.copy(keepAwake = v) } }
+            Toggle(appText(R.string.zf_reg_garder_telephone_eveille), appText(R.string.zf_reg_ecran_eteint_processeur), s.keepAwake) { v -> vm.update { it.copy(keepAwake = v) } }
             // PF-I1: the processor limit (default automatic: nothing while the phone is cool)
             Entry(stringResource(R.string.cpu_titre) + " : " + cpuModeLabel(s.cpuLimit), cpuLimitedText(cpuNow) ?: cpuModeHelp(s.cpuLimit.mode)) { cpuDialog = true }
-            Toggle("Uniquement sur chargeur", "Tout est mis en pause quand le téléphone n'est pas branché", s.chargingOnly) { v -> vm.update { it.copy(chargingOnly = v) } }
+            Toggle(appText(R.string.zf_reg_uniquement_chargeur), appText(R.string.zf_reg_tout_mis_pause), s.chargingOnly) { v -> vm.update { it.copy(chargingOnly = v) } }
             Entry(
-                "Pause sur batterie faible : " + if (s.lowBatteryPercent == 0) "jamais" else "sous ${s.lowBatteryPercent} %",
-                "Les transferts reprennent quand la batterie remonte ou que le téléphone est branché",
+                appText(R.string.zf_reg_pause_batterie_faible) + if (s.lowBatteryPercent == 0) appText(R.string.zf_reg_jamais) else appText(R.string.zf_reg_sous, s.lowBatteryPercent),
+                appText(R.string.zf_reg_transferts_reprennent_quand),
             ) { batteryDialog = true }
-            Toggle("Démarrer avec le téléphone", "Relance les transferts après un redémarrage", s.startOnBoot) { v -> vm.update { it.copy(startOnBoot = v) } }
-            Toggle("Démarrer les réseaux à l'ouverture", "BitTorrent et eMule se connectent dès que l'appli s'ouvre, sans attendre une recherche ou un téléchargement", s.startOnOpen) { v -> vm.update { it.copy(startOnOpen = v) } }
-            Toggle("Démarrer BitTorrent et eMule en même temps", "Les deux réseaux démarrent ensemble au lieu de l'un après l'autre : l'appli est prête plus vite", s.parallelStart) { v -> vm.update { it.copy(parallelStart = v) } }
-            Entry("Optimisation de la batterie", "Exclure l'appli pour qu'Android ne coupe pas les transferts écran éteint") {
+            Toggle(appText(R.string.zf_reg_demarrer_telephone), appText(R.string.zf_reg_relance_transferts_apres), s.startOnBoot) { v -> vm.update { it.copy(startOnBoot = v) } }
+            Toggle(appText(R.string.zf_reg_demarrer_reseaux_ouverture), appText(R.string.zf_reg_bittorrent_emule_connectent), s.startOnOpen) { v -> vm.update { it.copy(startOnOpen = v) } }
+            Toggle(appText(R.string.zf_reg_demarrer_bittorrent_emule), appText(R.string.zf_reg_deux_reseaux_demarrent), s.parallelStart) { v -> vm.update { it.copy(parallelStart = v) } }
+            Entry(appText(R.string.zf_reg_optimisation_batterie), appText(R.string.zf_reg_exclure_appli_android)) {
                 runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
             }
-            Heading("Notifications")
-            Toggle("Une notification par téléchargement", "Progression, boutons Pause et Ouvrir pour chaque téléchargement en cours", s.transferNotifications) { v -> vm.update { it.copy(transferNotifications = v) } }
-            Toggle("Progression en direct", "Android 16 et plus : la progression reste visible dans la barre d'état et sur l'écran verrouillé", s.liveUpdates) { v -> vm.update { it.copy(liveUpdates = v) } }
-            Toggle("Écran verrouillé discret", "Ni noms de fichiers ni textes de messages tant que le téléphone est verrouillé", s.privateLockScreen) { v -> vm.update { it.copy(privateLockScreen = v) } }
+            Heading(appText(R.string.zf_reg_notifications))
+            Toggle(appText(R.string.zf_reg_notification_telechargement), appText(R.string.zf_reg_progression_boutons_pause), s.transferNotifications) { v -> vm.update { it.copy(transferNotifications = v) } }
+            Toggle(appText(R.string.zf_reg_progression_direct), appText(R.string.zf_reg_android_plus_progression), s.liveUpdates) { v -> vm.update { it.copy(liveUpdates = v) } }
+            Toggle(appText(R.string.zf_reg_ecran_verrouille_discret), appText(R.string.zf_reg_noms_fichiers_textes), s.privateLockScreen) { v -> vm.update { it.copy(privateLockScreen = v) } }
             Entry(
-                "Heures calmes : " + if (s.quietHours) "de ${hm(s.quietFrom)} à ${hm(s.quietTo)}" else "désactivées",
-                "Notifications sans son ni vibration pendant ces heures, puis un résumé de ce qui est arrivé",
+                appText(R.string.zf_reg_heures_calmes) + if (s.quietHours) "de ${hm(s.quietFrom)} à ${hm(s.quietTo)}" else appText(R.string.zf_reg_desactivees),
+                appText(R.string.zf_reg_notifications_sans_son),
             ) { quietDialog = true }
             HorizontalDivider()
             // LE-13: everything of the web interface is on its own page (passwords sealed, HTTPS, keys, networks)
@@ -815,36 +889,35 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
             HorizontalDivider()
             Column(Modifier.padding(horizontal = 16.dp)) {
                 FolderField(
-                    vm, "Téléchargements BitTorrent", s.btFolder, { v -> vm.update { it.copy(btFolder = v) } },
-                    emptyLabel = "Téléphone › Download (par défaut)", defaultPath = Folders.downloads().absolutePath,
+                    vm, appText(R.string.zf_reg_telechargements_bittorrent), s.btFolder, { v -> vm.update { it.copy(btFolder = v) } },
+                    emptyLabel = appText(R.string.zf_reg_telephone_download_defaut), defaultPath = Folders.downloads().absolutePath,
                 )
                 FolderField(
-                    vm, "Téléchargements eMule", s.emuleFolder, { v -> vm.update { it.copy(emuleFolder = v) } },
-                    emptyLabel = "Téléphone › Download › eMule (par défaut)", defaultPath = Folders.downloads().absolutePath,
+                    vm, appText(R.string.zf_reg_telechargements_emule), s.emuleFolder, { v -> vm.update { it.copy(emuleFolder = v) } },
+                    emptyLabel = appText(R.string.zf_reg_telephone_download_emule), defaultPath = Folders.downloads().absolutePath,
                 )
                 Text(
-                    "Les nouveaux téléchargements vont dans ces dossiers ; ceux déjà commencés restent où ils sont. " +
-                        "eMule partage tout ce que contient son dossier : il a donc son propre sous-dossier, pour ne pas partager le reste de Download.",
+                    appText(R.string.zf_reg_nouveaux_telechargements_vont),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
             Column(Modifier.padding(horizontal = 16.dp)) {
-                Text("Pour partager ou enregistrer n'importe où sur le téléphone :", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.zf_reg_partager_enregistrer_importe), style = MaterialTheme.typography.bodySmall)
                 AllFilesAccessButton()
             }
         }
     }
-    if (themeDialog) Choose("Thème", themes, s.theme, { v -> vm.update { it.copy(theme = v) } }) { themeDialog = false }
+    if (themeDialog) Choose(appText(R.string.zf_reg_theme2), themes, s.theme, { v -> vm.update { it.copy(theme = v) } }) { themeDialog = false }
     if (startDialog) Choose(
-        "Onglet d'ouverture", fr.lillite.partage.Tabs.order(s.tabOrder).map { it to fr.lillite.partage.Tabs.label(it) }, s.startTab,
+        appText(R.string.zf_reg_onglet_ouverture2), fr.lillite.partage.Tabs.order(s.tabOrder).map { it to fr.lillite.partage.Tabs.label(it) }, s.startTab,
         { v -> vm.update { it.copy(startTab = v) } },
     ) { startDialog = false }
     if (orderDialog) {
         PageBarDialog(s.tabOrder, s.barSize, s.railAll, { l, n, r -> vm.update { it.copy(tabOrder = l, barSize = n, railAll = r) } }) { orderDialog = false }
     }
     if (batteryDialog) Choose(
-        "Pause sur batterie faible",
-        levels.map { it to if (it == 0) "Jamais" else "Sous $it %" }, s.lowBatteryPercent,
+        appText(R.string.zf_reg_pause_batterie_faible2),
+        levels.map { it to if (it == 0) appText(R.string.zf_reg_jamais2) else appText(R.string.zf_reg_sous2, it) }, s.lowBatteryPercent,
         { v -> vm.update { it.copy(lowBatteryPercent = v) } },
     ) { batteryDialog = false }
 }
@@ -882,7 +955,7 @@ private fun <T> Choose(title: String, options: List<Pair<T, String>>, current: T
                 }
             }
         },
-        confirmButton = { TextButton(close) { Text("Fermer") } },
+        confirmButton = { TextButton(close) { Text(appText(R.string.zf_reg_fermer)) } },
     )
 }
 
@@ -902,24 +975,24 @@ private fun QuietHoursDialog(on: Boolean, from: Int, to: Int, save: (Boolean, In
     var t by remember { androidx.compose.runtime.mutableIntStateOf(to) }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Heures calmes") },
+        title = { Text(appText(R.string.zf_reg_heures_calmes2)) },
         text = {
             Column {
-                Toggle("Activer", "Pendant ces heures, les notifications arrivent sans bruit", enabled) { enabled = it }
+                Toggle(appText(R.string.zf_reg_activer), appText(R.string.zf_reg_pendant_ces_heures), enabled) { enabled = it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Début : ${hm(f)}", Modifier.weight(1f))
-                    TextButton({ f = (f + 1410) % 1440 }) { Text("−30 min") }
-                    TextButton({ f = (f + 30) % 1440 }) { Text("+30 min") }
+                    Text(appText(R.string.zf_reg_debut, hm(f)), Modifier.weight(1f))
+                    TextButton({ f = (f + 1410) % 1440 }) { Text(appText(R.string.zf_reg_min)) }
+                    TextButton({ f = (f + 30) % 1440 }) { Text(appText(R.string.zf_reg_min2)) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Fin : ${hm(t)}", Modifier.weight(1f))
-                    TextButton({ t = (t + 1410) % 1440 }) { Text("−30 min") }
-                    TextButton({ t = (t + 30) % 1440 }) { Text("+30 min") }
+                    Text(appText(R.string.zf_reg_fin, hm(t)), Modifier.weight(1f))
+                    TextButton({ t = (t + 1410) % 1440 }) { Text(appText(R.string.zf_reg_min)) }
+                    TextButton({ t = (t + 30) % 1440 }) { Text(appText(R.string.zf_reg_min2)) }
                 }
             }
         },
-        confirmButton = { TextButton({ save(enabled, f, t); close() }) { Text("Enregistrer") } },
-        dismissButton = { TextButton(close) { Text("Annuler") } },
+        confirmButton = { TextButton({ save(enabled, f, t); close() }) { Text(appText(R.string.zf_reg_enregistrer)) } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.zf_reg_annuler)) } },
     )
 }
 

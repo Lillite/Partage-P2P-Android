@@ -22,6 +22,8 @@ import fr.lillite.partage.core.UnifiedSearch
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.receivedLastHour
 import fr.lillite.partage.ed2k.Ed2kEngine
+import fr.lillite.partage.i18n.appPlural
+import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.search.ApiBaySource
 import fr.lillite.partage.search.InternetArchiveSource
 import fr.lillite.partage.search.KnabenSource
@@ -799,18 +801,21 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     private fun notifyKillSwitch(text: String) = runCatching {
+        val publicWifi = text.startsWith("Wi-Fi public")
+        val shown = if (publicWifi) appText(R.string.zf_notif_wifi_texte) else appText(R.string.zf_notif_vpn_texte)
         // LE-46: told by Telegram or e-mail once the VPN is back (nothing leaves the phone while it is down)
         fr.lillite.partage.notify.RemoteNotify.vpnCut()
         val nm = context.getSystemService(android.app.NotificationManager::class.java)
-        nm.createNotificationChannel(android.app.NotificationChannel("securite", "Sécurité", android.app.NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(android.app.NotificationChannel("securite", appText(R.string.zf_canal_securite), android.app.NotificationManager.IMPORTANCE_HIGH))
         val open = android.content.Intent(context, MainActivity::class.java)
             .setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val pi = android.app.PendingIntent.getActivity(context, 4400, open, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
         // An alert of safety: never silenced by the quiet hours.
         nm.notify(KILL_NOTIFY_ID, androidx.core.app.NotificationCompat.Builder(context, "securite")
             .setSmallIcon(android.R.drawable.stat_sys_warning)
-            .setContentTitle(if (text.startsWith("Wi-Fi public")) "Wi-Fi public : en attente d'un VPN" else "Coupure générale : VPN coupé")
-            .setContentText(text).setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(text))
+            // the reason stays French for the journal and the sites' refusals; the notification shows it in the app's language
+            .setContentTitle(if (publicWifi) appText(R.string.zf_notif_wifi_titre) else appText(R.string.zf_notif_vpn_titre))
+            .setContentText(shown).setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(shown))
             .setContentIntent(pi).setOngoing(true).build())
     }
 
@@ -2240,11 +2245,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (!alert) return
         runCatching {
             val nm = context.getSystemService(android.app.NotificationManager::class.java)
-            nm.createNotificationChannel(android.app.NotificationChannel("securite", "Sécurité", android.app.NotificationManager.IMPORTANCE_HIGH))
-            val text = (if (e.guest) "Invité, " else "") + e.outcome.label + " depuis " + e.address
+            nm.createNotificationChannel(android.app.NotificationChannel("securite", appText(R.string.zf_canal_securite), android.app.NotificationManager.IMPORTANCE_HIGH))
+            val text = appText(if (e.guest) R.string.zf_connexion_invite else R.string.zf_connexion, e.outcome.label, e.address)
             nm.notify(WEB_LOGIN_NOTIFY_ID, androidx.core.app.NotificationCompat.Builder(context, "securite")
                 .setSmallIcon(android.R.drawable.ic_lock_lock)
-                .setContentTitle("Interface web")
+                .setContentTitle(appText(R.string.zf_interface_web))
                 .setContentText(text)
                 .setAutoCancel(true)
                 .setContentIntent(android.app.PendingIntent.getActivity(context, 0,
@@ -2605,23 +2610,23 @@ class Engines(private val context: Context, val prefs: Prefs) {
      */
     fun notifyMessage(c: fr.lillite.partage.ed2k.Conversation, text: String) = runCatching {
         val nm = context.getSystemService(android.app.NotificationManager::class.java)
-        nm.createNotificationChannel(android.app.NotificationChannel("messages", "Messages eMule", android.app.NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(android.app.NotificationChannel("messages", appText(R.string.zf_canal_messages), android.app.NotificationManager.IMPORTANCE_HIGH))
         val id = MessageActions.notificationId(c.key)
-        val me = androidx.core.app.Person.Builder().setName("Moi").build()
+        val me = androidx.core.app.Person.Builder().setName(appText(R.string.zf_moi)).build()
         val them = androidx.core.app.Person.Builder().setName(c.name).setKey(c.key).build()
         val style = androidx.core.app.NotificationCompat.MessagingStyle(me).setConversationTitle(if (c.room) c.name else null).setGroupConversation(c.room)
         c.messages.takeLast(8).forEach { m ->
             val who = if (!m.incoming) null else if (c.room) androidx.core.app.Person.Builder().setName(m.from.ifBlank { "?" }).build() else them
-            val body = m.text.ifEmpty { m.attachments.joinToString { "Pièce jointe : " + it.name } }
-            style.addMessage(if (prefs.settings.value.discreetMessages) "Nouveau message" else body, m.time, who)
+            val body = m.text.ifEmpty { m.attachments.joinToString { appText(R.string.zf_piece_jointe, it.name) } }
+            style.addMessage(if (prefs.settings.value.discreetMessages) appText(R.string.zf_nouveau_message) else body, m.time, who)
         }
-        val shownText = if (prefs.settings.value.discreetMessages) "Nouveau message" else text
+        val shownText = if (prefs.settings.value.discreetMessages) appText(R.string.zf_nouveau_message) else text
         if (c.messages.isEmpty()) style.addMessage(shownText, System.currentTimeMillis(), them)
         val open = android.content.Intent(context, MainActivity::class.java)
             .setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(MessageActions.EXTRA_CHAT, c.key)
         val pi = android.app.PendingIntent.getActivity(context, id, open, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
-        val reply = androidx.core.app.RemoteInput.Builder(MessageActions.KEY_REPLY).setLabel("Répondre").build()
+        val reply = androidx.core.app.RemoteInput.Builder(MessageActions.KEY_REPLY).setLabel(appText(R.string.zf_repondre)).build()
         val replyPi = android.app.PendingIntent.getBroadcast(
             context, id, MessageActions.intent(context, MessageActions.ACTION_REPLY, c.key),
             android.app.PendingIntent.FLAG_MUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
@@ -2641,9 +2646,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
             .setNumber(unread)
             .setVisibility(if (prefs.settings.value.discreetMessages) androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE else androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC)
         // CF-78: with the app lock on, answering happens in the app, after the unlock.
-        if (prefs.settings.value.appLock == "OFF") b.addAction(androidx.core.app.NotificationCompat.Action.Builder(0, "Répondre", replyPi).addRemoteInput(reply).setAllowGeneratedReplies(true)
+        if (prefs.settings.value.appLock == "OFF") b.addAction(androidx.core.app.NotificationCompat.Action.Builder(0, appText(R.string.zf_repondre), replyPi).addRemoteInput(reply).setAllowGeneratedReplies(true)
                 .setSemanticAction(androidx.core.app.NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setShowsUserInterface(false).build())
-        b.addAction(androidx.core.app.NotificationCompat.Action.Builder(0, "Marquer comme lu", readPi)
+        b.addAction(androidx.core.app.NotificationCompat.Action.Builder(0, appText(R.string.zf_marquer_lu), readPi)
                 .setSemanticAction(androidx.core.app.NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ).setShowsUserInterface(false).build())
             .setContentIntent(pi).setAutoCancel(true)
         if (shortcut != null) b.setShortcutId(shortcut)
@@ -2654,7 +2659,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** A friend came online (CF-21) or shares new files (CF-22). */
     private fun notifyFriend(title: String, text: String, key: String) = runCatching {
         val nm = context.getSystemService(android.app.NotificationManager::class.java)
-        nm.createNotificationChannel(android.app.NotificationChannel("amis", "Amis eMule", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(android.app.NotificationChannel("amis", appText(R.string.zf_canal_amis), android.app.NotificationManager.IMPORTANCE_DEFAULT))
         val open = android.content.Intent(context, MainActivity::class.java)
             .setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val pi = android.app.PendingIntent.getActivity(context, 4300, open, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
@@ -2676,14 +2681,14 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val n = ed2k.community.spam.value.count { it.time > last && it.reason != fr.lillite.partage.ed2k.Community.REASON_CAPTCHA_WAIT }
         sp.edit { putLong("resume-spam", now) }
         if (last == 0L || n == 0) return
-        notifyFriend("Dossier Spam", "$n message(s) retenu(s) depuis hier. Ouvre eMule › Clients › Spam pour les voir.", "spam")
+        notifyFriend(appText(R.string.zf_dossier_spam), appPlural(R.plurals.zf_spam_retenus, n), "spam")
     }
 
     init {
         ed2k.community.onMessage = { c, t -> notifyMessage(c, t) }
-        ed2k.community.onFriendOnline = { f -> notifyFriend("${f.shown} est en ligne", "Ton ami vient de se connecter : tu peux lui écrire.", f.key) }
+        ed2k.community.onFriendOnline = { f -> notifyFriend(appText(R.string.zf_ami_en_ligne, f.shown), appText(R.string.zf_ami_connecte), f.key) }
         ed2k.community.onFriendFiles = { f, l ->
-            notifyFriend("${f.shown} partage ${l.size} nouveau(x) fichier(s)", l.take(8).joinToString("\n") { it.name }, "fichiers" + f.key)
+            notifyFriend(appPlural(R.plurals.zf_ami_fichiers, l.size, f.shown, l.size), l.take(8).joinToString("\n") { it.name }, "fichiers" + f.key)
         }
         scope.launch { while (true) { runCatching { spamDigest() }; kotlinx.coroutines.delay(3600_000L) } }
         scope.launch { ed2k.events.collect { notifyEvent(it) } }
@@ -2693,14 +2698,14 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun notifyEvent(e: fr.lillite.partage.ed2k.Ed2kEvent) {
         val s = prefs.settings.value.emule
         val (title, text) = when (e) {
-            is fr.lillite.partage.ed2k.Ed2kEvent.Finished -> if (!s.notifyFinished) return else (if (e.warnings.isEmpty()) "Téléchargement terminé" else "Téléchargement terminé, à vérifier") to (e.name + e.warnings.joinToString("") { "\n⚠ $it" })
-            fr.lillite.partage.ed2k.Ed2kEvent.HighIdLost -> if (!s.notifyHighIdLost) return else "eMule : ID basse" to "Tu n'es plus joignable : moins de sources. Vérifie le port ou le VPN."
-            is fr.lillite.partage.ed2k.Ed2kEvent.ServerLost -> if (!s.notifyServerLost) return else "eMule : serveur perdu" to "Déconnecté de ${e.name}, reconnexion en cours"
-            is fr.lillite.partage.ed2k.Ed2kEvent.DiskLow -> if (!s.notifyDiskLow) return else "Espace presque plein" to "Il reste ${fr.lillite.partage.core.Format.size(e.freeBytes)} : les téléchargements eMule risquent de s'arrêter"
+            is fr.lillite.partage.ed2k.Ed2kEvent.Finished -> if (!s.notifyFinished) return else appText(if (e.warnings.isEmpty()) R.string.zf_dl_termine else R.string.zf_dl_termine_verifier) to (e.name + e.warnings.joinToString("") { "\n⚠ $it" })
+            fr.lillite.partage.ed2k.Ed2kEvent.HighIdLost -> if (!s.notifyHighIdLost) return else appText(R.string.zf_id_basse) to appText(R.string.zf_id_basse_texte)
+            is fr.lillite.partage.ed2k.Ed2kEvent.ServerLost -> if (!s.notifyServerLost) return else appText(R.string.zf_serveur_perdu) to appText(R.string.zf_serveur_perdu_texte, e.name)
+            is fr.lillite.partage.ed2k.Ed2kEvent.DiskLow -> if (!s.notifyDiskLow) return else appText(R.string.zf_espace_plein) to appText(R.string.zf_espace_plein_texte, fr.lillite.partage.core.Format.size(e.freeBytes))
         }
         runCatching {
             val nm = context.getSystemService(android.app.NotificationManager::class.java)
-            nm.createNotificationChannel(android.app.NotificationChannel("emule", "Événements eMule", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+            nm.createNotificationChannel(android.app.NotificationChannel("emule", appText(R.string.zf_canal_emule), android.app.NotificationManager.IMPORTANCE_DEFAULT))
             val open = android.content.Intent(context, MainActivity::class.java).setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val pi = android.app.PendingIntent.getActivity(context, 4200, open, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
             val id = when (e) { is fr.lillite.partage.ed2k.Ed2kEvent.Finished -> 6000 + (e.name.hashCode() and 0x3FF); else -> 5900 + e.javaClass.simpleName.length }

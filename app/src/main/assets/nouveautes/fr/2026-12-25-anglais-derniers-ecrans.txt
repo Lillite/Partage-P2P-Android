@@ -1,0 +1,6 @@
+## 2026-12-25
+# L'appli entière en anglais
+- La page Réglages, les fichiers d'un torrent et les outils BitTorrent s'affichent en anglais quand l'appli est réglée en anglais.
+- Les messages en bas de l'écran (serveur ajouté, lien copié, sauvegarde…) suivent aussi la langue de l'appli.
+- Les notifications aussi : coupure du VPN, Wi-Fi public, messages et amis eMule, téléchargements terminés, ID basse, espace plein, avec leurs boutons « Répondre » et « Marquer comme lu ».
+- Les pluriels sont justes : « 1 message retenu », « 2 nouveaux fichiers ».
