@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PF-H9 : mesure la version de référence (main avant ce changement) sur le même émulateur, juste
-# après les mesures de cette version, et range ses résultats dans mesures-ref/.
+# après les mesures de cette version, et range ses résultats dans mesures-ref/ (et, sur une PR,
+# les mêmes tests de cette version remesurés dans mesures-revu/).
 #
 # Pourquoi : d'une machine de la CI à l'autre, le même code donne des temps jusqu'à deux fois plus
 # longs (24 déc. : durée d'une image des onglets 4,7 ms sur 11b27671, 9,0 et 10,0 ms sur
@@ -22,10 +23,14 @@
 # Fichier vide : rien de suspect, rien à mesurer. Sans fichier (envoi sur main) : toutes les mesures. N'échoue jamais le job : sans référence, comparer-mesures.py se rabat sur
 # les exécutions passées de main, et le dit.
 #
-# Limites connues, écrites pour ne rien cacher : la référence passe après cette version (une
-# machine qui ralentit en cours de passage la ferait paraître plus lente ; comparer-mesures.py
-# le signale quand l'étalon des deux côtés diffère) ; elle a le profil de démarrage produit pour
-# cette version, très proche du sien.
+# Sur une PR, les mêmes tests de cette version sont ensuite remesurés dans un passage court
+# identique (mesures-revu/), et c'est lui qu'on compare à la référence.
+#
+# Limites connues, écrites pour ne rien cacher : l'ordre des passages est fixe. Sur main, la
+# référence passe après cette version ; sur une PR, cette version remesurée passe après la
+# référence, et une machine qui ralentit en cours de passage la ferait paraître plus lente (biais
+# prudent). comparer-mesures.py le signale quand l'étalon des deux côtés diffère. La référence a
+# le profil de démarrage produit pour cette version, très proche du sien.
 set -uo pipefail
 ref="${1:-}"
 if [ "$ref" = parent ]; then
@@ -108,3 +113,30 @@ echo "$ref" > "$racine/mesures-ref/commit.txt"
 # Seulement les tests trouvés et mesurés sur la référence : un test listé sans référence garde son verdict.
 if [ -n "$liste" ]; then printf '%s\n' "${mesures[@]}" > "$racine/mesures-ref/tests.txt"; fi
 ls -la "$racine/mesures-ref"
+
+# Sur une PR (liste), les mêmes tests de cette version sont mesurés à nouveau, juste après et dans
+# les mêmes conditions que la référence : un passage court, juste après une installation. Vu sur
+# la PR 321 (code de l'appli identique des deux côtés) : les étapes du démarrage mesurées dans le
+# passage complet paraissaient 22 à 33 % plus lentes que celles de la référence mesurée seule. Ce
+# n'était pas le code, mais le contexte de la mesure. La comparaison se fait donc entre deux
+# passages courts identiques (mesures-revu/ contre mesures-ref/).
+if [ -n "$liste" ]; then
+  cd "$racine" || exit 0
+  rm -rf "$racine/mesures-revu"
+  adb uninstall fr.lillite.partage >/dev/null 2>&1 || true
+  # Comme pour la référence : compilé d'abord (déjà à jour d'habitude), puis une minute de repos.
+  ./gradlew :app:assembleBenchmarkRelease :baselineprofile:assemble || true
+  sleep "${PARTAGE_REPOS_REFERENCE:-60}"
+  # Les résultats du passage complet restent en place pour l'artefact : seuls les plus récents sont repris.
+  if ./gradlew :baselineprofile:connectedBenchmarkReleaseAndroidTest \
+    -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=Macrobenchmark "${filtre[@]}"; then
+    mkdir -p "$racine/mesures-revu"
+    find baselineprofile/build/outputs -name '*benchmarkData.json' -newer "$racine/mesures-ref/commit.txt" -exec cp {} "$racine/mesures-revu/" \;
+    [ -n "$(ls "$racine/mesures-revu" 2>/dev/null)" ] || rm -rf "$racine/mesures-revu"
+  else
+    python3 "$racine/.github/scripts/resume-tests.py" baselineprofile/build/outputs/androidTest-results || true
+  fi
+  if [ ! -d "$racine/mesures-revu" ]; then
+    echo "::warning::Les mêmes tests de cette version n'ont pas pu être mesurés à nouveau : revérification contre le passage complet, moins sûre."
+  fi
+fi

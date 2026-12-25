@@ -385,6 +385,9 @@ class ComparerMesures(unittest.TestCase):
         self.assertIn("rm -f a-reverifier.txt", emulateur)
         self.assertIn('.github/scripts/mesurer-reference.sh "$PARTAGE_REFERENCE" a-reverifier.txt', emulateur)
         self.assertIn("comparer-mesures.py --reverifies mesures-ref mesures mesures-main", flux)
+        # revérification entre deux passages courts identiques (cette version remesurée, la référence)
+        self.assertIn("comparer-mesures.py --meme-machine mesures-revu mesures-ref", flux)
+        self.assertIn("mesures-revu/", flux)
         # même profil de démarrage et mêmes bibliothèques natives pour la référence
         script = (racine / ".github/scripts/mesurer-reference.sh").read_text()
         self.assertIn("app/src/release/generated/baselineProfiles", script)
@@ -528,7 +531,7 @@ class ComparerMesures(unittest.TestCase):
             journal = pathlib.Path(outils, "gradle.txt")
             pathlib.Path(d, "gradlew").write_text(
                 "#!/usr/bin/env bash\n"
-                f"echo \"$*\" >> {journal}\n"
+                f"echo \"$PWD $*\" >> {journal}\n"
                 "case \"$*\" in *connected*) mkdir -p baselineprofile/build/outputs; echo '{}' > baselineprofile/build/outputs/x-benchmarkData.json;; esac\n")
             os.chmod(pathlib.Path(d, "gradlew"), 0o755)
             git("add", "-A")
@@ -560,12 +563,45 @@ class ComparerMesures(unittest.TestCase):
             self.assertEqual("fluiditeDesOnglets\netalonMachine\n", pathlib.Path(d, "mesures-ref/tests.txt").read_text())
             self.assertEqual(base, pathlib.Path(d, "mesures-ref/commit.txt").read_text().strip())
             self.assertTrue(pathlib.Path(d, "mesures-ref/x-benchmarkData.json").exists())
+            # les mêmes tests de cette version, remesurés juste après dans un passage court identique
+            filtre = "class=fr.x.mesures.Mesures#fluiditeDesOnglets,fr.x.mesures.EtalonMachine#etalonMachine"
+            lignes = [l for l in appels.splitlines() if filtre in l]
+            self.assertEqual(2, len(lignes))
+            # la référence dans son arbre, puis cette version depuis la racine du dépôt
+            self.assertTrue(lignes[0].startswith(str(pathlib.Path(tmp, "reference-mesures"))), lignes[0])
+            self.assertTrue(lignes[1].startswith(d + " "), lignes[1])
+            self.assertTrue(pathlib.Path(d, "mesures-revu/x-benchmarkData.json").exists())
+            # le passage court de cette version échoue : la référence reste, repli annoncé, rien n'échoue
+            pathlib.Path(d, "gradlew").write_text("#!/usr/bin/env bash\ncase \"$*\" in *connected*) exit 1;; esac\n")
+            sortie = subprocess.run(["bash", str(ICI / "mesurer-reference.sh"), base, str(liste)], cwd=d, capture_output=True, text=True, env=env)
+            self.assertEqual(0, sortie.returncode, sortie.stdout + sortie.stderr)
+            self.assertTrue(pathlib.Path(d, "mesures-ref/x-benchmarkData.json").exists())
+            self.assertFalse(pathlib.Path(d, "mesures-revu").exists())
+            self.assertIn("n'ont pas pu être mesurés à nouveau", sortie.stdout)
+            git("checkout", "-q", "--", "gradlew")
             # sans liste (envoi sur main) : toutes les mesures, aucun filtre
             journal.unlink()
             sortie = subprocess.run(["bash", str(ICI / "mesurer-reference.sh"), base], cwd=d, capture_output=True, text=True, env=env)
             self.assertEqual(0, sortie.returncode, sortie.stdout + sortie.stderr)
             self.assertNotIn("class=", journal.read_text())
             self.assertFalse(pathlib.Path(d, "mesures-ref/tests.txt").exists())
+            self.assertEqual(1, journal.read_text().count("connected"))  # sur main, pas de passage court en plus
+
+    def test_retard_negatif(self):
+        """Retard des images négatif (marge) : -8 → -10 ms est mieux, pas +23 % (cas réel de la PR 321)."""
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            def ecrire(d, retard):
+                pathlib.Path(d, "m.json").write_text(json.dumps({"benchmarks": [
+                    {"name": "changementOnglet", "sampledMetrics": {"frameOverrunMs": {"P50": retard}}}]}))
+            ecrire(a, -10.4)
+            ecrire(b, -8.4)
+            sortie = subprocess.run([sys.executable, str(ICI / "comparer-mesures.py"), a, b], capture_output=True, text=True, check=True)
+            self.assertIn("-24%", sortie.stdout)
+            self.assertNotIn("(dégradé)", sortie.stdout)
+            # une marge qui fond (-8 → -2) reste vue comme une dégradation
+            ecrire(a, -2.0)
+            sortie = subprocess.run([sys.executable, str(ICI / "comparer-mesures.py"), a, b], capture_output=True, text=True, check=True)
+            self.assertIn("(dégradé)", sortie.stdout)
 
     def test_ecart_juge(self):
         # démarrages : l'écart corrigé décide, comme le démarrage de l'étalon

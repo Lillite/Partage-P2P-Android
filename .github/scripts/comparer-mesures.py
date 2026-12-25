@@ -166,8 +166,10 @@ def ecarts(actuelles: dict, reference: dict, facteur: float | None):
         if not ref or (nom, metrique) == ETALON:
             yield nom, metrique, v, ref, None, None, None
             continue
-        brut = (v - ref) / ref
-        rc = (corrigee(metrique, v, facteur) - ref) / ref
+        # Le retard des images est souvent négatif (marge avant l'échéance) : l'écart se rapporte
+        # à sa valeur absolue, sinon une marge plus grande (-8 → -10 ms) passait pour +23 % (PR 321).
+        brut = (v - ref) / abs(ref)
+        rc = (corrigee(metrique, v, facteur) - ref) / abs(ref)
         yield nom, metrique, v, ref, brut, rc, ecart_juge(nom, metrique, brut, rc)
 
 
@@ -293,7 +295,7 @@ def main() -> None:
                 expliques.append(f"{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({brut:+.0%} brut, "
                                  f"{r:+.0%} après correction de la vitesse de la machine)")
         elif ref:
-            texte_brut = f"{(v - ref) / ref:+.0%}"
+            texte_brut = f"{(v - ref) / abs(ref):+.0%}"
             texte = "étalon"
         print(f"| {libelle(metrique)} | {nom} | {v:.1f} | {f'{ref:.1f}' if ref is not None else '–'} | {texte_brut} | {texte} |")
     annoncer("warning", degrades)

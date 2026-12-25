@@ -120,8 +120,14 @@ jobs:
           if ls mesures-ref/*.json >/dev/null 2>&1 && [ -s mesures-ref/tests.txt ]; then
             echo "Comparaison avec les exécutions passées de main ; les mesures suspectes sont revérifiées à machine égale dans le tableau suivant (PF-H9)." | tee -a "$GITHUB_STEP_SUMMARY" comparaison.md
             python3 .github/scripts/comparer-mesures.py --reverifies mesures-ref mesures mesures-main | tee -a "$GITHUB_STEP_SUMMARY" comparaison.md
-            echo "Revérification : référence $(cat mesures-ref/commit.txt), mesurée juste après sur le même émulateur (PF-H9)." | tee -a "$GITHUB_STEP_SUMMARY" comparaison.md
-            python3 .github/scripts/comparer-mesures.py --meme-machine mesures mesures-ref | tee -a "$GITHUB_STEP_SUMMARY" comparaison.md
+            # mêmes tests de cette version, remesurés juste après dans les mêmes conditions (mesures-revu/)
+            if ls mesures-revu/*.json >/dev/null 2>&1; then
+              echo "Revérification : ces mesures de cette version et de la référence $(cat mesures-ref/commit.txt), chacune dans un passage court sur le même émulateur (PF-H9)." | tee -a "$GITHUB_STEP_SUMMARY" comparaison.md
+              python3 .github/scripts/comparer-mesures.py --meme-machine mesures-revu mesures-ref | tee -a "$GITHUB_STEP_SUMMARY" comparaison.md
+            else
+              echo "Revérification : référence $(cat mesures-ref/commit.txt) mesurée juste après sur le même émulateur, contre le passage complet de cette version (passage court non obtenu, moins sûr) (PF-H9)." | tee -a "$GITHUB_STEP_SUMMARY" comparaison.md
+              python3 .github/scripts/comparer-mesures.py --meme-machine mesures mesures-ref | tee -a "$GITHUB_STEP_SUMMARY" comparaison.md
+            fi
           elif ls mesures-ref/*.json >/dev/null 2>&1; then
             echo "Référence : $(cat mesures-ref/commit.txt), mesurée juste après sur le même émulateur (PF-H9)." | tee -a "$GITHUB_STEP_SUMMARY" comparaison.md
             python3 .github/scripts/comparer-mesures.py --meme-machine mesures mesures-ref | tee -a "$GITHUB_STEP_SUMMARY" comparaison.md
@@ -165,6 +171,7 @@ jobs:
           path: |
             mesures/
             mesures-ref/
+            mesures-revu/
             app/src/release/generated/baselineProfiles/
             baselineprofile/build/outputs/
           retention-days: 30
