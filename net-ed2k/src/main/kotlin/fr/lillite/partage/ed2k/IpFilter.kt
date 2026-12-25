@@ -72,7 +72,7 @@ class IpFilter(private val dir: File) {
             runCatching {
                 synchronized(BigLists.lock) {
                     val lvl = level
-                    apply(parse(readList(f), lvl))
+                    apply(IpFilterRows.read(readList(f), lvl))
                     cache.write(f, lvl, starts, ends, reasons)
                 }
             }.onFailure { Journal.w(TAG, "Filtre IP illisible", it) }
@@ -89,8 +89,8 @@ class IpFilter(private val dir: File) {
         // Checked before anything is installed: a page of HTML instead of the list must not
         // empty the filter in use.
         val usedLevel = level
-        val parsed = parse(text, usedLevel)
-        require(parsed.isNotEmpty()) { Texts.get("ed2k.ipFilter.aucunePlageReconnue") }
+        val parsed = IpFilterRows.read(text, usedLevel)
+        require(parsed.n > 0) { Texts.get("ed2k.ipFilter.aucunePlageReconnue") }
         val n = apply(parsed)
         dir.mkdirs()
         val tmp = File(dir, "ipfilter.dat.tmp")
@@ -120,7 +120,7 @@ class IpFilter(private val dir: File) {
     /** Applies the current level again (the raw list is kept on disk). */
     fun reapply() {
         runCatching {
-            if (file.isFile) synchronized(BigLists.lock) { val lvl = level; apply(parse(readList(file), lvl)); cache.write(file, lvl, starts, ends, reasons) }
+            if (file.isFile) synchronized(BigLists.lock) { val lvl = level; apply(IpFilterRows.read(readList(file), lvl)); cache.write(file, lvl, starts, ends, reasons) }
         }
     }
 
@@ -160,21 +160,12 @@ class IpFilter(private val dir: File) {
     }
 
     /** Parses and installs; returns the number of ranges kept. */
-    private fun apply(text: ByteArray): Int = apply(parse(text, level))
+    private fun apply(text: ByteArray): Int = apply(IpFilterRows.read(text, level))
 
-    private fun apply(parsed: List<Triple<Long, Long, String>>): Int {
-        // Sort, then merge overlapping ranges (the first description wins).
-        val order = parsed.indices.sortedBy { parsed[it].first }
-        val ss = ArrayList<Long>(order.size); val ee = ArrayList<Long>(order.size); val rr = ArrayList<String>(order.size)
-        for (i in order) {
-            val (a, z, why) = parsed[i]
-            if (ss.isNotEmpty() && a <= ee.last() + 1) {
-                if (z > ee.last()) ee[ee.size - 1] = z
-            } else {
-                ss += a; ee += z; rr += why
-            }
-        }
-        starts = ss.toLongArray(); ends = ee.toLongArray(); reasons = rr.toTypedArray()
+    /** Sorts, then merges overlapping ranges (the first description wins), in primitive arrays (#326). */
+    private fun apply(rows: IpFilterRows.Rows): Int {
+        val (ss, ee, rr) = IpFilterRows.merge(rows)
+        starts = ss; ends = ee; reasons = rr
         Journal.i(TAG, "Filtre IP : ${ss.size} plages (niveau < $level)")
         return ss.size
     }
@@ -219,46 +210,13 @@ class IpFilter(private val dir: File) {
             else -> bytes
         }
 
-        private val DOTTED = Regex("""(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})""")
-
-        private fun ipOf(m: MatchResult): Long? {
-            var v = 0L
-            for (i in 1..4) {
-                val p = m.groupValues[i].toInt()
-                if (p > 255) return null
-                v = (v shl 8) or p.toLong()
-            }
-            return v
-        }
-
-        /** Ranges (start, end, description) blocked at [level]; bad lines are skipped. */
+        /**
+         * Ranges (start, end, description) blocked at [level]; bad lines are skipped. Read by
+         * [IpFilterRows], which the filter itself uses without building this list.
+         */
         fun parse(text: ByteArray, level: Int): List<Triple<Long, Long, String>> {
-            val out = ArrayList<Triple<Long, Long, String>>()
-            val names = HashMap<String, String>() // shares identical descriptions
-            text.toString(Charsets.ISO_8859_1).lineSequence().forEach { raw ->
-                val line = raw.trim()
-                if (line.isEmpty() || line[0] == '#' || line.startsWith("//")) return@forEach
-                val ips = DOTTED.findAll(line).take(2).toList()
-                if (ips.size < 2) return@forEach
-                val a = ipOf(ips[0]) ?: return@forEach
-                val z = ipOf(ips[1]) ?: return@forEach
-                if (z < a) return@forEach
-                val firstIp = ips[0].range.first
-                val why: String
-                if (firstIp > 0 && line.lastIndexOf(':', firstIp) >= 0 && line.substring(0, firstIp).trimEnd().endsWith(":")) {
-                    // P2P: "description:a.b.c.d-e.f.g.h"
-                    why = line.substring(0, line.lastIndexOf(':', firstIp)).trim()
-                } else {
-                    // ipfilter.dat: "a - z , level , description"
-                    val rest = line.substring(ips[1].range.last + 1).split(',', limit = 3)
-                    val lvl = rest.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
-                    if (lvl >= level) return@forEach
-                    why = rest.getOrNull(2)?.trim().orEmpty()
-                }
-                val kept = why.take(MAX_REASON)
-                out += Triple(a, z, names.getOrPut(kept) { kept })
-            }
-            return out
+            val rows = IpFilterRows.read(text, level)
+            return List(rows.n) { Triple(rows.s[it], rows.e[it], rows.names[rows.r[it]]) }
         }
     }
 }
