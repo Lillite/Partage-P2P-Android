@@ -1,6 +1,7 @@
 package fr.lillite.partage
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
@@ -120,15 +121,7 @@ class GrandsEcransTest {
             compose.onAllNodes(hasText("Album de test")).onFirst().assertExists()
             // a 60 px hinge in the middle of the window, half open: the phone held as a book
             val pli = FoldingFeature(ctx, size = 60, state = Pli.State.HALF_OPENED, orientation = Pli.Orientation.VERTICAL)
-            // emitted again while waiting: a shared flow keeps nothing for a reader that is not there yet
-            try {
-                attendre("charnière vue par l'écran ($nom)") {
-                    charniere.overrideWindowLayoutInfo(TestWindowLayoutInfo(listOf(pli)))
-                    vu != null
-                }
-            } catch (e: ComposeTimeoutException) {
-                throw AssertionError("${e.message} ; publié : ${pli.bounds} ${pli.state} ${pli.orientation} séparant=${pli.isSeparating} ; reçu par WindowManager : $brut", e)
-            }
+            publier("charnière vue par l'écran ($nom)", TestWindowLayoutInfo(listOf(pli))) { vu != null }
             compose.onAllNodes(hasText("Album de test")).onFirst().performClick()
             try {
                 attendre("détail à côté de la liste ($nom)") { present("detail-cote") }
@@ -144,11 +137,27 @@ class GrandsEcransTest {
             assertTrue("détail ${detail.left} après la charnière ${pli.bounds.right}", detail.left >= pli.bounds.right - 1)
             capturer("pliable-liste-detail-$nom")
             // flat again, on a phone's width: the usual layout, the torrent still in the list
-            attendre("plus de volet à côté, déplié ($nom)") {
-                charniere.overrideWindowLayoutInfo(TestWindowLayoutInfo(emptyList()))
-                !present("detail-cote")
-            }
+            publier("plus de volet à côté, déplié ($nom)", TestWindowLayoutInfo(emptyList())) { vu == null && !present("detail-cote") }
             assertTrue(vm.torrents.value.any { it.id == id })
+        }
+    }
+
+    /**
+     * Sends [info] as WindowManager would, again and again until [ok] (20 s at most). A shared flow keeps nothing
+     * for a reader that is not there yet, and the screen's coroutines (compose test v2, a test dispatcher) only run
+     * when the test lets the app go idle: hence waitForIdle after each sending, not a bare waitUntil.
+     */
+    private fun publier(quoi: String, info: WindowLayoutInfo, ok: () -> Boolean) {
+        val limite = SystemClock.elapsedRealtime() + 20_000L
+        while (true) {
+            charniere.overrideWindowLayoutInfo(info)
+            compose.waitForIdle()
+            if (runCatching(ok).getOrDefault(false)) return
+            if (SystemClock.elapsedRealtime() > limite) {
+                val suivi = runCatching { WindowInfoTracker.getOrCreate(ctx)::class.java.name }.getOrElse { it.toString() }
+                throw AssertionError("$quoi : rien après 20 s ; publié : $info ; reçu par WindowManager : $brut ; lu : $vu ; suivi de la fenêtre : $suivi")
+            }
+            SystemClock.sleep(200L)
         }
     }
 
