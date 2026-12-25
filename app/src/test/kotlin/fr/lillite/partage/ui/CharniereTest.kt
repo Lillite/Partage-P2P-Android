@@ -36,6 +36,8 @@ class CharniereTest {
         val layout = File("src/main/kotlin/fr/lillite/partage/ui/ListDetailLayout.kt").readText()
         assertTrue(layout.contains("WidthClass.listDetail(widthDp) || atHinge != null"))
         assertTrue(layout.contains("padding(end = if (side) state.listEndPadding else 0.dp)"))
+        // right to left, the pane is on the left of the hinge and the list on its right
+        assertTrue(layout.contains("if (rtl.value) it.listEnd else measured.intValue - it.paneStart"))
         // no handle to drag: the hinge is the border
         assertTrue(layout.contains("if (state.atHinge == null) Box("))
         // the open item survives folding and unfolding: the activity is not rebuilt for a size change

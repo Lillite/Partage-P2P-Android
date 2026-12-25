@@ -18,10 +18,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -30,6 +32,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -37,6 +40,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.R
 import fr.lillite.partage.i18n.appText
@@ -61,6 +65,7 @@ class ListDetailState internal constructor(
     private val share: MutableFloatState,
     private val left: MutableIntState,
     private val hinge: State<Hinge?>,
+    private val rtl: MutableState<Boolean>,
 ) {
     val widthDp: Int get() = if (measured.intValue > 0) (measured.intValue / density).toInt() else screenDp
 
@@ -73,14 +78,21 @@ class ListDetailState internal constructor(
     /** The share of the width the list keeps (0.5 at first). */
     val split: Float get() = share.floatValue
 
-    val paneWidth: Dp get() = atHinge?.let { ((measured.intValue - it.paneStart) / density).dp } ?: (widthDp * (1 - split)).dp
+    /**
+     * The hinge is in the window's pixels, left to right; the pane sits at the end of the line:
+     * on the right, or on the left in a right-to-left layout, where both sides swap.
+     */
+    val paneWidth: Dp get() = atHinge?.let { ((if (rtl.value) it.listEnd else measured.intValue - it.paneStart) / density).dp } ?: (widthDp * (1 - split)).dp
 
-    /** The room the list leaves on its right: the pane, or the pane and the hinge on a foldable. */
-    val listEndPadding: Dp get() = atHinge?.let { ((measured.intValue - it.listEnd) / density).dp } ?: paneWidth
+    /** The room the list leaves at its end: the pane, or the pane and the hinge on a foldable. */
+    val listEndPadding: Dp get() = atHinge?.let { ((if (rtl.value) it.paneStart else measured.intValue - it.listEnd) / density).dp } ?: paneWidth
 
     internal fun measure(px: Int) { measured.intValue = px }
 
-    internal fun place(leftPx: Int) { left.intValue = leftPx }
+    internal fun place(leftPx: Int, rightToLeft: Boolean) {
+        left.intValue = leftPx
+        rtl.value = rightToLeft
+    }
 
     /** The handle moved by [px] pixels (to the right: the list grows). */
     fun drag(px: Float) { share.floatValue = splitAfter(share.floatValue, px / density, widthDp) }
@@ -109,8 +121,9 @@ fun rememberListDetail(): ListDetailState {
     val measured = remember { mutableIntStateOf(0) }
     val share = rememberSaveable { mutableFloatStateOf(0.5f) }
     val left = remember { mutableIntStateOf(0) }
+    val rtl = remember { mutableStateOf(false) }
     val hinge = rememberHinge()
-    return remember(density, screen, hinge) { ListDetailState(density, screen, measured, share, left, hinge) }
+    return remember(density, screen, hinge) { ListDetailState(density, screen, measured, share, left, hinge, rtl) }
 }
 
 /**
@@ -136,9 +149,11 @@ fun ListDetailLayout(
     val widerList = appText(R.string.ac_elargir_liste)
     val widerDetail = appText(R.string.ac_elargir_detail)
     val drag = rememberDraggableState { state.drag(it) }
+    val rightToLeft = LocalLayoutDirection.current == LayoutDirection.Rtl
     Box(
         modifier.fillMaxSize().onSizeChanged { state.measure(it.width) }
-            .onGloballyPositioned { state.place(it.positionInWindow().x.toInt()) },
+            // in the window's pixels, as the hinge; a full-screen dialog (the messaging) has the same origin
+            .onGloballyPositioned { state.place(it.positionInWindow().x.toInt(), rightToLeft) },
     ) {
         val listBox = Modifier.fillMaxSize().padding(end = if (side) state.listEndPadding else 0.dp)
         Box(if (listTag != null) listBox.testTag(listTag) else listBox, content = list)

@@ -3,9 +3,9 @@ package fr.lillite.partage.ui
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import kotlinx.coroutines.flow.map
@@ -49,5 +49,6 @@ fun rememberHinge(): State<Hinge?> {
         WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity)
             .map { info -> HingeSplit.hingeOf(info.displayFeatures.filterIsInstance<FoldingFeature>()) }
     }
-    return flow.collectAsState(initial = null)
+    // followed while the app is on screen only: no WindowManager listener in the background
+    return flow.collectAsStateWithLifecycle(initialValue = null)
 }
