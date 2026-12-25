@@ -830,7 +830,7 @@ public final class Tag implements Serializable {
 
         try {
             bytes = value.getBytes("UTF-8");
-            if (bytes.length <= 16) type = (byte)(Tag.TAGTYPE_STR1 + bytes.length - 1);
+            if (bytes.length >= 1 && bytes.length <= 16) type = (byte)(Tag.TAGTYPE_STR1 + bytes.length - 1);
         } catch(UnsupportedEncodingException ex) {
             throw new JED2KException(ErrorCode.TAG_FROM_STRING_INVALID_CP);
         }

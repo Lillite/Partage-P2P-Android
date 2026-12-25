@@ -109,6 +109,10 @@ class AnnuaireRapideTest {
         assertEquals(e.copy(pseudo = back.pseudo), back)
         assertEquals(null, DirectoryLine.decode("pas une ligne"))
         assertEquals(null, DirectoryLine.decode(DirectoryLine.encode(e).replace("203.0.113.7", "pas.une.ip")))
+        // LF-14: the key of the member's list of torrents is kept; a line of an older version (14 fields) still reads
+        val k = e.copy(pseudo = "Alice", torrentList = "cd".repeat(32))
+        assertEquals(k, DirectoryLine.decode(DirectoryLine.encode(k)))
+        assertEquals("", DirectoryLine.decode(DirectoryLine.encode(k).substringBeforeLast('\t'))!!.torrentList)
     }
 
     /** VF-23 : une seule recherche de fond, quand on est inscrit et que Kad est prêt. */

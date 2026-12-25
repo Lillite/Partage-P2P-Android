@@ -46,6 +46,7 @@ Tags d'entrée Kad (forme Kad : type, longueur du nom `u16` LE, nom, valeur ; ch
 | `PPdt` | chaîne | centres d'intérêt, mots séparés par des virgules (10 au plus) | si renseignés |
 | `PPdr` | chaîne | salons rejoints, mots séparés par des virgules (10 au plus) | si le membre en a rejoint |
 | `PPds` | chaîne | empreintes d'utilisateur (32 caractères hexadécimaux minuscules) signalées comme spammeurs, séparées par des virgules (16 au plus) | si le membre partage ses signalements (non par défaut) |
+| `PPdk` | chaîne | clé publique ed25519 de la liste de torrents publics du membre, exactement 64 caractères hexadécimaux minuscules ([PP-09](PP-09-avis-et-listes.md)) | si le membre publie sa liste de torrents (non par défaut) ; retirée de la fiche à la publication suivante dès qu'il coupe ce réglage |
 
 Un « mot » (intérêt, salon) est en minuscules, sans accent, fait de lettres, chiffres et tirets,
 de 2 à 24 caractères.
@@ -61,7 +62,11 @@ Un lecteur cherche le mot-clé et DOIT :
    sauts de ligne de la présentation `PPdb`) ;
 4. réparer les chaînes passées par aMule 2.3.3, qui lit les chaînes Kad en Latin-1 et les renvoie
    en UTF-8 (texte encodé deux fois) ;
-5. dédoublonner par empreinte d'utilisateur.
+5. dédoublonner par empreinte d'utilisateur ;
+6. ignorer un `PPdk` qui n'est pas fait d'exactement 64 caractères hexadécimaux minuscules.
+
+Un lecteur ignore tout tag qu'il ne connaît pas : une version plus ancienne de l'appli lit donc une
+fiche qui porte `PPdk` sans erreur, sans le bouton « Voir ses torrents ».
 
 Un utilisateur n'est filtré comme spammeur que s'il est signalé par **au moins trois membres
 différents** (`reported`) ; un membre ne compte qu'une fois et ne peut pas se signaler lui-même.

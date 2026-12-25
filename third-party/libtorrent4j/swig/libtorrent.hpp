@@ -8,6 +8,8 @@
 #ifndef LIBTORRENT_HPP
 #define LIBTORRENT_HPP
 
+#include <algorithm>
+#include <ctime>
 #include <boost/version.hpp>
 #include <openssl/opensslv.h>
 
@@ -293,7 +295,9 @@ void dht_put_item_cb(libtorrent::entry& e, std::array<char, 64>& sig, std::int64
     std::vector<char> buf;
     bencode(std::back_inserter(buf), e);
     signature sign;
-    ++seq;
+    // LF-11: never below the time in seconds, so that an item the DHT forgot (publisher away for
+    // more than two hours) never starts again at 1, below what its followers keep (BEP 44 seq)
+    seq = std::max<std::int64_t>(seq + 1, static_cast<std::int64_t>(std::time(nullptr)));
     sign = sign_mutable_item(buf, salt, sequence_number(seq), pk, sk);
     sig = sign.bytes;
 }

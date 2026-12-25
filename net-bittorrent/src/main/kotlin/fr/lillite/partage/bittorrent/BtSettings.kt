@@ -316,6 +316,33 @@ data class BtSettings(
     val vuzeDhtIpv6: Boolean = true,
     // ---- fin LD-40
 
+    // ---- LF-10 : torrents mutables (BEP 46)
+    /** Minutes between two readings of each BEP 46 link followed (BEP 44 items live about two hours in the DHT). */
+    val mutableCheckMinutes: Int = 30,
+    // ---- fin LF-10
+
+    // ---- LF-15 : fusion d'essaims (BiglyBT)
+    /** Two torrents of the list holding the same file share the pieces already checked (each piece checked again by libtorrent). */
+    val swarmMerge: Boolean = true,
+    /** Fills the copies of the file a torrent does not download too (priority « skip »), so that every copy is complete. */
+    val swarmMergeAllCopies: Boolean = false,
+    /** Same name as well as same size (v2 files always match by their file root). */
+    val swarmMergeSameName: Boolean = false,
+    /** Bytes two sizes may differ by and still be taken for the same file (0: exactly the same size). */
+    val swarmMergeTolerance: Int = 0,
+    // ---- fin LF-15
+
+    // ---- LF-14 : annuaire des torrents
+    /** The user's public torrents (never private ones) are published in the DHT for the members who follow them (opt-in). */
+    val torrentDirectory: Boolean = false,
+    // ---- fin LF-14
+
+    // ---- LF-16 : cross-seed
+    /** For each finished torrent, the sources are searched once for torrents with the same files. */
+    val crossSeed: Boolean = true,
+    /** A torrent found with the same files is added for seeding (after a full check) without asking. */
+    val crossSeedAuto: Boolean = true,
+    // ---- fin LF-16
     // ---- LF-18 (chat BiglyBT) : salons de discussion d'azmsgsync sur la DHT Vuze.
     /**
      * BiglyBT's chat rooms on the Vuze DHT (LF-18): a room per public torrent and BiglyBT's general

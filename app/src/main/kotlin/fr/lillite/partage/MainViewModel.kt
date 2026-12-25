@@ -797,23 +797,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         origin: fr.lillite.partage.bittorrent.TorrentOrigin = fr.lillite.partage.bittorrent.TorrentOrigin.LINK,
         originDetail: String = "",
     ) {
+        // LF-10: a BEP 46 link (« xs=urn:btpk: »), opened, shared, pasted or sent in a message, is followed
+        val mutable = fr.lillite.partage.bittorrent.mutable.MutableLink.parse(link)
+        if (mutable != null) followMutable(mutable) else openAddOtherLink(link, label, origin, originDetail)
+    }
+
+    /** A details page of a search result, read with the site's cookies, then opened as its magnet or .torrent. */
+    private fun openSitePage(
+        link: String,
+        label: String?,
+        origin: fr.lillite.partage.bittorrent.TorrentOrigin,
+        originDetail: String,
+    ) {
+        _message.value = "Lecture de la page du site…"
+        viewModelScope.launch {
+            runCatching { fr.lillite.partage.search.SearchDownloads.resolve(link.trim()) }
+                .onSuccess { r ->
+                    _message.value = null
+                    when (r) {
+                        is fr.lillite.partage.search.SearchDownloads.Result.Magnet -> openAddLink(r.uri, label, siteOrigin(origin), originDetail.ifBlank { hostOf(link) })
+                        is fr.lillite.partage.search.SearchDownloads.Result.Torrent -> openAddFile(r.bytes, siteOrigin(origin), originDetail.ifBlank { hostOf(link) })
+                    }
+                }
+                .onFailure { e ->
+                    if (e is fr.lillite.partage.core.NeedsVerification) { _message.value = e.message; openVerification(e.url) }
+                    else _message.value = "Échec : " + (e.message ?: "lien illisible")
+                }
+        }
+    }
+
+    private fun openAddOtherLink(
+        link: String,
+        label: String?,
+        origin: fr.lillite.partage.bittorrent.TorrentOrigin,
+        originDetail: String,
+    ) {
         // A result's details page, or a site opened in the app's page: the link is read with its cookies first.
         if (fr.lillite.partage.search.SearchDownloads.handles(link.trim())) {
-            _message.value = "Lecture de la page du site…"
-            viewModelScope.launch {
-                runCatching { fr.lillite.partage.search.SearchDownloads.resolve(link.trim()) }
-                    .onSuccess { r ->
-                        _message.value = null
-                        when (r) {
-                            is fr.lillite.partage.search.SearchDownloads.Result.Magnet -> openAddLink(r.uri, label, siteOrigin(origin), originDetail.ifBlank { hostOf(link) })
-                            is fr.lillite.partage.search.SearchDownloads.Result.Torrent -> openAddFile(r.bytes, siteOrigin(origin), originDetail.ifBlank { hostOf(link) })
-                        }
-                    }
-                    .onFailure { e ->
-                        if (e is fr.lillite.partage.core.NeedsVerification) { _message.value = e.message; openVerification(e.url) }
-                        else _message.value = "Échec : " + (e.message ?: "lien illisible")
-                    }
-            }
+            openSitePage(link, label, origin, originDetail)
             return
         }
         val parsed = fr.lillite.partage.core.Links.parse(link.trim())
@@ -935,6 +956,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
+
+    /** LF-10: follows a BEP 46 link and opens its page, where its torrent shows once the DHT answers. */
+    private fun followMutable(link: fr.lillite.partage.bittorrent.mutable.MutableLink) {
+        ensureRunning()
+        openSettings("bt-mutable")
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val r = runCatching { bt.addMagnet(link.toMagnet()) }
+            val failed = r.exceptionOrNull()
+            _message.value = when {
+                failed == null -> app.getString(R.string.lf_mutable_suivi_ok)
+                failed is fr.lillite.partage.bittorrent.TorrentEngine.MutableWaiting -> app.getString(R.string.lf_mutable_attente)
+                else -> failed.message ?: failed.javaClass.simpleName
+            }
+        }
+    }
 
     fun ensureRunning() {
         TransferService.start(app)

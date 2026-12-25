@@ -605,6 +605,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 sharedIndex = if (e.directoryEnabled && e.directoryShareIndex) roughCount(torrent.dhtIndex.size) else 0,
                 bio = e.directoryBio, interests = e.directoryInterests, rooms = e.directoryRooms,
                 reports = if (e.sharedSpamList) e.spamReports else emptyList(),
+                // LF-14: the list of torrents is tied to the profile only while the user publishes it
+                torrentList = if (e.directoryEnabled && btSettings().torrentDirectory) runCatching { torrent.directoryKeyHex(create = true) }.getOrNull().orEmpty() else "",
             ),
         )
     }
@@ -728,6 +730,23 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // CF-83: the sites' requests wait for the VPN too, even before the networks start, and a
         // missed VPN event is caught within 30 s.
         fr.lillite.partage.search.Http.KillSwitch.blocked = ::killSwitchReason
+        // LF-11: the key the mutable torrents are published with, sealed by the app
+        torrent.mutableSeed = { create -> fr.lillite.partage.mutable.MutableKey.seed(context, create) }
+        // LF-13: reviews also go through the DHT Vuze when it runs; the user's unwanted words filter them
+        torrent.vuzeService = { vuze }
+        torrent.unwantedWords = { prefs.settings.value.emule.let { e -> if (e.spamFilter) e.spamWords else emptyList() } }
+        // LF-16: cross-seed asks the BitTorrent search sources the user configured (Torznab, built-in search)
+        torrent.crossSeedFinder = { q, privateOnly ->
+            // LF-16, LF-23: never the other users' lists (the name would go to peers) nor I2P sites (their torrents live
+            // on I2P); a private torrent: the Torznab indexers only (bitmagnet included: its public candidates are refused)
+            val sources = searchSources(emule = false, bittorrent = true, i2p = false)
+                .filterNot { it is fr.lillite.partage.core.RemoteIndexSource }
+                .filter { !privateOnly || it is fr.lillite.partage.search.TorznabSource }
+            fr.lillite.partage.search.crossseed.CrossSeedSources.find(sources, q)
+                .map { fr.lillite.partage.bittorrent.TorrentEngine.CrossSeedCandidate(it.title, it.size, it.link, it.origin) }
+        }
+        // LF-12: a change in a shared folder is seen at once, not only at the next pass
+        fr.lillite.partage.mutable.MutableFolderWatch(torrent.folders, scope)
         // LD-41: « .i2p » search sites go through the I2P router's HTTP proxy, never the Internet
         fr.lillite.partage.search.I2pSites.proxy = ::i2pHttpProxy
         scope.launch { while (true) { kotlinx.coroutines.delay(30_000); runCatching { applyKillSwitch() } } }
@@ -3289,8 +3308,21 @@ class Engines(private val context: Context, val prefs: Prefs) {
             fr.lillite.partage.search.RssSources.all() + fr.lillite.partage.search.MagnetPageSource.all()
     }
 
+    /** LF-10: a BEP 46 link followed; what to tell (its torrent added, or the DHT still silent). */
+    private suspend fun followMutable(raw: String): String {
+        val r = kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { torrent.addMagnet(raw.trim()) } }
+        val failed = r.exceptionOrNull()
+        return when {
+            failed == null -> context.getString(R.string.lf_mutable_suivi_ok)
+            failed is fr.lillite.partage.bittorrent.TorrentEngine.MutableWaiting -> context.getString(R.string.lf_mutable_attente)
+            else -> throw failed
+        }
+    }
+
     /** Sends a link to the engine that understands it. */
     suspend fun download(raw: String): String {
+        // LF-10: a BEP 46 link is followed; its torrent comes once the DHT answers
+        if (fr.lillite.partage.bittorrent.mutable.MutableLink.isMutable(raw)) return followMutable(raw)
         val link = Links.parse(raw) ?: error("Lien non reconnu")
         Journal.i("Réseaux", "Téléchargement demandé : ${link.javaClass.simpleName}")
         // Server links feed the eMule server list (eMule does the same), whether eMule runs or not.

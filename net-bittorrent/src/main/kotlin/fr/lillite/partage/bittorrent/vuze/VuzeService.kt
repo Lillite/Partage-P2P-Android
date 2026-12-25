@@ -38,6 +38,8 @@ data class VuzeStatus(
  * then less and less often (60 min at most), a seeding one every 60 min, our value written again
  * every 8 h (DHTControl's republish) or when the torrent starts seeding.
  */
+// the raw values of LF-13 (reviews) sit next to the peers: same nodes, same lifetime
+@Suppress("TooManyFunctions")
 class VuzeService(
     private val port: Int,
     /** One node per address: the wildcards 0.0.0.0 and ::, or the chosen interface's addresses. */
@@ -122,6 +124,32 @@ class VuzeService(
 
     /** The UDP port of the IPv4 node, or of the IPv6 one ([port] + 1). */
     fun portOf(v6: Boolean): Int = if (v6) port + 1 else port
+
+    /** LF-13: [value] written under [userKey] by every node of ours; how many nodes of the DHT took it. */
+    fun putValue(userKey: ByteArray, value: ByteArray): Int {
+        val list = synchronized(this) { nodes.toList() }
+        return list.sumOf { runCatching { it.announce(userKey, value, 0) }.getOrDefault(0) }
+    }
+
+    /**
+     * LF-13: the values others wrote under [userKey], read by every node of ours. An interrupted
+     * thread stops at once (InterruptedException), so that a caller's time limit holds (LF-17).
+     */
+    @Suppress("TooGenericExceptionCaught", "SwallowedException")
+    fun valuesOf(userKey: ByteArray): List<ByteArray> {
+        val list = synchronized(this) { nodes.toList() }
+        return list.flatMap { n ->
+            if (Thread.interrupted()) throw InterruptedException()
+            try {
+                n.values(userKey)
+            } catch (e: InterruptedException) {
+                throw e
+            } catch (e: Exception) {
+                // one node that fails (socket closed, IPv6 gone) leaves the others' answers
+                emptyList()
+            }
+        }.distinctBy { it.toList() }
+    }
 
     /** LF-18: the IPv4 node's DHT, where BiglyBT's chat rooms live (its main DHT), or null while stopped. */
     val mainDht: VuzeDht? get() = synchronized(this) { nodes.firstOrNull { it.node.network == VuzeWire.NETWORK_V4 } }
