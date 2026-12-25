@@ -90,7 +90,9 @@ class GrandsEcransTest {
     }
 
     private fun montrer(theme: String, page: @Composable () -> Unit) {
-        compose.runOnUiThread { compose.activity.setContent { Theme(theme, false, vm.settings.value.display) { page() } } }
+        // read once, outside the composition: the look the user chose (sizes, font), as the app draws it
+        val look = vm.settings.value.display
+        compose.runOnUiThread { compose.activity.setContent { Theme(theme, false, look) { page() } } }
         compose.waitForIdle()
     }
 
