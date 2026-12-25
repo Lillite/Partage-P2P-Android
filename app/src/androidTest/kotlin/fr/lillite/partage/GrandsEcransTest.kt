@@ -211,12 +211,17 @@ class GrandsEcransTest {
             flux.collect { effet = "reçu : $it" }
         }
         val proprietaire = LocalLifecycleOwner.current
+        // read here, during the composition, so a new value composes the probe again (a read inside
+        // SideEffect is not followed, which hid every sending at first)
+        val recu = info
+        val recuSimple = simple
+        val lu = charniereVue
         SideEffect {
             // read after the composition, not during it
             sonde = "composée, cycle ${proprietaire.lifecycle.currentState}"
-            brut = info
-            sansCycle = simple
-            vu = charniereVue
+            brut = recu
+            sansCycle = recuSimple
+            vu = lu
         }
     }
 
