@@ -39,7 +39,17 @@ class DossiersCMakeDeLibdatachannel(unittest.TestCase):
             for p in vides + gardes:
                 p.mkdir(parents=True)
                 (p / "CMakeCache.txt").write_text("CMAKE_C_COMPILER=aarch64-linux-android28-clang\n")
-            subprocess.run(["bash", "-euc", nettoyage()], check=True, env={"LIBTORRENT_ROOT": d, "PATH": "/usr/bin:/bin"})
+            # copies déjà faites par b2 pour cette cible (et une autre cible, à garder)
+            bin_cible = pathlib.Path(d, "bin/android-arm")
+            bin_autre = pathlib.Path(d, "bin/android-arm64")
+            for b in (bin_cible, bin_autre):
+                b.mkdir(parents=True)
+                for n in ("libusrsctp.a", "libjuice-openssl.a", "libjuice-gnutls.a", "libtorrent4j.so"):
+                    (b / n).write_text("x")
+            subprocess.run(["bash", "-euc", nettoyage()], check=True,
+                           env={"LIBTORRENT_ROOT": d, "WORK": d, "target": "android-arm", "PATH": "/usr/bin:/bin"})
+            self.assertEqual(["libtorrent4j.so"], sorted(f.name for f in bin_cible.iterdir()))
+            self.assertEqual(4, len(list(bin_autre.iterdir())))
             for p in vides:
                 self.assertFalse(p.exists(), p)
             for p in gardes:
