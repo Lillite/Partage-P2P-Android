@@ -79,6 +79,7 @@ class ChatI2pEcranTest {
         // a room of this test alone: nothing is ever written to BiglyBT's users
         val salon = "Partage P2P: essai I2P: " + java.util.UUID.randomUUID()
         val cle = VuzeI2pChat.anonymousRoom(salon)
+        val sam = FauxPontSam()
         try {
             // through the engines, like the settings page: prefs alone do not reach BitTorrent's settings
             app.prefs.update { it.copy(bittorrent = true, bt = engines!!.btSettings().copy(vuzeChat = true, i2pBuiltIn = false)) }
@@ -94,8 +95,11 @@ class ChatI2pEcranTest {
             compose.onNode(isToggleable() and hasAnyAncestor(interrupteur), useUnmergedTree = true).assertIsNotEnabled()
             deuxThemes("chat-i2p-sans-i2p")
 
-            // I2P on: the anonymous chat runs on its own destination (it opens while the router builds its tunnels)
-            app.prefs.update { it.copy(bt = engines!!.btSettings().copy(i2pBuiltIn = true)) }
+            // I2P on, here an « I2P app » on this phone (a SAM bridge of the test, no real router): the anonymous
+            // chat runs on its own destination
+            app.prefs.update {
+                it.copy(bt = engines!!.btSettings().copy(proxyType = fr.lillite.partage.bittorrent.ProxyType.I2P, proxyHost = "127.0.0.1", proxyPort = sam.port))
+            }
             engines!!.applySettings()
             // the engine takes the new settings on its own thread: asked again until it does
             runCatching {
@@ -125,14 +129,7 @@ class ChatI2pEcranTest {
             app.prefs.update { avant }
             runCatching { engines?.applySettings() }
             engines?.applyVuzeDht()
-            // the built-in router runs in its own process: the next tests start only once it has saved and ended,
-            // so that its tunnels do not slow them down (heavy on an emulator)
-            val am = ctx.getSystemService(android.app.ActivityManager::class.java)
-            runCatching {
-                compose.waitUntil(40_000) {
-                    am.runningAppProcesses.orEmpty().none { it.processName == ctx.packageName + ":i2p" }
-                }
-            }
+            sam.close()
         }
     }
 }
