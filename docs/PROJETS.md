@@ -124,18 +124,19 @@ Versions fixées dans `gradle/libs.versions.toml`.
 ### Versions minimales forcées
 
 Dépendances indirectes (outils Gradle, greffons) relevées par Dependabot ou par l'audit : leur
-version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée.
+version minimale est imposée dans les fichiers `.gradle.kts`, jamais abaissée. Ce tableau est
+comparé au `build.gradle.kts` racine par `verifier-versions-forcees.py` (robot des origines).
 
 | Bibliothèque | Coordonnées | Lien | Version minimale | Licence |
 |---|---|---|---|---|
 | Bouncy Castle | org.bouncycastle:bcprov-jdk18on, bcpkix-jdk18on, bcutil-jdk18on | [github.com/bcgit/bc-java](https://github.com/bcgit/bc-java) | 1.87 | MIT (licence Bouncy Castle) |
 | Guava | com.google.guava:guava | [github.com/google/guava](https://github.com/google/guava) | 33.8.0-jre | Apache-2.0 |
-| jose4j | org.bitbucket.b_c:jose4j | [bitbucket.org/b_c/jose4j](https://bitbucket.org/b_c/jose4j) | 0.9.6 | Apache-2.0 |
+| jose4j | org.bitbucket.b_c:jose4j | [bitbucket.org/b_c/jose4j](https://bitbucket.org/b_c/jose4j) | 0.9.7 | Apache-2.0 |
 | JDOM | org.jdom:jdom2 | [github.com/hunterhacker/jdom](https://github.com/hunterhacker/jdom) | 2.0.6.1 | licence JDOM (type Apache) |
 | Apache Commons Lang | org.apache.commons:commons-lang3 | [github.com/apache/commons-lang](https://github.com/apache/commons-lang) | 3.22.0 | Apache-2.0 |
 | Apache HttpClient | org.apache.httpcomponents:httpclient | [github.com/apache/httpcomponents-client](https://github.com/apache/httpcomponents-client) | 4.5.14 | Apache-2.0 |
 | Apache FreeMarker | org.freemarker:freemarker | [github.com/apache/freemarker](https://github.com/apache/freemarker) | 2.3.35 | Apache-2.0 |
-| Wire | com.squareup.wire:wire-runtime, wire-runtime-jvm | [github.com/square/wire](https://github.com/square/wire) | 6.4.7 | Apache-2.0 |
+| Wire | com.squareup.wire:wire-runtime, wire-runtime-jvm | [github.com/square/wire](https://github.com/square/wire) | 7.2.2 | Apache-2.0 |
 
 ## 5. Outils de compilation
 
