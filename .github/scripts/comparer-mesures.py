@@ -211,6 +211,33 @@ def option(args: list, nom: str) -> str | None:
     return valeur
 
 
+# GitHub ne garde que 10 annotations de chaque niveau par étape : au-delà, les suivantes sont
+# perdues, et le robot « Tests instables signalés » ne peut plus garantir qu'aucune rechute n'a
+# été perdue dans le job (il échoue à 10 avertissements). Les premières restent chacune une
+# annotation, les autres sont réunies dans une seule, qui les cite toutes : rien n'est perdu.
+# 4 (donc 5 annotations au plus) laisse la place aux avertissements des autres étapes du job :
+# 2 essais ratés du NDK et 2 de CMake (.github/actions/ndk), soit 9 au pire, sous la limite.
+ANNOTATIONS_SEULES = 4
+
+
+def annoncer(niveau: str, messages: list, sortie=sys.stderr) -> None:
+    """Une annotation par message tant qu'il y en a au plus ANNOTATIONS_SEULES + 1 ; sinon les
+    ANNOTATIONS_SEULES premières, puis une seule qui réunit toutes les autres."""
+    if len(messages) <= ANNOTATIONS_SEULES + 1:
+        seules, reste = messages, []
+    else:
+        seules, reste = messages[:ANNOTATIONS_SEULES], messages[ANNOTATIONS_SEULES:]
+    def echappe(m: str) -> str:
+        # Seuls %, retour chariot et retour à la ligne sont décodés dans le message d'une annotation.
+        return m.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    for m in seules:
+        print(f"::{niveau}::{echappe(m)}", file=sortie)
+    if reste:
+        # %0A : retour à la ligne dans une annotation GitHub.
+        print(f"::{niveau}::{len(reste)} autres écarts (tous dans le tableau du résumé) :%0A"
+              + "%0A".join(echappe(m) for m in reste), file=sortie)
+
+
 def main() -> None:
     args = sys.argv[1:]
     meme_machine = "--meme-machine" in args
@@ -243,6 +270,7 @@ def main() -> None:
               "par rapport à la référence ; les temps sont jugés après correction.\n")
     print("| Mesure | Test | Cette version | main | Écart brut | Écart corrigé |")
     print("|---|---|---:|---:|---:|---:|")
+    degrades, expliques, revus = [], [], []
     for nom, metrique, v, ref, brut, rc, r in ecarts(actuelles, reference, facteur):
         if partielle and ref is None:
             continue
@@ -253,21 +281,23 @@ def main() -> None:
             if r > seuil(metrique) and nom in reverifies:
                 # Rien n'est caché : l'écart reste au tableau, le verdict est celui de la machine égale.
                 texte += " (revérifié)"
-                print(f"::notice::{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%} contre les exécutions passées de main) : "
-                      "revérifié à machine égale, voir le tableau suivant.", file=sys.stderr)
+                revus.append(f"{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%} contre les exécutions passées de main) : "
+                             "revérifié à machine égale, voir le tableau suivant.")
             elif r > seuil(metrique):
                 texte += " (dégradé)"
-                print(f"::warning::{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%} après correction)", file=sys.stderr)
+                degrades.append(f"{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%} après correction)")
             elif r < -seuil(metrique):
                 texte += " (mieux)"
             if r <= seuil(metrique) and brut > seuil(metrique):
                 # Rien n'est caché : l'écart brut dépasse le seuil, la correction l'explique.
-                print(f"::notice::{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({brut:+.0%} brut, "
-                      f"{r:+.0%} après correction de la vitesse de la machine)", file=sys.stderr)
+                expliques.append(f"{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({brut:+.0%} brut, "
+                                 f"{r:+.0%} après correction de la vitesse de la machine)")
         elif ref:
             texte_brut = f"{(v - ref) / ref:+.0%}"
             texte = "étalon"
         print(f"| {libelle(metrique)} | {nom} | {v:.1f} | {f'{ref:.1f}' if ref is not None else '–'} | {texte_brut} | {texte} |")
+    annoncer("warning", degrades)
+    annoncer("notice", revus + expliques)
     sans = actuelles.get(("demarrageSansProfil", "timeToInitialDisplayMs"))
     avec = actuelles.get(("demarrageAvecProfil", "timeToInitialDisplayMs"))
     if sans and avec:

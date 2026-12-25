@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Android Lint for the app also reads its modules (checkDependencies). The Media3 decoder sources of
+  third-party/media3-decodeurs are copied unchanged from androidx/media: Media3 builds them without
+  this opt-in check, and ExperimentalFfmpegVideoRenderer (an unfinished upstream class, never used by
+  the app) calls unstable Media3 APIs. Only that check, only those copied sources; the app's own code
+  stays fully checked.
+-->
+<lint>
+    <issue id="UnsafeOptInUsageError">
+        <ignore regexp=".*third-party/media3-decodeurs/src/main/java/androidx/media3/.*" />
+    </issue>
+</lint>

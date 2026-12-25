@@ -130,7 +130,7 @@ prêtes ») ; la colonne « Déclenchement » vaut pour une PR prête.
 | Robot | Fichier | Déclenchement | Ce qu'il vérifie ou produit |
 |---|---|---|---|
 | Compilation et tests | `build.yml` | chaque push et PR | moteur natif (4 cibles, en cache), tous les tests JVM dont l'interopérabilité aMule et i2psnark, tests natifs d'UnRAR, APK de débogage signé par la clé fixe ; pré-release à chaque push sur `main`, release sur étiquette `v*` |
-| Moteur natif | `moteur-natif.yml` | appelé par `build.yml` | compilation de libtorrent et d'i2pd pour 4 cibles ; liaisons SWIG à jour |
+| Moteur natif | `moteur-natif.yml` | appelé par `build.yml` | compilation de libtorrent et d'i2pd pour 4 cibles ; liaisons SWIG à jour ; job « Décodeurs » : FFmpeg, dav1d et leurs enveloppes JNI pour les 3 cibles Android, dans l'environnement figé, avec la taille des bibliothèques dans le résumé |
 | CodeQL | `codeql.yml` | push sur `main`, PR vers `main`, chaque lundi | analyse de sécurité (Java/Kotlin, actions) |
 | Android Lint | `lint.yml` | push sur `main`, PR vers `main` | permissions, API trop récentes, fuites, accessibilité |
 | Qualité du code | `qualite.yml` | push sur `main`, file de fusion, PR prête, à la main | Detekt avec les règles ktlint (seuls les nouveaux défauts échouent, ligne de base `config/detekt/baseline.xml`), couverture des tests par Kover module par module, pages mémoire de 16 Ko des bibliothèques natives de l'APK |
@@ -158,7 +158,7 @@ prêtes ») ; la colonne « Déclenchement » vaut pour une PR prête.
 | Tableaux publics et site | `publier-tableaux.yml` | appelé par l'interopérabilité, les performances et la compilation reproductible ; push sur `main` (docs, site) ; chaque heure si quelque chose a changé ; à la main | seul robot qui publie sur GitHub Pages : tableaux puis site du projet, publication bloquée si un contrôle échoue |
 | Discord | `discord.yml` | fin de « Compilation et tests » sur `main` ou une étiquette `v*` (release publiée), release publiée à la main, push sur `main`, ticket ouvert, chaque jour à 08:15 UTC | annonce des releases (FR et EN, empreintes) et, dans le salon des robots, PR fusionnées, nouveaux tickets, régressions des tableaux ; sans mention ; rien sans les secrets (voir [DISCORD.md](DISCORD.md)) |
 | Tests sur Android | `tests-android.yml` | push sur `main`, file de fusion, PR prête (brouillon : sauté), à la main | appli installée et manipulée sur émulateurs Android 9 (API 28) et 17 (API 37) en mode avion : onglets, rotation, liens venus d'une autre appli, fuite de l'écran principal, singe (milliers de gestes au hasard), captures clair et sombre (TestStorage) |
-| Performances | `performances.yml` | push sur `main`, file de fusion, PR prête, chaque lundi | version optimisée (R8) sur émulateur Android 16 : profil de démarrage, démarrage à froid avec et sans profil, fluidité, mémoire ; comparaison avec `main`, avertissement au-delà de 25 %, jamais bloquant |
+| Performances | `performances.yml` | push sur `main`, file de fusion, PR prête, chaque lundi | version optimisée (R8) sur émulateur Android 16 : profil de démarrage, démarrage à froid avec et sans profil, fluidité, mémoire ; comparaison avec `main`, avertissement au-delà de 25 %, jamais bloquant ; la référence (main) est mesurée juste après sur le même émulateur (PF-H9) : toutes les mesures sur `main`, seulement les mesures suspectes sur une PR et dans la file de fusion |
 | Parité de la version optimisée | `parite-optimisee.yml` | push sur `main`, PR prête, à la main | version optimisée (R8, non débogable) parcourue comme un utilisateur sur Android 9 et 17, puis le singe ; compte pour la bascule de l'APK publié (PF-A15) |
 | Interopérabilité | `interop.yml` | chaque nuit, à la main, PR prête qui touche ces tests | vrais échanges, sur la machine de la CI, avec qBittorrent, Transmission, rTorrent, aria2, WebTorrent, BiglyBT, aMule, eMuleAI, i2psnark et Tribler (sa communauté Content Discovery, et ses tunnels anonymes contre trois vrais nœuds py-ipv8 : circuits, sortie, téléchargement anonyme) ; tableau public, badge, ticket si une case réussie la veille échoue |
 | Compilations reproductibles | `reproductibilite.yml` | chaque dimanche, à la main, fin de « Compilation et tests », PR prête qui touche la compilation | double compilation dans des conditions différentes comparée fichier par fichier ; chaque release recompilée par `scripts/verifier-reproductible.sh` et comparée au bit près ; tableau public |
@@ -213,7 +213,10 @@ exception, pour ne plus bloquer toutes les PR sur un défaut déjà suivi :
   n'est lancé après un robot entièrement sauté, qui n'a lancé aucun test). Pour
   une PR venue d'un fork, l'annotation reste, sans commentaire ni réouverture du ticket. GitHub ne
   garde que 10 avertissements par étape : un job qui les atteint fait échouer le signalement, pour
-  qu'une rechute perdue se voie. Une PR du dépôt peut imprimer elle-même une telle annotation : au
+  qu'une rechute perdue se voie. Pour ne pas l'atteindre sans raison, la comparaison
+  des Performances (`comparer-mesures.py`) donne une annotation par écart jusqu'à 5 écarts ;
+  au-delà, 4 annotations seules et une cinquième qui cite tous les autres (tous restent aussi
+  dans le tableau du résumé). Une PR du dépôt peut imprimer elle-même une telle annotation : au
   pire un commentaire de trop sur un ticket de la liste de main, jamais une acceptation de test ;
 - deux échecs avant la réussite, un test non inscrit, un échec d'une méthode de cycle de vie
   (`@BeforeClass`…) rattrapé par la relance de la classe, ou un rapport JUnit illisible : la tâche

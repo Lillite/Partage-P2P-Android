@@ -50,6 +50,7 @@ fun PlayerSettingsScreen(vm: MainViewModel) {
         Header(R.string.lecteur_r_section_lecture)
         Value(R.string.lecteur_r_defaut, stringResource(defaultName(p.defaultPlayer))) { choose = Pick.DEFAULT }
         Value(R.string.lecteur_r_decodage, stringResource(decodingName(p.decoding))) { choose = Pick.DECODING }
+        SoftwareDecoders()
         Steps(R.string.lecteur_r_tampon, p.bufferSeconds, PlayerSettings.MIN_BUFFER, PlayerSettings.MAX_BUFFER, 15, "s") { v -> set { it.copy(bufferSeconds = v) } }
         Steps(R.string.lecteur_r_saut, p.seekSeconds, PlayerSettings.MIN_SEEK, PlayerSettings.MAX_SEEK, 5, "s") { v -> set { it.copy(seekSeconds = v) } }
         Value(R.string.lecteur_r_vitesse, speedLabel(p.speedPercent / 100f)) { choose = Pick.SPEED }

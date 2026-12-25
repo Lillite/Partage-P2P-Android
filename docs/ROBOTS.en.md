@@ -130,7 +130,7 @@ only on ready PRs"); the "Trigger" column applies to a ready PR.
 | Robot | File | Trigger | What it checks or produces |
 |---|---|---|---|
 | Build and tests | `build.yml` | every push and PR | native engine (4 targets, cached), all JVM tests including aMule and i2psnark interoperability, UnRAR native tests, debug APK signed with the fixed key; pre-release on every push to `main`, release on a `v*` tag |
-| Native engine | `moteur-natif.yml` | called by `build.yml` | building libtorrent and i2pd for 4 targets; SWIG bindings up to date |
+| Native engine | `moteur-natif.yml` | called by `build.yml` | building libtorrent and i2pd for 4 targets; SWIG bindings up to date; « Décodeurs » job: FFmpeg, dav1d and their JNI wrappers for the 3 Android targets, in the frozen environment, with the library sizes in the summary |
 | CodeQL | `codeql.yml` | push to `main`, PR to `main`, every Monday | security analysis (Java/Kotlin, actions) |
 | Android Lint | `lint.yml` | push to `main`, PR to `main` | permissions, too-recent APIs, leaks, accessibility |
 | Code quality | `qualite.yml` | push to `main`, merge queue, ready PR, by hand | Detekt with the ktlint rules (only new issues fail, baseline `config/detekt/baseline.xml`), test coverage by Kover module by module, 16 KB memory pages of the APK's native libraries |
@@ -158,7 +158,7 @@ only on ready PRs"); the "Trigger" column applies to a ready PR.
 | Public dashboards and website | `publier-tableaux.yml` | called by interoperability, performance and reproducible build; push to `main` (docs, site); every hour when something changed; by hand | only robot publishing to GitHub Pages: dashboards then project website, publishing blocked if a check fails |
 | Discord | `discord.yml` | end of "Compilation et tests" on `main` or a `v*` tag (release published), release published by hand, push to `main`, issue opened, every day at 08:15 UTC | release announcements (FR and EN, checksums) and, in the robots channel, merged PRs, new issues, dashboard regressions; no mentions; nothing without the secrets (see [DISCORD.en.md](DISCORD.en.md)) |
 | Tests on Android | `tests-android.yml` | push to `main`, merge queue, ready PR (draft: skipped), by hand | app installed and driven on Android 9 (API 28) and 17 (API 37) emulators in airplane mode: tabs, rotation, links from another app, main screen leak, monkey (thousands of random gestures), light and dark screenshots (TestStorage) |
-| Performance | `performances.yml` | push to `main`, merge queue, ready PR, every Monday | optimised build (R8) on an Android 16 emulator: start-up profile, cold start with and without profile, smoothness, memory; comparison with `main`, warning beyond 25 %, never blocking |
+| Performance | `performances.yml` | push to `main`, merge queue, ready PR, every Monday | optimised build (R8) on an Android 16 emulator: start-up profile, cold start with and without profile, smoothness, memory; comparison with `main`, warning beyond 25 %, never blocking; the reference (main) is measured right after on the same emulator (PF-H9): every measure on `main`, only the suspicious ones on a PR and in the merge queue |
 | Optimised build parity | `parite-optimisee.yml` | push to `main`, ready PR, by hand | optimised build (R8, not debuggable) walked through like a user on Android 9 and 17, then the monkey; counts for switching the published APK (PF-A15) |
 | Interoperability | `interop.yml` | every night, by hand, ready PR touching these tests | real exchanges, on the CI machine, with qBittorrent, Transmission, rTorrent, aria2, WebTorrent, BiglyBT, aMule, eMuleAI, i2psnark and Tribler (its Content Discovery community, and its anonymous tunnels against three real py-ipv8 nodes: circuits, exit, anonymous download); public dashboard, badge, issue when a cell that passed the day before fails |
 | Reproducible builds | `reproductibilite.yml` | every Sunday, by hand, end of "Compilation et tests", ready PR touching the build | double build under different conditions compared file by file; each release rebuilt by `scripts/verifier-reproductible.sh` and compared bit for bit; public dashboard |
@@ -211,7 +211,10 @@ every PR is no longer blocked on a defect that is already tracked:
   that triggered it, then every run of the commit at the final verdict) (once per job; the ticket is reopened if it was closed; nothing
   runs after a robot that was skipped entirely, since it ran no test). For a PR
   from a fork, the annotation stays, without a comment or reopening the ticket. GitHub keeps only
-  10 warnings per step: a job that reaches them fails the reporting, so that a lost relapse shows.
+  10 warnings per step: a job that reaches them fails the reporting, so that a lost relapse shows. So as not to reach
+  it for no reason, the Performances comparison (`comparer-mesures.py`) gives one annotation per gap
+  up to 5 gaps; beyond that, 4 single annotations and a fifth one that quotes all the others (all of
+  them also stay in the summary table).
   A PR of the repository can print such an annotation itself: at worst one comment too many on a
   ticket of main's list, never a test acceptance;
 - two failures before passing, a test that is not listed, a failure of a lifecycle method

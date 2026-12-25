@@ -18,3 +18,11 @@ ffmpeg -hide_banner -loglevel error -y \
   -fflags +bitexact -flags:v +bitexact -flags:a +bitexact essai.mkv
 cp "$t/fr.srt" essai.fr.srt
 rm -r "$t"
+
+# LG-17, LG-18 (lot 6c) : essai-decodeurs.mkv = 6 s d'AV1 (SVT-AV1) 320×180, une piste AC-3 et une
+# piste ASS (essai-decodeurs.ass : style, \pos, rotation \frz, karaoké \k). AC-3 n'a pas de décodeur
+# sur l'émulateur : c'est FFmpeg qui la lit ; en mode « logiciel d'abord », dav1d lit l'AV1.
+ffmpeg -hide_banner -loglevel error -y \
+  -f lavfi -i "testsrc2=size=320x180:rate=24:duration=6" -f lavfi -i "sine=frequency=440:duration=6:sample_rate=48000" -i essai-decodeurs.ass \
+  -map 0 -map 1 -map 2 -c:v libsvtav1 -preset 8 -crf 50 -pix_fmt yuv420p -c:a ac3 -b:a 96k -ac 2 -c:s ass \
+  -metadata:s:s:0 language=fra -metadata:s:a:0 language=fra -fflags +bitexact essai-decodeurs.mkv

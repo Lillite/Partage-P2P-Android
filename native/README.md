@@ -123,5 +123,13 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
 - `../third-party/libtorrent4j` : liaisons Java (MIT, issues de aldenml/libtorrent4j) et
   fichiers SWIG. Après une montée de libtorrent, régénérer avec `swig/run-swig.sh` ;
   le job « Liaisons » de la CI échoue si elles ne correspondent plus.
+- `build-decodeurs.sh <cible>` (lot 6c, LG-18) : décodeurs logiciels du lecteur pour les trois
+  cibles Android. FFmpeg (libavcodec, libavutil, libswresample, liste exacte des décodeurs dans
+  `decodeurs/versions.properties`, LGPL sans partie GPL) et dav1d (AV1), en statique, puis les
+  enveloppes JNI de Media3 (`decodeurs/ffmpeg`, `decodeurs/av1`, copiées de androidx/media) en
+  `libffmpegJNI.so` et `libdav1dJNI.so` dans `out/decodeurs/jniLibs/<abi>/` (symboles à part dans
+  `out/decodeurs/symboles/`). Le module `:third-party:media3-decodeurs` les embarque. Le script
+  vérifie que chaque décodeur demandé est bien compilé. Après une montée de Media3, recopier
+  `decoder_ffmpeg` et `decoder_av1` du même commit (Java et JNI).
 - `.github/workflows/moteur-natif.yml` compile les quatre cibles (mises en cache selon ces
   fichiers) ; `build.yml` les récupère avant les tests et l'APK.
