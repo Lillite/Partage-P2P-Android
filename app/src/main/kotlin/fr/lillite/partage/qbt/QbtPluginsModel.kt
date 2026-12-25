@@ -104,7 +104,7 @@ class QbtPluginsModel(application: Application) : AndroidViewModel(application) 
         const val STATE_EVERY_MS = 2_000L
 
         /** Python's first start (assets unpacked on a slow phone) + the connection + a margin. */
-        const val HELLO_LIMIT_MS = PythonExtension.START_MS + PythonLink.CONNECT_MS + 15_000L
+        const val HELLO_LIMIT_MS = PythonExtension.START_MS + PythonLink.CONNECT_MS + PythonLink.DEATH_WAIT_MS + PythonLink.AFTER_DEATH_MS + 15_000L
     }
 }
 

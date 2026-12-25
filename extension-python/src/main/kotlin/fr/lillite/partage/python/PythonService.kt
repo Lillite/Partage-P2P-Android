@@ -46,6 +46,7 @@ import java.util.concurrent.TimeUnit
  * plugin that runs past its time is stopped, and if Python cannot stop it (a loop that never asks
  * anything), the whole process is: the next request starts a new one.
  */
+@Suppress("TooManyFunctions") // one function per message and per way the process ends
 open class PythonService : Service() {
     private val workers = Executors.newFixedThreadPool(PARALLEL) { r -> Thread(r, "extension-python").apply { isDaemon = true } }
 
@@ -58,6 +59,12 @@ open class PythonService : Service() {
 
     /** A refused plugin ran its top level: the process stops once nothing runs ([PythonContract.MSG_RESET]). */
     @Volatile private var resetWhenIdle = false
+
+    /** #344: the app unbinds itself after a reset; the process then ends with the service, not before. */
+    @Volatile private var appUnbinds = false
+
+    /** #344: the process is about to stop (a stuck plugin): notices sent once, the stop scheduled once. */
+    private val stopping = java.util.concurrent.atomic.AtomicBoolean()
 
     private lateinit var incoming: Messenger
 
@@ -99,6 +106,9 @@ open class PythonService : Service() {
             }
             return
         }
+        // #344: a process about to stop (a refused plugin's top level ran in it, or a plugin is stuck)
+        // takes no new request: it would run in that very Python. The app opens a new process for it.
+        if ((resetWhenIdle || stopping.get()) && msg.what in NEW_REQUESTS) return refuseWhileStopping(msg.what, reply, data, id)
         // MSG_HTTP here is the app's answer to a plugin's request
         when (msg.what) {
             PythonContract.MSG_HELLO -> reply?.let { to -> hellos.execute { hello(to, id) } }
@@ -111,8 +121,20 @@ open class PythonService : Service() {
 
             PythonContract.MSG_RESET -> {
                 resetWhenIdle = true
+                appUnbinds = data.getBoolean(PythonContract.KEY_UNBINDS)
                 resetIfIdle()
             }
+        }
+    }
+
+    /** #344: a new request in a process about to stop: answered at once, never run in that Python. */
+    private fun refuseWhileStopping(what: Int, reply: Messenger?, data: Bundle, id: Long) {
+        closeCode(data)
+        val to = reply ?: return
+        send(to, if (what == PythonContract.MSG_SEARCH || what == PythonContract.MSG_DOWNLOAD) PythonContract.MSG_DONE else what) {
+            putLong(PythonContract.KEY_ID, id)
+            putBoolean(PythonContract.KEY_RESTART, true)
+            putString(PythonContract.KEY_ERROR, "extension Python en cours d'arrêt, réessayez")
         }
     }
 
@@ -209,8 +231,20 @@ open class PythonService : Service() {
     private fun resetIfIdle() {
         if (!resetWhenIdle || tasks.isNotEmpty()) return
         Log.i(TAG, "Extension refusée chargée : nouveau processus à la prochaine demande")
+        // #344: an app that unbinds itself ends the service, and the process with it (onDestroy); a
+        // process killed while bound would be a crash, and Android would hold the next binding.
+        // Stopped anyway if the app has not unbound in time; an older app is stopped for at once.
+        if (appUnbinds) stopLater() else stopNow()
+    }
+
+    private fun stopNow() {
         stopSelf()
         Process.killProcess(Process.myPid())
+    }
+
+    /** #344: the process stops itself only if the app has not unbound by then (onDestroy ends it first). */
+    private fun stopLater() {
+        if (stopping.compareAndSet(false, true)) watchdog.schedule(::stopNow, PythonContract.UNBIND_WAIT_MS, TimeUnit.MILLISECONDS)
     }
 
     /**
@@ -222,6 +256,8 @@ open class PythonService : Service() {
         val now = System.currentTimeMillis()
         tasks.values.filter { now > it.deadline }.forEach { it.cancel(app = false) }
         if (tasks.values.none { now > it.deadline + KILL_GRACE_MS }) return
+        // #344: the notices go once; the app unbinds on them, which ends the process cleanly
+        if (stopping.get()) return
         Log.w(TAG, "Une extension ne s'arrête pas : arrêt du processus")
         tasks.values.forEach { t ->
             t.send(PythonContract.MSG_DONE) {
@@ -229,7 +265,7 @@ open class PythonService : Service() {
                 putString(PythonContract.KEY_ERROR, if (now > t.deadline) "délai dépassé, extension arrêtée" else "extension Python redémarrée")
             }
         }
-        Process.killProcess(Process.myPid())
+        stopLater()
     }
 
     private companion object {
@@ -240,6 +276,9 @@ open class PythonService : Service() {
 
         const val WATCH_S = 5L
         const val KILL_GRACE_MS = 15_000L
+
+        /** The messages that start something in Python (#344: refused by a process about to stop). */
+        private val NEW_REQUESTS = setOf(PythonContract.MSG_HELLO, PythonContract.MSG_CHECK, PythonContract.MSG_SEARCH, PythonContract.MSG_DOWNLOAD)
         const val DEFAULT_TIMEOUT_MS = 60_000L
         const val MAX_TIMEOUT_MS = 10 * 60_000L
     }

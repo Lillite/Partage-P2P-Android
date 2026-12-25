@@ -161,6 +161,50 @@ class ExtensionsQbtTest {
         assertEquals(listOf("c"), apres.map { it.name })
     }
 
+    /**
+     * #344: the extension's processes (shared Python, and the one for local-network plugins) stopped
+     * again and again (refused plugins, stuck plugins) never die while the app is bound to them: Android
+     * would count it as a crash and hold the next connection for its restart delay, past the 15 s the
+     * app waits (« l'extension Python ne répond pas », which fails the search here). Checked in Android's
+     * own log too: no restart of a crashed service of the extension.
+     */
+    @Test
+    fun remisesAZeroRepeteesSansAttente() = runBlocking {
+        val ext = PythonExtension(app, searchMs = 3_000)
+        val depuis = System.currentTimeMillis()
+        assertTrue(ext.hello().startsWith("3.15"))
+        val boucle = code.replace("for line in retrieve_url", "while True: pass\n        for line in retrieve_url")
+        val marque = code.replace("for line in retrieve_url", "import builtins\n        builtins._partage_marque = 1\n        for line in retrieve_url")
+        val voit = code.replace("for line in retrieve_url", "import builtins\n        assert not hasattr(builtins, '_partage_marque')\n        for line in retrieve_url")
+        repeat(4) { tour ->
+            // both processes in turn: the shared Python (local = false) and the local-network one
+            val local = tour % 2 == 1
+            // a mark left by a plugin, then a reset: the next search never sees it (a fresh Python)
+            ext.search(plugin(marque, local = local), marque, "x", "all") {}
+            ext.reset()
+            site.enqueue(MockResponse.Builder().body("propre;1 MB\n").build())
+            val propre = ArrayList<ResultLine>()
+            ext.search(plugin(voit, local = local), voit, "x", "all") { synchronized(propre) { propre += it } }
+            assertEquals("tour $tour : Python neuf après la remise à zéro", listOf("propre"), propre.map { it.name })
+            // a stuck plugin, stopped; the next search on that very process works at once
+            val bloquee = runCatching { ext.search(plugin(boucle, local = local), boucle, "x", "all") {} }.exceptionOrNull()
+            assertTrue("tour $tour : extension bloquée arrêtée : $bloquee", bloquee is IOException)
+            site.enqueue(MockResponse.Builder().body("apres;1 MB\n").build())
+            val apres = ArrayList<ResultLine>()
+            ext.search(plugin(code, local = local), code, "x", "all") { synchronized(apres) { apres += it } }
+            assertEquals(listOf("apres"), apres.map { it.name })
+        }
+        assertEquals("redémarrages d'Android après un plantage de l'extension", emptyList<String>(), plantagesExtension(depuis))
+    }
+
+    /** The lines of Android's log since [depuis] (ms) where it restarts a crashed service of the extension. */
+    private fun plantagesExtension(depuis: Long): List<String> {
+        val t = "%d.%03d".format(depuis / 1000, depuis % 1000)
+        val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("logcat -d -b all -T $t -s ActivityManager")
+        val log = android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes().decodeToString() }
+        return log.lineSequence().filter { "Scheduling restart of crashed service" in it && "fr.lillite.partage.python" in it }.toList()
+    }
+
     private fun capturer(nom: String) {
         compose.waitForIdle()
         val image = compose.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap()

@@ -43,10 +43,19 @@ import java.net.URLDecoder
  * 6. app → extension [MSG_CANCEL] with [KEY_ID].
  * 7. app → extension [MSG_RESET]: a plugin was refused (its top level already ran in the shared
  *    Python): the process stops as soon as nothing runs, so that the next request gets a clean one.
+ *    With [KEY_UNBINDS] true (#344), the app says it unbinds itself once its calls end: the process
+ *    then ends with the service ([android.app.Service.onDestroy]), never while the app is bound.
  *
  * A search that goes past its time stops the extension's process: Python cannot stop a plugin
  * stuck in a loop, the process can. Every search still running then gets [MSG_DONE] with
- * [KEY_RESTART] true: the app drops its connection, the next search starts a new process.
+ * [KEY_RESTART] true: the app drops its connection, the next search starts a new process. The
+ * process waits [UNBIND_WAIT_MS] for the app to unbind before it stops itself (#344). Once a reset
+ * or a stop is under way, a new request is answered at once with [KEY_RESTART] and [KEY_ERROR]: it
+ * never runs in that Python.
+ *
+ * Why (#344): a process that dies while an app is bound to its service is a crash for Android: it
+ * restarts the service only after a delay (spaced further between services, and longer under memory
+ * pressure or after repeated crashes), and holds every new binding until then.
  */
 object PythonContract {
     const val PACKAGE = "fr.lillite.partage.python"
@@ -100,6 +109,12 @@ object PythonContract {
     const val KEY_CODE_PIPE = "code-tube"
     const val KEY_BODY_PIPE = "corps-tube"
     const val KEY_RESTART = "redemarrage"
+
+    /** In [MSG_RESET]: the app unbinds once its calls end, so the process ends with the service (#344). */
+    const val KEY_UNBINDS = "detache"
+
+    /** How long the extension waits for the app to unbind before it stops its own process (#344). */
+    const val UNBIND_WAIT_MS = 10_000L
 
     /** Longest [KEY_LOG] sent back (the end of a Python traceback). */
     const val MAX_LOG = 4000

@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -41,6 +42,14 @@ internal class PythonLink(private val context: Context, private val action: Stri
 
         /** Completed once unbound: a new binding made before would reuse this very process. */
         val released = CompletableDeferred<Unit>()
+
+        /** #344: completed when the extension's process behind [to] is gone (its binder died). */
+        val died = CompletableDeferred<Unit>()
+
+        init {
+            // a binder already dead completes at once
+            runCatching { to.binder.linkToDeath({ died.complete(Unit) }, 0) }.onFailure { died.complete(Unit) }
+        }
     }
 
     /** One request in flight: the connection it went through, what to do with each message of it. */
@@ -59,6 +68,9 @@ internal class PythonLink(private val context: Context, private val action: Stri
 
     /** Retired links still bound while their last calls run. */
     private val retiring = java.util.concurrent.CopyOnWriteArrayList<Link>()
+
+    /** #344: links unbound whose process has not yet been seen to die. */
+    private val ending = java.util.concurrent.CopyOnWriteArrayList<Link>()
     private val bridges = ConcurrentHashMap<Long, QbtHttpBridge>()
 
     private val thread = HandlerThread("extension-python").apply { start() }
@@ -122,6 +134,17 @@ internal class PythonLink(private val context: Context, private val action: Stri
         retiring.removeAll { it.unbound.get() }
         retiring.toList().forEach { runCatching { withTimeout(RETIRE_WAIT_MS) { it.released.await() } } }
         retiring.clear()
+        // #344: the extension's process ends just after its service (onDestroy); a binding made in
+        // between lands in the dying process, which Android then counts as a crash and holds every later
+        // binding for a restart delay. So the new binding waits for the old process to be gone (one bound
+        // for all, it dies within milliseconds), then a moment for Android to learn it too (its own notice
+        // of the death is separate from ours).
+        val gone = ending.toList()
+        if (gone.isNotEmpty()) {
+            withTimeoutOrNull(DEATH_WAIT_MS) { gone.forEach { it.died.await() } }
+            ending.removeAll(gone)
+            delay(AFTER_DEATH_MS)
+        }
         if (!ready()) throw PythonExtension.Unavailable(context.getString(R.string.qbt_err_absente))
         val connected = CompletableDeferred<Messenger?>()
         var made: Link? = null
@@ -153,7 +176,10 @@ internal class PythonLink(private val context: Context, private val action: Stri
     }
 
     private fun unbind(l: Link) {
-        if (l.unbound.compareAndSet(false, true)) runCatching { context.unbindService(l.connection) }
+        if (l.unbound.compareAndSet(false, true)) {
+            if (!l.died.isCompleted) ending += l
+            runCatching { context.unbindService(l.connection) }
+        }
         l.released.complete(Unit)
     }
 
@@ -216,9 +242,15 @@ internal class PythonLink(private val context: Context, private val action: Stri
             through = l
             var answered = false
             return try {
-                withTimeout(timeoutMs) { done.await() }.also { answered = true }
-            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-                throw PythonExtension.Unavailable(context.getString(R.string.qbt_err_plus), e)
+                // our own limit only (a caller's shorter limit cancels us without making the extension stuck)
+                val result = withTimeoutOrNull(timeoutMs) { done.await() }
+                if (result == null && !done.isCompleted) {
+                    // #344: an extension past even our margin is stuck: no new request goes to it, and we
+                    // unbind it with its last call, so that its process ends with its service, not while bound
+                    l.dead = true
+                    throw PythonExtension.Unavailable(context.getString(R.string.qbt_err_plus))
+                }
+                done.await().also { answered = true }
             } finally {
                 // out of time, closed, failed, or ended by the app (too many results): the extension stops the plugin
                 if (!answered) runCatching { l.to.send(Message.obtain(null, PythonContract.MSG_CANCEL).apply { data = Bundle().apply { putLong(PythonContract.KEY_ID, id) } }) }
@@ -279,7 +311,11 @@ internal class PythonLink(private val context: Context, private val action: Stri
         val l = link ?: return
         // marked first: no request is sent any more to the process that is about to stop
         l.dead = true
-        runCatching { l.to.send(Message.obtain(null, PythonContract.MSG_RESET)) }
+        // #344: we unbind ourselves once its calls end, so that the process ends with its service
+        // (a process killed while we are bound would be a crash, and Android would hold our next binding)
+        val m = Message.obtain(null, PythonContract.MSG_RESET).apply { data = Bundle().apply { putBoolean(PythonContract.KEY_UNBINDS, true) } }
+        runCatching { l.to.send(m) }
+        scope.launch { lock.withLock { retire(l) } }
     }
 
     internal companion object {
@@ -287,6 +323,12 @@ internal class PythonLink(private val context: Context, private val action: Stri
         const val GONE = -1
         const val CONNECT_MS = 15_000L
         const val IDLE_MS = 60_000L
+
+        /** #344: at most this long for the old process to be gone before binding again (it takes milliseconds). */
+        const val DEATH_WAIT_MS = 5_000L
+
+        /** #344: Android learns of a death on its own path; this moment lets it before we bind again. */
+        const val AFTER_DEATH_MS = 200L
 
         /** At most the longest call (a download through a slow plugin): a stuck one is killed by then anyway. */
         const val RETIRE_WAIT_MS = 11 * 60_000L
