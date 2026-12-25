@@ -58,6 +58,13 @@ ADRESSE_CROCHETS = re.compile(r"\[[0-9a-f]{6}\]")
 INDEX = re.compile(r"(@|#)[0-9a-f]{4,}\b")
 DECALAGE = re.compile(r"((?:code_off|offset|off)\s*:\s*)0x[0-9a-f]+(?: \(\d+\))?", re.I)
 NUMERO_IDX = re.compile(r"(_idx\s*:\s*)\d+")
+# R8 écrit l'empreinte de mapping.txt dans le nom de fichier source de chaque classe
+# (« r8-map-id-<sha256> ») : un seul choix différent de R8 la change partout. Elle est retirée ici
+# (son écart est déjà dit par la comparaison des mapping.txt) pour que seules les classes vraiment
+# changées restent.
+R8_MAP_ID = re.compile(r"r8-map-id-[0-9a-f]{64}")
+# Lignes d'en-tête de mapping.txt qui sont des empreintes du reste du fichier.
+EMPREINTE_MAPPING = re.compile(r"^# pg_map_(?:id|hash):")
 LIGNES_DIFF = 120
 
 
@@ -66,6 +73,7 @@ def normaliser(texte: str) -> str:
     texte = ADRESSE_CROCHETS.sub("[…]", texte)
     texte = DECALAGE.sub(r"\1…", texte)
     texte = NUMERO_IDX.sub(r"\1…", texte)
+    texte = R8_MAP_ID.sub("r8-map-id-…", texte)
     return INDEX.sub(r"\1…", texte)
 
 
@@ -156,15 +164,44 @@ def comparer_dumps(a: str, b: str, max_classes: int = 3) -> list[str]:
                     lambda v: textes(la, v), lambda v: textes(lb, v), max_classes)
 
 
-def comparer_mappings(a: str, b: str) -> list[str]:
+def classe_englobante(lignes: list[str], i: int) -> str:
+    """Ligne « classe -> nom: » de mapping.txt qui contient la ligne i (lignes non indentées)."""
+    for j in range(min(i, len(lignes) - 1), -1, -1):
+        if lignes[j] and not lignes[j][0].isspace() and not lignes[j].startswith("#"):
+            return lignes[j]
+    return "(en-tête)"
+
+
+def comparer_mappings(a: str, b: str, max_lignes: int = 150) -> list[str]:
     la, lb = a.splitlines(), b.splitlines()
     version = [l for l in la[:20] if l.startswith("# compiler_version") or l.startswith("# compiler:")]
-    diff = list(difflib.unified_diff(la, lb, "mapping passe 1", "mapping passe 2", n=1, lineterm=""))
-    lignes = version + [f"mapping.txt : {len(la)} / {len(lb)} lignes, diff de {len(diff)} lignes"]
-    if not diff:
-        lignes.append("mapping.txt identique : R8 a fait les mêmes choix de noms et de retraits")
-    lignes.extend(diff[:150])
-    return lignes
+    lignes = list(version)
+    ia = [i for i, l in enumerate(la) if not EMPREINTE_MAPPING.match(l)]
+    ib = [i for i, l in enumerate(lb) if not EMPREINTE_MAPPING.match(l)]
+    if [l for l in la if EMPREINTE_MAPPING.match(l)] != [l for l in lb if EMPREINTE_MAPPING.match(l)]:
+        lignes.append("pg_map_id / pg_map_hash différents (empreintes du reste du fichier, et du "
+                      "« r8-map-id » écrit dans chaque classe)")
+    sa, sb = [la[i] for i in ia], [lb[i] for i in ib]
+    blocs = [op for op in difflib.SequenceMatcher(None, sa, sb).get_opcodes() if op[0] != "equal"]
+    lignes.append(f"mapping.txt : {len(la)} / {len(lb)} lignes, {len(blocs)} endroit(s) différent(s)")
+    if not blocs:
+        lignes.append("mapping.txt identique (hors empreintes) : R8 a fait les mêmes choix de noms et de retraits")
+        return lignes
+    sortie: list[str] = []
+    for _, a1, a2, b1, b2 in blocs:
+        sortie.append(f"@@ dans « {classe_englobante(la, ia[a1] if a1 < len(ia) else len(la) - 1)} » "
+                      f"(lignes {a1 + 1}-{a2} / {b1 + 1}-{b2})")
+        enlevees, ajoutees = sa[a1:a2], sb[b1:b2]
+        sortie.extend("-" + l for l in enlevees[:8])
+        if len(enlevees) > 8:
+            sortie.append(f"- … {len(enlevees) - 8} ligne(s) de plus")
+        sortie.extend("+" + l for l in ajoutees[:8])
+        if len(ajoutees) > 8:
+            sortie.append(f"+ … {len(ajoutees) - 8} ligne(s) de plus")
+        if len(sortie) >= max_lignes:
+            sortie.append(f"… (coupé à {max_lignes} lignes)")
+            break
+    return lignes + sortie
 
 
 def version_outils(chemin: str) -> list[int]:

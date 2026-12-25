@@ -56,6 +56,11 @@ class Decoupage(unittest.TestCase):
         b = "000160: 7010 0100 0000 |0000: invoke-direct {v0}, La;.g:()V // method@0001"
         self.assertNotEqual(dd.normaliser(a), dd.normaliser(b))
 
+    def test_empreinte_r8_du_fichier_source_ignoree(self):
+        a = "  source_file_idx   : 7 (r8-map-id-" + "a" * 64 + ")"
+        b = "  source_file_idx   : 7 (r8-map-id-" + "b" * 64 + ")"
+        self.assertEqual(dd.normaliser(a), dd.normaliser(b))
+
     def test_decalages_ignores(self):
         a = dump(classe("A", "return-void", adresse="000150", index="0001", idx=3))
         b = dump(classe("A", "return-void", adresse="0001a0", index="00f2", idx=9))
@@ -110,6 +115,27 @@ class Mapping(unittest.TestCase):
         lignes = dd.comparer_mappings(m, m)
         self.assertIn("# compiler_version: 9.5.3", lignes)
         self.assertTrue(any("mapping.txt identique" in l for l in lignes))
+
+    def test_empreintes_mises_a_part_et_classe_nommee(self):
+        a = ("# compiler: R8\n# pg_map_id: aaa\n# pg_map_hash: SHA-256 aaa\n"
+             "x.A -> a:\n    1:1:void x.W.invoke():180:180 -> m$1\ny.B -> b:\n    void f() -> f\n")
+        b = ("# compiler: R8\n# pg_map_id: bbb\n# pg_map_hash: SHA-256 bbb\n"
+             "x.A -> a:\n    1:1:void x.S.invoke():180:180 -> m$1\ny.B -> b:\n    void f() -> f\n")
+        texte = "\n".join(dd.comparer_mappings(a, b))
+        self.assertIn("pg_map_id / pg_map_hash différents", texte)
+        self.assertIn("1 endroit(s) différent(s)", texte)
+        self.assertIn("@@ dans « x.A -> a: »", texte)
+        self.assertIn("-    1:1:void x.W.invoke():180:180 -> m$1", texte)
+        self.assertIn("+    1:1:void x.S.invoke():180:180 -> m$1", texte)
+
+    def test_seules_les_empreintes_different(self):
+        texte = "\n".join(dd.comparer_mappings("# pg_map_id: a\nx -> y:\n", "# pg_map_id: b\nx -> y:\n"))
+        self.assertIn("mapping.txt identique (hors empreintes)", texte)
+
+    def test_gros_bloc_resume(self):
+        a = "x -> y:\n" + "".join(f"    l{i}\n" for i in range(50))
+        texte = "\n".join(dd.comparer_mappings(a, "x -> y:\n"))
+        self.assertIn("- … 42 ligne(s) de plus", texte)
 
     def test_noms_differents(self):
         texte = "\n".join(dd.comparer_mappings("a.B -> a.a:\n", "a.B -> a.b:\n"))
