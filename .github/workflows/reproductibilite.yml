@@ -168,6 +168,15 @@ jobs:
           # fichier) pour que le diagnostic dise si R8 a fait d'autres choix d'une passe à l'autre.
           mkdir -p "$RUNNER_TEMP/r8"
           cp "$DOSSIER"/app/build/outputs/mapping/release/mapping.txt "$RUNNER_TEMP/r8/" || echo "::notice::mapping.txt de R8 introuvable : le diagnostic d'écart de dex s'en passera."
+          # #332 : les autres sorties de R8 (configuration.txt = toutes les règles reçues, seeds.txt
+          # = ce qui est gardé, usage.txt = ce qui est retiré, resources.txt) disent à quelle étape
+          # les deux passes se séparent : règles d'entrée différentes, ou même entrée et choix
+          # différents de R8 lui-même.
+          for f in configuration.txt seeds.txt usage.txt resources.txt; do
+            if [ -f "$DOSSIER/app/build/outputs/mapping/release/$f" ]; then
+              cp "$DOSSIER/app/build/outputs/mapping/release/$f" "$RUNNER_TEMP/r8/"
+            fi
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: repro-sortie-${{ matrix.passe }}
@@ -225,6 +234,12 @@ jobs:
           TABLEAUX_LECTURE_SEULE: ${{ (github.event_name == 'pull_request' || github.ref != 'refs/heads/main') && '1' || '0' }}
           EXECUTION: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: .github/scripts/publier-tableaux.sh reproductible --resultat resultat.json --execution "$EXECUTION"
+      - name: Entrées et choix de R8 comparés d'une passe à l'autre (#332)
+        if: steps.comparaison.outputs.identique == 'non'
+        # Diagnostic seulement : une erreur ici ne doit jamais sauter les étapes suivantes (dex,
+        # diffoscope, ticket planifié). La comparaison des APK reste seule juge.
+        continue-on-error: true
+        run: python3 -I .github/scripts/comparer-sorties-r8.py r8/repro-r8-1 r8/repro-r8-2 | head -c 60000
       - name: Classes qui diffèrent dans les dex (#332)
         if: steps.comparaison.outputs.identique == 'non'
         run: |
