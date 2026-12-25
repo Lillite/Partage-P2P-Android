@@ -322,7 +322,7 @@ jobs:
       - name: NDK de l'extension RAR (plusieurs essais)
         uses: ./.github/actions/ndk
       - name: Tests des scripts de la version optimisée et des mesures
-        run: python3 -m unittest discover -s .github/scripts/tests -v
+        run: .github/scripts/sans-commandes.sh python3 -m unittest discover -s .github/scripts/tests -v
       # Même clé que build : la version optimisée doit porter exactement le même certificat.
       - name: Clé de signature de l'appli
         env:

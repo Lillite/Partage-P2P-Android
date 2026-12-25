@@ -405,6 +405,37 @@ class R8Retrait(unittest.TestCase):
         avant = "fr.lillite.partage.Vieux\n"
         self.assertEqual(["fr.lillite.partage.ed2k.Mort"], retrait.nouvelles(self.USAGE, avant))
 
+    def test_avertissements_sous_la_limite_de_github(self):
+        """11 classes nouvellement retirées (main, 25 déc., PR 277) faisaient 11 avertissements : au-delà
+        d'une, une seule annotation les cite toutes, dans l'ordre ; une seule classe garde son annotation."""
+        classes = [f"fr.lillite.partage.C{i}" for i in range(11)]
+        sortie = io.StringIO()
+        retrait.annoncer(classes, sortie)
+        lignes = sortie.getvalue().splitlines()
+        self.assertEqual(1, len(lignes))
+        self.assertTrue(lignes[0].startswith("::warning::R8 retire maintenant 11 classes"))
+        self.assertEqual(classes, lignes[0].split("%0A")[1:])
+        sortie = io.StringIO()
+        retrait.annoncer(classes[:2], sortie)
+        self.assertEqual(["::warning::R8 retire maintenant 2 classes gardées dans main :%0A"
+                          "fr.lillite.partage.C0%0Afr.lillite.partage.C1"], sortie.getvalue().splitlines())
+        for n in (0, 1):
+            sortie = io.StringIO()
+            retrait.annoncer(classes[:n], sortie)
+            self.assertEqual([f"::warning::R8 retire maintenant {c} (gardée dans main)" for c in classes[:n]],
+                             sortie.getvalue().splitlines())
+
+    def test_liste_complete_dans_le_resume(self):
+        with tempfile.TemporaryDirectory() as d:
+            usage = pathlib.Path(d, "usage.txt")
+            usage.write_text("".join(f"fr.lillite.partage.C{i}\n" for i in range(11)))
+            vide = pathlib.Path(d, "main.txt")
+            vide.write_text("")
+            sortie = subprocess.run([sys.executable, str(ICI / "r8-retrait.py"), str(usage), str(vide)],
+                                    capture_output=True, text=True, check=True)
+            self.assertEqual(11, sortie.stdout.count("- `fr.lillite.partage.C"))
+            self.assertEqual(1, sortie.stderr.count("::warning::"))
+
 
 if __name__ == "__main__":
     unittest.main()

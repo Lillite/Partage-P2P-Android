@@ -216,7 +216,11 @@ exception, pour ne plus bloquer toutes les PR sur un défaut déjà suivi :
   qu'une rechute perdue se voie. Pour ne pas l'atteindre sans raison, la comparaison
   des Performances (`comparer-mesures.py`) donne une annotation par écart jusqu'à 5 écarts ;
   au-delà, 4 annotations seules et une cinquième qui cite tous les autres (tous restent aussi
-  dans le tableau du résumé). Une PR du dépôt peut imprimer elle-même une telle annotation : au
+  dans le tableau du résumé). De même, `r8-retrait.py` (job « Version optimisée (R8) ») ne donne
+  qu'une annotation : celle de la classe, ou une seule qui cite toutes les classes. Les tests
+  Python des robots tournent dans `sans-commandes.sh` : les « ::warning:: » et « ::error:: » qu'ils
+  impriment pour vérifier les scripts ne deviennent jamais de vraies annotations (contrôlé par
+  `test_sans_commandes.py`). Une PR du dépôt peut imprimer elle-même une telle annotation : au
   pire un commentaire de trop sur un ticket de la liste de main, jamais une acceptation de test ;
 - deux échecs avant la réussite, un test non inscrit, un échec d'une méthode de cycle de vie
   (`@BeforeClass`…) rattrapé par la relance de la classe, ou un rapport JUnit illisible : la tâche

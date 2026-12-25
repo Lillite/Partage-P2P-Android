@@ -10,6 +10,22 @@ import os
 import sys
 
 PREFIXE = "fr.lillite.partage."
+# GitHub ne garde que 10 avertissements par étape, et « Tests instables signalés » refuse un job qui
+# en compte 10 (une rechute a pu être perdue). Le job « Version optimisée (R8) » en a déjà jusqu'à
+# 6 d'autres étapes (2 essais ratés du NDK, 2 de CMake, 2 de verifier-release.py), plus ceux que
+# GitHub ou une action ajoutent parfois : ce script n'en donne qu'un. Une classe : son annotation,
+# comme avant ; plusieurs : une seule qui les cite toutes (la liste reste aussi dans le résumé).
+ANNOTATIONS_SEULES = 1
+
+
+def annoncer(classes: list, sortie=sys.stderr) -> None:
+    if len(classes) <= ANNOTATIONS_SEULES:
+        for c in classes:
+            print(f"::warning::R8 retire maintenant {c.replace('%', '%25')} (gardée dans main)", file=sortie)
+    elif classes:
+        # %0A : retour à la ligne dans le message d'une annotation GitHub.
+        print(f"::warning::R8 retire maintenant {len(classes)} classes gardées dans main :%0A"
+              + "%0A".join(c.replace("%", "%25") for c in classes), file=sortie)
 
 
 def classes_retirees(texte: str) -> set:
@@ -34,7 +50,7 @@ def main() -> int:
             print("Nouvelles par rapport à main (à vérifier : fonction débranchée ou réflexion invisible pour R8) :\n")
             for c in n[:50]:
                 print(f"- `{c}`")
-                print(f"::warning::R8 retire maintenant {c} (gardée dans main)", file=sys.stderr)
+            annoncer(n[:50])
         else:
             print("Aucune classe nouvellement retirée par rapport à main.")
     return 0
