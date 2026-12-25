@@ -1,0 +1,3 @@
+## 2026-12-25
+# Noms des pages en anglais
+- En anglais, la barre du bas, le rail, le tiroir et le panneau « Plus » affichent maintenant « Home », « Search », « Settings »… au lieu des noms français.

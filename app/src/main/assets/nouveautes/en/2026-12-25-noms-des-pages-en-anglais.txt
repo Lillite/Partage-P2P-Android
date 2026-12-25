@@ -1,0 +1,3 @@
+## 2026-12-25
+# Page names in English
+- In English, the bottom bar, the rail, the drawer and the "More" panel now show "Home", "Search", "Settings"... instead of the French names.

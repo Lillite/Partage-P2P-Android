@@ -37,4 +37,22 @@ class CommunauteTest {
         assertEquals(adresse.trimEnd('/') + "/", Communaute.SITE)
         assertTrue(site.contains(""""communaute.html""""))
     }
+
+    @Test
+    fun l9EntreeTraduiteMemesTextesFrancais() {
+        // Réglages montre les ressources ; CommunauteLienTest (émulateur en français) cherche TITRE et RESUME
+        fun textes(dossier: String): Map<String, String> {
+            val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                .parse(File("src/main/res/$dossier/strings_grands_ecrans.xml"))
+            val n = doc.getElementsByTagName("string")
+            return (0 until n.length).associate { n.item(it).attributes.getNamedItem("name").nodeValue to n.item(it).textContent }
+        }
+        val fr = textes("values")
+        assertEquals(Communaute.TITRE, fr["ge_communaute_titre"])
+        assertEquals(Communaute.RESUME, fr["ge_communaute_resume"])
+        assertEquals(Communaute.ECHEC, fr["ge_communaute_echec"])
+        assertEquals("Community", textes("values-en")["ge_communaute_titre"])
+        val reglages = File("src/main/kotlin/fr/lillite/partage/ui/SettingsScreen.kt").readText()
+        assertTrue(reglages.contains("Entry(appText(R.string.ge_communaute_titre), appText(R.string.ge_communaute_resume))"))
+    }
 }

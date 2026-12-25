@@ -121,8 +121,8 @@ fun PageBar(order: List<String>, size: Int, current: String, badge: (String) -> 
         bar.forEach { id ->
             val n = if (id == Tabs.HOME) Tabs.homeBadge(order, badge, size) else badge(id)
             NavigationBarItem(
-                current == id, { open(id) }, { PageIcon(id, n) }, Modifier.barLabelSemantics(Tabs.label(id)),
-                label = barLabel(Tabs.label(id)), alwaysShowLabel = Display.showLabel(look, selected = false),
+                current == id, { open(id) }, { PageIcon(id, n) }, Modifier.barLabelSemantics(shownTabLabel(id)),
+                label = barLabel(shownTabLabel(id)), alwaysShowLabel = Display.showLabel(look, selected = false),
             )
         }
         NavigationBarItem(
@@ -148,8 +148,8 @@ fun PageRail(
         (if (all) Tabs.order(order) else Tabs.bar(order, size)).forEach { id ->
             val n = if (id == Tabs.HOME && !all) Tabs.homeBadge(order, badge, size) else badge(id)
             NavigationRailItem(
-                current == id, { open(id) }, { PageIcon(id, n) }, Modifier.barLabelSemantics(Tabs.label(id)),
-                label = barLabel(Tabs.label(id)), alwaysShowLabel = Display.showLabel(look, selected = false),
+                current == id, { open(id) }, { PageIcon(id, n) }, Modifier.barLabelSemantics(shownTabLabel(id)),
+                label = barLabel(shownTabLabel(id)), alwaysShowLabel = Display.showLabel(look, selected = false),
             )
         }
         if (!all) {
@@ -180,12 +180,13 @@ fun PageDrawer(
     val padding = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
     // the sheet fills the window's height; only its content scrolls (a scrolled sheet would stop under its last line)
     PermanentDrawerSheet(Modifier.width(240.dp).testTag("navigation")) {
-        Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
+        // « tiroir »: what tells the drawer from the rail in the tests (both are « navigation »)
+        Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().testTag("tiroir")) {
             Spacer(Modifier.height(12.dp))
             (if (all) Tabs.order(order) else Tabs.bar(order, size)).forEach { id ->
                 val n = if (id == Tabs.HOME && !all) Tabs.homeBadge(order, badge, size) else badge(id)
                 NavigationDrawerItem(
-                    label = { Text(Tabs.label(id)) }, selected = current == id, onClick = { open(id) },
+                    label = { Text(shownTabLabel(id)) }, selected = current == id, onClick = { open(id) },
                     icon = { PageIcon(id, n) }, modifier = padding,
                 )
             }
@@ -204,6 +205,9 @@ fun PageDrawer(
         }
     }
 }
+
+/** Lot L9: a page's name in the app's language ([Tabs.label] stays French for the journal). */
+internal fun shownTabLabel(id: String): String = appText(Tabs.labelRes(id))
 
 /**
  * The « Plus » panel (BB-2): every page that is not in the bar, as a grid of icons with their
@@ -230,7 +234,7 @@ fun MorePages(order: List<String>, size: Int, current: String, badge: (String) -
                             Column(Modifier.padding(vertical = 14.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 PageIcon(id, if (id == Tabs.HOME) Tabs.homeBadge(order, badge, size) else badge(id))
                                 Spacer(Modifier.height(6.dp))
-                                Text(Tabs.label(id), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                                Text(shownTabLabel(id), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                             }
                         }
                     }
@@ -334,7 +338,7 @@ fun PageBarDialog(
                             Icon(pageIcon(id), null)
                             // one line (rows have a fixed height for the drag): the name, then where it is found
                             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                                Text(Tabs.label(id), Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(shownTabLabel(id), Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 // OA-25: where a page outside the bar is found
                                 if (i >= size) {
                                     Text(
