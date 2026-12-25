@@ -109,8 +109,8 @@ class VuzeService(
                 .onSuccess { nodes += VuzeDht(VuzeNode(it, if (v6) VuzeWire.NETWORK_V6 else VuzeWire.NETWORK_V4, clock, log)) }
                 .onFailure { e -> log("DHT Vuze : port UDP $p indisponible sur ${a.hostAddress} (${e.message})") }
         }
-        if (nodes.isEmpty() || (binds.any { it !is Inet6Address } && nodes.none { it.node.network == VuzeWire.NETWORK_V4 })) {
-            nodes.forEach { it.node.close() }
+        if (nodes.isEmpty() || (binds.any { it !is Inet6Address } && nodes.none { it.udp.network == VuzeWire.NETWORK_V4 })) {
+            nodes.forEach { it.udp.close() }
             nodes.clear()
             throw java.io.IOException("port UDP $port indisponible")
         }
@@ -152,17 +152,17 @@ class VuzeService(
     }
 
     /** LF-18: the IPv4 node's DHT, where BiglyBT's chat rooms live (its main DHT), or null while stopped. */
-    val mainDht: VuzeDht? get() = synchronized(this) { nodes.firstOrNull { it.node.network == VuzeWire.NETWORK_V4 } }
+    val mainDht: VuzeDht? get() = synchronized(this) { nodes.firstOrNull { it.udp.network == VuzeWire.NETWORK_V4 } }
 
     /** True while an IPv6 node runs. */
-    val ipv6: Boolean get() = synchronized(this) { nodes.any { it.node.network == VuzeWire.NETWORK_V6 } }
+    val ipv6: Boolean get() = synchronized(this) { nodes.any { it.udp.network == VuzeWire.NETWORK_V6 } }
 
     @Synchronized override fun close() {
         if (!running) return
         running = false
         ticker?.shutdownNow()
         workers.shutdownNow()
-        nodes.forEach { it.node.close() }
+        nodes.forEach { it.udp.close() }
         nodes.clear()
         tracks.clear()
         log("DHT Vuze arrêtée")
@@ -176,9 +176,9 @@ class VuzeService(
             running,
             nodes.sumOf { it.node.table.size() },
             nodes.sumOf { it.node.store.size() },
-            nodes.firstOrNull()?.node?.external?.takeIf { !it.address.isAnyLocalAddress }?.let { "${it.address.hostAddress}:${it.port}" },
-            nodes.sumOf { it.node.sent.get() },
-            nodes.sumOf { it.node.received.get() },
+            nodes.firstOrNull()?.udp?.external?.takeIf { !it.address.isAnyLocalAddress }?.let { "${it.address.hostAddress}:${it.port}" },
+            nodes.sumOf { it.udp.sent.get() },
+            nodes.sumOf { it.udp.received.get() },
             peersFound.get(),
             tracks.count { it.value.putAt > 0 },
         )
@@ -207,7 +207,7 @@ class VuzeService(
             lastJoin = now
             lastRefresh = now
             val all = seeds()
-            dhts.forEach { d -> work { d.join(all.filter { (it.address is Inet6Address) == (d.node.network == VuzeWire.NETWORK_V6) }) } }
+            dhts.forEach { d -> work { d.join(all.filter { (it.address is Inet6Address) == (d.udp.network == VuzeWire.NETWORK_V6) }) } }
         } else if (now - lastRefresh >= timing.refreshMs) {
             lastRefresh = now
             dhts.forEach { d -> work { d.join(emptyList()) } }
@@ -297,3 +297,6 @@ fun vuzeBinds(chosen: String, v4: Boolean, v6: Boolean): List<InetAddress> {
     }
     return listOfNotNull(all.firstOrNull { it !is Inet6Address }.takeIf { v4 }, all.firstOrNull { it is Inet6Address }.takeIf { v6 })
 }
+
+/** The public DHT's nodes are always UDP ones. */
+private val VuzeDht.udp: VuzeNode get() = node as VuzeNode

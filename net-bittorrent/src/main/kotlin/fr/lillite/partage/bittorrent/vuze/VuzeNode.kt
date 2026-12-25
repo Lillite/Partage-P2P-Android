@@ -27,7 +27,7 @@ class VuzeNode(
     val network: Int = VuzeWire.NETWORK_V4,
     private val clock: () -> Long = System::currentTimeMillis,
     private val log: (String) -> Unit = {},
-) : Closeable {
+) : VuzeNet, Closeable {
     private val random = SecureRandom()
     private val instanceId = random.nextInt()
     private val transactions = AtomicInteger(random.nextInt())
@@ -39,12 +39,14 @@ class VuzeNode(
     /** True once a node we never asked anything reached us: others may then route through us. */
     @Volatile var routable = false
 
-    @Volatile private var self = VuzeContact(external, VuzeWire.VERSION)
+    @Volatile override var self = VuzeContact(external, VuzeWire.VERSION)
+        private set
 
     /** Rebuilt around our new id when our address changes (the id comes from it). */
-    @Volatile var table = VuzeTable(self.id)
+    @Volatile override var table = VuzeTable(self.id)
         private set
-    val store = VuzeStore()
+    override val store = VuzeStore()
+    override val timeoutMs: Long get() = TIMEOUT_MS
     val sent = AtomicLong()
 
     /** Last failure to send a request (no route, socket closed), for the diagnostics. */
@@ -68,7 +70,7 @@ class VuzeNode(
     @Volatile private var open = true
 
     /** LF-18: where the DATA packets go ([VuzeTransfer]); none dropped them. Called on the reading thread: never blocks. */
-    @Volatile var onData: ((VuzeAsk.Data, VuzeContact, Long) -> Unit)? = null
+    @Volatile override var onData: ((VuzeAsk.Data, VuzeContact, Long) -> Unit)? = null
 
     // Ask timeouts. CompletableFuture.orTimeout exists on Android only from API 31 (the app runs from 28):
     // one daemon thread per node completes the overdue asks, and a cancelled timeout leaves the queue at once.
@@ -80,7 +82,7 @@ class VuzeNode(
         start()
     }
 
-    val id: ByteArray get() = self.id
+    override val id: ByteArray get() = self.id
 
     /** Sets the address the others see (from a « wrong address » error, or the port mapping). */
     fun learnExternal(a: InetSocketAddress) {
@@ -96,6 +98,11 @@ class VuzeNode(
      * Sends [ask] to [to]; the reply, or null after [timeoutMs]. A « wrong address » error teaches
      * us our address and the request is sent once more with it.
      */
+    override fun ask(to: VuzeContact, ask: VuzeAsk, timeoutMs: Long): CompletableFuture<VuzeReply?> =
+        ask(to.address, ask, timeoutMs, minOf(to.version, VuzeWire.VERSION))
+
+    override fun reachable(c: VuzeContact): Boolean = c.i2p == null && reachable(c.address)
+
     fun ask(to: InetSocketAddress, ask: VuzeAsk, timeoutMs: Long = TIMEOUT_MS, version: Int = VuzeWire.VERSION): CompletableFuture<VuzeReply?> {
         if (!reachable(to)) return CompletableFuture.completedFuture(null)
         return send(to, ask, timeoutMs, version).thenCompose { r ->
@@ -176,7 +183,7 @@ class VuzeNode(
      * LF-18: sends one DATA packet to [to] (no reply packet comes back: [VuzeTransfer] matches the
      * other side's own packets by [connection]). False when it could not leave.
      */
-    fun sendData(to: VuzeContact, connection: Long, data: VuzeAsk.Data): Boolean {
+    override fun sendData(to: VuzeContact, connection: Long, data: VuzeAsk.Data): Boolean {
         if (!reachable(to.address)) return false
         val version = minOf(to.version, VuzeWire.VERSION)
         val header = VuzeRequestHeader(version, VuzeWire.VENDOR_NONE, network, VuzeWire.VERSION, external, instanceId, clock())
@@ -192,7 +199,7 @@ class VuzeNode(
     }
 
     /** A new transfer connection id: top bit set, as every request's (DHTTransportUDPImpl.getConnectionID). */
-    fun newConnection(): Long = Long.MIN_VALUE or random.nextLong()
+    override fun newConnection(): Long = Long.MIN_VALUE or random.nextLong()
 
     private fun onReply(from: InetSocketAddress, r: VuzeReply) {
         if (r.answer is VuzeAnswer.Error) return
@@ -266,7 +273,7 @@ class VuzeNode(
         f.complete(VuzeReply(r.action, r.transactionId, connection, r.header, VuzeAnswer.FindValue(got.toList(), emptyList(), a.diversification)))
     }
 
-    internal fun now(): Long = clock()
+    override fun now(): Long = clock()
 
     override fun close() {
         open = false

@@ -8,7 +8,7 @@ import java.util.concurrent.TimeUnit
  * Iterative Kademlia lookups over a [VuzeNode]: [alpha] requests at a time (5, BiglyBT's search
  * concurrency), toward the [k] closest nodes (20), until the k closest have all answered or failed.
  */
-class VuzeLookup(private val node: VuzeNode, private val alpha: Int = ALPHA, private val k: Int = VuzeTable.K, private val timeoutMs: Long = VuzeNode.TIMEOUT_MS) {
+class VuzeLookup(private val node: VuzeNet, private val alpha: Int = ALPHA, private val k: Int = VuzeTable.K, private val timeoutMs: Long = node.timeoutMs) {
     /** A node that answered, with the token it gave us for STORE. */
     class Found(val contact: VuzeContact, val token: Int)
 
@@ -37,7 +37,7 @@ class VuzeLookup(private val node: VuzeNode, private val alpha: Int = ALPHA, pri
         private var asked = 0
 
         private fun add(c: VuzeContact) {
-            if (c.address != node.external && c.address !in seen && node.reachable(c.address)) seen[c.address] = Candidate(c)
+            if (c.address != node.self.address && c.address !in seen && node.reachable(c)) seen[c.address] = Candidate(c)
         }
 
         private fun byDistance(list: Collection<Candidate>) = list.sortedWith { a, b -> VuzeIds.closer(target, a.contact.id, b.contact.id) }
@@ -48,7 +48,7 @@ class VuzeLookup(private val node: VuzeNode, private val alpha: Int = ALPHA, pri
                 c.state = State.ASKED
                 inFlight++
                 asked++
-                node.ask(c.contact.address, ask(), timeoutMs, minOf(c.contact.version, VuzeWire.VERSION)).thenAccept { r -> done.put(c to r) }
+                node.ask(c.contact, ask(), timeoutMs).thenAccept { r -> done.put(c to r) }
             }
         }
 

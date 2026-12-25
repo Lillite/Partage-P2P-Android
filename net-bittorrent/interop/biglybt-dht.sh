@@ -25,4 +25,26 @@ git -C "$out/azmsgsync" fetch -q --depth 1 https://github.com/BiglySoftware/bigl
 git -C "$out/azmsgsync" checkout -q FETCH_HEAD
 find "$out/azmsgsync" -name '*.java' > "$out/chat-sources.txt"
 javac -nowarn -encoding UTF-8 -proc:none -d "$out/classes" -cp "$out/classes" @"$out/chat-sources.txt" "$root/net-bittorrent/interop/biglybt-chat/BbtChat.java"
+# LF-19: BiglyBT's I2P extension (azneti2phelper, GPL) at the commit of libs.versions.toml: its I2P DHT
+# (DHTI2P, its AZ DHT) and its DHTPluginInterface, unchanged, with five stubs of the plugin's router
+# and plugin classes (interop/biglybt-i2p/stubs: no I2P router runs, the test hands the DHT a session),
+# on I2P's core library, and the driver of ChatBiglyBtI2pInteropTest. Apart from the classes above:
+# the stubs never reach the other tests.
+i2p=$(sed -n 's/^i2p = "\(.*\)"/\1/p' "$root/gradle/libs.versions.toml")
+helper=$(sed -n 's/^azneti2phelper = "\(.*\)"/\1/p' "$root/gradle/libs.versions.toml")
+maven=${MAVEN_MIRROR:-https://maven-central.storage-download.googleapis.com/maven2}
+mkdir -p "$out/i2p-lib" "$out/i2p-classes"
+for a in net/i2p/i2p:i2p net/i2p/router:router net/i2p/client/streaming:streaming net/i2p/client/mstreaming:mstreaming; do
+  path=${a%%:*}; name=${a##*:}
+  curl -fsSL -o "$out/i2p-lib/$name.jar" "$maven/$path/$i2p/$name-$i2p.jar"
+done
+git init -q "$out/azneti2phelper"
+git -C "$out/azneti2phelper" fetch -q --depth 1 https://github.com/BiglySoftware/biglybt-plugin-azneti2phelper "$helper"
+git -C "$out/azneti2phelper" checkout -q FETCH_HEAD
+cp -r "$root/net-bittorrent/interop/biglybt-i2p/stubs/org" "$out/azneti2phelper/"
+i2pcp="$(ls "$out"/i2p-lib/*.jar | tr '\n' ':')$out/classes"
+# javac follows the references from these two: only the classes the DHT needs
+(cd "$out/azneti2phelper" && javac -nowarn -encoding UTF-8 -proc:none -d "$out/i2p-classes" -sourcepath . -cp "$i2pcp" \
+  org/parg/azureus/plugins/networks/i2p/vuzedht/DHTI2P.java org/parg/azureus/plugins/networks/i2p/plugindht/I2PHelperDHTPluginInterface.java)
+javac -nowarn -encoding UTF-8 -proc:none -d "$out/i2p-classes" -cp "$i2pcp:$out/i2p-classes" "$root/net-bittorrent/interop/biglybt-i2p/BbtI2pChat.java"
 echo "BiglyBT $version : $(find "$out/classes" -name '*.class' | wc -l) classes dans $out/classes"

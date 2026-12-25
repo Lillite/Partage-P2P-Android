@@ -1,0 +1,5 @@
+## 2026-12-25
+# Salons BiglyBT anonymes (I2P)
+- Les salons de discussion BiglyBT peuvent maintenant s'ouvrir sur le réseau anonyme I2P, comme dans BiglyBT : interrupteur « Anonyme (I2P) » dans la liste des salons et dans chaque salon.
+- Le chat anonyme a sa propre adresse I2P, gardée d'une fois sur l'autre ; aucune adresse IP n'est visible des autres membres.
+- L'interrupteur reste grisé, avec ce qu'il faut faire, tant que le routeur I2P de l'appli ne tourne pas.

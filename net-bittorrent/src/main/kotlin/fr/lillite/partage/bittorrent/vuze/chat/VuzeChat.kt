@@ -24,6 +24,8 @@ class VuzeChat(
     private val identities: Identities,
     private val clock: () -> Long = System::currentTimeMillis,
     private val log: (String) -> Unit = {},
+    /** LF-19: rooms of BiglyBT's anonymous network (I2P): azmsgsync synchronises them half as often. */
+    val anonymous: Boolean = false,
 ) : Closeable {
     /** Where each room's identity is kept between runs (the app seals it with the phone's keystore). */
     interface Identities {
@@ -95,7 +97,7 @@ class VuzeChat(
 
     private fun tick() {
         val n = ticks.incrementAndGet()
-        rooms.values.forEach { r -> r.tick(n, anonymous = false) { job -> work(job) } }
+        rooms.values.forEach { r -> r.tick(n, anonymous) { job -> work(job) } }
     }
 
     private fun work(job: () -> Unit): Boolean = try {

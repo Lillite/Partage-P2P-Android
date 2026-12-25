@@ -51,10 +51,13 @@ internal fun ipv4Literal(s: String): InetAddress? {
  * (get) and ours written (put) under the SHA-1 of its infohash, with BiglyBT's diversification of
  * very popular keys followed.
  */
-class VuzeDht(val node: VuzeNode, private val lookup: VuzeLookup = VuzeLookup(node)) {
+class VuzeDht(val node: VuzeNet, private val lookup: VuzeLookup = VuzeLookup(node)) {
     /** Pings [seeds], then looks up our own id to fill the table; the number of contacts known. */
-    fun join(seeds: List<InetSocketAddress>): Int {
-        seeds.map { node.ask(it, VuzeAsk.Ping) }.forEach { runCatching { it.get(VuzeNode.TIMEOUT_MS + 1_000, TimeUnit.MILLISECONDS) } }
+    fun join(seeds: List<InetSocketAddress>): Int = joinContacts(seeds.map { VuzeContact(it, VuzeWire.VERSION) })
+
+    /** LF-19: [join] from contacts (an I2P contact cannot be told by its address alone). */
+    fun joinContacts(seeds: List<VuzeContact>): Int {
+        seeds.map { node.ask(it, VuzeAsk.Ping) }.forEach { runCatching { it.get(node.timeoutMs + 1_000, TimeUnit.MILLISECONDS) } }
         if (node.table.size() == 0) return 0
         lookup.findNode(node.id)
         return node.table.size()
@@ -70,7 +73,7 @@ class VuzeDht(val node: VuzeNode, private val lookup: VuzeLookup = VuzeLookup(no
             else -> emptyList()
         }.flatMap { i -> lookup.findValue(VuzeIds.diversified(key, i)).values }
         // our own value comes back from the nodes we wrote it to: never a peer of ours
-        return (first.values + more).filter { it.originator.address != node.external }.mapNotNull(VuzePeers::parse).distinctBy { it.address }
+        return (first.values + more).filter { it.originator.address != node.self.address }.mapNotNull(VuzePeers::parse).distinctBy { it.address }
     }
 
     /** LF-13: the raw values written under [userKey] (one per writer), from the closest nodes and the derived keys. */
@@ -102,7 +105,7 @@ class VuzeDht(val node: VuzeNode, private val lookup: VuzeLookup = VuzeLookup(no
         val targets = lookup.findNode(key).closest
         // built after the lookup: our address may have been learnt during it
         val now = node.now()
-        val v = VuzeValue((now / 1_000).toInt(), now, value, VuzeContact(node.external, VuzeWire.VERSION), flags)
+        val v = VuzeValue((now / 1_000).toInt(), now, value, node.self, flags)
         node.store.put(key, v, now)
         val replies = store(targets, key, v)
         val spread = replies.mapNotNull { (it?.answer as? VuzeAnswer.Store)?.diversifications?.firstOrNull()?.toInt() }.firstOrNull { it != VuzeWire.DIV_NONE }
@@ -119,8 +122,8 @@ class VuzeDht(val node: VuzeNode, private val lookup: VuzeLookup = VuzeLookup(no
     }
 
     private fun store(targets: List<VuzeLookup.Found>, key: ByteArray, v: VuzeValue): List<VuzeReply?> = targets.map { f ->
-        node.ask(f.contact.address, VuzeAsk.Store(f.token, listOf(key), listOf(listOf(v))), version = minOf(f.contact.version, VuzeWire.VERSION))
-    }.map { f -> runCatching { f.get(VuzeNode.TIMEOUT_MS + 1_000, TimeUnit.MILLISECONDS) }.getOrNull() }
+        node.ask(f.contact, VuzeAsk.Store(f.token, listOf(key), listOf(listOf(v))))
+    }.map { f -> runCatching { f.get(node.timeoutMs + 1_000, TimeUnit.MILLISECONDS) }.getOrNull() }
 
     companion object {
         /** BiglyBT's DHTPluginStorageManager: 10 derived keys, 2 read for a key spread by size. */
