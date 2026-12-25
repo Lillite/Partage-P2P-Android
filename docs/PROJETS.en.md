@@ -31,7 +31,7 @@ The licence of Partage P2P is GPL-3.0 (`LICENSE` file). Components under a licen
 | Extension Python (APK séparé, LD-39) | Python extension (separate APK) | Chaquopy and CPython 3.15, in the separate extension only (no Internet permission); qBittorrent's nova3 interface studied |
 | 4. Bibliothèques (Gradle) | Libraries (Gradle) | Every library with its Maven coordinates, version (`gradle/libs.versions.toml`), licence and the modules using it |
 | Versions minimales forcées | Enforced minimum versions | Indirect dependencies whose minimum version is forced in `.gradle.kts` files, never lowered |
-| 5. Outils de compilation | Build tools | Gradle, Android Gradle Plugin, R8 (pinned ahead of the one bundled with AGP, #332), Kotlin and its plugins, Wrangler (deployment of the bug-report relay) |
+| 5. Outils de compilation | Build tools | Gradle, Android Gradle Plugin, Kotlin and its plugins, Wrangler (deployment of the bug-report relay) |
 | 6. Adversaires de test (vrais clients en CI) | Test opponents (real clients in CI) | aMule, eMuleAI under Wine, i2psnark and i2pd: the real clients our tests talk to |
 | 7. Robots et vérifications | Robots and checks | Pinned GitHub Actions and other verification tools |
 | 8. Sources de données | Data sources | Server lists, node lists, tracker lists, IP filters, public search sites |
