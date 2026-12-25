@@ -15,15 +15,16 @@ import java.util.Locale
  *
  * Android 13 and later keep the choice themselves (Réglages d'Android › Applis › Langue, declared by
  * `locales_config.xml`); before, it is kept here and applied by [wrap] to the app and to every screen.
- * « Automatique » follows the phone, but only into a language whose translation is complete ([READY]):
- * until then the app stays in French rather than mixing two languages.
+ * « Automatique » follows the phone into a language whose translation is complete ([READY]); a phone in
+ * any other language gets English, the most widely read (LG-2). A language added later and not yet
+ * complete stays out of [READY], so the app never mixes two languages.
  *
  * The screens change at once. Texts written by the app's background parts (notifications, widgets) take the
  * new language at the next start of the app: their context is made once, when the app starts.
  */
 object AppLanguage {
     /** Languages whose every text is translated: « Automatique » goes only to these. */
-    val READY: Set<String> = setOf("fr")
+    val READY: Set<String> = setOf("fr", "en")
 
     /** The choices of the picker: language tag (empty = follow the phone) and its name, in its own language. */
     val CHOICES: List<Pair<String, String>> = listOf(
@@ -55,7 +56,7 @@ object AppLanguage {
     fun resolve(chosen: String, system: Locale): Locale = when {
         chosen.isNotEmpty() -> Locale.forLanguageTag(chosen)
         system.language in READY -> system
-        else -> Locale.FRANCE
+        else -> Locale.ENGLISH
     }
 
     /** Saves the choice and shows the app in that language at once (the screen is rebuilt). */
