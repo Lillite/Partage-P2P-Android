@@ -1,5 +1,6 @@
 package fr.lillite.partage.i18n
 
+import fr.lillite.partage.ui.pageTitle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -343,7 +344,7 @@ class StringsTest {
         val titles = Regex("""private val PAGE_TITLE_RES: Map<String, Int> = mapOf\((.*?)\n\)""", RegexOption.DOT_MATCHES_ALL).find(settings)!!.groupValues[1]
         val pairs = Regex(""""([\w-]+)" to R\.string\.(\w+)""").findAll(titles).map { it.groupValues[1] to it.groupValues[2] }.toList()
         assertTrue("titres de pages lus", pairs.size > 40)
-        for ((page, key) in pairs) assertEquals(page, fr.lillite.partage.ui.pageTitle(page), fr[key])
+        for ((page, key) in pairs) assertEquals(page, pageTitle(page), fr[key])
         // the summaries of BitTorrent › Réglages are read at display time, never frozen at the first reading
         assertTrue(settings.contains("private val BT_PAGE_SUMMARIES: Map<String, Int> = mapOf("))
     }
