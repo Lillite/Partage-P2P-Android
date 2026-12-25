@@ -39,6 +39,7 @@ class SamPrimarySession private constructor(
          * Opens the session [id] on the SAM bridge at [samHost]:[samPort] (datagrams to its UDP port
          * [samUdpPort]); [tunnels] adds I2CP options (« inbound.quantity=2 … »). Throws on a refusal.
          */
+        @Suppress("ThrowsCount") // each refused step of SAM's handshake says which one
         fun open(
             samHost: InetAddress,
             samPort: Int,

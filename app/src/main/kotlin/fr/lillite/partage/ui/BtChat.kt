@@ -18,6 +18,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
@@ -41,6 +43,7 @@ import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.vuze.chat.MsgSyncRoom
 import fr.lillite.partage.bittorrent.vuze.chat.VuzeChat
+import fr.lillite.partage.bittorrent.vuze.i2p.VuzeI2pChat
 import fr.lillite.partage.chat.BtChatFilter
 import fr.lillite.partage.core.Journal
 import kotlinx.coroutines.Dispatchers
@@ -70,9 +73,15 @@ fun BtChatTab(vm: MainViewModel, id: String) {
     }
 }
 
-/** LF-20: one room: its messages (filtered), the nickname used in it, the line to write. */
+/**
+ * LF-20: one room: its messages (filtered), the nickname used in it, the line to write. [room] is a key
+ * of the rooms joined: LF-19, one made by [VuzeI2pChat.anonymousRoom] is the room of BiglyBT's anonymous
+ * network. [onNetwork], when given, shows the « Anonyme (I2P) » switch and is called with the other key.
+ */
 @Composable
-fun ChatRoomPane(vm: MainViewModel, room: String) {
+fun ChatRoomPane(vm: MainViewModel, room: String, onNetwork: ((String) -> Unit)? = null) {
+    val anonymous = VuzeI2pChat.isAnonymous(room)
+    val name = VuzeI2pChat.nameOf(room)
     val engines = vm.engines
     val changes by engines.chatChanges.collectAsState()
     var lines by remember(room) { mutableStateOf(emptyList<VuzeChat.Line>()) }
@@ -83,16 +92,18 @@ fun ChatRoomPane(vm: MainViewModel, room: String) {
     var nick by rememberSaveable(room) { mutableStateOf("") }
     var text by rememberSaveable(room) { mutableStateOf("") }
     var refused by remember(room) { mutableStateOf<String?>(null) }
+    var i2pReady by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
     LaunchedEffect(room) { nick = withContext(Dispatchers.IO) { engines.chatStore.nick(room) } }
     WhileVisible(room, changes) {
         while (true) {
             withContext(Dispatchers.IO) {
-                why = engines.chatWhy()
-                if (why == null && engines.chat()?.isOpen(room) != true) engines.joinChat(room)
-                lines = engines.chat()?.lines(room).orEmpty()
-                info = engines.chat()?.rooms()?.firstOrNull { it.name == room }
+                why = engines.chatWhy(room)
+                if (why == null && engines.chatOf(room)?.isOpen(name) != true) engines.joinChat(room)
+                lines = engines.chatOf(room)?.lines(name).orEmpty()
+                info = engines.chatOf(room)?.rooms()?.firstOrNull { it.name == name }
+                i2pReady = engines.chatAnonymousAvailable()
                 blocked = engines.chatStore.blocked()
             }
             delay(CHAT_REFRESH_MS)
@@ -103,10 +114,11 @@ fun ChatRoomPane(vm: MainViewModel, room: String) {
     LaunchedEffect(shown.lines.size) { if (shown.lines.isNotEmpty()) list.scrollToItem(shown.lines.size - 1) }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp).testTag("chat-bt")) {
-        Text(room, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+        Text(if (anonymous) stringResource(R.string.chat_i2p_nom, name) else name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
         val state = why ?: info?.let { stringResource(R.string.chat_bt_etat, it.live, it.nodes, it.messages) } ?: stringResource(R.string.chat_bt_starting)
         Text(state, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("chat-bt-etat"))
-        Text(stringResource(R.string.chat_bt_public), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(if (anonymous) R.string.chat_i2p_anonyme else R.string.chat_bt_public), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("chat-bt-reseau"))
+        if (onNetwork != null) AnonymousSwitch(anonymous, i2pReady || anonymous, Modifier.testTag("chat-i2p-salon")) { on -> onNetwork(if (on) VuzeI2pChat.anonymousRoom(name) else name) }
         if (shown.lines.isEmpty() && why == null) Text(stringResource(R.string.chat_bt_vide), Modifier.padding(vertical = 12.dp))
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list) {
             items(shown.lines, key = { it.id }) { l ->
@@ -149,11 +161,11 @@ fun ChatRoomPane(vm: MainViewModel, room: String) {
                 {
                     val t = text.trim()
                     scope.launch {
-                        val sent = withContext(Dispatchers.IO) { engines.chat()?.post(room, nick, t) }
+                        val sent = withContext(Dispatchers.IO) { engines.chatOf(room)?.post(name, nick, t) }
                         refused = sentWords(vm, sent)
                         if (sent == MsgSyncRoom.Sent.SENT) {
                             text = ""
-                            lines = withContext(Dispatchers.IO) { engines.chat()?.lines(room).orEmpty() }
+                            lines = withContext(Dispatchers.IO) { engines.chatOf(room)?.lines(name).orEmpty() }
                         }
                     }
                 },
@@ -222,12 +234,16 @@ fun BtChatRoomsScreen(vm: MainViewModel) {
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     var other by rememberSaveable { mutableStateOf("") }
     var why by remember { mutableStateOf<String?>(null) }
+    // LF-19: rooms opened from this list go to BiglyBT's anonymous network while this is on
+    var anonymous by rememberSaveable { mutableStateOf(false) }
+    var i2pReady by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     WhileVisible {
         while (true) {
             withContext(Dispatchers.IO) {
                 joined = engines.chatStore.rooms()
                 why = engines.chatWhy()
+                i2pReady = engines.chatAnonymousAvailable()
             }
             delay(CHAT_REFRESH_MS)
         }
@@ -242,28 +258,51 @@ fun BtChatRoomsScreen(vm: MainViewModel) {
                     open = null
                 }, Modifier.testTag("chat-bt-quitter")) { Text(stringResource(R.string.chat_bt_quitter)) }
             }
-            ChatRoomPane(vm, current)
+            ChatRoomPane(vm, current) { other -> open = other }
         }
         return
     }
+    fun roomKey(name: String) = if (anonymous && i2pReady) VuzeI2pChat.anonymousRoom(name) else name
     // the app's language as Compose sees it (follows a change of language without a restart)
     val language = VuzeChat.languageRoom(LocalConfiguration.current.locales[0])
-    val suggested = (VuzeChat.GENERAL_ROOMS + language).filter { it !in joined }
+    val suggested = (VuzeChat.GENERAL_ROOMS + language).filter { roomKey(it) !in joined }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("chat-bt-salons")) {
         item {
             Text(stringResource(R.string.chat_bt_salons_aide), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
             why?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("chat-bt-salons-etat")) }
+            AnonymousSwitch(anonymous && i2pReady, i2pReady, Modifier.testTag("chat-i2p-interrupteur")) { anonymous = it }
         }
         if (joined.isNotEmpty()) item { Text(stringResource(R.string.chat_bt_rejoints), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
-        items(joined, key = { "j$it" }) { r -> TextButton({ open = r }, Modifier.fillMaxWidth()) { Text(r, Modifier.fillMaxWidth()) } }
+        items(joined, key = { "j$it" }) { r ->
+            val label = if (VuzeI2pChat.isAnonymous(r)) stringResource(R.string.chat_i2p_nom, VuzeI2pChat.nameOf(r)) else r
+            TextButton({ open = r }, Modifier.fillMaxWidth()) { Text(label, Modifier.fillMaxWidth()) }
+        }
         item { Text(stringResource(R.string.chat_bt_generaux), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
-        items(suggested, key = { "s$it" }) { r -> TextButton({ open = r }, Modifier.fillMaxWidth()) { Text(r, Modifier.fillMaxWidth()) } }
+        items(suggested, key = { "s$it" }) { r -> TextButton({ open = roomKey(r) }, Modifier.fillMaxWidth()) { Text(r, Modifier.fillMaxWidth()) } }
         item {
             OutlinedTextField(other, { other = it }, Modifier.fillMaxWidth().padding(top = 8.dp).testTag("chat-bt-autre"), singleLine = true, label = { Text(stringResource(R.string.chat_bt_autre)) })
-            Button({ open = other.trim() }, Modifier.padding(vertical = 6.dp), enabled = other.isNotBlank() && other.trim().toByteArray().size <= VuzeChat.MAX_NAME) {
+            Button({ open = roomKey(other.trim()) }, Modifier.padding(vertical = 6.dp), enabled = other.isNotBlank() && other.trim().toByteArray().size <= VuzeChat.MAX_NAME) {
                 Text(stringResource(R.string.chat_bt_ouvrir))
             }
         }
+    }
+}
+
+/**
+ * LF-19: « Anonyme (I2P) »: off and greyed while I2P does not run on this phone, with what to do;
+ * [enabled] stays true for an anonymous room, so that it can always be switched back to the public one.
+ */
+@Composable
+private fun AnonymousSwitch(checked: Boolean, enabled: Boolean, modifier: Modifier, onChange: (Boolean) -> Unit) {
+    Row(modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.chat_i2p_interrupteur), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                stringResource(if (enabled) R.string.chat_i2p_interrupteur_aide else R.string.chat_i2p_indisponible),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked, onChange, enabled = enabled)
     }
 }
 

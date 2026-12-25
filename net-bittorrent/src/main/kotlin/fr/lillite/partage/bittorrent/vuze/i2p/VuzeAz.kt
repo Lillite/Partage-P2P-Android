@@ -16,6 +16,7 @@ import java.net.InetSocketAddress
  * the request, `_i` the sender's instance, `_t` its clock, `_f` its flags; contacts are
  * {v, h, p, i} (version, destination hash, query port, NID), values {v, t, w, o, f, l}.
  */
+@Suppress("TooManyFunctions") // one codec for every request, reply, contact and value of the AZ maps
 internal object VuzeAz {
     const val PING = 0
     const val FIND_NODE = 1
@@ -45,9 +46,13 @@ internal object VuzeAz {
     /** The map of [ask], without the `_` fields. */
     fun encode(ask: VuzeAsk): MutableMap<String, Any> = when (ask) {
         VuzeAsk.Ping -> mutableMapOf()
+
         is VuzeAsk.FindNode -> mutableMapOf("h" to ask.id)
+
         is VuzeAsk.FindValue -> mutableMapOf("h" to ask.key, "m" to ask.max.toLong(), "f" to ask.flags.toLong())
+
         is VuzeAsk.Store -> mutableMapOf("k" to ask.keys, "v" to ask.values.map { vs -> vs.map(::encodeValue) })
+
         is VuzeAsk.Data -> mutableMapOf(
             "c" to 0L, "p" to ask.type.toLong(), "z" to ask.transferKey, "r" to ask.key,
             "d" to ask.data, "s" to ask.start.toLong(), "l" to ask.length.toLong(), "t" to ask.total.toLong(),
@@ -57,17 +62,22 @@ internal object VuzeAz {
     /** The answer to [ask] in the reply map [p], or null when it is not one. */
     fun answer(ask: VuzeAsk, p: Map<*, *>, me: ByteArray): VuzeAnswer? = when (ask) {
         VuzeAsk.Ping -> VuzeAnswer.Ping
+
         is VuzeAsk.FindNode -> VuzeAnswer.FindNode(0, contacts(p["c"], me))
+
         is VuzeAsk.FindValue -> when {
             (p["b"] as? Long) == 1L -> VuzeAnswer.FindValue(null, emptyList())
             p["v"] is List<*> -> VuzeAnswer.FindValue(values(p["v"]), emptyList(), ((p["d"] as? Long) ?: VuzeWire.DIV_NONE.toLong()).toInt())
             else -> VuzeAnswer.FindValue(null, contacts(p["c"], me))
         }
+
         is VuzeAsk.Store -> VuzeAnswer.Store((p["d"] as? ByteArray) ?: ByteArray(ask.keys.size) { VuzeWire.DIV_NONE.toByte() })
+
         is VuzeAsk.Data -> null
     }
 
     /** A DATA request's packet and its connection, or null. */
+    @Suppress("ReturnCount") // each missing or out-of-range field ends the reading
     fun data(p: Map<*, *>): Pair<VuzeAsk.Data, Long>? {
         val c = p["c"] as? Long ?: return null
         val type = (p["p"] as? Long)?.toInt()?.takeIf { it in VuzeWire.DATA_READ_REQUEST..VuzeWire.DATA_WRITE_REPLY } ?: return null
@@ -86,6 +96,7 @@ internal object VuzeAz {
     }
 
     /** A contact of the anonymous DHT: a secure NID (it starts with its destination's hash and holds its port), version 2 or more. */
+    @Suppress("ReturnCount") // each missing or out-of-range field ends the reading
     fun contact(m: Any?): VuzeContact? {
         val map = m as? Map<*, *> ?: return null
         val v = (map["v"] as? Long)?.takeIf { it in MIN_VERSION..255 }?.toInt() ?: return null
@@ -107,6 +118,7 @@ internal object VuzeAz {
         "f" to v.flags.toLong(), "l" to v.lifeHours.toLong(),
     )
 
+    @Suppress("ReturnCount") // each missing or out-of-range field ends the reading
     fun value(m: Any?): VuzeValue? {
         val map = m as? Map<*, *> ?: return null
         val version = (map["v"] as? Long)?.toInt() ?: return null

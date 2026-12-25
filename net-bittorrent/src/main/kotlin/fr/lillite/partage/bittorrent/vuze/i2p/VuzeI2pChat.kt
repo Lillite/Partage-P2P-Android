@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit
  * [start] returns at once; the session opens on its own thread (a minute or two while the router
  * builds its tunnels) and is opened again after a failure, until [close].
  */
+@Suppress("TooManyFunctions") // one owner for the session, its node, its chat and their saved state
 class VuzeI2pChat(
     private val identities: VuzeChat.Identities,
     private val log: (String) -> Unit = {},
@@ -35,10 +36,15 @@ class VuzeI2pChat(
     data class Status(val state: State, val nodes: Int, val error: String?)
 
     @Volatile private var session: SamPrimarySession? = null
+
     @Volatile private var node: VuzeI2pNode? = null
+
     @Volatile private var chat: VuzeChat? = null
+
     @Volatile private var state = State.STARTING
+
     @Volatile private var error: String? = null
+
     @Volatile private var closed = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Object()
@@ -90,7 +96,9 @@ class VuzeI2pChat(
         c.onMessage = { room -> onMessage(room) }
         synchronized(lock) {
             if (closed) {
-                c.close(); n.close(); s.close()
+                c.close()
+                n.close()
+                s.close()
                 return
             }
             session = s
@@ -199,10 +207,21 @@ class VuzeI2pChat(
         const val STATE_KEY = "\u0000i2p\u0000destination"
         const val ROOM_PREFIX = "\u0000i2p\u0000"
 
-        /** The session on this phone's router (SAM's TCP port, and its UDP port one below, as I2pDhtService). */
-        fun opener(samHost: InetAddress, samPort: Int): (String?) -> SamPrimarySession = { key ->
-            SamPrimarySession.open(samHost, samPort, samPort - 1, SESSION_ID, VuzeI2pNode.CHAT_PORT, key)
+        /**
+         * The session on this phone's router (SAM's TCP port, and its UDP port one below, as I2pDhtService);
+         * [tunnels]: the I2CP options of the tunnels, those the user chose for I2P.
+         */
+        fun opener(samHost: InetAddress, samPort: Int, tunnels: String = SamPrimarySession.DEFAULT_TUNNELS): (String?) -> SamPrimarySession = { key ->
+            SamPrimarySession.open(samHost, samPort, samPort - 1, SESSION_ID, VuzeI2pNode.CHAT_PORT, key, tunnels)
         }
+
+        /** The key a room of the anonymous network is kept under among the rooms joined (its name with [ROOM_PREFIX]). */
+        fun anonymousRoom(name: String): String = ROOM_PREFIX + name
+
+        fun isAnonymous(key: String): Boolean = key.startsWith(ROOM_PREFIX)
+
+        /** The room's name as BiglyBT knows it, from a key of the rooms joined. */
+        fun nameOf(key: String): String = key.removePrefix(ROOM_PREFIX)
 
         private const val TICK_MS = 60_000L
         private const val SAVE_MS = 10 * 60_000L

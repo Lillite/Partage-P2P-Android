@@ -10,6 +10,7 @@ import fr.lillite.partage.bittorrent.BtProfile
 import fr.lillite.partage.bittorrent.BtSettings
 import fr.lillite.partage.bittorrent.TorrentEngine
 import fr.lillite.partage.bittorrent.toHit
+import fr.lillite.partage.bittorrent.vuze.i2p.VuzeI2pChat
 import fr.lillite.partage.bittorrent.vuzeDhtBinds
 import fr.lillite.partage.bittorrent.vuzeDhtStopReason
 import fr.lillite.partage.bittorrent.withMeasuredActive
@@ -1563,20 +1564,82 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /**
      * Opens [room]; a general room is kept among the rooms joined (opened again at the next start), a
      * torrent's room only while the app runs: it is not announced again for a torrent deleted since.
+     * LF-19: a key made by [VuzeI2pChat.anonymousRoom] opens the room on BiglyBT's anonymous network.
      */
     fun joinChat(room: String): Boolean {
-        val c = chat ?: return false
-        if (!c.open(room)) return false
-        if (!room.startsWith(fr.lillite.partage.bittorrent.vuze.chat.VuzeChat.DOWNLOAD_PREFIX)) chatStore.join(room)
+        val c = chatOf(room) ?: return false
+        val name = VuzeI2pChat.nameOf(room)
+        if (!c.open(name)) return false
+        if (!name.startsWith(fr.lillite.partage.bittorrent.vuze.chat.VuzeChat.DOWNLOAD_PREFIX)) chatStore.join(room)
         return true
     }
 
     fun leaveChat(room: String) {
         chatStore.leave(room)
-        chat?.close(room)
+        chatOf(room)?.close(VuzeI2pChat.nameOf(room))
+    }
+
+    // ---- LF-19: the same rooms on BiglyBT's anonymous network, over I2P ----
+
+    @Volatile private var chatI2p: VuzeI2pChat? = null
+    @Volatile private var chatI2pOn: Pair<String, Int>? = null
+
+    /** The chat that holds [room] (a key of the rooms joined): the anonymous one for an I2P room. */
+    fun chatOf(room: String): fr.lillite.partage.bittorrent.vuze.chat.VuzeChat? = if (VuzeI2pChat.isAnonymous(room)) chatI2p?.chat() else chat
+
+    /** Why [room] cannot be used now, or null: [chatWhy] for a public room, I2P's state for an anonymous one. */
+    fun chatWhy(room: String): String? {
+        if (!VuzeI2pChat.isAnonymous(room)) return chatWhy()
+        val st = chatI2p?.status()
+        return when {
+            !btSettings().vuzeChat -> context.getString(R.string.chat_bt_off)
+            torrent.samBridge()?.let { !onThisPhone(it.first) } == true -> context.getString(R.string.chat_i2p_loin)
+            st == null -> context.getString(R.string.chat_i2p_off)
+            st.state == VuzeI2pChat.State.FAILED -> context.getString(R.string.chat_i2p_echec, st.error.orEmpty())
+            st.state != VuzeI2pChat.State.RUNNING -> context.getString(R.string.chat_i2p_demarre)
+            else -> null
+        }
+    }
+
+    /** Whether a room can be opened on the anonymous network now (I2P runs on this phone and the chat is allowed). */
+    fun chatAnonymousAvailable(): Boolean = chatI2p != null
+
+    private fun onThisPhone(host: String) = host == "127.0.0.1" || host == "::1" || host.equals("localhost", ignoreCase = true)
+
+    /**
+     * Runs the anonymous rooms while BitTorrent runs with I2P (the built-in router or an I2P app as proxy,
+     * on this phone: SAM forwards datagrams to 127.0.0.1) and the chat is allowed, on a destination of their
+     * own; follows a change of SAM bridge. Independent of the Vuze DHT: anonymous mode, which stops that
+     * DHT, keeps these rooms.
+     */
+    @Synchronized private fun applyAnonymousChat() {
+        val bt = btSettings()
+        val sam = torrent.samBridge()?.takeIf { started && prefs.settings.value.bittorrent && bt.vuzeChat && onThisPhone(it.first) }
+        if (sam != chatI2pOn) closeAnonymousChat()
+        if (sam == null || chatI2p != null) return
+        val tunnels = "inbound.quantity=${bt.i2pInboundQuantity.coerceIn(1, 16)} outbound.quantity=${bt.i2pOutboundQuantity.coerceIn(1, 16)} " +
+            "inbound.length=${bt.i2pInboundLength.coerceIn(0, 7)} outbound.length=${bt.i2pOutboundLength.coerceIn(0, 7)}"
+        val host = if (sam.first == "::1") java.net.InetAddress.getByName("::1") else java.net.InetAddress.getLoopbackAddress()
+        chatI2p = VuzeI2pChat(chatStore, log = { Journal.i("BitTorrent", it) }, opener = VuzeI2pChat.opener(host, sam.second, tunnels)).also { c ->
+            c.onMessage = { _ -> _chatChanges.value++ }
+            c.onReady = { ready -> chatStore.rooms().filter(VuzeI2pChat::isAnonymous).forEach { ready.open(VuzeI2pChat.nameOf(it)) } }
+            c.start()
+        }
+        chatI2pOn = sam
+        Journal.i("BitTorrent", "Chat BiglyBT anonyme démarré (I2P)")
+    }
+
+    @Synchronized private fun closeAnonymousChat() {
+        val c = chatI2p ?: return
+        chatI2p = null
+        chatI2pOn = null
+        // closing saves the destination and the table: off the main thread already (applyVuzeDht's tick)
+        runCatching { c.close() }
+        Journal.i("BitTorrent", "Chat BiglyBT anonyme arrêté")
     }
 
     @Synchronized private fun applyChat() {
+        applyAnonymousChat()
         val service = vuze
         if (service == null || !btSettings().vuzeChat) {
             closeChat()
@@ -1586,7 +1649,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val dht = service.mainDht ?: return
         chat = fr.lillite.partage.bittorrent.vuze.chat.VuzeChat(dht, chatStore, log = { Journal.i("BitTorrent", it) }).also { c ->
             c.onMessage = { _ -> _chatChanges.value++ }
-            chatStore.rooms().forEach { c.open(it) }
+            chatStore.rooms().filterNot(VuzeI2pChat::isAnonymous).forEach { c.open(it) }
         }
         Journal.i("BitTorrent", "Chat BiglyBT démarré")
     }

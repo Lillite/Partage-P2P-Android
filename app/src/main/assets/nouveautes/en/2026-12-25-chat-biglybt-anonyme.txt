@@ -1,0 +1,5 @@
+## 2026-12-25
+# Anonymous BiglyBT rooms (I2P)
+- BiglyBT chat rooms can now open on the anonymous I2P network, as in BiglyBT: an "Anonymous (I2P)" switch in the room list and in each room.
+- The anonymous chat has its own I2P address, kept from one run to the next; no IP address is visible to other members.
+- The switch stays greyed, with what to do, while the app's I2P router is not running.

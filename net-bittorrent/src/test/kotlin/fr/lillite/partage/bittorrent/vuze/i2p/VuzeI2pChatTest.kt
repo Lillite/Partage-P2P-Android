@@ -40,7 +40,10 @@ class VuzeI2pChatTest {
     /** A chat whose saved table already holds [seeds] (as after a first run). */
     private fun chat(kept: Kept, seeds: List<I2pNet.Full>): VuzeI2pChat {
         if (kept.map[VuzeI2pChat.STATE_KEY] == null) kept.map[VuzeI2pChat.STATE_KEY] = Bencode.encode(mapOf("c" to seeds.map { VuzeAz.encodeContact(it.contact) }))
-        return VuzeI2pChat(kept, log = { println(it) }, opener = opener()).also { chats += it; it.start() }
+        return VuzeI2pChat(kept, log = { println(it) }, opener = opener()).also {
+            chats += it
+            it.start()
+        }
     }
 
     private fun waitFor(what: String, ms: Long = WAIT_MS, ok: () -> Boolean) {
@@ -108,7 +111,10 @@ class VuzeI2pChatTest {
     @Test
     fun aRefusedSessionIsToldAndTriedAgain() {
         sam.close()
-        val c = VuzeI2pChat(Kept(), opener = opener()).also { chats += it; it.start() }
+        val c = VuzeI2pChat(Kept(), opener = opener()).also {
+            chats += it
+            it.start()
+        }
         waitFor("l'échec est dit", 10_000) { c.status().state == VuzeI2pChat.State.FAILED }
         assertNotNull(c.status().error)
         assertNull(c.chat())

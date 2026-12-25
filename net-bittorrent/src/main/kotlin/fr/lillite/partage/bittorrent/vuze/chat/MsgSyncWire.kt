@@ -42,6 +42,7 @@ internal object MsgSyncWire {
      * LF-19: an I2P node: a secure NID matching its destination hash and port; its destination, when given,
      * kept only if its hash is that one.
      */
+    @Suppress("ReturnCount") // each missing or out-of-range field ends the reading
     private fun i2pContactOf(map: Map<*, *>): VuzeContact? {
         val nid = (map["n"] as? ByteArray)?.takeIf { it.size == 20 } ?: return null
         val hash = (map["h"] as? ByteArray)?.takeIf { it.size == 32 } ?: return null

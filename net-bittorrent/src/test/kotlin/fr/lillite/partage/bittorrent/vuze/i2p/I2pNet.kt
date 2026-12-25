@@ -107,6 +107,7 @@ internal class I2pNet {
             if (vuze) r["_v"] = "AZ4"
             when (q) {
                 "find_node" -> r["nodes"] = table.all().fold(ByteArray(0)) { acc, c -> acc + c.id + c.i2p!!.hashBytes + byteArrayOf((c.address.port shr 8).toByte(), c.address.port.toByte()) }
+
                 "azrequest" -> {
                     tokensSeen += a["token"] as? ByteArray
                     val p = a["p"] as Map<String, Any>
@@ -118,6 +119,7 @@ internal class I2pNet {
                     r["p"] = answer(method, p) + mapOf("_i" to 7L, "_f" to 0L)
                     r["token"] = token
                 }
+
                 else -> return
             }
             link.sendRaw(from, fromPort + 1, Bencode.encode(mapOf("y" to "r", "t" to t, "r" to r)))
@@ -126,6 +128,7 @@ internal class I2pNet {
         @Suppress("UNCHECKED_CAST")
         private fun answer(method: Int, p: Map<String, Any>): Map<String, Any> = when (method) {
             VuzeAz.FIND_NODE -> mapOf("c" to table.closest(p["h"] as ByteArray).map(VuzeAz::encodeContact))
+
             VuzeAz.FIND_VALUE -> {
                 val values = store.get(p["h"] as ByteArray, System.currentTimeMillis(), (p["m"] as Long).toInt())
                 if (values.isEmpty()) {
@@ -134,12 +137,14 @@ internal class I2pNet {
                     mapOf("v" to values.map(VuzeAz::encodeValue), "d" to VuzeWire.DIV_NONE.toLong())
                 }
             }
+
             VuzeAz.STORE -> {
                 val keys = p["k"] as List<ByteArray>
                 val values = p["v"] as List<List<Any>>
                 keys.zip(values).forEach { (k, vs) -> vs.mapNotNull(VuzeAz::value).forEach { v: VuzeValue -> store.put(k, v, System.currentTimeMillis()) } }
                 mapOf("d" to ByteArray(keys.size) { VuzeWire.DIV_NONE.toByte() })
             }
+
             else -> emptyMap()
         }
 

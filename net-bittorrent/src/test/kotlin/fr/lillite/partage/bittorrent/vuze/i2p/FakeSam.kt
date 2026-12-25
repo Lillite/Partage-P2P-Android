@@ -32,7 +32,9 @@ internal class FakeSam(private val net: I2pNet) : Closeable {
 
     inner class Session(val id: String, override val dest: String) : I2pNet.Endpoint {
         @Volatile override var port = 0
+
         @Volatile var signedTo = 0
+
         @Volatile var rawTo = 0
 
         override fun signed(from: String, fromPort: Int, payload: ByteArray) {
@@ -57,6 +59,25 @@ internal class FakeSam(private val net: I2pNet) : Closeable {
         }
     }
 
+    private fun create(w: List<String>): Pair<Session, String> {
+        val key = w.first { it.startsWith("DESTINATION=") }.substringAfter('=')
+        val priv = if (key == "TRANSIENT") I2pNet.destination() + "A".repeat(300) else key
+        val dest = keys.getOrPut(priv) { priv.dropLast(300) }
+        val id = w.first { it.startsWith("ID=") }.substringAfter('=').dropLast(1)
+        return Session(id, dest).also { sessions[id] = it } to priv
+    }
+
+    private fun add(m: Session, l: String, w: List<String>) {
+        val forward = w.first { it.startsWith("PORT=") }.substringAfter('=').toInt()
+        if (" STYLE=DATAGRAM " in " $l ") {
+            m.signedTo = forward
+            m.port = w.first { it.startsWith("LISTEN_PORT=") }.substringAfter('=').toInt()
+        } else {
+            m.rawTo = forward
+        }
+        if (m.signedTo > 0 && m.rawTo > 0) net.add(m)
+    }
+
     private fun control(s: Socket) {
         var mine: Session? = null
         s.use {
@@ -69,27 +90,20 @@ internal class FakeSam(private val net: I2pNet) : Closeable {
                 val w = l.split(' ')
                 when {
                     l.startsWith("HELLO VERSION") -> say("HELLO REPLY RESULT=OK VERSION=3.3")
+
                     l.startsWith("SESSION CREATE") -> {
-                        val key = w.first { it.startsWith("DESTINATION=") }.substringAfter('=')
-                        val priv = if (key == "TRANSIENT") I2pNet.destination() + "A".repeat(300) else key
-                        val dest = keys.getOrPut(priv) { priv.dropLast(300) }
-                        val id = w.first { it.startsWith("ID=") }.substringAfter('=').dropLast(1)
-                        mine = Session(id, dest).also { sessions[id] = it }
+                        val (session, priv) = create(w)
+                        mine = session
                         say("SESSION STATUS RESULT=OK DESTINATION=$priv")
                     }
+
                     l.startsWith("SESSION ADD") -> {
-                        val m = mine!!
-                        val forward = w.first { it.startsWith("PORT=") }.substringAfter('=').toInt()
-                        if (" STYLE=DATAGRAM " in " $l ") {
-                            m.signedTo = forward
-                            m.port = w.first { it.startsWith("LISTEN_PORT=") }.substringAfter('=').toInt()
-                        } else {
-                            m.rawTo = forward
-                        }
-                        if (m.signedTo > 0 && m.rawTo > 0) net.add(m)
+                        add(mine!!, l, w)
                         say("SESSION STATUS RESULT=OK")
                     }
+
                     l == "NAMING LOOKUP NAME=ME" -> say("NAMING REPLY RESULT=OK NAME=ME VALUE=${mine!!.dest}")
+
                     else -> say("UNKNOWN RESULT=I2P_ERROR")
                 }
                 out.flush()
