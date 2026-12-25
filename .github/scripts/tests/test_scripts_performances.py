@@ -408,6 +408,33 @@ class ComparerMesures(unittest.TestCase):
             self.assertIn("introuvable", sortie.stdout)
             self.assertFalse(pathlib.Path(d, "mesures-ref").exists())
 
+    def test_reference_parent_clone_superficiel(self):
+        """
+        PF-H9, cas réel de la PR 321 : la CI clone le commit mesuré à profondeur 1, ses parents n'y
+        sont pas connus ; « parent » doit quand même nommer main à jour, pas se taire.
+        """
+        with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as tmp:
+            # le script range la référence à côté du dépôt : tout reste dans le dossier temporaire
+            dst = os.path.join(tmp, "depot")
+            os.mkdir(dst)
+            outils = os.path.join(tmp, "outils")
+            os.mkdir(outils)
+            pathlib.Path(outils, "adb").write_text("#!/bin/sh\nexit 0\n")  # jamais le vrai adb
+            os.chmod(pathlib.Path(outils, "adb"), 0o755)
+            git = lambda cwd, *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", *a], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+            git(src, "init", "-q")
+            git(src, "commit", "-q", "--allow-empty", "-m", "base")
+            base = git(src, "rev-parse", "HEAD")
+            git(src, "commit", "-q", "--allow-empty", "-m", "changement")
+            git(dst, "clone", "-q", "--depth=1", f"file://{src}", ".")
+            self.assertEqual("", git(dst, "show", "-s", "--format=%P", "HEAD"))  # comme en CI
+            env = {**os.environ, "PATH": f"{outils}:{os.environ['PATH']}", "PARTAGE_REPOS_REFERENCE": "0",
+                   "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "protocol.file.allow", "GIT_CONFIG_VALUE_0": "always"}
+            sortie = subprocess.run(["bash", str(ICI / "mesurer-reference.sh"), "parent"], cwd=dst, capture_output=True, text=True, env=env)
+            self.assertEqual(0, sortie.returncode, sortie.stderr)
+            self.assertIn(f"Référence {base}", sortie.stdout + sortie.stderr)
+            self.assertNotIn("Pas de version de référence", sortie.stdout)
+
     def test_reference_absente(self):
         """PF-H9 : sans référence (passage du lundi, premier envoi), rien n'échoue et rien n'est mesuré en trop."""
         for arg in ([], [""], ["0" * 40]):
@@ -489,7 +516,9 @@ class ComparerMesures(unittest.TestCase):
         trouvée dans les sources de la référence elle-même), et la note dans mesures-ref/tests.txt ;
         liste vide : rien n'est compilé ni mesuré.
         """
-        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as outils:
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as outils:
+            d = os.path.join(tmp, "depot")  # la référence est rangée à côté : dans le dossier temporaire
+            os.mkdir(d)
             git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=d, check=True, capture_output=True, text=True).stdout.strip()
             git("init", "-q")
             src = pathlib.Path(d, "baselineprofile/src/main/kotlin/p")

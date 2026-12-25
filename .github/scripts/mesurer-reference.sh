@@ -29,7 +29,13 @@
 set -uo pipefail
 ref="${1:-}"
 if [ "$ref" = parent ]; then
-  ref=$(git show -s --format=%P HEAD 2>/dev/null | cut -d' ' -f1)
+  # La CI récupère le commit mesuré seul (clone à profondeur 1) : git show n'y voit aucun parent,
+  # mais l'objet commit les nomme toujours. Rien à télécharger pour les lire.
+  ref=$(git cat-file -p HEAD 2>/dev/null | sed -n 's/^parent //p' | head -1)
+  if [ -z "$ref" ]; then
+    echo "::warning::Parent du commit mesuré introuvable : pas de référence à machine égale, comparaison avec les exécutions passées de main."
+    exit 0
+  fi
 fi
 if [ -z "$ref" ] || [ "$ref" = "0000000000000000000000000000000000000000" ]; then
   echo "Pas de version de référence pour ce passage : comparaison avec les exécutions passées de main."
