@@ -200,9 +200,10 @@ class GrandsEcransTest {
         val info by flux.collectAsStateWithLifecycle(null)
         val simple by flux.collectAsState(null)
         val charniereVue by rememberHinge()
-        val cycle = LocalLifecycleOwner.current.lifecycle.currentState
+        val proprietaire = LocalLifecycleOwner.current
         SideEffect {
-            sonde = "composée, cycle $cycle"
+            // read after the composition, not during it
+            sonde = "composée, cycle ${proprietaire.lifecycle.currentState}"
             brut = info
             sansCycle = simple
             vu = charniereVue
