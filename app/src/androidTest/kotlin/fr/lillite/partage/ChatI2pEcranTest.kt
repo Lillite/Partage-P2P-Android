@@ -80,7 +80,9 @@ class ChatI2pEcranTest {
         val salon = "Partage P2P: essai I2P: " + java.util.UUID.randomUUID()
         val cle = VuzeI2pChat.anonymousRoom(salon)
         try {
+            // through the engines, like the settings page: prefs alone do not reach BitTorrent's settings
             app.prefs.update { it.copy(bittorrent = true, bt = engines!!.btSettings().copy(vuzeChat = true, i2pBuiltIn = false)) }
+            engines!!.applySettings()
             runCatching { compose.waitUntil(60_000) { engines!!.torrent.isRunning } }
                 .onFailure { throw AssertionError("BitTorrent pas démarré après 60 s", it) }
             engines!!.applyVuzeDht()
@@ -94,6 +96,7 @@ class ChatI2pEcranTest {
 
             // I2P on: the anonymous chat runs on its own destination (it opens while the router builds its tunnels)
             app.prefs.update { it.copy(bt = engines!!.btSettings().copy(i2pBuiltIn = true)) }
+            engines!!.applySettings()
             // the engine takes the new settings on its own thread: asked again until it does
             runCatching {
                 compose.waitUntil(45_000) {
@@ -120,6 +123,7 @@ class ChatI2pEcranTest {
         } finally {
             engines?.leaveChat(cle)
             app.prefs.update { avant }
+            runCatching { engines?.applySettings() }
             engines?.applyVuzeDht()
         }
     }
