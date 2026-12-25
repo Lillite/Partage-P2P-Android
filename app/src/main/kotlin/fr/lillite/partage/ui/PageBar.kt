@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -39,6 +40,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
+import androidx.compose.material3.PermanentDrawerSheet
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
@@ -159,6 +163,40 @@ fun PageRail(
         NavigationRailItem(
             false, customize, { Icon(Icons.Default.DragHandle, null) }, Modifier.barLabelSemantics(appText(R.string.ux_pagebar_ordre)),
             label = barLabel(appText(R.string.ux_pagebar_ordre)), alwaysShowLabel = Display.showLabel(look, selected = false),
+        )
+    }
+}
+
+/**
+ * GE-4: on a very wide window (Tabs.useDrawer), a permanent navigation drawer with the same pages
+ * as the rail, their badges, « Plus » and « Ordre de la barre », names always written in full.
+ */
+@Composable
+fun PageDrawer(
+    order: List<String>, size: Int, all: Boolean, current: String, badge: (String) -> Int,
+    open: (String) -> Unit, openMore: () -> Unit, customize: () -> Unit,
+) {
+    val padding = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+    PermanentDrawerSheet(Modifier.width(240.dp).testTag("navigation").verticalScroll(rememberScrollState())) {
+        Spacer(Modifier.height(12.dp))
+        (if (all) Tabs.order(order) else Tabs.bar(order, size)).forEach { id ->
+            val n = if (id == Tabs.HOME && !all) Tabs.homeBadge(order, badge, size) else badge(id)
+            NavigationDrawerItem(
+                label = { Text(Tabs.label(id)) }, selected = current == id, onClick = { open(id) },
+                icon = { PageIcon(id, n) }, modifier = padding,
+            )
+        }
+        if (!all) {
+            val more = Tabs.more(order, size)
+            val n = Tabs.moreBadge(order, badge, size)
+            NavigationDrawerItem(
+                label = { Text(appText(R.string.ux_pagebar_plus)) }, selected = current in more, onClick = openMore,
+                icon = { Icon(Icons.Default.MoreHoriz, null) }, badge = { if (n > 0) Badge { Text(badgeText(n)) } }, modifier = padding,
+            )
+        }
+        NavigationDrawerItem(
+            label = { Text(appText(R.string.ux_pagebar_ordre)) }, selected = false, onClick = customize,
+            icon = { Icon(Icons.Default.DragHandle, null) }, modifier = padding,
         )
     }
 }

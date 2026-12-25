@@ -19,13 +19,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -56,17 +59,28 @@ class ListDetailState internal constructor(
     private val screenDp: Int,
     private val measured: MutableIntState,
     private val share: MutableFloatState,
+    private val left: MutableIntState,
+    private val hinge: State<Hinge?>,
 ) {
     val widthDp: Int get() = if (measured.intValue > 0) (measured.intValue / density).toInt() else screenDp
 
-    val wide: Boolean get() = WidthClass.listDetail(widthDp)
+    /** GE-3: the list ends before a foldable's hinge and the detail starts after it; null without one. */
+    val atHinge: HingeSplit? get() = hinge.value?.let { HingeSplit.of(left.intValue, measured.intValue, it) }
+
+    /** Side by side on a wide screen, and on each half of a foldable held as a book (GE-3). */
+    val wide: Boolean get() = WidthClass.listDetail(widthDp) || atHinge != null
 
     /** The share of the width the list keeps (0.5 at first). */
     val split: Float get() = share.floatValue
 
-    val paneWidth: Dp get() = (widthDp * (1 - split)).dp
+    val paneWidth: Dp get() = atHinge?.let { ((measured.intValue - it.paneStart) / density).dp } ?: (widthDp * (1 - split)).dp
+
+    /** The room the list leaves on its right: the pane, or the pane and the hinge on a foldable. */
+    val listEndPadding: Dp get() = atHinge?.let { ((measured.intValue - it.listEnd) / density).dp } ?: paneWidth
 
     internal fun measure(px: Int) { measured.intValue = px }
+
+    internal fun place(leftPx: Int) { left.intValue = leftPx }
 
     /** The handle moved by [px] pixels (to the right: the list grows). */
     fun drag(px: Float) { share.floatValue = splitAfter(share.floatValue, px / density, widthDp) }
@@ -94,7 +108,9 @@ fun rememberListDetail(): ListDetailState {
     // kept across a change of window size: onSizeChanged gives the new width at the next layout
     val measured = remember { mutableIntStateOf(0) }
     val share = rememberSaveable { mutableFloatStateOf(0.5f) }
-    return remember(density, screen) { ListDetailState(density, screen, measured, share) }
+    val left = remember { mutableIntStateOf(0) }
+    val hinge = rememberHinge()
+    return remember(density, screen, hinge) { ListDetailState(density, screen, measured, share, left, hinge) }
 }
 
 /**
@@ -120,8 +136,11 @@ fun ListDetailLayout(
     val widerList = appText(R.string.ac_elargir_liste)
     val widerDetail = appText(R.string.ac_elargir_detail)
     val drag = rememberDraggableState { state.drag(it) }
-    Box(modifier.fillMaxSize().onSizeChanged { state.measure(it.width) }) {
-        val listBox = Modifier.fillMaxSize().padding(end = if (side) state.paneWidth else 0.dp)
+    Box(
+        modifier.fillMaxSize().onSizeChanged { state.measure(it.width) }
+            .onGloballyPositioned { state.place(it.positionInWindow().x.toInt()) },
+    ) {
+        val listBox = Modifier.fillMaxSize().padding(end = if (side) state.listEndPadding else 0.dp)
         Box(if (listTag != null) listBox.testTag(listTag) else listBox, content = list)
         if (side) {
             BackHandler(onBack = onClosePane)
@@ -129,8 +148,9 @@ fun ListDetailLayout(
                 Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(state.paneWidth).testTag("detail-cote"),
                 tonalElevation = 1.dp,
             ) { pane() }
-            // the handle between list and detail, dragged sideways, drawn over both edges
-            Box(
+            // the handle between list and detail, dragged sideways, drawn over both edges; on a
+            // foldable held as a book the hinge is the border, nothing to drag (GE-3)
+            if (state.atHinge == null) Box(
                 Modifier.align(Alignment.CenterEnd).padding(end = state.paneWidth - 8.dp).width(16.dp).fillMaxHeight()
                     .draggable(drag, Orientation.Horizontal)
                     .testTag("separation")

@@ -262,7 +262,10 @@ private fun Root(vm: MainViewModel) {
     // OA-13: the page that was shown before one opened aside (Recherche, Mes fichiers, Transferts outside the bar)
     var before by rememberSaveable { mutableStateOf<String?>(null) }
     val windowWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
-    val wide = Tabs.useRail(with(androidx.compose.ui.platform.LocalDensity.current) { windowWidth.toDp().value.toInt() })
+    val widthDp = with(androidx.compose.ui.platform.LocalDensity.current) { windowWidth.toDp().value.toInt() }
+    val wide = Tabs.useRail(widthDp)
+    // GE-4: on a very wide window the rail becomes a permanent drawer, same pages and same actions
+    val drawer = Tabs.useDrawer(widthDp)
 
     // a page of the Accueil outside the bar; not when the wide-screen rail lists every page (OA-15)
     fun asideNow(id: String) = !(wide && prefs.railAll) && Tabs.isAside(id, prefs.tabOrder, prefs.barSize)
@@ -420,7 +423,11 @@ private fun Root(vm: MainViewModel) {
         fr.lillite.partage.ui.PageBarDialog(prefs.tabOrder, prefs.barSize, prefs.railAll, { l, n, r -> vm.update { it.copy(tabOrder = l, barSize = n, railAll = r) } }) { barDialog = false }
     }
     androidx.compose.foundation.layout.Row {
-        if (wide) fr.lillite.partage.ui.PageRail(prefs.tabOrder, prefs.barSize, prefs.railAll, tab, badge, ::pick, { morePages = true }) { barDialog = true }
+        if (drawer) {
+            fr.lillite.partage.ui.PageDrawer(prefs.tabOrder, prefs.barSize, prefs.railAll, tab, badge, ::pick, { morePages = true }) { barDialog = true }
+        } else if (wide) {
+            fr.lillite.partage.ui.PageRail(prefs.tabOrder, prefs.barSize, prefs.railAll, tab, badge, ::pick, { morePages = true }) { barDialog = true }
+        }
         Scaffold(
             modifier = Modifier.weight(1f),
             // next to the rail, the start inset is already taken by it

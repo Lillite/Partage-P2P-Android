@@ -190,6 +190,20 @@ class TabsTest {
         assertFalse(UserSettings().railAll)
     }
 
+    @Test fun ge4VeryWideScreensUseAPermanentDrawer() {
+        // a phone, a tablet in portrait and a tablet in landscape keep the bar or the rail
+        assertFalse(Tabs.useDrawer(411))
+        assertFalse(Tabs.useDrawer(840))
+        assertFalse(Tabs.useDrawer(1199))
+        // a large tablet in landscape, a desktop window: the drawer, which is still « wide » for the rest
+        assertTrue(Tabs.useDrawer(1200) && Tabs.useRail(1200))
+        val main = java.io.File("src/main/kotlin/fr/lillite/partage/MainActivity.kt").readText()
+        assertTrue(main.contains("if (drawer) {\n            fr.lillite.partage.ui.PageDrawer("))
+        val bar = java.io.File("src/main/kotlin/fr/lillite/partage/ui/PageBar.kt").readText()
+        // same test tag as the bar and the rail: the tests that find a page by its name keep working
+        assertTrue(bar.contains("PermanentDrawerSheet(Modifier.width(240.dp).testTag(\"navigation\")"))
+    }
+
     @Test fun aChosenOrderIsKeptAndUnknownPagesDropped() {
         val mine = listOf("settings", "feed", "gone", "home", "search", "emule", "torrents")
         assertEquals(listOf("settings", "feed", "home", "search", "emule"), Tabs.bar(mine, 5))

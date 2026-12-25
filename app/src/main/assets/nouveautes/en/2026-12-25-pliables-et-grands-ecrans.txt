@@ -1,0 +1,5 @@
+## 2026-12-25
+# Foldables and very large screens
+- On a foldable phone held like a book, torrents, eMule downloads, messaging and "All transfers" put the list on one side of the hinge and the detail on the other: nothing is laid under the hinge.
+- Folding or unfolding the phone keeps the open item.
+- On a very large window (large tablet in landscape, computer window), a permanent navigation drawer replaces the rail, with the same pages, "More" and the bar's order.

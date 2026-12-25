@@ -1,0 +1,5 @@
+## 2026-12-25
+# Pliables et très grands écrans
+- Sur un téléphone pliable tenu comme un livre, les torrents, les téléchargements eMule, la messagerie et « Tous les transferts » placent la liste d'un côté de la charnière et le détail de l'autre : rien n'est posé sous la charnière.
+- Plier ou déplier le téléphone garde l'élément ouvert.
+- Sur une très grande fenêtre (grande tablette en paysage, fenêtre d'ordinateur), un tiroir de navigation permanent remplace le rail, avec les mêmes pages, « Plus » et l'ordre de la barre.
