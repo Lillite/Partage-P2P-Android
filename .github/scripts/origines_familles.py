@@ -37,7 +37,8 @@ def corps_famille(texte, famille):
 
 def assembler_texte(origines, lire):
     """Document complet ; lire(famille) rend le texte de docs/origines/<famille>.md ou None.
-    Lève ValueError si un fichier de famille manque ou est mal formé."""
+    Lève ValueError si un fichier de famille manque ou est mal formé. Fins de ligne CRLF lues comme LF."""
+    origines = origines.replace("\r\n", "\n")
     sortie = []
     for ligne in origines.split("\n"):
         m = LIGNE_FAMILLE.match(ligne)
@@ -48,7 +49,7 @@ def assembler_texte(origines, lire):
         texte = lire(famille)
         if texte is None:
             raise ValueError("docs/origines/%s.md introuvable (renvoyé par docs/ORIGINES.md)" % famille)
-        corps = corps_famille(texte, famille)
+        corps = corps_famille(texte.replace("\r\n", "\n"), famille)
         if corps is None:
             raise ValueError("docs/origines/%s.md doit commencer par « # Famille %s de docs/ORIGINES.md » puis une ligne vide"
                              % (famille, famille))
@@ -77,7 +78,7 @@ def separer(complet):
     lignes = complet.split("\n")
     sortie, familles, i = [], {}, 0
     while i < len(lignes):
-        m = re.match(r"^## ([A-Z]{1,4})\s*$", lignes[i])
+        m = re.match(r"^## ([A-Z]+)\s*$", lignes[i])
         if not m:
             sortie.append(lignes[i])
             i += 1

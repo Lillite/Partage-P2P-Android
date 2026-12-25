@@ -548,9 +548,9 @@ def familles_mal_rangees(racine):
         brut = fh.read()
     lignes = brut.split("\n")
     renvoyees = origines_familles.familles_renvoyees(brut)
-    titres = [l[3:].strip() for l in lignes if re.match(r"^## [A-Z]{1,4}\s*$", l)]
+    titres = [l[3:].strip() for l in lignes if re.match(r"^## [A-Z]+\s*$", l)]
     for i, l in enumerate(lignes):
-        m = re.match(r"^## ([A-Z]{1,4})\s*$", l)
+        m = re.match(r"^## ([A-Z]+)\s*$", l)
         if m and (i + 2 >= len(lignes) or lignes[i + 1] != "" or
                   origines_familles.LIGNE_FAMILLE.match(lignes[i + 2]) is None or
                   origines_familles.LIGNE_FAMILLE.match(lignes[i + 2]).group(1) != m.group(1) or
@@ -558,6 +558,10 @@ def familles_mal_rangees(racine):
             erreurs.append("docs/ORIGINES.md, famille %s : sous son titre, une ligne vide puis seulement "
                            "« Lignes de cette famille : [origines/%s.md](origines/%s.md). » ; ses lignes vont dans "
                            "docs/origines/%s.md" % (m.group(1), m.group(1), m.group(1), m.group(1)))
+    for l in lignes:
+        if re.match(r"^\|\s*[A-Z]+-(?:NF-)?[A-Z]?\d+\s*\|", l):
+            erreurs.append("docs/ORIGINES.md : ligne de fonction « %s » écrite ici ; elle va dans le fichier de sa famille, "
+                           "docs/origines/<FAMILLE>.md" % l[:60])
     for fam in sorted({f for f in renvoyees if renvoyees.count(f) > 1}):
         erreurs.append("docs/ORIGINES.md renvoie plusieurs fois à docs/origines/%s.md" % fam)
     if titres != sorted(titres):
@@ -569,7 +573,7 @@ def familles_mal_rangees(racine):
         rang = next(i for i in range(1, len(resume)) if resume[i - 1] > resume[i])
         erreurs.append("Résumé de docs/ORIGINES.md : familles pas rangées par ordre alphabétique : %s doit venir avant %s"
                        % (resume[rang], resume[rang - 1]))
-    dossier = os.path.join(racine, "docs", "origines")
+    dossier, cache = os.path.join(racine, "docs", "origines"), {}
     fichiers = sorted(f[:-3] for f in os.listdir(dossier) if f.endswith(".md")) if os.path.isdir(dossier) else []
     for fam in fichiers:
         if fam not in renvoyees:
@@ -578,18 +582,27 @@ def familles_mal_rangees(racine):
             continue
         with open(os.path.join(dossier, fam + ".md"), encoding="utf-8") as fh:
             texte = fh.read()
-        for ligne in texte.split("\n")[1:]:
+        for ligne in sans_code(texte, en_ligne=False).split("\n")[1:]:
             if re.match(r"^#{1,6} ", ligne):
                 erreurs.append("docs/origines/%s.md : titre « %s » interdit après la 1re ligne (il couperait la section "
                                "de la famille dans le document assemblé)" % (fam, ligne))
+        sans = sans_code(texte)
+        if re.search(r"\]\(\s*<", sans) or LIEN_REF.search(sans):
+            erreurs.append("docs/origines/%s.md : lien entre < > ou défini à part (« [nom]: cible ») ; écrire [texte](cible), "
+                           "seule forme que l'assemblage remet d'aplomb" % fam)
         for cible in cibles(texte):
             if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", cible) or cible.startswith(("//", "#")):
                 continue
+            fichier, _, ancre = cible.partition("#")
+            chemin = os.path.normpath(os.path.join(dossier, urllib.parse.unquote(fichier)))
             if not cible.startswith("../"):
                 erreurs.append("docs/origines/%s.md : lien relatif « %s » à écrire depuis docs/origines/ (« ../%s »)"
                                % (fam, cible, cible))
-            elif not os.path.exists(os.path.normpath(os.path.join(dossier, urllib.parse.unquote(cible.partition("#")[0])))):
+            elif not os.path.exists(chemin):
                 erreurs.append("Lien cassé dans docs/origines/%s.md : %s" % (fam, cible))
+            elif ancre and chemin.endswith(".md") and os.path.isfile(chemin) \
+                    and urllib.parse.unquote(ancre).lower() not in ancres(chemin, cache):
+                erreurs.append("Ancre absente dans docs/origines/%s.md : %s (titre renommé ou traduit ?)" % (fam, cible))
     return erreurs
 
 

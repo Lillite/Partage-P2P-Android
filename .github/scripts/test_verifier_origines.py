@@ -6,6 +6,7 @@ Lancés par .github/workflows/origines.yml :  python3 -m unittest discover -s .g
 import importlib.util
 import io
 import os
+import shutil
 import tempfile
 import unittest
 
@@ -28,6 +29,7 @@ def ecrire(racine, chemin, texte):
     if chemin == "docs/ORIGINES.md":
         # Écrit comme dans le dépôt : chaque section « ## XX » dans docs/origines/XX.md (origines_familles).
         texte, familles = familles_mod.separer(texte)
+        shutil.rmtree(os.path.join(racine, "docs", "origines"), ignore_errors=True)  # le document remplace tout
         for famille, contenu in familles.items():
             ecrire(racine, "docs/origines/%s.md" % famille, contenu)
     complet = os.path.join(racine, chemin)
@@ -46,7 +48,7 @@ class DepotFactice(unittest.TestCase):
         origines.versions_anglaises_manquantes = lambda racine: []
         self.tmp = tempfile.TemporaryDirectory()
         self.r = self.tmp.name
-        ecrire(self.r, "docs/ORIGINES.md", "| ID | F |\n|---|---|\n| CF-12 | x |\n| BU-047 | y |\n| P-7 | z |\n| ED-NF-01 | w |\n")
+        ecrire(self.r, "docs/ORIGINES.md", "## CF\n\n| ID | F |\n|---|---|\n| CF-12 | x |\n| BU-047 | y |\n| P-7 | z |\n| ED-NF-01 | w |\n")
         ecrire(self.r, "docs/PROJETS.md", "[okhttp](https://github.com/square/okhttp) actions/checkout libtorrent\n")
         ecrire(self.r, "gradle/libs.versions.toml", '[libraries]\nokhttp = { module = "com.squareup.okhttp3:okhttp", version = "5" }\n')
         ecrire(self.r, "native/versions.properties", "libtorrent=2.1.3\n")

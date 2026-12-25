@@ -112,6 +112,33 @@ class Rangement(unittest.TestCase):
         self.remplacer("docs/origines/AB.md", "(PROJETS.md)", "(../ABSENT.md)")
         self.assertTrue(any("Lien cassé dans docs/origines/AB.md : ../ABSENT.md" in e for e in self.erreurs()), self.erreurs())
 
+    def test_ligne_de_fonction_n_importe_ou_dans_origines_md_refusee(self):
+        self.remplacer("docs/ORIGINES.md", "## Fonctions écartées\n", "## Fonctions écartées\n\n| ID | F | Statut |\n|---|---|---|\n| CD-9 | w | Fait |\n")
+        self.assertTrue(any("ligne de fonction « | CD-9 |" in e for e in self.erreurs()), self.erreurs())
+
+    def test_famille_a_cinq_lettres_controlee_aussi(self):
+        self.remplacer("docs/ORIGINES.md", "## Fonctions écartées\n", "## ABCDE\n\nrien\n\n## Fonctions écartées\n")
+        self.assertTrue(any("famille ABCDE : sous son titre" in e for e in self.erreurs()), self.erreurs())
+
+    def test_ancre_absente_dans_une_famille_refusee(self):
+        self.remplacer("docs/origines/AB.md", "(../PROJETS.md)", "(../PROJETS.md#nexiste-pas)")
+        self.assertTrue(any("Ancre absente dans docs/origines/AB.md" in e for e in self.erreurs()), self.erreurs())
+
+    def test_lien_entre_chevrons_ou_reference_refuse(self):
+        self.remplacer("docs/origines/AB.md", "(../PROJETS.md)", "(<../PROJETS.md>)")
+        self.assertTrue(any("lien entre < >" in e for e in self.erreurs()), self.erreurs())
+        self.remplacer("docs/origines/AB.md", "(<../PROJETS.md>)", "[p]\n\n[p]: ../PROJETS.md\n")
+        self.assertTrue(any("lien entre < >" in e for e in self.erreurs()), self.erreurs())
+
+    def test_titre_dans_un_bloc_de_code_accepte(self):
+        self.remplacer("docs/origines/CD.md", "| CD-2 | z | Écarté |\n", "| CD-2 | z | Écarté |\n\n```\n# commentaire\n```\n")
+        self.assertEqual(self.erreurs(), [])
+
+    def test_fins_de_ligne_crlf_assemblees_comme_lf(self):
+        texte = lire(os.path.join(EXEMPLE, "docs", "ORIGINES.md")).replace("\n", "\r\n")
+        familles = {f: lire(os.path.join(EXEMPLE, "docs", "origines", f + ".md")).replace("\n", "\r\n") for f in ("AB", "CD")}
+        self.assertEqual(of.assembler_texte(texte, familles.get), lire(os.path.join(EXEMPLE, "attendu.md")))
+
     def test_verifier_lit_le_document_assemble(self):
         sortie = io.StringIO()
         vo.verifier(self.tmp, sortie=sortie)

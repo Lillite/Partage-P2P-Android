@@ -26,6 +26,7 @@ on:
       - '.github/scripts/verifier-confidentialite.py'
       - '.github/scripts/verifier-donnees-personnelles.py'
       - '.github/scripts/verifier-origines.py'
+      - '.github/scripts/origines_familles.py'
       - '.github/scripts/reglages.py'
       # Chiffres de l'accueil (SI-13) : nombre de réglages lu dans le code (reglages.py).
       - '**/*Settings*.kt'
