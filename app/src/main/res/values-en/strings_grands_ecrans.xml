@@ -2,4 +2,13 @@
 <!-- CF-62 (lot L3): the texts of this part of the app, in English. -->
 <resources>
     <string name="ge_messagerie_choisir">Choose a conversation from the list.</string>
+    <!-- Lot L9: names of the pages of the bar, the rail and the drawer (Tabs.labelRes), in the app's language -->
+    <string name="ge_page_accueil">Home</string>
+    <string name="ge_page_recherche">Search</string>
+    <string name="ge_page_flux">Feed</string>
+    <string name="ge_page_torrents">Torrents</string>
+    <string name="ge_page_emule">eMule</string>
+    <string name="ge_page_mes_fichiers">My files</string>
+    <string name="ge_page_transferts">Transfers</string>
+    <string name="ge_page_reglages">Settings</string>
 </resources>
