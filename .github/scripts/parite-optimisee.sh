@@ -158,4 +158,8 @@ done < .github/scripts/graines-singe.txt
 singe "$SEED" 3000
 
 kill "$logcat" 2>/dev/null || true
+# 7. Erreurs de classe, de méthode, de champ, de sérialisation ou JNI que l'appli a rattrapées sans
+# planter (R8 a pu retirer ou renommer ce qu'elle cherche) : relevées dans tout le journal du parcours
+# et du singe, processus de l'appli seulement.
+python3 -I .github/scripts/erreurs-r8.py parite/logcat.txt .github/parite-erreurs-connues.txt || status=1
 exit "$status"

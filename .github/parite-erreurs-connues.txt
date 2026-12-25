@@ -1,0 +1,5 @@
+# Erreurs rattrapées connues et expliquées de la version optimisée (lu par .github/scripts/erreurs-r8.py,
+# appelé par .github/scripts/parite-optimisee.sh). Une expression régulière par ligne, cherchée dans le
+# message du journal Android, suivie de « # raison ». Chaque ligne doit dire pourquoi l'erreur est sans
+# effet ; une erreur sans explication fait échouer la parité. Ne rien ajouter pour faire passer un échec
+# sans avoir trouvé la cause.
