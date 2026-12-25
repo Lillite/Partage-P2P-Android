@@ -20,6 +20,7 @@ import java.io.InputStream
  */
 internal object IpFilterRows {
     private const val INITIAL = 1024
+    private const val MASK = 0xFFFFFFFFL
     private const val MAX_PART = 255
     private const val CHUNK = 1 shl 16
     private const val LF = '\n'.code.toByte()
@@ -50,7 +51,6 @@ internal object IpFilterRows {
         fun end(i: Int): Long = ends[i].toLong() and MASK
 
         fun why(i: Int): String = reasons.get(reason[i])
-
         companion object {
             private const val MASK = 0xFFFFFFFFL
             val EMPTY = Table(IntArray(0), IntArray(0), IntArray(0), Reasons.EMPTY)
@@ -81,10 +81,10 @@ internal object IpFilterRows {
         }
 
         private fun add(src: ByteArray, from: Int, len: Int): Int {
-            if (length + len > bytes.size) bytes = bytes.copyOf(maxOf(bytes.size * 2, length + len))
+            if (length + len > bytes.size) bytes = bytes.copyOf(maxOf(grown(bytes.size), length + len))
             System.arraycopy(src, from, bytes, length, len)
             length += len
-            if (count + 2 > offsets.size) offsets = offsets.copyOf(offsets.size * 2)
+            if (count + 2 > offsets.size) offsets = offsets.copyOf(grown(offsets.size))
             offsets[++count] = length
             return count - 1
         }
@@ -94,6 +94,11 @@ internal object IpFilterRows {
             if (offsets[i + 1] - a != len) return false
             for (k in 0 until len) if (bytes[a + k] != src[from + k]) return false
             return true
+        }
+
+        /** The hash table is only needed while reading: dropped before the merge copies the descriptions. */
+        fun dropIndex() {
+            slots = IntArray(0)
         }
 
         private fun grow() {
@@ -114,25 +119,41 @@ internal object IpFilterRows {
         }
     }
 
-    /** Ranges as read, in file order: start, end and the index of their description. */
+    /**
+     * Ranges as read, in file order: start, end (unsigned 32 bits) and the index of their description.
+     * [merge] consumes them: they are released as soon as the table is built.
+     */
     class Rows internal constructor() {
-        var s = LongArray(INITIAL)
-        var e = LongArray(INITIAL)
-        var r = IntArray(INITIAL)
+        internal var s = IntArray(INITIAL)
+        internal var e = IntArray(INITIAL)
+        internal var r = IntArray(INITIAL)
         var n = 0
         private val names = ReasonsBuilder()
 
         internal fun add(a: Long, z: Long, src: ByteArray, from: Int, len: Int) {
             if (n == s.size) {
-                val m = n * 2
+                val m = grown(n)
                 s = s.copyOf(m)
                 e = e.copyOf(m)
                 r = r.copyOf(m)
             }
-            s[n] = a
-            e[n] = z
+            s[n] = a.toInt()
+            e[n] = z.toInt()
             r[n] = names.indexOf(src, from, len)
             n++
+        }
+
+        fun start(i: Int): Long = s[i].toLong() and MASK
+
+        fun end(i: Int): Long = e[i].toLong() and MASK
+
+        /** Everything but the descriptions, once the merge has read it (#326: a list of 600 000 lines). */
+        internal fun releaseRanges() {
+            s = IntArray(0)
+            e = IntArray(0)
+            r = IntArray(0)
+            n = 0
+            names.dropIndex()
         }
 
         /** The description of row [i], for [IpFilter.parse] and the tests. */
@@ -306,15 +327,33 @@ internal object IpFilterRows {
      * description kept, and only the descriptions still used: the table the filter searches.
      */
     fun merge(rows: Rows): Table {
-        val order = GeoIpRows.stableOrder(rows.n) { x, y -> rows.s[x].compareTo(rows.s[y]) }
-        val ss = IntArray(rows.n)
-        val ee = IntArray(rows.n)
-        val rr = IntArray(rows.n)
+        val (ss, ee, rr) = merged(rows)
+        rows.releaseRanges()
+        return compact(ss, ee, rr, rows.reasonBytes(), rows.reasonOffsets(), rows.reasonCount())
+    }
+
+    /** The merged ranges, in arrays of their exact size (counted first, so never held twice). */
+    private fun merged(rows: Rows): Triple<IntArray, IntArray, IntArray> {
+        val order = GeoIpRows.stableOrder(rows.n) { x, y -> Integer.compareUnsigned(rows.s[x], rows.s[y]) }
         var n = 0
         var lastEnd = -1L
         for (i in order) {
-            val a = rows.s[i]
-            val z = rows.e[i]
+            val z = rows.end(i)
+            if (n > 0 && rows.start(i) <= lastEnd + 1) {
+                if (z > lastEnd) lastEnd = z
+            } else {
+                lastEnd = z
+                n++
+            }
+        }
+        val ss = IntArray(n)
+        val ee = IntArray(n)
+        val rr = IntArray(n)
+        n = 0
+        lastEnd = -1L
+        for (i in order) {
+            val a = rows.start(i)
+            val z = rows.end(i)
             if (n > 0 && a <= lastEnd + 1) {
                 if (z > lastEnd) {
                     lastEnd = z
@@ -328,7 +367,7 @@ internal object IpFilterRows {
                 n++
             }
         }
-        return compact(ss.copyOf(n), ee.copyOf(n), rr.copyOf(n), rows.reasonBytes(), rows.reasonOffsets(), rows.reasonCount())
+        return Triple(ss, ee, rr)
     }
 
     /** The descriptions the kept ranges use, renumbered in a block of their own. */
@@ -400,3 +439,6 @@ private object IsoLine {
     /** The whitespace of String.trim(), on an ISO-8859-1 byte. */
     fun isWs(b: Byte): Boolean = (b.toInt() and 0xFF).toChar().isWhitespace()
 }
+
+/** Arrays grow by half (not double): less unused room at the peak of a big list (#326). */
+private fun grown(size: Int): Int = size + (size shr 1) + 16

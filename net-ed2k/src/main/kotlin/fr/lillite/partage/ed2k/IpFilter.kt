@@ -32,6 +32,7 @@ class IpFilter(private val dir: File) {
      * a lookup never sees the starts of one list with the descriptions of another (#326).
      */
     @Volatile private var table = IpFilterRows.Table.EMPTY
+
     @Volatile var level: Int = DEFAULT_LEVEL
     @Volatile var enabled: Boolean = true
     val blockedCount = AtomicLong()
@@ -98,7 +99,10 @@ class IpFilter(private val dir: File) {
         val parsed = runCatching {
             tmp.outputStream().use { out -> unpackTo(bytes, out) }
             tmp.inputStream().use { IpFilterRows.read(it, usedLevel) }
-        }.getOrElse { tmp.delete(); throw it }
+        }.getOrElse {
+            tmp.delete()
+            throw it
+        }
         if (parsed.n == 0) {
             tmp.delete()
             throw IllegalArgumentException(Texts.get("ed2k.ipFilter.aucunePlageReconnue"))
@@ -276,7 +280,7 @@ class IpFilter(private val dir: File) {
         fun parse(text: ByteArray, level: Int): List<Triple<Long, Long, String>> {
             val rows = IpFilterRows.read(text, level)
             val names = HashMap<String, String>() // one String per distinct description, as before
-            return List(rows.n) { i -> rows.why(i).let { w -> Triple(rows.s[i], rows.e[i], names.getOrPut(w) { w }) } }
+            return List(rows.n) { i -> rows.why(i).let { w -> Triple(rows.start(i), rows.end(i), names.getOrPut(w) { w }) } }
         }
     }
 }

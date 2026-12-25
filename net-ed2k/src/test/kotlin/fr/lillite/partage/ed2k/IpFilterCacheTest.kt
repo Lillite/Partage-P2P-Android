@@ -91,7 +91,10 @@ class IpFilterCacheTest {
     @Test fun failedReadWritesNoCache() {
         IpFilter(dir).replace("1.2.3.0 - 1.2.3.255 , 0 , Premier\n".toByteArray(), "a")
         File(dir, "ipfilter.cache").delete()
-        val broken = IpFilter(dir).also { it.openList = { throw OutOfMemoryError("simulé") }; it.load() }
+        val broken = IpFilter(dir).also {
+            it.openList = { throw OutOfMemoryError("simulé") }
+            it.load()
+        }
         assertEquals(0, broken.size)
         assertFalse("aucun cache vide écrit", File(dir, "ipfilter.cache").exists())
         val next = IpFilter(dir).also { it.load() }
@@ -104,7 +107,13 @@ class IpFilterCacheTest {
         IpFilter(dir).replace("1.2.3.0 - 1.2.3.255 , 0 , Premier\n".toByteArray(), "a")
         File(dir, "ipfilter.cache").delete()
         var held = false
-        val f = IpFilter(dir).also { it.openList = { file -> held = Thread.holdsLock(BigLists.lock); file.inputStream() }; it.load() }
+        val f = IpFilter(dir).also {
+            it.openList = { file ->
+                held = Thread.holdsLock(BigLists.lock)
+                file.inputStream()
+            }
+            it.load()
+        }
         assertTrue(held)
         held = false
         f.reapply()
