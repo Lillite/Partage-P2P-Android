@@ -247,12 +247,12 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
  * AF: sizes, accent colour, AMOLED black, font, corners), which changes nothing at its defaults.
  */
 @Composable
-private fun Theme(mode: String, dynamic: Boolean, display: DisplaySettings, content: @Composable () -> Unit) {
+internal fun Theme(mode: String, dynamic: Boolean, display: DisplaySettings, content: @Composable () -> Unit) {
     fr.lillite.partage.ui.DisplayTheme(mode, dynamic, display, content)
 }
 
 @Composable
-private fun Root(vm: MainViewModel) {
+internal fun Root(vm: MainViewModel) {
     val prefs by vm.settings.collectAsState()
     // Saving or sharing a .torrent from any screen: picker, share sheet, private-torrent warning.
     fr.lillite.partage.ui.TorrentFilesHost(vm)
@@ -455,7 +455,7 @@ private fun Root(vm: MainViewModel) {
                             androidx.compose.ui.res.stringResource(R.string.oa_retour),
                         )
                     }
-                    Text(Tabs.label(tab), style = MaterialTheme.typography.titleLarge)
+                    Text(fr.lillite.partage.ui.shownTabLabel(tab), style = MaterialTheme.typography.titleLarge)
                 }
             }
             // each tab comes back as it was left: list position, sub-page, sub-tab (KeptPages)

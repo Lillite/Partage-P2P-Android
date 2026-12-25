@@ -844,6 +844,22 @@ object Tabs {
         HOME -> "Accueil"; SEARCH -> "Recherche"; FEED -> "Flux"; TORRENTS -> "Torrents"; EMULE -> "eMule"
         FILES -> "Mes fichiers"; TRANSFERS -> "Transferts"; else -> "Réglages"
     }
+
+    /**
+     * Lot L9: the page's name as shown (bar, rail, drawer, « Plus », Réglages), in the app's language.
+     * [label] stays French: the journal and the tests read it.
+     */
+    fun labelRes(id: String): Int = when (id) {
+        HOME -> R.string.ge_page_accueil
+        SEARCH -> R.string.ge_page_recherche
+        FEED -> R.string.ge_page_flux
+        TORRENTS -> R.string.ge_page_torrents
+        EMULE -> R.string.ge_page_emule
+        FILES -> R.string.ge_page_mes_fichiers
+        TRANSFERS -> R.string.ge_page_transferts
+        else -> R.string.ge_page_reglages
+    }
+
     /** The saved order, cleaned: unknown ids dropped, new pages appended (they land behind « Plus »). */
     fun order(saved: List<String>): List<String> = (saved.filter { it in ALL } + ALL).distinct()
     /** OA-10: a bar size read from the settings, kept between 1 and [BAR]. */

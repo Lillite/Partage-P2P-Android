@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.LocaleManager
 import android.content.Context
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.Build
 import android.os.LocaleList
 import androidx.core.content.edit
@@ -73,8 +74,13 @@ object AppLanguage {
         }
     }
 
-    /** The phone's own language, before any choice of the app. */
-    private fun systemLocale(): Locale = LocaleList.getDefault()[0] ?: Locale.getDefault()
+    /**
+     * The phone's own language, before any choice of the app. Read from the system's resources: the process's
+     * default list follows [applyToEngines] (Locale.setDefault), so after English was chosen it would answer
+     * English, and « Automatique » chosen again on Android 9 to 12 would stay English (lot L9, seen on the
+     * CI emulator by ParcoursAnglaisTest).
+     */
+    private fun systemLocale(): Locale = Resources.getSystem().configuration.locales[0] ?: Locale.FRANCE
 
     /**
      * [base] in the language of the app: called by the application and the activity before they read any text.

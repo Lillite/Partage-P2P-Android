@@ -592,9 +592,11 @@ private fun FamilyTitle(t: String) {
 private fun CommunauteEntry() {
     val liens = LocalUriHandler.current
     val context = LocalContext.current
-    Entry(Communaute.TITRE, Communaute.RESUME) {
+    // in the app's language (lot L9); Communaute.TITRE and RESUME stay the French texts the tests read
+    val echec = appText(R.string.ge_communaute_echec)
+    Entry(appText(R.string.ge_communaute_titre), appText(R.string.ge_communaute_resume)) {
         runCatching { liens.openUri(Communaute.adresse()) }
-            .onFailure { android.widget.Toast.makeText(context, Communaute.ECHEC, android.widget.Toast.LENGTH_LONG).show() }
+            .onFailure { android.widget.Toast.makeText(context, echec, android.widget.Toast.LENGTH_LONG).show() }
     }
 }
 
@@ -851,14 +853,14 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
             Entry(appText(R.string.zf_reg_theme, themes.first { it.first == s.theme }.second), appText(R.string.zf_reg_clair_sombre_telephone)) { themeDialog = true }
             Toggle(appText(R.string.zf_reg_couleurs_fond_ecran), appText(R.string.zf_reg_material_you_android), s.dynamicColor) { v -> vm.update { it.copy(dynamicColor = v) } }
             Entry(appText(R.string.zf_reg_apparence_affichage), appText(R.string.zf_reg_taille_texte_echelle3)) { openDisplay() }
-            Entry(appText(R.string.zf_reg_onglet_ouverture, fr.lillite.partage.Tabs.label(s.startTab)), appText(R.string.zf_reg_onglet_affiche_quand)) { startDialog = true }
+            Entry(appText(R.string.zf_reg_onglet_ouverture, shownTabLabel(s.startTab)), appText(R.string.zf_reg_onglet_affiche_quand)) { startDialog = true }
             Entry(
                 appText(R.string.zf_reg_ordre_onglets_barre),
-                fr.lillite.partage.Tabs.bar(s.tabOrder, s.barSize).joinToString(" · ") { fr.lillite.partage.Tabs.label(it) } +
-                    fr.lillite.partage.Tabs.more(s.tabOrder, s.barSize).takeIf { it.isNotEmpty() }?.joinToString(", ", appText(R.string.zf_reg_plus)) { fr.lillite.partage.Tabs.label(it) }.orEmpty() +
+                fr.lillite.partage.Tabs.bar(s.tabOrder, s.barSize).joinToString(" · ") { shownTabLabel(it) } +
+                    fr.lillite.partage.Tabs.more(s.tabOrder, s.barSize).takeIf { it.isNotEmpty() }?.joinToString(", ", appText(R.string.zf_reg_plus)) { shownTabLabel(it) }.orEmpty() +
                     // OA-25: the pages of the Accueil outside the bar are listed too, nothing hidden
                     fr.lillite.partage.Tabs.outside(s.tabOrder, s.barSize).filter { it in fr.lillite.partage.Tabs.ON_HOME }.takeIf { it.isNotEmpty() }
-                        ?.joinToString(", ", appText(R.string.zf_reg_accueil)) { fr.lillite.partage.Tabs.label(it) }.orEmpty(),
+                        ?.joinToString(", ", appText(R.string.zf_reg_accueil)) { shownTabLabel(it) }.orEmpty(),
             ) { orderDialog = true }
             Toggle(appText(R.string.zf_reg_liens_copies), appText(R.string.zf_reg_lien_magnet_copie), s.clipboardLinks) { v -> vm.update { it.copy(clipboardLinks = v) } }
             HorizontalDivider()
@@ -913,7 +915,7 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
     }
     if (themeDialog) Choose(appText(R.string.zf_reg_theme2), themes, s.theme, { v -> vm.update { it.copy(theme = v) } }) { themeDialog = false }
     if (startDialog) Choose(
-        appText(R.string.zf_reg_onglet_ouverture2), fr.lillite.partage.Tabs.order(s.tabOrder).map { it to fr.lillite.partage.Tabs.label(it) }, s.startTab,
+        appText(R.string.zf_reg_onglet_ouverture2), fr.lillite.partage.Tabs.order(s.tabOrder).map { it to shownTabLabel(it) }, s.startTab,
         { v -> vm.update { it.copy(startTab = v) } },
     ) { startDialog = false }
     if (orderDialog) {
