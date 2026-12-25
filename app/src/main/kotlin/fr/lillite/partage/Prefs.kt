@@ -916,6 +916,13 @@ object Tabs {
     /** BB-7: from this width (dp, Material « medium » window), a side rail shows every page instead of the bar. */
     const val RAIL_WIDTH_DP = 600
     fun useRail(widthDp: Int) = widthDp >= RAIL_WIDTH_DP
+    /**
+     * GE-4: from this width (dp, Material « large » window), a permanent navigation drawer takes the
+     * rail's place, with the same pages, « Plus » and the bar's order. Not from 840 dp: next to the
+     * list and the detail side by side (GE-2), a 240 dp drawer would leave each pane too narrow.
+     */
+    const val DRAWER_WIDTH_DP = 1200
+    fun useDrawer(widthDp: Int) = widthDp >= DRAWER_WIDTH_DP
 }
 
 /** User settings, stored as one JSON document in private app storage. */

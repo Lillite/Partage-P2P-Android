@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LF-19 : salons anonymes du chat BiglyBT, sur I2P -->
+<resources>
+    <string name="chat_i2p_interrupteur">Anonyme (I2P)</string>
+    <string name="chat_i2p_interrupteur_aide">Le même salon sur le réseau anonyme de BiglyBT : votre adresse IP n\'y paraît jamais. Ce salon a sa propre identité et son propre pseudo, sans lien avec le salon public du même nom.</string>
+    <string name="chat_i2p_indisponible">Pour un salon anonyme, lancez I2P (Réglages › BitTorrent › I2P).</string>
+    <string name="chat_i2p_off">Les salons anonymes passent par I2P, qui est arrêté : lancez le routeur I2P intégré (Réglages › BitTorrent › I2P) ou donnez une appli I2P comme mandataire.</string>
+    <string name="chat_i2p_loin">Le pont SAM d\'I2P est sur une autre machine : les salons anonymes ne marchent qu\'avec un routeur I2P sur ce téléphone.</string>
+    <string name="chat_i2p_demarre">Ouverture d\'une destination I2P pour les salons anonymes (une à deux minutes le temps que le routeur bâtisse ses tunnels)…</string>
+    <string name="chat_i2p_echec">Le routeur I2P n\'a pas ouvert la session des salons anonymes (%1$s). Nouvel essai bientôt.</string>
+    <string name="chat_i2p_anonyme">Salon anonyme de BiglyBT (I2P) : les autres nœuds voient une destination I2P, jamais votre adresse IP. Ce qui s\'écrit ici reste lisible par tout le salon.</string>
+    <string name="chat_i2p_nom">%1$s (I2P)</string>
+    <string name="chat_i2p_bt_arrete">BitTorrent est arrêté : les salons anonymes reprendront à son démarrage.</string>
+</resources>

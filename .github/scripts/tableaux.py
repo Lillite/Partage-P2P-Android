@@ -101,6 +101,7 @@ CLASSES_CLIENTS = {
     "I2psnarkInteropTest": ("I2P", "i2psnark"),
     "VuzeBiglyBtInteropTest": ("DHT Vuze", "BiglyBT"),
     "ChatBiglyBtInteropTest": ("Chat BiglyBT", "azmsgsync"),
+    "ChatBiglyBtI2pInteropTest": ("Chat BiglyBT anonyme (I2P)", "azneti2phelper + azmsgsync"),
     "QbtApiInteropTest": ("API qBittorrent", "qbittorrent-api"),
     "TriblerInteropTest": ("Tribler", "Tribler"),
     "TunnelInteropTest": ("Tunnels Tribler", "py-ipv8"),

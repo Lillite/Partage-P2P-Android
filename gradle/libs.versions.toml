@@ -29,6 +29,8 @@ media3 = "1.11.2"
 assMedia = "0.6.0-rc01"
 checkerQual = "4.5.0"
 activity = "1.13.0"
+# GE-3 (lot L) : charnière et posture des téléphones pliables, Jetpack WindowManager (Apache 2.0)
+window = "1.5.1"
 lifecycle = "2.11.1"
 navigation = "2.10.2"
 core-ktx = "1.20.0"
@@ -48,6 +50,8 @@ i2p = "2.14.1"
 biglybt = "4.2.0.0"
 # LF-18: the chat extension of BiglyBT, read and tested against (interop only, never shipped); it has no tags: a commit
 azmsgsync = "16237e5b87fcee2408434d8b7f61b9b2ff29bae9"
+# LF-19: BiglyBT's I2P extension (I2P DHT and anonymous chat), compiled in CI only for the interop test
+azneti2phelper = "32374a1a65b7ed00ba8c456097e0de18441a6b79"
 # qbittorrent-api, Python (tests only: our qBittorrent-compatible API driven by the real library, net-bittorrent/interop/qbittorrent-api.sh)
 qbittorrentApi = "2026.11.0"
 junit5 = "6.1.3"
@@ -99,6 +103,7 @@ compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview"
 compose-material3 = { module = "androidx.compose.material3:material3" }
 compose-icons = { module = "androidx.compose.material:material-icons-extended" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
+androidx-window = { module = "androidx.window:window", version.ref = "window" }
 lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 lifecycle-service = { module = "androidx.lifecycle:lifecycle-service", version.ref = "lifecycle" }

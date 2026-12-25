@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LF-19: anonymous rooms of BiglyBT's chat, over I2P -->
+<resources>
+    <string name="chat_i2p_interrupteur">Anonymous (I2P)</string>
+    <string name="chat_i2p_interrupteur_aide">The same room on BiglyBT\'s anonymous network: your IP address never shows there. This room has its own identity and nickname, with no link to the public room of the same name.</string>
+    <string name="chat_i2p_indisponible">For an anonymous room, start I2P (Settings › BitTorrent › I2P).</string>
+    <string name="chat_i2p_off">Anonymous rooms go through I2P, which is stopped: start the built-in I2P router (Settings › BitTorrent › I2P) or give an I2P app as proxy.</string>
+    <string name="chat_i2p_loin">I2P\'s SAM bridge is on another machine: anonymous rooms only work with an I2P router on this phone.</string>
+    <string name="chat_i2p_demarre">Opening an I2P destination for the anonymous rooms (a minute or two while the router builds its tunnels)…</string>
+    <string name="chat_i2p_echec">The I2P router did not open the anonymous rooms\' session (%1$s). Trying again soon.</string>
+    <string name="chat_i2p_anonyme">Anonymous BiglyBT room (I2P): the other nodes see an I2P destination, never your IP address. What is written here can still be read by the whole room.</string>
+    <string name="chat_i2p_nom">%1$s (I2P)</string>
+    <string name="chat_i2p_bt_arrete">BitTorrent is stopped: anonymous rooms will resume when it starts.</string>
+</resources>

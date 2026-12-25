@@ -81,7 +81,8 @@ class FindPlacesTest {
         assertTrue(activity.contains("fr.lillite.partage.ui.FindHost(vm, started, ::show)"))
         // another tab shown, or a page opened by the user, forgets it
         assertTrue(activity.contains("fun pick(next: String) {\n        vm.findReturnUsed()\n        tab = next"))
-        assertEquals(2, Regex("""badge, ::pick""").findAll(activity).count())
+        // the bar, the rail and the permanent drawer of very wide windows (GE-4) all go through pick
+        assertEquals(3, Regex("""badge, ::pick""").findAll(activity).count())
         assertTrue(activity.contains("if (intent?.getBooleanExtra(Shortcuts.EXTRA_FIND, false) == true) {\n            vm.openFind()"))
         assertTrue(activity.contains("vm.findPageChanged(tab)"))
         val vm = src("MainViewModel.kt")
