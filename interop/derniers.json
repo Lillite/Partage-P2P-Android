@@ -2,7 +2,7 @@
   "cases": [
     {
       "client": "aMule",
-      "duree_s": 10.0,
+      "duree_s": 9.4,
       "essais": 1,
       "libelle": "Nous envoyons, ils reçoivent",
       "message": "",
@@ -12,7 +12,7 @@
     },
     {
       "client": "aMule",
-      "duree_s": 10.6,
+      "duree_s": 9.7,
       "essais": 1,
       "libelle": "Nous envoyons, chiffrement exigé",
       "message": "",
@@ -22,7 +22,7 @@
     },
     {
       "client": "aMule",
-      "duree_s": 12.5,
+      "duree_s": 16.7,
       "essais": 1,
       "libelle": "browsesALargeAmuleList",
       "message": "",
@@ -32,7 +32,7 @@
     },
     {
       "client": "aMule",
-      "duree_s": 39.4,
+      "duree_s": 39.3,
       "essais": 1,
       "libelle": "Ils envoient, nous recevons (plusieurs parties)",
       "message": "",
@@ -42,7 +42,7 @@
     },
     {
       "client": "aMule",
-      "duree_s": 108.7,
+      "duree_s": 16.9,
       "essais": 1,
       "libelle": "Nous recevons, connexion chiffrée",
       "message": "",
@@ -62,7 +62,7 @@
     },
     {
       "client": "aMule",
-      "duree_s": 126.6,
+      "duree_s": 124.7,
       "essais": 1,
       "libelle": "Parties abîmées réparées par AICH",
       "message": "",
@@ -72,7 +72,7 @@
     },
     {
       "client": "aMule",
-      "duree_s": 32.0,
+      "duree_s": 31.5,
       "essais": 1,
       "libelle": "Limite de débit respectée",
       "message": "",
@@ -102,7 +102,7 @@
     },
     {
       "client": "aMule",
-      "duree_s": 187.9,
+      "duree_s": 188.7,
       "essais": 1,
       "libelle": "Publication, recherche et téléchargement Kad",
       "message": "",
@@ -112,7 +112,7 @@
     },
     {
       "client": "aMule",
-      "duree_s": 142.9,
+      "duree_s": 140.5,
       "essais": 1,
       "libelle": "File d'attente puis téléchargement",
       "message": "",
@@ -122,7 +122,7 @@
     },
     {
       "client": "aMule",
-      "duree_s": 72.7,
+      "duree_s": 73.9,
       "essais": 1,
       "libelle": "Rappel d'un ID bas en file d'attente",
       "message": "",
@@ -132,7 +132,7 @@
     },
     {
       "client": "aMule",
-      "duree_s": 23.5,
+      "duree_s": 23.6,
       "essais": 1,
       "libelle": "Échange de sources",
       "message": "",
@@ -142,7 +142,7 @@
     },
     {
       "client": "aMule",
-      "duree_s": 72.8,
+      "duree_s": 72.6,
       "essais": 1,
       "libelle": "Reprise d'un .part d'aMule",
       "message": "",
@@ -151,8 +151,38 @@
       "statut": "reussi"
     },
     {
+      "client": "py-ipv8",
+      "duree_s": 73.2,
+      "essais": 1,
+      "libelle": "Tunnels : téléchargement BitTorrent anonyme réel (1 relais), attente, reprise, retrait",
+      "message": "",
+      "reseau": "Tunnels Tribler",
+      "scenario": "downloadsThroughRealTunnels",
+      "statut": "reussi"
+    },
+    {
+      "client": "azneti2phelper + azmsgsync",
+      "duree_s": 85.8,
+      "essais": 1,
+      "libelle": "aMessageGoesBothWaysWithBiglyBtOverI2p",
+      "message": "",
+      "reseau": "Chat BiglyBT anonyme (I2P)",
+      "scenario": "aMessageGoesBothWaysWithBiglyBtOverI2p",
+      "statut": "reussi"
+    },
+    {
+      "client": "azmsgsync",
+      "duree_s": 3.2,
+      "essais": 1,
+      "libelle": "Chat : un message signé dans chaque sens, même salon",
+      "message": "",
+      "reseau": "Chat BiglyBT",
+      "scenario": "aMessageGoesBothWaysWithBiglyBt",
+      "statut": "reussi"
+    },
+    {
       "client": "eMuleAI",
-      "duree_s": 1361.8,
+      "duree_s": 1362.9,
       "essais": 1,
       "libelle": "ID bas : rendez-vous, uTP et téléchargement",
       "message": "",
@@ -162,7 +192,7 @@
     },
     {
       "client": "eMuleAI (référence)",
-      "duree_s": 1356.2,
+      "duree_s": 1361.3,
       "essais": 1,
       "libelle": "ID bas : rendez-vous, uTP et téléchargement",
       "message": "",
@@ -172,7 +202,7 @@
     },
     {
       "client": "i2psnark",
-      "duree_s": 25.4,
+      "duree_s": 25.6,
       "essais": 1,
       "libelle": "DHT I2P : échanges KRPC signés",
       "message": "",
@@ -191,8 +221,68 @@
       "statut": "reussi"
     },
     {
+      "client": "qBittorrent",
+      "duree_s": 1.0,
+      "essais": 1,
+      "libelle": "Pilotage à distance : état, ajout, fichiers, démarrer et arrêter, limites, tortue, suppression",
+      "message": "",
+      "reseau": "Clients distants",
+      "scenario": "drivesTheRealClient",
+      "statut": "reussi"
+    },
+    {
+      "client": "Transmission 4.0",
+      "duree_s": 0.7,
+      "essais": 1,
+      "libelle": "Pilotage à distance : état, ajout, fichiers, démarrer et arrêter, limites, tortue, suppression",
+      "message": "",
+      "reseau": "Clients distants",
+      "scenario": "drivesTheRealClient",
+      "statut": "reussi"
+    },
+    {
+      "client": "Transmission",
+      "duree_s": 0.6,
+      "essais": 1,
+      "libelle": "Pilotage à distance : état, ajout, fichiers, démarrer et arrêter, limites, tortue, suppression",
+      "message": "",
+      "reseau": "Clients distants",
+      "scenario": "drivesTheRealClient",
+      "statut": "reussi"
+    },
+    {
+      "client": "Tribler",
+      "duree_s": 5.8,
+      "essais": 1,
+      "libelle": "Tribler : découverte, recherche dans les deux sens, signatures et santé",
+      "message": "",
+      "reseau": "Tribler",
+      "scenario": "searchBothWaysWithRealTribler",
+      "statut": "reussi"
+    },
+    {
+      "client": "py-ipv8",
+      "duree_s": 7.7,
+      "essais": 1,
+      "libelle": "Tunnels : circuit construit par de vrais nœuds py-ipv8, données à travers la sortie",
+      "message": "",
+      "reseau": "Tunnels Tribler",
+      "scenario": "circuitThroughRealTunnelNodes",
+      "statut": "reussi"
+    },
+    {
+      "client": "Tribler",
+      "duree_s": 38.7,
+      "essais": 1,
+      "libelle": "Tunnels : recherche Content Discovery par un circuit, clé jetable, adresse de la sortie",
+      "message": "",
+      "reseau": "Tunnels Tribler",
+      "scenario": "searchesTriblerThroughACircuit",
+      "statut": "reussi"
+    },
+    {
       "client": "BiglyBT",
-      "duree_s": 0.4,
+      "duree_s": 0.5,
       "essais": 1,
       "libelle": "DHT Vuze : ping, table, écriture et lecture de pairs dans les deux sens",
       "message": "",
@@ -202,8 +292,8 @@
     },
     {
       "client": "aria2",
-      "debit_mo_s": 3.05,
-      "duree_s": 8.1,
+      "debit_mo_s": 3.04,
+      "duree_s": 8.5,
       "libelle": "Ils envoient, nous recevons (.torrent v1)",
       "message": "",
       "reseau": "BitTorrent",
@@ -213,8 +303,8 @@
     },
     {
       "client": "aria2",
-      "debit_mo_s": 6.33,
-      "duree_s": 4.7,
+      "debit_mo_s": 6.02,
+      "duree_s": 5.0,
       "libelle": "Nous envoyons, ils reçoivent",
       "message": "",
       "reseau": "BitTorrent",
@@ -224,7 +314,7 @@
     },
     {
       "client": "aria2",
-      "duree_s": 8.1,
+      "duree_s": 8.5,
       "libelle": "Lien magnet : métadonnées reçues d'eux (BEP 9)",
       "message": "",
       "reseau": "BitTorrent",
@@ -234,7 +324,7 @@
     },
     {
       "client": "aria2",
-      "duree_s": 6.7,
+      "duree_s": 7.0,
       "libelle": "Lien magnet : ils reçoivent de nous",
       "message": "",
       "reseau": "BitTorrent",
@@ -244,7 +334,7 @@
     },
     {
       "client": "aria2",
-      "duree_s": 8.1,
+      "duree_s": 8.5,
       "libelle": "Chiffrement MSE/PE obligatoire",
       "message": "",
       "reseau": "BitTorrent",
@@ -264,7 +354,7 @@
     },
     {
       "client": "aria2",
-      "duree_s": 8.2,
+      "duree_s": 8.5,
       "libelle": "Torrent hybride v1+v2 (BEP 52)",
       "message": "",
       "reseau": "BitTorrent",
@@ -284,7 +374,7 @@
     },
     {
       "client": "aria2",
-      "duree_s": 8.1,
+      "duree_s": 8.3,
       "libelle": "Plusieurs fichiers, dossiers, fichier vide, accents",
       "message": "",
       "reseau": "BitTorrent",
@@ -294,8 +384,8 @@
     },
     {
       "client": "BiglyBT",
-      "debit_mo_s": 5.58,
-      "duree_s": 14.9,
+      "debit_mo_s": 8.34,
+      "duree_s": 14.7,
       "libelle": "Ils envoient, nous recevons (.torrent v1)",
       "message": "",
       "reseau": "BitTorrent",
@@ -305,8 +395,8 @@
     },
     {
       "client": "BiglyBT",
-      "debit_mo_s": 4.17,
-      "duree_s": 13.4,
+      "debit_mo_s": 4.16,
+      "duree_s": 13.6,
       "libelle": "Nous envoyons, ils reçoivent",
       "message": "",
       "reseau": "BitTorrent",
@@ -316,7 +406,7 @@
     },
     {
       "client": "BiglyBT",
-      "duree_s": 13.9,
+      "duree_s": 14.7,
       "libelle": "Lien magnet : métadonnées reçues d'eux (BEP 9)",
       "message": "",
       "reseau": "BitTorrent",
@@ -326,7 +416,7 @@
     },
     {
       "client": "BiglyBT",
-      "duree_s": 17.6,
+      "duree_s": 17.8,
       "libelle": "Lien magnet : ils reçoivent de nous",
       "message": "",
       "reseau": "BitTorrent",
@@ -336,7 +426,7 @@
     },
     {
       "client": "BiglyBT",
-      "duree_s": 14.9,
+      "duree_s": 15.7,
       "libelle": "Chiffrement MSE/PE obligatoire",
       "message": "",
       "reseau": "BitTorrent",
@@ -346,7 +436,7 @@
     },
     {
       "client": "BiglyBT",
-      "duree_s": 13.9,
+      "duree_s": 14.7,
       "libelle": "uTP seul (BEP 29)",
       "message": "",
       "reseau": "BitTorrent",
@@ -356,7 +446,7 @@
     },
     {
       "client": "BiglyBT",
-      "duree_s": 13.9,
+      "duree_s": 15.7,
       "libelle": "Torrent hybride v1+v2 (BEP 52)",
       "message": "",
       "reseau": "BitTorrent",
@@ -366,7 +456,7 @@
     },
     {
       "client": "BiglyBT",
-      "duree_s": 14.9,
+      "duree_s": 15.7,
       "libelle": "Torrent v2 seul (BEP 52)",
       "message": "",
       "reseau": "BitTorrent",
@@ -376,7 +466,7 @@
     },
     {
       "client": "BiglyBT",
-      "duree_s": 13.9,
+      "duree_s": 14.5,
       "libelle": "Plusieurs fichiers, dossiers, fichier vide, accents",
       "message": "",
       "reseau": "BitTorrent",
@@ -386,8 +476,8 @@
     },
     {
       "client": "qBittorrent",
-      "debit_mo_s": 15.64,
-      "duree_s": 6.5,
+      "debit_mo_s": 28.18,
+      "duree_s": 4.6,
       "libelle": "Ils envoient, nous recevons (.torrent v1)",
       "message": "",
       "reseau": "BitTorrent",
@@ -397,8 +487,8 @@
     },
     {
       "client": "qBittorrent",
-      "debit_mo_s": 16.33,
-      "duree_s": 3.6,
+      "debit_mo_s": 16.21,
+      "duree_s": 4.0,
       "libelle": "Nous envoyons, ils reçoivent",
       "message": "",
       "reseau": "BitTorrent",
@@ -408,7 +498,7 @@
     },
     {
       "client": "qBittorrent",
-      "duree_s": 5.6,
+      "duree_s": 4.9,
       "libelle": "Lien magnet : métadonnées reçues d'eux (BEP 9)",
       "message": "",
       "reseau": "BitTorrent",
@@ -418,7 +508,7 @@
     },
     {
       "client": "qBittorrent",
-      "duree_s": 4.6,
+      "duree_s": 4.9,
       "libelle": "Lien magnet : ils reçoivent de nous",
       "message": "",
       "reseau": "BitTorrent",
@@ -428,7 +518,7 @@
     },
     {
       "client": "qBittorrent",
-      "duree_s": 4.6,
+      "duree_s": 5.9,
       "libelle": "Chiffrement MSE/PE obligatoire",
       "message": "",
       "reseau": "BitTorrent",
@@ -438,7 +528,7 @@
     },
     {
       "client": "qBittorrent",
-      "duree_s": 5.6,
+      "duree_s": 5.9,
       "libelle": "uTP seul (BEP 29)",
       "message": "",
       "reseau": "BitTorrent",
@@ -448,7 +538,7 @@
     },
     {
       "client": "qBittorrent",
-      "duree_s": 5.6,
+      "duree_s": 4.9,
       "libelle": "Torrent hybride v1+v2 (BEP 52)",
       "message": "",
       "reseau": "BitTorrent",
@@ -458,7 +548,7 @@
     },
     {
       "client": "qBittorrent",
-      "duree_s": 5.6,
+      "duree_s": 5.9,
       "libelle": "Torrent v2 seul (BEP 52)",
       "message": "",
       "reseau": "BitTorrent",
@@ -468,7 +558,7 @@
     },
     {
       "client": "qBittorrent",
-      "duree_s": 5.5,
+      "duree_s": 5.7,
       "libelle": "Plusieurs fichiers, dossiers, fichier vide, accents",
       "message": "",
       "reseau": "BitTorrent",
@@ -479,7 +569,7 @@
     {
       "client": "rTorrent",
       "debit_mo_s": 0.48,
-      "duree_s": 40.2,
+      "duree_s": 40.4,
       "libelle": "Ils envoient, nous recevons (.torrent v1)",
       "message": "",
       "reseau": "BitTorrent",
@@ -489,8 +579,8 @@
     },
     {
       "client": "rTorrent",
-      "debit_mo_s": 5.51,
-      "duree_s": 7.2,
+      "debit_mo_s": 10.76,
+      "duree_s": 6.0,
       "libelle": "Nous envoyons, ils reçoivent",
       "message": "",
       "reseau": "BitTorrent",
@@ -500,7 +590,7 @@
     },
     {
       "client": "rTorrent",
-      "duree_s": 41.6,
+      "duree_s": 39.9,
       "libelle": "Lien magnet : métadonnées reçues d'eux (BEP 9)",
       "message": "",
       "reseau": "BitTorrent",
@@ -520,7 +610,7 @@
     },
     {
       "client": "rTorrent",
-      "duree_s": 10.1,
+      "duree_s": 10.5,
       "libelle": "Chiffrement MSE/PE obligatoire",
       "message": "",
       "reseau": "BitTorrent",
@@ -540,7 +630,7 @@
     },
     {
       "client": "rTorrent",
-      "duree_s": 40.6,
+      "duree_s": 40.9,
       "libelle": "Torrent hybride v1+v2 (BEP 52)",
       "message": "",
       "reseau": "BitTorrent",
@@ -560,7 +650,7 @@
     },
     {
       "client": "rTorrent",
-      "duree_s": 39.6,
+      "duree_s": 40.8,
       "libelle": "Plusieurs fichiers, dossiers, fichier vide, accents",
       "message": "",
       "reseau": "BitTorrent",
@@ -570,8 +660,8 @@
     },
     {
       "client": "Transmission",
-      "debit_mo_s": 1.6,
-      "duree_s": 12.7,
+      "debit_mo_s": 1.46,
+      "duree_s": 14.0,
       "libelle": "Ils envoient, nous recevons (.torrent v1)",
       "message": "",
       "reseau": "BitTorrent",
@@ -582,7 +672,7 @@
     {
       "client": "Transmission",
       "debit_mo_s": 1.39,
-      "duree_s": 14.7,
+      "duree_s": 15.0,
       "libelle": "Nous envoyons, ils reçoivent",
       "message": "",
       "reseau": "BitTorrent",
@@ -592,7 +682,7 @@
     },
     {
       "client": "Transmission",
-      "duree_s": 12.7,
+      "duree_s": 14.0,
       "libelle": "Lien magnet : métadonnées reçues d'eux (BEP 9)",
       "message": "",
       "reseau": "BitTorrent",
@@ -602,7 +692,7 @@
     },
     {
       "client": "Transmission",
-      "duree_s": 16.2,
+      "duree_s": 16.5,
       "libelle": "Lien magnet : ils reçoivent de nous",
       "message": "",
       "reseau": "BitTorrent",
@@ -612,7 +702,7 @@
     },
     {
       "client": "Transmission",
-      "duree_s": 12.7,
+      "duree_s": 14.4,
       "libelle": "Chiffrement MSE/PE obligatoire",
       "message": "",
       "reseau": "BitTorrent",
@@ -622,7 +712,7 @@
     },
     {
       "client": "Transmission",
-      "duree_s": 12.7,
+      "duree_s": 14.0,
       "libelle": "uTP seul (BEP 29)",
       "message": "",
       "reseau": "BitTorrent",
@@ -632,7 +722,7 @@
     },
     {
       "client": "Transmission",
-      "duree_s": 12.7,
+      "duree_s": 14.0,
       "libelle": "Torrent hybride v1+v2 (BEP 52)",
       "message": "",
       "reseau": "BitTorrent",
@@ -652,7 +742,7 @@
     },
     {
       "client": "Transmission",
-      "duree_s": 12.7,
+      "duree_s": 12.8,
       "libelle": "Plusieurs fichiers, dossiers, fichier vide, accents",
       "message": "",
       "reseau": "BitTorrent",
@@ -662,8 +752,8 @@
     },
     {
       "client": "WebTorrent",
-      "debit_mo_s": 33.09,
-      "duree_s": 3.7,
+      "debit_mo_s": 32.67,
+      "duree_s": 4.1,
       "libelle": "Ils envoient, nous recevons (.torrent v1)",
       "message": "",
       "reseau": "BitTorrent",
@@ -673,8 +763,8 @@
     },
     {
       "client": "WebTorrent",
-      "debit_mo_s": 28.03,
-      "duree_s": 3.1,
+      "debit_mo_s": 13.6,
+      "duree_s": 5.0,
       "libelle": "Nous envoyons, ils reçoivent",
       "message": "",
       "reseau": "BitTorrent",
@@ -684,7 +774,7 @@
     },
     {
       "client": "WebTorrent",
-      "duree_s": 3.7,
+      "duree_s": 4.1,
       "libelle": "Lien magnet : métadonnées reçues d'eux (BEP 9)",
       "message": "",
       "reseau": "BitTorrent",
@@ -694,7 +784,7 @@
     },
     {
       "client": "WebTorrent",
-      "duree_s": 3.1,
+      "duree_s": 5.1,
       "libelle": "Lien magnet : ils reçoivent de nous",
       "message": "",
       "reseau": "BitTorrent",
@@ -714,7 +804,7 @@
     },
     {
       "client": "WebTorrent",
-      "duree_s": 3.7,
+      "duree_s": 4.5,
       "libelle": "uTP seul (BEP 29)",
       "message": "",
       "reseau": "BitTorrent",
@@ -724,7 +814,7 @@
     },
     {
       "client": "WebTorrent",
-      "duree_s": 3.7,
+      "duree_s": 4.5,
       "libelle": "Torrent hybride v1+v2 (BEP 52)",
       "message": "",
       "reseau": "BitTorrent",
@@ -744,7 +834,7 @@
     },
     {
       "client": "WebTorrent",
-      "duree_s": 3.8,
+      "duree_s": 3.9,
       "libelle": "Plusieurs fichiers, dossiers, fichier vide, accents",
       "message": "",
       "reseau": "BitTorrent",
@@ -753,21 +843,25 @@
       "version": "6.0.1 (3.0.21)"
     }
   ],
-  "commit": "7dbed39d592f06920f04811f48c4f1216841ea24",
-  "date": "2026-12-24T07:08:35+00:00",
-  "execution": "https://github.com/Lillite/Partage-P2P-Android/actions/runs/51528737382",
+  "commit": "b8104fbdc83d75b28968f22e5730b3c6961980a7",
+  "date": "2026-12-25T07:19:48+00:00",
+  "execution": "https://github.com/Lillite/Partage-P2P-Android/actions/runs/51743196330",
   "versions": {
     "BiglyBT": "4.2.0.0",
-    "Transmission": "4.1.5 (004527f8d1) · sha256:4b6f09cc5c66",
+    "Transmission": "transmission-daemon 4.1.5 (004527f8d1)",
+    "Transmission 4.0": "transmission-daemon 4.0.5 (a6fe2a64aa)",
     "WebTorrent": "6.0.1 (3.0.21)",
     "aMule": "2.3.3-3build5",
     "aria2": "1.37.0",
+    "azmsgsync": "16237e5b",
     "biglybt-dht": "BiglyBT 4.2.0.0",
     "eMuleAI": "1.6.0 · sha256:2e545a0c831b",
     "eMuleAI (référence)": "1.6.0 · sha256:2e545a0c831b",
     "i2psnark": "I2P 2.14.1",
-    "qBittorrent": "5.3.1 (libtorrent 2.1.3.0) · sha256:e1f616788e97",
+    "qBittorrent": "qBittorrent v5.3.1",
     "qbittorrent-api": "qbittorrent-api 2026.11.0",
-    "rTorrent": "0.16.17-1"
+    "rTorrent": "0.16.17-1",
+    "tribler": "Tribler 8.4.3+main (2e24bdf6)",
+    "tunnels-tribler": "py-ipv8 5b165e80, ipv8-rust-tunnels 0.1.84"
   }
 }
