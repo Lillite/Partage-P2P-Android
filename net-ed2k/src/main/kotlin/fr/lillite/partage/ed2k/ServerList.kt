@@ -440,6 +440,7 @@ class ServerList(
                 try {
                     when (c.responseCode) {
                         200 -> return c.inputStream.use(read)
+
                         301, 302, 303, 307, 308 -> {
                             val next = c.getHeaderField("Location") ?: error(Texts.get("ed2k.serverList.redirectionSansAdresse"))
                             val u = target.toURI().resolve(next)

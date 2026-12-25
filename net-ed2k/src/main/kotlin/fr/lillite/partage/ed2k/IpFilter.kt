@@ -153,7 +153,10 @@ class IpFilter(private val dir: File) {
                             dir.mkdirs()
                             fetchList(u, got)
                             return@run replace(got, u)
-                        }.onFailure { last = it; if (u != tries.last()) Journal.w(TAG, "Filtre IP non lu depuis $u : ${it.message}") }
+                        }.onFailure {
+                            last = it
+                            if (u != tries.last()) Journal.w(TAG, "Filtre IP non lu depuis $u : ${it.message}")
+                        }
                     } finally {
                         got.delete()
                     }
